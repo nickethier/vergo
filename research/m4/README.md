@@ -39,7 +39,7 @@ The source proof requires the initial `a+1` to fit the signed machine width beca
 
 ## Ordinary partition contract probe
 
-Run `python3 research/m4/partition_probe.py` using Go 1.26.12. The [probe](partition_probe.py) exposes the installed private `slices.partitionOrdered` through a temporary overlay. It enumerates every nonempty window and pivot on lists of length up to six over zero, one and the maximum uint64. The following are candidate proof obligations supported by 51,258 native executions.
+Run `python3 research/m4/partition_probe.py` using Go 1.26.12. The [probe](partition_probe.py) exposes the installed private `slices.partitionOrdered` through a temporary overlay. It enumerates every nonempty window and pivot on lists of length up to six over zero, one and the maximum uint64. The 51,258 native executions informed the following properties, now checked in Lean.
 
 - The pivot ends at `mid = lo + count(x < pivot)` with only strictly smaller values before it and only greater-or-equal values after it inside the window. This gives the predecessor bound for the right subrange. Both subranges exclude the pivot and shrink.
 - The window preserves multiplicities and the prefix and suffix stay unchanged.
@@ -47,4 +47,19 @@ Run `python3 research/m4/partition_probe.py` using Go 1.26.12. The [probe](parti
 
 The flag was true in 40,630 cases. Of these, 16,847 changed the slice. For example, choosing index 0 on `[1,0]` returns index 1 and true with output `[0,1]`. Treating the flag as evidence of unchanged contents would be unsound.
 
-The SSA for this toolchain has four headers. The first pair scans left and then right, with one signed phi each. A crossing returns immediately. Otherwise a swap transfers control to the nested pair with two outer phis and one inner phi, the shape used by equal-pivot partitioning. The next implementation should test per-edge transfers across all four headers and project `(int, bool, []uint64)` independently in the executable and quoted paths. The probe supplies a finite oracle for those tests. Formal verification of this helper is open.
+The SSA for this toolchain has four headers. The first pair scans left and then right, with one signed phi each. A crossing returns immediately. Otherwise a swap transfers control to the nested pair with two outer phis and one inner phi, the shape used by equal-pivot partitioning. The [source-derived proof](../../examples/slices/Partition.proof) checks the partition and flag properties. A [downstream theorem](OrdinaryCaller.lean) derives the exact rank, strict shrinkage and both predecessor bounds on the interpreted result. Replay it with `go test -count=1 ./cmd/vergo -run '^TestPartitionCaller$/ordinary'`.
+
+## Next control-flow experiment
+
+Go 1.26.12 emits four headers for `partialInsertionSortOrdered` as well. Their roles differ. An outer counter and position feed a forward scan. Two optional shifts each introduce a local cursor while preserving the counter and scan position. The current sequential-scan layout cannot represent this graph. Before adding another special case, compute the live values at each header, including phi operands on incoming edges. Test simultaneous transfer and rejection of missing live values on small fixtures, then replay both partitions and insertion sort. Keep the predecessor-bound [frame probe](frame_probe.py) as a negative control.
+
+The native probe also places disjoint adjacent inversions three positions apart in an otherwise increasing window with predecessor 0. On Go 1.26.12 the fifth repair spends the last step. The helper returns false without checking whether that repair finished sorting.
+
+| Width | Inversions | Returned | Contents changed | Sorted afterward |
+|---:|---:|---|---|---|
+| 49 | 1 | false | No | No |
+| 50 | 4 | true | Yes | Yes |
+| 50 | 5 | false | Yes | Yes |
+| 50 | 6 | false | Yes | No |
+
+The candidate contract should require that true implies sortedness. A caller seeing false must continue with the updated slice and retain the permutation, exterior and predecessor guarantees. These examples rule out both an unchanged-on-false contract and an equivalence between the flag and final sortedness.

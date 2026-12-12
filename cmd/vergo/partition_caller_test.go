@@ -16,7 +16,16 @@ func TestPartitionCaller(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	downstream, err := os.ReadFile("../../research/m4/PartitionCaller.lean")
+	t.Run("equal", func(t *testing.T) {
+		checkPartitionCaller(t, "partition-equal", "partitionEqualOrdered", partitionEqualProof, "PartitionCaller.lean")
+	})
+	t.Run("ordinary", func(t *testing.T) {
+		checkPartitionCaller(t, "partition", "partitionOrdered", partitionProof, "OrdinaryCaller.lean")
+	})
+}
+
+func checkPartitionCaller(t *testing.T, kind, fn, proof, audit string) {
+	downstream, err := os.ReadFile("../../research/m4/" + audit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,11 +33,11 @@ func TestPartitionCaller(t *testing.T) {
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			p, err := core.Load(".", "slices", "partitionEqualOrdered")
+			p, err := core.Load(".", "slices", fn)
 			if err != nil {
 				t.Fatal(err)
 			}
-			const kind = "partition-equal"
+
 			model, err := core.Render(p, kind)
 			if err != nil {
 				t.Fatal(err)
@@ -37,7 +46,7 @@ func TestPartitionCaller(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := request{action: "check", profile: "mutable", spec: kind, proof: partitionEqualProof, helper: partitionEqualHelperProof}
+			a := request{action: "check", profile: "mutable", spec: kind, proof: proof, helper: partitionHelperProof}
 			ms, err := a.bind(p, model, kind, dep, map[string]any{})
 			if err != nil {
 				t.Fatal(err)

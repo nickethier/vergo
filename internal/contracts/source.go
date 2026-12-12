@@ -27,11 +27,16 @@ end Target
 // Source returns the same reviewed proposition for every target.
 func Source(kind string) (string, error) {
 	switch kind {
-	case "equal", "index", "contains", "min", "max", "less", "compare", "sorted", "lex", "binary", "add64", "lower-bound", "midpoint", "move", "sequence", "reverse", "reverse-range", "insertion", "partition-equal":
+	case "equal", "index", "contains", "min", "max", "less", "compare", "sorted", "lex", "binary", "add64", "lower-bound", "midpoint", "move", "sequence", "reverse", "reverse-range", "insertion", "partition-equal", "partition":
 	default:
 		return "", fmt.Errorf("unsupported Lean contract %q", kind)
 	}
-	body, err := files.ReadFile(kind + ".lean")
+	name := kind
+	if kind == "partition" {
+		// Partition.lean is the shared support module.
+		name = "partition-ordered"
+	}
+	body, err := files.ReadFile(name + ".lean")
 	if err != nil {
 		return "", err
 	}

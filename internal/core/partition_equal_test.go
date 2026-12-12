@@ -1,14 +1,9 @@
 package core_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -114,29 +109,14 @@ theorem checked : True := trivial
 	}
 }
 
-// The overlay exposes the unexported helper only for native replay.
 func nativePartitionEqual(t *testing.T, cases []partitionEqualCase) []partitionEqualResult {
 	t.Helper()
-	dir := t.TempDir()
-	write := func(name, source string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	bridge := write("bridge.go", `package slices
+	const bridge = `package slices
 func VergoPartitionEqual(xs []uint64, a, b, pivot int) int {
 	return partitionEqualOrdered(xs, a, b, pivot)
 }
-`)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_partition_equal_test_bridge.go")
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := write("main.go", `package main
+`
+	const runner = `package main
 import (
 	"encoding/json"
 	"os"
@@ -156,23 +136,8 @@ func main() {
 		panic(err)
 	}
 }
-`)
-	input, err := json.Marshal(cases)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("go", "run", "-overlay", write("overlay.json", string(overlay)), main)
-	cmd.Env = append(os.Environ(), "GOARCH="+runtime.GOARCH, "GOOS="+runtime.GOOS, "GOWORK=off")
-	cmd.Stdin = bytes.NewReader(input)
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native partitionEqualOrdered helper: %v\n%s", err, raw)
-	}
-	var results []partitionEqualResult
-	if err := json.Unmarshal(raw, &results); err != nil || len(results) != len(cases) {
-		t.Fatalf("native partitionEqualOrdered results: got %d rows, want %d: %v", len(results), len(cases), err)
-	}
-	return results
+`
+	return replayNativeSliceHelper[partitionEqualResult](t, "partitionEqualOrdered", bridge, runner, cases)
 }
 
 // Compare even non-minimum pivots, where the contract gives no guarantee.

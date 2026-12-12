@@ -45,9 +45,13 @@ func (v *view) render() string {
 	if v.encoding == scalarResult {
 		b.WriteString("inductive Outcome where\n  | flag (b : Bool)\n  | number (n : Nat)\n  | divideByZero\n  deriving DecidableEq, Repr\n")
 	}
+	// Preserve names in existing proof modules when extending result arity.
+	resultNames := numbered("r", len(v.resultTypes))
+	if len(resultNames) <= 2 {
+		resultNames = []string{"r", "found"}[:len(resultNames)]
+	}
 	if loop || v.encoding == stepResult {
 		done := ""
-		resultNames := []string{"r", "found"}
 		for i, t := range v.resultTypes {
 			done += binder(resultNames[i:i+1], t)
 		}
@@ -90,12 +94,8 @@ func (v *view) render() string {
 	finish := "| other => other"
 	edgeFinish := v.quoteFinish()
 	if v.out != "Step" {
-		d := "r"
-		out := "r"
-		if len(v.resultTypes) == 2 {
-			d = "r found"
-			out = "(r, found)"
-		}
+		d := strings.Join(resultNames, " ")
+		out := tuple(resultNames)
 		finish = "| .done " + d + " => some " + out + "\n    | _ => none"
 	}
 	b.WriteString(define("step", v.bind+v.slotBind, "Step", step))

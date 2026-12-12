@@ -18,6 +18,9 @@ for arch in 386 amd64; do
   GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec partition-equal \
     -pkg slices -func partitionEqualOrdered -helper-proof examples/ordered/Less.proof \
     -proof examples/slices/PartitionEqual.proof
+  GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec partition \
+    -pkg slices -func partitionOrdered -helper-proof examples/ordered/Less.proof \
+    -proof examples/slices/Partition.proof
 done
 python3 research/m4/frame_probe.py
 ```
@@ -26,7 +29,7 @@ The CLI runs on the host. The selected architecture controls Go source selection
 
 ## Memory and control flow
 
-The loader retains Go's evaluation order. A writable program has one slice parameter, optional signed integer arguments and a synthetic final result for the updated slice. If Go returns an int and directly stores through the slice, that int precedes the slice in the result tuple. A final loop slot carries the current contents. An indexed address checks bounds when formed. A later load reads the version current at dereference. A store produces a new version and leaves prior values available to SSA expressions.
+The loader retains Go's evaluation order. A writable program has one slice parameter, optional signed integer arguments and a synthetic final result for the updated slice. When the function directly stores through the slice and returns an `int` or `(int, bool)`, the Go results precede the updated slice in the tuple. A final loop slot carries the current contents. An indexed address checks bounds when formed. A later load reads the version current at dereference. A store produces a new version and leaves prior values available to SSA expressions.
 
 | Go body on input [1, 2] | Source of the second write | Result |
 |---|---|---|
@@ -73,7 +76,7 @@ The [contract](../internal/contracts/insertion.lean) covers all natural element 
 
 The [differential tests](../internal/core/insertion_test.go) compare all windows in a small corpus with a native subrange sort and replay the private helper through a host-only overlay. Changing a header transfer on the executable side breaks agreement. Reversing the comparator in Go still validates translation. The [CLI regression](../cmd/vergo/insertion_test.go) proves that the changed program violates sortedness on [2, 1].
 
-The outer header can have one or two int phis. The inner header has one. At most one outer cursor may remain live in the inner phase, leaving the second slot available for the inner phi. [Regression cases](../internal/core/nested_cursor_test.go) check selection by use, distinct incoming edges and rejection when both outer cursors are needed. A [second fixture](../internal/core/nested_loops_test.go) uses ascending indices and no comparator. Sibling loops, extra phis, untracked live values, reslicing and calls that borrow the slice remain unsupported. The loader accepts direct acyclic scalar comparator graphs. A proof of sortedness for this specification additionally requires `cmp.Less`.
+The outer header can have one or two int phis. The inner header has one. At most one outer cursor may remain live in the inner phase, leaving the second slot available for the inner phi. [Regression cases](../internal/core/nested_cursor_test.go) check selection by use, distinct incoming edges and rejection when both outer cursors are needed. A [second fixture](../internal/core/nested_loops_test.go) uses ascending indices and no comparator. Arbitrary sibling loops, extra phis, untracked live values, reslicing and calls that borrow the slice remain unsupported. The loader accepts direct acyclic scalar comparator graphs. A proof of sortedness for this specification additionally requires `cmp.Less`.
 
 ## Equal-pivot partition
 
@@ -84,6 +87,18 @@ The left and right scans share two SSA headers. Each incoming edge supplies its 
 For `[8,3,1,4,9]`, window `[1,4)` and pivot index 1, Go returns split 3 and leaves the slice unchanged. The left region contains 1 alongside 3. The [native replay](../internal/core/partition_equal_test.go) includes this counterexample among six cases checked against both IR and Lean. It also compares native Go and both IR targets for all 1,929 nonempty window and pivot choices on lists of length up to four over zero, one and the maximum uint64. Changing only the executable split breaks agreement. Changing the Go return to `j` passes agreement but [violates the contract](../cmd/vergo/partition_equal_test.go) on a singleton.
 
 The [caller theorem](../research/m4/PartitionCaller.lean) assumes valid bounds, `lo > 0` and a predecessor no greater than every in-range value. The actual comparator returning false for predecessor less than pivot then forces equality. Applying the helper proof to the interpreted program gives a strictly smaller remaining window, with its new predecessor strictly below every remaining value. Establishing the incoming bound on each path through `pdqsortOrdered` remains open.
+
+## Ordinary partition
+
+The [contract](../internal/contracts/partition-ordered.lean) allows every pivot inside a valid nonempty window of representable length. The [proof](../examples/slices/Partition.proof) returns a position `mid` in that window, a Boolean and the entire output. The original pivot is at `mid`. Values in `[lo,mid)` are strictly smaller and those in `[mid+1,hi)` are greater or equal. The result preserves length, multiplicities and both exterior regions.
+
+The [SSA loader](../internal/core/phased_loops.go) follows four headers in dominance order. The first two are sequential, each with one cursor phi. The initial right cursor must come from a common value available before the left scan. An interior swap starts the nested pair. Two Boolean slots select the scan direction and whether the first pass is still active. Both passes share the same two signed cursors, memory slot and decreasing measure used by the equal-pivot proof. This covers a specific control-flow shape. Extra live values and incompatible incoming cursors are rejected.
+
+The [Ready predicate](../internal/contracts/Ordinary.lean) describes the window after swapping the pivot to `lo`. Among the remaining positions, no value greater than or equal to the pivot may precede a smaller value. The proof shows that `alreadyPartitioned` is true exactly when Ready holds. In that case the final swap of `mid` and `lo` on this intermediate slice gives the exact result. An interior swap witnesses a violation of Ready on the first pass.
+
+The [caller theorem](../research/m4/OrdinaryCaller.lean) uses permutation and exact exterior equality to cancel the prefix and suffix. It derives the returned index from the number of original window elements strictly below the pivot. Both child windows shrink. The left child inherits the parent's predecessor bound, vacuous at index zero, and the right child gets the pivot as its lower bound. These are facts immediately after partitioning. The proof does not yet track the effects of intervening calls in `pdqsortOrdered`.
+
+[Native differential tests](../internal/core/partition_test.go) compare all three outputs on 1,929 small window and pivot combinations plus six selected examples, including repeated swaps. The six examples also run in Lean on both target widths. Changing the executable flag alone breaks agreement. [Changing the early Go return to false](../cmd/vergo/partition_test.go) preserves translation agreement, but Lean refutes the contract on a singleton.
 
 ## Sorting dependencies
 
@@ -96,10 +111,10 @@ Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`
 | pdqsortOrdered → insertionSortOrdered | Helper proved. Bind the result at the short-range exit of pdqsortOrdered. |
 | pdqsortOrdered → heapSortOrdered → siftDownOrdered | Heap invariant and child arithmetic |
 | pdqsortOrdered → partitionEqualOrdered | Helper proved. Establish the predecessor bound at the call. |
-| pdqsortOrdered → partitionOrdered | Pivot placement, progress and alreadyPartitioned flag |
+| pdqsortOrdered → partitionOrdered | Helper proved. Apply the two child bounds across recursive calls. |
 | pdqsortOrdered → choosePivotOrdered → medianAdjacentOrdered, medianOrdered, order2Ordered | Local pointer to the swap counter and ordering hints |
 | pdqsortOrdered → breakPatternsOrdered | xorshift.Next, nextPowerOfTwo and safe index reduction |
-| pdqsortOrdered → partialInsertionSortOrdered | A predecessor bound inherited from partitioning |
+| pdqsortOrdered → partialInsertionSortOrdered | Establish the predecessor bound and [model writes even on false](../research/m4/README.md#next-control-flow-experiment). |
 
 The [frame probe](../research/m4/frame_probe.py) uses a temporary Go overlay to expose two private helpers without editing the toolchain. For a window [1, 51) starting with 2, 3, 1 and then 4 through 50, the ordinary insertion helper preserves a preceding 9. The partial helper shifts left while its cursor is at least 1. It moves the 1 into index 0, producing a prefix of 1, 9, 2, 3. Replacing the preceding 9 with 0 preserves that exterior element.
 

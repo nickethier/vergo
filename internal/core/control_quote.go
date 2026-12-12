@@ -257,6 +257,11 @@ func (v *view) quoteFinish() string {
 	if v.encoding == stepResult {
 		return "| other => .inr other"
 	}
+	if len(v.p.Results) > 2 {
+		fields := numbered("field", len(v.p.Results))
+		return fmt.Sprintf("| .done %s => .inr (some (%s))\n  | _ => .inr none",
+			strings.Join(fields, " "), strings.Join(fields, ", "))
+	}
 	if len(v.p.Results) == 2 {
 		return "| .done r found => .inr (some (r, found))\n  | _ => .inr none"
 	}

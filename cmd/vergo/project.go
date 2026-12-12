@@ -35,15 +35,7 @@ func project(bits int, model, contract, proof, helperNS, helperContract, helperP
 	}
 	ms = append(ms, check.Module{Name: "Target", Source: target})
 	header, body := splitImports(contract)
-	for line := range strings.SplitSeq(header, "\n") {
-		name, ok := strings.CutPrefix(strings.TrimSpace(line), "import ")
-		if !ok {
-			continue
-		}
-		if src, found := contracts.Support(name); found {
-			ms = append(ms, check.Module{Name: name, Source: src})
-		}
-	}
+	ms = appendSupportModules(ms, header)
 	contract = header + inNamespace("Contract", body)
 	if helperNS != "" {
 		if proof != "" && helperProof == "" {
@@ -73,6 +65,29 @@ func project(bits int, model, contract, proof, helperNS, helperContract, helperP
 	}
 	ms = append(ms, check.Module{Name: "Proof", Source: src}, auditModule(helperNS, true))
 	return ms, nil
+}
+
+// Emit imported support modules before their dependents for standalone export.
+func appendSupportModules(ms []check.Module, header string) []check.Module {
+	seen := make(map[string]bool)
+	var visit func(string)
+	visit = func(imports string) {
+		for line := range strings.SplitSeq(imports, "\n") {
+			fields := strings.Fields(line)
+			if len(fields) != 2 || fields[0] != "import" || seen[fields[1]] {
+				continue
+			}
+			name := fields[1]
+			seen[name] = true
+			if src, found := contracts.Support(name); found {
+				deps, _ := splitImports(src)
+				visit(deps)
+				ms = append(ms, check.Module{Name: name, Source: src})
+			}
+		}
+	}
+	visit(header)
+	return ms
 }
 
 func inNamespace(ns, body string) string {

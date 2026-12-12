@@ -66,36 +66,45 @@ func (l *lowering) findNestedLoops(outer, inner *ssa.BasicBlock) error {
 	if inner.Dominates(outer) {
 		outer, inner = inner, outer
 	}
+	loops, err := l.nestedPair(outer, inner)
+	if err != nil {
+		return err
+	}
+	l.header = outer
+	l.nested = &loops
+	l.p.Slots = []string{"bool", "int", "int", "[]uint64"}
+	return nil
+}
+
+func (l *lowering) nestedPair(outer, inner *ssa.BasicBlock) (nestedLoops, error) {
+	var loops nestedLoops
 	if !outer.Dominates(inner) {
-		return l.fail(inner.Instrs[0], "writable loops must be nested")
+		return loops, l.fail(inner.Instrs[0], "writable loops must be nested")
 	}
 	outerLoop, outerBlocks, err := l.naturalLoop(outer, 2)
 	if err != nil {
-		return err
+		return loops, err
 	}
 	innerLoop, innerBlocks, err := l.naturalLoop(inner, 1)
 	if err != nil {
-		return err
+		return loops, err
 	}
 	for b := range innerBlocks {
 		if b == outer || !outerBlocks[b] {
-			return l.fail(inner.Instrs[0], "writable loops must be nested")
+			return loops, l.fail(inner.Instrs[0], "writable loops must be nested")
 		}
 	}
 	for _, pred := range inner.Preds {
 		if !outerBlocks[pred] {
-			return l.fail(inner.Instrs[0], "inner predecessor must be inside outer loop")
+			return loops, l.fail(inner.Instrs[0], "inner predecessor must be inside outer loop")
 		}
 	}
 	if len(outerLoop.phis) == 2 {
 		if err := l.orderOuterCursors(outerLoop, inner); err != nil {
-			return err
+			return loops, err
 		}
 	}
-	l.header = outer
-	l.nested = &nestedLoops{outer: outerLoop, inner: innerLoop}
-	l.p.Slots = []string{"bool", "int", "int", "[]uint64"}
-	return nil
+	return nestedLoops{outer: outerLoop, inner: innerLoop}, nil
 }
 
 func (l *lowering) orderOuterCursors(outer nestedLoop, inner *ssa.BasicBlock) error {

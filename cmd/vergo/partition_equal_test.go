@@ -14,19 +14,25 @@ import (
 )
 
 const partitionEqualProof = "../../examples/slices/PartitionEqual.proof"
-const partitionEqualHelperProof = "../../examples/ordered/Less.proof"
+const partitionHelperProof = "../../examples/ordered/Less.proof"
 
 func partitionEqualArgs(pkg, fn string) []string {
 	return []string{"-profile", "mutable", "-spec", "partition-equal", "-pkg", pkg, "-func", fn}
 }
 
 func TestMutablePartitionEqualCLI(t *testing.T) {
+	testMutablePartitionCLI(t, "partition-equal", "partitionEqualOrdered", partitionEqualProof,
+		[]string{"int", "[]uint64"})
+}
+
+func testMutablePartitionCLI(t *testing.T, kind, function, proof string, results []string, support ...string) {
+	t.Helper()
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
 	t.Setenv("GOOS", "linux")
-	args := partitionEqualArgs("slices", "partitionEqualOrdered")
-	checkArgs := append(slices.Clone(args), "-proof", partitionEqualProof)
+	args := []string{"-profile", "mutable", "-spec", kind, "-pkg", "slices", "-func", function}
+	checkArgs := append(slices.Clone(args), "-proof", proof)
 	var buf bytes.Buffer
 	if err := run(append([]string{"check"}, checkArgs...), &buf); err == nil ||
 		!strings.Contains(err.Error(), "supply -helper-proof") {
@@ -42,7 +48,7 @@ func TestMutablePartitionEqualCLI(t *testing.T) {
 			mutableJSON(t, "extract", args, &program)
 			if !program.Writable || program.Bits != target.bits ||
 				!slices.Equal(program.Inputs, []string{"[]uint64", "int", "int", "int"}) ||
-				!slices.Equal(program.Results, []string{"int", "[]uint64"}) ||
+				!slices.Equal(program.Results, results) ||
 				len(program.Callees) != 1 || program.Callees[0].Package != "cmp" ||
 				program.Callees[0].Function != "Less" || program.Callees[0].Bits != target.bits {
 				t.Fatalf("unexpected partition program: %+v", program)
@@ -58,7 +64,7 @@ func TestMutablePartitionEqualCLI(t *testing.T) {
 				!strings.Contains(packet.Modules["Audit"], "Callee0.Proof.proved") {
 				t.Fatalf("incomplete partition obligations: status=%s helper=%s", packet.Status, packet.Helper)
 			}
-			for _, name := range []string{"Model", "Target", "Partition", "Contract", "Audit"} {
+			for _, name := range append([]string{"Model", "Target", "Partition", "Contract", "Audit"}, support...) {
 				if packet.Modules[name] == "" {
 					t.Fatalf("missing obligations module %s", name)
 				}
@@ -89,7 +95,7 @@ func TestMutablePartitionEqualCLI(t *testing.T) {
 			if validated.Status != "translation_validated" || len(validated.Certificate) != 64 || validated.Helper != "cmp.Less" {
 				t.Fatalf("missing partition agreement: %+v", validated)
 			}
-			got := replayCheck(t, "model_proved", append(slices.Clone(checkArgs), "-helper-proof", partitionEqualHelperProof)...)
+			got := replayCheck(t, "model_proved", append(slices.Clone(checkArgs), "-helper-proof", partitionHelperProof)...)
 			if got.Certificate != validated.Certificate || len(got.HelperProof) != 64 || got.Helper != "cmp.Less" ||
 				got.Translation != "mutable_ir_model_agreement" {
 				t.Fatalf("missing partition certificate: %+v", got)
@@ -106,7 +112,7 @@ func TestMutablePartitionEqualReturnMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	helper, err := filepath.Abs(partitionEqualHelperProof)
+	helper, err := filepath.Abs(partitionHelperProof)
 	if err != nil {
 		t.Fatal(err)
 	}

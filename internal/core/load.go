@@ -68,6 +68,7 @@ type lowering struct {
 	header  *ssa.BasicBlock
 	phis    []*ssa.Phi
 	nested  *nestedLoops
+	phased  *phasedLoops
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -173,7 +174,7 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		}
 		p.Results = append(p.Results, t)
 	}
-	if len(p.Results) == 0 || slices.Equal(p.Results, []string{"int"}) && l.storesToSlice() {
+	if len(p.Results) == 0 || (slices.Equal(p.Results, []string{"int"}) || slices.Equal(p.Results, []string{"int", "bool"})) && l.storesToSlice() {
 		if !writableInputs(p.Inputs) {
 			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by int arguments", f)
 		}
@@ -188,13 +189,13 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		if l.header == nil {
 			return nil, fmt.Errorf("%s: writable function requires a loop", f)
 		}
-		if l.nested == nil {
+		if l.nested == nil && l.phased == nil {
 			p.Slots = append(p.Slots, "[]uint64")
 		}
 	}
 	l.initLocations()
 	var args bindings
-	if l.nested != nil {
+	if l.nested != nil || l.phased != nil {
 		args = maps.Clone(env)
 	}
 	var err error
@@ -202,7 +203,12 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	if l.nested != nil {
+	if l.phased != nil {
+		p.Step, err = l.phasedStep(args)
+		if err != nil {
+			return nil, err
+		}
+	} else if l.nested != nil {
 		p.Step, err = l.nestedStep(args)
 		if err != nil {
 			return nil, err
@@ -251,7 +257,7 @@ func (l *lowering) findLoop() error {
 		for _, s := range b.Succs {
 			if s.Dominates(b) && !slices.Contains(headers, s) {
 				headers = append(headers, s)
-				if len(headers) > 2 || len(headers) == 2 && !l.p.Writable {
+				if len(headers) > 4 || len(headers) == 2 && !l.p.Writable {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
 				}
 			}
@@ -259,6 +265,12 @@ func (l *lowering) findLoop() error {
 	}
 	if len(headers) == 0 {
 		return nil
+	}
+	if len(headers) == 4 {
+		return l.findPhasedLoops(headers)
+	}
+	if len(headers) == 3 {
+		return l.fail(headers[2].Instrs[0], "multiple loop headers")
 	}
 	if len(headers) == 2 {
 		return l.findNestedLoops(headers[0], headers[1])
@@ -436,6 +448,13 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 }
 
 func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
+	var phase *nestedLoop
+	if l.phased != nil {
+		phase = l.phased.at(b)
+		if phase != nil && from != nil {
+			return l.phasedNext(from, phase, env, checks)
+		}
+	}
 	nestedHeader := l.nested != nil && (b == l.header || b == l.nested.inner.header)
 	if nestedHeader && from != nil {
 		return l.nestedNext(from, b, env, checks)
@@ -450,7 +469,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	l.active[b], l.seen[b] = true, true
 	defer delete(l.active, b)
 	start := 0
-	if nestedHeader {
+	if phase != nil {
+		start = len(phase.phis)
+	} else if nestedHeader {
 		loop := &l.nested.outer
 		if b == l.nested.inner.header {
 			loop = &l.nested.inner

@@ -50,10 +50,11 @@ func writableInputs(inputs []string) bool {
 	return true
 }
 
-// Two nested headers share one transition function. The leading Bool
-// chooses the header and both cursors are live at the inner header.
+// The leading Bool selects a nested header. A second Bool, when
+// present, selects a preliminary pair of scans using the same cursors.
 func nestedHeaders(p *Program) bool {
-	return p.Writable && slices.Equal(p.Slots, []string{"bool", "int", "int", "[]uint64"})
+	return p.Writable && (slices.Equal(p.Slots, []string{"bool", "int", "int", "[]uint64"}) ||
+		slices.Equal(p.Slots, []string{"bool", "bool", "int", "int", "[]uint64"}))
 }
 
 // Call only on an acyclic graph already checked by the validator or loader.
@@ -110,13 +111,15 @@ func (v *validation) program(p *Program) error {
 	if p.Writable {
 		// A writable function returns its Go result (if any), then the
 		// final contents of the single borrowed slice.
-		stateResult := slices.Equal(p.Results, []string{"[]uint64"}) || slices.Equal(p.Results, []string{"int", "[]uint64"})
+		stateResult := slices.Equal(p.Results, []string{"[]uint64"}) ||
+			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
+			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
 		if len(v.stack) != 1 || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
 		indices := p.Slots[:len(p.Slots)-1]
 		if nestedHeaders(p) {
-			indices = indices[1:]
+			indices = indices[len(indices)-2:]
 		}
 		for _, s := range indices {
 			if s != "int" {
