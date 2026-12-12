@@ -1,6 +1,6 @@
 # Consolidation checkpoint
 
-The standard-library proofs use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
+All 38 selected standard-library entry points use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). Nineteen are slice and arithmetic functions. Nineteen more are entry points in `net/netip` and `image`, covered by nine proofs. The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
 
 ## What the compiler shares
 
@@ -27,7 +27,7 @@ Both paths still use the same normalized IR, type layout, callee numbering, wrap
 - Total computations return values or products. Index helpers, byte loops and search use `Option`. Scan results distinguish panic, invalid execution and exhaustion. A proof of agreement alone allows unsuccessful outcomes.
 - Direct callees use local IR indices. For example, `Callee0.Callee1` denotes the second callee of the first callee. Renaming a Go helper preserves this path when graph order stays fixed. Reordering calls can change the path.
 
-Use `-profile auto` with a custom Lean contract to try a supported combination. Inspect `emit` for the exact signature. Auto checks the top-level contract and model agreement. It does not require a separately supplied contract proof for each helper. An interface can reject a valid core program. Acyclic code and single natural loops support selected direct nonrecursive calls. [Writable loops](mutation.md) accept one slice, optional signed int parameters and pure scalar comparators. The [shared loop planner](../internal/core/loop_plan.go) handles a nested pair, two sequential scans followed by a nested pair, or four headers enclosed by one outer loop. It computes which SSA values must survive each header, including phi operands on incoming edges. It allocates up to two signed integer slots for the first two layouts and three for the last. General control flow, arbitrary generics and floating-point semantics remain open.
+Use `-profile auto` with a custom Lean contract to try a supported combination. Inspect `emit` for the exact signature. Auto checks the top-level contract and model agreement. It does not require a separately supplied contract proof for each helper. An interface can reject a valid core program. Acyclic code and single natural loops support selected direct nonrecursive calls. [Writable loops](mutation.md) accept one slice, optional signed int parameters and acyclic scalar callees. Comparators, `bits.Len` and a non-escaping `*uint64` method are in that set. Pattern breaking also carries scalar locals across its header. The [shared loop planner](../internal/core/loop_plan.go) handles a nested pair, two sequential scans followed by a nested pair, or four headers enclosed by one outer loop. It computes which SSA values must survive each header, including phi operands on incoming edges. It allocates up to two signed integer slots for the first two layouts and three for the last. General control flow, arbitrary generics and floating-point semantics remain open.
 
 ## Module boundaries
 
@@ -56,7 +56,7 @@ The proof file hash covers the original bytes. The Proof module hash includes ge
 
 ## Regression gate
 
-Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix comprises 34 checks.
+Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix comprises 56 checks. Each architecture runs 19 slice and arithmetic proofs and 9 record proofs. The record proofs cover 19 entry points, so the suite is 38 entry points and 28 proofs on each of the two architectures.
 
 | Proof group | linux/amd64 | linux/386 |
 |---|---:|---:|
@@ -64,9 +64,12 @@ Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.2
 | [partitionOrdered](../cmd/vergo/partition_test.go) | 1 | 1 |
 | [partitionEqualOrdered](../cmd/vergo/partition_equal_test.go) | 1 | 1 |
 | [insertionSortOrdered](../cmd/vergo/insertion_test.go) | 1 | 1 |
+| [siftDownOrdered](../cmd/vergo/sift_down_test.go) | 1 | 1 |
+| [breakPatternsOrdered](../cmd/vergo/break_patterns_test.go) | 1 | 1 |
 | [Reverse and reverseRangeOrdered](../cmd/vergo/mutable_test.go) | 2 | 2 |
 | [Equal, Index, Contains, Min, Max](../cmd/vergo/slice_test.go) | 5 | 5 |
 | [Less, Compare, IsSorted, slices.Compare, Add64, BinarySearch](../cmd/vergo/ordered_test.go) | 6 | 6 |
+| [netip and image records](stdlib-records.md) (nine proofs, nineteen entry points) | 9 | 9 |
 
 The 386 checks select 32-bit Go sources and type sizes on the host. The [Go differential tests](../internal/core/eval_test.go) use host-native oracles on width-independent observations. Separate [Lean examples](../internal/core/lean_test.go) check concrete outputs against Go. [Mutation tests](../internal/core/agreement_test.go) change a well-typed model while holding its quotation fixed. Caller tests also edit source and helper bodies while holding algorithm proofs fixed.
 

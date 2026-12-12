@@ -24,6 +24,11 @@ for arch in 386 amd64; do
   GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec partition \
     -pkg slices -func partitionOrdered -helper-proof examples/ordered/Less.proof \
     -proof examples/slices/Partition.proof
+  GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec sift-down \
+    -pkg slices -func siftDownOrdered -helper-proof examples/ordered/Less.proof \
+    -proof examples/slices/SiftDown.proof
+  GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec break-patterns \
+    -pkg slices -func breakPatternsOrdered -proof examples/slices/BreakPatterns.proof
 done
 python3 research/m4/frame_probe.py
 ```
@@ -113,6 +118,16 @@ The [caller theorem](../research/m4/OrdinaryCaller.lean) uses permutation and ex
 
 [Native differential tests](../internal/core/partition_test.go) compare all three outputs on 1,929 small window and pivot combinations plus six selected examples, including repeated swaps. The six examples also run in Lean on both target widths. Changing the executable flag alone breaks agreement. [Changing the early Go return to false](../cmd/vergo/partition_test.go) preserves translation agreement, but Lean refutes the contract on a singleton.
 
+## Sift-down
+
+The [contract](../internal/contracts/sift-down.lean) takes a representable slice and a window `[lo, hi)` whose elements live at `first + k`. It assumes `lo ≤ hi`, `first + hi` inside the slice and `2 * hi` representable. `Below` says that every parent in `(lo, hi)` is already at most its in-range children. The [proof](../examples/slices/SiftDown.proof) uses the installed `cmp.Less` and shows successful return, a permutation, the same prefix before `first + lo`, the same suffix from `first + hi`, and `HeapAt` on the whole window. Child heaps are an assumption, not a consequence of an earlier call. `heapSortOrdered` still has to establish them.
+
+[Native replay](../internal/core/sift_down_test.go) compares the helper with Go on an empty window, a singleton, equal children, a nonzero offset and a longer descent, on both target widths. Changing the executable child doubling from `2 *` to `3 *` still has a concrete result and breaks agreement with the unchanged quotation. [Reversing the sibling comparison in Go](../cmd/vergo/sift_down_test.go) preserves translation and fails the contract on `[1, 2, 3]`.
+
+## Pattern breaking
+
+The [contract](../internal/contracts/break-patterns.lean) requires a representable length and `lo ≤ hi ≤ length`. The [proof](../examples/slices/BreakPatterns.proof) returns successfully with the same length, a permutation and an unchanged exterior. The xorshift state is a non-escaping `*uint64` receiver. `bits.Len` is the real standard-library function, checked through the [length lemmas](../internal/contracts/BitsLen.lean) and the byte table in the installed source. The proof does not constrain which indices are swapped beyond the frame and the permutation. `pdqsortOrdered` still has to apply that result.
+
 ## Sorting dependencies
 
 Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`. The remaining work includes proving each helper and checking its use by callers.
@@ -122,11 +137,11 @@ Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`
 | Sort → pdqsortOrdered | `bits.Len`, shrinking partition ranges, recursive and iterative paths, fallback budget |
 | pdqsortOrdered → reverseRangeOrdered | Helper proved. The caller still needs to discharge its bounds and apply the frame. |
 | pdqsortOrdered → insertionSortOrdered | Helper proved. Bind the result at the short-range exit of pdqsortOrdered. |
-| pdqsortOrdered → heapSortOrdered → siftDownOrdered | Heap invariant and child arithmetic |
+| pdqsortOrdered → heapSortOrdered → siftDownOrdered | Helper proved. Establish the child-heap assumption and apply the returned frame in heap sort. |
 | pdqsortOrdered → partitionEqualOrdered | Helper proved. Establish the predecessor bound at the call. |
 | pdqsortOrdered → partitionOrdered | Helper proved. Apply the two child bounds across recursive calls. |
 | pdqsortOrdered → choosePivotOrdered → medianAdjacentOrdered, medianOrdered, order2Ordered | Local pointer to the swap counter and ordering hints |
-| pdqsortOrdered → breakPatternsOrdered | xorshift.Next, nextPowerOfTwo and safe index reduction |
+| pdqsortOrdered → breakPatternsOrdered | Helper proved. Apply the permutation and frame at the call. |
 | pdqsortOrdered → partialInsertionSortOrdered | Helper proved. Establish the bound at the call and [retain writes on false](../research/m4/README.md#partial-insertion-sort). |
 
 The [frame probe](../research/m4/frame_probe.py) uses a temporary Go overlay to expose two private helpers without editing the toolchain. For a window [1, 51) starting with 2, 3, 1 and then 4 through 50, the ordinary insertion helper preserves a preceding 9. The partial helper shifts left while its cursor is at least 1. It moves the 1 into index 0, producing a prefix of 1, 9, 2, 3. Replacing the preceding 9 with 0 preserves that exterior element.

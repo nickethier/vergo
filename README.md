@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite covers 36 selected standard-library entry points on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite covers 38 selected standard-library entry points on linux/amd64 and linux/386: nineteen slice and arithmetic functions, including `siftDownOrdered` and `breakPatternsOrdered`, and nineteen entry points in `net/netip` and `image`. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -142,6 +142,26 @@ For a valid nonempty window with a minimum pivot, the [proof](examples/slices/Pa
 
 Choose any pivot inside a valid nonempty window. The [proof](examples/slices/Partition.proof) places the pivot between strictly smaller values on the left and greater-or-equal values on the right, preserving multiplicities and the exterior. It also characterizes `alreadyPartitioned`. For example, on `[1,0]` with pivot index 0, the flag is true and the output is `[0,1]`. The initial scans crossed without an interior swap, but final pivot placement still changed the slice.
 
+## Verify sift-down
+
+```sh
+./vergo validate -profile mutable -spec sift-down -pkg slices -func siftDownOrdered
+./vergo check -profile mutable -spec sift-down -pkg slices -func siftDownOrdered \
+  -helper-proof examples/ordered/Less.proof -proof examples/slices/SiftDown.proof
+```
+
+The [contract](internal/contracts/sift-down.lean) requires a representable length, `lo ≤ hi`, `first + hi` inside the slice and `2 * hi` representable. Given valid child heaps on `(lo, hi)`, the [proof](examples/slices/SiftDown.proof) restores the heap on `[lo, hi)`, keeps a permutation, and leaves the exterior unchanged. `heapSortOrdered` and public `slices.Sort` remain open.
+
+## Verify pattern breaking
+
+```sh
+./vergo validate -profile mutable -spec break-patterns -pkg slices -func breakPatternsOrdered
+./vergo check -profile mutable -spec break-patterns -pkg slices -func breakPatternsOrdered \
+  -proof examples/slices/BreakPatterns.proof
+```
+
+The [proof](examples/slices/BreakPatterns.proof) checks the installed helper, including its xorshift step and `bits.Len` calls. For a valid window it returns successfully, preserves multiplicities and leaves both sides of the window unchanged. It does not claim a particular index distribution. The caller in `pdqsortOrdered` still has to apply this frame.
+
 ## Verify standard-library binary search
 
 The `ordered` profile loads the installed `slices.BinarySearch` and its actual `cmp.Less` dependency. The first command checks translation. The second also proves the midpoint identity, the earliest insertion position and the membership flag on sorted uint64 input.
@@ -199,7 +219,7 @@ Review the generated types and [domain restrictions](docs/consolidation.md#selec
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](examples/sum) over a successful return | `validate` checks translation alone |
-| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range`, `insertion`, `partial-insertion`, `partition-equal` or `partition` | Insertion and partition require the comparator proof |
+| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range`, `break-patterns`, `insertion`, `partial-insertion`, `partition-equal`, `partition` or `sift-down` | Insertion, partition and sift-down require the comparator proof |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
 | `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |
