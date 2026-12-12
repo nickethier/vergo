@@ -100,6 +100,9 @@ func (l *lowering) resolve(t types.Type) types.Type {
 
 func (l *lowering) typ(t types.Type) string {
 	actual := l.resolve(t)
+	if isPool(actual) {
+		return PoolType
+	}
 	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
 		return "[]uint64"
 	}
@@ -175,6 +178,7 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 	if err := l.findLoop(); err != nil {
 		return nil, err
 	}
+	l.initLocations()
 	var err error
 	p.Entry, err = l.walk(nil, f.Blocks[0], env, nil)
 	if err != nil {
@@ -297,6 +301,7 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 		l.headerEnv = maps.Clone(env)
 	}
 	n := &Node{Kind: "next", Checks: checks}
+	l.p.locations.exits[n] = l.p.locations.loop
 	for i, phi := range l.phis {
 		e := l.value(env, phi.Edges[j])
 		var key ssa.Value = phi
@@ -306,6 +311,7 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 				e = &Expr{Op: "const", Type: "int", Value: "0"}
 			} else {
 				e = &Expr{Op: "+", Type: "int", Args: []*Expr{e, {Op: "const", Type: "int", Value: "1"}}}
+				l.p.locations.checks[e] = l.site(inc)
 				n.Checks = append(n.Checks, e)
 			}
 		}
@@ -353,8 +359,8 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 		f = orig
 	}
-	if f.Signature.Results().Len() != 1 {
-		return nil, l.fail(c, "expected a single-result direct call")
+	if f.Signature.Results().Len() > 1 {
+		e.Type = "tuple"
 	}
 	id, ok := l.callees[f]
 	if !ok {
@@ -405,6 +411,18 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
 		switch v := inst.(type) {
+		case *ssa.Extract:
+			tuple := env[v.Tuple]
+			if tuple == nil || tuple.Op != "call" || tuple.Type != "tuple" {
+				break
+			}
+			env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
+			continue
+		case *ssa.Alloc, *ssa.FieldAddr, *ssa.Field, *ssa.Store:
+			if l.localRecord(env, inst) {
+				continue
+			}
+			return nil, l.fail(inst, "unsupported local storage or address use")
 		case *ssa.IndexAddr:
 			addr := l.value(env, v.X)
 			index := l.value(env, v.Index)
@@ -414,6 +432,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			e := &Expr{Op: "read", Type: l.typ(load.Type()), Args: []*Expr{addr, index}}
 			env[load] = e
+			l.p.locations.checks[e] = l.site(v)
 			checks = append(checks, e)
 			j++
 			continue
@@ -440,10 +459,14 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if v.Op == token.QUO || v.Op == token.REM ||
 				y.Type == "int" && (v.Op == token.SHL || v.Op == token.SHR) ||
 				e.Type == "int" && (v.Op == token.ADD || v.Op == token.SUB) {
+				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
 			}
 			continue
 		case *ssa.UnOp:
+			if v.Op == token.MUL && l.localRecord(env, v) {
+				continue
+			}
 			if v.Op != token.NOT || l.value(env, v.X) == nil {
 				break
 			}
@@ -463,6 +486,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			env[v] = e
 			if e.Op == "call" {
+				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
 			}
 			continue
@@ -470,7 +494,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			c, ok := v.X.(*ssa.Const)
 			p, isPanic := b.Instrs[j+1].(*ssa.Panic)
 			if ok && c.Value != nil && c.Value.Kind() == constant.String && isPanic && p.X == v {
-				return &Node{Kind: "panic", Checks: checks}, nil
+				n := &Node{Kind: "panic", Checks: checks}
+				l.p.locations.exits[n] = l.site(p)
+				return n, nil
 			}
 		case *ssa.If:
 			cond := l.value(env, v.Cond)
@@ -490,6 +516,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			return l.walk(b, b.Succs[0], env, checks)
 		case *ssa.Return:
 			n := &Node{Kind: "return", Checks: checks}
+			l.p.locations.exits[n] = l.site(v)
 			for _, r := range v.Results {
 				e := l.value(env, r)
 				if e == nil {

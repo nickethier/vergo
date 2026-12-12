@@ -1,8 +1,10 @@
 // Package core is Vergo's typed, structured SSA representation.
 package core
 
-// Types are bool, uint8, uint64, int, uint and []uint64.
+// Types are bool, uint8, uint64, int, uint, []uint64 and PoolType.
+// A multi-result call is a transient tuple consumed by extract.
 type Program struct {
+	locations              sourceMap // nonsemantic, excluded from serialized IR
 	Version                int
 	Package, Function      string
 	Bits                   int
@@ -19,7 +21,7 @@ type Node struct {
 }
 type Expr struct {
 	Op, Type string  // arg, slot, const, len, read, call, convert, min/max, !, or Go binary token
-	ID       int     `json:",omitempty"` // arg/slot/callee index
+	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index
 	Value    string  `json:",omitempty"` // decimal or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc
 }

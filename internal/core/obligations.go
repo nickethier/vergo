@@ -1,0 +1,126 @@
+package core
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Obligation describes a static proof site, not an elaborated Lean goal or
+// a claim that any particular tactic has discharged it. Hypotheses use
+// zero-based IR argument and slot names. Step paths assume the invariant
+// being established, not the conditions of an arbitrary entry path.
+type Obligation struct {
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	Package    string   `json:"package"`
+	Function   string   `json:"function"`
+	Location   Location `json:"location"`
+	Hypotheses []string `json:"hypotheses"`
+	Goal       string   `json:"goal"`
+}
+
+// Obligations returns deterministic, program-relative IDs. A path records
+// callee indices, entry or step, branch directions and local check index.
+// Whitespace, identifier spelling and physical positions are not part of
+// the ID. Evidence must still bind each inventory to the current IR digest.
+func Obligations(p *Program) []Obligation {
+	if Validate(p) != nil {
+		return nil
+	}
+	var out []Obligation
+	collectSites(p, "", &out)
+	return out
+}
+
+func collectSites(p *Program, prefix string, out *[]Obligation) {
+	var walk func(*Node, string, []string, bool)
+	walk = func(n *Node, path string, hypotheses []string, step bool) {
+		add := func(kind, suffix string, loc Location, goal string) {
+			*out = append(*out, Obligation{
+				ID: prefix + path + "." + kind + suffix, Kind: kind, Package: p.Package, Function: p.Function,
+				Location: loc, Hypotheses: slices.Clone(hypotheses), Goal: goal,
+			})
+		}
+		for i, e := range n.Checks {
+			loc := p.locations.checks[e]
+			idx := fmt.Sprintf(".%d", i)
+			switch e.Op {
+			case "read":
+				x, j := p.describe(e.Args[0]), p.describe(e.Args[1])
+				add("bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
+			case "call":
+				add("call_precondition", idx, loc, "Establish the callee preconditions for "+p.describe(e))
+			case "+", "-":
+				add("arithmetic", idx, loc, fmt.Sprintf("Justify %s at int%d width, accounting for any wraparound", p.describe(e), p.Bits))
+			case "/", "%":
+				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")
+			case "<<", ">>":
+				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" for the shift count")
+			}
+		}
+		loc := p.locations.exits[n]
+		switch n.Kind {
+		case "branch":
+			cond := p.describe(n.Cond)
+			walk(n.Yes, path+".yes", append(hypotheses, cond), step)
+			walk(n.No, path+".no", append(hypotheses, "!("+cond+")"), step)
+		case "next":
+			state := "(" + p.arguments(n.Values) + ")"
+			if step {
+				add("invariant", "", loc, "Preserve the invariant after simultaneous slot update to "+state)
+				add("progress", "", loc, "Show the remaining measure decreases for "+state+" and the next visit fits the fuel budget")
+			} else {
+				add("invariant", "", loc, "Establish the loop invariant at initial slots "+state)
+			}
+		case "return":
+			add("postcondition", "", loc, "Establish the contract for return ("+p.arguments(n.Values)+")")
+		case "panic":
+			add("postcondition", "", loc, "Show this panic satisfies the contract or the path is unreachable")
+		}
+	}
+	var inputs []string
+	for i, t := range p.Inputs {
+		inputs = append(inputs, fmt.Sprintf("arg%d : %s", i, t))
+	}
+	walk(p.Entry, "entry", inputs, false)
+	if p.Step != nil {
+		for i, t := range p.Slots {
+			inputs = append(inputs, fmt.Sprintf("slot%d : %s", i, t))
+		}
+		walk(p.Step, "step", append(inputs, "loop invariant holds at current slots"), true)
+	}
+	for i, q := range p.Callees {
+		collectSites(q, fmt.Sprintf("%scallee.%d.", prefix, i), out)
+	}
+}
+
+func (p *Program) arguments(es []*Expr) string {
+	args := make([]string, len(es))
+	for i, e := range es {
+		args[i] = p.describe(e)
+	}
+	return strings.Join(args, ", ")
+}
+
+func (p *Program) describe(e *Expr) string {
+	switch e.Op {
+	case "arg", "slot":
+		return fmt.Sprintf("%s%d", e.Op, e.ID)
+	case "const":
+		return e.Value
+	case "call":
+		q := p.Callees[e.ID]
+		return q.Package + "." + q.Function + "(" + p.arguments(e.Args) + ")"
+	case "convert", "struct":
+		return e.Type + "(" + p.arguments(e.Args) + ")"
+	case "field", "extract":
+		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
+	case "read":
+		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
+	case "len", "min", "max", "!":
+		return e.Op + "(" + p.arguments(e.Args) + ")"
+	default:
+		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"
+	}
+}

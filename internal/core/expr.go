@@ -33,6 +33,12 @@ func (v *view) term(e *Expr) string {
 			return "(decide (" + v.names[e.ID] + " = 1))"
 		}
 		return v.names[e.ID]
+	case "struct":
+		return par("Pool.mk " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
+	case "field":
+		return v.term(e.Args[0]) + []string{".a", ".b"}[e.ID]
+	case "extract":
+		return v.term(e.Args[0]) + []string{".1", ".2"}[e.ID]
 	case "call":
 		ns := v.callee[e.ID]
 		if ns == "Mid" || ns == "Child" {
@@ -40,8 +46,8 @@ func (v *view) term(e *Expr) string {
 		}
 		var f string
 		switch ns {
-		case "Cmp":
-			f = "Cmp.implementation"
+		case "Cmp", "Transfer":
+			f = ns + ".implementation"
 		case "Predicate":
 			f = "unary"
 			if v.mode == "binary" {
@@ -107,7 +113,7 @@ func (v *view) term(e *Expr) string {
 		}
 		return par(x + " " + e.Op + " " + y)
 	}
-	if v.mode != "scalar" && v.mode != "byte-loop" {
+	if v.mode != "scalar" && v.mode != "byte-loop" && v.mode != "values" {
 		v.reject("unsupported element arithmetic")
 	}
 	if e.Op == "/" || e.Op == "%" {

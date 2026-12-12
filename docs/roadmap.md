@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 and 2 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. Milestone 3 will test how well agents can write and repair proofs with frozen contracts. Milestones 3 and 4 remain proposed.
+**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 remains proposed.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -46,9 +46,11 @@ The [shared compiler and module checker](consolidation.md) replace the eight fro
 
 The [module checker](consolidation.md#module-boundaries) isolates contract and proof names and supplies target bounds independently of the model. Freeze the contract source, target module and selected architecture for each trial. Compare source hashes separately from the generated wrappers.
 
-## 3. Make proofs maintainable by agents
+## 3. Make proofs maintainable by agents (complete)
 
-Start collecting baseline measurements with Equal. Run the controlled experiment when the read-only corpus and contracts are frozen.
+The [Equal packet](obligations.md) exposes source-linked proof sites and structured Lean errors. Both arms solved 12/12 original tasks and 12/12 edited tasks. Structured guidance took 47 checks overall and raw diagnostics took 46. Keep the guidance available and defer automatic coordination. The [transfer example](../examples/move/README.md) exercises both a value struct and a translated two-call Go driver.
+
+The original experiment goals were
 
 - Emit stable obligation IDs, Go source locations, local hypotheses and Lean diagnostics for bounds, invariants, progress, call preconditions and postconditions. Keep approved contracts and generated code outside the proof author's writable scope.
 - Run the [planned 24 independent trials](../research/findings.md) in fresh sessions with equal budgets. Compare raw diagnostics against named obligations plus a lemma library. Hide reference proofs. Measure checked completions, retries, elapsed time, cost and repairs after benign edits.

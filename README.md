@@ -6,6 +6,14 @@ All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
+## Inspect proof obligations
+
+```sh
+go run ./cmd/vergo obligations -pkg slices -func Equal -profile scan -spec equal > equal.json
+```
+
+The packet contains source locations, path conditions, stable site IDs and the generated Lean modules. The two reads in `slices.Equal` share an index. The loop guard bounds it against the first slice. Safety of the second read also needs the earlier length comparison. See [proof guidance](docs/obligations.md) and the [24-session Sol pilot](research/m3/README.md).
+
 ## Check a standalone Lean proof
 
 With Go 1.26.12 and Lean 4.22.0 on PATH, run
@@ -100,6 +108,8 @@ The second command returns `model_refuted`. The machine sum wraps to 89 and pass
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
 | `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |
 | `lower-bound` | Two indices over a read-only uint64 slice, optional midpoint helper | Built-in sorted partition and successful return | Use `-helper-proof` for a composed call |
+| `move` | Two-field uint64 value transfer | Exact decision, resulting pool and conservation | [Single-step example](examples/move) |
+| `sequence` | Two transfers with tuple results | Ending pool, both flags and conservation | Requires the transferred step's proof |
 
 All profiles support `extract` for JSON IR, `emit` for Lean source and `check` for checking proof modules or tactic fragments. Read both action and status in automation. A successfully verified counterexample exits zero. Unsupported inputs and unresolved checks exit nonzero.
 

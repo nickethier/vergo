@@ -39,8 +39,8 @@ func (v *view) result(n *Node) string {
 			return par(".flag " + x)
 		}
 		return par(".number " + x)
-	case "add64":
-		return par(strings.Join(values, ", "))
+	case "add64", "values":
+		return tuple(values)
 	case "scan", "signed":
 		if v.p.Results[0] == "bool" {
 			if n.Values[0].Op == "const" {
@@ -126,7 +126,9 @@ func (v *view) node(n *Node) string {
 				continue
 			}
 			y := v.term(e.Args[1])
-			if v.mode == "scalar" {
+			if v.mode == "values" {
+				v.reject("potential division by zero in a total value function")
+			} else if v.mode == "scalar" {
 				r = v.branch(y+" = 0", v.leaf(".divideByZero"), r)
 			} else {
 				guards = append(guards, y+" ≠ 0")

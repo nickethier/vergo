@@ -59,6 +59,12 @@ type dependency struct {
 func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool) (dependency, error) {
 	var d dependency
 	switch kind {
+	case "sequence":
+		if len(p.Callees) != 1 {
+			return d, errors.New("expected one transfer callee")
+		}
+		q := p.Callees[0]
+		return dependency{q, "Transfer", "move", q.Function}, nil
 	case "contains", "lower-bound":
 		if len(p.Callees) == 0 {
 			return d, nil
@@ -163,7 +169,7 @@ func (a request) bind(p *core.Program, model, kind string, d dependency, r map[s
 			proof = "decide"
 		}
 		spec, proof = jsonContract(c, kind, proof, witness)
-	case a.action != "validate" && (a.profile == "lower-bound" || a.spec != ""):
+	case a.action != "validate" && (a.profile == "lower-bound" || a.profile == "move" || a.profile == "sequence" || a.spec != ""):
 		spec, err = contracts.Source(kind)
 		if err != nil {
 			return nil, err

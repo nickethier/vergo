@@ -1,5 +1,7 @@
 # Vergo • Feasibility results and implementation plan
 
+> The [Milestone 3 follow-up](m3/README.md) ran the 24 proof sessions proposed here on extracted Go models.
+
 **Decision — build a narrow verifier around public Go SSA, typed source information and direct Lean execution rules.** The first useful product milestone is a repeatable check of a reviewed contract over a Go function after a code change. Keep the frontend replaceable. The experiments do not justify maintaining a Go compiler fork, generating a second functional model for every function, or building a distributed proof service yet.
 
 ## What actually worked

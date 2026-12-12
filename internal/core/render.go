@@ -58,6 +58,31 @@ func newView(p *Program, k string) (*view, error) {
 	v := &view{p: p, mode: k, slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: ".exhausted", out: "Step"}
 	ok := false
 	switch k {
+	case "move", "sequence":
+		// Both contracts use the same value representation. The signature
+		// constrains which claims the caller may attach to the emitted tuple.
+		inputs := []string{PoolType, "uint64"}
+		results := []string{PoolType, "bool"}
+		helpers := 0
+		if k == "sequence" {
+			inputs = append(inputs, "uint64")
+			results = append(results, "bool")
+			helpers = 1
+		}
+		ok = p.Step == nil && len(p.Callees) == helpers && slices.Equal(p.Inputs, inputs) && slices.Equal(p.Results, results)
+		if ok {
+			v.mode = "values"
+			v.names = []string{"p", "n", "m"}[:len(p.Inputs)]
+			types := map[string]string{PoolType: "Pool", "uint64": "Nat", "bool": "Bool"}
+			for i, t := range p.Inputs {
+				v.bind += binder(v.names[i:i+1], types[t])
+			}
+			out := make([]string, len(p.Results))
+			for i, t := range p.Results {
+				out[i] = types[t]
+			}
+			v.out = strings.Join(out, " × ")
+		}
 	case "scalar":
 		ok = p.Step == nil && len(p.Results) == 1 && len(p.Callees) == 0
 		for _, t := range append(slices.Clone(p.Inputs), p.Results...) {
@@ -162,6 +187,10 @@ func Render(p *Program, kind string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A caller and its callee must use the same structure declaration.
+	if slices.Contains(p.Inputs, PoolType) {
+		body = "structure Pool where\n  a : Nat\n  b : Nat\n  deriving DecidableEq, Repr\n\n" + body
+	}
 	return interpreter + "\n" + body, nil
 }
 func unit(p *Program, kind string) (string, error) {
@@ -174,6 +203,8 @@ func unit(p *Program, kind string) (string, error) {
 	for _, q := range p.Callees {
 		var ns, k string
 		switch {
+		case kind == "sequence":
+			ns, k = "Transfer", "move"
 		case kind == "contains":
 			ns, k = "Child", "index"
 		case kind == "lower-bound":

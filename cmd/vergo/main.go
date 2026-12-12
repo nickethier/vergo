@@ -17,13 +17,14 @@ import (
 	"github.com/nickethier/vergo/internal/evidence"
 )
 
-const usage = `vergo <extract|emit|validate|check|witness> -pkg . -func NAME
-  -profile scalar (default), byte-loop, scan, slice-index, lower-bound or ordered
+const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -func NAME
+  -profile scalar (default), byte-loop, scan, slice-index, lower-bound, ordered, move or sequence
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
-  -helper-proof FILE  prove a called comparator, index or midpoint function
+  -helper-proof FILE  prove a called comparator, index, midpoint or transfer function
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
+  obligations  export generated modules and source-linked proof guidance
   validate  prove model agreement with the quoted IR
   check     check a contract using -proof FILE with Lean
   witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
@@ -51,12 +52,12 @@ func (a *request) parse(args []string) error {
 	}
 	a.action = args[0]
 	switch a.action {
-	case "extract", "emit", "validate", "check", "witness":
+	case "extract", "emit", "obligations", "validate", "check", "witness":
 	default:
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
-	f.StringVar(&a.profile, "profile", "scalar", "scalar, byte-loop, scan, slice-index, lower-bound or ordered")
+	f.StringVar(&a.profile, "profile", "scalar", "scalar, byte-loop, scan, slice-index, lower-bound, ordered, move or sequence")
 	f.StringVar(&a.pkg, "pkg", ".", "one package")
 	f.StringVar(&a.fn, "func", "", "Go function")
 	f.StringVar(&a.contract, "contract", "", "Lean contract module (.lean) or legacy JSON")
@@ -75,6 +76,9 @@ func (a *request) parse(args []string) error {
 	}
 	if a.action == "witness" && (a.profile != "scalar" || a.proof != "") {
 		return errors.New("witness requires scalar and no proof")
+	}
+	if a.action == "obligations" && (a.proof != "" || a.helper != "") {
+		return errors.New("obligations requires no proof files")
 	}
 	if (a.action == "validate" || a.action == "extract") && (a.helper != "" || a.contract != "" || a.proof != "") {
 		return errors.New("validate and extract use no contract or proof files")
@@ -102,16 +106,16 @@ func (a *request) parse(args []string) error {
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {
-			return errors.New("scan -spec requires check or emit")
+			return errors.New("scan -spec requires check, emit or obligations")
 		}
 		if a.spec == "" && (a.proof != "" || a.helper != "") {
 			return errors.New("scan proof requires -spec")
 		}
 	case "slice-index":
-		if a.action == "check" || a.action == "emit" {
+		if a.action == "check" || a.action == "emit" || a.action == "obligations" {
 			a.spec = "index"
 		}
-	case "lower-bound":
+	case "lower-bound", "move", "sequence":
 	default:
 		return errors.New(usage)
 	}
@@ -137,7 +141,7 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
-	checking := a.action == "check" || a.action == "witness" || a.action == "validate"
+	checking := a.action == "obligations" || a.action == "check" || a.action == "witness" || a.action == "validate"
 	var manifest evidence.Manifest
 	if checking {
 		manifest, err = evidence.Collect(dir, a.pkg)
@@ -211,10 +215,28 @@ func run(args []string, w io.Writer) error {
 		hashes[m.Name] = digest([]byte(m.Source))
 	}
 	r["module_sha256"] = hashes
-	version, out, err := check.RunModules(ms)
-	r["lean"], r["diagnostics"] = version, out
-	if err != nil {
-		return fail(err)
+	if a.action == "check" || a.action == "obligations" {
+		r["obligations"] = core.Obligations(p)
+	}
+	if a.action == "obligations" {
+		if _, ok := hashes["Contract"]; !ok {
+			return fail(errors.New("obligations requires a contract or specification"))
+		}
+		modules := make(map[string]string)
+		for _, m := range ms {
+			modules[m.Name] = m.Source
+		}
+		audit := auditModule(child.ns, true)
+		modules[audit.Name] = audit.Source
+		hashes[audit.Name] = digest([]byte(audit.Source))
+		r["modules"] = modules
+	} else {
+		version, out, err := check.RunModules(ms)
+		r["lean"], r["diagnostics"] = version, out
+		if err != nil {
+			r["lean_diagnostics"] = check.Diagnostics(out)
+			return fail(err)
+		}
 	}
 	after, err := evidence.Collect(dir, a.pkg)
 	if err != nil {
@@ -233,12 +255,18 @@ func run(args []string, w io.Writer) error {
 			return fail(errors.New("contract or proof changed during verification"))
 		}
 	}
+	if a.action == "obligations" {
+		r["status"] = "obligations_generated"
+		return enc.Encode(r)
+	}
 	r["status"] = "model_proved"
 	if a.action == "validate" {
 		r["status"] = "translation_validated"
 	}
 	if a.profile == "ordered" {
 		r["translation"] = "ordered_ir_model_agreement"
+	} else if a.profile == "move" || a.profile == "sequence" {
+		r["translation"] = "record_ir_model_agreement"
 	} else if a.profile == "byte-loop" {
 		r["translation"] = "byte_ir_model_agreement"
 	} else if a.profile == "scalar" {

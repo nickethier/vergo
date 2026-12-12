@@ -16,10 +16,12 @@ var (
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
 // number, a sign-extended int (decode via int64), or 0/1 for a boolean.
-// Slice inputs are borrowed and must remain stable throughout evaluation.
+// Fields holds struct members or intermediate tuple results. Slice and
+// Fields inputs are borrowed and must remain stable throughout evaluation.
 type Value struct {
-	Word  uint64
-	Slice []uint64
+	Word   uint64
+	Slice  []uint64
+	Fields []Value
 }
 
 // Eval calls a validated program. A loop charges one visit per execution
@@ -46,12 +48,7 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 		return nil, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
 	}
 	for i, t := range p.Inputs {
-		a := args[i]
-		if t == "[]uint64" {
-			if a.Word != 0 || uint64(len(a.Slice)) >= uint64(1)<<(p.Bits-1) {
-				return nil, fmt.Errorf("argument %d is not a target slice: %w", i, ErrInvalid)
-			}
-		} else if a.Slice != nil || narrow(a.Word, t, p.Bits) != a.Word || t == "bool" && a.Word > 1 {
+		if !validArgument(t, args[i], p.Bits) {
 			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t, ErrInvalid)
 		}
 	}
@@ -60,6 +57,18 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 		fuel = uint64(*limit)
 	}
 	return execute(p, args, fuel)
+}
+
+func validArgument(t string, a Value, bits int) bool {
+	switch t {
+	case PoolType:
+		return a.Word == 0 && a.Slice == nil && len(a.Fields) == 2 &&
+			validArgument("uint64", a.Fields[0], bits) && validArgument("uint64", a.Fields[1], bits)
+	case "[]uint64":
+		return a.Word == 0 && a.Fields == nil && uint64(len(a.Slice)) < uint64(1)<<(bits-1)
+	default:
+		return a.Slice == nil && a.Fields == nil && narrow(a.Word, t, bits) == a.Word && (t != "bool" || a.Word <= 1)
+	}
 }
 
 type frame struct {
@@ -146,11 +155,42 @@ func (f *frame) expr(e *Expr) (Value, error) {
 	if v, ok := f.cache[e]; ok {
 		return v, nil
 	}
-	w, err := f.word(e)
-	if err != nil {
-		return Value{}, err
+	var v Value
+	switch e.Op {
+	case "struct":
+		fields, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		v.Fields = fields
+	case "field", "extract":
+		r, err := f.expr(e.Args[0])
+		if err != nil {
+			return Value{}, err
+		}
+		v = r.Fields[e.ID]
+	case "call":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		callee := f.p.Callees[e.ID]
+		results, err := execute(callee, args, defaultFuel(callee, args))
+		if err != nil {
+			return Value{}, err
+		}
+		if len(results) == 1 {
+			v = results[0]
+		} else {
+			v.Fields = results
+		}
+	default:
+		w, err := f.word(e)
+		if err != nil {
+			return Value{}, err
+		}
+		v = Value{Word: narrow(w, e.Type, f.p.Bits)}
 	}
-	v := Value{Word: narrow(w, e.Type, f.p.Bits)}
 	f.cache[e] = v
 	return v, nil
 }
@@ -192,20 +232,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		default:
 			return strconv.ParseUint(e.Value, 10, 64)
 		}
-	case "call":
-		args, err := f.values(e.Args)
-		if err != nil {
-			return 0, err
-		}
-		callee := f.p.Callees[e.ID]
-		results, err := execute(callee, args, defaultFuel(callee, args))
-		if err != nil {
-			return 0, err
-		}
-		if len(results) != 1 {
-			return 0, ErrInvalid
-		}
-		return results[0].Word, nil
+
 	}
 	a, err := f.expr(e.Args[0])
 	if err != nil {

@@ -1,0 +1,192 @@
+{
+  "lean": "Lean (version 4.22.0, x86_64-unknown-linux-gnu, commit ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05, Release)",
+  "catalog": "Nat.mod_eq_of_lt {a b : Nat} (h : a < b) : a % b = a\nNat.add_mod (a b n : Nat) : (a + b) % n = (a % n + b % n) % n\nNat.mod_add_mod (m n k : Nat) : (m % n + k) % n = (m + k) % n\nNat.add_mod_mod (m n k : Nat) : (m + n % k) % k = (m + n) % k\nNat.sub_add_cancel {n m : Nat} (h : m \u2264 n) : n - m + m = n\nNat.le_of_not_lt {a b : Nat} : \u00aca < b \u2192 b \u2264 a\nNat.lt_of_le_of_lt {n m k : Nat} (h\u2081 : n \u2264 m) (h\u2082 : m < k) : n < k\nList.pairwise_iff_getElem.{u_1} {\u03b1 : Type u_1} {R : \u03b1 \u2192 \u03b1 \u2192 Prop} {l : List \u03b1} :\n  List.Pairwise R l \u2194 \u2200 (i j : Nat) (_hi : i < l.length) (_hj : j < l.length), i < j \u2192 R l[i] l[j]\nList.getElem?_eq_getElem.{u_1} {\u03b1 : Type u_1} {l : List \u03b1} {i : Nat} (h : i < l.length) : l[i]? = some l[i]\nOption.getD_some.{u_1} {\u03b1\u271d : Type u_1} {a b : \u03b1\u271d} : (some a).getD b = a\nNat.le_trans {n m k : Nat} : n \u2264 m \u2192 m \u2264 k \u2192 n \u2264 k\nNat.lt_of_lt_of_le {n m k : Nat} : n < m \u2192 m \u2264 k \u2192 n < k\nNat.add_comm (n m : Nat) : n + m = m + n\nNat.add_assoc (n m k : Nat) : n + m + k = n + (m + k)\n",
+  "sessions": {
+    "t01": [
+      "K8",
+      "structured"
+    ],
+    "t02": [
+      "K4",
+      "raw"
+    ],
+    "t03": [
+      "K1",
+      "raw"
+    ],
+    "t04": [
+      "K8",
+      "structured"
+    ],
+    "t05": [
+      "K8",
+      "raw"
+    ],
+    "t06": [
+      "K3",
+      "raw"
+    ],
+    "t07": [
+      "K4",
+      "structured"
+    ],
+    "t08": [
+      "K4",
+      "raw"
+    ],
+    "t09": [
+      "K4",
+      "raw"
+    ],
+    "t10": [
+      "K8",
+      "raw"
+    ],
+    "t11": [
+      "K1",
+      "structured"
+    ],
+    "t12": [
+      "K8",
+      "raw"
+    ],
+    "t13": [
+      "K1",
+      "raw"
+    ],
+    "t14": [
+      "K4",
+      "structured"
+    ],
+    "t15": [
+      "K1",
+      "structured"
+    ],
+    "t16": [
+      "K3",
+      "structured"
+    ],
+    "t17": [
+      "K3",
+      "raw"
+    ],
+    "t18": [
+      "K3",
+      "structured"
+    ],
+    "t19": [
+      "K1",
+      "structured"
+    ],
+    "t20": [
+      "K3",
+      "raw"
+    ],
+    "t21": [
+      "K4",
+      "structured"
+    ],
+    "t22": [
+      "K8",
+      "structured"
+    ],
+    "t23": [
+      "K1",
+      "raw"
+    ],
+    "t24": [
+      "K3",
+      "structured"
+    ]
+  },
+  "tasks": {
+    "K10": {
+      "ir_sha256": "3c49b20efb52fd9d67d5c1e2c41ea329d4fa8e4ca4c575d77417ea88ecbe9fa0",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "aaeefbbd027783f08f207c805977d20e3ab4d6bafaf27a8ed87c96f129ffef95",
+        "Model": "9af852e3c875941d95be7efadc419da9b06057ca971063a7611462c2452100d5",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "460a1a3851d39c46961a8dc070c544c88c53ab2110b9ed4c91aa4fae84997326",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K11": {
+      "ir_sha256": "8cb8bd077f337e3da790967fad33cd375d2bf5b6f75b1645a606e086668e6e4e",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "aaeefbbd027783f08f207c805977d20e3ab4d6bafaf27a8ed87c96f129ffef95",
+        "Model": "2633871ddfd313e49d7b77ffc4d1a8184bd5c614f4857f274394f3d9fcada69e",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "460a1a3851d39c46961a8dc070c544c88c53ab2110b9ed4c91aa4fae84997326",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K30": {
+      "ir_sha256": "8d4673c026d26eee2f6a8181704d2787df1c634b3fd68ecb990c005028836a38",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "fb4ca4f909c5cd14910c47eab987d75309e4b479c365f2a6713a6af3f69e19dd",
+        "Model": "6c44d7cf2bb1592cd4feb989da58b76033320d7597c415dd04af49eb88b55e53",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "e0a6d50f0ef23733613714eab0ffe8c5e4cec444c33f255c90ab658a5617a6cd",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K31": {
+      "ir_sha256": "b8b59d4881a1e188f6991da13a3f908341de4c39930520d128f6361fba2dbc04",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "fb4ca4f909c5cd14910c47eab987d75309e4b479c365f2a6713a6af3f69e19dd",
+        "Model": "054056c2fb6e5aecd89d9f7eb4ab5f7aa2af6e464e880f4974f1f94717a13c4b",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "e0a6d50f0ef23733613714eab0ffe8c5e4cec444c33f255c90ab658a5617a6cd",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K40": {
+      "ir_sha256": "f3e81f3df2959040110852845e17d67311689c7bdd23e223502006b01fc0c6a7",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "230db99374ad00e36799ce60ffd1c1680deb3952388121ca140beb213ba2fc18",
+        "Model": "f2b1397bf189b35b73943ce7a91ffd8ca88f169a5ad47d63cf07a941bda44684",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "cad99a53686fbf6f43602fff5f671726a3bceda2b7a2f4b86ec5d08d73659f3b",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K41": {
+      "ir_sha256": "6262b53983105b1f9b1498f49328862f036bcff9115d4ddcc42f131b2cfcfa20",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "230db99374ad00e36799ce60ffd1c1680deb3952388121ca140beb213ba2fc18",
+        "Model": "dd4065251dcbb6c439fe0e9ea12720df85e6f09e31132fab808bc16d4c2db1a2",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "cad99a53686fbf6f43602fff5f671726a3bceda2b7a2f4b86ec5d08d73659f3b",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K80": {
+      "ir_sha256": "aa5d0f082222532e25cce0583036e73808cb6f34bd8ecc914aaeab7cfbad97ca",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "3c1b9be26b095ee32f6a693ebb45a1fb8388144d7aa0f1e7b07585101fdaf6fc",
+        "Model": "9d798d70a440f85cc24d47292c50f868dc932d3409777336ba8d081b81f9803b",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "c910e2339015350d7a3ba9a2f0dc23ceb1b743d581a54d8245807809c999d985",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    },
+    "K81": {
+      "ir_sha256": "8e46c9dc0d37beba264d991146f6b2cbe596e7faf34e38e5239178692c8eb541",
+      "module_sha256": {
+        "Audit": "2fb64cef1ee5075c2cb8e10fb1e07e6e830a6b133d88951a5c8b23eba492907f",
+        "Contract": "3c1b9be26b095ee32f6a693ebb45a1fb8388144d7aa0f1e7b07585101fdaf6fc",
+        "Model": "661df60b1fc3ab421e65269832a4179b887822aa90e7e7fe668812870cc88791",
+        "Target": "e12248ba0ad5a8014dc8d0c41debb6b6313b83dec2938880c8eaa570b128d157"
+      },
+      "contract_sha256": "c910e2339015350d7a3ba9a2f0dc23ceb1b743d581a54d8245807809c999d985",
+      "build": "4b41c38eae8b1c126b69372ebd0a3a8a5f62fd17c6551ab8a0811fc1c9f5ea69"
+    }
+  }
+}

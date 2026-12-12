@@ -12,12 +12,22 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "const", "slot", "arg":
 		return val(v.term(e))
+	case "struct":
+		return bin("Pool.mk", v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case "field":
+		return un([]string{"Pool.a", "Pool.b"}[e.ID], v.expression(e.Args[0]))
+	case "extract":
+		return un([]string{"Prod.fst", "Prod.snd"}[e.ID], v.expression(e.Args[0]))
 	case "call":
 		ns := v.callee[e.ID]
 		if ns == "Child" || ns == "Mid" {
 			return val("bound")
 		}
 		fn := ns + ".implementation"
+		if v.mode == "values" {
+			// Follow the callee's quotation all the way through a sequence.
+			fn = ns + ".interpreted"
+		}
 		if len(e.Args) == 1 {
 			return un(fn, v.expression(e.Args[0]))
 		}

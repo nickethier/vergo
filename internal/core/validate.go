@@ -62,7 +62,7 @@ func (v *validation) program(p *Program) error {
 	}
 	for _, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range sig {
-			if !number(t) && t != "bool" && t != "[]uint64" {
+			if !number(t) && t != "bool" && t != "[]uint64" && t != PoolType {
 				return fmt.Errorf("invalid type %.32q", t)
 			}
 		}
@@ -181,7 +181,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if want != "" && e.Type != want {
 		return fmt.Errorf("expected %s, got %.32q", want, e.Type)
 	}
-	if e.Op != "const" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.ID != 0 {
+	if e.Op != "const" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -207,10 +207,38 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid callee %d", e.ID)
 		}
 		q := b.p.Callees[e.ID]
-		if len(q.Results) != 1 || q.Results[0] != t || t == "[]uint64" {
-			return fmt.Errorf("expected a scalar callee result")
+		if len(q.Results) > 1 {
+			t = "tuple"
+		} else {
+			t = q.Results[0]
+			if t == "[]uint64" {
+				return fmt.Errorf("unsupported slice result")
+			}
 		}
 		args = q.Inputs
+	case "struct":
+		t = PoolType
+		args = []string{"uint64", "uint64"}
+	case "field":
+		if e.ID < 0 || e.ID >= 2 {
+			return fmt.Errorf("invalid field index")
+		}
+		t = "uint64"
+		args = []string{PoolType}
+	case "extract":
+		if len(e.Args) != 1 || e.Args[0] == nil || e.Args[0].Op != "call" {
+			return fmt.Errorf("expected a tuple call")
+		}
+		id := e.Args[0].ID
+		if id < 0 || id >= len(b.p.Callees) {
+			return fmt.Errorf("invalid tuple callee")
+		}
+		results := b.p.Callees[id].Results
+		if len(results) < 2 || e.ID < 0 || e.ID >= len(results) {
+			return fmt.Errorf("invalid result index")
+		}
+		t = results[e.ID]
+		args = []string{"tuple"}
 	case "len":
 		t = "int"
 		args = []string{"[]uint64"}
