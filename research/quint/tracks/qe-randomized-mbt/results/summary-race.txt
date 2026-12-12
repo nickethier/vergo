@@ -1,0 +1,147 @@
+MATRIX C1-transfer-bounded seed=1 gen=672ms steps=1500 coverage: abort=532(50tr) commit=493(50tr) reserve=475(50tr)
+MATRIX C1-transfer-bounded seed=1 outcomes: abort/ok=false=496 abort/ok=true=36 commit/ok=false=450 commit/ok=true=43 reserve/ok=false=379 reserve/ok=true=96
+MATRIX C1-transfer-bounded seed=1 goal committed reached in 35/50 traces
+MATRIX C1-transfer-bounded seed=1 goal nearMaxB reached in 0/50 traces
+MATRIX C1-transfer-bounded seed=1 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=92.556ms stepsPlayed=1550
+MATRIX C1-transfer-bounded seed=1 variant=LockGapTOCTOU caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=89.38ms stepsPlayed=1550
+MATRIX C1-transfer-bounded seed=1 variant=DoubleCommit caught=35/50 driverErrs=0 first=[trace=1 step=16 action=commit] caughtBy=map[commit:35] replay=56.749ms stepsPlayed=1000
+  first mismatch: trace 1 step 16 commit map[cid:c]: pending.c: unexpected 1
+MATRIX C1-transfer-bounded seed=1 variant=OverflowKernel caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=89.442ms stepsPlayed=1550
+MATRIX C1-transfer-bounded seed=42 gen=655ms steps=1500 coverage: abort=490(50tr) commit=533(50tr) reserve=477(50tr)
+MATRIX C1-transfer-bounded seed=42 outcomes: abort/ok=false=456 abort/ok=true=34 commit/ok=false=495 commit/ok=true=38 reserve/ok=false=393 reserve/ok=true=84
+MATRIX C1-transfer-bounded seed=42 goal committed reached in 30/50 traces
+MATRIX C1-transfer-bounded seed=42 goal nearMaxB reached in 0/50 traces
+MATRIX C1-transfer-bounded seed=42 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=89.945ms stepsPlayed=1550
+MATRIX C1-transfer-bounded seed=42 variant=LockGapTOCTOU caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=89.046ms stepsPlayed=1550
+MATRIX C1-transfer-bounded seed=42 variant=DoubleCommit caught=30/50 driverErrs=0 first=[trace=0 step=5 action=commit] caughtBy=map[commit:30] replay=60.911ms stepsPlayed=1081
+  first mismatch: trace 0 step 5 commit map[cid:b]: pending.b: unexpected 5
+MATRIX C1-transfer-bounded seed=42 variant=OverflowKernel caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=87.56ms stepsPlayed=1550
+--- PASS: TestTransferBounded (2.56s)
+    --- PASS: TestTransferBounded/seed1 (1.29s)
+    --- PASS: TestTransferBounded/seed42 (1.27s)
+MATRIX C1-transfer-edge seed=1 gen=674ms steps=1500 coverage: abort=532(50tr) commit=493(50tr) reserve=475(50tr)
+MATRIX C1-transfer-edge seed=1 outcomes: abort/ok=false=507 abort/ok=true=25 commit/ok=false=467 commit/ok=true=26 reserve/ok=false=412 reserve/ok=true=63
+MATRIX C1-transfer-edge seed=1 goal committed reached in 23/50 traces
+MATRIX C1-transfer-edge seed=1 goal nearMaxB reached in 35/50 traces
+MATRIX C1-transfer-edge seed=1 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=86.527ms stepsPlayed=1550
+MATRIX C1-transfer-edge seed=1 variant=LockGapTOCTOU caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=87.758ms stepsPlayed=1550
+MATRIX C1-transfer-edge seed=1 variant=DoubleCommit caught=23/50 driverErrs=0 first=[trace=1 step=16 action=commit] caughtBy=map[commit:23] replay=65.827ms stepsPlayed=1218
+  first mismatch: trace 1 step 16 commit map[cid:c]: pending.c: unexpected 1
+MATRIX C1-transfer-edge seed=1 variant=OverflowKernel caught=20/50 driverErrs=0 first=[trace=3 step=17 action=reserve] caughtBy=map[reserve:20] replay=65.58ms stepsPlayed=1132
+  first mismatch: trace 3 step 17 reserve map[amount:1 id:c]: ok: want false, got true; pending.c: unexpected 1; reserved: want 0, got 1
+MATRIX C1-transfer-edge seed=42 gen=672ms steps=1500 coverage: abort=490(50tr) commit=533(50tr) reserve=477(50tr)
+MATRIX C1-transfer-edge seed=42 outcomes: abort/ok=false=465 abort/ok=true=25 commit/ok=false=501 commit/ok=true=32 reserve/ok=false=410 reserve/ok=true=67
+MATRIX C1-transfer-edge seed=42 goal committed reached in 27/50 traces
+MATRIX C1-transfer-edge seed=42 goal nearMaxB reached in 28/50 traces
+MATRIX C1-transfer-edge seed=42 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=84.979ms stepsPlayed=1550
+MATRIX C1-transfer-edge seed=42 variant=LockGapTOCTOU caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=86.314ms stepsPlayed=1550
+MATRIX C1-transfer-edge seed=42 variant=DoubleCommit caught=27/50 driverErrs=0 first=[trace=0 step=5 action=commit] caughtBy=map[commit:27] replay=62.737ms stepsPlayed=1127
+  first mismatch: trace 0 step 5 commit map[cid:b]: pending.b: unexpected 5
+MATRIX C1-transfer-edge seed=42 variant=OverflowKernel caught=12/50 driverErrs=0 first=[trace=2 step=8 action=reserve] caughtBy=map[reserve:12] replay=73.341ms stepsPlayed=1292
+  first mismatch: trace 2 step 8 reserve map[amount:3 id:c]: ok: want false, got true; pending.c: unexpected 3; reserved: want 1, got 4
+--- PASS: TestTransferEdge (2.53s)
+    --- PASS: TestTransferEdge/seed1 (1.26s)
+    --- PASS: TestTransferEdge/seed42 (1.26s)
+MATRIX C2-workqueue seed=1 gen=902ms steps=1500 coverage: cancelPending=1010(50tr) closeStart=50(50tr) finishWorker=40(31tr) submit=400(50tr)
+MATRIX C2-workqueue seed=1 outcomes: 
+MATRIX C2-workqueue seed=1 goal blockedSubmit reached in 0/50 traces
+MATRIX C2-workqueue seed=1 goal canceledWhileBlocked reached in 0/50 traces
+MATRIX C2-workqueue seed=1 goal closeWithQueued reached in 4/50 traces
+MATRIX C2-workqueue seed=1 goal duplicateRejected reached in 6/50 traces
+MATRIX C2-workqueue seed=1 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=265.621ms stepsPlayed=1550
+MATRIX C2-workqueue seed=1 variant=CancelLeak caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=264.223ms stepsPlayed=1550
+MATRIX C2-workqueue seed=1 variant=DropOnClose caught=4/50 driverErrs=0 first=[trace=9 step=11 action=finishWorker] caughtBy=map[finishWorker:4] replay=247.684ms stepsPlayed=1461
+  first mismatch: trace 9 step 11 finishWorker map[fid:c]: closeReturned: want false, got true; inFlight: want ["a"], got []
+MATRIX C2-workqueue seed=1 variant=DuplicateOnRetry caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=263.285ms stepsPlayed=1550
+MATRIX C2-workqueue seed=42 gen=910ms steps=1500 coverage: cancelPending=1016(50tr) closeStart=50(50tr) finishWorker=35(21tr) submit=399(50tr)
+MATRIX C2-workqueue seed=42 outcomes: 
+MATRIX C2-workqueue seed=42 goal blockedSubmit reached in 1/50 traces
+MATRIX C2-workqueue seed=42 goal canceledWhileBlocked reached in 0/50 traces
+MATRIX C2-workqueue seed=42 goal closeWithQueued reached in 2/50 traces
+MATRIX C2-workqueue seed=42 goal duplicateRejected reached in 4/50 traces
+MATRIX C2-workqueue seed=42 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=273.728ms stepsPlayed=1550
+MATRIX C2-workqueue seed=42 variant=CancelLeak caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=275.239ms stepsPlayed=1550
+MATRIX C2-workqueue seed=42 variant=DropOnClose caught=2/50 driverErrs=0 first=[trace=8 step=19 action=finishWorker] caughtBy=map[finishWorker:2] replay=254.103ms stepsPlayed=1519
+  first mismatch: trace 8 step 19 finishWorker map[fid:a]: closeReturned: want false, got true; inFlight: want ["c"], got []
+MATRIX C2-workqueue seed=42 variant=DuplicateOnRetry caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=261.758ms stepsPlayed=1550
+--- PASS: TestWorkqueue (4.58s)
+    --- PASS: TestWorkqueue/seed1 (2.27s)
+    --- PASS: TestWorkqueue/seed42 (2.31s)
+MATRIX C2-workqueue-guarded seed=1 gen=786ms steps=613 coverage: cancelPending=5(3tr) closeStart=50(50tr) finishWorker=158(50tr) submit=400(50tr)
+MATRIX C2-workqueue-guarded seed=1 outcomes: 
+MATRIX C2-workqueue-guarded seed=1 goal blockedSubmit reached in 9/50 traces
+MATRIX C2-workqueue-guarded seed=1 goal canceledWhileBlocked reached in 2/50 traces
+MATRIX C2-workqueue-guarded seed=1 goal closeWithQueued reached in 6/50 traces
+MATRIX C2-workqueue-guarded seed=1 goal duplicateRejected reached in 50/50 traces
+MATRIX C2-workqueue-guarded seed=1 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=123.339ms stepsPlayed=663
+MATRIX C2-workqueue-guarded seed=1 variant=CancelLeak caught=2/50 driverErrs=0 first=[trace=0 step=6 action=cancelPending] caughtBy=map[cancelPending:2] replay=113.099ms stepsPlayed=646
+  first mismatch: trace 0 step 6 cancelPending map[victim:2]: attempts[2].status: want "canceled", got "pending"
+MATRIX C2-workqueue-guarded seed=1 variant=DropOnClose caught=6/50 driverErrs=0 first=[trace=0 step=11 action=finishWorker] caughtBy=map[finishWorker:6] replay=114.254ms stepsPlayed=648
+  first mismatch: trace 0 step 11 finishWorker map[fid:c]: closeReturned: want false, got true; inFlight: want ["b"], got []
+MATRIX C2-workqueue-guarded seed=1 variant=DuplicateOnRetry caught=1/50 driverErrs=0 first=[trace=0 step=7 action=submit] caughtBy=map[submit:1] replay=113.866ms stepsPlayed=656
+  first mismatch: trace 0 step 7 submit map[sid:a]: attempts[4].status: want "duplicate", got "pending"
+MATRIX C2-workqueue-guarded seed=42 gen=763ms steps=610 coverage: cancelPending=2(2tr) closeStart=50(50tr) finishWorker=158(50tr) submit=400(50tr)
+MATRIX C2-workqueue-guarded seed=42 outcomes: 
+MATRIX C2-workqueue-guarded seed=42 goal blockedSubmit reached in 4/50 traces
+MATRIX C2-workqueue-guarded seed=42 goal canceledWhileBlocked reached in 1/50 traces
+MATRIX C2-workqueue-guarded seed=42 goal closeWithQueued reached in 7/50 traces
+MATRIX C2-workqueue-guarded seed=42 goal duplicateRejected reached in 50/50 traces
+MATRIX C2-workqueue-guarded seed=42 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=122.27ms stepsPlayed=660
+MATRIX C2-workqueue-guarded seed=42 variant=CancelLeak caught=1/50 driverErrs=0 first=[trace=4 step=5 action=cancelPending] caughtBy=map[cancelPending:1] replay=120.811ms stepsPlayed=652
+  first mismatch: trace 4 step 5 cancelPending map[victim:3]: attempts[3].status: want "canceled", got "pending"
+MATRIX C2-workqueue-guarded seed=42 variant=DropOnClose caught=7/50 driverErrs=0 first=[trace=2 step=11 action=finishWorker] caughtBy=map[finishWorker:7] replay=118.813ms stepsPlayed=643
+  first mismatch: trace 2 step 11 finishWorker map[fid:c]: closeReturned: want false, got true; inFlight: want ["a"], got []
+MATRIX C2-workqueue-guarded seed=42 variant=DuplicateOnRetry caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=121.961ms stepsPlayed=660
+--- PASS: TestWorkqueueGuarded (2.80s)
+    --- PASS: TestWorkqueueGuarded/seed1 (1.40s)
+    --- PASS: TestWorkqueueGuarded/seed42 (1.40s)
+MATRIX C3-lease seed=1 gen=675ms steps=1500 coverage: acquire=288(50tr) release=307(50tr) renew=313(50tr) tick=279(50tr) write=313(50tr)
+MATRIX C3-lease seed=1 outcomes: acquire/ok=false=156 acquire/ok=true=132 release/ok=false=286 release/ok=true=21 renew/ok=false=301 renew/ok=true=12 tick/ok=true=279 write/ok=false=144 write/ok=true=169
+MATRIX C3-lease seed=1 goal leaseExpired reached in 47/50 traces
+MATRIX C3-lease seed=1 goal reacquired reached in 45/50 traces
+MATRIX C3-lease seed=1 goal storeMaxTokenAtLeast2 reached in 43/50 traces
+MATRIX C3-lease seed=1 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=114.877ms stepsPlayed=1550
+MATRIX C3-lease seed=1 variant=UnfencedWrite caught=27/50 driverErrs=0 first=[trace=1 step=26 action=write] caughtBy=map[write:27] replay=94.451ms stepsPlayed=1270
+  first mismatch: trace 1 step 26 write map[wToken:1 wValue:10]: ok: want false, got true; storeValue: want 20, got 10
+MATRIX C3-lease seed=1 variant=ZombieRenew caught=33/50 driverErrs=0 first=[trace=1 step=19 action=renew] caughtBy=map[renew:33] replay=85.296ms stepsPlayed=1135
+  first mismatch: trace 1 step 19 renew map[rOwner:b rToken:2 rTtl:1]: activeOwner: want "", got "b"; activeToken: want 0, got 2; hasActive: want false, got true; ok: want false, got true
+MATRIX C3-lease seed=1 variant=BlindRelease caught=48/50 driverErrs=0 first=[trace=0 step=8 action=release] caughtBy=map[release:48] replay=55.478ms stepsPlayed=670
+  first mismatch: trace 0 step 8 release map[lOwner:a lToken:1]: activeOwner: want "c", got ""; activeToken: want 1, got 0; hasActive: want true, got false; ok: want false, got true
+MATRIX C3-lease seed=42 gen=683ms steps=1500 coverage: acquire=284(50tr) release=309(50tr) renew=311(50tr) tick=282(50tr) write=314(50tr)
+MATRIX C3-lease seed=42 outcomes: acquire/ok=false=152 acquire/ok=true=132 release/ok=false=289 release/ok=true=20 renew/ok=false=300 renew/ok=true=11 tick/ok=true=282 write/ok=false=150 write/ok=true=164
+MATRIX C3-lease seed=42 goal leaseExpired reached in 47/50 traces
+MATRIX C3-lease seed=42 goal reacquired reached in 45/50 traces
+MATRIX C3-lease seed=42 goal storeMaxTokenAtLeast2 reached in 45/50 traces
+MATRIX C3-lease seed=42 variant=Clean caught=0/50 driverErrs=0 first=[-] caughtBy=map[] replay=115.12ms stepsPlayed=1550
+MATRIX C3-lease seed=42 variant=UnfencedWrite caught=34/50 driverErrs=0 first=[trace=0 step=10 action=write] caughtBy=map[write:34] replay=91.18ms stepsPlayed=1205
+  first mismatch: trace 0 step 10 write map[wToken:1 wValue:30]: ok: want false, got true
+MATRIX C3-lease seed=42 variant=ZombieRenew caught=35/50 driverErrs=0 first=[trace=0 step=7 action=renew] caughtBy=map[renew:35] replay=78.89ms stepsPlayed=1030
+  first mismatch: trace 0 step 7 renew map[rOwner:c rToken:2 rTtl:1]: ok: want false, got true
+MATRIX C3-lease seed=42 variant=BlindRelease caught=47/50 driverErrs=0 first=[trace=0 step=9 action=release] caughtBy=map[release:47] replay=54.586ms stepsPlayed=686
+  first mismatch: trace 0 step 9 release map[lOwner:b lToken:2]: activeOwner: want "c", got ""; activeToken: want 1, got 0; hasActive: want true, got false; ok: want false, got true
+--- PASS: TestLease (2.98s)
+    --- PASS: TestLease/seed1 (1.49s)
+    --- PASS: TestLease/seed42 (1.49s)
+REACH transfer_bounded reserveSucceeded observed=true status="observed" exit=0 (590ms)
+REACH transfer_bounded committedSomething observed=true status="observed" exit=0 (566ms)
+REACH transfer_bounded rejectedForOverflow observed=false status="not observed" exit=1 (865ms)
+REACH transfer_edge rejectedForOverflow observed=true status="observed" exit=0 (580ms)
+REACH workqueue blockedSubmit observed=true status="observed" exit=0 (923ms)
+REACH workqueue canceledWhileBlocked observed=true status="observed" exit=0 (1.422s)
+REACH workqueue duplicateRejected observed=true status="observed" exit=0 (737ms)
+REACH workqueue drainedClose observed=true status="observed" exit=0 (727ms)
+REACH workqueue closeWithQueued observed=true status="observed" exit=0 (702ms)
+REACH workqueue_guarded canceledWhileBlocked observed=true status="observed" exit=0 (716ms)
+REACH lease leaseExpired observed=true status="observed" exit=0 (501ms)
+REACH lease fencedWriteRejected observed=true status="observed" exit=0 (514ms)
+REACH lease reacquired observed=true status="observed" exit=0 (537ms)
+REACH lease staleWriteAfterNewer observed=true status="observed" exit=0 (570ms)
+--- PASS: TestReachability (9.95s)
+WITNESSES exit=0 output:
+        Warning: --witnesses is deprecated. Declare observation definitions in the spec, or use --observation to stop at the first trace that reaches one.
+        [warning] No violation found, but no trace reached nextToken >= 99 (50ms at 4000 traces/second).
+--- PASS: TestWitnessesDeprecated (0.52s)
+WITNESSES --out keys=[effects errors modules seed stage status table trace types warnings] status="ok" (witness nextToken>=99 was never reached, run still succeeded)
+HELP --witnesses marked [deprecated: declare observation definitions, or use --observation]
+--- PASS: TestWitnessesOutJSONHasNoCounts (0.80s)
+ok  	github.com/nickethier/vergo/research/quint/tracks/qe-randomized-mbt	27.739s

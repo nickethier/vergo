@@ -1,0 +1,44 @@
+MATRIX C1-transfer-edge seed=1 goal committed reached in 229/500 traces
+MATRIX C1-transfer-edge seed=1 goal nearMaxB reached in 288/500 traces
+MATRIX C1-transfer-edge seed=1 variant=Clean caught=0/500 replay=112.17ms
+MATRIX C1-transfer-edge seed=1 variant=LockGapTOCTOU caught=0/500 replay=111.993ms
+MATRIX C1-transfer-edge seed=1 variant=DoubleCommit caught=229/500 replay=85.825ms
+MATRIX C1-transfer-edge seed=1 variant=OverflowKernel caught=132/500 replay=95.023ms
+MATRIX C1-transfer-edge seed=42 goal committed reached in 248/500 traces
+MATRIX C1-transfer-edge seed=42 goal nearMaxB reached in 258/500 traces
+MATRIX C1-transfer-edge seed=42 variant=Clean caught=0/500 replay=115.848ms
+MATRIX C1-transfer-edge seed=42 variant=LockGapTOCTOU caught=0/500 replay=115.744ms
+MATRIX C1-transfer-edge seed=42 variant=DoubleCommit caught=248/500 replay=85.632ms
+MATRIX C1-transfer-edge seed=42 variant=OverflowKernel caught=100/500 replay=102.167ms
+MATRIX C2-workqueue seed=1 goal blockedSubmit reached in 15/500 traces
+MATRIX C2-workqueue seed=1 goal canceledWhileBlocked reached in 2/500 traces
+MATRIX C2-workqueue seed=1 goal closeWithQueued reached in 37/500 traces
+MATRIX C2-workqueue seed=1 goal duplicateRejected reached in 63/500 traces
+MATRIX C2-workqueue seed=1 variant=Clean caught=0/500 replay=285.291ms
+MATRIX C2-workqueue seed=1 variant=CancelLeak caught=2/500 replay=286.845ms
+MATRIX C2-workqueue seed=1 variant=DropOnClose caught=37/500 replay=299.347ms
+MATRIX C2-workqueue seed=1 variant=DuplicateOnRetry caught=1/500 replay=291.195ms
+MATRIX C2-workqueue seed=42 goal blockedSubmit reached in 15/500 traces
+MATRIX C2-workqueue seed=42 goal canceledWhileBlocked reached in 0/500 traces
+MATRIX C2-workqueue seed=42 goal closeWithQueued reached in 50/500 traces
+MATRIX C2-workqueue seed=42 goal duplicateRejected reached in 58/500 traces
+MATRIX C2-workqueue seed=42 variant=Clean caught=0/500 replay=281.224ms
+MATRIX C2-workqueue seed=42 variant=CancelLeak caught=0/500 replay=276.206ms
+MATRIX C2-workqueue seed=42 variant=DropOnClose caught=50/500 replay=261.798ms
+MATRIX C2-workqueue seed=42 variant=DuplicateOnRetry caught=0/500 replay=287.686ms
+MATRIX C2-workqueue-guarded seed=1 goal blockedSubmit reached in 86/500 traces
+MATRIX C2-workqueue-guarded seed=1 goal canceledWhileBlocked reached in 14/500 traces
+MATRIX C2-workqueue-guarded seed=1 goal closeWithQueued reached in 97/500 traces
+MATRIX C2-workqueue-guarded seed=1 goal duplicateRejected reached in 500/500 traces
+MATRIX C2-workqueue-guarded seed=1 variant=Clean caught=0/500 replay=137.771ms
+MATRIX C2-workqueue-guarded seed=1 variant=CancelLeak caught=14/500 replay=133.886ms
+MATRIX C2-workqueue-guarded seed=1 variant=DropOnClose caught=97/500 replay=126.566ms
+MATRIX C2-workqueue-guarded seed=1 variant=DuplicateOnRetry caught=14/500 replay=136.209ms
+MATRIX C2-workqueue-guarded seed=42 goal blockedSubmit reached in 79/500 traces
+MATRIX C2-workqueue-guarded seed=42 goal canceledWhileBlocked reached in 13/500 traces
+MATRIX C2-workqueue-guarded seed=42 goal closeWithQueued reached in 96/500 traces
+MATRIX C2-workqueue-guarded seed=42 goal duplicateRejected reached in 500/500 traces
+MATRIX C2-workqueue-guarded seed=42 variant=Clean caught=0/500 replay=138.95ms
+MATRIX C2-workqueue-guarded seed=42 variant=CancelLeak caught=13/500 replay=129.68ms
+MATRIX C2-workqueue-guarded seed=42 variant=DropOnClose caught=96/500 replay=125.782ms
+MATRIX C2-workqueue-guarded seed=42 variant=DuplicateOnRetry caught=11/500 replay=129.419ms
