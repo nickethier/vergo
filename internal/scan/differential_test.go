@@ -52,15 +52,18 @@ func native(name string, in input) (word uint64, err error) {
 		return uint64(slices.Index(in.xs, in.key)), nil
 	case "Contains":
 		b = slices.Contains(in.xs, in.key)
-	case "Min":
+	case "Min", "Max":
 		defer func() {
 			if p := recover(); p != nil {
-				if len(in.xs) != 0 || p != "slices.Min: empty list" {
+				if len(in.xs) != 0 || p != "slices."+name+": empty list" {
 					panic(p)
 				}
 				err = scan.ErrPanic
 			}
 		}()
+		if name == "Max" {
+			return slices.Max(in.xs), nil
+		}
 		return slices.Min(in.xs), nil
 	default:
 		panic(name)
@@ -97,7 +100,7 @@ func corpus() [][]uint64 {
 	return out
 }
 
-var targets = []string{"Equal", "Index", "Contains", "Min"}
+var targets = []string{"Equal", "Index", "Contains", "Min", "Max"}
 
 func TestScanDifferential(t *testing.T) {
 	all := corpus()

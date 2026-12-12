@@ -1,18 +1,18 @@
 # Vergo roadmap
 
-**Next milestone — prove `slices.Equal`, `slices.Contains` and `slices.Min` from the installed Go source.** Each should exercise a reusable compiler feature. Reserve `slices.Max` as a test of how much new code the next proof needs.
+**Milestone 1 complete.** [Read-only slice results](scans.md) cover all five targets on linux/386 and linux/amd64. Next up are ordered comparisons and target-width arithmetic for the standard library’s binary search. Milestones 2–4 are proposed.
 
-This is a proposed sequence. Only the baseline below has shipped. The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
+The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
-## Baseline
+## Baseline before Milestone 1
 
 - [Scalar verification](phase-1.md) checks acyclic Boolean and uint64 code and can verify concrete counterexamples.
 - [Loop verification](phase-2.md) covers byte loops, inline lower bound and a lower-bound caller with a separately proved midpoint helper.
-- [The first standard-library proof](../examples/slices/Index.proof) covers `slices.Index[[]uint64, uint64]` on 32-bit and 64-bit targets. The frontend recognizes a specific SSA shape. Inline slice and byte-loop certificates compare the generated Lean model with an interpreter for quoted IR. Extraction, specialization, normalization, quotation and interpreter semantics remain trusted. The helper path still trusts call lowering.
+- [The first standard-library proof](../examples/slices/Index.proof) covers `slices.Index[[]uint64, uint64]` on 32-bit and 64-bit targets. The original frontend recognized a specific SSA shape. Milestone 1 retired that matcher. Inline slice and byte-loop certificates compare the generated Lean model with an interpreter for quoted IR. Extraction, specialization, normalization, quotation and interpreter semantics remain trusted. The helper path still trusts call lowering.
 
 Use Go 1.26.12 and Lean 4.22.0 as the initial replay baseline. Start with uint64 elements, stable inputs and no concurrent writers. Record the exact specialization and target with each result. A proof for integers makes no claim about floating-point NaNs, arbitrary comparable types or compiled binaries.
 
-## 1. Generalize read-only slices
+## 1. Generalize read-only slices (complete)
 
 Build in the order below. Keep the current CLI profiles working while moving semantics into shared typed operations. A new proof may add a contract, tactics and tests. Adding a function-name dispatch or a hand-written model for each target defeats this milestone.
 

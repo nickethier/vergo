@@ -18,6 +18,10 @@ func TestScanCertificate(t *testing.T) {
 	for _, tc := range []struct{ fn, from, to string }{
 		{"Equal", "ys[i]?", "xs[i]?"},
 		{"Index", "xs.length+1", "xs.length"},
+		{"Index", "then (if i < xs.length", "then (if i ≤ xs.length"},
+		{"Index", "(i + 1) < indexLimit", "(i + 1) ≤ indexLimit"},
+		{"Index", "(.done (-1))", "(.done 0)"},
+		{"Max", "(max acc", "(min acc"},
 		{"Min", "then .panic", "then .invalid"},
 		{"Contains", "v ≥ 0", "v > 0"},
 	} {

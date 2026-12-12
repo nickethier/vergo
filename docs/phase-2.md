@@ -27,17 +27,11 @@ Use the [README commands](../README.md#verify-a-loop). To inspect all declaratio
 
 ## Standard library slice search
 
-Run the [standard library example](../README.md#verify-gos-slicesindex) with Go 1.26.12. The [extractor](../internal/loop/index.go) loads the installed `slices` package and checks that its generic signature admits `Index[[]uint64, uint64]`. It matches the actual SSA instructions, operands, phi edges and branch destinations. A changed loop shape can require a frontend update. This is a narrow specialization, with no claim for arbitrary comparable types or generic functions.
-
-The range phi starts at −1 and increments before the bounds test. Vergo carries the incremented index as the first slot and the fixed slice length as the second. It uses length as the internal miss sentinel. The extracted IR records `MissMinusOne` and the signed Lean wrapper decodes the sentinel to −1. A failed guard or exhausted budget remains `none`. Nil and empty slices are indistinguishable for these reads.
-
-The [Index proof](../examples/slices/Index.proof) maintains that every position before the current index differs from the key. A match is therefore the first. Reaching the end establishes absence. The proof also shows that each read is in bounds, increment fits a Go int and length plus one header visits suffice. The length bound uses the target architecture. The proof works on unsorted data and duplicates. As with binary search, the slice must remain stable throughout execution.
+The dedicated Index matcher has been retired. The [scan frontend](scans.md) now handles range and counted loops, two read-only slices, direct calls returning a signed index and reductions with explicit panic outcomes. The original `slice-index` CLI remains available for compatibility.
 
 ### Slice translation checks
 
-The [certificate generator](../internal/transition/slice.go) quotes the shared two-slot IR into a [Lean interpreter](../internal/transition/slice.lean). It checks step equality for every slice, key and pair of indices, including invalid operations. Induction on fuel gives runner equality. The final theorem includes initialization, the step budget and, for Index, signed decoding. Agreement applies to the normalized loop. The SSA match, normalization, specialization, quotation and semantics of the interpreter are trusted. The inline lower-bound proof uses the same certificate. The helper path rejects standalone validation because its explicit call is absent from the normalized IR.
-
-[Tests](../internal/loop/differential_test.go) compare the evaluator to native `slices.Index` on 615 inputs and reject five source mutations. [CLI tests](../cmd/vergo/slice_test.go) replay the contract for linux/386 and linux/amd64, then hold the quoted IR fixed while weakening the bounds check, weakening the increment guard or changing the miss value. Each altered model fails its certificate.
+Inline binary search retains the [two-index certificate](../internal/transition/slice.go) and its [Lean interpreter](../internal/transition/slice.lean). It checks step equality for every slice, key and pair of indices, including invalid operations. Induction on fuel gives runner equality. The final theorem includes initialization and the step budget. The midpoint helper path rejects standalone validation because the normalized two-index IR expands that call. Standard-library scans use a [separate interpreter](../internal/scan/scan.lean) that preserves their direct call.
 
 ## Binary search and checked calls
 
@@ -82,6 +76,6 @@ The [differential suite](../internal/loop/differential_test.go) compares 3,075 n
 
 ## Remaining work
 
-- Generalize range extraction beyond the Index shape. A candidate is `slices.Equal`, which needs two stable slices, a length precheck and a Boolean result.
+- Extend scans to descending signed loops and ordered comparisons. See the [roadmap](roadmap.md).
 - Replace the single midpoint contract with typed function contracts and explicit caller obligations.
 - Investigate mixed-width state and user-defined termination measures for loops that need more than 256 visits.

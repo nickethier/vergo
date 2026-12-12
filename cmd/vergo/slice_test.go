@@ -18,6 +18,7 @@ func TestSliceEvidence(t *testing.T) {
 		{"check", "slice-index", "slices", "Index", "386"},
 		{"check", "slice-index", "slices", "Index", "amd64"},
 		{"validate", "slice-index", "slices", "Index", "amd64"},
+		{"validate", "scan", "slices", "Contains", "386"},
 		{"validate", "lower-bound", "../../examples/search", "LowerBound", "amd64"},
 	} {
 		t.Run(tc.action+tc.name+tc.arch, func(t *testing.T) {
@@ -110,7 +111,7 @@ func TestScanContracts(t *testing.T) {
 	t.Setenv("GOOS", "linux")
 	for _, arch := range []string{"amd64", "386"} {
 		t.Setenv("GOARCH", arch)
-		for _, name := range []string{"Equal", "Contains", "Min"} {
+		for _, name := range []string{"Equal", "Contains", "Min", "Max"} {
 			t.Run(name+arch, func(t *testing.T) {
 				args := []string{"-profile", "scan", "-pkg", "slices", "-func", name, "-spec", strings.ToLower(name), "-proof", "../../examples/slices/" + name + ".proof"}
 				if name == "Contains" {
