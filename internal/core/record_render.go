@@ -29,10 +29,9 @@ func recordLayout(p *Program, kind string) (map[string]leanRecord, string) {
 	}
 	table := make(map[string]leanRecord)
 	used := map[string]bool{}
-	var b strings.Builder
 	legacy := kind == "move" || kind == "sequence"
-	v := view{p: p, signed: true, machine: !legacy}
-	for _, key := range slices.Sorted(maps.Keys(schemas)) {
+	keys := slices.Sorted(maps.Keys(schemas))
+	for _, key := range keys {
 		r := schemas[key]
 		base := r.Name
 		if base == "" {
@@ -48,7 +47,6 @@ func recordLayout(p *Program, kind string) (map[string]leanRecord, string) {
 		if pool {
 			spec.name = "Pool"
 		}
-		fmt.Fprintf(&b, "structure %s where\n", spec.name)
 		for i, f := range r.Fields {
 			label := "«f_" + f.Name + "»"
 			if f.Name == "_" {
@@ -58,10 +56,35 @@ func recordLayout(p *Program, kind string) (map[string]leanRecord, string) {
 				label = strings.ToLower(f.Name)
 			}
 			spec.projections = append(spec.projections, label)
-			fmt.Fprintf(&b, "  %s : %s\n", label, v.leanType(f.Type))
+		}
+		table[key] = spec
+	}
+
+	// Preserve stable names while declaring each dependency before its users.
+	var b strings.Builder
+	v := view{p: p, records: table, signed: true, machine: !legacy}
+	emitted := map[string]bool{}
+	var emit func(string)
+	emit = func(key string) {
+		if emitted[key] {
+			return
+		}
+		emitted[key] = true
+		r := schemas[key]
+		for _, f := range r.Fields {
+			if _, ok := schemas[f.Type]; ok {
+				emit(f.Type)
+			}
+		}
+		spec := table[key]
+		fmt.Fprintf(&b, "structure %s where\n", spec.name)
+		for i, f := range r.Fields {
+			fmt.Fprintf(&b, "  %s : %s\n", spec.projections[i], v.leanType(f.Type))
 		}
 		b.WriteString("  deriving DecidableEq, Repr\n\n")
-		table[key] = spec
+	}
+	for _, key := range keys {
+		emit(key)
 	}
 	return table, b.String()
 }
@@ -73,6 +96,8 @@ func transferShape(p *Program) bool {
 
 func (v *view) width(t string) int {
 	switch t {
+	case "uint32":
+		return 32
 	case "uint8":
 		return 8
 	case "uint64":

@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 4 complete.** The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts.
+**Milestones 1 through 4 complete.** The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 

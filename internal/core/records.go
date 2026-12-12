@@ -27,7 +27,7 @@ func (l *lowering) record(t types.Type) string {
 	}
 	for i := range r.Fields {
 		f := st.Field(i)
-		typ := primitive(l.resolve(f.Type()))
+		typ := l.typ(f.Type())
 		if typ == "" {
 			return ""
 		}
@@ -41,22 +41,32 @@ func (l *lowering) record(t types.Type) string {
 }
 
 func (l *lowering) zeroRecord(t string) *Expr {
-	r, ok := l.p.Records[t]
-	if !ok {
+	if _, ok := l.p.Records[t]; !ok {
 		return nil
 	}
-	e := &Expr{Op: "struct", Type: t}
-	for _, f := range r.Fields {
-		z := "0"
-		switch f.Type {
-		case "bool":
-			z = "false"
-		case "[]uint64":
-			z = "[]"
-		}
-		e.Args = append(e.Args, &Expr{Op: "const", Type: f.Type, Value: z})
+	return l.zeroField(t, make(map[string]*Expr))
+}
+
+func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
+	if e := zeroes[t]; e != nil {
+		return e
 	}
-	return e
+	if r, ok := l.p.Records[t]; ok {
+		e := &Expr{Op: "struct", Type: t}
+		for _, f := range r.Fields {
+			e.Args = append(e.Args, l.zeroField(f.Type, zeroes))
+		}
+		zeroes[t] = e
+		return e
+	}
+	z := "0"
+	switch t {
+	case "bool":
+		z = "false"
+	case "[]uint64":
+		z = "[]"
+	}
+	return &Expr{Op: "const", Type: t, Value: z}
 }
 
 // An addressable local only models a value if all accesses are direct and
@@ -78,7 +88,7 @@ func directAccesses(addr ssa.Value, allowFields bool, allowCall func(*ssa.Call) 
 				return false
 			}
 		case *ssa.UnOp:
-			if v.Op != token.MUL {
+			if v.Op != token.MUL || v.X != addr {
 				return false
 			}
 		case *ssa.Call:
@@ -86,7 +96,7 @@ func directAccesses(addr ssa.Value, allowFields bool, allowCall func(*ssa.Call) 
 				return false
 			}
 		case *ssa.FieldAddr:
-			if !allowFields || !localAccesses(v, false) {
+			if !allowFields || v.X != addr || !localAccesses(v, true) {
 				return false
 			}
 		default:
@@ -103,6 +113,51 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 	return &Expr{Op: "field", Type: l.p.Records[p.Type].Fields[i].Type, ID: i, Args: []*Expr{p}}
 }
 
+// An address describes a path into the current root value. Loads snapshot the
+// value at that path when the load executes, even when a store later changes it.
+func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
+	switch a := addr.(type) {
+	case *ssa.Alloc:
+		return env[a]
+	case *ssa.FieldAddr:
+		if p := l.localLoad(env, a.X); p != nil {
+			return l.field(p, a.Field)
+		}
+	}
+	return nil
+}
+
+func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
+	switch a := addr.(type) {
+	case *ssa.Alloc:
+		if env[a] == nil || env[a].Type != val.Type {
+			return false
+		}
+		env[a] = val
+		return true
+	case *ssa.FieldAddr:
+		p := l.localLoad(env, a.X)
+		if p == nil {
+			return false
+		}
+		fields := l.p.Records[p.Type].Fields
+		if fields[a.Field].Type != val.Type {
+			return false
+		}
+		if fields[a.Field].Name == "_" {
+			return true
+		}
+		args := make([]*Expr, len(fields))
+		for i := range args {
+			args[i] = l.field(p, i)
+		}
+		args[a.Field] = val
+		return l.localStore(env, a.X, &Expr{Op: "struct", Type: p.Type, Args: args})
+	default:
+		return false
+	}
+}
+
 // Use immutable expressions for every snapshot. In particular, a store
 // on one path must never mutate the environment retained on another.
 func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
@@ -114,50 +169,13 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))
 		return env[v] != nil
 	case *ssa.FieldAddr:
-		a, ok := v.X.(*ssa.Alloc)
-		return ok && env[a] != nil
+		return l.localLoad(env, v.X) != nil
 	case *ssa.Store:
 		val := l.value(env, v.Val)
-		if val == nil {
-			return false
-		}
-		switch addr := v.Addr.(type) {
-		case *ssa.Alloc:
-			if env[addr] == nil || val.Type != env[addr].Type {
-				return false
-			}
-			env[addr] = val
-		case *ssa.FieldAddr:
-			p := env[addr.X]
-			if p == nil || val.Type != l.p.Records[p.Type].Fields[addr.Field].Type {
-				return false
-			}
-			args := make([]*Expr, len(l.p.Records[p.Type].Fields))
-			for i := range args {
-				args[i] = l.field(p, i)
-			}
-			if l.p.Records[p.Type].Fields[addr.Field].Name != "_" {
-				args[addr.Field] = val
-			}
-			env[addr.X] = &Expr{Op: "struct", Type: p.Type, Args: args}
-		default:
-			return false
-		}
+		return val != nil && l.localStore(env, v.Addr, val)
 	case *ssa.UnOp:
-		switch addr := v.X.(type) {
-		case *ssa.Alloc:
-			if env[addr] == nil {
-				return false
-			}
-			env[v] = env[addr]
-		case *ssa.FieldAddr:
-			if env[addr.X] == nil {
-				return false
-			}
-			env[v] = l.field(env[addr.X], addr.Field)
-		default:
-			return false
-		}
+		env[v] = l.localLoad(env, v.X)
+		return env[v] != nil
 	case *ssa.Field:
 		p := l.value(env, v.X)
 		if p == nil || v.Field >= len(l.p.Records[p.Type].Fields) {

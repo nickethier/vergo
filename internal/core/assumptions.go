@@ -1,0 +1,30 @@
+package core
+
+import "slices"
+
+// ModelAssumptions identifies abstractions outside the Lean agreement theorem.
+// Traverse the selected call graphs because a helper can hide an error result
+// or compare a zone sentinel even when its caller returns only a Boolean.
+func ModelAssumptions(roots []*Program) map[string]string {
+	out := map[string]string{}
+	var visit func(*Program)
+	visit = func(p *Program) {
+		for _, r := range p.Records {
+			for _, f := range r.Fields {
+				if f.Type == zoneType {
+					out[zoneType] = "unique.Handle equality is token equality. The immutable net/netip sentinels z0, z4, z6noz are 0, 1, 2. Other zones have distinct tokens above 2."
+				}
+			}
+		}
+		if slices.Contains(p.Results, errorFlag) {
+			out[errorFlag] = "Only nilness is observed. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."
+		}
+		for _, child := range p.Callees {
+			visit(child)
+		}
+	}
+	for _, p := range roots {
+		visit(p)
+	}
+	return out
+}

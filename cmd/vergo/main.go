@@ -248,6 +248,9 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
+	if assumptions := core.ModelAssumptions(roots); len(assumptions) > 0 {
+		r["model_assumptions"] = assumptions
+	}
 	r["transition_sha256"] = r["ir_sha256"]
 	var namespaces []string
 	for i, child := range children {

@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+const (
+	maxIRDepth = 128
+	maxIRSize  = 16384
+)
+
 // Validate checks the structured SSA tree before evaluation or quotation.
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
@@ -27,7 +32,7 @@ type validation struct {
 }
 
 func (v *validation) charge(n, depth int) error {
-	if depth > 128 || n > v.remaining {
+	if depth > maxIRDepth || n > v.remaining {
 		return fmt.Errorf("IR exceeds depth or expanded size limit")
 	}
 	v.remaining -= n
@@ -41,6 +46,62 @@ func number(t string) bool {
 	default:
 		return false
 	}
+}
+
+func supportedValueType(p *Program, t string) bool {
+	_, record := p.Records[t]
+	return number(t) || t == "bool" || t == "[]uint64" || t == zoneType || record
+}
+
+type recordDetails struct {
+	depth, size int
+	comparable  bool
+}
+
+// Walk the schema DAG before checking expressions or traversing native values.
+// The expanded depth and size bounds also apply when a schema is shared.
+func inspectRecords(records map[string]Record) (map[string]recordDetails, error) {
+	details := make(map[string]recordDetails, len(records))
+	active := make(map[string]bool)
+	var visit func(string, int) (recordDetails, error)
+	visit = func(id string, depth int) (recordDetails, error) {
+		if depth > maxIRDepth {
+			return recordDetails{}, fmt.Errorf("record exceeds depth limit")
+		}
+		if active[id] {
+			return recordDetails{}, fmt.Errorf("cyclic record schema %q", id)
+		}
+		if d, ok := details[id]; ok {
+			return d, nil
+		}
+		active[id] = true
+		d := recordDetails{size: 1, comparable: true}
+		for _, f := range records[id].Fields {
+			member := recordDetails{size: 1, comparable: f.Type != "[]uint64"}
+			if _, ok := records[f.Type]; ok {
+				var err error
+				member, err = visit(f.Type, depth+1)
+				if err != nil {
+					return recordDetails{}, err
+				}
+			}
+			d.size += member.size
+			d.depth = max(d.depth, member.depth+1)
+			d.comparable = d.comparable && member.comparable
+			if d.size > maxIRSize || d.depth > maxIRDepth {
+				return recordDetails{}, fmt.Errorf("record schema %q exceeds depth or expanded size limit", id)
+			}
+		}
+		delete(active, id)
+		details[id] = d
+		return d, nil
+	}
+	for id := range records {
+		if _, err := visit(id, 0); err != nil {
+			return nil, err
+		}
+	}
+	return details, nil
 }
 
 func writableInputs(inputs []string) bool {
@@ -167,7 +228,7 @@ func (v *validation) program(p *Program) error {
 		}
 		seen := map[string]bool{}
 		for _, f := range r.Fields {
-			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !number(f.Type) && f.Type != "bool" && f.Type != "[]uint64" {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) {
 				return fmt.Errorf("invalid record field %q", f.Name)
 			}
 			seen[f.Name] = true
@@ -177,9 +238,16 @@ func (v *validation) program(p *Program) error {
 		}
 		v.records[id] = r
 	}
-	for _, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
+	details, err := inspectRecords(p.Records)
+	if err != nil {
+		return err
+	}
+	for i, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range sig {
-			if _, record := p.Records[t]; !number(t) && t != "bool" && t != "[]uint64" && !record {
+			if i == 1 && t == errorFlag {
+				continue
+			}
+			if !supportedValueType(p, t) {
 				return fmt.Errorf("invalid type %.32q", t)
 			}
 		}
@@ -192,7 +260,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("callee %d: unsupported callee in writable function", i)
 		}
 	}
-	b := bodyValidator{validation: v, p: p}
+	b := bodyValidator{validation: v, p: p, details: details}
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
 	}
@@ -211,6 +279,7 @@ func (v *validation) program(p *Program) error {
 type bodyValidator struct {
 	*validation
 	p              *Program
+	details        map[string]recordDetails
 	inStep, enters bool
 }
 
@@ -296,15 +365,17 @@ func literalOK(t, s string, bits int) bool {
 	switch t {
 	case "[]uint64":
 		return s == "[]"
-	case "bool":
+	case "bool", errorFlag:
 		return s == "true" || s == "false"
 	case "int":
 		n, err := strconv.ParseInt(s, 10, bits)
 		return err == nil && strconv.FormatInt(n, 10) == s
-	case "uint8":
-		bits = 8
+	case zoneType:
+		return s == "0" || s == "1" || s == "2"
 	case "uint32":
 		bits = 32
+	case "uint8":
+		bits = 8
 	case "uint64":
 		bits = 64
 	case "uint":
@@ -419,6 +490,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return err
 		}
 		t, args = "uint8", []string{"uint8"}
+	case "complement":
+		if !number(t) || t == "int" {
+			return fmt.Errorf("expected unsigned complement")
+		}
+		args = []string{t}
 	case "convert":
 		if !number(t) || len(e.Args) != 1 || e.Args[0] == nil || !number(e.Args[0].Type) {
 			return fmt.Errorf("expected numeric conversion")
@@ -439,9 +515,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("missing comparison operands")
 		}
 		a := e.Args[0].Type
-		r, record := b.p.Records[a]
-		comparable := record && !slices.ContainsFunc(r.Fields, func(f Field) bool { return f.Type == "[]uint64" })
-		if !number(a) && !((a == "bool" || comparable) && (e.Op == "==" || e.Op == "!=")) {
+		equality := e.Op == "==" || e.Op == "!="
+		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
+		if !number(a) && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

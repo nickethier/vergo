@@ -77,7 +77,7 @@ func Swap(p Pair, swap bool) (Pair,Pair) {
 func Owner(p Pair) *uint64 {return &p.A}
 func Touch(x *uint64) {*x++}
 func Aliased(p Pair) Pair {Touch(&p.A);return p}
-func Wrong(p struct{A,B uint32}) uint32 { return p.A }
+func Wrong(p struct{A,B float32}) float32 { return p.A }
 `
 	for file, s := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "pair.go": src} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(s), 0600); err != nil {

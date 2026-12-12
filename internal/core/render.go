@@ -10,6 +10,9 @@ import (
 //go:embed Interpreter.lean
 var interpreter string
 
+//go:embed Panic.lean
+var panicSupport string
+
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
 	p                                               *Program
@@ -22,6 +25,7 @@ type view struct {
 	calls                                           []callInterface
 	tables                                          map[string]string
 	acyclicCalls, orderedCalls                      map[*Expr]string
+	callBindings                                    map[*Expr]string
 	mid, wrapped, partial                           *Expr
 	binding, bindingProof                           string
 	err                                             error
@@ -59,11 +63,15 @@ func Render(p *Program, kind string) (string, error) {
 	machine := records != nil && kind == "auto"
 	mixed := !machine && mixedGraph(p)
 	words := !mixed && wordGraph(p)
-	body, _, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
+	body, v, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
 	if err != nil {
 		return "", err
 	}
-	return interpreter + "\n" + declarations + body, nil
+	support := interpreter
+	if v.encoding == panicResult {
+		support += "\n" + panicSupport
+	}
+	return support + "\n" + declarations + body, nil
 }
 
 func unit(p *Program, tagged, words, mixed bool, path string, records map[string]leanRecord, machine bool) (string, *view, error) {
@@ -142,6 +150,11 @@ func (v *view) accepts(child *view) bool {
 			return slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 		}
 		return v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int")
+	case panicResult:
+		if v.encoding != panicResult {
+			return false
+		}
+		fallthrough
 	case directResult:
 		return len(child.names) == len(q.Inputs) && slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 	}

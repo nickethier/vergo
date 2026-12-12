@@ -64,6 +64,9 @@ func (v *view) expression(e *Expr) string {
 		return r
 	case "call":
 		call := v.callABI(e)
+		if call.encoding == panicResult {
+			return val(v.callBinding(e))
+		}
 		if call.encoding != directResult {
 			if name := v.acyclicCalls[e]; name != "" {
 				return val(name)
@@ -131,6 +134,11 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "!":
 		return un("Bool.not", x)
+	case "complement":
+		if !v.machine && (!v.words || e.Type != "uint64") {
+			v.reject("word representation required for complement")
+		}
+		return un("(fun a : "+v.leanType(e.Type)+" => ~~~a)", x)
 	case "len":
 		r := un("List.length", x)
 		if v.signed {
@@ -198,6 +206,28 @@ func (v *view) expression(e *Expr) string {
 				return bin("Vergo.wrap", bin("(fun a b : Nat => a "+e.Op+" b)", x, y), val(m))
 			}
 		}
+	}
+	if v.machine && (e.Op == "<<" || e.Op == ">>") {
+		rhs := e.Args[1]
+		switch {
+		case rhs.Op == "const" && !strings.HasPrefix(rhs.Value, "-"):
+		case rhs.Type == "int":
+			y = un("Int.toNat", y)
+		default:
+			y = un("BitVec.toNat", y)
+		}
+		if e.Op == ">>" {
+			return bin("(fun (a : "+t+") (n : Nat) => a >>> n)", x, y)
+		}
+		width := fmt.Sprint(v.width(e.Type))
+		shifted := "a <<< n"
+		if e.Type == "int" {
+			shifted = "((BitVec.ofInt " + width + " a) <<< n).toInt"
+		}
+		return bin("(fun (a : "+t+") (n : Nat) => if n < "+width+" then "+shifted+" else 0)", x, y)
+	}
+	if v.machine && e.Type == "int" && e.Op == "&" {
+		return bin(fmt.Sprintf("(fun a b : Int => BitVec.toInt (BitVec.ofInt %d a &&& BitVec.ofInt %d b))", v.p.Bits, v.p.Bits), x, y)
 	}
 	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
 		return bin(fmt.Sprintf("(fun a b : Int => BitVec.toInt (BitVec.ofInt %d (a %s b)))", v.p.Bits, e.Op), x, y)

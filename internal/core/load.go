@@ -135,6 +135,9 @@ func (l *lowering) resolve(t types.Type) types.Type {
 
 func (l *lowering) typ(t types.Type) string {
 	actual := types.Default(l.resolve(t))
+	if isError(actual) {
+		return errorFlag
+	}
 	if typ := primitive(actual); typ != "" {
 		return typ
 	}
@@ -144,6 +147,9 @@ func (l *lowering) typ(t types.Type) string {
 func primitive(actual types.Type) string {
 	if actual == nil {
 		return ""
+	}
+	if zoneHandle(actual) {
+		return zoneType
 	}
 	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
 		return "[]uint64"
@@ -173,7 +179,7 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 	if recv := f.Signature.Recv(); recv != nil && !receiver {
 		t, ok := types.Unalias(recv.Type()).(*types.Named)
 		if !ok || t.TypeParams().Len() != 0 || f.Synthetic != "" {
-			return nil, fmt.Errorf("%s: expected a declared value receiver on a flat struct", f)
+			return nil, fmt.Errorf("%s: expected a declared value receiver on a struct", f)
 		}
 		if _, ok := t.Underlying().(*types.Struct); !ok {
 			return nil, fmt.Errorf("%s: expected struct receiver", f)
@@ -424,6 +430,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
 		typ := l.typ(c.Type())
+		if typ == errorFlag {
+			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
+		}
 		if typ == "[]uint64" {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
@@ -729,6 +738,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if env[v] != nil {
 				continue
 			}
+			if messagePart(v) && messagePart(v.X) && messagePart(v.Y) {
+				continue
+			}
 			x, y := l.value(env, v.X), l.value(env, v.Y)
 			if x == nil || y == nil {
 				break
@@ -745,21 +757,34 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			env[v] = e
 			// Preserve faults even when the computed SSA value is unused.
 			if v.Op == token.QUO || v.Op == token.REM ||
-				y.Type == "int" && (v.Op == token.SHL || v.Op == token.SHR) ||
+				signedShiftCheck(e) ||
 				e.Type == "int" && (v.Op == token.ADD || v.Op == token.SUB || v.Op == token.MUL) {
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
 			}
 			continue
 		case *ssa.UnOp:
+			if v.Op == token.MUL {
+				if z := l.zoneRead(v); z != nil {
+					env[v] = z
+					continue
+				}
+			}
 			if v.Op == token.MUL && l.localRecord(env, v) {
 				continue
 			}
-			if v.Op != token.NOT || l.value(env, v.X) == nil {
+			x := l.value(env, v.X)
+			if x == nil {
 				break
 			}
-			env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{l.value(env, v.X)}}
-			continue
+			switch {
+			case v.Op == token.NOT:
+				env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{x}}
+				continue
+			case v.Op == token.XOR && number(x.Type) && x.Type != "int":
+				env[v] = &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
+				continue
+			}
 		case *ssa.ChangeType:
 			x := l.value(env, v.X)
 			dest := l.typ(v.Type())
@@ -795,6 +820,13 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			continue
 		case *ssa.Call:
+			if standardCall(v, "strconv", "Itoa") && l.value(env, v.Call.Args[0]) != nil {
+				continue
+			}
+			if standardCall(v, "errors", "New") && messagePart(v.Call.Args[0]) {
+				env[v] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+				continue
+			}
 			e, err := l.call(env, v)
 			if err != nil {
 				return nil, err
