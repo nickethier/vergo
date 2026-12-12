@@ -1,12 +1,12 @@
 # Phase 2 · Loop verification
 
-The two loop profiles share typed validation. Their assurance differs. Byte loops have an independently interpreted transition model with a checked agreement theorem. Search loops have guarded indexing and an optional verified helper. Both still trust Go extraction.
+The loop profiles share typed validation. Byte loops and inline slice searches have independently interpreted transition models with checked agreement theorems. The helper-based search checks a separate midpoint lemma and still trusts call lowering. All profiles trust Go extraction.
 
 ## Byte loops and translation validation
 
 [Sum8](../examples/sum/sum.go) is the acceptance case. The [frontend](../internal/transition/load.go) identifies a loop header from public SSA and assigns a typed slot to each loop-carried phi. All right-hand sides for a back edge read the old slots. This matters for simultaneous updates such as the Fibonacci recurrence. Internal joins are specialized to each incoming path.
 
-The current byte profile accepts a single natural loop entered directly after the preheader, one or more byte slots, byte parameters, addition, subtraction, comparisons, branches, early returns and a single byte result. It rejects extra cycles, effects, calls and unsupported arithmetic. Both profiles validate tree size and depth. Slot count is independent of the algorithm, but mixed-width state is outside the current subset.
+The current byte profile accepts a single natural loop entered directly after the preheader, one or more byte slots, byte parameters, addition, subtraction, comparisons, branches, early returns and a single byte result. It rejects extra cycles, effects, calls and unsupported arithmetic. All loop profiles validate tree size and depth. Slot count is independent of the algorithm, but mixed-width state is outside the current subset.
 
 The [renderer](../internal/transition/render.go) generates a Lean step function with positional parameters. The [certificate generator](../internal/transition/certificate.go) independently encodes the program as constructors and gives them a list-based interpreter. Lean checks the following claims for each accepted byte-loop translation.
 
@@ -24,6 +24,20 @@ Use the [README commands](../README.md#verify-a-loop). To inspect all declaratio
 - [Differential checks](../internal/transition/differential_test.go) enumerate all 256 inputs of Sum8, Countdown, Fibonacci, Branch and DropLast. The IR evaluator and Lean execution each compare against 1,280 native observations. Stalled is exercised only with bounded evaluators. These are executable comparisons, separate from the kernel proof.
 - [Translation controls](../internal/transition/certificate_test.go) hold the quoted IR fixed while reversing a comparison, swapping successor values or modifying initialization. Each changed model must compile and then fail agreement.
 - [CLI controls](../cmd/vergo/phase2_test.go) demonstrate that DropLast passes translation validation and fails the original algorithm proof. Input 2 independently shows the defect.
+
+## Standard library slice search
+
+Run the [standard library example](../README.md#verify-gos-slicesindex) with Go 1.26.12. The [extractor](../internal/loop/index.go) loads the installed `slices` package and checks that its generic signature admits `Index[[]uint64, uint64]`. It matches the actual SSA instructions, operands, phi edges and branch destinations. A changed loop shape can require a frontend update. This is a narrow specialization, with no claim for arbitrary comparable types or generic functions.
+
+The range phi starts at −1 and increments before the bounds test. Vergo carries the incremented index as the first slot and the fixed slice length as the second. It uses length as the internal miss sentinel. The extracted IR records `MissMinusOne` and the signed Lean wrapper decodes the sentinel to −1. A failed guard or exhausted budget remains `none`. Nil and empty slices are indistinguishable for these reads.
+
+The [Index proof](../examples/slices/Index.proof) maintains that every position before the current index differs from the key. A match is therefore the first. Reaching the end establishes absence. The proof also shows that each read is in bounds, increment fits a Go int and length plus one header visits suffice. The length bound uses the target architecture. The proof works on unsorted data and duplicates. As with binary search, the slice must remain stable throughout execution.
+
+### Slice translation checks
+
+The [certificate generator](../internal/transition/slice.go) quotes the shared two-slot IR into a [Lean interpreter](../internal/transition/slice.lean). It checks step equality for every slice, key and pair of indices, including invalid operations. Induction on fuel gives runner equality. The final theorem includes initialization, the step budget and, for Index, signed decoding. Agreement applies to the normalized loop. The SSA match, normalization, specialization, quotation and semantics of the interpreter are trusted. The inline lower-bound proof uses the same certificate. The helper path rejects standalone validation because its explicit call is absent from the normalized IR.
+
+[Tests](../internal/loop/differential_test.go) compare the evaluator to native `slices.Index` on 615 inputs and reject five source mutations. [CLI tests](../cmd/vergo/slice_test.go) replay the contract for linux/386 and linux/amd64, then hold the quoted IR fixed while weakening the bounds check, weakening the increment guard or changing the miss value. Each altered model fails its certificate.
 
 ## Binary search and checked calls
 
@@ -55,7 +69,7 @@ When lo < hi, the midpoint is in the interval. Sortedness lets the proof extend 
 
 ## Replay and negative controls
 
-Run the [repository quickstart](../README.md#verify-binary-search) and `sh scripts/verify.sh`. The [CLI tests](../cmd/vergo/loop_test.go) apply the same proof to linux/amd64 and linux/386 models. Cross-target checks use Go type sizes, without requiring a second native machine.
+Run the [repository quickstart](../README.md#verify-binary-search-and-its-helper) and `sh scripts/verify.sh`. The [CLI tests](../cmd/vergo/loop_test.go) apply the same proof to linux/amd64 and linux/386 models. Cross-target checks use Go type sizes, without requiring a second native machine.
 
 | Change | Expected evidence |
 |---|---|
@@ -68,6 +82,6 @@ The [differential suite](../internal/loop/differential_test.go) compares 3,075 n
 
 ## Remaining work
 
-- Extend agreement proofs to guarded index arithmetic and read-only slices, including failed guards.
+- Generalize range extraction beyond the Index shape. A candidate is `slices.Equal`, which needs two stable slices, a length precheck and a Boolean result.
 - Replace the single midpoint contract with typed function contracts and explicit caller obligations.
 - Investigate mixed-width state and user-defined termination measures for loops that need more than 256 visits.

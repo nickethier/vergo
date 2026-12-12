@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-The **byte-loop** profile can also prove agreement between the generated model and an interpreter for the extracted loop. This gives two distinct answers. Did translation preserve the loop's behavior? Does that behavior satisfy the contract?
+Byte loops and inline slice searches can also prove agreement between the generated model and an interpreter for the extracted loop. This gives two distinct answers. Did translation preserve the loop's behavior? Does that behavior satisfy the contract?
 
 [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -28,9 +28,21 @@ To see the distinction, validate a deliberately incorrect loop. Its translation 
 
 At n=2 this function returns zero instead of one. Applying the Sum8 proof to it fails. A failed proof alone is inconclusive.
 
+## Verify Go’s slices.Index
+
+Use the installed Go source directly. Vergo specializes the range scan to `[]uint64` and a `uint64` key.
+
+```sh
+./vergo validate -profile slice-index -pkg slices -func Index
+./vergo check -profile slice-index -pkg slices -func Index -proof examples/slices/Index.proof
+```
+
+The [proof](examples/slices/Index.proof) covers every representable slice length, without a sortedness requirement. For `[9, 3, 9]`, searching for 9 returns 0. Searching for 4 returns −1. The model distinguishes a successful miss from a failed read or an exhausted step budget. See [how Vergo recognizes this loop](docs/phase-2.md#standard-library-slice-search).
+
 ## Verify binary search and its helper
 
 ```sh
+./vergo validate -profile lower-bound -pkg ./examples/search -func LowerBound
 ./vergo check -profile lower-bound -pkg ./examples/search \
   -func LowerBound -proof examples/search/LowerBound.proof
 ./vergo check -profile lower-bound -pkg ./examples/search \
@@ -57,13 +69,14 @@ The second command returns `model_refuted`. The machine sum wraps to 89 and pass
 |---|---|---|---|
 | `scalar` (default) | Acyclic uint64 and bool functions | [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | [JSON](examples/sum) over a successful return | `validate` checks translation alone |
+| `slice-index` | Read-only range scan over uint64 elements | First match or −1 | Supports the SSA shape of `slices.Index` |
 | `lower-bound` | Two indices over a read-only uint64 slice, optional midpoint helper | Built-in sorted partition and successful return | Use `-helper-proof` for a composed call |
 
 All profiles support `extract` for JSON IR, `emit` for Lean source and `check` for checking supplied proof tactics. Read both action and status in automation. A successfully verified counterexample exits zero. Unsupported inputs and unresolved checks exit nonzero.
 
 ## Trust and replay
 
-The Go frontend, conversion to IR, contract and Lean checking environment remain trusted. Byte-loop agreement starts at the IR represented as Lean data. The other profiles still trust model generation. Vergo does not certify compiled binaries. Treat contract and proof inputs as executable code and use a stable checkout.
+The Go frontend, conversion to IR, contract and Lean checking environment remain trusted. Byte-loop and inline slice agreement starts at the IR represented as Lean data. Extraction, range normalization, specialization, quotation and interpreter definitions remain trusted. Scalar functions and calls to the midpoint helper still trust model generation. Vergo does not certify compiled binaries. Treat contract and proof inputs as executable code and use a stable checkout.
 
 Run `sh scripts/verify.sh` to require Lean, verify dependencies, run vet and rerun tests without cached results. Plain `go test ./...` skips Lean-backed tests when the prover is absent.
 

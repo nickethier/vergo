@@ -40,6 +40,9 @@ func Eval(p *Program, xs []uint64, key uint64) (int, error) {
 			return 0, err
 		}
 		if n.Kind == "return" {
+			if p.MissMinusOne && a == uint64(len(xs)) {
+				return -1, nil
+			}
 			if a > maxIndex(strconv.IntSize) {
 				return 0, ErrInvalid
 			}

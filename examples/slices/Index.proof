@@ -1,0 +1,31 @@
+intro xs key hlen
+change xs.length < indexLimit at hlen
+let absent := fun i : Nat => ∀ j : Fin xs.length, j.val < i → xs[j.val] ≠ key
+have scan (fuel i : Nat) (le : i ≤ xs.length) (budget : xs.length - i < fuel)
+    (pre : absent i) :
+    ∃ r, run xs key fuel i xs.length = some r ∧ absent r ∧
+      (r = xs.length ∨ ∃ h : r < xs.length, xs[r] = key) := by
+  induction fuel generalizing i with
+  | zero => omega
+  | succ f ih =>
+    rw [run]
+    by_cases inside : i < xs.length
+    · rw [step, if_pos inside, if_pos inside, List.getElem?_eq_getElem inside, Option.getD_some]
+      by_cases found : key = xs[i]
+      · rw [if_pos found]
+        exact ⟨i, rfl, pre, Or.inr ⟨inside, found.symm⟩⟩
+      · have fit : i+1 < indexLimit := by omega
+        rw [if_neg found, if_pos fit]
+        apply ih (i+1) (by omega) (by omega)
+        intro j hj
+        by_cases eq : j.val = i
+        · simpa only [eq] using Ne.symm found
+        exact pre j (by omega)
+    · have eq : i = xs.length := by omega
+      exact ⟨xs.length, by simp [step, inside], eq ▸ pre, Or.inl rfl⟩
+obtain ⟨r, result, pre, last⟩ := scan (xs.length+1) 0 (by omega) (by omega) (by intro j hj; omega)
+change implementation xs key = some r at result
+rcases last with eq | ⟨inside, found⟩
+· subst r
+  exact Or.inl ⟨by simp [signedIndex, result], fun j => pre j j.isLt⟩
+· exact Or.inr ⟨⟨r, inside⟩, by simp [signedIndex, result, Nat.ne_of_lt inside], found, pre⟩
