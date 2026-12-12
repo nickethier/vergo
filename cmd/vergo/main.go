@@ -17,7 +17,8 @@ import (
 	"github.com/nickethier/vergo/internal/evidence"
 )
 
-const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -func NAME
+const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-func NAME | -machine METHODS)
+  -machine State.Reserve,State.Commit  select methods instead of -func (auto)
   -func NAME or Type.Method  select a package function or value-receiver method
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
@@ -44,9 +45,9 @@ func main() {
 }
 
 type request struct {
-	action, profile, pkg, fn     string
-	spec, contract, proof, input string
-	helpers                      []string
+	action, profile, pkg, fn, machine string
+	spec, contract, proof, input      string
+	helpers                           []string
 }
 
 func (a *request) parse(args []string) error {
@@ -63,6 +64,7 @@ func (a *request) parse(args []string) error {
 	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
 	f.StringVar(&a.profile, "profile", "scalar", "scalar, auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable")
 	f.StringVar(&a.pkg, "pkg", ".", "one package")
+	f.StringVar(&a.machine, "machine", "", "comma-separated value methods on one state type")
 	f.StringVar(&a.fn, "func", "", "Go function")
 	f.StringVar(&a.contract, "contract", "", "Lean contract module (.lean) or legacy JSON")
 	f.StringVar(&a.proof, "proof", "", "Lean module or tactic body")
@@ -78,7 +80,23 @@ func (a *request) parse(args []string) error {
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
-	if a.pkg == "" || strings.HasPrefix(a.pkg, "-") || strings.Contains(a.pkg, "=") || a.fn == "" || f.NArg() != 0 {
+	supplied := map[string]bool{}
+	f.Visit(func(fl *flag.Flag) { supplied[fl.Name] = true })
+	if supplied["machine"] {
+		if supplied["func"] || supplied["profile"] && a.profile != "auto" {
+			return errors.New("-machine replaces -func and requires auto")
+		}
+		a.profile = "auto"
+		seen := map[string]bool{}
+		for _, method := range strings.Split(a.machine, ",") {
+			receiver, name, ok := strings.Cut(method, ".")
+			if !ok || receiver == "" || name == "" || seen[method] {
+				return errors.New("-machine requires distinct Type.Method names")
+			}
+			seen[method] = true
+		}
+	}
+	if a.pkg == "" || strings.HasPrefix(a.pkg, "-") || strings.Contains(a.pkg, "=") || (a.fn == "" && a.machine == "") || f.NArg() != 0 {
 		return errors.New(usage)
 	}
 	if a.input != "" && a.action != "witness" {
@@ -152,7 +170,14 @@ func run(args []string, w io.Writer) error {
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	r := map[string]any{"status": "unknown", "function": a.fn, "action": a.action, "profile": a.profile}
+	r := map[string]any{"status": "unknown", "action": a.action, "profile": a.profile}
+	names := []string{a.fn}
+	if a.machine != "" {
+		names = strings.Split(a.machine, ",")
+		r["methods"] = names
+	} else {
+		r["function"] = a.fn
+	}
 	fail := func(err error) error {
 		r["error"] = err.Error()
 		if e := enc.Encode(r); e != nil {
@@ -173,11 +198,12 @@ func run(args []string, w io.Writer) error {
 		}
 		r["build"] = manifest
 	}
-	p, err := core.Load(dir, a.pkg, a.fn)
+	roots, err := core.LoadRoots(dir, a.pkg, names)
 	if err != nil {
 		r["status"] = "unsupported"
 		return fail(err)
 	}
+	p := roots[0]
 	if checking && !slices.Equal(manifest.Targets, []string{p.Package}) {
 		return fail(errors.New("source manifest and frontend package disagree"))
 	}
@@ -186,7 +212,12 @@ func run(args []string, w io.Writer) error {
 		r["status"] = "unsupported"
 		return fail(err)
 	}
-	model, err := core.Render(p, kind)
+	var model string
+	if a.machine != "" {
+		model, err = core.RenderMachine(roots)
+	} else {
+		model, err = core.Render(p, kind)
+	}
 	if err != nil {
 		r["status"] = "unsupported"
 		return fail(err)
@@ -196,6 +227,9 @@ func run(args []string, w io.Writer) error {
 		return fail(err)
 	}
 	if a.action == "extract" {
+		if a.machine != "" {
+			return enc.Encode(roots)
+		}
 		if a.profile != "ordered" {
 			return enc.Encode(p)
 		}
@@ -206,7 +240,12 @@ func run(args []string, w io.Writer) error {
 		return enc.Encode(bundle)
 	}
 	r["package"], r["int_bits"], r["ir_version"] = p.Package, p.Bits, p.Version
-	if err := recordModel(r, "", p, model); err != nil {
+	if a.machine != "" {
+		err = recordMachine(r, roots, model)
+	} else {
+		err = recordModel(r, "", p, model)
+	}
+	if err != nil {
 		return fail(err)
 	}
 	r["transition_sha256"] = r["ir_sha256"]
@@ -240,7 +279,11 @@ func run(args []string, w io.Writer) error {
 	}
 	r["module_sha256"] = hashes
 	if a.action == "check" || a.action == "obligations" {
-		r["obligations"] = core.Obligations(p)
+		if a.machine != "" {
+			r["obligations"] = core.MachineObligations(roots)
+		} else {
+			r["obligations"] = core.Obligations(p)
+		}
 	}
 	if a.action == "obligations" {
 		if _, ok := hashes["Contract"]; !ok {

@@ -37,6 +37,18 @@ The [contract](examples/scalars/Quot.lean) specifies both successful division an
 
 Vergo generates a Lean structure for each flat Go struct in the call graph. See [field types, receiver conventions and limits](docs/records.md).
 
+## Verify a multi-method state machine
+
+The [reservation example](examples/reservation) checks every finite sequence of four methods. Lean proves that each request reports the correct outcome, rejected requests leave state unchanged and the three capacity buckets always sum to the original capacity.
+
+```sh
+./vergo check -pkg ./examples/reservation \
+  -machine State.Reserve,State.Commit,State.Release,State.Cancel \
+  -contract examples/reservation/Contract.lean -proof examples/reservation/Proof.lean
+```
+
+See [machine verification](docs/machines.md) for the feature plan, generated interface and proof boundaries.
+
 ## Verify a loop
 
 The repository includes a toolchain pin for elan. From the repository root run
