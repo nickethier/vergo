@@ -1,19 +1,37 @@
 # Vergo
 
-Research prototypes for checking Go implementation properties in Lean. The current end-to-end example is a capacity predicate over three uint64 values.
+Vergo checks mathematical properties of acyclic Go functions in Lean. It extracts typed SSA from a Go package, validates the control flow, generates a Lean model and checks a separately written contract and proof. A successful check applies to the model. The Go frontend and translation remain trusted.
 
-[Findings and implementation plan](research/findings.md) · [Research design](research/Go-Lean-research-plan.md) · [Integration report](research/results/G/report.md)
+## Try it
 
-## Reproduce the first slice
-
-Use Linux amd64, Go 1.26.12, Lean 4.22.0 with Lake, Python 3.10+ and standard GNU tools. The SSA path fetches pinned Go dependencies. Track A separately uses Lean 4.35.0.
+Use Go 1.26.12 and Lean 4.22.0 with Std on PATH. The repository pins the Lean version for elan. Run from the repository root.
 
 ```sh
-sh research/preflight.sh
-sh research/results/G/ssa.sh
-sh research/results/G/replay.sh
+go build -o ./vergo ./cmd/vergo
+./vergo check -pkg ./examples/scalars -func Fits \
+  -contract examples/scalars/Fits.json -proof examples/scalars/Fits.proof
 ```
 
-The first integration command translates public Go SSA into a tiny Lean interpreter input. It checks two equivalent implementations and a counterexample for the wrapping variant. The second command exercises an independent typed-source prototype and change controls. Both trust extraction. Neither verifies a Go executable.
+The result is `model_proved`. For every triple of unsigned 64-bit inputs, the result must equal the Boolean decision of the mathematical inequality `used + requested ≤ capacity`. Change the function name to `FitsRewrite` and use the same contract and proof.
 
-The research snapshots are experiments, with independent contracts and replay instructions in each report. Start with G before running the full set. Keep changes to frozen inputs separate from proof changes.
+Now check a counterexample against a deliberately defective implementation.
+
+```sh
+./vergo witness -pkg ./examples/scalars -func FitsWrap \
+  -contract examples/scalars/Fits.json -input 100,90,18446744073709551615
+```
+
+The result is `model_refuted`. The machine sum wraps to 89. The function accepts the request even though the mathematical sum exceeds 100.
+
+## Inspect and verify
+
+```sh
+./vergo extract -pkg ./examples/scalars -func Grant
+./vergo emit -pkg ./examples/scalars -func Grant \
+  -contract examples/scalars/Grant.json -proof examples/scalars/Grant.proof
+sh scripts/verify.sh
+```
+
+The verification script requires Lean, checks dependencies, runs vet and reruns the test suite without cached results. Plain `go test ./...` skips Lean-backed tests when Lean is absent.
+
+[Phase 1 scope and evidence](docs/phase-1.md) · [Example contracts and proofs](examples/scalars) · [Original research findings](research/findings.md) · [Research plan](research/Go-Lean-research-plan.md)

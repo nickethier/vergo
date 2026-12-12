@@ -1,0 +1,2 @@
+simp [implementation]
+split <;> simp_all <;> omega

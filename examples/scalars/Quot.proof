@@ -1,0 +1,1 @@
+by_cases h : x1 = 0 <;> simp [implementation, h]

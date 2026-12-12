@@ -1,0 +1,4 @@
+by_cases h : x1 < x0
+· have hs : x1 ≤ x0 := by omega
+  by_cases hq : x2 < x0 - x1 <;> simp [implementation, h, hs, hq] <;> omega
+· simp [implementation, h] <;> omega

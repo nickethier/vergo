@@ -1,0 +1,5 @@
+{
+  "inputs": ["uint64", "uint64", "uint64"],
+  "result": "uint64",
+  "post": "out = .number (min x2 (x0 - x1))"
+}

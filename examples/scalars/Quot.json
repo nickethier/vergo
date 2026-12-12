@@ -1,0 +1,5 @@
+{
+  "inputs": ["uint64", "uint64"],
+  "result": "uint64",
+  "post": "out = (if x1 = 0 then .divideByZero else .number (x0 / x1))"
+}

@@ -1,0 +1,195 @@
+// Package evidence fingerprints selected Go source inputs. It does not attest
+// the compiler binary, native system headers, libraries or the produced binary.
+// The caller must keep the source tree stable throughout extraction and hashing.
+package evidence
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+type Manifest struct {
+	Version                 int
+	GOOS, GOARCH, GoVersion string
+	GOWORK                  string // none, off, or active (paths are never emitted)
+	GOFLAGS                 string // digest only, as flags may include secrets
+	BuildContext            string // digest of architecture options, CGO_ENABLED and GOEXPERIMENT
+	Targets                 []string
+	Packages                []Package
+	Files                   map[string]string // portable logical name -> SHA-256
+	Digest                  string            `json:",omitempty"`
+}
+
+type Package struct {
+	ImportPath string
+	Module     string // original module path and version, even for local replacements
+	Imports    []string
+}
+
+// Fields consumed from go list. Keep physical paths outside the public manifest.
+type module struct {
+	Path, Version, GoMod, Dir string
+	Replace                   *module
+}
+type listed struct {
+	Dir, ImportPath                                                     string
+	DepOnly                                                             bool
+	Imports                                                             []string
+	Module                                                              *module
+	GoFiles, CgoFiles, CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles []string
+	SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles                      []string
+}
+
+func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+func run(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
+	b, err := cmd.Output()
+	if err != nil {
+		// stderr may contain local paths or GOFLAGS values.
+		return nil, fmt.Errorf("evidence: go %s failed (%v)", args[0], err)
+	}
+	return b, nil
+}
+
+// Collect enumerates the active, non-test package graph on every invocation.
+// Pattern is a Go package pattern interpreted relative to dir. Empty selects ".".
+func Collect(dir, pattern string) (Manifest, error) {
+	if pattern == "" {
+		pattern = "."
+	}
+	if strings.HasPrefix(pattern, "-") || strings.HasSuffix(pattern, ".go") {
+		return Manifest{}, errors.New("evidence: expected a package pattern")
+	}
+	raw, err := run(dir, "env", "-json", "GOOS", "GOARCH", "GOVERSION", "GOWORK", "GOFLAGS",
+		"GO386", "GOAMD64", "GOARM", "GOARM64", "GOPPC64", "GOMIPS", "GOMIPS64", "GORISCV64", "GOWASM", "GOEXPERIMENT", "CGO_ENABLED")
+	if err != nil {
+		return Manifest{}, err
+	}
+	var env map[string]string
+	if err = json.Unmarshal(raw, &env); err != nil {
+		return Manifest{}, err
+	}
+	if strings.Contains(env["GOFLAGS"], "-overlay") || strings.Contains(env["GOFLAGS"], "-modfile") {
+		return Manifest{}, errors.New("evidence: alternate source overlays and module files are unsupported")
+	}
+	m := Manifest{Version: 1, GOOS: env["GOOS"], GOARCH: env["GOARCH"], GoVersion: env["GOVERSION"],
+		GOFLAGS: digest([]byte(env["GOFLAGS"])), Files: make(map[string]string)}
+	work := env["GOWORK"]
+	delete(env, "GOWORK")
+	delete(env, "GOFLAGS")
+	context, err := json.Marshal(env)
+	if err != nil {
+		return Manifest{}, err
+	}
+	m.BuildContext = digest(context)
+	raw, err = run(dir, "list", "-deps", "-json", pattern)
+	if err != nil {
+		return Manifest{}, err
+	}
+	switch work {
+	case "":
+		m.GOWORK = "none"
+	case "off":
+		m.GOWORK = "off"
+	default:
+		m.GOWORK = "active"
+		if err = m.add("workspace/go.work", work, false); err != nil {
+			return Manifest{}, err
+		}
+		if err = m.add("workspace/go.work.sum", work+".sum", true); err != nil {
+			return Manifest{}, err
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	modules := map[string]bool{}
+	for {
+		var p listed
+		err = dec.Decode(&p)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return Manifest{}, err
+		}
+		if p.ImportPath == "" || strings.HasPrefix(p.ImportPath, "_/") || filepath.IsAbs(p.ImportPath) {
+			return Manifest{}, errors.New("evidence: import path is not portable")
+		}
+		if !p.DepOnly {
+			m.Targets = append(m.Targets, p.ImportPath)
+		}
+		sort.Strings(p.Imports)
+		entry := Package{ImportPath: p.ImportPath, Imports: p.Imports}
+		if mod := p.Module; mod != nil {
+			id := mod.Path
+			if mod.Version != "" {
+				id += "@" + mod.Version
+			}
+			entry.Module = id
+			if mod.Replace != nil {
+				mod = mod.Replace
+			}
+			if !modules[id] && mod.GoMod != "" {
+				if err = m.add("module/"+id+"/go.mod", mod.GoMod, false); err != nil {
+					return Manifest{}, err
+				}
+				if mod.Dir != "" {
+					if err = m.add("module/"+id+"/go.sum", filepath.Join(mod.Dir, "go.sum"), true); err != nil {
+						return Manifest{}, err
+					}
+				}
+				modules[id] = true
+			}
+		}
+		m.Packages = append(m.Packages, entry)
+		for _, names := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles} {
+			for _, name := range names {
+				if !filepath.IsLocal(name) {
+					return Manifest{}, errors.New("evidence: nonlocal package input")
+				}
+				key := "package/" + p.ImportPath + "/" + filepath.ToSlash(name)
+				if err = m.add(key, filepath.Join(p.Dir, name), false); err != nil {
+					return Manifest{}, err
+				}
+			}
+		}
+	}
+	if len(m.Targets) == 0 {
+		return Manifest{}, errors.New("evidence: pattern selected no packages")
+	}
+	sort.Strings(m.Targets)
+	sort.Slice(m.Packages, func(i, j int) bool { return m.Packages[i].ImportPath < m.Packages[j].ImportPath })
+	body, err := json.Marshal(m)
+	if err != nil {
+		return Manifest{}, err
+	}
+	m.Digest = digest(body)
+	return m, nil
+}
+
+func (m *Manifest) add(key, path string, optional bool) error {
+	f, err := os.Open(path)
+	if optional && errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("evidence: cannot open %s", key)
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return fmt.Errorf("evidence: cannot read %s", key)
+	}
+	m.Files[key] = fmt.Sprintf("%x", h.Sum(nil))
+	return nil
+}

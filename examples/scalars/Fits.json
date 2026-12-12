@@ -1,0 +1,5 @@
+{
+  "inputs": ["uint64", "uint64", "uint64"],
+  "result": "bool",
+  "post": "out = .flag (decide (x1 + x2 ≤ x0))"
+}
