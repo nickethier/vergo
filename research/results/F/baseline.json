@@ -1,0 +1,6 @@
+{
+  "K1": ["intros", "simplify", "finish"],
+  "K3": ["intros", "finish"],
+  "K4": ["intros", "finish"],
+  "K8": ["intros", "split_move", "finish"]
+}

@@ -1,0 +1,43 @@
+{
+  "toolchains": [
+    "go version go1.26.12 linux/amd64",
+    "Lean (version 4.22.0, x86_64-unknown-linux-gnu, commit ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05, Release)"
+  ],
+  "sources": {
+    "fixtures/cases.go": "3d2ddd5646b0ef805a192daaf3ad060fc711cfc3fecfff4f81d7647ef72aeeb0",
+    "Loops.lean": "fdc499c7ea7808a998edb7aa329365f83c4b016e107ad42b4b397c8311255ccd",
+    "replay.py": "4751a892f3b0e89c12e302401e050d9d1b9e71ec5d67574f4e161e39dd0d2847"
+  },
+  "runs": [
+    {
+      "label": "Go-witnesses",
+      "sha256": "e6ab278c8e25610607be8f4708dd1f6b3d77ba32e69fda9771814615d67540e2",
+      "ms": 270,
+      "output": "=== RUN   TestControl\n    variants_test.go:67: K3 256 inputs, drop detected 254 times, n=24 baseline=20 drop=253\n    variants_test.go:84: K4 2475 cases, duplicate witness expected=1 got=3, no-step repeated (0,1)\n--- PASS: TestControl (0.00s)\nPASS\nok  \texample.org/goleanspike\t0.002s\n"
+    },
+    {
+      "label": "full",
+      "sha256": "fdc499c7ea7808a998edb7aa329365f83c4b016e107ad42b4b397c8311255ccd",
+      "ms": 1719,
+      "output": "'Lower.total' depends on axioms: [propext, Classical.choice, Quot.sound]\n'Sum8.total' depends on axioms: [propext, Quot.sound]\n'Lower.lowerBound' depends on axioms: [propext, Classical.choice, Quot.sound]\n'Sum8.uint8' depends on axioms: [propext, Quot.sound]\n"
+    },
+    {
+      "label": "direct",
+      "sha256": "749aa6f9604558d8b3496abcba9984f298eb4d90053ae39829c189233d3c38bb",
+      "ms": 1255,
+      "output": "'Lower.direct' depends on axioms: [propext, Classical.choice, Quot.sound]\n'Sum8.direct' depends on axioms: [propext, Quot.sound]\n"
+    },
+    {
+      "label": "recursive",
+      "sha256": "10e3fdcf05fb99ff8ee01f40222d19aa6fa25b0b7eb45ebb5d8074fce3cb7b60",
+      "ms": 1168,
+      "output": "'Lower.recursive' depends on axioms: [propext, Classical.choice, Quot.sound]\n'Sum8.recursive' depends on axioms: [propext, Quot.sound]\n"
+    },
+    {
+      "label": "renamed",
+      "sha256": "a58e59ffc433b0fa6023dfe9d8bdf6bfe6571760a76ada5466876d718dae13ad",
+      "ms": 1785,
+      "output": "'Lower.total' depends on axioms: [propext, Classical.choice, Quot.sound]\n'Sum8.total' depends on axioms: [propext, Quot.sound]\n'Lower.lowerBound' depends on axioms: [propext, Classical.choice, Quot.sound]\n'Sum8.uint8' depends on axioms: [propext, Quot.sound]\n"
+    }
+  ]
+}

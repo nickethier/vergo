@@ -1,0 +1,11 @@
+case,route,treatment,status,evidence
+K1,SSA,Fits,model proved,ssa.log
+K1,SSA,FitsRewrite,model proved,ssa.log
+K1,SSA,FitsWrap,witnessed defect,ssa.log
+K1,AST,baseline and equivalent edits,model proved,run.log
+K3,template,Sum8,model proved,run.log
+K8,template,transfer and Lean fold,model proved,run.log
+K1,AST,changed contract,rejected,run.log
+K1,AST,overflow,rejected,run.log
+K8,template,missing guard,rejected,run.log
+K1,AST,imported contract change,rejected,run.log

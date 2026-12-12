@@ -1,0 +1,40 @@
+  intro xs key _ _ _ hs
+  have sorted := List.pairwise_iff_getElem.mp hs
+  let left := fun lo : Nat => ∀ j : Fin xs.length, j.val < lo → xs[j.val] < key
+  let right := fun hi : Nat => ∀ j : Fin xs.length, hi ≤ j.val → key ≤ xs[j.val]
+  have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
+      (measure : hi - lo < fuel) (pre : left lo) (post : right hi) :
+      ∃ i, search xs key fuel lo hi = some i ∧ i ≤ xs.length ∧ left i ∧ right i := by
+    induction fuel generalizing lo hi with
+    | zero => omega
+    | succ f ih =>
+      rw [search]
+      by_cases cond : lo < hi
+      · rw [if_pos cond]
+        let m := lo + (hi-lo)/2
+        have ml : lo ≤ m := by dsimp [m]; omega
+        have mh : m < hi := by dsimp [m]; omega
+        have mi : m < xs.length := by omega
+        dsimp only
+        rw [List.getElem?_eq_getElem mi]
+        dsimp only
+        by_cases small : xs[m] < key
+        · rw [if_pos small]
+          apply ih (m+1) hi (by omega) hh (by omega) _ post
+          intro j hj
+          by_cases eq : j.val = m
+          · simpa only [eq] using small
+          exact Nat.lt_of_le_of_lt (sorted j.val m j.isLt mi (by omega)) small
+        · rw [if_neg small]
+          apply ih lo m ml (by omega) (by omega) pre
+          intro j hj
+          by_cases eq : j.val = m
+          · simpa only [eq] using Nat.le_of_not_lt small
+          exact Nat.le_trans (Nat.le_of_not_lt small) (sorted m j.val mi j.isLt (by omega))
+      · rw [if_neg cond]
+        have eq : lo = hi := by omega
+        subst hi
+        exact ⟨lo, rfl, hh, pre, post⟩
+  apply inv (xs.length+1) 0 xs.length (by omega) (by omega) (by omega)
+  · intro j hj; omega
+  · intro j hj; omega

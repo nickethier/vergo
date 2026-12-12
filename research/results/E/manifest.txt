@@ -1,0 +1,13 @@
+Go 1.26.12 linux/amd64
+GOWORK=off
+Input files relative to research/results/E
+Source digest in results.csv is for the shared cases.go. Candidate edits are identified below.
+Replay via sh replay.sh. Wall time is shared across all cases in the invocation, including the warm Go build.
+c63eca327a410bc51e69a46fe46260831c93dfeb70e55fe5a2688af31256c351  ../../fixtures/go.mod
+3d2ddd5646b0ef805a192daaf3ad060fc711cfc3fecfff4f81d7647ef72aeeb0  ../../fixtures/cases.go
+6485794743a075f5a264246f6de46ac029e49634f91715af14ffeb884d73ce74  candidates.go
+e139854ba0a2ac756edca538f364534e05abe286e41b15ed492e11d035716a52  guard.go
+be07d479f092643b0903b6de8f5142c93e4e8da37ba545c96a6aac7a3ecebe2a  main.go
+31add2c06e15d96df73cac3e28476c81bc4932aeae892a695a6767c0c12c2f40  go.mod
+a766a2b00e19fd923bc53b55c43c61b15ca3c9a62324303e584bf6b9b8157153  contract.md
+ee56c288d4dde7fa8d9e289c23c6d717c1dcbeb04cc9ae10236b8800685c45a0  replay.sh

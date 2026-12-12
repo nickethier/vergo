@@ -1,0 +1,47 @@
+package fixtures
+
+import (
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+// Replay the independently interpreted SSA outputs in the real fixture package.
+func TestDifferential(t *testing.T) {
+	f, err := os.Open("vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var cases []struct {
+		Name string
+		Args []uint64
+		Out  []uint64
+	}
+	if err := json.NewDecoder(f).Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 3536 {
+		t.Fatal("incomplete vectors", len(cases))
+	}
+	for _, c := range cases {
+		a, w := c.Args, c.Out
+		var ok bool
+		switch c.Name {
+		case "Fits":
+			ok = Fits(a[0], a[1], a[2]) == (w[0] == 1)
+		case "Guard":
+			ok = Guard(a[0], a[1]) == (w[0] == 1)
+		case "Swap":
+			x, y := Swap(a[0], a[1], a[2])
+			ok = x == w[0] && y == w[1]
+		case "Sum8":
+			ok = uint64(Sum8(uint8(a[0]))) == w[0]
+		case "LowerBound":
+			ok = uint64(LowerBound(a[1:], a[0])) == w[0]
+		}
+		if !ok {
+			t.Fatalf("native Go disagrees with SSA on %+v", c)
+		}
+	}
+}

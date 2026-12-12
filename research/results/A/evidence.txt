@@ -1,0 +1,22 @@
+go version go1.26.12 linux/amd64
+Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
+v0.17.0.zip: OK
+v0.1.3.zip: OK
+'fits_checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+compiled example.org/goleanspike -> ./out/lean/Go2Lean/Generated/gossa/example_org_goleanspike.lean
+  AppendRead   complete  func(a []uint64, b []uint64) uint64
+  Fits         complete  func(c uint64, u uint64, r uint64) bool
+  FitsRewrite  complete  func(c uint64, u uint64, r uint64) bool
+  FitsWrap     complete  func(c uint64, u uint64, r uint64) bool
+  LowerBound   complete  func(xs []uint64, key uint64) int
+  Move         complete  func(p example.org/goleanspike.Pool, n uint64) (example.org/goleanspike.Pool, bool)
+  Quot         complete  func(n uint64, d uint64) uint64
+  Sum8         complete  func(n uint8) uint8
+  Touch        complete  func(a *uint64, b *uint64) uint64
+  Twice        complete  func(xs []uint64) []uint64
+ compile ms 80
+translate ms 49
+zero unannotated models
+translate ms 263
+[('example.org/goleanspike.Fits', 'translated'), ('example.org/goleanspike.Sum8', 'translated'), ('example.org/goleanspike.LowerBound', 'translated'), ('example.org/goleanspike.AppendRead', {'file': 'cases.go', 'line': 55, 'column': 2, 'message': 'assignment to nonlocal variable _'})]
+checker ms 743

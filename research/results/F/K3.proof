@@ -1,0 +1,30 @@
+  have trace_formula (k i acc : Nat) :
+      (2 * sumLoop k i acc + k) % 512 =
+        (2 * acc + 2 * k * i + k * k) % 512 := by
+    induction k generalizing i acc with
+    | zero => simp [sumLoop]
+    | succ k ih =>
+      rw [sumLoop]
+      specialize ih (i+1) ((acc+i)%256)
+      have rebase : 2 * acc + 2 * (k + 1) * i + (k + 1) * (k + 1) =
+          2 * (acc + i) + 2*k*(i+1) + k*k + 1 := by
+        grind
+      rw [rebase]
+      omega
+  intro n _
+  have bound (k i acc : Nat) (h : acc < 256) : sumLoop k i acc < 256 := by
+    induction k generalizing i acc with
+    | zero => simpa [sumLoop] using h
+    | succ k ih =>
+      rw [sumLoop]
+      exact ih _ _ (Nat.mod_lt _ (by decide))
+  have b := bound n 0 0 (by decide)
+  have h := trace_formula n 0 0
+  simp at h
+  have q : n*(n-1)+n = n*n := by
+    cases n with
+    | zero => decide
+    | succ m =>
+      rw [Nat.succ_sub_one]
+      grind
+  omega

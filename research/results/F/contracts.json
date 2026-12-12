@@ -1,0 +1,6 @@
+{
+  "K1": "∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (@MODEL@ c u r = true ↔ u+r ≤ c)",
+  "K3": "∀ n : Nat, n < 256 → sumLoop n 0 0 = (n*(n-1)/2)%256",
+  "K4": "∀ (xs : List Nat) (key : Nat), xs.length < 9223372036854775808 → key < 18446744073709551616 → (∀ v ∈ xs, v < 18446744073709551616) → xs.Pairwise (· ≤ ·) → ∃ i, search xs key (xs.length+1) 0 xs.length = some i ∧ i ≤ xs.length ∧ (∀ j : Fin xs.length, j.val < i → xs[j.val] < key) ∧ (∀ j : Fin xs.length, i ≤ j.val → key ≤ xs[j.val])",
+  "K8": "∀ a b n : Nat, a < 18446744073709551616 → b < 18446744073709551616 → n < 18446744073709551616 → @MODEL@ a b n = (if n ≤ a ∧ b+n < 18446744073709551616 then (a-n,b+n,true) else (a,b,false))"
+}

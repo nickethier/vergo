@@ -1,0 +1,14 @@
+open LeanGoModel.@ID@
+open LeanGoEmbed.@ID@
+theorem fits_checked : Fits.obligation.refines := by
+  intro c u r
+  change (decide (u ≤ c) && decide (r ≤ c - u)) = decide (u.toNat + r.toNat ≤ c.toNat)
+  apply Bool.eq_iff_iff.mpr
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  by_cases h : u ≤ c
+  · rw [UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le c u h]
+    omega
+  · simp [h]
+    rw [UInt64.le_iff_toNat_le] at h
+    omega
+#print axioms fits_checked

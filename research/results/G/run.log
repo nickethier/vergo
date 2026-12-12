@@ -1,0 +1,19 @@
+e5b8822a8588bb25b5c644aff30d8fa9114abdeb46b45890b2de537af28c2ba3  Generated.lean
+'capacity_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'sum_ok' depends on axioms: [propext, Quot.sound]
+'move_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'conserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+0a77351a6afecb8d5f00f7a699b66997911c89118db30f651e5eeec312039710  Generated.lean
+'capacity_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'sum_ok' depends on axioms: [propext, Quot.sound]
+'move_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'conserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+b734d9a330a7b1e464e62501844343f164f415aa00edb1e117106a2236cd0ded  Generated.lean
+'capacity_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'sum_ok' depends on axioms: [propext, Quot.sound]
+'move_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'conserved' depends on axioms: [propext, Classical.choice, Quot.sound]
+rejected base (changed-contract)
+rejected overflow (overflow)
+rejected unguarded (missing-guard)
+rejected dependency contract change

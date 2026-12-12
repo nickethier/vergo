@@ -1,0 +1,13 @@
+package fixtures
+
+func Guard(n, d uint64) bool { return d != 0 && n/d > 0 }
+
+func Swap(x, y, n uint64) (uint64, uint64) {
+	for n != 0 {
+		x, y = y, x
+		n--
+	}
+	return x, y
+}
+
+func Reject(ch chan int) int { return <-ch }

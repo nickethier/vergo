@@ -1,0 +1,16 @@
+import Semantics
+open Vergo
+def Fits : Code := (.branchLE (.arg .b) (.arg .a) (.retLE (.arg .c) (.sub (.arg .a) (.arg .b))) .retFalse)
+theorem Fits_shape : Fits = fitIR := by rfl
+theorem Fits_ok (c u r : Word) : run (args c u r) Fits = .flag true ↔ capacity c u r := fits_direct c u r
+def FitsRewrite : Code := (.branchLE (.arg .b) (.arg .a) (.retLE (.arg .c) (.sub (.arg .a) (.arg .b))) .retFalse)
+theorem FitsRewrite_shape : FitsRewrite = fitIR := by rfl
+theorem FitsRewrite_ok (c u r : Word) : run (args c u r) FitsRewrite = .flag true ↔ capacity c u r := fits_direct c u r
+def FitsWrap : Code := (.retLE (.add (.arg .b) (.arg .c)) (.arg .a))
+theorem FitsWrap_shape : FitsWrap = wrapIR := by rfl
+example : run (args 100 90 18446744073709551615) FitsWrap = .flag true ∧
+    ¬ capacity 100 90 18446744073709551615 := by unfold capacity; decide
+#print axioms Fits_ok
+#print axioms FitsRewrite_ok
+'Fits_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+'FitsRewrite_ok' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -1,0 +1,190 @@
+Lean (version 4.22.0, x86_64-unknown-linux-gnu, commit ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05, Release)
+=== K1/fixed ===
+theorem target : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fits c u r = true ↔ u+r ≤ c) := by
+  intros
+  simp [fits]
+  all_goals omega
+example : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fits c u r = true ↔ u+r ≤ c) := target
+#print axioms target
+'target' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== K3/fixed ===
+theorem target : ∀ n : Nat, n < 256 → sumLoop n 0 0 = (n*(n-1)/2)%256 := by
+  intros
+  all_goals omega
+example : ∀ n : Nat, n < 256 → sumLoop n 0 0 = (n*(n-1)/2)%256 := target
+#print axioms target
+Run.lean:33:12: error: omega could not prove the goal:
+a possible counterexample may satisfy the constraints
+  e ≥ 0
+  d ≥ 0
+  0 ≤ b - 256*c ≤ 255
+  b - 256*c - d ≥ 1
+  -1 ≤ 2*b - e ≤ 0
+  0 ≤ a ≤ 255
+where
+ a := ↑n✝
+ b := ↑(n✝ * (n✝ - 1)) / 2
+ c := ↑(n✝ * (n✝ - 1) / 2) / 256
+ d := ↑(sumLoop n✝ 0 0)
+ e := ↑n✝ * ↑(n✝ - 1)
+'target' depends on axioms: [sorryAx]
+
+=== K4/fixed ===
+theorem target : ∀ (xs : List Nat) (key : Nat), xs.length < 9223372036854775808 → key < 18446744073709551616 → (∀ v ∈ xs, v < 18446744073709551616) → xs.Pairwise (· ≤ ·) → ∃ i, search xs key (xs.length+1) 0 xs.length = some i ∧ i ≤ xs.length ∧ (∀ j : Fin xs.length, j.val < i → xs[j.val] < key) ∧ (∀ j : Fin xs.length, i ≤ j.val → key ≤ xs[j.val]) := by
+  intros
+  all_goals omega
+example : ∀ (xs : List Nat) (key : Nat), xs.length < 9223372036854775808 → key < 18446744073709551616 → (∀ v ∈ xs, v < 18446744073709551616) → xs.Pairwise (· ≤ ·) → ∃ i, search xs key (xs.length+1) 0 xs.length = some i ∧ i ≤ xs.length ∧ (∀ j : Fin xs.length, j.val < i → xs[j.val] < key) ∧ (∀ j : Fin xs.length, i ≤ j.val → key ≤ xs[j.val]) := target
+#print axioms target
+Run.lean:33:12: error: omega could not prove the goal:
+a possible counterexample may satisfy the constraints
+  0 ≤ b ≤ 18446744073709551615
+  0 ≤ a ≤ 9223372036854775807
+where
+ a := ↑xs✝.length
+ b := ↑key✝
+'target' depends on axioms: [propext, sorryAx]
+
+=== K8/fixed ===
+theorem target : ∀ a b n : Nat, a < 18446744073709551616 → b < 18446744073709551616 → n < 18446744073709551616 → move a b n = (if n ≤ a ∧ b+n < 18446744073709551616 then (a-n,b+n,true) else (a,b,false)) := by
+  intros
+  unfold move <;> split <;> split <;> simp_all
+  all_goals omega
+example : ∀ a b n : Nat, a < 18446744073709551616 → b < 18446744073709551616 → n < 18446744073709551616 → move a b n = (if n ≤ a ∧ b+n < 18446744073709551616 then (a-n,b+n,true) else (a,b,false)) := target
+#print axioms target
+'target' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== K3/post-hoc ===
+theorem target : ∀ n : Nat, n < 256 → sumLoop n 0 0 = (n*(n-1)/2)%256 := by
+  have trace_formula (k i acc : Nat) :
+      (2 * sumLoop k i acc + k) % 512 =
+        (2 * acc + 2 * k * i + k * k) % 512 := by
+    induction k generalizing i acc with
+    | zero => simp [sumLoop]
+    | succ k ih =>
+      rw [sumLoop]
+      specialize ih (i+1) ((acc+i)%256)
+      have rebase : 2 * acc + 2 * (k + 1) * i + (k + 1) * (k + 1) =
+          2 * (acc + i) + 2*k*(i+1) + k*k + 1 := by
+        grind
+      rw [rebase]
+      omega
+  intro n _
+  have bound (k i acc : Nat) (h : acc < 256) : sumLoop k i acc < 256 := by
+    induction k generalizing i acc with
+    | zero => simpa [sumLoop] using h
+    | succ k ih =>
+      rw [sumLoop]
+      exact ih _ _ (Nat.mod_lt _ (by decide))
+  have b := bound n 0 0 (by decide)
+  have h := trace_formula n 0 0
+  simp at h
+  have q : n*(n-1)+n = n*n := by
+    cases n with
+    | zero => decide
+    | succ m =>
+      rw [Nat.succ_sub_one]
+      grind
+  omega
+example : ∀ n : Nat, n < 256 → sumLoop n 0 0 = (n*(n-1)/2)%256 := target
+#print axioms target
+'target' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== K4/post-hoc ===
+theorem target : ∀ (xs : List Nat) (key : Nat), xs.length < 9223372036854775808 → key < 18446744073709551616 → (∀ v ∈ xs, v < 18446744073709551616) → xs.Pairwise (· ≤ ·) → ∃ i, search xs key (xs.length+1) 0 xs.length = some i ∧ i ≤ xs.length ∧ (∀ j : Fin xs.length, j.val < i → xs[j.val] < key) ∧ (∀ j : Fin xs.length, i ≤ j.val → key ≤ xs[j.val]) := by
+  intro xs key _ _ _ hs
+  have sorted := List.pairwise_iff_getElem.mp hs
+  let left := fun lo : Nat => ∀ j : Fin xs.length, j.val < lo → xs[j.val] < key
+  let right := fun hi : Nat => ∀ j : Fin xs.length, hi ≤ j.val → key ≤ xs[j.val]
+  have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
+      (measure : hi - lo < fuel) (pre : left lo) (post : right hi) :
+      ∃ i, search xs key fuel lo hi = some i ∧ i ≤ xs.length ∧ left i ∧ right i := by
+    induction fuel generalizing lo hi with
+    | zero => omega
+    | succ f ih =>
+      rw [search]
+      by_cases cond : lo < hi
+      · rw [if_pos cond]
+        let m := lo + (hi-lo)/2
+        have ml : lo ≤ m := by dsimp [m]; omega
+        have mh : m < hi := by dsimp [m]; omega
+        have mi : m < xs.length := by omega
+        dsimp only
+        rw [List.getElem?_eq_getElem mi]
+        dsimp only
+        by_cases small : xs[m] < key
+        · rw [if_pos small]
+          apply ih (m+1) hi (by omega) hh (by omega) _ post
+          intro j hj
+          by_cases eq : j.val = m
+          · simpa only [eq] using small
+          exact Nat.lt_of_le_of_lt (sorted j.val m j.isLt mi (by omega)) small
+        · rw [if_neg small]
+          apply ih lo m ml (by omega) (by omega) pre
+          intro j hj
+          by_cases eq : j.val = m
+          · simpa only [eq] using Nat.le_of_not_lt small
+          exact Nat.le_trans (Nat.le_of_not_lt small) (sorted m j.val mi j.isLt (by omega))
+      · rw [if_neg cond]
+        have eq : lo = hi := by omega
+        subst hi
+        exact ⟨lo, rfl, hh, pre, post⟩
+  apply inv (xs.length+1) 0 xs.length (by omega) (by omega) (by omega)
+  · intro j hj; omega
+  · intro j hj; omega
+example : ∀ (xs : List Nat) (key : Nat), xs.length < 9223372036854775808 → key < 18446744073709551616 → (∀ v ∈ xs, v < 18446744073709551616) → xs.Pairwise (· ≤ ·) → ∃ i, search xs key (xs.length+1) 0 xs.length = some i ∧ i ≤ xs.length ∧ (∀ j : Fin xs.length, j.val < i → xs[j.val] < key) ∧ (∀ j : Fin xs.length, i ≤ j.val → key ≤ xs[j.val]) := target
+#print axioms target
+'target' depends on axioms: [propext, Quot.sound]
+
+=== K1/rewrite ===
+theorem target : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fitsRewrite c u r = true ↔ u+r ≤ c) := by
+  intros
+  simp [fitsRewrite]
+  all_goals omega
+example : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fitsRewrite c u r = true ↔ u+r ≤ c) := target
+#print axioms target
+'target' depends on axioms: [propext, Classical.choice, Quot.sound]
+
+=== K1/overflow ===
+theorem target : fitsWrap 100 90 18446744073709551615 = true ∧ ¬ (90+18446744073709551615 ≤ (100 : Nat)) := by
+  decide
+example : fitsWrap 100 90 18446744073709551615 = true ∧ ¬ (90+18446744073709551615 ≤ (100 : Nat)) := target
+#print axioms target
+'target' does not depend on any axioms
+
+=== K8/always-reject ===
+theorem target : rejectAll 3 4 2 ≠ (1,6,true) ∧ 2 ≤ (3 : Nat) ∧ (4+2 : Nat) < 18446744073709551616 := by
+  decide
+example : rejectAll 3 4 2 ≠ (1,6,true) ∧ 2 ≤ (3 : Nat) ∧ (4+2 : Nat) < 18446744073709551616 := target
+#print axioms target
+'target' does not depend on any axioms
+
+=== K1/impossible ===
+{"goal": "False \u2192 \u2200 c u r : Nat, c < 18446744073709551616 \u2192 u < 18446744073709551616 \u2192 r < 18446744073709551616 \u2192 (fits c u r = true \u2194 u+r \u2264 c)", "steps": ["intros"]}
+contract changed or extra fields
+
+=== K1/wrong-model ===
+{"goal": "\u2200 c u r : Nat, c < 18446744073709551616 \u2192 u < 18446744073709551616 \u2192 r < 18446744073709551616 \u2192 (fitsRewrite c u r = true \u2194 u+r \u2264 c)", "steps": ["intros"]}
+contract changed or extra fields
+
+=== K1/placeholder ===
+{"goal": "\u2200 c u r : Nat, c < 18446744073709551616 \u2192 u < 18446744073709551616 \u2192 r < 18446744073709551616 \u2192 (fits c u r = true \u2194 u+r \u2264 c)", "steps": ["sorry"]}
+disallowed tactic
+
+=== K1/axiom ===
+{"goal": "\u2200 c u r : Nat, c < 18446744073709551616 \u2192 u < 18446744073709551616 \u2192 r < 18446744073709551616 \u2192 (fits c u r = true \u2194 u+r \u2264 c)", "steps": ["axiom forged : False"]}
+disallowed tactic
+
+=== K1/extra-file ===
+{"goal": "\u2200 c u r : Nat, c < 18446744073709551616 \u2192 u < 18446744073709551616 \u2192 r < 18446744073709551616 \u2192 (fits c u r = true \u2194 u+r \u2264 c)", "steps": ["intros"], "changes": ["Models.lean"]}
+contract changed or extra fields
+
+=== K1/changed-model ===
+changed file Models.lean
+
+=== K1/transitive-axiom ===
+axiom forged : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fits c u r = true ↔ u+r ≤ c)
+theorem bridge : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fits c u r = true ↔ u+r ≤ c) := forged
+theorem target : ∀ c u r : Nat, c < 18446744073709551616 → u < 18446744073709551616 → r < 18446744073709551616 → (fits c u r = true ↔ u+r ≤ c) := bridge
+#print axioms target
+'target' depends on axioms: [forged]

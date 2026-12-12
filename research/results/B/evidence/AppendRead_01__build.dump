@@ -1,0 +1,68 @@
+AppendRead func([]uint64, []uint64) uint64
+  b1:
+    (?) v1 = InitMem <mem>
+    (?) v2 = SP <uintptr>
+    (?) v3 = SB <uintptr>
+    (-50) v7 = Arg <[]uint64> {a} (a[[]uint64])
+    (-50) v8 = Arg <[]uint64> {b} (b[[]uint64])
+    (51) v10 = SlicePtr <*uint64> v7
+    (51) v11 = SliceLen <int> v7
+    (51) v12 = SliceCap <int> v7
+    (?) v13 = Const64 <int> [1]
+    (51) v14 = Add64 <int> v11 v13
+    (51) v15 = Less64U <bool> v12 v14
+    (?) v16 = ConstBool <bool> [false]
+    (?) v17 = Const64 <int> [4]
+    (?) v21 = Const64 <int> [0]
+    (?) v27 = Addr <*uint8> {type:uint64} v3
+    (?) v38 = Const64 <uint64> [9]
+    If v15 -> b2 b3 (unlikely)
+  b2: <- b1
+    (51) v18 = Leq64 <bool> v14 v17
+    If v18 -> b4 b7 (likely)
+  b3: <- b1 b6 b7
+    (51) v35 = Phi <*uint64> v10 v24 v32
+    (51) v36 = Phi <int> v14 v14 v33
+    (51) v42 = Phi <mem> v1 v25 v30
+    (51) v45 = Phi <[]uint64> v8 v8 v55 (b[[]uint64])
+    (51) v39 = Sub64 <int> v36 v13
+    (51) v40 = PtrIndex <*uint64> v35 v39
+    (51) v41 = PtrIndex <*uint64> v40 v21
+    (51) v43 = Store <mem> {uint64} v41 v38 v42
+    (52) v46 = SliceLen <int> v45
+    (52) v47 = IsInBounds <bool> v21 v46
+    If v47 -> b8 b9 (likely)
+  b4: <- b2
+    (-51) v19 = Copy <bool> v16
+    (51) v20 = Not <bool> v19
+    If v20 -> b5 b7 (likely)
+  b5: <- b4
+    (51) v22 = Eq64 <bool> v11 v21
+    If v22 -> b6 b7 (likely)
+  b6: <- b5
+    (-51) v23 = Copy <mem> v1
+    (-51) v24 = LocalAddr <*struct { _ [0]uintptr; _ [4]uint64 }> {.autotmp_3} v2 v23
+    (51) v25 = Zero <mem> {struct { _ [0]uintptr; _ [4]uint64 }} [32] v24 v23
+    Plain -> b3
+  b7: <- b2 b4 b5
+    (-51) v28 = Copy <mem> v1
+    (51) v29 = StaticLECall <[]uint64,mem> {AuxCall{runtime.growslice}} [64] v10 v14 v12 v13 v27 v28
+    (51) v30 = SelectN <mem> [1] v29
+    (51) v31 = SelectN <[]uint64> [0] v29
+    (51) v32 = SlicePtr <*uint64> v31
+    (51) v33 = SliceLen <int> v31
+    (-52) v55 = Copy <[]uint64> v8 (b[[]uint64])
+    Plain -> b3
+  b8: <- b3
+    (52) v50 = SlicePtr <*uint64> v45
+    (52) v51 = PtrIndex <*uint64> v50 v21
+    (-52) v52 = Copy <mem> v43
+    (52) v53 = Load <uint64> v51 v52
+    (52) v54 = MakeResult <uint64,mem> v53 v52
+    Ret v54
+  b9: <- b3
+    (-52) v48 = Copy <mem> v43
+    (52) v49 = PanicBounds <mem> [0] v21 v46 v48
+    Exit v49
+name a[[]uint64]: [v7]
+name b[[]uint64]: [v8 v45 v55]

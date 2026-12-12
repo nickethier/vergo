@@ -1,0 +1,23 @@
+go version go1.26.12 linux/amd64
+Lean (version 4.22.0, x86_64-unknown-linux-gnu, commit ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05, Release)
+3d2ddd5646b0ef805a192daaf3ad060fc711cfc3fecfff4f81d7647ef72aeeb0  ../../fixtures/cases.go
+101ef23cf48b38bb6bc2d1b486f9670f0872e2ff590950ffcb50dce2e458c7ad  Contract.lean
+4e23b2dd08e8acf8d3008e1d93f08eac9b636418acf9cba5abe2d2f96ece7d4c  Semantics.lean
+c8e64eac3630567c88e2d2077831bde780e3859b028014ee8c7b7ecb7839ebf0  oracle.go
+reverse=true width=true divisionPanic=true fits=false wrap=true sum24=20
+'Vergo.fits_terminates' depends on axioms: [propext, Quot.sound]
+'Vergo.fits_direct' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Vergo.fits_sim' depends on axioms: [propext]
+'Vergo.fits_math' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Vergo.fits_composed' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Vergo.quot_direct' does not depend on any axioms
+'Vergo.reverse_witness' depends on axioms: [propext]
+'Vergo.width_witness' depends on axioms: [propext, Quot.sound]
+'Vergo.panic_witness' depends on axioms: [propext]
+'Vergo.wrap_witness' depends on axioms: [propext]
+'Vergo.shared_error_agrees' does not depend on any axioms
+'Vergo.shared_error_observed' depends on axioms: [propext]
+'Vergo.back_step' depends on axioms: [propext]
+'Vergo.edge_witness' depends on axioms: [propext]
+Direct nonblank lines 4 wall_ms [363, 306, 313, 368, 529, 358] median 360.5
+Composed nonblank lines 16 wall_ms [351, 321, 325, 326, 318, 337] median 325.5

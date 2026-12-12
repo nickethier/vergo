@@ -1,0 +1,11 @@
+{
+  "lean": "Lean (version 4.22.0, x86_64-unknown-linux-gnu, commit ba2cbbf09d4978f416e0ebd1fceeebc2c4138c05, Release)",
+  "files": {
+    "Models.lean": "7c1a930a30f93afd0dce76d837b80db7716003bed7c8f8751e41ffaa6351258b",
+    "contracts.json": "7a19458db60398e12c26bde8a31d64ab6cbb2d47a2731051ce9615aafe293c2c",
+    "../../fixtures/cases.go": "3d2ddd5646b0ef805a192daaf3ad060fc711cfc3fecfff4f81d7647ef72aeeb0",
+    "K3.proof": "3d1cfe835911bac28c6907ca845f582d959b3671b8279c1300b3bab9f22615b2",
+    "K4.proof": "77e41fb5ec49c882a013324b9a5ff6c70d2f82ed34be3db69baee2e4e917ddc3",
+    "baseline.json": "999e810aadccd0e40c593d36b6aaf8c5d61aa2cd2c9261ec328b54d3b67ae64b"
+  }
+}

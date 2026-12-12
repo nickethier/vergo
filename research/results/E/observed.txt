@@ -1,0 +1,21 @@
+go version go1.26.12 linux/amd64
+guard Twice lift-fresh-local
+guard Touch outside-shape
+guard AppendRead outside-shape
+guard Leaks extra-effect-or-escape
+guard Discards extra-effect-or-escape
+guard Reuses no-fresh-allocation
+guard Renamed lift-fresh-local
+guard WrongDest unknown-destination
+K5 Twice total=72 violations=0
+K5 Renamed total=72 violations=0
+K5 WrongDest total=72 violations=36
+K5 Leaks total=72 violations=72
+K5 Discards total=72 violations=0
+K5 Reuses total=72 violations=57
+K6 total=90 heap_mismatch=0 shared=30 independent_read_errors=30
+K7 total=3699 heap_mismatch=0 panic=1741 full_safe=1776 spare_unsafe=1923 changed_read=140 same_read_changed_memory=894 write_before_panic=889
+K7 same_allocation_disjoint_lengths_b_nonempty=603 unsafe_drop=358
+K7 cap=1 return=2 heap=[1 2]
+K7 cap=2 return=9 heap=[1 9]
+K7 minimum return=9 heap=[9]

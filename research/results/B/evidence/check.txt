@@ -1,0 +1,2 @@
+Fits 216, Guard 36, Sum8 256, Swap 256, LowerBound 2772 passed
+Sequential edge update mutant gave (3, 3) instead of (3, 2)

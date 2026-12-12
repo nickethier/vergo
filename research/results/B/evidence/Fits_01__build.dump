@@ -1,0 +1,23 @@
+Fits func(uint64, uint64, uint64) bool
+  b1:
+    (?) v1 = InitMem <mem>
+    (-3) v8 = Arg <uint64> {c} (c[uint64])
+    (-3) v9 = Arg <uint64> {u} (u[uint64])
+    (-3) v10 = Arg <uint64> {r} (r[uint64])
+    (3) v12 = Leq64U <bool> v9 v8
+    If v12 -> b3 b2
+  b2: <- b1 b3
+    (3) v18 = Phi <bool> v12 v17
+    (-3) v19 = Copy <mem> v1
+    (3) v20 = MakeResult <bool,mem> v18 v19
+    Ret v20
+  b3: <- b1
+    (-3) v13 = Copy <uint64> v10 (r[uint64])
+    (-3) v14 = Copy <uint64> v8 (c[uint64])
+    (-3) v15 = Copy <uint64> v9 (u[uint64])
+    (3) v16 = Sub64 <uint64> v14 v15
+    (3) v17 = Leq64U <bool> v13 v16
+    Plain -> b2
+name c[uint64]: [v8 v14]
+name u[uint64]: [v9 v15]
+name r[uint64]: [v10 v13]
