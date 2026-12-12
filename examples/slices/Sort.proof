@@ -1,0 +1,69 @@
+import Contract
+
+open M4.BitsLen (width widthBounds table_width width_lt)
+
+set_option maxRecDepth 4096
+set_option linter.unusedSimpArgs false
+
+private theorem byteWidthBound {table : List Nat}
+    (checked : (List.range 256).all (fun q => decide (widthBounds q (table[q]?.getD 0))) = true)
+    (x : Nat) : table[x % 256]?.getD 0 ≤ 8 := by
+  have h := Nat.mod_lt x (by decide : 0 < 256)
+  rw [← Nat.mod_mod x 256, table_width checked h]
+  by_cases hz : x % 256 = 0
+  · simp [width, hz]
+  · have := width_lt (k := 9) hz h
+    omega
+
+private theorem len32Bound (x : Nat) :
+    0 ≤ Callee0.Callee0.implementation x ∧ Callee0.Callee0.implementation x ≤ 32 := by
+  have bound := byteWidthBound (table := Callee0.Callee0.byteTable0) (by decide +kernel)
+  unfold Callee0.Callee0.implementation
+  simp only [Int.ofNat_eq_coe]
+  split <;> split
+  · have := bound ((x >>> 16) >>> 8); omega
+  · have := bound (x >>> 16); omega
+  · have := bound (x >>> 8); omega
+  · have := bound x; omega
+
+private theorem len64Bound (x : Nat) :
+    0 ≤ Callee0.Callee1.implementation x ∧ Callee0.Callee1.implementation x ≤ 64 := by
+  have bound := byteWidthBound (table := Callee0.Callee1.byteTable0) (by decide +kernel)
+  unfold Callee0.Callee1.implementation
+  simp only [Int.ofNat_eq_coe]
+  split <;> split <;> split
+  · have := bound (((x >>> 32) >>> 16) >>> 8); omega
+  · have := bound ((x >>> 32) >>> 16); omega
+  · have := bound ((x >>> 32) >>> 8); omega
+  · have := bound (x >>> 32); omega
+  · have := bound ((x >>> 16) >>> 8); omega
+  · have := bound (x >>> 16); omega
+  · have := bound (x >>> 8); omega
+  · have := bound x; omega
+
+private theorem lenBound (x : Nat) :
+    0 ≤ Callee0.implementation x ∧ Callee0.implementation x ≤ 64 := by
+  unfold Callee0.implementation
+  simp only [Bool.false_eq_true, if_true, if_false]
+  first
+  | exact len64Bound _
+  | have h := len32Bound (x % 4294967296)
+    exact ⟨h.1, Int.le_trans h.2 (by decide)⟩
+
+theorem proved : Contract := by
+  intro xs hsize
+  unfold implementation
+  let signedLimit := Callee0.implementation (((xs.length : Int) % (2 * (Target.intLimit : Int))).toNat)
+  have hbound : 0 ≤ signedLimit ∧ signedLimit ≤ 64 := lenBound _
+  have hlimit : signedLimit.toNat < Target.intLimit := by
+    have ht : 64 < Target.intLimit := by decide
+    omega
+  obtain ⟨result, out, hlen, hsorted, hperm, _, _⟩ :=
+    Callee1.proved xs 0 xs.length signedLimit.toNat hsize (Nat.zero_le _) (Nat.le_refl _) hlimit
+      (by intro h; omega)
+  simp only [Int.toNat_of_nonneg hbound.1, Int.natCast_zero] at out
+  refine ⟨result, ?_, hlen, ?_, hperm⟩
+  · change Option.elim (Callee1.implementation xs 0 xs.length signedLimit) none some = some result
+    rw [out]
+    rfl
+  · simpa [← hlen] using hsorted

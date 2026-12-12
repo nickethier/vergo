@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 is underway. [Two reversal proofs, both insertion helpers and both partition helpers](mutation.md) bring the matrix to seventeen functions on both widths.
+**Milestones 1 through 4 complete.** The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -64,7 +64,7 @@ The [interface selection code](../internal/core/interface.go) derives Lean repre
 
 The [quotation traversal](../internal/core/control_quote.go) constructs guards, branches, calls and exits independently of the [executable traversal](../internal/core/node.go). Five [executable mutations](../internal/core/control_mutation_test.go) must fail agreement with the quotation held fixed. Retain native Go comparisons and the frozen agent replay when extending the [remaining shared assumptions](consolidation.md#what-lean-checks) to mutable regions.
 
-## 4. Introduce mutation, then sorting (in progress)
+## 4. Introduce mutation, then sorting (complete)
 
 The [first writable region](mutation.md) has explicit before/after contents and a checked frame for valid windows. Require a checked ownership or frame argument at call sites. Keep unknown effects, escaping references and unsupported aliasing closed until modeled. The [mutation experiments](../research/results/E/report.md) explain why disjoint logical slices alone cannot justify append safety.
 
@@ -76,18 +76,14 @@ The [first writable region](mutation.md) has explicit before/after contents and 
 | `slices.partitionEqualOrdered` (proved) | [Minimum-pivot partition](mutation.md#equal-pivot-partition) with a split index, updated slice, permutation and frame. | Establish the predecessor bound on every path to the duplicate branch in pdqsortOrdered. |
 | `slices.partitionOrdered` (proved) | [Ordinary partition](mutation.md#ordinary-partition) with arbitrary pivot, exact flag semantics, permutation and frame. | Preserve the two subranges' predecessor bounds across other helper calls and recursion. |
 | `slices.partialInsertionSortOrdered` (proved) | [Four-header proof](mutation.md#partial-insertion-sort) with a bounded repair counter, sortedness on success, permutation and frame on either return. | At the call site establish the predecessor bound. Continue with the returned memory on false. |
-| `slices.siftDownOrdered` (next) | Check signed child and offset arithmetic, then restore the heap property under the starting root given valid child heaps. | Use the [arithmetic prototype](../research/m4/README.md#heap-index-arithmetic). Cover an empty heap, one child, equal children, nonzero offsets and multiple descents. |
-| `slices.heapSortOrdered` | Compose calls to a writable helper from sequential heap construction and extraction loops. | Prove a sorted permutation with an exact exterior, including the final zero-length sift. |
-| `slices.Sort` | Recursive summaries, partitioning, heap fallback, pivot helpers and a decreasing measure. Prove sorted permutation. | Use the [helper inventory and frame counterexample](mutation.md#sorting-dependencies) to plan the remaining contracts. Leave the public function open until every reachable path has evidence. Stability is outside this contract. |
+| `slices.siftDownOrdered` (proved) | Restore the heap property under the starting root given valid child heaps. | Check signed child and offset arithmetic, including a zero-length heap. |
+| `slices.heapSortOrdered` (proved) | Compose writable calls across heap construction and extraction. | Prove a sorted permutation with an exact exterior. |
+| `slices.choosePivotOrdered` (proved) | Track the local swap counter across helper calls. | Return an in-range pivot and a valid hint; no slice writes. |
+| `slices.breakPatternsOrdered` (proved) | Check the word conversions and index reduction. | Preserve length, permutation and the exterior. |
+| `slices.pdqsortOrdered` (proved) | Prove the range theorem by induction on window width. | Compose helper frames and predecessor bounds through both recursion orders and the fallback. |
+| `slices.Sort` (proved) | Check the `bits.Len` budget and apply the range theorem to the whole slice. | [Replay both widths](mutation.md#sorting-replay) with all helper bindings and reject a one-off start index. |
 
-### Closing the public Sort proof
-
-The first target is `slices.Sort` specialized to uint64 on the two existing widths. Prove termination without an invalid operation, nondecreasing order and preservation of multiplicities. Stability, complexity, arbitrary ordered types and the machine-code backend remain outside this theorem.
-
-1. **Heap fallback and writable calls.** Prove sift-down first. Use heap sort to check a caller that passes the same slice repeatedly and consumes the returned state after every call. Preserve the exterior and prove the heap and sorted suffix invariants. Resolve the heap-size arithmetic assumption at the public boundary.
-2. **Independent helper chains.** For pivot selection, track the local swap counter through `order2Ordered`, `medianOrdered` and `medianAdjacentOrdered`. Show `choosePivotOrdered` returns an in-range index with no slice writes. For pattern breaking, model the xorshift state, word conversions, `bits.Len` and the mask in `nextPowerOfTwo`. Show the swaps stay inside the window. Correctness can tolerate any pivot quality and any index distribution satisfying these conditions.
-3. **Recursive driver.** Prove a range theorem for `pdqsortOrdered` by induction on window width. Track the predecessor lower bound and frame through each helper. Use the updated slice after a failed partial insertion, remap a pivot after reversal, and cover both the equal-pivot continuation and both possible recursion orders. After the recursive call, prove the remaining range still satisfies its preconditions. Reassemble sorted subranges across the pivot.
-4. **Public wrapper.** Check the initial length conversion and depth budget, instantiate the range theorem at `[0,len(x))` and discharge the vacuous predecessor bound. Replay actual source extraction on both targets, including empty inputs and the fallback path.
+The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, uint64]` proves termination, nondecreasing order and preservation of multiplicities under `2 * xs.length < Target.intLimit`. This explicit signed-index bound, inherited from sift-down, holds for every allocatable slice of eight-byte elements on 32- and 64-bit Go. Stability, complexity, other element types and the machine-code backend remain outside the theorem.
 
 ## Evidence required for every target
 

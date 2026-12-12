@@ -47,7 +47,7 @@ The [proof](../examples/slices/Reverse.proof) maintains the original values betw
 
 The caller supplies a backing list and bounds satisfying `0 ≤ lo ≤ hi ≤ length`. The model splits the list, runs the extracted function on the window and rejoins the exterior. The contract proves that the resulting list has the original length, its prefix through `lo` and suffix from `hi` are unchanged, and its middle equals the reversed input window. Invalid bounds yield `none`. The success theorem excludes these calls.
 
-This frame relies on the loader admitting only accesses through the single input region. The wrapper models a caller lending this region. Exclusivity is assumed at the external boundary. There is no general ownership analysis, heap identity, capacity model, append, escaping address, reslicing, concurrent observer or mutable interprocedural call. The generator and interpreter share the list representation and Lean list primitives. See the [trust boundary](consolidation.md#what-lean-checks).
+This frame relies on the loader admitting only accesses through the single input region. The wrapper models a caller lending this region. Exclusivity is assumed at the external boundary. There is no general ownership analysis, heap identity, capacity model, append, escaping address, reslicing or concurrent observer. The sorting proofs below also cover direct calls that return updated slice contents. The generator and interpreter share the list representation and Lean list primitives. See the [trust boundary](consolidation.md#what-lean-checks).
 
 The [CLI tests](../cmd/vergo/mutable_test.go) replay the proof after renaming the function. The sequential source mutant passes agreement and fails the contract proof. A separate [renderer test](../internal/core/mutable_render_test.go) corrupts only the executable swap. Lean rejects agreement with the fixed quotation. The same tests compare native Go to generated Lean on empty, singleton, odd, even and offset windows.
 
@@ -99,7 +99,7 @@ The left and right scans share two SSA headers. Each incoming edge supplies its 
 
 For `[8,3,1,4,9]`, window `[1,4)` and pivot index 1, Go returns split 3 and leaves the slice unchanged. The left region contains 1 alongside 3. The [native replay](../internal/core/partition_equal_test.go) includes this counterexample among six cases checked against both IR and Lean. It also compares native Go and both IR targets for all 1,929 nonempty window and pivot choices on lists of length up to four over zero, one and the maximum uint64. Changing only the executable split breaks agreement. Changing the Go return to `j` passes agreement but [violates the contract](../cmd/vergo/partition_equal_test.go) on a singleton.
 
-The [caller theorem](../research/m4/PartitionCaller.lean) assumes valid bounds, `lo > 0` and a predecessor no greater than every in-range value. The actual comparator returning false for predecessor less than pivot then forces equality. Applying the helper proof to the interpreted program gives a strictly smaller remaining window, with its new predecessor strictly below every remaining value. Establishing the incoming bound on each path through `pdqsortOrdered` remains open.
+The [caller theorem](../research/m4/PartitionCaller.lean) assumes valid bounds, `lo > 0` and a predecessor no greater than every in-range value. The actual comparator returning false for predecessor less than pivot then forces equality. Applying the helper proof to the interpreted program gives a strictly smaller remaining window, with its new predecessor strictly below every remaining value. The [pdqsort proof](../examples/slices/PdqSort.proof) establishes the incoming bound at the call.
 
 ## Ordinary partition
 
@@ -109,26 +109,85 @@ The [SSA loader](../internal/core/loop_plan.go) follows four headers in dominanc
 
 The [Ready predicate](../internal/contracts/Ordinary.lean) describes the window after swapping the pivot to `lo`. Among the remaining positions, no value greater than or equal to the pivot may precede a smaller value. The proof shows that `alreadyPartitioned` is true exactly when Ready holds. In that case the final swap of `mid` and `lo` on this intermediate slice gives the exact result. An interior swap witnesses a violation of Ready on the first pass.
 
-The [caller theorem](../research/m4/OrdinaryCaller.lean) uses permutation and exact exterior equality to cancel the prefix and suffix. It derives the returned index from the number of original window elements strictly below the pivot. Both child windows shrink. The left child inherits the parent's predecessor bound, vacuous at index zero, and the right child gets the pivot as its lower bound. These are facts immediately after partitioning. The proof does not yet track the effects of intervening calls in `pdqsortOrdered`.
+The [caller theorem](../research/m4/OrdinaryCaller.lean) uses permutation and exact exterior equality to cancel the prefix and suffix. It derives the returned index from the number of original window elements strictly below the pivot. Both child windows shrink. The left child inherits the parent's predecessor bound, vacuous at index zero, and the right child gets the pivot as its lower bound. These are facts immediately after partitioning. The [pdqsort proof](../examples/slices/PdqSort.proof) carries those bounds across the intervening calls.
 
 [Native differential tests](../internal/core/partition_test.go) compare all three outputs on 1,929 small window and pivot combinations plus six selected examples, including repeated swaps. The six examples also run in Lean on both target widths. Changing the executable flag alone breaks agreement. [Changing the early Go return to false](../cmd/vergo/partition_test.go) preserves translation agreement, but Lean refutes the contract on a singleton.
 
 ## Sorting dependencies
 
-Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`. The remaining work includes proving each helper and checking its use by callers.
+These proofs use the actual Go 1.26.12 bodies in `slices/sort.go` and `slices/zsortordered.go`.
 
-| Call path | Needed next |
-|---|---|
-| Sort → pdqsortOrdered | `bits.Len`, shrinking partition ranges, recursive and iterative paths, fallback budget |
-| pdqsortOrdered → reverseRangeOrdered | Helper proved. The caller still needs to discharge its bounds and apply the frame. |
-| pdqsortOrdered → insertionSortOrdered | Helper proved. Bind the result at the short-range exit of pdqsortOrdered. |
-| pdqsortOrdered → heapSortOrdered → siftDownOrdered | Heap invariant and child arithmetic |
-| pdqsortOrdered → partitionEqualOrdered | Helper proved. Establish the predecessor bound at the call. |
-| pdqsortOrdered → partitionOrdered | Helper proved. Apply the two child bounds across recursive calls. |
-| pdqsortOrdered → choosePivotOrdered → medianAdjacentOrdered, medianOrdered, order2Ordered | Local pointer to the swap counter and ordering hints |
-| pdqsortOrdered → breakPatternsOrdered | xorshift.Next, nextPowerOfTwo and safe index reduction |
-| pdqsortOrdered → partialInsertionSortOrdered | Helper proved. Establish the bound at the call and [retain writes on false](../research/m4/README.md#partial-insertion-sort). |
+### `siftDownOrdered`
+
+[SiftDown.proof](../examples/slices/SiftDown.proof) restores the heap beneath the starting root when its child heaps are valid. It proves length, permutation and the exterior frame, and checks signed child arithmetic under `2 * hi < Target.intLimit`.
+
+### `heapSortOrdered`
+
+[HeapSort.proof](../examples/slices/HeapSort.proof) composes sift-down over heap construction and extraction, including the final zero-length sift. It proves a sorted window, preserved length and permutation, and an exact exterior under `2 * (hi - lo) < Target.intLimit`.
+
+### `choosePivotOrdered`
+
+[ChoosePivot.proof](../examples/slices/ChoosePivot.proof) checks the local swap counter through `order2Ordered`, `medianOrdered` and `medianAdjacentOrdered`. It proves an in-range pivot and a valid hint tag for a nonempty window. The model is read-only; the theorem does not assess pivot quality.
+
+### `breakPatternsOrdered`
+
+[BreakPatterns.proof](../examples/slices/BreakPatterns.proof) checks xorshift, the extracted `bits.Len`, the power-of-two mask and index reduction. Every swap stays in the window, preserving length, permutation and the exterior. No distribution property is claimed.
+
+### `pdqsortOrdered`
+
+[PdqSort.proof](../examples/slices/PdqSort.proof) uses decreasing window width to prove a sorted permutation with an exact exterior. It threads the returned memory through the helper calls, including writes on a false partial insertion, and preserves the predecessor bounds needed by the duplicate path and both recursion orders. The zero-budget path uses proved heap sort.
+
+### Public `slices.Sort`
+
+[Sort.proof](../examples/slices/Sort.proof) checks the `math/bits.Len(uint(len(xs)))` depth budget and applies the proved driver at `[0, len(xs))`, where the predecessor condition is vacuous. Under `2 * xs.length < Target.intLimit`, the implementation terminates with a same-length nondecreasing permutation. Every allocatable `[]uint64` on these targets satisfies the bound because its elements occupy eight bytes. The claim excludes stability, complexity, other element types and the compiled binary.
+
+The [CLI regression](../cmd/vergo/sort_test.go) changes the Go call to begin at index 1. The mutant passes `validate`, rejects the unchanged proof and leaves `[2, 1]` unsorted. Lean proves the negation of the contract on that mutant. A separate [renderer regression](../internal/core/sort_test.go) changes only the executable model and fails agreement.
+
+### Sorting replay
+
+From the repository root with Go 1.26.12 and Lean 4.22.0:
+
+```sh
+go build -o /tmp/vergo ./cmd/vergo
+p=examples/slices
+less=less=examples/ordered/Less.proof
+for arch in 386 amd64; do
+  replay() { GOOS=linux GOARCH=$arch /tmp/vergo check -pkg slices "$@"; }
+  replay -profile mutable -spec sift-down -func siftDownOrdered \
+    -proof "$p/SiftDown.proof" -helper-proof "$less"
+  replay -profile mutable -spec heap-sort -func heapSortOrdered \
+    -proof "$p/HeapSort.proof" -helper-proof "sift-down=$p/SiftDown.proof" -helper-proof "$less"
+  replay -profile ordered -spec choose-pivot -func choosePivotOrdered \
+    -proof "$p/ChoosePivot.proof" -helper-proof "$less"
+  replay -profile mutable -spec break-patterns -func breakPatternsOrdered \
+    -proof "$p/BreakPatterns.proof"
+  set -- -helper-proof "$less" \
+    -helper-proof "insertion=$p/InsertionSort.proof" \
+    -helper-proof "heap-sort=$p/HeapSort.proof" -helper-proof "sift-down=$p/SiftDown.proof" \
+    -helper-proof "break-patterns=$p/BreakPatterns.proof" -helper-proof "choose-pivot=$p/ChoosePivot.proof" \
+    -helper-proof "reverse-range=$p/ReverseRange.proof" -helper-proof "partial-insertion=$p/PartialInsertion.proof" \
+    -helper-proof "partition-equal=$p/PartitionEqual.proof" -helper-proof "partition=$p/Partition.proof"
+  replay -profile mutable -spec pdqsort -func pdqsortOrdered -proof "$p/PdqSort.proof" "$@"
+  replay -profile mutable -spec sort -func Sort -proof "$p/Sort.proof" \
+    -helper-proof "pdqsort=$p/PdqSort.proof" "$@"
+done
+```
+
+Public Sort reports `model_proved` with only `[propext, Classical.choice, Quot.sound]`. Its audit covers agreement for 39 helper bindings, including `Len`, `Len32` and `Len64`, and algorithm proofs for `pdqsortOrdered` and all 17 of its proof-bearing dependencies.
+
+Observed wall seconds for `check` with a prebuilt CLI under concurrent local load. Each invocation includes Go extraction and fresh Lean module compilation and audit.
+
+| Function | linux/386 | linux/amd64 |
+|---|---:|---:|
+| `siftDownOrdered` | 7.36 | 7.43 |
+| `heapSortOrdered` | 9.77 | 9.82 |
+| `choosePivotOrdered` | 3.88 | 3.88 |
+| `breakPatternsOrdered` | 11.12 | 11.25 |
+| `pdqsortOrdered` | 81.65 | 81.49 |
+| `slices.Sort` | 90.39 | 90.00 |
+
+### Why partial insertion needs a predecessor bound
 
 The [frame probe](../research/m4/frame_probe.py) uses a temporary Go overlay to expose two private helpers without editing the toolchain. For a window [1, 51) starting with 2, 3, 1 and then 4 through 50, the ordinary insertion helper preserves a preceding 9. The partial helper shifts left while its cursor is at least 1. It moves the 1 into index 0, producing a prefix of 1, 9, 2, 3. Replacing the preceding 9 with 0 preserves that exterior element.
 
-This refutes a bounds-only frame contract for the partial helper in isolation. The [Lean witness](../research/m4/PartialCounterexample.lean) checks that the out-of-contract example also returns true with an unsorted window. The proof requires the predecessor bound, which still needs to be established at each call. The experiment makes no claim about a failure of public Sort.
+This refutes a bounds-only frame contract for the partial helper in isolation. The [Lean witness](../research/m4/PartialCounterexample.lean) checks that the out-of-contract example also returns true with an unsorted window. The proof requires the predecessor bound, which the pdqsort proof establishes at the call. The experiment makes no claim about a failure of public Sort.

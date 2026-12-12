@@ -68,8 +68,10 @@ func TestSortNativeReplay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, out, err := check.Run(model + "\n" + replay.String() + audit); err != nil {
-				t.Fatalf("%v\n%.4000s", err, out)
+			// Agreement alone uses this subset of the public proof's approved axioms.
+			const axioms = "'checked' depends on axioms: [propext, Quot.sound]"
+			if _, out, err := check.Run(model + "\n" + replay.String() + audit); err != nil || !slices.Contains(strings.Split(out, "\n"), axioms) {
+				t.Fatalf("unexpected agreement audit: %v\n%.4000s", err, out)
 			}
 			// Mutate only Sort's executable call site, leaving all quoted code and callees fixed.
 			start := strings.LastIndex(model, "\ndef implementation (xs : List Nat)")

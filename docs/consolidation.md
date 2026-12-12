@@ -1,6 +1,6 @@
 # Consolidation checkpoint
 
-All seventeen standard-library proofs now use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
+All twenty-three standard-library proofs now use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
 
 ## What the compiler shares
 
@@ -56,10 +56,11 @@ The proof file hash covers the original bytes. The Proof module hash includes ge
 
 ## Regression gate
 
-Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix comprises 34 checks.
+Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix comprises 46 checks: 23 functions on both widths. [Replay public Sort](mutation.md#sorting-replay) to check its contract and all transitive bindings.
 
 | Proof group | linux/amd64 | linux/386 |
 |---|---:|---:|
+| [Sort, pdqsortOrdered, siftDownOrdered, heapSortOrdered, choosePivotOrdered, breakPatternsOrdered](mutation.md#sorting-replay) | 6 | 6 |
 | [partialInsertionSortOrdered](../cmd/vergo/partial_insertion_test.go) | 1 | 1 |
 | [partitionOrdered](../cmd/vergo/partition_test.go) | 1 | 1 |
 | [partitionEqualOrdered](../cmd/vergo/partition_equal_test.go) | 1 | 1 |

@@ -135,11 +135,11 @@ func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checkin
 	}
 	if kind == "sort" {
 		for i, q := range p.Callees {
-			if q.Package == "slices" && q.Function == "pdqsortOrdered" {
-				return []dependency{{q, core.CalleeNamespace(i), "pdqsort", "slices.pdqsortOrdered"}}, nil
+			if q.Package == p.Package && q.Function == "pdqsortOrdered" {
+				return []dependency{{q, core.CalleeNamespace(i), "pdqsort", q.Package + "." + q.Function}}, nil
 			}
 		}
-		return nil, errors.New("missing slices.pdqsortOrdered")
+		return nil, errors.New("missing same-package pdqsortOrdered")
 	}
 	if kind == "heap-sort" {
 		for i, q := range p.Callees {
