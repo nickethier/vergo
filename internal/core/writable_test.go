@@ -152,6 +152,34 @@ func NoLoop(s []uint64) { s[0] = 1 }
 	}
 }
 
+func TestWritableInvalidSelfCall(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		recursive, loop bool
+		want            string
+	}{
+		{"acyclic recursive marker", true, false, "recursive call requires"},
+		{"acyclic self call", false, false, "callee"},
+		{"unmarked loop self call", false, true, "callee"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			xs := &core.Expr{Op: "arg", Type: "[]uint64"}
+			self := &core.Expr{Op: "call", Type: "[]uint64", ID: -1, Args: []*core.Expr{xs}}
+			ret := &core.Node{Kind: "return", Values: []*core.Expr{self}, Checks: []*core.Expr{self}}
+			p := &core.Program{Version: 1, Bits: 64, Writable: true, Recursive: tc.recursive,
+				Inputs: []string{"[]uint64"}, Results: []string{"[]uint64"}, Entry: ret}
+			if tc.loop {
+				p.Slots = []string{"int", "[]uint64"}
+				p.Entry = &core.Node{Kind: "next", Values: []*core.Expr{{Op: "const", Type: "int", Value: "0"}, xs}}
+				p.Step = ret
+			}
+			if err := core.Validate(p); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestWritableStoreValidation(t *testing.T) {
 	p, err := core.Load(".", "slices", "Reverse")
 	if err != nil {

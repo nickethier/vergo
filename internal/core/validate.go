@@ -11,6 +11,7 @@ import (
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
 func Validate(p *Program) error {
+	// Bound total traversal work, including transitive callees and repeated IR subtrees.
 	v := validation{remaining: 65536}
 	return v.program(p)
 }
@@ -134,8 +135,13 @@ func (v *validation) program(p *Program) error {
 			slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
-		if (len(v.stack) > 1 && !v.stack[len(v.stack)-2].Writable) || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
-			return fmt.Errorf("invalid writable function signature or memory slot")
+		if (len(v.stack) > 1 && !v.stack[len(v.stack)-2].Writable) || !writableInputs(p.Inputs) || !stateResult {
+			return fmt.Errorf("invalid writable function signature")
+		}
+	}
+	if p.Writable && p.Step != nil {
+		if len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+			return fmt.Errorf("invalid writable memory slot")
 		}
 		indices := p.Slots[:len(p.Slots)-1]
 		if threeCursorLoop(p) {
@@ -363,7 +369,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		t = "uint64"
 		args = []string{"[]uint64", "int"}
 	case "store":
-		if !b.p.Writable {
+		if !b.p.Writable || b.p.Step == nil {
 			return fmt.Errorf("store in read-only function")
 		}
 		t = "[]uint64"

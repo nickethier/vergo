@@ -217,10 +217,10 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 		if err := l.findScalarLocals(); err != nil {
 			return nil, err
 		}
-		if l.header == nil {
-			return nil, fmt.Errorf("%s: writable function requires a loop", f)
+		if l.header == nil && l.storesToSlice() {
+			return nil, fmt.Errorf("%s: direct slice stores require a loop", f)
 		}
-		if l.loops == nil {
+		if l.header != nil && l.loops == nil {
 			p.Slots = append(p.Slots, "[]uint64")
 		}
 	}
@@ -527,7 +527,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 	}
 	if callee.Writable {
-		if len(c.Call.Args) == 0 || len(l.f.Params) == 0 || c.Call.Args[0] != l.f.Params[0] {
+		if len(c.Call.Args) == 0 || !l.firstSlice(c.Call.Args[0]) {
 			return nil, l.fail(c, "writable callee must borrow the caller's first parameter")
 		}
 		if !l.p.Writable {
@@ -540,7 +540,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 	}
 	if l.p.Writable && len(callee.Inputs) > 0 && callee.Inputs[0] == "[]uint64" {
-		if c.Call.Args[0] != l.f.Params[0] {
+		if !l.firstSlice(c.Call.Args[0]) {
 			return nil, l.fail(c, "slice callee must use the caller's first parameter")
 		}
 		e.Args[0] = env[nil]
@@ -549,6 +549,19 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 	}
 	return e, nil
+}
+
+// A representation-preserving type change on a slice (for example S to []E)
+// retains the same borrowed backing storage.
+func (l *lowering) firstSlice(v ssa.Value) bool {
+	for {
+		change, ok := v.(*ssa.ChangeType)
+		if !ok || l.typ(change.Type()) != "[]uint64" || l.typ(change.X.Type()) != "[]uint64" {
+			break
+		}
+		v = change.X
+	}
+	return len(l.f.Params) != 0 && v == l.f.Params[0]
 }
 
 func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
@@ -689,7 +702,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{l.value(env, v.X)}}
 			continue
 		case *ssa.ChangeType:
-			if x := l.value(env, v.X); x != nil && x.Type == l.typ(v.Type()) && number(x.Type) {
+			if x := l.value(env, v.X); x != nil && x.Type == l.typ(v.Type()) && (number(x.Type) || l.p.Writable && x.Type == "[]uint64" && l.firstSlice(v.X)) {
 				env[v] = x
 				continue
 			}

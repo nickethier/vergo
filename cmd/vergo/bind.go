@@ -26,7 +26,7 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 		}
 	case "mutable":
 		switch spec {
-		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort":
+		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort", "sort":
 			return spec, nil
 		}
 	case "slice-index":
@@ -133,6 +133,14 @@ func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checkin
 	if kind == "pdqsort" {
 		return pdqsortHelpers(p)
 	}
+	if kind == "sort" {
+		for i, q := range p.Callees {
+			if q.Package == "slices" && q.Function == "pdqsortOrdered" {
+				return []dependency{{q, core.CalleeNamespace(i), "pdqsort", "slices.pdqsortOrdered"}}, nil
+			}
+		}
+		return nil, errors.New("missing slices.pdqsortOrdered")
+	}
 	if kind == "heap-sort" {
 		for i, q := range p.Callees {
 			if q.Package != p.Package || q.Function != "siftDownOrdered" {
@@ -178,7 +186,7 @@ func pdqsortHelpers(p *core.Program) ([]dependency, error) {
 // Walk in preorder for proof flag binding. A shared callee is checked at
 // each distinct model namespace where its translation was emitted.
 func helpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
-	allPivotLeaves := kind == "pdqsort"
+	allPivotLeaves := kind == "pdqsort" || kind == "sort"
 	var deps []dependency
 	var walk func(string, *core.Program, string) error
 	walk = func(kind string, p *core.Program, prefix string) error {

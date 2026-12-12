@@ -26,7 +26,28 @@ func forall(bind, goal string) string {
 	}
 	return "∀" + bind + ", " + goal
 }
-func (v *view) render() string {
+
+// Preserve names in existing proof modules when extending result arity.
+func (v *view) resultNames() []string {
+	if len(v.resultTypes) <= 2 {
+		return []string{"r", "found"}[:len(v.resultTypes)]
+	}
+	return numbered("r", len(v.resultTypes))
+}
+
+func (v *view) stepDeclaration() string {
+	if v.p.Step == nil && v.encoding != stepResult {
+		return ""
+	}
+	names := v.resultNames()
+	done := ""
+	for i, t := range v.resultTypes {
+		done += binder(names[i:i+1], t)
+	}
+	return "inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | panic | exhausted\n  deriving DecidableEq, Repr\n"
+}
+
+func (v *view) render(stepDeclared bool) string {
 	var b strings.Builder
 	loop := v.p.Step != nil
 	step, quoted := "", ""
@@ -45,17 +66,8 @@ func (v *view) render() string {
 	if v.encoding == scalarResult {
 		b.WriteString("inductive Outcome where\n  | flag (b : Bool)\n  | number (n : Nat)\n  | divideByZero\n  deriving DecidableEq, Repr\n")
 	}
-	// Preserve names in existing proof modules when extending result arity.
-	resultNames := numbered("r", len(v.resultTypes))
-	if len(resultNames) <= 2 {
-		resultNames = []string{"r", "found"}[:len(resultNames)]
-	}
-	if loop || v.encoding == stepResult {
-		done := ""
-		for i, t := range v.resultTypes {
-			done += binder(resultNames[i:i+1], t)
-		}
-		b.WriteString("inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | panic | exhausted\n  deriving DecidableEq, Repr\n")
+	if !stepDeclared {
+		b.WriteString(v.stepDeclaration())
 	}
 	args := strings.Join(v.names, " ")
 	if !loop {
@@ -72,8 +84,12 @@ func (v *view) render() string {
 		if v.bind == "" {
 			proof = "rfl"
 		}
-		if v.acyclicCalls != nil {
+		if v.acyclicCalls != nil || v.orderedCalls != nil {
 			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval_bindOption", "Vergo.eval", "Vergo.value", "Vergo.read"}
+			if v.p.Writable {
+				// Quotation uses Int.ofNat where the executable uses a coercion.
+				lemmas = append(lemmas, "Int.ofNat_eq_natCast")
+			}
 			for _, c := range v.calls {
 				lemmas = append(lemmas, "← "+c.ns+".implementation_eq_interpreted")
 			}
@@ -82,14 +98,14 @@ func (v *view) render() string {
 		if v.encoding == stepResult {
 			proof = "intro " + args + "; unfold implementation entry interpreted program; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 		}
-		if v.acyclicCalls != nil {
+		if v.acyclicCalls != nil || v.orderedCalls != nil {
 			b.WriteString("set_option linter.unusedSimpArgs false in\n")
 		}
 		b.WriteString("theorem validated : Agreement := by unfold Agreement; " + proof + "\n")
 		fmt.Fprintf(&b, "theorem implementation_eq_interpreted%s : %s = %s := %s\n", v.bind, app("implementation", v.names), app("interpreted", v.names), app("validated", v.names))
 		return b.String()
 	}
-	return b.String() + v.renderLoop(step, entry, quoted, pre, resultNames)
+	return b.String() + v.renderLoop(step, entry, quoted, pre, v.resultNames())
 }
 
 func (v *view) renderRunRec() string {

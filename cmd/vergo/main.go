@@ -21,7 +21,7 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -f
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
-  -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down|heap-sort|pdqsort  select a mutable slice contract
+  -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down|heap-sort|pdqsort|sort  select a mutable slice contract
   -helper-proof FILE or SPEC=FILE  positional in callee order, or named once per helper contract
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
@@ -118,13 +118,13 @@ func (a *request) parse(args []string) error {
 		}
 	case "mutable":
 		switch a.spec {
-		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort":
+		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort", "sort":
 		case "reverse", "reverse-range", "break-patterns":
 			if len(a.helpers) != 0 {
 				return errors.New("unused helper proof")
 			}
 		default:
-			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down, heap-sort or pdqsort")
+			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down, heap-sort, pdqsort or sort")
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {

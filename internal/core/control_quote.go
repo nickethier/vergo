@@ -284,7 +284,11 @@ func (v *view) quoteCall(e *Expr, code string) string {
 	}
 	call := app(fn, args)
 	if name := v.orderedCalls[e]; name != "" {
-		return fmt.Sprintf("(.bindOption %s %s (fun %s => %s))", par(call), quoteYield(".invalid"), name, code)
+		invalid := ".invalid"
+		if v.p.Step == nil {
+			invalid = "none"
+		}
+		return fmt.Sprintf("(.bindOption %s %s (fun %s => %s))", par(call), quoteYield(invalid), name, code)
 	}
 	if abi.encoding == optionalResult {
 		return fmt.Sprintf("(match %s with | none => %s | some bound => %s)", call, quoteYield(".invalid"), code)

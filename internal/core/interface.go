@@ -16,6 +16,8 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
+	case "sort":
+		return p.Writable && !loop && sig("[]uint64", "[]uint64")
 	case "pdqsort":
 		return p.Recursive && p.Writable && loop && sig("[]uint64,int,int,int", "[]uint64")
 	case "break-patterns":
@@ -185,7 +187,9 @@ func layout(p *Program, tagged, words, mixed bool) (*view, error) {
 				v.names[3] = "first"
 			}
 		}
-		v.slots[len(v.slots)-1] = "mem"
+		if loop := len(v.slots) != 0; loop {
+			v.slots[len(v.slots)-1] = "mem"
+		}
 		if threeCursorLoop(p) {
 			v.slots = []string{"high", "low", "i", "count", "j", "mem"}
 			v.budget = fmt.Sprintf("(%d * (xs.length + 1))", scanFuelFactor)

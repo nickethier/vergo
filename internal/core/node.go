@@ -109,6 +109,10 @@ func (v *view) node(n *Node) string {
 		return v.acyclicChecks(n.Checks, r)
 	}
 	if v.orderedCalls != nil {
+		invalid := ".invalid"
+		if v.p.Step == nil {
+			invalid = "none"
+		}
 		end := len(n.Checks)
 		for i, e := range slices.Backward(n.Checks) {
 			if name := v.orderedCalls[e]; name != "" {
@@ -121,7 +125,7 @@ func (v *view) node(n *Node) string {
 				if e.ID != selfCallee {
 					fn = v.calls[e.ID].ns + ".implementation"
 				}
-				r = par("Option.elim " + par(app(fn, args)) + " .invalid (fun " + name + " => " + r + ")")
+				r = par("Option.elim " + par(app(fn, args)) + " " + invalid + " (fun " + name + " => " + r + ")")
 				end = i
 			}
 		}

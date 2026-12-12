@@ -15,7 +15,9 @@ func mixedUnit(p *Program) bool {
 			}
 		}
 	}
-	return visitExpressions(p, func(e *Expr) bool { return e.Op == "byte-table" || e.Type == "uint32" })
+	return visitExpressions(p, func(e *Expr) bool {
+		return e.Op == "byte-table" || e.Type == "uint32" || p.Writable && e.Op == "convert" && e.Type == "uint"
+	})
 }
 
 func mixedGraph(p *Program) bool {

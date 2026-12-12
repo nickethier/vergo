@@ -76,6 +76,12 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 		return "", nil, err
 	}
 	var b strings.Builder
+	// Lean's deriving handlers can resolve a constructor against a child
+	// namespace with the enclosing namespace's name. Derive before children.
+	earlyStep := path != "" && len(p.Callees) != 0
+	if earlyStep {
+		b.WriteString(v.stepDeclaration())
+	}
 	for i, q := range p.Callees {
 		ns := CalleeNamespace(i)
 		body, child, err := unit(q, false, words, mixed || mixedGraph(q), path+ns+".")
@@ -106,7 +112,7 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 		v.numberCalls(p.Entry)
 		v.numberCalls(p.Step)
 	}
-	body := v.render()
+	body := v.render(earlyStep)
 	v.effects(p.Entry, map[*Expr]bool{})
 	v.effects(p.Step, map[*Expr]bool{})
 	if v.err != nil {
