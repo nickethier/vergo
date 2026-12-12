@@ -480,14 +480,25 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
-		if l.p.Writable && !pureScalar(p) {
-			return nil, l.fail(c, "writable call requires an acyclic scalar function")
+		if l.p.Writable && !sliceTransformer(p) && !pureScalar(p) {
+			return nil, l.fail(c, "writable call requires an acyclic scalar function or a writable slice transformer")
 		}
 		id = len(l.p.Callees)
 		l.callees[f] = id
 		l.p.Callees = append(l.p.Callees, p)
 	}
 	e.Op, e.ID = "call", id
+	if l.p.Callees[id].Writable {
+		if len(c.Call.Args) == 0 || len(l.f.Params) == 0 || c.Call.Args[0] != l.f.Params[0] {
+			return nil, l.fail(c, "writable callee must borrow the caller's first parameter")
+		}
+		if !l.p.Writable || !sliceTransformer(l.p.Callees[id]) {
+			return nil, l.fail(c, "writable callee must borrow the caller's exclusive slice")
+		}
+		e.Type = "[]uint64"
+		e.Args[0] = env[nil]
+		env[nil] = e
+	}
 	return e, nil
 }
 

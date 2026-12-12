@@ -115,13 +115,25 @@ func (v *view) render() string {
 	if v.binding != "" {
 		stepProof = "unfold step code; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 	}
+	entryProof := "rfl"
+	if hasWritableCallees(v.p) {
+		var agreements []string
+		for i, q := range v.p.Callees {
+			if q.Writable {
+				agreements = append(agreements, "← "+v.calls[i].ns+".validated.2.2.2")
+			}
+		}
+		simp := "Vergo.eval_bindOption, Vergo.eval, Vergo.value, " + strings.Join(agreements, ", ")
+		stepProof = "first | rfl | simp only [step, code, " + simp + "] <;> rfl"
+		entryProof = "first | rfl | simp only [entry, start, " + simp + "] <;> rfl"
+	}
 	stepEq := stepCall + " " + slots + " = Vergo.eval (" + app("code", v.names) + " " + slots + ")"
 	initEq := app("entry", v.names) + " = Vergo.eval (" + app("start", v.names) + ")"
 	runEq := run + " fuel " + slots + " = " + app("drive", v.names) + " fuel " + tuple(v.slots)
 	implEq := app("implementation", v.names) + " = " + app("interpreted", v.names)
 	fmt.Fprintf(&b, `
 theorem step_valid%s%s : %s := by %s
-theorem entry_valid%s : %s := by rfl
+theorem entry_valid%s : %s := by %s
 theorem run_valid%s (fuel : Nat)%s : %s := by
   induction fuel generalizing %s with
   | zero => rfl
@@ -136,7 +148,7 @@ theorem validated : Agreement := by
   intro %s
   rw [implementation, interpreted, entry_valid]
   cases Vergo.eval (start %s) <;> simp [edge, run_valid]
-`, v.bind, v.slotBind, stepEq, stepProof, v.bind, initEq, v.bind, v.slotBind, runEq, slots, args, slots, forall(v.bind+v.slotBind, stepEq), forall(v.bind, initEq), forall(v.bind+" (fuel : Nat)"+v.slotBind, runEq), forall(v.bind, implEq), args, args)
+`, v.bind, v.slotBind, stepEq, stepProof, v.bind, initEq, entryProof, v.bind, v.slotBind, runEq, slots, args, slots, forall(v.bind+v.slotBind, stepEq), forall(v.bind, initEq), forall(v.bind+" (fuel : Nat)"+v.slotBind, runEq), forall(v.bind, implEq), args, args)
 	// Only a unary region transformer can be lifted to an arbitrary window.
 	if v.p.Writable && len(v.p.Inputs) == 1 && len(v.p.Results) == 1 {
 		b.WriteString(`

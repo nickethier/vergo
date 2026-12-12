@@ -1,0 +1,263 @@
+import Contract
+
+open M4.Heap
+open M4.Partition (swap length_swap swap_perm swap_read_left swap_read_right swap_read_other)
+
+private theorem heap_max {xs : List Nat} {first n : Nat} (heap : HeapAt xs 0 n first) :
+    ∀ k, k < n → value xs first k ≤ value xs first 0 := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | ind k ih =>
+    intro hk
+    by_cases hz : k = 0
+    · subst k; exact Nat.le_refl _
+    · let p := (k - 1) / 2
+      have edge : Child p k := by unfold Child left p; omega
+      have lt := child_gt edge
+      exact Nat.le_trans (heap p k (Nat.zero_le _) (by omega) edge hk) (ih p lt (by omega))
+
+private theorem swap_take {xs : List Nat} {n i j : Nat} (hi : n ≤ i) (hj : n ≤ j) :
+    (swap xs i j).take n = xs.take n := by
+  apply List.ext_getElem?
+  intro k
+  by_cases hk : k < n
+  · simp only [List.getElem?_take_of_lt hk]
+    exact M4.Partition.swap_getElem?_other (by omega) (by omega)
+  · simp [List.getElem?_take, hk]
+
+private theorem swap_drop {xs : List Nat} {n i j : Nat} (hi : i < n) (hj : j < n) :
+    (swap xs i j).drop n = xs.drop n := by
+  apply List.ext_getElem?
+  intro k
+  simp only [List.getElem?_drop]
+  exact M4.Partition.swap_getElem?_other (by omega) (by omega)
+
+private theorem tail_value {xs ys : List Nat} {first i k : Nat}
+    (tail : ys.drop (first + i) = xs.drop (first + i)) (hk : i ≤ k) :
+    value ys first k = value xs first k := by
+  have h := congrArg (fun z : List Nat => z[k - i]?.getD 0) tail
+  simp only [List.getElem?_drop] at h
+  have e : first + i + (k - i) = first + k := by omega
+  simpa only [e, value, M4.Partition.read] using h
+
+private theorem value_mem {xs : List Nat} {first n k : Nat}
+    (fit : first + n ≤ xs.length) (hk : k < n) :
+    value xs first k ∈ (xs.drop first).take n := by
+  have h : k < ((xs.drop first).take n).length := by simp; omega
+  have h' : first + k < xs.length := by omega
+  have hm := List.getElem_mem (l := (xs.drop first).take n) (n := k) h
+  simpa only [List.getElem_take, List.getElem_drop, value, M4.Partition.read, List.getElem?_eq_getElem h', Option.getD_some] using hm
+
+private theorem mem_value {xs : List Nat} {first n v : Nat}
+    (hv : v ∈ (xs.drop first).take n) : ∃ k, k < n ∧ value xs first k = v := by
+  obtain ⟨k, hk, eq⟩ := List.mem_iff_getElem.mp hv
+  simp only [List.length_take, List.length_drop] at hk
+  have h' : first + k < xs.length := by omega
+  exact ⟨k, by omega, by simpa only [List.getElem_take, List.getElem_drop, value, M4.Partition.read,
+    List.getElem?_eq_getElem h', Option.getD_some] using eq⟩
+
+private theorem window_perm {xs ys : List Nat} {first n : Nat} (perm : ys.Perm xs)
+    (pre : ys.take first = xs.take first) (post : ys.drop (first + n) = xs.drop (first + n)) :
+    ((ys.drop first).take n).Perm ((xs.drop first).take n) := by
+  apply (perm.drop (by rw [pre])).take
+  simp only [List.drop_drop, post, List.Perm.refl]
+
+-- Prefix and suffix outside the requested window never change.
+private def Frame (xs ys : List Nat) (first n : Nat) : Prop :=
+  ys.Perm xs ∧ ys.take first = xs.take first ∧ ys.drop (first + n) = xs.drop (first + n)
+
+private theorem Frame.refl (xs : List Nat) (first n : Nat) : Frame xs xs first n :=
+  ⟨List.Perm.refl _, rfl, rfl⟩
+
+private theorem Frame.trans {xs ys zs : List Nat} {first n : Nat}
+    (a : Frame xs ys first n) (b : Frame ys zs first n) : Frame xs zs first n :=
+  ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.trans a.2.2⟩
+
+-- While extracting maxima the unsorted prefix is a heap, it is no greater
+-- than the suffix, and the suffix is in ascending order.
+private structure Pop (xs : List Nat) (first k n : Nat) : Prop where
+  heap : HeapAt xs 0 k first
+  cross : ∀ u v, u < k → k ≤ v → v < n → value xs first u ≤ value xs first v
+  sorted : ∀ u v, k ≤ u → u < v → v < n → value xs first u ≤ value xs first v
+
+private theorem pop_init {xs : List Nat} {first n : Nat} (h : HeapAt xs 0 n first) : Pop xs first n n :=
+  ⟨h, by intro u v hu hv hn; omega, by intro u v hu hv hn; omega⟩
+
+private theorem pop_sorted {xs : List Nat} {first n : Nat} (fit : first + n ≤ xs.length)
+    (h : Pop xs first 0 n) : ((xs.drop first).take n).Pairwise (· ≤ ·) := by
+  rw [List.pairwise_iff_getElem]
+  intro i j hi hj ij
+  simp only [List.length_take, List.length_drop] at hi hj
+  have fi : first + i < xs.length := by omega
+  have fj : first + j < xs.length := by omega
+  simpa only [List.getElem_take, List.getElem_drop, value, M4.Partition.read, List.getElem?_eq_getElem fi,
+    List.getElem?_eq_getElem fj, Option.getD_some] using h.sorted i j (Nat.zero_le _) ij (by omega)
+
+private theorem pop_once {mem : List Nat} {first i n : Nat}
+    (fit : first + n ≤ mem.length) (active : i < n) (inv : Pop mem first (i+1) n)
+    (less : mem.length < Target.intLimit) (small : 2 * n < Target.intLimit) :
+    ∃ ys, Callee0.implementation (swap mem first (first+i)) 0 i first = some ys ∧
+      Frame mem ys first n ∧ Pop ys first i n := by
+  let swapped := swap mem first (first+i)
+  have len : swapped.length = mem.length := length_swap ..
+  have below : Below swapped 0 i first := by
+    intro k c hk hki edge hc
+    have growth := child_gt edge
+    unfold value
+    rw [swap_read_other (by omega) (by omega), swap_read_other (by omega) (by omega)]
+    exact inv.heap k c (Nat.zero_le _) (by omega) edge (by omega)
+  obtain ⟨ys, call, size, perm, pre, post, heap⟩ := Callee0.proved swapped 0 i first
+    (by omega) (Nat.zero_le _) (by omega) (by omega) below
+  simp only [Nat.add_zero] at pre
+  have dropN : ys.drop (first+n) = swapped.drop (first+n) := by
+    have h := congrArg (List.drop (n-i)) post
+    simpa only [List.drop_drop, show first+i+(n-i) = first+n by omega] using h
+  have swapFrame : Frame mem swapped first n :=
+    ⟨swap_perm (by omega) (by omega), swap_take (by omega) (by omega), swap_drop (by omega) (by omega)⟩
+  have atI : value ys first i = value mem first 0 := by
+    rw [tail_value post (Nat.le_refl i)]
+    simpa only [value, Nat.add_zero] using
+      (swap_read_right (xs := mem) (i := first) (j := first+i) (by omega))
+  have above (k : Nat) (hk : i < k) : value ys first k = value mem first k := by
+    rw [tail_value post (by omega)]
+    exact swap_read_other (by omega) (by omega)
+  refine ⟨ys, call, swapFrame.trans ⟨perm, pre, dropN⟩, heap, ?_, ?_⟩
+  · intro u v hu hv hval
+    have fitY : first + i ≤ ys.length := by omega
+    have hm := (window_perm perm pre post).mem_iff.mp (value_mem fitY hu)
+    obtain ⟨k, hk, eq⟩ := mem_value hm
+    rw [← eq]
+    have fromHeap : ∃ p, p < i+1 ∧ value swapped first k = value mem first p := by
+      by_cases z : k = 0
+      · subst k
+        refine ⟨i, by omega, ?_⟩
+        simpa only [value, Nat.add_zero] using
+          (swap_read_left (xs := mem) (i := first) (j := first+i) (by omega) (by omega))
+      · exact ⟨k, by omega, swap_read_other (by omega) (by omega)⟩
+    obtain ⟨p, hp, he⟩ := fromHeap
+    rw [he]
+    by_cases e : i = v
+    · subst v; rw [atI]; exact heap_max inv.heap p hp
+    · rw [above v (by omega)]
+      exact inv.cross p v hp (by omega) hval
+  · intro u v hu uv hval
+    rw [above v (by omega)]
+    by_cases e : i = u
+    · subst u; rw [atI]; exact inv.cross 0 v (by omega) (by omega) hval
+    · rw [above u (by omega)]
+      exact inv.sorted u v (by omega) uv hval
+
+private theorem pop_step {xs mem ys : List Nat} {first last i : Nat}
+    (fit : first + i < mem.length) (size : mem.length < Target.intLimit)
+    (call : Callee0.implementation (swap mem first (first+i)) 0 i first = some ys) :
+    step xs first last true i 0 mem = .next true ((i : Int)-1) 0 ys := by
+  have lim : (Target.intLimit : Int) = indexLimit := rfl
+  have pos : (0 : Int) < indexLimit := by decide
+  have cast : 0 ≤ (i : Int) := by omega
+  have add : -indexLimit ≤ (first : Int) + i ∧ (first : Int) + i < indexLimit := by omega
+  have inside : 0 ≤ (first : Int) + i ∧ (first : Int) + i < (mem.length : Int) := by omega
+  have root : 0 ≤ (first : Int) ∧ (first : Int) < (mem.length : Int) := by omega
+  have dec : -indexLimit ≤ (i : Int)-1 := by omega
+  have idx : ((first : Int) + i).toNat = first + i := by omega
+  have call' := call
+  unfold swap M4.Partition.read at call'
+  rw [step, if_pos rfl, if_pos cast, if_pos add, if_pos add, if_pos inside,
+    if_pos root, if_pos root, if_pos root, List.length_set, if_pos inside, if_pos inside,
+    Int.toNat_natCast, idx, call']
+  change (if -indexLimit ≤ (i : Int)-1 then _ else _) = _
+  rw [if_pos dec]
+
+private theorem run_pop (xs : List Nat) (first last n k : Nat) (endAt : first+n = last)
+    (fuel : Nat) (mem : List Nat) (budget : k + 1 ≤ fuel) (active : k ≤ n)
+    (fit : last ≤ mem.length) (size : mem.length < Target.intLimit)
+    (small : 2 * n < Target.intLimit) (inv : Pop mem first k n) :
+    ∃ ys, run xs first last fuel true ((k : Int)-1) 0 mem = some ys ∧
+      Frame mem ys first n ∧ ((ys.drop first).take n).Pairwise (· ≤ ·) := by
+  induction k generalizing fuel mem with
+  | zero =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      refine ⟨mem, ?_, Frame.refl .., pop_sorted (by omega) inv⟩
+      rw [run, step, if_pos rfl, if_neg (show ¬ (0 : Int) ≤ (↑(0 : Nat) : Int)-1 by decide)]
+  | succ i ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      obtain ⟨next, call, frame, nextInv⟩ := pop_once (by omega) (by omega) inv size small
+      have len := frame.1.length_eq
+      obtain ⟨ys, done, rest, sorted⟩ := ih fuel next (by omega) (by omega) (by omega) (by omega) nextInv
+      have cur : ((i+1 : Nat) : Int)-1 = (i : Int) := by omega
+      refine ⟨ys, ?_, frame.trans rest, sorted⟩
+      rw [cur, run, pop_step (by omega) size call]
+      exact done
+
+private theorem run_build (xs : List Nat) (first last n k : Nat) (endAt : first+n = last)
+    (fuel : Nat) (mem : List Nat) (budget : k + n + 2 ≤ fuel) (active : k ≤ n+1)
+    (fit : last ≤ mem.length) (size : mem.length < Target.intLimit)
+    (small : 2 * n < Target.intLimit) (inv : HeapAt mem k n first) :
+    ∃ ys, run xs first last fuel false ((k : Int)-1) n mem = some ys ∧
+      Frame mem ys first n ∧ ((ys.drop first).take n).Pairwise (· ≤ ·) := by
+  have lim : (Target.intLimit : Int) = indexLimit := rfl
+  have pos : (0 : Int) < indexLimit := by decide
+  induction k generalizing fuel mem with
+  | zero =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      obtain ⟨ys, done, frame, sorted⟩ := run_pop xs first last n n endAt fuel mem (by omega)
+        (Nat.le_refl _) fit size small (pop_init inv)
+      refine ⟨ys, ?_, frame, sorted⟩
+      rw [run, step, if_neg Bool.false_ne_true,
+        if_neg (show ¬ (0 : Int) ≤ (↑(0 : Nat) : Int)-1 by decide),
+        if_pos (show -indexLimit ≤ (n : Int)-1 by omega)]
+      exact done
+  | succ i ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      have below : Below mem i n first := by
+        intro k c hk hkn edge hc
+        exact inv k c hk hkn edge hc
+      obtain ⟨next, call, len, perm, pre, post, heap⟩ := Callee0.proved mem i n first size
+        (by omega) (by omega) small below
+      have pre' : next.take first = mem.take first := by
+        have h := congrArg (List.take first) pre
+        simpa only [List.take_take, Nat.min_eq_left (show first ≤ first+i by omega)] using h
+      obtain ⟨ys, done, rest, sorted⟩ := ih fuel next (by omega) (by omega) (by omega) (by omega) heap
+      refine ⟨ys, ?_, Frame.trans ⟨perm, pre', post⟩ rest, sorted⟩
+      have cur : ((i+1 : Nat) : Int)-1 = (i : Int) := by omega
+      rw [cur, run, step, if_neg Bool.false_ne_true, if_pos (show 0 ≤ (i : Int) by omega), call]
+      change (match (if -indexLimit ≤ (i : Int)-1 then Step.next false ((i : Int)-1) n next else Step.invalid) with
+        | Step.next t k j mem => run xs first last fuel t k j mem
+        | Step.done mem => some mem
+        | _ => none) = _
+      rw [if_pos (show -indexLimit ≤ (i : Int)-1 by omega)]
+      exact done
+
+theorem proved : Contract := by
+  intro xs lo hi size order fit small
+  let n := hi-lo
+  let k := (n-1)/2+1
+  have endAt : lo+n = hi := by omega
+  have lim : (Target.intLimit : Int) = indexLimit := rfl
+  have pos : (0 : Int) < indexLimit := by decide
+  have width : (hi : Int) - lo = (n : Int) := by omega
+  have valid : -indexLimit ≤ (n : Int) ∧ (n : Int) < indexLimit := by omega
+  have lower : -indexLimit ≤ (n : Int)-1 := by omega
+  have div : Int.tdiv ((n : Int)-1) 2 = (k : Int)-1 := by
+    by_cases hn : n = 0
+    · simp [k, hn]
+    · rw [Int.tdiv_eq_ediv_of_nonneg (by omega)]
+      unfold k
+      omega
+  have emptyHeap : HeapAt xs k n lo := by
+    intro p c hp _ edge hc
+    unfold Child left at edge
+    dsimp [k] at hp
+    omega
+  obtain ⟨ys, done, frame, sorted⟩ := run_build xs lo hi n k endAt (2*(xs.length+1)+1) xs
+    (by dsimp [k]; omega) (by dsimp [k]; omega) fit size small emptyHeap
+  refine ⟨ys, ?_, frame.1.length_eq, sorted, frame.1, frame.2.1, ?_⟩
+  · simpa only [implementation, entry, width, valid, lower, if_true, div] using done
+  · simpa only [endAt] using frame.2.2

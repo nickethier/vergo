@@ -112,7 +112,7 @@ func (v *view) term(e *Expr) string {
 			v.reject("unsupported int arithmetic")
 		}
 		if v.signed && e.Op == "/" {
-			v.reject("unsupported signed arithmetic")
+			return par("Int.tdiv " + x + " " + y)
 		}
 		return par(x + " " + e.Op + " " + y)
 	}

@@ -67,6 +67,7 @@ func (v *view) node(n *Node) string {
 	}
 	var guards []string
 	var binding string
+	var beforeCall []string
 	var partialKind resultEncoding
 	for _, e := range n.Checks {
 		switch e.Op {
@@ -77,6 +78,9 @@ func (v *view) node(n *Node) string {
 			}
 			if binding != "" {
 				v.reject("multiple partial calls in one block")
+			}
+			if v.p.Callees[e.ID].Writable {
+				beforeCall, guards = guards, nil
 			}
 			partialKind = call.encoding
 			v.bindingProof = call.ns + ".validated"
@@ -175,11 +179,16 @@ func (v *view) node(n *Node) string {
 	}
 	if binding != "" {
 		v.binding = binding
-		if partialKind == optionalResult {
+		if hasWritableCallees(v.p) {
+			r = "(Option.elim (" + binding + ") .invalid (fun bound => " + r + "))"
+		} else if partialKind == optionalResult {
 			r = "(match " + binding + " with | none => .invalid | some bound => " + r + ")"
 		} else {
 			r = "(match " + binding + " with | .done bound => " + r + " | .panic => .panic | .exhausted => .exhausted | _ => .invalid)"
 		}
+	}
+	for i := len(beforeCall) - 1; i >= 0; i-- {
+		r = branch(beforeCall[i], r, failure)
 	}
 	return r
 }

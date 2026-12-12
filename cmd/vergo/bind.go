@@ -26,7 +26,7 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 		}
 	case "mutable":
 		switch spec {
-		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down":
+		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort":
 			return spec, nil
 		}
 	case "slice-index":
@@ -99,6 +99,86 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 	return d, nil
 }
 
+func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
+	if kind == "heap-sort" {
+		for i, q := range p.Callees {
+			if q.Package != p.Package || q.Function != "siftDownOrdered" {
+				continue
+			}
+			ns := core.CalleeNamespace(i)
+			return []dependency{{q, ns, "sift-down", q.Package + "." + q.Function}}, nil
+		}
+		return nil, errors.New("missing slices.siftDownOrdered")
+	}
+	d, err := helperFor(kind, p, m, checking)
+	if err != nil || d.p == nil {
+		return nil, err
+	}
+	return []dependency{d}, nil
+}
+
+// Walk in preorder for proof flag binding. A shared callee is checked at
+// each distinct model namespace where its translation was emitted.
+func helpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
+	var deps []dependency
+	var walk func(string, *core.Program, string) error
+	walk = func(kind string, p *core.Program, prefix string) error {
+		children, err := directHelpersFor(kind, p, m, checking)
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			child.ns = prefix + child.ns
+			deps = append(deps, child)
+			if err := walk(child.kind, child.p, child.ns+"."); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	err := walk(kind, p, "")
+	return deps, err
+}
+
+func helperKey(i int) string {
+	if i == 0 {
+		return "helper_"
+	}
+	return fmt.Sprintf("helper%d_", i)
+}
+
+// Follow each namespace boundary rather than matching a nested callee's end.
+func helperModel(model, path string) (string, error) {
+	for ns := range strings.SplitSeq(path, ".") {
+		var depth, offset int
+		start, end := -1, -1
+		for line := range strings.SplitSeq(model, "\n") {
+			next := offset + len(line) + 1
+			switch {
+			case strings.HasPrefix(line, "namespace "):
+				if depth == 0 && line == "namespace "+ns {
+					start = next
+				}
+				depth++
+			case strings.HasPrefix(line, "end "):
+				depth--
+				if depth == 0 && start >= 0 {
+					end = offset
+				}
+			}
+			if end >= 0 {
+				break
+			}
+			offset = next
+		}
+		if end < 0 {
+			return "", fmt.Errorf("missing callee model %s", path)
+		}
+		model = model[start:end]
+	}
+	return model, nil
+}
+
 func recordModel(r map[string]any, prefix string, p *core.Program, source string) error {
 	raw, _ := json.Marshal(p)
 	r[prefix+"ir_sha256"] = digest(raw)
@@ -131,16 +211,15 @@ func readProof(path, key string, r map[string]any) (string, error) {
 	return string(b), nil
 }
 
-func (a request) bind(p *core.Program, model, kind string, d dependency, r map[string]any) ([]check.Module, error) {
+func (a request) bind(p *core.Program, model, kind string, deps []dependency, r map[string]any) ([]check.Module, error) {
 	proof, err := readProof(a.proof, "proof_sha256", r)
 	if err != nil {
 		return nil, err
 	}
-	helper, err := readProof(a.helper, "helper_proof_sha256", r)
-	if err != nil {
-		return nil, err
+	if len(a.helpers) != 0 && len(a.helpers) != len(deps) {
+		return nil, fmt.Errorf("expected %d -helper-proof arguments, got %d", len(deps), len(a.helpers))
 	}
-	var spec, childSpec string
+	var spec string
 	switch {
 	case strings.HasSuffix(a.contract, ".lean"):
 		if a.action == "witness" {
@@ -180,15 +259,26 @@ func (a request) bind(p *core.Program, model, kind string, d dependency, r map[s
 			return nil, err
 		}
 		r["contract_sha256"] = digest([]byte(spec))
-		if d.p != nil {
-			childSpec, err = contracts.Source(d.kind)
+	}
+	helpers := make([]helperModule, len(deps))
+	for i, d := range deps {
+		h := &helpers[i]
+		h.ns = d.ns
+		if spec != "" {
+			h.contract, err = contracts.Source(d.kind)
 			if err != nil {
 				return nil, err
 			}
-			r["helper_contract_sha256"] = digest([]byte(childSpec))
+			r[helperKey(i)+"contract_sha256"] = digest([]byte(h.contract))
+		}
+		if len(a.helpers) > 0 {
+			h.proof, err = readProof(a.helpers[i], helperKey(i)+"proof_sha256", r)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
-	return project(p.Bits, model, spec, proof, d.ns, childSpec, helper, a.action == "validate")
+	return project(p.Bits, model, spec, proof, helpers, a.action == "validate")
 }
 
 // JSON compatibility for the two user-specified contract profiles. Scalar

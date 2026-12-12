@@ -47,15 +47,31 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			visit(x)
 		}
 	}
+	// A partial result is bound by the renderer for the rest of this path.
+	// Reject a second writable binding that could shadow still-live memory.
+	bound := false
+	for e := range seen {
+		if e.Op == "call" && v.p.Callees[e.ID].Writable {
+			bound = true
+			break
+		}
+	}
 	for _, e := range n.Checks {
 		for _, x := range e.Args {
 			visit(x)
 		}
 		if e.Op == "call" && v.calls[e.ID].encoding != directResult {
-			if v.partial != nil && v.partial != e {
-				v.reject("multiple partial call sites")
+			if v.p.Callees[e.ID].Writable {
+				if bound {
+					v.reject("multiple writable calls on one path between loop transitions")
+				}
+				bound = true
+			} else {
+				if v.partial != nil && v.partial != e {
+					v.reject("multiple partial call sites")
+				}
+				v.partial = e
 			}
-			v.partial = e
 		}
 		seen[e] = true
 	}

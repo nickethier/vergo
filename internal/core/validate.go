@@ -51,8 +51,8 @@ func writableInputs(inputs []string) bool {
 	return true
 }
 
-// The leading Bool selects a nested header. A second Bool, when
-// present, selects a preliminary pair of scans using the same cursors.
+// The leading Bool selects a second loop phase, nested or sequential.
+// A second Bool selects a preliminary pair of scans using the same cursors.
 func nestedHeaders(p *Program) bool {
 	return p.Writable && (slices.Equal(p.Slots, []string{"bool", "int", "int", "[]uint64"}) ||
 		slices.Equal(p.Slots, []string{"bool", "bool", "int", "int", "[]uint64"}))
@@ -62,6 +62,14 @@ func nestedHeaders(p *Program) bool {
 // version. The first two slots encode the header number in binary.
 func threeCursorLoop(p *Program) bool {
 	return p.Writable && slices.Equal(p.Slots, []string{"bool", "bool", "int", "int", "int", "[]uint64"})
+}
+
+func sliceTransformer(p *Program) bool {
+	return p.Writable && slices.Equal(p.Results, []string{"[]uint64"})
+}
+
+func hasWritableCallees(p *Program) bool {
+	return slices.ContainsFunc(p.Callees, sliceTransformer)
 }
 
 // Call only on an acyclic graph already checked by the validator or loader.
@@ -119,7 +127,7 @@ func (v *validation) program(p *Program) error {
 			slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
-		if len(v.stack) != 1 || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+		if (len(v.stack) > 1 && (!v.stack[len(v.stack)-2].Writable || !sliceTransformer(p))) || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
 		indices := p.Slots[:len(p.Slots)-1]
@@ -145,8 +153,8 @@ func (v *validation) program(p *Program) error {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
 		}
-		if p.Writable && !pureScalar(q) {
-			return fmt.Errorf("callee %d: writable loops require an acyclic scalar function", i)
+		if p.Writable && !sliceTransformer(q) && !pureScalar(q) {
+			return fmt.Errorf("callee %d: writable loops require an acyclic scalar function or a writable slice transformer", i)
 		}
 	}
 	b := bodyValidator{validation: v, p: p}
@@ -290,7 +298,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			t = "tuple"
 		} else {
 			t = q.Results[0]
-			if t == "[]uint64" {
+			if t == "[]uint64" && (!b.p.Writable || !sliceTransformer(q)) {
 				return fmt.Errorf("unsupported slice result")
 			}
 		}
@@ -377,6 +385,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	}
 	if b.p.Writable && t == "int" && e.Op == "*" && !positiveIntConstant(e.Args[0]) && !positiveIntConstant(e.Args[1]) {
 		return fmt.Errorf("checked int multiplication needs a positive constant operand")
+	}
+	if b.p.Writable && t == "int" && e.Op == "/" && !positiveIntConstant(e.Args[1]) {
+		return fmt.Errorf("signed division needs a positive constant divisor")
 	}
 	return nil
 }

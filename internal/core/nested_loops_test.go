@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -30,6 +31,13 @@ func LiveIn(xs []uint64) {
 
 func Siblings(xs []uint64) {
  for i:=0; i<len(xs); i++ { xs[i]++ }
+ for j:=0; j<len(xs); j++ { xs[j]++ }
+}
+
+func NonDominating(xs []uint64) {
+ if len(xs) > 1 {
+  for i:=0; i<len(xs); i++ { xs[i]++ }
+ }
  for j:=0; j<len(xs); j++ { xs[j]++ }
 }
 
@@ -68,7 +76,20 @@ func Borrow(xs []uint64) {
 	if _, err := core.Render(p, "insertion"); err == nil {
 		t.Fatal("accepted a comparator-free program with the insertion contract")
 	}
-	for _, name := range []string{"LiveIn", "Siblings", "Reslice", "ExtraPhi", "Borrow"} {
+	t.Run("Siblings", func(t *testing.T) {
+		p := evalLoad(t, dir, ".", "Siblings")
+		got, err := core.Eval(p, []core.Value{{Slice: []uint64{1, 2, 3}}})
+		if err != nil || len(got) != 1 || !slices.Equal(got[0].Slice, []uint64{3, 4, 5}) {
+			t.Fatalf("sequential loops: %v %v", got, err)
+		}
+	})
+	t.Run("NonDominating", func(t *testing.T) {
+		_, err := core.Load(dir, ".", "NonDominating")
+		if err == nil || !strings.Contains(err.Error(), "writable loops must be nested or sequential") {
+			t.Fatalf("expected non-dominating loop rejection, got %v", err)
+		}
+	})
+	for _, name := range []string{"LiveIn", "Reslice", "ExtraPhi", "Borrow"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Errorf("unexpectedly loaded %s", name)
 		}

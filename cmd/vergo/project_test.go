@@ -55,7 +55,7 @@ func TestProjectModules(t *testing.T) {
 		{"validate", "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ms, err := project(64, testModel, testContract, tc.parent, "Child", testContract, tc.helper, tc.validate)
+			ms, err := project(64, testModel, testContract, tc.parent, []helperModule{{"Child", testContract, tc.helper}}, tc.validate)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,13 +76,67 @@ func TestProjectModules(t *testing.T) {
 	}
 }
 
+func TestProjectHelperDAG(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean required")
+	}
+	model := strings.Replace(testModel, "namespace Child\n", `namespace Child
+namespace Leaf
+abbrev implementation (n : Nat) := n + 1
+abbrev Agreement : Prop := True
+theorem validated : Agreement := trivial
+end Leaf
+`, 1) + `
+namespace Leaf
+abbrev implementation (n : Nat) := n + 1
+abbrev Agreement : Prop := True
+theorem validated : Agreement := trivial
+end Leaf
+`
+	leaf := "import Model\nimport Heap\n" + testContract
+	parent := "import Model\nimport Partition\n" + testContract
+	ms, err := project(64, model, testContract, testParentProof, []helperModule{
+		{"Child", parent, "intro n\nexact Leaf.proved n"},
+		{"Child.Leaf", leaf, testHelperProof},
+		{"Leaf", leaf, testHelperProof},
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := map[string]int{}
+	for i, m := range ms {
+		order[m.Name] = i + 1
+		if m.Name == "Contract" {
+			for _, line := range []string{"import Model\n", "import Heap\n", "import Partition\n"} {
+				if strings.Count(m.Source, line) != 1 {
+					t.Fatalf("expected one %q: %s", line, m.Source)
+				}
+			}
+		}
+	}
+	if order["Partition"] == 0 || order["Partition"] >= order["Heap"] || order["Heap"] >= order["Contract"] ||
+		order["HelperProof1"] == 0 || order["HelperProof1"] >= order["HelperProof"] {
+		t.Fatalf("unexpected module order: %v", order)
+	}
+	if _, out, err := check.RunModules(ms); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, out, err := check.Run(flatten(ms)); err != nil {
+		t.Fatalf("flatten: %v\n%s", err, out)
+	}
+}
+
 func TestProjectPartialEmit(t *testing.T) {
 	for _, tc := range []struct{ ns, contract, helperContract, helperProof, last string }{
 		{"", "", "", "", "Model"},
 		{"Child", testContract, testContract, "", "Contract"},
 		{"Child", testContract, testContract, testHelperProof, "HelperProof"},
 	} {
-		ms, err := project(64, testModel, tc.contract, "", tc.ns, tc.helperContract, tc.helperProof, false)
+		var helpers []helperModule
+		if tc.ns != "" {
+			helpers = []helperModule{{tc.ns, tc.helperContract, tc.helperProof}}
+		}
+		ms, err := project(64, testModel, tc.contract, "", helpers, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,10 +147,10 @@ func TestProjectPartialEmit(t *testing.T) {
 			t.Fatal("accepted incomplete emit as an audited check")
 		}
 	}
-	if _, err := project(64, testModel, testContract, testParentProof, "Child", testContract, "", false); err == nil {
+	if _, err := project(64, testModel, testContract, testParentProof, []helperModule{{"Child", testContract, ""}}, false); err == nil {
 		t.Fatal("missing helper proof accepted")
 	}
-	if _, err := project(64, testModel, testContract, testParentProof, "", "", testHelperProof, false); err == nil {
+	if _, err := project(64, testModel, testContract, testParentProof, []helperModule{{"", "", testHelperProof}}, false); err == nil {
 		t.Fatal("unused helper proof accepted")
 	}
 }
@@ -107,8 +161,8 @@ func TestProjectRequiresHelperContract(t *testing.T) {
 	}
 	// The parent proof does not depend on Child.proved. Audit must still
 	// require its type to be the approved Child.Contract.
-	ms, err := project(64, testModel, testContract, "intro n; exact Nat.lt_succ_self n", "Child", testContract,
-		"import Contract\ntheorem proved : True := by trivial\n", false)
+	ms, err := project(64, testModel, testContract, "intro n; exact Nat.lt_succ_self n", []helperModule{{"Child", testContract,
+		"import Contract\ntheorem proved : True := by trivial\n"}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +184,7 @@ def step : Nat := 3
 example : step = 3 := rfl
 theorem proved : Contract.Contract := ⟨rfl, rfl⟩
 `
-	ms, err := project(64, model, contract, proof, "", "", "", false)
+	ms, err := project(64, model, contract, proof, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +196,7 @@ theorem proved : Contract.Contract := ⟨rfl, rfl⟩
 	}
 	// A proof-local proposition cannot change the verifier's goal.
 	shadow := "import Contract\ndef Contract : Prop := True\ntheorem proved : Proof.Contract := trivial\n"
-	ms, err = project(64, model, "import Model\ndef Contract : Prop := False\n", shadow, "", "", "", false)
+	ms, err = project(64, model, "import Model\ndef Contract : Prop := False\n", shadow, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +223,7 @@ def Contract : Prop := Target.maxInt + 1 = Target.intLimit ∧ indexLimit = 7
 		{32, "example : Target.intLimit = 2^31 ∧ Target.maxInt = 2147483647 := by decide"},
 		{64, "example : Target.intLimit = 2^63 ∧ Target.maxInt = 9223372036854775807 := by decide"},
 	} {
-		ms, err := project(tc.bits, model, contract, "import Contract\n"+tc.proof+"\ntheorem proved : Contract := by unfold Contract; decide\n", "", "", "", false)
+		ms, err := project(tc.bits, model, contract, "import Contract\n"+tc.proof+"\ntheorem proved : Contract := by unfold Contract; decide\n", nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}

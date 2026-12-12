@@ -38,7 +38,11 @@ func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
 	if checks.call == nil {
 		return code
 	}
-	return v.quoteCall(checks.call, code)
+	code = v.quoteCall(checks.call, code)
+	for _, guard := range slices.Backward(checks.beforeCall) {
+		code = quoteChoice(guard, code, invalid)
+	}
+	return code
 }
 
 func quoteYield(value string) string {
@@ -125,6 +129,7 @@ func (v *view) quoteIntResult(e *Expr, value string) string {
 
 type quotedChecks struct {
 	guards         []string
+	beforeCall     []string
 	divisionFaults []string
 	call           *Expr
 }
@@ -139,6 +144,9 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 			if v.calls[e.ID].encoding != directResult {
 				if checks.call != nil {
 					v.reject("multiple partial calls in one block")
+				}
+				if v.p.Callees[e.ID].Writable {
+					checks.beforeCall, checks.guards = checks.guards, nil
 				}
 				checks.call = e
 			}
@@ -224,6 +232,9 @@ func (v *view) quoteCall(e *Expr, code string) string {
 		}
 	}
 	call := app(abi.ns+".interpreted", args)
+	if v.p.Callees[e.ID].Writable {
+		return fmt.Sprintf("(.bindOption %s %s (fun bound => %s))", par(call), quoteYield(".invalid"), code)
+	}
 	if abi.encoding == optionalResult {
 		return fmt.Sprintf("(match %s with | none => %s | some bound => %s)", call, quoteYield(".invalid"), code)
 	}

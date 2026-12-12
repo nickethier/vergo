@@ -42,11 +42,11 @@ func checkPartitionCaller(t *testing.T, kind, fn, proof, audit string) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := helperFor(kind, p, evidence.Manifest{}, false)
+			dep, err := helpersFor(kind, p, evidence.Manifest{}, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			a := request{action: "check", profile: "mutable", spec: kind, proof: proof, helper: partitionHelperProof}
+			a := request{action: "check", profile: "mutable", spec: kind, proof: proof, helpers: []string{partitionHelperProof}}
 			ms, err := a.bind(p, model, kind, dep, map[string]any{})
 			if err != nil {
 				t.Fatal(err)

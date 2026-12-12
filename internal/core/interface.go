@@ -20,6 +20,8 @@ func compatible(p *Program, spec string) bool {
 		return p.Writable && loop && sig("[]uint64,int,int", "[]uint64") && scalarStateLoop(p)
 	case "partial-insertion":
 		return threeCursorLoop(p) && calls == 1 && sig("[]uint64,int,int", "bool,[]uint64")
+	case "heap-sort":
+		return nestedHeaders(p) && hasWritableCallees(p) && sig("[]uint64,int,int", "[]uint64")
 	case "sift-down":
 		return p.Writable && p.Step != nil && calls == 1 && sig("[]uint64,int,int,int", "[]uint64")
 	case "partition":
@@ -184,6 +186,10 @@ func layout(p *Program, tagged, words, mixed bool) (*view, error) {
 				v.slots = []string{"inner", "i", "j", "mem"}
 			}
 			v.budget = "((xs.length+1)^2)"
+			if hasWritableCallees(p) {
+				// Two descending scans need one extra visit even for an empty window.
+				v.budget = "(2 * (xs.length + 1) + 1)"
+			}
 		} else if scalarStateLoop(p) {
 			v.slots = []string{"i", "random", "length", "modulus", "mem"}
 		} else if len(v.slots) == 3 {

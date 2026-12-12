@@ -12,19 +12,33 @@ import (
 // project keeps the generated program, approved propositions, proof code and
 // final verifier-owned statement in separate Lean environments. Empty proof
 // input is useful for emit. Such a project has no Audit and cannot be checked.
-func project(bits int, model, contract, proof, helperNS, helperContract, helperProof string, validate bool) ([]check.Module, error) {
+type helperModule struct{ ns, contract, proof string }
+
+// Helpers are in call order (parents precede dependencies). Their qualified
+// model namespaces identify call paths, including repeated functions.
+func project(bits int, model, contract, proof string, helpers []helperModule, validate bool) ([]check.Module, error) {
 	ms := []check.Module{{Name: "Model", Source: model}}
-	if helperNS == "" && (helperContract != "" || helperProof != "") {
-		return nil, errors.New("unexpected helper contract or proof")
-	}
-	if validate {
-		if proof != "" || helperProof != "" {
+	var namespaces []string
+	for _, h := range helpers {
+		if h.ns == "" {
+			return nil, errors.New("missing helper namespace")
+		}
+		namespaces = append(namespaces, h.ns)
+		if validate && h.proof != "" {
 			return nil, errors.New("validation uses no proof files")
 		}
-		return append(ms, auditModule(helperNS, false)), nil
+		if h.proof != "" && (contract == "" || h.contract == "") {
+			return nil, errors.New("helper proof requires a contract")
+		}
+	}
+	if validate {
+		if proof != "" {
+			return nil, errors.New("validation uses no proof files")
+		}
+		return append(ms, auditModule(false, namespaces...)), nil
 	}
 	if contract == "" {
-		if proof != "" || helperProof != "" || helperContract != "" {
+		if proof != "" {
 			return nil, errors.New("proof requires a contract")
 		}
 		return ms, nil
@@ -35,36 +49,66 @@ func project(bits int, model, contract, proof, helperNS, helperContract, helperP
 	}
 	ms = append(ms, check.Module{Name: "Target", Source: target})
 	header, body := splitImports(contract)
+	body = inNamespace("Contract", body)
+	for _, h := range helpers {
+		if proof != "" && h.proof == "" {
+			return nil, fmt.Errorf("supply -helper-proof for %s", h.ns)
+		}
+		if h.contract != "" {
+			imports, decls := splitImports(h.contract)
+			header += imports
+			body += "\n" + inNamespace(h.ns+".Contract", decls)
+		}
+	}
+	header = uniqueImports(header)
 	ms = appendSupportModules(ms, header)
-	contract = header + inNamespace("Contract", body)
-	if helperNS != "" {
-		if proof != "" && helperProof == "" {
-			return nil, fmt.Errorf("supply -helper-proof for %s", helperNS)
+	ms = append(ms, check.Module{Name: "Contract", Source: header + body})
+	var imports string
+	for i := len(helpers) - 1; i >= 0; i-- {
+		h := helpers[i]
+		if h.proof == "" {
+			continue
 		}
-		if helperContract == "" && helperProof != "" {
-			return nil, errors.New("helper proof requires a helper contract")
-		}
-		if helperContract != "" {
-			helperHeader, helperBody := splitImports(helperContract)
-			if helperHeader != header {
-				contract = helperHeader + contract
+		name := helperModuleName(i)
+		var deps string
+		for j := i + 1; j < len(helpers); j++ {
+			if helpers[j].proof != "" && strings.HasPrefix(helpers[j].ns, h.ns+".") {
+				deps += "import " + helperModuleName(j) + "\n"
 			}
-			contract += "\n" + inNamespace(helperNS+".Contract", helperBody)
 		}
+		ms = append(ms, check.Module{Name: name, Source: deps + proofSource(h.proof, h.ns)})
+		imports += "import " + name + "\n"
 	}
-	ms = append(ms, check.Module{Name: "Contract", Source: contract})
-	if helperProof != "" {
-		ms = append(ms, check.Module{Name: "HelperProof", Source: proofSource(helperProof, helperNS)})
+	if proof != "" {
+		ms = append(ms, check.Module{Name: "Proof", Source: imports + proofSource(proof, "")}, auditModule(true, namespaces...))
 	}
-	if proof == "" {
-		return ms, nil
-	}
-	src := proofSource(proof, "")
-	if helperNS != "" {
-		src = "import HelperProof\n" + src
-	}
-	ms = append(ms, check.Module{Name: "Proof", Source: src}, auditModule(helperNS, true))
 	return ms, nil
+}
+
+func helperModuleName(i int) string {
+	if i == 0 {
+		return "HelperProof"
+	}
+	return fmt.Sprintf("HelperProof%d", i)
+}
+
+func uniqueImports(header string) string {
+	var b strings.Builder
+	seen := make(map[string]bool)
+	for line := range strings.SplitSeq(header, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) == 2 && fields[0] == "import" {
+			if seen[fields[1]] {
+				continue
+			}
+			seen[fields[1]] = true
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
 }
 
 // Emit imported support modules before their dependents for standalone export.
@@ -109,11 +153,11 @@ func proofSource(src, ns string) string {
 	}
 	// Keep short references such as Callee0.proved usable in caller
 	// proofs. The audit always uses the fully qualified declaration.
-	nested := inNamespace("Proof", "open "+ns+".Contract\n"+body)
+	nested := inNamespace("Proof", "open _root_."+ns+".Contract\n"+body)
 	return header + inNamespace(ns, nested+"export Proof (proved)\n")
 }
 
-func auditModule(ns string, withProof bool) check.Module {
+func auditModule(withProof bool, namespaces ...string) check.Module {
 	header := "import Model\n"
 	goals, terms := []string{"Agreement"}, []string{"validated"}
 	if withProof {
@@ -121,7 +165,7 @@ func auditModule(ns string, withProof bool) check.Module {
 		goals = append(goals, "Contract.Contract")
 		terms = append(terms, "Proof.proved")
 	}
-	if ns != "" {
+	for _, ns := range namespaces {
 		goals = append(goals, ns+".Agreement")
 		terms = append(terms, ns+".validated")
 		if withProof {

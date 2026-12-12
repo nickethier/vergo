@@ -110,6 +110,9 @@ func (v *view) accepts(child *view) bool {
 	case stepResult:
 		return v.encoding == stepResult && v.p.Step == nil && q.Step != nil && slices.Equal(q.Inputs, []string{"[]uint64", "uint64"}) && slices.Equal(q.Results, []string{"int"})
 	case optionalResult:
+		if sliceTransformer(q) {
+			return v.p.Writable
+		}
 		return v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int")
 	case directResult:
 		return len(child.names) == len(q.Inputs) && slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))

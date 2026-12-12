@@ -187,6 +187,9 @@ func (v *view) expression(e *Expr) string {
 	if e.Type == "int" && e.Op == "*" {
 		return bin("Int.mul", x, y)
 	}
+	if t == "Int" && e.Op == "/" {
+		return bin("Int.tdiv", x, y)
+	}
 	r := bin("(fun a b : "+t+" => a "+e.Op+" b)", x, y)
 	if e.Type == "int" || e.Op == "/" || e.Op == "%" {
 		return r

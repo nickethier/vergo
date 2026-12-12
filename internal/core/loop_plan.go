@@ -106,8 +106,8 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 	}
 	switch {
 	case len(headers) == 2:
-		if !enclosed {
-			return l.fail(headers[0].Instrs[0], "writable loops must be nested")
+		if !p.phases[0].header.Dominates(p.phases[1].header) {
+			return l.fail(headers[0].Instrs[0], "writable loops must be nested or sequential")
 		}
 	case enclosed:
 		p.registers = 3

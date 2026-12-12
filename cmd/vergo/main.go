@@ -21,8 +21,8 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -f
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
-  -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down  select a mutable slice contract
-  -helper-proof FILE  prove a called comparator, index, midpoint or transfer function
+  -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down|heap-sort  select a mutable slice contract
+  -helper-proof FILE  repeat in callee order, parent before dependencies (heap-sort: SiftDown then Less)
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
   obligations  export generated modules and source-linked proof guidance
@@ -43,11 +43,13 @@ func main() {
 }
 
 type request struct {
-	action, profile, pkg, fn             string
-	spec, contract, proof, helper, input string
+	action, profile, pkg, fn     string
+	spec, contract, proof, input string
+	helpers                      []string
 }
 
 func (a *request) parse(args []string) error {
+	a.helpers = nil
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -64,7 +66,13 @@ func (a *request) parse(args []string) error {
 	f.StringVar(&a.contract, "contract", "", "Lean contract module (.lean) or legacy JSON")
 	f.StringVar(&a.proof, "proof", "", "Lean module or tactic body")
 	f.StringVar(&a.spec, "spec", "", "built-in contract")
-	f.StringVar(&a.helper, "helper-proof", "", "callee proof module or tactic body")
+	f.Func("helper-proof", "callee proof module or tactic body (repeatable)", func(path string) error {
+		if path == "" {
+			return errors.New("empty helper proof path")
+		}
+		a.helpers = append(a.helpers, path)
+		return nil
+	})
 	f.StringVar(&a.input, "input", "", "witness input vector")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
@@ -78,10 +86,10 @@ func (a *request) parse(args []string) error {
 	if a.action == "witness" && (a.profile != "scalar" || a.proof != "") {
 		return errors.New("witness requires scalar and no proof")
 	}
-	if a.action == "obligations" && (a.proof != "" || a.helper != "") {
+	if a.action == "obligations" && (a.proof != "" || len(a.helpers) != 0) {
 		return errors.New("obligations requires no proof files")
 	}
-	if (a.action == "validate" || a.action == "extract") && (a.helper != "" || a.contract != "" || a.proof != "") {
+	if (a.action == "validate" || a.action == "extract") && (len(a.helpers) != 0 || a.contract != "" || a.proof != "") {
 		return errors.New("validate and extract use no contract or proof files")
 	}
 	if a.action == "check" && a.proof == "" {
@@ -98,7 +106,7 @@ func (a *request) parse(args []string) error {
 		if a.profile == "auto" && a.contract != "" && !strings.HasSuffix(a.contract, ".lean") {
 			return errors.New("auto requires a Lean contract module")
 		}
-		if a.helper != "" {
+		if len(a.helpers) != 0 {
 			return errors.New("unused helper proof")
 		}
 		if a.contract == "" && (a.proof != "" || a.action == "witness") {
@@ -110,19 +118,19 @@ func (a *request) parse(args []string) error {
 		}
 	case "mutable":
 		switch a.spec {
-		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down":
+		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort":
 		case "reverse", "reverse-range", "break-patterns":
-			if a.helper != "" {
+			if len(a.helpers) != 0 {
 				return errors.New("unused helper proof")
 			}
 		default:
-			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition or sift-down")
+			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down or heap-sort")
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {
 			return errors.New("scan -spec requires check, emit or obligations")
 		}
-		if a.spec == "" && (a.proof != "" || a.helper != "") {
+		if a.spec == "" && (a.proof != "" || len(a.helpers) != 0) {
 			return errors.New("scan proof requires -spec")
 		}
 	case "slice-index":
@@ -182,7 +190,7 @@ func run(args []string, w io.Writer) error {
 		r["status"] = "unsupported"
 		return fail(err)
 	}
-	child, err := helperFor(kind, p, manifest, checking)
+	children, err := helpersFor(kind, p, manifest, checking)
 	if err != nil {
 		return fail(err)
 	}
@@ -191,8 +199,8 @@ func run(args []string, w io.Writer) error {
 			return enc.Encode(p)
 		}
 		bundle := map[string]any{"spec": kind, "program": p}
-		if child.p != nil {
-			bundle["callee"] = child.p
+		if len(children) != 0 {
+			bundle["callee"] = children[0].p
 		}
 		return enc.Encode(bundle)
 	}
@@ -201,21 +209,22 @@ func run(args []string, w io.Writer) error {
 		return fail(err)
 	}
 	r["transition_sha256"] = r["ir_sha256"]
-	if child.p != nil {
-		_, body, ok := strings.Cut(model, "namespace "+child.ns+"\n")
-		body, _, end := strings.Cut(body, "\nend "+child.ns+"\n")
-		if !ok || !end {
-			return fail(errors.New("missing callee model"))
-		}
-		if err := recordModel(r, "helper_", child.p, body); err != nil {
+	var namespaces []string
+	for i, child := range children {
+		body, err := helperModel(model, child.ns)
+		if err != nil {
 			return fail(err)
 		}
-		r["helper"] = child.name
+		if err := recordModel(r, helperKey(i), child.p, body); err != nil {
+			return fail(err)
+		}
+		namespaces = append(namespaces, child.ns)
+		r[strings.TrimSuffix(helperKey(i), "_")] = child.name
 	}
 	if a.profile == "ordered" || a.spec != "" {
 		r["spec"] = kind
 	}
-	ms, err := a.bind(p, model, kind, child, r)
+	ms, err := a.bind(p, model, kind, children, r)
 	if err != nil {
 		return fail(err)
 	}
@@ -240,7 +249,7 @@ func run(args []string, w io.Writer) error {
 		for _, m := range ms {
 			modules[m.Name] = m.Source
 		}
-		audit := auditModule(child.ns, true)
+		audit := auditModule(true, namespaces...)
 		modules[audit.Name] = audit.Source
 		hashes[audit.Name] = digest([]byte(audit.Source))
 		r["modules"] = modules
@@ -259,7 +268,12 @@ func run(args []string, w io.Writer) error {
 	if after.Digest != manifest.Digest {
 		return fail(errors.New("build inputs changed during verification"))
 	}
-	for _, file := range []struct{ path, key string }{{a.contract, "contract_sha256"}, {a.proof, "proof_sha256"}, {a.helper, "helper_proof_sha256"}} {
+	type inputFile struct{ path, key string }
+	files := []inputFile{{a.contract, "contract_sha256"}, {a.proof, "proof_sha256"}}
+	for i, path := range a.helpers {
+		files = append(files, inputFile{path, helperKey(i) + "proof_sha256"})
+	}
+	for _, file := range files {
 		path, sum := file.path, r[file.key]
 		if path == "" {
 			continue

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -65,6 +66,19 @@ func Helper(s []uint64) {
 func Calls(s []uint64) {
   for i:=0; i<len(s); i++ { Helper(s) }
 }
+func WrongSlice(s, t []uint64) int {
+  for i:=0; i<len(s); i++ { Helper(t) }
+  return len(s)
+}
+func TwoCalls(s []uint64) {
+  for i:=0; i<len(s); i++ {
+    Helper(s)
+    if i > 0 { Helper(s) }
+  }
+}
+func SignedDivisor(s []uint64, d int) {
+  for i:=0; i<len(s); i++ { s[i/d]=1 }
+}
 func TwoInputs(s, t []uint64) {
   for i:=0; i<len(s); i++ { s[i]=t[i] }
 }
@@ -82,6 +96,7 @@ func NoLoop(s []uint64) { s[0] = 1 }
 	}{
 		{"Sequential", []uint64{9, 9}, nil},
 		{"Delayed", []uint64{2, 3}, nil},
+		{"Calls", []uint64{1, 1}, nil},
 		{"Invalid", nil, core.ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,7 +119,25 @@ func NoLoop(s []uint64) { s[0] = 1 }
 			}
 		})
 	}
-	for _, name := range []string{"Aliased", "Calls", "TwoInputs", "NoLoop"} {
+	for _, tc := range []struct{ name, want string }{
+		{"WrongSlice", "writable callee must borrow the caller's first parameter"},
+		{"TwoCalls", "multiple writable calls on one path between loop transitions"},
+		{"SignedDivisor", "signed division needs a positive constant divisor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := core.Load(dir, ".", tc.name)
+			if tc.name == "TwoCalls" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = core.Render(p, "auto")
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
+	}
+	for _, name := range []string{"Aliased", "TwoInputs", "NoLoop"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}

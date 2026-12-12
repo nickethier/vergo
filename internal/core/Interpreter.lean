@@ -17,10 +17,20 @@ def value {α : Type} : Expr α → α
 inductive Code (α : Type) where
   | yield (value : α)
   | branch (test : Prop) [d : Decidable test] (yes no : Code α)
+  | bindOption {β : Type} (result : Option β) (failure : Code α) (success : β → Code α)
 
 def eval {α : Type} : Code α → α
   | .yield a => a
   | @Code.branch _ p d t f => @ite α p d (eval t) (eval f)
+  | .bindOption result failure success =>
+    match result with
+    | none => eval failure
+    | some value => eval (success value)
+
+theorem eval_bindOption {α β : Type} (result : Option β) (failure : Code α)
+    (success : β → Code α) : eval (.bindOption result failure success) =
+      result.elim (eval failure) (fun value => eval (success value)) := by
+  cases result <;> rfl
 
 def drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (timeout : ρ) :
     Nat → σ → ρ

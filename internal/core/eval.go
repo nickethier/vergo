@@ -95,6 +95,12 @@ func defaultFuel(p *Program, args []Value) uint64 {
 				}
 				return scanFuelFactor * visits
 			}
+			if nestedHeaders(p) && hasWritableCallees(p) {
+				if visits > (^uint64(0)-1)/2 {
+					return ^uint64(0)
+				}
+				return 2*visits + 1
+			}
 			if nestedHeaders(p) {
 				// Saturate the executable counter. Lean uses unbounded Nat fuel.
 				if visits > ^uint64(0)/visits {
