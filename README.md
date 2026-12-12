@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 14 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 15 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -82,6 +82,15 @@ The [proof](examples/slices/Reverse.proof) covers the installed Go function spec
 
 Vergo extracts the private helper in the installed Go standard library and its call to `cmp.Less`. The [proof](examples/slices/InsertionSort.proof) establishes successful completion, a sorted window, preservation of multiplicities and unchanged contents outside the window. The [contract](internal/contracts/insertion.lean) requires valid bounds, a representable slice length and a representable initial index `lo+1`. The full public `slices.Sort` remains open.
 
+## Verify the equal-pivot partition
+
+```sh
+./vergo check -profile mutable -spec partition-equal -pkg slices -func partitionEqualOrdered \
+  -helper-proof examples/ordered/Less.proof -proof examples/slices/PartitionEqual.proof
+```
+
+For a valid nonempty window with a minimum pivot, the [proof](examples/slices/PartitionEqual.proof) checks both the returned split and the updated slice. The first region is nonempty and contains only copies of the original pivot. Every remaining value in the window is strictly greater. The whole slice remains a permutation with an unchanged exterior. See [why the pivot assumption matters](docs/mutation.md#equal-pivot-partition).
+
 ## Verify standard-library binary search
 
 The `ordered` profile loads the installed `slices.BinarySearch` and its actual `cmp.Less` dependency. The first command checks translation. The second also proves the midpoint identity, the earliest insertion position and the membership flag on sorted uint64 input.
@@ -139,7 +148,7 @@ Review the generated types and [domain restrictions](docs/consolidation.md#selec
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](examples/sum) over a successful return | `validate` checks translation alone |
-| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range` or `insertion` | Insertion requires the comparator proof |
+| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range`, `insertion` or `partition-equal` | Insertion and partition require the comparator proof |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
 | `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |

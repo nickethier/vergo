@@ -128,7 +128,8 @@ func execute(p *Program, args []Value, fuel uint64) ([]Value, error) {
 			}
 			if n.Kind == "return" {
 				if p.Writable {
-					vs[0].Slice = slices.Clone(vs[0].Slice)
+					state := &vs[len(vs)-1]
+					state.Slice = slices.Clone(state.Slice)
 				}
 				return vs, nil
 			}

@@ -16,6 +16,8 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
+	case "partition-equal":
+		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,[]uint64")
 	case "insertion":
 		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int", "[]uint64")
 	case "reverse", "reverse-range":
@@ -150,8 +152,11 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 		v.encoding = optionalResult
 		v.signed = true
 		v.names[0] = "xs"
-		if len(v.names) == 3 {
+		if len(v.names) >= 3 {
 			v.names[1], v.names[2] = "a", "b"
+		}
+		if len(v.names) == 4 {
+			v.names[3] = "pivot"
 		}
 		v.slots[len(v.slots)-1] = "mem"
 		if nestedHeaders(p) {

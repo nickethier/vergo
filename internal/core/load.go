@@ -173,12 +173,12 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		}
 		p.Results = append(p.Results, t)
 	}
-	if len(p.Results) == 0 {
+	if len(p.Results) == 0 || slices.Equal(p.Results, []string{"int"}) && l.storesToSlice() {
 		if !writableInputs(p.Inputs) {
 			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by int arguments", f)
 		}
 		p.Writable = true
-		p.Results = []string{"[]uint64"}
+		p.Results = append(p.Results, "[]uint64")
 		env[nil] = env[f.Params[0]] // Current memory version, distinct from the slice identity.
 	}
 	if err := l.findLoop(); err != nil {
@@ -220,6 +220,24 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
 	return p, nil
+}
+
+func (l *lowering) storesToSlice() bool {
+	if len(l.f.Params) == 0 {
+		return false
+	}
+	for _, b := range l.f.Blocks {
+		for _, inst := range b.Instrs {
+			store, ok := inst.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			if addr, ok := store.Addr.(*ssa.IndexAddr); ok && addr.X == l.f.Params[0] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func intLiteral(v ssa.Value, n int64) bool {
@@ -433,7 +451,11 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	defer delete(l.active, b)
 	start := 0
 	if nestedHeader {
-		start = 1
+		loop := &l.nested.outer
+		if b == l.nested.inner.header {
+			loop = &l.nested.inner
+		}
+		start = len(loop.phis)
 	} else if b == l.header {
 		start = len(l.phis)
 	} else if from != nil {
@@ -591,16 +613,15 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 		case *ssa.Return:
 			n := &Node{Kind: "return", Checks: checks}
 			l.p.locations.exits[n] = l.site(v)
-			if l.p.Writable {
-				n.Values = []*Expr{env[nil]}
-				return n, nil
-			}
 			for _, r := range v.Results {
 				e := l.value(env, r)
 				if e == nil {
 					return nil, l.fail(v, "unresolved return")
 				}
 				n.Values = append(n.Values, e)
+			}
+			if l.p.Writable {
+				n.Values = append(n.Values, env[nil])
 			}
 			return n, nil
 		}

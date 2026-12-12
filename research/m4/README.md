@@ -1,4 +1,10 @@
-# Insertion sort proof experiment
+# Milestone 4 proof experiments
+
+## Duplicate branch of pdqsortOrdered
+
+[PartitionCaller.lean](PartitionCaller.lean) applies the checked partition summary to the interpreted program under a predecessor bound and the caller's comparison guard. Run `go test -count=1 ./cmd/vergo -run '^TestPartitionCaller$'` with Lean on PATH to check both widths. The [experiment](../../cmd/vergo/partition_caller_test.go) imports the generated proof project and replaces the final audit with the downstream theorem. The caller's control flow and the origin of the predecessor bound remain open.
+
+## Insertion sort proof experiment
 
 The [standalone Lean model](Insertion.lean) proves that insertion sort on a valid half-open interval finishes, orders all in-range pairs, preserves multiplicities and leaves every exterior index unchanged. It uses natural indices and values. This handwritten prototype shares lemmas with the [source-derived proof](../../examples/slices/InsertionSort.proof). Only the source-derived proof counts toward the standard-library matrix.
 
@@ -30,3 +36,15 @@ The [loader](../../internal/core/nested_loops.go) carries the header selector, b
 - [Insertion.lean](Insertion.lean) combines the measure and invariants by induction on fuel. The [audit](../../internal/core/insertion_prototype_test.go) checks the combined theorem in a downstream module.
 
 The source proof requires the initial `a+1` to fit the signed machine width because Go evaluates it before testing the interval. The mathematical fuel calculation belongs to the verifier.
+
+## Ordinary partition contract probe
+
+Run `python3 research/m4/partition_probe.py` using Go 1.26.12. The [probe](partition_probe.py) exposes the installed private `slices.partitionOrdered` through a temporary overlay. It enumerates every nonempty window and pivot on lists of length up to six over zero, one and the maximum uint64. The following are candidate proof obligations supported by 51,258 native executions.
+
+- The pivot ends at `mid = lo + count(x < pivot)` with only strictly smaller values before it and only greater-or-equal values after it inside the window. This gives the predecessor bound for the right subrange. Both subranges exclude the pivot and shrink.
+- The window preserves multiplicities and the prefix and suffix stay unchanged.
+- Swap the pivot with the first element of the window in a copy. The flag is true exactly when the rest of this window already has all smaller values before all greater-or-equal values. When true, swapping the first element of that copy with position `mid` produces the exact output.
+
+The flag was true in 40,630 cases. Of these, 16,847 changed the slice. For example, choosing index 0 on `[1,0]` returns index 1 and true with output `[0,1]`. Treating the flag as evidence of unchanged contents would be unsound.
+
+The SSA for this toolchain has four headers. The first pair scans left and then right, with one signed phi each. A crossing returns immediately. Otherwise a swap transfers control to the nested pair with two outer phis and one inner phi, the shape used by equal-pivot partitioning. The next implementation should test per-edge transfers across all four headers and project `(int, bool, []uint64)` independently in the executable and quoted paths. The probe supplies a finite oracle for those tests. Formal verification of this helper is open.

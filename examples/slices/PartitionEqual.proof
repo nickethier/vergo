@@ -1,0 +1,153 @@
+import Contract
+
+open M4.Partition (Inv read swap swap_perm swap_getElem?_exterior)
+
+-- The Go index j is the last unclassified position. Here upper = j + 1.
+-- Leaving the left scan consumes one visit even when no index changes.
+private def remaining (inner : Bool) (i upper : Nat) : Nat :=
+  2 * (upper - i) + if inner then 1 else 2
+
+private def correct (lo hi value : Nat) (mem : List Nat) (output : Option (Int × List Nat)) : Prop :=
+  ∃ (split : Nat) (result : List Nat),
+    output = some ((split : Int), result) ∧ lo < split ∧ split ≤ hi ∧
+    (∀ k, lo ≤ k → k < split → read result k = value) ∧
+    (∀ k, split ≤ k → k < hi → value < read result k) ∧
+    result.Perm mem ∧ ∀ k, k < lo ∨ hi ≤ k → result[k]? = mem[k]?
+
+private theorem less_iff (mem : List Nat) (lo k value : Nat) (pivot : read mem lo = value) :
+    Callee0.implementation (mem[lo]?.getD 0) (mem[k]?.getD 0) = true ↔
+      value < read mem k := by
+  change Callee0.implementation (read mem lo) (read mem k) = true ↔ _
+  rw [Callee0.proved, decide_eq_true_eq, pivot]
+
+-- If the right scan starts before the indices cross, the left scan has
+-- stopped on a value strictly greater than the pivot.
+private theorem run_correct (xs : List Nat) (lo hi pivot value : Nat)
+    (fits : (xs.length : Int) < indexLimit) (fuel : Nat) (inner : Bool)
+    (i upper : Nat) (mem : List Nat) (sameLength : mem.length = xs.length)
+    (inv : Inv lo hi value mem i upper)
+    (blocked : inner = true → i < upper → value < read mem i)
+    (enough : remaining inner i upper ≤ fuel) :
+    correct lo hi value mem (run xs lo hi pivot fuel inner i ((upper - 1 : Nat) : Int) mem) := by
+  induction fuel generalizing inner i upper mem with
+  | zero =>
+    cases inner <;> simp [remaining] at enough
+  | succ fuel ih =>
+    have left := inv.leftBound
+    have window := inv.window
+    have right := inv.rightBound
+    have valid := inv.fits
+    have aBound : 0 ≤ (lo : Int) ∧ (lo : Int) < (mem.length : Int) := by omega
+    have comparisonsI := less_iff mem lo i value inv.pivot_eq
+    have comparisonsJ := less_iff mem lo (upper - 1) value inv.pivot_eq
+    cases inner with
+    | false =>
+      rw [run]
+      change 2 * (upper - i) + 2 ≤ fuel + 1 at enough
+      by_cases active : i < upper
+      · have ordered : (i : Int) ≤ ((upper - 1 : Nat) : Int) := by omega
+        have iBound : 0 ≤ (i : Int) ∧ (i : Int) < (mem.length : Int) := by omega
+        by_cases less : Callee0.implementation (mem[lo]?.getD 0) (mem[i]?.getD 0) = true
+        · have next := ih true i upper mem sameLength inv
+            (fun _ _ => comparisonsI.mp less) (by simp [remaining]; omega)
+          simpa only [step, Bool.false_eq_true, if_false, if_pos ordered, if_pos aBound,
+            if_pos iBound, Int.toNat_natCast, if_pos less] using next
+        · have equal : read mem i = value := by
+            have lower := inv.lower i (by omega) (by omega)
+            have noGreater : ¬value < read mem i := fun gt => less (comparisonsI.mpr gt)
+            exact Nat.le_antisymm (Nat.le_of_not_gt noGreater) lower
+          have incFits : (i : Int) + 1 < indexLimit := by omega
+          have next := ih false (i + 1) upper mem sameLength (inv.advanceLeft active equal)
+            (by simp) (by simp [remaining]; omega)
+          simpa only [step, Bool.false_eq_true, if_false, if_pos ordered, if_pos aBound,
+            if_pos iBound, Int.toNat_natCast, if_neg less, if_pos incFits,
+            Int.natCast_add, Int.natCast_one] using next
+      · have crossed : ¬(i : Int) ≤ ((upper - 1 : Nat) : Int) := by omega
+        have next := ih true i upper mem sameLength inv
+          (fun _ openRange => (active openRange).elim) (by simp [remaining]; omega)
+        simpa only [step, Bool.false_eq_true, if_false, if_neg crossed] using next
+    | true =>
+      rw [run]
+      change 2 * (upper - i) + 1 ≤ fuel + 1 at enough
+      by_cases active : i < upper
+      · have ordered : (i : Int) ≤ ((upper - 1 : Nat) : Int) := by omega
+        have notCrossed : ¬(i : Int) > ((upper - 1 : Nat) : Int) := by omega
+        have iBound : 0 ≤ (i : Int) ∧ (i : Int) < (mem.length : Int) := by omega
+        have jBound : 0 ≤ ((upper - 1 : Nat) : Int) ∧
+            ((upper - 1 : Nat) : Int) < (mem.length : Int) := by omega
+        have decFits : -indexLimit ≤ ((upper - 1 : Nat) : Int) - 1 := by omega
+        have dec : ((upper - 1 - 1 : Nat) : Int) = ((upper - 1 : Nat) : Int) - 1 := by omega
+        by_cases less : Callee0.implementation (mem[lo]?.getD 0) (mem[upper - 1]?.getD 0) = true
+        · have next := ih true i (upper - 1) mem sameLength
+            (inv.advanceRight active (comparisonsJ.mp less)) (fun _ nextActive => blocked rfl (by omega))
+            (by simp [remaining]; omega)
+          simpa only [step, if_true, if_pos ordered, if_pos aBound, if_pos jBound,
+            Int.toNat_natCast, if_pos less, if_pos decFits, dec] using next
+        · have equal : read mem (upper - 1) = value := by
+            have lower := inv.lower (upper - 1) (by omega) (by omega)
+            have noGreater : ¬value < read mem (upper - 1) := fun gt => less (comparisonsJ.mpr gt)
+            exact Nat.le_antisymm (Nat.le_of_not_gt noGreater) lower
+          have incFits : (i : Int) + 1 < indexLimit := by omega
+          have next := ih false (i + 1) (upper - 1) (swap mem i (upper - 1))
+            (by simpa using sameLength) (inv.advanceSwap active (blocked rfl active) equal)
+            (by simp) (by simp [remaining]; omega)
+          obtain ⟨split, result, output, inside, atMost, eq, gt, perm, exterior⟩ := next
+          refine ⟨split, result, ?_, inside, atMost, eq, gt,
+            perm.trans (swap_perm (by omega) (by omega)), ?_⟩
+          · simpa only [step, if_true, if_pos ordered, if_pos aBound, if_pos jBound,
+              if_pos iBound, Int.toNat_natCast, if_neg less, if_neg notCrossed, List.length_set,
+              if_pos incFits, if_pos decFits, dec, Int.natCast_add, Int.natCast_one,
+              swap, M4.Partition.read] using output
+          · intro k outside
+            exact (exterior k outside).trans
+              (swap_getElem?_exterior (by omega) (by omega) (by omega) (by omega) outside)
+      · have noOrder : ¬(i : Int) ≤ ((upper - 1 : Nat) : Int) := by omega
+        have crossed : (i : Int) > ((upper - 1 : Nat) : Int) := by omega
+        obtain ⟨eq, gt⟩ := inv.finish (by omega)
+        simp only [step, if_true, if_neg noOrder, if_pos crossed]
+        exact ⟨i, mem, rfl, left, by omega, eq, gt, List.Perm.refl _, fun _ _ => rfl⟩
+
+private theorem implementation_of_entry (xs : List Nat) (lo hi pivot i j : Int)
+    (mem : List Nat) (start : entry xs lo hi pivot = .next false i j mem) :
+    implementation xs lo hi pivot = run xs lo hi pivot ((xs.length + 1)^2) false i j mem := by
+  rw [implementation, start]
+
+theorem proved : Contract := by
+  intro xs lo hi pivot fits pivotLo pivotHi valid minimum
+  have nonempty : lo < hi := by omega
+  have modelFits : (xs.length : Int) < indexLimit := by
+    change (xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast fits
+  have initial := Inv.init nonempty valid pivotLo pivotHi minimum
+  have enough : remaining false (lo + 1) hi ≤ (xs.length + 1)^2 := by
+    simp only [remaining, Bool.false_eq_true, if_false, Nat.pow_two]
+    have budget := Nat.mul_le_mul_right (xs.length + 1) (show 2 ≤ xs.length + 1 by omega)
+    omega
+  have loBound : 0 ≤ (lo : Int) ∧ (lo : Int) < (xs.length : Int) := by omega
+  have pivotBound : 0 ≤ (pivot : Int) ∧ (pivot : Int) < (xs.length : Int) := by omega
+  have incFits : (lo : Int) + 1 < indexLimit := by omega
+  have decFits : -indexLimit ≤ (hi : Int) - 1 := by omega
+  have dec : ((hi - 1 : Nat) : Int) = (hi : Int) - 1 := by omega
+  have start : entry xs lo hi pivot =
+      .next false (lo + 1 : Nat) (hi - 1 : Nat) (swap xs lo pivot) := by
+    simp only [entry, if_pos loBound, if_pos pivotBound, List.length_set, Int.toNat_natCast,
+      if_pos incFits, if_pos decFits, Int.natCast_add, Int.natCast_one, dec, swap, M4.Partition.read]
+  obtain ⟨split, result, output, inside, atMost, eq, gt, perm, exterior⟩ :=
+    run_correct xs lo hi pivot (read xs pivot) modelFits ((xs.length + 1)^2)
+      false (lo + 1) hi (swap xs lo pivot) (by simp) initial (by simp) enough
+  have fullPerm := perm.trans (swap_perm (by omega) (by omega))
+  have frame (k : Nat) (outside : k < lo ∨ hi ≤ k) : result[k]? = xs[k]? :=
+    (exterior k outside).trans
+      (swap_getElem?_exterior (by omega) nonempty pivotLo pivotHi outside)
+  refine ⟨split, result, (implementation_of_entry xs lo hi pivot _ _ _ start).trans output,
+    inside, atMost, fullPerm.length_eq, eq, gt, fullPerm, ?_, ?_⟩
+  · apply List.ext_getElem?
+    intro k
+    by_cases before : k < lo
+    · rw [List.getElem?_take_of_lt before, List.getElem?_take_of_lt before]
+      exact frame k (Or.inl before)
+    · rw [List.getElem?_take_eq_none (by omega), List.getElem?_take_eq_none (by omega)]
+  · apply List.ext_getElem?
+    intro k
+    simp only [List.getElem?_drop]
+    exact frame (hi + k) (Or.inr (by omega))

@@ -9,30 +9,27 @@ import (
 )
 
 type nestedLoop struct {
-	header    *ssa.BasicBlock
-	preheader *ssa.BasicBlock
-	phi       *ssa.Phi
-	entered   bool
+	header  *ssa.BasicBlock
+	phis    []*ssa.Phi
+	entered bool
 }
 
 type nestedLoops struct {
 	outer, inner nestedLoop
 }
 
-func (l *lowering) naturalLoop(h *ssa.BasicBlock) (nestedLoop, map[*ssa.BasicBlock]bool, error) {
+func (l *lowering) naturalLoop(h *ssa.BasicBlock, maxPhis int) (nestedLoop, map[*ssa.BasicBlock]bool, error) {
 	loop := nestedLoop{header: h}
 	var pending []*ssa.BasicBlock
+	hasPreheader := false
 	for _, b := range h.Preds {
 		if h.Dominates(b) {
 			pending = append(pending, b)
 		} else {
-			if loop.preheader != nil {
-				return loop, nil, l.fail(h.Instrs[0], "multiple preheaders")
-			}
-			loop.preheader = b
+			hasPreheader = true
 		}
 	}
-	if loop.preheader == nil {
+	if !hasPreheader {
 		return loop, nil, l.fail(h.Instrs[0], "missing preheader")
 	}
 	blocks := map[*ssa.BasicBlock]bool{h: true}
@@ -49,14 +46,19 @@ func (l *lowering) naturalLoop(h *ssa.BasicBlock) (nestedLoop, map[*ssa.BasicBlo
 		blocks[b] = true
 		pending = append(pending, b.Preds...)
 	}
-	phi, ok := h.Instrs[0].(*ssa.Phi)
-	if !ok || l.typ(phi.Type()) != "int" {
-		return loop, nil, l.fail(h.Instrs[0], "nested loop requires one int phi per header")
+	for _, inst := range h.Instrs {
+		phi, ok := inst.(*ssa.Phi)
+		if !ok {
+			break
+		}
+		if len(loop.phis) == maxPhis || l.typ(phi.Type()) != "int" {
+			return loop, nil, l.fail(phi, "unsupported nested loop phi")
+		}
+		loop.phis = append(loop.phis, phi)
 	}
-	if _, ok := h.Instrs[1].(*ssa.Phi); ok {
-		return loop, nil, l.fail(h.Instrs[1], "nested loop requires one int phi per header")
+	if len(loop.phis) == 0 {
+		return loop, nil, l.fail(h.Instrs[0], "missing nested loop phi")
 	}
-	loop.phi = phi
 	return loop, blocks, nil
 }
 
@@ -67,11 +69,11 @@ func (l *lowering) findNestedLoops(outer, inner *ssa.BasicBlock) error {
 	if !outer.Dominates(inner) {
 		return l.fail(inner.Instrs[0], "writable loops must be nested")
 	}
-	outerLoop, outerBlocks, err := l.naturalLoop(outer)
+	outerLoop, outerBlocks, err := l.naturalLoop(outer, 2)
 	if err != nil {
 		return err
 	}
-	innerLoop, innerBlocks, err := l.naturalLoop(inner)
+	innerLoop, innerBlocks, err := l.naturalLoop(inner, 1)
 	if err != nil {
 		return err
 	}
@@ -80,8 +82,15 @@ func (l *lowering) findNestedLoops(outer, inner *ssa.BasicBlock) error {
 			return l.fail(inner.Instrs[0], "writable loops must be nested")
 		}
 	}
-	if !outerBlocks[innerLoop.preheader] {
-		return l.fail(inner.Instrs[0], "inner preheader must be inside outer loop")
+	for _, pred := range inner.Preds {
+		if !outerBlocks[pred] {
+			return l.fail(inner.Instrs[0], "inner predecessor must be inside outer loop")
+		}
+	}
+	if len(outerLoop.phis) == 2 {
+		if err := l.orderOuterCursors(outerLoop, inner); err != nil {
+			return err
+		}
 	}
 	l.header = outer
 	l.nested = &nestedLoops{outer: outerLoop, inner: innerLoop}
@@ -89,13 +98,58 @@ func (l *lowering) findNestedLoops(outer, inner *ssa.BasicBlock) error {
 	return nil
 }
 
+func (l *lowering) orderOuterCursors(outer nestedLoop, inner *ssa.BasicBlock) error {
+	// Collect the inner phase through its exits, stopping at either header.
+	phase := make(map[*ssa.BasicBlock]bool)
+	pending := []*ssa.BasicBlock{inner}
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		b := pending[last]
+		pending = pending[:last]
+		if b == outer.header || phase[b] {
+			continue
+		}
+		phase[b] = true
+		pending = append(pending, b.Succs...)
+	}
+
+	first, second := outer.phis[0], outer.phis[1]
+	if usedInPhase(second, phase) {
+		if usedInPhase(first, phase) {
+			return l.fail(second, "both outer cursors are live in the inner phase")
+		}
+		outer.phis[0], outer.phis[1] = second, first
+	}
+	return nil
+}
+
+func usedInPhase(value *ssa.Phi, phase map[*ssa.BasicBlock]bool) bool {
+	for _, ref := range *value.Referrers() {
+		if phi, ok := ref.(*ssa.Phi); ok {
+			// Phi operands are used on their incoming edges. A use on
+			// an outer-to-inner edge belongs to the outer phase.
+			for i, edge := range phi.Edges {
+				if edge == value && phase[phi.Block().Preds[i]] {
+					return true
+				}
+			}
+		} else if phase[ref.Block()] {
+			return true
+		}
+	}
+	return false
+}
+
 func (l *lowering) nestedStep(args bindings) (*Node, error) {
 	loops := l.nested
 	if !loops.outer.entered {
 		return nil, fmt.Errorf("%s: unreachable outer loop", l.f)
 	}
-	// Only parameters, current phis and memory survive a transition.
-	args[loops.outer.phi] = &Expr{Op: "slot", Type: "int", ID: 1}
+	// The first cursor survives both phases. The second slot holds the
+	// second outer phi or the inner phi, depending on the phase.
+	for i, phi := range loops.outer.phis {
+		args[phi] = &Expr{Op: "slot", Type: "int", ID: i + 1}
+	}
 	args[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: 3}
 	outer, err := l.walk(nil, loops.outer.header, maps.Clone(args), nil)
 	if err != nil {
@@ -104,7 +158,10 @@ func (l *lowering) nestedStep(args bindings) (*Node, error) {
 	if !loops.inner.entered {
 		return nil, fmt.Errorf("%s: unreachable inner loop", l.f)
 	}
-	args[loops.inner.phi] = &Expr{Op: "slot", Type: "int", ID: 2}
+	if len(loops.outer.phis) == 2 {
+		delete(args, loops.outer.phis[1])
+	}
+	args[loops.inner.phis[0]] = &Expr{Op: "slot", Type: "int", ID: 2}
 	inner, err := l.walk(nil, loops.inner.header, args, nil)
 	if err != nil {
 		return nil, err
@@ -125,28 +182,31 @@ func (l *lowering) nestedNext(from, to *ssa.BasicBlock, env bindings, checks []*
 	}
 	pred := slices.Index(to.Preds, from)
 	if pred < 0 {
-		return nil, l.fail(loop.phi, "missing predecessor")
+		return nil, l.fail(loop.phis[0], "missing predecessor")
 	}
-	if from == loop.preheader {
-		if loop.entered {
-			return nil, l.fail(loop.phi, "multiple paths into loop")
-		}
+	if !to.Dominates(from) {
 		loop.entered = true
 	}
-	incoming := l.value(env, loop.phi.Edges[pred])
-	if incoming == nil {
-		return nil, l.fail(loop.phi, "unresolved incoming value")
-	}
-	phase := &Expr{Op: "const", Type: "bool", Value: "false"}
-	outerIndex, innerIndex := incoming, &Expr{Op: "const", Type: "int", Value: "0"}
-	if loop == &loops.inner {
-		phase.Value = "true"
-		outerIndex, innerIndex = l.value(env, loops.outer.phi), incoming
-		if outerIndex == nil {
-			return nil, l.fail(loop.phi, "missing outer index at inner loop edge")
+	indices := make([]*Expr, 0, 2)
+	for _, phi := range loop.phis {
+		incoming := l.value(env, phi.Edges[pred])
+		if incoming == nil {
+			return nil, l.fail(phi, "unresolved incoming value")
 		}
+		indices = append(indices, incoming)
 	}
-	n := &Node{Kind: "next", Checks: checks, Values: []*Expr{phase, outerIndex, innerIndex, env[nil]}}
-	l.p.locations.exits[n] = l.site(loop.phi)
+	phase := "false"
+	outerIndex, innerIndex := indices[0], &Expr{Op: "const", Type: "int", Value: "0"}
+	if loop == &loops.inner {
+		phase = "true"
+		outerIndex, innerIndex = l.value(env, loops.outer.phis[0]), indices[0]
+		if outerIndex == nil {
+			return nil, l.fail(loop.phis[0], "missing outer index at inner loop edge")
+		}
+	} else if len(indices) == 2 {
+		innerIndex = indices[1]
+	}
+	n := &Node{Kind: "next", Checks: checks, Values: []*Expr{{Op: "const", Type: "bool", Value: phase}, outerIndex, innerIndex, env[nil]}}
+	l.p.locations.exits[n] = l.site(loop.phis[0])
 	return n, nil
 }

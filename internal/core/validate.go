@@ -108,7 +108,10 @@ func (v *validation) program(p *Program) error {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
 	if p.Writable {
-		if len(v.stack) != 1 || !writableInputs(p.Inputs) || !slices.Equal(p.Results, []string{"[]uint64"}) || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+		// A writable function returns its Go result (if any), then the
+		// final contents of the single borrowed slice.
+		stateResult := slices.Equal(p.Results, []string{"[]uint64"}) || slices.Equal(p.Results, []string{"int", "[]uint64"})
+		if len(v.stack) != 1 || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
 		indices := p.Slots[:len(p.Slots)-1]

@@ -4,7 +4,7 @@ package contracts
 // hashed input to the project, including in an agent's obligations packet.
 func Support(name string) (string, bool) {
 	switch name {
-	case "InsertionStep", "InsertionFuel":
+	case "InsertionStep", "InsertionFuel", "Partition":
 		src, err := files.ReadFile(name + ".lean")
 		return string(src), err == nil
 	}
