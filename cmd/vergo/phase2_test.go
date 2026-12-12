@@ -39,7 +39,7 @@ func TestByteCLI(t *testing.T) {
 	if ok.Translation != "byte_ir_model_agreement" || len(ok.Certificate) != 64 {
 		t.Fatal("missing certificate", ok)
 	}
-	bad := replayCheck(t, "unknown", append(args, "-pkg", "../../internal/transition/testdata/bytecases", "-func", "DropLast")...)
+	bad := replayCheck(t, "unknown", append(args, "-pkg", "../../internal/core/testdata/bytecases", "-func", "DropLast")...)
 	if bad.Translation != "" || bad.Certificate == ok.Certificate || !strings.Contains(bad.Diagnostics, "error:") {
 		t.Fatal("expected failed proof of mutant", bad)
 	}
@@ -91,7 +91,7 @@ func TestTranslationOnly(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	args := []string{"validate", "-profile", "byte-loop", "-pkg", "../../internal/transition/testdata/bytecases", "-func", "DropLast"}
+	args := []string{"validate", "-profile", "byte-loop", "-pkg", "../../internal/core/testdata/bytecases", "-func", "DropLast"}
 	var buf bytes.Buffer
 	if err := run(args, &buf); err != nil {
 		t.Fatalf("%v %s", err, buf.String())

@@ -2,13 +2,24 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-Byte loops, read-only scans and inline binary search can also prove agreement between the generated model and an interpreter for the extracted loop. This gives two distinct answers. Did translation preserve the loop's behavior? Does that behavior satisfy the contract?
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 11 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
+## Check a standalone Lean proof
+
+With Go 1.26.12 and Lean 4.22.0 on PATH, run
+
+```sh
+go run ./cmd/vergo check -pkg ./examples/scalars -func Quot \
+  -contract examples/scalars/Quot.lean -proof examples/scalars/QuotProof.lean
+```
+
+The [contract](examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. A separate audit checks the statement and its transitive axioms. Existing JSON contracts and tactic fragments still work.
+
 ## Verify a loop
 
-Use Go 1.26.12 and Lean 4.22.0 with Std on PATH. The repository includes a toolchain pin for elan. From the repository root run
+The repository includes a toolchain pin for elan. From the repository root run
 
 ```sh
 go build -o ./vergo ./cmd/vergo
@@ -23,7 +34,7 @@ To see the distinction, validate a deliberately incorrect loop. Its translation 
 
 ```sh
 ./vergo validate -profile byte-loop \
-  -pkg ./internal/transition/testdata/bytecases -func DropLast
+  -pkg ./internal/core/testdata/bytecases -func DropLast
 ```
 
 At n=2 this function returns zero instead of one. Applying the Sum8 proof to it fails. A failed proof alone is inconclusive.
@@ -83,18 +94,18 @@ The second command returns `model_refuted`. The machine sum wraps to 89 and pass
 
 | Profile | Go domain | Contract | Additional command |
 |---|---|---|---|
-| `scalar` (default) | Acyclic uint64 and bool functions | [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
-| `byte-loop` | Single loop with uint8 state and a 256-visit bound | [JSON](examples/sum) over a successful return | `validate` checks translation alone |
+| `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
+| `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](examples/sum) over a successful return | `validate` checks translation alone |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
-| `slice-index` | Compatibility alias using the scan frontend | First match or −1 | Implies `-spec index` for check and emit |
+| `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
 | `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |
 | `lower-bound` | Two indices over a read-only uint64 slice, optional midpoint helper | Built-in sorted partition and successful return | Use `-helper-proof` for a composed call |
 
-All profiles support `extract` for JSON IR, `emit` for Lean source and `check` for checking supplied proof tactics. Read both action and status in automation. A successfully verified counterexample exits zero. Unsupported inputs and unresolved checks exit nonzero.
+All profiles support `extract` for JSON IR, `emit` for Lean source and `check` for checking proof modules or tactic fragments. Read both action and status in automation. A successfully verified counterexample exits zero. Unsupported inputs and unresolved checks exit nonzero.
 
 ## Trust and replay
 
-The Go frontend, conversion to IR, contract and Lean checking environment remain trusted. Loop agreement starts at the IR represented as Lean data. Extraction, range normalization, specialization, quotation and interpreter definitions remain trusted. Scalar functions and calls to the midpoint helper still trust model generation. Vergo does not certify compiled binaries. Treat contract and proof inputs as executable code and use a stable checkout.
+Agreement starts at the quoted Lean program. Extraction, specialization, normalization, quotation, shared rendering logic and interpreter semantics remain trusted. See the [trust boundary and current limitations](docs/consolidation.md#what-lean-checks). Vergo does not certify compiled binaries. Review contracts and proof inputs as executable code and use a stable checkout.
 
 Run `sh scripts/verify.sh` to require Lean, verify dependencies, run vet and rerun tests without cached results. Plain `go test ./...` skips Lean-backed tests when the prover is absent.
 

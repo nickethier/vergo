@@ -1,0 +1,299 @@
+package core
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+var (
+	ErrInvalid      = errors.New("invalid operation or out-of-bounds read")
+	ErrPanic        = errors.New("explicit panic")
+	ErrFuel         = errors.New("loop visit budget exhausted")
+	ErrDivideByZero = errors.New("integer divide by zero")
+)
+
+// Value uses the declared IR type. Word holds a zero-extended unsigned
+// number, a sign-extended int (decode via int64), or 0/1 for a boolean.
+// Slice inputs are borrowed and must remain stable throughout evaluation.
+type Value struct {
+	Word  uint64
+	Slice []uint64
+}
+
+// Eval calls a validated program. A loop charges one visit per execution
+// of its header, including the final return test. Each callee gets its own
+// visit budget. ErrFuel is inconclusive about termination.
+func Eval(p *Program, args []Value) ([]Value, error) {
+	return evaluate(p, args, nil)
+}
+
+// EvalFuel overrides the outermost loop budget, including the final exit
+// check. Callees still receive their normal input-dependent budgets.
+func EvalFuel(p *Program, args []Value, fuel int) ([]Value, error) {
+	if fuel < 0 {
+		return nil, fmt.Errorf("negative visit budget: %w", ErrInvalid)
+	}
+	return evaluate(p, args, &fuel)
+}
+
+func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
+	if err := Validate(p); err != nil {
+		return nil, err
+	}
+	if len(args) != len(p.Inputs) {
+		return nil, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
+	}
+	for i, t := range p.Inputs {
+		a := args[i]
+		if t == "[]uint64" {
+			if a.Word != 0 || uint64(len(a.Slice)) >= uint64(1)<<(p.Bits-1) {
+				return nil, fmt.Errorf("argument %d is not a target slice: %w", i, ErrInvalid)
+			}
+		} else if a.Slice != nil || narrow(a.Word, t, p.Bits) != a.Word || t == "bool" && a.Word > 1 {
+			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t, ErrInvalid)
+		}
+	}
+	fuel := defaultFuel(p, args)
+	if limit != nil {
+		fuel = uint64(*limit)
+	}
+	return execute(p, args, fuel)
+}
+
+type frame struct {
+	p           *Program
+	args, slots []Value
+	// A checked expression can also appear in a branch or a return.
+	// Reuse the original value until the next simultaneous slot update.
+	cache map[*Expr]Value
+}
+
+func defaultFuel(p *Program, args []Value) uint64 {
+	for i, t := range p.Inputs {
+		if t == "[]uint64" {
+			return uint64(len(args[i].Slice)) + 1
+		}
+	}
+	return 256
+}
+
+func execute(p *Program, args []Value, fuel uint64) ([]Value, error) {
+	f := frame{p: p, args: args, cache: make(map[*Expr]Value)}
+	n := p.Entry
+	for {
+		// Partial operations must execute even if their results are unused.
+		// Checks in untaken branches are not evaluated.
+		for _, e := range n.Checks {
+			if _, err := f.expr(e); err != nil {
+				return nil, err
+			}
+		}
+		switch n.Kind {
+		case "panic":
+			return nil, ErrPanic
+		case "branch":
+			cond, err := f.expr(n.Cond)
+			if err != nil {
+				return nil, err
+			}
+			if cond.Word != 0 {
+				n = n.Yes
+			} else {
+				n = n.No
+			}
+		case "return", "next":
+			vs, err := f.values(n.Values)
+			if err != nil {
+				return nil, err
+			}
+			if n.Kind == "return" {
+				return vs, nil
+			}
+			if fuel == 0 {
+				return nil, ErrFuel
+			}
+			fuel--
+			f.slots = vs
+			clear(f.cache)
+			n = p.Step
+		default:
+			return nil, ErrInvalid
+		}
+	}
+}
+
+func (f *frame) values(es []*Expr) ([]Value, error) {
+	vs := make([]Value, len(es))
+	for i, e := range es {
+		v, err := f.expr(e)
+		if err != nil {
+			return nil, err
+		}
+		vs[i] = v
+	}
+	return vs, nil
+}
+
+func (f *frame) expr(e *Expr) (Value, error) {
+	switch e.Op {
+	case "arg":
+		return f.args[e.ID], nil
+	case "slot":
+		return f.slots[e.ID], nil
+	}
+	if v, ok := f.cache[e]; ok {
+		return v, nil
+	}
+	w, err := f.word(e)
+	if err != nil {
+		return Value{}, err
+	}
+	v := Value{Word: narrow(w, e.Type, f.p.Bits)}
+	f.cache[e] = v
+	return v, nil
+}
+
+// Applying the output width on every operation also preserves the bits
+// in int -> uint -> int conversions after signed midpoint addition.
+func narrow(w uint64, typ string, bits int) uint64 {
+	switch typ {
+	case "uint8":
+		return uint64(uint8(w))
+	case "int":
+		if bits == 32 {
+			return uint64(int32(w))
+		}
+	case "uint":
+		if bits == 32 {
+			return uint64(uint32(w))
+		}
+	}
+	return w
+}
+
+func boolWord(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (f *frame) word(e *Expr) (uint64, error) {
+	switch e.Op {
+	case "const":
+		switch e.Type {
+		case "bool":
+			return boolWord(e.Value == "true"), nil
+		case "int":
+			n, err := strconv.ParseInt(e.Value, 10, f.p.Bits)
+			return uint64(n), err
+		default:
+			return strconv.ParseUint(e.Value, 10, 64)
+		}
+	case "call":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return 0, err
+		}
+		callee := f.p.Callees[e.ID]
+		results, err := execute(callee, args, defaultFuel(callee, args))
+		if err != nil {
+			return 0, err
+		}
+		if len(results) != 1 {
+			return 0, ErrInvalid
+		}
+		return results[0].Word, nil
+	}
+	a, err := f.expr(e.Args[0])
+	if err != nil {
+		return 0, err
+	}
+	x := a.Word
+	switch e.Op {
+	case "len":
+		return uint64(len(a.Slice)), nil
+	case "!":
+		return 1 - x, nil
+	case "convert":
+		return x, nil
+	}
+	b, err := f.expr(e.Args[1])
+	if err != nil {
+		return 0, err
+	}
+	y := b.Word
+	signed := e.Args[0].Type == "int"
+	switch e.Op {
+	case "read":
+		if y >= uint64(len(a.Slice)) {
+			return 0, ErrInvalid
+		}
+		return a.Slice[y], nil
+	case "+":
+		return x + y, nil
+	case "-":
+		return x - y, nil
+	case "*":
+		return x * y, nil
+	case "/", "%":
+		if y == 0 {
+			return 0, ErrDivideByZero
+		}
+		if e.Op == "/" {
+			if signed {
+				return uint64(int64(x) / int64(y)), nil
+			}
+			return x / y, nil
+		}
+		if signed {
+			return uint64(int64(x) % int64(y)), nil
+		}
+		return x % y, nil
+	case "&":
+		return x & y, nil
+	case "|":
+		return x | y, nil
+	case "^":
+		return x ^ y, nil
+	case "&^":
+		return x &^ y, nil
+	case "<<", ">>":
+		if e.Args[1].Type == "int" && int64(y) < 0 {
+			return 0, ErrInvalid
+		}
+		if e.Op == "<<" {
+			return x << y, nil
+		}
+		if signed {
+			return uint64(int64(x) >> y), nil
+		}
+		return x >> y, nil
+	}
+	order := cmp.Compare(x, y)
+	if signed {
+		order = cmp.Compare(int64(x), int64(y))
+	}
+	switch e.Op {
+	case "min", "max":
+		if (order < 0) == (e.Op == "min") {
+			return x, nil
+		}
+		return y, nil
+	case "==":
+		return boolWord(order == 0), nil
+	case "!=":
+		return boolWord(order != 0), nil
+	case "<":
+		return boolWord(order < 0), nil
+	case "<=":
+		return boolWord(order <= 0), nil
+	case ">":
+		return boolWord(order > 0), nil
+	case ">=":
+		return boolWord(order >= 0), nil
+	}
+	return 0, ErrInvalid
+}

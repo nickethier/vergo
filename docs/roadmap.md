@@ -28,7 +28,7 @@ Build in the order below. Keep the current CLI profiles working while moving sem
 
 ## 2. Verify ordered search and machine arithmetic (complete)
 
-The [ordered profile](ordered.md) verifies the following targets. Its slice lowerings currently require specific SSA forms. Generalizing these lowerings remains a separate engineering task.
+The [ordered profile](ordered.md) verifies the following targets. The consolidation checkpoint below supersedes the original template lowerings.
 
 | Proof target | Required capability | Property and regression case |
 |---|---|---|
@@ -39,6 +39,10 @@ The [ordered profile](ordered.md) verifies the following targets. Its slice lowe
 | `slices.BinarySearch` | Target-width wrapping addition, int/uint conversions, logical shift, short circuiting and an `(int, bool)` result. | For sorted input prove the first insertion position and exact membership flag. Test duplicates and insertion at the end. |
 
 **Exit criterion.** Prove the midpoint expression `int(uint(i+j) >> 1)` for every representable ordered index pair, including signed overflow of the sum. Reuse the [partition invariant](../examples/search/LowerBound.proof) and check the actual standard-library body. A changed tie comparison must fail on duplicates. A removed end guard must expose an invalid read. Track termination separately from logarithmic complexity.
+
+## Consolidate before Milestone 3
+
+The [shared compiler and module checker](consolidation.md) replace the eight frontends and replay all eleven standard-library proofs on both widths. Keep this matrix and the differential and mutation tests as a gate for new features. The next experiment should measure the cost of rebuilding modules and separate that cost from proof repair time.
 
 ## 3. Make proofs maintainable by agents
 

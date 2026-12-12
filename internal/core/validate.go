@@ -1,0 +1,255 @@
+package core
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// Validate checks the structured SSA tree before evaluation or quotation.
+// Both sides of a branch must be valid, even for a constant condition. Reads,
+// arithmetic faults and termination remain obligations of the execution model.
+func Validate(p *Program) error {
+	v := validation{remaining: 16384}
+	return v.program(p)
+}
+
+type validation struct {
+	// Charge each expanded occurrence, including shared subtrees. Limit
+	// depth independently so cyclic hand-built IR fails without overflowing.
+	remaining int
+	stack     []*Program
+}
+
+func (v *validation) charge(n, depth int) error {
+	if depth > 128 || n > v.remaining {
+		return fmt.Errorf("IR exceeds depth or expanded size limit")
+	}
+	v.remaining -= n
+	return nil
+}
+
+func number(t string) bool {
+	switch t {
+	case "int", "uint", "uint8", "uint64":
+		return true
+	default:
+		return false
+	}
+}
+
+func (v *validation) program(p *Program) error {
+	if p == nil || p.Version != 1 || (p.Bits != 32 && p.Bits != 64) {
+		return fmt.Errorf("missing function, unsupported version or invalid target width")
+	}
+	if len(v.stack) >= 32 {
+		return fmt.Errorf("excessive call depth")
+	}
+	for _, parent := range v.stack {
+		if parent == p || (p.Function != "" && p.Package == parent.Package && p.Function == parent.Function) {
+			return fmt.Errorf("recursive call")
+		}
+		if parent.Bits != p.Bits {
+			return fmt.Errorf("incompatible callee target width")
+		}
+	}
+	v.stack = append(v.stack, p)
+	defer func() { v.stack = v.stack[:len(v.stack)-1] }()
+	if err := v.charge(1+len(p.Inputs)+len(p.Results)+len(p.Slots), 0); err != nil {
+		return err
+	}
+	if len(p.Results) == 0 || (p.Step == nil) != (len(p.Slots) == 0) {
+		return fmt.Errorf("missing result or inconsistent loop slots")
+	}
+	for _, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
+		for _, t := range sig {
+			if !number(t) && t != "bool" && t != "[]uint64" {
+				return fmt.Errorf("invalid type %.32q", t)
+			}
+		}
+	}
+	for i, q := range p.Callees {
+		if err := v.program(q); err != nil {
+			return fmt.Errorf("callee %d: %w", i, err)
+		}
+	}
+	b := bodyValidator{validation: v, p: p}
+	if err := b.node(p.Entry, 0); err != nil {
+		return fmt.Errorf("entry: %w", err)
+	}
+	if p.Step != nil {
+		if !b.enters {
+			return fmt.Errorf("loop has no entry edge")
+		}
+		b.inStep = true
+		if err := b.node(p.Step, 0); err != nil {
+			return fmt.Errorf("step: %w", err)
+		}
+	}
+	return nil
+}
+
+type bodyValidator struct {
+	*validation
+	p              *Program
+	inStep, enters bool
+}
+
+func (b *bodyValidator) node(n *Node, d int) error {
+	if n == nil {
+		return fmt.Errorf("missing node")
+	}
+	if err := b.charge(1, d); err != nil {
+		return err
+	}
+	for i, e := range n.Checks {
+		if err := b.expr(e, "", d+1); err != nil {
+			return fmt.Errorf("check %d: %w", i, err)
+		}
+	}
+	if n.Kind == "branch" {
+		if len(n.Values) != 0 {
+			return fmt.Errorf("branch may not return values")
+		}
+		if err := b.expr(n.Cond, "bool", d+1); err != nil {
+			return err
+		}
+		if err := b.node(n.Yes, d+1); err != nil {
+			return err
+		}
+		return b.node(n.No, d+1)
+	}
+	if n.Cond != nil || n.Yes != nil || n.No != nil {
+		return fmt.Errorf("unexpected branch fields")
+	}
+	switch n.Kind {
+	case "return":
+		return b.values(n.Values, b.p.Results, d+1)
+	case "next":
+		if b.p.Step == nil {
+			return fmt.Errorf("next outside loop")
+		}
+		b.enters = true
+		return b.values(n.Values, b.p.Slots, d+1)
+	case "panic":
+		return b.values(n.Values, nil, d+1)
+	default:
+		return fmt.Errorf("unknown node %.32q", n.Kind)
+	}
+}
+
+func (b *bodyValidator) values(es []*Expr, types []string, d int) error {
+	if len(es) != len(types) {
+		return fmt.Errorf("expected %d operands, got %d", len(types), len(es))
+	}
+	for i, e := range es {
+		if err := b.expr(e, types[i], d); err != nil {
+			return fmt.Errorf("operand %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+func literalOK(t, s string, bits int) bool {
+	if len(s) > 20 {
+		return false
+	}
+	switch t {
+	case "bool":
+		return s == "true" || s == "false"
+	case "int":
+		n, err := strconv.ParseInt(s, 10, bits)
+		return err == nil && strconv.FormatInt(n, 10) == s
+	case "uint8":
+		bits = 8
+	case "uint64":
+		bits = 64
+	case "uint":
+	default:
+		return false
+	}
+	n, err := strconv.ParseUint(s, 10, bits)
+	return err == nil && strconv.FormatUint(n, 10) == s
+}
+
+func (b *bodyValidator) expr(e *Expr, want string, d int) error {
+	if e == nil {
+		return fmt.Errorf("missing expression")
+	}
+	if err := b.charge(1, d); err != nil {
+		return err
+	}
+	if want != "" && e.Type != want {
+		return fmt.Errorf("expected %s, got %.32q", want, e.Type)
+	}
+	if e.Op != "const" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.ID != 0 {
+		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
+	}
+	t := e.Type
+	var args []string
+	switch e.Op {
+	case "arg", "slot":
+		types := b.p.Inputs
+		if e.Op == "slot" {
+			if !b.inStep {
+				return fmt.Errorf("loop slot in entry")
+			}
+			types = b.p.Slots
+		}
+		if e.ID < 0 || e.ID >= len(types) || types[e.ID] != t {
+			return fmt.Errorf("invalid %s %d", e.Op, e.ID)
+		}
+	case "const":
+		if !literalOK(t, e.Value, b.p.Bits) {
+			return fmt.Errorf("invalid %.32q constant %.24q", t, e.Value)
+		}
+	case "call":
+		if e.ID < 0 || e.ID >= len(b.p.Callees) {
+			return fmt.Errorf("invalid callee %d", e.ID)
+		}
+		q := b.p.Callees[e.ID]
+		if len(q.Results) != 1 || q.Results[0] != t || t == "[]uint64" {
+			return fmt.Errorf("expected a scalar callee result")
+		}
+		args = q.Inputs
+	case "len":
+		t = "int"
+		args = []string{"[]uint64"}
+	case "read":
+		t = "uint64"
+		args = []string{"[]uint64", "int"}
+	case "!":
+		t = "bool"
+		args = []string{"bool"}
+	case "convert":
+		if !number(t) || len(e.Args) != 1 || e.Args[0] == nil || !number(e.Args[0].Type) {
+			return fmt.Errorf("expected numeric conversion")
+		}
+		args = []string{e.Args[0].Type}
+	case "<<", ">>":
+		if !number(t) || len(e.Args) != 2 || e.Args[1] == nil || !number(e.Args[1].Type) {
+			return fmt.Errorf("invalid shift")
+		}
+		args = []string{t, e.Args[1].Type}
+	case "+", "-", "*", "/", "%", "&", "|", "^", "&^", "min", "max":
+		if !number(t) {
+			return fmt.Errorf("invalid arithmetic type %.32q", t)
+		}
+		args = []string{t, t}
+	case "==", "!=", "<", "<=", ">", ">=":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("missing comparison operands")
+		}
+		a := e.Args[0].Type
+		if !number(a) && !(a == "bool" && (e.Op == "==" || e.Op == "!=")) {
+			return fmt.Errorf("invalid comparison type %.32q", a)
+		}
+		t = "bool"
+		args = []string{a, a}
+	default:
+		return fmt.Errorf("unknown operation %.32q", e.Op)
+	}
+	if t != e.Type {
+		return fmt.Errorf("%s must produce %s", e.Op, t)
+	}
+	return b.values(e.Args, args, d+1)
+}

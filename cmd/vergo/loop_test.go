@@ -13,7 +13,7 @@ func TestLowerBound(t *testing.T) {
 		t.Skip("Lean 4.22.0 required")
 	}
 	const example = "../../examples/search"
-	const mutants = "../../internal/loop/testdata/search"
+	const mutants = "../../internal/core/testdata/search"
 	for _, tc := range []struct {
 		pkg, fn, arch, status string
 		bits                  int

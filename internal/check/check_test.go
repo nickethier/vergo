@@ -1,38 +1,53 @@
 package check
 
 import (
-	"github.com/nickethier/vergo/internal/ir"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestDecode(t *testing.T) {
-	p := &ir.Program{Inputs: []string{"bool"}, Result: "bool"}
-	valid := `{"inputs":["bool"],"result":"bool","post":"out = .flag true"}`
-	c, e := Decode([]byte(valid), p)
-	if e != nil {
-		t.Fatal(e)
+func TestDecodeSignature(t *testing.T) {
+	const valid = `{"inputs":["bool"],"result":"bool","post":"out = .flag true"}`
+	decode := func(raw string) (Contract, error) {
+		return DecodeSignature([]byte(raw), []string{"bool"}, "bool")
 	}
-	for _, raw := range []string{valid + "{}", strings.Replace(valid, "bool", "uint64", 1), strings.Replace(valid, "out", "x0", 1), strings.Replace(valid, "post", "goal", 1), strings.Replace(valid, "out", "out\\n#eval", 1), strings.Replace(valid, "post", `post":"out", "post`, 1)} {
-		if _, err := Decode([]byte(raw), p); err == nil {
+	c, err := decode(valid)
+	if err != nil || c.Result != "bool" || !slices.Equal(c.Inputs, []string{"bool"}) || c.Post != "out = .flag true" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for _, raw := range []string{
+		valid + "{}",
+		strings.Replace(valid, "bool", "uint64", 1),
+		strings.Replace(valid, `"result":"bool"`, `"result":"uint64"`, 1),
+		strings.Replace(valid, "out", "x0", 1),
+		strings.Replace(valid, "out", "outcome", 1),
+		strings.Replace(valid, "post", "goal", 1),
+		strings.Replace(valid, "post", "Post", 1),
+		strings.Replace(valid, "out", `out\n#eval`, 1),
+		strings.Replace(valid, "post", `post":"out", "post`, 1),
+	} {
+		if _, err := decode(raw); err == nil {
 			t.Errorf("accepted %s", raw)
 		}
 	}
-	for _, proof := range []string{"", "sorry", "admit", "native_decide", "rfl\naxiom trusted : False", "exact sorryAx _ true", "#eval 5"} {
-		if _, err := Source("", c, proof, nil); err == nil {
-			t.Errorf("accepted %q", proof)
+}
+
+func TestInputs(t *testing.T) {
+	for _, bad := range []string{"-1", "1,", "1, ,2", "18446744073709551616"} {
+		if _, err := Inputs(bad); err == nil {
+			t.Errorf("accepted %q", bad)
 		}
 	}
-	s, err := Source("", c, "rfl", nil)
-	if err != nil || !strings.Contains(s, "h0 : x0 ≤ 1") {
-		t.Fatalf("%s %v", s, err)
+	xs, err := Inputs("0, 18446744073709551615")
+	if err != nil || !slices.Equal(xs, []uint64{0, ^uint64(0)}) {
+		t.Fatalf("%v %v", xs, err)
 	}
-	for _, v := range [][]uint64{{2}, {}, {0, 1}} {
-		if _, err := Source("", c, "", v); err == nil {
-			t.Errorf("accepted witness %v", v)
-		}
+	empty, err := Inputs("")
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("expected non-nil empty witness, got %v %v", empty, err)
 	}
 }
+
 func TestAudit(t *testing.T) {
 	for _, out := range []string{"'checked' does not depend on any axioms", "'checked' depends on axioms: [propext, Classical.choice, Quot.sound]"} {
 		if err := audit(out); err != nil {

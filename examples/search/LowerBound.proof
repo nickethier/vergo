@@ -18,18 +18,15 @@ have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
       have fit : m < indexLimit := by omega
       have inc : m+1 < indexLimit := by omega
       have readOK : lo ≤ hi ∧ m < indexLimit ∧ m < xs.length := ⟨hl, fit, mi⟩
-      have addOK : lo ≤ hi ∧ m < indexLimit ∧ m+1 < indexLimit :=
-        ⟨hl, fit, inc⟩
-      have midOK : lo ≤ hi ∧ m < indexLimit := ⟨hl, fit⟩
       rw [step, if_pos cond, if_pos readOK, List.getElem?_eq_getElem mi, Option.getD_some]
       by_cases small : xs[m] < key
-      · rw [if_pos small, if_pos addOK]
+      · rw [if_pos small, if_pos inc]
         apply ih (m+1) hi (by omega) hh (by omega) _ post
         intro j hj
         by_cases eq : j.val = m
         · simpa only [eq] using small
         exact Nat.lt_of_le_of_lt (monotone j.val m j.isLt mi (by omega)) small
-      · rw [if_neg small, if_pos midOK]
+      · rw [if_neg small]
         apply ih lo m ml (by omega) (by omega) pre
         intro j hj
         by_cases eq : j.val = m

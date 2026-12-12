@@ -20,17 +20,18 @@ have scan (fuel : Nat) (i : Int) (inside : i < (xs.length : Int))
     rw [run, step]
     by_cases pos : i > 0
     · have safe : 0 ≤ i ∧ i < (xs.length : Int) := by omega
+      have fits : -indexLimit ≤ i-1 := by unfold indexLimit; omega
       have prev : 0 ≤ i-1 ∧ i-1 < (xs.length : Int) := by omega
       have hi : i.toNat < xs.length := by omega
       have hp : (i-1).toNat < xs.length := by omega
-      rw [if_pos pos, if_pos safe, if_pos prev, List.getElem?_eq_getElem hi,
+      rw [if_pos pos, if_pos safe, if_pos fits, if_pos prev, List.getElem?_eq_getElem hi,
         List.getElem?_eq_getElem hp, Option.getD_some, Option.getD_some, Cmp.proved]
       by_cases bad : xs[i.toNat] < xs[(i-1).toNat]
       · have unsorted : ¬xs.Pairwise (· ≤ ·) := by
           intro sorted
           exact Nat.not_lt_of_le (List.pairwise_iff_getElem.mp sorted _ _ hp hi (by omega)) bad
         rw [if_pos (by simpa only [decide_eq_true_eq] using bad), if_neg unsorted]
-      · rw [if_neg (by simpa using bad)]
+      · rw [if_neg (by simpa using bad), if_pos fits]
         apply ih (i-1) (by omega) (by omega)
         intro j hj gt
         by_cases later : i < ((j+1 : Nat) : Int)

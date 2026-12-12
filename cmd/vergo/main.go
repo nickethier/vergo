@@ -9,14 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
-	"github.com/nickethier/vergo/internal/frontend"
-	"github.com/nickethier/vergo/internal/ir"
-	"github.com/nickethier/vergo/internal/lean"
 )
 
 const usage = `vergo <extract|emit|validate|check|witness> -pkg . -func NAME
@@ -42,60 +40,92 @@ func main() {
 	}
 }
 
-func run(args []string, w io.Writer) error {
-	action := args[0]
-	switch action {
+type request struct {
+	action, profile, pkg, fn             string
+	spec, contract, proof, helper, input string
+}
+
+func (a *request) parse(args []string) error {
+	if len(args) == 0 {
+		return errors.New(usage)
+	}
+	a.action = args[0]
+	switch a.action {
 	case "extract", "emit", "validate", "check", "witness":
 	default:
 		return errors.New(usage)
 	}
-	f := flag.NewFlagSet(action, flag.ContinueOnError)
-	profile := f.String("profile", "scalar", "scalar, byte-loop, scan, slice-index, lower-bound or ordered")
-	pkg := f.String("pkg", ".", "one package")
-	fn := f.String("func", "", "Go function")
-	contract := f.String("contract", "", "contract JSON")
-	proof := f.String("proof", "", "Lean tactic body")
-	spec := f.String("spec", "", "built-in contract")
-	helper := f.String("helper-proof", "", "callee proof fragment")
-	input := f.String("input", "", "witness input vector")
+	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
+	f.StringVar(&a.profile, "profile", "scalar", "scalar, byte-loop, scan, slice-index, lower-bound or ordered")
+	f.StringVar(&a.pkg, "pkg", ".", "one package")
+	f.StringVar(&a.fn, "func", "", "Go function")
+	f.StringVar(&a.contract, "contract", "", "Lean contract module (.lean) or legacy JSON")
+	f.StringVar(&a.proof, "proof", "", "Lean module or tactic body")
+	f.StringVar(&a.spec, "spec", "", "built-in contract")
+	f.StringVar(&a.helper, "helper-proof", "", "callee proof module or tactic body")
+	f.StringVar(&a.input, "input", "", "witness input vector")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
-	if *pkg == "" || strings.HasPrefix(*pkg, "-") || strings.Contains(*pkg, "=") || *fn == "" || f.NArg() != 0 || (*input != "" && action != "witness") || (action == "witness" && *proof != "") || (action == "extract" && (*contract != "" || *proof != "")) {
+	if a.pkg == "" || strings.HasPrefix(a.pkg, "-") || strings.Contains(a.pkg, "=") || a.fn == "" || f.NArg() != 0 {
 		return errors.New(usage)
 	}
-	isScan := *profile == "scan" || *profile == "slice-index"
-	isOrdered := *profile == "ordered"
-	if !isScan && !isOrdered && *profile != "scalar" && *profile != "lower-bound" && *profile != "byte-loop" {
+	if a.input != "" && a.action != "witness" {
+		return errors.New("-input requires witness")
+	}
+	if a.action == "witness" && (a.profile != "scalar" || a.proof != "") {
+		return errors.New("witness requires scalar and no proof")
+	}
+	if (a.action == "validate" || a.action == "extract") && (a.helper != "" || a.contract != "" || a.proof != "") {
+		return errors.New("validate and extract use no contract or proof files")
+	}
+	if a.action == "check" && a.proof == "" {
+		return errors.New("check requires -proof")
+	}
+	if a.spec != "" && a.profile != "ordered" && a.profile != "scan" {
+		return errors.New("-spec requires ordered or scan")
+	}
+	if a.contract != "" && a.profile != "scalar" && a.profile != "byte-loop" {
+		return errors.New("-contract requires scalar or byte-loop")
+	}
+	switch a.profile {
+	case "scalar", "byte-loop":
+		if a.helper != "" {
+			return errors.New("unused helper proof")
+		}
+		if a.contract == "" && (a.proof != "" || a.action == "witness") {
+			return errors.New("supply -contract")
+		}
+	case "ordered":
+		if a.spec == "" {
+			return errors.New("ordered requires -spec")
+		}
+	case "scan":
+		if a.spec != "" && (a.action == "extract" || a.action == "validate") {
+			return errors.New("scan -spec requires check or emit")
+		}
+		if a.spec == "" && (a.proof != "" || a.helper != "") {
+			return errors.New("scan proof requires -spec")
+		}
+	case "slice-index":
+		if a.action == "check" || a.action == "emit" {
+			a.spec = "index"
+		}
+	case "lower-bound":
+	default:
 		return errors.New(usage)
 	}
-	if isOrdered && (*spec == "" || *contract != "" || action == "witness" || action == "check" && *proof == "" || action == "extract" && *helper != "") {
-		return errors.New("ordered requires -spec for all actions and -proof for check, with no JSON contract or witness")
-	}
-	if !isOrdered && *spec != "" && (!isScan || *profile == "slice-index" || action == "extract" || action == "validate") {
-		return errors.New("-spec requires scan check or emit")
-	}
-	if *profile == "slice-index" && (action == "check" || action == "emit") {
-		*spec = "index"
-	}
-	if isScan && ((*proof != "" || *helper != "") && *spec == "" || action == "extract" && *helper != "") {
-		return errors.New("scan proof requires -spec and check or emit")
-	}
-	if action == "validate" && (*profile == "scalar" || *helper != "" || *contract != "" || *proof != "") {
-		return errors.New("validate requires a supported model without a contract or proof")
-	}
-	if (*profile == "lower-bound" || isScan) && (action == "witness" || *contract != "" || (action == "check" && *proof == "")) {
-		return errors.New("slice profile uses a built-in contract, requires -proof for check and does not support witness")
-	}
-	if !isOrdered && !isScan && *helper != "" && (*profile != "lower-bound" || action == "extract") {
-		return errors.New("-helper-proof requires lower-bound check or emit")
-	}
-	if *profile == "byte-loop" && (action == "witness" || (*proof != "" && *contract == "") || (action == "check" && (*proof == "" || *contract == ""))) {
-		return errors.New("byte-loop check requires -contract and -proof, witness unsupported")
+	return nil
+}
+
+func run(args []string, w io.Writer) error {
+	var a request
+	if err := a.parse(args); err != nil {
+		return err
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	r := map[string]any{"status": "unknown", "function": *fn, "action": action, "profile": *profile}
+	r := map[string]any{"status": "unknown", "function": a.fn, "action": a.action, "profile": a.profile}
 	fail := func(err error) error {
 		r["error"] = err.Error()
 		if e := enc.Encode(r); e != nil {
@@ -107,127 +137,93 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
-	checking := action == "check" || action == "witness" || action == "validate"
+	checking := a.action == "check" || a.action == "witness" || a.action == "validate"
 	var manifest evidence.Manifest
 	if checking {
-		manifest, err = evidence.Collect(dir, *pkg)
+		manifest, err = evidence.Collect(dir, a.pkg)
 		if err != nil {
 			return fail(err)
 		}
 		r["build"] = manifest
 	}
-	var source string
-	if *profile != "scalar" {
-		if isOrdered {
-			source, err = orderedCheck(action, dir, *pkg, *fn, *spec, *proof, *helper, w, r, manifest)
-		} else if isScan {
-			source, err = scanLoop(action, dir, *pkg, *fn, *spec, *proof, *helper, w, r, manifest.Targets)
-		} else if *profile == "byte-loop" {
-			source, err = byteLoop(action, dir, *pkg, *fn, *contract, *proof, w, r, manifest.Targets)
-		} else {
-			source, err = search(action, dir, *pkg, *fn, *proof, *helper, w, r, manifest.Targets)
-		}
-		if err != nil {
-			return fail(err)
-		}
-		if !checking {
-			return nil
-		}
-	} else {
-		p, err := frontend.Load(dir, *pkg, *fn)
-		if err != nil {
-			if errors.Is(err, frontend.ErrUnsupported) {
-				r["status"] = "unsupported"
-			}
-			return fail(err)
-		}
-		if checking && (len(manifest.Targets) != 1 || manifest.Targets[0] != p.Package) {
-			return fail(errors.New("source manifest and frontend package disagree"))
-		}
-		if action == "extract" {
-			return enc.Encode(p)
-		}
-		model, err := lean.Render(p)
-		if err != nil {
-			return fail(err)
-		}
-		if action == "emit" && *contract == "" && *proof == "" {
-			_, err = io.WriteString(w, model)
-			return err
-		}
-		if *contract == "" || (*proof == "" && action != "witness") {
-			return fail(errors.New(usage))
-		}
-		spec, err := os.ReadFile(*contract)
-		if err != nil {
-			return fail(err)
-		}
-		c, err := check.Decode(spec, p)
-		if err != nil {
-			return fail(err)
-		}
-		var tactics []byte
-		var inputs []uint64
-		if action == "witness" {
-			inputs, err = check.Inputs(*input)
-			if err != nil {
-				return fail(err)
-			}
-			// Decimal strings survive JSON clients with only binary64 numbers.
-			encoded := make([]string, len(inputs))
-			for i, n := range inputs {
-				encoded[i] = strconv.FormatUint(n, 10)
-			}
-			r["inputs"] = encoded
-			value, e := ir.Eval(p, inputs)
-			if errors.Is(e, ir.ErrDivideByZero) {
-				r["ir_outcome"] = "divideByZero"
-			} else if e != nil {
-				return fail(e)
-			} else {
-				if p.Result == "bool" {
-					r["ir_outcome"] = value == 1
-				} else {
-					r["ir_outcome"] = strconv.FormatUint(value, 10)
-				}
-			}
-		} else {
-			tactics, err = os.ReadFile(*proof)
-			if err != nil {
-				return fail(err)
-			}
-			r["proof_sha256"] = digest(tactics)
-		}
-		source, err = check.Source(model, c, string(tactics), inputs)
-		if err != nil {
-			return fail(err)
-		}
-		if action == "emit" {
-			_, err = io.WriteString(w, source)
-			return err
-		}
-		raw, _ := json.Marshal(p)
-		r["package"] = p.Package
-		r["ir_version"] = ir.Version
-		r["ir_sha256"] = digest(raw)
-		r["contract_sha256"] = digest(spec)
-		r["model_sha256"] = digest([]byte(model))
+	p, err := core.Load(dir, a.pkg, a.fn)
+	if err != nil {
+		r["status"] = "unsupported"
+		return fail(err)
 	}
-	r["source_lean_sha256"] = digest([]byte(source))
-	version, out, err := check.Run(source)
-	r["lean"] = version
-	r["diagnostics"] = out
+	if checking && !slices.Equal(manifest.Targets, []string{p.Package}) {
+		return fail(errors.New("source manifest and frontend package disagree"))
+	}
+	kind, err := contractKind(a.profile, a.spec, p)
+	if err != nil {
+		r["status"] = "unsupported"
+		return fail(err)
+	}
+	model, err := core.Render(p, kind)
+	if err != nil {
+		r["status"] = "unsupported"
+		return fail(err)
+	}
+	child, err := helperFor(kind, p, manifest, checking)
 	if err != nil {
 		return fail(err)
 	}
-	after, err := evidence.Collect(dir, *pkg)
+	if a.action == "extract" {
+		if a.profile != "ordered" {
+			return enc.Encode(p)
+		}
+		bundle := map[string]any{"spec": kind, "program": p}
+		if child.p != nil {
+			bundle["callee"] = child.p
+		}
+		return enc.Encode(bundle)
+	}
+	r["package"], r["int_bits"], r["ir_version"] = p.Package, p.Bits, p.Version
+	if err := recordModel(r, "", p, model); err != nil {
+		return fail(err)
+	}
+	r["transition_sha256"] = r["ir_sha256"]
+	if child.p != nil {
+		_, body, ok := strings.Cut(model, "namespace "+child.ns+"\n")
+		body, _, end := strings.Cut(body, "\nend "+child.ns+"\n")
+		if !ok || !end {
+			return fail(errors.New("missing callee model"))
+		}
+		if err := recordModel(r, "helper_", child.p, body); err != nil {
+			return fail(err)
+		}
+		r["helper"] = child.name
+	}
+	if a.profile == "ordered" || a.spec != "" {
+		r["spec"] = kind
+	}
+	ms, err := a.bind(p, model, kind, child, r)
+	if err != nil {
+		return fail(err)
+	}
+	if a.action == "emit" {
+		_, err = io.WriteString(w, flatten(ms))
+		return err
+	}
+	r["source_lean_sha256"] = digest([]byte(flatten(ms)))
+	hashes := map[string]string{}
+	for _, m := range ms {
+		hashes[m.Name] = digest([]byte(m.Source))
+	}
+	r["module_sha256"] = hashes
+	version, out, err := check.RunModules(ms)
+	r["lean"], r["diagnostics"] = version, out
+	if err != nil {
+		return fail(err)
+	}
+	after, err := evidence.Collect(dir, a.pkg)
 	if err != nil {
 		return fail(err)
 	}
 	if after.Digest != manifest.Digest {
 		return fail(errors.New("build inputs changed during verification"))
 	}
-	for _, file := range []struct{ path, key string }{{*contract, "contract_sha256"}, {*proof, "proof_sha256"}, {*helper, "helper_proof_sha256"}} {
+	for _, file := range []struct{ path, key string }{{a.contract, "contract_sha256"}, {a.proof, "proof_sha256"}, {a.helper, "helper_proof_sha256"}} {
 		path, sum := file.path, r[file.key]
 		if path == "" {
 			continue
@@ -238,17 +234,19 @@ func run(args []string, w io.Writer) error {
 		}
 	}
 	r["status"] = "model_proved"
-	if action == "validate" {
+	if a.action == "validate" {
 		r["status"] = "translation_validated"
 	}
-	if isOrdered {
+	if a.profile == "ordered" {
 		r["translation"] = "ordered_ir_model_agreement"
-	} else if *profile == "byte-loop" {
+	} else if a.profile == "byte-loop" {
 		r["translation"] = "byte_ir_model_agreement"
-	} else if r["certificate_sha256"] != nil {
+	} else if a.profile == "scalar" {
+		r["translation"] = "scalar_ir_model_agreement"
+	} else {
 		r["translation"] = "slice_ir_model_agreement"
 	}
-	if action == "witness" {
+	if a.action == "witness" {
 		r["status"] = "model_refuted"
 	}
 	return enc.Encode(r)

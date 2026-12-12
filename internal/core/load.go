@@ -1,0 +1,505 @@
+package core
+
+import (
+	"fmt"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa/ssautil"
+)
+
+// Load builds one SSA graph in the selected Go build context, including
+// source for imported functions. Only packages on a direct call path need
+// their SSA bodies built. No function names or specification IDs select a
+// lowering. Each generic origin has one supported specialization.
+func Load(dir, pkg, fn string) (*Program, error) {
+	ps, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadAllSyntax, Env: append(os.Environ(), "GOPACKAGESDRIVER=off")}, pkg)
+	if err != nil {
+		return nil, err
+	}
+	if len(ps) != 1 {
+		return nil, fmt.Errorf("%q: expected one package, got %d", pkg, len(ps))
+	}
+	p := ps[0]
+	if len(p.Errors) != 0 {
+		return nil, p.Errors[0]
+	}
+	if p.IllTyped || p.Types == nil || p.TypesSizes == nil {
+		return nil, fmt.Errorf("%s: missing or invalid types", pkg)
+	}
+	_, src := ssautil.AllPackages(ps, 0)
+	src[0].Build()
+	f := src[0].Func(fn)
+	if f == nil {
+		return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
+	}
+	g := graph{bits: int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
+	out, err := g.lower(f)
+	if err != nil {
+		return nil, err
+	}
+	if err = Validate(out); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
+	return out, nil
+}
+
+type graph struct {
+	bits   int
+	active map[*ssa.Function]bool
+	work   int
+}
+
+type bindings map[ssa.Value]*Expr
+
+type lowering struct {
+	*graph
+	f       *ssa.Function
+	p       *Program
+	types   map[types.Type]types.Type
+	callees map[*ssa.Function]int
+	header  *ssa.BasicBlock
+	phis    []*ssa.Phi
+	// Range lowers to a previous-index phi and an unconditional increment.
+	// The normalized slot stores the new index before the length test.
+	increment    map[*ssa.Phi]*ssa.BinOp
+	headerEnv    bindings
+	active, seen map[*ssa.BasicBlock]bool
+}
+
+func specialize(n int) []types.Type {
+	u := types.Typ[types.Uint64]
+	switch n {
+	case 1:
+		return []types.Type{u}
+	case 2:
+		return []types.Type{types.NewSlice(u), u}
+	}
+	return nil
+}
+
+func (l *lowering) resolve(t types.Type) types.Type {
+	t = types.Unalias(t)
+	if actual := l.types[t]; actual != nil {
+		return actual
+	}
+	if s, ok := t.(*types.Slice); ok {
+		if elem := l.types[types.Unalias(s.Elem())]; elem != nil {
+			return types.NewSlice(elem)
+		}
+	}
+	return t
+}
+
+func (l *lowering) typ(t types.Type) string {
+	actual := l.resolve(t)
+	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
+		return "[]uint64"
+	}
+	for _, k := range []types.BasicKind{types.Int, types.Uint, types.Uint8, types.Uint64, types.Bool} {
+		if types.Identical(actual, types.Typ[k]) {
+			return types.Typ[k].Name()
+		}
+	}
+	return ""
+}
+
+func (l *lowering) fail(i ssa.Instruction, msg string) error {
+	pos := i.Pos()
+	if !pos.IsValid() {
+		pos = l.f.Pos()
+	}
+	at := l.f.Prog.Fset.PositionFor(pos, false)
+	return fmt.Errorf("%s:%d:%d: %s: %s", filepath.Base(at.Filename), at.Line, at.Column, msg, i)
+}
+
+func (g *graph) lower(f *ssa.Function) (*Program, error) {
+	if f.Pkg == nil || f.Parent() != nil || f.Signature.Recv() != nil || f.Signature.Variadic() || f.Pkg.Func(f.Name()) != f {
+		return nil, fmt.Errorf("%s: expected direct package function", f)
+	}
+	if g.active[f] || len(g.active) >= 32 {
+		return nil, fmt.Errorf("%s: recursive or excessively deep call", f)
+	}
+	g.active[f] = true
+	defer delete(g.active, f)
+	f.Pkg.Build()
+	if len(f.Blocks) == 0 {
+		return nil, fmt.Errorf("%s: missing SSA body", f)
+	}
+	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name()}
+	l := lowering{
+		graph: g, f: f, p: p,
+		types: map[types.Type]types.Type{}, callees: map[*ssa.Function]int{},
+		active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
+		increment: map[*ssa.Phi]*ssa.BinOp{},
+	}
+	sig := f.Signature
+	if n := sig.TypeParams().Len(); n != 0 {
+		ts := specialize(n)
+		if ts == nil {
+			return nil, fmt.Errorf("%s: unsupported type parameters", f)
+		}
+		if _, err := types.Instantiate(nil, sig, ts, true); err != nil {
+			return nil, err
+		}
+		for i, t := range ts {
+			l.types[sig.TypeParams().At(i)] = t
+		}
+	}
+	env := bindings{}
+	for i, x := range f.Params {
+		t := l.typ(x.Type())
+		if t == "" {
+			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
+		}
+		p.Inputs = append(p.Inputs, t)
+		env[x] = &Expr{Op: "arg", Type: t, ID: i}
+	}
+	for v := range sig.Results().Variables() {
+		t := l.typ(v.Type())
+		if t == "" {
+			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
+		}
+		p.Results = append(p.Results, t)
+	}
+	if len(p.Results) == 0 {
+		return nil, fmt.Errorf("%s: no results", f)
+	}
+	if err := l.findLoop(); err != nil {
+		return nil, err
+	}
+	var err error
+	p.Entry, err = l.walk(nil, f.Blocks[0], env, nil)
+	if err != nil {
+		return nil, err
+	}
+	if l.header != nil {
+		if l.headerEnv == nil {
+			return nil, fmt.Errorf("%s: unreachable loop", f)
+		}
+		p.Step, err = l.walk(nil, l.header, l.headerEnv, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(l.seen) != len(f.Blocks) {
+		return nil, fmt.Errorf("%s: disconnected blocks", f)
+	}
+	return p, nil
+}
+
+func intLiteral(v ssa.Value, n int64) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.Value != nil && c.Value.Kind() == constant.Int && constant.Compare(c.Value, token.EQL, constant.MakeInt64(n))
+}
+
+func (l *lowering) findLoop() error {
+	for _, b := range l.f.Blocks {
+		for _, s := range b.Succs {
+			if s.Dominates(b) {
+				if l.header != nil && l.header != s {
+					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
+				}
+				l.header = s
+			}
+		}
+	}
+	h := l.header
+	if h == nil {
+		return nil
+	}
+	pre := -1
+	for i, b := range h.Preds {
+		if !h.Dominates(b) {
+			if pre != -1 {
+				return l.fail(h.Instrs[0], "multiple preheaders")
+			}
+			pre = i
+		}
+	}
+	if pre < 0 {
+		return l.fail(h.Instrs[0], "missing preheader")
+	}
+	for _, inst := range h.Instrs {
+		phi, ok := inst.(*ssa.Phi)
+		if !ok {
+			break
+		}
+		if l.typ(phi.Type()) == "" {
+			return l.fail(phi, "unsupported loop slot")
+		}
+		l.phis = append(l.phis, phi)
+		if l.typ(phi.Type()) != "int" || !intLiteral(phi.Edges[pre], -1) {
+			continue
+		}
+		refs := phi.Referrers()
+		if refs == nil || len(*refs) != 1 {
+			continue
+		}
+		inc, ok := (*refs)[0].(*ssa.BinOp)
+		if !ok || inc.Block() != h || inc.Op != token.ADD || inc.X != phi || !intLiteral(inc.Y, 1) {
+			continue
+		}
+		for j, e := range phi.Edges {
+			if j != pre && e != inc {
+				return l.fail(phi, "inconsistent range increment")
+			}
+		}
+		l.increment[phi] = inc
+	}
+	if len(l.phis) == 0 {
+		return l.fail(h.Instrs[0], "missing loop slots")
+	}
+	// Index slots precede accumulators. Keep declaration order within a sort.
+	slices.SortStableFunc(l.phis, func(x, y *ssa.Phi) int {
+		a, b := l.typ(x.Type()) == "int", l.typ(y.Type()) == "int"
+		if a == b {
+			return 0
+		}
+		if a {
+			return -1
+		}
+		return 1
+	})
+	for _, phi := range l.phis {
+		l.p.Slots = append(l.p.Slots, l.typ(phi.Type()))
+	}
+	return nil
+}
+
+func (l *lowering) value(env bindings, v ssa.Value) *Expr {
+	if e := env[v]; e != nil {
+		return e
+	}
+	if c, ok := v.(*ssa.Const); ok && c.Value != nil && (c.Value.Kind() == constant.Int || c.Value.Kind() == constant.Bool) {
+		return &Expr{Op: "const", Type: l.typ(c.Type()), Value: c.Value.ExactString()}
+	}
+	return nil
+}
+
+func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
+	j := slices.Index(l.header.Preds, from)
+	if j < 0 {
+		return nil, fmt.Errorf("%s: missing predecessor", l.f)
+	}
+	pre := !l.header.Dominates(from)
+	if pre {
+		if l.headerEnv != nil {
+			return nil, fmt.Errorf("%s: multiple paths into loop", l.f)
+		}
+		l.headerEnv = maps.Clone(env)
+	}
+	n := &Node{Kind: "next", Checks: checks}
+	for i, phi := range l.phis {
+		e := l.value(env, phi.Edges[j])
+		var key ssa.Value = phi
+		if inc := l.increment[phi]; inc != nil {
+			key = inc
+			if pre {
+				e = &Expr{Op: "const", Type: "int", Value: "0"}
+			} else {
+				e = &Expr{Op: "+", Type: "int", Args: []*Expr{e, {Op: "const", Type: "int", Value: "1"}}}
+				n.Checks = append(n.Checks, e)
+			}
+		}
+		if pre {
+			l.headerEnv[key] = &Expr{Op: "slot", Type: l.p.Slots[i], ID: i}
+		}
+		if e == nil {
+			return nil, l.fail(phi, "unresolved incoming value")
+		}
+		n.Values = append(n.Values, e)
+	}
+	return n, nil
+}
+
+func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
+	e := &Expr{Type: l.typ(c.Type())}
+	for _, a := range c.Call.Args {
+		x := l.value(env, a)
+		if x == nil {
+			return nil, l.fail(c, "unresolved argument")
+		}
+		e.Args = append(e.Args, x)
+	}
+	if b, ok := c.Call.Value.(*ssa.Builtin); ok {
+		switch b.Name() {
+		case "len", "min", "max":
+			e.Op = b.Name()
+			return e, nil
+		}
+		return nil, l.fail(c, "unsupported builtin")
+	}
+	f := c.Call.StaticCallee()
+	if f == nil {
+		return nil, l.fail(c, "indirect call")
+	}
+	if orig := f.Origin(); orig != nil {
+		ts := specialize(orig.Signature.TypeParams().Len())
+		if ts == nil || len(ts) != len(f.TypeArgs()) {
+			return nil, l.fail(c, "unresolved specialization")
+		}
+		for i, a := range f.TypeArgs() {
+			if !types.Identical(ts[i], l.resolve(a)) {
+				return nil, l.fail(c, "mismatched specialization")
+			}
+		}
+		f = orig
+	}
+	if f.Signature.Results().Len() != 1 {
+		return nil, l.fail(c, "expected a single-result direct call")
+	}
+	id, ok := l.callees[f]
+	if !ok {
+		p, err := l.lower(f)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
+		}
+		id = len(l.p.Callees)
+		l.callees[f] = id
+		l.p.Callees = append(l.p.Callees, p)
+	}
+	e.Op, e.ID = "call", id
+	return e, nil
+}
+
+func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
+	if b == l.header && from != nil {
+		return l.next(from, env, checks)
+	}
+	l.work += len(b.Instrs)
+	if l.work > 16384 || len(l.active) > 512 || l.active[b] {
+		return nil, l.fail(b.Instrs[0], "cycle or excessive path expansion")
+	}
+	l.active[b], l.seen[b] = true, true
+	defer delete(l.active, b)
+	start := 0
+	if b == l.header {
+		start = len(l.phis)
+	} else if from != nil {
+		pred := slices.Index(b.Preds, from)
+		prior := maps.Clone(env)
+		for _, i := range b.Instrs {
+			phi, ok := i.(*ssa.Phi)
+			if !ok {
+				break
+			}
+			if pred < 0 {
+				return nil, l.fail(i, "missing predecessor")
+			}
+			e := l.value(prior, phi.Edges[pred])
+			if e == nil {
+				return nil, l.fail(i, "unresolved phi")
+			}
+			env[phi] = e
+			start++
+		}
+	}
+	for j := start; j < len(b.Instrs); j++ {
+		inst := b.Instrs[j]
+		switch v := inst.(type) {
+		case *ssa.IndexAddr:
+			addr := l.value(env, v.X)
+			index := l.value(env, v.Index)
+			load, ok := b.Instrs[j+1].(*ssa.UnOp)
+			if !ok || load.X != v || load.Op != token.MUL || addr == nil || index == nil {
+				break
+			}
+			e := &Expr{Op: "read", Type: l.typ(load.Type()), Args: []*Expr{addr, index}}
+			env[load] = e
+			checks = append(checks, e)
+			j++
+			continue
+		case *ssa.BinOp:
+			// Normalized range increments are already bound to slots.
+			if env[v] != nil {
+				continue
+			}
+			x, y := l.value(env, v.X), l.value(env, v.Y)
+			if x == nil || y == nil {
+				break
+			}
+			switch v.Op {
+			case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR, token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
+			default:
+				return nil, l.fail(v, "unsupported binary operator")
+			}
+			if v.Op == token.EQL && x.Op == "read" && y.Op == "arg" && len(l.p.Results) == 1 && l.p.Results[0] == "int" {
+				x, y = y, x
+			}
+			e := &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
+			env[v] = e
+			// Preserve faults even when the computed SSA value is unused.
+			if v.Op == token.QUO || v.Op == token.REM ||
+				y.Type == "int" && (v.Op == token.SHL || v.Op == token.SHR) ||
+				e.Type == "int" && (v.Op == token.ADD || v.Op == token.SUB) {
+				checks = append(checks, e)
+			}
+			continue
+		case *ssa.UnOp:
+			if v.Op != token.NOT || l.value(env, v.X) == nil {
+				break
+			}
+			env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{l.value(env, v.X)}}
+			continue
+		case *ssa.Convert:
+			x := l.value(env, v.X)
+			if x == nil || l.typ(v.Type()) == "" {
+				break
+			}
+			env[v] = &Expr{Op: "convert", Type: l.typ(v.Type()), Args: []*Expr{x}}
+			continue
+		case *ssa.Call:
+			e, err := l.call(env, v)
+			if err != nil {
+				return nil, err
+			}
+			env[v] = e
+			if e.Op == "call" {
+				checks = append(checks, e)
+			}
+			continue
+		case *ssa.MakeInterface:
+			c, ok := v.X.(*ssa.Const)
+			p, isPanic := b.Instrs[j+1].(*ssa.Panic)
+			if ok && c.Value != nil && c.Value.Kind() == constant.String && isPanic && p.X == v {
+				return &Node{Kind: "panic", Checks: checks}, nil
+			}
+		case *ssa.If:
+			cond := l.value(env, v.Cond)
+			if cond == nil {
+				break
+			}
+			yes, err := l.walk(b, b.Succs[0], maps.Clone(env), nil)
+			if err != nil {
+				return nil, err
+			}
+			no, err := l.walk(b, b.Succs[1], env, nil)
+			if err != nil {
+				return nil, err
+			}
+			return &Node{Kind: "branch", Checks: checks, Cond: cond, Yes: yes, No: no}, nil
+		case *ssa.Jump:
+			return l.walk(b, b.Succs[0], env, checks)
+		case *ssa.Return:
+			n := &Node{Kind: "return", Checks: checks}
+			for _, r := range v.Results {
+				e := l.value(env, r)
+				if e == nil {
+					return nil, l.fail(v, "unresolved return")
+				}
+				n.Values = append(n.Values, e)
+			}
+			return n, nil
+		}
+		return nil, l.fail(inst, "unsupported SSA instruction")
+	}
+	return nil, fmt.Errorf("%s: missing terminator", l.f)
+}

@@ -1,0 +1,68 @@
+# Consolidation checkpoint
+
+All eleven standard-library proofs now use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
+
+## What the compiler shares
+
+A program records the target word width, argument and result types, typed loop slots, entry tree, optional step tree and direct callees. Each branch has two subtrees. Leaves return values, panic or transfer a complete vector of new slot values simultaneously. Checks attached to a node retain partial operations such as reads and division even if their results are discarded. A branch only evaluates checks on the selected path.
+
+The loader follows SSA edges and resolves phi operands using the incoming predecessor. It normalizes Go range increments and specializes supported generic functions to uint64 or the pair of []uint64 and uint64. Calls reference the actual loaded SSA body, including imported helpers. [A mixed fixture](../internal/core/load_test.go) combines a range, multiple accumulators, a cross-package comparison, word arithmetic and a tuple result in one extraction.
+
+The [validator](../internal/core/validate.go) checks types, slot scope, call signatures, control shape and size limits. The [renderer](../internal/core/render.go) additionally checks whether a proof interface exists and whether the necessary [checks dominate their uses](../internal/core/effects.go). The loader shares SSA expressions by identity. Treat the JSON from extract as inspection evidence. It is not a round-trip input format for the renderer.
+
+## What Lean checks
+
+The executable model exposes ordinary definitions such as step and run so proofs can use rewriting and induction. A second rendering quotes typed unary and binary applications, branches and results. The shared interpreter evaluates these expressions and drives transitions with a fuel budget. For a loop, Lean checks entry and step agreement and proves agreement at every fuel by induction before checking the public function. Acyclic functions have a direct agreement theorem.
+
+The representation is a typed embedding in Lean. The quotation can use Lean functions as primitives. Guard construction, the mapping of operands, the call interface and result encoding share generator code. A common error in those parts could affect both sides of agreement. The Go-to-SSA frontend, normalization, quotation, representation choices, runtime primitives, chosen contracts and Lean environment remain trusted. The proof does not cover compiled machine code.
+
+The [proof interfaces](../internal/core/render.go) preserve established signatures, including signed Int positions for descending scans, guarded Nat indices for search, BitVec 64 for Add64 and the existing panic or failure outcomes. An interface can reject a valid core program. New combinations of slot types, calls and results can still require renderer work. The supported control flow is acyclic code or one natural loop per function, with direct nonrecursive calls. Writes, nested loops, arbitrary generics and floating-point semantics remain outside this checkpoint.
+
+## Module boundaries
+
+Each check runs Lean in a fresh directory with pinned toolchain and import path. The [project builder](../cmd/vergo/project.go) creates the following units.
+
+| Module | Responsibility |
+|---|---|
+| Model | Generated implementation, quotation, agreement statements and proofs |
+| Contract | Reviewed [standalone propositions](../internal/contracts), specialized to the target width, plus any helper contract |
+| HelperProof | Optional proof of the actual callee's contract in its namespace |
+| Proof | User lemmas and the theorem named proved |
+| Audit | Verifier-owned theorem combining agreement, the contract and applicable helper obligations |
+
+The final module imports the earlier declarations, checks the required theorem types and prints the transitive axioms of checked. Only propext, Classical.choice and Quot.sound are permitted. An unrelated theorem, a dependency on sorryAx or a forged diagnostic from a proof file cannot satisfy this audit. Lean modules can execute code with the user's permissions. Review sources and isolate untrusted agents outside this process.
+
+A complete proof imports Contract and defines theorem proved of type Contract. Comments and private lemmas are ordinary Lean syntax. Existing tactic fragments remain supported. Scalar and byte-loop checks can take a .lean file defining Contract after importing Model, or a legacy JSON postcondition. With a custom module, the reviewer is responsible for binding the intended implementation and specifying the input domain. Scalar witness generation requires JSON.
+
+Evidence includes hashes of individual modules as well as the source manifest, IR, model, certificate, contract and proof. The older translation labels remain for CLI compatibility. The emit action flattens modules for inspection. Use check to enforce module boundaries.
+
+## Regression gate
+
+Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix comprises 22 checks.
+
+| Proof group | linux/amd64 | linux/386 |
+|---|---:|---:|
+| [Equal, Index, Contains, Min, Max](../cmd/vergo/slice_test.go) | 5 | 5 |
+| [Less, Compare, IsSorted, slices.Compare, Add64, BinarySearch](../cmd/vergo/ordered_test.go) | 6 | 6 |
+
+The 386 checks select 32-bit Go sources and type sizes on the host. The [Go differential tests](../internal/core/eval_test.go) use host-native oracles on width-independent observations. Separate [Lean examples](../internal/core/lean_test.go) check concrete outputs against Go. [Mutation tests](../internal/core/agreement_test.go) change a well-typed model while holding its quotation fixed. Caller tests also edit source and helper bodies while holding algorithm proofs fixed.
+
+The supplied proofs needed small adaptations to the new guard order, helper namespaces and explicit branch structure. In particular, BinarySearch discharges the final duplicate bounds checks and specializes the NaN predicate, and IsSorted proves signed decrement safety. Earlier milestone timing tables measured the old single-file pipeline. Measure fresh module compilation separately before using those numbers as an agent experiment baseline.
+
+## Replay cost
+
+One sequential linux/amd64 run with a prebuilt CLI took 21.18 seconds in total, with a median of 1.87 seconds per check. Each invocation included extraction, build evidence, fresh module compilation, proof checking and audit. The Go cache was warm and the regression suites had finished. These wall times are a single local measurement. They do not isolate tactic time or establish a performance threshold.
+
+| Target | Seconds |
+|---|---:|
+| slices.Equal | 2.06 |
+| slices.Index | 1.84 |
+| slices.Contains | 2.1 |
+| slices.Min | 1.74 |
+| slices.Max | 1.86 |
+| cmp.Less | 1.17 |
+| cmp.Compare | 1.31 |
+| slices.IsSorted | 2.41 |
+| slices.Compare | 2.38 |
+| math/bits.Add64 | 1.87 |
+| slices.BinarySearch | 2.44 |

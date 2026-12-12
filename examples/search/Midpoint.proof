@@ -1,2 +1,10 @@
-have h : lo + (hi-lo)/2 < indexLimit := by omega
-simp [midpoint, hl, h]
+import Contract
+
+-- The midpoint lies within the inclusive bounds, so the checked addition
+-- cannot overflow the target int when the upper bound is representable.
+private theorem midpoint_fits (lo hi : Nat) (hl : lo ≤ hi) (hh : hi < indexLimit) :
+    lo + (hi-lo)/2 < indexLimit := by omega
+
+theorem proved : Contract := by
+  intro lo hi hl hh
+  simp [implementation, hl, midpoint_fits lo hi hl hh]

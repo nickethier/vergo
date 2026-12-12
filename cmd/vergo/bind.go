@@ -1,0 +1,245 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/contracts"
+	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/evidence"
+)
+
+// A profile chooses an interface for a proof. Render checks the actual
+// signature and loop state before the contract is bound to the program.
+func contractKind(profile, spec string, p *core.Program) (string, error) {
+	switch profile {
+	case "ordered":
+		switch spec {
+		case "sorted", "lex", "binary", "less", "compare", "add64":
+			return spec, nil
+		}
+	case "slice-index":
+		return "index", nil
+	case "scan":
+		switch spec {
+		case "equal", "index", "contains", "min", "max":
+			return spec, nil
+		case "":
+			// Model-only requests don't assert any particular contract. Min and Max
+			// share the same interface. The operation comes from the program.
+			if len(p.Inputs) == 1 {
+				return "min", nil
+			}
+			if len(p.Inputs) == 2 && p.Inputs[1] == "[]uint64" {
+				return "equal", nil
+			}
+			if slices.Equal(p.Results, []string{"bool"}) {
+				return "contains", nil
+			}
+			return "index", nil
+		}
+	default:
+		return profile, nil
+	}
+	return "", fmt.Errorf("unsupported %s specification %q", profile, spec)
+}
+
+type dependency struct {
+	p              *core.Program
+	ns, kind, name string
+}
+
+// Select the actual direct callee from the same SSA graph as the caller.
+func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool) (dependency, error) {
+	var d dependency
+	switch kind {
+	case "contains", "lower-bound":
+		if len(p.Callees) == 0 {
+			return d, nil
+		}
+		q := p.Callees[0]
+		if kind == "contains" {
+			return dependency{q, "Child", "index", q.Function}, nil
+		}
+		return dependency{q, "Mid", "midpoint", q.Function}, nil
+	case "binary", "sorted", "lex":
+		name, spec := "Less", "less"
+		if kind == "lex" {
+			name, spec = "Compare", "compare"
+		}
+		if checking && !slices.ContainsFunc(m.Packages, func(pkg evidence.Package) bool {
+			return pkg.ImportPath == p.Package && slices.Contains(pkg.Imports, "cmp")
+		}) {
+			return d, errors.New("missing cmp import in source manifest")
+		}
+		for _, q := range p.Callees {
+			if q.Package == "cmp" && q.Function == name && q.Bits == p.Bits {
+				return dependency{q, "Cmp", spec, "cmp." + name}, nil
+			}
+		}
+		return d, fmt.Errorf("missing cmp.%s for target width", name)
+	}
+	return d, nil
+}
+
+func recordModel(r map[string]any, prefix string, p *core.Program, source string) error {
+	raw, _ := json.Marshal(p)
+	r[prefix+"ir_sha256"] = digest(raw)
+	out := strings.Join(p.Results, ", ")
+	if len(p.Results) > 1 {
+		out = "(" + out + ")"
+	}
+	r[prefix+"specialization"] = "(" + strings.Join(p.Inputs, ", ") + ") " + out
+	i := strings.LastIndex(source, "-- Agreement certificate")
+	if i < 0 {
+		return errors.New("missing agreement certificate")
+	}
+	r[prefix+"model_sha256"] = digest([]byte(source[:i]))
+	r[prefix+"certificate_sha256"] = digest([]byte(source[i:]))
+	return nil
+}
+
+func readProof(path, key string, r map[string]any) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(string(b)) == "" {
+		return "", fmt.Errorf("empty proof %q", path)
+	}
+	r[key] = digest(b)
+	return string(b), nil
+}
+
+func (a request) bind(p *core.Program, model, kind string, d dependency, r map[string]any) ([]check.Module, error) {
+	proof, err := readProof(a.proof, "proof_sha256", r)
+	if err != nil {
+		return nil, err
+	}
+	helper, err := readProof(a.helper, "helper_proof_sha256", r)
+	if err != nil {
+		return nil, err
+	}
+	var spec, childSpec string
+	switch {
+	case strings.HasSuffix(a.contract, ".lean"):
+		if a.action == "witness" {
+			return nil, errors.New("witness requires a scalar JSON contract")
+		}
+		data, err := os.ReadFile(a.contract)
+		if err != nil {
+			return nil, err
+		}
+		spec = string(data)
+		if strings.TrimSpace(spec) == "" {
+			return nil, errors.New("empty Lean contract")
+		}
+		r["contract_sha256"] = digest(data)
+	case a.contract != "":
+		data, err := os.ReadFile(a.contract)
+		if err != nil {
+			return nil, err
+		}
+		c, err := check.DecodeSignature(data, p.Inputs, p.Results[0])
+		if err != nil {
+			return nil, err
+		}
+		r["contract_sha256"] = digest(data)
+		var witness []uint64
+		if a.action == "witness" {
+			witness, err = evalWitness(p, a.input, r)
+			if err != nil {
+				return nil, err
+			}
+			proof = "decide"
+		}
+		spec, proof = jsonContract(c, kind, proof, witness)
+	case a.action != "validate" && (a.profile == "lower-bound" || a.spec != ""):
+		spec, err = contracts.Source(kind, p.Bits)
+		if err != nil {
+			return nil, err
+		}
+		r["contract_sha256"] = digest([]byte(spec))
+		if d.p != nil {
+			childSpec, err = contracts.Source(d.kind, d.p.Bits)
+			if err != nil {
+				return nil, err
+			}
+			r["helper_contract_sha256"] = digest([]byte(childSpec))
+		}
+	}
+	return project(model, spec, proof, d.ns, childSpec, helper, a.action == "validate")
+}
+
+// JSON compatibility for the two user-specified contract profiles. Scalar
+// fragments historically received names for their arguments and bounds.
+// Full Lean modules introduce their own binders.
+func jsonContract(c check.Contract, kind, proof string, witness []uint64) (string, string) {
+	var bind, pre, call strings.Builder
+	var args, hyps []string
+	for i, t := range c.Inputs {
+		x := fmt.Sprintf("x%d", i)
+		call.WriteString(" " + x)
+		if witness != nil {
+			fmt.Fprintf(&bind, "let %s : Nat := %d; ", x, witness[i])
+			continue
+		}
+		bound := "< 18446744073709551616"
+		switch t {
+		case "bool":
+			bound = "≤ 1"
+		case "uint8":
+			bound = "< 256"
+		}
+		fmt.Fprintf(&bind, "∀ %s : Nat, ", x)
+		fmt.Fprintf(&pre, "%s %s → ", x, bound)
+		args = append(args, x)
+		hyps = append(hyps, fmt.Sprintf("h%d", i))
+	}
+	defs := "import Model\n\n"
+	post := "let out := implementation" + call.String() + "; (" + c.Post + ")"
+	if kind == "byte-loop" {
+		defs += "def prefixSum : Nat → Nat\n  | 0 => 0\n  | i+1 => prefixSum i + i\n\n"
+		post = "∃ out, implementation" + call.String() + " = some out ∧ (" + c.Post + ")"
+	} else if witness != nil {
+		post = "¬ (" + post + ")"
+	} else if header, _ := splitImports(proof); header == "" && proof != "" && len(args) > 0 {
+		proof = "intro " + strings.Join(append(args, hyps...), " ") + "\n" + proof
+	}
+	return defs + "def Contract : Prop :=\n  " + bind.String() + pre.String() + post + "\n", proof
+}
+
+func evalWitness(p *core.Program, input string, r map[string]any) ([]uint64, error) {
+	xs, err := check.Inputs(input)
+	if err != nil {
+		return nil, err
+	}
+	values := make([]core.Value, len(xs))
+	encoded := make([]string, len(xs))
+	for i, x := range xs {
+		values[i].Word = x
+		encoded[i] = strconv.FormatUint(x, 10)
+	}
+	r["inputs"] = encoded
+	out, err := core.Eval(p, values)
+	switch {
+	case errors.Is(err, core.ErrDivideByZero):
+		r["ir_outcome"] = "divideByZero"
+	case err != nil:
+		return nil, err
+	case p.Results[0] == "bool":
+		r["ir_outcome"] = out[0].Word == 1
+	default:
+		r["ir_outcome"] = strconv.FormatUint(out[0].Word, 10)
+	}
+	return xs, nil
+}

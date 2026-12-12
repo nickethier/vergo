@@ -1,2 +1,2 @@
 intro x y
-simp [implementation, unary]
+simp [implementation, unary, Predicate.implementation]

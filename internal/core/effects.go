@@ -1,0 +1,64 @@
+package core
+
+import "maps"
+
+// A quoted read or division uses a total Lean primitive. Require a check
+// on every path to its use. SSA values are shared by pointer by Load.
+// A check on the other branch or a previous iteration cannot justify a use.
+func (v *view) effects(n *Node, seen map[*Expr]bool) {
+	if n == nil {
+		return
+	}
+	var visit func(*Expr)
+	visit = func(e *Expr) {
+		if e == nil {
+			return
+		}
+		switch e.Op {
+		case "read", "call", "/", "%":
+			if !seen[e] {
+				v.reject("missing dominating check for " + e.Op)
+			}
+		case "+", "-":
+			if e.Type == "int" && !seen[e] {
+				v.reject("missing integer check")
+			}
+			if e == v.wrapped {
+				v.reject("wrapped sum also used as a signed value")
+			}
+		case "convert":
+			if sum, _, ok := wordSum(e); ok {
+				if !seen[sum] {
+					v.reject("missing machine sum check")
+				}
+				for _, x := range sum.Args {
+					visit(x)
+				}
+				return
+			}
+		}
+		for _, x := range e.Args {
+			visit(x)
+		}
+	}
+	for _, e := range n.Checks {
+		for _, x := range e.Args {
+			visit(x)
+		}
+		if e.Op == "call" && (v.callee[e.ID] == "Mid" || v.callee[e.ID] == "Child") {
+			if v.partial != nil && v.partial != e {
+				v.reject("multiple partial call sites")
+			}
+			v.partial = e
+		}
+		seen[e] = true
+	}
+	visit(n.Cond)
+	for _, e := range n.Values {
+		visit(e)
+	}
+	if n.Kind == "branch" {
+		v.effects(n.Yes, maps.Clone(seen))
+		v.effects(n.No, seen)
+	}
+}

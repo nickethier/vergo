@@ -14,12 +14,13 @@ func TestSliceEvidence(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	for _, tc := range []struct{ action, profile, pkg, name, arch string }{
-		{"check", "slice-index", "slices", "Index", "386"},
-		{"check", "slice-index", "slices", "Index", "amd64"},
-		{"validate", "slice-index", "slices", "Index", "amd64"},
-		{"validate", "scan", "slices", "Contains", "386"},
-		{"validate", "lower-bound", "../../examples/search", "LowerBound", "amd64"},
+	for _, tc := range []struct{ action, profile, pkg, name, arch, helper string }{
+		{"check", "slice-index", "slices", "Index", "386", ""},
+		{"check", "slice-index", "slices", "Index", "amd64", ""},
+		{"validate", "slice-index", "slices", "Index", "amd64", ""},
+		{"validate", "scan", "slices", "Contains", "386", "Index"},
+		{"validate", "lower-bound", "../../examples/search", "LowerBound", "amd64", ""},
+		{"validate", "lower-bound", "../../examples/search", "LowerBoundHelper", "amd64", "Midpoint"},
 	} {
 		t.Run(tc.action+tc.name+tc.arch, func(t *testing.T) {
 			t.Setenv("GOOS", "linux")
@@ -33,9 +34,12 @@ func TestSliceEvidence(t *testing.T) {
 			var b bytes.Buffer
 			err := run(args, &b)
 			var r struct {
-				Status, Translation, Diagnostics string
-				Cert                             string `json:"certificate_sha256"`
-				Bits                             int    `json:"int_bits"`
+				Status, Translation, Diagnostics, Helper string
+				HelperCert                               string `json:"helper_certificate_sha256"`
+				HelperIR                                 string `json:"helper_ir_sha256"`
+				HelperModel                              string `json:"helper_model_sha256"`
+				Cert                                     string `json:"certificate_sha256"`
+				Bits                                     int    `json:"int_bits"`
 			}
 			bits := 64
 			if tc.arch == "386" {
@@ -44,10 +48,10 @@ func TestSliceEvidence(t *testing.T) {
 			if json.Unmarshal(b.Bytes(), &r) != nil || err != nil || r.Status != want || r.Bits != bits || len(r.Cert) != 64 || r.Translation != "slice_ir_model_agreement" {
 				t.Fatalf("%v %+v", err, r)
 			}
+			if r.Helper != tc.helper || tc.helper != "" && (len(r.HelperCert) != 64 || len(r.HelperIR) != 64 || len(r.HelperModel) != 64) {
+				t.Fatalf("expected agreement evidence for %q, got %+v", tc.helper, r)
+			}
 		})
-	}
-	if run([]string{"validate", "-profile", "lower-bound", "-pkg", "../../examples/search", "-func", "LowerBoundHelper"}, &bytes.Buffer{}) == nil {
-		t.Fatal("claimed agreement across a helper")
 	}
 }
 
