@@ -154,14 +154,19 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				continue
 			}
 			rhs := e.Args[1]
-			if v.signed && (rhs.Op != "const" || strings.HasPrefix(rhs.Value, "-")) {
-				v.reject("signed increment requires a nonnegative constant")
-			}
 			guard = v.quotedTerm(e) + " < indexLimit"
+			if v.signed && (rhs.Op != "const" || strings.HasPrefix(rhs.Value, "-")) {
+				guard = fmt.Sprintf("-indexLimit ≤ %s ∧ %s", v.quotedTerm(e), guard)
+			}
 			if v.encoding == stepResult && !v.signed {
 				increments = append(increments, guard)
 				continue
 			}
+		case "*":
+			if !v.signed {
+				v.reject("unsupported int multiplication")
+			}
+			guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
 		case "-":
 			x, y := e.Args[0], e.Args[1]
 			if !v.signed {

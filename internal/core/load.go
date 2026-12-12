@@ -559,7 +559,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			// Preserve faults even when the computed SSA value is unused.
 			if v.Op == token.QUO || v.Op == token.REM ||
 				y.Type == "int" && (v.Op == token.SHL || v.Op == token.SHR) ||
-				e.Type == "int" && (v.Op == token.ADD || v.Op == token.SUB) {
+				e.Type == "int" && (v.Op == token.ADD || v.Op == token.SUB || v.Op == token.MUL) {
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
 			}

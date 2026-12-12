@@ -1,0 +1,156 @@
+import Contract
+
+open M4.Heap
+open M4.Partition (swap length_swap swap_perm)
+
+private theorem less_correct (x y : Nat) : Callee0.implementation x y = decide (x < y) :=
+  Callee0.proved x y
+
+private def pick (mem : List Nat) (hi first root : Nat) : Nat :=
+  if left root + 1 < hi ∧ value mem first (left root) < value mem first (left root + 1)
+    then left root + 1 else left root
+
+private theorem pick_best (mem : List Nat) (hi first root : Nat) (active : left root < hi) :
+    let child := pick mem hi first root
+    Child root child ∧ child < hi ∧
+      ∀ c, Child root c → c < hi → value mem first c ≤ value mem first child := by
+  dsimp only [pick]
+  split
+  · rename_i h
+    refine ⟨Or.inr rfl, h.1, ?_⟩
+    intro c edge _
+    rcases edge with rfl | rfl
+    · exact Nat.le_of_lt h.2
+    · exact Nat.le_refl _
+  · rename_i h
+    refine ⟨Or.inl rfl, active, ?_⟩
+    intro c edge hc
+    rcases edge with rfl | rfl
+    · exact Nat.le_refl _
+    · exact Nat.le_of_not_gt (fun lt => h ⟨hc, lt⟩)
+
+private theorem step_at (xs mem : List Nat) (lo hi first root : Nat)
+    (fits : (mem.length : Int) < indexLimit) (window : first + hi ≤ mem.length)
+    (small : (2 : Int) * hi ≤ indexLimit) (root_le : root ≤ hi)
+    (root_inside : root < hi ∨ hi = 0) :
+    step xs lo hi first root mem =
+      if hi ≤ left root then .done mem else
+        let child := pick mem hi first root
+        if value mem first root < value mem first child then
+          .next (child : Int) (swap mem (first + root) (first + child))
+        else .done mem := by
+  have positive : (1 : Int) < indexLimit := by decide
+  have prospective : (2 : Int) * root + 1 < indexLimit := by omega
+  have leftCast : (2 : Int) * root + 1 = (left root : Int) := by simp [left]
+  have leftFits : (left root : Int) < indexLimit := leftCast ▸ prospective
+  have productFits : -indexLimit ≤ (2 : Int) * root ∧ (2 : Int) * root < indexLimit := by omega
+  have rightCast : (left root : Int) + 1 = ((left root + 1 : Nat) : Int) := by simp
+  have sumCast (k : Nat) : (first : Int) + k = ((first + k : Nat) : Int) := by simp
+  have incCast : ((first + left root : Nat) : Int) + 1 = ((first + (left root + 1) : Nat) : Int) := by
+    push_cast
+    omega
+  by_cases leaf : hi ≤ left root
+  · have test : (left root : Int) ≥ hi := by omega
+    simp only [step, if_pos productFits, leftCast, if_pos leftFits, if_pos test, if_pos leaf]
+  · have test : ¬ (left root : Int) ≥ hi := by omega
+    have active : left root < hi := by omega
+    have leftAdvance := child_gt (show Child root (left root) from Or.inl rfl)
+    have siblingFits : ((left root + 1 : Nat) : Int) < indexLimit := by omega
+    have firstBounds (k : Nat) (hk : k < hi) :
+        -indexLimit ≤ ((first + k : Nat) : Int) ∧ ((first + k : Nat) : Int) < indexLimit := by omega
+    have bounds (k : Nat) (hk : k < hi) :
+        0 ≤ ((first + k : Nat) : Int) ∧ ((first + k : Nat) : Int) < (mem.length : Int) := by omega
+    have root_lt : root < hi := by omega
+    simp only [step, if_pos productFits, leftCast, if_pos leftFits, if_neg test, if_neg leaf,
+      rightCast, if_pos siblingFits]
+    by_cases sibling : left root + 1 < hi
+    · have siblingInt : ((left root + 1 : Nat) : Int) < hi := by omega
+      simp only [if_pos siblingInt, sumCast, incCast, if_pos (firstBounds _ active),
+        if_pos (firstBounds _ sibling), if_pos (firstBounds _ root_lt),
+        if_pos (bounds _ active), if_pos (bounds _ sibling), if_pos (bounds _ root_lt),
+        List.length_set, Int.toNat_natCast, less_correct, decide_eq_true_eq, pick, sibling, true_and,
+        value, M4.Partition.read, swap, if_pos (firstBounds _ sibling).2]
+      split <;> rfl
+    · have siblingInt : ¬ ((left root + 1 : Nat) : Int) < hi := by omega
+      simp only [if_neg siblingInt, sumCast, if_pos (firstBounds _ active), if_pos (firstBounds _ root_lt),
+        if_pos (bounds _ active), if_pos (bounds _ root_lt), List.length_set,
+        Int.toNat_natCast, less_correct, decide_eq_true_eq, pick, sibling, false_and, if_false,
+        value, M4.Partition.read, swap]
+
+private def Correct (mem result : List Nat) (lo hi first : Nat) : Prop :=
+  result.length = mem.length ∧ result.Perm mem ∧
+    result.take (first + lo) = mem.take (first + lo) ∧
+    result.drop (first + hi) = mem.drop (first + hi) ∧ HeapAt result lo hi first
+
+private theorem run_correct (xs : List Nat) (lo hi first : Nat)
+    (small : (2 : Int) * hi ≤ indexLimit) (fuel : Nat) (mem : List Nat) (root : Nat)
+    (room : hi - root < fuel) (lower : lo ≤ root) (upper : root ≤ hi)
+    (inside : root < hi ∨ hi = 0) (fit : (mem.length : Int) < indexLimit)
+    (window : first + hi ≤ mem.length) (inv : Repair mem lo hi first root) :
+    ∃ result, run xs lo hi first fuel root mem = some result ∧ Correct mem result lo hi first := by
+  induction fuel generalizing mem root with
+  | zero => omega
+  | succ fuel ih =>
+    rw [run, step_at xs mem lo hi first root fit window small upper inside]
+    by_cases leaf : hi ≤ left root
+    · simp only [if_pos leaf]
+      refine ⟨mem, rfl, rfl, List.Perm.refl _, rfl, rfl, inv.finish ?_⟩
+      intro c edge hc
+      unfold Child at edge
+      omega
+    · simp only [if_neg leaf]
+      let child := pick mem hi first root
+      obtain ⟨edge, hc, best⟩ := pick_best mem hi first root (by omega)
+      change Child root child at edge
+      change child < hi at hc
+      change (∀ c, Child root c → c < hi → value mem first c ≤ value mem first child) at best
+      have advance := child_gt edge
+      change (∃ result, (match (if value mem first root < value mem first child then
+          Step.next (child : Int) (swap mem (first + root) (first + child)) else Step.done mem) with
+          | .next r ys => run xs lo hi first fuel r ys
+          | .done ys => some ys
+          | _ => none) = some result ∧ Correct mem result lo hi first)
+      by_cases lt : value mem first root < value mem first child
+      · simp only [if_pos lt]
+        let next := swap mem (first + root) (first + child)
+        have isLen : next.length = mem.length := length_swap ..
+        obtain ⟨result, runEq, len, perm, pre, suf, heap⟩ :=
+          ih next child (by omega) (by omega) (by omega) (Or.inl hc)
+            (by rw [isLen]; exact fit) (by rw [isLen]; exact window)
+            (inv.descend lower window edge hc (Nat.le_of_lt lt) best)
+        refine ⟨result, runEq, len.trans isLen, perm.trans (swap_perm (by omega) (by omega)), ?_, ?_, heap⟩
+        · rw [pre]
+          exact (List.take_set_of_le (by omega)).trans (List.take_set_of_le (by omega))
+        · rw [suf]
+          exact (List.drop_set_of_lt (by omega)).trans (List.drop_set_of_lt (by omega))
+      · simp only [if_neg lt]
+        exact ⟨mem, rfl, rfl, List.Perm.refl _, rfl, rfl,
+          inv.finish (fun c edge hc => Nat.le_trans (best c edge hc) (Nat.le_of_not_gt lt))⟩
+
+private theorem step_empty (xs : List Nat) (hi first : Nat) :
+    step xs hi hi first hi xs = if (2 : Int) * hi + 1 < indexLimit then .done xs else .invalid := by
+  have positive : (0 : Int) < indexLimit := by decide
+  have leaf : (2 : Int) * hi + 1 ≥ hi := by omega
+  by_cases fits : (2 : Int) * hi + 1 < indexLimit
+  · have product : -indexLimit ≤ (2 : Int) * hi ∧ (2 : Int) * hi < indexLimit := by omega
+    rw [step, if_pos product, if_pos fits, if_pos leaf, if_pos fits]
+  · by_cases product : -indexLimit ≤ (2 : Int) * hi ∧ (2 : Int) * hi < indexLimit
+    · rw [step, if_pos product, if_neg fits, if_neg fits]
+    · rw [step, if_neg product, if_neg fits]
+
+theorem proved : Contract := by
+  intro xs lo hi first fits lower window small heap
+  have limit : (Target.intLimit : Int) = indexLimit := rfl
+  have smallInt : (2 : Int) * hi < indexLimit := by omega
+  have fitsInt : (xs.length : Int) < indexLimit := by omega
+  by_cases inside : lo < hi ∨ hi = 0
+  · obtain ⟨actual, runEq, post⟩ := run_correct xs lo hi first (by omega) (xs.length + 1) xs lo
+      (by omega) (Nat.le_refl _) lower inside fitsInt window (Repair.init heap)
+    exact ⟨actual, by simpa only [implementation, entry] using runEq, post⟩
+  · have eq : lo = hi := by omega
+    subst lo
+    have even : Target.intLimit % 2 = 0 := rfl
+    have child : (2 : Int) * hi + 1 < indexLimit := by omega
+    refine ⟨xs, ?_, rfl, List.Perm.refl _, rfl, rfl, by intro k c hk hb; omega⟩
+    change run xs hi hi first (xs.length + 1) hi xs = some xs
+    rw [run, step_empty, if_pos child]

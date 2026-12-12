@@ -54,7 +54,7 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 				add("write_bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
 			case "call":
 				add("call_precondition", idx, loc, "Establish the callee preconditions for "+p.describe(e))
-			case "+", "-":
+			case "+", "-", "*":
 				add("arithmetic", idx, loc, fmt.Sprintf("Justify %s at int%d width, accounting for any wraparound", p.describe(e), p.Bits))
 			case "/", "%":
 				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")

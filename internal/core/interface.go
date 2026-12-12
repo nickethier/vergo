@@ -18,6 +18,8 @@ func compatible(p *Program, spec string) bool {
 	switch spec {
 	case "partial-insertion":
 		return threeCursorLoop(p) && calls == 1 && sig("[]uint64,int,int", "bool,[]uint64")
+	case "sift-down":
+		return p.Writable && p.Step != nil && calls == 1 && sig("[]uint64,int,int,int", "[]uint64")
 	case "partition":
 		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,bool,[]uint64")
 	case "partition-equal":
@@ -161,6 +163,9 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 		}
 		if len(v.names) == 4 {
 			v.names[3] = "pivot"
+			if len(p.Results) == 1 {
+				v.names[3] = "first"
+			}
 		}
 		v.slots[len(v.slots)-1] = "mem"
 		if threeCursorLoop(p) {

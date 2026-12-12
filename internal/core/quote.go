@@ -134,6 +134,9 @@ func (v *view) expression(e *Expr) string {
 	if e.Type == "uint8" && e.Op == "-" {
 		x = bin("Nat.add", x, val("256"))
 	}
+	if e.Type == "int" && e.Op == "*" {
+		return bin("Int.mul", x, y)
+	}
 	r := bin("(fun a b : "+t+" => a "+e.Op+" b)", x, y)
 	if e.Type == "int" || e.Op == "/" || e.Op == "%" {
 		return r

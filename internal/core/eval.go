@@ -254,6 +254,11 @@ func boolWord(b bool) uint64 {
 	return 0
 }
 
+func signedBounds(bits int) (min, max int64) {
+	max = int64((uint64(1) << (bits - 1)) - 1)
+	return -max - 1, max
+}
+
 func (f *frame) word(e *Expr) (uint64, error) {
 	switch e.Op {
 	case "const":
@@ -294,10 +299,27 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		return a.Slice[y], nil
 	case "+":
+		if signed && f.p.Writable {
+			min, max := signedBounds(f.p.Bits)
+			a, b := int64(x), int64(y)
+			if (b > 0 && a > max-b) || (b < 0 && a < min-b) {
+				return 0, ErrInvalid
+			}
+		}
 		return x + y, nil
 	case "-":
 		return x - y, nil
 	case "*":
+		if signed && f.p.Writable {
+			min, max := signedBounds(f.p.Bits)
+			k, a := int64(x), int64(y)
+			if !positiveIntConstant(e.Args[0]) {
+				k, a = a, k
+			}
+			if a < min/k || a > max/k {
+				return 0, ErrInvalid
+			}
+		}
 		return x * y, nil
 	case "/", "%":
 		if y == 0 {

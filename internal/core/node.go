@@ -104,15 +104,21 @@ func (v *view) node(n *Node) string {
 					continue
 				}
 			}
-			if v.signed && (e.Args[1].Op != "const" || strings.HasPrefix(e.Args[1].Value, "-")) {
-				v.reject("signed increment requires a nonnegative constant")
-			}
 			g := v.term(e) + " < indexLimit"
+			if v.signed && (e.Args[1].Op != "const" || strings.HasPrefix(e.Args[1].Value, "-")) {
+				g = "-indexLimit ≤ " + v.term(e) + " ∧ " + g
+			}
 			if v.encoding == stepResult && !v.signed {
 				guards = append([]string{g}, guards...)
 			} else {
 				guards = append(guards, g)
 			}
+		case "*":
+			if !v.signed {
+				v.reject("unsupported int multiplication")
+			}
+			product := v.term(e)
+			guards = append(guards, "-indexLimit ≤ "+product+" ∧ "+product+" < indexLimit")
 		case "-":
 			if v.signed {
 				// len(xs)-1 is always representable. An arbitrary signed

@@ -97,10 +97,10 @@ func (v *view) term(e *Expr) string {
 		v.reject("unsupported arithmetic " + e.Op)
 	}
 	if e.Type == "int" {
-		if e.Op != "+" && e.Op != "-" && e.Op != "/" {
+		if e.Op != "+" && e.Op != "-" && e.Op != "/" && !(v.signed && e.Op == "*") {
 			v.reject("unsupported int arithmetic")
 		}
-		if v.signed && e.Op != "+" && e.Op != "-" {
+		if v.signed && e.Op == "/" {
 			v.reject("unsupported signed arithmetic")
 		}
 		return par(x + " " + e.Op + " " + y)

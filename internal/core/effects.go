@@ -19,7 +19,7 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			if !seen[e] {
 				v.reject("missing dominating check for " + e.Op)
 			}
-		case "+", "-":
+		case "+", "-", "*":
 			if e.Type == "int" && !seen[e] {
 				v.reject("missing integer check")
 			}

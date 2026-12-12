@@ -364,5 +364,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if t != e.Type {
 		return fmt.Errorf("%s must produce %s", e.Op, t)
 	}
-	return b.values(e.Args, args, d+1)
+	if err := b.values(e.Args, args, d+1); err != nil {
+		return err
+	}
+	if b.p.Writable && t == "int" && e.Op == "*" && !positiveIntConstant(e.Args[0]) && !positiveIntConstant(e.Args[1]) {
+		return fmt.Errorf("checked int multiplication needs a positive constant operand")
+	}
+	return nil
+}
+
+// Call only on a validated int operand.
+func positiveIntConstant(e *Expr) bool {
+	return e.Op == "const" && e.Value != "0" && e.Value[0] != '-'
 }
