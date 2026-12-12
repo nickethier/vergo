@@ -9,7 +9,7 @@ import (
 
 func scanModule(root string, args []string) (any, string, error) {
 	for _, pattern := range args {
-		if pattern == "" || strings.HasPrefix(pattern, "-") {
+		if pattern == "" || strings.HasPrefix(pattern, "-") || strings.Contains(pattern, "=") || strings.HasSuffix(pattern, ".go") {
 			return nil, "", moduleError("invalid_arguments", fmt.Errorf("expected a Go package pattern, got %q", pattern))
 		}
 	}

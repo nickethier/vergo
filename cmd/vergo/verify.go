@@ -356,7 +356,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	pkg := build.Targets[0]
 	for path := range build.Files {
 		if strings.Contains(path, "/"+receiptDirectory+"/") {
-			return nil, pkg, "build_error", fmt.Errorf("Go package input %s includes the receipt directory", path)
+			return nil, pkg, "build_error", fmt.Errorf("Go package inputs include the %s receipt directory", receiptDirectory)
 		}
 	}
 	data, err := json.Marshal(p.target)
@@ -476,6 +476,9 @@ func (p *plannedCheck) recheck(root string) {
 		}
 		if pkg != c.Package || !reflect.DeepEqual(c.Inputs, after) || c.Status == "inputs_changed" {
 			c.fail("inputs_changed", "verification inputs changed during the run", "stale")
+			return
+		}
+		if c.Status == "missing_results" {
 			return
 		}
 		c.Freshness = "fresh"
@@ -684,6 +687,8 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 		fmt.Fprintf(&b, "%d of %d required checks proved (%d completed)\n", r.Passed, r.Required, r.Completed)
 	}
 	for _, c := range r.Checks {
+		var engine engineResult
+		_ = json.Unmarshal(c.Report, &engine)
 		property := c.Contract
 		if property == "" {
 			property = c.Spec
@@ -692,15 +697,20 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			}
 		}
 		fmt.Fprintf(&b, "%s [%s] %s %s", c.Target, c.Platform, property, c.Status)
+		if c.Property == "model_proved" {
+			fmt.Fprintf(&b, " (contract SHA-256 %s)", engine.Contract)
+		}
 		if c.AgeSeconds != nil {
 			fmt.Fprintf(&b, " (%s, %ds old)", c.Freshness, *c.AgeSeconds)
 		}
 		b.WriteByte('\n')
 		if c.Error != "" {
 			fmt.Fprintf(&b, "  %s\n", c.Error)
-			var engine engineResult
-			if !statusOnly && json.Unmarshal(c.Report, &engine) == nil && len(engine.Diagnostics) > 0 {
+			if !statusOnly && len(engine.Diagnostics) > 0 {
 				d := engine.Diagnostics[0]
+				if d.Module == "Proof" {
+					fmt.Fprintf(&b, "  Proof file %s\n", c.Proof)
+				}
 				fmt.Fprintf(&b, "  %s:%d:%d %s\n", d.File, d.Line, d.Column, d.Message)
 			}
 			fmt.Fprintf(&b, "  Rerun with %s\n", c.Rerun)

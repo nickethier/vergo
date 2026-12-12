@@ -90,6 +90,7 @@ func Discover(dir string, patterns ...string) (report DiscoveryReport, err error
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
 	defer func() {
+		report.Stats.LoadErrors += len(report.Errors)
 		report.Stats.ElapsedMS = milliseconds(time.Since(start))
 		var after runtime.MemStats
 		runtime.ReadMemStats(&after)
@@ -99,6 +100,7 @@ func Discover(dir string, patterns ...string) (report DiscoveryReport, err error
 	cfg := packageConfig(dir)
 	cleanup, err := protectModuleMetadata(&cfg)
 	if err != nil {
+		report.Stats.DiscoveryMS = milliseconds(time.Since(start))
 		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
 		return report, err
 	}
