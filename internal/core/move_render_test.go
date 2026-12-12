@@ -26,7 +26,7 @@ func TestTransferModels(t *testing.T) {
 	want := nativeTransfer(t, inputs)
 	for _, tc := range []struct{ name, kind, from, to string }{
 		{"Move", "move", "p.a < n", "p.b < n"},
-		{"MoveTwice", "sequence", "Transfer.implementation (Transfer.implementation p n).1 m", "Transfer.implementation p m"},
+		{"MoveTwice", "sequence", "Callee0.implementation (Callee0.implementation p n).1 m", "Callee0.implementation p m"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := evalLoad(t, "../../research/fixtures", ".", tc.name)

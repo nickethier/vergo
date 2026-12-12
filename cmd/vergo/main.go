@@ -18,7 +18,7 @@ import (
 )
 
 const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -func NAME
-  -profile scalar (default), byte-loop, scan, slice-index, lower-bound, ordered, move or sequence
+  -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move or sequence
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
   -helper-proof FILE  prove a called comparator, index, midpoint or transfer function
@@ -57,7 +57,7 @@ func (a *request) parse(args []string) error {
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
-	f.StringVar(&a.profile, "profile", "scalar", "scalar, byte-loop, scan, slice-index, lower-bound, ordered, move or sequence")
+	f.StringVar(&a.profile, "profile", "scalar", "scalar, auto, byte-loop, scan, slice-index, lower-bound, ordered, move or sequence")
 	f.StringVar(&a.pkg, "pkg", ".", "one package")
 	f.StringVar(&a.fn, "func", "", "Go function")
 	f.StringVar(&a.contract, "contract", "", "Lean contract module (.lean) or legacy JSON")
@@ -89,11 +89,14 @@ func (a *request) parse(args []string) error {
 	if a.spec != "" && a.profile != "ordered" && a.profile != "scan" {
 		return errors.New("-spec requires ordered or scan")
 	}
-	if a.contract != "" && a.profile != "scalar" && a.profile != "byte-loop" {
-		return errors.New("-contract requires scalar or byte-loop")
+	if a.contract != "" && a.profile != "scalar" && a.profile != "byte-loop" && a.profile != "auto" {
+		return errors.New("-contract requires scalar, byte-loop or auto")
 	}
 	switch a.profile {
-	case "scalar", "byte-loop":
+	case "scalar", "byte-loop", "auto":
+		if a.profile == "auto" && a.contract != "" && !strings.HasSuffix(a.contract, ".lean") {
+			return errors.New("auto requires a Lean contract module")
+		}
 		if a.helper != "" {
 			return errors.New("unused helper proof")
 		}
@@ -263,7 +266,9 @@ func run(args []string, w io.Writer) error {
 	if a.action == "validate" {
 		r["status"] = "translation_validated"
 	}
-	if a.profile == "ordered" {
+	if a.profile == "auto" {
+		r["translation"] = "ir_model_agreement"
+	} else if a.profile == "ordered" {
 		r["translation"] = "ordered_ir_model_agreement"
 	} else if a.profile == "move" || a.profile == "sequence" {
 		r["translation"] = "record_ir_model_agreement"

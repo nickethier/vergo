@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -35,31 +34,28 @@ func (v *view) render() string {
 		step = v.node(v.p.Step)
 	}
 	entry := v.node(v.p.Entry)
-	v.quote = true
 	if loop {
-		quoted = v.node(v.p.Step)
+		quoted = v.quoteNode(v.p.Step)
 	}
-	pre := v.node(v.p.Entry)
+	pre := v.quoteNode(v.p.Entry)
 	if v.mid != nil {
 		_, n, _ := wordSum(v.mid)
 		fmt.Fprintf(&b, "def midpoint (lo hi : Nat) := ((lo + hi) %% (2 * indexLimit)) / %d\n", uint64(1)<<n)
 	}
-	if v.mode == "scalar" {
+	if v.encoding == scalarResult {
 		b.WriteString("inductive Outcome where\n  | flag (b : Bool)\n  | number (n : Nat)\n  | divideByZero\n  deriving DecidableEq, Repr\n")
 	}
-	if v.stepType == "Step" {
-		done := " (r : Nat)"
-		if v.mode == "scan" || v.mode == "signed" {
-			done = " (r : Int)"
-		}
-		if v.mode == "binary" {
-			done += " (found : Bool)"
+	if loop || v.encoding == stepResult {
+		done := ""
+		resultNames := []string{"r", "found"}
+		for i, t := range v.resultTypes {
+			done += binder(resultNames[i:i+1], t)
 		}
 		b.WriteString("inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | panic | exhausted\n  deriving DecidableEq, Repr\n")
 	}
 	args := strings.Join(v.names, " ")
 	if !loop {
-		if v.mode == "scan" {
+		if v.encoding == stepResult {
 			b.WriteString(define("entry", v.bind, v.out, entry))
 			entry = app("entry", v.names)
 		}
@@ -69,20 +65,17 @@ func (v *view) render() string {
 		b.WriteString(define("interpreted", v.bind, v.out, "Vergo.eval "+par(app("program", v.names))))
 		b.WriteString("def Agreement : Prop := " + forall(v.bind, app("implementation", v.names)+" = "+app("interpreted", v.names)) + "\n")
 		proof := "intros; rfl"
-		if v.mode == "scan" {
-			proof = "intro xs ys key; unfold implementation entry interpreted program; cases " + v.binding + " <;> rfl"
+		if v.bind == "" {
+			proof = "rfl"
+		}
+		if v.encoding == stepResult {
+			proof = "intro " + args + "; unfold implementation entry interpreted program; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 		}
 		b.WriteString("theorem validated : Agreement := by unfold Agreement; " + proof + "\n")
 		return b.String()
 	}
 	n := len(v.slots)
-	ts := make([]string, n)
-	for i := range ts {
-		ts[i] = "Nat"
-		if v.mode == "signed" {
-			ts[i] = "Int"
-		}
-	}
+	ts := v.slotTypes
 	state := par(strings.Join(ts, " × "))
 	vars := numbered("a", n)
 	vs := strings.Join(vars, " ")
@@ -95,16 +88,15 @@ func (v *view) render() string {
 	stepCall := app("step", v.names)
 	run := app("run", v.names)
 	finish := "| other => other"
-	edgeFinish := "| other => .inr other"
+	edgeFinish := v.quoteFinish()
 	if v.out != "Step" {
 		d := "r"
 		out := "r"
-		if v.mode == "binary" {
+		if len(v.resultTypes) == 2 {
 			d = "r found"
 			out = "(r, found)"
 		}
 		finish = "| .done " + d + " => some " + out + "\n    | _ => none"
-		edgeFinish = "| .done " + d + " => .inr (some " + out + ")\n  | _ => .inr none"
 	}
 	b.WriteString(define("step", v.bind+v.slotBind, "Step", step))
 	b.WriteString(define("entry", v.bind, "Step", entry))
@@ -120,8 +112,8 @@ func (v *view) render() string {
 	b.WriteString(define("interpreted", v.bind, v.out, "match edge (Vergo.eval ("+app("start", v.names)+")) with\n  | .inl s => "+app("drive", v.names)+" "+v.budget+" s\n  | .inr r => r"))
 	slots := strings.Join(v.slots, " ")
 	stepProof := "rfl"
-	if slices.Contains(v.callee, "Mid") {
-		stepProof = "unfold step code; cases " + v.binding + " <;> rfl"
+	if v.binding != "" {
+		stepProof = "unfold step code; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 	}
 	stepEq := stepCall + " " + slots + " = Vergo.eval (" + app("code", v.names) + " " + slots + ")"
 	initEq := app("entry", v.names) + " = Vergo.eval (" + app("start", v.names) + ")"

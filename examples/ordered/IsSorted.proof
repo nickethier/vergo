@@ -25,7 +25,7 @@ have scan (fuel : Nat) (i : Int) (inside : i < (xs.length : Int))
       have hi : i.toNat < xs.length := by omega
       have hp : (i-1).toNat < xs.length := by omega
       rw [if_pos pos, if_pos safe, if_pos fits, if_pos prev, List.getElem?_eq_getElem hi,
-        List.getElem?_eq_getElem hp, Option.getD_some, Option.getD_some, Cmp.proved]
+        List.getElem?_eq_getElem hp, Option.getD_some, Option.getD_some, Callee0.proved]
       by_cases bad : xs[i.toNat] < xs[(i-1).toNat]
       · have unsorted : ¬xs.Pairwise (· ≤ ·) := by
           intro sorted

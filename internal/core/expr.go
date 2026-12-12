@@ -14,9 +14,6 @@ func (v *view) relation(e *Expr) string {
 	return v.term(e.Args[0]) + " " + op + " " + v.term(e.Args[1])
 }
 func (v *view) term(e *Expr) string {
-	if v.quote && e.Op != "const" && e.Op != "arg" && e.Op != "slot" {
-		return par("Vergo.value " + v.expression(e))
-	}
 	switch e.Op {
 	case "const":
 		if strings.HasPrefix(e.Value, "-") {
@@ -26,34 +23,26 @@ func (v *view) term(e *Expr) string {
 	case "slot":
 		return v.slots[e.ID]
 	case "arg":
-		if v.mode == "scan" && e.Type == "uint64" {
-			return "key"
+		if v.encoding == scalarResult && e.Type == "bool" {
+			return "(decide (" + v.arguments[e.ID] + " = 1))"
 		}
-		if v.mode == "scalar" && e.Type == "bool" {
-			return "(decide (" + v.names[e.ID] + " = 1))"
-		}
-		return v.names[e.ID]
+		return v.arguments[e.ID]
 	case "struct":
 		return par("Pool.mk " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case "field":
 		return v.term(e.Args[0]) + []string{".a", ".b"}[e.ID]
 	case "extract":
-		return v.term(e.Args[0]) + []string{".1", ".2"}[e.ID]
+		r := v.term(e.Args[0]) + strings.Repeat(".2", e.ID)
+		if e.ID+1 < len(v.p.Callees[e.Args[0].ID].Results) {
+			r += ".1"
+		}
+		return r
 	case "call":
-		ns := v.callee[e.ID]
-		if ns == "Mid" || ns == "Child" {
+		call := v.calls[e.ID]
+		if call.encoding != directResult {
 			return "bound"
 		}
-		var f string
-		switch ns {
-		case "Cmp", "Transfer":
-			f = ns + ".implementation"
-		case "Predicate":
-			f = "unary"
-			if v.mode == "binary" {
-				f = "isNaN"
-			}
-		}
+		f := call.ns + ".implementation"
 		for _, a := range e.Args {
 			f += " " + v.term(a)
 		}
@@ -66,7 +55,7 @@ func (v *view) term(e *Expr) string {
 	x := v.term(e.Args[0])
 	switch e.Op {
 	case "len":
-		if v.mode == "signed" {
+		if v.signed {
 			return par(x + ".length : Int")
 		}
 		return x + ".length"
@@ -75,7 +64,7 @@ func (v *view) term(e *Expr) string {
 	}
 	y := v.term(e.Args[1])
 	if e.Op == "read" {
-		if v.mode == "signed" {
+		if v.signed {
 			y += ".toNat"
 		}
 		return "((" + x + "[" + y + "]?).getD 0)"
@@ -83,7 +72,7 @@ func (v *view) term(e *Expr) string {
 	if e.Op == "min" || e.Op == "max" {
 		return par(e.Op + " " + x + " " + y)
 	}
-	if v.mode == "add64" {
+	if v.words && e.Type == "uint64" {
 		op := map[string]string{"+": "+", "-": "-", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
 		if e.Op == "&^" {
 			return par(x + " &&& (~~~" + y + ")")
@@ -108,12 +97,12 @@ func (v *view) term(e *Expr) string {
 		if e.Op != "+" && e.Op != "-" && e.Op != "/" {
 			v.reject("unsupported int arithmetic")
 		}
-		if v.mode == "signed" && e.Op != "+" && !(e.Op == "-" && e.Args[1].Op == "const" && y == "1") {
+		if v.signed && e.Op != "+" && !(e.Op == "-" && e.Args[1].Op == "const" && y == "1") {
 			v.reject("unsupported signed arithmetic")
 		}
 		return par(x + " " + e.Op + " " + y)
 	}
-	if v.mode != "scalar" && v.mode != "byte-loop" && v.mode != "values" {
+	if e.Type != "uint8" && e.Type != "uint64" {
 		v.reject("unsupported element arithmetic")
 	}
 	if e.Op == "/" || e.Op == "%" {
@@ -155,7 +144,7 @@ func wordSum(e *Expr) (*Expr, uint64, bool) {
 }
 func (v *view) shift(e *Expr) string {
 	sum, n, ok := wordSum(e)
-	if !ok || n >= uint64(v.p.Bits) || v.mode != "binary" {
+	if !ok || n >= uint64(v.p.Bits) || v.signed || v.encoding != optionalResult {
 		v.reject("unsupported integer conversion")
 		return "0"
 	}

@@ -2,16 +2,7 @@ package core
 
 import "strings"
 
-func (v *view) leaf(x string) string {
-	if v.quote {
-		return "(.yield " + x + ")"
-	}
-	return x
-}
-func (v *view) branch(test, a, b string) string {
-	if v.quote {
-		return "(.branch (" + test + ") " + a + " " + b + ")"
-	}
+func branch(test, a, b string) string {
 	return "(if " + test + " then " + a + " else " + b + ")"
 }
 
@@ -21,27 +12,27 @@ func (v *view) result(n *Node) string {
 		values = append(values, v.term(e))
 	}
 	if n.Kind == "next" {
-		if v.mode == "scan" && len(values) == 1 {
+		if len(values) < len(v.slots) {
 			values = append(values, "0")
 		}
 		return par(".next " + strings.Join(values, " "))
 	}
 	if n.Kind == "panic" {
-		if v.mode != "scan" && v.mode != "signed" {
+		if v.encoding != stepResult {
 			v.reject("panic outcome unavailable")
 		}
 		return ".panic"
 	}
 	x := values[0]
-	switch v.mode {
-	case "scalar":
+	switch v.encoding {
+	case scalarResult:
 		if v.p.Results[0] == "bool" {
 			return par(".flag " + x)
 		}
 		return par(".number " + x)
-	case "add64", "values":
+	case directResult:
 		return tuple(values)
-	case "scan", "signed":
+	case stepResult:
 		if v.p.Results[0] == "bool" {
 			if n.Values[0].Op == "const" {
 				if x == "true" {
@@ -52,13 +43,14 @@ func (v *view) result(n *Node) string {
 			} else {
 				x = par("if " + v.relation(n.Values[0]) + " then 1 else 0")
 			}
-		} else if v.mode == "scan" && n.Values[0].Op != "const" {
+		} else if !v.signed && n.Values[0].Op != "const" {
 			x = par("Int.ofNat " + x)
 		}
 		return par(".done " + x)
-	case "mid":
-		return par("some " + x)
-	case "lower-bound", "binary", "byte-loop":
+	case optionalResult:
+		if v.p.Step == nil {
+			return par("some " + x)
+		}
 		return par(".done " + strings.Join(values, " "))
 	}
 	return x
@@ -69,29 +61,39 @@ func (v *view) node(n *Node) string {
 	if n.Kind == "branch" {
 		cond := v.relation(n.Cond)
 		yes, no := v.node(n.Yes), v.node(n.No)
-		r = v.branch(cond, yes, no)
+		r = branch(cond, yes, no)
 	} else {
-		r = v.leaf(v.result(n))
+		r = v.result(n)
 	}
 	var guards []string
 	var binding string
+	var partialKind resultEncoding
 	for _, e := range n.Checks {
 		switch e.Op {
 		case "call":
-			ns := v.callee[e.ID]
-			if ns == "Child" || ns == "Mid" {
-				if binding != "" {
-					v.reject("multiple partial calls in one block")
-				}
-				if ns == "Child" {
-					binding = "Child.implementation " + v.term(e.Args[0]) + " [] " + v.term(e.Args[1])
-				} else {
-					binding = "Mid.implementation " + v.term(e.Args[0]) + " " + v.term(e.Args[1])
-				}
+			call := v.calls[e.ID]
+			if call.encoding == directResult {
+				continue
 			}
+			if binding != "" {
+				v.reject("multiple partial calls in one block")
+			}
+			partialKind = call.encoding
+			v.bindingProof = call.ns + ".validated"
+			if partialKind == stepResult {
+				v.bindingProof += ".2.2.2"
+			}
+			args := make([]string, len(e.Args))
+			for i, a := range e.Args {
+				args[i] = v.term(a)
+			}
+			if call.padding {
+				args[0] += " []"
+			}
+			binding = app(call.ns+".implementation", args)
 		case "read":
 			i, x := v.term(e.Args[1]), v.term(e.Args[0])
-			if v.mode == "signed" {
+			if v.signed {
 				guards = append(guards, "0 ≤ "+i+" ∧ "+i+" < ("+x+".length : Int)")
 			} else {
 				guards = append(guards, i+" < "+x+".length")
@@ -102,17 +104,17 @@ func (v *view) node(n *Node) string {
 					continue
 				}
 			}
-			if v.mode == "signed" && (e.Args[1].Op != "const" || strings.HasPrefix(e.Args[1].Value, "-")) {
+			if v.signed && (e.Args[1].Op != "const" || strings.HasPrefix(e.Args[1].Value, "-")) {
 				v.reject("signed increment requires a nonnegative constant")
 			}
 			g := v.term(e) + " < indexLimit"
-			if v.mode == "scan" {
+			if v.encoding == stepResult && !v.signed {
 				guards = append([]string{g}, guards...)
 			} else {
 				guards = append(guards, g)
 			}
 		case "-":
-			if v.mode == "signed" {
+			if v.signed {
 				// len(xs)-1 is always representable. An arbitrary signed
 				// loop slot may already be at the minimum machine int.
 				if e.Args[0].Op != "len" {
@@ -126,10 +128,10 @@ func (v *view) node(n *Node) string {
 				continue
 			}
 			y := v.term(e.Args[1])
-			if v.mode == "values" {
+			if v.encoding == directResult {
 				v.reject("potential division by zero in a total value function")
-			} else if v.mode == "scalar" {
-				r = v.branch(y+" = 0", v.leaf(".divideByZero"), r)
+			} else if v.encoding == scalarResult {
+				r = branch(y+" = 0", ".divideByZero", r)
 			} else {
 				guards = append(guards, y+" ≠ 0")
 			}
@@ -137,25 +139,26 @@ func (v *view) node(n *Node) string {
 			v.reject("unsupported deferred operation " + e.Op)
 		}
 	}
+	if len(guards) > 0 && (v.encoding == directResult || v.encoding == scalarResult) {
+		v.reject("no invalid outcome for guarded computation")
+	}
 	failure := ".invalid"
-	if v.mode == "mid" {
+	if v.encoding == optionalResult && v.p.Step == nil {
 		failure = "none"
 	}
-	if v.mode == "signed" {
+	if v.signed {
 		for i := len(guards) - 1; i >= 0; i-- {
-			r = v.branch(guards[i], r, v.leaf(failure))
+			r = branch(guards[i], r, failure)
 		}
 	} else if len(guards) > 0 {
-		r = v.branch(strings.Join(guards, " ∧ "), r, v.leaf(failure))
+		r = branch(strings.Join(guards, " ∧ "), r, failure)
 	}
 	if binding != "" {
-		if !v.quote {
-			v.binding = binding
-		}
-		if strings.HasPrefix(binding, "Mid.") {
-			r = "(match " + binding + " with | none => " + v.leaf(".invalid") + " | some bound => " + r + ")"
+		v.binding = binding
+		if partialKind == optionalResult {
+			r = "(match " + binding + " with | none => .invalid | some bound => " + r + ")"
 		} else {
-			r = "(match " + binding + " with | .done bound => " + r + " | .panic => " + v.leaf(".panic") + " | .exhausted => " + v.leaf(".exhausted") + " | _ => " + v.leaf(".invalid") + ")"
+			r = "(match " + binding + " with | .done bound => " + r + " | .panic => .panic | .exhausted => .exhausted | _ => .invalid)"
 		}
 	}
 	return r

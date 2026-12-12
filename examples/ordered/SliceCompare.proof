@@ -19,7 +19,7 @@ have scan (fuel i : Nat) (ix : i ≤ xs.length) (iy : i ≤ ys.length)
         rw [if_neg hyi, if_pos ready, List.drop_eq_getElem_cons hy]
         simp only [Int.toNat_natCast, List.getElem?_eq_getElem hx,
           List.getElem?_eq_getElem hy, Option.getD_some]
-        rw [Cmp.proved]
+        rw [Callee0.proved]
         simp only [sign, List.cons_lt_cons_iff]
         rcases Nat.lt_trichotomy xs[i] ys[i] with lt | eq | gt
         · simp [lt]

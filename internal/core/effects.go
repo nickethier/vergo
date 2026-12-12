@@ -45,7 +45,7 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 		for _, x := range e.Args {
 			visit(x)
 		}
-		if e.Op == "call" && (v.callee[e.ID] == "Mid" || v.callee[e.ID] == "Child") {
+		if e.Op == "call" && v.calls[e.ID].encoding != directResult {
 			if v.partial != nil && v.partial != e {
 				v.reject("multiple partial call sites")
 			}

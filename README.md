@@ -98,11 +98,26 @@ Both versions return the first index whose value is at least the key, or the sli
 
 The second command returns `model_refuted`. The machine sum wraps to 89 and passes a capacity check against 100. Lean verifies that the mathematical sum exceeds capacity.
 
+## Prove a function with a custom interface
+
+The [Join example](examples/automatic/join.go) composes two helpers and returns three uint64 values. Vergo derives a `BitVec 64` interface for this graph. The [contract](examples/automatic/Join.lean) covers every input, including wrapping addition and subtraction.
+
+```sh
+./vergo emit -profile auto -pkg ./examples/automatic -func Join
+./vergo check -profile auto -pkg ./examples/automatic -func Join \
+  -contract examples/automatic/Join.lean -proof examples/automatic/JoinProof.lean
+```
+
+Review the generated types and [domain restrictions](docs/consolidation.md#selecting-a-lean-interface) before writing a contract. In particular, index helpers represented by `Nat` require nonnegative, representable inputs.
+
+**Migrating helper proofs.** Generated helper namespaces now follow IR call indices. Replace names such as `Child`, `Mid` and `Cmp` with the corresponding `Callee0`, `Callee1`, etc. Check `emit` for the order in each caller. The bundled proofs use the new names.
+
 ## Choose a profile
 
 | Profile | Go domain | Contract | Additional command |
 |---|---|---|---|
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
+| `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](examples/sum) over a successful return | `validate` checks translation alone |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |

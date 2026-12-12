@@ -64,16 +64,16 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 			return d, errors.New("expected one transfer callee")
 		}
 		q := p.Callees[0]
-		return dependency{q, "Transfer", "move", q.Function}, nil
+		return dependency{q, core.CalleeNamespace(0), "move", q.Function}, nil
 	case "contains", "lower-bound":
 		if len(p.Callees) == 0 {
 			return d, nil
 		}
 		q := p.Callees[0]
 		if kind == "contains" {
-			return dependency{q, "Child", "index", q.Function}, nil
+			return dependency{q, core.CalleeNamespace(0), "index", q.Function}, nil
 		}
-		return dependency{q, "Mid", "midpoint", q.Function}, nil
+		return dependency{q, core.CalleeNamespace(0), "midpoint", q.Function}, nil
 	case "binary", "sorted", "lex":
 		name, spec := "Less", "less"
 		if kind == "lex" {
@@ -84,9 +84,9 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 		}) {
 			return d, errors.New("missing cmp import in source manifest")
 		}
-		for _, q := range p.Callees {
+		for id, q := range p.Callees {
 			if q.Package == "cmp" && q.Function == name && q.Bits == p.Bits {
-				return dependency{q, "Cmp", spec, "cmp." + name}, nil
+				return dependency{q, core.CalleeNamespace(id), spec, "cmp." + name}, nil
 			}
 		}
 		return d, fmt.Errorf("missing cmp.%s for target width", name)

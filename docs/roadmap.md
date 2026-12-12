@@ -58,12 +58,11 @@ The original experiment goals were
 
 **Exit criterion.** Every accepted proof replays in a clean checkout with unchanged contracts and approved axioms. Publish failures alongside successes. Adopt the assisted workflow only if it improves completion or repair cost without accepting a seeded defect.
 
-### Renderer work before Milestone 4
+### Renderer checkpoint before Milestone 4 — complete
 
-Keep existing proof signatures stable during the agent trials. Before implementing mutable slice helpers, address two remaining sources of coupling.
+The [interface selection code](../internal/core/interface.go) derives Lean representations from typed program and call graph information. The [automatic renderer tests](../internal/core/automatic_test.go) cover wrapping midpoint arithmetic outside binary search and a tuple-returning helper on both target widths. The [CLI example](../examples/automatic) exercises two callees, three return values and an external Lean contract without a new named specification.
 
-1. **Derive Lean interfaces from IR types.** Replace the mode choices in [newView](../internal/core/render.go) with typed representations for words, signed indices, outcomes, tuple results and calls. Derive callee names from the call graph. Keep Nat and Int conversions at checked boundaries. Move the wrapping sum and shift in [wordSum](../internal/core/expr.go) out of the binary-search view. Test a second caller that uses the same conversion and a renamed helper with a tuple result without adding a view mode.
-2. **Check control flow independently.** Both renderings currently use [the same generator](../internal/core/node.go) for guards, branches, calls and results. Separate the quotation of those decisions from executable code generation. Seed an omitted bounds check, a reversed branch, a changed callee argument and a swapped result pair. Require rejection with the original IR fixed. Keep [native Go versus IR](../internal/core/eval_test.go) and [native Go versus Lean](../internal/core/lean_test.go) comparisons in the gate throughout the migration.
+The [quotation traversal](../internal/core/control_quote.go) constructs guards, branches, calls and exits independently of the [executable traversal](../internal/core/node.go). Five [executable mutations](../internal/core/control_mutation_test.go) must fail agreement with the quotation held fixed. Retain native Go comparisons and the frozen agent replay when extending the [remaining shared assumptions](consolidation.md#what-lean-checks) to mutable regions.
 
 ## 4. Introduce mutation, then sorting
 

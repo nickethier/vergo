@@ -1,0 +1,266 @@
+package core
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// A specification constrains which IR it can claim. It does not choose a
+// lowering, a helper name, or an arithmetic operator.
+func compatible(p *Program, spec string) bool {
+	sig := func(in, out string) bool {
+		return strings.Join(p.Inputs, ",") == in && strings.Join(p.Results, ",") == out
+	}
+	loop, calls := p.Step != nil, len(p.Callees)
+	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
+	search := slices.Equal(p.Slots, []string{"int", "int"})
+	switch spec {
+	case "auto":
+		return true
+	case "scalar":
+		return !loop && calls == 0 && len(p.Results) == 1 && !slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), func(t string) bool { return t != "bool" && t != "uint64" })
+	case "byte-loop":
+		return loop && every(p.Inputs, "uint8") && calls == 0 && every(p.Slots, "uint8") && slices.Equal(p.Results, []string{"uint8"})
+	case "move":
+		return !loop && calls == 0 && sig(PoolType+",uint64", PoolType+",bool")
+	case "sequence":
+		return !loop && calls == 1 && sig(PoolType+",uint64,uint64", PoolType+",bool,bool")
+	case "less":
+		return !loop && sig("uint64,uint64", "bool")
+	case "compare":
+		return !loop && sig("uint64,uint64", "int")
+	case "add64":
+		return !loop && calls == 0 && sig("uint64,uint64,uint64", "uint64,uint64")
+	case "index":
+		return loop && scan && calls == 0 && sig("[]uint64,uint64", "int")
+	case "contains":
+		return !loop && calls == 1 && sig("[]uint64,uint64", "bool")
+	case "equal":
+		return loop && scan && calls == 0 && sig("[]uint64,[]uint64", "bool")
+	case "min", "max":
+		return loop && scan && calls == 0 && sig("[]uint64", "uint64")
+	case "sorted":
+		return loop && slices.Equal(p.Slots, []string{"int"}) && calls == 1 && sig("[]uint64", "bool")
+	case "lex":
+		return loop && slices.Equal(p.Slots, []string{"int"}) && calls == 1 && sig("[]uint64,[]uint64", "int")
+	case "lower-bound":
+		return loop && search && calls <= 1 && sig("[]uint64,uint64", "int")
+	case "binary":
+		return loop && search && calls <= 2 && sig("[]uint64,uint64", "int,bool")
+	}
+	return false
+}
+
+type resultEncoding uint8
+
+const (
+	directResult resultEncoding = iota
+	scalarResult
+	stepResult
+	optionalResult
+)
+
+type callInterface struct {
+	ns       string
+	encoding resultEncoding
+	padding  bool
+}
+
+// CalleeNamespace follows the local call graph index used by Expr.ID.
+// Each nested program starts a new namespace and index space.
+func CalleeNamespace(id int) string { return fmt.Sprintf("Callee%d", id) }
+
+func every(ts []string, t string) bool {
+	for _, s := range ts {
+		if s != t {
+			return false
+		}
+	}
+	return true
+}
+
+func (v *view) leanType(t string) string {
+	switch t {
+	case "int":
+		if v.signed {
+			return "Int"
+		}
+		return "Nat"
+	case "uint64":
+		if v.words {
+			return "BitVec 64"
+		}
+		return "Nat"
+	case "uint8":
+		return "Nat"
+	case "bool":
+		return "Bool"
+	case PoolType:
+		return "Pool"
+	case "[]uint64":
+		return "List Nat"
+	}
+	v.reject("unrepresented Go type " + t)
+	return ""
+}
+func (v *view) types(ts []string) []string {
+	out := make([]string, len(ts))
+	for i, t := range ts {
+		out[i] = v.leanType(t)
+	}
+	return out
+}
+
+func bindTypes(ns, ts []string) string {
+	var b strings.Builder
+	for i := 0; i < len(ns); {
+		j := i + 1
+		for j < len(ns) && ts[j] == ts[i] {
+			j++
+		}
+		b.WriteString(binder(ns[i:j], ts[i]))
+		i = j
+	}
+	return b.String()
+}
+
+// layout selects representations once from the graph. Scalar JSON proofs
+// additionally request a tagged result and numeric boolean arguments.
+// The slice proof surface retains its unused parameters for compatibility.
+func layout(p *Program, tagged, words bool) (*view, error) {
+	v := &view{p: p, words: words, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
+	invalid := func() (*view, error) {
+		return nil, fmt.Errorf("%s: unsupported Lean interface (%v) %v with slots %v", p.Function, p.Inputs, p.Results, p.Slots)
+	}
+	seq := slices.Contains(p.Inputs, "[]uint64")
+	switch {
+	case tagged:
+		v.encoding = scalarResult
+		v.bind = binder(v.names, "Nat")
+		v.out = "Outcome"
+	case p.Step != nil && every(p.Slots, "uint8") && every(p.Inputs, "uint8") && slices.Equal(p.Results, []string{"uint8"}):
+		v.encoding = optionalResult
+		v.budget = "256"
+	case p.Step != nil && slices.Equal(p.Slots, []string{"int", "int"}) && slices.Equal(p.Inputs, []string{"[]uint64", "uint64"}):
+		if !slices.Equal(p.Results, []string{"int"}) && !slices.Equal(p.Results, []string{"int", "bool"}) {
+			return invalid()
+		}
+		v.encoding = optionalResult
+		v.names = []string{"xs", "key"}
+		v.slots = []string{"lo", "hi"}
+	case seq:
+		if len(p.Results) != 1 || !slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) || p.Inputs[0] != "[]uint64" || len(p.Inputs) > 2 {
+			return invalid()
+		}
+		if len(p.Inputs) == 2 && p.Inputs[1] != "[]uint64" && p.Inputs[1] != "uint64" {
+			return invalid()
+		}
+		if p.Step != nil && !slices.Equal(p.Slots, []string{"int"}) && !slices.Equal(p.Slots, []string{"int", "uint64"}) {
+			return invalid()
+		}
+		if p.Step == nil && (len(p.Callees) != 1 || !slices.Equal(p.Inputs, []string{"[]uint64", "uint64"}) || p.Results[0] != "bool") {
+			return invalid()
+		}
+		v.encoding = stepResult
+		v.timeout = ".exhausted"
+		v.names = []string{"xs", "ys"}
+		v.slots = []string{"i"}
+		// A reverse scan may reach -1, and a comparator can return -1.
+		v.signed = p.Step != nil && signedPositions(p)
+		if v.signed {
+			if len(p.Slots) != 1 || slices.Contains(p.Inputs, "uint64") {
+				return invalid()
+			}
+		} else {
+			v.names = append(v.names, "key")
+			v.slots = append(v.slots, "acc")
+		}
+		v.bind = binder(v.names[:2], "List Nat") + binder(v.names[2:], "Nat")
+		v.out = "Step"
+	case p.Step != nil:
+		return invalid()
+	case slices.Contains(p.Inputs, "int"):
+		if !every(p.Inputs, "int") || !slices.Equal(p.Results, []string{"int"}) {
+			return invalid()
+		}
+		v.encoding = optionalResult
+		if len(p.Inputs) == 2 {
+			v.names = []string{"lo", "hi"}
+		}
+	default:
+		v.encoding = directResult
+		v.signed = slices.Contains(p.Results, "int")
+		// Stable readable binders for the published proof files.
+		if len(p.Inputs) > 0 && len(p.Inputs) <= 3 {
+			names := []string{"x", "y", "c"}
+			if p.Inputs[0] == PoolType {
+				names = []string{"p", "n", "m"}
+			}
+			v.names = names[:len(p.Inputs)]
+		}
+	}
+	if v.bind == "" {
+		v.bind = bindTypes(v.names, v.types(p.Inputs))
+	}
+	v.slotTypes = v.types(p.Slots)
+	for len(v.slotTypes) < len(v.slots) {
+		v.slotTypes = append(v.slotTypes, "Nat")
+	}
+	v.slotBind = bindTypes(v.slots, v.slotTypes)
+	v.resultTypes = v.types(p.Results)
+	if v.encoding == stepResult {
+		v.resultTypes = []string{"Int"}
+	}
+	if v.out == "" {
+		v.out = strings.Join(v.resultTypes, " × ")
+		if v.encoding == optionalResult {
+			if len(p.Results) > 1 {
+				v.out = par(v.out)
+			}
+			v.out = "Option " + v.out
+		}
+	}
+	v.arguments = slices.Clone(v.names[:len(p.Inputs)])
+	if seq && v.encoding == stepResult && len(p.Inputs) == 2 && p.Inputs[1] == "uint64" {
+		v.arguments[1] = "key"
+	}
+	return v, v.err
+}
+
+// The word representation propagates through calls, including helpers
+// returning just one component of a larger word computation.
+func wordGraph(p *Program) bool {
+	if !every(p.Inputs, "uint64") || !every(p.Results, "uint64") {
+		return false
+	}
+	if len(p.Results) > 1 {
+		return true
+	}
+	return slices.ContainsFunc(p.Callees, wordGraph)
+}
+
+func usesPool(p *Program) bool {
+	return slices.Contains(p.Inputs, PoolType) || slices.Contains(p.Results, PoolType) || slices.ContainsFunc(p.Callees, usesPool)
+}
+
+func signedPositions(p *Program) bool {
+	for _, q := range p.Callees {
+		if slices.Contains(q.Results, "int") {
+			return true
+		}
+	}
+	var decrements func(*Node) bool
+	decrements = func(n *Node) bool {
+		if n == nil {
+			return false
+		}
+		for _, e := range n.Checks {
+			if e.Type == "int" && e.Op == "-" {
+				return true
+			}
+		}
+		return decrements(n.Yes) || decrements(n.No)
+	}
+	return decrements(p.Entry) || decrements(p.Step)
+}

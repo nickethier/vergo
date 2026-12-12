@@ -1,6 +1,30 @@
 package core
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
+
+// Only literal and binder spelling is shared with the proof surface.
+// This path never invokes the executable expression renderer.
+func (v *view) quotedTerm(e *Expr) string {
+	switch e.Op {
+	case "arg":
+		name := v.arguments[e.ID]
+		if v.encoding == scalarResult && e.Type == "bool" {
+			return fmt.Sprintf("(decide (%s = 1))", name)
+		}
+		return name
+	case "slot":
+		return v.slots[e.ID]
+	case "const":
+		if strings.HasPrefix(e.Value, "-") {
+			return par(e.Value)
+		}
+		return e.Value
+	}
+	return par("Vergo.value " + v.expression(e))
+}
 
 // expression quotes the typed operands independently of the executable
 // arithmetic emitter. The Lean type checker enforces the input and output
@@ -11,22 +35,36 @@ func (v *view) expression(e *Expr) string {
 	bin := func(f, x, y string) string { return par(".binary " + f + " " + x + " " + y) }
 	switch e.Op {
 	case "const", "slot", "arg":
-		return val(v.term(e))
+		return val(v.quotedTerm(e))
 	case "struct":
 		return bin("Pool.mk", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "field":
 		return un([]string{"Pool.a", "Pool.b"}[e.ID], v.expression(e.Args[0]))
 	case "extract":
-		return un([]string{"Prod.fst", "Prod.snd"}[e.ID], v.expression(e.Args[0]))
+		source := e.Args[0]
+		r := v.expression(source)
+		for i := 0; i < e.ID; i++ {
+			r = un("Prod.snd", r)
+		}
+		if e.ID != len(v.p.Callees[source.ID].Results)-1 {
+			r = un("Prod.fst", r)
+		}
+		return r
 	case "call":
-		ns := v.callee[e.ID]
-		if ns == "Child" || ns == "Mid" {
+		call := v.calls[e.ID]
+		if call.encoding != directResult {
 			return val("bound")
 		}
-		fn := ns + ".implementation"
-		if v.mode == "values" {
-			// Follow the callee's quotation all the way through a sequence.
-			fn = ns + ".interpreted"
+		fn := call.ns + ".interpreted"
+		if len(e.Args) == 0 {
+			return val(fn)
+		}
+		if len(e.Args) > 2 {
+			r := un(fn, v.expression(e.Args[0]))
+			for _, a := range e.Args[1:] {
+				r = bin("(fun f x => f x)", r, v.expression(a))
+			}
+			return r
 		}
 		if len(e.Args) == 1 {
 			return un(fn, v.expression(e.Args[0]))
@@ -47,7 +85,7 @@ func (v *view) expression(e *Expr) string {
 		return un("Bool.not", x)
 	case "len":
 		r := un("List.length", x)
-		if v.mode == "signed" {
+		if v.signed {
 			return un("Int.ofNat", r)
 		}
 		return r
@@ -57,9 +95,9 @@ func (v *view) expression(e *Expr) string {
 	switch {
 	case e.Args[0].Type == "bool":
 		t = "Bool"
-	case v.mode == "add64":
+	case v.words && e.Args[0].Type == "uint64":
 		t = "BitVec 64"
-	case e.Args[0].Type == "int" && v.mode == "signed":
+	case e.Args[0].Type == "int" && v.signed:
 		t = "Int"
 	}
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
@@ -67,7 +105,7 @@ func (v *view) expression(e *Expr) string {
 		return bin("(fun a b : "+t+" => decide (a "+op+" b))", x, y)
 	}
 	if e.Op == "read" {
-		if v.mode == "signed" {
+		if v.signed {
 			y = un("Int.toNat", y)
 		}
 		return bin("Vergo.read", x, y)
@@ -78,7 +116,7 @@ func (v *view) expression(e *Expr) string {
 	if e.Op == "&^" {
 		return bin("Vergo.bitclear", x, y)
 	}
-	if v.mode == "add64" {
+	if v.words && e.Args[0].Type == "uint64" {
 		op := map[string]string{"+": "+", "-": "-", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
 		right := t
 		if op == "<<<" || op == ">>>" {

@@ -174,7 +174,7 @@ func TestOrderedCertificateMutations(t *testing.T) {
 		t.Skip("Lean required")
 	}
 	for _, tc := range []struct{ kind, from, to string }{
-		{"less", "(unary x)", "(!(unary x))"},
+		{"less", "(Callee0.implementation x)", "(!(Callee0.implementation x))"},
 		{"compare", "x < y", "x ≤ y"},
 		{"sorted", "(xs.length : Int) - 1", "(xs.length : Int) - 2"},
 		{"lex", "i ≥ (ys.length : Int)", "i > (ys.length : Int)"},

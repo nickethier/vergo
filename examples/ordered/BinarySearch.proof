@@ -24,7 +24,7 @@ have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
       have mi : m < xs.length := by omega
       have inc : m+1 < indexLimit := by omega
       rw [step, if_pos cond, if_pos mi, List.getElem?_eq_getElem mi, Option.getD_some,
-        Cmp.proved]
+        Callee0.proved]
       simp only [decide_eq_true_eq]
       by_cases small : xs[m] < key
       · rw [if_pos small, if_pos inc]
@@ -49,7 +49,7 @@ have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
       rw [step, if_neg cond]
       by_cases inside : lo < xs.length
       · rw [if_pos inside, List.getElem?_eq_getElem inside, Option.getD_some]
-        refine ⟨lo, decide (xs[lo] = key), by by_cases h : xs[lo] = key <;> simp [inside, isNaN, Predicate.implementation, h], hh, pre, post, ?_⟩
+        refine ⟨lo, decide (xs[lo] = key), by by_cases h : xs[lo] = key <;> simp [inside, Callee1.implementation, h], hh, pre, post, ?_⟩
         rw [decide_eq_true_eq]
         constructor
         · intro h

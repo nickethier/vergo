@@ -17,7 +17,7 @@ have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
       have mi : m < xs.length := by omega
       have inc : m+1 < indexLimit := by omega
       have bound : hi < indexLimit := by omega
-      rw [step, if_pos cond, Mid.proved lo hi hl bound]
+      rw [step, if_pos cond, Callee0.proved lo hi hl bound]
       dsimp only
       rw [if_pos mi, List.getElem?_eq_getElem mi, Option.getD_some]
       by_cases small : xs[m] < key

@@ -17,7 +17,7 @@ def TwoRequests : Prop :=
 def FoldConservation : Prop :=
   ∀ (p : Pool) (ns : List Nat),
     p.a < 2^64 → p.b < 2^64 → (∀ n ∈ ns, n < 2^64) →
-    let q := ns.foldl (fun state n => (Transfer.implementation state n).1) p
+    let q := ns.foldl (fun state n => (Callee0.implementation state n).1) p
     q.a + q.b = p.a + p.b
 
 def Contract : Prop := TwoRequests ∧ FoldConservation

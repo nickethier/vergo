@@ -83,7 +83,7 @@ func proofSource(src, ns string) string {
 	if ns == "" {
 		return header + inNamespace("Proof", "open Contract\n"+body)
 	}
-	// Keep existing references such as Child.proved usable in caller
+	// Keep short references such as Callee0.proved usable in caller
 	// proofs. The audit always uses the fully qualified declaration.
 	nested := inNamespace("Proof", "open "+ns+".Contract\n"+body)
 	return header + inNamespace(ns, nested+"export Proof (proved)\n")

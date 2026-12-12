@@ -1,0 +1,264 @@
+package core
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// quoteNode builds interpreter code directly from a checked IR block.
+func (v *view) quoteNode(n *Node) string {
+	return v.quoteBlock(n, quotedWordSums(v.p))
+}
+
+func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
+	checks := v.quoteChecks(n.Checks, wrapped)
+	var code string
+	if n.Kind == "branch" {
+		code = quoteChoice(v.quoteTest(n.Cond), v.quoteBlock(n.Yes, wrapped), v.quoteBlock(n.No, wrapped))
+	} else {
+		code = quoteYield(v.quoteExit(n))
+	}
+	for _, zero := range checks.divisionFaults {
+		code = quoteChoice(zero, quoteYield(".divideByZero"), code)
+	}
+	invalid := quoteYield(".invalid")
+	if v.encoding == optionalResult && v.p.Step == nil {
+		invalid = quoteYield("none")
+	}
+	if len(checks.guards) != 0 {
+		if v.signed {
+			for _, guard := range slices.Backward(checks.guards) {
+				code = quoteChoice(guard, code, invalid)
+			}
+		} else {
+			code = quoteChoice(strings.Join(checks.guards, " ∧ "), code, invalid)
+		}
+	}
+	if checks.call == nil {
+		return code
+	}
+	return v.quoteCall(checks.call, code)
+}
+
+func quoteYield(value string) string {
+	return fmt.Sprintf("(.yield %s)", value)
+}
+
+func quoteChoice(test, yes, no string) string {
+	return fmt.Sprintf("(.branch (%s) %s %s)", test, yes, no)
+}
+
+func (v *view) quoteTest(e *Expr) string {
+	var relation string
+	switch e.Op {
+	case "==":
+		relation = "="
+	case "!=":
+		relation = "≠"
+	case "<", ">":
+		relation = e.Op
+	case "<=":
+		relation = "≤"
+	case ">=":
+		relation = "≥"
+	default:
+		return v.quotedTerm(e)
+	}
+	return fmt.Sprintf("%s %s %s", v.quotedTerm(e.Args[0]), relation, v.quotedTerm(e.Args[1]))
+}
+
+func (v *view) quoteExit(n *Node) string {
+	if n.Kind == "panic" {
+		if v.encoding != stepResult {
+			v.reject("panic outcome unavailable")
+		}
+		return ".panic"
+	}
+	values := make([]string, len(n.Values))
+	for i, e := range n.Values {
+		values[i] = v.quotedTerm(e)
+	}
+	if n.Kind == "next" {
+		for len(values) < len(v.slots) {
+			values = append(values, "0")
+		}
+		return fmt.Sprintf("(.next %s)", strings.Join(values, " "))
+	}
+	switch v.encoding {
+	case scalarResult:
+		constructor := "number"
+		if n.Values[0].Type == "bool" {
+			constructor = "flag"
+		}
+		return fmt.Sprintf("(.%s %s)", constructor, values[0])
+	case optionalResult:
+		if v.p.Step == nil {
+			return fmt.Sprintf("(some %s)", values[0])
+		}
+	case stepResult:
+		values[0] = v.quoteIntResult(n.Values[0], values[0])
+	default:
+		if len(values) == 1 {
+			return values[0]
+		}
+		return fmt.Sprintf("(%s)", strings.Join(values, ", "))
+	}
+	return fmt.Sprintf("(.done %s)", strings.Join(values, " "))
+}
+
+func (v *view) quoteIntResult(e *Expr, value string) string {
+	if e.Type == "bool" {
+		if e.Op != "const" {
+			return fmt.Sprintf("(if %s then 1 else 0)", v.quoteTest(e))
+		}
+		if e.Value == "true" {
+			return "1"
+		}
+		return "0"
+	}
+	if !v.signed && e.Op != "const" {
+		return fmt.Sprintf("(Int.ofNat %s)", value)
+	}
+	return value
+}
+
+type quotedChecks struct {
+	guards         []string
+	divisionFaults []string
+	call           *Expr
+}
+
+func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
+	var checks quotedChecks
+	var increments []string
+	for _, e := range es {
+		var guard string
+		switch e.Op {
+		case "call":
+			if v.calls[e.ID].encoding != directResult {
+				if checks.call != nil {
+					v.reject("multiple partial calls in one block")
+				}
+				checks.call = e
+			}
+		case "read":
+			x, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
+			if v.signed {
+				guard = fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s.length : Int)", i, x)
+			} else {
+				guard = fmt.Sprintf("%s < %s.length", i, x)
+			}
+		case "+":
+			if wrapped[e] {
+				continue
+			}
+			rhs := e.Args[1]
+			if v.signed && (rhs.Op != "const" || strings.HasPrefix(rhs.Value, "-")) {
+				v.reject("signed increment requires a nonnegative constant")
+			}
+			guard = v.quotedTerm(e) + " < indexLimit"
+			if v.encoding == stepResult && !v.signed {
+				increments = append(increments, guard)
+				continue
+			}
+		case "-":
+			x, y := e.Args[0], e.Args[1]
+			if !v.signed {
+				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(y), v.quotedTerm(x))
+			} else if x.Op != "len" {
+				guard = "-indexLimit ≤ " + v.quotedTerm(e)
+			}
+		case "/", "%":
+			denominator := e.Args[1]
+			if denominator.Op == "const" && denominator.Value != "0" {
+				continue
+			}
+			value := v.quotedTerm(denominator)
+			switch v.encoding {
+			case directResult:
+				v.reject("potential division by zero in a total value function")
+			case scalarResult:
+				checks.divisionFaults = append(checks.divisionFaults, value+" = 0")
+			default:
+				guard = value + " ≠ 0"
+			}
+		default:
+			v.reject("unsupported deferred operation " + e.Op)
+		}
+		if guard != "" {
+			checks.guards = append(checks.guards, guard)
+		}
+	}
+	// The scan certificate groups index overflow checks before bounds checks.
+	slices.Reverse(increments)
+	checks.guards = append(increments, checks.guards...)
+	return checks
+}
+
+func (v *view) quoteCall(e *Expr, code string) string {
+	abi := v.calls[e.ID]
+	args := make([]string, 0, len(e.Args)+1)
+	for i, arg := range e.Args {
+		args = append(args, v.quotedTerm(arg))
+		if i == 0 && abi.padding {
+			args = append(args, "[]")
+		}
+	}
+	call := app(abi.ns+".interpreted", args)
+	if abi.encoding == optionalResult {
+		return fmt.Sprintf("(match %s with | none => %s | some bound => %s)", call, quoteYield(".invalid"), code)
+	}
+	return fmt.Sprintf("(match %s with | .done bound => %s | .panic => %s | .exhausted => %s | _ => %s)",
+		call, code, quoteYield(".panic"), quoteYield(".exhausted"), quoteYield(".invalid"))
+}
+
+// A word shift consumes a wrapping sum rather than a checked index sum.
+// Find these operands from the IR independently of executable lowering.
+func quotedWordSums(p *Program) map[*Expr]bool {
+	wrapped := make(map[*Expr]bool)
+	seen := make(map[*Expr]bool)
+	var visitExpr func(*Expr)
+	visitExpr = func(e *Expr) {
+		if e == nil || seen[e] {
+			return
+		}
+		seen[e] = true
+		if sum, _, ok := wordSum(e); ok {
+			wrapped[sum] = true
+		}
+		for _, arg := range e.Args {
+			visitExpr(arg)
+		}
+	}
+	var visitNode func(*Node)
+	visitNode = func(n *Node) {
+		if n == nil {
+			return
+		}
+		for _, e := range n.Checks {
+			visitExpr(e)
+		}
+		for _, e := range n.Values {
+			visitExpr(e)
+		}
+		visitExpr(n.Cond)
+		visitNode(n.Yes)
+		visitNode(n.No)
+	}
+	visitNode(p.Entry)
+	visitNode(p.Step)
+	return wrapped
+}
+
+// quoteFinish projects terminal states for the interpreter independently
+// of the executable run function.
+func (v *view) quoteFinish() string {
+	if v.encoding == stepResult {
+		return "| other => .inr other"
+	}
+	if len(v.p.Results) == 2 {
+		return "| .done r found => .inr (some (r, found))\n  | _ => .inr none"
+	}
+	return "| .done r => .inr (some r)\n  | _ => .inr none"
+}

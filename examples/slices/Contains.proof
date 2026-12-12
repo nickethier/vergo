@@ -1,5 +1,5 @@
 intro xs key hlen
-have summary := Child.proved xs key hlen
+have summary := Callee0.proved xs key hlen
 rw [implementation, entry]
 rcases summary with ⟨miss, absent⟩ | ⟨i, hit, found, _⟩
 · have no : key ∉ xs := by

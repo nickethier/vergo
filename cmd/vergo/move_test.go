@@ -118,9 +118,9 @@ func TestMoveSequenceMutation(t *testing.T) {
 		t.Fatal(err)
 	}
 	src.WriteString(`
-theorem checked : Agreement ∧ Transfer.Agreement ∧
+theorem checked : Agreement ∧ Callee0.Agreement ∧
     implementation ⟨3, 4⟩ 5 2 = (⟨1, 6⟩, true, false) ∧ ¬ Contract.Contract := by
-  refine ⟨validated, Transfer.validated, by decide, ?_⟩
+  refine ⟨validated, Callee0.validated, by decide, ?_⟩
   intro spec
   have bad : implementation ⟨3, 4⟩ 5 2 ≠ (⟨1, 6⟩, false, true) := by decide
   exact bad (spec.1 ⟨3, 4⟩ 5 2 (by decide) (by decide) (by decide) (by decide)).1

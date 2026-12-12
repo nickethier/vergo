@@ -1,0 +1,85 @@
+package core_test
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
+)
+
+// Mutate only executable Lean. The original IR, quoted program and
+// interpreter stay fixed across both agreement checks.
+func TestControlAgreementMutants(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean required")
+	}
+	const audit = "\ntheorem checked : Agreement := validated\n#print axioms checked\n"
+	const typeAudit = "\ntheorem checked : True := trivial\n#print axioms checked\n"
+	const takeLeft = "(.next ((s0 + 256 - s1) % 256) ((s1 + 1) % 256))"
+	const takeRight = "(.next ((s0 + s1) % 256) ((s1 + 1) % 256))"
+	const sum = "((x + y) + c)"
+	const carry = "(((x &&& y) ||| ((x ||| y) &&& (~~~((x + y) + c)))) >>> (63 : Nat))"
+	for _, tc := range []struct {
+		name, pkg, fn, kind string
+		before, after       string
+		probe, want, mutant string
+	}{
+		{
+			name: "omitted bounds check",
+			pkg:  "./testdata/search", fn: "Ignored", kind: "lower-bound",
+			before: " ∧ hi < xs.length", after: "",
+			probe: "step [0] 0 0 1", want: ".invalid", mutant: ".next 0 0",
+		},
+		{
+			name: "reversed branch",
+			pkg:  "./testdata/bytecases", fn: "Branch", kind: "byte-loop",
+			before: "if s1 < 10 then " + takeLeft + " else " + takeRight,
+			after:  "if s1 < 10 then " + takeRight + " else " + takeLeft,
+			probe:  "step 100 1 3", want: ".next 254 4", mutant: ".next 4 4",
+		},
+		{
+			name: "changed callee argument",
+			pkg:  "../../examples/search", fn: "LowerBoundHelper", kind: "lower-bound",
+			before: "match Callee0.implementation lo hi with", after: "match Callee0.implementation lo lo with",
+			probe: "step [0, 5, 9] 5 0 3", want: ".next 0 1", mutant: ".next 1 3",
+		},
+		{
+			name: "swapped result tuple",
+			pkg:  "math/bits", fn: "Add64", kind: "add64",
+			before: "(" + sum + ", " + carry + ")", after: "(" + carry + ", " + sum + ")",
+			probe: "implementation 1 2 0", want: "(3, 0)", mutant: "(0, 3)",
+		},
+		{
+			name: "changed division guard",
+			pkg:  "../../examples/scalars", fn: "Quot", kind: "scalar",
+			before: "if x1 = 0 then", after: "if x1 = 1 then",
+			probe: "implementation 7 0", want: ".divideByZero", mutant: ".number 0",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model, err := core.Render(evalLoad(t, ".", tc.pkg, tc.fn), tc.kind)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cut := strings.LastIndex(model, "-- Agreement certificate")
+			if cut < 0 || strings.Count(model[:cut], tc.before) != 1 {
+				t.Fatalf("expected one executable mutation site for %q", tc.before)
+			}
+			probe := func(result string) string {
+				return "\nexample : " + tc.probe + " = " + result + " := by decide\n"
+			}
+			if _, out, err := check.Run(model + probe(tc.want) + audit); err != nil {
+				t.Fatalf("original agreement or probe failed: %v\n%.1500s", err, out)
+			}
+			executable := strings.Replace(model[:cut], tc.before, tc.after, 1)
+			if _, out, err := check.Run(executable + probe(tc.mutant) + typeAudit); err != nil {
+				t.Fatalf("mutant failed to type-check or changed the wrong behavior: %v\n%.1500s", err, out)
+			}
+			if _, out, err := check.Run(executable + model[cut:] + audit); err == nil || !strings.Contains(out, "error: tactic 'rfl' failed") {
+				t.Fatalf("expected Lean to reject agreement by reflexivity: %v\n%.1500s", err, out)
+			}
+		})
+	}
+}
