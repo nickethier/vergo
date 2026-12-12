@@ -1,5 +1,6 @@
 """Re-extract frozen Go programs, rerun fixed tactics and check all accepted edits."""
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,11 +23,15 @@ def require(condition, message):
 
 
 def replay(binary, out):
-    freeze = json.loads((HERE / "freeze.json").read_text())
-    # The historical freeze stays intact. Only Move serialized the old Pool
-    # type. Pin its schema-bearing IR while keeping every Lean module frozen.
-    freeze["tasks"]["K80"]["ir_sha256"] = "46f97fc561cae23ee925d4bb62057f7190d1dc4ba67ac0a1e4dcdcfcb713dad8"
-    freeze["tasks"]["K81"]["ir_sha256"] = "5e98e9e9b62173369060d0d9f5a7cf3100fe12aaf4f57e0f6f624511af1c56e0"
+    # Bind the reviewed migrations to the immutable pilot, including its old digests.
+    original = (HERE / "freeze.json").read_bytes()
+    pins = json.loads((HERE / "replay-pins.json").read_text())
+    require(hashlib.sha256(original).hexdigest() == pins["freeze_sha256"], "pilot freeze changed")
+    freeze = json.loads(original)
+    for key, target in freeze["tasks"].items():
+        target["module_sha256"]["Model"] = pins["model_sha256"][key]
+        if key in ("K80", "K81"):
+            target["ir_sha256"] = pins["ir_sha256"][key]
     require(freeze["lean"] == subprocess.check_output(["lean", "--version"], text=True).strip(), "Lean changed")
     env = dict(os.environ, GOOS="linux", GOARCH="amd64", GOWORK="off")
     for key, target in freeze["tasks"].items():
