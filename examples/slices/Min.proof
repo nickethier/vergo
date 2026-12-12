@@ -1,0 +1,19 @@
+intro xs hlen
+change xs.length < indexLimit at hlen
+by_cases empty : xs.length < 1
+· exact Or.inl ⟨List.length_eq_zero_iff.mp (by omega), by simp [implementation, entry, empty]⟩
+have first : 0 < xs.length := by omega
+right
+refine scan_reduction xs first min (· ≤ ·) Nat.le_refl (fun _ _ _ => Nat.le_trans)
+  ?_ Nat.min_le_left Nat.min_le_right ?_ ?_ ?_
+· intro a b
+  rcases Nat.le_total a b with h | h
+  · exact Or.inl (Nat.min_eq_left h)
+  · exact Or.inr (Nat.min_eq_right h)
+· rw [implementation, entry, if_neg empty, if_pos first, List.getElem?_eq_getElem first, Option.getD_some]
+· intro i acc inside
+  have fit : i+1 < indexLimit := by omega
+  rw [step, if_pos inside, if_pos (And.intro fit inside),
+    List.getElem?_eq_getElem inside, Option.getD_some]
+· intro i acc eq
+  rw [step, if_neg (show ¬ i < xs.length by omega)]

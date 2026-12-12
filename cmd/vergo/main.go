@@ -20,11 +20,12 @@ import (
 )
 
 const usage = `vergo <extract|emit|validate|check|witness> -pkg . -func NAME
-  -profile scalar (default), byte-loop, slice-index or lower-bound
-  -helper-proof FILE  check the midpoint helper used by a lower-bound caller
+  -profile scalar (default), byte-loop, scan, slice-index or lower-bound
+  -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
+  -helper-proof FILE  prove a called index or midpoint function
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
-  validate  prove byte-loop or inline slice model agreement with the quoted IR
+  validate  prove loop model agreement with the quoted IR
   check     check a contract using -proof FILE with Lean
   witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
 
@@ -48,12 +49,13 @@ func run(args []string, w io.Writer) error {
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
-	profile := f.String("profile", "scalar", "scalar, byte-loop, slice-index or lower-bound")
+	profile := f.String("profile", "scalar", "scalar, byte-loop, scan, slice-index or lower-bound")
 	pkg := f.String("pkg", ".", "one package")
 	fn := f.String("func", "", "Go function")
 	contract := f.String("contract", "", "contract JSON")
 	proof := f.String("proof", "", "Lean tactic body")
-	helper := f.String("helper-proof", "", "midpoint proof fragment")
+	spec := f.String("spec", "", "scan contract")
+	helper := f.String("helper-proof", "", "callee proof fragment")
 	input := f.String("input", "", "witness input vector")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
@@ -61,16 +63,26 @@ func run(args []string, w io.Writer) error {
 	if *pkg == "" || strings.HasPrefix(*pkg, "-") || strings.Contains(*pkg, "=") || *fn == "" || f.NArg() != 0 || (*input != "" && action != "witness") || (action == "witness" && *proof != "") || (action == "extract" && (*contract != "" || *proof != "")) {
 		return errors.New(usage)
 	}
-	if *profile != "scalar" && *profile != "lower-bound" && *profile != "byte-loop" && *profile != "slice-index" {
+	isScan := *profile == "scan" || *profile == "slice-index"
+	if !isScan && *profile != "scalar" && *profile != "lower-bound" && *profile != "byte-loop" {
 		return errors.New(usage)
 	}
-	if action == "validate" && (*profile == "scalar" || *helper != "" || *contract != "" || *proof != "") {
-		return errors.New("validate requires an inline loop without a contract or proof")
+	if *spec != "" && (!isScan || *profile == "slice-index" || action == "extract" || action == "validate") {
+		return errors.New("-spec requires scan check or emit")
 	}
-	if (*profile == "lower-bound" || *profile == "slice-index") && (action == "witness" || *contract != "" || (action == "check" && *proof == "")) {
+	if *profile == "slice-index" && (action == "check" || action == "emit") {
+		*spec = "index"
+	}
+	if isScan && ((*proof != "" || *helper != "") && *spec == "" || action == "extract" && *helper != "") {
+		return errors.New("scan proof requires -spec and check or emit")
+	}
+	if action == "validate" && (*profile == "scalar" || *helper != "" || *contract != "" || *proof != "") {
+		return errors.New("validate requires a loop without a contract or proof")
+	}
+	if (*profile == "lower-bound" || isScan) && (action == "witness" || *contract != "" || (action == "check" && *proof == "")) {
 		return errors.New("slice profile uses a built-in contract, requires -proof for check and does not support witness")
 	}
-	if *helper != "" && (*profile != "lower-bound" || action == "extract") {
+	if !isScan && *helper != "" && (*profile != "lower-bound" || action == "extract") {
 		return errors.New("-helper-proof requires lower-bound check or emit")
 	}
 	if *profile == "byte-loop" && (action == "witness" || (*proof != "" && *contract == "") || (action == "check" && (*proof == "" || *contract == ""))) {
@@ -101,10 +113,12 @@ func run(args []string, w io.Writer) error {
 	}
 	var source string
 	if *profile != "scalar" {
-		if *profile == "byte-loop" {
+		if isScan {
+			source, err = scanLoop(action, dir, *pkg, *fn, *spec, *proof, *helper, w, r, manifest.Targets)
+		} else if *profile == "byte-loop" {
 			source, err = byteLoop(action, dir, *pkg, *fn, *contract, *proof, w, r, manifest.Targets)
 		} else {
-			source, err = search(*profile, action, dir, *pkg, *fn, *proof, *helper, w, r, manifest.Targets)
+			source, err = search(action, dir, *pkg, *fn, *proof, *helper, w, r, manifest.Targets)
 		}
 		if err != nil {
 			return fail(err)

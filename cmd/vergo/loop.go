@@ -24,12 +24,8 @@ def LowerBoundSpec : Prop :=
 `, uint64(1)<<(bits-1))
 }
 
-func search(profile, action, dir, pkg, fn, proof, helper string, w io.Writer, r map[string]any, targets []string) (string, error) {
-	load := loop.Load
-	if profile == "slice-index" {
-		load = loop.LoadIndex
-	}
-	p, err := load(dir, pkg, fn)
+func search(action, dir, pkg, fn, proof, helper string, w io.Writer, r map[string]any, targets []string) (string, error) {
+	p, err := loop.Load(dir, pkg, fn)
 	if err != nil {
 		r["status"] = "unsupported"
 		return "", err
@@ -81,12 +77,6 @@ func search(profile, action, dir, pkg, fn, proof, helper string, w io.Writer, r 
 	}
 	spec := lowerBoundSpec(p.Bits)
 	goal := "LowerBoundSpec"
-	if p.MissMinusOne {
-		model += indexResult
-		spec = indexSpec(p.Bits)
-		goal = "IndexSpec"
-		r["specialization"] = "([]uint64, uint64) int"
-	}
 	source := model
 	prefix := ""
 	if p.Helper == nil {
@@ -95,10 +85,6 @@ func search(profile, action, dir, pkg, fn, proof, helper string, w io.Writer, r 
 			return "", e
 		}
 		agreement, lemma := "SliceAgreement", "slice_validated"
-		if p.MissMinusOne {
-			cert += indexCertificate
-			agreement, lemma = "IndexAgreement", "index_validated"
-		}
 		r["certificate_sha256"] = digest([]byte(cert))
 		source += cert
 		goal = agreement + " ∧ " + goal
@@ -140,32 +126,3 @@ func search(profile, action, dir, pkg, fn, proof, helper string, w io.Writer, r 
 	r["model_sha256"] = digest([]byte(model))
 	return source, nil
 }
-
-const indexResult = `
-def signedIndex (xs : List Nat) (key : Nat) : Option Int :=
-  (implementation xs key).map fun i => if i = xs.length then -1 else Int.ofNat i
-`
-
-func indexSpec(bits int) string {
-	return fmt.Sprintf(`
-def IndexSpec : Prop :=
-  ∀ (xs : List Nat) (key : Nat), xs.length < %d →
-    (signedIndex xs key = some (-1) ∧ (∀ j : Fin xs.length, xs[j.val] ≠ key)) ∨
-    (∃ i : Fin xs.length, signedIndex xs key = some (Int.ofNat i.val) ∧
-      xs[i.val] = key ∧ (∀ j : Fin xs.length, j.val < i.val → xs[j.val] ≠ key))
-`, uint64(1)<<(bits-1))
-}
-
-const indexCertificate = `
-def IndexAgreement : Prop :=
-  SliceAgreement ∧ ∀ xs k, signedIndex xs k =
-    match SliceIR.start xs k with
-    | none => none
-    | some i => some (if i = xs.length then -1 else Int.ofNat i)
-
-theorem index_validated : IndexAgreement := by
-  refine ⟨slice_validated, ?_⟩
-  intro xs k
-  rw [signedIndex, slice_validated.2]
-  cases SliceIR.start xs k <;> rfl
-`

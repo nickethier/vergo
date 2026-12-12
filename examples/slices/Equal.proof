@@ -1,0 +1,36 @@
+intro xs ys hlen _
+change xs.length < indexLimit at hlen
+by_cases lengths : xs.length = ys.length
+· let same := fun i : Nat =>
+    ∀ j : Nat, j < i → ∀ (hx : j < xs.length) (hy : j < ys.length), xs[j] = ys[j]
+  have scan (fuel i : Nat) (le : i ≤ xs.length) (budget : xs.length - i < fuel)
+      (pre : same i) : run xs ys 0 fuel i 0 = .done (if xs = ys then 1 else 0) := by
+    induction fuel generalizing i with
+    | zero => omega
+    | succ f ih =>
+      rw [run]
+      by_cases inside : i < xs.length
+      · have other : i < ys.length := by omega
+        rw [step, if_pos inside, if_pos (And.intro inside other),
+          List.getElem?_eq_getElem inside, List.getElem?_eq_getElem other, Option.getD_some,
+          Option.getD_some]
+        by_cases diff : xs[i] ≠ ys[i]
+        · have ne : xs ≠ ys := by
+            intro eq
+            subst ys
+            exact diff rfl
+          rw [if_pos diff, if_neg ne]
+        · have fit : i+1 < indexLimit := by omega
+          rw [if_neg diff, if_pos fit]
+          apply ih (i+1) (by omega) (by omega)
+          intro j hj hx hy
+          by_cases eq : j = i
+          · subst j
+            exact Classical.byContradiction diff
+          exact pre j (by omega) hx hy
+      · have eq : xs = ys := List.ext_getElem lengths fun j hx hy => pre j (by omega) hx hy
+        rw [step, if_neg inside, if_pos eq]
+  rw [implementation, entry, if_neg (show ¬ xs.length ≠ ys.length from fun ne => ne lengths)]
+  exact scan (xs.length+1) 0 (by omega) (by omega) (by intro j hj; omega)
+· have ne : xs ≠ ys := fun eq => lengths (congrArg List.length eq)
+  rw [implementation, entry, if_pos lengths, if_neg ne]

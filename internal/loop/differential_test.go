@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -183,40 +182,4 @@ func eachInput(check func([]uint64, uint64)) {
 		}
 	}
 	enumerate(nil)
-}
-
-func TestStdlibIndex(t *testing.T) {
-	p, err := loop.LoadIndex(".", "slices", "Index")
-	if err != nil {
-		t.Fatal(err)
-	}
-	eachInput(func(xs []uint64, k uint64) {
-		got, err := loop.Eval(p, xs, k)
-		if want := slices.Index(xs, k); err != nil || got != want {
-			t.Fatalf("Index(%v,%d): got %d, %v; want %d", xs, k, got, err, want)
-		}
-	})
-}
-
-func TestIndexRejectsVariants(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.org/scan\ngo 1.26\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	const good = "func Scan(s []uint64,v uint64) int {for i:=range s {if v==s[i] {return i}};return -1}"
-	src := "package scan\n" + good + "\n"
-	for i, m := range [][2]string{{"==", "!="}, {"-1", "0"}, {"return i", "return i+1"}, {"if v", "s[i]=v; if v"}, {"s[i]", "s[0]"}} {
-		src += strings.Replace(strings.Replace(good, "Scan", fmt.Sprintf("Bad%d", i), 1), m[0], m[1], 1) + "\n"
-	}
-	if err := os.WriteFile(filepath.Join(dir, "scan.go"), []byte(src), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := loop.LoadIndex(dir, ".", "Scan"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 5; i++ {
-		if _, err := loop.LoadIndex(dir, ".", fmt.Sprintf("Bad%d", i)); err == nil {
-			t.Fatal("accepted mutant", i)
-		}
-	}
 }

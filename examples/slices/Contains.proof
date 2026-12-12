@@ -1,0 +1,11 @@
+intro xs key hlen
+have summary := Child.proved xs key hlen
+rw [implementation, entry]
+rcases summary with ⟨miss, absent⟩ | ⟨i, hit, found, _⟩
+· have no : key ∉ xs := by
+    intro mem
+    obtain ⟨j, hj, eq⟩ := List.mem_iff_getElem.mp mem
+    exact absent ⟨j, hj⟩ eq
+  simp [miss, no]
+· have yes : key ∈ xs := List.mem_iff_getElem.mpr ⟨i.val, i.isLt, found⟩
+  simp [hit, yes]

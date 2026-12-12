@@ -9,9 +9,7 @@ type Program struct {
 	Bits              int
 	Init              [2]*Expr
 	Step              *Node
-	// MissMinusOne decodes a normalized length result as Go int(-1).
-	MissMinusOne bool    `json:",omitempty"`
-	Helper       *Helper `json:",omitempty"`
+	Helper            *Helper `json:",omitempty"`
 }
 
 // Helper is a same-package leaf called with the current index pair.
