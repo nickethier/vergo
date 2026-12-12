@@ -25,7 +25,7 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 			return spec, nil
 		}
 	case "mutable":
-		if spec == "reverse" {
+		if spec == "reverse" || spec == "reverse-range" {
 			return spec, nil
 		}
 	case "slice-index":

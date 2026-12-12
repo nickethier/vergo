@@ -78,7 +78,7 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			}
 		case "return":
 			if p.Writable {
-				add("frame", "", loc, "Show the updated view preserves its length and leaves the surrounding backing array unchanged")
+				add("frame", "", loc, "Show that the result has the original length and preserves every element outside the contract’s writable interval")
 			}
 			add("postcondition", "", loc, "Establish the contract for return ("+p.arguments(n.Values)+")")
 		case "panic":

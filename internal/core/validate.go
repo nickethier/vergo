@@ -38,6 +38,18 @@ func number(t string) bool {
 	}
 }
 
+func writableInputs(inputs []string) bool {
+	if len(inputs) == 0 || inputs[0] != "[]uint64" {
+		return false
+	}
+	for _, t := range inputs[1:] {
+		if t != "int" {
+			return false
+		}
+	}
+	return true
+}
+
 func (v *validation) program(p *Program) error {
 	if p == nil || p.Version != 1 || (p.Bits != 32 && p.Bits != 64) {
 		return fmt.Errorf("missing function, unsupported version or invalid target width")
@@ -62,7 +74,7 @@ func (v *validation) program(p *Program) error {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
 	if p.Writable {
-		if len(v.stack) != 1 || len(p.Callees) != 0 || !slices.Equal(p.Inputs, []string{"[]uint64"}) || !slices.Equal(p.Results, p.Inputs) || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+		if len(v.stack) != 1 || len(p.Callees) != 0 || !writableInputs(p.Inputs) || !slices.Equal(p.Results, []string{"[]uint64"}) || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
 		for _, s := range p.Slots[:len(p.Slots)-1] {

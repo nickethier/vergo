@@ -173,8 +173,8 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		p.Results = append(p.Results, t)
 	}
 	if len(p.Results) == 0 {
-		if !slices.Equal(p.Inputs, []string{"[]uint64"}) {
-			return nil, fmt.Errorf("%s: writable function requires one []uint64 argument", f)
+		if !writableInputs(p.Inputs) {
+			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by int arguments", f)
 		}
 		p.Writable = true
 		p.Results = []string{"[]uint64"}

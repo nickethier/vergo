@@ -16,8 +16,12 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
-	case "reverse":
-		return p.Writable && loop && calls == 0 && sig("[]uint64", "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
+	case "reverse", "reverse-range":
+		inputs := "[]uint64"
+		if spec == "reverse-range" {
+			inputs += ",int,int"
+		}
+		return p.Writable && loop && calls == 0 && sig(inputs, "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
 	case "auto":
 		return true
 	case "scalar":
@@ -143,7 +147,10 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 		}
 		v.encoding = optionalResult
 		v.signed = true
-		v.names = []string{"xs"}
+		v.names[0] = "xs"
+		if len(v.names) == 3 {
+			v.names[1], v.names[2] = "a", "b"
+		}
 		v.slots[len(v.slots)-1] = "mem"
 		if len(v.slots) == 3 {
 			v.slots[0], v.slots[1] = "i", "j"

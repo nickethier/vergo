@@ -10,6 +10,8 @@ go build -o /tmp/vergo ./cmd/vergo
 for arch in 386 amd64; do
   GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec reverse \
     -pkg slices -func Reverse -proof examples/slices/Reverse.proof
+  GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec reverse-range \
+    -pkg slices -func reverseRangeOrdered -proof examples/slices/ReverseRange.proof
 done
 python3 research/m4/frame_probe.py
 ```
@@ -18,7 +20,7 @@ The CLI runs on the host. The selected architecture controls Go source selection
 
 ## Memory and control flow
 
-The loader retains Go's evaluation order. A writable program has one slice parameter and a synthetic slice result for the post-state of the void Go function. A final loop slot carries the current contents. An indexed address checks bounds when formed. A later load reads the version current at dereference. A store produces a new version and leaves prior values available to SSA expressions.
+The loader retains Go's evaluation order. A writable program has one slice parameter, optional signed integer arguments and a synthetic slice result for the post-state of the void Go function. A final loop slot carries the current contents. An indexed address checks bounds when formed. A later load reads the version current at dereference. A store produces a new version and leaves prior values available to SSA expressions.
 
 | Go body on input [1, 2] | Source of the second write | Result |
 |---|---|---|
@@ -37,6 +39,16 @@ This frame relies on the loader admitting only accesses through the single input
 
 The [CLI tests](../cmd/vergo/mutable_test.go) replay the proof after renaming the function. The sequential source mutant passes agreement and fails the contract proof. A separate [renderer test](../internal/core/mutable_render_test.go) corrupts only the executable swap. Lean rejects agreement with the fixed quotation. The same tests compare native Go to generated Lean on empty, singleton, odd, even and offset windows.
 
+## Reversal with explicit bounds
+
+The private helper `slices.reverseRangeOrdered` receives the entire backing slice plus two signed Go ints. Vergo loads its actual body and initializes the cursors from `a` and `b-1`. The [contract](../internal/contracts/reverse-range.lean) restricts calls to representable lengths and valid half-open intervals. The helper itself can do nothing for some invalid calls, so callers must establish those preconditions.
+
+The [proof](../examples/slices/ReverseRange.proof) tracks the mirror equation `i + j = lo + hi - 1` in mathematical integers. The Go code never adds the two bounds. For each index outside the cursors, memory agrees with the expected final array, including its untouched exterior. At termination the middle, if present, maps to itself. A window permutation lifts to a whole-array permutation by keeping the same prefix and suffix.
+
+The [negative test](../cmd/vergo/mutable_test.go) changes the starting index to zero. For `[9,8,7,9,8,6]` and `[3,5)`, the wrong result is `[8,9,7,8,9,6]`. The window is reversed correctly and all values are preserved, but the prefix changed. Lean proves the negation of the contract on this implementation. A separate executable-only mutation fails agreement with the fixed quotation.
+
+The [native test](../internal/core/range_render_test.go) exposes the private helper through a temporary host Go overlay for 37 concrete windows. Lean replays every result on both target widths. Extraction uses the unmodified Go installation. The [IR test](../internal/core/range_eval_test.go) checks every valid window of 122 input lists against reversal of a subview.
+
 ## Sorting dependencies
 
 Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`. These are future proof targets.
@@ -44,8 +56,8 @@ Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`
 | Call path | Needed next |
 |---|---|
 | Sort → pdqsortOrdered | `bits.Len`, shrinking partition ranges, recursive and iterative paths, fallback budget |
-| pdqsortOrdered → reverseRangeOrdered | Two signed bound parameters and an offset mirror invariant on the entire slice |
-| pdqsortOrdered → insertionSortOrdered | Nested loops, short-circuit guards, `cmp.Less`, adjacent swap permutation and sorted prefix |
+| pdqsortOrdered → reverseRangeOrdered | Helper proved. The caller still needs to discharge its bounds and apply the frame. |
+| pdqsortOrdered → insertionSortOrdered | Connect the [checked Lean prototype](../research/m4/README.md) to nested SSA headers and the guarded `cmp.Less` call. |
 | pdqsortOrdered → heapSortOrdered → siftDownOrdered | Heap invariant and child arithmetic |
 | pdqsortOrdered → partitionOrdered, partitionEqualOrdered | Partition summaries, progress and duplicate handling |
 | pdqsortOrdered → choosePivotOrdered → medianAdjacentOrdered, medianOrdered, order2Ordered | Local pointer to the swap counter and ordering hints |

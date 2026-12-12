@@ -1,0 +1,149 @@
+import Contract
+
+private def reversedRange (xs : List Nat) (lo hi : Nat) : List Nat :=
+  (xs.take lo ++ ((xs.drop lo).take (hi - lo)).reverse) ++ xs.drop hi
+
+private theorem range_lengths (xs : List Nat) (lo hi : Nat)
+    (ordered : lo ≤ hi) (valid : hi ≤ xs.length) :
+    (xs.take lo).length = lo ∧ ((xs.drop lo).take (hi - lo)).reverse.length = hi - lo ∧
+      (xs.take lo ++ ((xs.drop lo).take (hi - lo)).reverse).length = hi := by
+  have prefixLength := List.length_take_of_le (by omega : lo ≤ xs.length)
+  have rangeLength : ((xs.drop lo).take (hi - lo)).reverse.length = hi - lo := by
+    rw [List.length_reverse, List.length_take_of_le]
+    simp only [List.length_drop]
+    omega
+  exact ⟨prefixLength, rangeLength, by rw [List.length_append, prefixLength, rangeLength]; omega⟩
+
+private theorem reversed_read (xs : List Nat) (lo hi : Nat)
+    (ordered : lo ≤ hi) (valid : hi ≤ xs.length) (k : Nat) :
+    (reversedRange xs lo hi)[k]? =
+      if lo ≤ k ∧ k < hi then xs[lo + hi - 1 - k]? else xs[k]? := by
+  obtain ⟨prefixLength, rangeLength, throughRange⟩ := range_lengths xs lo hi ordered valid
+  unfold reversedRange
+  by_cases before : k < lo
+  · rw [List.getElem?_append_left (by omega), List.getElem?_append_left (by omega),
+      List.getElem?_take_of_lt before, if_neg (by omega)]
+  by_cases after : hi ≤ k
+  · rw [List.getElem?_append_right (by omega), throughRange, List.getElem?_drop,
+      if_neg (by omega), show hi + (k - hi) = k by omega]
+  have mirrorIndex : k - lo + (hi - 1 - k) + 1 = ((xs.drop lo).take (hi - lo)).length := by
+    rw [← List.length_reverse, rangeLength]
+    omega
+  rw [List.getElem?_append_left (by omega), List.getElem?_append_right (by omega),
+    prefixLength, List.getElem?_reverse' mirrorIndex, List.getElem?_take_of_lt (by omega),
+    List.getElem?_drop, if_pos (by omega), show lo + (hi - 1 - k) = lo + hi - 1 - k by omega]
+
+-- Between the cursors, reads still agree with the input. Outside them, reads agree with the result.
+private def contents (xs : List Nat) (lo hi : Nat) (mem : List Nat) (i j : Int) : Prop :=
+  ∀ k : Nat, mem[k]? =
+    if i ≤ (k : Int) ∧ (k : Int) ≤ j then xs[k]? else (reversedRange xs lo hi)[k]?
+
+private theorem complete (xs : List Nat) (lo hi : Nat) (mem : List Nat) (i j : Int)
+    (ordered : lo ≤ hi) (valid : hi ≤ xs.length) (left : (lo : Int) ≤ i) (right : j < (hi : Int))
+    (meet : j ≤ i) (mirror : i + j = (lo : Int) + hi - 1)
+    (memOK : contents xs lo hi mem i j) : mem = reversedRange xs lo hi := by
+  apply List.ext_getElem?
+  intro k
+  rw [memOK k]
+  split
+  · rename_i inside
+    rw [reversed_read xs lo hi ordered valid, if_pos (by omega),
+      show lo + hi - 1 - k = k by omega]
+  · rfl
+
+private theorem swap_contents (xs : List Nat) (lo hi : Nat) (mem : List Nat) (i j : Int)
+    (ordered : lo ≤ hi) (valid : hi ≤ xs.length) (left : (lo : Int) ≤ i) (right : j < (hi : Int))
+    (active : i < j) (mirror : i + j = (lo : Int) + hi - 1)
+    (sameLength : mem.length = xs.length) (memOK : contents xs lo hi mem i j) :
+    contents xs lo hi ((mem.set i.toNat (mem[j.toNat]?.getD 0)).set j.toNat
+      (mem[i.toNat]?.getD 0)) (i + 1) (j - 1) := by
+  have iCast : (i.toNat : Int) = i := Int.toNat_of_nonneg (by omega)
+  have jCast : (j.toNat : Int) = j := Int.toNat_of_nonneg (by omega)
+  have iBound : i.toNat < mem.length := by omega
+  have jBound : j.toNat < mem.length := by omega
+  have distinct : j.toNat ≠ i.toNat := by omega
+  have readLeft : mem[i.toNat]? = xs[i.toNat]? :=
+    (memOK i.toNat).trans (if_pos (by omega))
+  have readRight : mem[j.toNat]? = xs[j.toNat]? :=
+    (memOK j.toNat).trans (if_pos (by omega))
+  intro k
+  by_cases atLeft : k = i.toNat
+  · subst k
+    rw [List.getElem?_set_ne distinct, List.getElem?_set_self iBound, if_neg (by omega),
+      reversed_read xs lo hi ordered valid, if_pos (by omega),
+      show lo + hi - 1 - i.toNat = j.toNat by omega, ← readRight,
+      List.getElem?_eq_getElem jBound, Option.getD_some]
+  by_cases atRight : k = j.toNat
+  · subst k
+    rw [List.getElem?_set_self (by simpa using jBound), if_neg (by omega),
+      reversed_read xs lo hi ordered valid, if_pos (by omega),
+      show lo + hi - 1 - j.toNat = i.toNat by omega, ← readLeft,
+      List.getElem?_eq_getElem iBound, Option.getD_some]
+  rw [List.getElem?_set_ne (Ne.symm atRight), List.getElem?_set_ne (Ne.symm atLeft), memOK k]
+  have sameInterval :
+      (i ≤ (k : Int) ∧ (k : Int) ≤ j) ↔ (i + 1 ≤ (k : Int) ∧ (k : Int) ≤ j - 1) := by
+    constructor <;> intro h <;> omega
+  simp only [sameInterval]
+
+private theorem run_reverse (xs : List Nat) (lo hi : Nat)
+    (ordered : lo ≤ hi) (valid : hi ≤ xs.length) (fits : (xs.length : Int) < indexLimit)
+    (fuel : Nat) (i j : Int) (mem : List Nat)
+    (left : (lo : Int) ≤ i) (right : j < (hi : Int)) (adjacent : i ≤ j + 1)
+    (mirror : i + j = (lo : Int) + hi - 1) (enough : j - i + 1 < (fuel : Int))
+    (sameLength : mem.length = xs.length) (memOK : contents xs lo hi mem i j) :
+    run xs lo hi fuel i j mem = some (reversedRange xs lo hi) := by
+  induction fuel generalizing i j mem with
+  | zero => omega
+  | succ fuel ih =>
+    rw [run]
+    by_cases active : i < j
+    · have leftBound : 0 ≤ i ∧ i < (mem.length : Int) := by omega
+      have rightBound : 0 ≤ j ∧ j < (mem.length : Int) := by omega
+      have increment : i + 1 < indexLimit := by omega
+      have decrement : -indexLimit ≤ j - 1 := by omega
+      simp only [step, List.length_set, if_pos active, if_pos leftBound, if_pos rightBound,
+        if_pos increment, if_pos decrement]
+      exact ih (i + 1) (j - 1) _ (by omega) (by omega) (by omega)
+        (by omega) (by omega) (by simpa using sameLength)
+        (swap_contents xs lo hi mem i j ordered valid left right active mirror sameLength memOK)
+    · rw [step, if_neg active, complete xs lo hi mem i j ordered valid left right (by omega) mirror memOK]
+
+-- Lift a window permutation to its enclosing array. This also applies to
+-- a sorted window when the caller supplies the same prefix and suffix.
+theorem perm_window {α : Type} (xs : List α) (lo hi : Nat) (ordered : lo ≤ hi)
+    (ys : List α) (h : ys.Perm ((xs.drop lo).take (hi - lo))) :
+    (xs.take lo ++ ys ++ xs.drop hi).Perm xs := by
+  have joined := (h.append_left (xs.take lo)).append_right (xs.drop hi)
+  have suffix : xs.drop hi = (xs.drop lo).drop (hi - lo) := by
+    rw [List.drop_drop, Nat.add_sub_of_le ordered]
+  rw [List.append_assoc, List.append_assoc, suffix, List.take_append_drop,
+    List.take_append_drop] at joined
+  rw [List.append_assoc, suffix]
+  exact joined
+
+theorem proved : Contract := by
+  intro xs lo hi fits ordered valid
+  have modelFits : (xs.length : Int) < indexLimit := by
+    change (xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast fits
+  have initial : contents xs lo hi xs lo ((hi : Int) - 1) := by
+    intro k
+    by_cases inside : lo ≤ k ∧ k < hi
+    · rw [if_pos (by omega)]
+    · rw [if_neg (by omega), reversed_read xs lo hi ordered valid, if_neg inside]
+  have result : implementation xs lo hi = some (reversedRange xs lo hi) := by
+    have entryBound : -indexLimit ≤ (hi : Int) - 1 := by omega
+    simp only [implementation, entry, if_pos entryBound]
+    exact run_reverse xs lo hi ordered valid modelFits (xs.length + 1) lo ((hi : Int) - 1) xs
+      (by omega) (by omega) (by omega) (by omega) (by omega) rfl initial
+  obtain ⟨prefixLength, rangeLength, throughRange⟩ := range_lengths xs lo hi ordered valid
+  refine ⟨reversedRange xs lo hi, result, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [reversedRange, List.length_append, throughRange, List.length_drop]
+    omega
+  · rw [reversedRange, List.append_assoc]
+    exact List.take_left' prefixLength
+  · rw [reversedRange]
+    exact List.drop_left' throughRange
+  · rw [reversedRange, List.append_assoc, List.drop_left' prefixLength]
+    exact List.take_left' rangeLength
+  · exact perm_window xs lo hi ordered _ (List.reverse_perm _)

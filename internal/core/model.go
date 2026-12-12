@@ -137,7 +137,8 @@ theorem validated : Agreement := by
   rw [implementation, interpreted, entry_valid]
   cases Vergo.eval (start %s) <;> simp [edge, run_valid]
 `, v.bind, v.slotBind, stepEq, stepProof, v.bind, initEq, v.bind, v.slotBind, runEq, slots, args, slots, forall(v.bind+v.slotBind, stepEq), forall(v.bind, initEq), forall(v.bind+" (fuel : Nat)"+v.slotBind, runEq), forall(v.bind, implEq), args, args)
-	if v.p.Writable {
+	// Only a unary region transformer can be lifted to an arbitrary window.
+	if v.p.Writable && len(v.p.Inputs) == 1 {
 		b.WriteString(`
 -- The caller lends a single writable window into a backing array.
 def onView (before xs after : List Nat) : Option (List Nat) :=

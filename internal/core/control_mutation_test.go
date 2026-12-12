@@ -52,6 +52,12 @@ func TestControlAgreementMutants(t *testing.T) {
 			probe: "implementation 1 2 0", want: "(3, 0)", mutant: "(0, 3)",
 		},
 		{
+			name: "ignored writable lower bound",
+			pkg:  "slices", fn: "reverseRangeOrdered", kind: "reverse-range",
+			before: "(.next a (b - 1) xs)", after: "(.next 0 (b - 1) xs)",
+			probe: "implementation [9,1,2,8] 1 3", want: "some [9,2,1,8]", mutant: "some [2,1,9,8]",
+		},
+		{
 			name: "changed division guard",
 			pkg:  "../../examples/scalars", fn: "Quot", kind: "scalar",
 			before: "if x1 = 0 then", after: "if x1 = 1 then",
