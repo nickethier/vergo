@@ -1,6 +1,6 @@
 # Vergo + Quint • Prototype Findings and Architecture Recommendation
 
-> Synthesizes Stage 0 (`fixtures/`) and Tracks [Q-A](tracks/qa-forward-mbt/report.md), [Q-B](tracks/qb-trace-validation/report.md), [Q-C](tracks/qc-synctest-hybrid/report.md), [Q-D](tracks/qd-lean-quint-layer/report.md), and [Q-E](tracks/qe-randomized-mbt/report.md) on Go 1.27.0, Lean 4.22.0, Quint 0.35.0 (Rust evaluator 0.8.0), and Apalache 0.62.4 (Zulu Java 21).
+> Synthesizes Stage 0 (`fixtures/`) and Tracks [Q-A](tracks/qa-forward-mbt/report.md), [Q-B](tracks/qb-trace-validation/report.md), [Q-C](tracks/qc-synctest-hybrid/report.md), [Q-D](tracks/qd-lean-quint-layer/report.md), and [Q-E](tracks/qe-randomized-mbt/report.md) on Go 1.27.0, Lean 4.22.0, Quint 0.35.0 (Rust evaluator 0.8.0), and Apalache 0.62.4 (Zulu Java 21). See [ux-proposal.md](ux-proposal.md) for the proposed combined Lean + Quint UX.
 
 ## Decision
 
