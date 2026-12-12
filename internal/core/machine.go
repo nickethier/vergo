@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// TransitionNamespace names the model emitted for a selected value method.
+func TransitionNamespace(p *Program) string {
+	_, method, _ := strings.Cut(p.Function, ".")
+	return "T_" + method
+}
+
 // RenderMachine shares the record table and interpreter across independent roots.
 // No synthetic Go caller is needed. Dispatch is defined over the selected events.
 func RenderMachine(roots []*Program) (string, error) {
@@ -38,7 +44,7 @@ func RenderMachine(roots []*Program) (string, error) {
 	fmt.Fprintf(&b, "abbrev State := %s\nabbrev Word := BitVec %d\n", table[receiver].name, roots[0].Bits)
 	for _, p := range roots {
 		_, method, _ := strings.Cut(p.Function, ".")
-		ns := "T_" + method
+		ns := TransitionNamespace(p)
 		ctor := "on_" + method
 		body, v, err := unit(p, false, false, false, "Machine."+ns+".", table, true)
 		if err != nil {

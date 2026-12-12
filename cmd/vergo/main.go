@@ -267,7 +267,8 @@ func run(args []string, w io.Writer) error {
 	if a.profile == "ordered" || a.spec != "" {
 		r["spec"] = kind
 	}
-	ms, err := a.bind(p, model, kind, children, r)
+	agreements := a.rootAgreements(roots)
+	ms, err := a.bind(p, model, kind, children, r, agreements)
 	if err != nil {
 		return fail(err)
 	}
@@ -296,7 +297,7 @@ func run(args []string, w io.Writer) error {
 		for _, m := range ms {
 			modules[m.Name] = m.Source
 		}
-		audit := auditModule(true, namespaces, agreementPaths(p)...)
+		audit := auditModule(true, namespaces, agreements...)
 		modules[audit.Name] = audit.Source
 		hashes[audit.Name] = digest([]byte(audit.Source))
 		r["modules"] = modules

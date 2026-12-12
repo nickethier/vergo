@@ -135,3 +135,18 @@ func TestMachineCLI(t *testing.T) {
 		t.Fatalf("expected failed lifecycle proof %.400s", bad.Diagnostics)
 	}
 }
+
+func TestMachineTransitiveAudit(t *testing.T) {
+	var packet struct{ Modules map[string]string }
+	mutableJSON(t, "obligations", []string{"-machine", "Addr.Next,Addr.Prev", "-pkg", "net/netip", "-contract", "../../examples/netip/Addr.lean"}, &packet)
+	// The two methods reach the same nested helper at different positions.
+	audit := packet.Modules["Audit"]
+	for _, ns := range []string{
+		"Machine.T_Next", "Machine.T_Next.Callee0.Callee0",
+		"Machine.T_Prev", "Machine.T_Prev.Callee1.Callee0",
+	} {
+		if !strings.Contains(audit, ns+".Agreement") || !strings.Contains(audit, ns+".validated") {
+			t.Fatalf("missing %s in %s", ns, audit)
+		}
+	}
+}

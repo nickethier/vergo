@@ -83,6 +83,23 @@ func agreementPaths(p *core.Program) []string {
 	return out
 }
 
+// Machine dispatch has a top-level agreement. Each selected transition and
+// its callees also have independent agreements inside the transition namespace.
+func (a request) rootAgreements(roots []*core.Program) []string {
+	if a.machine == "" {
+		return agreementPaths(roots[0])
+	}
+	var paths []string
+	for _, root := range roots {
+		ns := "Machine." + core.TransitionNamespace(root)
+		paths = append(paths, ns)
+		for _, child := range calleePaths(root, ns+".") {
+			paths = append(paths, child.ns)
+		}
+	}
+	return paths
+}
+
 // Select the actual callee from the same SSA graph as the caller.
 func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool) (dependency, error) {
 	var d dependency
@@ -309,7 +326,7 @@ func readProof(path, key string, r map[string]any) (string, error) {
 	return string(b), nil
 }
 
-func (a request) bind(p *core.Program, model, kind string, deps []dependency, r map[string]any) ([]check.Module, error) {
+func (a request) bind(p *core.Program, model, kind string, deps []dependency, r map[string]any, agreements []string) ([]check.Module, error) {
 	proof, err := readProof(a.proof, "proof_sha256", r)
 	if err != nil {
 		return nil, err
@@ -377,7 +394,7 @@ func (a request) bind(p *core.Program, model, kind string, deps []dependency, r 
 			}
 		}
 	}
-	return project(p.Bits, model, spec, proof, helpers, a.action == "validate", agreementPaths(p)...)
+	return project(p.Bits, model, spec, proof, helpers, a.action == "validate", agreements...)
 }
 
 // Resolve names against the actual proof graph, not the order of call sites.

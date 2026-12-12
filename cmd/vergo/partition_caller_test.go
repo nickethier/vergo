@@ -47,7 +47,7 @@ func checkPartitionCaller(t *testing.T, kind, fn, proof, audit string) {
 				t.Fatal(err)
 			}
 			a := request{action: "check", profile: "mutable", spec: kind, proof: proof, helpers: []string{partitionHelperProof}}
-			ms, err := a.bind(p, model, kind, dep, map[string]any{})
+			ms, err := a.bind(p, model, kind, dep, map[string]any{}, agreementPaths(p))
 			if err != nil {
 				t.Fatal(err)
 			}
