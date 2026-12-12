@@ -77,6 +77,7 @@ const (
 	scalarResult
 	stepResult
 	optionalResult
+	panicResult
 )
 
 type callInterface struct {
@@ -108,7 +109,11 @@ func (v *view) leanType(t string) string {
 	}
 	if v.machine {
 		switch t {
-		case "uint8", "uint64", "uint":
+		case errorFlag:
+			return "Bool"
+		case zoneType:
+			return "Nat"
+		case "uint8", "uint32", "uint64", "uint":
 			return fmt.Sprintf("BitVec %d", v.width(t))
 		case "[]uint64":
 			return "List (BitVec 64)"
@@ -170,7 +175,10 @@ func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord
 		if tagged || p.Step != nil || p.Writable {
 			return invalid()
 		}
-		v.encoding = directResult
+		if mayPanic(p) {
+			v.encoding = panicResult
+			v.callBindings = make(map[*Expr]string)
+		}
 		v.signed = true
 	case p.Writable:
 		if tagged {
@@ -283,6 +291,9 @@ func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord
 	}
 	if v.out == "" {
 		v.out = strings.Join(v.resultTypes, " × ")
+		if v.encoding == panicResult {
+			v.out = "Vergo.Outcome " + par(v.out)
+		}
 		if v.encoding == optionalResult {
 			if len(p.Results) > 1 || strings.Contains(v.out, " ") {
 				v.out = par(v.out)

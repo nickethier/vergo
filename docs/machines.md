@@ -38,7 +38,7 @@ The [proof](../examples/reservation/Proof.lean) starts from any valid state. It 
 
 ## Write a machine contract
 
-1. Use `-machine Type.Method,Type.Other` instead of `-func`. This selects the auto profile. Declare each method once, in the order you want the proof premises. Each receives the same flat struct by value and returns that type or a pair of that type and bool. Arguments may differ across methods.
+1. Transitions must be total. Use a single-function contract for a method that can panic. Use `-machine Type.Method,Type.Other` instead of `-func`. This selects the auto profile. Declare each method once, in the order you want the proof premises. Each receives the same supported struct by value and returns that type or a pair of that type and bool. Arguments may differ across methods.
 2. Import `Model` and `Trace` in the contract. Open `Machine` for the shared `State` type and the target-width `Word`. Define an invariant on the state. Give it an explicit fixed parameter for any initial quantity that must stay constant.
 3. Use `Machine.Event` constructors such as `.on_Reserve n`. The fields follow Go parameter order after the receiver. `Machine.dispatch s e` returns the new state paired with `some true`, `some false` or `none` for a method without a flag. `Machine.step` projects the state. A Boolean return has no built-in success semantics. The contract assigns its meaning.
 4. Apply `Machine.preserve` to get one goal per selected method, including each rejection path. The method models live under namespaces such as `Machine.T_Reserve`. Use `Vergo.Trace.invariant` for the final state and `Vergo.Trace.allSteps` for properties of every event. The [trace guide](invariants.md) covers the induction pattern.
@@ -50,4 +50,4 @@ The package is loaded once per invocation. All methods share the same target, Go
 
 The audit checks dispatch agreement for each event, including the optional observation. It combines each method's executable-versus-quoted certificate with case analysis over events. Both dispatchers use the same event mapping. Go extraction, method selection and that mapping remain trusted. Differential tests exercise ordering, observations, mixed payloads and target widths.
 
-The event set is exactly the selected list. Other methods, Go driver logic, initialization code outside the model, concurrent calls, liveness and compiled binaries are outside the theorem. [Flat record restrictions](records.md) still apply. A user's Lean contract can be weaker than the example, so a successful check alone gives no universal conservation guarantee.
+The event set is exactly the selected list. Other methods, Go driver logic, initialization code outside the model, concurrent calls, liveness and compiled binaries are outside the theorem. [Record restrictions](records.md) still apply. A user's Lean contract can be weaker than the example, so a successful check alone gives no universal conservation guarantee.

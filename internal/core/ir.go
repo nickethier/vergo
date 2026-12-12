@@ -8,7 +8,8 @@ type Record struct {
 }
 type Field struct{ Name, Type string }
 
-// Types are bool, uint8, uint64, int, uint, []uint64 and record keys.
+// Types include bool, uint8, uint32, uint64, int, uint, []uint64, record keys,
+// opaque netip zone tokens and error nilness results.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
 	locations              sourceMap // nonsemantic, excluded from serialized IR
@@ -29,7 +30,7 @@ type Node struct {
 	Values  []*Expr `json:",omitempty"`
 }
 type Expr struct {
-	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, or Go binary token
+	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index
 	Value    string  `json:",omitempty"` // decimal or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc

@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 17 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite covers 36 selected standard-library entry points on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -35,7 +35,7 @@ The [contract](examples/scalars/Quot.lean) specifies both successful division an
   -contract examples/records/Step.lean -proof examples/records/StepProof.lean
 ```
 
-Vergo generates a Lean structure for each flat Go struct in the call graph. See [field types, receiver conventions and limits](docs/records.md).
+Vergo generates a Lean structure for each supported Go struct in the call graph. See [field types, receiver conventions and limits](docs/records.md).
 
 ## Verify a multi-method state machine
 
@@ -48,6 +48,15 @@ The [reservation example](examples/reservation) checks every finite sequence of 
 ```
 
 See [machine verification](docs/machines.md) for the feature plan, generated interface and proof boundaries.
+
+## Verify a standard-library CIDR operation
+
+The [standard-library records milestone](docs/stdlib-records.md) covers 19 entry points in `net/netip` and `image`. This example proves that two prefixes overlap exactly when they admit a common address under the documented representation assumptions.
+
+```sh
+./vergo check -pkg net/netip -profile auto -func Prefix.Overlaps \
+  -contract examples/netip/Overlaps.lean -proof examples/netip/OverlapsProof.lean
+```
 
 ## Verify a loop
 

@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 is underway. [Two reversal proofs, both insertion helpers and both partition helpers](mutation.md) bring the matrix to seventeen functions on both widths.
+**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 is underway. [Two reversal proofs, both insertion helpers and both partition helpers](mutation.md) bring the slice and arithmetic matrix to seventeen functions on both widths. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 

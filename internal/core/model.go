@@ -75,6 +75,20 @@ func (v *view) render() string {
 		if v.encoding == stepResult {
 			proof = "intro " + args + "; unfold implementation entry interpreted program; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 		}
+		if v.encoding == panicResult {
+			b.WriteString("set_option linter.unusedSimpArgs false in\n")
+			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval", "Vergo.value"}
+			if len(v.callBindings) > 0 {
+				lemmas = append(lemmas, "Vergo.Outcome.bind", "Vergo.Outcome.eval_check")
+			}
+			proof = "intros; "
+			for i, call := range v.calls {
+				h := fmt.Sprintf("h%d", i)
+				proof += "have " + h + " := " + call.ns + ".validated; unfold " + call.ns + ".Agreement at " + h + "; "
+				lemmas = append(lemmas, "← "+h)
+			}
+			proof += "simp only [" + strings.Join(lemmas, ", ") + "] <;> rfl"
+		}
 		b.WriteString("theorem validated : Agreement := by unfold Agreement; " + proof + "\n")
 		return b.String()
 	}

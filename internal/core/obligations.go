@@ -59,7 +59,7 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			case "/", "%":
 				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")
 			case "<<", ">>":
-				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" for the shift count")
+				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" or prove the contract's negative-shift panic outcome")
 			}
 		}
 		loc := p.locations.exits[n]
@@ -126,6 +126,8 @@ func (p *Program) describe(e *Expr) string {
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
+	case "complement":
+		return "^(" + p.describe(e.Args[0]) + ")"
 	case "store", "len", "min", "max", "!", "byte-table":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:

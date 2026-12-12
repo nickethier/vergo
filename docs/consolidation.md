@@ -1,6 +1,6 @@
 # Consolidation checkpoint
 
-All seventeen standard-library proofs now use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
+The standard-library proofs use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
 
 ## What the compiler shares
 

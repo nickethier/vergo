@@ -12,13 +12,16 @@ func (v *view) quoteNode(n *Node) string {
 }
 
 func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
-	checks := v.quoteChecks(n.Checks, wrapped)
 	var code string
 	if n.Kind == "branch" {
 		code = quoteChoice(v.quoteTest(n.Cond), v.quoteBlock(n.Yes, wrapped), v.quoteBlock(n.No, wrapped))
 	} else {
 		code = quoteYield(v.quoteExit(n))
 	}
+	if v.encoding == panicResult {
+		return v.quoteMachineChecks(n.Checks, code)
+	}
+	checks := v.quoteChecks(n.Checks, wrapped)
 	for _, zero := range checks.divisionFaults {
 		code = quoteChoice(zero, quoteYield(".divideByZero"), code)
 	}
@@ -70,7 +73,7 @@ func (v *view) quoteTest(e *Expr) string {
 
 func (v *view) quoteExit(n *Node) string {
 	if n.Kind == "panic" {
-		if v.encoding != stepResult {
+		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
 		}
 		return ".panic"
@@ -98,6 +101,8 @@ func (v *view) quoteExit(n *Node) string {
 		}
 	case stepResult:
 		values[0] = v.quoteIntResult(n.Values[0], values[0])
+	case panicResult:
+		return "(.done " + tuple(values) + ")"
 	default:
 		if len(values) == 1 {
 			return values[0]
@@ -150,6 +155,14 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				guard = fmt.Sprintf("%s < %s.length", i, x)
 			}
 		case "<<", ">>":
+			if v.machine {
+				// Variable signed counts panic through the partial result.
+				// Constant and unsigned shifts are total BitVec operations.
+				if signedShiftCheck(e) {
+					v.reject("unsupported deferred operation " + e.Op)
+				}
+				break
+			}
 			if _, ok := smallBound(v.p, e.Args[1]); !ok {
 				v.reject("unbounded signed shift count")
 			}

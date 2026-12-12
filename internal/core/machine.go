@@ -14,7 +14,7 @@ func RenderMachine(roots []*Program) (string, error) {
 		return "", fmt.Errorf("empty machine")
 	}
 	seen := map[string]bool{}
-	check := validation{records: map[string]Record{}, remaining: 16384}
+	check := validation{records: map[string]Record{}, remaining: maxIRSize}
 	var receiver string
 	for i, p := range roots {
 		if err := check.program(p); err != nil {
@@ -43,6 +43,9 @@ func RenderMachine(roots []*Program) (string, error) {
 		body, v, err := unit(p, false, false, false, "Machine."+ns+".", table, true)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", p.Function, err)
+		}
+		if v.encoding != directResult {
+			return "", fmt.Errorf("%s: machine transitions must return a state", p.Function)
 		}
 		fmt.Fprintf(&b, "namespace %s\n%s\nend %s\n", ns, body, ns)
 		payload := v.names[1:]

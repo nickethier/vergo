@@ -96,7 +96,8 @@ func (s Local) Escape() *uint64 {return &s.X}
 func (s Local) Loop() Local {return s.Loop()}
 func (s Local) Indirect() Local { fn:=s.Step;return fn() }
 func PointerCall(s *Local) Local {return s.Bad()}
-func Nested(s struct{Inner Local}) bool {return true}
+type AA struct { Z Local; _ Local }
+func Nested(s AA) (AA, bool) { return AA{}, s == AA{Local{7}, Local{9}} }
 func Unsupported(s struct{Memo string}) bool {return true}
 `,
 	} {
@@ -113,7 +114,7 @@ func Unsupported(s struct{Memo string}) bool {return true}
 
 func TestRecordBoundaries(t *testing.T) {
 	dir := recordFixture(t)
-	for _, fn := range []string{"Local.Bad", "Local.Escape", "Local.Loop", "Local.Indirect", "PointerCall", "Nested", "Unsupported", "State.Missing", "Step"} {
+	for _, fn := range []string{"Local.Bad", "Local.Escape", "Local.Loop", "Local.Indirect", "PointerCall", "Unsupported", "State.Missing", "Step"} {
 		if _, err := core.Load(dir, ".", fn); err == nil {
 			t.Errorf("accepted %s", fn)
 		}
@@ -145,6 +146,17 @@ func TestRecordModels(t *testing.T) {
 					t.Fatalf("accepted %v", bad)
 				}
 			}
+			nested := evalLoad(t, dir, ".", "Nested")
+			good := core.Value{Fields: []core.Value{fields(7), fields(0)}}
+			zero := core.Value{Fields: []core.Value{fields(0), fields(0)}}
+			got, err = core.Eval(nested, []core.Value{good})
+			if err != nil || !reflect.DeepEqual(got, []core.Value{zero, {Word: 1}}) {
+				t.Fatalf("nested zero and equality: %v %v", got, err)
+			}
+			bad := core.Value{Fields: []core.Value{fields(7), fields(1)}}
+			if _, err := core.Eval(nested, []core.Value{bad}); err == nil {
+				t.Fatalf("accepted nonzero blank field: %v", bad)
+			}
 			if _, err := exec.LookPath("lean"); err != nil {
 				t.Skip("Lean required")
 			}
@@ -160,6 +172,7 @@ func TestRecordModels(t *testing.T) {
 				"Literal":     "true = ⟨true⟩",
 				"Local.Use":   "⟨4⟩ ⟨5⟩ = true",
 				"Local.Scale": "⟨9223372036854775809⟩ 2 = ⟨2⟩",
+				"Nested":      "⟨⟨7⟩,⟨0⟩⟩ = (⟨⟨0⟩,⟨0⟩⟩,true)",
 			}
 			for fn, probe := range probes {
 				t.Run(fn, func(t *testing.T) {

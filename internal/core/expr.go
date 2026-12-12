@@ -43,6 +43,9 @@ func (v *view) term(e *Expr) string {
 		return r
 	case "call":
 		call := v.calls[e.ID]
+		if call.encoding == panicResult {
+			return v.callBinding(e)
+		}
 		if call.encoding != directResult {
 			return "bound"
 		}
@@ -82,6 +85,11 @@ func (v *view) term(e *Expr) string {
 		return x + ".length"
 	case "!":
 		return par("!" + x)
+	case "complement":
+		if !v.machine && (!v.words || e.Type != "uint64") {
+			v.reject("word representation required for complement")
+		}
+		return par("~~~" + x)
 	}
 	y := v.term(e.Args[1])
 	if e.Op == "store" {
@@ -95,6 +103,12 @@ func (v *view) term(e *Expr) string {
 	}
 	if e.Op == "min" || e.Op == "max" {
 		return par(e.Op + " " + x + " " + y)
+	}
+	if v.machine && (e.Op == "<<" || e.Op == ">>") {
+		return v.machineShift(e, x, y)
+	}
+	if v.machine && e.Type == "int" && e.Op == "&" {
+		return fmt.Sprintf("((BitVec.ofInt %d %s) &&& (BitVec.ofInt %d %s)).toInt", v.p.Bits, x, v.p.Bits, y)
 	}
 	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
 		return fmt.Sprintf("((BitVec.ofInt %d (%s %s %s)).toInt)", v.p.Bits, x, e.Op, y)
@@ -153,6 +167,28 @@ func (v *view) term(e *Expr) string {
 	}
 	s := par(x + " " + e.Op + " " + y)
 	return par(s + " % " + m)
+}
+
+func (v *view) machineShift(e *Expr, x, count string) string {
+	x = par(x + " : " + v.leanType(e.Type))
+	switch rhs := e.Args[1]; {
+	case rhs.Op == "const" && !strings.HasPrefix(rhs.Value, "-"):
+		count = par(count + " : Nat")
+	case rhs.Type == "int":
+		count = par("Int.toNat " + count)
+	default:
+		count += ".toNat"
+	}
+	if e.Op == ">>" {
+		return par(x + " >>> " + count)
+	}
+	width := fmt.Sprint(v.width(e.Type))
+	shifted := par(x + " <<< " + count)
+	if e.Type == "int" {
+		shifted = par(par("BitVec.ofInt "+width+" "+x)+" <<< "+count) + ".toInt"
+	}
+	// Avoid allocating the shifted intermediate when every bit is discarded.
+	return branch(count+" < "+width, shifted, "0")
 }
 
 // Recognize the machine operation int(uint(a+b)>>n), independent of its

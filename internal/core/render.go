@@ -10,6 +10,9 @@ import (
 //go:embed Interpreter.lean
 var interpreter string
 
+//go:embed Panic.lean
+var panicSupport string
+
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
 	p                                               *Program
@@ -21,6 +24,7 @@ type view struct {
 	bind, slotBind, out, timeout, budget            string
 	calls                                           []callInterface
 	tables                                          map[string]string
+	callBindings                                    map[*Expr]string
 	mid, wrapped, partial                           *Expr
 	binding, bindingProof                           string
 	err                                             error
@@ -60,11 +64,15 @@ func Render(p *Program, kind string) (string, error) {
 	// the slice proofs that have no records.
 	mixed := !machine && mixedGraph(p)
 	words := !mixed && wordGraph(p)
-	body, _, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
+	body, v, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
 	if err != nil {
 		return "", err
 	}
-	return interpreter + "\n" + declarations + body, nil
+	support := interpreter
+	if v.encoding == panicResult {
+		support += "\n" + panicSupport
+	}
+	return support + "\n" + declarations + body, nil
 }
 
 func unit(p *Program, tagged, words, mixed bool, path string, records map[string]leanRecord, machine bool) (string, *view, error) {
@@ -114,6 +122,11 @@ func (v *view) accepts(child *view) bool {
 		return v.encoding == stepResult && v.p.Step == nil && q.Step != nil && slices.Equal(q.Inputs, []string{"[]uint64", "uint64"}) && slices.Equal(q.Results, []string{"int"})
 	case optionalResult:
 		return v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int")
+	case panicResult:
+		if v.encoding != panicResult {
+			return false
+		}
+		fallthrough
 	case directResult:
 		return len(child.names) == len(q.Inputs) && slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 	}

@@ -18,7 +18,7 @@ func (v *view) result(n *Node) string {
 		return par(".next " + strings.Join(values, " "))
 	}
 	if n.Kind == "panic" {
-		if v.encoding != stepResult {
+		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
 		}
 		return ".panic"
@@ -32,6 +32,8 @@ func (v *view) result(n *Node) string {
 		return par(".number " + x)
 	case directResult:
 		return tuple(values)
+	case panicResult:
+		return par(".done " + tuple(values))
 	case stepResult:
 		if v.p.Results[0] == "bool" {
 			if n.Values[0].Op == "const" {
@@ -64,6 +66,9 @@ func (v *view) node(n *Node) string {
 		r = branch(cond, yes, no)
 	} else {
 		r = v.result(n)
+	}
+	if v.encoding == panicResult {
+		return v.machineChecks(n.Checks, r)
 	}
 	var guards []string
 	var binding string
@@ -99,6 +104,12 @@ func (v *view) node(n *Node) string {
 				guards = append(guards, i+" < "+x+".length")
 			}
 		case "<<", ">>":
+			if v.machine {
+				if signedShiftCheck(e) {
+					v.reject("unsupported deferred operation " + e.Op)
+				}
+				continue
+			}
 			if _, ok := smallBound(v.p, e.Args[1]); !ok {
 				v.reject("unbounded signed shift count")
 			}

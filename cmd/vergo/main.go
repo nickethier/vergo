@@ -240,6 +240,9 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
+	if assumptions := core.ModelAssumptions(roots); len(assumptions) > 0 {
+		r["model_assumptions"] = assumptions
+	}
 	r["transition_sha256"] = r["ir_sha256"]
 	if child.p != nil {
 		_, body, ok := strings.Cut(model, "namespace "+child.ns+"\n")
