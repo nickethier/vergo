@@ -10,6 +10,8 @@ go run ./cmd/vergo check -profile auto -pkg ./examples/records -func State.Step 
 
 [State.Step](../examples/records/state.go) calls `Policy.Allows` and updates a copy of the receiver. The [contract](../examples/records/Step.lean) specifies both branches. A rejected request returns the original state, including its counter. On acceptance the remaining quota drops by exactly the cost, the counter increments modulo the target word size and the frozen flag stays unchanged. The [proof](../examples/records/StepProof.lean) splits on the two flags and the cost bounds. Changing the policy's inclusive limit to an exclusive one breaks the proof.
 
+The same contract also [checks arbitrary sequences of calls](invariants.md) against an independent ledger.
+
 ## Writing a contract
 
 Import `Model` and open `GoRecords`. The receiver comes first, so `implementation s p cost` models `s.Step(p, cost)`. The model also contains the called method under `Callee0`. Multiple results use Lean products. For this example the generated interface is equivalent to

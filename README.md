@@ -27,7 +27,7 @@ The [contract](examples/scalars/Quot.lean) specifies both successful division an
 
 ## Verify a value method
 
-[State.Step](examples/records/state.go) calls a policy method and updates a copy of its receiver. The proof checks exact quota accounting on acceptance and whole-state equality on rejection.
+[State.Step](examples/records/state.go) calls a policy method and updates a copy of its receiver. The proof checks each decision and [proves quota conservation over every finite request sequence](docs/invariants.md), including counter wraparound.
 
 ```sh
 ./vergo emit -profile auto -pkg ./examples/records -func State.Step
