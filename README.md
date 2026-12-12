@@ -1,60 +1,70 @@
 # Vergo
 
-Vergo checks properties of Go functions with Lean 4. It extracts typed SSA from a Go package, generates an executable Lean model, and checks a proof against a separate contract. When the implementation changes, the same contract and proof can run again.
+Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-**Phase 2 preview** · The new `lower-bound` profile verifies binary search over a read-only slice. The default `scalar` profile covers acyclic functions over `uint64` and `bool`.
+The **byte-loop** profile can also prove agreement between the generated model and an interpreter for the extracted loop. This gives two distinct answers. Did translation preserve the loop's behavior? Does that behavior satisfy the contract?
 
-[Binary search proof](examples/search/LowerBound.proof) · [Scalar contracts](examples/scalars) · [Assurance and limitations](docs/phase-2.md) · [Research findings](research/findings.md)
+[Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
-## Verify binary search
+## Verify a loop
 
 Use Go 1.26.12 and Lean 4.22.0 with Std on PATH. The repository includes a toolchain pin for elan. From the repository root run
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-./vergo check -profile lower-bound -pkg ./examples/search \
-  -func LowerBound -proof examples/search/LowerBound.proof
+./vergo validate -profile byte-loop -pkg ./examples/sum -func Sum8
+./vergo check -profile byte-loop -pkg ./examples/sum -func Sum8 \
+  -contract examples/sum/Sum8.json -proof examples/sum/Sum8.proof
 ```
 
-Look for `"status": "model_proved"`. The [Go example](examples/search/search.go) returns the first position whose value is at least the key, or the length if every value is smaller. For `[1, 3, 3, 9]` and key `3`, that position is **1**.
+The first result is `translation_validated`. The second is `model_proved`. [Sum8](examples/sum/sum.go) adds the integers from zero through n−1. The [proof](examples/sum/Sum8.proof) covers all 256 byte inputs and includes termination. At n=24, the mathematical sum is 276 and the byte result is 20.
 
-The proof covers every sorted input whose length fits the target Go `int`. It shows that the generated model returns within `len(xs) + 1` loop-header visits, every read is in bounds, and the returned index separates the values below the key from those at or above it. The same proof runs for 32-bit and 64-bit index widths.
-
-Inspect the generated theorem and check it directly in Lean.
+To see the distinction, validate a deliberately incorrect loop. Its translation is faithful even though it drops the final addition.
 
 ```sh
-./vergo emit -profile lower-bound -pkg ./examples/search \
-  -func LowerBound -proof examples/search/LowerBound.proof > /tmp/Search.lean
-lean -DwarningAsError=true /tmp/Search.lean
+./vergo validate -profile byte-loop \
+  -pkg ./internal/transition/testdata/bytecases -func DropLast
 ```
+
+At n=2 this function returns zero instead of one. Applying the Sum8 proof to it fails. A failed proof alone is inconclusive.
+
+## Verify binary search and its helper
+
+```sh
+./vergo check -profile lower-bound -pkg ./examples/search \
+  -func LowerBound -proof examples/search/LowerBound.proof
+./vergo check -profile lower-bound -pkg ./examples/search \
+  -func LowerBoundHelper -proof examples/search/LowerBoundHelper.proof \
+  -helper-proof examples/search/Midpoint.proof
+```
+
+Both versions return the first index whose value is at least the key, or the slice length. For `[1, 3, 3, 9]` and key `3` the result is **1**. The [second version](examples/search/helper.go) calls a pure midpoint helper. Vergo extracts its body, checks a midpoint lemma and uses the lemma in the caller proof. A missing helper proof blocks the check.
 
 ## Catch an overflow
 
 ```sh
 ./vergo check -pkg ./examples/scalars -func Fits \
   -contract examples/scalars/Fits.json -proof examples/scalars/Fits.proof
-
 ./vergo witness -pkg ./examples/scalars -func FitsWrap \
   -contract examples/scalars/Fits.json -input 100,90,18446744073709551615
 ```
 
-The first command checks the safe capacity test for every input. The second confirms a defect in a deliberately broken variant. Its unsigned sum wraps to 89 and passes the capacity check against 100. Lean verifies that the mathematical sum exceeds capacity.
+The second command returns `model_refuted`. The machine sum wraps to 89 and passes a capacity check against 100. Lean verifies that the mathematical sum exceeds capacity.
 
 ## Choose a profile
 
-| | Default scalar | Lower bound |
-|---|---|---|
-| Go input | Acyclic function with scalar parameters and one result | One supported two-index loop in `func([]uint64, uint64) int` |
-| Contract | Reviewed JSON with a Lean proposition | Built-in sorted partition and successful return |
-| Commands | `extract`, `emit`, `check`, `witness` | `extract`, `emit`, `check` |
-| Guide | [Phase 1](docs/phase-1.md) | [Phase 2](docs/phase-2.md) |
+| Profile | Go domain | Contract | Additional command |
+|---|---|---|---|
+| `scalar` (default) | Acyclic uint64 and bool functions | [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
+| `byte-loop` | Single loop with uint8 state and a 256-visit bound | [JSON](examples/sum) over a successful return | `validate` checks translation alone |
+| `lower-bound` | Two indices over a read-only uint64 slice, optional midpoint helper | Built-in sorted partition and successful return | Use `-helper-proof` for a composed call |
 
-`extract` prints the validated intermediate representation. `emit` prints the Lean model. `check` checks a supplied proof. `witness` checks one supplied counterexample. A successful witness command exits zero with `model_refuted`. A failed proof is inconclusive. Read the JSON action and status together.
+All profiles support `extract` for JSON IR, `emit` for Lean source and `check` for checking supplied proof tactics. Read both action and status in automation. A successfully verified counterexample exits zero. Unsupported inputs and unresolved checks exit nonzero.
 
-## What to trust
+## Trust and replay
 
-Lean checks a theorem about the generated model. The Go frontend, translation, build selection and contract remain trusted. Vergo does not certify the compiled binary. Review proof inputs as executable code and run against a stable source tree. The CLI emits hashes of the build inputs, model, contract and proof for review.
+The Go frontend, conversion to IR, contract and Lean checking environment remain trusted. Byte-loop agreement starts at the IR represented as Lean data. The other profiles still trust model generation. Vergo does not certify compiled binaries. Treat contract and proof inputs as executable code and use a stable checkout.
 
-Run `sh scripts/verify.sh` for dependency checks, vet and the full test suite with Lean required. Plain `go test ./...` can skip Lean-backed tests when the prover is absent.
+Run `sh scripts/verify.sh` to require Lean, verify dependencies, run vet and rerun tests without cached results. Plain `go test ./...` skips Lean-backed tests when the prover is absent.
 
-[Phase 2 work plan](docs/phase-2.md#next-experiments) · [Original research plan](research/Go-Lean-research-plan.md) · [Prototype reports](research/results)
+[Original research plan](research/Go-Lean-research-plan.md) · [Prototype reports](research/results)

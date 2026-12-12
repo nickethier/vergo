@@ -1,0 +1,2 @@
+have h : lo + (hi-lo)/2 < indexLimit := by omega
+simp [midpoint, hl, h]

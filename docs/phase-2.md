@@ -1,6 +1,35 @@
 # Phase 2 · Loop verification
 
-The first milestone is an end-to-end proof of [LowerBound](../examples/search/search.go) extracted from Go. The working profile deliberately limits the shape of the loop. General loop verification, verified call composition and formal translation validation remain open.
+The two loop profiles share typed validation. Their assurance differs. Byte loops have an independently interpreted transition model with a checked agreement theorem. Search loops have guarded indexing and an optional verified helper. Both still trust Go extraction.
+
+## Byte loops and translation validation
+
+[Sum8](../examples/sum/sum.go) is the acceptance case. The [frontend](../internal/transition/load.go) identifies a loop header from public SSA and assigns a typed slot to each loop-carried phi. All right-hand sides for a back edge read the old slots. This matters for simultaneous updates such as the Fibonacci recurrence. Internal joins are specialized to each incoming path.
+
+The current byte profile accepts a single natural loop entered directly after the preheader, one or more byte slots, byte parameters, addition, subtraction, comparisons, branches, early returns and a single byte result. It rejects extra cycles, effects, calls and unsupported arithmetic. Both profiles validate tree size and depth. Slot count is independent of the algorithm, but mixed-width state is outside the current subset.
+
+The [renderer](../internal/transition/render.go) generates a Lean step function with positional parameters. The [certificate generator](../internal/transition/certificate.go) independently encodes the program as constructors and gives them a list-based interpreter. Lean checks the following claims for each accepted byte-loop translation.
+
+1. For all arguments and header values, the two step functions agree on the returned value or the entire vector of successor slots.
+2. By induction on the remaining step count, the two runners agree. The final equality includes initialization and the 256-visit budget.
+
+The CLI command `validate` checks this agreement alone. The command `check` requires both agreement and a separate algorithm proof. The generated contract quantifies over every input below 256 and requires an actual result satisfying the JSON postcondition. Even a trivial postcondition cannot make `none` a success. A 256-visit limit can exclude a terminating loop. The last exit test consumes one visit. The [Sum8 proof](../examples/sum/Sum8.proof) establishes that n+1 visits suffice using the invariant that the accumulator equals the mathematical prefix sum modulo 256. The JSON variable `out` denotes the returned natural number.
+
+The boundary starts at the quoted IR. The Go extractor, the code that constructs the Lean data, the interpreter definitions and agreement observations are trusted. There is no checked equivalence to compiled Go. The [search adapter](../internal/loop/typed.go) also validates the two-index program under the shared typed representation, expanding a validated helper for that view. The search prover still uses its own guarded model. No byte-loop certificate is claimed for search.
+
+### Reproduction and controls
+
+Use the [README commands](../README.md#verify-a-loop). To inspect all declarations, substitute `emit` for `check` and redirect to a Lean source file. On success, JSON evidence includes the IR, model, certificate, proof and contract digests for byte checks. A standalone translation check does not require a proof file or algorithm contract.
+
+- [Differential checks](../internal/transition/differential_test.go) enumerate all 256 inputs of Sum8, Countdown, Fibonacci, Branch and DropLast. The IR evaluator and Lean execution each compare against 1,280 native observations. Stalled is exercised only with bounded evaluators. These are executable comparisons, separate from the kernel proof.
+- [Translation controls](../internal/transition/certificate_test.go) hold the quoted IR fixed while reversing a comparison, swapping successor values or modifying initialization. Each changed model must compile and then fail agreement.
+- [CLI controls](../cmd/vergo/phase2_test.go) demonstrate that DropLast passes translation validation and fails the original algorithm proof. Input 2 independently shows the defect.
+
+## Binary search and checked calls
+
+The [inline algorithm](../examples/search/search.go) and [version with a midpoint helper](../examples/search/helper.go) share the lower-bound contract. The second path supports one direct same-package leaf called with the current indices in the true branch of lo < hi. The helper must be a single block with pure, supported index arithmetic. Its body is extracted independently. Vergo requires a supplied [helper proof](../examples/search/Midpoint.proof) and checks the exact midpoint result for ordered, representable indices. The [caller proof](../examples/search/LowerBoundHelper.proof) establishes those preconditions before rewriting the call with the lemma.
+
+Missing proof input leaves the check unresolved. Replacing division by two with division by three changes the extracted body and breaks the helper contract, even if the alternative pivot might still support a correct search. The CLI includes the helper proof digest and rechecks it before reporting success. The profile does not support arbitrary call graphs or recursive calls.
 
 ## How the proof reaches the implementation
 
@@ -20,7 +49,7 @@ When lo < hi, the midpoint is in the interval. Sortedness lets the proof extend 
 
 - One read-only, stable slice, one key, two loop-carried int variables initialized to zero and length, and an acyclic decision tree inside the loop. Numeric comparisons, index addition and subtraction, division by a positive constant and selected indexed reads are supported.
 - The target Go type sizes determine the index limit. The theorem assumes a length below 2^(int width − 1). It quantifies over natural values for elements and keys, which includes every uint64 value because the profile only compares them.
-- Nil and empty slices share the same content model. No concurrent writes, mutation, additional loops, arbitrary helper calls, pointer effects or general signed wraparound. The extractor may conservatively reject equivalent code with extra joins or reordered operations.
+- Nil and empty slices share the same content model. No concurrent writes, mutation, additional loops, calls outside the midpoint subset, pointer effects or general signed wraparound. The extractor may conservatively reject equivalent code with extra joins or reordered operations.
 - The IR validator limits expression depth to 128 and expanded nodes to 4,096. The Go evaluator distinguishes invalid operations from exhausted steps. On a 32-bit host the evaluator also requires its returned index to fit a host int.
 - The Go-to-model connection is tested, not formally proved. A passing theorem is conditional on faithful extraction and the sortedness and stability assumptions. The profile supplies its own contract. It does not accept scalar JSON contracts or the witness command.
 
@@ -37,12 +66,8 @@ Run the [repository quickstart](../README.md#verify-binary-search) and `sh scrip
 
 The [differential suite](../internal/loop/differential_test.go) compares 3,075 native observations with the evaluator across five variants. Lean checks 50 examples derived from those observations and two additional cases for the stalled loop. The suite includes unsorted inputs to exercise execution fidelity beyond the theorem's domain. The counts describe tests, separate from the universal proof.
 
-## Next experiments
+## Remaining work
 
-| Track | Prototype | Acceptance criterion |
-|---|---|---|
-| General loops | Generalize the index pair to typed header parameters. Use modular Sum8 as the second algorithm. | Preserve the lower-bound proof, prove the sum for all byte inputs and reject a dropped addition. |
-| Composition | Extract a pure midpoint helper and consume a checked summary at the call site. | A change in the helper invalidates caller evidence. A missing proof leaves the caller unresolved. |
-| Translation validation | Implement an independent Lean execution relation over the extracted IR and generate step-equivalence obligations. | Validate each supported transition and catch a reversed comparison or swapped back-edge argument while holding the IR fixed. |
-
-Keep the profiles separate until a shared representation can meet both suites without weakening the contracts.
+- Extend agreement proofs to guarded index arithmetic and read-only slices, including failed guards.
+- Replace the single midpoint contract with typed function contracts and explicit caller obligations.
+- Investigate mixed-width state and user-defined termination measures for loops that need more than 256 visits.

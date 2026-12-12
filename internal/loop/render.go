@@ -9,13 +9,25 @@ import (
 // that computes each partial expression. Invalid arithmetic and bad reads
 // never produce a successful result, even if the comparison ignores the value.
 func Render(p *Program) (string, error) {
+	return renderLoop(p, "")
+}
+
+// RenderWithHelper includes an independent proof of the extracted helper's
+// midpoint contract. The caller can use it after establishing its preconditions.
+// Pass an indented proof body returned by check.Tactics.
+func RenderWithHelper(p *Program, tactics string) (string, error) {
+	if p == nil || p.Helper == nil || strings.TrimSpace(tactics) == "" {
+		return "", fmt.Errorf("expected a helper and a nonempty helper proof")
+	}
+	return renderLoop(p, tactics)
+}
+
+func renderLoop(p *Program, tactics string) (string, error) {
 	if err := Validate(p); err != nil {
 		return "", err
 	}
 	limit := fmt.Sprint(uint64(1) << (p.Bits - 1))
-	var node func(*Node, string) string
-	node = func(n *Node, indent string) string {
-		var guards []string
+	makeExpr := func(guards *[]string) func(*Expr) string {
 		var expr func(*Expr) string
 		expr = func(e *Expr) string {
 			switch e.Kind {
@@ -25,9 +37,11 @@ func Render(p *Program) (string, error) {
 				return "xs.length"
 			case "const":
 				return e.Value
+			case "midpoint":
+				return "pivot"
 			case "read":
 				x := expr(e.X)
-				guards = append(guards, x+" < xs.length")
+				*guards = append(*guards, x+" < xs.length")
 				return "((xs[" + x + "]?).getD 0)"
 			}
 			a, b := expr(e.X), expr(e.Y)
@@ -45,12 +59,32 @@ func Render(p *Program) (string, error) {
 			term := "(" + a + " " + op + " " + b + ")"
 			switch op {
 			case "-":
-				guards = append(guards, b+" ≤ "+a)
+				*guards = append(*guards, b+" ≤ "+a)
 			case "+":
-				guards = append(guards, term+" < indexLimit")
+				*guards = append(*guards, term+" < indexLimit")
 			}
 			return term
 		}
+		return expr
+	}
+	var helper string
+	if p.Helper != nil {
+		var guards []string
+		rhs := makeExpr(&guards)(p.Helper.Body)
+		helper = "set_option linter.unusedVariables false in\ndef midpoint (lo hi : Nat) : Option Nat :=\n  "
+		if len(guards) > 0 {
+			helper += "if " + strings.Join(guards, " ∧ ") + " then some " + rhs + " else none\n\n"
+		} else {
+			helper += "some " + rhs + "\n\n"
+		}
+		if tactics != "" {
+			helper += midpointContract + tactics + "\n\n"
+		}
+	}
+	var node func(*Node, string) string
+	node = func(n *Node, indent string) string {
+		var guards []string
+		expr := makeExpr(&guards)
 		var result string
 		switch n.Kind {
 		case "branch":
@@ -60,7 +94,13 @@ func Render(p *Program) (string, error) {
 				branchIndent += "  "
 			}
 			sub := branchIndent + "  "
-			result = "(if " + cond + " then\n" + sub + node(n.Yes, sub) + "\n" + branchIndent + "else\n" + sub + node(n.No, sub) + ")"
+			var yes string
+			if p.Helper != nil && n == p.Step {
+				yes = "(match midpoint lo hi with\n" + sub + "| none => .invalid\n" + sub + "| some pivot =>\n" + sub + "  " + node(n.Yes, sub+"  ") + ")"
+			} else {
+				yes = node(n.Yes, sub)
+			}
+			result = "(if " + cond + " then\n" + sub + yes + "\n" + branchIndent + "else\n" + sub + node(n.No, sub) + ")"
 		case "return":
 			result = "(.done " + expr(n.A) + ")"
 		case "next":
@@ -71,7 +111,7 @@ func Render(p *Program) (string, error) {
 		}
 		return result
 	}
-	return fmt.Sprintf(header, limit) + node(p.Step, "  ") + runner, nil
+	return fmt.Sprintf(header, limit, helper) + node(p.Step, "  ") + runner, nil
 }
 
 const header = `import Std
@@ -84,7 +124,7 @@ inductive Step where
   | invalid
   deriving DecidableEq, Repr
 
-set_option linter.unusedVariables false in
+%sset_option linter.unusedVariables false in
 def step (xs : List Nat) (key lo hi : Nat) : Step :=
   `
 const runner = `
@@ -101,3 +141,7 @@ def run (xs : List Nat) (key : Nat) : Nat → Nat → Nat → Option Nat
 def implementation (xs : List Nat) (key : Nat) : Option Nat :=
   run xs key (xs.length+1) (initial xs).1 (initial xs).2
 `
+
+const midpointContract = `theorem midpoint_summary (lo hi : Nat) (hl : lo ≤ hi) (hh : hi < indexLimit) :
+    midpoint lo hi = some (lo + (hi-lo)/2) := by
+  `

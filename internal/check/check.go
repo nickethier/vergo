@@ -31,6 +31,11 @@ var outRef = regexp.MustCompile(`\bout\b`)
 var forbidden = regexp.MustCompile(`(?m)\b(sorry|admit|sorryAx|native_decide|axiom|theorem|def|example|opaque|unsafe|set_option|run_tac|elab|macro|syntax|import|namespace|end)\b|#|/-|--`)
 
 func Decode(data []byte, p *ir.Program) (Contract, error) {
+	return DecodeSignature(data, p.Inputs, p.Result)
+}
+
+// DecodeSignature binds contracts to either a scalar or a loop signature.
+func DecodeSignature(data []byte, inputs []string, result string) (Contract, error) {
 	var c Contract
 	// Reject repeated or differently cased keys instead of silently overriding a reviewed field.
 	keys := json.NewDecoder(bytes.NewReader(data))
@@ -59,7 +64,7 @@ func Decode(data []byte, p *ir.Program) (Contract, error) {
 	if d.Decode(new(any)) != io.EOF {
 		return c, errors.New("unexpected trailing contract data")
 	}
-	if c.Inputs == nil || !slices.Equal(c.Inputs, p.Inputs) || c.Result != p.Result {
+	if c.Inputs == nil || !slices.Equal(c.Inputs, inputs) || c.Result != result {
 		return c, errors.New("contract signature does not match implementation")
 	}
 	if !outRef.MatchString(c.Post) || strings.ContainsAny(c.Post, "\r\n") || forbidden.MatchString(c.Post) {

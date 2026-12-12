@@ -23,23 +23,50 @@ def LowerBoundSpec : Prop :=
 `, uint64(1)<<(bits-1))
 }
 
-func search(action, dir, pkg, fn, proof string, w io.Writer, r map[string]any, targets []string) (string, error) {
+func search(action, dir, pkg, fn, proof, helper string, w io.Writer, r map[string]any, targets []string) (string, error) {
 	p, err := loop.Load(dir, pkg, fn)
 	if err != nil {
 		r["status"] = "unsupported"
 		return "", err
 	}
-	if err = loop.Validate(p); err != nil {
+	typed, err := loop.Typed(p)
+	if err != nil {
 		r["status"] = "unsupported"
 		return "", err
 	}
+	transitionJSON, err := json.Marshal(typed)
+	if err != nil {
+		return "", err
+	}
+	r["transition_sha256"] = digest(transitionJSON)
 	if action == "extract" {
 		return "", json.NewEncoder(w).Encode(p)
 	}
 	if action == "check" && (len(targets) != 1 || targets[0] != p.Package) {
 		return "", errors.New("source manifest and frontend package disagree")
 	}
-	model, err := loop.Render(p)
+	if p.Helper == nil && helper != "" {
+		return "", errors.New("unused helper proof")
+	}
+	var model string
+	if p.Helper != nil && helper != "" {
+		body, e := os.ReadFile(helper)
+		if e != nil {
+			return "", e
+		}
+		tactics, e := check.Tactics(string(body))
+		if e != nil {
+			return "", e
+		}
+		r["helper_proof_sha256"] = digest(body)
+		r["helper"] = p.Helper.Name
+		model, err = loop.RenderWithHelper(p, tactics)
+	} else {
+		if p.Helper != nil && (action == "check" || proof != "") {
+			return "", errors.New("unresolved midpoint call: supply -helper-proof")
+		}
+		model, err = loop.Render(p)
+	}
 	if err != nil {
 		return "", err
 	}

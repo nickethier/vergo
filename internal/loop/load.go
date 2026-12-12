@@ -57,6 +57,7 @@ func Load(dir, pattern, name string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
+	out.Helper = l.helper
 	if len(l.visited) != len(fn.Blocks) {
 		return nil, fmt.Errorf("%s: unsupported disconnected blocks", l.pos(fn.Pos()))
 	}
@@ -70,6 +71,7 @@ type loader struct {
 	fn      *ssa.Function
 	header  *ssa.BasicBlock
 	slots   [2]*ssa.Phi
+	helper  *Helper
 	values  map[ssa.Value]*Expr
 	visited map[*ssa.BasicBlock]bool
 }
@@ -204,6 +206,15 @@ func (l *loader) block(b *ssa.BasicBlock) (*Node, error) {
 				l.values[x] = &Expr{Kind: "len", Type: "int", Pos: at}
 				continue
 			}
+			h, err := l.extractHelper(b, x)
+			if err != nil {
+				return nil, err
+			}
+			l.helper = h
+			e := &Expr{Kind: "midpoint", Type: "int", X: l.values[l.slots[0]], Y: l.values[l.slots[1]], Pos: at}
+			pending = append(pending, e)
+			l.values[x] = e
+			continue
 		case *ssa.IndexAddr:
 			load, ok := b.Instrs[j+1].(*ssa.UnOp)
 			idx := l.value(x.Index)

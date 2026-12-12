@@ -13,8 +13,10 @@ const (
 )
 
 type validator struct {
-	bits int
-	size int
+	bits   int
+	size   int
+	helper *Helper
+	calls  int
 }
 
 // Validate checks both sides of each branch, including unreachable expressions.
@@ -38,7 +40,41 @@ func Validate(p *Program) error {
 	if p.Init[0].Kind != "const" || p.Init[0].Value != "0" || p.Init[1].Kind != "len" {
 		return fmt.Errorf("loop requires initial bounds (0, len)")
 	}
-	return v.node(p.Step, 1)
+	if p.Helper == nil {
+		return v.node(p.Step, 1)
+	}
+	// Restrict the sole call to the successful edge of lo < hi. Its result
+	// is in scope only in this subtree. The helper itself cannot call back.
+	if p.Helper.Name == "" {
+		return fmt.Errorf("missing helper identity")
+	}
+	if err := v.expr(p.Helper.Body, "int", 1); err != nil {
+		return err
+	}
+	if !helperOnly(p.Helper.Body) {
+		return fmt.Errorf("invalid helper operand")
+	}
+	n := p.Step
+	if n == nil || n.Kind != "branch" || n.A != nil || n.B != nil {
+		return fmt.Errorf("expected loop guard")
+	}
+	if err := v.expr(n.Cond, "bool", 1); err != nil {
+		return err
+	}
+	if n.Cond.Kind != "<" || n.Cond.X.Kind != "lo" || n.Cond.Y.Kind != "hi" {
+		return fmt.Errorf("expected lo < hi for helper")
+	}
+	if err := v.node(n.No, 1); err != nil {
+		return err
+	}
+	v.helper = p.Helper
+	if err := v.node(n.Yes, 1); err != nil {
+		return err
+	}
+	if v.calls == 0 {
+		return fmt.Errorf("unused helper")
+	}
+	return nil
 }
 
 func (v *validator) visit(depth int) error {
@@ -104,6 +140,12 @@ func (v *validator) expr(e *Expr, want string, depth int) error {
 	}
 	var typ, x, y string
 	switch e.Kind {
+	case "midpoint":
+		if v.helper == nil || e.X == nil || e.X.Kind != "lo" || e.Y == nil || e.Y.Kind != "hi" {
+			return fmt.Errorf("invalid helper call")
+		}
+		typ, x, y = "int", "int", "int"
+		v.calls++
 	case "lo", "hi", "len":
 		typ = "int"
 	case "key":

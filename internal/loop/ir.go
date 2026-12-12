@@ -9,10 +9,18 @@ type Program struct {
 	Bits              int
 	Init              [2]*Expr
 	Step              *Node
+	Helper            *Helper `json:",omitempty"`
+}
+
+// Helper is a same-package leaf called with the current index pair.
+// Body uses lo and hi as its first and second formal parameters.
+type Helper struct {
+	Name string
+	Body *Expr
 }
 
 // Expr kinds: lo, hi (header phi slots normalized to zero, length order), len, key, const
-// (decimal nonnegative int or uint64 literal in Value), read (index X),
+// (decimal nonnegative int or uint64 literal in Value), read (index X), midpoint (X lo, Y hi),
 // + - / (int arithmetic, denominator must be positive constant), and
 // < <= > >= == != (same type operands). Types: int, uint64, bool.
 // Inputs are always ([]uint64, uint64). Read is only from the first argument.

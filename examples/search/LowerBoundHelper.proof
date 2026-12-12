@@ -1,0 +1,41 @@
+intro xs key hlen sorted
+change xs.length < indexLimit at hlen
+have monotone := List.pairwise_iff_getElem.mp sorted
+let left := fun lo : Nat => ∀ j : Fin xs.length, j.val < lo → xs[j.val] < key
+let right := fun hi : Nat => ∀ j : Fin xs.length, hi ≤ j.val → key ≤ xs[j.val]
+have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
+    (measure : hi - lo < fuel) (pre : left lo) (post : right hi) :
+    ∃ i, run xs key fuel lo hi = some i ∧ i ≤ xs.length ∧ left i ∧ right i := by
+  induction fuel generalizing lo hi with
+  | zero => omega
+  | succ f ih =>
+    rw [run]
+    by_cases cond : lo < hi
+    · let m := lo + (hi-lo)/2
+      have ml : lo ≤ m := by dsimp [m]; omega
+      have mh : m < hi := by dsimp [m]; omega
+      have mi : m < xs.length := by omega
+      have inc : m+1 < indexLimit := by omega
+      have bound : hi < indexLimit := by omega
+      rw [step, if_pos cond, midpoint_summary lo hi hl bound]
+      dsimp only
+      rw [if_pos mi, List.getElem?_eq_getElem mi, Option.getD_some]
+      by_cases small : xs[m] < key
+      · rw [if_pos small, if_pos inc]
+        apply ih (m+1) hi (by omega) hh (by omega) _ post
+        intro j hj
+        by_cases eq : j.val = m
+        · simpa only [eq] using small
+        exact Nat.lt_of_le_of_lt (monotone j.val m j.isLt mi (by omega)) small
+      · rw [if_neg small]
+        apply ih lo m ml (by omega) (by omega) pre
+        intro j hj
+        by_cases eq : j.val = m
+        · simpa only [eq] using Nat.le_of_not_lt small
+        exact Nat.le_trans (Nat.le_of_not_lt small) (monotone m j.val mi j.isLt (by omega))
+    · have eq : lo = hi := by omega
+      subst hi
+      exact ⟨lo, by simp [step], hh, pre, post⟩
+apply inv (xs.length+1) 0 xs.length (by omega) (by omega) (by omega)
+· intro j hj; omega
+· intro j hj; omega

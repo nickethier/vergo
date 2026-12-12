@@ -19,11 +19,13 @@ import (
 	"github.com/nickethier/vergo/internal/lean"
 )
 
-const usage = `vergo <extract|emit|check|witness> -pkg . -func NAME
-  -profile scalar (default) or lower-bound (built-in contract, no witness)
+const usage = `vergo <extract|emit|validate|check|witness> -pkg . -func NAME
+  -profile scalar (default), byte-loop or lower-bound
+  -helper-proof FILE  check the midpoint helper used by a lower-bound caller
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
-  check     check -contract FILE -proof FILE with Lean
+  validate  prove byte-loop model agreement with the quoted IR
+  check     check a contract using -proof FILE with Lean
   witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -41,16 +43,17 @@ func main() {
 func run(args []string, w io.Writer) error {
 	action := args[0]
 	switch action {
-	case "extract", "emit", "check", "witness":
+	case "extract", "emit", "validate", "check", "witness":
 	default:
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
-	profile := f.String("profile", "scalar", "scalar or lower-bound")
+	profile := f.String("profile", "scalar", "scalar, byte-loop or lower-bound")
 	pkg := f.String("pkg", ".", "one package")
 	fn := f.String("func", "", "Go function")
 	contract := f.String("contract", "", "contract JSON")
 	proof := f.String("proof", "", "Lean tactic body")
+	helper := f.String("helper-proof", "", "midpoint proof fragment")
 	input := f.String("input", "", "witness input vector")
 	if err := f.Parse(args[1:]); err != nil {
 		return err
@@ -58,11 +61,20 @@ func run(args []string, w io.Writer) error {
 	if *pkg == "" || strings.HasPrefix(*pkg, "-") || strings.Contains(*pkg, "=") || *fn == "" || f.NArg() != 0 || (*input != "" && action != "witness") || (action == "witness" && *proof != "") || (action == "extract" && (*contract != "" || *proof != "")) {
 		return errors.New(usage)
 	}
-	if *profile != "scalar" && *profile != "lower-bound" {
+	if *profile != "scalar" && *profile != "lower-bound" && *profile != "byte-loop" {
 		return errors.New(usage)
+	}
+	if action == "validate" && (*profile != "byte-loop" || *contract != "" || *proof != "") {
+		return errors.New("validate requires -profile byte-loop without a contract or proof")
 	}
 	if *profile == "lower-bound" && (action == "witness" || *contract != "" || (action == "check" && *proof == "")) {
 		return errors.New("lower-bound uses a built-in contract, requires -proof for check and does not support witness")
+	}
+	if *helper != "" && (*profile != "lower-bound" || action == "extract") {
+		return errors.New("-helper-proof requires lower-bound check or emit")
+	}
+	if *profile == "byte-loop" && (action == "witness" || (*proof != "" && *contract == "") || (action == "check" && (*proof == "" || *contract == ""))) {
+		return errors.New("byte-loop check requires -contract and -proof, witness unsupported")
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -78,7 +90,7 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
-	checking := action == "check" || action == "witness"
+	checking := action == "check" || action == "witness" || action == "validate"
 	var manifest evidence.Manifest
 	if checking {
 		manifest, err = evidence.Collect(dir, *pkg)
@@ -88,8 +100,12 @@ func run(args []string, w io.Writer) error {
 		r["build"] = manifest
 	}
 	var source string
-	if *profile == "lower-bound" {
-		source, err = search(action, dir, *pkg, *fn, *proof, w, r, manifest.Targets)
+	if *profile != "scalar" {
+		if *profile == "byte-loop" {
+			source, err = byteLoop(action, dir, *pkg, *fn, *contract, *proof, w, r, manifest.Targets)
+		} else {
+			source, err = search(action, dir, *pkg, *fn, *proof, *helper, w, r, manifest.Targets)
+		}
 		if err != nil {
 			return fail(err)
 		}
@@ -190,7 +206,8 @@ func run(args []string, w io.Writer) error {
 	if after.Digest != manifest.Digest {
 		return fail(errors.New("build inputs changed during verification"))
 	}
-	for path, sum := range map[string]any{*contract: r["contract_sha256"], *proof: r["proof_sha256"]} {
+	for _, file := range []struct{ path, key string }{{*contract, "contract_sha256"}, {*proof, "proof_sha256"}, {*helper, "helper_proof_sha256"}} {
+		path, sum := file.path, r[file.key]
 		if path == "" {
 			continue
 		}
@@ -200,6 +217,12 @@ func run(args []string, w io.Writer) error {
 		}
 	}
 	r["status"] = "model_proved"
+	if action == "validate" {
+		r["status"] = "translation_validated"
+	}
+	if *profile == "byte-loop" {
+		r["translation"] = "byte_ir_model_agreement"
+	}
 	if action == "witness" {
 		r["status"] = "model_refuted"
 	}

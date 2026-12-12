@@ -1,0 +1,5 @@
+{
+  "inputs": ["uint8"],
+  "result": "uint8",
+  "post": "out = prefixSum x0 % 256"
+}

@@ -17,7 +17,7 @@ func Eval(p *Program, xs []uint64, key uint64) (int, error) {
 	if err := Validate(p); err != nil {
 		return 0, err
 	}
-	s := state{xs: xs, key: key, limit: maxIndex(p.Bits)}
+	s := state{helper: p.Helper, xs: xs, key: key, limit: maxIndex(p.Bits)}
 	if uint64(len(xs)) > s.limit {
 		return 0, ErrInvalid
 	}
@@ -56,6 +56,7 @@ func Eval(p *Program, xs []uint64, key uint64) (int, error) {
 }
 
 type state struct {
+	helper     *Helper
 	xs         []uint64
 	key, limit uint64
 	slots      [2]uint64
@@ -63,6 +64,8 @@ type state struct {
 
 func (s *state) expr(e *Expr) (uint64, error) {
 	switch e.Kind {
+	case "midpoint":
+		return s.expr(s.helper.Body)
 	case "lo":
 		return s.slots[0], nil
 	case "hi":
