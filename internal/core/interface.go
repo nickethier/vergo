@@ -16,6 +16,8 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
+	case "insertion":
+		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int", "[]uint64")
 	case "reverse", "reverse-range":
 		inputs := "[]uint64"
 		if spec == "reverse-range" {
@@ -152,7 +154,10 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 			v.names[1], v.names[2] = "a", "b"
 		}
 		v.slots[len(v.slots)-1] = "mem"
-		if len(v.slots) == 3 {
+		if nestedHeaders(p) {
+			v.slots = []string{"inner", "i", "j", "mem"}
+			v.budget = "((xs.length+1)^2)"
+		} else if len(v.slots) == 3 {
 			v.slots[0], v.slots[1] = "i", "j"
 		}
 	case tagged:

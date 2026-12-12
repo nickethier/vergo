@@ -12,6 +12,9 @@ for arch in 386 amd64; do
     -pkg slices -func Reverse -proof examples/slices/Reverse.proof
   GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec reverse-range \
     -pkg slices -func reverseRangeOrdered -proof examples/slices/ReverseRange.proof
+  GOOS=linux GOARCH=$arch /tmp/vergo check -profile mutable -spec insertion \
+    -pkg slices -func insertionSortOrdered -helper-proof examples/ordered/Less.proof \
+    -proof examples/slices/InsertionSort.proof
 done
 python3 research/m4/frame_probe.py
 ```
@@ -49,15 +52,35 @@ The [negative test](../cmd/vergo/mutable_test.go) changes the starting index to 
 
 The [native test](../internal/core/range_render_test.go) exposes the private helper through a temporary host Go overlay for 37 concrete windows. Lean replays every result on both target widths. Extraction uses the unmodified Go installation. The [IR test](../internal/core/range_eval_test.go) checks every valid window of 122 input lists against reversal of a subview.
 
+## Insertion sort from nested SSA
+
+The [algorithm proof](../examples/slices/InsertionSort.proof) checks the ordinary insertion helper in Go 1.26.12. The loader identifies two loop headers by dominance, reconstructs each natural loop and requires containment. It selects phi inputs by the incoming predecessor. A Boolean slot chooses the current header. The two signed cursors and the current memory version complete the state. The same typed branches, simultaneous transitions and Lean interpreter serve both loops.
+
+| Edge | State change | Proof obligation |
+|---|---|---|
+| Initialize | Outer cursor starts at lo + 1 | Initial addition fits the signed target |
+| Enter inner loop | Copy i into j | The prefix before the moving key is sorted |
+| Shift left | Swap adjacent entries and decrement j | Both reads are safe, the permutation and frame hold, and the key invariant advances |
+| Stop shifting | Increment i and return to the outer header | The extended prefix is sorted |
+| Finish | Return current memory | Sorted window, preserved length, permutation and exact exterior |
+
+The condition `j > lo` guards both reads and the call to `cmp.Less`. The helper proof binds the actual comparator loaded by SSA. The caller imports [swap lemmas](../internal/contracts/InsertionStep.lean) and a [decreasing measure](../internal/contracts/InsertionFuel.lean). With n equal to the length of the entire slice, the generated Lean driver uses (n + 1)² header visits as its budget. The proof bounds required visits using the narrower window width. The Go evaluator saturates its uint64 budget if the mathematical square would overflow. Neither measure predicts wall-clock time.
+
+The [contract](../internal/contracts/insertion.lean) covers all natural element values, including every uint64, because the helper only compares and moves them. It requires 0 ≤ lo ≤ hi ≤ length, length below the signed target limit, and lo + 1 below that limit. The last condition excludes initialization overflow even for an empty interval at the maximum signed index. Stability is outside the contract.
+
+The [differential tests](../internal/core/insertion_test.go) compare all windows in a small corpus with a native subrange sort and replay the private helper through a host-only overlay. Changing a header transfer on the executable side breaks agreement. Reversing the comparator in Go still validates translation. The [CLI regression](../cmd/vergo/insertion_test.go) proves that the changed program violates sortedness on [2, 1].
+
+The supported nested shape has one int phi per header and no other live values crossing headers beyond arguments, cursors and memory. A [second fixture](../internal/core/nested_loops_test.go) uses ascending indices and no comparator. Sibling loops, extra phis, untracked live values, reslicing and calls that borrow the slice remain unsupported. The loader accepts direct acyclic scalar comparator graphs. A proof of sortedness for this specification additionally requires `cmp.Less`.
+
 ## Sorting dependencies
 
-Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`. These are future proof targets.
+Source inventory for Go 1.26.12 in `slices/sort.go` and `slices/zsortordered.go`. The remaining work includes proving each helper and checking its use by callers.
 
 | Call path | Needed next |
 |---|---|
 | Sort → pdqsortOrdered | `bits.Len`, shrinking partition ranges, recursive and iterative paths, fallback budget |
 | pdqsortOrdered → reverseRangeOrdered | Helper proved. The caller still needs to discharge its bounds and apply the frame. |
-| pdqsortOrdered → insertionSortOrdered | Connect the [checked Lean prototype](../research/m4/README.md) to nested SSA headers and the guarded `cmp.Less` call. |
+| pdqsortOrdered → insertionSortOrdered | Helper proved. Bind the result at the short-range exit of pdqsortOrdered. |
 | pdqsortOrdered → heapSortOrdered → siftDownOrdered | Heap invariant and child arithmetic |
 | pdqsortOrdered → partitionOrdered, partitionEqualOrdered | Partition summaries, progress and duplicate handling |
 | pdqsortOrdered → choosePivotOrdered → medianAdjacentOrdered, medianOrdered, order2Ordered | Local pointer to the swap counter and ordering hints |

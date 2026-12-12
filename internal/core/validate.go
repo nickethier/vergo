@@ -50,6 +50,40 @@ func writableInputs(inputs []string) bool {
 	return true
 }
 
+// Two nested headers share one transition function. The leading Bool
+// chooses the header and both cursors are live at the inner header.
+func nestedHeaders(p *Program) bool {
+	return p.Writable && slices.Equal(p.Slots, []string{"bool", "int", "int", "[]uint64"})
+}
+
+// Call only on an acyclic graph already checked by the validator or loader.
+// Restrict the entire call tree to scalar values, excluding access to memory.
+func pureComparator(q *Program) bool {
+	if !slices.Equal(q.Inputs, []string{"uint64", "uint64"}) || !slices.Equal(q.Results, []string{"bool"}) {
+		return false
+	}
+	var scalar func(*Program) bool
+	scalar = func(p *Program) bool {
+		if p.Writable || p.Step != nil {
+			return false
+		}
+		for _, ts := range [][]string{p.Inputs, p.Results} {
+			for _, t := range ts {
+				if t != "bool" && t != "uint64" {
+					return false
+				}
+			}
+		}
+		for _, child := range p.Callees {
+			if !scalar(child) {
+				return false
+			}
+		}
+		return true
+	}
+	return scalar(q)
+}
+
 func (v *validation) program(p *Program) error {
 	if p == nil || p.Version != 1 || (p.Bits != 32 && p.Bits != 64) {
 		return fmt.Errorf("missing function, unsupported version or invalid target width")
@@ -74,10 +108,14 @@ func (v *validation) program(p *Program) error {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
 	if p.Writable {
-		if len(v.stack) != 1 || len(p.Callees) != 0 || !writableInputs(p.Inputs) || !slices.Equal(p.Results, []string{"[]uint64"}) || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+		if len(v.stack) != 1 || !writableInputs(p.Inputs) || !slices.Equal(p.Results, []string{"[]uint64"}) || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
-		for _, s := range p.Slots[:len(p.Slots)-1] {
+		indices := p.Slots[:len(p.Slots)-1]
+		if nestedHeaders(p) {
+			indices = indices[1:]
+		}
+		for _, s := range indices {
 			if s != "int" {
 				return fmt.Errorf("writable loop indices must be int")
 			}
@@ -93,6 +131,9 @@ func (v *validation) program(p *Program) error {
 	for i, q := range p.Callees {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
+		}
+		if p.Writable && !pureComparator(q) {
+			return fmt.Errorf("callee %d: writable loops require a pure scalar comparator", i)
 		}
 	}
 	b := bodyValidator{validation: v, p: p}

@@ -67,6 +67,7 @@ type lowering struct {
 	callees map[*ssa.Function]int
 	header  *ssa.BasicBlock
 	phis    []*ssa.Phi
+	nested  *nestedLoops
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -187,15 +188,26 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		if l.header == nil {
 			return nil, fmt.Errorf("%s: writable function requires a loop", f)
 		}
-		p.Slots = append(p.Slots, "[]uint64")
+		if l.nested == nil {
+			p.Slots = append(p.Slots, "[]uint64")
+		}
 	}
 	l.initLocations()
+	var args bindings
+	if l.nested != nil {
+		args = maps.Clone(env)
+	}
 	var err error
 	p.Entry, err = l.walk(nil, f.Blocks[0], env, nil)
 	if err != nil {
 		return nil, err
 	}
-	if l.header != nil {
+	if l.nested != nil {
+		p.Step, err = l.nestedStep(args)
+		if err != nil {
+			return nil, err
+		}
+	} else if l.header != nil {
 		if l.headerEnv == nil {
 			return nil, fmt.Errorf("%s: unreachable loop", f)
 		}
@@ -216,20 +228,25 @@ func intLiteral(v ssa.Value, n int64) bool {
 }
 
 func (l *lowering) findLoop() error {
+	var headers []*ssa.BasicBlock
 	for _, b := range l.f.Blocks {
 		for _, s := range b.Succs {
-			if s.Dominates(b) {
-				if l.header != nil && l.header != s {
+			if s.Dominates(b) && !slices.Contains(headers, s) {
+				headers = append(headers, s)
+				if len(headers) > 2 || len(headers) == 2 && !l.p.Writable {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
 				}
-				l.header = s
 			}
 		}
 	}
-	h := l.header
-	if h == nil {
+	if len(headers) == 0 {
 		return nil
 	}
+	if len(headers) == 2 {
+		return l.findNestedLoops(headers[0], headers[1])
+	}
+	h := headers[0]
+	l.header = h
 	pre := -1
 	for i, b := range h.Preds {
 		if !h.Dominates(b) {
@@ -364,9 +381,6 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 		return nil, l.fail(c, "unsupported builtin")
 	}
-	if l.p.Writable {
-		return nil, l.fail(c, "calls in writable function")
-	}
 	f := c.Call.StaticCallee()
 	if f == nil {
 		return nil, l.fail(c, "indirect call")
@@ -392,6 +406,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
+		if l.p.Writable && !pureComparator(p) {
+			return nil, l.fail(c, "writable call requires a pure acyclic comparator")
+		}
 		id = len(l.p.Callees)
 		l.callees[f] = id
 		l.p.Callees = append(l.p.Callees, p)
@@ -401,6 +418,10 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 }
 
 func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
+	nestedHeader := l.nested != nil && (b == l.header || b == l.nested.inner.header)
+	if nestedHeader && from != nil {
+		return l.nestedNext(from, b, env, checks)
+	}
 	if b == l.header && from != nil {
 		return l.next(from, env, checks)
 	}
@@ -411,7 +432,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	l.active[b], l.seen[b] = true, true
 	defer delete(l.active, b)
 	start := 0
-	if b == l.header {
+	if nestedHeader {
+		start = 1
+	} else if b == l.header {
 		start = len(l.phis)
 	} else if from != nil {
 		pred := slices.Index(b.Preds, from)

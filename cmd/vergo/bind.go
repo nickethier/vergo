@@ -25,7 +25,8 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 			return spec, nil
 		}
 	case "mutable":
-		if spec == "reverse" || spec == "reverse-range" {
+		switch spec {
+		case "reverse", "reverse-range", "insertion":
 			return spec, nil
 		}
 	case "slice-index":
@@ -78,7 +79,7 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 			return dependency{q, core.CalleeNamespace(0), "index", q.Function}, nil
 		}
 		return dependency{q, core.CalleeNamespace(0), "midpoint", q.Function}, nil
-	case "binary", "sorted", "lex":
+	case "binary", "sorted", "lex", "insertion":
 		name, spec := "Less", "less"
 		if kind == "lex" {
 			name, spec = "Compare", "compare"

@@ -83,7 +83,15 @@ type frame struct {
 func defaultFuel(p *Program, args []Value) uint64 {
 	for i, t := range p.Inputs {
 		if t == "[]uint64" {
-			return uint64(len(args[i].Slice)) + 1
+			visits := uint64(len(args[i].Slice)) + 1
+			if nestedHeaders(p) {
+				// Saturate the executable counter. Lean uses unbounded Nat fuel.
+				if visits > ^uint64(0)/visits {
+					return ^uint64(0)
+				}
+				return visits * visits
+			}
+			return visits
 		}
 	}
 	return 256

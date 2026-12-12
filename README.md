@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 13 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 14 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -73,6 +73,15 @@ For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses
 
 The [proof](examples/slices/Reverse.proof) covers the installed Go function specialized to uint64. For every valid window of a representable backing array, it establishes successful return, exact reversal, unchanged length and identical contents on both sides. The [second proof](examples/slices/ReverseRange.proof) checks the private sorting helper directly with signed bounds and the entire slice. It also proves permutation, including duplicate counts. See [mutable slice semantics and limits](docs/mutation.md).
 
+## Verify insertion sort on a subrange
+
+```sh
+./vergo check -profile mutable -spec insertion -pkg slices -func insertionSortOrdered \
+  -helper-proof examples/ordered/Less.proof -proof examples/slices/InsertionSort.proof
+```
+
+Vergo extracts the private helper in the installed Go standard library and its call to `cmp.Less`. The [proof](examples/slices/InsertionSort.proof) establishes successful completion, a sorted window, preservation of multiplicities and unchanged contents outside the window. The [contract](internal/contracts/insertion.lean) requires valid bounds, a representable slice length and a representable initial index `lo+1`. The full public `slices.Sort` remains open.
+
 ## Verify standard-library binary search
 
 The `ordered` profile loads the installed `slices.BinarySearch` and its actual `cmp.Less` dependency. The first command checks translation. The second also proves the midpoint identity, the earliest insertion position and the membership flag on sorted uint64 input.
@@ -130,7 +139,7 @@ Review the generated types and [domain restrictions](docs/consolidation.md#selec
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](examples/sum) over a successful return | `validate` checks translation alone |
-| `mutable` | One writable uint64 slice and two loop indices | `-spec reverse` or `-spec reverse-range` | Inspect write bounds and the frame with `obligations` |
+| `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range` or `insertion` | Insertion requires the comparator proof |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
 | `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |

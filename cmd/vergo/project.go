@@ -35,6 +35,15 @@ func project(bits int, model, contract, proof, helperNS, helperContract, helperP
 	}
 	ms = append(ms, check.Module{Name: "Target", Source: target})
 	header, body := splitImports(contract)
+	for line := range strings.SplitSeq(header, "\n") {
+		name, ok := strings.CutPrefix(strings.TrimSpace(line), "import ")
+		if !ok {
+			continue
+		}
+		if src, found := contracts.Support(name); found {
+			ms = append(ms, check.Module{Name: name, Source: src})
+		}
+	}
 	contract = header + inNamespace("Contract", body)
 	if helperNS != "" {
 		if proof != "" && helperProof == "" {

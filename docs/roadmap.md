@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 is underway. [Reverse and reverseRangeOrdered](mutation.md) bring the matrix to thirteen functions on both widths.
+**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 is underway. [Two reversal proofs and insertion sort](mutation.md) bring the matrix to fourteen functions on both widths.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -72,7 +72,8 @@ The [first writable region](mutation.md) has explicit before/after contents and 
 |---|---|---|
 | `slices.Reverse` (proved) | Simultaneous swaps, two moving indices and visible writes. Prove exact reversal, preserved length and unchanged memory outside the view. | Cover empty, odd, even and offset views. A sequential overwrite must fail. |
 | `slices.reverseRangeOrdered` (proved) | Pass signed subrange arguments to a writable function. Reuse the reversal invariant with offset mirror positions. | Prove the helper directly on the full slice and check an unchanged exterior. |
-| `slices.insertionSortOrdered` (next) | [Lean prototype](../research/m4/README.md) complete. Lower both loop headers and the short-circuit comparison from SSA. Prove sortedness, preservation of multiplicities and an unchanged exterior for valid bounds. | Check the internal helper directly. Require a termination argument for both loops. |
+| `slices.insertionSortOrdered` (proved) | [Nested-loop proof](../examples/slices/InsertionSort.proof) with the actual comparator, a decreasing measure and a preserved exterior. | Keep both target widths, reversed comparator and broken header transfer in the gate. |
+| `slices.partitionEqualOrdered` (next) | Generalize header selection to multiple scans. Return the split index and updated memory together. | Under the minimum-pivot precondition prove equal and strictly greater regions, a nonempty equal region, permutation and frame. |
 | `slices.Sort` | Recursive summaries, partitioning, heap fallback, pivot helpers and a decreasing measure. Prove sorted permutation. | Use the [helper inventory and frame counterexample](mutation.md#sorting-dependencies) to plan the remaining contracts. Leave the public function open until every reachable path has evidence. Stability is outside this contract. |
 
 ## Evidence required for every target

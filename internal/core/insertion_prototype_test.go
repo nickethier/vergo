@@ -15,7 +15,11 @@ func TestInsertionPrototype(t *testing.T) {
 	}
 	var modules []check.Module
 	for _, name := range []string{"InsertionFuel", "InsertionStep", "Insertion"} {
-		src, err := os.ReadFile("../../research/m4/" + name + ".lean")
+		dir := "../contracts/"
+		if name == "Insertion" {
+			dir = "../../research/m4/"
+		}
+		src, err := os.ReadFile(dir + name + ".lean")
 		if err != nil {
 			t.Fatal(err)
 		}

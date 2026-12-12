@@ -27,7 +27,7 @@ end Target
 // Source returns the same reviewed proposition for every target.
 func Source(kind string) (string, error) {
 	switch kind {
-	case "equal", "index", "contains", "min", "max", "less", "compare", "sorted", "lex", "binary", "add64", "lower-bound", "midpoint", "move", "sequence", "reverse", "reverse-range":
+	case "equal", "index", "contains", "min", "max", "less", "compare", "sorted", "lex", "binary", "add64", "lower-bound", "midpoint", "move", "sequence", "reverse", "reverse-range", "insertion":
 	default:
 		return "", fmt.Errorf("unsupported Lean contract %q", kind)
 	}

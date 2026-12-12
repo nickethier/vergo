@@ -1,0 +1,143 @@
+import Contract
+
+open M4.InsertionStep (KeyInvariant SortedSegment keyInvariant_of_sortedPrefix
+  sortedSegment_of_stop swapLeft swapLeft_getElem?_exterior swapLeft_invariant swapLeft_perm)
+open InsertionFuel
+
+private def header (inner : Bool) (i j : Nat) : State :=
+  if inner then .inner i j else .outer i
+
+-- The outer loop extends a sorted prefix. The inner loop moves a key through that prefix.
+private def invariant (lo hi : Nat) (mem : List Nat) (inner : Bool) (i j : Nat) : Prop :=
+  match inner with
+  | false => lo < i ∧ SortedSegment mem lo i
+  | true => lo ≤ j ∧ j ≤ i ∧ i < hi ∧ KeyInvariant mem lo (i + 1) j
+
+private def correct (lo hi : Nat) (mem : List Nat) (output : Option (List Nat)) : Prop :=
+  ∃ result, output = some result ∧ SortedSegment result lo hi ∧ result.Perm mem ∧
+    ∀ k, k < lo ∨ hi ≤ k → result[k]? = mem[k]?
+
+private theorem run_correct (xs : List Nat) (lo hi : Nat)
+    (fits : (xs.length : Int) < indexLimit) (fuel : Nat) (inner : Bool)
+    (i j : Nat) (mem : List Nat) (valid : hi ≤ mem.length)
+    (sameLength : mem.length = xs.length) (inv : invariant lo hi mem inner i j)
+    (enough : remaining lo hi (header inner i j) ≤ fuel) :
+    correct lo hi mem (run xs lo hi fuel inner i j mem) := by
+  induction fuel generalizing inner i j mem with
+  | zero => cases inner <;> simp [header, remaining] at enough
+  | succ fuel ih =>
+    cases inner with
+    | false =>
+      obtain ⟨left, sorted⟩ := inv
+      change remaining lo hi (.outer i) ≤ fuel + 1 at enough
+      rw [run]
+      by_cases active : i < hi
+      · have activeInt : (i : Int) < hi := by omega
+        have smaller := decreases (Edge.enter left active)
+        simp only [step, Bool.false_eq_true, if_false, if_pos activeInt]
+        exact ih true i i mem valid sameLength
+          ⟨by omega, Nat.le_refl i, active, keyInvariant_of_sortedPrefix sorted⟩
+          (by change remaining lo hi (.inner i i) ≤ fuel; omega)
+      · have stopInt : ¬(i : Int) < hi := by omega
+        simp only [step, Bool.false_eq_true, if_false, if_neg stopInt]
+        refine ⟨mem, rfl, ?_, List.Perm.refl _, fun _ _ => rfl⟩
+        intro a b ha hab hb
+        exact sorted ha hab (by omega)
+    | true =>
+      obtain ⟨loJ, ji, active, key⟩ := inv
+      change remaining lo hi (.inner i j) ≤ fuel + 1 at enough
+      have inc : (i : Int) + 1 < indexLimit := by omega
+      have advance (stop : j = lo ∨ M4.InsertionStep.read mem (j - 1) ≤ M4.InsertionStep.read mem j) :
+          correct lo hi mem (run xs lo hi fuel false ((i : Int) + 1) 0 mem) := by
+        have smaller := decreases (Edge.advance (lo := lo) (hi := hi) (i := i) (j := j))
+        simpa only [Int.natCast_add, Int.natCast_one] using
+          ih false (i + 1) 0 mem valid sameLength
+            ⟨by omega, sortedSegment_of_stop key stop⟩
+            (by change remaining lo hi (.outer (i + 1)) ≤ fuel; omega)
+      rw [run]
+      by_cases search : j > lo
+      · have activeInt : (j : Int) > lo := by omega
+        have jBound : 0 ≤ (j : Int) ∧ (j : Int) < (mem.length : Int) := by omega
+        have prevBound : 0 ≤ (j : Int) - 1 ∧ (j : Int) - 1 < (mem.length : Int) := by omega
+        have prevFits : -indexLimit ≤ (j : Int) - 1 := by omega
+        have prevNat : ((j : Int) - 1).toNat = j - 1 := by omega
+        have comparator : Callee0.implementation (mem[j]?.getD 0) (mem[j - 1]?.getD 0) = true ↔
+            M4.InsertionStep.read mem j < M4.InsertionStep.read mem (j - 1) := by
+          rw [Callee0.proved, decide_eq_true_eq]
+          rfl
+        by_cases moveBool : Callee0.implementation (mem[j]?.getD 0) (mem[j - 1]?.getD 0) = true
+        · have move := comparator.mp moveBool
+          have smaller := decreases (Edge.shift (i := i) (hi := hi) search)
+          have next := swapLeft_invariant search (by omega : j < i + 1) (by omega) key move
+          obtain ⟨ys, output, sorted, perm, exterior⟩ :=
+            ih true i (j - 1) (swapLeft mem j) (by simpa using valid)
+              (by simpa using sameLength) ⟨by omega, by omega, active, next⟩
+              (by change remaining lo hi (.inner i (j - 1)) ≤ fuel; omega)
+          have prevCast : ((j - 1 : Nat) : Int) = (j : Int) - 1 := by omega
+          refine ⟨ys, ?_, sorted, perm.trans (swapLeft_perm (by omega)), ?_⟩
+          · simpa only [step, if_true, if_pos activeInt, if_pos jBound, if_pos prevBound,
+              if_pos prevFits, List.length_set, Int.toNat_natCast, prevNat,
+              if_pos moveBool, swapLeft, M4.InsertionStep.read, prevCast] using output
+          · intro k outside
+            exact (exterior k outside).trans (swapLeft_getElem?_exterior search (by omega) outside)
+        · have stop : ¬M4.InsertionStep.read mem j < M4.InsertionStep.read mem (j - 1) :=
+            fun move => moveBool (comparator.mpr move)
+          simp only [step, if_true, if_pos activeInt, if_pos jBound, if_pos prevBound,
+            if_pos prevFits, Int.toNat_natCast, prevNat, if_neg moveBool, if_pos inc]
+          exact advance (Or.inr (Nat.le_of_not_lt stop))
+      · have stopInt : ¬(j : Int) > lo := by omega
+        simp only [step, if_true, if_neg stopInt, if_pos inc]
+        exact advance (Or.inl (by omega))
+
+private theorem sorted_window {xs : List Nat} {lo hi : Nat}
+    (sorted : SortedSegment xs lo hi) :
+    ((xs.drop lo).take (hi - lo)).Pairwise (· ≤ ·) := by
+  apply List.pairwise_iff_getElem.mpr
+  intro a b ha hb hab
+  have hbWindow : b < hi - lo := by
+    have size := List.length_take_le (hi - lo) (xs.drop lo)
+    omega
+  have hbInput : lo + b < xs.length := by
+    rw [List.length_take, List.length_drop] at hb
+    omega
+  have haInput : lo + a < xs.length := by omega
+  have order := sorted (a := lo + a) (b := lo + b) (by omega) (by omega) (by omega)
+  simpa only [List.getElem_take, List.getElem_drop, M4.InsertionStep.read,
+    List.getElem?_eq_getElem haInput, List.getElem?_eq_getElem hbInput, Option.getD_some] using order
+
+private theorem implementation_of_entry (xs : List Nat) (lo hi i j : Int)
+    (start : entry xs lo hi = .next false i j xs) :
+    implementation xs lo hi = run xs lo hi ((xs.length + 1)^2) false i j xs := by
+  rw [implementation, start]
+
+theorem proved : Contract := by
+  intro xs lo hi fits _ordered valid initFits
+  have modelFits : (xs.length : Int) < indexLimit := by
+    change (xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast fits
+  have entryFits : (lo : Int) + 1 < indexLimit := by
+    change (lo : Int) + 1 < (Target.intLimit : Int)
+    exact_mod_cast initFits
+  have enough : remaining lo hi (header false (lo + 1) 0) ≤ (xs.length + 1)^2 := by
+    exact Nat.le_trans (initial_bound lo hi) (Nat.pow_le_pow_left (by omega) _)
+  have initial : invariant lo hi xs false (lo + 1) 0 := by
+    refine ⟨by omega, ?_⟩
+    intro a b ha hab hb
+    omega
+  have result := run_correct xs lo hi modelFits ((xs.length + 1)^2) false (lo + 1) 0 xs
+    valid rfl initial enough
+  have start : entry xs lo hi = .next false (lo + 1 : Nat) 0 xs := by
+    rw [entry, if_pos entryFits, Int.natCast_add, Int.natCast_one]
+  obtain ⟨ys, output, sorted, perm, exterior⟩ := result
+  refine ⟨ys, ?_, perm.length_eq, sorted_window sorted, perm, ?_, ?_⟩
+  · exact (implementation_of_entry xs lo hi (lo + 1 : Nat) 0 start).trans output
+  · apply List.ext_getElem?
+    intro k
+    by_cases before : k < lo
+    · rw [List.getElem?_take_of_lt before, List.getElem?_take_of_lt before]
+      exact exterior k (Or.inl before)
+    · rw [List.getElem?_take_eq_none (by omega), List.getElem?_take_eq_none (by omega)]
+  · apply List.ext_getElem?
+    intro k
+    simp only [List.getElem?_drop]
+    exact exterior (hi + k) (Or.inr (by omega))
