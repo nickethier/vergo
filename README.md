@@ -4,7 +4,7 @@ Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go
 
 Byte loops and inline slice searches can also prove agreement between the generated model and an interpreter for the extracted loop. This gives two distinct answers. Did translation preserve the loop's behavior? Does that behavior satisfy the contract?
 
-[Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
+[Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
 ## Verify a loop
 

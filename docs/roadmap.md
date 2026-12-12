@@ -1,0 +1,72 @@
+# Vergo roadmap
+
+**Next milestone — prove `slices.Equal`, `slices.Contains` and `slices.Min` from the installed Go source.** Each should exercise a reusable compiler feature. Reserve `slices.Max` as a test of how much new code the next proof needs.
+
+This is a proposed sequence. Only the baseline below has shipped. The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
+
+## Baseline
+
+- [Scalar verification](phase-1.md) checks acyclic Boolean and uint64 code and can verify concrete counterexamples.
+- [Loop verification](phase-2.md) covers byte loops, inline lower bound and a lower-bound caller with a separately proved midpoint helper.
+- [The first standard-library proof](../examples/slices/Index.proof) covers `slices.Index[[]uint64, uint64]` on 32-bit and 64-bit targets. The frontend recognizes a specific SSA shape. Inline slice and byte-loop certificates compare the generated Lean model with an interpreter for quoted IR. Extraction, specialization, normalization, quotation and interpreter semantics remain trusted. The helper path still trusts call lowering.
+
+Use Go 1.26.12 and Lean 4.22.0 as the initial replay baseline. Start with uint64 elements, stable inputs and no concurrent writers. Record the exact specialization and target with each result. A proof for integers makes no claim about floating-point NaNs, arbitrary comparable types or compiled binaries.
+
+## 1. Generalize read-only slices
+
+Build in the order below. Keep the current CLI profiles working while moving semantics into shared typed operations. A new proof may add a contract, tactics and tests. Adding a function-name dispatch or a hand-written model for each target defeats this milestone.
+
+| Order | Standard-library proof | Features to implement | Acceptance test |
+|---|---|---|---|
+| 1 | `slices.Equal` returns true exactly when lengths and corresponding elements agree. | Two independent slice arguments, per-slice length and read operations, branches before the loop, early Boolean returns. | Prove safety for unequal lengths, nil versus empty, overlapping views and a mismatch at the final index. Reject a comparison that reads both operands from the same slice. |
+| 2 | Replay `slices.Index` through the new frontend. | Lower range phis, increments, branches and signed results from SSA. Preserve the distinction between a miss and failed execution. | Reuse the existing contract. Accept a renamed equivalent loop and a counted-loop variant. Remove the dedicated shape matcher once both paths agree on the regression corpus. |
+| 3 | `slices.Contains` returns true iff the key occurs. | Resolve direct generic calls, bind a summary to its callee and type arguments, prove caller preconditions and propagate dependency changes. | Use the proved Index summary. Changing `>= 0` to `> 0` loses a match at index zero. Editing Index must invalidate the caller evidence. |
+| 4 | `slices.Min` returns an element no greater than every input element, and panics on empty input. | Mixed int and uint64 loop state, guarded initial read, builtin min/max and an explicit panic outcome distinct from invalid execution or exhausted fuel. | Prove both input cases. A constant zero must fail on `[2, 3]` even though zero is a lower bound. |
+| 5 | `slices.Max` returns a greatest member or panics on empty input. | Reuse the reduction semantics and prefix invariant lemmas. | Freeze the frontend before this attempt. Record any required compiler changes as gaps and rerun the milestone after fixes. |
+
+**Exit criterion.** All five checks run from the selected Go installation on linux/386 and linux/amd64. Each check includes IR agreement and its algorithm contract. Verify the actual call in Contains, including the callee dependency. Retire the special Index extraction path. Publish a table of proof effort, unsupported operations and replay times.
+
+## 2. Verify ordered search and machine arithmetic
+
+Start the arithmetic work alongside milestone 1 once typed results are stable. Complete the call work before attempting the standard-library binary search.
+
+| Proof target | Required capability | Property and regression case |
+|---|---|---|
+| `cmp.Less`, `cmp.Compare` | Specialize ordered helpers and discharge their NaN branches for uint64. | Prove strict order and the exact −1, 0, +1 comparison result. Include equal and maximum values. |
+| `slices.IsSorted` | Descending loops and signed indices. | Prove equivalence to nondecreasing order. The empty slice starts at −1 and must perform no read. |
+| `slices.Compare` | Two independent lengths, range values and calls returning signed values. | Prove lexicographic order. A proper prefix is smaller and the first unequal element decides. |
+| `math/bits.Add64` | Tuple returns, bitwise operations, shifts and a bridge from machine words to mathematical integers. | For carry input 0 or 1, prove sum + 2⁶⁴ × carryOut = x + y + carryIn and carryOut is a bit. Test maximum operands. |
+| `slices.BinarySearch` | Target-width wrapping addition, int/uint conversions, logical shift, short circuiting and an `(int, bool)` result. | For sorted input prove the first insertion position and exact membership flag. Test duplicates and insertion at the end. |
+
+**Exit criterion.** Prove the midpoint expression `int(uint(i+j) >> 1)` for every representable ordered index pair, including signed overflow of the sum. Reuse the [partition invariant](../examples/search/LowerBound.proof) and check the actual standard-library body. A changed tie comparison must fail on duplicates. A removed end guard must expose an invalid read. Track termination separately from logarithmic complexity.
+
+## 3. Make proofs maintainable by agents
+
+Start collecting baseline measurements with Equal. Run the controlled experiment when the read-only corpus and contracts are frozen.
+
+- Emit stable obligation IDs, Go source locations, local hypotheses and Lean diagnostics for bounds, invariants, progress, call preconditions and postconditions. Keep approved contracts and generated code outside the proof author's writable scope.
+- Run the [planned 24 independent trials](../research/findings.md) in fresh sessions with equal budgets. Compare raw diagnostics against named obligations plus a lemma library. Hide reference proofs. Measure checked completions, retries, elapsed time, cost and repairs after benign edits.
+- Exercise the same machinery outside the standard library on the research Move example. Add structs and a translated Go sequence driver. Prove acceptance, rejection and conservation. Reject both an always-reject implementation and a destination overflow.
+
+**Exit criterion.** Every accepted proof replays in a clean checkout with unchanged contracts and approved axioms. Publish failures alongside successes. Adopt the assisted workflow only if it improves completion or repair cost without accepting a seeded defect.
+
+## 4. Introduce mutation, then sorting
+
+Begin with one writable region and explicit before/after contents. Require a checked ownership or frame argument at call sites. Keep unknown effects, escaping references and unsupported aliasing closed until modeled. The [mutation experiments](../research/results/E/report.md) explain why disjoint logical slices alone cannot justify append safety.
+
+| Target | Feature and theorem | Gate |
+|---|---|---|
+| `slices.Reverse` | Simultaneous swaps, two moving indices and visible writes. Prove exact reversal, preserved length and unchanged memory outside the view. | Cover empty, odd, even and offset views. A sequential overwrite must fail. |
+| `slices.insertionSortOrdered` | Nested loops, subrange invariants and permutation lemmas. Prove sortedness, preservation of multiplicities and an unchanged exterior for valid bounds. | Check the internal helper directly. Require a termination argument for both loops. |
+| `slices.Sort` | Recursive summaries, partitioning, heap fallback, pivot helpers and a decreasing measure. Prove sorted permutation. | First inventory the reachable call graph for the pinned Go version. Leave the public function open until every reachable path has evidence. Stability is outside this contract. |
+
+## Evidence required for every target
+
+1. **Identify the program.** Load the actual package and record source, dependency, build, toolchain, specialization, IR, contract and proof identities. Keep adapted examples labeled separately.
+2. **Check both claims.** Report translation agreement and algorithm correctness independently. List trusted steps and unsupported operations. Never count an exhausted budget or failed proof as a counterexample.
+3. **Try to break it.** Compare native Go, IR evaluation and generated Lean on boundary inputs. Hold the IR fixed and corrupt the renderer. Separately mutate Go behavior under the original contract and record a distinguishing input where safe.
+4. **Replay from scratch.** Run the [verification suite](../scripts/verify.sh) and check target-specific proofs. Report any new frontend rules required per target. A toolchain upgrade triggers fresh extraction and replay.
+
+## Source map
+
+The target list follows the Go 1.26.12 sources in [slices.go](https://github.com/golang/go/blob/go1.26.12/src/slices/slices.go), [sort.go](https://github.com/golang/go/blob/go1.26.12/src/slices/sort.go), [zsortordered.go](https://github.com/golang/go/blob/go1.26.12/src/slices/zsortordered.go), [cmp.go](https://github.com/golang/go/blob/go1.26.12/src/cmp/cmp.go) and [bits.go](https://github.com/golang/go/blob/go1.26.12/src/math/bits/bits.go). The installed source selected by the build manifest is authoritative for replay.
