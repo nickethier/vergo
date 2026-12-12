@@ -11,14 +11,21 @@ import (
 //go:embed *.lean
 var files embed.FS
 
-// Source returns the complete Contract module for one specialization.
-// Length bounds are given for a 64-bit Go int in the source files. Only the
-// representability bound changes on 32-bit targets. In particular, Add64
-// still works with 64-bit words. Never derive this bound from the model.
-func Source(kind string, bits int) (string, error) {
+// Target emits the contract's independent machine-int boundary. The
+// model has its own indexLimit, so a width mismatch is visible to Lean.
+func Target(bits int) (string, error) {
 	if bits != 32 && bits != 64 {
 		return "", fmt.Errorf("unsupported Go int width %d", bits)
 	}
+	return fmt.Sprintf(`namespace Target
+def intLimit : Nat := %d
+def maxInt : Nat := intLimit - 1
+end Target
+`, uint64(1)<<(bits-1)), nil
+}
+
+// Source returns the same reviewed proposition for every target.
+func Source(kind string) (string, error) {
 	switch kind {
 	case "equal", "index", "contains", "min", "max", "less", "compare", "sorted", "lex", "binary", "add64", "lower-bound", "midpoint":
 	default:
@@ -29,9 +36,6 @@ func Source(kind string, bits int) (string, error) {
 		return "", err
 	}
 	source := string(body)
-	if bits == 32 {
-		source = strings.ReplaceAll(source, "< 9223372036854775808", "< 2147483648")
-	}
 	if kind == "min" || kind == "max" {
 		// Both contracts expose the same proven lemma to the proof module.
 		lemma, err := files.ReadFile("Reduction.lean")

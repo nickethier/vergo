@@ -15,21 +15,17 @@ func TestSpecialization(t *testing.T) {
 		{"add64", 0}, {"lower-bound", 1}, {"midpoint", 1},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
-			src64, err := Source(tc.kind, 64)
+			src, err := Source(tc.kind)
 			if err != nil {
 				t.Fatal(err)
 			}
-			src32, err := Source(tc.kind, 32)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.HasPrefix(src64, "import Model\n") || strings.Count(src64, "def Contract : Prop") != 1 {
+			if !strings.HasPrefix(src, "import Model\n") || strings.Count(src, "def Contract : Prop") != 1 {
 				t.Fatal("expected one model-bound Contract")
 			}
-			if strings.Count(src64, "< 9223372036854775808") != tc.bounds || strings.Count(src32, "< 2147483648") != tc.bounds || strings.ReplaceAll(src32, "< 2147483648", "< 9223372036854775808") != src64 {
-				t.Fatal("expected only target-specific length and index bounds to change")
+			if strings.Count(src, "Target.intLimit") != tc.bounds || strings.Contains(src, "import Target") != (tc.bounds > 0) {
+				t.Fatal("unexpected target bound usage")
 			}
-			if strings.Contains(src64, "theorem scan_reduction") != (tc.kind == "min" || tc.kind == "max") {
+			if strings.Contains(src, "theorem scan_reduction") != (tc.kind == "min" || tc.kind == "max") {
 				t.Fatal("unexpected reduction lemma binding")
 			}
 		})
@@ -38,11 +34,11 @@ func TestSpecialization(t *testing.T) {
 
 func TestUnknownContract(t *testing.T) {
 	for _, kind := range []string{"", "Reduction", "./index", "../index", "Index", "index.lean"} {
-		if _, err := Source(kind, 64); err == nil {
+		if _, err := Source(kind); err == nil {
 			t.Errorf("accepted %q", kind)
 		}
 	}
-	if _, err := Source("index", 16); err == nil {
+	if _, err := Target(16); err == nil {
 		t.Error("accepted invalid width")
 	}
 }

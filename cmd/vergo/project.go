@@ -6,12 +6,13 @@ import (
 	"strings"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/contracts"
 )
 
 // project keeps the generated program, approved propositions, proof code and
 // final verifier-owned statement in separate Lean environments. Empty proof
 // input is useful for emit. Such a project has no Audit and cannot be checked.
-func project(model, contract, proof, helperNS, helperContract, helperProof string, validate bool) ([]check.Module, error) {
+func project(bits int, model, contract, proof, helperNS, helperContract, helperProof string, validate bool) ([]check.Module, error) {
 	ms := []check.Module{{Name: "Model", Source: model}}
 	if helperNS == "" && (helperContract != "" || helperProof != "") {
 		return nil, errors.New("unexpected helper contract or proof")
@@ -28,6 +29,13 @@ func project(model, contract, proof, helperNS, helperContract, helperProof strin
 		}
 		return ms, nil
 	}
+	target, err := contracts.Target(bits)
+	if err != nil {
+		return nil, err
+	}
+	ms = append(ms, check.Module{Name: "Target", Source: target})
+	header, body := splitImports(contract)
+	contract = header + inNamespace("Contract", body)
 	if helperNS != "" {
 		if proof != "" && helperProof == "" {
 			return nil, fmt.Errorf("supply -helper-proof for %s", helperNS)
@@ -36,8 +44,11 @@ func project(model, contract, proof, helperNS, helperContract, helperProof strin
 			return nil, errors.New("helper proof requires a helper contract")
 		}
 		if helperContract != "" {
-			header, body := splitImports(helperContract)
-			contract = strings.TrimPrefix(header, "import Model\n") + contract + "\n" + inNamespace(helperNS, body)
+			helperHeader, helperBody := splitImports(helperContract)
+			if helperHeader != header {
+				contract = helperHeader + contract
+			}
+			contract += "\n" + inNamespace(helperNS+".Contract", helperBody)
 		}
 	}
 	ms = append(ms, check.Module{Name: "Contract", Source: contract})
@@ -69,10 +80,13 @@ func proofSource(src, ns string) string {
 		body = "theorem proved : Contract := by\n  unfold Contract\n  " +
 			strings.ReplaceAll(strings.TrimSpace(src), "\n", "\n  ") + "\n"
 	}
-	if ns != "" {
-		body = inNamespace(ns, body)
+	if ns == "" {
+		return header + inNamespace("Proof", "open Contract\n"+body)
 	}
-	return header + body
+	// Keep existing references such as Child.proved usable in caller
+	// proofs. The audit always uses the fully qualified declaration.
+	nested := inNamespace("Proof", "open "+ns+".Contract\n"+body)
+	return header + inNamespace(ns, nested+"export Proof (proved)\n")
 }
 
 func auditModule(ns string, withProof bool) check.Module {
@@ -80,15 +94,15 @@ func auditModule(ns string, withProof bool) check.Module {
 	goals, terms := []string{"Agreement"}, []string{"validated"}
 	if withProof {
 		header += "import Contract\nimport Proof\n"
-		goals = append(goals, "Contract")
-		terms = append(terms, "proved")
+		goals = append(goals, "Contract.Contract")
+		terms = append(terms, "Proof.proved")
 	}
 	if ns != "" {
 		goals = append(goals, ns+".Agreement")
 		terms = append(terms, ns+".validated")
 		if withProof {
-			goals = append(goals, ns+".Contract")
-			terms = append(terms, ns+".proved")
+			goals = append(goals, ns+".Contract.Contract")
+			terms = append(terms, ns+".Proof.proved")
 		}
 	}
 	rhs := strings.Join(terms, ", ")

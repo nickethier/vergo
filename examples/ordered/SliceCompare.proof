@@ -1,4 +1,5 @@
 intro xs ys hlen _
+unfold Target.intLimit at hlen
 have limit : (xs.length : Int) < indexLimit := by unfold indexLimit; omega
 let sign := fun (as bs : List Nat) => if as < bs then (-1 : Int) else if bs < as then 1 else 0
 have scan (fuel i : Nat) (ix : i ≤ xs.length) (iy : i ≤ ys.length)

@@ -44,6 +44,8 @@ The [ordered profile](ordered.md) verifies the following targets. The consolidat
 
 The [shared compiler and module checker](consolidation.md) replace the eight frontends and replay all eleven standard-library proofs on both widths. Keep this matrix and the differential and mutation tests as a gate for new features. The next experiment should measure the cost of rebuilding modules and separate that cost from proof repair time.
 
+The [module checker](consolidation.md#module-boundaries) isolates contract and proof names and supplies target bounds independently of the model. Freeze the contract source, target module and selected architecture for each trial. Compare source hashes separately from the generated wrappers.
+
 ## 3. Make proofs maintainable by agents
 
 Start collecting baseline measurements with Equal. Run the controlled experiment when the read-only corpus and contracts are frozen.
@@ -53,6 +55,13 @@ Start collecting baseline measurements with Equal. Run the controlled experiment
 - Exercise the same machinery outside the standard library on the research Move example. Add structs and a translated Go sequence driver. Prove acceptance, rejection and conservation. Reject both an always-reject implementation and a destination overflow.
 
 **Exit criterion.** Every accepted proof replays in a clean checkout with unchanged contracts and approved axioms. Publish failures alongside successes. Adopt the assisted workflow only if it improves completion or repair cost without accepting a seeded defect.
+
+### Renderer work before Milestone 4
+
+Keep existing proof signatures stable during the agent trials. Before implementing mutable slice helpers, address two remaining sources of coupling.
+
+1. **Derive Lean interfaces from IR types.** Replace the mode choices in [newView](../internal/core/render.go) with typed representations for words, signed indices, outcomes, tuple results and calls. Derive callee names from the call graph. Keep Nat and Int conversions at checked boundaries. Move the wrapping sum and shift in [wordSum](../internal/core/expr.go) out of the binary-search view. Test a second caller that uses the same conversion and a renamed helper with a tuple result without adding a view mode.
+2. **Check control flow independently.** Both renderings currently use [the same generator](../internal/core/node.go) for guards, branches, calls and results. Separate the quotation of those decisions from executable code generation. Seed an omitted bounds check, a reversed branch, a changed callee argument and a swapped result pair. Require rejection with the original IR fixed. Keep [native Go versus IR](../internal/core/eval_test.go) and [native Go versus Lean](../internal/core/lean_test.go) comparisons in the gate throughout the migration.
 
 ## 4. Introduce mutation, then sorting
 

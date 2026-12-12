@@ -1,5 +1,6 @@
 import Model
+import Target
 
 def Contract : Prop :=
-  ∀ (lo hi : Nat), lo ≤ hi → hi < 9223372036854775808 →
+  ∀ (lo hi : Nat), lo ≤ hi → hi < Target.intLimit →
     implementation lo hi = some (lo + (hi-lo)/2)

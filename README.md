@@ -15,7 +15,7 @@ go run ./cmd/vergo check -pkg ./examples/scalars -func Quot \
   -contract examples/scalars/Quot.lean -proof examples/scalars/QuotProof.lean
 ```
 
-The [contract](examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. A separate audit checks the statement and its transitive axioms. Existing JSON contracts and tactic fragments still work.
+The [contract](examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. Vergo [wraps the contract and proof in separate namespaces](docs/consolidation.md#module-boundaries). The audit checks `Proof.proved` against `Contract.Contract` and inspects its transitive axioms. Existing JSON contracts and tactic fragments still work.
 
 ## Verify a loop
 

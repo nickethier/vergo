@@ -39,7 +39,7 @@ theorem proved : Contract := quotient_spec
 		if e := json.Unmarshal(b.Bytes(), &result); e != nil {
 			t.Fatal(e)
 		}
-		if result.Proof != digest([]byte(src)) || result.Modules["Proof"] != result.Proof || len(result.Modules["Audit"]) != 64 {
+		if result.Proof != digest([]byte(src)) || result.Modules["Proof"] != digest([]byte(proofSource(src, ""))) || len(result.Modules["Target"]) != 64 || len(result.Modules["Audit"]) != 64 {
 			t.Fatalf("missing proof or audit evidence: %+v", result)
 		}
 		if src == proof {

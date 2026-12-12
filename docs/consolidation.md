@@ -25,16 +25,21 @@ Each check runs Lean in a fresh directory with pinned toolchain and import path.
 | Module | Responsibility |
 |---|---|
 | Model | Generated implementation, quotation, agreement statements and proofs |
-| Contract | Reviewed [standalone propositions](../internal/contracts), specialized to the target width, plus any helper contract |
+| Target | Independent machine-int bounds for the selected architecture |
+| Contract | Reviewed [standalone propositions](../internal/contracts) and any helper contract |
 | HelperProof | Optional proof of the actual callee's contract in its namespace |
 | Proof | User lemmas and the theorem named proved |
 | Audit | Verifier-owned theorem combining agreement, the contract and applicable helper obligations |
+
+Vergo wraps contract declarations in `namespace Contract` and proof declarations in `namespace Proof`. Model names remain at the root for compatibility. Audit checks `Proof.proved` against `Contract.Contract`. A helper gets its own nested namespaces, such as `Cmp.Proof.proved` and `Cmp.Contract.Contract`. The shorter alias `Cmp.proved` remains available to callers. Write proof files without the outer namespace wrapper. Qualify a shadowed model declaration with `_root_`.
+
+The [target generator](../internal/contracts/source.go) emits `Target.lean` without importing Model. Contracts that need Go int bounds import Target and use `n < Target.intLimit` or `n ≤ Target.maxInt`. The exclusive limit is 2³¹ on 386 and 2⁶³ on amd64. Fixed-width words keep their original width on both targets. The same contract source is compiled on both architectures. Record `int_bits` and `module_sha256.Target` alongside `contract_sha256` when comparing results. Translation-only validation skips the contract and target modules.
 
 The final module imports the earlier declarations, checks the required theorem types and prints the transitive axioms of checked. Only propext, Classical.choice and Quot.sound are permitted. An unrelated theorem, a dependency on sorryAx or a forged diagnostic from a proof file cannot satisfy this audit. Lean modules can execute code with the user's permissions. Review sources and isolate untrusted agents outside this process.
 
 A complete proof imports Contract and defines theorem proved of type Contract. Comments and private lemmas are ordinary Lean syntax. Existing tactic fragments remain supported. Scalar and byte-loop checks can take a .lean file defining Contract after importing Model, or a legacy JSON postcondition. With a custom module, the reviewer is responsible for binding the intended implementation and specifying the input domain. Scalar witness generation requires JSON.
 
-Evidence includes hashes of individual modules as well as the source manifest, IR, model, certificate, contract and proof. The older translation labels remain for CLI compatibility. The emit action flattens modules for inspection. Use check to enforce module boundaries.
+The proof file hash covers the original bytes. The Proof module hash includes generated imports and namespace wrappers. Evidence includes hashes of individual modules as well as the source manifest, IR, model, certificate, contract and proof. The older translation labels remain for CLI compatibility. The emit action flattens modules for inspection. Use check to enforce module boundaries.
 
 ## Regression gate
 
@@ -51,7 +56,7 @@ The supplied proofs needed small adaptations to the new guard order, helper name
 
 ## Replay cost
 
-One sequential linux/amd64 run with a prebuilt CLI took 21.18 seconds in total, with a median of 1.87 seconds per check. Each invocation included extraction, build evidence, fresh module compilation, proof checking and audit. The Go cache was warm and the regression suites had finished. These wall times are a single local measurement. They do not isolate tactic time or establish a performance threshold.
+Before the Target module and namespace changes, one sequential linux/amd64 run with a prebuilt CLI took 21.18 seconds in total, with a median of 1.87 seconds per check. Each invocation included extraction, build evidence, fresh module compilation, proof checking and audit. The Go cache was warm and the regression suites had finished. These wall times are a single local measurement. They do not isolate tactic time or establish a performance threshold.
 
 | Target | Seconds |
 |---|---:|

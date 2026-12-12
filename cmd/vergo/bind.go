@@ -164,20 +164,20 @@ func (a request) bind(p *core.Program, model, kind string, d dependency, r map[s
 		}
 		spec, proof = jsonContract(c, kind, proof, witness)
 	case a.action != "validate" && (a.profile == "lower-bound" || a.spec != ""):
-		spec, err = contracts.Source(kind, p.Bits)
+		spec, err = contracts.Source(kind)
 		if err != nil {
 			return nil, err
 		}
 		r["contract_sha256"] = digest([]byte(spec))
 		if d.p != nil {
-			childSpec, err = contracts.Source(d.kind, d.p.Bits)
+			childSpec, err = contracts.Source(d.kind)
 			if err != nil {
 				return nil, err
 			}
 			r["helper_contract_sha256"] = digest([]byte(childSpec))
 		}
 	}
-	return project(model, spec, proof, d.ns, childSpec, helper, a.action == "validate")
+	return project(p.Bits, model, spec, proof, d.ns, childSpec, helper, a.action == "validate")
 }
 
 // JSON compatibility for the two user-specified contract profiles. Scalar

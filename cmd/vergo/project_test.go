@@ -55,7 +55,7 @@ func TestProjectModules(t *testing.T) {
 		{"validate", "", "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ms, err := project(testModel, testContract, tc.parent, "Child", testContract, tc.helper, tc.validate)
+			ms, err := project(64, testModel, testContract, tc.parent, "Child", testContract, tc.helper, tc.validate)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -82,7 +82,7 @@ func TestProjectPartialEmit(t *testing.T) {
 		{"Child", testContract, testContract, "", "Contract"},
 		{"Child", testContract, testContract, testHelperProof, "HelperProof"},
 	} {
-		ms, err := project(testModel, tc.contract, "", tc.ns, tc.helperContract, tc.helperProof, false)
+		ms, err := project(64, testModel, tc.contract, "", tc.ns, tc.helperContract, tc.helperProof, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,10 +93,10 @@ func TestProjectPartialEmit(t *testing.T) {
 			t.Fatal("accepted incomplete emit as an audited check")
 		}
 	}
-	if _, err := project(testModel, testContract, testParentProof, "Child", testContract, "", false); err == nil {
+	if _, err := project(64, testModel, testContract, testParentProof, "Child", testContract, "", false); err == nil {
 		t.Fatal("missing helper proof accepted")
 	}
-	if _, err := project(testModel, testContract, testParentProof, "", "", testHelperProof, false); err == nil {
+	if _, err := project(64, testModel, testContract, testParentProof, "", "", testHelperProof, false); err == nil {
 		t.Fatal("unused helper proof accepted")
 	}
 }
@@ -107,12 +107,74 @@ func TestProjectRequiresHelperContract(t *testing.T) {
 	}
 	// The parent proof does not depend on Child.proved. Audit must still
 	// require its type to be the approved Child.Contract.
-	ms, err := project(testModel, testContract, "intro n; exact Nat.lt_succ_self n", "Child", testContract,
+	ms, err := project(64, testModel, testContract, "intro n; exact Nat.lt_succ_self n", "Child", testContract,
 		"import Contract\ntheorem proved : True := by trivial\n", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, out, err := check.RunModules(ms); err == nil || !strings.Contains(out, "Audit.lean") {
 		t.Fatalf("expected rejected helper goal: %v %s", err, out)
+	}
+}
+
+func TestDeclarationIsolation(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean required")
+	}
+	// Reuse the same name in the model, contract and proof. Each theorem
+	// refers to its own declaration, including after single-file export.
+	model := testModel + "\ndef step : Nat := 1\n"
+	contract := "import Model\ndef step : Nat := 2\ndef Contract : Prop := step = 2 ∧ _root_.step = 1\n"
+	proof := `import Contract
+def step : Nat := 3
+example : step = 3 := rfl
+theorem proved : Contract.Contract := ⟨rfl, rfl⟩
+`
+	ms, err := project(64, model, contract, proof, "", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, out, err := check.RunModules(ms); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, out, err := check.Run(flatten(ms)); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	// A proof-local proposition cannot change the verifier's goal.
+	shadow := "import Contract\ndef Contract : Prop := True\ntheorem proved : Proof.Contract := trivial\n"
+	ms, err = project(64, model, "import Model\ndef Contract : Prop := False\n", shadow, "", "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, out, err := check.RunModules(ms); err == nil || !strings.Contains(out, "Audit.lean") {
+		t.Fatalf("expected rejection in Audit: %v %s", err, out)
+	}
+}
+
+func TestTargetModule(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean required")
+	}
+	// Use a deliberately unrelated model limit. The same contract must
+	// resolve both boundary expressions from Target alone.
+	const model = testModel + "\ndef indexLimit : Nat := 7\n"
+	const contract = `import Model
+import Target
+def Contract : Prop := Target.maxInt + 1 = Target.intLimit ∧ indexLimit = 7
+`
+	for _, tc := range []struct {
+		bits  int
+		proof string
+	}{
+		{32, "example : Target.intLimit = 2^31 ∧ Target.maxInt = 2147483647 := by decide"},
+		{64, "example : Target.intLimit = 2^63 ∧ Target.maxInt = 9223372036854775807 := by decide"},
+	} {
+		ms, err := project(tc.bits, model, contract, "import Contract\n"+tc.proof+"\ntheorem proved : Contract := by unfold Contract; decide\n", "", "", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, out, err := check.RunModules(ms); err != nil {
+			t.Fatalf("%d: %v %s", tc.bits, err, out)
+		}
 	}
 }
