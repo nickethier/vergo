@@ -165,6 +165,11 @@ theorem checked : True := trivial
 // Run one batch against an unexported helper in the host standard library.
 func replayNativeSliceHelper[Result, Input any](t *testing.T, helper, bridgeSource, runnerSource string, cases []Input) []Result {
 	t.Helper()
+	return replayNativeSliceHelperOn[Result](t, runtime.GOOS, runtime.GOARCH, helper, bridgeSource, runnerSource, cases)
+}
+
+func replayNativeSliceHelperOn[Result, Input any](t *testing.T, osName, arch, helper, bridgeSource, runnerSource string, cases []Input) []Result {
+	t.Helper()
 	dir := t.TempDir()
 	write := func(name, source string) string {
 		t.Helper()
@@ -186,7 +191,7 @@ func replayNativeSliceHelper[Result, Input any](t *testing.T, helper, bridgeSour
 		t.Fatal(err)
 	}
 	cmd := exec.Command("go", "run", "-overlay", write("overlay.json", string(overlay)), main)
-	cmd.Env = append(os.Environ(), "GOARCH="+runtime.GOARCH, "GOOS="+runtime.GOOS, "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GOARCH="+arch, "GOOS="+osName, "GOWORK=off")
 	cmd.Stdin = bytes.NewReader(input)
 	raw, err := cmd.CombinedOutput()
 	if err != nil {

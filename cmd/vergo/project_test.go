@@ -2,6 +2,7 @@ package main
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -123,6 +124,37 @@ end Leaf
 	}
 	if _, out, err := check.Run(flatten(ms)); err != nil {
 		t.Fatalf("flatten: %v\n%s", err, out)
+	}
+}
+
+func TestProjectNamedHelperProofs(t *testing.T) {
+	deps := []dependency{{kind: "heap-sort"}, {kind: "less"}, {kind: "less"}}
+	for _, tc := range []struct {
+		flags, want []string
+	}{
+		{[]string{"less=a=b.proof", "heap-sort=heap.proof"}, []string{"heap.proof", "a=b.proof", "a=b.proof"}},
+		{[]string{"heap.proof", "a=b.proof", "other.proof"}, []string{"heap.proof", "a=b.proof", "other.proof"}},
+		{[]string{"less=l.proof"}, nil},
+		{[]string{"less=l.proof", "unknown=x.proof"}, nil},
+		{[]string{"less=l.proof", "heap.proof"}, nil},
+		{[]string{"less=l.proof", "less=other.proof", "heap-sort=h.proof"}, nil},
+	} {
+		got, err := helperProofPaths(tc.flags, deps)
+		if (err != nil) != (tc.want == nil) || !slices.Equal(got, tc.want) {
+			t.Errorf("%v: got %v, %v, want %v", tc.flags, got, err, tc.want)
+		}
+	}
+}
+
+func TestProjectSupportDiamond(t *testing.T) {
+	ms := appendSupportModules(nil, "import Heap\nimport Ordinary\nimport Partition\nimport PartialStep\nimport InsertionStep\nimport InsertionFuel\nimport BitsLen\nimport BitsLen\n")
+	var names []string
+	for _, m := range ms {
+		names = append(names, m.Name)
+	}
+	want := []string{"Partition", "Heap", "Ordinary", "InsertionStep", "PartialStep", "InsertionFuel", "BitsLen"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("support DAG order: got %v, want %v", names, want)
 	}
 }
 

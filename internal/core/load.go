@@ -321,7 +321,7 @@ func (l *lowering) findLoop() error {
 			break
 		}
 		t := l.typ(phi.Type())
-		if t == "" || (l.p.Writable && t != "int") {
+		if t == "" || (l.p.Writable && t != "int" && t != "bool") {
 			return l.fail(phi, "unsupported loop slot")
 		}
 		l.phis = append(l.phis, phi)
@@ -493,20 +493,27 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 	}
 	id, ok := l.callees[f]
-	if !ok {
+	if f == l.f {
+		if !sliceTransformer(l.p) || l.header == nil {
+			return nil, l.fail(c, "recursive call requires a writable slice transformer with a loop")
+		}
+		id = selfCallee
+		l.p.Recursive = true
+	} else if !ok {
 		p, err := l.lower(f, receiver)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
-		if l.p.Writable && !sliceTransformer(p) && !pureScalar(p) {
-			return nil, l.fail(c, "writable call requires an acyclic scalar function or a writable slice transformer")
+		if l.p.Writable && !writableCallee(p) {
+			return nil, l.fail(c, "unsupported callee in writable function")
 		}
 		id = len(l.p.Callees)
 		l.callees[f] = id
 		l.p.Callees = append(l.p.Callees, p)
 	}
 	e.Op, e.ID = "call", id
-	results := l.p.Callees[id].Results
+	callee := l.p.callee(id)
+	results := callee.Results
 	if len(results) > 1 {
 		e.Type = "tuple"
 	}
@@ -519,16 +526,27 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			env[c] = callResult(e, l.typ(c.Type()), 0)
 		}
 	}
-	if l.p.Callees[id].Writable {
+	if callee.Writable {
 		if len(c.Call.Args) == 0 || len(l.f.Params) == 0 || c.Call.Args[0] != l.f.Params[0] {
 			return nil, l.fail(c, "writable callee must borrow the caller's first parameter")
 		}
-		if !l.p.Writable || !sliceTransformer(l.p.Callees[id]) {
+		if !l.p.Writable {
 			return nil, l.fail(c, "writable callee must borrow the caller's exclusive slice")
 		}
-		e.Type = "[]uint64"
+		if len(results) == 1 {
+			e.Type = "[]uint64"
+		} else if f.Signature.Results().Len() == 1 {
+			env[c] = callResult(e, results[0], 0)
+		}
+	}
+	if l.p.Writable && len(callee.Inputs) > 0 && callee.Inputs[0] == "[]uint64" {
+		if c.Call.Args[0] != l.f.Params[0] {
+			return nil, l.fail(c, "slice callee must use the caller's first parameter")
+		}
 		e.Args[0] = env[nil]
-		env[nil] = e
+		if callee.Writable {
+			env[nil] = callResult(e, "[]uint64", len(results)-1)
+		}
 	}
 	return e, nil
 }

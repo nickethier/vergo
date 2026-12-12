@@ -89,6 +89,49 @@ func (v *view) render() string {
 		fmt.Fprintf(&b, "theorem implementation_eq_interpreted%s : %s = %s := %s\n", v.bind, app("implementation", v.names), app("interpreted", v.names), app("validated", v.names))
 		return b.String()
 	}
+	return b.String() + v.renderLoop(step, entry, quoted, pre, resultNames)
+}
+
+func (v *view) renderRunRec() string {
+	args := strings.Join(v.names, " ")
+	return fmt.Sprintf(`
+def runRec : Nat → %s → %s
+  | 0%s => none
+  | d+1, %s => invoke (runRec d) %s
+`, strings.Join(v.types(v.p.Inputs), " → "), v.out, strings.Repeat(", _", len(v.names)), strings.Join(v.names, ", "), args) +
+		define("implementation", v.bind, v.out, "runRec (xs.length + 1) "+args)
+}
+
+func (v *view) renderRecursionAgreement() string {
+	args := strings.Join(v.names, " ")
+	types := strings.Join(v.types(v.p.Inputs), " → ")
+	zero := strings.TrimSpace(strings.Repeat("_ ", len(v.names)))
+	return define("interpretRec", "", "Nat → "+types+" → "+v.out, "Vergo.driveRec (fun "+zero+" => none) interpretInvocation") +
+		define("interpreted", v.bind, v.out, "interpretRec (xs.length + 1) "+args) + fmt.Sprintf(`
+theorem recursion_valid (depth : Nat)%[1]s :
+    runRec depth %[2]s = interpretRec depth %[2]s := by
+  induction depth generalizing %[2]s with
+  | zero => rfl
+  | succ d ih =>
+    have h : runRec d = interpretRec d := by
+      funext %[2]s
+      apply ih
+    rw [runRec, h, invocation_valid]
+    rfl
+
+theorem implementation_eq_interpreted%[1]s :
+    implementation %[2]s = interpreted %[2]s := recursion_valid _ %[2]s
+`, v.bind, args)
+}
+
+func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string) string {
+	var b strings.Builder
+	bind, names := v.bind, v.names
+	if v.p.Recursive {
+		bind = binder([]string{"recur"}, strings.Join(v.types(v.p.Inputs), " → ")+" → "+v.out) + bind
+		names = append([]string{"recur"}, names...)
+	}
+	args := strings.Join(names, " ")
 	n := len(v.slots)
 	ts := v.slotTypes
 	state := par(strings.Join(ts, " × "))
@@ -96,12 +139,16 @@ func (v *view) render() string {
 	vs := strings.Join(vars, " ")
 	unpack := "s"
 	if n > 1 {
-		unpack = "let " + tuple(vars) + " := s; " + app("code", v.names) + " " + vs
+		unpack = "let " + tuple(vars) + " := s; " + app("code", names) + " " + vs
 	} else {
-		unpack = app("code", v.names) + " s"
+		unpack = app("code", names) + " s"
 	}
-	stepCall := app("step", v.names)
-	run := app("run", v.names)
+	stepCall := app("step", names)
+	run := app("run", names)
+	bodyName, evalName := "implementation", "interpreted"
+	if v.p.Recursive {
+		bodyName, evalName = "invoke", "interpretInvocation"
+	}
 	finish := "| other => other"
 	edgeFinish := v.quoteFinish()
 	if v.out != "Step" {
@@ -109,41 +156,48 @@ func (v *view) render() string {
 		out := tuple(resultNames)
 		finish = "| .done " + d + " => some " + out + "\n    | _ => none"
 	}
-	b.WriteString(define("step", v.bind+v.slotBind, "Step", step))
-	b.WriteString(define("entry", v.bind, "Step", entry))
-	fmt.Fprintf(&b, "\ndef run%s : Nat → %s → %s\n  | 0%s => %s\n  | f+1, %s =>\n    match %s %s with\n    | .next %s => %s f %s\n    %s\n", v.bind, strings.Join(ts, " → "), v.out, strings.Repeat(", _", n), v.timeout, strings.Join(v.slots, ", "), stepCall, strings.Join(v.slots, " "), vs, run, vs, finish)
-	impl := "match " + app("entry", v.names) + " with\n  | .next " + vs + " => " + run + " " + v.budget + " " + vs + "\n  " + strings.ReplaceAll(finish, "\n    ", "\n  ")
-	b.WriteString(define("implementation", v.bind, v.out, impl))
+	b.WriteString(define("step", bind+v.slotBind, "Step", step))
+	b.WriteString(define("entry", bind, "Step", entry))
+	fmt.Fprintf(&b, "\ndef run%s : Nat → %s → %s\n  | 0%s => %s\n  | f+1, %s =>\n    match %s %s with\n    | .next %s => %s f %s\n    %s\n", bind, strings.Join(ts, " → "), v.out, strings.Repeat(", _", n), v.timeout, strings.Join(v.slots, ", "), stepCall, strings.Join(v.slots, " "), vs, run, vs, finish)
+	impl := "match " + app("entry", names) + " with\n  | .next " + vs + " => " + run + " " + v.budget + " " + vs + "\n  " + strings.ReplaceAll(finish, "\n    ", "\n  ")
+	b.WriteString(define(bodyName, bind, v.out, impl))
+	if v.p.Recursive {
+		b.WriteString(v.renderRunRec())
+	}
 	b.WriteString("\n-- Agreement certificate\n")
-	b.WriteString(define("code", v.bind+v.slotBind, "Vergo.Code Step", quoted))
-	b.WriteString(define("start", v.bind, "Vergo.Code Step", pre))
+	b.WriteString(define("code", bind+v.slotBind, "Vergo.Code Step", quoted))
+	b.WriteString(define("start", bind, "Vergo.Code Step", pre))
 	b.WriteString("def edge : Step → Sum " + state + " " + par(v.out) + "\n  | .next " + vs + " => .inl " + tuple(vars) + "\n  " + edgeFinish + "\n")
 	driver := "Vergo.drive (fun s : " + state + " => " + unpack + ") edge " + v.timeout
-	b.WriteString(define("drive", v.bind, "Nat → "+state+" → "+v.out, driver))
-	b.WriteString(define("interpreted", v.bind, v.out, "match edge (Vergo.eval ("+app("start", v.names)+")) with\n  | .inl s => "+app("drive", v.names)+" "+v.budget+" s\n  | .inr r => r"))
+	b.WriteString(define("drive", bind, "Nat → "+state+" → "+v.out, driver))
+	b.WriteString(define(evalName, bind, v.out, "match edge (Vergo.eval ("+app("start", names)+")) with\n  | .inl s => "+app("drive", names)+" "+v.budget+" s\n  | .inr r => r"))
 	slots := strings.Join(v.slots, " ")
 	stepProof := "rfl"
 	if v.binding != "" {
 		stepProof = "unfold step code; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 	}
 	entryProof := "rfl"
-	if hasWritableCallees(v.p) {
-		var agreements []string
-		for i, q := range v.p.Callees {
-			if q.Writable {
-				agreements = append(agreements, "← "+v.calls[i].ns+".validated.2.2.2")
-			}
+	if len(v.orderedCalls) != 0 {
+		lemmas := []string{"Vergo.eval_bindOption", "Vergo.eval", "Vergo.value"}
+		for _, c := range v.calls {
+			lemmas = append(lemmas, "← "+c.ns+".implementation_eq_interpreted")
 		}
-		simp := "Vergo.eval_bindOption, Vergo.eval, Vergo.value, " + strings.Join(agreements, ", ")
-		stepProof = "first | rfl | simp only [step, code, " + simp + "] <;> rfl"
-		entryProof = "first | rfl | simp only [entry, start, " + simp + "] <;> rfl"
+		simp := strings.Join(lemmas, ", ")
+		stepProof = "simp only [step, code, " + simp + "] <;> rfl"
+		entryProof = "simp only [entry, start, " + simp + "] <;> rfl"
 	}
-	stepEq := stepCall + " " + slots + " = Vergo.eval (" + app("code", v.names) + " " + slots + ")"
-	initEq := app("entry", v.names) + " = Vergo.eval (" + app("start", v.names) + ")"
-	runEq := run + " fuel " + slots + " = " + app("drive", v.names) + " fuel " + tuple(v.slots)
-	implEq := app("implementation", v.names) + " = " + app("interpreted", v.names)
+	stepEq := stepCall + " " + slots + " = Vergo.eval (" + app("code", names) + " " + slots + ")"
+	initEq := app("entry", names) + " = Vergo.eval (" + app("start", names) + ")"
+	runEq := run + " fuel " + slots + " = " + app("drive", names) + " fuel " + tuple(v.slots)
+	implEq := app(bodyName, names) + " = " + app(evalName, names)
+	invokeThm := "implementation_eq_interpreted"
+	if v.p.Recursive {
+		invokeThm = "invocation_valid"
+	}
 	fmt.Fprintf(&b, `
+set_option linter.unusedSimpArgs false in
 theorem step_valid%s%s : %s := by %s
+set_option linter.unusedSimpArgs false in
 theorem entry_valid%s : %s := by %s
 theorem run_valid%s (fuel : Nat)%s : %s := by
   induction fuel generalizing %s with
@@ -152,14 +206,18 @@ theorem run_valid%s (fuel : Nat)%s : %s := by
     rw [run, drive, Vergo.drive, step_valid]
     cases Vergo.eval (code %s %s) <;> simp [edge, ih, drive]
 
-def Agreement : Prop :=
-  (%s) ∧ (%s) ∧ (%s) ∧ (%s)
-theorem validated : Agreement := by
-  refine ⟨step_valid, entry_valid, run_valid, ?_⟩
-  intro %s
-  rw [implementation, interpreted, entry_valid]
+theorem %s%s : %s := by
+  rw [%s, %s, entry_valid]
   cases Vergo.eval (start %s) <;> simp [edge, run_valid]
-`, v.bind, v.slotBind, stepEq, stepProof, v.bind, initEq, entryProof, v.bind, v.slotBind, runEq, slots, args, slots, forall(v.bind+v.slotBind, stepEq), forall(v.bind, initEq), forall(v.bind+" (fuel : Nat)"+v.slotBind, runEq), forall(v.bind, implEq), args, args)
+`, bind, v.slotBind, stepEq, stepProof, bind, initEq, entryProof, bind, v.slotBind, runEq, slots, args, slots, invokeThm, bind, implEq, bodyName, evalName, args)
+	claims := []string{forall(bind+v.slotBind, stepEq), forall(bind, initEq), forall(bind+" (fuel : Nat)"+v.slotBind, runEq), forall(bind, implEq)}
+	proofs := []string{"step_valid", "entry_valid", "run_valid", invokeThm}
+	if v.p.Recursive {
+		b.WriteString(v.renderRecursionAgreement())
+		claims = append(claims, forall(" (depth : Nat)"+v.bind, app("runRec depth", v.names)+" = "+app("interpretRec depth", v.names)), forall(v.bind, app("implementation", v.names)+" = "+app("interpreted", v.names)))
+		proofs = append(proofs, "recursion_valid", "implementation_eq_interpreted")
+	}
+	fmt.Fprintf(&b, "\ndef Agreement : Prop :=\n  (%s)\ntheorem validated : Agreement := ⟨%s⟩\n", strings.Join(claims, ") ∧ ("), strings.Join(proofs, ", "))
 	// Only a unary region transformer can be lifted to an arbitrary window.
 	if v.p.Writable && len(v.p.Inputs) == 1 && len(v.p.Results) == 1 {
 		b.WriteString(`

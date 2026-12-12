@@ -58,7 +58,7 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 	if limit != nil {
 		fuel = uint64(*limit)
 	}
-	return execute(p, args, fuel)
+	return invoke(p, args, fuel, recursionDepth(p, args))
 }
 
 func validArgument(t string, a Value, bits int) bool {
@@ -79,6 +79,7 @@ type frame struct {
 	// A checked expression can also appear in a branch or a return.
 	// Reuse the original value until the next simultaneous slot update.
 	cache map[*Expr]Value
+	depth uint64
 }
 
 // A bounded repair pass can scan the window in both directions.
@@ -114,8 +115,18 @@ func defaultFuel(p *Program, args []Value) uint64 {
 	return 256
 }
 
-func execute(p *Program, args []Value, fuel uint64) ([]Value, error) {
-	f := frame{p: p, args: args, cache: make(map[*Expr]Value)}
+func recursionDepth(p *Program, args []Value) uint64 {
+	if p.Recursive {
+		return uint64(len(args[0].Slice)) + 1
+	}
+	return 0
+}
+
+func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
+	if p.Recursive && depth == 0 {
+		return nil, ErrFuel
+	}
+	f := frame{p: p, args: args, cache: make(map[*Expr]Value), depth: depth}
 	n := p.Entry
 	for {
 		// Partial operations must execute even if their results are unused.
@@ -204,8 +215,12 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		callee := f.p.Callees[e.ID]
-		results, err := execute(callee, args, defaultFuel(callee, args))
+		callee := f.p.callee(e.ID)
+		depth := recursionDepth(callee, args)
+		if e.ID == selfCallee {
+			depth = f.depth - 1
+		}
+		results, err := invoke(callee, args, defaultFuel(callee, args), depth)
 		if err != nil {
 			return Value{}, err
 		}

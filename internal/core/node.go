@@ -108,11 +108,33 @@ func (v *view) node(n *Node) string {
 	if v.acyclicCalls != nil {
 		return v.acyclicChecks(n.Checks, r)
 	}
+	if v.orderedCalls != nil {
+		end := len(n.Checks)
+		for i, e := range slices.Backward(n.Checks) {
+			if name := v.orderedCalls[e]; name != "" {
+				r = v.nodeChecks(n.Checks[i+1:end], r)
+				args := make([]string, len(e.Args))
+				for j, a := range e.Args {
+					args[j] = v.term(a)
+				}
+				fn := "recur"
+				if e.ID != selfCallee {
+					fn = v.calls[e.ID].ns + ".implementation"
+				}
+				r = par("Option.elim " + par(app(fn, args)) + " .invalid (fun " + name + " => " + r + ")")
+				end = i
+			}
+		}
+		return v.nodeChecks(n.Checks[:end], r)
+	}
+	return v.nodeChecks(n.Checks, r)
+}
+
+func (v *view) nodeChecks(es []*Expr, r string) string {
 	var guards []string
 	var binding string
-	var beforeCall []string
 	var partialKind resultEncoding
-	for _, e := range n.Checks {
+	for _, e := range es {
 		switch e.Op {
 		case "call":
 			call := v.calls[e.ID]
@@ -121,9 +143,6 @@ func (v *view) node(n *Node) string {
 			}
 			if binding != "" {
 				v.reject("multiple partial calls in one block")
-			}
-			if v.p.Callees[e.ID].Writable {
-				beforeCall, guards = guards, nil
 			}
 			partialKind = call.encoding
 			v.bindingProof = call.ns + ".validated"
@@ -222,16 +241,11 @@ func (v *view) node(n *Node) string {
 	}
 	if binding != "" {
 		v.binding = binding
-		if hasWritableCallees(v.p) {
-			r = "(Option.elim (" + binding + ") .invalid (fun bound => " + r + "))"
-		} else if partialKind == optionalResult {
+		if partialKind == optionalResult {
 			r = "(match " + binding + " with | none => .invalid | some bound => " + r + ")"
 		} else {
 			r = "(match " + binding + " with | .done bound => " + r + " | .panic => .panic | .exhausted => .exhausted | _ => .invalid)"
 		}
-	}
-	for i := len(beforeCall) - 1; i >= 0; i-- {
-		r = branch(beforeCall[i], r, failure)
 	}
 	return r
 }

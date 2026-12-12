@@ -11,7 +11,7 @@ import (
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
 func Validate(p *Program) error {
-	v := validation{remaining: 16384}
+	v := validation{remaining: 65536}
 	return v.program(p)
 }
 
@@ -68,6 +68,10 @@ func sliceTransformer(p *Program) bool {
 	return p.Writable && slices.Equal(p.Results, []string{"[]uint64"})
 }
 
+func writableCallee(p *Program) bool {
+	return p.Writable || acyclicSignedSlice(p) || pureScalar(p)
+}
+
 func hasWritableCallees(p *Program) bool {
 	return slices.ContainsFunc(p.Callees, sliceTransformer)
 }
@@ -120,6 +124,9 @@ func (v *validation) program(p *Program) error {
 	if len(p.Results) == 0 || (p.Step == nil) != (len(p.Slots) == 0) {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
+	if p.Recursive && (!sliceTransformer(p) || p.Step == nil) {
+		return fmt.Errorf("recursive call requires a writable slice transformer with a loop")
+	}
 	if p.Writable {
 		// A writable function returns its Go result (if any), then the
 		// final contents of the single borrowed slice.
@@ -127,7 +134,7 @@ func (v *validation) program(p *Program) error {
 			slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
-		if (len(v.stack) > 1 && (!v.stack[len(v.stack)-2].Writable || !sliceTransformer(p))) || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+		if (len(v.stack) > 1 && !v.stack[len(v.stack)-2].Writable) || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
 		indices := p.Slots[:len(p.Slots)-1]
@@ -137,7 +144,7 @@ func (v *validation) program(p *Program) error {
 			indices = indices[len(indices)-2:]
 		}
 		for _, s := range indices {
-			if s != "int" && (!number(s) || nestedHeaders(p) || threeCursorLoop(p)) {
+			if s != "int" && ((!number(s) && s != "bool") || nestedHeaders(p) || threeCursorLoop(p)) {
 				return fmt.Errorf("unsupported writable loop slot")
 			}
 		}
@@ -153,8 +160,8 @@ func (v *validation) program(p *Program) error {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
 		}
-		if p.Writable && !sliceTransformer(q) && !pureScalar(q) {
-			return fmt.Errorf("callee %d: writable loops require an acyclic scalar function or a writable slice transformer", i)
+		if p.Writable && !writableCallee(q) {
+			return fmt.Errorf("callee %d: unsupported callee in writable function", i)
 		}
 	}
 	b := bodyValidator{validation: v, p: p}
@@ -219,6 +226,26 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		return b.values(n.Values, nil, d+1)
 	default:
 		return fmt.Errorf("unknown node %.32q", n.Kind)
+	}
+}
+
+// A writable call can only receive a version of parameter zero's memory.
+// The usual expression validation checks the types, signatures and indices.
+func (b *bodyValidator) borrowedSlice(e *Expr) bool {
+	if e == nil || e.Type != "[]uint64" {
+		return false
+	}
+	switch e.Op {
+	case "arg":
+		return e.ID == 0
+	case "slot":
+		return b.inStep && e.ID == len(b.p.Slots)-1
+	case "store", "call", "extract":
+		// Stores and writable calls are checked recursively by expr. An
+		// extract can only get a slice from a validated writable result.
+		return true
+	default:
+		return false
 	}
 }
 
@@ -290,10 +317,13 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid %.32q constant %.24q", t, e.Value)
 		}
 	case "call":
-		if e.ID < 0 || e.ID >= len(b.p.Callees) {
+		if !(e.ID == selfCallee && b.p.Recursive) && (e.ID < 0 || e.ID >= len(b.p.Callees)) {
 			return fmt.Errorf("invalid callee %d", e.ID)
 		}
-		q := b.p.Callees[e.ID]
+		q := b.p.callee(e.ID)
+		if q.Writable && (len(e.Args) == 0 || !b.borrowedSlice(e.Args[0])) {
+			return fmt.Errorf("writable callee must borrow the caller's first parameter")
+		}
 		if len(q.Results) > 1 {
 			t = "tuple"
 		} else {

@@ -21,7 +21,26 @@ func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
 	if v.acyclicCalls != nil {
 		return v.quoteAcyclicChecks(n.Checks, code)
 	}
-	checks := v.quoteChecks(n.Checks, wrapped)
+	if v.orderedCalls != nil {
+		// Accumulate instructions until a binding, then put the remaining
+		// block inside its continuation.
+		return v.quoteOrdered(n.Checks, wrapped, code)
+	}
+	return v.quoteChecked(n.Checks, wrapped, code)
+}
+
+func (v *view) quoteOrdered(es []*Expr, wrapped map[*Expr]bool, code string) string {
+	for i, e := range es {
+		if v.orderedCalls[e] != "" {
+			continuation := v.quoteOrdered(es[i+1:], wrapped, code)
+			return v.quoteChecked(es[:i], wrapped, v.quoteCall(e, continuation))
+		}
+	}
+	return v.quoteChecked(es, wrapped, code)
+}
+
+func (v *view) quoteChecked(es []*Expr, wrapped map[*Expr]bool, code string) string {
+	checks := v.quoteChecks(es, wrapped)
 	for _, zero := range checks.divisionFaults {
 		code = quoteChoice(zero, quoteYield(".divideByZero"), code)
 	}
@@ -41,11 +60,7 @@ func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
 	if checks.call == nil {
 		return code
 	}
-	code = v.quoteCall(checks.call, code)
-	for _, guard := range slices.Backward(checks.beforeCall) {
-		code = quoteChoice(guard, code, invalid)
-	}
-	return code
+	return v.quoteCall(checks.call, code)
 }
 
 func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
@@ -165,7 +180,6 @@ func (v *view) quoteIntResult(e *Expr, value string) string {
 
 type quotedChecks struct {
 	guards         []string
-	beforeCall     []string
 	divisionFaults []string
 	call           *Expr
 }
@@ -180,9 +194,6 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 			if v.calls[e.ID].encoding != directResult {
 				if checks.call != nil {
 					v.reject("multiple partial calls in one block")
-				}
-				if v.p.Callees[e.ID].Writable {
-					checks.beforeCall, checks.guards = checks.guards, nil
 				}
 				checks.call = e
 			}
@@ -259,7 +270,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 }
 
 func (v *view) quoteCall(e *Expr, code string) string {
-	abi := v.calls[e.ID]
+	abi := v.callABI(e)
 	args := make([]string, 0, len(e.Args)+1)
 	for i, arg := range e.Args {
 		args = append(args, v.quotedTerm(arg))
@@ -267,9 +278,13 @@ func (v *view) quoteCall(e *Expr, code string) string {
 			args = append(args, "[]")
 		}
 	}
-	call := app(abi.ns+".interpreted", args)
-	if v.p.Callees[e.ID].Writable {
-		return fmt.Sprintf("(.bindOption %s %s (fun bound => %s))", par(call), quoteYield(".invalid"), code)
+	fn := abi.ns + ".interpreted"
+	if e.ID == selfCallee {
+		fn = "recur"
+	}
+	call := app(fn, args)
+	if name := v.orderedCalls[e]; name != "" {
+		return fmt.Sprintf("(.bindOption %s %s (fun %s => %s))", par(call), quoteYield(".invalid"), name, code)
 	}
 	if abi.encoding == optionalResult {
 		return fmt.Sprintf("(match %s with | none => %s | some bound => %s)", call, quoteYield(".invalid"), code)

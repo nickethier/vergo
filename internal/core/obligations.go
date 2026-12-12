@@ -116,7 +116,7 @@ func (p *Program) describe(e *Expr) string {
 	case "const":
 		return e.Value
 	case "call":
-		q := p.Callees[e.ID]
+		q := p.callee(e.ID)
 		return q.Package + "." + q.Function + "(" + p.arguments(e.Args) + ")"
 	case "convert", "struct":
 		return e.Type + "(" + p.arguments(e.Args) + ")"

@@ -32,6 +32,11 @@ theorem eval_bindOption {α β : Type} (result : Option β) (failure : Code α)
       result.elim (eval failure) (fun value => eval (success value)) := by
   cases result <;> rfl
 
+-- Depth is consumed only by the recursive continuation, not by the loop driver.
+def driveRec {ρ : Type} (exhausted : ρ) (invoke : ρ → ρ) : Nat → ρ
+  | 0 => exhausted
+  | d+1 => invoke (driveRec exhausted invoke d)
+
 def drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (timeout : ρ) :
     Nat → σ → ρ
   | 0, _ => timeout

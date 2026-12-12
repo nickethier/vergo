@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func mixedGraph(p *Program) bool {
+func mixedUnit(p *Program) bool {
 	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range ts {
 			if t == "uint" || t == "uint32" {
@@ -15,7 +15,11 @@ func mixedGraph(p *Program) bool {
 			}
 		}
 	}
-	if visitExpressions(p, func(e *Expr) bool { return e.Op == "byte-table" || e.Type == "uint32" }) {
+	return visitExpressions(p, func(e *Expr) bool { return e.Op == "byte-table" || e.Type == "uint32" })
+}
+
+func mixedGraph(p *Program) bool {
+	if mixedUnit(p) {
 		return true
 	}
 	for _, child := range p.Callees {
@@ -129,6 +133,9 @@ func smallBound(p *Program, e *Expr) (uint64, bool) {
 		b, ok2 := smallBound(p, e.Args[1])
 		return a + b, ok && ok2 && a+b < 1<<31
 	case "call":
+		if e.ID == selfCallee {
+			return 0, false
+		}
 		child := p.Callees[e.ID]
 		var bound func(*Node) (uint64, bool)
 		bound = func(n *Node) (uint64, bool) {

@@ -16,6 +16,8 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
+	case "pdqsort":
+		return p.Recursive && p.Writable && loop && sig("[]uint64,int,int,int", "[]uint64")
 	case "break-patterns":
 		return p.Writable && loop && sig("[]uint64,int,int", "[]uint64") && scalarStateLoop(p)
 	case "choose-pivot":
@@ -177,7 +179,9 @@ func layout(p *Program, tagged, words, mixed bool) (*view, error) {
 		}
 		if len(v.names) == 4 {
 			v.names[3] = "pivot"
-			if len(p.Results) == 1 {
+			if p.Recursive {
+				v.names[3] = "limit"
+			} else if len(p.Results) == 1 {
 				v.names[3] = "first"
 			}
 		}

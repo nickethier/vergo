@@ -19,7 +19,7 @@ type view struct {
 	bind, slotBind, out, timeout, budget            string
 	calls                                           []callInterface
 	tables                                          map[string]string
-	acyclicCalls                                    map[*Expr]string
+	acyclicCalls, orderedCalls                      map[*Expr]string
 	mid, wrapped, partial                           *Expr
 	binding, bindingProof                           string
 	err                                             error
@@ -66,6 +66,11 @@ func Render(p *Program, kind string) (string, error) {
 }
 
 func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, error) {
+	// Writable units already use signed indices. A mixed-width helper need
+	// not change the arithmetic or guards in its caller or sibling proofs.
+	if p.Writable && !mixedUnit(p) {
+		mixed = false
+	}
 	v, err := layout(p, tagged, words, mixed)
 	if err != nil {
 		return "", nil, err
@@ -73,7 +78,7 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 	var b strings.Builder
 	for i, q := range p.Callees {
 		ns := CalleeNamespace(i)
-		body, child, err := unit(q, false, words, mixed, path+ns+".")
+		body, child, err := unit(q, false, words, mixed || mixedGraph(q), path+ns+".")
 		if err != nil {
 			return "", nil, err
 		}
@@ -96,6 +101,11 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 	tables, defs := tableDefs(p)
 	v.tables = tables
 	b.WriteString(defs)
+	if p.Writable {
+		v.orderedCalls = make(map[*Expr]string)
+		v.numberCalls(p.Entry)
+		v.numberCalls(p.Step)
+	}
 	body := v.render()
 	v.effects(p.Entry, map[*Expr]bool{})
 	v.effects(p.Step, map[*Expr]bool{})
@@ -103,6 +113,13 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 		return "", nil, v.err
 	}
 	return b.String() + body, v, nil
+}
+
+func (v *view) callABI(e *Expr) callInterface {
+	if e.ID == selfCallee {
+		return callInterface{encoding: optionalResult}
+	}
+	return v.calls[e.ID]
 }
 
 func (v *view) accepts(child *view) bool {
@@ -114,8 +131,8 @@ func (v *view) accepts(child *view) bool {
 		if v.acyclicCalls != nil && child.acyclicCalls != nil {
 			return slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 		}
-		if sliceTransformer(q) {
-			return v.p.Writable
+		if v.p.Writable && (q.Writable || acyclicSignedSlice(q)) {
+			return slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 		}
 		return v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int")
 	case directResult:

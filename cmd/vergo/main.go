@@ -21,8 +21,8 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -f
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
-  -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down|heap-sort  select a mutable slice contract
-  -helper-proof FILE  repeat in callee order, parent before dependencies (heap-sort: SiftDown then Less)
+  -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down|heap-sort|pdqsort  select a mutable slice contract
+  -helper-proof FILE or SPEC=FILE  positional in callee order, or named once per helper contract
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
   obligations  export generated modules and source-linked proof guidance
@@ -118,13 +118,13 @@ func (a *request) parse(args []string) error {
 		}
 	case "mutable":
 		switch a.spec {
-		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort":
+		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort":
 		case "reverse", "reverse-range", "break-patterns":
 			if len(a.helpers) != 0 {
 				return errors.New("unused helper proof")
 			}
 		default:
-			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down or heap-sort")
+			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down, heap-sort or pdqsort")
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {
@@ -270,7 +270,11 @@ func run(args []string, w io.Writer) error {
 	}
 	type inputFile struct{ path, key string }
 	files := []inputFile{{a.contract, "contract_sha256"}, {a.proof, "proof_sha256"}}
-	for i, path := range a.helpers {
+	paths, err := helperProofPaths(a.helpers, children)
+	if err != nil {
+		return fail(err)
+	}
+	for i, path := range paths {
 		files = append(files, inputFile{path, helperKey(i) + "proof_sha256"})
 	}
 	for _, file := range files {

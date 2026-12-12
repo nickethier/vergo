@@ -26,7 +26,7 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 		}
 	case "mutable":
 		switch spec {
-		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort":
+		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort":
 			return spec, nil
 		}
 	case "slice-index":
@@ -130,6 +130,9 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 }
 
 func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
+	if kind == "pdqsort" {
+		return pdqsortHelpers(p)
+	}
 	if kind == "heap-sort" {
 		for i, q := range p.Callees {
 			if q.Package != p.Package || q.Function != "siftDownOrdered" {
@@ -147,15 +150,49 @@ func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checkin
 	return []dependency{d}, nil
 }
 
+func pdqsortHelpers(p *core.Program) ([]dependency, error) {
+	specs := map[string]string{
+		"insertionSortOrdered": "insertion", "heapSortOrdered": "heap-sort",
+		"breakPatternsOrdered": "break-patterns", "choosePivotOrdered": "choose-pivot",
+		"reverseRangeOrdered": "reverse-range", "partialInsertionSortOrdered": "partial-insertion",
+		"partitionEqualOrdered": "partition-equal", "partitionOrdered": "partition",
+	}
+	var deps []dependency
+	for i, q := range p.Callees {
+		spec := ""
+		if q.Package == p.Package {
+			spec = specs[q.Function]
+		} else if q.Package == "cmp" && q.Function == "Less" {
+			spec = "less"
+		}
+		if spec != "" {
+			deps = append(deps, dependency{q, core.CalleeNamespace(i), spec, q.Package + "." + q.Function})
+		}
+	}
+	if len(deps) != len(specs)+1 {
+		return nil, errors.New("missing required pdqsort helper")
+	}
+	return deps, nil
+}
+
 // Walk in preorder for proof flag binding. A shared callee is checked at
 // each distinct model namespace where its translation was emitted.
 func helpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
+	allPivotLeaves := kind == "pdqsort"
 	var deps []dependency
 	var walk func(string, *core.Program, string) error
 	walk = func(kind string, p *core.Program, prefix string) error {
 		children, err := directHelpersFor(kind, p, m, checking)
 		if err != nil {
 			return err
+		}
+		if allPivotLeaves && kind == "choose-pivot" {
+			children = nil
+			for _, d := range calleePaths(p, "") {
+				if d.p.Package == "cmp" && d.p.Function == "Less" && d.p.Bits == p.Bits {
+					children = append(children, dependency{d.p, d.ns, "less", "cmp.Less"})
+				}
+			}
 		}
 		for _, child := range children {
 			child.ns = prefix + child.ns
@@ -246,8 +283,9 @@ func (a request) bind(p *core.Program, model, kind string, deps []dependency, r 
 	if err != nil {
 		return nil, err
 	}
-	if len(a.helpers) != 0 && len(a.helpers) != len(deps) {
-		return nil, fmt.Errorf("expected %d -helper-proof arguments, got %d", len(deps), len(a.helpers))
+	paths, err := helperProofPaths(a.helpers, deps)
+	if err != nil {
+		return nil, err
 	}
 	var spec string
 	switch {
@@ -301,14 +339,54 @@ func (a request) bind(p *core.Program, model, kind string, deps []dependency, r 
 			}
 			r[helperKey(i)+"contract_sha256"] = digest([]byte(h.contract))
 		}
-		if len(a.helpers) > 0 {
-			h.proof, err = readProof(a.helpers[i], helperKey(i)+"proof_sha256", r)
+		if len(paths) > 0 {
+			h.proof, err = readProof(paths[i], helperKey(i)+"proof_sha256", r)
 			if err != nil {
 				return nil, err
 			}
 		}
 	}
 	return project(p.Bits, model, spec, proof, helpers, a.action == "validate", agreementPaths(p)...)
+}
+
+// Resolve names against the actual proof graph, not the order of call sites.
+func helperProofPaths(flags []string, deps []dependency) ([]string, error) {
+	if len(flags) == 0 {
+		return nil, nil
+	}
+	expected := make(map[string]bool)
+	for _, d := range deps {
+		expected[d.kind] = true
+	}
+	named := make(map[string]string)
+	for _, flag := range flags {
+		kind, path, ok := strings.Cut(flag, "=")
+		if !ok || !expected[kind] {
+			continue // A positional filename may itself contain '='.
+		}
+		if path == "" || named[kind] != "" {
+			return nil, fmt.Errorf("empty or duplicate -helper-proof for %s", kind)
+		}
+		named[kind] = path
+	}
+	if len(named) == 0 {
+		if len(flags) != len(deps) {
+			return nil, fmt.Errorf("expected %d -helper-proof arguments, got %d", len(deps), len(flags))
+		}
+		return flags, nil
+	}
+	if len(named) != len(flags) {
+		return nil, errors.New("cannot mix positional and named -helper-proof arguments or name an unknown helper")
+	}
+	paths := make([]string, len(deps))
+	for i, d := range deps {
+		path, ok := named[d.kind]
+		if !ok {
+			return nil, fmt.Errorf("supply -helper-proof %s=FILE for %s", d.kind, d.name)
+		}
+		paths[i] = path
+	}
+	return paths, nil
 }
 
 // JSON compatibility for the two user-specified contract profiles. Scalar

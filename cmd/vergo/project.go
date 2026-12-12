@@ -77,7 +77,20 @@ func project(bits int, model, contract, proof string, helpers []helperModule, va
 				deps += "import " + helperModuleName(j) + "\n"
 			}
 		}
-		ms = append(ms, check.Module{Name: name, Source: deps + proofSource(h.proof, h.ns)})
+		src := proofSource(h.proof, h.ns)
+		if deps != "" {
+			// A standalone helper proof may import HelperProof to name its
+			// own callee. The enclosing graph assigns that callee a new index.
+			header, body := splitImports(src)
+			var imports strings.Builder
+			for line := range strings.SplitSeq(header, "\n") {
+				if strings.TrimSpace(line) != "import HelperProof" && line != "" {
+					imports.WriteString(line + "\n")
+				}
+			}
+			src = imports.String() + body
+		}
+		ms = append(ms, check.Module{Name: name, Source: deps + src})
 		imports += "import " + name + "\n"
 	}
 	if proof != "" {
@@ -159,10 +172,20 @@ func proofSource(src, ns string) string {
 }
 
 func auditModule(withProof bool, helpers []string, agreements ...string) check.Module {
-	header := "import Model\n"
+	var imports string
+	if withProof {
+		imports = "import Contract\nimport Proof\n"
+	} else {
+		agreements = auditPaths(agreements, helpers)
+		helpers = nil
+	}
+	return auditStatements(withProof, imports, helpers, agreements...)
+}
+
+func auditStatements(withProof bool, imports string, helpers []string, agreements ...string) check.Module {
+	header := "import Model\n" + imports
 	goals, terms := []string{"Agreement"}, []string{"validated"}
 	if withProof {
-		header += "import Contract\nimport Proof\n"
 		goals = append(goals, "Contract.Contract")
 		terms = append(terms, "Proof.proved")
 	}
@@ -171,7 +194,7 @@ func auditModule(withProof bool, helpers []string, agreements ...string) check.M
 	for _, ns := range auditPaths(agreements, helpers) {
 		goals = append(goals, ns+".Agreement")
 		terms = append(terms, ns+".validated")
-		if withProof && slices.Contains(helpers, ns) {
+		if slices.Contains(helpers, ns) {
 			goals = append(goals, ns+".Contract.Contract")
 			terms = append(terms, ns+".Proof.proved")
 		}

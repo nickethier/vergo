@@ -10,8 +10,14 @@ func (v *view) numberCalls(n *Node) {
 		return
 	}
 	for _, e := range n.Checks {
-		if e.Op == "call" && v.acyclicCalls[e] == "" {
+		if e.Op != "call" {
+			continue
+		}
+		if v.acyclicCalls != nil && v.acyclicCalls[e] == "" {
 			v.acyclicCalls[e] = fmt.Sprintf("bound%d", len(v.acyclicCalls))
+		}
+		if v.orderedCalls != nil && v.callABI(e).encoding != directResult && v.orderedCalls[e] == "" {
+			v.orderedCalls[e] = fmt.Sprintf("b%d", len(v.orderedCalls))
 		}
 	}
 	v.numberCalls(n.Yes)
@@ -63,31 +69,15 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			visit(x)
 		}
 	}
-	// A partial result is bound by the renderer for the rest of this path.
-	// Reject a second writable binding that could shadow still-live memory.
-	bound := false
-	for e := range seen {
-		if e.Op == "call" && v.p.Callees[e.ID].Writable {
-			bound = true
-			break
-		}
-	}
 	for _, e := range n.Checks {
 		for _, x := range e.Args {
 			visit(x)
 		}
-		if v.acyclicCalls == nil && e.Op == "call" && v.calls[e.ID].encoding != directResult {
-			if v.p.Callees[e.ID].Writable {
-				if bound {
-					v.reject("multiple writable calls on one path between loop transitions")
-				}
-				bound = true
-			} else {
-				if v.partial != nil && v.partial != e {
-					v.reject("multiple partial call sites")
-				}
-				v.partial = e
+		if v.acyclicCalls == nil && v.orderedCalls == nil && e.Op == "call" && v.callABI(e).encoding != directResult {
+			if v.partial != nil && v.partial != e {
+				v.reject("multiple partial call sites")
 			}
+			v.partial = e
 		}
 		seen[e] = true
 	}

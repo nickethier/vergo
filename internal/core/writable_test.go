@@ -70,11 +70,23 @@ func WrongSlice(s, t []uint64) int {
   for i:=0; i<len(s); i++ { Helper(t) }
   return len(s)
 }
+func Increment(s []uint64) {
+  for i:=0; i<len(s); i++ { s[i]++ }
+}
 func TwoCalls(s []uint64) {
   for i:=0; i<len(s); i++ {
     Helper(s)
-    if i > 0 { Helper(s) }
+    if i > 0 { Increment(s) }
   }
+}
+func Self(s []uint64) {
+  for i:=0; i<len(s); i++ { Self(s) }
+}
+func MutualA(s []uint64) {
+  for i:=0; i<len(s); i++ { MutualB(s) }
+}
+func MutualB(s []uint64) {
+  for i:=0; i<len(s); i++ { MutualA(s) }
 }
 func SignedDivisor(s []uint64, d int) {
   for i:=0; i<len(s); i++ { s[i/d]=1 }
@@ -97,6 +109,8 @@ func NoLoop(s []uint64) { s[0] = 1 }
 		{"Sequential", []uint64{9, 9}, nil},
 		{"Delayed", []uint64{2, 3}, nil},
 		{"Calls", []uint64{1, 1}, nil},
+		{"TwoCalls", []uint64{2, 2}, nil},
+		{"Self", nil, core.ErrFuel},
 		{"Invalid", nil, core.ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,8 +118,8 @@ func NoLoop(s []uint64) { s[0] = 1 }
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "Delayed" {
-				if _, err := core.Render(p, "reverse"); err != nil {
+			if tc.name == "Delayed" || tc.name == "TwoCalls" {
+				if _, err := core.Render(p, "auto"); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -121,17 +135,11 @@ func NoLoop(s []uint64) { s[0] = 1 }
 	}
 	for _, tc := range []struct{ name, want string }{
 		{"WrongSlice", "writable callee must borrow the caller's first parameter"},
-		{"TwoCalls", "multiple writable calls on one path between loop transitions"},
+		{"MutualA", "recursive or excessively deep call"},
 		{"SignedDivisor", "signed division needs a positive constant divisor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := core.Load(dir, ".", tc.name)
-			if tc.name == "TwoCalls" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, err = core.Render(p, "auto")
-			}
+			_, err := core.Load(dir, ".", tc.name)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %q, got %v", tc.want, err)
 			}

@@ -51,9 +51,12 @@ func (v *view) expression(e *Expr) string {
 		}
 		return r
 	case "call":
-		call := v.calls[e.ID]
+		call := v.callABI(e)
 		if call.encoding != directResult {
 			if name := v.acyclicCalls[e]; name != "" {
+				return val(name)
+			}
+			if name := v.orderedCalls[e]; name != "" {
 				return val(name)
 			}
 			return val("bound")

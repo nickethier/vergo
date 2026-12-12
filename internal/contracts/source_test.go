@@ -13,7 +13,7 @@ func TestSpecialization(t *testing.T) {
 		{"equal", 2}, {"index", 1}, {"contains", 1}, {"min", 1}, {"max", 1},
 		{"less", 0}, {"compare", 0}, {"sorted", 1}, {"lex", 2}, {"binary", 2},
 		{"add64", 0}, {"lower-bound", 1}, {"midpoint", 1}, {"move", 0}, {"sequence", 0},
-		{"partition", 1}, {"partial-insertion", 1}, {"sift-down", 2}, {"break-patterns", 1}, {"heap-sort", 2}, {"choose-pivot", 1},
+		{"partition", 1}, {"partial-insertion", 1}, {"sift-down", 2}, {"break-patterns", 1}, {"heap-sort", 2}, {"choose-pivot", 1}, {"pdqsort", 2},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			src, err := Source(tc.kind)

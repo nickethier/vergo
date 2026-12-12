@@ -63,7 +63,9 @@ func RunModules(ms []Module) (version, output string, err error) {
 		seen[m.Name] = true
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	// A project can include independently compiled helper proofs and support
+	// modules. Give it a bounded total budget as well as a per-process limit.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "vergo-modules-*")
 	if err != nil {
@@ -78,12 +80,14 @@ func RunModules(ms []Module) (version, output string, err error) {
 		}
 	}
 	run := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "lean", args...)
+		moduleCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(moduleCtx, "lean", args...)
 		cmd.Dir = dir
 		cmd.Env = env
 		b, e := cmd.CombinedOutput()
-		if ctx.Err() != nil {
-			e = ctx.Err()
+		if moduleCtx.Err() != nil {
+			e = moduleCtx.Err()
 		}
 		return strings.TrimSpace(string(b)), e
 	}
