@@ -1,6 +1,6 @@
 # Milestone 5 — Adopt Vergo in an existing Go module
 
-**Proposed plan · December 12, 2026**
+**Original plan · December 12, 2026** · [Measured results](milestone-5-results.md) · [Module guide](modules.md)
 
 Baseline [Vergo fe3d724](https://github.com/nickethier/vergo/tree/fe3d724) · Pilot [Isopleth 62e2501](https://github.com/nickethier/isopleth/tree/62e2501b9d5b79223fa346eb95a90d092421ea74)
 
