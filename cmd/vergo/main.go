@@ -1,4 +1,4 @@
-// Command vergo extracts and checks one acyclic Go scalar function.
+// Command vergo extracts and checks a supported Go function.
 package main
 
 import (
@@ -20,7 +20,8 @@ import (
 )
 
 const usage = `vergo <extract|emit|check|witness> -pkg . -func NAME
-  extract   write validated SSA JSON
+  -profile scalar (default) or lower-bound (built-in contract, no witness)
+  extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
   check     check -contract FILE -proof FILE with Lean
   witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
@@ -45,6 +46,7 @@ func run(args []string, w io.Writer) error {
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
+	profile := f.String("profile", "scalar", "scalar or lower-bound")
 	pkg := f.String("pkg", ".", "one package")
 	fn := f.String("func", "", "Go function")
 	contract := f.String("contract", "", "contract JSON")
@@ -56,9 +58,15 @@ func run(args []string, w io.Writer) error {
 	if *pkg == "" || strings.HasPrefix(*pkg, "-") || strings.Contains(*pkg, "=") || *fn == "" || f.NArg() != 0 || (*input != "" && action != "witness") || (action == "witness" && *proof != "") || (action == "extract" && (*contract != "" || *proof != "")) {
 		return errors.New(usage)
 	}
+	if *profile != "scalar" && *profile != "lower-bound" {
+		return errors.New(usage)
+	}
+	if *profile == "lower-bound" && (action == "witness" || *contract != "" || (action == "check" && *proof == "")) {
+		return errors.New("lower-bound uses a built-in contract, requires -proof for check and does not support witness")
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	r := map[string]any{"status": "unknown", "function": *fn, "action": action}
+	r := map[string]any{"status": "unknown", "function": *fn, "action": action, "profile": *profile}
 	fail := func(err error) error {
 		r["error"] = err.Error()
 		if e := enc.Encode(r); e != nil {
@@ -79,84 +87,95 @@ func run(args []string, w io.Writer) error {
 		}
 		r["build"] = manifest
 	}
-	p, err := frontend.Load(dir, *pkg, *fn)
-	if err != nil {
-		if errors.Is(err, frontend.ErrUnsupported) {
-			r["status"] = "unsupported"
-		}
-		return fail(err)
-	}
-	if checking && (len(manifest.Targets) != 1 || manifest.Targets[0] != p.Package) {
-		return fail(errors.New("source manifest and frontend package disagree"))
-	}
-	if action == "extract" {
-		return enc.Encode(p)
-	}
-	model, err := lean.Render(p)
-	if err != nil {
-		return fail(err)
-	}
-	if action == "emit" && *contract == "" && *proof == "" {
-		_, err = io.WriteString(w, model)
-		return err
-	}
-	if *contract == "" || (*proof == "" && action != "witness") {
-		return fail(errors.New(usage))
-	}
-	spec, err := os.ReadFile(*contract)
-	if err != nil {
-		return fail(err)
-	}
-	c, err := check.Decode(spec, p)
-	if err != nil {
-		return fail(err)
-	}
-	var tactics []byte
-	var inputs []uint64
-	if action == "witness" {
-		inputs, err = check.Inputs(*input)
+	var source string
+	if *profile == "lower-bound" {
+		source, err = search(action, dir, *pkg, *fn, *proof, w, r, manifest.Targets)
 		if err != nil {
 			return fail(err)
 		}
-		// Decimal strings survive JSON clients with only binary64 numbers.
-		encoded := make([]string, len(inputs))
-		for i, n := range inputs {
-			encoded[i] = strconv.FormatUint(n, 10)
-		}
-		r["inputs"] = encoded
-		value, e := ir.Eval(p, inputs)
-		if errors.Is(e, ir.ErrDivideByZero) {
-			r["ir_outcome"] = "divideByZero"
-		} else if e != nil {
-			return fail(e)
-		} else {
-			if p.Result == "bool" {
-				r["ir_outcome"] = value == 1
-			} else {
-				r["ir_outcome"] = strconv.FormatUint(value, 10)
-			}
+		if !checking {
+			return nil
 		}
 	} else {
-		tactics, err = os.ReadFile(*proof)
+		p, err := frontend.Load(dir, *pkg, *fn)
+		if err != nil {
+			if errors.Is(err, frontend.ErrUnsupported) {
+				r["status"] = "unsupported"
+			}
+			return fail(err)
+		}
+		if checking && (len(manifest.Targets) != 1 || manifest.Targets[0] != p.Package) {
+			return fail(errors.New("source manifest and frontend package disagree"))
+		}
+		if action == "extract" {
+			return enc.Encode(p)
+		}
+		model, err := lean.Render(p)
 		if err != nil {
 			return fail(err)
 		}
-		r["proof_sha256"] = digest(tactics)
+		if action == "emit" && *contract == "" && *proof == "" {
+			_, err = io.WriteString(w, model)
+			return err
+		}
+		if *contract == "" || (*proof == "" && action != "witness") {
+			return fail(errors.New(usage))
+		}
+		spec, err := os.ReadFile(*contract)
+		if err != nil {
+			return fail(err)
+		}
+		c, err := check.Decode(spec, p)
+		if err != nil {
+			return fail(err)
+		}
+		var tactics []byte
+		var inputs []uint64
+		if action == "witness" {
+			inputs, err = check.Inputs(*input)
+			if err != nil {
+				return fail(err)
+			}
+			// Decimal strings survive JSON clients with only binary64 numbers.
+			encoded := make([]string, len(inputs))
+			for i, n := range inputs {
+				encoded[i] = strconv.FormatUint(n, 10)
+			}
+			r["inputs"] = encoded
+			value, e := ir.Eval(p, inputs)
+			if errors.Is(e, ir.ErrDivideByZero) {
+				r["ir_outcome"] = "divideByZero"
+			} else if e != nil {
+				return fail(e)
+			} else {
+				if p.Result == "bool" {
+					r["ir_outcome"] = value == 1
+				} else {
+					r["ir_outcome"] = strconv.FormatUint(value, 10)
+				}
+			}
+		} else {
+			tactics, err = os.ReadFile(*proof)
+			if err != nil {
+				return fail(err)
+			}
+			r["proof_sha256"] = digest(tactics)
+		}
+		source, err = check.Source(model, c, string(tactics), inputs)
+		if err != nil {
+			return fail(err)
+		}
+		if action == "emit" {
+			_, err = io.WriteString(w, source)
+			return err
+		}
+		raw, _ := json.Marshal(p)
+		r["package"] = p.Package
+		r["ir_version"] = ir.Version
+		r["ir_sha256"] = digest(raw)
+		r["contract_sha256"] = digest(spec)
+		r["model_sha256"] = digest([]byte(model))
 	}
-	source, err := check.Source(model, c, string(tactics), inputs)
-	if err != nil {
-		return fail(err)
-	}
-	if action == "emit" {
-		_, err = io.WriteString(w, source)
-		return err
-	}
-	raw, _ := json.Marshal(p)
-	r["package"] = p.Package
-	r["ir_version"] = ir.Version
-	r["ir_sha256"] = digest(raw)
-	r["contract_sha256"] = digest(spec)
-	r["model_sha256"] = digest([]byte(model))
 	r["source_lean_sha256"] = digest([]byte(source))
 	version, out, err := check.Run(source)
 	r["lean"] = version

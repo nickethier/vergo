@@ -96,11 +96,20 @@ func Source(model string, c Contract, proof string, witness []uint64) (string, e
 	if witness != nil {
 		return model + "\ntheorem checked : " + vars + "¬ (" + prop + ") := by decide\n#print axioms checked\n", nil
 	}
+	body, err := Tactics(proof)
+	if err != nil {
+		return "", err
+	}
+	return model + "\nset_option linter.unusedVariables false in\ntheorem checked" + vars + bounds + " : " + prop + " := by\n  " + body + "\n#print axioms checked\n", nil
+}
+
+// Tactics indents a reviewed proof fragment inside the generated theorem.
+func Tactics(proof string) (string, error) {
 	if strings.TrimSpace(proof) == "" || forbidden.MatchString(proof) {
 		return "", errors.New("expected a tactic body without placeholders, declarations or commands")
 	}
 	body := strings.ReplaceAll(strings.TrimSpace(proof), "\n", "\n  ")
-	return model + "\nset_option linter.unusedVariables false in\ntheorem checked" + vars + bounds + " : " + prop + " := by\n  " + body + "\n#print axioms checked\n", nil
+	return body, nil
 }
 
 func audit(output string) error {
