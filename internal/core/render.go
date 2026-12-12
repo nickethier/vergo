@@ -13,6 +13,8 @@ var interpreter string
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
 	p                                               *Program
+	records                                         map[string]leanRecord
+	machine                                         bool
 	encoding                                        resultEncoding
 	signed, words, mixed                            bool
 	names, arguments, slots, slotTypes, resultTypes []string
@@ -52,27 +54,28 @@ func Render(p *Program, kind string) (string, error) {
 	if !compatible(p, kind) {
 		return "", fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
-	mixed := mixedGraph(p)
+	records, declarations := recordLayout(p, kind)
+	machine := records != nil && kind == "auto"
+	// A record method uses BitVec wrapping. Mixed Nat arithmetic stays for
+	// the slice proofs that have no records.
+	mixed := !machine && mixedGraph(p)
 	words := !mixed && wordGraph(p)
-	body, _, err := unit(p, kind == "scalar", words, mixed, "")
+	body, _, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
 	if err != nil {
 		return "", err
 	}
-	if usesPool(p) {
-		body = "structure Pool where\n  a : Nat\n  b : Nat\n  deriving DecidableEq, Repr\n\n" + body
-	}
-	return interpreter + "\n" + body, nil
+	return interpreter + "\n" + declarations + body, nil
 }
 
-func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, error) {
-	v, err := layout(p, tagged, words, mixed)
+func unit(p *Program, tagged, words, mixed bool, path string, records map[string]leanRecord, machine bool) (string, *view, error) {
+	v, err := layout(p, tagged, words, mixed, records, machine)
 	if err != nil {
 		return "", nil, err
 	}
 	var b strings.Builder
 	for i, q := range p.Callees {
 		ns := CalleeNamespace(i)
-		body, child, err := unit(q, false, words, mixed, path+ns+".")
+		body, child, err := unit(q, false, words, mixed, path+ns+".", records, machine)
 		if err != nil {
 			return "", nil, err
 		}

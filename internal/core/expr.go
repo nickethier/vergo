@@ -28,9 +28,13 @@ func (v *view) term(e *Expr) string {
 		}
 		return v.arguments[e.ID]
 	case "struct":
-		return par("Pool.mk " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
+		fields := make([]string, len(e.Args))
+		for i, x := range e.Args {
+			fields[i] = v.term(x)
+		}
+		return par(app(v.records[e.Type].name+".mk", fields))
 	case "field":
-		return v.term(e.Args[0]) + []string{".a", ".b"}[e.ID]
+		return v.term(e.Args[0]) + "." + v.records[e.Args[0].Type].projections[e.ID]
 	case "extract":
 		r := v.term(e.Args[0]) + strings.Repeat(".2", e.ID)
 		if e.ID+1 < len(v.p.Callees[e.Args[0].ID].Results) {
@@ -50,6 +54,18 @@ func (v *view) term(e *Expr) string {
 	case "==", "!=", "<", "<=", ">", ">=":
 		return par("decide " + par(v.relation(e)))
 	case "convert":
+		if v.machine {
+			src := e.Args[0]
+			x := v.term(src)
+			cast := fmt.Sprintf("BitVec.ofInt %d %s", v.width(e.Type), x)
+			if src.Type != "int" {
+				cast = fmt.Sprintf("BitVec.ofNat %d %s.toNat", v.width(e.Type), x)
+			}
+			if e.Type == "int" {
+				return par(cast) + ".toInt"
+			}
+			return par(cast)
+		}
 		if v.mixed {
 			return v.integerTerm(e)
 		}
@@ -80,8 +96,11 @@ func (v *view) term(e *Expr) string {
 	if e.Op == "min" || e.Op == "max" {
 		return par(e.Op + " " + x + " " + y)
 	}
-	if v.words && e.Type == "uint64" {
-		op := map[string]string{"+": "+", "-": "-", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
+	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
+		return fmt.Sprintf("((BitVec.ofInt %d (%s %s %s)).toInt)", v.p.Bits, x, e.Op, y)
+	}
+	if v.words && e.Type == "uint64" || v.machine && e.Type != "int" {
+		op := map[string]string{"+": "+", "-": "-", "*": "*", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
 		if e.Op == "&^" {
 			return par(x + " &&& (~~~" + y + ")")
 		}

@@ -103,6 +103,9 @@ func (v *view) node(n *Node) string {
 				v.reject("unbounded signed shift count")
 			}
 		case "+":
+			if v.machine {
+				continue
+			}
 			if v.mixed {
 				if _, ok := smallBound(v.p, e); !ok {
 					x := v.term(e)
@@ -125,12 +128,18 @@ func (v *view) node(n *Node) string {
 				guards = append(guards, g)
 			}
 		case "*":
+			if v.machine {
+				continue
+			}
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}
 			product := v.term(e)
 			guards = append(guards, "-indexLimit ≤ "+product+" ∧ "+product+" < indexLimit")
 		case "-":
+			if v.machine {
+				continue
+			}
 			if v.signed {
 				// len(xs)-1 is always representable. An arbitrary signed
 				// loop slot may already be at the minimum machine int.

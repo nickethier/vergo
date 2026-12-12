@@ -41,9 +41,9 @@ func compatible(p *Program, spec string) bool {
 	case "byte-loop":
 		return loop && every(p.Inputs, "uint8") && calls == 0 && every(p.Slots, "uint8") && slices.Equal(p.Results, []string{"uint8"})
 	case "move":
-		return !loop && calls == 0 && sig(PoolType+",uint64", PoolType+",bool")
+		return !loop && calls == 0 && transferShape(p) && sig(p.Inputs[0]+",uint64", p.Inputs[0]+",bool")
 	case "sequence":
-		return !loop && calls == 1 && sig(PoolType+",uint64,uint64", PoolType+",bool,bool")
+		return !loop && calls == 1 && transferShape(p) && sig(p.Inputs[0]+",uint64,uint64", p.Inputs[0]+",bool,bool")
 	case "less":
 		return !loop && sig("uint64,uint64", "bool")
 	case "compare":
@@ -103,6 +103,17 @@ func every(ts []string, t string) bool {
 }
 
 func (v *view) leanType(t string) string {
+	if r, ok := v.records[t]; ok {
+		return r.name
+	}
+	if v.machine {
+		switch t {
+		case "uint8", "uint64", "uint":
+			return fmt.Sprintf("BitVec %d", v.width(t))
+		case "[]uint64":
+			return "List (BitVec 64)"
+		}
+	}
 	switch t {
 	case "int":
 		if v.signed {
@@ -118,8 +129,6 @@ func (v *view) leanType(t string) string {
 		return "Nat"
 	case "bool":
 		return "Bool"
-	case PoolType:
-		return "Pool"
 	case "[]uint64":
 		return "List Nat"
 	}
@@ -150,13 +159,19 @@ func bindTypes(ns, ts []string) string {
 // layout selects representations once from the graph. Scalar JSON proofs
 // additionally request a tagged result and numeric boolean arguments.
 // The slice proof surface retains its unused parameters for compatibility.
-func layout(p *Program, tagged, words, mixed bool) (*view, error) {
-	v := &view{p: p, words: words, mixed: mixed, signed: mixed, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
+func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord, machine bool) (*view, error) {
+	v := &view{p: p, records: records, machine: machine, words: words, mixed: mixed, signed: mixed, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
 	invalid := func() (*view, error) {
 		return nil, fmt.Errorf("%s: unsupported Lean interface (%v) %v with slots %v", p.Function, p.Inputs, p.Results, p.Slots)
 	}
 	seq := slices.Contains(p.Inputs, "[]uint64")
 	switch {
+	case machine:
+		if tagged || p.Step != nil || p.Writable {
+			return invalid()
+		}
+		v.encoding = directResult
+		v.signed = true
 	case p.Writable:
 		if tagged {
 			return invalid()
@@ -248,7 +263,7 @@ func layout(p *Program, tagged, words, mixed bool) (*view, error) {
 		// Stable readable binders for the published proof files.
 		if len(p.Inputs) > 0 && len(p.Inputs) <= 3 {
 			names := []string{"x", "y", "c"}
-			if p.Inputs[0] == PoolType {
+			if transferShape(p) {
 				names = []string{"p", "n", "m"}
 			}
 			v.names = names[:len(p.Inputs)]
@@ -292,10 +307,6 @@ func wordGraph(p *Program) bool {
 		return true
 	}
 	return slices.ContainsFunc(p.Callees, wordGraph)
-}
-
-func usesPool(p *Program) bool {
-	return slices.Contains(p.Inputs, PoolType) || slices.Contains(p.Results, PoolType) || slices.ContainsFunc(p.Callees, usesPool)
 }
 
 func signedPositions(p *Program) bool {

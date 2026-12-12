@@ -3,21 +3,24 @@ package core
 import (
 	"encoding/hex"
 	"fmt"
+	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Validate checks the structured SSA tree before evaluation or quotation.
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
 func Validate(p *Program) error {
-	v := validation{remaining: 16384}
+	v := validation{remaining: 16384, records: make(map[string]Record)}
 	return v.program(p)
 }
 
 type validation struct {
 	// Charge each expanded occurrence, including shared subtrees. Limit
 	// depth independently so cyclic hand-built IR fails without overflowing.
+	records   map[string]Record
 	remaining int
 	stack     []*Program
 }
@@ -134,9 +137,28 @@ func (v *validation) program(p *Program) error {
 			}
 		}
 	}
+	for id, r := range p.Records {
+		if err := v.charge(1+len(r.Fields), 0); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(id, "record:") || len(id) == len("record:") || r.Name != "" && !token.IsIdentifier(r.Name) {
+			return fmt.Errorf("invalid record identity")
+		}
+		seen := map[string]bool{}
+		for _, f := range r.Fields {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !number(f.Type) && f.Type != "bool" && f.Type != "[]uint64" {
+				return fmt.Errorf("invalid record field %q", f.Name)
+			}
+			seen[f.Name] = true
+		}
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || !slices.Equal(prev.Fields, r.Fields)) {
+			return fmt.Errorf("inconsistent record schema %q", id)
+		}
+		v.records[id] = r
+	}
 	for _, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range sig {
-			if !number(t) && t != "bool" && t != "[]uint64" && t != PoolType {
+			if _, record := p.Records[t]; !number(t) && t != "bool" && t != "[]uint64" && !record {
 				return fmt.Errorf("invalid type %.32q", t)
 			}
 		}
@@ -231,6 +253,8 @@ func literalOK(t, s string, bits int) bool {
 		return false
 	}
 	switch t {
+	case "[]uint64":
+		return s == "[]"
 	case "bool":
 		return s == "true" || s == "false"
 	case "int":
@@ -296,14 +320,24 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = q.Inputs
 	case "struct":
-		t = PoolType
-		args = []string{"uint64", "uint64"}
+		r, ok := b.p.Records[t]
+		if !ok {
+			return fmt.Errorf("unknown record type")
+		}
+		for _, f := range r.Fields {
+			args = append(args, f.Type)
+		}
 	case "field":
-		if e.ID < 0 || e.ID >= 2 {
+		if len(e.Args) != 1 || e.Args[0] == nil {
+			return fmt.Errorf("expected record operand")
+		}
+		id := e.Args[0].Type
+		fields := b.p.Records[id].Fields
+		if e.ID < 0 || e.ID >= len(fields) {
 			return fmt.Errorf("invalid field index")
 		}
-		t = "uint64"
-		args = []string{PoolType}
+		t = fields[e.ID].Type
+		args = []string{id}
 	case "extract":
 		if len(e.Args) != 1 || e.Args[0] == nil || e.Args[0].Op != "call" {
 			return fmt.Errorf("expected a tuple call")
@@ -361,7 +395,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("missing comparison operands")
 		}
 		a := e.Args[0].Type
-		if !number(a) && !(a == "bool" && (e.Op == "==" || e.Op == "!=")) {
+		r, record := b.p.Records[a]
+		comparable := record && !slices.ContainsFunc(r.Fields, func(f Field) bool { return f.Type == "[]uint64" })
+		if !number(a) && !((a == "bool" || comparable) && (e.Op == "==" || e.Op == "!=")) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

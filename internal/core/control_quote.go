@@ -154,6 +154,9 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				v.reject("unbounded signed shift count")
 			}
 		case "+":
+			if v.machine {
+				continue
+			}
 			if v.mixed {
 				if _, ok := smallBound(v.p, e); !ok {
 					guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
@@ -173,12 +176,18 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				continue
 			}
 		case "*":
-			// Match the signed machine bounds used for writable multiplication in eval.go.
+			// Record methods wrap. Writable slice proofs keep the signed bounds.
+			if v.machine {
+				continue
+			}
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}
 			guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
 		case "-":
+			if v.machine {
+				continue
+			}
 			x, y := e.Args[0], e.Args[1]
 			if !v.signed {
 				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(y), v.quotedTerm(x))

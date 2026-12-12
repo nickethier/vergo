@@ -7,22 +7,56 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// PoolType describes the first supported record layout. Identity here is
-// structural, but Go has already checked nominal assignments and calls.
-const PoolType = "struct{A,B uint64}"
-
-func isPool(t types.Type) bool {
-	s, ok := t.Underlying().(*types.Struct)
-	if !ok || s.NumFields() != 2 {
-		return false
+// Keep type identities separate across packages, even for equal layouts.
+// The compiler has already checked assignments and resolved aliases.
+func (l *lowering) record(t types.Type) string {
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return ""
 	}
-	for i, name := range []string{"A", "B"} {
-		f := s.Field(i)
-		if f.Name() != name || f.Embedded() || !types.Identical(f.Type(), types.Typ[types.Uint64]) {
-			return false
+	key := "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() })
+	if _, ok := l.p.Records[key]; ok {
+		return key
+	}
+	r := Record{Fields: make([]Field, st.NumFields())}
+	if named, ok := t.(*types.Named); ok {
+		if named.TypeParams().Len() != 0 || named.Obj().Parent() != named.Obj().Pkg().Scope() {
+			return ""
 		}
+		r.Name = named.Obj().Name()
 	}
-	return true
+	for i := range r.Fields {
+		f := st.Field(i)
+		typ := primitive(l.resolve(f.Type()))
+		if typ == "" {
+			return ""
+		}
+		r.Fields[i] = Field{f.Name(), typ}
+	}
+	if l.p.Records == nil {
+		l.p.Records = make(map[string]Record)
+	}
+	l.p.Records[key] = r
+	return key
+}
+
+func (l *lowering) zeroRecord(t string) *Expr {
+	r, ok := l.p.Records[t]
+	if !ok {
+		return nil
+	}
+	e := &Expr{Op: "struct", Type: t}
+	for _, f := range r.Fields {
+		z := "0"
+		switch f.Type {
+		case "bool":
+			z = "false"
+		case "[]uint64":
+			z = "[]"
+		}
+		e.Args = append(e.Args, &Expr{Op: "const", Type: f.Type, Value: z})
+	}
+	return e
 }
 
 // An addressable local only models a value if all accesses are direct and
@@ -54,11 +88,11 @@ func localAccesses(addr ssa.Value, allowFields bool) bool {
 	return true
 }
 
-func field(p *Expr, i int) *Expr {
+func (l *lowering) field(p *Expr, i int) *Expr {
 	if p.Op == "struct" {
 		return p.Args[i]
 	}
-	return &Expr{Op: "field", Type: "uint64", ID: i, Args: []*Expr{p}}
+	return &Expr{Op: "field", Type: l.p.Records[p.Type].Fields[i].Type, ID: i, Args: []*Expr{p}}
 }
 
 // Use immutable expressions for every snapshot. In particular, a store
@@ -66,11 +100,11 @@ func field(p *Expr, i int) *Expr {
 func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	switch v := inst.(type) {
 	case *ssa.Alloc:
-		if v.Heap || l.header != nil || !isPool(v.Type().(*types.Pointer).Elem()) || !localAccesses(v, true) {
+		if v.Heap || l.header != nil || !localAccesses(v, true) {
 			return false
 		}
-		z := &Expr{Op: "const", Type: "uint64", Value: "0"}
-		env[v] = &Expr{Op: "struct", Type: PoolType, Args: []*Expr{z, z}}
+		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))
+		return env[v] != nil
 	case *ssa.FieldAddr:
 		a, ok := v.X.(*ssa.Alloc)
 		return ok && env[a] != nil
@@ -81,18 +115,23 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		}
 		switch addr := v.Addr.(type) {
 		case *ssa.Alloc:
-			if env[addr] == nil || val.Type != PoolType {
+			if env[addr] == nil || val.Type != env[addr].Type {
 				return false
 			}
 			env[addr] = val
 		case *ssa.FieldAddr:
 			p := env[addr.X]
-			if p == nil || p.Type != PoolType || val.Type != "uint64" {
+			if p == nil || val.Type != l.p.Records[p.Type].Fields[addr.Field].Type {
 				return false
 			}
-			args := []*Expr{field(p, 0), field(p, 1)}
-			args[addr.Field] = val
-			env[addr.X] = &Expr{Op: "struct", Type: PoolType, Args: args}
+			args := make([]*Expr, len(l.p.Records[p.Type].Fields))
+			for i := range args {
+				args[i] = l.field(p, i)
+			}
+			if l.p.Records[p.Type].Fields[addr.Field].Name != "_" {
+				args[addr.Field] = val
+			}
+			env[addr.X] = &Expr{Op: "struct", Type: p.Type, Args: args}
 		default:
 			return false
 		}
@@ -107,16 +146,16 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 			if env[addr.X] == nil {
 				return false
 			}
-			env[v] = field(env[addr.X], addr.Field)
+			env[v] = l.field(env[addr.X], addr.Field)
 		default:
 			return false
 		}
 	case *ssa.Field:
-		p := env[v.X]
-		if p == nil || p.Type != PoolType {
+		p := l.value(env, v.X)
+		if p == nil || v.Field >= len(l.p.Records[p.Type].Fields) {
 			return false
 		}
-		env[v] = field(p, v.Field)
+		env[v] = l.field(p, v.Field)
 	default:
 		return false
 	}

@@ -50,7 +50,7 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 		return nil, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
 	}
 	for i, t := range p.Inputs {
-		if !validArgument(t, args[i], p.Bits) {
+		if !p.validArgument(t, args[i]) {
 			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t, ErrInvalid)
 		}
 	}
@@ -61,11 +61,20 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 	return execute(p, args, fuel)
 }
 
-func validArgument(t string, a Value, bits int) bool {
+func (p *Program) validArgument(t string, a Value) bool {
+	if r, ok := p.Records[t]; ok {
+		if a.Word != 0 || a.Slice != nil || len(a.Fields) != len(r.Fields) {
+			return false
+		}
+		for i, f := range r.Fields {
+			if !p.validArgument(f.Type, a.Fields[i]) || f.Name == "_" && (a.Fields[i].Word != 0 || len(a.Fields[i].Slice) != 0) {
+				return false
+			}
+		}
+		return true
+	}
+	bits := p.Bits
 	switch t {
-	case PoolType:
-		return a.Word == 0 && a.Slice == nil && len(a.Fields) == 2 &&
-			validArgument("uint64", a.Fields[0], bits) && validArgument("uint64", a.Fields[1], bits)
 	case "[]uint64":
 		return a.Word == 0 && a.Fields == nil && uint64(len(a.Slice)) < uint64(1)<<(bits-1)
 	default:
@@ -266,6 +275,8 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	switch e.Op {
 	case "const":
 		switch e.Type {
+		case "[]uint64":
+			return 0, nil
 		case "bool":
 			return boolWord(e.Value == "true"), nil
 		case "int":
@@ -298,6 +309,10 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return 0, err
 	}
 	y := b.Word
+	if _, ok := f.p.Records[e.Args[0].Type]; ok {
+		equal := slices.EqualFunc(a.Fields, b.Fields, func(x, y Value) bool { return x.Word == y.Word })
+		return boolWord(equal == (e.Op == "==")), nil
+	}
 	signed := e.Args[0].Type == "int"
 	switch e.Op {
 	case "read":
