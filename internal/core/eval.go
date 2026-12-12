@@ -10,10 +10,12 @@ import (
 )
 
 var (
-	ErrInvalid      = errors.New("invalid operation or out-of-bounds access")
-	ErrPanic        = errors.New("explicit panic")
-	ErrFuel         = errors.New("loop visit budget exhausted")
-	ErrDivideByZero = errors.New("integer divide by zero")
+	ErrInvalid = errors.New("invalid operation or out-of-bounds access")
+	ErrPanic   = errors.New("explicit panic")
+	// Preserve ErrInvalid classification for older evaluator callers.
+	ErrNegativeShift = fmt.Errorf("negative shift count: %w (%w)", ErrPanic, ErrInvalid)
+	ErrFuel          = errors.New("loop visit budget exhausted")
+	ErrDivideByZero  = errors.New("integer divide by zero")
 )
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
@@ -50,7 +52,7 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 		return nil, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
 	}
 	for i, t := range p.Inputs {
-		if !validArgument(t, args[i], p.Bits) {
+		if !p.validArgument(t, args[i]) {
 			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t, ErrInvalid)
 		}
 	}
@@ -61,16 +63,42 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 	return invoke(p, args, fuel, recursionDepth(p, args))
 }
 
-func validArgument(t string, a Value, bits int) bool {
+func (p *Program) validArgument(t string, a Value) bool {
+	if r, ok := p.Records[t]; ok {
+		if a.Word != 0 || a.Slice != nil || len(a.Fields) != len(r.Fields) {
+			return false
+		}
+		for i, f := range r.Fields {
+			if !p.validArgument(f.Type, a.Fields[i]) || f.Name == "_" && !zeroValue(a.Fields[i]) {
+				return false
+			}
+		}
+		return true
+	}
+	bits := p.Bits
 	switch t {
-	case PoolType:
-		return a.Word == 0 && a.Slice == nil && len(a.Fields) == 2 &&
-			validArgument("uint64", a.Fields[0], bits) && validArgument("uint64", a.Fields[1], bits)
 	case "[]uint64":
 		return a.Word == 0 && a.Fields == nil && uint64(len(a.Slice)) < uint64(1)<<(bits-1)
 	default:
 		return a.Slice == nil && a.Fields == nil && narrow(a.Word, t, bits) == a.Word && (t != "bool" || a.Word <= 1)
 	}
+}
+
+func zeroValue(v Value) bool {
+	if v.Word != 0 || len(v.Slice) != 0 {
+		return false
+	}
+	for _, f := range v.Fields {
+		if !zeroValue(f) {
+			return false
+		}
+	}
+	return true
+}
+
+// Comparable values contain only words and records of comparable values.
+func equalValue(x, y Value) bool {
+	return x.Word == y.Word && slices.EqualFunc(x.Fields, y.Fields, equalValue)
 }
 
 type frame struct {
@@ -255,10 +283,10 @@ func (f *frame) expr(e *Expr) (Value, error) {
 // in int -> uint -> int conversions after signed midpoint addition.
 func narrow(w uint64, typ string, bits int) uint64 {
 	switch typ {
-	case "uint8":
-		return uint64(uint8(w))
 	case "uint32":
 		return uint64(uint32(w))
+	case "uint8":
+		return uint64(uint8(w))
 	case "int":
 		if bits == 32 {
 			return uint64(int32(w))
@@ -287,7 +315,9 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	switch e.Op {
 	case "const":
 		switch e.Type {
-		case "bool":
+		case "[]uint64":
+			return 0, nil
+		case "bool", errorFlag:
 			return boolWord(e.Value == "true"), nil
 		case "int":
 			n, err := strconv.ParseInt(e.Value, 10, f.p.Bits)
@@ -307,6 +337,8 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return uint64(len(a.Slice)), nil
 	case "!":
 		return 1 - x, nil
+	case "complement":
+		return ^x, nil
 	case "convert":
 		return x, nil
 	case "byte-table":
@@ -319,6 +351,9 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return 0, err
 	}
 	y := b.Word
+	if _, ok := f.p.Records[e.Args[0].Type]; ok {
+		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
+	}
 	signed := e.Args[0].Type == "int"
 	switch e.Op {
 	case "read":
@@ -385,7 +420,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return x &^ y, nil
 	case "<<", ">>":
 		if e.Args[1].Type == "int" && int64(y) < 0 {
-			return 0, ErrInvalid
+			return 0, ErrNegativeShift
 		}
 		if e.Op == "<<" {
 			return x << y, nil

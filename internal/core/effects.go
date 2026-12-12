@@ -42,6 +42,9 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 				v.reject("missing dominating check for " + e.Op)
 			}
 		case "<<", ">>":
+			if signedShiftCheck(e) && !seen[e] {
+				v.reject("missing dominating check for signed shift")
+			}
 			if v.mixed && e.Args[1].Type == "int" {
 				if _, ok := smallBound(v.p, e.Args[1]); !ok {
 					v.reject("unbounded signed shift count")
@@ -73,7 +76,7 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 		for _, x := range e.Args {
 			visit(x)
 		}
-		if v.acyclicCalls == nil && v.orderedCalls == nil && e.Op == "call" && v.callABI(e).encoding != directResult {
+		if v.acyclicCalls == nil && v.orderedCalls == nil && e.Op == "call" && v.callABI(e).encoding != directResult && v.callABI(e).encoding != panicResult {
 			if v.partial != nil && v.partial != e {
 				v.reject("multiple partial call sites")
 			}

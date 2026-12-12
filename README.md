@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 23 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite covers 42 selected standard-library entry points on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -24,6 +24,39 @@ go run ./cmd/vergo check -pkg ./examples/scalars -func Quot \
 ```
 
 The [contract](examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. Vergo [wraps the contract and proof in separate namespaces](docs/consolidation.md#module-boundaries). The audit checks `Proof.proved` against `Contract.Contract` and inspects its transitive axioms. Existing JSON contracts and tactic fragments still work.
+
+## Verify a value method
+
+[State.Step](examples/records/state.go) calls a policy method and updates a copy of its receiver. The proof checks each decision and [proves quota conservation over every finite request sequence](docs/invariants.md), including counter wraparound.
+
+```sh
+./vergo emit -profile auto -pkg ./examples/records -func State.Step
+./vergo check -profile auto -pkg ./examples/records -func State.Step \
+  -contract examples/records/Step.lean -proof examples/records/StepProof.lean
+```
+
+Vergo generates a Lean structure for each supported Go struct in the call graph. See [field types, receiver conventions and limits](docs/records.md).
+
+## Verify a multi-method state machine
+
+The [reservation example](examples/reservation) checks every finite sequence of four methods. Lean proves that each request reports the correct outcome, rejected requests leave state unchanged and the three capacity buckets always sum to the original capacity.
+
+```sh
+./vergo check -pkg ./examples/reservation \
+  -machine State.Reserve,State.Commit,State.Release,State.Cancel \
+  -contract examples/reservation/Contract.lean -proof examples/reservation/Proof.lean
+```
+
+See [machine verification](docs/machines.md) for the feature plan, generated interface and proof boundaries.
+
+## Verify a standard-library CIDR operation
+
+The [standard-library records milestone](docs/stdlib-records.md) covers 19 entry points in `net/netip` and `image`. This example proves that two prefixes overlap exactly when they admit a common address under the documented representation assumptions.
+
+```sh
+./vergo check -pkg net/netip -profile auto -func Prefix.Overlaps \
+  -contract examples/netip/Overlaps.lean -proof examples/netip/OverlapsProof.lean
+```
 
 ## Verify a loop
 

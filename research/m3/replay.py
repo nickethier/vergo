@@ -1,5 +1,6 @@
 """Re-extract frozen Go programs, rerun fixed tactics and check all accepted edits."""
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -22,7 +23,15 @@ def require(condition, message):
 
 
 def replay(binary, out):
-    freeze = json.loads((HERE / "freeze.json").read_text())
+    # Bind the reviewed migrations to the immutable pilot, including its old digests.
+    original = (HERE / "freeze.json").read_bytes()
+    pins = json.loads((HERE / "replay-pins.json").read_text())
+    require(hashlib.sha256(original).hexdigest() == pins["freeze_sha256"], "pilot freeze changed")
+    freeze = json.loads(original)
+    for key, target in freeze["tasks"].items():
+        target["module_sha256"]["Model"] = pins["model_sha256"][key]
+        if key in ("K80", "K81"):
+            target["ir_sha256"] = pins["ir_sha256"][key]
     require(freeze["lean"] == subprocess.check_output(["lean", "--version"], text=True).strip(), "Lean changed")
     env = dict(os.environ, GOOS="linux", GOARCH="amd64", GOWORK="off")
     for key, target in freeze["tasks"].items():

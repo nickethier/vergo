@@ -1,6 +1,6 @@
 # Consolidation checkpoint
 
-All twenty-three standard-library proofs now use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
+The standard-library proofs use the same [SSA loader](../internal/core/load.go), [typed IR](../internal/core/ir.go), [Go evaluator](../internal/core/eval.go) and [Lean interpreter](../internal/core/Interpreter.lean). The scalar, byte-loop and lower-bound examples use that pipeline too. The previous eight frontend packages and their template IRs have been retired.
 
 ## What the compiler shares
 
@@ -56,10 +56,11 @@ The proof file hash covers the original bytes. The Proof module hash includes ge
 
 ## Regression gate
 
-Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix comprises 46 checks: 23 functions on both widths. [Replay public Sort](mutation.md#sorting-replay) to check its contract and all transitive bindings.
+Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix covers 42 entry points on each width. Nine record proofs cover 19 of them, including multi-method traces. [Replay public Sort](mutation.md#sorting-replay) to check its contract and all transitive bindings.
 
 | Proof group | linux/amd64 | linux/386 |
 |---|---:|---:|
+| [net/netip and image](stdlib-records.md) | 19 | 19 |
 | [Sort, pdqsortOrdered, siftDownOrdered, heapSortOrdered, choosePivotOrdered, breakPatternsOrdered](mutation.md#sorting-replay) | 6 | 6 |
 | [partialInsertionSortOrdered](../cmd/vergo/partial_insertion_test.go) | 1 | 1 |
 | [partitionOrdered](../cmd/vergo/partition_test.go) | 1 | 1 |
@@ -69,7 +70,7 @@ Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.2
 | [Equal, Index, Contains, Min, Max](../cmd/vergo/slice_test.go) | 5 | 5 |
 | [Less, Compare, IsSorted, slices.Compare, Add64, BinarySearch](../cmd/vergo/ordered_test.go) | 6 | 6 |
 
-The 386 checks select 32-bit Go sources and type sizes on the host. The [Go differential tests](../internal/core/eval_test.go) use host-native oracles on width-independent observations. Separate [Lean examples](../internal/core/lean_test.go) check concrete outputs against Go. [Mutation tests](../internal/core/agreement_test.go) change a well-typed model while holding its quotation fixed. Caller tests also edit source and helper bodies while holding algorithm proofs fixed.
+The 386 checks select 32-bit Go sources and type sizes. The public sort, PDQSort, pivot, pattern-breaking and heap tests execute both Linux target binaries. On hosts without 386 execution support, put a compatible runner such as QEMU i386 on PATH under the name `go_linux_386_exec`. The [Go differential tests](../internal/core/eval_test.go) use host-native oracles on width-independent observations. Separate [Lean examples](../internal/core/lean_test.go) check concrete outputs against Go. [Mutation tests](../internal/core/agreement_test.go) change a well-typed model while holding its quotation fixed. Caller tests also edit source and helper bodies while holding algorithm proofs fixed.
 
 The supplied proofs needed small adaptations to the new guard order, helper namespaces and explicit branch structure. In particular, BinarySearch discharges the final duplicate bounds checks and specializes the NaN predicate, and IsSorted proves signed decrement safety. Earlier milestone timing tables measured the old single-file pipeline. Measure fresh module compilation separately before using those numbers as an agent experiment baseline.
 

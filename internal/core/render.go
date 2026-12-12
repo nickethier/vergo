@@ -10,9 +10,14 @@ import (
 //go:embed Interpreter.lean
 var interpreter string
 
+//go:embed Panic.lean
+var panicSupport string
+
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
 	p                                               *Program
+	records                                         map[string]leanRecord
+	machine                                         bool
 	encoding                                        resultEncoding
 	signed, words, mixed                            bool
 	names, arguments, slots, slotTypes, resultTypes []string
@@ -20,6 +25,7 @@ type view struct {
 	calls                                           []callInterface
 	tables                                          map[string]string
 	acyclicCalls, orderedCalls                      map[*Expr]string
+	callBindings                                    map[*Expr]string
 	mid, wrapped, partial                           *Expr
 	binding, bindingProof                           string
 	err                                             error
@@ -53,25 +59,28 @@ func Render(p *Program, kind string) (string, error) {
 	if !compatible(p, kind) {
 		return "", fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
-	mixed := mixedGraph(p)
+	records, declarations := recordLayout(p, kind)
+	machine := records != nil && kind == "auto"
+	mixed := !machine && mixedGraph(p)
 	words := !mixed && wordGraph(p)
-	body, _, err := unit(p, kind == "scalar", words, mixed, "")
+	body, v, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
 	if err != nil {
 		return "", err
 	}
-	if usesPool(p) {
-		body = "structure Pool where\n  a : Nat\n  b : Nat\n  deriving DecidableEq, Repr\n\n" + body
+	support := interpreter
+	if v.encoding == panicResult {
+		support += "\n" + panicSupport
 	}
-	return interpreter + "\n" + body, nil
+	return support + "\n" + declarations + body, nil
 }
 
-func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, error) {
+func unit(p *Program, tagged, words, mixed bool, path string, records map[string]leanRecord, machine bool) (string, *view, error) {
 	// Writable units already use signed indices. A mixed-width helper need
 	// not change the arithmetic or guards in its caller or sibling proofs.
 	if p.Writable && !mixedUnit(p) {
 		mixed = false
 	}
-	v, err := layout(p, tagged, words, mixed)
+	v, err := layout(p, tagged, words, mixed, records, machine)
 	if err != nil {
 		return "", nil, err
 	}
@@ -84,7 +93,7 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 	}
 	for i, q := range p.Callees {
 		ns := CalleeNamespace(i)
-		body, child, err := unit(q, false, words, mixed || mixedGraph(q), path+ns+".")
+		body, child, err := unit(q, false, words, mixed || (!machine && mixedGraph(q)), path+ns+".", records, machine)
 		if err != nil {
 			return "", nil, err
 		}
@@ -141,6 +150,11 @@ func (v *view) accepts(child *view) bool {
 			return slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 		}
 		return v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int")
+	case panicResult:
+		if v.encoding != panicResult {
+			return false
+		}
+		fallthrough
 	case directResult:
 		return len(child.names) == len(q.Inputs) && slices.Equal(v.types(q.Inputs), child.types(q.Inputs)) && slices.Equal(v.types(q.Results), child.types(q.Results))
 	}

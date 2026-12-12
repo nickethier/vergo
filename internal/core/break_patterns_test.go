@@ -118,18 +118,18 @@ func main() {
 }
 `
 	const helper = "breakPatternsOrdered"
-	native := replayNativeSliceHelper[[]uint64](t, helper, bridge, runner, cases)
-	var replay strings.Builder
-	for i, tc := range cases {
-		if tc.B-tc.A < 8 && !slices.Equal(tc.Xs, native[i]) {
-			t.Fatalf("short window changed: %+v", tc)
-		}
-		fmt.Fprintf(&replay, "example : implementation %s %d %d = some %s := by decide\n", insertionList(tc.Xs), tc.A, tc.B, insertionList(native[i]))
-	}
 	t.Setenv("GOOS", "linux")
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
+			native := replayNativeSliceHelperOn[[]uint64](t, "linux", arch, helper, bridge, runner, cases)
+			var replay strings.Builder
+			for i, tc := range cases {
+				if tc.B-tc.A < 8 && !slices.Equal(tc.Xs, native[i]) {
+					t.Fatalf("short window changed: %+v", tc)
+				}
+				fmt.Fprintf(&replay, "example : implementation %s %d %d = some %s := by decide\n", insertionList(tc.Xs), tc.A, tc.B, insertionList(native[i]))
+			}
 			p := evalLoad(t, ".", "slices", helper)
 			for i, tc := range cases {
 				old := slices.Clone(tc.Xs)

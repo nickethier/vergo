@@ -1,0 +1,108 @@
+package core
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// A single table covers local temporaries and every callee. Go package
+// paths never become Lean identifiers. Number collisions in sorted key order.
+type leanRecord struct {
+	name        string
+	projections []string
+}
+
+func recordLayout(p *Program, kind string) (map[string]leanRecord, string) {
+	schemas := map[string]Record{}
+	var collect func(*Program)
+	collect = func(q *Program) {
+		maps.Copy(schemas, q.Records)
+		for _, child := range q.Callees {
+			collect(child)
+		}
+	}
+	collect(p)
+	if len(schemas) == 0 {
+		return nil, ""
+	}
+	table := make(map[string]leanRecord)
+	used := map[string]bool{}
+	legacy := kind == "move" || kind == "sequence"
+	keys := slices.Sorted(maps.Keys(schemas))
+	for _, key := range keys {
+		r := schemas[key]
+		base := r.Name
+		if base == "" {
+			base = "Anonymous"
+		}
+		name := base
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s_%d", base, n)
+		}
+		used[name] = true
+		spec := leanRecord{name: "GoRecords.«" + name + "»"}
+		pool := legacy && key == p.Inputs[0]
+		if pool {
+			spec.name = "Pool"
+		}
+		for i, f := range r.Fields {
+			label := "«f_" + f.Name + "»"
+			if f.Name == "_" {
+				label = fmt.Sprintf("blank%d", i)
+			}
+			if pool {
+				label = strings.ToLower(f.Name)
+			}
+			spec.projections = append(spec.projections, label)
+		}
+		table[key] = spec
+	}
+
+	// Preserve stable names while declaring each dependency before its users.
+	var b strings.Builder
+	v := view{p: p, records: table, signed: true, machine: !legacy}
+	emitted := map[string]bool{}
+	var emit func(string)
+	emit = func(key string) {
+		if emitted[key] {
+			return
+		}
+		emitted[key] = true
+		r := schemas[key]
+		for _, f := range r.Fields {
+			if _, ok := schemas[f.Type]; ok {
+				emit(f.Type)
+			}
+		}
+		spec := table[key]
+		fmt.Fprintf(&b, "structure %s where\n", spec.name)
+		for i, f := range r.Fields {
+			fmt.Fprintf(&b, "  %s : %s\n", spec.projections[i], v.leanType(f.Type))
+		}
+		b.WriteString("  deriving DecidableEq, Repr\n\n")
+	}
+	for _, key := range keys {
+		emit(key)
+	}
+	return table, b.String()
+}
+
+// Only the two historical transfer contracts require these exact labels.
+func transferShape(p *Program) bool {
+	return len(p.Inputs) > 0 && slices.Equal(p.Records[p.Inputs[0]].Fields, []Field{{"A", "uint64"}, {"B", "uint64"}})
+}
+
+func (v *view) width(t string) int {
+	switch t {
+	case "uint32":
+		return 32
+	case "uint8":
+		return 8
+	case "uint64":
+		return 64
+	default:
+		return v.p.Bits
+	}
+}

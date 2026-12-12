@@ -26,7 +26,11 @@ func TestSiftDownNativeReplay(t *testing.T) {
 		{[]uint64{99, 88, 1, 4, 3, 8, 77}, 1, 5, 1},
 		{[]uint64{0, 9, math.MaxUint64, 8, 7, 1 << 63, 6}, 0, 7, 0},
 	}
-	native := replayNativeSliceHelper[[]uint64](t, "siftDownOrdered", `package slices
+	t.Setenv("GOOS", "linux")
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			native := replayNativeSliceHelperOn[[]uint64](t, "linux", arch, "siftDownOrdered", `package slices
 func VergoSiftDown(xs []uint64, lo, hi, first int) { siftDownOrdered(xs, lo, hi, first) }
 `, `package main
 import ("encoding/json"; "os"; "slices")
@@ -38,10 +42,6 @@ func main() {
  if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
 }
 `, cases)
-	t.Setenv("GOOS", "linux")
-	for _, arch := range []string{"386", "amd64"} {
-		t.Run(arch, func(t *testing.T) {
-			t.Setenv("GOARCH", arch)
 			p := evalLoad(t, ".", "slices", "siftDownOrdered")
 			var replay strings.Builder
 			for i, tc := range cases {

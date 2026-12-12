@@ -59,7 +59,7 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			case "/", "%":
 				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")
 			case "<<", ">>":
-				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" for the shift count")
+				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" or prove the contract's negative-shift panic outcome")
 			}
 		}
 		loc := p.locations.exits[n]
@@ -120,13 +120,36 @@ func (p *Program) describe(e *Expr) string {
 		return q.Package + "." + q.Function + "(" + p.arguments(e.Args) + ")"
 	case "convert", "struct":
 		return e.Type + "(" + p.arguments(e.Args) + ")"
-	case "field", "extract":
+	case "field":
+		return p.describe(e.Args[0]) + "." + p.Records[e.Args[0].Type].Fields[e.ID].Name
+	case "extract":
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
+	case "complement":
+		return "^(" + p.describe(e.Args[0]) + ")"
 	case "store", "len", "min", "max", "!", "byte-table":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"
 	}
+}
+
+// MachineObligations binds each proof site to its independently lowered root.
+func MachineObligations(roots []*Program) []Obligation {
+	var out []Obligation
+	for _, p := range roots {
+		sites := Obligations(p)
+		for i := range sites {
+			sites[i].ID = p.Function + "." + sites[i].ID
+		}
+		out = append(out, Obligation{
+			ID: p.Function + ".preserve", Kind: "preservation",
+			Package: p.Package, Function: p.Function, Location: p.locations.function,
+			Hypotheses: []string{"I(receiver)"},
+			Goal:       "Prove I(next state) for every payload of " + p.Function + ", including rejection paths",
+		})
+		out = append(out, sites...)
+	}
+	return out
 }

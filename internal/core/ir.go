@@ -1,11 +1,20 @@
 // Package core is Vergo's typed, structured SSA representation.
 package core
 
-// Types are bool, uint8, uint64, int, uint, []uint64 and PoolType.
+// Records are keyed by Go type identity. Fields retain declaration order.
+type Record struct {
+	Name   string
+	Fields []Field
+}
+type Field struct{ Name, Type string }
+
+// Types include bool, uint8, uint32, uint64, int, uint, []uint64, record keys,
+// opaque netip zone tokens and error nilness results.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
 	locations              sourceMap // nonsemantic, excluded from serialized IR
 	Version                int
+	Records                map[string]Record `json:",omitempty"`
 	Package, Function      string
 	Bits                   int
 	Writable               bool `json:",omitempty"` // synthetic slice state result
@@ -33,7 +42,7 @@ type Node struct {
 	Values  []*Expr `json:",omitempty"`
 }
 type Expr struct {
-	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, or Go binary token
+	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
 	Value    string  `json:",omitempty"` // decimal or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc

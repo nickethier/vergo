@@ -21,7 +21,11 @@ func TestHeapSortNativeReplay(t *testing.T) {
 		{[]uint64{3, 1, 3, 1}, 0, 4}, {[]uint64{5, 4, 3, 2, 1}, 0, 5}, {[]uint64{1, 2, 3, 4, 5}, 0, 5},
 		{[]uint64{99, math.MaxUint64, 2, 0, 1 << 63, 88}, 1, 5},
 	}
-	native := replayNativeSliceHelper[[]uint64](t, "heapSortOrdered", `package slices
+	t.Setenv("GOOS", "linux")
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			native := replayNativeSliceHelperOn[[]uint64](t, "linux", arch, "heapSortOrdered", `package slices
 func VergoHeapSort(xs []uint64, lo, hi int) { heapSortOrdered(xs, lo, hi) }
 `, `package main
 import ("encoding/json"; "os"; "slices")
@@ -33,10 +37,6 @@ func main() {
  if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
 }
 `, cases)
-	t.Setenv("GOOS", "linux")
-	for _, arch := range []string{"386", "amd64"} {
-		t.Run(arch, func(t *testing.T) {
-			t.Setenv("GOARCH", arch)
 			p := evalLoad(t, ".", "slices", "heapSortOrdered")
 			var replay strings.Builder
 			for i, tc := range cases {
@@ -50,6 +50,11 @@ func main() {
 			// The heap-build call reaches an out-of-bounds child before any pop.
 			checkEval(t, p, []core.Value{{Slice: []uint64{1}}, {Word: 2}, {Word: 4}}, core.ErrInvalid)
 			replay.WriteString("example : implementation [1] 2 4 = none := by decide\n")
+			// The checked model must reject hi-lo overflow even if a wrapped
+			// negative width would let both loops exit without a slice access.
+			limit := uint64(1) << (p.Bits - 1)
+			checkEval(t, p, []core.Value{{}, {Word: -limit}, {Word: limit - 1}}, core.ErrInvalid)
+			fmt.Fprintf(&replay, "example : implementation [] (-%d) %d = none := by decide\n", limit, limit-1)
 			model, err := core.Render(p, "heap-sort")
 			if err != nil {
 				t.Fatal(err)

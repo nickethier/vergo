@@ -77,7 +77,7 @@ func Swap(p Pair, swap bool) (Pair,Pair) {
 func Owner(p Pair) *uint64 {return &p.A}
 func Touch(x *uint64) {*x++}
 func Aliased(p Pair) Pair {Touch(&p.A);return p}
-func Wrong(p struct{A,B uint32}) uint32 { return p.A }
+func Wrong(p struct{A,B float32}) float32 { return p.A }
 `
 	for file, s := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "pair.go": src} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(s), 0600); err != nil {
@@ -104,17 +104,17 @@ func TestInvalidRecordAndTuple(t *testing.T) {
 		"field out of range": func(p *core.Program) { p.Callees[0].Entry.Cond.Args[0].ID = 2 },
 		"wrong field type":   func(p *core.Program) { p.Callees[0].Entry.Cond.Args[0].Type = "int" },
 		"record arity": func(p *core.Program) {
-			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: core.PoolType, Args: []*core.Expr{constant("uint64", "0")}}
+			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: p.Inputs[0], Args: []*core.Expr{constant("uint64", "0")}}
 		},
 		"record member type": func(p *core.Program) {
-			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: core.PoolType, Args: []*core.Expr{constant("uint64", "0"), constant("bool", "true")}}
+			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: p.Inputs[0], Args: []*core.Expr{constant("uint64", "0"), constant("bool", "true")}}
 		},
 		"extract from argument": func(p *core.Program) { p.Entry.Values[0].Args[0] = p.Entry.Checks[0].Args[0] },
 		"negative result":       func(p *core.Program) { p.Entry.Values[0].ID = -1 },
 		"result out of range":   func(p *core.Program) { p.Entry.Values[0].ID = 2 },
 		"wrong result":          func(p *core.Program) { p.Entry.Values[0].ID = 1 },
 		"wrong callee":          func(p *core.Program) { p.Entry.Values[0].Args[0].ID = 1 },
-		"missing tuple type":    func(p *core.Program) { p.Entry.Checks[0].Type = core.PoolType },
+		"missing tuple type":    func(p *core.Program) { p.Entry.Checks[0].Type = p.Inputs[0] },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := evalLoad(t, "../../research/fixtures", ".", "MoveTwice")

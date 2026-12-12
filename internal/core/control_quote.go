@@ -18,6 +18,9 @@ func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
 	} else {
 		code = quoteYield(v.quoteExit(n))
 	}
+	if v.encoding == panicResult {
+		return v.quoteMachineChecks(n.Checks, code)
+	}
 	if v.acyclicCalls != nil {
 		return v.quoteAcyclicChecks(n.Checks, code)
 	}
@@ -122,7 +125,7 @@ func (v *view) quoteTest(e *Expr) string {
 
 func (v *view) quoteExit(n *Node) string {
 	if n.Kind == "panic" {
-		if v.encoding != stepResult {
+		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
 		}
 		return ".panic"
@@ -153,6 +156,8 @@ func (v *view) quoteExit(n *Node) string {
 		}
 	case stepResult:
 		values[0] = v.quoteIntResult(n.Values[0], values[0])
+	case panicResult:
+		return "(.done " + tuple(values) + ")"
 	default:
 		if len(values) == 1 {
 			return values[0]
@@ -215,6 +220,9 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				}
 				break
 			}
+			if v.machine {
+				continue
+			}
 			if wrapped[e] {
 				continue
 			}
@@ -228,12 +236,18 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				continue
 			}
 		case "*":
+			if v.machine {
+				continue
+			}
 			// Match the signed machine bounds used for writable multiplication in eval.go.
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}
 			guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
 		case "-":
+			if v.machine {
+				continue
+			}
 			x, y := e.Args[0], e.Args[1]
 			if !v.signed {
 				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(y), v.quotedTerm(x))

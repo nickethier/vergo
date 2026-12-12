@@ -28,9 +28,13 @@ func (v *view) term(e *Expr) string {
 		}
 		return v.arguments[e.ID]
 	case "struct":
-		return par("Pool.mk " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
+		fields := make([]string, len(e.Args))
+		for i, x := range e.Args {
+			fields[i] = v.term(x)
+		}
+		return par(app(v.records[e.Type].name+".mk", fields))
 	case "field":
-		return v.term(e.Args[0]) + []string{".a", ".b"}[e.ID]
+		return v.term(e.Args[0]) + "." + v.records[e.Args[0].Type].projections[e.ID]
 	case "extract":
 		r := v.term(e.Args[0]) + strings.Repeat(".2", e.ID)
 		if e.ID+1 < len(v.p.Callees[e.Args[0].ID].Results) {
@@ -39,6 +43,9 @@ func (v *view) term(e *Expr) string {
 		return r
 	case "call":
 		call := v.callABI(e)
+		if call.encoding == panicResult {
+			return v.callBinding(e)
+		}
 		if call.encoding != directResult {
 			if name := v.acyclicCalls[e]; name != "" {
 				return name
@@ -59,6 +66,18 @@ func (v *view) term(e *Expr) string {
 		if v.mixed {
 			return v.integerTerm(e)
 		}
+		if v.machine {
+			src := e.Args[0]
+			x := v.term(src)
+			cast := fmt.Sprintf("BitVec.ofInt %d %s", v.width(e.Type), x)
+			if src.Type != "int" {
+				cast = fmt.Sprintf("BitVec.ofNat %d %s.toNat", v.width(e.Type), x)
+			}
+			if e.Type == "int" {
+				return par(cast) + ".toInt"
+			}
+			return par(cast)
+		}
 		return v.shift(e)
 	case "byte-table":
 		return v.integerTerm(e)
@@ -72,6 +91,11 @@ func (v *view) term(e *Expr) string {
 		return x + ".length"
 	case "!":
 		return par("!" + x)
+	case "complement":
+		if !v.machine && (!v.words || e.Type != "uint64") {
+			v.reject("word representation required for complement")
+		}
+		return par("~~~" + x)
 	}
 	y := v.term(e.Args[1])
 	if e.Op == "store" {
@@ -86,8 +110,17 @@ func (v *view) term(e *Expr) string {
 	if e.Op == "min" || e.Op == "max" {
 		return par(e.Op + " " + x + " " + y)
 	}
-	if v.words && e.Type == "uint64" {
-		op := map[string]string{"+": "+", "-": "-", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
+	if v.machine && (e.Op == "<<" || e.Op == ">>") {
+		return v.machineShift(e, x, y)
+	}
+	if v.machine && e.Type == "int" && e.Op == "&" {
+		return fmt.Sprintf("((BitVec.ofInt %d %s) &&& (BitVec.ofInt %d %s)).toInt", v.p.Bits, x, v.p.Bits, y)
+	}
+	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
+		return fmt.Sprintf("((BitVec.ofInt %d (%s %s %s)).toInt)", v.p.Bits, x, e.Op, y)
+	}
+	if v.words && e.Type == "uint64" || v.machine && e.Type != "int" {
+		op := map[string]string{"+": "+", "-": "-", "*": "*", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
 		if e.Op == "&^" {
 			return par(x + " &&& (~~~" + y + ")")
 		}
@@ -143,6 +176,28 @@ func (v *view) term(e *Expr) string {
 	}
 	s := par(x + " " + e.Op + " " + y)
 	return par(s + " % " + m)
+}
+
+func (v *view) machineShift(e *Expr, x, count string) string {
+	x = par(x + " : " + v.leanType(e.Type))
+	switch rhs := e.Args[1]; {
+	case rhs.Op == "const" && !strings.HasPrefix(rhs.Value, "-"):
+		count = par(count + " : Nat")
+	case rhs.Type == "int":
+		count = par("Int.toNat " + count)
+	default:
+		count += ".toNat"
+	}
+	if e.Op == ">>" {
+		return par(x + " >>> " + count)
+	}
+	width := fmt.Sprint(v.width(e.Type))
+	shifted := par(x + " <<< " + count)
+	if e.Type == "int" {
+		shifted = par(par("BitVec.ofInt "+width+" "+x)+" <<< "+count) + ".toInt"
+	}
+	// Avoid allocating the shifted intermediate when every bit is discarded.
+	return branch(count+" < "+width, shifted, "0")
 }
 
 // Recognize the machine operation int(uint(a+b)>>n), independent of its
