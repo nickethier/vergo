@@ -132,3 +132,22 @@ func (p *Program) describe(e *Expr) string {
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"
 	}
 }
+
+// MachineObligations binds each proof site to its independently lowered root.
+func MachineObligations(roots []*Program) []Obligation {
+	var out []Obligation
+	for _, p := range roots {
+		sites := Obligations(p)
+		for i := range sites {
+			sites[i].ID = p.Function + "." + sites[i].ID
+		}
+		out = append(out, Obligation{
+			ID: p.Function + ".preserve", Kind: "preservation",
+			Package: p.Package, Function: p.Function, Location: p.locations.function,
+			Hypotheses: []string{"I(receiver)"},
+			Goal:       "Prove I(next state) for every payload of " + p.Function + ", including rejection paths",
+		})
+		out = append(out, sites...)
+	}
+	return out
+}

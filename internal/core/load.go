@@ -22,6 +22,18 @@ import (
 // their SSA bodies built. No function names or specification IDs select a
 // lowering. Each generic origin has one supported specialization.
 func Load(dir, pkg, fn string) (*Program, error) {
+	roots, err := LoadRoots(dir, pkg, []string{fn})
+	if err != nil {
+		return nil, err
+	}
+	return roots[0], nil
+}
+
+// LoadRoots builds SSA once so independent entry points share a type universe.
+func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
+	if len(names) == 0 {
+		return nil, fmt.Errorf("missing entry point")
+	}
 	ps, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadAllSyntax, Env: append(os.Environ(), "GOPACKAGESDRIVER=off")}, pkg)
 	if err != nil {
 		return nil, err
@@ -38,32 +50,36 @@ func Load(dir, pkg, fn string) (*Program, error) {
 	}
 	_, src := ssautil.AllPackages(ps, 0)
 	src[0].Build()
-	f := src[0].Func(fn)
-	if receiver, method, ok := strings.Cut(fn, "."); ok {
-		if obj, ok := p.Types.Scope().Lookup(receiver).(*types.TypeName); ok && !obj.IsAlias() {
-			if t, ok := obj.Type().(*types.Named); ok {
-				for i := 0; i < t.NumMethods(); i++ {
-					m := t.Method(i)
-					if m.Name() == method {
-						f = src[0].Prog.FuncValue(m)
-						break
+	roots := make([]*Program, 0, len(names))
+	for _, fn := range names {
+		f := src[0].Func(fn)
+		if receiver, method, ok := strings.Cut(fn, "."); ok {
+			if obj, ok := p.Types.Scope().Lookup(receiver).(*types.TypeName); ok && !obj.IsAlias() {
+				if t, ok := obj.Type().(*types.Named); ok {
+					for i := 0; i < t.NumMethods(); i++ {
+						m := t.Method(i)
+						if m.Name() == method {
+							f = src[0].Prog.FuncValue(m)
+							break
+						}
 					}
 				}
 			}
 		}
+		if f == nil {
+			return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
+		}
+		g := graph{bits: int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
+		out, err := g.lower(f, false)
+		if err != nil {
+			return nil, err
+		}
+		if err = Validate(out); err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		roots = append(roots, out)
 	}
-	if f == nil {
-		return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
-	}
-	g := graph{bits: int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
-	out, err := g.lower(f, false)
-	if err != nil {
-		return nil, err
-	}
-	if err = Validate(out); err != nil {
-		return nil, fmt.Errorf("%s: %w", f, err)
-	}
-	return out, nil
+	return roots, nil
 }
 
 type graph struct {

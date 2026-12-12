@@ -107,6 +107,29 @@ func recordModel(r map[string]any, prefix string, p *core.Program, source string
 		out = "(" + out + ")"
 	}
 	r[prefix+"specialization"] = "(" + strings.Join(p.Inputs, ", ") + ") " + out
+	return recordCertificate(r, prefix, source)
+}
+
+// Bind the ordered selection, plus stable per-method digests for replay.
+func recordMachine(r map[string]any, roots []*core.Program, source string) error {
+	raw, err := json.Marshal(roots)
+	if err != nil {
+		return err
+	}
+	r["ir_sha256"] = digest(raw)
+	hashes := map[string]string{}
+	for _, p := range roots {
+		data, err := json.Marshal(p)
+		if err != nil {
+			return err
+		}
+		hashes[p.Function] = digest(data)
+	}
+	r["method_ir_sha256"] = hashes
+	return recordCertificate(r, "", source)
+}
+
+func recordCertificate(r map[string]any, prefix, source string) error {
 	i := strings.LastIndex(source, "-- Agreement certificate")
 	if i < 0 {
 		return errors.New("missing agreement certificate")
