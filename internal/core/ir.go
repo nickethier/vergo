@@ -1,11 +1,19 @@
 // Package core is Vergo's typed, structured SSA representation.
 package core
 
-// Types are bool, uint8, uint64, int, uint, []uint64 and PoolType.
+// Records are keyed by Go type identity. Fields retain declaration order.
+type Record struct {
+	Name   string
+	Fields []Field
+}
+type Field struct{ Name, Type string }
+
+// Types are bool, uint8, uint64, int, uint, []uint64 and record keys.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
 	locations              sourceMap // nonsemantic, excluded from serialized IR
 	Version                int
+	Records                map[string]Record `json:",omitempty"`
 	Package, Function      string
 	Bits                   int
 	Writable               bool `json:",omitempty"` // synthetic slice state result

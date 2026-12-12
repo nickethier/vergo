@@ -120,7 +120,9 @@ func (p *Program) describe(e *Expr) string {
 		return q.Package + "." + q.Function + "(" + p.arguments(e.Args) + ")"
 	case "convert", "struct":
 		return e.Type + "(" + p.arguments(e.Args) + ")"
-	case "field", "extract":
+	case "field":
+		return p.describe(e.Args[0]) + "." + p.Records[e.Args[0].Type].Fields[e.ID].Name
+	case "extract":
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"

@@ -25,6 +25,18 @@ go run ./cmd/vergo check -pkg ./examples/scalars -func Quot \
 
 The [contract](examples/scalars/Quot.lean) specifies both successful division and division by zero. The [proof](examples/scalars/QuotProof.lean) imports Contract and uses a private helper lemma. Vergo [wraps the contract and proof in separate namespaces](docs/consolidation.md#module-boundaries). The audit checks `Proof.proved` against `Contract.Contract` and inspects its transitive axioms. Existing JSON contracts and tactic fragments still work.
 
+## Verify a value method
+
+[State.Step](examples/records/state.go) calls a policy method and updates a copy of its receiver. The proof checks exact quota accounting on acceptance and whole-state equality on rejection.
+
+```sh
+./vergo emit -profile auto -pkg ./examples/records -func State.Step
+./vergo check -profile auto -pkg ./examples/records -func State.Step \
+  -contract examples/records/Step.lean -proof examples/records/StepProof.lean
+```
+
+Vergo generates a Lean structure for each flat Go struct in the call graph. See [field types, receiver conventions and limits](docs/records.md).
+
 ## Verify a loop
 
 The repository includes a toolchain pin for elan. From the repository root run

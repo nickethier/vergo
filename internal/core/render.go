@@ -13,6 +13,8 @@ var interpreter string
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
 	p                                               *Program
+	records                                         map[string]leanRecord
+	machine                                         bool
 	encoding                                        resultEncoding
 	signed, words, mixed                            bool
 	names, arguments, slots, slotTypes, resultTypes []string
@@ -53,25 +55,24 @@ func Render(p *Program, kind string) (string, error) {
 	if !compatible(p, kind) {
 		return "", fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
-	mixed := mixedGraph(p)
+	records, declarations := recordLayout(p, kind)
+	machine := records != nil && kind == "auto"
+	mixed := !machine && mixedGraph(p)
 	words := !mixed && wordGraph(p)
-	body, _, err := unit(p, kind == "scalar", words, mixed, "")
+	body, _, err := unit(p, kind == "scalar", words, mixed, "", records, machine)
 	if err != nil {
 		return "", err
 	}
-	if usesPool(p) {
-		body = "structure Pool where\n  a : Nat\n  b : Nat\n  deriving DecidableEq, Repr\n\n" + body
-	}
-	return interpreter + "\n" + body, nil
+	return interpreter + "\n" + declarations + body, nil
 }
 
-func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, error) {
+func unit(p *Program, tagged, words, mixed bool, path string, records map[string]leanRecord, machine bool) (string, *view, error) {
 	// Writable units already use signed indices. A mixed-width helper need
 	// not change the arithmetic or guards in its caller or sibling proofs.
 	if p.Writable && !mixedUnit(p) {
 		mixed = false
 	}
-	v, err := layout(p, tagged, words, mixed)
+	v, err := layout(p, tagged, words, mixed, records, machine)
 	if err != nil {
 		return "", nil, err
 	}
@@ -84,7 +85,7 @@ func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, er
 	}
 	for i, q := range p.Callees {
 		ns := CalleeNamespace(i)
-		body, child, err := unit(q, false, words, mixed || mixedGraph(q), path+ns+".")
+		body, child, err := unit(q, false, words, mixed || (!machine && mixedGraph(q)), path+ns+".", records, machine)
 		if err != nil {
 			return "", nil, err
 		}

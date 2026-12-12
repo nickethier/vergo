@@ -104,17 +104,17 @@ func TestInvalidRecordAndTuple(t *testing.T) {
 		"field out of range": func(p *core.Program) { p.Callees[0].Entry.Cond.Args[0].ID = 2 },
 		"wrong field type":   func(p *core.Program) { p.Callees[0].Entry.Cond.Args[0].Type = "int" },
 		"record arity": func(p *core.Program) {
-			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: core.PoolType, Args: []*core.Expr{constant("uint64", "0")}}
+			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: p.Inputs[0], Args: []*core.Expr{constant("uint64", "0")}}
 		},
 		"record member type": func(p *core.Program) {
-			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: core.PoolType, Args: []*core.Expr{constant("uint64", "0"), constant("bool", "true")}}
+			p.Entry.Checks[0].Args[0] = &core.Expr{Op: "struct", Type: p.Inputs[0], Args: []*core.Expr{constant("uint64", "0"), constant("bool", "true")}}
 		},
 		"extract from argument": func(p *core.Program) { p.Entry.Values[0].Args[0] = p.Entry.Checks[0].Args[0] },
 		"negative result":       func(p *core.Program) { p.Entry.Values[0].ID = -1 },
 		"result out of range":   func(p *core.Program) { p.Entry.Values[0].ID = 2 },
 		"wrong result":          func(p *core.Program) { p.Entry.Values[0].ID = 1 },
 		"wrong callee":          func(p *core.Program) { p.Entry.Values[0].Args[0].ID = 1 },
-		"missing tuple type":    func(p *core.Program) { p.Entry.Checks[0].Type = core.PoolType },
+		"missing tuple type":    func(p *core.Program) { p.Entry.Checks[0].Type = p.Inputs[0] },
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := evalLoad(t, "../../research/fixtures", ".", "MoveTwice")

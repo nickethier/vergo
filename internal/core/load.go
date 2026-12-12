@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
@@ -38,6 +39,19 @@ func Load(dir, pkg, fn string) (*Program, error) {
 	_, src := ssautil.AllPackages(ps, 0)
 	src[0].Build()
 	f := src[0].Func(fn)
+	if receiver, method, ok := strings.Cut(fn, "."); ok {
+		if obj, ok := p.Types.Scope().Lookup(receiver).(*types.TypeName); ok && !obj.IsAlias() {
+			if t, ok := obj.Type().(*types.Named); ok {
+				for i := 0; i < t.NumMethods(); i++ {
+					m := t.Method(i)
+					if m.Name() == method {
+						f = src[0].Prog.FuncValue(m)
+						break
+					}
+				}
+			}
+		}
+	}
 	if f == nil {
 		return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 	}
@@ -105,8 +119,15 @@ func (l *lowering) resolve(t types.Type) types.Type {
 
 func (l *lowering) typ(t types.Type) string {
 	actual := types.Default(l.resolve(t))
-	if isPool(actual) {
-		return PoolType
+	if typ := primitive(actual); typ != "" {
+		return typ
+	}
+	return l.record(actual)
+}
+
+func primitive(actual types.Type) string {
+	if actual == nil {
+		return ""
 	}
 	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
 		return "[]uint64"
@@ -129,8 +150,20 @@ func (l *lowering) fail(i ssa.Instruction, msg string) error {
 }
 
 func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
-	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() ||
-		(!receiver && (f.Signature.Recv() != nil || f.Pkg.Func(f.Name()) != f)) {
+	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() {
+		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
+	}
+	name := f.Name()
+	if recv := f.Signature.Recv(); recv != nil && !receiver {
+		t, ok := types.Unalias(recv.Type()).(*types.Named)
+		if !ok || t.TypeParams().Len() != 0 || f.Synthetic != "" {
+			return nil, fmt.Errorf("%s: expected a declared value receiver on a flat struct", f)
+		}
+		if _, ok := t.Underlying().(*types.Struct); !ok {
+			return nil, fmt.Errorf("%s: expected struct receiver", f)
+		}
+		name = t.Obj().Name() + "." + name
+	} else if !receiver && f.Pkg.Func(name) != f {
 		return nil, fmt.Errorf("%s: expected direct package function", f)
 	}
 	if g.active[f] || len(g.active) >= 32 {
@@ -142,7 +175,7 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
-	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name()}
+	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
 	l := lowering{
 		graph: g, f: f, p: p,
 		types: map[types.Type]types.Type{}, callees: map[*ssa.Function]int{},
@@ -373,6 +406,13 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if e := env[v]; e != nil {
 		return e
 	}
+	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
+		typ := l.typ(c.Type())
+		if typ == "[]uint64" {
+			return &Expr{Op: "const", Type: typ, Value: "[]"}
+		}
+		return l.zeroRecord(typ)
+	}
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && (c.Value.Kind() == constant.Int || c.Value.Kind() == constant.Bool) {
 		return &Expr{Op: "const", Type: l.typ(c.Type()), Value: c.Value.ExactString()}
 	}
@@ -486,7 +526,10 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 		f = orig
 	}
-	receiver := f.Signature.Recv() != nil
+	receiver := false
+	if f.Signature.Recv() != nil {
+		_, receiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
+	}
 	if receiver {
 		if len(c.Call.Args) == 0 || borrowed != c.Call.Args[0] || l.locals[borrowed] != "uint64" || f.Signature.Results().Len() != 1 {
 			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
@@ -702,8 +745,21 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{l.value(env, v.X)}}
 			continue
 		case *ssa.ChangeType:
-			if x := l.value(env, v.X); x != nil && x.Type == l.typ(v.Type()) && (number(x.Type) || l.p.Writable && x.Type == "[]uint64" && l.firstSlice(v.X)) {
+			x := l.value(env, v.X)
+			dest := l.typ(v.Type())
+			if x == nil || dest == "" {
+				break
+			}
+			if dest == x.Type && (dest != "[]uint64" || l.p.Writable && l.firstSlice(v.X)) {
 				env[v] = x
+				continue
+			}
+			if r, ok := l.p.Records[dest]; ok && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) {
+				args := make([]*Expr, len(r.Fields))
+				for i := range args {
+					args[i] = l.field(x, i)
+				}
+				env[v] = &Expr{Op: "struct", Type: dest, Args: args}
 				continue
 			}
 		case *ssa.Index:

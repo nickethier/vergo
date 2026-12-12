@@ -215,6 +215,9 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				}
 				break
 			}
+			if v.machine {
+				continue
+			}
 			if wrapped[e] {
 				continue
 			}
@@ -228,12 +231,18 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				continue
 			}
 		case "*":
+			if v.machine {
+				continue
+			}
 			// Match the signed machine bounds used for writable multiplication in eval.go.
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}
 			guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
 		case "-":
+			if v.machine {
+				continue
+			}
 			x, y := e.Args[0], e.Args[1]
 			if !v.signed {
 				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(y), v.quotedTerm(x))

@@ -180,6 +180,9 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 				}
 				continue
 			}
+			if v.machine {
+				continue
+			}
 			if v.mid != nil {
 				if s, _, ok := wordSum(v.mid); ok && s == e {
 					continue
@@ -195,12 +198,18 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 				guards = append(guards, g)
 			}
 		case "*":
+			if v.machine {
+				continue
+			}
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}
 			product := v.term(e)
 			guards = append(guards, "-indexLimit ≤ "+product+" ∧ "+product+" < indexLimit")
 		case "-":
+			if v.machine {
+				continue
+			}
 			if v.signed {
 				// len(xs)-1 is always representable. An arbitrary signed
 				// loop slot may already be at the minimum machine int.

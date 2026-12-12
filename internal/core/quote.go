@@ -37,9 +37,21 @@ func (v *view) expression(e *Expr) string {
 	case "const", "slot", "arg":
 		return val(v.quotedTerm(e))
 	case "struct":
-		return bin("Pool.mk", v.expression(e.Args[0]), v.expression(e.Args[1]))
+		ctor := v.records[e.Type].name + ".mk"
+		if len(e.Args) == 0 {
+			return val(ctor)
+		}
+		if len(e.Args) == 2 {
+			return bin(ctor, v.expression(e.Args[0]), v.expression(e.Args[1]))
+		}
+		r := un(ctor, v.expression(e.Args[0]))
+		for _, field := range e.Args[1:] {
+			r = bin("(fun f x => f x)", r, v.expression(field))
+		}
+		return r
 	case "field":
-		return un([]string{"Pool.a", "Pool.b"}[e.ID], v.expression(e.Args[0]))
+		record := v.records[e.Args[0].Type]
+		return un(record.name+"."+record.projections[e.ID], v.expression(e.Args[0]))
 	case "extract":
 		source := e.Args[0]
 		r := v.expression(source)
@@ -95,6 +107,18 @@ func (v *view) expression(e *Expr) string {
 			}
 			return un(f, v.expression(e.Args[0]))
 		}
+		if v.machine {
+			src := e.Args[0]
+			width := v.width(e.Type)
+			cast := fmt.Sprintf("BitVec.ofNat %d a.toNat", width)
+			if src.Type == "int" {
+				cast = fmt.Sprintf("BitVec.ofInt %d a", width)
+			}
+			if e.Type == "int" {
+				cast = par(cast) + ".toInt"
+			}
+			return un("(fun a : "+v.leanType(src.Type)+" => "+cast+")", v.expression(src))
+		}
 		sum, n, ok := wordSum(e)
 		if !ok {
 			v.reject("unsupported conversion")
@@ -117,6 +141,8 @@ func (v *view) expression(e *Expr) string {
 	y := v.expression(e.Args[1])
 	t := "Nat"
 	switch {
+	case v.machine:
+		t = v.leanType(e.Args[0].Type)
 	case e.Args[0].Type == "bool":
 		t = "Bool"
 	case v.words && e.Args[0].Type == "uint64":
@@ -173,16 +199,22 @@ func (v *view) expression(e *Expr) string {
 			}
 		}
 	}
+	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
+		return bin(fmt.Sprintf("(fun a b : Int => BitVec.toInt (BitVec.ofInt %d (a %s b)))", v.p.Bits, e.Op), x, y)
+	}
+	if v.machine && e.Op == "&^" {
+		return bin("(fun a b : "+t+" => a &&& (~~~b))", x, y)
+	}
 	if e.Op == "&^" {
 		return bin("Vergo.bitclear", x, y)
 	}
-	if v.words && e.Args[0].Type == "uint64" {
-		op := map[string]string{"+": "+", "-": "-", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
+	if v.words && e.Args[0].Type == "uint64" || v.machine && e.Type != "int" {
+		op := map[string]string{"+": "+", "-": "-", "*": "*", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
 		right := t
 		if op == "<<<" || op == ">>>" {
 			right = "Nat"
 		}
-		return bin("(fun (a : BitVec 64) (b : "+right+") => a "+op+" b)", x, y)
+		return bin("(fun (a : "+t+") (b : "+right+") => a "+op+" b)", x, y)
 	}
 	if e.Type == "uint64" && e.Op == "-" {
 		return bin("(fun a b => Vergo.sub a b 18446744073709551616)", x, y)
