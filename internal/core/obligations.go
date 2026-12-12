@@ -49,6 +49,9 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			case "read":
 				x, j := p.describe(e.Args[0]), p.describe(e.Args[1])
 				add("bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
+			case "store":
+				x, j := p.describe(e.Args[0]), p.describe(e.Args[1])
+				add("write_bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
 			case "call":
 				add("call_precondition", idx, loc, "Establish the callee preconditions for "+p.describe(e))
 			case "+", "-":
@@ -74,6 +77,9 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 				add("invariant", "", loc, "Establish the loop invariant at initial slots "+state)
 			}
 		case "return":
+			if p.Writable {
+				add("frame", "", loc, "Show the updated view preserves its length and leaves the surrounding backing array unchanged")
+			}
 			add("postcondition", "", loc, "Establish the contract for return ("+p.arguments(n.Values)+")")
 		case "panic":
 			add("postcondition", "", loc, "Show this panic satisfies the contract or the path is unreachable")
@@ -118,7 +124,7 @@ func (p *Program) describe(e *Expr) string {
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
-	case "len", "min", "max", "!":
+	case "store", "len", "min", "max", "!":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"

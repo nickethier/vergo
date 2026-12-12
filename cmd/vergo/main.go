@@ -18,9 +18,10 @@ import (
 )
 
 const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -func NAME
-  -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move or sequence
+  -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
+  -spec reverse  select the mutable slice reversal contract
   -helper-proof FILE  prove a called comparator, index, midpoint or transfer function
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
@@ -57,7 +58,7 @@ func (a *request) parse(args []string) error {
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
-	f.StringVar(&a.profile, "profile", "scalar", "scalar, auto, byte-loop, scan, slice-index, lower-bound, ordered, move or sequence")
+	f.StringVar(&a.profile, "profile", "scalar", "scalar, auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable")
 	f.StringVar(&a.pkg, "pkg", ".", "one package")
 	f.StringVar(&a.fn, "func", "", "Go function")
 	f.StringVar(&a.contract, "contract", "", "Lean contract module (.lean) or legacy JSON")
@@ -86,8 +87,8 @@ func (a *request) parse(args []string) error {
 	if a.action == "check" && a.proof == "" {
 		return errors.New("check requires -proof")
 	}
-	if a.spec != "" && a.profile != "ordered" && a.profile != "scan" {
-		return errors.New("-spec requires ordered or scan")
+	if a.spec != "" && a.profile != "ordered" && a.profile != "scan" && a.profile != "mutable" {
+		return errors.New("-spec requires ordered, scan or mutable")
 	}
 	if a.contract != "" && a.profile != "scalar" && a.profile != "byte-loop" && a.profile != "auto" {
 		return errors.New("-contract requires scalar, byte-loop or auto")
@@ -106,6 +107,13 @@ func (a *request) parse(args []string) error {
 	case "ordered":
 		if a.spec == "" {
 			return errors.New("ordered requires -spec")
+		}
+	case "mutable":
+		if a.spec != "reverse" {
+			return errors.New("mutable requires -spec reverse")
+		}
+		if a.helper != "" {
+			return errors.New("unused helper proof")
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {
@@ -272,6 +280,8 @@ func run(args []string, w io.Writer) error {
 		r["translation"] = "ordered_ir_model_agreement"
 	} else if a.profile == "move" || a.profile == "sequence" {
 		r["translation"] = "record_ir_model_agreement"
+	} else if a.profile == "mutable" {
+		r["translation"] = "mutable_ir_model_agreement"
 	} else if a.profile == "byte-loop" {
 		r["translation"] = "byte_ir_model_agreement"
 	} else if a.profile == "scalar" {

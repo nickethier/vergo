@@ -1,0 +1,143 @@
+package core_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/core"
+)
+
+func TestWritableReverse(t *testing.T) {
+	p, err := core.Load(".", "slices", "Reverse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Writable || !slices.Equal(p.Inputs, []string{"[]uint64"}) || !slices.Equal(p.Results, p.Inputs) || !slices.Equal(p.Slots, []string{"int", "int", "[]uint64"}) || len(p.Callees) != 0 {
+		t.Fatalf("unexpected writable IR signature: %+v", p)
+	}
+	for _, input := range [][]uint64{nil, {}, {0}, {0, ^uint64(0)}, {4, 9, 4, 6, 7}, {1, 4, 2, 9, 6, 8}} {
+		want := slices.Clone(input)
+		slices.Reverse(want)
+		orig := slices.Clone(input)
+		got, err := core.Eval(p, []core.Value{{Slice: input}})
+		if err != nil || !slices.Equal(got[0].Slice, want) || (got[0].Slice == nil) != (want == nil) {
+			t.Fatalf("Reverse(%v) = %v, %v, want %v", input, got, err, want)
+		}
+		if len(input) > 0 {
+			got[0].Slice[0]++
+		}
+		if !slices.Equal(input, orig) {
+			t.Fatalf("evaluation shared output storage with input %v", orig)
+		}
+	}
+}
+
+func TestWritableEffects(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	const code = `package probe
+func Sequential(s []uint64) {
+  for i,j:=0,len(s)-1; i<j; i,j=i+1,j-1 {
+    s[i] = s[j]
+    s[j] = s[i]
+  }
+}
+
+func Delayed(s []uint64) {
+  for i,j:=0,len(s)-1; i<=j; i,j=i+1,j-1 {
+    p := &s[i]
+    s[i] = 2
+    s[j] = *p + 1
+  }
+}
+func Invalid(s []uint64) {
+  for i:=0; i<len(s); i++ { s[i] = 1; s[i+1] = 2 }
+}
+func Aliased(s []uint64) {
+  for i:=0; i<len(s); i++ { t:=s[i:]; t[0]=1 }
+}
+func Helper(s []uint64) {
+  for i:=0; i<len(s); i++ { s[i]=1 }
+}
+func Calls(s []uint64) {
+  for i:=0; i<len(s); i++ { Helper(s) }
+}
+func TwoInputs(s, t []uint64) {
+  for i:=0; i<len(s); i++ { s[i]=t[i] }
+}
+func NoLoop(s []uint64) { s[0] = 1 }
+`
+	for path, contents := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "probe.go": code} {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		want []uint64
+		err  error
+	}{
+		{"Sequential", []uint64{9, 9}, nil},
+		{"Delayed", []uint64{2, 3}, nil},
+		{"Invalid", nil, core.ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := core.Load(dir, ".", tc.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "Delayed" {
+				if _, err := core.Render(p, "reverse"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			input := []uint64{5, 9}
+			got, err := core.Eval(p, []core.Value{{Slice: input}})
+			if !errors.Is(err, tc.err) || tc.err == nil && !slices.Equal(got[0].Slice, tc.want) {
+				t.Fatalf("got %v, %v, want %v, %v", got, err, tc.want, tc.err)
+			}
+			if !slices.Equal(input, []uint64{5, 9}) {
+				t.Fatalf("mutation escaped evaluation: %v", input)
+			}
+		})
+	}
+	for _, name := range []string{"Aliased", "Calls", "TwoInputs", "NoLoop"} {
+		if _, err := core.Load(dir, ".", name); err == nil {
+			t.Fatalf("accepted %s", name)
+		}
+	}
+}
+
+func TestWritableStoreValidation(t *testing.T) {
+	p, err := core.Load(".", "slices", "Reverse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stores []*core.Expr
+	for _, e := range p.Step.Yes.Checks {
+		if e.Op == "store" {
+			stores = append(stores, e)
+		}
+	}
+	if len(stores) != 2 || stores[1].Args[0] != stores[0] {
+		t.Fatal("stores must advance consecutive memory versions")
+	}
+	for _, e := range stores {
+		if value := e.Args[2]; value.Op != "read" || value.Args[0] != stores[0].Args[0] {
+			t.Fatal("swap operands must read the original memory version")
+		}
+	}
+	index := stores[0].Args[1]
+	stores[0].Args[1] = &core.Expr{Op: "const", Type: "uint64", Value: "0"}
+	if err := core.Validate(p); err == nil {
+		t.Fatal("accepted a store with an unsigned index")
+	}
+	stores[0].Args[1] = index
+	p.Writable = false
+	if err := core.Validate(p); err == nil {
+		t.Fatal("accepted a store in read-only IR")
+	}
+}

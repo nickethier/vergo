@@ -91,7 +91,7 @@ func (v *view) node(n *Node) string {
 				args[0] += " []"
 			}
 			binding = app(call.ns+".implementation", args)
-		case "read":
+		case "read", "store":
 			i, x := v.term(e.Args[1]), v.term(e.Args[0])
 			if v.signed {
 				guards = append(guards, "0 ≤ "+i+" ∧ "+i+" < ("+x+".length : Int)")

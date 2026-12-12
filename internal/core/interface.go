@@ -16,6 +16,8 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
+	case "reverse":
+		return p.Writable && loop && calls == 0 && sig("[]uint64", "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
 	case "auto":
 		return true
 	case "scalar":
@@ -135,6 +137,17 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 	}
 	seq := slices.Contains(p.Inputs, "[]uint64")
 	switch {
+	case p.Writable:
+		if tagged {
+			return invalid()
+		}
+		v.encoding = optionalResult
+		v.signed = true
+		v.names = []string{"xs"}
+		v.slots[len(v.slots)-1] = "mem"
+		if len(v.slots) == 3 {
+			v.slots[0], v.slots[1] = "i", "j"
+		}
 	case tagged:
 		v.encoding = scalarResult
 		v.bind = binder(v.names, "Nat")
@@ -215,7 +228,7 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 	if v.out == "" {
 		v.out = strings.Join(v.resultTypes, " × ")
 		if v.encoding == optionalResult {
-			if len(p.Results) > 1 {
+			if len(p.Results) > 1 || strings.Contains(v.out, " ") {
 				v.out = par(v.out)
 			}
 			v.out = "Option " + v.out

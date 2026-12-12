@@ -104,6 +104,10 @@ func (v *view) expression(e *Expr) string {
 	if op != "" {
 		return bin("(fun a b : "+t+" => decide (a "+op+" b))", x, y)
 	}
+	if e.Op == "store" {
+		update := bin("(fun (xs : List Nat) (i : Int) => List.set xs i.toNat)", x, y)
+		return bin("(fun (f : Nat → List Nat) (a : Nat) => f a)", update, v.expression(e.Args[2]))
+	}
 	if e.Op == "read" {
 		if v.signed {
 			y = un("Int.toNat", y)

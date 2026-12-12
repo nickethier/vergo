@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -59,6 +60,16 @@ func (v *validation) program(p *Program) error {
 	}
 	if len(p.Results) == 0 || (p.Step == nil) != (len(p.Slots) == 0) {
 		return fmt.Errorf("missing result or inconsistent loop slots")
+	}
+	if p.Writable {
+		if len(v.stack) != 1 || len(p.Callees) != 0 || !slices.Equal(p.Inputs, []string{"[]uint64"}) || !slices.Equal(p.Results, p.Inputs) || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
+			return fmt.Errorf("invalid writable function signature or memory slot")
+		}
+		for _, s := range p.Slots[:len(p.Slots)-1] {
+			if s != "int" {
+				return fmt.Errorf("writable loop indices must be int")
+			}
+		}
 	}
 	for _, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range sig {
@@ -245,6 +256,12 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case "read":
 		t = "uint64"
 		args = []string{"[]uint64", "int"}
+	case "store":
+		if !b.p.Writable {
+			return fmt.Errorf("store in read-only function")
+		}
+		t = "[]uint64"
+		args = []string{"[]uint64", "int", "uint64"}
 	case "!":
 		t = "bool"
 		args = []string{"bool"}

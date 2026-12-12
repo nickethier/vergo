@@ -63,6 +63,9 @@ func (v *view) term(e *Expr) string {
 		return par("!" + x)
 	}
 	y := v.term(e.Args[1])
+	if e.Op == "store" {
+		return par(x + ".set " + y + ".toNat " + v.term(e.Args[2]))
+	}
 	if e.Op == "read" {
 		if v.signed {
 			y += ".toNat"

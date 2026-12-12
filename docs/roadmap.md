@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 remains proposed.
+**Milestones 1 through 3 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. Milestone 4 is underway. [Reverse](mutation.md) brings the matrix to twelve functions on both widths.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -64,15 +64,16 @@ The [interface selection code](../internal/core/interface.go) derives Lean repre
 
 The [quotation traversal](../internal/core/control_quote.go) constructs guards, branches, calls and exits independently of the [executable traversal](../internal/core/node.go). Five [executable mutations](../internal/core/control_mutation_test.go) must fail agreement with the quotation held fixed. Retain native Go comparisons and the frozen agent replay when extending the [remaining shared assumptions](consolidation.md#what-lean-checks) to mutable regions.
 
-## 4. Introduce mutation, then sorting
+## 4. Introduce mutation, then sorting (in progress)
 
-Begin with one writable region and explicit before/after contents. Require a checked ownership or frame argument at call sites. Keep unknown effects, escaping references and unsupported aliasing closed until modeled. The [mutation experiments](../research/results/E/report.md) explain why disjoint logical slices alone cannot justify append safety.
+The [first writable region](mutation.md) has explicit before/after contents and a checked frame for valid windows. Require a checked ownership or frame argument at call sites. Keep unknown effects, escaping references and unsupported aliasing closed until modeled. The [mutation experiments](../research/results/E/report.md) explain why disjoint logical slices alone cannot justify append safety.
 
 | Target | Feature and theorem | Gate |
 |---|---|---|
-| `slices.Reverse` | Simultaneous swaps, two moving indices and visible writes. Prove exact reversal, preserved length and unchanged memory outside the view. | Cover empty, odd, even and offset views. A sequential overwrite must fail. |
+| `slices.Reverse` (proved) | Simultaneous swaps, two moving indices and visible writes. Prove exact reversal, preserved length and unchanged memory outside the view. | Cover empty, odd, even and offset views. A sequential overwrite must fail. |
+| `slices.reverseRangeOrdered` (next) | Pass signed subrange arguments to a writable function. Reuse the reversal invariant with offset mirror positions. | Prove the helper directly on the full slice and check an unchanged exterior. |
 | `slices.insertionSortOrdered` | Nested loops, subrange invariants and permutation lemmas. Prove sortedness, preservation of multiplicities and an unchanged exterior for valid bounds. | Check the internal helper directly. Require a termination argument for both loops. |
-| `slices.Sort` | Recursive summaries, partitioning, heap fallback, pivot helpers and a decreasing measure. Prove sorted permutation. | First inventory the reachable call graph for the pinned Go version. Leave the public function open until every reachable path has evidence. Stability is outside this contract. |
+| `slices.Sort` | Recursive summaries, partitioning, heap fallback, pivot helpers and a decreasing measure. Prove sorted permutation. | Use the [helper inventory and frame counterexample](mutation.md#sorting-dependencies) to plan the remaining contracts. Leave the public function open until every reachable path has evidence. Stability is outside this contract. |
 
 ## Evidence required for every target
 

@@ -8,6 +8,7 @@ type Program struct {
 	Version                int
 	Package, Function      string
 	Bits                   int
+	Writable               bool `json:",omitempty"` // synthetic slice state result
 	Inputs, Results, Slots []string
 	Entry, Step            *Node      // Step absent for acyclic code
 	Callees                []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
@@ -20,7 +21,7 @@ type Node struct {
 	Values  []*Expr `json:",omitempty"`
 }
 type Expr struct {
-	Op, Type string  // arg, slot, const, len, read, call, convert, min/max, !, or Go binary token
+	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index
 	Value    string  `json:",omitempty"` // decimal or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc

@@ -2,7 +2,7 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 11 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite checks 12 standard-library functions on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
@@ -62,6 +62,15 @@ Vergo reads the installed Go source. The `scan` profile specializes slice elemen
 
 For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses that checked first-match result to prove membership. For an empty slice, Index returns −1, Contains returns false and Min and Max panic. The [milestone report](docs/scans.md) describes the proofs, unsupported cases and compiler freeze for Max.
 
+## Verify in-place reversal
+
+```sh
+./vergo check -profile mutable -spec reverse -pkg slices -func Reverse \
+  -proof examples/slices/Reverse.proof
+```
+
+The [proof](examples/slices/Reverse.proof) covers the installed Go function specialized to uint64. For every valid window of a representable backing array, it establishes successful return, exact reversal, unchanged length and identical contents on both sides. See [mutable slice semantics and limits](docs/mutation.md).
+
 ## Verify standard-library binary search
 
 The `ordered` profile loads the installed `slices.BinarySearch` and its actual `cmp.Less` dependency. The first command checks translation. The second also proves the midpoint identity, the earliest insertion position and the membership flag on sorted uint64 input.
@@ -119,6 +128,7 @@ Review the generated types and [domain restrictions](docs/consolidation.md#selec
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](examples/sum) over a successful return | `validate` checks translation alone |
+| `mutable` | One writable uint64 slice and two loop indices | `-spec reverse` | Inspect write bounds and the frame with `obligations` |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
 | `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |

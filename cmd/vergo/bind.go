@@ -24,6 +24,10 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 		case "sorted", "lex", "binary", "less", "compare", "add64":
 			return spec, nil
 		}
+	case "mutable":
+		if spec == "reverse" {
+			return spec, nil
+		}
 	case "slice-index":
 		return "index", nil
 	case "scan":

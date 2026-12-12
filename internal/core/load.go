@@ -173,10 +173,21 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		p.Results = append(p.Results, t)
 	}
 	if len(p.Results) == 0 {
-		return nil, fmt.Errorf("%s: no results", f)
+		if !slices.Equal(p.Inputs, []string{"[]uint64"}) {
+			return nil, fmt.Errorf("%s: writable function requires one []uint64 argument", f)
+		}
+		p.Writable = true
+		p.Results = []string{"[]uint64"}
+		env[nil] = env[f.Params[0]] // Current memory version, distinct from the slice identity.
 	}
 	if err := l.findLoop(); err != nil {
 		return nil, err
+	}
+	if p.Writable {
+		if l.header == nil {
+			return nil, fmt.Errorf("%s: writable function requires a loop", f)
+		}
+		p.Slots = append(p.Slots, "[]uint64")
 	}
 	l.initLocations()
 	var err error
@@ -236,7 +247,8 @@ func (l *lowering) findLoop() error {
 		if !ok {
 			break
 		}
-		if l.typ(phi.Type()) == "" {
+		t := l.typ(phi.Type())
+		if t == "" || (l.p.Writable && t != "int") {
 			return l.fail(phi, "unsupported loop slot")
 		}
 		l.phis = append(l.phis, phi)
@@ -279,6 +291,9 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
+	if _, address := v.(*ssa.IndexAddr); address {
+		return nil
+	}
 	if e := env[v]; e != nil {
 		return e
 	}
@@ -323,6 +338,12 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 		}
 		n.Values = append(n.Values, e)
 	}
+	if l.p.Writable {
+		if pre {
+			l.headerEnv[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: len(l.phis)}
+		}
+		n.Values = append(n.Values, env[nil])
+	}
 	return n, nil
 }
 
@@ -342,6 +363,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return e, nil
 		}
 		return nil, l.fail(c, "unsupported builtin")
+	}
+	if l.p.Writable {
+		return nil, l.fail(c, "calls in writable function")
 	}
 	f := c.Call.StaticCallee()
 	if f == nil {
@@ -410,6 +434,33 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if l.p.Writable {
+			switch v := inst.(type) {
+			case *ssa.IndexAddr, *ssa.Store:
+				e, err := l.memory(env, inst)
+				if err != nil {
+					return nil, err
+				}
+				l.p.locations.checks[e] = l.site(inst)
+				checks = append(checks, e)
+				continue
+			case *ssa.UnOp:
+				if v.Op == token.MUL {
+					e, err := l.memory(env, inst)
+					if err != nil {
+						return nil, err
+					}
+					env[v] = e
+					if e != env[v.X] {
+						l.p.locations.checks[e] = l.site(v)
+						checks = append(checks, e)
+					}
+					continue
+				}
+			case *ssa.Alloc, *ssa.Field, *ssa.FieldAddr:
+				return nil, l.fail(inst, "local storage in writable function")
+			}
+		}
 		switch v := inst.(type) {
 		case *ssa.Extract:
 			tuple := env[v.Tuple]
@@ -517,6 +568,10 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 		case *ssa.Return:
 			n := &Node{Kind: "return", Checks: checks}
 			l.p.locations.exits[n] = l.site(v)
+			if l.p.Writable {
+				n.Values = []*Expr{env[nil]}
+				return n, nil
+			}
 			for _, r := range v.Results {
 				e := l.value(env, r)
 				if e == nil {
@@ -529,4 +584,37 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 		return nil, l.fail(inst, "unsupported SSA instruction")
 	}
 	return nil, fmt.Errorf("%s: missing terminator", l.f)
+}
+
+// IndexAddr checks bounds at address creation. The eventual dereference
+// reads the memory version at that later instruction, which may follow a store.
+func (l *lowering) memory(env bindings, inst ssa.Instruction) (*Expr, error) {
+	read := func(index *Expr) *Expr {
+		return &Expr{Op: "read", Type: "uint64", Args: []*Expr{env[nil], index}}
+	}
+	switch v := inst.(type) {
+	case *ssa.IndexAddr:
+		if index := l.value(env, v.Index); v.X == l.f.Params[0] && index != nil && index.Type == "int" {
+			e := read(index)
+			env[v] = e
+			return e, nil
+		}
+	case *ssa.UnOp:
+		if addr, ok := v.X.(*ssa.IndexAddr); ok && env[addr] != nil {
+			check := env[addr]
+			if check.Args[0] == env[nil] {
+				return check, nil
+			}
+			return read(check.Args[1]), nil
+		}
+	case *ssa.Store:
+		addr, ok := v.Addr.(*ssa.IndexAddr)
+		value := l.value(env, v.Val)
+		if ok && env[addr] != nil && value != nil && value.Type == "uint64" {
+			e := &Expr{Op: "store", Type: "[]uint64", Args: []*Expr{env[nil], env[addr].Args[1], value}}
+			env[nil] = e
+			return e, nil
+		}
+	}
+	return nil, l.fail(inst, "unsupported slice address or mutation")
 }

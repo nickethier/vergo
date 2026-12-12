@@ -4,11 +4,12 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 )
 
 var (
-	ErrInvalid      = errors.New("invalid operation or out-of-bounds read")
+	ErrInvalid      = errors.New("invalid operation or out-of-bounds access")
 	ErrPanic        = errors.New("explicit panic")
 	ErrFuel         = errors.New("loop visit budget exhausted")
 	ErrDivideByZero = errors.New("integer divide by zero")
@@ -118,6 +119,9 @@ func execute(p *Program, args []Value, fuel uint64) ([]Value, error) {
 				return nil, err
 			}
 			if n.Kind == "return" {
+				if p.Writable {
+					vs[0].Slice = slices.Clone(vs[0].Slice)
+				}
 				return vs, nil
 			}
 			if fuel == 0 {
@@ -184,6 +188,17 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		} else {
 			v.Fields = results
 		}
+	case "store":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		index := args[1].Word
+		if index >= uint64(len(args[0].Slice)) {
+			return Value{}, ErrInvalid
+		}
+		v.Slice = slices.Clone(args[0].Slice)
+		v.Slice[index] = args[2].Word
 	default:
 		w, err := f.word(e)
 		if err != nil {

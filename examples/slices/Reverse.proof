@@ -1,0 +1,121 @@
+import Contract
+
+-- Between the two cursors the contents are original; outside they are reversed.
+private def contents (xs mem : List Nat) (i j : Int) : Prop :=
+  ∀ k : Nat, mem[k]? =
+    if i ≤ (k : Int) ∧ (k : Int) ≤ j then xs[k]? else xs.reverse[k]?
+
+private theorem complete (xs mem : List Nat) (i j : Int)
+    (meet : j ≤ i) (mirror : i + j = (xs.length : Int) - 1)
+    (memOK : contents xs mem i j) : mem = xs.reverse := by
+  apply List.ext_getElem?
+  intro k
+  rw [memOK k]
+  split
+  · rename_i inside
+    exact (List.getElem?_reverse' (by omega : k + k + 1 = xs.length)).symm
+  · rfl
+
+private theorem swap_contents (xs mem : List Nat) (i j : Int)
+    (left : 0 ≤ i) (active : i < j)
+    (mirror : i + j = (xs.length : Int) - 1)
+    (sameLength : mem.length = xs.length)
+    (memOK : contents xs mem i j) :
+    contents xs ((mem.set i.toNat (mem[j.toNat]?.getD 0)).set j.toNat
+      (mem[i.toNat]?.getD 0)) (i + 1) (j - 1) := by
+  have iCast : (i.toNat : Int) = i := Int.toNat_of_nonneg left
+  have jCast : (j.toNat : Int) = j := Int.toNat_of_nonneg (by omega)
+  have iBound : i.toNat < mem.length := by omega
+  have jBound : j.toNat < mem.length := by omega
+  have distinct : j.toNat ≠ i.toNat := by omega
+  have mirrored : i.toNat + j.toNat + 1 = xs.length := by omega
+  have readLeft : mem[i.toNat]? = xs[i.toNat]? :=
+    (memOK i.toNat).trans (if_pos (by omega))
+  have readRight : mem[j.toNat]? = xs[j.toNat]? :=
+    (memOK j.toNat).trans (if_pos (by omega))
+  intro k
+  by_cases atLeft : k = i.toNat
+  · subst k
+    rw [List.getElem?_set_ne distinct, List.getElem?_set_self iBound,
+      if_neg (by omega), List.getElem?_reverse' mirrored, ← readRight,
+      List.getElem?_eq_getElem jBound, Option.getD_some]
+  by_cases atRight : k = j.toNat
+  · subst k
+    rw [List.getElem?_set_self (by simpa using jBound), if_neg (by omega),
+      List.getElem?_reverse' (by omega : j.toNat + i.toNat + 1 = xs.length), ← readLeft,
+      List.getElem?_eq_getElem iBound, Option.getD_some]
+  rw [List.getElem?_set_ne (Ne.symm atRight), List.getElem?_set_ne (Ne.symm atLeft), memOK k]
+  have sameInterval :
+      (i ≤ (k : Int) ∧ (k : Int) ≤ j) ↔ (i + 1 ≤ (k : Int) ∧ (k : Int) ≤ j - 1) := by
+    constructor <;> intro h <;> omega
+  simp only [sameInterval]
+
+private theorem run_reverse (xs : List Nat) (fits : (xs.length : Int) < indexLimit)
+    (fuel : Nat) (i j : Int) (mem : List Nat)
+    (left : 0 ≤ i) (right : j < (xs.length : Int)) (adjacent : i ≤ j + 1)
+    (mirror : i + j = (xs.length : Int) - 1) (enough : j - i + 1 < (fuel : Int))
+    (sameLength : mem.length = xs.length) (memOK : contents xs mem i j) :
+    run xs fuel i j mem = some xs.reverse := by
+  induction fuel generalizing i j mem with
+  | zero => omega
+  | succ fuel ih =>
+    rw [run]
+    by_cases active : i < j
+    · have leftBound : 0 ≤ i ∧ i < (mem.length : Int) := by omega
+      have rightBound : 0 ≤ j ∧ j < (mem.length : Int) := by omega
+      have increment : i + 1 < indexLimit := by omega
+      have decrement : -indexLimit ≤ j - 1 := by omega
+      simp only [step, List.length_set, if_pos active, if_pos leftBound, if_pos rightBound,
+        if_pos increment, if_pos decrement]
+      exact ih (i + 1) (j - 1) _ (by omega) (by omega) (by omega)
+        (by omega) (by omega) (by simpa using sameLength)
+        (swap_contents xs mem i j left active mirror sameLength memOK)
+    · rw [step, if_neg active, complete xs mem i j (by omega) mirror memOK]
+
+private theorem reverse_view : ReversesView := by
+  intro xs fits
+  have modelFits : (xs.length : Int) < indexLimit := by
+    change (xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast fits
+  have initial : contents xs xs 0 ((xs.length : Int) - 1) := by
+    intro k
+    by_cases inside : k < xs.length
+    · rw [if_pos (by omega)]
+    · rw [if_neg (by omega), List.getElem?_eq_none (by omega),
+        List.getElem?_eq_none (by simpa using Nat.le_of_not_gt inside)]
+  have result : implementation xs = some xs.reverse := by
+    rw [implementation, entry]
+    exact run_reverse xs modelFits (xs.length + 1) 0 ((xs.length : Int) - 1) xs (by omega)
+      (by omega) (by omega) (by omega) (by omega) rfl initial
+  refine ⟨xs.reverse, result, rfl, List.length_reverse, ?_⟩
+  intro before after
+  simp [onView, result]
+
+-- Transfer the view result to the caller's original backing array.
+theorem proved : Contract := by
+  refine ⟨reverse_view, ?_⟩
+  intro backing lo hi fits ordered valid
+  let xs := (backing.drop lo).take (hi - lo)
+  have size : xs.length = hi - lo := by
+    simp only [xs, List.length_take, List.length_drop]
+    omega
+  obtain ⟨ys, _, eq, len, frame⟩ := reverse_view xs (by omega)
+  have pre : (backing.take lo).length = lo := by simp; omega
+  have width : ys.length = hi - lo := by omega
+  have endAt : (backing.take lo ++ ys).length = hi := by
+    rw [List.length_append, pre, width]
+    omega
+  refine ⟨backing.take lo ++ ys ++ backing.drop hi, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [onRange, if_pos ⟨ordered, valid⟩]
+    exact frame _ _
+  · rw [List.length_append, endAt, List.length_drop]
+    omega
+  · rw [List.append_assoc]
+    simpa only [pre] using (List.take_left (l₁ := backing.take lo) (l₂ := ys ++ backing.drop hi))
+  · simpa only [endAt] using (List.drop_left (l₁ := backing.take lo ++ ys) (l₂ := backing.drop hi))
+  · have front := List.drop_left (l₁ := backing.take lo) (l₂ := ys ++ backing.drop hi)
+    rw [pre] at front
+    rw [List.append_assoc, front]
+    have middle := List.take_left (l₁ := ys) (l₂ := backing.drop hi)
+    rw [width] at middle
+    exact middle.trans eq

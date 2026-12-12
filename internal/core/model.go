@@ -137,5 +137,23 @@ theorem validated : Agreement := by
   rw [implementation, interpreted, entry_valid]
   cases Vergo.eval (start %s) <;> simp [edge, run_valid]
 `, v.bind, v.slotBind, stepEq, stepProof, v.bind, initEq, v.bind, v.slotBind, runEq, slots, args, slots, forall(v.bind+v.slotBind, stepEq), forall(v.bind, initEq), forall(v.bind+" (fuel : Nat)"+v.slotBind, runEq), forall(v.bind, implEq), args, args)
+	if v.p.Writable {
+		b.WriteString(`
+-- The caller lends a single writable window into a backing array.
+def onView (before xs after : List Nat) : Option (List Nat) :=
+  (implementation xs).map (fun ys => before ++ ys ++ after)
+
+def onRange (backing : List Nat) (lo hi : Nat) : Option (List Nat) :=
+  if lo ≤ hi ∧ hi ≤ backing.length then
+    onView (backing.take lo) ((backing.drop lo).take (hi - lo)) (backing.drop hi)
+  else none
+
+theorem onView_valid (before xs after : List Nat) :
+    onView before xs after =
+      (interpreted xs).map (fun ys => before ++ ys ++ after) := by
+  unfold onView
+  rw [validated.2.2.2 xs]
+`)
+	}
 	return b.String()
 }

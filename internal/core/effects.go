@@ -15,7 +15,7 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			return
 		}
 		switch e.Op {
-		case "read", "call", "/", "%":
+		case "read", "store", "call", "/", "%":
 			if !seen[e] {
 				v.reject("missing dominating check for " + e.Op)
 			}
