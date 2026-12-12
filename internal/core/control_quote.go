@@ -12,13 +12,16 @@ func (v *view) quoteNode(n *Node) string {
 }
 
 func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
-	checks := v.quoteChecks(n.Checks, wrapped)
 	var code string
 	if n.Kind == "branch" {
 		code = quoteChoice(v.quoteTest(n.Cond), v.quoteBlock(n.Yes, wrapped), v.quoteBlock(n.No, wrapped))
 	} else {
 		code = quoteYield(v.quoteExit(n))
 	}
+	if v.acyclicCalls != nil {
+		return v.quoteAcyclicChecks(n.Checks, code)
+	}
+	checks := v.quoteChecks(n.Checks, wrapped)
 	for _, zero := range checks.divisionFaults {
 		code = quoteChoice(zero, quoteYield(".divideByZero"), code)
 	}
@@ -41,6 +44,36 @@ func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
 	code = v.quoteCall(checks.call, code)
 	for _, guard := range slices.Backward(checks.beforeCall) {
 		code = quoteChoice(guard, code, invalid)
+	}
+	return code
+}
+
+func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
+	failure := quoteYield("none")
+	for _, e := range slices.Backward(es) {
+		switch e.Op {
+		case "call":
+			abi := v.calls[e.ID]
+			if abi.encoding != directResult {
+				args := make([]string, len(e.Args))
+				for i, arg := range e.Args {
+					args[i] = v.quotedTerm(arg)
+				}
+				code = fmt.Sprintf("(.bindOption (%s) (.yield none) (fun %s => %s))", app(abi.ns+".interpreted", args), v.acyclicCalls[e], code)
+			}
+		case "read":
+			xs, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
+			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s.length : Int)", i, xs), code, failure)
+		case "+", "-", "*", "/":
+			x := v.quotedTerm(e)
+			guard := fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", x)
+			if e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "0") {
+				guard = fmt.Sprintf("%s ≠ 0 ∧ %s", v.quotedTerm(e.Args[1]), guard)
+			}
+			code = quoteChoice(guard, code, failure)
+		default:
+			v.reject("unquotable checked index operation " + e.Op)
+		}
 	}
 	return code
 }
@@ -98,7 +131,10 @@ func (v *view) quoteExit(n *Node) string {
 		return fmt.Sprintf("(.%s %s)", constructor, values[0])
 	case optionalResult:
 		if v.p.Step == nil {
-			return fmt.Sprintf("(some %s)", values[0])
+			if len(values) == 1 {
+				return fmt.Sprintf("(some %s)", values[0])
+			}
+			return fmt.Sprintf("(some (%s))", strings.Join(values, ", "))
 		}
 	case stepResult:
 		values[0] = v.quoteIntResult(n.Values[0], values[0])

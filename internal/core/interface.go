@@ -18,6 +18,8 @@ func compatible(p *Program, spec string) bool {
 	switch spec {
 	case "break-patterns":
 		return p.Writable && loop && sig("[]uint64,int,int", "[]uint64") && scalarStateLoop(p)
+	case "choose-pivot":
+		return !p.Writable && !loop && sig("[]uint64,int,int", "int,int")
 	case "partial-insertion":
 		return threeCursorLoop(p) && calls == 1 && sig("[]uint64,int,int", "bool,[]uint64")
 	case "heap-sort":
@@ -149,6 +151,10 @@ func bindTypes(ns, ts []string) string {
 	return b.String()
 }
 
+func acyclicSignedSlice(p *Program) bool {
+	return p.Step == nil && len(p.Inputs) >= 3 && p.Inputs[0] == "[]uint64" && every(p.Inputs[1:], "int") && every(p.Results, "int")
+}
+
 // layout selects representations once from the graph. Scalar JSON proofs
 // additionally request a tagged result and numeric boolean arguments.
 // The slice proof surface retains its unused parameters for compatibility.
@@ -209,6 +215,11 @@ func layout(p *Program, tagged, words, mixed bool) (*view, error) {
 		v.encoding = optionalResult
 		v.names = []string{"xs", "key"}
 		v.slots = []string{"lo", "hi"}
+	case acyclicSignedSlice(p):
+		v.encoding, v.signed = optionalResult, true
+		v.acyclicCalls = make(map[*Expr]string)
+		v.numberCalls(p.Entry)
+		v.names[0] = "xs"
 	case seq:
 		if len(p.Results) != 1 || !slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) || p.Inputs[0] != "[]uint64" || len(p.Inputs) > 2 {
 			return invalid()

@@ -72,10 +72,21 @@ func (v *view) render() string {
 		if v.bind == "" {
 			proof = "rfl"
 		}
+		if v.acyclicCalls != nil {
+			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval_bindOption", "Vergo.eval", "Vergo.value", "Vergo.read"}
+			for _, c := range v.calls {
+				lemmas = append(lemmas, "← "+c.ns+".implementation_eq_interpreted")
+			}
+			proof = "intros; simp only [" + strings.Join(lemmas, ", ") + "]"
+		}
 		if v.encoding == stepResult {
 			proof = "intro " + args + "; unfold implementation entry interpreted program; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 		}
+		if v.acyclicCalls != nil {
+			b.WriteString("set_option linter.unusedSimpArgs false in\n")
+		}
 		b.WriteString("theorem validated : Agreement := by unfold Agreement; " + proof + "\n")
+		fmt.Fprintf(&b, "theorem implementation_eq_interpreted%s : %s = %s := %s\n", v.bind, app("implementation", v.names), app("interpreted", v.names), app("validated", v.names))
 		return b.String()
 	}
 	n := len(v.slots)

@@ -249,7 +249,7 @@ func run(args []string, w io.Writer) error {
 		for _, m := range ms {
 			modules[m.Name] = m.Source
 		}
-		audit := auditModule(true, namespaces...)
+		audit := auditModule(true, namespaces, agreementPaths(p)...)
 		modules[audit.Name] = audit.Source
 		hashes[audit.Name] = digest([]byte(audit.Source))
 		r["modules"] = modules

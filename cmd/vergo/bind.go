@@ -21,7 +21,7 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 	switch profile {
 	case "ordered":
 		switch spec {
-		case "sorted", "lex", "binary", "less", "compare", "add64":
+		case "sorted", "lex", "binary", "less", "compare", "add64", "choose-pivot":
 			return spec, nil
 		}
 	case "mutable":
@@ -60,7 +60,30 @@ type dependency struct {
 	ns, kind, name string
 }
 
-// Select the actual direct callee from the same SSA graph as the caller.
+type calleePath struct {
+	p  *core.Program
+	ns string
+}
+
+func calleePaths(p *core.Program, prefix string) []calleePath {
+	var out []calleePath
+	for i, q := range p.Callees {
+		ns := prefix + core.CalleeNamespace(i)
+		out = append(out, calleePath{q, ns})
+		out = append(out, calleePaths(q, ns+".")...)
+	}
+	return out
+}
+
+func agreementPaths(p *core.Program) []string {
+	var out []string
+	for _, d := range calleePaths(p, "") {
+		out = append(out, d.ns)
+	}
+	return out
+}
+
+// Select the actual callee from the same SSA graph as the caller.
 func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool) (dependency, error) {
 	var d dependency
 	switch kind {
@@ -79,6 +102,13 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 			return dependency{q, core.CalleeNamespace(0), "index", q.Function}, nil
 		}
 		return dependency{q, core.CalleeNamespace(0), "midpoint", q.Function}, nil
+	case "choose-pivot":
+		for _, d := range calleePaths(p, "") {
+			if d.p.Package == "cmp" && d.p.Function == "Less" && d.p.Bits == p.Bits {
+				return dependency{d.p, d.ns, "less", "cmp.Less"}, nil
+			}
+		}
+		return d, errors.New("missing cmp.Less for target width")
 	case "binary", "sorted", "lex", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down":
 		name, spec := "Less", "less"
 		if kind == "lex" {
@@ -278,7 +308,7 @@ func (a request) bind(p *core.Program, model, kind string, deps []dependency, r 
 			}
 		}
 	}
-	return project(p.Bits, model, spec, proof, helpers, a.action == "validate")
+	return project(p.Bits, model, spec, proof, helpers, a.action == "validate", agreementPaths(p)...)
 }
 
 // JSON compatibility for the two user-specified contract profiles. Scalar

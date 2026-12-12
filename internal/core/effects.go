@@ -1,6 +1,22 @@
 package core
 
-import "maps"
+import (
+	"fmt"
+	"maps"
+)
+
+func (v *view) numberCalls(n *Node) {
+	if n == nil {
+		return
+	}
+	for _, e := range n.Checks {
+		if e.Op == "call" && v.acyclicCalls[e] == "" {
+			v.acyclicCalls[e] = fmt.Sprintf("bound%d", len(v.acyclicCalls))
+		}
+	}
+	v.numberCalls(n.Yes)
+	v.numberCalls(n.No)
+}
 
 // A quoted read or division uses a total Lean primitive. Require a check
 // on every path to its use. SSA values are shared by pointer by Load.
@@ -60,7 +76,7 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 		for _, x := range e.Args {
 			visit(x)
 		}
-		if e.Op == "call" && v.calls[e.ID].encoding != directResult {
+		if v.acyclicCalls == nil && e.Op == "call" && v.calls[e.ID].encoding != directResult {
 			if v.p.Callees[e.ID].Writable {
 				if bound {
 					v.reject("multiple writable calls on one path between loop transitions")

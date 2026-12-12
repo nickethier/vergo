@@ -1,0 +1,150 @@
+import Contract
+import HelperProof
+
+private def InWindow (lo hi x : Int) : Prop := lo ≤ x ∧ x < hi
+
+private theorem samples (lo hi : Int) (h : lo < hi) :
+    let q := Int.tdiv (hi-lo) 4
+    (∀ k : Int, 1 ≤ k → k ≤ 3 → InWindow lo hi (lo + q*k)) ∧
+    ((hi-lo ≥ 50) → ∀ k : Int, 1 ≤ k → k ≤ 3 →
+      InWindow lo hi (lo + q*k - 1) ∧ InWindow lo hi (lo + q*k + 1)) := by
+  dsimp only
+  rw [Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ hi-lo)]
+  unfold InWindow
+  constructor
+  · intro k hk hK
+    have : k = 1 ∨ k = 2 ∨ k = 3 := by omega
+    rcases this with rfl | rfl | rfl <;> omega
+  · intro large k hk hK
+    have : k = 1 ∨ k = 2 ∨ k = 3 := by omega
+    rcases this with rfl | rfl | rfl <;> omega
+
+private abbrev Fits (x : Int) : Prop := -(Target.intLimit : Int) ≤ x ∧ x < Target.intLimit
+
+private theorem window_fits {lo hi x : Int} (hw : InWindow lo hi x)
+    (hl : 0 ≤ lo) (hh : hi ≤ Target.intLimit) : Fits x := by
+  unfold InWindow at hw
+  unfold Fits
+  omega
+
+private abbrev OrderModel := List Nat → Int → Int → Int → Option (Int × Int × Int)
+private def OrderTotal (order : OrderModel) : Prop :=
+  ∀ xs lo hi a b s, 0 ≤ lo → hi ≤ (xs.length : Int) →
+    InWindow lo hi a → InWindow lo hi b → 0 ≤ s → s + 1 ≤ 12 →
+    ∃ r, order xs a b s = some r ∧ InWindow lo hi r.1 ∧ InWindow lo hi r.2.1 ∧
+      s ≤ r.2.2 ∧ r.2.2 ≤ s + 1
+
+-- The bounds and swap-count argument is independent of the comparison result.
+private theorem order_total (cmp : Nat → Nat → Bool) :
+    OrderTotal (fun xs a b s =>
+      if 0 ≤ b ∧ b < (xs.length : Int) then
+        if 0 ≤ a ∧ a < (xs.length : Int) then
+          if cmp ((xs[b.toNat]?).getD 0) ((xs[a.toNat]?).getD 0) then
+            if Fits (s+1) then some (b,a,s+1) else none
+          else some (a,b,s)
+        else none
+      else none) := by
+  intro xs lo hi a b s hlo hhi ha hb hs hs'
+  have ha' : 0 ≤ a ∧ a < (xs.length : Int) := by unfold InWindow at ha; omega
+  have hb' : 0 ≤ b ∧ b < (xs.length : Int) := by unfold InWindow at hb; omega
+  have hlim : (12 : Int) < Target.intLimit := by decide
+  have hfit : Fits (s+1) := by unfold Fits; omega
+  simp only [if_pos ha', if_pos hb', if_pos hfit]
+  split
+  · exact ⟨(b,a,s+1), rfl, hb, ha, by dsimp; omega, by dsimp; omega⟩
+  · exact ⟨(a,b,s), rfl, ha, hb, by dsimp; omega, by dsimp; omega⟩
+
+private abbrev MedianModel := List Nat → Int → Int → Int → Int → Option (Int × Int)
+private def MedianTotal (median : MedianModel) : Prop :=
+  ∀ xs lo hi a b c s, 0 ≤ lo → hi ≤ (xs.length : Int) →
+    InWindow lo hi a → InWindow lo hi b → InWindow lo hi c → 0 ≤ s → s + 3 ≤ 12 →
+    ∃ r, median xs a b c s = some r ∧ InWindow lo hi r.1 ∧ s ≤ r.2 ∧ r.2 ≤ s+3
+
+private theorem median_total (order : OrderModel) (sound : OrderTotal order) :
+    MedianTotal (fun xs a b c s =>
+      Option.elim (order xs a b s) none fun p =>
+      Option.elim (order xs p.2.1 c p.2.2) none fun q =>
+      Option.elim (order xs p.1 q.1 q.2.2) none fun r => some (r.2.1, r.2.2)) := by
+  intro xs lo hi a b c s hlo hhi ha hb hc hs budget
+  obtain ⟨p, hp, pa, pb, ps, ps'⟩ := sound xs lo hi a b s hlo hhi ha hb hs (by omega)
+  obtain ⟨q, hq, qa, _, qs, qs'⟩ := sound xs lo hi p.2.1 c p.2.2 hlo hhi pb hc (by omega) (by omega)
+  obtain ⟨r, hr, _, rb, rs, rs'⟩ := sound xs lo hi p.1 q.1 q.2.2 hlo hhi pa qa (by omega) (by omega)
+  exact ⟨(r.2.1, r.2.2), by simp only [hp, hq, hr, Option.elim], rb, by omega, by omega⟩
+
+private theorem left_median : MedianTotal Callee0.Callee0.implementation :=
+  median_total _ (order_total _)
+
+private theorem right_median : MedianTotal Callee1.implementation :=
+  median_total _ (order_total _)
+
+private theorem adjacent_total {xs : List Nat} {lo hi a s : Int}
+    (hl : 0 ≤ lo) (hh : hi ≤ (xs.length : Int)) (hsize : (xs.length : Int) < Target.intLimit)
+    (ha : InWindow lo hi (a-1)) (hb : InWindow lo hi a) (hc : InWindow lo hi (a+1))
+    (hs : 0 ≤ s) (hs' : s+3 ≤ 12) :
+    ∃ r, Callee0.implementation xs a s = some r ∧ InWindow lo hi r.1 ∧ s ≤ r.2 ∧ r.2 ≤ s+3 := by
+  have hlim : hi ≤ Target.intLimit := by omega
+  have h₁ : -Callee0.indexLimit ≤ a-1 ∧ a-1 < Callee0.indexLimit := window_fits ha hl hlim
+  have h₂ : -Callee0.indexLimit ≤ a+1 ∧ a+1 < Callee0.indexLimit := window_fits hc hl hlim
+  obtain ⟨r, hr, hwin, hswap, hswap'⟩ := left_median xs lo hi _ _ _ s hl hh ha hb hc hs hs'
+  obtain ⟨pivot, swaps⟩ := r
+  exact ⟨(pivot,swaps), by simp only [Callee0.implementation, if_pos h₁, if_pos h₂, hr, Option.elim], hwin, hswap, hswap'⟩
+
+private theorem finish {lo hi x : Int} (s : Int) (hx : InWindow lo hi x) :
+    ∃ (pivot hint : Int), (if s = 0 then some (x, 1) else if s = 12 then some (x, 2) else some (x, 0)) = some (pivot, hint) ∧
+      lo ≤ pivot ∧ pivot < hi ∧ (hint = 0 ∨ hint = 1 ∨ hint = 2) := by
+  split
+  · exact ⟨x, 1, rfl, hx.1, hx.2, by decide⟩
+  · split
+    · exact ⟨x, 2, rfl, hx.1, hx.2, by decide⟩
+    · exact ⟨x, 0, rfl, hx.1, hx.2, by decide⟩
+
+theorem proved : Contract := by
+  intro xs lo hi hsize hlt hhi
+  have size : (xs.length : Int) < Target.intLimit := by exact_mod_cast hsize
+  have hi' : (hi : Int) ≤ xs.length := by exact_mod_cast hhi
+  have lt : (lo : Int) < hi := by exact_mod_cast hlt
+  have lo' : (0 : Int) ≤ lo := by omega
+  have hlim : (hi : Int) ≤ Target.intLimit := by omega
+  obtain ⟨inner, neighbors⟩ := samples lo hi lt
+  have i := inner 1 (by decide) (by decide)
+  have j := inner 2 (by decide) (by decide)
+  have k := inner 3 (by decide) (by decide)
+  have f₀ : Fits ((hi : Int)-lo) := by unfold Fits; omega
+  have quarter : ∀ k : Int, 1 ≤ k → k ≤ 3 → Fits (Int.tdiv ((hi : Int)-lo) 4 * k) := by
+    intro k hk hk'
+    rw [Int.tdiv_eq_ediv_of_nonneg (by omega : 0 ≤ (hi : Int)-lo)]
+    unfold Fits
+    have : k = 1 ∨ k = 2 ∨ k = 3 := by omega
+    rcases this with rfl | rfl | rfl <;> omega
+  have fq : Fits (Int.tdiv ((hi : Int)-lo) 4) := by simpa only [Int.mul_one] using quarter 1 (by decide) (by decide)
+  have fi := window_fits i lo' hlim
+  have fj := window_fits j lo' hlim
+  have fk := window_fits k lo' hlim
+  have f₁ := quarter 1 (by decide) (by decide)
+  have f₂ := quarter 2 (by decide) (by decide)
+  have f₃ := quarter 3 (by decide) (by decide)
+  unfold implementation
+  -- Match the independent target limit to the generated machine limit.
+  have fits_index (x : Int) (h : Fits x) : -indexLimit ≤ x ∧ x < indexLimit := h
+  simp only [if_pos (fits_index _ f₀), if_pos (fits_index _ fq), if_pos (fits_index _ f₁),
+    if_pos (fits_index _ f₂), if_pos (fits_index _ f₃),
+    if_pos (fits_index _ fi), if_pos (fits_index _ fj), if_pos (fits_index _ fk)]
+  by_cases medium : (hi : Int)-lo ≥ 8
+  · rw [if_pos medium]
+    by_cases large : (hi : Int)-lo ≥ 50
+    · rw [if_pos large]
+      have ai := neighbors large 1 (by decide) (by decide)
+      have aj := neighbors large 2 (by decide) (by decide)
+      have ak := neighbors large 3 (by decide) (by decide)
+      obtain ⟨p, hp, pa, ps, ps'⟩ := adjacent_total lo' hi' size ai.1 i ai.2 (s := 0) (by decide) (by decide)
+      obtain ⟨q, hq, qa, qs, qs'⟩ := adjacent_total lo' hi' size aj.1 j aj.2 (s := p.2) (by omega) (by omega)
+      obtain ⟨r, hr, ra, rs, rs'⟩ := adjacent_total lo' hi' size ak.1 k ak.2 (s := q.2) (by omega) (by omega)
+      obtain ⟨m, hm, ma, _, _⟩ := right_median xs lo hi _ _ _ r.2 lo' hi' pa qa ra (by omega) (by omega)
+      simp only [hp, hq, hr, hm, Option.elim]
+      exact finish m.2 ma
+    · rw [if_neg large]
+      obtain ⟨m, hm, ma, _, _⟩ := right_median xs lo hi _ _ _ 0 lo' hi' i j k (by decide) (by decide)
+      simp only [hm, Option.elim]
+      exact finish m.2 ma
+  · rw [if_neg medium]
+    exact ⟨_, 1, rfl, j.1, j.2, by decide⟩

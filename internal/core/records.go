@@ -29,6 +29,10 @@ func isPool(t types.Type) bool {
 // nonescaping. Reject pointer comparisons, pointer phis, address passing,
 // stores through aliases and every other observation of the address.
 func localAccesses(addr ssa.Value, allowFields bool) bool {
+	return directAccesses(addr, allowFields, nil)
+}
+
+func directAccesses(addr ssa.Value, allowFields bool, allowCall func(*ssa.Call) bool) bool {
 	refs := addr.Referrers()
 	if refs == nil {
 		return false
@@ -41,6 +45,10 @@ func localAccesses(addr ssa.Value, allowFields bool) bool {
 			}
 		case *ssa.UnOp:
 			if v.Op != token.MUL {
+				return false
+			}
+		case *ssa.Call:
+			if allowCall == nil || !allowCall(v) {
 				return false
 			}
 		case *ssa.FieldAddr:

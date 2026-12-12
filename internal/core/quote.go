@@ -53,6 +53,9 @@ func (v *view) expression(e *Expr) string {
 	case "call":
 		call := v.calls[e.ID]
 		if call.encoding != directResult {
+			if name := v.acyclicCalls[e]; name != "" {
+				return val(name)
+			}
 			return val("bound")
 		}
 		fn := call.ns + ".interpreted"
@@ -184,7 +187,7 @@ func (v *view) expression(e *Expr) string {
 	if e.Type == "uint8" && e.Op == "-" {
 		x = bin("Nat.add", x, val("256"))
 	}
-	if e.Type == "int" && e.Op == "*" {
+	if e.Type == "int" && e.Op == "*" && v.acyclicCalls == nil {
 		return bin("Int.mul", x, y)
 	}
 	if t == "Int" && e.Op == "/" {

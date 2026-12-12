@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func branch(test, a, b string) string {
 	return "(if " + test + " then " + a + " else " + b + ")"
@@ -49,11 +52,48 @@ func (v *view) result(n *Node) string {
 		return par(".done " + x)
 	case optionalResult:
 		if v.p.Step == nil {
-			return par("some " + x)
+			return par("some " + tuple(values))
 		}
 		return par(".done " + strings.Join(values, " "))
 	}
 	return x
+}
+
+// Build guards and partial calls in instruction order, so an expression
+// cannot observe a call result before that call has succeeded.
+func (v *view) acyclicChecks(es []*Expr, body string) string {
+	for _, e := range slices.Backward(es) {
+		var guard string
+		switch e.Op {
+		case "call":
+			if v.calls[e.ID].encoding != directResult {
+				args := make([]string, len(e.Args))
+				for i, a := range e.Args {
+					args[i] = v.term(a)
+				}
+				body = par("Option.elim " + par(app(v.calls[e.ID].ns+".implementation", args)) + " none (fun " + v.acyclicCalls[e] + " => " + body + ")")
+			}
+		case "read":
+			i, xs := v.term(e.Args[1]), v.term(e.Args[0])
+			guard = "0 ≤ " + i + " ∧ " + i + " < (" + xs + ".length : Int)"
+		case "+", "-", "*", "/":
+			if e.Type != "int" {
+				v.reject("expected signed index arithmetic")
+				continue
+			}
+			x := v.term(e)
+			guard = "-indexLimit ≤ " + x + " ∧ " + x + " < indexLimit"
+			if e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "0") {
+				guard = v.term(e.Args[1]) + " ≠ 0 ∧ " + guard
+			}
+		default:
+			v.reject("unsupported checked index operation " + e.Op)
+		}
+		if guard != "" {
+			body = branch(guard, body, "none")
+		}
+	}
+	return body
 }
 
 func (v *view) node(n *Node) string {
@@ -64,6 +104,9 @@ func (v *view) node(n *Node) string {
 		r = branch(cond, yes, no)
 	} else {
 		r = v.result(n)
+	}
+	if v.acyclicCalls != nil {
+		return v.acyclicChecks(n.Checks, r)
 	}
 	var guards []string
 	var binding string

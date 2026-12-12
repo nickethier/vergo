@@ -312,7 +312,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		return a.Slice[y], nil
 	case "+":
-		if signed && f.p.Writable {
+		if signed && (f.p.Writable || acyclicSignedSlice(f.p)) {
 			min, max := signedBounds(f.p.Bits)
 			a, b := int64(x), int64(y)
 			if (b > 0 && a > max-b) || (b < 0 && a < min-b) {
@@ -321,25 +321,37 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		return x + y, nil
 	case "-":
-		return x - y, nil
-	case "*":
-		if signed && f.p.Writable {
+		if signed && (f.p.Writable || acyclicSignedSlice(f.p)) {
 			min, max := signedBounds(f.p.Bits)
-			k, a := int64(x), int64(y)
-			if !positiveIntConstant(e.Args[0]) {
-				k, a = a, k
-			}
-			if a < min/k || a > max/k {
+			a, b := int64(x), int64(y)
+			if (b > 0 && a < min+b) || (b < 0 && a > max+b) {
 				return 0, ErrInvalid
 			}
 		}
-		return x * y, nil
+		return x - y, nil
+	case "*":
+		product := x * y
+		if signed && (f.p.Writable || acyclicSignedSlice(f.p)) {
+			min, max := signedBounds(f.p.Bits)
+			a, b, r := int64(x), int64(y), int64(product)
+			// Division detects a wrapped product except for Go's MinInt/-1 case.
+			if r < min || r > max || b != 0 && (r/b != a || b == -1 && a == min) {
+				return 0, ErrInvalid
+			}
+		}
+		return product, nil
 	case "/", "%":
 		if y == 0 {
 			return 0, ErrDivideByZero
 		}
 		if e.Op == "/" {
 			if signed {
+				if f.p.Writable || acyclicSignedSlice(f.p) {
+					min, _ := signedBounds(f.p.Bits)
+					if int64(x) == min && int64(y) == -1 {
+						return 0, ErrInvalid
+					}
+				}
 				return uint64(int64(x) / int64(y)), nil
 			}
 			return x / y, nil

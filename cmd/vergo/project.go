@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/check"
@@ -16,7 +17,7 @@ type helperModule struct{ ns, contract, proof string }
 
 // Helpers are in call order (parents precede dependencies). Their qualified
 // model namespaces identify call paths, including repeated functions.
-func project(bits int, model, contract, proof string, helpers []helperModule, validate bool) ([]check.Module, error) {
+func project(bits int, model, contract, proof string, helpers []helperModule, validate bool, agreements ...string) ([]check.Module, error) {
 	ms := []check.Module{{Name: "Model", Source: model}}
 	var namespaces []string
 	for _, h := range helpers {
@@ -35,7 +36,7 @@ func project(bits int, model, contract, proof string, helpers []helperModule, va
 		if proof != "" {
 			return nil, errors.New("validation uses no proof files")
 		}
-		return append(ms, auditModule(false, namespaces...)), nil
+		return append(ms, auditModule(false, namespaces, agreements...)), nil
 	}
 	if contract == "" {
 		if proof != "" {
@@ -80,7 +81,7 @@ func project(bits int, model, contract, proof string, helpers []helperModule, va
 		imports += "import " + name + "\n"
 	}
 	if proof != "" {
-		ms = append(ms, check.Module{Name: "Proof", Source: imports + proofSource(proof, "")}, auditModule(true, namespaces...))
+		ms = append(ms, check.Module{Name: "Proof", Source: imports + proofSource(proof, "")}, auditModule(true, namespaces, agreements...))
 	}
 	return ms, nil
 }
@@ -157,7 +158,7 @@ func proofSource(src, ns string) string {
 	return header + inNamespace(ns, nested+"export Proof (proved)\n")
 }
 
-func auditModule(withProof bool, namespaces ...string) check.Module {
+func auditModule(withProof bool, helpers []string, agreements ...string) check.Module {
 	header := "import Model\n"
 	goals, terms := []string{"Agreement"}, []string{"validated"}
 	if withProof {
@@ -165,10 +166,12 @@ func auditModule(withProof bool, namespaces ...string) check.Module {
 		goals = append(goals, "Contract.Contract")
 		terms = append(terms, "Proof.proved")
 	}
-	for _, ns := range namespaces {
+	// Every translated callee contributes an agreement, but only bound
+	// helpers contribute a contract theorem.
+	for _, ns := range auditPaths(agreements, helpers) {
 		goals = append(goals, ns+".Agreement")
 		terms = append(terms, ns+".validated")
-		if withProof {
+		if withProof && slices.Contains(helpers, ns) {
 			goals = append(goals, ns+".Contract.Contract")
 			terms = append(terms, ns+".Proof.proved")
 		}
@@ -182,6 +185,16 @@ func auditModule(withProof bool, namespaces ...string) check.Module {
 		Source: header + "\ntheorem checked : " + strings.Join(goals, " ∧ ") +
 			" := " + rhs + "\n#print axioms checked\n",
 	}
+}
+
+func auditPaths(agreements, helpers []string) []string {
+	paths := slices.Clone(agreements)
+	for _, ns := range helpers {
+		if !slices.Contains(paths, ns) {
+			paths = append(paths, ns)
+		}
+	}
+	return paths
 }
 
 // splitImports moves only leading import lines. Keep ordinary source comments

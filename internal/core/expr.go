@@ -40,6 +40,9 @@ func (v *view) term(e *Expr) string {
 	case "call":
 		call := v.calls[e.ID]
 		if call.encoding != directResult {
+			if name := v.acyclicCalls[e]; name != "" {
+				return name
+			}
 			return "bound"
 		}
 		f := call.ns + ".implementation"
@@ -110,6 +113,9 @@ func (v *view) term(e *Expr) string {
 	if e.Type == "int" {
 		if e.Op != "+" && e.Op != "-" && e.Op != "/" && !(v.signed && e.Op == "*") {
 			v.reject("unsupported int arithmetic")
+		}
+		if v.acyclicCalls != nil && e.Op == "/" {
+			return par("Int.tdiv " + x + " " + y)
 		}
 		if v.signed && e.Op == "/" {
 			return par("Int.tdiv " + x + " " + y)

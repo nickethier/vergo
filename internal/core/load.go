@@ -62,16 +62,16 @@ type bindings map[ssa.Value]*Expr
 
 type lowering struct {
 	*graph
-	f        *ssa.Function
-	p        *Program
-	types    map[types.Type]types.Type
-	callees  map[*ssa.Function]int
-	header   *ssa.BasicBlock
-	phis     []*ssa.Phi
-	loops    *loopPlan
-	locals   []*ssa.Alloc
-	carried  []ssa.Value
-	receiver *ssa.Parameter
+	f       *ssa.Function
+	p       *Program
+	types   map[types.Type]types.Type
+	callees map[*ssa.Function]int
+	header  *ssa.BasicBlock
+	phis    []*ssa.Phi
+	loops   *loopPlan
+	locals  map[ssa.Value]string
+	carried []ssa.Value
+	borrow  *ssa.Parameter
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -147,7 +147,7 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 		graph: g, f: f, p: p,
 		types: map[types.Type]types.Type{}, callees: map[*ssa.Function]int{},
 		active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
-		increment: map[*ssa.Phi]*ssa.BinOp{},
+		increment: map[*ssa.Phi]*ssa.BinOp{}, locals: map[ssa.Value]string{},
 	}
 	sig := f.Signature
 	if n := sig.TypeParams().Len(); n != 0 {
@@ -167,13 +167,21 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 		t := l.typ(x.Type())
 		if receiver && i == 0 {
 			ptr, ok := x.Type().(*types.Pointer)
-			if !ok || l.typ(ptr.Elem()) != "uint64" || !localUses(x, false) {
+			if !ok || l.typ(ptr.Elem()) != "uint64" || !directAccesses(x, false, nil) {
 				return nil, fmt.Errorf("%s: receiver escapes or aliases", f)
 			}
-			l.receiver, t = x, "uint64"
+			l.borrow, t = x, "uint64"
+		} else if !receiver && intPointer(x.Type()) && len(g.active) > 1 && l.borrow == nil && scalarAccesses(x) {
+			if c := ambiguousScalarBorrow(f, x); c != nil {
+				return nil, l.fail(c, "ambiguous scalar read and borrow")
+			}
+			l.borrow, t = x, "int"
 		}
 		if t == "" {
 			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
+		}
+		if x == l.borrow {
+			l.locals[x] = t
 		}
 		p.Inputs = append(p.Inputs, t)
 		env[x] = &Expr{Op: "arg", Type: t, ID: i}
@@ -185,11 +193,11 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 		}
 		p.Results = append(p.Results, t)
 	}
-	if receiver {
-		if len(p.Results) == 0 {
+	if l.borrow != nil {
+		if receiver && len(p.Results) == 0 {
 			return nil, fmt.Errorf("%s: expected receiver method with a value result", f)
 		}
-		p.Results = append(p.Results, "uint64")
+		p.Results = append(p.Results, l.locals[l.borrow])
 	}
 	writableResult := slices.Equal(p.Results, []string{"bool"}) ||
 		slices.Equal(p.Results, []string{"int"}) ||
@@ -215,6 +223,9 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 		if l.loops == nil {
 			p.Slots = append(p.Slots, "[]uint64")
 		}
+	}
+	if l.borrow != nil && !receiver && (l.header != nil || l.loops != nil || p.Writable) {
+		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
 	}
 	l.initLocations()
 	var args bindings
@@ -353,6 +364,9 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
+	if l.locals[v] != "" {
+		return nil
+	}
 	if _, address := v.(*ssa.IndexAddr); address {
 		return nil
 	}
@@ -434,8 +448,15 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 
 func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	e := &Expr{Type: l.typ(c.Type())}
+	var borrowed ssa.Value
 	for _, a := range c.Call.Args {
 		x := l.value(env, a)
+		if l.locals[a] != "" {
+			if borrowed != nil {
+				return nil, l.fail(c, "multiple borrowed addresses")
+			}
+			borrowed, x = a, env[a]
+		}
 		if x == nil {
 			return nil, l.fail(c, "unresolved argument")
 		}
@@ -467,12 +488,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	receiver := f.Signature.Recv() != nil
 	if receiver {
-		if len(c.Call.Args) == 0 || !l.isScalarLocal(c.Call.Args[0]) || f.Signature.Results().Len() != 1 {
+		if len(c.Call.Args) == 0 || borrowed != c.Call.Args[0] || l.locals[borrowed] != "uint64" || f.Signature.Results().Len() != 1 {
 			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
 		}
-	}
-	if receiver || f.Signature.Results().Len() > 1 {
-		e.Type = "tuple"
 	}
 	id, ok := l.callees[f]
 	if !ok {
@@ -488,6 +506,19 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		l.p.Callees = append(l.p.Callees, p)
 	}
 	e.Op, e.ID = "call", id
+	results := l.p.Callees[id].Results
+	if len(results) > 1 {
+		e.Type = "tuple"
+	}
+	if borrowed != nil {
+		if len(results) == 1 {
+			e.Type = results[0]
+		}
+		env[borrowed] = callResult(e, l.locals[borrowed], len(results)-1)
+		if n := f.Signature.Results().Len(); n == 1 {
+			env[c] = callResult(e, l.typ(c.Type()), 0)
+		}
+	}
 	if l.p.Callees[id].Writable {
 		if len(c.Call.Args) == 0 || len(l.f.Params) == 0 || c.Call.Args[0] != l.f.Params[0] {
 			return nil, l.fail(c, "writable callee must borrow the caller's first parameter")
@@ -545,7 +576,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
-		if l.scalarStorage(env, inst) {
+		if handled, err := l.scalarStorage(env, inst); err != nil {
+			return nil, err
+		} else if handled {
 			continue
 		}
 		if l.p.Writable {
@@ -648,21 +681,23 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				continue
 			}
 		case *ssa.Convert:
-			x := l.value(env, v.X)
-			if x == nil || l.typ(v.Type()) == "" {
+			x, t := l.value(env, v.X), l.typ(v.Type())
+			if x == nil || t == "" {
 				break
 			}
-			env[v] = &Expr{Op: "convert", Type: l.typ(v.Type()), Args: []*Expr{x}}
+			if x.Type == "int" && t == "int" {
+				env[v] = x
+			} else {
+				env[v] = &Expr{Op: "convert", Type: t, Args: []*Expr{x}}
+			}
 			continue
 		case *ssa.Call:
 			e, err := l.call(env, v)
 			if err != nil {
 				return nil, err
 			}
-			env[v] = e
-			if f := v.Call.StaticCallee(); f != nil && f.Signature.Recv() != nil {
-				env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), Args: []*Expr{e}}
-				env[v.Call.Args[0]] = &Expr{Op: "extract", Type: "uint64", ID: 1, Args: []*Expr{e}}
+			if env[v] == nil {
+				env[v] = e
 			}
 			if e.Op == "call" {
 				l.p.locations.checks[e] = l.site(v)
@@ -703,8 +738,8 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				}
 				n.Values = append(n.Values, e)
 			}
-			if l.receiver != nil {
-				n.Values = append(n.Values, env[l.receiver])
+			if l.borrow != nil {
+				n.Values = append(n.Values, env[l.borrow])
 			}
 			if l.p.Writable {
 				n.Values = append(n.Values, env[nil])

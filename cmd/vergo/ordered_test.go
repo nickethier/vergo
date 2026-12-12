@@ -209,7 +209,7 @@ func TestOrderedCertificateMutations(t *testing.T) {
 			}
 			if _, out, err := check.RunModules([]check.Module{
 				{Name: "Model", Source: mutant},
-				auditModule(false),
+				auditModule(false, nil),
 			}); err == nil || !strings.Contains(out, "error: tactic 'rfl' failed") {
 				t.Fatalf("expected agreement rejection: %v %.500s", err, out)
 			}
