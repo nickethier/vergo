@@ -1,0 +1,5 @@
+node_modules/
+*.itf.json
+.work/
+_apalache-out/
+
