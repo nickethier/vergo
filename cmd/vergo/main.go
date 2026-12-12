@@ -35,7 +35,7 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func main() {
 	if len(os.Args) == 1 || os.Args[1] == "-h" || os.Args[1] == "--help" {
-		fmt.Println(usage)
+		fmt.Println(moduleUsage + "\n" + usage)
 		return
 	}
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -164,6 +164,9 @@ func (a *request) parse(args []string) error {
 }
 
 func run(args []string, w io.Writer) error {
+	if len(args) > 0 && moduleHelp[args[0]] != "" {
+		return runModule(args[0], args[1:], w)
+	}
 	var a request
 	if err := a.parse(args); err != nil {
 		return err
