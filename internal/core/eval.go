@@ -80,10 +80,20 @@ type frame struct {
 	cache map[*Expr]Value
 }
 
+// A bounded repair pass can scan the window in both directions.
+// The contract proof must establish sufficiency of this budget.
+const scanFuelFactor = 20
+
 func defaultFuel(p *Program, args []Value) uint64 {
 	for i, t := range p.Inputs {
 		if t == "[]uint64" {
 			visits := uint64(len(args[i].Slice)) + 1
+			if threeCursorLoop(p) {
+				if visits > ^uint64(0)/scanFuelFactor {
+					return ^uint64(0)
+				}
+				return scanFuelFactor * visits
+			}
 			if nestedHeaders(p) {
 				// Saturate the executable counter. Lean uses unbounded Nat fuel.
 				if visits > ^uint64(0)/visits {

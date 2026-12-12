@@ -100,7 +100,7 @@ func (v *view) term(e *Expr) string {
 		if e.Op != "+" && e.Op != "-" && e.Op != "/" {
 			v.reject("unsupported int arithmetic")
 		}
-		if v.signed && e.Op != "+" && !(e.Op == "-" && e.Args[1].Op == "const" && y == "1") {
+		if v.signed && e.Op != "+" && e.Op != "-" {
 			v.reject("unsupported signed arithmetic")
 		}
 		return par(x + " " + e.Op + " " + y)

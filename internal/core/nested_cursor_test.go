@@ -77,7 +77,7 @@ scan:
 			t.Errorf("DifferentEntries(%d, %d) = %v, %v, want (%d, %v)", tc.a, tc.b, got, err, tc.wantIndex, tc.wantSlice)
 		}
 	}
-	if _, err := core.Load(dir, ".", "StaleOuterCursor"); err == nil || !strings.Contains(err.Error(), "both outer cursors are live in the inner phase") {
+	if _, err := core.Load(dir, ".", "StaleOuterCursor"); err == nil || !strings.Contains(err.Error(), "too many live values at loop header") {
 		t.Fatalf("expected two distinct inner live-ins to be rejected, got %v", err)
 	}
 }

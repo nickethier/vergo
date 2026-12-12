@@ -57,6 +57,12 @@ func nestedHeaders(p *Program) bool {
 		slices.Equal(p.Slots, []string{"bool", "bool", "int", "int", "[]uint64"}))
 }
 
+// Four loop headers can share three integer registers and a memory
+// version. The first two slots encode the header number in binary.
+func threeCursorLoop(p *Program) bool {
+	return p.Writable && slices.Equal(p.Slots, []string{"bool", "bool", "int", "int", "int", "[]uint64"})
+}
+
 // Call only on an acyclic graph already checked by the validator or loader.
 // Restrict the entire call tree to scalar values, excluding access to memory.
 func pureComparator(q *Program) bool {
@@ -112,13 +118,16 @@ func (v *validation) program(p *Program) error {
 		// A writable function returns its Go result (if any), then the
 		// final contents of the single borrowed slice.
 		stateResult := slices.Equal(p.Results, []string{"[]uint64"}) ||
+			slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
 		if len(v.stack) != 1 || !writableInputs(p.Inputs) || !stateResult || len(p.Slots) < 2 || p.Slots[len(p.Slots)-1] != "[]uint64" {
 			return fmt.Errorf("invalid writable function signature or memory slot")
 		}
 		indices := p.Slots[:len(p.Slots)-1]
-		if nestedHeaders(p) {
+		if threeCursorLoop(p) {
+			indices = indices[2:]
+		} else if nestedHeaders(p) {
 			indices = indices[len(indices)-2:]
 		}
 		for _, s := range indices {

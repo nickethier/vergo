@@ -27,7 +27,7 @@ The installed `slices.insertionSortOrdered` has eight SSA blocks under the pinne
 | 5 | Read both elements, swap and decrement | Return to inner header with new memory, unchanged i and j−1 |
 | 6 | Increment outer index | Return to outer header with the inner loop’s final memory |
 
-The [loader](../../internal/core/nested_loops.go) carries the header selector, both indices and the updated memory in typed slots. The [integration report](../../docs/mutation.md#insertion-sort-from-nested-ssa) describes the proof and regression tests.
+The [loader](../../internal/core/loop_plan.go) carries the header selector, both indices and the updated memory in typed slots. The [integration report](../../docs/mutation.md#insertion-sort-from-nested-ssa) describes the proof and regression tests.
 
 ## Proof ingredients
 
@@ -49,9 +49,20 @@ The flag was true in 40,630 cases. Of these, 16,847 changed the slice. For examp
 
 The SSA for this toolchain has four headers. The first pair scans left and then right, with one signed phi each. A crossing returns immediately. Otherwise a swap transfers control to the nested pair with two outer phis and one inner phi, the shape used by equal-pivot partitioning. The [source-derived proof](../../examples/slices/Partition.proof) checks the partition and flag properties. A [downstream theorem](OrdinaryCaller.lean) derives the exact rank, strict shrinkage and both predecessor bounds on the interpreted result. Replay it with `go test -count=1 ./cmd/vergo -run '^TestPartitionCaller$/ordinary'`.
 
-## Next control-flow experiment
+## Partial insertion sort
 
-Go 1.26.12 emits four headers for `partialInsertionSortOrdered` as well. Their roles differ. An outer counter and position feed a forward scan. Two optional shifts each introduce a local cursor while preserving the counter and scan position. The current sequential-scan layout cannot represent this graph. Before adding another special case, compute the live values at each header, including phi operands on incoming edges. Test simultaneous transfer and rejection of missing live values on small fixtures, then replay both partitions and insertion sort. Keep the predecessor-bound [frame probe](frame_probe.py) as a negative control.
+Go 1.26.12 emits four headers for `partialInsertionSortOrdered` as well. Their roles differ. An outer counter and position feed a forward scan. Two optional shifts each introduce a local cursor while preserving the counter and scan position. The [shared loop planner](../../internal/core/loop_plan.go) computes live values at each header, including phi operands on incoming edges. Comparing extraction before and after consolidation gave byte-identical IR for insertion sort, both partitions and partial insertion sort on both target widths. The [frame probe](frame_probe.py) supplies a negative control.
+
+The [counterexample](PartialCounterexample.lean) checks the interpreted helper on a valid window with a predecessor that violates the lower bound. The result is true even though the prefix changed and the output window starts with 9 followed by 2. Replay the witness against each generated model from the repository root.
+
+```sh
+go build -o /tmp/vergo ./cmd/vergo
+for arch in 386 amd64; do
+  GOOS=linux GOARCH=$arch /tmp/vergo emit -profile mutable -spec partial-insertion \
+    -pkg slices -func partialInsertionSortOrdered > /tmp/PartialModel.lean
+  cat /tmp/PartialModel.lean research/m4/PartialCounterexample.lean | lean -DwarningAsError=true --stdin
+done
+```
 
 The native probe also places disjoint adjacent inversions three positions apart in an otherwise increasing window with predecessor 0. On Go 1.26.12 the fifth repair spends the last step. The helper returns false without checking whether that repair finished sorting.
 
@@ -62,4 +73,12 @@ The native probe also places disjoint adjacent inversions three positions apart 
 | 50 | 5 | false | Yes | Yes |
 | 50 | 6 | false | Yes | No |
 
-The candidate contract should require that true implies sortedness. A caller seeing false must continue with the updated slice and retain the permutation, exterior and predecessor guarantees. These examples rule out both an unchanged-on-false contract and an equivalence between the flag and final sortedness.
+The [checked contract](../../internal/contracts/partial-insertion.lean) requires that true implies sortedness. A caller seeing false must continue with the updated slice and retain the permutation, exterior and predecessor guarantees. These examples rule out both an unchanged-on-false contract and an equivalence between the flag and final sortedness.
+
+## Heap index arithmetic
+
+Run `lean -DwarningAsError=true research/m4/SiftBounds.lean` with Lean 4.22.0. The [standalone lemmas](SiftBounds.lean) check arithmetic for a future proof of `siftDownOrdered`. They do not check the extracted helper.
+
+Go computes `2*root+1` before testing for a leaf. A representable abstract length alone permits a root at half the exclusive signed limit. Doubling that root exceeds the maximum signed value. The prototype supplies a witness on each width. It makes no claim that Go can allocate a uint64 slice that large.
+
+A sufficient precondition is `2*hi ≤ limit` for the relative heap size, with `first+hi ≤ length < limit`. The lemmas justify the prospective child, the guarded sibling increment, offset indexing and strict decrease of `hi-root` on descent. The final extraction in heap sort calls the helper with `root = hi = 0`, which needs a separate exit case. Next, support checked signed doubling and variable offset addition, then connect the arithmetic to the heap invariant and the actual comparator.

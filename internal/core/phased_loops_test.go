@@ -59,7 +59,7 @@ func %s(xs []uint64, a, b int) (int, bool) {
 			}
 		})
 	}
-	if _, err := core.Load(dir, ".", "ExtraLiveIn"); err == nil || !strings.Contains(err.Error(), "unsupported SSA instruction") {
+	if _, err := core.Load(dir, ".", "ExtraLiveIn"); err == nil || !strings.Contains(err.Error(), "too many live values at loop header") {
 		t.Fatalf("expected an unrepresented initial live-in to be rejected, got %v", err)
 	}
 }

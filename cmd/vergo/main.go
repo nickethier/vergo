@@ -21,7 +21,7 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . -f
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
-  -spec reverse|reverse-range|insertion|partition-equal|partition  select a mutable slice contract
+  -spec reverse|reverse-range|insertion|partial-insertion|partition-equal|partition  select a mutable slice contract
   -helper-proof FILE  prove a called comparator, index, midpoint or transfer function
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
@@ -110,13 +110,13 @@ func (a *request) parse(args []string) error {
 		}
 	case "mutable":
 		switch a.spec {
-		case "insertion", "partition-equal", "partition":
+		case "insertion", "partial-insertion", "partition-equal", "partition":
 		case "reverse", "reverse-range":
 			if a.helper != "" {
 				return errors.New("unused helper proof")
 			}
 		default:
-			return errors.New("mutable requires -spec reverse, reverse-range, insertion, partition-equal or partition")
+			return errors.New("mutable requires -spec reverse, reverse-range, insertion, partial-insertion, partition-equal or partition")
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {

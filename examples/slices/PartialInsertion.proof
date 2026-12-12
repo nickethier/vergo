@@ -1,0 +1,348 @@
+import Contract
+
+open M4.InsertionStep (KeyInvariant SortedSegment keyInvariant_of_sortedPrefix read
+  sortedSegment_of_stop swapLeft swapLeft_getElem?_exterior swapLeft_invariant
+  swapLeft_length swapLeft_perm)
+open M4.PartialStep
+
+private theorem less_correct (x y : Nat) : Callee0.implementation x y = decide (x < y) :=
+  Callee0.proved x y
+
+private def after_left (hi i count : Nat) (mem : List Nat) : Step :=
+  if 2 ≤ hi - i then .next true true i count (i + 1 : Nat) mem
+  else .next false false i (count + 1 : Nat) 0 mem
+
+private theorem step_outer (xs mem : List Nat) (lo hi i count : Nat) :
+    step xs lo hi false false i count 0 mem =
+      if count < 5 then .next false true i count 0 mem else .done false mem := by
+  simp only [step, Bool.false_eq_true, if_false]
+  have guard : (count : Int) < 5 ↔ count < 5 := by omega
+  simp only [guard]
+
+private theorem step_scan (xs mem : List Nat) (lo hi i count : Nat)
+    (valid : hi ≤ mem.length) (fits : (mem.length : Int) < indexLimit)
+    (lower : lo < i) (upper : i ≤ hi) (work : count < 5) :
+    step xs lo hi false true i count 0 mem =
+      if i = hi then .done true mem
+      else if read mem i < read mem (i - 1) then
+        if hi - lo < 50 then .done false mem
+        else if 2 ≤ i - lo then .next true false i count (i - 1 : Nat) (swapLeft mem i)
+        else after_left hi i count (swapLeft mem i)
+      else .next false true (i + 1 : Nat) count 0 mem := by
+  have legalCount : (5 : Int) < indexLimit := by decide
+  by_cases finished : i = hi
+  · subst i
+    simp only [step, Bool.false_eq_true, if_false, if_true, Int.lt_irrefl, eq_self]
+  · have active : (i : Int) < hi := by omega
+    have notFinished : (i : Int) ≠ hi := by omega
+    have iBound : 0 ≤ (i : Int) ∧ (i : Int) < (mem.length : Int) := by omega
+    have prevBound : 0 ≤ (i : Int) - 1 ∧ (i : Int) - 1 < (mem.length : Int) := by omega
+    have prevFits : -indexLimit ≤ (i : Int) - 1 := by omega
+    have prev : (i : Int) - 1 = ((i - 1 : Nat) : Int) := by omega
+    have prevNat : ((i : Int) - 1).toNat = i - 1 := by omega
+    have incFits : (i : Int) + 1 < indexLimit := by omega
+    have countFits : (count : Int) + 1 < indexLimit := by omega
+    have widthFits : -indexLimit ≤ (hi : Int) - lo ∧ (hi : Int) - lo < indexLimit := by omega
+    have leftFits : -indexLimit ≤ (i : Int) - lo ∧ (i : Int) - lo < indexLimit := by omega
+    have rightFits : -indexLimit ≤ (hi : Int) - i ∧ (hi : Int) - i < indexLimit := by omega
+    have width : (hi : Int) - lo < 50 ↔ hi - lo < 50 := by omega
+    have left : 2 ≤ (i : Int) - lo ↔ 2 ≤ i - lo := by omega
+    have right : 2 ≤ (hi : Int) - i ↔ 2 ≤ hi - i := by omega
+    simp only [step, Bool.false_eq_true, if_false, if_true, if_neg finished, if_neg notFinished,
+      if_pos active, if_pos iBound, if_pos prevBound, if_pos prevFits, List.length_set,
+      Int.toNat_natCast, prevNat, less_correct, decide_eq_true_eq,
+      if_pos incFits, if_pos countFits, if_pos widthFits, if_pos leftFits, if_pos rightFits,
+      width, left, right, Int.natCast_add, Int.natCast_one, after_left]
+    simp only [prev, swapLeft, M4.InsertionStep.read]
+
+private theorem step_left (xs mem : List Nat) (lo hi i count j : Nat)
+    (valid : hi ≤ mem.length) (fits : (mem.length : Int) < indexLimit)
+    (cursor : i ≤ hi) (left : j < i) (work : count < 5) :
+    step xs lo hi true false i count j mem =
+      if 1 ≤ j then
+        if read mem j < read mem (j - 1) then .next true false i count (j - 1 : Nat) (swapLeft mem j)
+        else after_left hi i count mem
+      else after_left hi i count mem := by
+  have legalCount : (5 : Int) < indexLimit := by decide
+  have countFits : (count : Int) + 1 < indexLimit := by omega
+  have rightFits : -indexLimit ≤ (hi : Int) - i ∧ (hi : Int) - i < indexLimit := by omega
+  have right : 2 ≤ (hi : Int) - i ↔ 2 ≤ hi - i := by omega
+  by_cases positive : 1 ≤ j
+  · have positiveInt : 1 ≤ (j : Int) := by omega
+    have jBound : 0 ≤ (j : Int) ∧ (j : Int) < (mem.length : Int) := by omega
+    have prevBound : 0 ≤ (j : Int) - 1 ∧ (j : Int) - 1 < (mem.length : Int) := by omega
+    have prevFits : -indexLimit ≤ (j : Int) - 1 := by omega
+    have prev : (j : Int) - 1 = ((j - 1 : Nat) : Int) := by omega
+    have prevNat : ((j : Int) - 1).toNat = j - 1 := by omega
+    simp only [step, Bool.false_eq_true, if_false, if_true, if_pos positive, if_pos positiveInt,
+      if_pos jBound, if_pos prevBound, if_pos prevFits, Int.toNat_natCast, prevNat,
+      List.length_set, less_correct, decide_eq_true_eq, if_pos rightFits, right,
+      if_pos countFits, after_left, Int.natCast_add, Int.natCast_one]
+    rw [prev]
+    by_cases advance : 2 ≤ hi - i
+    · have incFits : (i : Int) + 1 < indexLimit := by omega
+      simp only [if_pos advance, if_pos incFits, swapLeft, M4.InsertionStep.read]
+    · simp only [if_neg advance, swapLeft, M4.InsertionStep.read]
+  · have notPositiveInt : ¬1 ≤ (j : Int) := by omega
+    simp only [step, Bool.false_eq_true, if_false, if_true, if_neg positive, if_neg notPositiveInt,
+      if_pos rightFits, right, if_pos countFits, after_left, Int.natCast_add, Int.natCast_one]
+    by_cases advance : 2 ≤ hi - i
+    · have incFits : (i : Int) + 1 < indexLimit := by omega
+      simp only [if_pos advance, if_pos incFits]
+    · simp only [if_neg advance]
+
+private theorem step_right (xs mem : List Nat) (lo hi i count j : Nat)
+    (valid : hi ≤ mem.length) (fits : (mem.length : Int) < indexLimit)
+    (cursor : i < j) (work : count < 5) :
+    step xs lo hi true true i count j mem =
+      if j < hi then
+        if read mem j < read mem (j - 1) then .next true true i count (j + 1 : Nat) (swapLeft mem j)
+        else .next false false i (count + 1 : Nat) 0 mem
+      else .next false false i (count + 1 : Nat) 0 mem := by
+  have legalCount : (5 : Int) < indexLimit := by decide
+  have countFits : (count : Int) + 1 < indexLimit := by omega
+  by_cases active : j < hi
+  · have activeInt : (j : Int) < hi := by omega
+    have jBound : 0 ≤ (j : Int) ∧ (j : Int) < (mem.length : Int) := by omega
+    have prevBound : 0 ≤ (j : Int) - 1 ∧ (j : Int) - 1 < (mem.length : Int) := by omega
+    have prevFits : -indexLimit ≤ (j : Int) - 1 := by omega
+    have prevNat : ((j : Int) - 1).toNat = j - 1 := by omega
+    have incFits : (j : Int) + 1 < indexLimit := by omega
+    simp only [step, if_true, if_pos active, if_pos activeInt, if_pos jBound, if_pos prevBound,
+      if_pos prevFits, if_pos incFits, if_pos countFits, List.length_set, Int.toNat_natCast,
+      prevNat, less_correct, decide_eq_true_eq, Int.natCast_add, Int.natCast_one,
+      swapLeft, M4.InsertionStep.read]
+  · have notActiveInt : ¬(j : Int) < hi := by omega
+    simp only [step, if_true, if_neg active, if_neg notActiveInt, if_pos countFits,
+      Int.natCast_add, Int.natCast_one]
+
+-- The scan certifies the prefix before i. A left shift inserts the new key in
+-- that prefix, while a right shift only changes positions at or beyond i.
+private def invariant (lo hi : Nat) (mem : List Nat) (high low : Bool)
+    (i count j : Nat) : Prop :=
+  lo < i ∧ i ≤ hi ∧ Bounded mem lo hi ∧
+    match high, low with
+    | false, false => j = 0 ∧ count ≤ 5 ∧ SortedSegment mem lo i
+    | false, true => j = 0 ∧ count < 5 ∧ SortedSegment mem lo i
+    | true, false => i < hi ∧ count < 5 ∧ lo ≤ j ∧ j < i ∧
+        KeyInvariant mem lo (i + 1) j
+    | true, true => count < 5 ∧ i < j ∧ j ≤ hi ∧ SortedSegment mem lo i
+
+private def phaseRank (hi : Nat) (high low : Bool) (i count j : Nat) : Nat :=
+  match high, low with
+  | false, false => outerRank hi count
+  | false, true => scanRank hi count i
+  | true, false => leftRank hi count j
+  | true, true => rightRank hi count j
+
+private def correct (lo hi : Nat) (mem : List Nat) (output : Option (Bool × List Nat)) : Prop :=
+  ∃ flag result, output = some (flag, result) ∧
+    (flag = true → SortedSegment result lo hi) ∧ result.Perm mem ∧
+    (∀ k, k < lo ∨ hi ≤ k → result[k]? = mem[k]?) ∧ Bounded result lo hi
+
+private theorem done_correct {lo hi : Nat} {mem : List Nat} {flag : Bool}
+    (sorted : flag = true → SortedSegment mem lo hi) (bounded : Bounded mem lo hi) :
+    correct lo hi mem (some (flag, mem)) :=
+  ⟨flag, mem, rfl, sorted, List.Perm.refl _, fun _ _ => rfl, bounded⟩
+
+private theorem correct_before_swap {lo hi j : Nat} {mem : List Nat}
+    {output : Option (Bool × List Nat)} (valid : hi ≤ mem.length)
+    (inside : lo < j) (active : j < hi) (result : correct lo hi (swapLeft mem j) output) :
+    correct lo hi mem output := by
+  obtain ⟨flag, ys, out, sorted, perm, frame, bounded⟩ := result
+  refine ⟨flag, ys, out, sorted, perm.trans (swapLeft_perm (by omega)), ?_, bounded⟩
+  intro k outside
+  exact (frame k outside).trans (swapLeft_getElem?_exterior inside active outside)
+
+private theorem run_correct (xs : List Nat) (lo hi : Nat)
+    (fits : (xs.length : Int) < indexLimit) (valid : hi ≤ xs.length)
+    (fuel : Nat) (high low : Bool) (i count j : Nat) (mem : List Nat)
+    (sameLength : mem.length = xs.length) (inv : invariant lo hi mem high low i count j)
+    (enough : phaseRank hi high low i count j ≤ fuel) :
+    correct lo hi mem (run xs lo hi fuel high low i count j mem) := by
+  induction fuel generalizing high low i count j mem with
+  | zero =>
+    cases high <;> cases low <;> dsimp [phaseRank] at enough
+    · have positive := positive_outer hi count
+      omega
+    · have positive := positive_scan hi count i
+      omega
+    · have positive := positive_left hi count j
+      omega
+    · have positive := positive_right hi count j
+      omega
+  | succ fuel ih =>
+    have validMem : hi ≤ mem.length := by omega
+    have fitsMem : (mem.length : Int) < indexLimit := by omega
+    cases high with
+    | false =>
+      cases low with
+      | false =>
+        obtain ⟨lower, upper, bounded, rfl, _, sorted⟩ := inv
+        dsimp [phaseRank] at enough
+        rw [run, Int.natCast_zero, step_outer xs mem lo hi i count]
+        by_cases work : count < 5
+        · simp only [if_pos work]
+          have smaller := outer_to_scan (hi := hi) (i := i) work
+          exact ih false true i count 0 mem sameLength ⟨lower, upper, bounded, rfl, work, sorted⟩
+            (by dsimp [phaseRank]; omega)
+        · simp only [if_neg work]
+          exact done_correct (flag := false) (fun impossible => nomatch impossible) bounded
+      | true =>
+        obtain ⟨lower, upper, bounded, rfl, work, sorted⟩ := inv
+        dsimp [phaseRank] at enough
+        rw [run, Int.natCast_zero, step_scan xs mem lo hi i count validMem fitsMem lower upper work]
+        by_cases complete : i = hi
+        · simp only [if_pos complete]
+          exact done_correct (flag := true) (fun _ => by simpa only [complete] using sorted) bounded
+        · have active : i < hi := by omega
+          simp only [if_neg complete]
+          by_cases inversion : read mem i < read mem (i - 1)
+          · simp only [if_pos inversion]
+            by_cases short : hi - lo < 50
+            · simp only [if_pos short]
+              exact done_correct (flag := false) (fun impossible => nomatch impossible) bounded
+            · simp only [if_neg short]
+              have key := swapLeft_invariant lower (by omega : i < i + 1) (by omega)
+                (keyInvariant_of_sortedPrefix sorted) inversion
+              have boundedSwap := bounded_swapLeft lower active validMem bounded
+              apply correct_before_swap validMem lower active
+              by_cases goLeft : 2 ≤ i - lo
+              · simp only [if_pos goLeft]
+                have smaller := scan_to_left (hi := hi) (c := count) active
+                exact ih true false i count (i - 1) (swapLeft mem i) (by simpa using sameLength)
+                  ⟨lower, upper, boundedSwap, active, work, by omega, by omega, key⟩
+                  (by dsimp [phaseRank]; omega)
+              · have atStart : i - 1 = lo := by omega
+                have nextSorted := sortedSegment_mono (sortedSegment_of_stop key (Or.inl atStart))
+                  (by omega : i ≤ i + 1)
+                simp only [if_neg goLeft, after_left]
+                by_cases goRight : 2 ≤ hi - i
+                · simp only [if_pos goRight]
+                  have smaller := scan_to_right (hi := hi) (c := count) (i := i)
+                  exact ih true true i count (i + 1) (swapLeft mem i) (by simpa using sameLength)
+                    ⟨lower, upper, boundedSwap, work, by omega, by omega, nextSorted⟩
+                    (by dsimp [phaseRank]; omega)
+                · simp only [if_neg goRight]
+                  have smaller := scan_to_outer (hi := hi) (i := i) (c := count)
+                  exact ih false false i (count + 1) 0 (swapLeft mem i) (by simpa using sameLength)
+                    ⟨lower, upper, boundedSwap, rfl, by omega, nextSorted⟩
+                    (by dsimp [phaseRank]; omega)
+          · simp only [if_neg inversion]
+            have smaller := scan_advance (hi := hi) (c := count) active
+            have nextSorted := sortedSegment_extend sorted (Nat.le_of_not_lt inversion)
+            exact ih false true (i + 1) count 0 mem sameLength
+              ⟨by omega, by omega, bounded, rfl, work, nextSorted⟩ (by dsimp [phaseRank]; omega)
+    | true =>
+      cases low with
+      | false =>
+        obtain ⟨lower, upper, bounded, active, work, loJ, ji, key⟩ := inv
+        dsimp [phaseRank] at enough
+        have stop_correct (stop : j = lo ∨ read mem (j - 1) ≤ read mem j) :
+            correct lo hi mem
+              (match after_left hi i count mem with
+              | .next a0 a1 a2 a3 a4 a5 => run xs lo hi fuel a0 a1 a2 a3 a4 a5
+              | .done flag result => some (flag, result)
+              | _ => none) := by
+          have nextSorted := sortedSegment_mono (sortedSegment_of_stop key stop) (by omega : i ≤ i + 1)
+          unfold after_left
+          by_cases goRight : 2 ≤ hi - i
+          · simp only [if_pos goRight]
+            have smaller := left_to_right (hi := hi) (c := count) (j := j)
+              (show 0 < i + 1 by omega) (by omega)
+            exact ih true true i count (i + 1) mem sameLength
+              ⟨lower, upper, bounded, work, by omega, by omega, nextSorted⟩
+              (by dsimp [phaseRank]; omega)
+          · simp only [if_neg goRight]
+            have smaller := left_to_outer (hi := hi) (j := j) (c := count)
+            exact ih false false i (count + 1) 0 mem sameLength
+              ⟨lower, upper, bounded, rfl, by omega, nextSorted⟩
+              (by dsimp [phaseRank]; omega)
+        rw [run, step_left xs mem lo hi i count j validMem fitsMem upper ji work]
+        by_cases canShift : 1 ≤ j
+        · simp only [if_pos canShift]
+          by_cases inversion : read mem j < read mem (j - 1)
+          · simp only [if_pos inversion]
+            -- Go scans as far as zero, so the predecessor bound prevents an exterior swap.
+            have inside : lo < j := lt_of_move_left bounded loJ (by omega) (by omega) inversion
+            have activeJ : j < hi := by omega
+            have nextKey := swapLeft_invariant inside (by omega : j < i + 1) (by omega) key inversion
+            have boundedSwap := bounded_swapLeft inside activeJ validMem bounded
+            have smaller := left_advance (hi := hi) (c := count) (by omega : 0 < j)
+            apply correct_before_swap validMem inside activeJ
+            exact ih true false i count (j - 1) (swapLeft mem j) (by simpa using sameLength)
+              ⟨lower, upper, boundedSwap, active, work, by omega, by omega, nextKey⟩
+              (by dsimp [phaseRank]; omega)
+          · simp only [if_neg inversion]
+            exact stop_correct (Or.inr (Nat.le_of_not_lt inversion))
+        · simp only [if_neg canShift]
+          exact stop_correct (Or.inl (by omega))
+      | true =>
+        obtain ⟨lower, upper, bounded, work, ij, jHi, sorted⟩ := inv
+        dsimp [phaseRank] at enough
+        have resume := right_to_outer (hi := hi) (j := j) (c := count)
+        have stop_correct : correct lo hi mem (run xs lo hi fuel false false i (count + 1 : Nat) 0 mem) :=
+          ih false false i (count + 1) 0 mem sameLength
+            ⟨lower, upper, bounded, rfl, by omega, sorted⟩
+            (by dsimp [phaseRank]; omega)
+        rw [run, step_right xs mem lo hi i count j validMem fitsMem ij work]
+        by_cases active : j < hi
+        · simp only [if_pos active]
+          by_cases inversion : read mem j < read mem (j - 1)
+          · simp only [if_pos inversion]
+            have inside : lo < j := by omega
+            have boundedSwap := bounded_swapLeft inside active validMem bounded
+            have nextSorted := sortedSegment_swapLeft_after sorted ij
+            have smaller := right_advance (hi := hi) (c := count) active
+            apply correct_before_swap validMem inside active
+            exact ih true true i count (j + 1) (swapLeft mem j) (by simpa using sameLength)
+              ⟨lower, upper, boundedSwap, work, by omega, by omega, nextSorted⟩
+              (by dsimp [phaseRank]; omega)
+          · simp only [if_neg inversion]
+            exact stop_correct
+        · simp only [if_neg active]
+          exact stop_correct
+
+private theorem sorted_window {xs : List Nat} {lo hi : Nat}
+    (sorted : SortedSegment xs lo hi) :
+    ((xs.drop lo).take (hi - lo)).Pairwise (· ≤ ·) := by
+  apply List.pairwise_iff_getElem.mpr
+  intro a b ha hb hab
+  have hbWindow : b < hi - lo := by
+    have size := List.length_take_le (hi - lo) (xs.drop lo)
+    omega
+  have hbInput : lo + b < xs.length := by
+    rw [List.length_take, List.length_drop] at hb
+    omega
+  have haInput : lo + a < xs.length := by omega
+  have order := sorted (a := lo + a) (b := lo + b) (by omega) (by omega) (by omega)
+  simpa only [List.getElem_take, List.getElem_drop, M4.InsertionStep.read,
+    List.getElem?_eq_getElem haInput, List.getElem?_eq_getElem hbInput, Option.getD_some] using order
+
+theorem proved : Contract := by
+  intro xs lo hi fits nonempty valid bounded
+  have modelFits : (xs.length : Int) < indexLimit := by
+    change (xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast fits
+  have entryFits : (lo : Int) + 1 < indexLimit := by omega
+  have enough : phaseRank hi false false (lo + 1) 0 0 ≤ 20 * (xs.length + 1) :=
+    initialRank valid
+  have initial : invariant lo hi xs false false (lo + 1) 0 0 :=
+    ⟨by omega, by omega, bounded, rfl, by omega, sortedSegment_single xs lo⟩
+  have start : entry xs lo hi = .next false false (lo + 1 : Nat) 0 0 xs := by
+    simp only [entry, if_pos entryFits, Int.natCast_add, Int.natCast_one]
+  obtain ⟨flag, ys, output, sorted, perm, frame, boundedResult⟩ :=
+    run_correct xs lo hi modelFits valid (20 * (xs.length + 1)) false false
+      (lo + 1) 0 0 xs rfl initial enough
+  refine ⟨flag, ys, ?_, perm.length_eq, fun done => sorted_window (sorted done), perm, ?_, ?_, boundedResult⟩
+  · rwa [implementation, start]
+  · apply List.ext_getElem?
+    intro k
+    by_cases before : k < lo
+    · rw [List.getElem?_take_of_lt before, List.getElem?_take_of_lt before]
+      exact frame k (Or.inl before)
+    · rw [List.getElem?_take_eq_none (by omega), List.getElem?_take_eq_none (by omega)]
+  · apply List.ext_getElem?
+    intro k
+    simp only [List.getElem?_drop]
+    exact frame (hi + k) (Or.inr (by omega))

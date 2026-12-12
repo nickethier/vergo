@@ -166,6 +166,8 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 			x, y := e.Args[0], e.Args[1]
 			if !v.signed {
 				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(y), v.quotedTerm(x))
+			} else if y.Op != "const" || y.Value != "1" {
+				guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
 			} else if x.Op != "len" {
 				guard = "-indexLimit ≤ " + v.quotedTerm(e)
 			}

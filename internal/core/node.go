@@ -117,7 +117,10 @@ func (v *view) node(n *Node) string {
 			if v.signed {
 				// len(xs)-1 is always representable. An arbitrary signed
 				// loop slot may already be at the minimum machine int.
-				if e.Args[0].Op != "len" {
+				if e.Args[1].Op != "const" || e.Args[1].Value != "1" {
+					delta := v.term(e)
+					guards = append(guards, "-indexLimit ≤ "+delta+" ∧ "+delta+" < indexLimit")
+				} else if e.Args[0].Op != "len" {
 					guards = append(guards, "-indexLimit ≤ "+v.term(e))
 				}
 			} else {
