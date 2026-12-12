@@ -1,5 +1,6 @@
 import Model
 import Target
+import PdqSortLemmas
 
 -- A nonempty window may use its predecessor as a lower bound.
 def Contract : Prop :=

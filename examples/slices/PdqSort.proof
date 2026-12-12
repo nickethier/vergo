@@ -1,0 +1,362 @@
+import Contract
+
+open M4.PdqSort
+
+set_option maxHeartbeats 4000000
+set_option maxRecDepth 4096
+
+private abbrev SortCall := List Nat → Int → Int → Int → Option (List Nat)
+private abbrev TailCall := Int → Int → Int → Bool → Bool → List Nat → Option (List Nat)
+
+-- Factor the SSA branches without removing any checks. The equation below
+-- checks this view against the actual generated step, by reflexivity.
+private def ordinary (recur : SortCall) (a b lim pivot : Int) (mem : List Nat) : Step :=
+  Option.elim (Callee6.implementation mem a b pivot) .invalid fun (mid, flag, ys) =>
+    if -indexLimit ≤ mid - a ∧ mid - a < indexLimit then
+      if -indexLimit ≤ b - mid ∧ b - mid < indexLimit then
+        if mid - a < b - mid then
+          Option.elim (recur ys a mid lim) .invalid fun zs =>
+            if mid + 1 < indexLimit then
+              .next (mid + 1) b lim (decide (mid - a ≥ Int.tdiv (b - a) 8)) flag zs
+            else .invalid
+        else
+          if mid + 1 < indexLimit then
+            Option.elim (recur ys (mid + 1) b lim) .invalid fun zs =>
+              .next a mid lim (decide (b - mid ≥ Int.tdiv (b - a) 8)) flag zs
+          else .invalid
+      else .invalid
+    else .invalid
+
+private def selectPartition (recur : SortCall) (a b lim pivot : Int) (bal part : Bool)
+    (mem : List Nat) : Step :=
+  if 0 < a then
+    if -indexLimit ≤ a - 1 then
+      if 0 ≤ a - 1 ∧ a - 1 < (mem.length : Int) then
+        if 0 ≤ pivot ∧ pivot < (mem.length : Int) then
+          if Callee5.implementation (Vergo.read mem (a - 1).toNat) (Vergo.read mem pivot.toNat) then
+            ordinary recur a b lim pivot mem
+          else
+            Option.elim (Callee7.implementation mem a b pivot) .invalid fun (split, ys) =>
+              .next split b lim bal part ys
+        else .invalid
+      else .invalid
+    else .invalid
+  else ordinary recur a b lim pivot mem
+
+private def tryPartial (recur : SortCall) (a b lim pivot : Int) (hint : Int) (bal part : Bool)
+    (mem : List Nat) : Step :=
+  if bal then
+    if part then
+      if hint = 1 then
+        Option.elim (Callee4.implementation mem a b) .invalid fun (done, ys) =>
+          if done then .done ys else selectPartition recur a b lim pivot bal part ys
+      else selectPartition recur a b lim pivot bal part mem
+    else selectPartition recur a b lim pivot bal part mem
+  else selectPartition recur a b lim pivot bal part mem
+
+private def pivotStep (recur : SortCall) (a b lim : Int) (bal part : Bool)
+    (mem : List Nat) : Step :=
+  Option.elim (Callee2.implementation mem a b) .invalid fun (pivot, hint) =>
+    if hint = 2 then
+      Option.elim (Callee3.implementation mem a b) .invalid fun ys =>
+        if -indexLimit ≤ b - 1 then
+          if -indexLimit ≤ pivot - a ∧ pivot - a < indexLimit then
+            if -indexLimit ≤ (b - 1) - (pivot - a) ∧ (b - 1) - (pivot - a) < indexLimit then
+              tryPartial recur a b lim ((b - 1) - (pivot - a)) 1 bal part ys
+            else .invalid
+          else .invalid
+        else .invalid
+    else tryPartial recur a b lim pivot hint bal part mem
+
+private def pdqStep (recur : SortCall) (a b lim : Int) (bal part : Bool) (mem : List Nat) : Step :=
+  if -indexLimit ≤ b - a ∧ b - a < indexLimit then
+    if b - a ≤ 12 then Option.elim (Callee0.implementation mem a b) .invalid Step.done
+    else if lim = 0 then Option.elim (Callee1.implementation mem a b) .invalid Step.done
+    else if bal then pivotStep recur a b lim bal part mem
+    else Option.elim (Callee8.implementation mem a b) .invalid fun ys =>
+      if -indexLimit ≤ lim - 1 then pivotStep recur a b (lim - 1) bal part ys else .invalid
+  else .invalid
+
+private theorem step_eq (recur : SortCall) (xs : List Nat) (a b limit lo hi lim : Int)
+    (bal part : Bool) (mem : List Nat) :
+    step recur xs a b limit lo hi lim bal part mem = pdqStep recur lo hi lim bal part mem := rfl
+
+private def resume (tailCall : TailCall) : Step → Option (List Nat)
+  | .next lo hi lim bal part mem => tailCall lo hi lim bal part mem
+  | .done ys => some ys
+  | _ => none
+
+private abbrev Sorted (xs : List Nat) (lo hi : Nat) : Prop :=
+  ((xs.drop lo).take (hi - lo)).Pairwise (· ≤ ·)
+
+private abbrev Lower (xs : List Nat) (lo hi : Nat) : Prop :=
+  0 < lo → ∀ k, lo ≤ k → k < hi → read xs (lo - 1) ≤ read xs k
+
+private def Solves (xs : List Nat) (lo hi : Nat) (out : Option (List Nat)) : Prop :=
+  ∃ ys, out = some ys ∧ Frame xs ys lo hi ∧ Sorted ys lo hi
+
+private theorem solves_if {xs : List Nat} {lo hi : Nat} {tailCall : TailCall}
+    (p : Prop) [Decidable p] {yes no : Step}
+    (hy : p → Solves xs lo hi (resume tailCall yes))
+    (hn : ¬ p → Solves xs lo hi (resume tailCall no)) :
+    Solves xs lo hi (resume tailCall (if p then yes else no)) := by
+  by_cases h : p
+  · rw [if_pos h]; exact hy h
+  · rw [if_neg h]; exact hn h
+
+private theorem solves_elim {α : Type} {xs : List Nat} {lo hi : Nat} {tailCall : TailCall}
+    {out : Option α} {value : α} (h : out = some value) (k : α → Step)
+    (hk : Solves xs lo hi (resume tailCall (k value))) :
+    Solves xs lo hi (resume tailCall (Option.elim out .invalid k)) := by
+  rw [h]
+  exact hk
+
+private theorem solves_done {xs ys : List Nat} {lo hi : Nat} {tailCall : TailCall}
+    (frame : Frame xs ys lo hi) (sorted : Sorted ys lo hi) :
+    Solves xs lo hi (resume tailCall (.done ys)) :=
+  ⟨ys, rfl, frame, sorted⟩
+
+private theorem solves_of_frame {xs ys : List Nat} {lo hi : Nat} {out : Option (List Nat)}
+    (frame : Frame xs ys lo hi) (sol : Solves ys lo hi out) : Solves xs lo hi out := by
+  obtain ⟨zs, hz, fz, sz⟩ := sol
+  exact ⟨zs, hz, frame_trans frame fz, sz⟩
+
+private theorem lower_of_frame {xs ys : List Nat} {lo hi : Nat}
+    (frame : Frame xs ys lo hi) (lower : Lower xs lo hi) : Lower ys lo hi :=
+  fun h => (window_perm_preserves_lower h (lower h) frame).2
+
+private theorem no_overflow {x : Int} (hlo : 0 ≤ x) (hhi : x < (Target.intLimit : Int)) :
+    -indexLimit ≤ x ∧ x < indexLimit := by
+  change x < indexLimit at hhi
+  have hpos : 0 ≤ indexLimit := by decide
+  omega
+
+private abbrev Smaller (width : Nat) (f : TailCall) : Prop :=
+  ∀ (xs : List Nat) (lo hi lim : Nat), hi - lo < width →
+    2 * xs.length < Target.intLimit → lo ≤ hi → hi ≤ xs.length → lim < Target.intLimit →
+    Lower xs lo hi → ∀ bal part, Solves xs lo hi (f lo hi lim bal part xs)
+
+private abbrev FromEntry (recur : SortCall) : TailCall := fun lo hi lim _ _ xs => recur xs lo hi lim
+
+private theorem ordinary_solves (recur : SortCall) (tailCall : TailCall)
+    (xs : List Nat) (lo hi lim pivot : Nat) (hsize : 2 * xs.length < Target.intLimit)
+    (hhi : hi ≤ xs.length) (hlim : lim < Target.intLimit) (hlower : Lower xs lo hi)
+    (hpl : lo ≤ pivot) (hph : pivot < hi)
+    (hr : Smaller (hi - lo) (FromEntry recur)) (ht : Smaller (hi - lo) tailCall) :
+    Solves xs lo hi (resume tailCall (ordinary recur lo hi lim pivot xs)) := by
+  obtain ⟨mid, flag, ys, hcall, hml, hmh, hlen, hp, hleft, hright, hperm, hpre, hpost, _, _⟩ :=
+    Callee6.proved xs lo hi pivot (by omega) hpl hph hhi
+  have hy : Frame xs ys lo hi := ⟨hlen, hperm, hpre, hpost⟩
+  have left (k : Nat) (hk : lo ≤ k) (hm : k < mid) : read ys k < read ys mid := by
+    change M4.Partition.read ys k < M4.Partition.read ys mid
+    rw [hp]
+    exact hleft k hk hm
+  have right (k : Nat) (hk : mid + 1 ≤ k) (hh : k < hi) : read ys mid ≤ read ys k := by
+    change M4.Partition.read ys mid ≤ M4.Partition.read ys k
+    rw [hp]
+    exact hright k (by omega) hh
+  have llower : Lower ys lo mid := fun h => partition_left_lower h (by omega) (hlower h) hy
+  have rlower : Lower ys (mid + 1) hi := fun _ => (partition_right_lower right).2
+  obtain ⟨lshrink, rshrink⟩ := partition_shrinks hml hmh
+  have leftOK := no_overflow (x := (mid : Int) - lo) (by omega) (by omega)
+  have rightOK := no_overflow (x := (hi : Int) - mid) (by omega) (by omega)
+  have nextOK : (mid : Int) + 1 < indexLimit := by
+    change (mid : Int) + 1 < (Target.intLimit : Int)
+    omega
+  simp only [ordinary, hcall, Option.elim, if_pos leftOK, if_pos rightOK, if_pos nextOK]
+  split
+  · obtain ⟨zs, hz, fz, sz⟩ := hr ys lo mid lim lshrink (by omega) hml (by omega) hlim llower true true
+    have ⟨_, _, right', left'⟩ := partition_sort_left left right fz
+    have slen := fz.1
+    have ⟨ws, hw, fw, sw⟩ := ht zs (mid + 1) hi lim rshrink (by omega) (by omega) (by omega)
+      hlim (fun _ => (partition_right_lower right').2)
+      (decide ((mid : Int) - lo ≥ Int.tdiv ((hi : Int) - lo) 8)) flag
+    have ⟨_, _, left'', right''⟩ := partition_sort_right left' right' fw
+    have wlen := fw.1
+    have swl := frame_preserves_sorted_disjoint fw (hi := mid) (lo := lo) (Or.inl (by omega)) (by omega) sz
+    have whole := sorted_across_pivot hml hmh (by omega) swl sw (fun k hk hm => Nat.le_of_lt (left'' k hk hm)) right''
+    simp only [FromEntry] at hz
+    rw [Int.natCast_add_one] at hw
+    simp only [hz, resume]
+    exact ⟨ws, hw, frame_trans hy (frame_trans (frame_subrange (Nat.le_refl lo) (by omega) fz)
+      (frame_subrange (by omega) (Nat.le_refl hi) fw)), whole⟩
+  · obtain ⟨zs, hz, fz, sz⟩ := hr ys (mid + 1) hi lim rshrink (by omega) (by omega) (by omega) hlim rlower true true
+    have ⟨_, _, left', right'⟩ := partition_sort_right left right fz
+    have fz' : Frame ys zs lo hi := frame_subrange (a := mid + 1) (b := hi) (by omega) (Nat.le_refl hi) fz
+    have slen := fz.1
+    have ⟨ws, hw, fw, sw⟩ := ht zs lo mid lim lshrink (by omega) hml (by omega) hlim
+      (fun h => partition_left_lower h (by omega) (hlower h) (frame_trans hy fz'))
+      (decide ((hi : Int) - mid ≥ Int.tdiv ((hi : Int) - lo) 8)) flag
+    have ⟨_, _, right'', left''⟩ := partition_sort_left left' right' fw
+    have wlen := fw.1
+    have swr := frame_preserves_sorted_disjoint fw (hi := hi) (lo := mid + 1) (Or.inr (by omega)) (by omega) sz
+    have whole := sorted_across_pivot hml hmh (by omega) sw swr (fun k hk hm => Nat.le_of_lt (left'' k hk hm)) right''
+    simp only [FromEntry, Int.natCast_add_one] at hz
+    simp only [hz, resume]
+    exact ⟨ws, hw, frame_trans hy (frame_trans fz' (frame_subrange (Nat.le_refl lo) (by omega) fw)), whole⟩
+
+private theorem partition_solves (recur : SortCall) (tailCall : TailCall)
+    (xs : List Nat) (lo hi lim pivot : Nat) (bal part : Bool)
+    (hsize : 2 * xs.length < Target.intLimit) (hhi : hi ≤ xs.length)
+    (hlim : lim < Target.intLimit) (hlower : Lower xs lo hi) (hpl : lo ≤ pivot) (hph : pivot < hi)
+    (hr : Smaller (hi - lo) (FromEntry recur)) (ht : Smaller (hi - lo) tailCall) :
+    Solves xs lo hi (resume tailCall (selectPartition recur lo hi lim pivot bal part xs)) := by
+  have ordinaryOK := ordinary_solves recur tailCall xs lo hi lim pivot hsize hhi hlim hlower hpl hph hr ht
+  by_cases hlo : 0 < lo
+  · have ha : 0 < (lo : Int) := by omega
+    have predOK := (no_overflow (x := (lo : Int) - 1) (by omega) (by omega)).1
+    have predIn : 0 ≤ (lo : Int) - 1 ∧ (lo : Int) - 1 < (xs.length : Int) := by omega
+    have pivotIn : 0 ≤ (pivot : Int) ∧ (pivot : Int) < (xs.length : Int) := by omega
+    have predNat : ((lo : Int) - 1).toNat = lo - 1 := by omega
+    have less := Callee5.proved (read xs (lo - 1)) (read xs pivot)
+    simp only [selectPartition, if_pos ha, if_pos predOK, if_pos predIn, if_pos pivotIn,
+      predNat, Int.toNat_natCast, show Vergo.read = read from rfl, less, decide_eq_true_eq]
+    split
+    · exact ordinaryOK
+    · rename_i hnot
+      obtain ⟨_, hmin⟩ := equal_pivot_minimum hlo hpl hph (hlower hlo) hnot
+      obtain ⟨pos, ys, hcall, hpos, hposhi, hylen, heq, hgt, hperm, hpre, hpost⟩ :=
+        Callee7.proved xs lo hi pivot (by omega) hpl hph hhi hmin
+      obtain ⟨hshrink, _, hyLower⟩ := partition_equal_continue hpos hposhi heq hgt
+      obtain ⟨zs, hz, fz, sz⟩ := ht ys pos hi lim hshrink (by omega) hposhi (by omega)
+        hlim (fun _ => hyLower) bal part
+      simp only [hcall, Option.elim, resume]
+      have fy : Frame xs ys lo hi := ⟨hylen, hperm, hpre, hpost⟩
+      exact ⟨zs, hz, frame_trans fy (frame_subrange (by omega) (Nat.le_refl hi) fz),
+        partition_equal_reassemble (by omega) heq hgt fz sz⟩
+  · have ha : ¬ 0 < (lo : Int) := by omega
+    simpa only [selectPartition, if_neg ha] using ordinaryOK
+
+private theorem partial_solves (recur : SortCall) (tailCall : TailCall)
+    (xs : List Nat) (lo hi lim pivot : Nat) (hint : Int) (bal part : Bool)
+    (hsize : 2 * xs.length < Target.intLimit) (hhi : hi ≤ xs.length)
+    (hlim : lim < Target.intLimit) (hlower : Lower xs lo hi) (hpl : lo ≤ pivot) (hph : pivot < hi)
+    (hr : Smaller (hi - lo) (FromEntry recur)) (ht : Smaller (hi - lo) tailCall) :
+    Solves xs lo hi (resume tailCall (tryPartial recur lo hi lim pivot hint bal part xs)) := by
+  have fallback := partition_solves recur tailCall xs lo hi lim pivot bal part hsize hhi hlim hlower hpl hph hr ht
+  unfold tryPartial
+  refine solves_if (bal = true) (fun _ => ?_) (fun _ => fallback)
+  refine solves_if (part = true) (fun _ => ?_) (fun _ => fallback)
+  refine solves_if (hint = 1) (fun _ => ?_) (fun _ => fallback)
+  obtain ⟨flag, ys, hcall, hlen, sorted, hperm, hpre, hpost, _⟩ :=
+    Callee4.proved xs lo hi (by omega) (by omega) hhi hlower
+  have frame : Frame xs ys lo hi := ⟨hlen, hperm, hpre, hpost⟩
+  refine solves_elim hcall (fun (done, ys) =>
+    if done then .done ys else selectPartition recur lo hi lim pivot bal part ys) ?_
+  apply solves_if (flag = true)
+  · intro done
+    exact solves_done frame (sorted done)
+  · intro _
+    exact solves_of_frame frame (partition_solves recur tailCall ys lo hi lim pivot bal part
+      (by omega) (by omega) hlim (lower_of_frame frame hlower) hpl hph hr ht)
+
+private theorem pivot_solves (recur : SortCall) (tailCall : TailCall)
+    (xs : List Nat) (lo hi lim : Nat) (bal part : Bool)
+    (hsize : 2 * xs.length < Target.intLimit) (hlt : lo < hi) (hhi : hi ≤ xs.length)
+    (hlim : lim < Target.intLimit) (hlower : Lower xs lo hi)
+    (hr : Smaller (hi - lo) (FromEntry recur)) (ht : Smaller (hi - lo) tailCall) :
+    Solves xs lo hi (resume tailCall (pivotStep recur lo hi lim bal part xs)) := by
+  obtain ⟨p, hint, hcall, hpl, hph, _⟩ := Callee2.proved xs lo hi (by omega) hlt hhi
+  let pivot := p.toNat
+  have hp : (pivot : Int) = p := by dsimp [pivot]; omega
+  have hplo : lo ≤ pivot := by omega
+  have hphi : pivot < hi := by omega
+  simp only [pivotStep, hcall, Option.elim]
+  split
+  · obtain ⟨ys, hrev, hlen, hpre, hpost, _, hperm⟩ := Callee3.proved xs lo hi (by omega) (by omega) hhi
+    have frame : Frame xs ys lo hi := ⟨hlen, hperm, hpre, hpost⟩
+    let remap := (hi - 1) - (pivot - lo)
+    obtain ⟨hml, hmh, _⟩ := reverse_pivot_remap hplo hphi
+    have hremap : (remap : Int) = ((hi : Int) - 1) - (p - lo) := by dsimp [remap]; omega
+    have hiOK := (no_overflow (x := (hi : Int) - 1) (by omega) (by omega)).1
+    have pivotOK := no_overflow (x := p - lo) (by omega) (by omega)
+    have remapOK := no_overflow (x := ((hi : Int) - 1) - (p - lo)) (by omega) (by omega)
+    simp only [hrev, if_pos hiOK, if_pos pivotOK, if_pos remapOK]
+    rw [← hremap]
+    exact solves_of_frame frame (partial_solves recur tailCall ys lo hi lim remap 1 bal part
+      (by omega) (by omega) hlim (lower_of_frame frame hlower) hml hmh hr ht)
+  · rw [← hp]
+    exact partial_solves recur tailCall xs lo hi lim pivot hint bal part hsize hhi hlim hlower hplo hphi hr ht
+
+private theorem step_solves (recur : SortCall) (tailCall : TailCall)
+    (xs : List Nat) (lo hi lim : Nat) (bal part : Bool)
+    (hsize : 2 * xs.length < Target.intLimit) (hlo : lo ≤ hi) (hhi : hi ≤ xs.length)
+    (hlim : lim < Target.intLimit) (hlower : Lower xs lo hi)
+    (hr : Smaller (hi - lo) (FromEntry recur)) (ht : Smaller (hi - lo) tailCall) :
+    Solves xs lo hi (resume tailCall (pdqStep recur lo hi lim bal part xs)) := by
+  have widthOK := no_overflow (x := (hi : Int) - lo) (by omega) (by omega)
+  unfold pdqStep
+  refine solves_if _ (fun _ => ?_) (fun bad => (bad widthOK).elim)
+  apply solves_if ((hi : Int) - lo ≤ 12)
+  · intro _
+    have targetRoom : 1 < Target.intLimit := by decide
+    obtain ⟨ys, hy, hlen, hsorted, hperm, hpre, hpost⟩ := Callee0.proved xs lo hi (by omega) hlo hhi (by omega)
+    exact solves_elim hy Step.done (solves_done ⟨hlen, hperm, hpre, hpost⟩ hsorted)
+  · intro hwide
+    apply solves_if ((lim : Int) = 0)
+    · intro _
+      obtain ⟨ys, hy, hlen, hsorted, hperm, hpre, hpost⟩ := Callee1.proved xs lo hi (by omega) hlo hhi (by omega)
+      exact solves_elim hy Step.done (solves_done ⟨hlen, hperm, hpre, hpost⟩ hsorted)
+    · intro hnonzero
+      apply solves_if (bal = true)
+      · intro _
+        exact pivot_solves recur tailCall xs lo hi lim bal part hsize (by omega) hhi hlim hlower hr ht
+      · intro _
+        obtain ⟨ys, hys, hlen, hperm, hpre, hpost⟩ := Callee8.proved xs lo hi (by omega) hlo hhi
+        have frame : Frame xs ys lo hi := ⟨hlen, hperm, hpre, hpost⟩
+        have limitOK := (no_overflow (x := (lim : Int) - 1) (by omega) (by omega)).1
+        have limitCast : ((lim - 1 : Nat) : Int) = (lim : Int) - 1 := by omega
+        refine solves_elim hys (fun ys => if -indexLimit ≤ (lim : Int) - 1 then
+          pivotStep recur lo hi ((lim : Int) - 1) bal part ys else .invalid) ?_
+        refine solves_if _ (fun _ => ?_) (fun bad => (bad limitOK).elim)
+        rw [← limitCast]
+        exact solves_of_frame frame (pivot_solves recur tailCall ys lo hi (lim - 1) bal part
+          (by omega) (by omega) (by omega) (by omega) (lower_of_frame frame hlower) hr ht)
+
+-- One induction handles both kinds of control transfer. The recursive call
+-- consumes depth, and the tail continuation consumes loop fuel; each starts
+-- on a strictly narrower window, independently of the balance/hint flags.
+private theorem run_solves (width : Nat) :
+    ∀ (mem : List Nat) (lo hi lim : Nat), hi - lo = width →
+      2 * mem.length < Target.intLimit → lo ≤ hi → hi ≤ mem.length → lim < Target.intLimit →
+      Lower mem lo hi → ∀ (d fuel : Nat), width ≤ d → width < fuel →
+      ∀ (xs : List Nat) (a b limit : Int) (bal part : Bool),
+        Solves mem lo hi (run (runRec d) xs a b limit fuel lo hi lim bal part mem) := by
+  induction width using Nat.strongRecOn with
+  | ind width ih =>
+    intro mem lo hi lim hw hsize hlo hhi hlim lower d fuel hd hf xs a b limit bal part
+    cases fuel with
+    | zero => omega
+    | succ f =>
+      have ht : Smaller width (run (runRec d) xs a b limit f) := by
+        intro ys l h n hs hy hl hh hn hlow ba pa
+        exact ih _ hs ys l h n rfl hy hl hh hn hlow d f (by omega) (by omega) xs a b limit ba pa
+      have hr : Smaller width (FromEntry (runRec d)) := by
+        intro ys l h n hs hy hl hh hn hlow _ _
+        cases d with
+        | zero => omega
+        | succ d' =>
+          change Solves ys l h (run (runRec d') ys l h n (ys.length + 1) l h n true true ys)
+          exact ih _ hs ys l h n rfl hy hl hh hn hlow d' (ys.length + 1) (by omega) (by omega)
+            ys l h n true true
+      change Solves mem lo hi (resume (run (runRec d) xs a b limit f)
+        (step (runRec d) xs a b limit lo hi lim bal part mem))
+      rw [step_eq]
+      subst width
+      exact step_solves (runRec d) _ mem lo hi lim bal part hsize hlo hhi hlim lower hr ht
+
+private theorem runRec_solves (d : Nat) (xs : List Nat) (lo hi lim : Nat)
+    (hd : hi - lo < d) (hsize : 2 * xs.length < Target.intLimit) (hlo : lo ≤ hi)
+    (hhi : hi ≤ xs.length) (hlim : lim < Target.intLimit) (lower : Lower xs lo hi) :
+    Solves xs lo hi (runRec d xs lo hi lim) := by
+  cases d with
+  | zero => omega
+  | succ d =>
+    exact run_solves (hi - lo) xs lo hi lim rfl hsize hlo hhi hlim lower
+      d (xs.length + 1) (by omega) (by omega) xs lo hi lim true true
+
+theorem proved : Contract := by
+  intro xs lo hi lim hsize hlo hhi hlim lower
+  obtain ⟨ys, hout, ⟨hlen, hperm, hpre, hpost⟩, sorted⟩ :=
+    runRec_solves (xs.length + 1) xs lo hi lim (by omega) hsize hlo hhi hlim lower
+  exact ⟨ys, hout, hlen, sorted, hperm, hpre, hpost⟩
