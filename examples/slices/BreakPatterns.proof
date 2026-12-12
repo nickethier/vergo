@@ -1,0 +1,234 @@
+import Contract
+
+open M4.BitsLen
+open M4.Partition (swap swap_perm swap_getElem?_exterior)
+
+set_option maxHeartbeats 2000000
+set_option maxRecDepth 4096
+set_option linter.unusedSimpArgs false
+
+private theorem table32 (q : Nat) (hq : q < 256) :
+    (Callee0.Callee0.Callee0.byteTable0[q % 256]?).getD 0 = width q := by
+  exact table_width (by decide +kernel) hq
+
+private theorem table64 (q : Nat) (hq : q < 256) :
+    (Callee0.Callee0.Callee1.byteTable0[q % 256]?).getD 0 = width q := by
+  exact table_width (by decide +kernel) hq
+
+private theorem len32 (x : Nat) (hx : x < 2^32) :
+    Callee0.Callee0.Callee0.implementation x = (width x : Int) := by
+  unfold Callee0.Callee0.Callee0.implementation
+  simp only [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul, Nat.reducePow, Nat.reduceMul]
+  split <;> split <;> rename_i h1 h2
+  · rw [table32 _ (by omega), width_shift x 24 (by omega)]
+    simp
+  · rw [table32 _ (by omega), width_shift x 16 (by omega)]
+    simp
+  · rw [table32 _ (by omega), width_shift x 8 (by omega)]
+    simp
+  · rw [table32 _ (by omega)]
+    simp
+
+private theorem len64 (x : Nat) (hx : x < 2^64) :
+    Callee0.Callee0.Callee1.implementation x = (width x : Int) := by
+  unfold Callee0.Callee0.Callee1.implementation
+  simp only [Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul, Nat.reducePow, Nat.reduceMul]
+  split <;> split <;> split <;> rename_i h1 h2 h3
+  · rw [table64 _ (by omega), width_shift x 56 (by omega)]
+    simp
+  · rw [table64 _ (by omega), width_shift x 48 (by omega)]
+    simp
+  · rw [table64 _ (by omega), width_shift x 40 (by omega)]
+    simp
+  · rw [table64 _ (by omega), width_shift x 32 (by omega)]
+    simp
+  · rw [table64 _ (by omega), width_shift x 24 (by omega)]
+    simp
+  · rw [table64 _ (by omega), width_shift x 16 (by omega)]
+    simp
+  · rw [table64 _ (by omega), width_shift x 8 (by omega)]
+    simp
+  · rw [table64 _ (by omega)]
+    simp
+
+-- Link the reusable byte-table lemmas to the extracted math/bits.Len.
+private theorem bits_len (x : Nat) (fits : x < 2 * Target.intLimit) :
+    Callee0.Callee0.implementation x = (width x : Int) := by
+  unfold Callee0.Callee0.implementation
+  simp only [Bool.false_eq_true, if_true, if_false]
+  first
+  | have h : x < 2^32 := fits
+    rw [Nat.mod_eq_of_lt h, len32 _ h]
+  | have h : x < 2^64 := fits
+    rw [Nat.mod_eq_of_lt h, len64 _ h]
+
+private theorem next_power (x : Int) (hx : 0 < x) (hfit : x < (Target.intLimit : Int)) :
+    Callee0.implementation x = 2 ^ width x.toNat := by
+  unfold Callee0.implementation
+  have hn : x.toNat < 2 * Target.intLimit := by omega
+  first
+  | have hi : x < 2147483648 := hfit
+    have hx' : 0 < x.toNat := by omega
+    have hm : x % 4294967296 = x := Int.emod_eq_of_lt (by omega) (by omega)
+    have hw : width x.toNat < 32 := width_lt (by omega) (by omega)
+    have bound := (modulus_bounds (by omega : x.toNat ≠ 0) hw).2.2
+    rw [hm, bits_len _ hn]
+    simp only [Int.toNat_natCast, if_pos hw, Nat.one_shiftLeft]
+    exact Nat.mod_eq_of_lt (by omega)
+  | have hi : x < 9223372036854775808 := hfit
+    have hx' : 0 < x.toNat := by omega
+    have hm : x % 18446744073709551616 = x := Int.emod_eq_of_lt (by omega) (by omega)
+    have hw : width x.toNat < 64 := width_lt (by omega) (by omega)
+    have bound := (modulus_bounds (by omega : x.toNat ≠ 0) hw).2.2
+    rw [hm, bits_len _ hn]
+    simp only [Int.toNat_natCast, if_pos hw, Nat.one_shiftLeft]
+    exact Nat.mod_eq_of_lt (by omega)
+
+private theorem power_bounds (x : Int) (hx : 0 < x) (hfit : x < (Target.intLimit : Int)) :
+    0 < Callee0.implementation x ∧
+    Callee0.implementation x ≤ 2 * x.toNat ∧ Callee0.implementation x ≤ Target.intLimit := by
+  rw [next_power x hx hfit]
+  have nz : x.toNat ≠ 0 := by omega
+  have h : x.toNat < Target.intLimit := by omega
+  first
+  | have w : width x.toNat < 32 := width_lt nz h
+    have bounds := modulus_bounds nz w
+    exact ⟨Nat.two_pow_pos _, bounds.2.1, bounds.2.2⟩
+  | have w : width x.toNat < 64 := width_lt nz h
+    have bounds := modulus_bounds nz w
+    exact ⟨Nat.two_pow_pos _, bounds.2.1, bounds.2.2⟩
+
+private theorem mask_bounds (r modulus : Nat) (pos : 0 < modulus) (fits : modulus ≤ Target.intLimit) :
+    let m := 2 * Target.intLimit
+    let other := Vergo.signedWord ((r % m) &&& ((modulus + m - 1) % m)) m Target.intLimit
+    0 ≤ other ∧ other < (modulus : Int) := by
+  let m := 2 * Target.intLimit
+  have lim : 0 < Target.intLimit := by decide
+  have delta : modulus + m - 1 = m + (modulus - 1) := by omega
+  have reduced : (modulus + m - 1) % m = modulus - 1 := by
+    rw [delta, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  have bound : (r % m) &&& (modulus - 1) ≤ modulus - 1 := Nat.and_le_right
+  dsimp only
+  rw [reduced]
+  unfold Vergo.signedWord
+  have low : (r % m) &&& (modulus - 1) < Target.intLimit := by omega
+  rw [Nat.mod_eq_of_lt (by omega : (r % m) &&& (modulus - 1) < m), if_pos low]
+  change 0 ≤ ((r % m &&& (modulus - 1) : Nat) : Int) ∧ _
+  constructor
+  · exact Int.natCast_nonneg _
+  · exact Int.ofNat_lt.mpr (show (r % m) &&& (modulus - 1) < modulus by omega)
+
+private theorem step_shape (xs mem : List Nat) (lo hi : Nat) (i : Int) (random modulus : Nat)
+    (fits : (mem.length : Int) < indexLimit) (valid : hi ≤ mem.length)
+    (long : 8 ≤ (hi : Int) - lo) (left : (lo : Int) ≤ i)
+    (positive : 0 < modulus) (modSmall : modulus ≤ 2 * ((hi : Int) - lo).toNat)
+    (modFit : modulus ≤ Target.intLimit) :
+    step xs lo hi i random ((hi : Int) - lo) modulus mem = .done mem ∨
+    ∃ j : Nat, lo ≤ i.toNat ∧ i.toNat < hi ∧ lo ≤ j ∧ j < hi ∧
+      i ≤ (lo : Int) + (((hi : Int) - lo) / 4) * 2 + 1 ∧
+      step xs lo hi i random ((hi : Int) - lo) modulus mem =
+        .next (i + 1) (Callee1.implementation random).2 ((hi : Int) - lo) modulus (swap mem i.toNat j) := by
+  let length : Int := (hi : Int) - lo
+  let center : Int := lo + (length / 4) * 2
+  have lenNonneg : 0 ≤ length := by omega
+  have divEq : Int.tdiv length 4 = length / 4 := Int.tdiv_eq_ediv_of_nonneg lenNonneg
+  have g1 : -indexLimit ≤ (length / 4) * 2 ∧ (length / 4) * 2 < indexLimit := by omega
+  have g2 : -indexLimit ≤ center ∧ center < indexLimit := by dsimp [center]; omega
+  have g3 : -indexLimit ≤ center + 1 ∧ center + 1 < indexLimit := by dsimp [center]; omega
+  by_cases active : i ≤ center + 1
+  · right
+    let r := (Callee1.implementation random).1
+    let m := 2 * Target.intLimit
+    let pick := Vergo.signedWord ((r % m) &&& ((modulus + m - 1) % m)) m Target.intLimit
+    have bound : 0 ≤ pick ∧ pick < (modulus : Int) := mask_bounds r modulus positive modFit
+    have pickEq : Vergo.signedWord ((r % (2 * Target.intLimit)) &&&
+        ((modulus + (2 * Target.intLimit) - 1) % (2 * Target.intLimit)))
+        (2 * Target.intLimit) Target.intLimit = pick := rfl
+    simp only [Target.intLimit, Nat.reduceMul] at pickEq
+    change 8 ≤ length at long
+    have hiInside : i < (hi : Int) := by dsimp [center] at active; omega
+    have iGuard : 0 ≤ i ∧ i < (mem.length : Int) := by omega
+    have incGuard : -indexLimit ≤ i + 1 ∧ i + 1 < indexLimit := by omega
+    by_cases wrap : length ≤ pick
+    · let j : Int := lo + (pick - length)
+      have inside : (lo : Int) ≤ j ∧ j < (hi : Int) := by dsimp [j]; omega
+      have jArith : -indexLimit ≤ j ∧ j < indexLimit := by omega
+      have jGuard : 0 ≤ j ∧ j < (mem.length : Int) := by omega
+      have subGuard : -indexLimit ≤ pick - length ∧ pick - length < indexLimit := by omega
+      refine ⟨j.toNat, by omega, by omega, by omega, by omega, active, ?_⟩
+      simp +zetaDelta only [step, divEq, if_pos g1, if_pos g2, if_pos g3, if_pos active,
+        pickEq, if_pos wrap, if_pos subGuard, if_pos jArith, if_pos jGuard, if_pos iGuard,
+        if_pos incGuard, List.length_set, swap, M4.Partition.read]
+    · let j : Int := lo + pick
+      have inside : (lo : Int) ≤ j ∧ j < (hi : Int) := by dsimp [j]; omega
+      have jArith : -indexLimit ≤ j ∧ j < indexLimit := by omega
+      have jGuard : 0 ≤ j ∧ j < (mem.length : Int) := by omega
+      refine ⟨j.toNat, by omega, by omega, by omega, by omega, active, ?_⟩
+      simp +zetaDelta only [step, divEq, if_pos g1, if_pos g2, if_pos g3, if_pos active,
+        pickEq, if_neg wrap, if_pos jArith, if_pos jGuard, if_pos iGuard, if_pos incGuard,
+        List.length_set, swap, M4.Partition.read]
+  · left
+    simp +zetaDelta only [step, divEq, if_pos g1, if_pos g2, if_pos g3, if_neg active]
+
+private theorem run_total (xs mem : List Nat) (lo hi fuel : Nat) (i : Int)
+    (random modulus : Nat) (fits : (mem.length : Int) < indexLimit) (valid : hi ≤ mem.length)
+    (long : 8 ≤ (hi : Int) - lo) (left : (lo : Int) ≤ i)
+    (positive : 0 < modulus) (modSmall : modulus ≤ 2 * ((hi : Int) - lo).toNat)
+    (modFit : modulus ≤ Target.intLimit)
+    (fuelPos : 0 < fuel)
+    (enough : (lo : Int) + (((hi : Int) - lo) / 4) * 2 + 2 < i + fuel) :
+    ∃ result, run xs lo hi fuel i random ((hi : Int) - lo) modulus mem = some result ∧
+      result.Perm mem ∧ ∀ k, k < lo ∨ hi ≤ k → result[k]? = mem[k]? := by
+  induction fuel generalizing i random mem with
+  | zero => omega
+  | succ fuel ih =>
+    rcases step_shape xs mem lo hi i random modulus fits valid long left positive modSmall modFit with done | more
+    · exact ⟨mem, by simp only [run, done], List.Perm.refl _, fun _ _ => rfl⟩
+    · obtain ⟨j, ilo, ihi, jlo, jhi, active, next⟩ := more
+      have fits' : ((swap mem i.toNat j).length : Int) < indexLimit := by simpa using fits
+      have valid' : hi ≤ (swap mem i.toNat j).length := by simpa using valid
+      obtain ⟨result, returned, perm, ext⟩ := ih (i := i + 1) (random := (Callee1.implementation random).2)
+        (mem := swap mem i.toNat j) fits' valid' (by omega) (by omega) (by omega)
+      exact ⟨result, by simpa only [run, next] using returned,
+        perm.trans (swap_perm (by omega) (by omega)), fun k hk =>
+        (ext k hk).trans (swap_getElem?_exterior ilo ihi jlo jhi hk)⟩
+
+theorem proved : Contract := by
+  intro xs lo hi fits ordered valid
+  have fits' : (xs.length : Int) < indexLimit := by
+    change (xs.length : Int) < (Target.intLimit : Int)
+    omega
+  have hlen : -indexLimit ≤ (hi : Int) - lo ∧ (hi : Int) - lo < indexLimit := by omega
+  have finish (result : List Nat) (perm : result.Perm xs) (outside : ∀ k, k < lo ∨ hi ≤ k → result[k]? = xs[k]?) :
+      result.length = xs.length ∧ result.Perm xs ∧ result.take lo = xs.take lo ∧ result.drop hi = xs.drop hi := by
+    refine ⟨perm.length_eq, perm, ?_, ?_⟩
+    · apply List.ext_getElem?
+      intro k
+      by_cases before : k < lo
+      · rw [List.getElem?_take_of_lt before, List.getElem?_take_of_lt before]
+        exact outside k (Or.inl before)
+      · rw [List.getElem?_take_eq_none (by omega), List.getElem?_take_eq_none (by omega)]
+    · apply List.ext_getElem?
+      intro k
+      simp only [List.getElem?_drop]
+      exact outside (hi + k) (Or.inr (by omega))
+  by_cases long : 8 ≤ (hi : Int) - lo
+  · have lenNonneg : 0 ≤ (hi : Int) - lo := by omega
+    have divEq := Int.tdiv_eq_ediv_of_nonneg (b := 4) lenNonneg
+    have g1 : -indexLimit ≤ (((hi : Int) - lo) / 4) * 2 ∧ (((hi : Int) - lo) / 4) * 2 < indexLimit := by omega
+    have g2 : -indexLimit ≤ (lo : Int) + (((hi : Int) - lo) / 4) * 2 ∧
+        (lo : Int) + (((hi : Int) - lo) / 4) * 2 < indexLimit := by omega
+    have g3 : -indexLimit ≤ ((lo : Int) + (((hi : Int) - lo) / 4) * 2) - 1 := by omega
+    have hfit : (hi : Int) - lo < (Target.intLimit : Int) := by omega
+    obtain ⟨positive, small, modFit⟩ := power_bounds _ (by omega) hfit
+    -- The cursor starts at center - 1. Three swaps and the exit need four steps.
+    let start := (lo : Int) + (((hi : Int) - lo) / 4) * 2 - 1
+    -- The xorshift state is uint64 on either target.
+    let seed := (((hi : Int) - lo) % (2 ^ 64 : Int)).toNat
+    obtain ⟨result, returned, perm, outside⟩ := run_total xs xs lo hi (xs.length + 1) start seed
+      (Callee0.implementation ((hi : Int) - lo)) fits' valid long (by dsimp [start]; omega)
+      positive small modFit (by omega) (by dsimp [start]; omega)
+    refine ⟨result, ?_, finish result perm outside⟩
+    simpa only [implementation, entry, if_pos hlen, if_pos long, divEq, if_pos g1, if_pos g2, if_pos g3] using returned
+  · exact ⟨xs, by simp only [implementation, entry, if_pos hlen, if_neg long],
+      finish xs (List.Perm.refl _) (fun _ _ => rfl)⟩

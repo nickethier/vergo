@@ -50,7 +50,12 @@ func (v *view) term(e *Expr) string {
 	case "==", "!=", "<", "<=", ">", ">=":
 		return par("decide " + par(v.relation(e)))
 	case "convert":
+		if v.mixed {
+			return v.integerTerm(e)
+		}
 		return v.shift(e)
+	case "byte-table":
+		return v.integerTerm(e)
 	}
 	x := v.term(e.Args[0])
 	switch e.Op {
@@ -90,6 +95,12 @@ func (v *view) term(e *Expr) string {
 			y = par(y + " : Nat")
 		}
 		return par(x + " " + op + " " + y)
+	}
+	if v.mixed {
+		if (e.Type == "int" && (e.Op == "/" || e.Op == "%" || e.Op == "*")) ||
+			(unsignedWidth(e.Type, v.p.Bits) != 0 && e.Op != "&^" && e.Op != "/" && e.Op != "%") {
+			return v.integerTerm(e)
+		}
 	}
 	switch e.Op {
 	case "+", "-", "/", "%", "*":

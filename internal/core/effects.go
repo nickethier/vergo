@@ -19,6 +19,12 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			if !seen[e] {
 				v.reject("missing dominating check for " + e.Op)
 			}
+		case "<<", ">>":
+			if v.mixed && e.Args[1].Type == "int" {
+				if _, ok := smallBound(v.p, e.Args[1]); !ok {
+					v.reject("unbounded signed shift count")
+				}
+			}
 		case "+", "-", "*":
 			if e.Type == "int" && !seen[e] {
 				v.reject("missing integer check")

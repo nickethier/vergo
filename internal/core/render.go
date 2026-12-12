@@ -14,10 +14,11 @@ var interpreter string
 type view struct {
 	p                                               *Program
 	encoding                                        resultEncoding
-	signed, words                                   bool
+	signed, words, mixed                            bool
 	names, arguments, slots, slotTypes, resultTypes []string
 	bind, slotBind, out, timeout, budget            string
 	calls                                           []callInterface
+	tables                                          map[string]string
 	mid, wrapped, partial                           *Expr
 	binding, bindingProof                           string
 	err                                             error
@@ -51,8 +52,9 @@ func Render(p *Program, kind string) (string, error) {
 	if !compatible(p, kind) {
 		return "", fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
-	words := wordGraph(p)
-	body, _, err := unit(p, kind == "scalar", words, "")
+	mixed := mixedGraph(p)
+	words := !mixed && wordGraph(p)
+	body, _, err := unit(p, kind == "scalar", words, mixed, "")
 	if err != nil {
 		return "", err
 	}
@@ -62,15 +64,15 @@ func Render(p *Program, kind string) (string, error) {
 	return interpreter + "\n" + body, nil
 }
 
-func unit(p *Program, tagged, words bool, path string) (string, *view, error) {
-	v, err := layout(p, tagged, words)
+func unit(p *Program, tagged, words, mixed bool, path string) (string, *view, error) {
+	v, err := layout(p, tagged, words, mixed)
 	if err != nil {
 		return "", nil, err
 	}
 	var b strings.Builder
 	for i, q := range p.Callees {
 		ns := CalleeNamespace(i)
-		body, child, err := unit(q, false, words, path+ns+".")
+		body, child, err := unit(q, false, words, mixed, path+ns+".")
 		if err != nil {
 			return "", nil, err
 		}
@@ -90,6 +92,9 @@ func unit(p *Program, tagged, words bool, path string) (string, *view, error) {
 		limit = "Int"
 	}
 	fmt.Fprintf(&b, "def indexLimit : %s := %d\n", limit, uint64(1)<<(p.Bits-1))
+	tables, defs := tableDefs(p)
+	v.tables = tables
+	b.WriteString(defs)
 	body := v.render()
 	v.effects(p.Entry, map[*Expr]bool{})
 	v.effects(p.Step, map[*Expr]bool{})

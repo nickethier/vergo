@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/hex"
 	"fmt"
 	"go/constant"
 	"go/token"
@@ -41,7 +42,7 @@ func Load(dir, pkg, fn string) (*Program, error) {
 		return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 	}
 	g := graph{bits: int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
-	out, err := g.lower(f)
+	out, err := g.lower(f, false)
 	if err != nil {
 		return nil, err
 	}
@@ -61,13 +62,16 @@ type bindings map[ssa.Value]*Expr
 
 type lowering struct {
 	*graph
-	f       *ssa.Function
-	p       *Program
-	types   map[types.Type]types.Type
-	callees map[*ssa.Function]int
-	header  *ssa.BasicBlock
-	phis    []*ssa.Phi
-	loops   *loopPlan
+	f        *ssa.Function
+	p        *Program
+	types    map[types.Type]types.Type
+	callees  map[*ssa.Function]int
+	header   *ssa.BasicBlock
+	phis     []*ssa.Phi
+	loops    *loopPlan
+	locals   []*ssa.Alloc
+	carried  []ssa.Value
+	receiver *ssa.Parameter
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -100,15 +104,15 @@ func (l *lowering) resolve(t types.Type) types.Type {
 }
 
 func (l *lowering) typ(t types.Type) string {
-	actual := l.resolve(t)
+	actual := types.Default(l.resolve(t))
 	if isPool(actual) {
 		return PoolType
 	}
 	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
 		return "[]uint64"
 	}
-	for _, k := range []types.BasicKind{types.Int, types.Uint, types.Uint8, types.Uint64, types.Bool} {
-		if types.Identical(actual, types.Typ[k]) {
+	for _, k := range []types.BasicKind{types.Int, types.Uint, types.Uint8, types.Uint32, types.Uint64, types.Bool} {
+		if types.Identical(actual.Underlying(), types.Typ[k]) {
 			return types.Typ[k].Name()
 		}
 	}
@@ -124,8 +128,9 @@ func (l *lowering) fail(i ssa.Instruction, msg string) error {
 	return fmt.Errorf("%s:%d:%d: %s: %s", filepath.Base(at.Filename), at.Line, at.Column, msg, i)
 }
 
-func (g *graph) lower(f *ssa.Function) (*Program, error) {
-	if f.Pkg == nil || f.Parent() != nil || f.Signature.Recv() != nil || f.Signature.Variadic() || f.Pkg.Func(f.Name()) != f {
+func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
+	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() ||
+		(!receiver && (f.Signature.Recv() != nil || f.Pkg.Func(f.Name()) != f)) {
 		return nil, fmt.Errorf("%s: expected direct package function", f)
 	}
 	if g.active[f] || len(g.active) >= 32 {
@@ -160,6 +165,13 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 	env := bindings{}
 	for i, x := range f.Params {
 		t := l.typ(x.Type())
+		if receiver && i == 0 {
+			ptr, ok := x.Type().(*types.Pointer)
+			if !ok || l.typ(ptr.Elem()) != "uint64" || !localUses(x, false) {
+				return nil, fmt.Errorf("%s: receiver escapes or aliases", f)
+			}
+			l.receiver, t = x, "uint64"
+		}
 		if t == "" {
 			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
 		}
@@ -172,6 +184,12 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
 		}
 		p.Results = append(p.Results, t)
+	}
+	if receiver {
+		if len(p.Results) == 0 {
+			return nil, fmt.Errorf("%s: expected receiver method with a value result", f)
+		}
+		p.Results = append(p.Results, "uint64")
 	}
 	writableResult := slices.Equal(p.Results, []string{"bool"}) ||
 		slices.Equal(p.Results, []string{"int"}) ||
@@ -188,6 +206,9 @@ func (g *graph) lower(f *ssa.Function) (*Program, error) {
 		return nil, err
 	}
 	if p.Writable {
+		if err := l.findScalarLocals(); err != nil {
+			return nil, err
+		}
 		if l.header == nil {
 			return nil, fmt.Errorf("%s: writable function requires a loop", f)
 		}
@@ -344,6 +365,20 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	return nil
 }
 
+func (l *lowering) constantByteIndex(env bindings, v *ssa.Index) *Expr {
+	c, ok := v.X.(*ssa.Const)
+	i := l.value(env, v.Index)
+	if !ok || c.Value == nil || c.Value.Kind() != constant.String || i == nil || i.Type != "uint8" {
+		return nil
+	}
+	// The byte index ranges over [0,256), so this read never faults.
+	s := constant.StringVal(c.Value)
+	if len(s) < 256 {
+		return nil
+	}
+	return &Expr{Op: "byte-table", Type: "uint8", Value: hex.EncodeToString([]byte(s[:256])), Args: []*Expr{i}}
+}
+
 func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
 	j := slices.Index(l.header.Preds, from)
 	if j < 0 {
@@ -380,8 +415,17 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 		n.Values = append(n.Values, e)
 	}
 	if l.p.Writable {
+		for i, local := range l.carried {
+			if env[local] == nil {
+				return nil, l.fail(local.(ssa.Instruction), "loop slot has no incoming state")
+			}
+			n.Values = append(n.Values, env[local])
+			if pre {
+				l.headerEnv[local] = &Expr{Op: "slot", Type: l.p.Slots[len(l.phis)+i], ID: len(l.phis) + i}
+			}
+		}
 		if pre {
-			l.headerEnv[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: len(l.phis)}
+			l.headerEnv[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: len(l.phis) + len(l.carried)}
 		}
 		n.Values = append(n.Values, env[nil])
 	}
@@ -421,17 +465,23 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 		f = orig
 	}
-	if f.Signature.Results().Len() > 1 {
+	receiver := f.Signature.Recv() != nil
+	if receiver {
+		if len(c.Call.Args) == 0 || !l.isScalarLocal(c.Call.Args[0]) || f.Signature.Results().Len() != 1 {
+			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
+		}
+	}
+	if receiver || f.Signature.Results().Len() > 1 {
 		e.Type = "tuple"
 	}
 	id, ok := l.callees[f]
 	if !ok {
-		p, err := l.lower(f)
+		p, err := l.lower(f, receiver)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
-		if l.p.Writable && !pureComparator(p) {
-			return nil, l.fail(c, "writable call requires a pure acyclic comparator")
+		if l.p.Writable && !pureScalar(p) {
+			return nil, l.fail(c, "writable call requires an acyclic scalar function")
 		}
 		id = len(l.p.Callees)
 		l.callees[f] = id
@@ -484,6 +534,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if l.scalarStorage(env, inst) {
+			continue
+		}
 		if l.p.Writable {
 			switch v := inst.(type) {
 			case *ssa.IndexAddr, *ssa.Store:
@@ -573,6 +626,16 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{l.value(env, v.X)}}
 			continue
+		case *ssa.ChangeType:
+			if x := l.value(env, v.X); x != nil && x.Type == l.typ(v.Type()) && number(x.Type) {
+				env[v] = x
+				continue
+			}
+		case *ssa.Index:
+			if e := l.constantByteIndex(env, v); e != nil {
+				env[v] = e
+				continue
+			}
 		case *ssa.Convert:
 			x := l.value(env, v.X)
 			if x == nil || l.typ(v.Type()) == "" {
@@ -586,6 +649,10 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				return nil, err
 			}
 			env[v] = e
+			if f := v.Call.StaticCallee(); f != nil && f.Signature.Recv() != nil {
+				env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), Args: []*Expr{e}}
+				env[v.Call.Args[0]] = &Expr{Op: "extract", Type: "uint64", ID: 1, Args: []*Expr{e}}
+			}
 			if e.Op == "call" {
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
@@ -624,6 +691,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 					return nil, l.fail(v, "unresolved return")
 				}
 				n.Values = append(n.Values, e)
+			}
+			if l.receiver != nil {
+				n.Values = append(n.Values, env[l.receiver])
 			}
 			if l.p.Writable {
 				n.Values = append(n.Values, env[nil])

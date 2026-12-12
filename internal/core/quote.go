@@ -70,7 +70,25 @@ func (v *view) expression(e *Expr) string {
 			return un(fn, v.expression(e.Args[0]))
 		}
 		return bin(fn, v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case "byte-table":
+		return bin("Vergo.read", val(v.tables[e.Value]), v.expression(e.Args[0]))
 	case "convert":
+		if v.mixed {
+			f := "Int.ofNat"
+			src, dst := e.Args[0].Type, e.Type
+			if dst != "int" {
+				m := modulus(unsignedWidth(dst, v.p.Bits))
+				if src == "int" {
+					f = fmt.Sprintf("(fun n : Int => (n %% %s).toNat)", m)
+				} else {
+					f = fmt.Sprintf("(fun n : Nat => n %% %s)", m)
+				}
+			} else if src != "uint8" {
+				m, h := modulus(v.p.Bits), modulus(v.p.Bits-1)
+				f = fmt.Sprintf("(fun a : Nat => let n := a %% %s; if n < %s then Int.ofNat n else Int.ofNat n - %s)", m, h, m)
+			}
+			return un(f, v.expression(e.Args[0]))
+		}
 		sum, n, ok := wordSum(e)
 		if !ok {
 			v.reject("unsupported conversion")
@@ -116,6 +134,38 @@ func (v *view) expression(e *Expr) string {
 	}
 	if e.Op == "min" || e.Op == "max" {
 		return bin("("+e.Op+" (α := "+t+"))", x, y)
+	}
+	if v.mixed {
+		if e.Type == "int" {
+			if e.Op == "/" {
+				return bin("Int.tdiv", x, y)
+			}
+			if e.Op == "%" {
+				return bin("Int.tmod", x, y)
+			}
+		} else if w := unsignedWidth(e.Type, v.p.Bits); w != 0 {
+			m := modulus(w)
+			switch e.Op {
+			case "&":
+				return bin("Nat.land", x, y)
+			case "|":
+				return bin("Nat.lor", x, y)
+			case "^":
+				return bin("Nat.xor", x, y)
+			case "<<", ">>":
+				if e.Args[1].Type == "int" {
+					y = un("Int.toNat", y)
+				}
+				if e.Op == ">>" {
+					return bin("Nat.shiftRight", x, y)
+				}
+				return bin(fmt.Sprintf("(fun a n : Nat => if n < %d then (a <<< n) %% %s else 0)", w, m), x, y)
+			case "-":
+				return bin(fmt.Sprintf("(fun a b : Nat => (a + %s - b) %% %s)", m, m), x, y)
+			case "+", "*":
+				return bin("Vergo.wrap", bin("(fun a b : Nat => a "+e.Op+" b)", x, y), val(m))
+			}
+		}
 	}
 	if e.Op == "&^" {
 		return bin("Vergo.bitclear", x, y)

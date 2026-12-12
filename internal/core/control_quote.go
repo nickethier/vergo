@@ -149,7 +149,17 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 			} else {
 				guard = fmt.Sprintf("%s < %s.length", i, x)
 			}
+		case "<<", ">>":
+			if _, ok := smallBound(v.p, e.Args[1]); !ok {
+				v.reject("unbounded signed shift count")
+			}
 		case "+":
+			if v.mixed {
+				if _, ok := smallBound(v.p, e); !ok {
+					guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
+				}
+				break
+			}
 			if wrapped[e] {
 				continue
 			}
@@ -163,6 +173,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				continue
 			}
 		case "*":
+			// Match the signed machine bounds used for writable multiplication in eval.go.
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strconv"
@@ -31,7 +32,7 @@ func (v *validation) charge(n, depth int) error {
 
 func number(t string) bool {
 	switch t {
-	case "int", "uint", "uint8", "uint64":
+	case "int", "uint", "uint8", "uint32", "uint64":
 		return true
 	default:
 		return false
@@ -65,10 +66,7 @@ func threeCursorLoop(p *Program) bool {
 
 // Call only on an acyclic graph already checked by the validator or loader.
 // Restrict the entire call tree to scalar values, excluding access to memory.
-func pureComparator(q *Program) bool {
-	if !slices.Equal(q.Inputs, []string{"uint64", "uint64"}) || !slices.Equal(q.Results, []string{"bool"}) {
-		return false
-	}
+func pureScalar(q *Program) bool {
 	var scalar func(*Program) bool
 	scalar = func(p *Program) bool {
 		if p.Writable || p.Step != nil {
@@ -76,7 +74,7 @@ func pureComparator(q *Program) bool {
 		}
 		for _, ts := range [][]string{p.Inputs, p.Results} {
 			for _, t := range ts {
-				if t != "bool" && t != "uint64" {
+				if t != "bool" && !number(t) {
 					return false
 				}
 			}
@@ -131,8 +129,8 @@ func (v *validation) program(p *Program) error {
 			indices = indices[len(indices)-2:]
 		}
 		for _, s := range indices {
-			if s != "int" {
-				return fmt.Errorf("writable loop indices must be int")
+			if s != "int" && (!number(s) || nestedHeaders(p) || threeCursorLoop(p)) {
+				return fmt.Errorf("unsupported writable loop slot")
 			}
 		}
 	}
@@ -147,8 +145,8 @@ func (v *validation) program(p *Program) error {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
 		}
-		if p.Writable && !pureComparator(q) {
-			return fmt.Errorf("callee %d: writable loops require a pure scalar comparator", i)
+		if p.Writable && !pureScalar(q) {
+			return fmt.Errorf("callee %d: writable loops require an acyclic scalar function", i)
 		}
 	}
 	b := bodyValidator{validation: v, p: p}
@@ -240,6 +238,8 @@ func literalOK(t, s string, bits int) bool {
 		return err == nil && strconv.FormatInt(n, 10) == s
 	case "uint8":
 		bits = 8
+	case "uint32":
+		bits = 32
 	case "uint64":
 		bits = 64
 	case "uint":
@@ -260,7 +260,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if want != "" && e.Type != want {
 		return fmt.Errorf("expected %s, got %.32q", want, e.Type)
 	}
-	if e.Op != "const" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -333,6 +333,14 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case "!":
 		t = "bool"
 		args = []string{"bool"}
+	case "byte-table":
+		if len(e.Value) != 512 {
+			return fmt.Errorf("expected a 256-byte table")
+		}
+		if _, err := hex.DecodeString(e.Value); err != nil {
+			return err
+		}
+		t, args = "uint8", []string{"uint8"}
 	case "convert":
 		if !number(t) || len(e.Args) != 1 || e.Args[0] == nil || !number(e.Args[0].Type) {
 			return fmt.Errorf("expected numeric conversion")

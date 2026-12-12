@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -235,6 +236,8 @@ func narrow(w uint64, typ string, bits int) uint64 {
 	switch typ {
 	case "uint8":
 		return uint64(uint8(w))
+	case "uint32":
+		return uint64(uint32(w))
 	case "int":
 		if bits == 32 {
 			return uint64(int32(w))
@@ -285,6 +288,10 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return 1 - x, nil
 	case "convert":
 		return x, nil
+	case "byte-table":
+		var b [1]byte
+		_, err := hex.Decode(b[:], []byte(e.Value[2*x:2*x+2]))
+		return uint64(b[0]), err
 	}
 	b, err := f.expr(e.Args[1])
 	if err != nil {

@@ -98,7 +98,18 @@ func (v *view) node(n *Node) string {
 			} else {
 				guards = append(guards, i+" < "+x+".length")
 			}
+		case "<<", ">>":
+			if _, ok := smallBound(v.p, e.Args[1]); !ok {
+				v.reject("unbounded signed shift count")
+			}
 		case "+":
+			if v.mixed {
+				if _, ok := smallBound(v.p, e); !ok {
+					x := v.term(e)
+					guards = append(guards, "-indexLimit ≤ "+x+" ∧ "+x+" < indexLimit")
+				}
+				continue
+			}
 			if v.mid != nil {
 				if s, _, ok := wordSum(v.mid); ok && s == e {
 					continue

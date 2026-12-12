@@ -30,6 +30,11 @@ def drive {σ ρ α : Type} (step : σ → Code α) (edge : α → Sum σ ρ) (t
     | .inl next => drive step edge timeout n next
     | .inr done => done
 
+/-- Reinterpret the low machine bits as a signed two's-complement integer. -/
+def signedWord (x modulus sign : Nat) : Int :=
+  let n := x % modulus
+  if n < sign then Int.ofNat n else Int.ofNat n - Int.ofNat modulus
+
 -- Arithmetic and memory primitives of the quoted program.
 def read (xs : List Nat) (n : Nat) := xs[n]?.getD 0
 def wrap (n modulus : Nat) := n % modulus

@@ -124,7 +124,7 @@ func (p *Program) describe(e *Expr) string {
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
-	case "store", "len", "min", "max", "!":
+	case "store", "len", "min", "max", "!", "byte-table":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"

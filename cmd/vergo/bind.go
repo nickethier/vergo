@@ -26,7 +26,7 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 		}
 	case "mutable":
 		switch spec {
-		case "reverse", "reverse-range", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down":
+		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down":
 			return spec, nil
 		}
 	case "slice-index":

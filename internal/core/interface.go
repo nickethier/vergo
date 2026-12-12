@@ -16,6 +16,8 @@ func compatible(p *Program, spec string) bool {
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
+	case "break-patterns":
+		return p.Writable && loop && sig("[]uint64,int,int", "[]uint64") && scalarStateLoop(p)
 	case "partial-insertion":
 		return threeCursorLoop(p) && calls == 1 && sig("[]uint64,int,int", "bool,[]uint64")
 	case "sift-down":
@@ -87,6 +89,10 @@ type callInterface struct {
 // Each nested program starts a new namespace and index space.
 func CalleeNamespace(id int) string { return fmt.Sprintf("Callee%d", id) }
 
+func scalarStateLoop(p *Program) bool {
+	return p.Writable && slices.Equal(p.Slots, []string{"int", "uint64", "int", "uint", "[]uint64"})
+}
+
 func every(ts []string, t string) bool {
 	for _, s := range ts {
 		if s != t {
@@ -108,7 +114,7 @@ func (v *view) leanType(t string) string {
 			return "BitVec 64"
 		}
 		return "Nat"
-	case "uint8":
+	case "uint8", "uint32", "uint":
 		return "Nat"
 	case "bool":
 		return "Bool"
@@ -144,8 +150,8 @@ func bindTypes(ns, ts []string) string {
 // layout selects representations once from the graph. Scalar JSON proofs
 // additionally request a tagged result and numeric boolean arguments.
 // The slice proof surface retains its unused parameters for compatibility.
-func layout(p *Program, tagged, words bool) (*view, error) {
-	v := &view{p: p, words: words, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
+func layout(p *Program, tagged, words, mixed bool) (*view, error) {
+	v := &view{p: p, words: words, mixed: mixed, signed: mixed, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
 	invalid := func() (*view, error) {
 		return nil, fmt.Errorf("%s: unsupported Lean interface (%v) %v with slots %v", p.Function, p.Inputs, p.Results, p.Slots)
 	}
@@ -178,6 +184,8 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 				v.slots = []string{"inner", "i", "j", "mem"}
 			}
 			v.budget = "((xs.length+1)^2)"
+		} else if scalarStateLoop(p) {
+			v.slots = []string{"i", "random", "length", "modulus", "mem"}
 		} else if len(v.slots) == 3 {
 			v.slots[0], v.slots[1] = "i", "j"
 		}
@@ -226,7 +234,7 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 		v.out = "Step"
 	case p.Step != nil:
 		return invalid()
-	case slices.Contains(p.Inputs, "int"):
+	case !mixed && slices.Contains(p.Inputs, "int"):
 		if !every(p.Inputs, "int") || !slices.Equal(p.Results, []string{"int"}) {
 			return invalid()
 		}
@@ -236,7 +244,7 @@ func layout(p *Program, tagged, words bool) (*view, error) {
 		}
 	default:
 		v.encoding = directResult
-		v.signed = slices.Contains(p.Results, "int")
+		v.signed = mixed || slices.Contains(p.Results, "int")
 		// Stable readable binders for the published proof files.
 		if len(p.Inputs) > 0 && len(p.Inputs) <= 3 {
 			names := []string{"x", "y", "c"}

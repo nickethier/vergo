@@ -1,0 +1,204 @@
+package core
+
+import (
+	"encoding/hex"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func mixedGraph(p *Program) bool {
+	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
+		for _, t := range ts {
+			if t == "uint" || t == "uint32" {
+				return true
+			}
+		}
+	}
+	if visitExpressions(p, func(e *Expr) bool { return e.Op == "byte-table" || e.Type == "uint32" }) {
+		return true
+	}
+	for _, child := range p.Callees {
+		if mixedGraph(child) {
+			return true
+		}
+	}
+	return false
+}
+
+func unsignedWidth(t string, bits int) int {
+	switch t {
+	case "uint":
+		return bits
+	case "uint8":
+		return 8
+	case "uint32":
+		return 32
+	case "uint64":
+		return 64
+	}
+	return 0
+}
+
+func modulus(width int) string {
+	if width == 64 {
+		return "18446744073709551616"
+	}
+	return strconv.FormatUint(uint64(1)<<width, 10)
+}
+
+func tableDefs(p *Program) (map[string]string, string) {
+	names := make(map[string]string)
+	var defs strings.Builder
+	visitExpressions(p, func(e *Expr) bool {
+		if e.Op == "byte-table" && names[e.Value] == "" {
+			name := fmt.Sprintf("byteTable%d", len(names))
+			names[e.Value] = name
+			fmt.Fprintf(&defs, "def %s : List Nat := %s\n", name, byteTable(e))
+		}
+		return false
+	})
+	return names, defs.String()
+}
+
+// Visit a unit's distinct expressions in control-flow order. A true
+// visitor result stops the traversal.
+func visitExpressions(p *Program, visit func(*Expr) bool) bool {
+	seen := make(map[*Expr]bool)
+	var expr func(*Expr) bool
+	expr = func(e *Expr) bool {
+		if e == nil || seen[e] {
+			return false
+		}
+		seen[e] = true
+		if visit(e) {
+			return true
+		}
+		for _, a := range e.Args {
+			if expr(a) {
+				return true
+			}
+		}
+		return false
+	}
+	var walk func(*Node) bool
+	walk = func(n *Node) bool {
+		if n == nil {
+			return false
+		}
+		if expr(n.Cond) {
+			return true
+		}
+		for _, es := range [][]*Expr{n.Checks, n.Values} {
+			for _, e := range es {
+				if expr(e) {
+					return true
+				}
+			}
+		}
+		return walk(n.Yes) || walk(n.No)
+	}
+	return walk(p.Entry) || walk(p.Step)
+}
+
+func byteTable(e *Expr) string {
+	bs, _ := hex.DecodeString(e.Value) // Validated before rendering.
+	ss := make([]string, len(bs))
+	for i, b := range bs {
+		ss[i] = strconv.Itoa(int(b))
+	}
+	return "([" + strings.Join(ss, ",") + "] : List Nat)"
+}
+
+// A small nonnegative bound makes some otherwise checked operations total.
+// The bound is inferred from the IR, including all return paths of callees.
+func smallBound(p *Program, e *Expr) (uint64, bool) {
+	if e.Type != "int" {
+		return 0, false
+	}
+	switch e.Op {
+	case "const":
+		n, err := strconv.ParseUint(e.Value, 10, 31)
+		return n, err == nil
+	case "convert":
+		if e.Args[0].Type == "uint8" {
+			return 255, true
+		}
+	case "+":
+		a, ok := smallBound(p, e.Args[0])
+		b, ok2 := smallBound(p, e.Args[1])
+		return a + b, ok && ok2 && a+b < 1<<31
+	case "call":
+		child := p.Callees[e.ID]
+		var bound func(*Node) (uint64, bool)
+		bound = func(n *Node) (uint64, bool) {
+			switch n.Kind {
+			case "return":
+				return smallBound(child, n.Values[0])
+			case "branch":
+				a, ok := bound(n.Yes)
+				b, ok2 := bound(n.No)
+				return max(a, b), ok && ok2
+			}
+			return 0, false
+		}
+		if child.Step == nil {
+			return bound(child.Entry)
+		}
+	}
+	return 0, false
+}
+
+func (v *view) integerTerm(e *Expr) string {
+	x := v.term(e.Args[0])
+	if e.Op == "convert" {
+		if e.Type == "int" {
+			if e.Args[0].Type == "uint8" {
+				return par("Int.ofNat " + x)
+			}
+			m, h := modulus(v.p.Bits), modulus(v.p.Bits-1)
+			return fmt.Sprintf("(Vergo.signedWord %s %s %s)", x, m, h)
+		}
+		m := modulus(unsignedWidth(e.Type, v.p.Bits))
+		if e.Args[0].Type == "int" {
+			return fmt.Sprintf("((%s %% %s : Int).toNat)", x, m)
+		}
+		return par(x + " % " + m)
+	}
+	if e.Op == "byte-table" {
+		return fmt.Sprintf("((%s[%s]?).getD 0)", v.tables[e.Value], x)
+	}
+	y := v.term(e.Args[1])
+	if e.Type == "int" {
+		switch e.Op {
+		case "/":
+			return par("Int.tdiv " + x + " " + y)
+		case "%":
+			return par("Int.tmod " + x + " " + y)
+		case "*":
+			return par(x + " * " + y)
+		}
+	}
+	w := unsignedWidth(e.Type, v.p.Bits)
+	m := modulus(w)
+	switch e.Op {
+	case "&":
+		return par(x + " &&& " + y)
+	case "|":
+		return par(x + " ||| " + y)
+	case "^":
+		return par(x + " ^^^ " + y)
+	case "<<", ">>":
+		if e.Args[1].Type == "int" {
+			y += ".toNat"
+		}
+		if e.Op == ">>" {
+			return par(par(x+" : Nat") + " >>> " + y)
+		}
+		return fmt.Sprintf("(if %s < %d then ((%s : Nat) <<< %s) %% %s else 0)", y, w, x, y, m)
+	case "-":
+		return fmt.Sprintf("((%s + %s - %s) %% %s)", x, m, y, m)
+	default:
+		return fmt.Sprintf("((%s %s %s) %% %s)", x, e.Op, y, m)
+	}
+}
