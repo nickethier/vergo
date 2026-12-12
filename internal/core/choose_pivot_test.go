@@ -81,27 +81,26 @@ func main() {
 	if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
 }
 `
-	native := replayNativeSliceHelper[pivotResult](t, "choosePivotOrdered", bridge, runner, cases)
-	var replay strings.Builder
-	var mixed bool
-	for i, tc := range cases {
-		want := native[i]
-		if want.Pivot < tc.Lo || want.Pivot >= tc.Hi || want.Hint < 0 || want.Hint > 2 ||
-			tc.Hint >= 0 && want.Hint != tc.Hint || !slices.Equal(tc.Xs, want.Xs) {
-			t.Fatalf("%s: unexpected Go result: %+v", tc.Name, want)
-		}
-		mixed = mixed || strings.HasPrefix(tc.Name, "mixed/") && want.Hint == 0
-		fmt.Fprintf(&replay, "example : implementation %s %d %d = some (%d, %d) := by decide\n",
-			insertionList(tc.Xs), tc.Lo, tc.Hi, want.Pivot, want.Hint)
-	}
-	if !mixed {
-		t.Fatal("mixed corpus did not produce an unknown hint")
-	}
-
 	t.Setenv("GOOS", "linux")
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
+			native := replayNativeSliceHelperOn[pivotResult](t, "linux", arch, "choosePivotOrdered", bridge, runner, cases)
+			var replay strings.Builder
+			var mixed bool
+			for i, tc := range cases {
+				want := native[i]
+				if want.Pivot < tc.Lo || want.Pivot >= tc.Hi || want.Hint < 0 || want.Hint > 2 ||
+					tc.Hint >= 0 && want.Hint != tc.Hint || !slices.Equal(tc.Xs, want.Xs) {
+					t.Fatalf("%s: unexpected Go result: %+v", tc.Name, want)
+				}
+				mixed = mixed || strings.HasPrefix(tc.Name, "mixed/") && want.Hint == 0
+				fmt.Fprintf(&replay, "example : implementation %s %d %d = some (%d, %d) := by decide\n",
+					insertionList(tc.Xs), tc.Lo, tc.Hi, want.Pivot, want.Hint)
+			}
+			if !mixed {
+				t.Fatal("mixed corpus did not produce an unknown hint")
+			}
 			p := evalLoad(t, ".", "slices", "choosePivotOrdered")
 			if p.Writable || !slices.Equal(p.Inputs, []string{"[]uint64", "int", "int"}) || !slices.Equal(p.Results, []string{"int", "int"}) {
 				t.Fatalf("incorrect pivot ABI: %v → %v", p.Inputs, p.Results)
