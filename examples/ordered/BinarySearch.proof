@@ -1,0 +1,73 @@
+have pivot (lo hi : Nat) (hl : lo ≤ hi) (hh : hi < indexLimit) :
+    midpoint lo hi = lo + (hi - lo) / 2 := by
+  rw [midpoint, Nat.mod_eq_of_lt (show lo + hi < 2 * indexLimit by omega)]
+  omega
+refine ⟨pivot, ?_⟩
+intro xs key hlen sorted
+change xs.length < indexLimit at hlen
+have monotone := List.pairwise_iff_getElem.mp sorted
+let left := fun lo : Nat => ∀ j : Fin xs.length, j.val < lo → xs[j.val] < key
+let right := fun hi : Nat => ∀ j : Fin xs.length, hi ≤ j.val → key ≤ xs[j.val]
+have inv (fuel lo hi : Nat) (hl : lo ≤ hi) (hh : hi ≤ xs.length)
+    (measure : hi - lo < fuel) (pre : left lo) (post : right hi) :
+    ∃ i b, run xs key fuel lo hi = some (i,b) ∧ i ≤ xs.length ∧ left i ∧ right i ∧
+      (b = true ↔ key ∈ xs) := by
+  induction fuel generalizing lo hi with
+  | zero => omega
+  | succ f ih =>
+    rw [run]
+    by_cases cond : lo < hi
+    · let m := midpoint lo hi
+      have mid : m = lo + (hi-lo)/2 := pivot lo hi hl (by omega)
+      have ml : lo ≤ m := by omega
+      have mh : m < hi := by omega
+      have mi : m < xs.length := by omega
+      have inc : m+1 < indexLimit := by omega
+      rw [step, if_pos cond, if_pos mi, List.getElem?_eq_getElem mi, Option.getD_some,
+        Cmp.proved]
+      simp only [decide_eq_true_eq]
+      by_cases small : xs[m] < key
+      · rw [if_pos small, if_pos inc]
+        apply ih (m+1) hi (by omega) hh (by omega) _ post
+        intro j hj
+        by_cases eq : j.val = m
+        · simpa only [eq] using small
+        exact Nat.lt_of_le_of_lt (monotone j.val m j.isLt mi (by omega)) small
+      · rw [if_neg small]
+        apply ih lo m ml (by omega) (by omega) pre
+        intro j hj
+        by_cases eq : j.val = m
+        · simpa only [eq] using Nat.le_of_not_lt small
+        exact Nat.le_trans (Nat.le_of_not_lt small) (monotone m j.val mi j.isLt (by omega))
+    · have eq : lo = hi := by omega
+      subst hi
+      have atOrAfter (j : Nat) (hj : j < xs.length) (v : xs[j] = key) : lo ≤ j := by
+        apply Nat.le_of_not_lt
+        intro bad
+        have h : xs[j] < key := pre ⟨j,hj⟩ bad
+        omega
+      rw [step, if_neg cond]
+      by_cases inside : lo < xs.length
+      · rw [if_pos inside, List.getElem?_eq_getElem inside, Option.getD_some]
+        refine ⟨lo, decide (xs[lo] = key), by simp [isNaN], hh, pre, post, ?_⟩
+        rw [decide_eq_true_eq]
+        constructor
+        · intro h
+          exact List.mem_iff_getElem.mpr ⟨lo, inside, h⟩
+        · intro h
+          obtain ⟨j, hj, v⟩ := List.mem_iff_getElem.mp h
+          have lower : key ≤ xs[lo] := post ⟨lo,inside⟩ (by simp)
+          rcases Nat.eq_or_lt_of_le (atOrAfter j hj v) with rfl | lt
+          · exact v
+          have u := monotone lo j inside hj lt
+          omega
+      · rw [if_neg inside]
+        refine ⟨lo, false, rfl, hh, pre, post, ?_⟩
+        simp only [Bool.false_eq_true, false_iff]
+        intro h
+        obtain ⟨j, hj, v⟩ := List.mem_iff_getElem.mp h
+        have := atOrAfter j hj v
+        omega
+apply inv (xs.length+1) 0 xs.length (by omega) (by omega) (by omega)
+· intro j hj; omega
+· intro j hj; omega

@@ -43,6 +43,18 @@ Vergo reads the installed Go source. The `scan` profile specializes slice elemen
 
 For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses that checked first-match result to prove membership. For an empty slice, Index returns −1, Contains returns false and Min and Max panic. The [milestone report](docs/scans.md) describes the proofs, unsupported cases and compiler freeze for Max.
 
+## Verify standard-library binary search
+
+The `ordered` profile loads the installed `slices.BinarySearch` and its actual `cmp.Less` dependency. The first command checks translation. The second also proves the midpoint identity, the earliest insertion position and the membership flag on sorted uint64 input.
+
+```sh
+./vergo validate -profile ordered -spec binary -pkg slices -func BinarySearch
+./vergo check -profile ordered -spec binary -pkg slices -func BinarySearch \
+  -proof examples/ordered/BinarySearch.proof -helper-proof examples/ordered/Less.proof
+```
+
+Searching for 3 in `[1, 3, 3, 9]` must return `(1, true)`. Searching for 10 must return `(4, false)` without reading position 4. The [ordered verification report](docs/ordered.md) includes the other five standard-library checks, supported SSA forms and negative controls.
+
 ## Verify binary search and its helper
 
 ```sh
@@ -75,6 +87,7 @@ The second command returns `model_refuted`. The machine sum wraps to 89 and pass
 | `byte-loop` | Single loop with uint8 state and a 256-visit bound | [JSON](examples/sum) over a successful return | `validate` checks translation alone |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias using the scan frontend | First match or −1 | Implies `-spec index` for check and emit |
+| `ordered` | Comparators, signed scans, binary search and 64-bit word operations | [Six specifications](docs/ordered.md) | Pass `-spec` for every action |
 | `lower-bound` | Two indices over a read-only uint64 slice, optional midpoint helper | Built-in sorted partition and successful return | Use `-helper-proof` for a composed call |
 
 All profiles support `extract` for JSON IR, `emit` for Lean source and `check` for checking supplied proof tactics. Read both action and status in automation. A successfully verified counterexample exits zero. Unsupported inputs and unresolved checks exit nonzero.

@@ -1,0 +1,10 @@
+intro x y c hc
+simp only [implementation, BitVec.toNat_ushiftRight, BitVec.toNat_or,
+  BitVec.toNat_and, BitVec.toNat_not, BitVec.toNat_add, Nat.mod_add_mod,
+  Nat.shiftRight_or_distrib, Nat.shiftRight_and_distrib]
+simp only [Nat.shiftRight_eq_div_pow]
+have top (w : BitVec 64) : w.toNat / 2^63 = 0 ∨ w.toNat / 2^63 = 1 := by omega
+have inv : (2^64 - 1 - (x.toNat + y.toNat + c.toNat) % 2^64) / 2^63 = 0 ∨
+  (2^64 - 1 - (x.toNat + y.toNat + c.toNat) % 2^64) / 2^63 = 1 := by omega
+rcases top x with hx | hx <;> rcases top y with hy | hy <;> rcases inv with hs | hs <;>
+  rw [hx, hy, hs] <;> simp <;> omega

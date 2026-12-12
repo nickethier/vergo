@@ -38,7 +38,7 @@ func contractFor(p *scan.Program, kind string) (string, error) {
 	return spec, nil
 }
 
-func scanProof(path, field string, r map[string]any) (string, error) {
+func contractProof(path, field string, r map[string]any) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -105,7 +105,7 @@ func scanLoop(action, dir, pkg, fn, kind, proof, helper string, w io.Writer, r m
 			r["helper_contract_sha256"] = digest([]byte(spec))
 			source += spec
 			if helper != "" {
-				thm, e := scanProof(helper, "helper_proof_sha256", r)
+				thm, e := contractProof(helper, "helper_proof_sha256", r)
 				if e != nil {
 					return "", e
 				}
@@ -125,7 +125,7 @@ func scanLoop(action, dir, pkg, fn, kind, proof, helper string, w io.Writer, r m
 		r["contract_sha256"], r["spec"] = digest([]byte(spec)), kind
 		source += spec
 		if proof != "" {
-			thm, e := scanProof(proof, "proof_sha256", r)
+			thm, e := contractProof(proof, "proof_sha256", r)
 			if e != nil {
 				return "", e
 			}

@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestone 1 complete.** [Read-only slice results](scans.md) cover all five targets on linux/386 and linux/amd64. Next up are ordered comparisons and target-width arithmetic for the standard library’s binary search. Milestones 2–4 are proposed.
+**Milestones 1 and 2 complete.** The [read-only slice](scans.md) and [ordered search](ordered.md) reports cover eleven standard-library functions on linux/386 and linux/amd64. Milestone 3 will test how well agents can write and repair proofs with frozen contracts. Milestones 3 and 4 remain proposed.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -26,9 +26,9 @@ Build in the order below. Keep the current CLI profiles working while moving sem
 
 **Exit criterion.** All five checks run from the selected Go installation on linux/386 and linux/amd64. Each check includes IR agreement and its algorithm contract. Verify the actual call in Contains, including the callee dependency. Retire the special Index extraction path. Publish a table of proof effort, unsupported operations and replay times.
 
-## 2. Verify ordered search and machine arithmetic
+## 2. Verify ordered search and machine arithmetic (complete)
 
-Start the arithmetic work alongside milestone 1 once typed results are stable. Complete the call work before attempting the standard-library binary search.
+The [ordered profile](ordered.md) verifies the following targets. Its slice lowerings currently require specific SSA forms. Generalizing these lowerings remains a separate engineering task.
 
 | Proof target | Required capability | Property and regression case |
 |---|---|---|

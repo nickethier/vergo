@@ -20,12 +20,13 @@ import (
 )
 
 const usage = `vergo <extract|emit|validate|check|witness> -pkg . -func NAME
-  -profile scalar (default), byte-loop, scan, slice-index or lower-bound
+  -profile scalar (default), byte-loop, scan, slice-index, lower-bound or ordered
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
-  -helper-proof FILE  prove a called index or midpoint function
+  -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
+  -helper-proof FILE  prove a called comparator, index or midpoint function
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
-  validate  prove loop model agreement with the quoted IR
+  validate  prove model agreement with the quoted IR
   check     check a contract using -proof FILE with Lean
   witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
 
@@ -49,12 +50,12 @@ func run(args []string, w io.Writer) error {
 		return errors.New(usage)
 	}
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
-	profile := f.String("profile", "scalar", "scalar, byte-loop, scan, slice-index or lower-bound")
+	profile := f.String("profile", "scalar", "scalar, byte-loop, scan, slice-index, lower-bound or ordered")
 	pkg := f.String("pkg", ".", "one package")
 	fn := f.String("func", "", "Go function")
 	contract := f.String("contract", "", "contract JSON")
 	proof := f.String("proof", "", "Lean tactic body")
-	spec := f.String("spec", "", "scan contract")
+	spec := f.String("spec", "", "built-in contract")
 	helper := f.String("helper-proof", "", "callee proof fragment")
 	input := f.String("input", "", "witness input vector")
 	if err := f.Parse(args[1:]); err != nil {
@@ -64,10 +65,14 @@ func run(args []string, w io.Writer) error {
 		return errors.New(usage)
 	}
 	isScan := *profile == "scan" || *profile == "slice-index"
-	if !isScan && *profile != "scalar" && *profile != "lower-bound" && *profile != "byte-loop" {
+	isOrdered := *profile == "ordered"
+	if !isScan && !isOrdered && *profile != "scalar" && *profile != "lower-bound" && *profile != "byte-loop" {
 		return errors.New(usage)
 	}
-	if *spec != "" && (!isScan || *profile == "slice-index" || action == "extract" || action == "validate") {
+	if isOrdered && (*spec == "" || *contract != "" || action == "witness" || action == "check" && *proof == "" || action == "extract" && *helper != "") {
+		return errors.New("ordered requires -spec for all actions and -proof for check, with no JSON contract or witness")
+	}
+	if !isOrdered && *spec != "" && (!isScan || *profile == "slice-index" || action == "extract" || action == "validate") {
 		return errors.New("-spec requires scan check or emit")
 	}
 	if *profile == "slice-index" && (action == "check" || action == "emit") {
@@ -77,12 +82,12 @@ func run(args []string, w io.Writer) error {
 		return errors.New("scan proof requires -spec and check or emit")
 	}
 	if action == "validate" && (*profile == "scalar" || *helper != "" || *contract != "" || *proof != "") {
-		return errors.New("validate requires a loop without a contract or proof")
+		return errors.New("validate requires a supported model without a contract or proof")
 	}
 	if (*profile == "lower-bound" || isScan) && (action == "witness" || *contract != "" || (action == "check" && *proof == "")) {
 		return errors.New("slice profile uses a built-in contract, requires -proof for check and does not support witness")
 	}
-	if !isScan && *helper != "" && (*profile != "lower-bound" || action == "extract") {
+	if !isOrdered && !isScan && *helper != "" && (*profile != "lower-bound" || action == "extract") {
 		return errors.New("-helper-proof requires lower-bound check or emit")
 	}
 	if *profile == "byte-loop" && (action == "witness" || (*proof != "" && *contract == "") || (action == "check" && (*proof == "" || *contract == ""))) {
@@ -113,7 +118,9 @@ func run(args []string, w io.Writer) error {
 	}
 	var source string
 	if *profile != "scalar" {
-		if isScan {
+		if isOrdered {
+			source, err = orderedCheck(action, dir, *pkg, *fn, *spec, *proof, *helper, w, r, manifest)
+		} else if isScan {
 			source, err = scanLoop(action, dir, *pkg, *fn, *spec, *proof, *helper, w, r, manifest.Targets)
 		} else if *profile == "byte-loop" {
 			source, err = byteLoop(action, dir, *pkg, *fn, *contract, *proof, w, r, manifest.Targets)
@@ -234,7 +241,9 @@ func run(args []string, w io.Writer) error {
 	if action == "validate" {
 		r["status"] = "translation_validated"
 	}
-	if *profile == "byte-loop" {
+	if isOrdered {
+		r["translation"] = "ordered_ir_model_agreement"
+	} else if *profile == "byte-loop" {
 		r["translation"] = "byte_ir_model_agreement"
 	} else if r["certificate_sha256"] != nil {
 		r["translation"] = "slice_ir_model_agreement"
