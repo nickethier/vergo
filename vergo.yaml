@@ -1,0 +1,17 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+    - name: evaluator-bool
+      engine: lean
+      package: github.com/nickethier/vergo/internal/core
+      func: boolWord
+      profile: auto
+      contract: verify/evaluator-bool/Contract.lean
+      proof: verify/evaluator-bool/Proof.lean
+    - name: matrix
+      engine: lean
+      package: github.com/nickethier/vergo/cmd/vergo
+      func: verificationCounts.allPassed
+      profile: auto
+      contract: verify/matrix/Contract.lean
+      proof: verify/matrix/Proof.lean
