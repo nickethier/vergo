@@ -55,6 +55,7 @@ Start with a small decision where a mistake would be expensive and the rule is e
 | Can a sort silently drop a duplicate? | [Slice sorting](docs/mutation.md#sorting-replay) | Under the documented size bound, the result is sorted and preserves the count of each value. |
 | Can a mixed flag pass as a valid page? | [bbolt page headers](docs/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
 | Can an increment corrupt another field? | [bbolt header updates](docs/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
+| Can replacing the root change the freelist decision? | [bbolt metadata](docs/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
 | Can the verifier report success on an incomplete run? | [Vergo’s own checks](docs/examples.md#check-vergo-itself) | The acceptance decision requires a positive check count, matching totals and zero failures. The counting logic has separate tests. |
 
 Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](docs/modules.md#read-only-pointer-methods) on flat records with a stable, non-nil receiver. Dynamic dispatch remains unsupported. Selected loops and slice algorithms have [specialized profiles](docs/examples.md#choose-a-profile).

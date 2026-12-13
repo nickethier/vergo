@@ -1,6 +1,6 @@
 # Milestone 9 — Verify bbolt metadata updates
 
-**Proposed scope** · [Roadmap](roadmap.md) · [M8 results](milestone-8-results.md) · [Native witnesses](../research/m9/meta_test.go.txt)
+**Original plan** · [Results](milestone-9-results.md) · [Roadmap](roadmap.md) · [M8 results](milestone-8-results.md) · [Native witnesses](../research/m9/meta_test.go.txt)
 
 Does updating the root bucket change whether bbolt considers the freelist persisted? Prove that it cannot, even at the boundary where every bit of the freelist page ID is set. Bring the nested bucket header into the same whole-record proofs used for flat headers in M8.
 

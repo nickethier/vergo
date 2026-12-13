@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 8 complete.** [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1 through 9 complete.** [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -101,9 +101,9 @@ The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbo
 
 [Milestone 8](milestone-8-results.md) proves 13 setters and InBucket.IncSequence, including preservation of the other fields. All 34 bbolt targets pass on both widths. Three additional theorems check what getters and classifiers observe after updates. [Replay the benchmark](../research/m8/README.md).
 
-## 9. Verify bbolt metadata updates (planned)
+## 9. Verify bbolt metadata updates (complete)
 
-[Milestone 9](milestone-9.md) targets 20 Meta methods and three composed properties. Prove the exact freelist sentinel decision, transaction ID wraparound and preservation of the nested root bucket across unrelated updates. The proposed bbolt gate grows to 54 targets and 108 checks across both widths.
+[Milestone 9](milestone-9-results.md) adds 20 Meta methods, bringing bbolt coverage to 54 targets and 108 checks across both widths. Three new theorems cover the freelist sentinel, root replacement and transaction ID wraparound. [Replay the metadata benchmark](../research/m9/README.md).
 
 ## Evidence required for every target
 
