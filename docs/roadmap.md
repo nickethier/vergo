@@ -101,6 +101,10 @@ The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbo
 
 [Milestone 8](milestone-8-results.md) proves 13 setters and InBucket.IncSequence, including preservation of the other fields. All 34 bbolt targets pass on both widths. Three additional theorems check what getters and classifiers observe after updates. [Replay the benchmark](../research/m8/README.md).
 
+## 9. Verify bbolt metadata updates (planned)
+
+[Milestone 9](milestone-9.md) targets 20 Meta methods and three composed properties. Prove the exact freelist sentinel decision, transaction ID wraparound and preservation of the nested root bucket across unrelated updates. The proposed bbolt gate grows to 54 targets and 108 checks across both widths.
+
 ## Evidence required for every target
 
 1. **Identify the program.** Load the actual package and record source, dependency, build, toolchain, specialization, IR, contract and proof identities. Keep adapted examples labeled separately.
