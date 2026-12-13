@@ -20,6 +20,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/contracts"
+	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
 	"github.com/nickethier/vergo/internal/manifest"
 )
@@ -732,6 +733,9 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			fmt.Fprintf(&b, " (%s, %ds old)", c.Freshness, *c.AgeSeconds)
 		}
 		b.WriteByte('\n')
+		if rule := engine.ModelAssumptions[core.ReadOnlyReceiverAssumptionKey]; rule != "" {
+			fmt.Fprintf(&b, "  %s\n", rule)
+		}
 		if c.Error != "" {
 			fmt.Fprintf(&b, "  %s\n", c.Error)
 			if !statusOnly && len(engine.Diagnostics) > 0 {

@@ -1,0 +1,187 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/manifest"
+)
+
+const receiverRecord = `package example
+type Mark uint16
+type Header struct { Sequence uint64; Mark Mark }
+`
+
+func TestReadOnlyReceiverAuthoring(t *testing.T) {
+	root := authorTestModule(t)
+	t.Chdir(root)
+	writeVerifyFixture(t, "header.go", receiverRecord+`
+func (h *Header) Accepts() bool { return h.Mark == 32768 }
+func (h Header) Value() Mark { return h.Mark }
+func (h *Header) Store() Mark { h.Mark = 32768; return h.Mark }
+`)
+	scan, status, err := scanJSON(t, ".")
+	if err != nil || status != "ok" || scan.Stats.Candidates != 2 || scan.Stats.Blocked != 1 {
+		t.Fatalf("unexpected scan result %s: %+v (%v)", status, scan, err)
+	}
+	var pointer, value, store core.DiscoveredSymbol
+	for _, symbol := range scan.Packages[0].Symbols {
+		switch symbol.Selector {
+		case "Header.Accepts":
+			pointer = symbol
+		case "Header.Value":
+			value = symbol
+		case "Header.Store":
+			store = symbol
+		}
+	}
+	if pointer.Status != "candidate" || !pointer.ReadOnlyReceiver || pointer.QualifiedName != "(*example.test/author.Header).Accepts" ||
+		value.Status != "candidate" || value.ReadOnlyReceiver || store.Status != "blocked" || store.ReadOnlyReceiver {
+		t.Fatalf("unexpected receiver symbols: %+v, %+v, %+v", pointer, value, store)
+	}
+	var human bytes.Buffer
+	if err := run([]string{"scan", "."}, &human); err != nil || strings.Count(human.String(), core.ReadOnlyReceiverAssumption) != 1 {
+		t.Fatalf("missing scan domain: %v\n%s", err, &human)
+	}
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := addModule(root, []string{".:Header.Accepts", "--name", "accepts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := item.(*authorReport)
+	if contract := readAuthorTestFile(t, root, added.Contract); !strings.Contains(contract, "-- "+core.ReadOnlyReceiverAssumption) {
+		t.Fatalf("missing contract scaffold domain:\n%s", contract)
+	}
+	item, explanation, err := explainModule(root, []string{"accepts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	explained := item.(*authorReport)
+	if strings.Count(explanation, core.ReadOnlyReceiverAssumption) != 1 ||
+		!slices.Contains(explained.DomainAssumptions, core.ReadOnlyReceiverAssumption) ||
+		!explained.RenderInterfaces.Functions[0].ReadOnlyReceiver ||
+		explained.ModelAssumptions[core.ReadOnlyReceiverAssumptionKey] != core.ReadOnlyReceiverAssumption {
+		t.Fatalf("missing explain domain:\n%s\n%+v", explanation, explained)
+	}
+}
+
+func TestReadOnlyReceiverVerification(t *testing.T) {
+	requireLeanForVerify(t)
+	root := authorTestModule(t)
+	t.Chdir(root)
+	const caller = "\nfunc (h *Header) Accepts() bool { return h.Matches() }\n"
+	const callee = "package example\nfunc (h *Header) Matches() bool { return h.Mark == 32768 }\n"
+	writeVerifyFixture(t, "header.go", receiverRecord+caller)
+	writeVerifyFixture(t, "match.go", callee)
+	writeVerifyFixture(t, "Contract.lean", `import Model
+def Contract : Prop := ∀ h : GoRecords.Header, implementation h = (h.f_Mark == 32768)
+`)
+	writeVerifyFixture(t, "Proof.lean", `import Contract
+theorem proved : Contract := by
+  intro h
+  rfl
+`)
+	writeVerifyFixture(t, manifest.Filename, `version: 1
+platforms: [linux/amd64]
+targets:
+  - name: accepts
+    package: .
+    func: Header.Accepts
+    profile: auto
+    contract: Contract.lean
+    proof: Proof.lean
+`)
+	verified, err := runVerificationJSON(t, "verify")
+	if err != nil || verified.Passed != 1 {
+		t.Fatalf("receiver check failed with %v: %+v", err, verified.Checks)
+	}
+	checked := verified.Checks[0]
+	var proof engineResult
+	if err := json.Unmarshal(checked.Report, &proof); err != nil || !proof.validRendering(0) ||
+		proof.ModelAssumptions[core.ReadOnlyReceiverAssumptionKey] != core.ReadOnlyReceiverAssumption {
+		t.Fatalf("missing check receiver evidence (%v): %+v", err, proof)
+	}
+	boundary := proof.Interfaces.Functions[0]
+	if !boundary.ReadOnlyReceiver || len(boundary.Callees) != 1 || !boundary.Callees[0].ReadOnlyReceiver {
+		t.Fatalf("missing caller or callee receiver domain: %+v", boundary)
+	}
+	if _, err := renderingDigest(*proof.Interfaces, nil, proof.IR, proof.Modules["Model"]); err == nil {
+		t.Fatal("recorded proof fingerprint for a receiver without its domain")
+	}
+	var human bytes.Buffer
+	if err := run([]string{"status"}, &human); err != nil || !strings.Contains(human.String(), core.ReadOnlyReceiverAssumption) {
+		t.Fatalf("missing status domain: %v\n%s", err, &human)
+	}
+
+	validReceipt, err := os.ReadFile(checked.Receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt verificationReceipt
+	if err := json.Unmarshal(validReceipt, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(receipt.Check.Report, &raw); err != nil {
+		t.Fatal(err)
+	}
+	delete(raw, "model_assumptions")
+	receipt.Check.Report, err = json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badReceipt, err := json.Marshal(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVerifyFixture(t, checked.Receipt, string(badReceipt))
+	invalid, err := runVerificationJSON(t, "status")
+	if err == nil || invalid.Passed != 0 || invalid.Checks[0].ErrorCode != "invalid_receipt" {
+		t.Fatalf("missing domain remained current: %+v (%v)", invalid, err)
+	}
+	writeVerifyFixture(t, checked.Receipt, string(validReceipt))
+
+	assertStale := func() {
+		t.Helper()
+		stale, err := runVerificationJSON(t, "status")
+		if err == nil || stale.Passed != 0 || stale.Checks[0].Freshness != "stale" || stale.Checks[0].ErrorCode != "stale_receipt" {
+			t.Fatalf("receiver edit did not stale the receipt: %+v (%v)", stale, err)
+		}
+	}
+	writeVerifyFixture(t, "header.go", receiverRecord+strings.Replace(caller, "*Header", "Header", 1))
+	writeVerifyFixture(t, "match.go", strings.Replace(callee, "*Header", "Header", 1))
+	assertStale()
+	var obligations bytes.Buffer
+	if err := run([]string{"obligations", "-profile", "auto", "-func", "Header.Accepts", "-contract", "Contract.lean"}, &obligations); err != nil {
+		t.Fatal(err)
+	}
+	var value engineResult
+	if err := json.Unmarshal(obligations.Bytes(), &value); err != nil || !value.validRendering(0) ||
+		value.IR == proof.IR || value.InterfacesSHA256 == proof.InterfacesSHA256 || hasReadOnlyReceiver(value.Interfaces.Functions[0]) {
+		t.Fatalf("value receiver reused pointer evidence (%v): %+v", err, value)
+	}
+
+	writeVerifyFixture(t, "header.go", receiverRecord+caller)
+	writeVerifyFixture(t, "match.go", strings.Replace(callee, "32768", "65535", 1))
+	assertStale()
+	failed, err := runVerificationJSON(t, "verify")
+	if err == nil || failed.Passed != 0 || len(failed.Checks) != 1 {
+		t.Fatalf("callee drift unexpectedly passed: %+v (%v)", failed, err)
+	}
+	failure := failed.Checks[0]
+	var failedProof engineResult
+	if failure.ErrorCode != "proof_error" || failure.Eligibility != "eligible" ||
+		json.Unmarshal(failure.Report, &failedProof) != nil || !failedProof.validRendering(0) ||
+		failedProof.IR == proof.IR || failedProof.InterfacesSHA256 == proof.InterfacesSHA256 ||
+		!slices.ContainsFunc(failedProof.Diagnostics, func(d check.Diagnostic) bool { return d.Module == "Proof" }) {
+		t.Fatalf("callee drift did not fail the unchanged caller proof: %+v (%v)", failure, err)
+	}
+}

@@ -18,17 +18,56 @@ type renderedInterfaces struct {
 }
 
 func renderInterfaces(roots []*core.Program, kind string, machine bool) (string, renderedInterfaces, error) {
+	var model string
+	var interfaces renderedInterfaces
+	var err error
 	if machine {
-		model, dispatch, methods, err := core.RenderMachineWithInterfaces(roots)
-		return model, renderedInterfaces{Functions: methods, Dispatch: &dispatch}, err
+		var dispatch core.RenderInterface
+		model, dispatch, interfaces.Functions, err = core.RenderMachineWithInterfaces(roots)
+		interfaces.Dispatch = &dispatch
+	} else {
+		var root core.RenderInterface
+		model, root, err = core.RenderWithInterface(roots[0], kind)
+		interfaces.Functions = []core.RenderInterface{root}
 	}
-	model, root, err := core.RenderWithInterface(roots[0], kind)
-	return model, renderedInterfaces{Functions: []core.RenderInterface{root}}, err
+	if err != nil {
+		return "", renderedInterfaces{}, err
+	}
+	if len(roots) != len(interfaces.Functions) {
+		return "", renderedInterfaces{}, errors.New("rendering did not describe all selected targets")
+	}
+	for i, p := range roots {
+		if err := validateRecordedReceiverDomain(p, interfaces.Functions[i]); err != nil {
+			return "", renderedInterfaces{}, err
+		}
+	}
+	return model, interfaces, nil
+}
+
+func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterface) error {
+	if p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
+		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
+	}
+	for i, callee := range p.Callees {
+		if err := validateRecordedReceiverDomain(callee, boundary.Callees[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hasReadOnlyReceiver(boundary core.RenderInterface) bool {
+	return boundary.ReadOnlyReceiver || slices.ContainsFunc(boundary.Callees, hasReadOnlyReceiver)
 }
 
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
+	receiverAssumption, recorded := assumptions[core.ReadOnlyReceiverAssumptionKey]
+	if recorded != slices.ContainsFunc(plan.Functions, hasReadOnlyReceiver) ||
+		(recorded && receiverAssumption != core.ReadOnlyReceiverAssumption) {
+		return "", errors.New("rendering evidence lacks a matching read-only receiver domain")
+	}
 	data, err := json.Marshal(struct {
 		Interfaces  renderedInterfaces `json:"interfaces"`
 		Assumptions map[string]string  `json:"model_assumptions,omitempty"`

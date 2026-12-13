@@ -19,7 +19,7 @@ import (
 
 const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-func NAME | -machine METHODS)
   -machine State.Reserve,State.Commit  select methods instead of -func (auto)
-  -func NAME or Type.Method  select a package function or value-receiver method
+  -func NAME or Type.Method  select a package function or supported method
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
   -spec equal|index|contains|min|max  select a scan contract (slice-index implies index)
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target

@@ -529,6 +529,9 @@ func qualifyLeanDeclaration(declaration, namespace string) string {
 
 func authorDomain(boundary core.RenderInterface, function string) []string {
 	var out []string
+	if boundary.ReadOnlyReceiver {
+		out = append(out, core.ReadOnlyReceiverAssumption)
+	}
 	for _, binder := range boundary.Binders {
 		value := binder.Value
 		name := binder.Name
@@ -585,7 +588,9 @@ func (r authorReport) describe() string {
 		fmt.Fprintln(&out, "  "+d)
 	}
 	for _, k := range slices.Sorted(maps.Keys(r.ModelAssumptions)) {
-		fmt.Fprintln(&out, "  "+r.ModelAssumptions[k])
+		if rule := r.ModelAssumptions[k]; !slices.Contains(r.DomainAssumptions, rule) {
+			fmt.Fprintln(&out, "  "+rule)
+		}
 	}
 	if r.Contract != "" {
 		fmt.Fprintln(&out, "Contract "+r.Contract)
