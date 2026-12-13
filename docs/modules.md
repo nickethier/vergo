@@ -56,7 +56,7 @@ targets:
     proof: verify/take/Proof.lean
 ```
 
-Omit platforms to use the active Go target. Each unique name selects one package by local path or import path and exactly one function or ordered machine list. Add records the resolved import path. Engine defaults to lean. Profile defaults to auto. Machines require auto. For existing advanced targets use `--profile`, `--spec` and repeated `--helper-proof` flags (manifest keys profile, spec and helper_proofs). Ordered, scan and mutable profiles use built-in specs. Move, sequence, lower-bound and slice-index provide the contract. See [existing examples](../README.md) for supported combinations. Unknown fields and engines fail.
+Omit platforms to use the active Go target. Each unique name selects one package by local path or import path and exactly one function or ordered machine list. Add records the resolved import path. Engine defaults to lean. Profile defaults to auto. Machines require auto. For existing advanced targets use `--profile`, `--spec` and repeated `--helper-proof` flags (manifest keys profile, spec and helper_proofs). Ordered, scan and mutable profiles use built-in specs. Move, sequence, lower-bound and slice-index provide the contract. See [existing examples](examples.md) for supported combinations. Unknown fields and engines fail.
 
 ## CI and review
 
