@@ -21,7 +21,7 @@ The boundary starts at the quoted IR. The Go extractor, the code that constructs
 
 ### Reproduction and controls
 
-Use the [README commands](../README.md#verify-a-loop). To inspect all declarations, substitute `emit` for `check` and redirect to a Lean source file. On success, JSON evidence includes the IR, model, certificate, proof and contract digests for byte checks. A standalone translation check does not require a proof file or algorithm contract.
+Use the [example commands](examples.md#verify-a-loop). To inspect all declarations, substitute `emit` for `check` and redirect to a Lean source file. On success, JSON evidence includes the IR, model, certificate, proof and contract digests for byte checks. A standalone translation check does not require a proof file or algorithm contract.
 
 - [Differential checks](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/transition/differential_test.go) enumerate all 256 inputs of Sum8, Countdown, Fibonacci, Branch and DropLast. The IR evaluator and Lean execution each compare against 1,280 native observations. Stalled is exercised only with bounded evaluators. These are executable comparisons, separate from the kernel proof.
 - [Translation controls](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/transition/certificate_test.go) hold the quoted IR fixed while reversing a comparison, swapping successor values or modifying initialization. Each changed model must compile and then fail agreement.
@@ -46,7 +46,7 @@ Missing proof input leaves the check unresolved. Replacing division by two with 
 1. [Extraction](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/loop/load.go) constructs public SSA for a package-level function. It identifies loop state by the incoming values zero and slice length, so variable names and declaration order can change. It follows actual comparisons, reads, arithmetic and back edges. It rejects instructions whose partial effects cannot be preserved in the expression tree.
 2. [Validation](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/loop/validate.go) checks the normalized initial pair, typed operations, constant ranges, positive constant divisors and tree limits. The [reference evaluator](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/loop/eval.go) evaluates both back-edge values before assigning either one.
 3. [Lean generation](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/loop/render.go) emits a step function with three outcomes. A transition updates both indices. A return supplies an index. Invalid arithmetic or an invalid read prevents a successful return. Nonnegative natural arithmetic is guarded against negative subtraction and overflow at the target's signed index width.
-4. [Contract binding](../cmd/vergo/loop.go) fixes the proposition before inserting a reviewed tactic fragment. The model must return `some i`. The runner yields `none` if its step budget runs out or a guard fails. Consequently a successful theorem rules out both outcomes on the specified domain. A particular run returning `none` alone cannot establish nontermination.
+4. [Contract binding](../cmd/vergo/bind.go) fixes the proposition before inserting a reviewed tactic fragment. The model must return `some i`. The runner yields `none` if its step budget runs out or a guard fails. Consequently a successful theorem rules out both outcomes on the specified domain. A particular run returning `none` alone cannot establish nontermination.
 5. [Verification](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/check/check.go) runs Lean in a fresh directory and audits the declaration's transitive axioms. The scalar and search profiles share the evidence and replay checks. No success is cached.
 
 ## The invariant
@@ -65,7 +65,7 @@ When lo < hi, the midpoint is in the interval. Sortedness lets the proof extend 
 
 ## Replay and negative controls
 
-Run the [repository quickstart](../README.md#verify-binary-search-and-its-helper) and `sh scripts/verify.sh`. The [CLI tests](../cmd/vergo/loop_test.go) apply the same proof to linux/amd64 and linux/386 models. Cross-target checks use Go type sizes, without requiring a second native machine.
+Run the [repository quickstart](examples.md#verify-binary-search-and-its-helper) and `sh scripts/verify.sh`. The [CLI tests](../cmd/vergo/loop_test.go) apply the same proof to linux/amd64 and linux/386 models. Cross-target checks use Go type sizes, without requiring a second native machine.
 
 | Change | Expected evidence |
 |---|---|
