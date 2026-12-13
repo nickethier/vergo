@@ -2,7 +2,7 @@
 
 **Vergo checks whether a rule holds for every input covered by a Go function’s contract.** It builds an executable model from your Go code and uses Lean 4 to check a proof against that model. Commit the contract and proof alongside your code, then rerun the check whenever the implementation changes.
 
-[Try it](#try-it) · [Adopt in a Go module](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [Examples and CLI reference](docs/examples.md) · [What a pass means](#what-a-pass-means)
+[Try it](#try-it) · [Adopt in a Go module](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [Continuous integration](#continuous-integration) · [Examples and CLI reference](docs/examples.md) · [What a pass means](#what-a-pass-means)
 
 ## Can this check admit more work than we have capacity for?
 
@@ -109,6 +109,18 @@ vergo verify --json > vergo-report.json
 ```
 
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
+
+## Continuous integration
+
+Pull requests and pushes to `main` run [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The lint job fails when `gofmt -l .` prints a path, then runs `go vet ./...` and staticcheck v0.8.2. The verify job runs `sh scripts/verify.sh` on `ubuntu-latest` with `GOARCH` set to `amd64` and to `386`. Both jobs install Go 1.26.12 and set `GOTOOLCHAIN=local`. Lean comes from elan and the toolchain file [`lean-toolchain`](lean-toolchain).
+
+From a checkout with those toolchains on `PATH`, reproduce the verify job with:
+
+```sh
+sh scripts/verify.sh
+```
+
+Export `GOARCH=amd64` or `GOARCH=386` before the script to match one CI leg. The script prints the Go version, requires Lean 4.22.0, runs `go mod verify`, `go vet ./...`, `go run ./cmd/vergo verify`, and `go test -count=1 -timeout=60m ./...`. On a host that cannot run linux/386 binaries, install a runner such as QEMU i386 and put it on `PATH` as `go_linux_386_exec`. The [regression gate](docs/consolidation.md#regression-gate) describes that runner.
 
 ## What a pass means
 

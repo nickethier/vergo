@@ -114,7 +114,7 @@ func RunModules(ms []Module) (version, output string, err error) {
 		}
 		output, err = run(append(args, src)...)
 		if err != nil {
-			return version, output, fmt.Errorf("Lean module %s failed: %w", m.Name, err)
+			return version, output, fmt.Errorf("checking Lean module %s failed: %w", m.Name, err)
 		}
 	}
 	return version, output, audit(output)

@@ -6,8 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/goroot"
 )
 
 func moduleJSON(t *testing.T, code string, args ...string) json.RawMessage {
@@ -50,7 +51,7 @@ func TestModuleSetup(t *testing.T) {
 	if b, err := os.ReadFile("../vergo.yaml"); err != nil || string(b) != "version: 1\ntargets: []\n" {
 		t.Fatal(err, string(b))
 	}
-	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
+	t.Setenv("PATH", filepath.Join(goroot.Dir(t), "bin"))
 	moduleJSON(t, "lean_unavailable", "doctor")
 }
 

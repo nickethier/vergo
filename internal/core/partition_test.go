@@ -15,6 +15,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/goroot"
 )
 
 type partitionCase struct {
@@ -180,7 +181,7 @@ func replayNativeSliceHelperOn[Result, Input any](t *testing.T, osName, arch, he
 		return path
 	}
 	bridge := write("bridge.go", bridgeSource)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_test_bridge.go")
+	virtual := filepath.Join(goroot.Dir(t), "src", "slices", "vergo_test_bridge.go")
 	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
 	if err != nil {
 		t.Fatal(err)

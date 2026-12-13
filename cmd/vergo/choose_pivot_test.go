@@ -5,13 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/goroot"
 )
 
 const choosePivotProof = "../../examples/slices/ChoosePivot.proof"
@@ -83,7 +83,7 @@ func TestChoosePivotSourceMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "src", "slices", "zsortordered.go"))
+	data, err := os.ReadFile(filepath.Join(goroot.Dir(t), "src", "slices", "zsortordered.go"))
 	if err != nil {
 		t.Fatal(err)
 	}

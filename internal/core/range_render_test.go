@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/goroot"
 )
 
 // A temporary export lets the host execute the same unexported helper
@@ -30,7 +31,7 @@ func nativeRangeCases(t *testing.T) string {
 	bridge := write("bridge.go", `package slices
 func VergoRange(xs []uint64, a,b int) { reverseRangeOrdered(xs,a,b) }
 `)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_range_test_bridge.go")
+	virtual := filepath.Join(goroot.Dir(t), "src", "slices", "vergo_range_test_bridge.go")
 	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
 	if err != nil {
 		t.Fatal(err)

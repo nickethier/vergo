@@ -243,11 +243,12 @@ func (p *plannedCheck) run(root string) {
 				code = "unsupported"
 			case strings.Contains(err.Error(), "changed during verification"):
 				code = "inputs_changed"
-			case strings.HasPrefix(err.Error(), "Lean module Model "):
+			// Prefixes match the module failure text in internal/check.
+			case strings.HasPrefix(err.Error(), "checking Lean module Model "):
 				code = "translation_error"
-			case strings.HasPrefix(err.Error(), "Lean module Contract "):
+			case strings.HasPrefix(err.Error(), "checking Lean module Contract "):
 				code = "contract_error"
-			case engine.Lean != "" || strings.HasPrefix(err.Error(), "Lean module "):
+			case engine.Lean != "" || strings.HasPrefix(err.Error(), "checking Lean module "):
 				code = "proof_error"
 			}
 			c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
@@ -373,7 +374,7 @@ func (c verificationCheck) helperProofsMatch() bool {
 
 func (p *plannedCheck) collect(root string) (*verificationInputs, string, string, error) {
 	if _, err := exec.LookPath("go"); err != nil {
-		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
+		return nil, "", "tool_missing", errors.New("the Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
 	}
 	build, err := evidence.Collect(root, p.target.Package)
 	if err != nil {
@@ -385,7 +386,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	pkg := build.Targets[0]
 	for path := range build.Files {
 		if strings.Contains(path, "/"+receiptDirectory+"/") {
-			return nil, pkg, "build_error", fmt.Errorf("Go package inputs include the %s receipt directory", receiptDirectory)
+			return nil, pkg, "build_error", fmt.Errorf("the Go package inputs include the %s receipt directory", receiptDirectory)
 		}
 	}
 	data, err := json.Marshal(p.target)
@@ -448,7 +449,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 func leanIdentity() (string, string, error) {
 	path, err := exec.LookPath("lean")
 	if err != nil {
-		return "", "", fmt.Errorf("Lean executable is unavailable; install Lean 4.22.0 and rerun vergo doctor: %w", err)
+		return "", "", fmt.Errorf("the Lean executable is unavailable; install Lean 4.22.0 and rerun vergo doctor: %w", err)
 	}
 	launcher, err := hashRegularFile(path)
 	if err != nil {

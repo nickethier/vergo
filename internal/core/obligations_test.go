@@ -6,12 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/goroot"
 )
 
 func obligationIndex(t *testing.T, p *core.Program) map[string]core.Obligation {
@@ -35,7 +35,7 @@ func TestEqualObligations(t *testing.T) {
 	sites := obligationIndex(t, p)
 	// Both reads share a branch. The guard compares against only the
 	// first slice length, leaving the second length to the invariant.
-	src, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "src", "slices", "slices.go"))
+	src, err := os.ReadFile(filepath.Join(goroot.Dir(t), "src", "slices", "slices.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
