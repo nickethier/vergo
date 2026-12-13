@@ -41,6 +41,14 @@ theorem proved : Contract := by
 
 Use normal helper lemmas. Inspect failures with `vergo verify take --json`. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
 
+## Signed inputs and rendering evidence
+
+Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).
+
+The new acyclic interface accepts comparisons and signed conversions that preserve value on the entire input type. For example, `int64(i)` for an `int` works on both widths. Converting an `int64` to `int` narrows on 386. The new interface rejects unsupported arithmetic, shifts and conversions even if a contract restricts the inputs. Existing checked index and word adapters have their own operation rules.
+
+The JSON field `render_interfaces` records binders, results, adapters, target widths, effects and callee interfaces. Numeric bounds are decimal strings to preserve 64-bit endpoints. Check the actual Lean type and padding for older adapters. The verification report binds this metadata and the model assumptions to the IR and Model hashes through `render_interfaces_sha256`. Rerun `vergo verify` to refresh receipts from older versions. A digest checks consistency and cannot establish that the translation is correct.
+
 ## Manifest v1
 
 ```yaml

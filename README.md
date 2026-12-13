@@ -2,13 +2,24 @@
 
 Vergo checks Go function properties with Lean 4. It extracts typed SSA from a Go package, emits an executable Lean model and checks a separately reviewed contract and proof. Re-run the same proof when the Go code changes.
 
-All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite covers 42 selected standard-library entry points on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
+All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The regression suite covers 44 selected standard-library entry points on linux/amd64 and linux/386. Use `validate` to check model agreement with the quoted program and `check` to prove the selected contract as well.
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
 ## Adopt Vergo in a Go module
 
 Follow the [module quickstart](docs/modules.md) or try the [standalone quota example](testdata/module). Run `vergo scan ./...` to find candidates, `vergo add` to scaffold a property and `vergo verify` to check every configured target and platform. [Isopleth pilot results](docs/milestone-5-results.md).
+
+## Verify signed predicates
+
+Vergo models comparisons over Go `int`, `int32` (including `rune`) and `int64`, with value-preserving signed conversions. Try the installed Unicode scalar check from the repository root.
+
+```sh
+go run ./cmd/vergo check -pkg unicode/utf8 -func ValidRune -profile auto \
+  -contract examples/unicode/ValidRune.lean -proof examples/unicode/ValidRuneProof.lean
+```
+
+The [signed module](testdata/signed) checks the same decision in a free function, a method, a cross-package call and a tuple. See [binder domains](docs/modules.md#signed-inputs-and-rendering-evidence) and the [Milestone 6 results](docs/milestone-6-results.md) for the operation limits and negative tests.
 
 ## Check Vergo itself
 
@@ -230,6 +241,6 @@ All profiles support `extract` for JSON IR, `emit` for Lean source and `check` f
 
 Agreement starts at the quoted Lean program. Extraction, specialization, normalization, quotation, shared rendering logic and interpreter semantics remain trusted. See the [trust boundary and current limitations](docs/consolidation.md#what-lean-checks). Vergo does not certify compiled binaries. Review contracts and proof inputs as executable code and use a stable checkout.
 
-Run `sh scripts/verify.sh` to require Lean, verify dependencies, run vet and rerun tests without cached results. Plain `go test ./...` skips Lean-backed tests when the prover is absent.
+Run `sh scripts/verify.sh` to require Lean, verify dependencies, run vet and rerun tests without cached results. The native differential tests execute Linux amd64 and 386 binaries. Provide native execution or Go execution wrappers on PATH, such as `go_linux_386_exec` backed by QEMU on Linux amd64. Plain `go test ./...` skips Lean-backed tests when the prover is absent.
 
 [Original research plan](research/Go-Lean-research-plan.md) · [Prototype reports](research/results)

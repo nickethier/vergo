@@ -1,6 +1,6 @@
 # Milestone 6 — Generalize Lean rendering and prove signed predicates
 
-**Proposed, December 13, 2026.** [Vergo baseline](https://github.com/nickethier/vergo/tree/16033a1555c47d08ccb3214c9136737e25c348a1) · [Previous pilot](milestone-5-results.md) · [Trust boundary](consolidation.md)
+**Original plan.** [Implementation and results](milestone-6-results.md) · [Vergo baseline](https://github.com/nickethier/vergo/tree/16033a1555c47d08ccb3214c9136737e25c348a1) · [Previous pilot](milestone-5-results.md) · [Trust boundary](consolidation.md)
 
 ## Decision
 

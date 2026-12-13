@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 5 complete.** [Milestone 6 plan](milestone-6.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1 through 5 complete. Milestone 6 implemented, awaiting a single uninterrupted verification run.** [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -89,9 +89,9 @@ The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, u
 
 The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [Isopleth trial](milestone-5-results.md) proved four classifiers on both widths. Vergo now checks its own Boolean encoding and report acceptance decision.
 
-## 6. Generalize Lean rendering and signed predicates (proposed)
+## 6. Generalize Lean rendering and signed predicates
 
-The [implementation and experiment plan](milestone-6.md) starts with the standalone signed predicate rejected during self-verification. Derive interfaces from IR types and effects, support signed comparisons and widening, and prove two Unicode predicates and three Isopleth validator predicates.
+The [rendering plan](../internal/core/plan.go) supplies typed interfaces to model generation, authoring and evidence. The [Milestone 6 experiments](milestone-6-results.md) add `unicode/utf8.ValidRune` and `unicode/utf16.IsSurrogate`, bringing the standard-library total to 44. Three new Isopleth predicates bring that pilot to seven functions on both widths. The [bbolt pilot](bbolt-pilot.md) identifies a next target in page classification using uint16 and read-only pointer receivers.
 
 ## Evidence required for every target
 
