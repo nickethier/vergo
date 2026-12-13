@@ -93,6 +93,10 @@ The [module workflow](modules.md) supports discovery, authoring, verification an
 
 The [rendering plan](../internal/core/plan.go) supplies typed interfaces to model generation, authoring and evidence. The [Milestone 6 experiments](milestone-6-results.md) add `unicode/utf8.ValidRune` and `unicode/utf16.IsSurrogate`, bringing the standard-library total to 44. The [bbolt pilot](bbolt-pilot.md) identifies a next target in page classification using uint16 and read-only pointer receivers.
 
+## 7. Prove bbolt page classification (proposed)
+
+The [Milestone 7 plan](milestone-7.md) targets eight unchanged bbolt functions on two platforms. Start with read-only bucket getters and uint16 fields, then prove that Page.IsValidPage accepts exactly four flag values. The [pilot](bbolt-pilot.md) supplies the baseline and a mixed-flag counterexample.
+
 ## Evidence required for every target
 
 1. **Identify the program.** Load the actual package and record source, dependency, build, toolchain, specialization, IR, contract and proof identities. Keep adapted examples labeled separately.
