@@ -128,3 +128,22 @@ Lean source can execute code. Use a disposable environment without secrets or wr
 Review result.checks for the selector, platform, contract, proof, fingerprints, translation and property status. Require the full expected matrix. An edited manifest can remove a target. Review the manifest and propositions independently. A model_proved result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. See [trust boundaries](consolidation.md). Other Go behavior, callers, package-wide correctness and compiler correctness remain outside that claim.
 
 Use `vergo status` for local receipt freshness. It does not run proofs. Receipts are editable local records. Always use fresh verify in CI.
+
+## Named slice methods
+
+A value receiver on a slice copies the header. Writing an element still changes the caller's backing array. Methods such as these use the same model as free functions taking the slice first.
+
+```go
+type ID uint64
+type IDs []ID
+
+func (s IDs) Len() int           { return len(s) }
+func (s IDs) Less(i, j int) bool { return s[i] < s[j] }
+func (s IDs) Swap(i, j int)      { s[i], s[j] = s[j], s[i] }
+```
+
+Select a concrete method with `vergo add .:IDs.Swap --name swap`. The visible elements are a Lean `List Nat` with unsigned 64-bit values. The length must fit a Go int. Both indices are signed on the selected target. Nil and empty slices have the same length and bounds behavior.
+
+Keep contents stable for reads and lend the window exclusively for writes. The direct paths record `slice_read` or `slice_write` in the report. A successful update returns the final list. Specify every element, including those untouched by the method.
+
+A failed bounds check returns `none`, which carries no memory. The [validator](../internal/core/direct_stores.go) checks straight-line stores separately. After the first write each access must reuse a checked index on the same window. This excludes a partial write before a later bounds panic. See the [Pgids replay](../research/m10/README.md) for examples and limitations.
