@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 4 complete.** The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1 through 5 complete.** [Milestone 6 plan](milestone-6.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -84,6 +84,14 @@ The [first writable region](mutation.md) has explicit before/after contents and 
 | `slices.Sort` (proved) | Check the `bits.Len` budget and apply the range theorem to the whole slice. | [Replay both widths](mutation.md#sorting-replay) with all helper bindings and reject a one-off start index. |
 
 The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, uint64]` proves termination, nondecreasing order and preservation of multiplicities under `2 * xs.length < Target.intLimit`. This explicit signed-index bound, inherited from sift-down, holds for every allocatable slice of eight-byte elements on 32- and 64-bit Go. Stability, complexity, other element types and the machine-code backend remain outside the theorem.
+
+## 5. Adopt Vergo in existing modules (complete)
+
+The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [Isopleth trial](milestone-5-results.md) proved four classifiers on both widths. Vergo now checks its own Boolean encoding and report acceptance decision.
+
+## 6. Generalize Lean rendering and signed predicates (proposed)
+
+The [implementation and experiment plan](milestone-6.md) starts with the standalone signed predicate rejected during self-verification. Derive interfaces from IR types and effects, support signed comparisons and widening, and prove two Unicode predicates and three Isopleth validator predicates.
 
 ## Evidence required for every target
 
