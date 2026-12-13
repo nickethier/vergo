@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -8,7 +9,37 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/contracts"
+	"github.com/nickethier/vergo/internal/core"
 )
+
+type renderedInterfaces struct {
+	Functions []core.RenderInterface `json:"functions"`
+	Dispatch  *core.RenderInterface  `json:"dispatch,omitempty"`
+}
+
+func renderInterfaces(roots []*core.Program, kind string, machine bool) (string, renderedInterfaces, error) {
+	if machine {
+		model, dispatch, methods, err := core.RenderMachineWithInterfaces(roots)
+		return model, renderedInterfaces{Functions: methods, Dispatch: &dispatch}, err
+	}
+	model, root, err := core.RenderWithInterface(roots[0], kind)
+	return model, renderedInterfaces{Functions: []core.RenderInterface{root}}, err
+}
+
+// renderingDigest binds the proof-facing plan and modeling assumptions to the
+// translated IR and Model module without reassigning existing evidence hashes.
+func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
+	data, err := json.Marshal(struct {
+		Interfaces  renderedInterfaces `json:"interfaces"`
+		Assumptions map[string]string  `json:"model_assumptions,omitempty"`
+		IR          string             `json:"ir_sha256"`
+		Model       string             `json:"model_sha256"`
+	}{plan, assumptions, ir, model})
+	if err != nil {
+		return "", err
+	}
+	return digest(data), nil
+}
 
 // project keeps the generated program, approved propositions, proof code and
 // final verifier-owned statement in separate Lean environments. Empty proof

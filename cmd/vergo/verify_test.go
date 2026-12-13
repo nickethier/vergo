@@ -142,6 +142,36 @@ func TestVerificationMatrixAndStatus(t *testing.T) {
 	if err == nil || partial.Passed != 1 || partial.Completed != 1 || partial.Checks[0].ErrorCode != "invalid_receipt" {
 		t.Fatalf("a missing checker report produced a complete matrix: %v", err)
 	}
+	var changedPlan verificationReceipt
+	if err := json.Unmarshal(validReceipt, &changedPlan); err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(changedPlan.Check.Report, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var interfaces renderedInterfaces
+	if err := json.Unmarshal(raw["render_interfaces"], &interfaces); err != nil {
+		t.Fatal(err)
+	}
+	interfaces.Functions[0].Binders[0].Value.Width++
+	raw["render_interfaces"], err = json.Marshal(interfaces)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changedPlan.Check.Report, err = json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, err = json.Marshal(changedPlan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVerifyFixture(t, receiptPath, string(broken))
+	partial, err = runVerificationJSON(t, "status", "left")
+	if err == nil || partial.Passed != 1 || partial.Checks[0].ErrorCode != "invalid_receipt" {
+		t.Fatalf("a changed rendering plan produced a complete matrix: %v", err)
+	}
 	writeVerifyFixture(t, receiptPath, string(validReceipt))
 	writeVerifyFixture(t, "Identity.lean", identityContract+"-- edited shared contract\n")
 	stale, err := runVerificationJSON(t, "status")

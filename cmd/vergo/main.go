@@ -215,12 +215,7 @@ func run(args []string, w io.Writer) error {
 		r["status"] = "unsupported"
 		return fail(err)
 	}
-	var model string
-	if a.machine != "" {
-		model, err = core.RenderMachine(roots)
-	} else {
-		model, err = core.Render(p, kind)
-	}
+	model, interfaces, err := renderInterfaces(roots, kind, a.machine != "")
 	if err != nil {
 		r["status"] = "unsupported"
 		return fail(err)
@@ -251,7 +246,8 @@ func run(args []string, w io.Writer) error {
 	if err != nil {
 		return fail(err)
 	}
-	if assumptions := core.ModelAssumptions(roots); len(assumptions) > 0 {
+	assumptions := core.ModelAssumptions(roots)
+	if len(assumptions) > 0 {
 		r["model_assumptions"] = assumptions
 	}
 	r["transition_sha256"] = r["ir_sha256"]
@@ -286,6 +282,13 @@ func run(args []string, w io.Writer) error {
 	}
 	r["module_sha256"] = hashes
 	if a.action == "check" || a.action == "obligations" {
+		ir, _ := r["ir_sha256"].(string)
+		planDigest, err := renderingDigest(interfaces, assumptions, ir, hashes["Model"])
+		if err != nil {
+			return fail(err)
+		}
+		r["render_interfaces"] = interfaces
+		r["render_interfaces_sha256"] = planDigest
 		if a.machine != "" {
 			r["obligations"] = core.MachineObligations(roots)
 		} else {

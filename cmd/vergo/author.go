@@ -14,7 +14,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -26,14 +25,15 @@ import (
 
 type authorReport struct {
 	manifest.Target
-	IntBits           int               `json:"int_bits"`
-	GoDeclarations    []goDeclaration   `json:"go_declarations"`
-	LeanSignature     string            `json:"lean_signature"`
-	DomainAssumptions []string          `json:"domain_assumptions"`
-	ModelAssumptions  map[string]string `json:"model_assumptions"`
-	Obligations       []core.Obligation `json:"obligations"`
-	MissingFiles      []string          `json:"missing_files,omitempty"`
-	Created           []string          `json:"created,omitempty"`
+	IntBits           int                `json:"int_bits"`
+	GoDeclarations    []goDeclaration    `json:"go_declarations"`
+	LeanSignature     string             `json:"lean_signature"`
+	RenderInterfaces  renderedInterfaces `json:"render_interfaces"`
+	DomainAssumptions []string           `json:"domain_assumptions"`
+	ModelAssumptions  map[string]string  `json:"model_assumptions"`
+	Obligations       []core.Obligation  `json:"obligations"`
+	MissingFiles      []string           `json:"missing_files,omitempty"`
+	Created           []string           `json:"created,omitempty"`
 }
 
 type goDeclaration struct {
@@ -383,14 +383,9 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 	if err != nil {
 		return r, moduleError("unsupported_target", err)
 	}
-	var model string
-	if len(t.Machine) != 0 {
-		model, err = core.RenderMachine(roots)
-	} else {
-		model, err = core.Render(p, kind)
-	}
+	_, interfaces, err := renderInterfaces(roots, kind, len(t.Machine) != 0)
 	if err != nil {
-		return r, moduleError("unsupported_target", err)
+		return r, moduleError("unsupported_target", authorSourceError(root, r.GoDeclarations, err))
 	}
 
 	if dir != nil {
@@ -412,31 +407,22 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 		}
 	}
 
+	r.RenderInterfaces = interfaces
 	sites := core.Obligations(p)
-	if len(t.Machine) != 0 {
+	if interfaces.Dispatch != nil {
 		sites = core.MachineObligations(roots)
-		r.LeanSignature = strings.Replace(lastLeanDeclaration(model, "dispatch"), "dispatch", "Machine.dispatch", 1)
-		if r.LeanSignature == "" {
-			return r, moduleError("signature_unavailable", errors.New("no generated Lean dispatch signature"))
-		}
+		r.LeanSignature = qualifyLeanDeclaration(interfaces.Dispatch.Declaration, "Machine.")
 	}
-	for i, p := range roots {
-		body := model
-		if len(t.Machine) != 0 {
-			ns := core.TransitionNamespace(p)
-			_, body, _ = strings.Cut(body, "\nnamespace "+ns+"\n")
-			body, _, _ = strings.Cut(body, "\nend "+ns+"\n")
-		}
-		sig := lastLeanDeclaration(body, "implementation")
-		if sig == "" {
-			return r, moduleError("signature_unavailable", fmt.Errorf("no generated Lean signature for %s", p.Function))
-		}
-		if len(t.Machine) == 0 {
-			r.LeanSignature = sig
+	for i, boundary := range interfaces.Functions {
+		function := ""
+		if interfaces.Dispatch == nil {
+			r.LeanSignature = boundary.Declaration
 		} else {
-			r.GoDeclarations[i].LeanSignature = strings.Replace(sig, "implementation", "Machine."+core.TransitionNamespace(p)+".implementation", 1)
+			function = roots[i].Function
+			ns := core.TransitionNamespace(roots[i])
+			r.GoDeclarations[i].LeanSignature = qualifyLeanDeclaration(boundary.Declaration, "Machine."+ns+".")
 		}
-		r.DomainAssumptions = append(r.DomainAssumptions, authorDomain(p, sig, len(t.Machine) != 0)...)
+		r.DomainAssumptions = append(r.DomainAssumptions, authorDomain(boundary, function)...)
 	}
 	sourceFiles := authorSourceFiles(pkg)
 	for _, site := range sites {
@@ -537,68 +523,37 @@ func authorSourceError(root string, declarations []goDeclaration, err error) err
 	return errors.New(relative)
 }
 
-// Both renderers emit the root implementation after its nested callees.
-func lastLeanDeclaration(model, name string) string {
-	prefix := "def " + name
-	for end := len(model); end > 0; {
-		i := strings.LastIndex(model[:end], "\n"+prefix)
-		if i < 0 {
-			return ""
-		}
-		line, _, _ := strings.Cut(model[i+1:], "\n")
-		if sig, _, _ := strings.Cut(line, " :="); strings.HasPrefix(sig, prefix+" ") || strings.HasPrefix(sig, prefix+":") {
-			return sig
-		}
-		end = i
-	}
-	return ""
+func qualifyLeanDeclaration(declaration, namespace string) string {
+	return "def " + namespace + strings.TrimPrefix(declaration, "def ")
 }
 
-// Lean binder types are emitted by the model renderer. Bindings may group
-// several Go parameters or contain a parenthesized BitVec element type.
-var leanBinder = regexp.MustCompile(`\(([^():]+) : ([^()]*([(][^()]*[)][^()]*)?)\)`)
-
-func authorDomain(p *core.Program, signature string, machine bool) []string {
+func authorDomain(boundary core.RenderInterface, function string) []string {
 	var out []string
-	i := 0
-	for _, m := range leanBinder.FindAllStringSubmatch(signature, -1) {
-		for _, name := range strings.Fields(m[1]) {
-			leanType := m[2]
-			// A legacy scan can carry a padding slice before the numeric key.
-			padding := i == 1 && leanType == "List Nat" && len(p.Inputs) == 2 && p.Inputs[i] == "uint64"
-			if i >= len(p.Inputs) || padding {
-				out = append(out, fmt.Sprintf("%s is a model-only parameter. Fix it when specifying the Go call.", name))
-				continue
+	for _, binder := range boundary.Binders {
+		value := binder.Value
+		name := binder.Name
+		if binder.Padding {
+			out = append(out, fmt.Sprintf("%s is a model-only parameter. Fix it when specifying the Go call.", name))
+			continue
+		}
+		if function != "" {
+			name = function + " " + name
+		}
+		switch {
+		case value.GoType == "uint8" && value.LeanType == "Nat":
+			out = append(out, fmt.Sprintf("%s is a Go byte represented as Nat. Quantify over 0 through 255 (%s < 256).", name, binder.Name))
+		case value.GoType == "bool" && value.LeanType == "Nat":
+			out = append(out, fmt.Sprintf("%s is a Go bool represented as Nat, with 0 for false and 1 for true.", name))
+		case value.Element != nil:
+			out = append(out, fmt.Sprintf("%s represents a Go slice. Its length must fit a Go int (at most %s).", name, value.Max))
+			if value.Element.LeanType == "Nat" && value.Element.Max != "" {
+				out = append(out, fmt.Sprintf("Every element of %s must be at most %s.", name, value.Element.Max))
 			}
-			goType := p.Inputs[i]
-			i++
-			if machine {
-				name = p.Function + " " + name
-			}
-			switch {
-			case goType == "uint8" && leanType == "Nat":
-				out = append(out, fmt.Sprintf("%s is a Go byte represented as Nat. Quantify over 0 through 255 (%s < 256).", name, strings.TrimPrefix(name, p.Function+" ")))
-			case leanType == "Nat" && goType == "uint32":
-				out = append(out, fmt.Sprintf("%s is a Go uint32 represented as Nat. Its upper bound is 2^32 exclusive.", name))
-			case leanType == "Nat" && goType == "uint64":
-				out = append(out, fmt.Sprintf("%s is a Go uint64 represented as Nat. Its upper bound is 2^64 exclusive.", name))
-			case leanType == "Nat" && goType == "uint":
-				out = append(out, fmt.Sprintf("%s is a Go uint represented as Nat. Its upper bound is 2^%d exclusive.", name, p.Bits))
-			case goType == "int" && leanType == "Nat":
-				out = append(out, fmt.Sprintf("%s is a Go int represented as Nat. Its modeled range is 0 ≤ n < 2^%d.", name, p.Bits-1))
-			case goType == "int" && leanType == "Int":
-				out = append(out, fmt.Sprintf("%s is a Go int represented as Int. Its range is -2^%d ≤ n < 2^%d.", name, p.Bits-1, p.Bits-1))
-			case goType == "bool" && leanType == "Nat":
-				out = append(out, fmt.Sprintf("%s is a Go bool represented as Nat, with 0 for false and 1 for true.", name))
-			case goType == "[]uint64":
-				out = append(out, fmt.Sprintf("%s represents a Go slice. Its length must fit a Go int.", name))
-				if leanType == "List Nat" {
-					out = append(out, fmt.Sprintf("Every element of %s must be less than 2^64.", name))
-				}
-			}
+		case value.Min != "" && value.Max != "" && (value.LeanType == "Int" || value.LeanType == "Nat"):
+			out = append(out, fmt.Sprintf("%s is a Go %s represented as %s. Its modeled range is %s ≤ %s ≤ %s.", name, value.GoType, value.LeanType, value.Min, binder.Name, value.Max))
 		}
 	}
-	if p.Writable {
+	if boundary.Writable {
 		out = append(out, "The caller lends an exclusive writable slice window.")
 	}
 	return out

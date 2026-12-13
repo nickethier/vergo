@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -258,5 +259,64 @@ func TestAuthorScaffoldFailsLeanCheck(t *testing.T) {
 	err = run([]string{"check", "-profile", "auto", "-func", "Small", "-contract", r.Contract, "-proof", r.Proof}, &out)
 	if err == nil || !strings.Contains(out.String(), "Incomplete proof.") {
 		t.Fatalf("expected deliberate scaffold failure, got %v\n%s", err, out.String())
+	}
+}
+
+func TestAuthorSignedInterfaces(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "p.go", `package p
+func Fits(r rune, n int, limit int64) bool { return int64(r) <= int64(n) && int64(n) <= limit }
+`)
+	writeAuthorTestFile(t, root, "Contract.lean", "import Model\ndef Contract : Prop := True\n")
+	t.Chdir(root)
+	t.Setenv("GOOS", "linux")
+	for _, tt := range []struct {
+		arch, intMin, intMax string
+		bits                 int
+	}{
+		{"386", "-2147483648", "2147483647", 32},
+		{"amd64", "-9223372036854775808", "9223372036854775807", 64},
+	} {
+		t.Run(tt.arch, func(t *testing.T) {
+			t.Setenv("GOARCH", tt.arch)
+			result, _, err := explainModule(root, []string{".:Fits"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := result.(*authorReport)
+			info := r.RenderInterfaces.Functions[0]
+			if info.Bits != tt.bits || info.LeanResult != "Bool" || len(info.Binders) != 3 {
+				t.Fatalf("unexpected rendering plan %+v", info)
+			}
+			for i, bound := range []struct {
+				goType, min, max string
+				width            int
+			}{
+				{"int32", "-2147483648", "2147483647", 32},
+				{"int", tt.intMin, tt.intMax, tt.bits},
+				{"int64", "-9223372036854775808", "9223372036854775807", 64},
+			} {
+				b := info.Binders[i].Value
+				if b.GoType != bound.goType || b.LeanType != "Int" || b.Min != bound.min || b.Max != bound.max || b.Width != bound.width {
+					t.Fatalf("binder %d: %+v, want %+v", i, b, bound)
+				}
+			}
+			if len(r.DomainAssumptions) != 3 {
+				t.Fatalf("missing signed domains: %v", r.DomainAssumptions)
+			}
+			var out bytes.Buffer
+			if err := run([]string{"obligations", "-profile", "auto", "-func", "Fits", "-contract", "Contract.lean"}, &out); err != nil {
+				t.Fatal(err)
+			}
+			var report engineResult
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil || !report.validRendering(0) {
+				t.Fatalf("invalid rendering evidence: %v\n%s", err, out.String())
+			}
+			got, err := json.Marshal(report.Interfaces)
+			want, wantErr := json.Marshal(r.RenderInterfaces)
+			if err != nil || wantErr != nil || !bytes.Equal(got, want) {
+				t.Fatalf("obligations rendering differs from explain\ngot %s\nwant %s", got, want)
+			}
+		})
 	}
 }

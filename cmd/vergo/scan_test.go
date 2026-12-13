@@ -63,16 +63,16 @@ func TestModuleDiscoveryPartialReport(t *testing.T) {
 		"go.mod": modSource,
 		"good/classify.go": `package good
 func tokenByte(x byte) bool { return x >= '0' && x <= '9' }
-func widen(x int) bool {
-    return int64(x) > 0
+func narrow(x int64) bool {
+    return int32(x) > 0
 }
 func count(xs []uint64) int { return len(xs) }
 type State struct { Value uint64 }
 func (s State) Test() bool { return s.Value > 0 }
 func (s *State) reset() { s.Value = 0 }
 `,
-		"other/other.go":     "package other\nfunc tokenByte(x byte) bool { return x == '+' }\n",
-		"blocked/blocked.go": "package blocked\nfunc unsupported(x rune) bool { return x == 'a' }\n",
+		"other/other.go":     "package other\nfunc tokenByte(x byte) bool { return x == '+' }\nfunc widen(x rune) bool { return int64(x) > 0 }\n",
+		"blocked/blocked.go": "package blocked\nfunc unsupported(x int16) bool { return x == 'a' }\n",
 		"broken/broken.go":   "package broken\nvar _ = undefined\n",
 		"nested/go.mod":      "module example.com/nested\n\ngo 1.24.0\n",
 		"nested/nested.go":   "package nested\nfunc Exists(x bool) bool { return x }\n",
@@ -83,7 +83,7 @@ func (s *State) reset() { s.Value = 0 }
 		t.Fatalf("unexpected scan outcome: %s %v %+v", status, err, report)
 	}
 	stats := report.Stats
-	if stats.Packages != 4 || stats.LoadErrors != 1 || stats.Candidates != 3 || stats.Blocked != 4 || stats.Probes != 5 || stats.SSAPackages != 2 || stats.AllocatedBytes == 0 {
+	if stats.Packages != 4 || stats.LoadErrors != 1 || stats.Candidates != 4 || stats.Blocked != 4 || stats.Probes != 6 || stats.SSAPackages != 2 || stats.AllocatedBytes == 0 {
 		t.Fatalf("unexpected scan statistics: %+v", stats)
 	}
 	var packageNames []string
@@ -102,7 +102,7 @@ func (s *State) reset() { s.Value = 0 }
 	if !slices.Equal(packageNames, []string{"example.com/discover/blocked", "example.com/discover/broken", "example.com/discover/good", "example.com/discover/other"}) {
 		t.Fatalf("unexpected package inventory: %v", packageNames)
 	}
-	for _, name := range []string{"example.com/discover/good.tokenByte", "example.com/discover/other.tokenByte", "(example.com/discover/good.State).Test"} {
+	for _, name := range []string{"example.com/discover/good.tokenByte", "example.com/discover/other.tokenByte", "example.com/discover/other.widen", "(example.com/discover/good.State).Test"} {
 		s := symbols[name]
 		if s.Status != "candidate" || !s.SignatureSupported || s.Blocker != nil || !strings.Contains(s.NextAction, "vergo add ") || !strings.Contains(s.NextAction, " --name ") {
 			t.Fatalf("unexpected candidate %q: %+v", name, s)
@@ -116,10 +116,10 @@ func (s *State) reset() { s.Value = 0 }
 		line                      int
 		signature                 bool
 	}{
-		{"example.com/discover/good.widen", "unsupported_conversion", "good/classify.go", "int64", 4, true},
+		{"example.com/discover/good.narrow", "unsupported_conversion", "good/classify.go", "int32", 4, true},
 		{"example.com/discover/good.count", "unsupported_rendering", "good/classify.go", "unsupported Lean interface", 6, true},
 		{"(*example.com/discover/good.State).reset", "unsupported_receiver", "good/classify.go", "*example.com/discover/good.State", 9, false},
-		{"example.com/discover/blocked.unsupported", "unsupported_argument", "blocked/blocked.go", "rune", 2, false},
+		{"example.com/discover/blocked.unsupported", "unsupported_argument", "blocked/blocked.go", "int16", 2, false},
 	} {
 		s := symbols[tc.name]
 		if s.Status != "blocked" || s.SignatureSupported != tc.signature || s.Blocker == nil || s.Blocker.Code != tc.code || s.Blocker.Location == nil || s.Blocker.Location.File != tc.file || s.Blocker.Location.Line != tc.line || !strings.Contains(s.Blocker.Message, tc.message) || s.NextAction == "" {
@@ -223,5 +223,51 @@ func TestModuleDiscoveryPreservesWorkspaceSum(t *testing.T) {
 	report, status, err = scanJSON(t)
 	if err != nil || status != "ok" || report.Stats.Candidates != 1 {
 		t.Fatalf("scan with populated checksums: %s %v %+v", status, err, report)
+	}
+}
+
+func TestScanSignedArithmeticSite(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := t.TempDir()
+	writeDiscoveryFixture(t, root, map[string]string{
+		"go.mod":          "module example.org/site\n\ngo 1.26.12\n",
+		"policy/guard.go": "package policy\nfunc PositiveAfterAdd(x int) bool {\n return x+1 > 0\n}\n",
+	})
+	t.Chdir(root)
+	report, _, err := scanJSON(t)
+	if err != nil || report.Stats.Blocked != 1 {
+		t.Fatal(err, report.Stats)
+	}
+	b := report.Packages[0].Symbols[0].Blocker
+	if b == nil || b.Location == nil || b.Location.File != "policy/guard.go" || b.Location.Line != 3 || b.Location.Column != 10 || b.Location.Origin != "instruction" {
+		t.Fatalf("expected the overflowing addition site, got %+v", b)
+	}
+	_, _, err = explainModule(root, []string{"./policy:PositiveAfterAdd"})
+	if err == nil || !strings.Contains(err.Error(), "policy/guard.go:3:10:") {
+		t.Fatal(err)
+	}
+}
+
+func TestScanIncompatibleCallSite(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := t.TempDir()
+	writeDiscoveryFixture(t, root, map[string]string{
+		"go.mod": "module example.org/call\n\ngo 1.26.12\n",
+		"edge.go": `package edge
+func Pair(x uint64) (uint64,uint64) {return x,x}
+func Caller(x uint64, n int) bool {
+ a,b:=Pair(x)
+ return a==b && n>0
+}
+`,
+	})
+	t.Chdir(root)
+	report, _, err := scanJSON(t)
+	if err != nil || report.Stats.Blocked != 1 || report.Stats.Candidates != 1 {
+		t.Fatal(err, report.Stats)
+	}
+	b := report.Packages[0].Symbols[0].Blocker
+	if b == nil || b.Location == nil || b.Location.File != "edge.go" || b.Location.Line != 4 || b.Location.Column != 11 || !strings.Contains(b.Message, "Caller: incompatible call to Pair: argument 1") {
+		t.Fatalf("expected Pair call site, got %+v", b)
 	}
 }

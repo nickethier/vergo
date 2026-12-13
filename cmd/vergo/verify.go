@@ -287,11 +287,14 @@ type engineResult struct {
 	Action, Package, Profile, Function, Spec, Status, Lean, Translation string
 	Methods                                                             []string
 	Build                                                               struct{ Digest string }
-	IR                                                                  string             `json:"ir_sha256"`
-	Contract                                                            string             `json:"contract_sha256"`
-	Proof                                                               string             `json:"proof_sha256"`
-	Modules                                                             map[string]string  `json:"module_sha256"`
-	Diagnostics                                                         []check.Diagnostic `json:"lean_diagnostics"`
+	IR                                                                  string              `json:"ir_sha256"`
+	Contract                                                            string              `json:"contract_sha256"`
+	Proof                                                               string              `json:"proof_sha256"`
+	Modules                                                             map[string]string   `json:"module_sha256"`
+	Interfaces                                                          *renderedInterfaces `json:"render_interfaces"`
+	InterfacesSHA256                                                    string              `json:"render_interfaces_sha256"`
+	ModelAssumptions                                                    map[string]string   `json:"model_assumptions"`
+	Diagnostics                                                         []check.Diagnostic  `json:"lean_diagnostics"`
 }
 
 func (c verificationCheck) hasProof() bool {
@@ -308,10 +311,21 @@ func (c verificationCheck) hasProof() bool {
 			return false
 		}
 	}
+	if !e.validRendering(len(c.Machine)) {
+		return false
+	}
 	if len(c.HelperProofs) == 0 {
 		return true
 	}
 	return c.helperProofsMatch()
+}
+
+func (e engineResult) validRendering(methods int) bool {
+	if e.Interfaces == nil || len(e.Interfaces.Functions) != max(1, methods) || (e.Interfaces.Dispatch != nil) != (methods > 0) {
+		return false
+	}
+	sum, err := renderingDigest(*e.Interfaces, e.ModelAssumptions, e.IR, e.Modules["Model"])
+	return err == nil && sum == e.InterfacesSHA256
 }
 
 func (c verificationCheck) helperProofsMatch() bool {
