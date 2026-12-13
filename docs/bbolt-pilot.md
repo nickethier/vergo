@@ -25,4 +25,4 @@ Both proofs passed. A first proof by reflexivity broke when the sequence field w
 
 For the next trial, add uint16 across the entire pipeline and restrict pointer support to a non-nil, read-only receiver on a flat record. Require evidence of the non-nil domain and reject mutation, escapes, pointer identity, unsafe operations and unmodeled calls. Start with the two InBucket getters, then prove the four page classifiers and their composition. Quantify over all header fields and preserve the 0x03 counterexample. A nil receiver must either have an explicit modeled panic or fall outside a documented and checked domain. Rerun the pinned scans after each change.
 
-Use bbolt to measure progress on real method bodies and keep Isopleth for signed-predicate regressions. Tracking both prevents improvements to one workload from masking the limits of the other.
+Track bbolt method coverage alongside the signed matrix and Unicode regression suites.

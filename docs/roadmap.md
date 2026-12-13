@@ -87,11 +87,11 @@ The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, u
 
 ## 5. Adopt Vergo in existing modules (complete)
 
-The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [Isopleth trial](milestone-5-results.md) proved four classifiers on both widths. Vergo now checks its own Boolean encoding and report acceptance decision.
+The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [quota experiment](milestone-5-results.md) exercises a method and a machine. Vergo now checks its own Boolean encoding and report acceptance decision.
 
 ## 6. Generalize Lean rendering and signed predicates
 
-The [rendering plan](../internal/core/plan.go) supplies typed interfaces to model generation, authoring and evidence. The [Milestone 6 experiments](milestone-6-results.md) add `unicode/utf8.ValidRune` and `unicode/utf16.IsSurrogate`, bringing the standard-library total to 44. Three new Isopleth predicates bring that pilot to seven functions on both widths. The [bbolt pilot](bbolt-pilot.md) identifies a next target in page classification using uint16 and read-only pointer receivers.
+The [rendering plan](../internal/core/plan.go) supplies typed interfaces to model generation, authoring and evidence. The [Milestone 6 experiments](milestone-6-results.md) add `unicode/utf8.ValidRune` and `unicode/utf16.IsSurrogate`, bringing the standard-library total to 44. The [bbolt pilot](bbolt-pilot.md) identifies a next target in page classification using uint16 and read-only pointer receivers.
 
 ## Evidence required for every target
 
