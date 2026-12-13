@@ -1,6 +1,6 @@
 # Milestone 8 — Prove bbolt header updates
 
-**Proposed scope** · [Roadmap](roadmap.md) · [Milestone 7 results](milestone-7-results.md) · [Module workflow](modules.md)
+**Original plan** · [Results](milestone-8-results.md) · [Roadmap](roadmap.md) · [Milestone 7 results](milestone-7-results.md) · [Module workflow](modules.md)
 
 Can a maintainer change how bbolt advances a bucket sequence and know if the change also corrupts the root page? Prove the complete state after each update. Start with [InBucket.IncSequence](https://github.com/nickethier/bbolt/blob/4a91bbc2d4c461209cc7cef5ad18f38bf3bc797e/internal/common/bucket.go). For every starting header, including an inline bucket with root zero, require
 

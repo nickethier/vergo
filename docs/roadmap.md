@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 7 complete.** [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1 through 8 complete.** [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -97,9 +97,9 @@ The [rendering plan](../internal/core/plan.go) supplies typed interfaces to mode
 
 The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbolt targets, including the original eight from the [plan](milestone-7.md). Read-only pointer methods and uint16 fields allow Vergo to prove that Page.IsValidPage accepts exactly four flags. [Replay the proofs and challenge cases](../research/m7/README.md).
 
-## 8. Prove bbolt header updates (planned)
+## 8. Prove bbolt header updates (complete)
 
-[Milestone 8](milestone-8.md) targets 13 setters and InBucket.IncSequence. Prove the updated field and preservation of every other field, then check what the existing getters and classifiers observe. The goal is 34 bbolt targets and 68 checks across both widths.
+[Milestone 8](milestone-8-results.md) proves 13 setters and InBucket.IncSequence, including preservation of the other fields. All 34 bbolt targets pass on both widths. Three additional theorems check what getters and classifiers observe after updates. [Replay the benchmark](../research/m8/README.md).
 
 ## Evidence required for every target
 
