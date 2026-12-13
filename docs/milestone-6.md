@@ -1,10 +1,10 @@
 # Milestone 6 — Generalize Lean rendering and prove signed predicates
 
-**Proposed, December 13, 2026.** [Vergo baseline](https://github.com/nickethier/vergo/tree/16033a1555c47d08ccb3214c9136737e25c348a1) · [Previous pilot](milestone-5-results.md) · [Trust boundary](consolidation.md)
+**Proposed, December 13, 2026.** [Vergo baseline](https://github.com/nickethier/vergo/tree/16033a1555c47d08ccb3214c9136737e25c348a1) · [Quota experiment](milestone-5-results.md) · [Trust boundary](consolidation.md)
 
 ## Decision
 
-Make the Lean interface a checked consequence of the typed IR, target width and observable effects. Start with acyclic predicates. Prove that moving the same comparison between a free function, a method and a helper preserves its meaning. Then support signed widening, int64 and int32 including rune. Use real code in three repositories as the acceptance test.
+Make the Lean interface a checked consequence of the typed IR, target width and observable effects. Start with acyclic predicates. Prove that moving the same comparison between a free function, a method and a helper preserves its meaning. Then support signed widening, int64 and int32 including rune. Use the public fixtures and installed standard library as the acceptance test.
 
 The first reproduction is the standalone `func matrixPassed(required, completed, passed int) bool` from the self-verification experiment. Its predicate is `required > 0 && completed == required && passed == required`. The old renderer rejects this signature. The [shipping method](../cmd/vergo/verify.go) also checks Failed. Compare on Failed = 0 or use an equivalent four-argument fixture. Keep the production method and its existing contract intact.
 
@@ -15,11 +15,10 @@ Fresh scans with the merged binary, Go 1.26.12 and Lean 4.22.0 produced the same
 | Module | Packages | Declarations | Renderable | Blocked |
 |---|---:|---:|---:|---:|
 | Vergo 16033a1 | 12 | 314 | 19, including 17 examples | 295 |
-| [Isopleth 62e2501](https://github.com/nickethier/isopleth/tree/62e2501b9d5b79223fa346eb95a90d092421ea74) | 22 | 946 | 5 | 941 |
 
 A scan candidate has passed extraction and rendering. A proof requires fresh verification. Count changes by qualified symbol and first blocker on each width. Track examples separately. A new helper in Vergo can change the denominator. Keep a copy of the baseline sources for the comparison.
 
-String arguments account for 65 first blockers in Vergo and 106 in Isopleth. Receiver blockers account for 105 and 457 respectively. Neither count predicts how many functions would pass the next stage. Signed predicates offer a smaller experiment with exact expected results and clear boundary witnesses. Run a read-only census of the next blockers for strings and receivers before choosing Milestone 7.
+String arguments account for 65 first blockers in Vergo. Receiver blockers account for 105 in Vergo. Neither count predicts how many functions would pass the next stage. Signed predicates offer a smaller experiment with exact expected results and clear boundary witnesses. Run a read-only census of the next blockers for strings and receivers before choosing Milestone 7.
 
 ## Renderer design
 
@@ -53,9 +52,6 @@ Every required row runs on both widths with unchanged Go bodies and independentl
 | Target | Required property | Distinguishing experiment |
 |---|---|---|
 | Public matrix fixture | The free function accepts exactly equal positive counts. Check method and helper forms under the same conditions. | Admit zero. The all-zero input must fail. Move a comparison to a cross-package helper and add an unrelated unsigned sibling. |
-| Isopleth ir.inRange | lo ≤ v ≤ 2147483647 for representable Go ints. | Exclude the upper endpoint. Also test v = 2147483648 only on amd64 and negative lower bounds on both. |
-| Isopleth ir.validExponent | n fits a signed 32-bit integer for every int64 input. | Drop the lower bound. Use −2147483649 on both targets. |
-| Isopleth ir.IsNameRune | ASCII letters and underscore at every index. Digits and hyphen only at positive indices. | Change positive to nonnegative. Use hyphen at index zero, plus negative index, non-ASCII and negative rune cases. |
 | unicode/utf8.ValidRune | Exactly Unicode scalar values, 0 through 0x10FFFF excluding 0xD800 through 0xDFFF. | Admit the first surrogate or reject the last valid rune. Include −1 and 0x110000. |
 | unicode/utf16.IsSurrogate | Exactly the closed surrogate interval for all int32 inputs. | Move either endpoint by one. Share the independently defined surrogate predicate with the UTF-8 contract where practical. |
 
@@ -68,14 +64,14 @@ Every required row runs on both widths with unchanged Go bodies and independentl
 | A. Freeze | Integration owner captures both scans, original failing signature, interface snapshots and baseline proof digests. | Reproduce failure and green existing proofs before changing rendering. |
 | B. Plan | Renderer owner defines the shared type, effect and call plan. A separate test owner builds the matrix fixtures and mutation harness against the frozen baseline. | Standalone, receiver, tuple and nested-call fixtures work. Existing public signatures and contracts still replay. |
 | C. Expand | After B, frontend owner handles signed IR and Go evaluation. Lean owner implements the reviewed signed operations. CLI owner consumes plan metadata and reports first blockers. Split file ownership before parallel work. | Positive and negative differential cases agree across native Go, IR evaluation, executable Lean and quoted Lean. Unsupported cases fail closed. |
-| D. Prove | Fresh proof authors independently cover the public fixture, standard library and private Isopleth targets. Freeze contracts before proof work. | Required rows pass using the installed CLI. No private Go source, receipts or generated model files enter Vergo. |
+| D. Prove | Fresh proof authors independently cover the public fixture and standard library. Freeze contracts before proof work. | Required rows pass using the installed CLI. No private Go source, receipts or generated model files enter Vergo. |
 | E. Challenge | Independent reviewer mutates Go, then separately corrupts a sign extension, comparison or guard in one translation path with the IR held fixed. | Record which layer detected each mutation. A shared translation mistake must be caught by the independent oracle. Publish timings, coverage deltas and residual gaps. |
 
 ### Merge gates
 
 1. Run `sh scripts/verify.sh` with Lean 4.22.0 and native or emulated 386 execution. Replay all 42 existing standard-library entry points, the quota and machine fixtures and the four Vergo self-checks. Rerun `python -B research/m3/replay.py` for the 24 frozen sessions and their edits. Keep historical digests immutable. Review any necessary compatibility migration separately.
-2. Add two stdlib targets and three Isopleth targets. Require 44 stdlib entry points on both widths and 14 fresh Isopleth checks across seven functions, retaining the original eight. The matrix fixture is an additional public gate. Require zero lost baseline candidates on pinned sources or document and fix an unsound baseline acceptance before rebaselining.
-3. Verify exit codes, stale receipts, unsupported diagnostics and exact binder domains on both widths. Record native boundary cases, signed extremes, deterministic randomized samples and mutation results. Keep the known Isopleth gzip fixture mismatch separate from proof results.
+2. Add two stdlib targets. Require 44 stdlib entry points on both widths. The matrix fixture is an additional public gate. Require zero lost baseline candidates on pinned sources or document and fix an unsound baseline acceptance before rebaselining.
+3. Verify exit codes, stale receipts, unsupported diagnostics and exact binder domains on both widths. Record native boundary cases, signed extremes, deterministic randomized samples and mutation results.
 4. Report elapsed time, peak memory where measured and proof maintenance changes against matched runs. Investigate any new timeout or unexplained slowdown before merging. No change to the trusted boundary may go undocumented.
 
 General pointer aliasing, string iteration, maps, floats, unrestricted arithmetic, new loop algorithms and Quint execution stay outside this milestone. A follow-up should rank features by additional real properties made provable after the first blocker is removed.

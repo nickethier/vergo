@@ -87,11 +87,11 @@ The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, u
 
 ## 5. Adopt Vergo in existing modules (complete)
 
-The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [Isopleth trial](milestone-5-results.md) proved four classifiers on both widths. Vergo now checks its own Boolean encoding and report acceptance decision.
+The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [quota experiment](milestone-5-results.md) exercises a method and a machine. Vergo now checks its own Boolean encoding and report acceptance decision.
 
 ## 6. Generalize Lean rendering and signed predicates (proposed)
 
-The [implementation and experiment plan](milestone-6.md) starts with the standalone signed predicate rejected during self-verification. Derive interfaces from IR types and effects, support signed comparisons and widening, and prove two Unicode predicates and three Isopleth validator predicates.
+The [implementation and experiment plan](milestone-6.md) starts with the standalone signed predicate rejected during self-verification. Derive interfaces from IR types and effects, support signed comparisons and widening, and prove two Unicode predicates.
 
 ## Evidence required for every target
 
