@@ -97,6 +97,10 @@ The [rendering plan](../internal/core/plan.go) supplies typed interfaces to mode
 
 The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbolt targets, including the original eight from the [plan](milestone-7.md). Read-only pointer methods and uint16 fields allow Vergo to prove that Page.IsValidPage accepts exactly four flags. [Replay the proofs and challenge cases](../research/m7/README.md).
 
+## 8. Prove bbolt header updates (planned)
+
+[Milestone 8](milestone-8.md) targets 13 setters and InBucket.IncSequence. Prove the updated field and preservation of every other field, then check what the existing getters and classifiers observe. The goal is 34 bbolt targets and 68 checks across both widths.
+
 ## Evidence required for every target
 
 1. **Identify the program.** Load the actual package and record source, dependency, build, toolchain, specialization, IR, contract and proof identities. Keep adapted examples labeled separately.
