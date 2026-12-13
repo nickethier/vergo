@@ -27,12 +27,16 @@ import (
 const receiptDirectory = ".vergo"
 
 type verificationReport struct {
-	ManifestSHA256 string              `json:"manifest_sha256"`
-	Required       int                 `json:"required"`
-	Completed      int                 `json:"completed"`
-	Passed         int                 `json:"passed"`
-	Failed         int                 `json:"failed"`
-	Checks         []verificationCheck `json:"checks"`
+	ManifestSHA256 string `json:"manifest_sha256"`
+	verificationCounts
+	Checks []verificationCheck `json:"checks"`
+}
+
+type verificationCounts struct {
+	Required  int `json:"required"`
+	Completed int `json:"completed"`
+	Passed    int `json:"passed"`
+	Failed    int `json:"failed"`
 }
 
 type verificationCheck struct {
@@ -106,7 +110,11 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 	if err != nil {
 		return nil, "", err
 	}
-	result := verificationReport{ManifestSHA256: manifestSHA, Required: len(plan), Checks: make([]verificationCheck, 0, len(plan))}
+	result := verificationReport{
+		ManifestSHA256:     manifestSHA,
+		verificationCounts: verificationCounts{Required: len(plan)},
+		Checks:             make([]verificationCheck, 0, len(plan)),
+	}
 	receipts, err := openReceipts(root, !statusOnly)
 	if err != nil && !(statusOnly && errors.Is(err, os.ErrNotExist)) {
 		return nil, "", moduleError("receipt_error", err)
@@ -149,7 +157,7 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 	}
 	result.Failed = result.Required - result.Passed
 	var resultErr error
-	if result.Completed != result.Required || result.Passed != result.Required {
+	if !result.allPassed() {
 		code := "verification_failed"
 		if statusOnly {
 			code = "evidence_incomplete"
@@ -157,6 +165,12 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 		resultErr = moduleError(code, fmt.Errorf("%d of %d required checks have current proof evidence", result.Passed, result.Required))
 	}
 	return result, verificationSummary(result, statusOnly), resultErr
+}
+
+// allPassed is the common success condition for verify and status.
+// Keep the nonempty requirement here as well as in verificationPlan.
+func (c verificationCounts) allPassed() bool {
+	return c.Required > 0 && c.Completed == c.Required && c.Passed == c.Required && c.Failed == 0
 }
 
 func verificationPlan(file *manifest.File, names []string) ([]plannedCheck, error) {

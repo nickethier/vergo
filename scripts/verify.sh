@@ -8,5 +8,7 @@ go version
 lean --version | grep -F 'version 4.22.0,'
 go mod verify
 go vet ./...
+# Check the reviewed properties in the root vergo.yaml on both Linux widths.
+go run ./cmd/vergo verify
 # The Lean-backed sorting matrix can exceed the default timeout under parallel load.
 go test -count=1 -timeout=30m ./...

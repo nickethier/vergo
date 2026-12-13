@@ -316,3 +316,20 @@ targets:
 		t.Fatalf("helper proof edit did not make proof stale: %v", err)
 	}
 }
+
+// Check the native decision independently of the verifier running its own proof.
+func TestAllPassed(t *testing.T) {
+	for counts, want := range map[verificationCounts]bool{
+		{}: false,
+		{Required: -1, Completed: -1, Passed: -1}:         false,
+		{Required: 1, Completed: 1, Passed: 1}:            true,
+		{Required: 2, Completed: 1, Passed: 2}:            false,
+		{Required: 2, Completed: 2, Passed: 1, Failed: 1}: false,
+		{Required: 2, Completed: 2, Passed: 2, Failed: 1}: false,
+		{Required: 2, Completed: 2, Passed: 3}:            false,
+	} {
+		if counts.allPassed() != want {
+			t.Errorf("allPassed(%+v), want %v", counts, want)
+		}
+	}
+}

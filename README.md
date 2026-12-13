@@ -10,6 +10,15 @@ All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The
 
 Follow the [module quickstart](docs/modules.md) or try the [standalone quota example](testdata/module). Run `vergo scan ./...` to find candidates, `vergo add` to scaffold a property and `vergo verify` to check every configured target and platform. [Isopleth pilot results](docs/milestone-5-results.md).
 
+## Check Vergo itself
+
+From this repository's root, run `go run ./cmd/vergo verify`. The [root manifest](vergo.yaml) runs two properties on linux/amd64 and linux/386. The [verification script](scripts/verify.sh) runs these checks alongside the Go suite.
+
+- [Boolean encoding](verify/evaluator-bool/Contract.lean) requires the evaluator's word to be 0 or 1 and its nonzero test to recover the input Boolean.
+- [Report acceptance](verify/matrix/Contract.lean) requires a positive number of checks, identical required, completed and passed counts, and zero failures. The property covers the decision given those counts. The runner tests separately exercise how it computes them.
+
+These are local properties of generated models. The translator, Lean integration and input fingerprints remain part of the [trust boundary](docs/consolidation.md). To check changes to the CLI with an independent binary, build Vergo from a previously reviewed revision in a separate checkout and run that binary's `verify` command here. Use the same binary for `status` because its digest is part of each receipt.
+
 ## Inspect proof obligations
 
 ```sh
