@@ -10,6 +10,10 @@ All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The
 
 Follow the [module quickstart](docs/modules.md) or try the [standalone quota example](testdata/module). Run `vergo scan ./...` to find candidates, `vergo add` to scaffold a property and `vergo verify` to check every configured target and platform. [Quota verification results](docs/milestone-5-results.md).
 
+## Verify a read-only pointer method
+
+The [bbolt benchmark](research/m7/README.md) checks that `Page.IsValidPage` accepts exactly four flag values. Its proof covers every combination of header fields for a non-nil receiver whose contents stay stable during the call. Try `vergo explain page-valid` and `vergo verify page-valid` in that checkout. See the [supported method subset](docs/modules.md#read-only-pointer-methods) and [experiment results](docs/milestone-7-results.md).
+
 ## Verify signed predicates
 
 Vergo models comparisons over Go `int`, `int32` (including `rune`) and `int64`, with value-preserving signed conversions. Try the installed Unicode scalar check from the repository root.

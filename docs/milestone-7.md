@@ -1,6 +1,6 @@
 # Milestone 7 — Verify bbolt page classification
 
-**Proposed.** [Pilot](bbolt-pilot.md) · [Renderer results](milestone-6-results.md) · [Module workflow](modules.md)
+**Original plan.** [Results](milestone-7-results.md) · [Pilot](bbolt-pilot.md) · [Renderer results](milestone-6-results.md) · [Module workflow](modules.md)
 
 ## Outcome
 

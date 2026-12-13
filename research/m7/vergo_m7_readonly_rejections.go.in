@@ -1,0 +1,25 @@
+package common
+
+import "unsafe"
+
+func (p *Page) vergoChallengeStore() bool {
+	p.flags = LeafPageFlag
+	return true
+}
+
+func (p *Page) vergoChallengeHiddenStore() bool {
+	p.vergoChallengeStore()
+	return p.IsBranchPage()
+}
+
+func (p *Page) vergoChallengeFieldAddress() *uint16 {
+	return &p.flags
+}
+
+func (p *Page) vergoChallengeNil() bool {
+	return p != nil && p.IsBranchPage()
+}
+
+func (p *Page) vergoChallengeUnsafe() bool {
+	return unsafe.Pointer(p) != nil
+}

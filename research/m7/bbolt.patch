@@ -1,0 +1,771 @@
+diff --git a/.gitignore b/.gitignore
+index ed4d259..a16e9a2 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -11,2 +11,3 @@ cover-*.out
+ .DS_Store
++/.vergo/
+
+diff --git a/internal/common/vergo_elements_test.go b/internal/common/vergo_elements_test.go
+new file mode 100644
+index 0000000..f7d976e
+--- /dev/null
++++ b/internal/common/vergo_elements_test.go
+@@ -0,0 +1,20 @@
++package common
++
++import "testing"
++
++func TestVergoElementFields(t *testing.T) {
++	for _, flags := range []uint32{0, 1, 2, 3, 1 << 31, 1<<31 | 1, ^uint32(0)} {
++		leaf := leafPageElement{flags: flags, pos: 23, ksize: 42, vsize: 91}
++		if leaf.Flags() != flags || leaf.Pos() != 23 || leaf.Ksize() != 42 || leaf.Vsize() != 91 {
++			t.Fatalf("leaf projections disagree with %+v", leaf)
++		}
++		// Only the low bit matters for leaf entries. Page flags require exact equality.
++		if leaf.IsBucketEntry() != (flags%2 == 1) {
++			t.Errorf("incorrect bucket classification at %#x", flags)
++		}
++	}
++	branch := branchPageElement{pos: 9, ksize: 17, pgid: 1<<63 | 1}
++	if branch.Pos() != 9 || branch.Ksize() != 17 || branch.Pgid() != 1<<63|1 {
++		t.Fatalf("branch projections disagree with %+v", branch)
++	}
++}
+diff --git a/internal/common/vergo_test.go b/internal/common/vergo_test.go
+new file mode 100644
+index 0000000..f20181e
+--- /dev/null
++++ b/internal/common/vergo_test.go
+@@ -0,0 +1,83 @@
++package common
++
++import (
++	"fmt"
++	"testing"
++)
++
++func TestVergoBucketHeader(t *testing.T) {
++	for _, root := range []Pgid{0, 3, ^Pgid(0)} {
++		for _, seq := range []uint64{0, 1, 1 << 63, ^uint64(0)} {
++			got := NewInBucket(root, seq)
++			want := InBucket{root: root, sequence: seq}
++			if got != want {
++				t.Errorf("NewInBucket(%#x, %#x) = %+v, want %+v", root, seq, got, want)
++			}
++			if want.RootPage() != root || want.InSequence() != seq {
++				t.Errorf("header %+v: got root=%#x sequence=%#x", want, want.RootPage(), want.InSequence())
++			}
++		}
++	}
++}
++
++func TestVergoPageFlags(t *testing.T) {
++	for value := 0; value < 1<<16; value++ {
++		flags := uint16(value)
++		p := Page{id: 3, flags: flags}
++		// On-file literals make the oracle independent of the production constants.
++		for _, check := range []struct {
++			name string
++			got  bool
++			want bool
++		}{
++			{"IsBranchPage", p.IsBranchPage(), flags == 0x01},
++			{"IsLeafPage", p.IsLeafPage(), flags == 0x02},
++			{"IsMetaPage", p.IsMetaPage(), flags == 0x04},
++			{"IsFreelistPage", p.IsFreelistPage(), flags == 0x10},
++			{"IsValidPage", p.IsValidPage(), flags == 0x01 || flags == 0x02 || flags == 0x04 || flags == 0x10},
++		} {
++			if check.got != check.want {
++				t.Fatalf("%s at flag %#04x = %t, want %t", check.name, flags, check.got, check.want)
++			}
++		}
++	}
++}
++
++func TestVergoPageFlagWitnesses(t *testing.T) {
++	for _, test := range []struct {
++		flags uint16
++		valid bool
++	}{
++		{0x0000, false},
++		{0x0001, true},
++		{0x0002, true},
++		{0x0003, false},
++		{0x0004, true},
++		{0x0008, false},
++		{0x0010, true},
++		{0x0011, false},
++		{0x8000, false},
++		{0xffff, false},
++	} {
++		t.Run(fmt.Sprintf("%#04x", test.flags), func(t *testing.T) {
++			p := Page{id: ^Pgid(0), flags: test.flags, count: 0x8000, overflow: ^uint32(0)}
++			if got := p.IsValidPage(); got != test.valid {
++				t.Errorf("IsValidPage at flag %#04x = %t, want %t", test.flags, got, test.valid)
++			}
++		})
++	}
++}
++
++func TestVergoPageHeader(t *testing.T) {
++	for _, p := range []Page{
++		{},
++		{id: 1 << 63, flags: 0x7fff, count: 0xffff, overflow: 1},
++		{id: 3, flags: 0x8000, count: 1, overflow: ^uint32(0)},
++		{id: ^Pgid(0), flags: 0xffff, count: 0x8000, overflow: 1 << 31},
++	} {
++		if p.Id() != p.id || p.Flags() != p.flags || p.Count() != p.count || p.Overflow() != p.overflow {
++			t.Errorf("header %+v: got id=%#x flags=%#x count=%#x overflow=%#x",
++				p, p.Id(), p.Flags(), p.Count(), p.Overflow())
++		}
++	}
++}
+diff --git a/vergo.yaml b/vergo.yaml
+new file mode 100644
+index 0000000..2efd9b5
+--- /dev/null
++++ b/vergo.yaml
+@@ -0,0 +1,143 @@
++version: 1
++platforms: [linux/amd64, linux/386]
++targets:
++    - name: bucket-init
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: NewInBucket
++      profile: auto
++      contract: verify/bucket-init/Contract.lean
++      proof: verify/bucket-init/Proof.lean
++    - name: bucket-root
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: InBucket.RootPage
++      profile: auto
++      contract: verify/bucket-root/Contract.lean
++      proof: verify/bucket-root/Proof.lean
++    - name: bucket-sequence
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: InBucket.InSequence
++      profile: auto
++      contract: verify/bucket-sequence/Contract.lean
++      proof: verify/bucket-sequence/Proof.lean
++    - name: page-branch
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.IsBranchPage
++      profile: auto
++      contract: verify/page-branch/Contract.lean
++      proof: verify/page-branch/Proof.lean
++    - name: page-leaf
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.IsLeafPage
++      profile: auto
++      contract: verify/page-leaf/Contract.lean
++      proof: verify/page-leaf/Proof.lean
++    - name: page-meta
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.IsMetaPage
++      profile: auto
++      contract: verify/page-meta/Contract.lean
++      proof: verify/page-meta/Proof.lean
++    - name: page-freelist
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.IsFreelistPage
++      profile: auto
++      contract: verify/page-freelist/Contract.lean
++      proof: verify/page-freelist/Proof.lean
++    - name: page-valid
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.IsValidPage
++      profile: auto
++      contract: verify/page-valid/Contract.lean
++      proof: verify/page-valid/Proof.lean
++    - name: page-id
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.Id
++      profile: auto
++      contract: verify/page-id/Contract.lean
++      proof: verify/page-id/Proof.lean
++    - name: page-flags
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.Flags
++      profile: auto
++      contract: verify/page-flags/Contract.lean
++      proof: verify/page-flags/Proof.lean
++    - name: page-count
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.Count
++      profile: auto
++      contract: verify/page-count/Contract.lean
++      proof: verify/page-count/Proof.lean
++    - name: page-overflow
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: Page.Overflow
++      profile: auto
++      contract: verify/page-overflow/Contract.lean
++      proof: verify/page-overflow/Proof.lean
++    - name: branch-pos
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: branchPageElement.Pos
++      profile: auto
++      contract: verify/branch-pos/Contract.lean
++      proof: verify/branch-pos/Proof.lean
++    - name: branch-ksize
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: branchPageElement.Ksize
++      profile: auto
++      contract: verify/branch-ksize/Contract.lean
++      proof: verify/branch-ksize/Proof.lean
++    - name: branch-pgid
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: branchPageElement.Pgid
++      profile: auto
++      contract: verify/branch-pgid/Contract.lean
++      proof: verify/branch-pgid/Proof.lean
++    - name: leaf-flags
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: leafPageElement.Flags
++      profile: auto
++      contract: verify/leaf-flags/Contract.lean
++      proof: verify/leaf-flags/Proof.lean
++    - name: leaf-pos
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: leafPageElement.Pos
++      profile: auto
++      contract: verify/leaf-pos/Contract.lean
++      proof: verify/leaf-pos/Proof.lean
++    - name: leaf-ksize
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: leafPageElement.Ksize
++      profile: auto
++      contract: verify/leaf-ksize/Contract.lean
++      proof: verify/leaf-ksize/Proof.lean
++    - name: leaf-vsize
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: leafPageElement.Vsize
++      profile: auto
++      contract: verify/leaf-vsize/Contract.lean
++      proof: verify/leaf-vsize/Proof.lean
++    - name: leaf-bucket
++      engine: lean
++      package: go.etcd.io/bbolt/internal/common
++      func: leafPageElement.IsBucketEntry
++      profile: auto
++      contract: verify/leaf-bucket/Contract.lean
++      proof: verify/leaf-bucket/Proof.lean
+diff --git a/verify/README.md b/verify/README.md
+new file mode 100644
+index 0000000..7408e40
+--- /dev/null
++++ b/verify/README.md
+@@ -0,0 +1,21 @@
++# Replay the bbolt page-header proofs
++
++This benchmark uses the original bbolt production source and module dependencies at [dd14c152b0da15b6d1568e146295dfdd57906cff](https://github.com/nickethier/bbolt/tree/dd14c152b0da15b6d1568e146295dfdd57906cff). Use Go 1.26.12 and Lean 4.22.0. From [Vergo 002456b](https://github.com/nickethier/vergo/tree/002456b9b323dcffb708b7537a5caa4dadf822f7), run `go install ./cmd/vergo` and add the Go binary directory to `PATH`.
++
++From the bbolt module root, run
++
++```sh
++vergo doctor
++for arch in amd64 386; do
++  GOOS=linux GOARCH="$arch" vergo scan --json ./... > "/tmp/bbolt-$arch.json"
++  GOOS=linux GOARCH="$arch" go test -count=1 ./internal/common
++done
++vergo verify --json > /tmp/bbolt-verify.json
++vergo status
++```
++
++Run the Go tests on a host that executes both Linux amd64 and 386 binaries directly or through a Go cross-execution helper. The classifier test checks all 65,536 flag values. To see the individual results for the valid and malformed examples, run `go test -count=1 -v ./internal/common -run '^TestVergoPageFlagWitnesses$'`.
++
++The manifest requires 40 checks across both architectures. Eight targets cover construction of an `InBucket`, its two getters, the four page classifiers and `Page.IsValidPage`. Four additional targets cover the page-header getters. Eight more cover branch and leaf element fields, including the low-bit bucket marker. A leaf entry can have other bits set alongside the marker. Page classification requires exact flag equality. Use `vergo explain page-valid` to inspect the receiver domain and `vergo verify page-valid` to replay only the composed theorem on both widths. Local receipts go under the ignored `.vergo/` directory.
++
++The contracts quantify over every representable field value of a non-nil receiver whose contents stay stable during the call. The composed theorem uses the on-file literals `0x01`, `0x02`, `0x04` and `0x10` independently of the Go constants. The theorem starts from an already formed header and covers the classifier's Boolean result in the generated Lean model.
+diff --git a/verify/branch-ksize/Contract.lean b/verify/branch-ksize/Contract.lean
+new file mode 100644
+index 0000000..75b48db
+--- /dev/null
++++ b/verify/branch-ksize/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (pos ksize : BitVec 32) (pgid : BitVec 64),
++    implementation { f_pos := pos, f_ksize := ksize, f_pgid := pgid } =
++      ksize
+diff --git a/verify/branch-ksize/Proof.lean b/verify/branch-ksize/Proof.lean
+new file mode 100644
+index 0000000..ca8058f
+--- /dev/null
++++ b/verify/branch-ksize/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro pos ksize pgid
++  rfl
+diff --git a/verify/branch-pgid/Contract.lean b/verify/branch-pgid/Contract.lean
+new file mode 100644
+index 0000000..131faee
+--- /dev/null
++++ b/verify/branch-pgid/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (pos ksize : BitVec 32) (pgid : BitVec 64),
++    implementation { f_pos := pos, f_ksize := ksize, f_pgid := pgid } =
++      pgid
+diff --git a/verify/branch-pgid/Proof.lean b/verify/branch-pgid/Proof.lean
+new file mode 100644
+index 0000000..ca8058f
+--- /dev/null
++++ b/verify/branch-pgid/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro pos ksize pgid
++  rfl
+diff --git a/verify/branch-pos/Contract.lean b/verify/branch-pos/Contract.lean
+new file mode 100644
+index 0000000..b20dab0
+--- /dev/null
++++ b/verify/branch-pos/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (pos ksize : BitVec 32) (pgid : BitVec 64),
++    implementation { f_pos := pos, f_ksize := ksize, f_pgid := pgid } =
++      pos
+diff --git a/verify/branch-pos/Proof.lean b/verify/branch-pos/Proof.lean
+new file mode 100644
+index 0000000..ca8058f
+--- /dev/null
++++ b/verify/branch-pos/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro pos ksize pgid
++  rfl
+diff --git a/verify/bucket-init/Contract.lean b/verify/bucket-init/Contract.lean
+new file mode 100644
+index 0000000..67078f6
+--- /dev/null
++++ b/verify/bucket-init/Contract.lean
+@@ -0,0 +1,8 @@
++import Model
++
++-- The on-file header constructor preserves both inputs independently,
++-- including the inline root sentinel (zero) and every sequence bit.
++def Contract : Prop :=
++  ∀ root seq : BitVec 64,
++    (implementation root seq).f_root = root ∧
++    (implementation root seq).f_sequence = seq
+diff --git a/verify/bucket-init/Proof.lean b/verify/bucket-init/Proof.lean
+new file mode 100644
+index 0000000..b1e36e2
+--- /dev/null
++++ b/verify/bucket-init/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro root seq
++  simp [implementation]
+diff --git a/verify/bucket-root/Contract.lean b/verify/bucket-root/Contract.lean
+new file mode 100644
+index 0000000..88ec1d8
+--- /dev/null
++++ b/verify/bucket-root/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ root sequence : BitVec 64,
++    implementation { f_root := root, f_sequence := sequence } =
++      root
+diff --git a/verify/bucket-root/Proof.lean b/verify/bucket-root/Proof.lean
+new file mode 100644
+index 0000000..102d78c
+--- /dev/null
++++ b/verify/bucket-root/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro root sequence
++  simp [implementation]
+diff --git a/verify/bucket-sequence/Contract.lean b/verify/bucket-sequence/Contract.lean
+new file mode 100644
+index 0000000..2f8fb6e
+--- /dev/null
++++ b/verify/bucket-sequence/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ root sequence : BitVec 64,
++    implementation { f_root := root, f_sequence := sequence } =
++      sequence
+diff --git a/verify/bucket-sequence/Proof.lean b/verify/bucket-sequence/Proof.lean
+new file mode 100644
+index 0000000..102d78c
+--- /dev/null
++++ b/verify/bucket-sequence/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro root sequence
++  simp [implementation]
+diff --git a/verify/leaf-bucket/Contract.lean b/verify/leaf-bucket/Contract.lean
+new file mode 100644
+index 0000000..065a141
+--- /dev/null
++++ b/verify/leaf-bucket/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (flags pos ksize vsize : BitVec 32),
++    implementation { f_flags := flags, f_pos := pos, f_ksize := ksize, f_vsize := vsize } =
++      flags.getLsbD 0
+diff --git a/verify/leaf-bucket/Proof.lean b/verify/leaf-bucket/Proof.lean
+new file mode 100644
+index 0000000..5e8f37b
+--- /dev/null
++++ b/verify/leaf-bucket/Proof.lean
+@@ -0,0 +1,7 @@
++import Contract
++
++theorem proved : Contract := by
++  intro flags pos ksize vsize
++  change decide (flags &&& 1#32 ≠ 0) = flags.getLsbD 0
++  rw [BitVec.and_one_eq_setWidth_ofBool_getLsbD]
++  cases flags.getLsbD 0 <;> decide
+diff --git a/verify/leaf-flags/Contract.lean b/verify/leaf-flags/Contract.lean
+new file mode 100644
+index 0000000..a9b3114
+--- /dev/null
++++ b/verify/leaf-flags/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (flags pos ksize vsize : BitVec 32),
++    implementation { f_flags := flags, f_pos := pos, f_ksize := ksize, f_vsize := vsize } =
++      flags
+diff --git a/verify/leaf-flags/Proof.lean b/verify/leaf-flags/Proof.lean
+new file mode 100644
+index 0000000..450c14f
+--- /dev/null
++++ b/verify/leaf-flags/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro flags pos ksize vsize
++  rfl
+diff --git a/verify/leaf-ksize/Contract.lean b/verify/leaf-ksize/Contract.lean
+new file mode 100644
+index 0000000..1b2245b
+--- /dev/null
++++ b/verify/leaf-ksize/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (flags pos ksize vsize : BitVec 32),
++    implementation { f_flags := flags, f_pos := pos, f_ksize := ksize, f_vsize := vsize } =
++      ksize
+diff --git a/verify/leaf-ksize/Proof.lean b/verify/leaf-ksize/Proof.lean
+new file mode 100644
+index 0000000..450c14f
+--- /dev/null
++++ b/verify/leaf-ksize/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro flags pos ksize vsize
++  rfl
+diff --git a/verify/leaf-pos/Contract.lean b/verify/leaf-pos/Contract.lean
+new file mode 100644
+index 0000000..84256d9
+--- /dev/null
++++ b/verify/leaf-pos/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (flags pos ksize vsize : BitVec 32),
++    implementation { f_flags := flags, f_pos := pos, f_ksize := ksize, f_vsize := vsize } =
++      pos
+diff --git a/verify/leaf-pos/Proof.lean b/verify/leaf-pos/Proof.lean
+new file mode 100644
+index 0000000..450c14f
+--- /dev/null
++++ b/verify/leaf-pos/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro flags pos ksize vsize
++  rfl
+diff --git a/verify/leaf-vsize/Contract.lean b/verify/leaf-vsize/Contract.lean
+new file mode 100644
+index 0000000..75932ff
+--- /dev/null
++++ b/verify/leaf-vsize/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (flags pos ksize vsize : BitVec 32),
++    implementation { f_flags := flags, f_pos := pos, f_ksize := ksize, f_vsize := vsize } =
++      vsize
+diff --git a/verify/leaf-vsize/Proof.lean b/verify/leaf-vsize/Proof.lean
+new file mode 100644
+index 0000000..450c14f
+--- /dev/null
++++ b/verify/leaf-vsize/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro flags pos ksize vsize
++  rfl
+diff --git a/verify/page-branch/Contract.lean b/verify/page-branch/Contract.lean
+new file mode 100644
+index 0000000..15711bb
+--- /dev/null
++++ b/verify/page-branch/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      decide (flags = 0x01)
+diff --git a/verify/page-branch/Proof.lean b/verify/page-branch/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-branch/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-count/Contract.lean b/verify/page-count/Contract.lean
+new file mode 100644
+index 0000000..cad6510
+--- /dev/null
++++ b/verify/page-count/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      count
+diff --git a/verify/page-count/Proof.lean b/verify/page-count/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-count/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-flags/Contract.lean b/verify/page-flags/Contract.lean
+new file mode 100644
+index 0000000..4c56b6c
+--- /dev/null
++++ b/verify/page-flags/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      flags
+diff --git a/verify/page-flags/Proof.lean b/verify/page-flags/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-flags/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-freelist/Contract.lean b/verify/page-freelist/Contract.lean
+new file mode 100644
+index 0000000..8bcfe57
+--- /dev/null
++++ b/verify/page-freelist/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      decide (flags = 0x10)
+diff --git a/verify/page-freelist/Proof.lean b/verify/page-freelist/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-freelist/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-id/Contract.lean b/verify/page-id/Contract.lean
+new file mode 100644
+index 0000000..27adb94
+--- /dev/null
++++ b/verify/page-id/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      id
+diff --git a/verify/page-id/Proof.lean b/verify/page-id/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-id/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-leaf/Contract.lean b/verify/page-leaf/Contract.lean
+new file mode 100644
+index 0000000..67a23ac
+--- /dev/null
++++ b/verify/page-leaf/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      decide (flags = 0x02)
+diff --git a/verify/page-leaf/Proof.lean b/verify/page-leaf/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-leaf/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-meta/Contract.lean b/verify/page-meta/Contract.lean
+new file mode 100644
+index 0000000..1e10f63
+--- /dev/null
++++ b/verify/page-meta/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      decide (flags = 0x04)
+diff --git a/verify/page-meta/Proof.lean b/verify/page-meta/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-meta/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-overflow/Contract.lean b/verify/page-overflow/Contract.lean
+new file mode 100644
+index 0000000..08256da
+--- /dev/null
++++ b/verify/page-overflow/Contract.lean
+@@ -0,0 +1,6 @@
++import Model
++
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      overflow
+diff --git a/verify/page-overflow/Proof.lean b/verify/page-overflow/Proof.lean
+new file mode 100644
+index 0000000..2390a13
+--- /dev/null
++++ b/verify/page-overflow/Proof.lean
+@@ -0,0 +1,5 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp [implementation]
+diff --git a/verify/page-valid/Contract.lean b/verify/page-valid/Contract.lean
+new file mode 100644
+index 0000000..4cee461
+--- /dev/null
++++ b/verify/page-valid/Contract.lean
+@@ -0,0 +1,7 @@
++import Model
++
++-- The on-file format assigns these four literal flags to page types.
++def Contract : Prop :=
++  ∀ (id : BitVec 64) (flags count : BitVec 16) (overflow : BitVec 32),
++    implementation { f_id := id, f_flags := flags, f_count := count, f_overflow := overflow } =
++      decide (flags = 0x01 ∨ flags = 0x02 ∨ flags = 0x04 ∨ flags = 0x10)
+diff --git a/verify/page-valid/Proof.lean b/verify/page-valid/Proof.lean
+new file mode 100644
+index 0000000..924a6cd
+--- /dev/null
++++ b/verify/page-valid/Proof.lean
+@@ -0,0 +1,12 @@
++import Contract
++
++theorem proved : Contract := by
++  intro id flags count overflow
++  simp only [implementation, Callee0.implementation, Callee1.implementation, Callee2.implementation]
++  all_goals (try simp only [Callee3.implementation])
++  all_goals
++    by_cases isBranch : flags = 0x01 <;>
++    by_cases isLeaf : flags = 0x02 <;>
++    by_cases isMeta : flags = 0x04 <;>
++    by_cases isFreelist : flags = 0x10 <;>
++    simp_all

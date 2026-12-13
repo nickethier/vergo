@@ -1,0 +1,34 @@
+package common
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+)
+
+func TestVergoMilestone7NativeReplay(t *testing.T) {
+	type result struct {
+		Branch, Valid []uint16
+		Witnesses     map[uint16][2]bool
+	}
+	got := result{Witnesses: make(map[uint16][2]bool)}
+	for i := 0; i < 1<<16; i++ {
+		flag := uint16(i)
+		p := NewPage(3, flag, 0, 0)
+		branch, valid := p.IsBranchPage(), p.IsValidPage()
+		if branch {
+			got.Branch = append(got.Branch, flag)
+		}
+		if valid {
+			got.Valid = append(got.Valid, flag)
+		}
+		if flag == 0x01 || flag == 0x03 || flag == 0x10 {
+			got.Witnesses[flag] = [2]bool{branch, valid}
+		}
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("m7-native %s\n", data)
+}

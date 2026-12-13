@@ -41,6 +41,22 @@ theorem proved : Contract := by
 
 Use normal helper lemmas. Inspect failures with `vergo verify take --json`. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
 
+## Read-only pointer methods
+
+Select a declared method as `Type.Method`, including when Go declares it on `*Type`. For example, with the [bbolt benchmark](../research/m7/README.md) checked out, run these commands from its module root.
+
+```sh
+vergo scan ./internal/common
+vergo explain page-valid
+vergo verify page-valid
+```
+
+The model takes a snapshot of the record. **The caller must provide a non-nil receiver and keep its contents stable throughout the call.** The proof does not cover nil dereferences or concurrent changes. Review this assumption at call sites. Vergo shows it in the generated scaffold and verification report. The JSON report records `read_only_receiver` on the interface and the corresponding rule in `model_assumptions`. Changing from a pointer method to a value method invalidates evidence even when the field projections look identical.
+
+The supported subset consists of non-generic named structs with flat scalar fields, no explicit method parameters, a single scalar result and acyclic control flow. Methods may read fields and directly call supported methods on the same receiver. The analyzer follows those calls even when the return value is discarded. It rejects writes, escaping addresses, pointer comparisons, nil checks, dynamic dispatch, unsafe operations and synthetic method wrappers. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+
+A Go `uint16` field, including a named type with that representation, uses Lean `BitVec 16`. Equality and inequality preserve the entire 0 through 65535 range. The initial support excludes ordering, conversions, arithmetic and masks at that width.
+
 ## Signed inputs and rendering evidence
 
 Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).
