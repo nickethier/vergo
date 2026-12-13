@@ -529,6 +529,9 @@ func qualifyLeanDeclaration(declaration, namespace string) string {
 
 func authorDomain(boundary core.RenderInterface, function string) []string {
 	var out []string
+	if boundary.WritableReceiver {
+		out = append(out, core.WritableReceiverAssumption)
+	}
 	if boundary.ReadOnlyReceiver {
 		out = append(out, core.ReadOnlyReceiverAssumption)
 	}

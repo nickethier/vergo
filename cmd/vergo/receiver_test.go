@@ -185,3 +185,36 @@ targets:
 		t.Fatalf("callee drift did not fail the unchanged caller proof: %+v (%v)", failure, err)
 	}
 }
+
+func TestWritableReceiverAuthoring(t *testing.T) {
+	root := authorTestModule(t)
+	t.Chdir(root)
+	writeVerifyFixture(t, "header.go", receiverRecord+`
+func (h *Header) SetMark(v Mark) { h.Mark=v }
+`)
+	scan, _, err := scanJSON(t, ".")
+	if err != nil || scan.Stats.Candidates != 1 || !scan.Packages[0].Symbols[0].WritableReceiver {
+		t.Fatalf("scan: %+v %v", scan, err)
+	}
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := addModule(root, []string{".:Header.SetMark", "--name", "set-mark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readAuthorTestFile(t, root, item.(*authorReport).Contract), core.WritableReceiverAssumption) {
+		t.Fatal("missing contract domain")
+	}
+	item, human, err := explainModule(root, []string{"set-mark"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := item.(*authorReport)
+	if !strings.Contains(human, core.WritableReceiverAssumption) || !report.RenderInterfaces.Functions[0].WritableReceiver || report.ModelAssumptions[core.WritableReceiverAssumptionKey] != core.WritableReceiverAssumption {
+		t.Fatalf("missing domain: %s", human)
+	}
+	if _, err := renderingDigest(report.RenderInterfaces, nil, "ir", "model"); err == nil {
+		t.Fatal("accepted missing domain")
+	}
+}

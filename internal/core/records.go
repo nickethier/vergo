@@ -117,6 +117,10 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 	switch a := addr.(type) {
+	case *ssa.Parameter:
+		if l.p.WritableReceiver && a == l.f.Params[0] {
+			return env[a]
+		}
 	case *ssa.Alloc:
 		return env[a]
 	case *ssa.FieldAddr:
@@ -129,6 +133,12 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 
 func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 	switch a := addr.(type) {
+	case *ssa.Parameter:
+		if !l.p.WritableReceiver || a != l.f.Params[0] || val.Type != l.p.Inputs[0] {
+			return false
+		}
+		env[a] = val
+		return true
 	case *ssa.Alloc:
 		if env[a] == nil || env[a].Type != val.Type {
 			return false
@@ -152,6 +162,9 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 			args[i] = l.field(p, i)
 		}
 		args[a.Field] = val
+		if l.p.WritableReceiver && a.X == l.f.Params[0] {
+			l.p.ReceiverStores = append(l.p.ReceiverStores, ReceiverStore{Field: a.Field, Value: val})
+		}
 		return l.localStore(env, a.X, &Expr{Op: "struct", Type: p.Type, Args: args})
 	default:
 		return false

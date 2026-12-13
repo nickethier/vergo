@@ -48,3 +48,8 @@ func (p *RotatedParcel) IsKnown() bool {
 
 func (p *RotatedParcel) Code() Marker     { return p.Mark }
 func (p *RotatedParcel) Sequence() uint16 { return p.Stamp }
+
+func (p *Parcel) Advance()                { p.Ticket++ }
+func (p *RotatedParcel) Advance()         { p.Ticket++ }
+func (p *Parcel) SetMark(v Marker)        { p.Mark = v }
+func (p *RotatedParcel) SetMark(v Marker) { p.Mark = v }

@@ -18,10 +18,12 @@ type Program struct {
 	Package, Function string
 	Bits              int
 	Writable          bool `json:",omitempty"` // synthetic slice state result
+	WritableReceiver  bool `json:"writable_receiver,omitempty"`
 	// ReadOnlyReceiver marks input zero as a snapshot of a non-nil,
 	// stable pointer receiver. Keep this distinction in serialized IR.
-	ReadOnlyReceiver       bool `json:"read_only_receiver,omitempty"`
-	Recursive              bool `json:",omitempty"` // direct calls to self use selfCallee
+	ReadOnlyReceiver       bool            `json:"read_only_receiver,omitempty"`
+	ReceiverStores         []ReceiverStore `json:"receiver_stores,omitempty"`
+	Recursive              bool            `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
 	Entry, Step            *Node      // Step absent for acyclic code
 	Callees                []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use

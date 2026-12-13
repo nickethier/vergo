@@ -1,0 +1,106 @@
+package core
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"reflect"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// ReceiverStore records a direct field update in program order. Value is
+// already resolved against the SSA snapshots in scope at the store.
+type ReceiverStore struct {
+	Field int
+	Value *Expr
+}
+
+func writableMethodSignature(sig *types.Signature) (*types.Named, error) {
+	if sig.Recv() == nil || sig.Results().Len() != 0 || sig.Params().Len() > 1 || sig.Params().Len() == 1 && readOnlyScalar(sig.Params().At(0).Type()) == "" {
+		return nil, fmt.Errorf("writable receiver requires at most one scalar argument and no results")
+	}
+	return readOnlyReceiver(sig.Recv().Type())
+}
+
+// Check all uses before allowing the parameter to act as local record storage.
+// In particular, a call cannot retain an alias to the caller's memory.
+func (l *lowering) checkReceiverWrites() error {
+	recv := l.f.Params[0]
+	entry := l.f.Blocks[0].Instrs
+	if len(l.f.Blocks) != 1 {
+		return l.fail(entry[len(entry)-1], "writable receiver requires straight-line control")
+	}
+	stored := false
+	for _, inst := range entry {
+		switch v := inst.(type) {
+		case *ssa.FieldAddr:
+			if v.X == recv {
+				continue
+			}
+		case *ssa.Store:
+			if a, ok := v.Addr.(*ssa.FieldAddr); ok && a.X == recv && readOnlyScalar(v.Val.Type()) != "" {
+				stored = true
+				continue
+			}
+		case *ssa.UnOp:
+			if a, ok := v.X.(*ssa.FieldAddr); ok && a.X == recv && v.Op == token.MUL {
+				continue
+			}
+		case *ssa.BinOp:
+			if scalarOperands(v) && (v.Op == token.ADD || v.Op == token.SUB || v.Op == token.AND || v.Op == token.OR || v.Op == token.XOR) {
+				continue
+			}
+		case *ssa.ChangeType:
+			if scalarOperands(v) {
+				continue
+			}
+		case *ssa.Return:
+			if !stored {
+				return l.fail(v, "writable receiver requires a direct field store")
+			}
+			continue
+		}
+		return l.fail(inst, "unsupported operation on writable receiver")
+	}
+	return nil
+}
+
+// Reconstruct the final fields independently from the ordered store log.
+// Existing record evaluation and both Lean translations consume that snapshot.
+func (b *bodyValidator) validateReceiverWrites() error {
+	p := b.p
+	if p.ReadOnlyReceiver || p.Writable || p.Recursive || p.Step != nil || len(p.Callees) != 0 || len(p.Slots) != 0 ||
+		len(p.Inputs) < 1 || len(p.Inputs) > 2 || len(p.Inputs) == 2 && p.Inputs[1] != "bool" && !number(p.Inputs[1]) ||
+		len(p.Results) != 1 || p.Results[0] != p.Inputs[0] || p.Entry.Kind != "return" || len(p.Entry.Checks) != 0 {
+		return fmt.Errorf("invalid writable receiver boundary")
+	}
+	id := p.Inputs[0]
+	record, ok := p.Records[id]
+	name, method, found := strings.Cut(p.Function, ".")
+	if !ok || !found || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || id != "record:"+p.Package+"."+name {
+		return fmt.Errorf("invalid writable receiver identity")
+	}
+	initial := &Expr{Op: "arg", Type: id}
+	final := &Expr{Op: "struct", Type: id}
+	for i, f := range record.Fields {
+		if f.Type != "bool" && !number(f.Type) {
+			return fmt.Errorf("writable receiver requires flat scalar fields")
+		}
+		final.Args = append(final.Args, &Expr{Op: "field", Type: f.Type, ID: i, Args: []*Expr{initial}})
+	}
+	for i, store := range p.ReceiverStores {
+		if store.Field < 0 || store.Field >= len(record.Fields) || record.Fields[store.Field].Name == "_" {
+			return fmt.Errorf("invalid receiver store %d", i)
+		}
+		if err := b.expr(store.Value, record.Fields[store.Field].Type, 1); err != nil {
+			return fmt.Errorf("receiver store %d: %w", i, err)
+		}
+		final.Args[store.Field] = store.Value
+	}
+	if !reflect.DeepEqual(final, p.Entry.Values[0]) {
+		return fmt.Errorf("receiver stores disagree with final snapshot")
+	}
+	return nil
+}

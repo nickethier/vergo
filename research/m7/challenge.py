@@ -25,9 +25,9 @@ STRETCH = {"Page.Id", "Page.Flags", "Page.Count", "Page.Overflow"}
 ARCHES = ("amd64", "386")
 PLATFORMS = {f"linux/{arch}" for arch in ARCHES}
 BASE_FLAGS = [0x01, 0x02, 0x04, 0x10]
-BLOCKED = {
+UPDATES = {
     "InBucket.SetRootPage", "InBucket.SetInSequence", "InBucket.IncSequence",
-    "Page.SetId", "Page.SetFlags", "Page.SetCount", "Page.SetOverflow", "Page.Meta",
+    "Page.SetId", "Page.SetFlags", "Page.SetCount", "Page.SetOverflow",
 }
 BASE_VALID = """\treturn p.IsBranchPage() ||
 \t\tp.IsLeafPage() ||
@@ -139,7 +139,11 @@ class Replay:
         candidates = {s["selector"] for s in package["symbols"] if s["status"] == "candidate"}
         require(REQUIRED <= candidates, f"{label}/{arch}: missing candidates {REQUIRED - candidates}")
         blockers = {s["selector"]: s["blocker"] for s in package["symbols"] if s["status"] == "blocked"}
-        require(BLOCKED <= blockers.keys(), f"{label}/{arch}: admitted an existing unsupported method")
+        require("Page.Meta" in blockers, f"{label}/{arch}: admitted unsafe page reinterpretation")
+        # M7 blocks all seven updates. M8 admits them under a distinct domain.
+        writable = {s["selector"] for s in package["symbols"] if s.get("writable_receiver")}
+        require(UPDATES <= blockers.keys() or UPDATES <= (candidates & writable),
+                f"{label}/{arch}: inconsistent header update eligibility")
         return data, blockers
 
     def native(self, module, label, branch_flags, valid_flags):

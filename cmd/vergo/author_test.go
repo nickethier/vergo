@@ -133,6 +133,7 @@ type State struct { Count uint64 }
 func (s State) Add(n uint64) State { s.Count += n; return s }
 func (s State) Reset() (State, bool) { return State{}, s.Count != 0 }
 func (s *State) Clear() { s.Count = 0 }
+func (s *State) CopyFrom(other *State) { s.Count = other.Count }
 func unsupported(s string) string { return s }
 `)
 	if err := manifest.Init(root); err != nil {
@@ -166,7 +167,10 @@ func unsupported(s string) string { return s }
 		t.Fatalf("missing preservation obligation: %v", explained.Obligations)
 	}
 
-	for _, name := range []string{"State.Clear", "unsupported"} {
+	if _, _, err := addModule(root, []string{".:State.Clear", "--name", "clear"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"State.CopyFrom", "unsupported"} {
 		_, _, err := addModule(root, []string{".:" + name, "--name", "blocked"})
 		requireAuthorCode(t, err, "unsupported_target")
 	}

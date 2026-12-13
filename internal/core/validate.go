@@ -250,6 +250,9 @@ func (v *validation) program(p *Program) error {
 			}
 		}
 	}
+	if p.WritableReceiver != (len(p.ReceiverStores) > 0) {
+		return fmt.Errorf("inconsistent writable receiver effect")
+	}
 	if p.ReadOnlyReceiver {
 		if err := validateReceiverBoundary(p); err != nil {
 			return err
@@ -258,6 +261,9 @@ func (v *validation) program(p *Program) error {
 	for i, q := range p.Callees {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
+		}
+		if q.WritableReceiver {
+			return fmt.Errorf("writable receiver calls are unsupported")
 		}
 		if q.ReadOnlyReceiver != p.ReadOnlyReceiver || p.ReadOnlyReceiver && (q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
@@ -269,6 +275,11 @@ func (v *validation) program(p *Program) error {
 	b := bodyValidator{validation: v, p: p, details: details}
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
+	}
+	if p.WritableReceiver {
+		if err := b.validateReceiverWrites(); err != nil {
+			return err
+		}
 	}
 	if p.Step != nil {
 		if !b.enters {

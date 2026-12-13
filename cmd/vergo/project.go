@@ -45,7 +45,7 @@ func renderInterfaces(roots []*core.Program, kind string, machine bool) (string,
 }
 
 func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterface) error {
-	if p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
+	if p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
 	for i, callee := range p.Callees {
@@ -63,6 +63,10 @@ func hasReadOnlyReceiver(boundary core.RenderInterface) bool {
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
+	rule, ok := assumptions[core.WritableReceiverAssumptionKey]
+	if ok != slices.ContainsFunc(plan.Functions, func(i core.RenderInterface) bool { return i.WritableReceiver }) || ok && rule != core.WritableReceiverAssumption {
+		return "", errors.New("rendering evidence lacks a matching writable receiver domain")
+	}
 	receiverAssumption, recorded := assumptions[core.ReadOnlyReceiverAssumptionKey]
 	if recorded != slices.ContainsFunc(plan.Functions, hasReadOnlyReceiver) ||
 		(recorded && receiverAssumption != core.ReadOnlyReceiverAssumption) {

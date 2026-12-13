@@ -50,6 +50,7 @@ type DiscoveredPackage struct {
 }
 
 type DiscoveredSymbol struct {
+	WritableReceiver   bool            `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver   bool            `json:"read_only_receiver,omitempty"`
 	Selector           string          `json:"selector"`
 	QualifiedName      string          `json:"qualified_name"`
@@ -289,11 +290,17 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		return
 	}
 	var inputs []string
+	writableMethod := false
 	if recv := sig.Recv(); recv != nil {
 		location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 		receiverType, err := valueReceiver(recv.Type())
 		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
-			receiverType, err = readOnlyMethodSignature(sig)
+			if sig.Results().Len() == 0 {
+				writableMethod = true
+				receiverType, err = writableMethodSignature(sig)
+			} else {
+				receiverType, err = readOnlyMethodSignature(sig)
+			}
 		}
 		if err != nil {
 			symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)
@@ -320,7 +327,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			return
 		}
 	}
-	if sig.Results().Len() == 0 && !writableInputs(inputs) {
+	if sig.Results().Len() == 0 && !writableMethod && !writableInputs(inputs) {
 		symbol.block("unsupported_signature", "a writable function requires a leading []uint64 argument followed by int arguments", &symbol.Location)
 		return
 	}
@@ -400,6 +407,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 			}
 			s.Status = discoveryCandidate
 			s.ReadOnlyReceiver = prog.ReadOnlyReceiver
+			s.WritableReceiver = prog.WritableReceiver
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r

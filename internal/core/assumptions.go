@@ -3,6 +3,8 @@ package core
 import "slices"
 
 const (
+	WritableReceiverAssumptionKey = "writable_receiver"
+	WritableReceiverAssumption    = "The writable receiver must be non-nil and exclusively accessible for the duration of the call. The result models its final contents."
 	ReadOnlyReceiverAssumptionKey = "read_only_receiver"
 	ReadOnlyReceiverAssumption    = "The read-only receiver must be non-nil, with stable contents for the duration of the call."
 )
@@ -14,6 +16,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
 	var visit func(*Program)
 	visit = func(p *Program) {
+		if p.WritableReceiver {
+			out[WritableReceiverAssumptionKey] = WritableReceiverAssumption
+		}
 		if p.ReadOnlyReceiver {
 			out[ReadOnlyReceiverAssumptionKey] = ReadOnlyReceiverAssumption
 		}

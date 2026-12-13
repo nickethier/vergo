@@ -57,6 +57,24 @@ The supported subset consists of non-generic named structs with flat scalar fiel
 
 A Go `uint16` field, including a named type with that representation, uses Lean `BitVec 16`. Equality and inequality preserve the entire 0 through 65535 range. The initial support excludes ordering, conversions, arithmetic and masks at that width.
 
+## Writable pointer methods
+
+For a method such as bbolt’s `InBucket.IncSequence()`, the Go return list is empty. The generated model instead returns the final receiver. Write the property against the whole record so a second store to the root field can break the proof.
+
+```lean
+import Model
+
+def Contract : Prop :=
+  ∀ (h : GoRecords.«InBucket»),
+    implementation h = { h with f_sequence := h.f_sequence + 1 }
+```
+
+Here the sequence is a 64-bit word. Incrementing its maximum gives zero. The update syntax also requires every other field to retain its old value.
+
+**The caller must provide a non-nil receiver with exclusive access throughout the call.** Vergo records this domain under `writable_receiver`. Check the caller separately. The model cannot establish exclusivity, mapped-memory safety or the effects of a transaction.
+
+Start with a named, non-generic record of supported scalar fields, zero or one scalar argument and no Go results. The method must have straight-line control flow and store directly to at least one field. Loads observe the latest preceding store. Values already loaded retain their earlier contents. Calls, escapes, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check the operations and types used by a particular method.
+
 ## Signed inputs and rendering evidence
 
 Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).

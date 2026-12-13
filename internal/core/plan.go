@@ -8,6 +8,7 @@ import (
 
 // RenderInterface describes the emitted function and its modeled Go domain.
 type RenderInterface struct {
+	WritableReceiver bool              `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver bool              `json:"read_only_receiver,omitempty"`
 	Function         string            `json:"function"`
 	Declaration      string            `json:"declaration"`
@@ -289,7 +290,7 @@ func valueDomainWithType(value RenderValue, leanType string, bits int) RenderVal
 func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{
-		Function: p.Function, Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver,
+		Function: p.Function, Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
 		LeanResult:  v.out, MayExhaust: p.Step != nil || p.Recursive,
 	}
