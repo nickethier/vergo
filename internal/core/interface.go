@@ -185,9 +185,21 @@ func bindTypes(ns, ts []string) string {
 	return b.String()
 }
 
+// Direct observations may return any nonempty product of scalar values.
+// Keep the historical signed slice adapter for its existing call graphs.
 func indexedSliceRead(p *Program) bool {
-	return !p.Writable && p.Step == nil && len(p.Callees) == 0 && sliceWindowInputs(p.Inputs) && !acyclicSignedSlice(p) &&
-		len(p.Results) == 1 && (p.Results[0] == "int" || p.Results[0] == "bool")
+	if p.Writable || p.Step != nil || len(p.Callees) != 0 || acyclicSignedSlice(p) || len(p.Results) == 0 {
+		return false
+	}
+	windows := 0
+	for _, t := range p.Inputs {
+		if t == "[]uint64" {
+			windows++
+		} else if !scalarType(t) {
+			return false
+		}
+	}
+	return windows == 1 && !slices.ContainsFunc(p.Results, func(t string) bool { return !scalarType(t) })
 }
 
 func acyclicSignedSlice(p *Program) bool {
@@ -271,7 +283,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	case acyclicSignedSlice(p), indexedSliceRead(p):
 		v.encoding, v.signed = optionalResult, true
 		v.acyclicCalls = make(map[*Expr]string)
-		v.names[0] = "xs"
+		v.names[slices.Index(p.Inputs, "[]uint64")] = "xs"
 	case seq:
 		if len(p.Results) != 1 || !slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) || p.Inputs[0] != "[]uint64" || len(p.Inputs) > 2 {
 			return invalid()

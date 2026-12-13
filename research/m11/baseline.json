@@ -1,0 +1,67 @@
+{
+  "blockers": {
+    "At": {
+      "code": "unsupported_rendering",
+      "message": "At: unsupported Lean interface ([[]uint64 int]) [uint64] with slots []"
+    },
+    "Flip": {
+      "code": "unsupported_extraction",
+      "message": "github.com/nickethier/vergo/testdata/composition.Flip: direct store 2 requires a constant or preceding load"
+    },
+    "Inc": {
+      "code": "unsupported_operation",
+      "message": "unsupported SSA instruction: &s[i]"
+    },
+    "Mask": {
+      "code": "unsupported_operation",
+      "message": "unsupported uint16 binary operator &^: x &^ m"
+    },
+    "Narrow": {
+      "code": "unsupported_argument",
+      "message": "unsupported argument int16"
+    },
+    "Pair": {
+      "code": "unsupported_argument",
+      "message": "unsupported argument int8"
+    },
+    "Read": {
+      "code": "unsupported_rendering",
+      "message": "Read: unsupported Lean interface ([[]uint64 int]) [uint64 bool] with slots []"
+    },
+    "Split": {
+      "code": "unsupported_operation",
+      "message": "unsupported fixed-width signed arithmetic or shift: x / y"
+    },
+    "Sum": {
+      "code": "unsupported_operation",
+      "message": "unsupported fixed-width signed arithmetic or shift: a + b"
+    },
+    "Word": {
+      "code": "unsupported_argument",
+      "message": "unsupported argument uintptr"
+    }
+  },
+  "candidates": {
+    "386": {
+      "Count": {
+        "interface": "473d24ca9df36b4fe0662bf23d602331e113b034aa584082ecbaeb8394262b0f",
+        "model": "94aa69186f3883ec6b2b72df778f5ae159f44ee220fc6ad8cd87ed0af437b6ff"
+      },
+      "Zero": {
+        "interface": "5879ea596ca25949f1ac1f5061ffbdd2f6da47da04210d3c5653c479e2aa7a52",
+        "model": "93ad1572cd955141ab564dba4fc19aea6079b7876c90e6b7f8122508a428bcc6"
+      }
+    },
+    "amd64": {
+      "Count": {
+        "interface": "026f39190a7e8dd12a49b285bf14bca1a499db2d71b6035cea4d4d15e9b332b5",
+        "model": "a1a6fafb03a6d634d43c7e5c292a2e8d09a1394ad032ec5042d61dcfa26b8ca8"
+      },
+      "Zero": {
+        "interface": "5bddcdff674612012d9c2268c39e068ca9e33ae47030e2ae692b8c7964126e22",
+        "model": "b09182141807d8ffc738fcd63c7571fe54cd868840a16608c9a93dd0819d9bff"
+      }
+    }
+  },
+  "fixture_sha256": "e4263f6bfeb652bdfa0e7b74c7e4d2bb6bf2c14488a6c75bde47d6af6d6618fd"
+}

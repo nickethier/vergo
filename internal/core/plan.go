@@ -381,6 +381,12 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		})
 		return v.p.renderError(site, fmt.Sprintf("incompatible call to %s: %s", q.Function, reason))
 	}
+	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver {
+		return fail("post-state effect differs from callee")
+	}
+	if len(edge.boundary.Results) != len(q.Results) {
+		return fail("result count differs from callee")
+	}
 	switch edge.encoding {
 	case stepResult:
 		if v.encoding == stepResult && v.p.Step == nil && q.Step != nil &&
@@ -408,9 +414,18 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	if edge.padding {
 		return fail("unexpected padded argument list")
 	}
+	if len(edge.boundary.Binders) != len(q.Inputs) {
+		return fail("argument count differs from callee")
+	}
 	check := func(position string, i int, t string, callee RenderValue) error {
 		caller := v.values[t]
-		if caller.LeanType != callee.LeanType || caller.Width != callee.Width {
+		if t != callee.GoType {
+			return fail(fmt.Sprintf("%s %d expects %s, got %s", position, i+1, t, callee.GoType))
+		}
+		if caller.Width != callee.Width || caller.Signed != callee.Signed {
+			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
+		}
+		if caller.LeanType != callee.LeanType {
 			return fail(fmt.Sprintf("%s %d represents %s as %s in the caller and %s in the callee", position, i+1, t, caller.LeanType, callee.LeanType))
 		}
 		return nil
@@ -420,10 +435,14 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 			return err
 		}
 	}
-	for i, t := range q.Results {
+	values, state := q.splitResults()
+	for i, t := range values {
 		if err := check("result", i, t, edge.boundary.Results[i]); err != nil {
 			return err
 		}
+	}
+	if state != "" {
+		return check("post-state", len(values), state, edge.boundary.Results[len(values)])
 	}
 	return nil
 }

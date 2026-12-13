@@ -139,6 +139,8 @@ func hasWritableCallees(p *Program) bool {
 	return slices.ContainsFunc(p.Callees, sliceTransformer)
 }
 
+func scalarType(t string) bool { return t == "bool" || number(t) }
+
 // Call only on an acyclic graph already checked by the validator or loader.
 // Restrict the entire call tree to scalar values, excluding access to memory.
 func pureScalar(q *Program) bool {
@@ -149,7 +151,7 @@ func pureScalar(q *Program) bool {
 		}
 		for _, ts := range [][]string{p.Inputs, p.Results} {
 			for _, t := range ts {
-				if t != "bool" && !number(t) {
+				if !scalarType(t) {
 					return false
 				}
 			}

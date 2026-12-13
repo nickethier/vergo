@@ -32,47 +32,78 @@ func mixedGraph(p *Program) bool {
 	return false
 }
 
-func signedWidth(t string, bits int) int {
+// integerDomain describes a canonical Go integer on a 32- or 64-bit target.
+// A zero width means the type or target is unknown. Aliases and named types
+// are resolved by the frontend before reaching this boundary.
+type integerDomain struct {
+	width       int
+	signed      bool
+	targetSized bool
+}
+
+func goInteger(t string, bits int) integerDomain {
+	if bits != 32 && bits != 64 {
+		return integerDomain{}
+	}
 	switch t {
 	case "int":
-		return bits
-	case "int32":
-		return 32
-	case "int64":
-		return 64
+		return integerDomain{width: bits, signed: true, targetSized: true}
+	case "uint", "uintptr":
+		return integerDomain{width: bits, targetSized: true}
+	case "int8", "uint8":
+		return integerDomain{width: 8, signed: t == "int8"}
+	case "int16", "uint16":
+		return integerDomain{width: 16, signed: t == "int16"}
+	case "int32", "uint32":
+		return integerDomain{width: 32, signed: t == "int32"}
+	case "int64", "uint64":
+		return integerDomain{width: 64, signed: t == "int64"}
+	}
+	return integerDomain{}
+}
+
+// Width queries also gate serialized IR acceptance through number. Keep
+// types without complete evaluator and Lean support out of that boundary.
+func irInteger(t string, bits int) integerDomain {
+	switch t {
+	case "int8", "int16", "uintptr":
+		return integerDomain{}
+	}
+	return goInteger(t, bits)
+}
+
+func signedWidth(t string, bits int) int {
+	if d := irInteger(t, bits); d.signed {
+		return d.width
 	}
 	return 0
 }
 
+func unsignedWidth(t string, bits int) int {
+	if d := irInteger(t, bits); !d.signed {
+		return d.width
+	}
+	return 0
+}
+
+func (d integerDomain) fixedSigned() bool {
+	return d.signed && !d.targetSized
+}
+
 func fixedSigned(t string) bool {
-	return t == "int32" || t == "int64"
+	// Fixed-width classification is independent of the target.
+	return irInteger(t, 64).fixedSigned()
 }
 
 func integerConversion(src, dst string, bits int) bool {
 	if src == "uint16" || dst == "uint16" {
 		return false
 	}
-	if fixedSigned(src) || fixedSigned(dst) {
-		source, target := signedWidth(src, bits), signedWidth(dst, bits)
-		return source != 0 && target >= source
+	source, target := irInteger(src, bits), irInteger(dst, bits)
+	if source.fixedSigned() || target.fixedSigned() {
+		return source.signed && target.signed && target.width >= source.width
 	}
-	return number(src) && number(dst)
-}
-
-func unsignedWidth(t string, bits int) int {
-	switch t {
-	case "uint":
-		return bits
-	case "uint8":
-		return 8
-	case "uint16":
-		return 16
-	case "uint32":
-		return 32
-	case "uint64":
-		return 64
-	}
-	return 0
+	return source.width != 0 && target.width != 0
 }
 
 func modulus(width int) string {

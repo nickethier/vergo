@@ -193,3 +193,64 @@ func checkStaleLoad(t *testing.T, p *core.Program, model, tests string) {
 		t.Fatalf("missed shared error: %v %.500s", err, out)
 	}
 }
+
+// Exercise non-leading windows and repeated scalar types without giving the
+// renderer a fixture-specific signature. Neither a slice result nor an extra
+// input window belongs to this adapter.
+func TestSliceResultComposition(t *testing.T) {
+	dir := sliceFixture(t)
+	const source = `package probe
+func Lookup(i int,q Queue,flag bool) (Ticket,int,bool,Ticket) {return q[i],i,flag,q[i]}
+func EscapeSlice(q Queue) Queue{return q}
+func Multiple(a,b Queue,i int) bool{return a[i]==b[i]}
+`
+	if err := os.WriteFile(filepath.Join(dir, "read.go"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"EscapeSlice", "Multiple"} {
+		p, err := core.Load(dir, ".", name)
+		if err == nil {
+			_, err = core.Render(p, "auto")
+		}
+		if err == nil {
+			t.Fatalf("accepted %s", name)
+		}
+	}
+	for _, arch := range []string{"amd64", "386"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			p, err := core.Load(dir, ".", "Lookup")
+			if err != nil {
+				t.Fatal(err)
+			}
+			model, abi, err := core.RenderWithInterface(p, "auto")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !abi.MayPanic || abi.MayExhaust || len(abi.Results) != 4 || abi.Binders[1].Value.Element == nil {
+				t.Fatalf("incorrect boundary: %+v", abi)
+			}
+			args := []core.Value{{Word: 1}, {Slice: []uint64{0, 7}}, {Word: 1}}
+			got, err := core.Eval(p, args)
+			if err != nil || len(got) != 4 || got[0].Word != 7 || got[1].Word != 1 || got[2].Word != 1 || got[3].Word != 7 {
+				t.Fatalf("got %v, %v", got, err)
+			}
+			args[0].Word = ^uint64(0)
+			if _, err := core.Eval(p, args); !errors.Is(err, core.ErrInvalid) {
+				t.Fatalf("negative index: %v", err)
+			}
+			if _, err := exec.LookPath("lean"); err != nil {
+				return
+			}
+			const checks = `
+#guard implementation 1 [0,7] true == some (7,1,true,7)
+#guard interpreted 1 [0,7] true == some (7,1,true,7)
+#guard implementation (-1) [0,7] false == none
+#guard interpreted (-1) [0,7] false == none
+`
+			if _, out, err := check.Run(model + checks + pageOracleAudit); err != nil {
+				t.Fatalf("%v %.800s", err, out)
+			}
+		})
+	}
+}
