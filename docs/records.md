@@ -46,6 +46,8 @@ Unsigned complement and variable shifts are available in auto record graphs. A p
 
 ## Supported boundary
 
+This section describes value methods. See [read-only pointer methods](modules.md#read-only-pointer-methods) for the separate snapshot model.
+
 - Named and anonymous structs, including nested value structs, can have zero or more fields of the supported types. Literals, zero values, projections, local field assignments, swaps, comparable struct equality, direct calls and tuple returns use the same IR. Each assignment builds a fresh value, so earlier copies and other branches retain their old fields.
 - Use concrete, non-generic struct value receivers and acyclic control flow. Pointer receivers, escaping addresses, dynamic method dispatch, bound method values, recursion and loops are outside this interface.
 - A slice field can be passed through, replaced or measured with `len`. Indexed access and mutation of its backing array are outside the direct result interface. Existing operator restrictions still apply.

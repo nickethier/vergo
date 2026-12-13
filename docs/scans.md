@@ -2,7 +2,7 @@
 
 > Historical report. The [consolidation checkpoint](consolidation.md) describes the current compiler, proof modules and limits. Internal implementation links below refer to the pre-consolidation revision.
 
-**All five standard-library models passed on both target widths.** The [commands in the README](../README.md#verify-standard-library-slices) load the selected Go installation. The [contracts](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/scan/spec.go) are independent of the names in the Go package. Each check requires Lean to establish agreement with the quoted IR and the selected result property.
+**All five standard-library models passed on both target widths.** The [example commands](examples.md#verify-standard-library-slices) load the selected Go installation. The [contracts](https://github.com/nickethier/vergo/tree/faf23f04857638a7331f4b8f1ef5f19bbcd688f4/internal/scan/spec.go) are independent of the names in the Go package. Each check requires Lean to establish agreement with the quoted IR and the selected result property.
 
 ## Results
 

@@ -1,6 +1,6 @@
 # Milestone 7 results — bbolt page headers
 
-[Plan](milestone-7.md) · [Baseline](bbolt-pilot.md) · [Reproduce](../research/m7/README.md) · [Method eligibility](modules.md#read-only-pointer-methods)
+[Plan](milestone-7.md) · [Baseline](bbolt-pilot.md) · [bbolt proofs](https://github.com/nickethier/bbolt/tree/4a91bbc2d4c461209cc7cef5ad18f38bf3bc797e/verify) · [Reproduce](../research/m7/README.md) · [Method eligibility](modules.md#read-only-pointer-methods)
 
 The model of [Page.IsValidPage](https://github.com/nickethier/bbolt/blob/dd14c152b0da15b6d1568e146295dfdd57906cff/internal/common/page.go#L78) accepts exactly **0x01, 0x02, 0x04 and 0x10**, for every page ID, count and overflow. A mixed flag such as 0x03 fails. A separate proof checks that leaf entries use a different rule. Their bucket marker is the low bit, so 0x03 does mark a bucket entry.
 
@@ -41,3 +41,5 @@ The [independent oracle](../internal/core/page_oracle_test.go) exhausted the fla
 ## Regression evidence
 
 All 64 frozen pre-Milestone 6 model files were byte-identical. All 24 historical sessions and their edits replayed. All 19 scan candidates in the pinned Vergo checkout survived on each architecture. The Go suite also passed with Lean absent.
+
+The complete uncached `sh scripts/verify.sh` passed uninterrupted in 37 minutes 9 seconds, including vet, four Vergo self-checks, the 44 standard-library entry points, and the new receiver, width and differential tests. The [baseline run](milestone-6-results.md) also passed uninterrupted. Both ran from clean source snapshots with GOMAXPROCS=3. Timings include concurrent jobs.
