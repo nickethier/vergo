@@ -6,6 +6,10 @@ All profiles use [one typed IR and Lean interpreter](docs/consolidation.md). The
 
 [Roadmap and standard-library proof targets](docs/roadmap.md) · [Phase 2 guarantees and limits](docs/phase-2.md) · [Scalar guide](docs/phase-1.md) · [Research findings](research/findings.md)
 
+## Adopt Vergo in a Go module
+
+Follow the [module quickstart](docs/modules.md) or try the [standalone quota example](testdata/module). Run `vergo scan ./...` to find candidates, `vergo add` to scaffold a property and `vergo verify` to check every configured target and platform. [Isopleth pilot results](docs/milestone-5-results.md).
+
 ## Inspect proof obligations
 
 ```sh

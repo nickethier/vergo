@@ -1,0 +1,438 @@
+package core
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"path"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa/ssautil"
+)
+
+type DiscoveryReport struct {
+	Patterns []string            `json:"patterns"`
+	Packages []DiscoveredPackage `json:"packages"`
+	Errors   []DiscoveryIssue    `json:"errors,omitempty"`
+	Stats    DiscoveryStats      `json:"stats"`
+}
+
+type DiscoveryStats struct {
+	Packages       int            `json:"packages"`
+	LoadErrors     int            `json:"load_errors"`
+	Candidates     int            `json:"candidates"`
+	Blocked        int            `json:"blocked"`
+	BlockerCounts  map[string]int `json:"blocker_counts"`
+	Probes         int            `json:"probes"`
+	SSAPackages    int            `json:"ssa_packages"`
+	DiscoveryMS    float64        `json:"discovery_ms"`
+	ProbeMS        float64        `json:"probe_ms"`
+	ElapsedMS      float64        `json:"elapsed_ms"`
+	AllocatedBytes uint64         `json:"allocated_bytes"`
+	HeapAllocBytes uint64         `json:"heap_alloc_bytes"`
+}
+
+type DiscoveredPackage struct {
+	Package string             `json:"package"`
+	Status  string             `json:"status"`
+	IntBits int                `json:"int_bits,omitempty"`
+	Errors  []DiscoveryIssue   `json:"errors,omitempty"`
+	Symbols []DiscoveredSymbol `json:"symbols,omitempty"`
+}
+
+type DiscoveredSymbol struct {
+	Selector           string          `json:"selector"`
+	QualifiedName      string          `json:"qualified_name"`
+	Kind               string          `json:"kind"`
+	Signature          string          `json:"signature"`
+	SignatureSupported bool            `json:"signature_supported"`
+	Status             string          `json:"status"`
+	Location           Location        `json:"location"`
+	Blocker            *DiscoveryIssue `json:"blocker,omitempty"`
+	NextAction         string          `json:"next_action"`
+}
+
+type DiscoveryIssue struct {
+	Code       string    `json:"code"`
+	Message    string    `json:"message"`
+	Location   *Location `json:"location,omitempty"`
+	NextAction string    `json:"next_action"`
+}
+
+const (
+	discoveryLoaded    = "loaded"
+	discoveryLoadError = "load_error"
+	discoveryCandidate = "candidate"
+	discoveryBlocked   = "blocked"
+)
+
+// Discover inventories Go declarations and checks extraction and auto rendering
+// in the active Go build context. It neither runs Lean nor verifies a property.
+func Discover(dir string, patterns ...string) (report DiscoveryReport, err error) {
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	report = DiscoveryReport{
+		Patterns: slices.Clone(patterns),
+		Packages: []DiscoveredPackage{},
+		Stats:    DiscoveryStats{BlockerCounts: map[string]int{}},
+	}
+	start := time.Now()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+	defer func() {
+		report.Stats.LoadErrors += len(report.Errors)
+		report.Stats.ElapsedMS = milliseconds(time.Since(start))
+		var after runtime.MemStats
+		runtime.ReadMemStats(&after)
+		report.Stats.AllocatedBytes = after.TotalAlloc - before.TotalAlloc
+		report.Stats.HeapAllocBytes = after.HeapAlloc
+	}()
+	cfg := packageConfig(dir)
+	cleanup, err := protectModuleMetadata(&cfg)
+	if err != nil {
+		report.Stats.DiscoveryMS = milliseconds(time.Since(start))
+		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
+		return report, err
+	}
+	defer cleanup()
+	cfg.Mode = packages.LoadSyntax
+	ps, err := packages.Load(&cfg, patterns...)
+	if err != nil {
+		report.Stats.DiscoveryMS = milliseconds(time.Since(start))
+		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
+		return report, fmt.Errorf("discover Go packages: %w", err)
+	}
+	if len(ps) == 0 {
+		err := emptyDiscoveryError(cfg, patterns)
+		report.Stats.DiscoveryMS = milliseconds(time.Since(start))
+		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
+		return report, err
+	}
+	slices.SortFunc(ps, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
+	var probePatterns []string
+	for _, p := range ps {
+		pkg := DiscoveredPackage{Package: relativePath(dir, p.PkgPath), Status: discoveryLoaded}
+		if issues := packageIssues(dir, p); len(issues) != 0 {
+			pkg.Status, pkg.Errors = discoveryLoadError, issues
+		} else {
+			pkg.IntBits = int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int]))
+			pkg.Symbols = packageSymbols(dir, p)
+			if slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+				probePatterns = append(probePatterns, p.PkgPath)
+			}
+		}
+		report.Packages = append(report.Packages, pkg)
+	}
+	report.Stats.DiscoveryMS = milliseconds(time.Since(start))
+	if len(probePatterns) != 0 {
+		probeStart := time.Now()
+		report.probe(cfg, probePatterns)
+		report.Stats.ProbeMS = milliseconds(time.Since(probeStart))
+	}
+	report.Stats.Packages = len(report.Packages)
+	for _, p := range report.Packages {
+		if p.Status == discoveryLoadError {
+			report.Stats.LoadErrors++
+		}
+		for _, s := range p.Symbols {
+			switch s.Status {
+			case discoveryCandidate:
+				report.Stats.Candidates++
+			case discoveryBlocked:
+				report.Stats.Blocked++
+				report.Stats.BlockerCounts[s.Blocker.Code]++
+			}
+		}
+	}
+	if report.Stats.LoadErrors != 0 {
+		return report, fmt.Errorf("failed to load %d Go package(s)", report.Stats.LoadErrors)
+	}
+	return report, nil
+}
+
+func milliseconds(duration time.Duration) float64 {
+	return float64(duration) / float64(time.Millisecond)
+}
+
+func packageIssues(dir string, p *packages.Package) []DiscoveryIssue {
+	var issues []DiscoveryIssue
+	for _, e := range p.Errors {
+		issues = append(issues, loadIssue(dir, p.PkgPath, e.Pos, e.Msg))
+	}
+	if len(issues) == 0 && p.IllTyped {
+		packages.Visit([]*packages.Package{p}, func(dep *packages.Package) bool {
+			for _, e := range dep.Errors {
+				issues = append(issues, loadIssue(dir, p.PkgPath, e.Pos, e.Msg))
+			}
+			return true
+		}, nil)
+	}
+	if len(issues) == 0 && (p.IllTyped || p.Types == nil || p.TypesSizes == nil) {
+		issues = append(issues, loadIssue(dir, p.PkgPath, "", "missing or invalid package types"))
+	}
+	slices.SortFunc(issues, func(a, b DiscoveryIssue) int {
+		if a.Location != nil && b.Location != nil {
+			if order := compareLocations(*a.Location, *b.Location); order != 0 {
+				return order
+			}
+		}
+		if a.Location == nil && b.Location != nil {
+			return 1
+		}
+		if a.Location != nil && b.Location == nil {
+			return -1
+		}
+		return cmp.Compare(a.Message, b.Message)
+	})
+	return issues
+}
+
+func loadIssue(dir, pkg, pos, msg string) DiscoveryIssue {
+	target := relativePath(dir, pkg)
+	if target == "" {
+		target = "./..."
+	} else if strings.HasPrefix(target, "-") {
+		target = "./" + target
+	}
+	return DiscoveryIssue{
+		Code:       "package_load_error",
+		Message:    strings.ReplaceAll(msg, filepath.Clean(dir)+string(filepath.Separator), ""),
+		Location:   discoveryLocation(dir, parsePackagePosition(pos), "go_loader"),
+		NextAction: fmt.Sprintf("Check the Go build with `go list -deps %s`.", shellWord(target)),
+	}
+}
+
+func parsePackagePosition(s string) token.Position {
+	// Work from the end so Windows paths and filenames containing colons work.
+	last := strings.LastIndexByte(s, ':')
+	if last < 0 {
+		return token.Position{}
+	}
+	n, err := strconv.Atoi(s[last+1:])
+	if err != nil {
+		return token.Position{}
+	}
+	file := s[:last]
+	if colon := strings.LastIndexByte(file, ':'); colon >= 0 {
+		if line, err := strconv.Atoi(file[colon+1:]); err == nil {
+			return token.Position{Filename: file[:colon], Line: line, Column: n}
+		}
+	}
+	return token.Position{Filename: file, Line: n}
+}
+
+func packageSymbols(dir string, p *packages.Package) []DiscoveredSymbol {
+	var symbols []DiscoveredSymbol
+	qualify := (*types.Package).Path
+	for _, file := range p.Syntax {
+		for _, node := range file.Decls {
+			decl, ok := node.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			obj, ok := p.TypesInfo.Defs[decl.Name].(*types.Func)
+			if !ok {
+				continue
+			}
+			sig := obj.Signature()
+			position := p.Fset.PositionFor(decl.Name.Pos(), false)
+			symbol := DiscoveredSymbol{
+				Selector: obj.Name(), QualifiedName: p.PkgPath + "." + obj.Name(), Kind: "function",
+				Signature: types.TypeString(sig, qualify), Location: *discoveryLocation(dir, position, "declaration"),
+			}
+			if recv := sig.Recv(); recv != nil {
+				typ := types.Unalias(recv.Type())
+				qualifiedReceiver := typ
+				if ptr, ok := typ.(*types.Pointer); ok {
+					typ = types.Unalias(ptr.Elem())
+					qualifiedReceiver = types.NewPointer(typ)
+				}
+				if named, ok := typ.(*types.Named); ok {
+					symbol.Selector = named.Obj().Name() + "." + obj.Name()
+				}
+				symbol.QualifiedName = "(" + types.TypeString(qualifiedReceiver, qualify) + ")." + obj.Name()
+				symbol.Kind = "method"
+			}
+			checkDiscoverySignature(p.Fset, dir, sig, decl, &symbol)
+			symbols = append(symbols, symbol)
+		}
+	}
+	slices.SortFunc(symbols, func(a, b DiscoveredSymbol) int {
+		return cmp.Or(cmp.Compare(a.QualifiedName, b.QualifiedName), compareLocations(a.Location, b.Location))
+	})
+	return symbols
+}
+
+func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol) {
+	switch {
+	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
+		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
+		return
+	case sig.Variadic():
+		symbol.block("unsupported_signature", "variadic signatures are unsupported", &symbol.Location)
+		return
+	}
+	l := lowering{p: &Program{}}
+	if err := l.specialize(sig); err != nil {
+		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
+		return
+	}
+	var inputs []string
+	if recv := sig.Recv(); recv != nil {
+		location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
+		if _, err := valueReceiver(recv.Type()); err != nil {
+			symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)
+			return
+		}
+		typ := l.typ(recv.Type())
+		if typ == "" {
+			symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
+			return
+		}
+		inputs = append(inputs, typ)
+	}
+	for v := range sig.Params().Variables() {
+		typ := l.typ(v.Type())
+		if typ == "" {
+			symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
+			return
+		}
+		inputs = append(inputs, typ)
+	}
+	for v := range sig.Results().Variables() {
+		if l.typ(v.Type()) == "" {
+			symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
+			return
+		}
+	}
+	if sig.Results().Len() == 0 && !writableInputs(inputs) {
+		symbol.block("unsupported_signature", "a writable function requires a leading []uint64 argument followed by int arguments", &symbol.Location)
+		return
+	}
+	symbol.SignatureSupported = true
+	if decl.Body == nil {
+		symbol.block("missing_body", "the declaration has no Go body", &symbol.Location)
+	}
+}
+
+func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
+	dir := cfg.Dir
+	cfg.Mode = packages.LoadAllSyntax
+	ps, err := packages.Load(&cfg, patterns...)
+	byPath := make(map[string]int, len(ps))
+	for i, p := range ps {
+		byPath[relativePath(dir, p.PkgPath)] = i
+	}
+	_, src := ssautil.AllPackages(ps, 0)
+	for i := range r.Packages {
+		p := &r.Packages[i]
+		if !slices.ContainsFunc(p.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+			continue
+		}
+		index, ok := byPath[p.Package]
+		if err != nil {
+			p.Errors = []DiscoveryIssue{loadIssue(dir, p.Package, "", err.Error())}
+		} else if !ok {
+			p.Errors = []DiscoveryIssue{loadIssue(dir, p.Package, "", "package disappeared before SSA loading")}
+		} else if p.Errors = packageIssues(dir, ps[index]); len(p.Errors) == 0 {
+			if src[index] == nil {
+				p.Errors = []DiscoveryIssue{loadIssue(dir, p.Package, "", "missing SSA package")}
+			} else {
+				r.Stats.SSAPackages++
+				src[index].Build()
+			}
+		}
+		if len(p.Errors) != 0 {
+			p.Status = discoveryLoadError
+		}
+		for j := range p.Symbols {
+			s := &p.Symbols[j]
+			if s.Status != "" {
+				continue
+			}
+			if p.Status == discoveryLoadError {
+				issue := p.Errors[0]
+				s.Status, s.Blocker, s.NextAction = discoveryLoadError, &issue, issue.NextAction
+				continue
+			}
+			r.Stats.Probes++
+			f := entryFunction(src[index], s.Selector)
+			if f == nil {
+				s.block("missing_body", "no SSA function found for the declaration", &s.Location)
+				continue
+			}
+			prog, err := lowerRoot(f, ps[index].TypesSizes)
+			if err != nil {
+				var op *instructionError
+				if errors.As(err, &op) {
+					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
+					if op.code == "unsupported_callee" {
+						s.Blocker.Message = err.Error()
+					}
+				} else {
+					s.block("unsupported_extraction", err.Error(), &s.Location)
+				}
+				continue
+			}
+			if _, err := Render(prog, "auto"); err != nil {
+				s.block("unsupported_rendering", err.Error(), &s.Location)
+				continue
+			}
+			s.Status = discoveryCandidate
+			name := strings.Map(func(r rune) rune {
+				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
+					return r
+				}
+				return '-'
+			}, path.Base(p.Package)+"-"+s.Selector)
+			s.NextAction = fmt.Sprintf("Scaffold a property with `vergo add %s --name %s`.", shellWord(p.Package+":"+s.Selector), strings.Trim(name, "-"))
+		}
+	}
+}
+
+func (s *DiscoveredSymbol) block(code, message string, location *Location) {
+	at := s.Location
+	if location != nil {
+		at = *location
+	}
+	action := "Select another entry point or review the reported limitation."
+	s.Status, s.NextAction = discoveryBlocked, action
+	s.Blocker = &DiscoveryIssue{Code: code, Message: message, Location: &at, NextAction: action}
+}
+
+func compareLocations(a, b Location) int {
+	return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+}
+
+func discoveryLocation(dir string, pos token.Position, origin string) *Location {
+	if pos.Filename == "" {
+		return nil
+	}
+	return &Location{File: relativePath(dir, pos.Filename), Line: pos.Line, Column: pos.Column, Origin: origin}
+}
+
+func relativePath(dir, name string) string {
+	if filepath.IsAbs(name) {
+		if rel, err := filepath.Rel(dir, name); err == nil {
+			name = rel
+		}
+	}
+	return filepath.ToSlash(name)
+}
+
+func shellWord(word string) string {
+	if !strings.ContainsAny(word, " \t\n'\"()<>[]{};&|*?$`\\#!~") {
+		return word
+	}
+	return "'" + strings.ReplaceAll(word, "'", "'\\''") + "'"
+}

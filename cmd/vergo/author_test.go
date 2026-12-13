@@ -1,0 +1,262 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/manifest"
+)
+
+func authorTestModule(t *testing.T) string {
+	t.Helper()
+	t.Setenv("GOWORK", "off")
+	root := t.TempDir()
+	writeAuthorTestFile(t, root, "go.mod", "module example.test/author\n\ngo 1.26\n")
+	return root
+}
+
+func writeAuthorTestFile(t *testing.T, root, name, source string) {
+	t.Helper()
+	file := filepath.Join(root, name)
+	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readAuthorTestFile(t *testing.T, root, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func requireAuthorCode(t *testing.T, err error, code string) {
+	t.Helper()
+	var failure *moduleFailure
+	if !errors.As(err, &failure) || failure.Code != code {
+		t.Fatalf("expected %s, got %v", code, err)
+	}
+}
+
+func TestAuthorSharedContract(t *testing.T) {
+	root := authorTestModule(t)
+	for _, pkg := range []string{"lex", "lex2"} {
+		writeAuthorTestFile(t, root, pkg+"/letters.go", "package "+pkg+"\nfunc isLetter(b byte) bool { return b >= 'A' && b <= 'Z' }\n")
+	}
+
+	inspected, human, err := explainModule(root, []string{"./lex:isLetter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := inspected.(*authorReport)
+	if r.Package != "example.test/author/lex" || r.LeanSignature != "def implementation (x : Nat) : Bool" ||
+		!strings.Contains(human, "func isLetter(b byte) bool") || !strings.Contains(human, "0 through 255") ||
+		len(r.Obligations) == 0 || r.Obligations[0].Location.File != "lex/letters.go" {
+		t.Fatalf("unexpected inspection %+v\n%s", r, human)
+	}
+	if _, err := os.Stat(filepath.Join(root, manifest.Filename)); !os.IsNotExist(err) {
+		t.Fatalf("contract-free inspection created files: %v", err)
+	}
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+
+	first, _, err := addModule(root, []string{"./lex:isLetter", "--name", "first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := first.(*authorReport)
+	if a.Name != "first" || a.Package != r.Package || len(a.Created) != 2 {
+		t.Fatalf("unexpected add result %+v", a)
+	}
+	if placeholder := readAuthorTestFile(t, root, a.Contract); !strings.Contains(placeholder, "def Contract : Prop :=\n  False") {
+		t.Fatal(placeholder)
+	}
+	if placeholder := readAuthorTestFile(t, root, a.Proof); !strings.Contains(placeholder, "fail \"Incomplete proof.") {
+		t.Fatal(placeholder)
+	}
+
+	contract := "import Model\ndef Contract : Prop := ∀ n : Nat, n < 256 → implementation n = decide (65 ≤ n ∧ n ≤ 90)\n"
+	proof := "edited proof"
+	writeAuthorTestFile(t, root, a.Contract, contract)
+	writeAuthorTestFile(t, root, a.Proof, proof)
+	_, _, err = addModule(root, []string{"./lex:isLetter", "--name", "first"})
+	requireAuthorCode(t, err, "target_exists")
+	second, _, err := addModule(root, []string{"--name", "second", "example.test/author/lex2:isLetter", "--contract", "./" + a.Contract})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := second.(*authorReport)
+	if b.Package != "example.test/author/lex2" || b.Contract != a.Contract || b.Proof == a.Proof ||
+		!slices.Equal(b.Created, []string{b.Proof}) ||
+		readAuthorTestFile(t, root, a.Contract) != contract || readAuthorTestFile(t, root, a.Proof) != proof {
+		t.Fatalf("shared files were changed or misbound: %+v", b)
+	}
+	f, err := manifest.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Targets) != 2 || f.Targets[1].Contract != a.Contract || f.Targets[1].Package != b.Package {
+		t.Fatal(f.Targets)
+	}
+
+	if err := os.Remove(filepath.Join(root, a.Contract)); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := explainModule(root, []string{"first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	explained := got.(*authorReport)
+	if explained.LeanSignature != r.LeanSignature || !slices.Equal(explained.MissingFiles, []string{a.Contract}) {
+		t.Fatalf("unexpected inspection with missing contract %+v", explained)
+	}
+}
+
+func TestAuthorMethods(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "state.go", `package example
+type State struct { Count uint64 }
+func (s State) Add(n uint64) State { s.Count += n; return s }
+func (s State) Reset() (State, bool) { return State{}, s.Count != 0 }
+func (s *State) Clear() { s.Count = 0 }
+func unsupported(s string) string { return s }
+`)
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := addModule(root, []string{".:State.Add", "--name", "add"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := item.(*authorReport)
+	if add.GoDeclarations[0].Declaration != "func (s State) Add(n uint64) State" || !strings.Contains(add.LeanSignature, "BitVec 64") {
+		t.Fatal(add)
+	}
+	methods := []string{".", "-machine", "State.Add,State.Reset"}
+	item, _, err = addModule(root, append(slices.Clone(methods), "--name", "state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine := item.(*authorReport)
+	if len(machine.GoDeclarations) != 2 || !strings.Contains(machine.LeanSignature, "Machine.dispatch") ||
+		!strings.Contains(machine.GoDeclarations[0].LeanSignature, "Machine.T_Add.implementation") ||
+		!strings.Contains(machine.GoDeclarations[1].LeanSignature, "Machine.T_Reset.implementation") {
+		t.Fatalf("missing machine signatures: %+v", machine)
+	}
+	item, _, err = explainModule(root, methods)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explained := item.(*authorReport)
+	if !slices.ContainsFunc(explained.Obligations, func(site core.Obligation) bool { return site.ID == "State.Reset.preserve" }) {
+		t.Fatalf("missing preservation obligation: %v", explained.Obligations)
+	}
+
+	for _, name := range []string{"State.Clear", "unsupported"} {
+		_, _, err := addModule(root, []string{".:" + name, "--name", "blocked"})
+		requireAuthorCode(t, err, "unsupported_target")
+	}
+	if _, err := os.Stat(filepath.Join(root, "verify", "blocked")); !os.IsNotExist(err) {
+		t.Fatalf("unsupported target changed workspace: %v", err)
+	}
+}
+
+func TestAuthorRefusesOverwriteAndEscapes(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "p.go", "package p\nfunc Small(b byte) bool { return b < 32 }\n")
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	original := readAuthorTestFile(t, root, manifest.Filename)
+	proof := "verify/test/Proof.lean"
+	writeAuthorTestFile(t, root, proof, "existing work")
+	_, _, err := addModule(root, []string{".:Small", "--name", "test"})
+	requireAuthorCode(t, err, "file_exists")
+	if readAuthorTestFile(t, root, proof) != "existing work" || readAuthorTestFile(t, root, manifest.Filename) != original {
+		t.Fatal("overwrote existing files")
+	}
+	if _, err := os.Stat(filepath.Join(root, "verify/test/Contract.lean")); !os.IsNotExist(err) {
+		t.Fatalf("did not roll back contract creation: %v", err)
+	}
+
+	outside := t.TempDir()
+	writeAuthorTestFile(t, outside, "Shared.lean", "existing external contract")
+	if err := os.Symlink(outside, filepath.Join(root, "verify", "escape")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	_, _, err = addModule(root, []string{".:Small", "--name", "escape"})
+	requireAuthorCode(t, err, "scaffold_write_failed")
+	_, _, err = addModule(root, []string{".:Small", "--name", "other", "--contract", "verify/escape/Shared.lean"})
+	requireAuthorCode(t, err, "file_unavailable")
+	entries, err := os.ReadDir(outside)
+	if err != nil || len(entries) != 1 || readAuthorTestFile(t, root, manifest.Filename) != original {
+		t.Fatalf("escaped module directory: %v %v", entries, err)
+	}
+}
+
+func TestAuthorBuiltInHelper(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "move.go", `package example
+type Pool struct { A, B uint64 }
+func Move(p Pool, n uint64) (Pool, bool) {
+	if p.A < n || n > ^uint64(0) - p.B { return p, false }
+	return Pool{p.A - n, p.B + n}, true
+}
+func MoveTwice(p Pool, n, m uint64) (Pool, bool, bool) {
+	q, first := Move(p, n)
+	r, second := Move(q, m)
+	return r, first, second
+}
+`)
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{".:MoveTwice", "--name", "twice", "--profile", "sequence"}
+	_, _, err := addModule(root, args)
+	requireAuthorCode(t, err, "missing_file")
+	file := "verify/Move.lean"
+	writeAuthorTestFile(t, root, file, "import Contract\n")
+	item, _, err := addModule(root, append(args, "--helper-proof", "move="+file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := item.(*authorReport)
+	if r.Contract != "" || !slices.Equal(r.Created, []string{r.Proof}) || !slices.Equal(r.HelperProofs, []string{"move=" + file}) {
+		t.Fatalf("built-in contract or helper incorrectly bound: %+v", r)
+	}
+}
+
+func TestAuthorScaffoldFailsLeanCheck(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean required")
+	}
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "p.go", "package p\nfunc Small(b byte) bool { return b < 32 }\n")
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := addModule(root, []string{".:Small", "--name", "small"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := item.(*authorReport)
+	t.Chdir(root)
+	var out bytes.Buffer
+	err = run([]string{"check", "-profile", "auto", "-func", "Small", "-contract", r.Contract, "-proof", r.Proof}, &out)
+	if err == nil || !strings.Contains(out.String(), "Incomplete proof.") {
+		t.Fatalf("expected deliberate scaffold failure, got %v\n%s", err, out.String())
+	}
+}

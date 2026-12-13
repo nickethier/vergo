@@ -1,0 +1,164 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/manifest"
+)
+
+const moduleUsage = `Vergo module commands (all accept --json)
+  vergo doctor                                   inspect Go, Lean and the active module
+  vergo scan [./...]                             discover candidates without Lean
+  vergo init                                     create vergo.yaml
+  vergo add ./pkg:Func --name ID                 register and scaffold a target
+  vergo explain ID                               inspect signature and obligations
+  vergo verify [ID ...]                          run fresh checks on declared platforms
+  vergo status [ID ...]                          inspect receipts without rerunning proofs
+
+Package and file paths are relative to the nearest go.mod.
+Run vergo <command> --help for details.
+
+Low-level commands`
+
+var moduleHelp = map[string]string{
+	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
+	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
+	"scan":    "vergo scan [./...] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
+	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
+	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a target before writing proofs.",
+	"verify":  "vergo verify [ID ...] [--json]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.",
+	"status":  "vergo status [ID ...] [--json]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
+}
+
+type moduleFailure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *moduleFailure) Error() string         { return e.Message }
+func moduleError(code string, err error) error { return &moduleFailure{code, err.Error()} }
+
+type moduleResponse struct {
+	Version int            `json:"version"`
+	Command string         `json:"command"`
+	Status  string         `json:"status"`
+	Result  any            `json:"result,omitempty"`
+	Error   *moduleFailure `json:"error,omitempty"`
+}
+
+func runModule(cmd string, args []string, w io.Writer) error {
+	asJSON := slices.Contains(args, "--json")
+	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool { return s == "--json" })
+	var result any
+	var human string
+	var err error
+	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+		human = moduleHelp[cmd]
+		result = map[string]string{"help": human}
+	} else {
+		result, human, err = dispatchModule(cmd, args)
+	}
+	if asJSON {
+		response := moduleResponse{Version: 1, Command: cmd, Status: "ok", Result: result}
+		if err != nil {
+			response.Status = "error"
+			if !errors.As(err, &response.Error) {
+				response.Error = &moduleFailure{cmd + "_failed", err.Error()}
+			}
+		}
+		if e := json.NewEncoder(w).Encode(response); e != nil {
+			return e
+		}
+	} else if human != "" {
+		if _, e := fmt.Fprintln(w, strings.TrimRight(human, "\n")); e != nil {
+			return e
+		}
+	}
+	return err
+}
+
+func dispatchModule(cmd string, args []string) (result any, human string, err error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, "", err
+	}
+	root := cwd
+	for {
+		st, e := os.Stat(filepath.Join(root, "go.mod"))
+		if e == nil && st.Mode().IsRegular() {
+			break
+		}
+		if e != nil && !os.IsNotExist(e) {
+			return nil, "", e
+		}
+		next := filepath.Dir(root)
+		if next == root {
+			return nil, "", moduleError("no_module", errors.New("no go.mod found; run from inside a Go module"))
+		}
+		root = next
+	}
+	// Existing low-level check paths are relative to the working directory.
+	// Each process runs one module command, with platform checks serialized.
+	if err = os.Chdir(root); err != nil {
+		return nil, "", err
+	}
+	defer func() { err = errors.Join(err, os.Chdir(cwd)) }()
+	switch cmd {
+	case "scan":
+		return scanModule(root, args)
+	case "add":
+		return addModule(root, args)
+	case "explain":
+		return explainModule(root, args)
+	case "verify", "status":
+		return verifyModule(root, args, cmd == "status")
+	}
+	if len(args) != 0 {
+		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp[cmd]))
+	}
+	if cmd == "doctor" {
+		return doctorModule(root)
+	}
+	if err := manifest.Init(root); err != nil {
+		if os.IsExist(err) {
+			return nil, "", moduleError("already_initialized", errors.New("vergo.yaml exists; use vergo scan ./... or vergo add"))
+		}
+		return nil, "", err
+	}
+	return map[string]string{"path": manifest.Filename}, "Created vergo.yaml. Run vergo scan ./... to find targets.", nil
+}
+
+func doctorModule(root string) (any, string, error) {
+	info := map[string]string{"root": root}
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "GOVERSION", "GOWORK", "GOMOD", "CGO_ENABLED")
+	b, err := cmd.Output()
+	if err != nil {
+		return info, "", moduleError("go_unavailable", fmt.Errorf("check Go installation and workspace with go env: %w", err))
+	}
+	if err = json.Unmarshal(b, &info); err != nil {
+		return info, "", err
+	}
+	if info["GOMOD"] != filepath.Join(root, "go.mod") {
+		return info, "", moduleError("module_inactive", errors.New("go env GOMOD does not select this module; check workspace and GO111MODULE"))
+	}
+	var e error
+	info["lean"], info["lean_sha256"], e = leanIdentity()
+	if e != nil {
+		err = moduleError("lean_unavailable", fmt.Errorf("%w. With elan run elan toolchain install leanprover/lean4:v4.22.0. Scan works without Lean", e))
+	}
+	if info["lean"] == "" {
+		info["lean"] = "unavailable"
+	}
+	if info["GOWORK"] == "" {
+		info["GOWORK"] = "none"
+	}
+	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nWorkspace %s\nLean     %s", info["GOMOD"], info["GOVERSION"], info["GOOS"], info["GOARCH"], info["GOWORK"], info["lean"]), err
+}

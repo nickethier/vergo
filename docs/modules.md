@@ -1,0 +1,78 @@
+# Verify code in your Go module
+
+Install Go 1.26.12 and Lean 4.22.0 on PATH. With elan, use `elan toolchain install leanprover/lean4:v4.22.0`. From the Vergo checkout run `go install ./cmd/vergo` and add the Go bin directory to PATH. Distribute the resulting binary separately. The consuming Go module needs no Vergo dependency. For a working example, run `vergo verify` from [testdata/module](../testdata/module).
+
+## First property
+
+Run these commands in the consuming module. Paths and package patterns are relative to the nearest go.mod, even when invoked in a subdirectory.
+
+```sh
+vergo doctor
+vergo scan ./...
+vergo explain .:Quota.Take
+vergo init
+vergo add .:Quota.Take --name take
+vergo explain take
+vergo verify take
+```
+
+Substitute a selector from scan. Scan works without Lean and lists candidates for the default profile alongside the first known blocker. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
+
+The initial verification should fail. Replace the scaffold in `verify/take/Contract.lean` with the independently reviewed property. This example specifies rejection without mutation and the precise successful debit.
+
+```lean
+import Model
+
+def Contract : Prop := ∀ (q : GoRecords.Quota) (n : BitVec 64),
+  if n > q.f_Remaining then implementation q n = (q, false)
+  else implementation q n = (⟨q.f_Remaining - n⟩, true)
+```
+
+Check input domains against explain. For example, a byte represented by Nat needs a premise `x < 256`. Check the output encoding too. Use `decide` to turn a decidable proposition into a Bool when appropriate. Freeze the contract before assigning proof work. Edit `verify/take/Proof.lean` and rerun `vergo verify take`.
+
+```lean
+import Contract
+
+theorem proved : Contract := by
+  intro q n
+  unfold implementation
+  split <;> simp_all
+```
+
+Use normal helper lemmas. Inspect failures with `vergo verify take --json`. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
+
+## Manifest v1
+
+```yaml
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: take
+    engine: lean
+    package: .
+    func: Quota.Take
+    profile: auto
+    contract: verify/take/Contract.lean
+    proof: verify/take/Proof.lean
+```
+
+Omit platforms to use the active Go target. Each unique name selects one package by local path or import path and exactly one function or ordered machine list. Add records the resolved import path. Engine defaults to lean. Profile defaults to auto. Machines require auto. For existing advanced targets use `--profile`, `--spec` and repeated `--helper-proof` flags (manifest keys profile, spec and helper_proofs). Ordered, scan and mutable profiles use built-in specs. Move, sequence, lower-bound and slice-index provide the contract. See [existing examples](../README.md) for supported combinations. Unknown fields and engines fail.
+
+## CI and review
+
+Commit vergo.yaml, contracts, proofs and any helpers. Ignore `.vergo/`. In a clean, isolated job with pinned toolchains and a trusted Vergo binary run
+
+```sh
+vergo doctor
+vergo verify --json > vergo-report.json
+```
+
+Lean source can execute code. Use a disposable environment without secrets or write credentials for untrusted contributions. Preserve the command exit status when collecting artifacts. All module commands accept --json and return one document with version, command, status, result and optional error with code and message. A projected success example omitting individual checks is
+
+```json
+{"version":1,"command":"verify","status":"ok","result":{"required":2,"completed":2,"passed":2,"failed":0}}
+```
+
+Review result.checks for the selector, platform, contract, proof, fingerprints, translation and property status. Require the full expected matrix. An edited manifest can remove a target. Review the manifest and propositions independently. A model_proved result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. See [trust boundaries](consolidation.md). Other Go behavior, callers, package-wide correctness and compiler correctness remain outside that claim.
+
+Use `vergo status` for local receipt freshness. It does not run proofs. Receipts are editable local records. Always use fresh verify in CI.

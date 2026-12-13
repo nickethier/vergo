@@ -34,7 +34,9 @@ func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
 	if len(names) == 0 {
 		return nil, fmt.Errorf("missing entry point")
 	}
-	ps, err := packages.Load(&packages.Config{Dir: dir, Mode: packages.LoadAllSyntax, Env: append(os.Environ(), "GOPACKAGESDRIVER=off")}, pkg)
+	cfg := packageConfig(dir)
+	cfg.Mode = packages.LoadAllSyntax
+	ps, err := packages.Load(&cfg, pkg)
 	if err != nil {
 		return nil, err
 	}
@@ -52,34 +54,50 @@ func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
 	src[0].Build()
 	roots := make([]*Program, 0, len(names))
 	for _, fn := range names {
-		f := src[0].Func(fn)
-		if receiver, method, ok := strings.Cut(fn, "."); ok {
-			if obj, ok := p.Types.Scope().Lookup(receiver).(*types.TypeName); ok && !obj.IsAlias() {
-				if t, ok := obj.Type().(*types.Named); ok {
-					for i := 0; i < t.NumMethods(); i++ {
-						m := t.Method(i)
-						if m.Name() == method {
-							f = src[0].Prog.FuncValue(m)
-							break
-						}
-					}
-				}
-			}
-		}
+		f := entryFunction(src[0], fn)
 		if f == nil {
 			return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 		}
-		g := graph{bits: int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
-		out, err := g.lower(f, false)
+		out, err := lowerRoot(f, p.TypesSizes)
 		if err != nil {
 			return nil, err
-		}
-		if err = Validate(out); err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
 		}
 		roots = append(roots, out)
 	}
 	return roots, nil
+}
+
+func packageConfig(dir string) packages.Config {
+	return packages.Config{Dir: dir, Env: append(os.Environ(), "GOPACKAGESDRIVER=off")}
+}
+
+func entryFunction(p *ssa.Package, selector string) *ssa.Function {
+	receiver, method, ok := strings.Cut(selector, ".")
+	if !ok {
+		return p.Func(selector)
+	}
+	if obj, ok := p.Pkg.Scope().Lookup(receiver).(*types.TypeName); ok && !obj.IsAlias() {
+		if t, ok := obj.Type().(*types.Named); ok {
+			for m := range t.Methods() {
+				if m.Name() == method {
+					return p.Prog.FuncValue(m)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func lowerRoot(f *ssa.Function, sizes types.Sizes) (*Program, error) {
+	g := graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
+	p, err := g.lower(f, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := Validate(p); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
+	return p, nil
 }
 
 type graph struct {
@@ -116,6 +134,25 @@ func specialize(n int) []types.Type {
 		return []types.Type{u}
 	case 2:
 		return []types.Type{types.NewSlice(u), u}
+	}
+	return nil
+}
+
+func (l *lowering) specialize(sig *types.Signature) error {
+	n := sig.TypeParams().Len()
+	if n == 0 {
+		return nil
+	}
+	ts := specialize(n)
+	if ts == nil {
+		return fmt.Errorf("unsupported type parameters")
+	}
+	if _, err := types.Instantiate(nil, sig, ts, true); err != nil {
+		return err
+	}
+	l.types = make(map[types.Type]types.Type, n)
+	for i, t := range ts {
+		l.types[sig.TypeParams().At(i)] = t
 	}
 	return nil
 }
@@ -162,13 +199,41 @@ func primitive(actual types.Type) string {
 	return ""
 }
 
+type instructionError struct {
+	position      token.Position
+	message, code string
+}
+
+func (e *instructionError) Error() string {
+	at := e.position
+	return fmt.Sprintf("%s:%d:%d: %s", filepath.Base(at.Filename), at.Line, at.Column, e.message)
+}
+
 func (l *lowering) fail(i ssa.Instruction, msg string) error {
 	pos := i.Pos()
 	if !pos.IsValid() {
 		pos = l.f.Pos()
 	}
-	at := l.f.Prog.Fset.PositionFor(pos, false)
-	return fmt.Errorf("%s:%d:%d: %s: %s", filepath.Base(at.Filename), at.Line, at.Column, msg, i)
+	code := "unsupported_operation"
+	if _, ok := i.(*ssa.Convert); ok && msg == "unsupported SSA instruction" {
+		code = "unsupported_conversion"
+		msg = "unsupported conversion"
+	}
+	if msg == "unsupported callee" {
+		code = "unsupported_callee"
+	}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: fmt.Sprintf("%s: %s", msg, i)}
+}
+
+func valueReceiver(recv types.Type) (*types.Named, error) {
+	t, ok := types.Unalias(recv).(*types.Named)
+	if !ok || t.TypeParams().Len() != 0 {
+		return nil, fmt.Errorf("expected a declared value receiver on a struct")
+	}
+	if _, ok := t.Underlying().(*types.Struct); !ok {
+		return nil, fmt.Errorf("expected struct receiver")
+	}
+	return t, nil
 }
 
 func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
@@ -177,12 +242,12 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 	}
 	name := f.Name()
 	if recv := f.Signature.Recv(); recv != nil && !receiver {
-		t, ok := types.Unalias(recv.Type()).(*types.Named)
-		if !ok || t.TypeParams().Len() != 0 || f.Synthetic != "" {
+		if f.Synthetic != "" {
 			return nil, fmt.Errorf("%s: expected a declared value receiver on a struct", f)
 		}
-		if _, ok := t.Underlying().(*types.Struct); !ok {
-			return nil, fmt.Errorf("%s: expected struct receiver", f)
+		t, err := valueReceiver(recv.Type())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
 		}
 		name = t.Obj().Name() + "." + name
 	} else if !receiver && f.Pkg.Func(name) != f {
@@ -200,22 +265,13 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
 	l := lowering{
 		graph: g, f: f, p: p,
-		types: map[types.Type]types.Type{}, callees: map[*ssa.Function]int{},
-		active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
+		callees: map[*ssa.Function]int{},
+		active:  map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
 		increment: map[*ssa.Phi]*ssa.BinOp{}, locals: map[ssa.Value]string{},
 	}
 	sig := f.Signature
-	if n := sig.TypeParams().Len(); n != 0 {
-		ts := specialize(n)
-		if ts == nil {
-			return nil, fmt.Errorf("%s: unsupported type parameters", f)
-		}
-		if _, err := types.Instantiate(nil, sig, ts, true); err != nil {
-			return nil, err
-		}
-		for i, t := range ts {
-			l.types[sig.TypeParams().At(i)] = t
-		}
+	if err := l.specialize(sig); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
 	}
 	env := bindings{}
 	for i, x := range f.Params {

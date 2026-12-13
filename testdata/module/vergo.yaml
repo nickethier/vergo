@@ -1,0 +1,12 @@
+version: 1
+targets:
+  - name: take
+    package: .
+    func: Quota.Take
+    contract: verify/Take.lean
+    proof: verify/TakeProof.lean
+  - name: events
+    package: .
+    machine: [Quota.Take, Quota.Reset]
+    contract: verify/Events.lean
+    proof: verify/EventsProof.lean
