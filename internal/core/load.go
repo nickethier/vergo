@@ -191,7 +191,7 @@ func primitive(actual types.Type) string {
 	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
 		return "[]uint64"
 	}
-	for _, k := range []types.BasicKind{types.Int, types.Uint, types.Uint8, types.Uint32, types.Uint64, types.Bool} {
+	for _, k := range []types.BasicKind{types.Int, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint32, types.Uint64, types.Bool} {
 		if types.Identical(actual.Underlying(), types.Typ[k]) {
 			return types.Typ[k].Name()
 		}
@@ -215,7 +215,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) error {
 		pos = l.f.Pos()
 	}
 	code := "unsupported_operation"
-	if _, ok := i.(*ssa.Convert); ok && msg == "unsupported SSA instruction" {
+	if _, ok := i.(*ssa.Convert); ok && (msg == "unsupported SSA instruction" || msg == "unsupported conversion") {
 		code = "unsupported_conversion"
 		msg = "unsupported conversion"
 	}
@@ -432,7 +432,7 @@ func (l *lowering) findLoop() error {
 			break
 		}
 		t := l.typ(phi.Type())
-		if t == "" || (l.p.Writable && t != "int" && t != "bool") {
+		if t == "" || fixedSigned(t) || (l.p.Writable && t != "int" && t != "bool") {
 			return l.fail(phi, "unsupported loop slot")
 		}
 		l.phis = append(l.phis, phi)
@@ -585,7 +585,12 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	if b, ok := c.Call.Value.(*ssa.Builtin); ok {
 		switch b.Name() {
-		case "len", "min", "max":
+		case "min", "max":
+			if fixedSigned(e.Type) {
+				return nil, l.fail(c, "unsupported fixed-width signed arithmetic")
+			}
+			fallthrough
+		case "len":
 			e.Op = b.Name()
 			return e, nil
 		}
@@ -802,7 +807,11 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				break
 			}
 			switch v.Op {
-			case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR, token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
+			case token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
+			case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
+				if fixedSigned(x.Type) || fixedSigned(y.Type) {
+					return nil, l.fail(v, "unsupported fixed-width signed arithmetic or shift")
+				}
 			default:
 				return nil, l.fail(v, "unsupported binary operator")
 			}
@@ -811,6 +820,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			e := &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
 			env[v] = e
+			if e.Type == "int" || signedShiftCheck(e) {
+				l.renderSite(e, v.Pos())
+			}
 			// Preserve faults even when the computed SSA value is unused.
 			if v.Op == token.QUO || v.Op == token.REM ||
 				signedShiftCheck(e) ||
@@ -837,7 +849,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			case v.Op == token.NOT:
 				env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{x}}
 				continue
-			case v.Op == token.XOR && number(x.Type) && x.Type != "int":
+			case v.Op == token.XOR && unsignedWidth(x.Type, l.p.Bits) != 0:
 				env[v] = &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
 				continue
 			}
@@ -869,10 +881,16 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if x == nil || t == "" {
 				break
 			}
-			if x.Type == "int" && t == "int" {
+			if (fixedSigned(x.Type) || fixedSigned(t)) && !integerConversion(x.Type, t, l.p.Bits) {
+				return nil, l.fail(v, "unsupported conversion")
+			}
+			if x.Type == t && signedWidth(t, l.p.Bits) != 0 {
 				env[v] = x
 			} else {
 				env[v] = &Expr{Op: "convert", Type: t, Args: []*Expr{x}}
+				if t == "int" || x.Type == "int" {
+					l.renderSite(env[v], v.Pos())
+				}
 			}
 			continue
 		case *ssa.Call:
@@ -891,6 +909,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				env[v] = e
 			}
 			if e.Op == "call" {
+				l.renderSite(e, v.Pos())
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
 			}

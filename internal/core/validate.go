@@ -40,12 +40,7 @@ func (v *validation) charge(n, depth int) error {
 }
 
 func number(t string) bool {
-	switch t {
-	case "int", "uint", "uint8", "uint32", "uint64":
-		return true
-	default:
-		return false
-	}
+	return signedWidth(t, 64) != 0 || unsignedWidth(t, 64) != 0
 }
 
 func supportedValueType(p *Program, t string) bool {
@@ -247,6 +242,9 @@ func (v *validation) program(p *Program) error {
 			if i == 1 && t == errorFlag {
 				continue
 			}
+			if i == 2 && fixedSigned(t) {
+				return fmt.Errorf("unsupported fixed-width signed loop slot")
+			}
 			if !supportedValueType(p, t) {
 				return fmt.Errorf("invalid type %.32q", t)
 			}
@@ -362,27 +360,23 @@ func literalOK(t, s string, bits int) bool {
 	if len(s) > 20 {
 		return false
 	}
+	if width := signedWidth(t, bits); width != 0 {
+		n, err := strconv.ParseInt(s, 10, width)
+		return err == nil && strconv.FormatInt(n, 10) == s
+	}
 	switch t {
 	case "[]uint64":
 		return s == "[]"
 	case "bool", errorFlag:
 		return s == "true" || s == "false"
-	case "int":
-		n, err := strconv.ParseInt(s, 10, bits)
-		return err == nil && strconv.FormatInt(n, 10) == s
 	case zoneType:
 		return s == "0" || s == "1" || s == "2"
-	case "uint32":
-		bits = 32
-	case "uint8":
-		bits = 8
-	case "uint64":
-		bits = 64
-	case "uint":
-	default:
+	}
+	width := unsignedWidth(t, bits)
+	if width == 0 {
 		return false
 	}
-	n, err := strconv.ParseUint(s, 10, bits)
+	n, err := strconv.ParseUint(s, 10, width)
 	return err == nil && strconv.FormatUint(n, 10) == s
 }
 
@@ -491,22 +485,22 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		t, args = "uint8", []string{"uint8"}
 	case "complement":
-		if !number(t) || t == "int" {
+		if unsignedWidth(t, b.p.Bits) == 0 {
 			return fmt.Errorf("expected unsigned complement")
 		}
 		args = []string{t}
 	case "convert":
-		if !number(t) || len(e.Args) != 1 || e.Args[0] == nil || !number(e.Args[0].Type) {
-			return fmt.Errorf("expected numeric conversion")
+		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) {
+			return fmt.Errorf("unsupported numeric conversion")
 		}
 		args = []string{e.Args[0].Type}
 	case "<<", ">>":
-		if !number(t) || len(e.Args) != 2 || e.Args[1] == nil || !number(e.Args[1].Type) {
+		if !number(t) || fixedSigned(t) || len(e.Args) != 2 || e.Args[1] == nil || !number(e.Args[1].Type) || fixedSigned(e.Args[1].Type) {
 			return fmt.Errorf("invalid shift")
 		}
 		args = []string{t, e.Args[1].Type}
 	case "+", "-", "*", "/", "%", "&", "|", "^", "&^", "min", "max":
-		if !number(t) {
+		if !number(t) || fixedSigned(t) {
 			return fmt.Errorf("invalid arithmetic type %.32q", t)
 		}
 		args = []string{t, t}

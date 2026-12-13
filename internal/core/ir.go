@@ -8,7 +8,7 @@ type Record struct {
 }
 type Field struct{ Name, Type string }
 
-// Types include bool, uint8, uint32, uint64, int, uint, []uint64, record keys,
+// Types include bool, uint8, uint32, uint64, int, int32 (including rune), int64, uint, []uint64, record keys,
 // opaque netip zone tokens and error nilness results.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {

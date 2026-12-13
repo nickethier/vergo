@@ -73,6 +73,15 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 		}
 	}
 	for _, e := range n.Checks {
+		if e.Op == "/" && e.Type == "int" && v.signed && v.acyclicCalls == nil {
+			// Int.tdiv does not wrap MinInt / -1. The acyclic checked
+			// index adapter already guards the quotient's signed range.
+			if denominator := e.Args[1]; denominator.Op != "const" || denominator.Value == "-1" {
+				if v.err == nil {
+					v.err = v.p.renderError(e, "potential signed division overflow at MinInt / -1")
+				}
+			}
+		}
 		for _, x := range e.Args {
 			visit(x)
 		}

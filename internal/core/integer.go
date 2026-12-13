@@ -32,6 +32,30 @@ func mixedGraph(p *Program) bool {
 	return false
 }
 
+func signedWidth(t string, bits int) int {
+	switch t {
+	case "int":
+		return bits
+	case "int32":
+		return 32
+	case "int64":
+		return 64
+	}
+	return 0
+}
+
+func fixedSigned(t string) bool {
+	return t == "int32" || t == "int64"
+}
+
+func integerConversion(src, dst string, bits int) bool {
+	if fixedSigned(src) || fixedSigned(dst) {
+		source, target := signedWidth(src, bits), signedWidth(dst, bits)
+		return source != 0 && target >= source
+	}
+	return number(src) && number(dst)
+}
+
 func unsignedWidth(t string, bits int) int {
 	switch t {
 	case "uint":

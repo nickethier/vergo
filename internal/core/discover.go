@@ -385,7 +385,12 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				continue
 			}
 			if _, err := Render(prog, "auto"); err != nil {
-				s.block("unsupported_rendering", err.Error(), &s.Location)
+				var op *instructionError
+				if errors.As(err, &op) {
+					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
+				} else {
+					s.block("unsupported_rendering", err.Error(), &s.Location)
+				}
 				continue
 			}
 			s.Status = discoveryCandidate

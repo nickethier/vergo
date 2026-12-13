@@ -16,6 +16,9 @@ func (v *view) relation(e *Expr) string {
 func (v *view) term(e *Expr) string {
 	switch e.Op {
 	case "const":
+		if fixedSigned(e.Type) {
+			return par(e.Value + " : Int")
+		}
 		if strings.HasPrefix(e.Value, "-") {
 			return par(e.Value)
 		}
@@ -63,11 +66,16 @@ func (v *view) term(e *Expr) string {
 	case "==", "!=", "<", "<=", ">", ">=":
 		return par("decide " + par(v.relation(e)))
 	case "convert":
+		src := e.Args[0]
+		if fixedSigned(src.Type) || fixedSigned(e.Type) {
+			// Validation admits only value-preserving signed conversions
+			// involving a fixed-width signed integer.
+			return par(v.term(src) + " : Int")
+		}
 		if v.mixed {
 			return v.integerTerm(e)
 		}
 		if v.machine {
-			src := e.Args[0]
 			x := v.term(src)
 			cast := fmt.Sprintf("BitVec.ofInt %d %s", v.width(e.Type), x)
 			if src.Type != "int" {

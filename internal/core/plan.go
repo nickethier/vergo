@@ -1,0 +1,427 @@
+package core
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+)
+
+// RenderInterface describes the emitted function and its modeled Go domain.
+type RenderInterface struct {
+	Function    string            `json:"function"`
+	Declaration string            `json:"declaration"`
+	Binders     []RenderBinder    `json:"binders"`
+	Results     []RenderValue     `json:"results"`
+	Slots       []RenderValue     `json:"slots,omitempty"`
+	LeanResult  string            `json:"lean_result"`
+	Adapter     string            `json:"adapter"`
+	Bits        int               `json:"bits"`
+	MayPanic    bool              `json:"may_panic"`
+	MayExhaust  bool              `json:"may_exhaust"`
+	MayReject   bool              `json:"may_reject"`
+	Writable    bool              `json:"writable"`
+	Callees     []RenderInterface `json:"callees,omitempty"`
+}
+
+type RenderBinder struct {
+	Name    string      `json:"name"`
+	Value   RenderValue `json:"value"`
+	Padding bool        `json:"padding,omitempty"`
+}
+
+// RenderValue records inclusive numeric bounds when the Go domain has them.
+// Slice bounds describe its length. An element or field has its own domain.
+type RenderValue struct {
+	GoType   string         `json:"go_type,omitempty"`
+	LeanType string         `json:"lean_type"`
+	Width    int            `json:"width,omitempty"`
+	Signed   bool           `json:"signed,omitempty"`
+	Min      string         `json:"min,omitempty"`
+	Max      string         `json:"max,omitempty"`
+	Element  *RenderValue   `json:"element,omitempty"`
+	Fields   []RenderBinder `json:"fields,omitempty"`
+}
+
+type planPolicy struct {
+	tagged, words, mixed, machine bool
+	localWidths, signed           bool
+	records                       map[string]leanRecord
+}
+
+type renderPlan struct {
+	layout    view // Frozen after planning. Emission copies it into its own view.
+	children  []*renderPlan
+	tableDefs string
+	earlyStep bool
+	abi       RenderInterface
+}
+
+func legacyNatInt(p *Program) bool {
+	return len(p.Inputs) > 0 && every(p.Inputs, "int") && slices.Equal(p.Results, []string{"int"})
+}
+
+func hasIntBoundary(p *Program) bool {
+	return slices.Contains(p.Inputs, "int") || slices.Contains(p.Results, "int")
+}
+
+func hasDirectIntBoundary(p *Program) bool {
+	return p.Step == nil && hasIntBoundary(p) && !slices.Contains(p.Inputs, "[]uint64") &&
+		(!legacyNatInt(p) || hasFixedSigned(p))
+}
+
+func hasFixedSigned(p *Program) bool {
+	for _, types := range [][]string{p.Inputs, p.Results, p.Slots} {
+		if slices.ContainsFunc(types, fixedSigned) {
+			return true
+		}
+	}
+	for _, r := range p.Records {
+		for _, f := range r.Fields {
+			if fixedSigned(f.Type) {
+				return true
+			}
+		}
+	}
+	return visitExpressions(p, func(e *Expr) bool { return fixedSigned(e.Type) })
+}
+
+func needsSignedGraph(p *Program, legacyMixed, machine bool) bool {
+	if p.Writable && !mixedUnit(p) {
+		legacyMixed = false
+	}
+	if hasFixedSigned(p) || !machine && !legacyMixed && p.Step == nil &&
+		!legacyNatInt(p) && slices.Contains(p.Inputs, "int") && !slices.Contains(p.Inputs, "[]uint64") {
+		return true
+	}
+	for _, child := range p.Callees {
+		if needsSignedGraph(child, legacyMixed || !machine && mixedGraph(child), machine) {
+			return true
+		}
+	}
+	return false
+}
+
+func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
+	// Legacy proofs retain their graph-wide word choices. Newly admitted
+	// boundaries resolve widths locally. Only the signed int ABI passes
+	// through an edge that actually transports that type.
+	if policy.localWidths {
+		policy.mixed = !policy.machine && mixedUnit(p)
+		policy.words = wordGraph(p)
+	}
+	if p.Writable && !mixedUnit(p) {
+		policy.mixed = false
+	}
+	policy.words = policy.words && !policy.mixed
+	fixed := hasFixedSigned(p)
+	if fixed && (p.Step != nil || p.Writable) {
+		return nil, fmt.Errorf("%s: signed fixed-width integers require an acyclic read-only Lean interface", p.Function)
+	}
+	policy.signed = fixed || !policy.machine && policy.localWidths && p.Step == nil &&
+		!slices.Contains(p.Inputs, "[]uint64") &&
+		(policy.signed && hasIntBoundary(p) ||
+			slices.Contains(p.Inputs, "int") && !legacyNatInt(p) ||
+			slices.ContainsFunc(p.Callees, hasDirectIntBoundary))
+	if fixed || policy.signed {
+		if err := checkSignedOperations(p); err != nil {
+			return nil, err
+		}
+	}
+	plan := &renderPlan{earlyStep: path != "" && len(p.Callees) != 0}
+	for i, q := range p.Callees {
+		childPolicy := policy
+		childPolicy.tagged = false
+		childPolicy.mixed = policy.mixed || !policy.machine && mixedGraph(q)
+		child, err := planUnit(q, path+CalleeNamespace(i)+".", childPolicy)
+		if err != nil {
+			return nil, err
+		}
+		plan.children = append(plan.children, child)
+	}
+	v, err := planLayout(p, policy)
+	if err != nil {
+		return nil, err
+	}
+	v.planValues()
+	plan.abi = v.describe()
+	for i, child := range plan.children {
+		ns := CalleeNamespace(i)
+		if path != "" {
+			ns = "_root_." + path + ns
+		}
+		edge := callInterface{
+			ns: ns, encoding: child.layout.encoding, boundary: child.abi,
+			padding: len(child.layout.names) > len(child.layout.p.Inputs),
+		}
+		if err := v.planCall(i, child.layout.p, edge); err != nil {
+			return nil, err
+		}
+		v.calls = append(v.calls, edge)
+		plan.abi.MayPanic = plan.abi.MayPanic || child.abi.MayPanic
+		plan.abi.MayExhaust = plan.abi.MayExhaust || child.abi.MayExhaust
+		plan.abi.MayReject = plan.abi.MayReject || child.abi.MayReject
+	}
+	if p.Recursive {
+		if v.encoding != optionalResult {
+			return nil, fmt.Errorf("%s: self-recursion requires an optional result", p.Function)
+		}
+		v.self = callInterface{encoding: v.encoding, boundary: plan.abi}
+	}
+	if policy.signed && v.encoding == directResult &&
+		(plan.abi.MayPanic || plan.abi.MayExhaust || plan.abi.MayReject) {
+		return nil, fmt.Errorf("%s: effects require a non-total Lean interface", p.Function)
+	}
+	if p.Writable {
+		v.orderedCalls = make(map[*Expr]string)
+	}
+	v.numberCalls(p.Entry)
+	v.numberCalls(p.Step)
+	v.effects(p.Entry, map[*Expr]bool{})
+	v.effects(p.Step, map[*Expr]bool{})
+	v.tables, plan.tableDefs = tableDefs(p)
+	plan.layout = *v
+	return plan, v.err
+}
+
+// A new signed interface only admits operations that preserve mathematical
+// value. The historical checked arithmetic adapters are selected separately.
+func checkSignedOperations(p *Program) error {
+	var err error
+	visitExpressions(p, func(e *Expr) bool {
+		switch e.Op {
+		case "convert":
+			src, dst := signedWidth(e.Args[0].Type, p.Bits), signedWidth(e.Type, p.Bits)
+			if src == 0 && dst == 0 || src > 0 && dst >= src {
+				return false
+			}
+		case "+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^", "&^", "complement":
+			if signedWidth(e.Type, p.Bits) == 0 && !slices.ContainsFunc(e.Args, func(x *Expr) bool {
+				return signedWidth(x.Type, p.Bits) != 0
+			}) {
+				return false
+			}
+		default:
+			return false
+		}
+		err = p.renderError(e, "unsupported signed operation "+e.Op+" in an unwrapped Int interface")
+		return true
+	})
+	return err
+}
+
+func (v *view) planValues() {
+	values := make(map[string]RenderValue)
+	var resolve func(string) RenderValue
+	resolve = func(t string) RenderValue {
+		if value, ok := values[t]; ok {
+			return value
+		}
+		value := valueDomain(t, v.resolveLeanType(t), v.p.Bits)
+		for i, f := range v.p.Records[t].Fields {
+			value.Fields = append(value.Fields, RenderBinder{
+				Name: v.records[t].projections[i], Value: resolve(f.Type),
+			})
+		}
+		values[t] = value
+		return value
+	}
+	for _, types := range [][]string{v.p.Inputs, v.p.Results, v.p.Slots} {
+		for _, t := range types {
+			resolve(t)
+		}
+	}
+	for t := range v.p.Records {
+		resolve(t)
+	}
+	for _, q := range v.p.Callees {
+		for _, types := range [][]string{q.Inputs, q.Results} {
+			for _, t := range types {
+				resolve(t)
+			}
+		}
+	}
+	visitExpressions(v.p, func(e *Expr) bool {
+		// Tuple values are call results, with component types in the callee ABI.
+		if e.Type != "tuple" {
+			resolve(e.Type)
+		}
+		return false
+	})
+	v.values = values
+}
+
+func valueDomain(goType, leanType string, bits int) RenderValue {
+	result := RenderValue{GoType: goType, LeanType: leanType}
+	switch {
+	case goType == "[]uint64":
+		elemType := "Nat"
+		if leanType == "List (BitVec 64)" {
+			elemType = "BitVec 64"
+		}
+		element := valueDomain("uint64", elemType, bits)
+		_, max := signedBounds(bits)
+		result.Min, result.Max = "0", strconv.FormatInt(max, 10)
+		result.Element = &element
+	case signedWidth(goType, bits) != 0:
+		result.Width, result.Signed = signedWidth(goType, bits), true
+		min, max := signedBounds(result.Width)
+		if leanType == "Nat" {
+			min = 0
+		}
+		result.Min, result.Max = strconv.FormatInt(min, 10), strconv.FormatInt(max, 10)
+	case unsignedWidth(goType, bits) != 0:
+		result.Width = unsignedWidth(goType, bits)
+		result.Min, result.Max = "0", strconv.FormatUint((uint64(1)<<result.Width)-1, 10)
+	case goType == "bool" && (leanType == "Nat" || leanType == "Int"):
+		result.Min, result.Max = "0", "1"
+	}
+	return result
+}
+
+func valueDomainWithType(value RenderValue, leanType string, bits int) RenderValue {
+	if value.LeanType == leanType {
+		return value
+	}
+	return valueDomain(value.GoType, leanType, bits)
+}
+
+func (v *view) describe() RenderInterface {
+	p := v.p
+	abi := RenderInterface{
+		Function: p.Function, Bits: p.Bits, Writable: p.Writable,
+		Declaration: "def implementation" + v.bind + " : " + v.out,
+		LeanResult:  v.out, MayExhaust: p.Step != nil || p.Recursive,
+	}
+	switch v.encoding {
+	case scalarResult:
+		abi.Adapter = "scalar-outcome"
+	case stepResult:
+		abi.Adapter = "scan-step"
+	case optionalResult:
+		abi.Adapter = "checked-option"
+	case panicResult:
+		abi.Adapter = "panic-outcome"
+	case directResult:
+		abi.Adapter = "direct"
+	}
+	parameters := make(map[string]string, len(p.Inputs))
+	for i, name := range v.arguments {
+		parameters[name] = p.Inputs[i]
+	}
+	for i, name := range v.names {
+		t, ok := parameters[name]
+		value := v.values[t]
+		switch {
+		case v.encoding == scalarResult:
+			value = valueDomain(t, "Nat", p.Bits)
+		case !ok:
+			value.LeanType = "Nat"
+			if v.encoding == stepResult && i < 2 {
+				value.LeanType = "List Nat"
+			}
+		}
+		abi.Binders = append(abi.Binders, RenderBinder{Name: name, Value: value, Padding: !ok})
+	}
+	for i, t := range p.Results {
+		abi.Results = append(abi.Results, valueDomainWithType(v.values[t], v.resultTypes[i], p.Bits))
+	}
+	for _, t := range p.Slots {
+		abi.Slots = append(abi.Slots, v.values[t])
+	}
+	abi.MayPanic, abi.MayReject = localEffects(v)
+	return abi
+}
+
+func localEffects(v *view) (panicPossible, guardPossible bool) {
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n == nil {
+			return
+		}
+		panicPossible = panicPossible || n.Kind == "panic"
+		for _, e := range n.Checks {
+			switch e.Op {
+			case "read", "store":
+				panicPossible = true
+			case "/", "%":
+				panicPossible = panicPossible || e.Args[1].Op != "const" || e.Args[1].Value == "0"
+			case "<<", ">>":
+				panicPossible = panicPossible || signedShiftCheck(e)
+			case "+", "-", "*":
+				guardPossible = guardPossible || !v.machine && e.Type == "int"
+			}
+		}
+		walk(n.Yes)
+		walk(n.No)
+	}
+	walk(v.p.Entry)
+	walk(v.p.Step)
+	return
+}
+
+func (plan *renderPlan) describe() RenderInterface {
+	abi := plan.abi
+	for _, c := range plan.children {
+		abi.Callees = append(abi.Callees, c.describe())
+	}
+	return abi
+}
+
+func (v *view) planCall(id int, q *Program, edge callInterface) error {
+	fail := func(reason string) error {
+		var site *Expr
+		visitExpressions(v.p, func(e *Expr) bool {
+			if e.Op != "call" || e.ID != id {
+				return false
+			}
+			site = e
+			return true
+		})
+		return v.p.renderError(site, fmt.Sprintf("incompatible call to %s: %s", q.Function, reason))
+	}
+	switch edge.encoding {
+	case stepResult:
+		if v.encoding == stepResult && v.p.Step == nil && q.Step != nil &&
+			slices.Equal(q.Inputs, []string{"[]uint64", "uint64"}) &&
+			slices.Equal(q.Results, []string{"int"}) {
+			return nil // Legacy scan adapts the padded binder and the Step result.
+		}
+		return fail("scan Step requires the scan compatibility adapter")
+	case optionalResult:
+		switch {
+		case v.acyclicCalls != nil && acyclicSignedSlice(q):
+		case v.p.Writable && (q.Writable || acyclicSignedSlice(q)):
+		case v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int"):
+		default:
+			return fail("optional result has no compatible effect handler")
+		}
+	case panicResult:
+		if v.encoding != panicResult {
+			return fail("panic outcome has no compatible effect handler")
+		}
+	case directResult:
+	default:
+		return fail("unsupported result adapter")
+	}
+	if edge.padding {
+		return fail("unexpected padded argument list")
+	}
+	check := func(position string, i int, t string, callee RenderValue) error {
+		caller := v.values[t]
+		if caller.LeanType != callee.LeanType || caller.Width != callee.Width {
+			return fail(fmt.Sprintf("%s %d represents %s as %s in the caller and %s in the callee", position, i+1, t, caller.LeanType, callee.LeanType))
+		}
+		return nil
+	}
+	for i, t := range q.Inputs {
+		if err := check("argument", i, t, edge.boundary.Binders[i].Value); err != nil {
+			return err
+		}
+	}
+	for i, t := range q.Results {
+		if err := check("result", i, t, edge.boundary.Results[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}

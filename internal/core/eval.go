@@ -19,7 +19,7 @@ var (
 )
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
-// number, a sign-extended int (decode via int64), or 0/1 for a boolean.
+// number, a sign-extended signed integer (decode via int64), or 0/1 for a boolean.
 // Fields holds struct members or intermediate tuple results. Slice and
 // Fields inputs are borrowed and must remain stable throughout evaluation.
 type Value struct {
@@ -282,19 +282,11 @@ func (f *frame) expr(e *Expr) (Value, error) {
 // Applying the output width on every operation also preserves the bits
 // in int -> uint -> int conversions after signed midpoint addition.
 func narrow(w uint64, typ string, bits int) uint64 {
-	switch typ {
-	case "uint32":
-		return uint64(uint32(w))
-	case "uint8":
-		return uint64(uint8(w))
-	case "int":
-		if bits == 32 {
-			return uint64(int32(w))
-		}
-	case "uint":
-		if bits == 32 {
-			return uint64(uint32(w))
-		}
+	if signedWidth(typ, bits) == 32 {
+		return uint64(int32(w))
+	}
+	if width := unsignedWidth(typ, bits); width != 0 && width < 64 {
+		return w & (uint64(1)<<width - 1)
 	}
 	return w
 }
@@ -314,14 +306,15 @@ func signedBounds(bits int) (min, max int64) {
 func (f *frame) word(e *Expr) (uint64, error) {
 	switch e.Op {
 	case "const":
+		if width := signedWidth(e.Type, f.p.Bits); width != 0 {
+			n, err := strconv.ParseInt(e.Value, 10, width)
+			return uint64(n), err
+		}
 		switch e.Type {
 		case "[]uint64":
 			return 0, nil
 		case "bool", errorFlag:
 			return boolWord(e.Value == "true"), nil
-		case "int":
-			n, err := strconv.ParseInt(e.Value, 10, f.p.Bits)
-			return uint64(n), err
 		default:
 			return strconv.ParseUint(e.Value, 10, 64)
 		}
@@ -354,7 +347,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	if _, ok := f.p.Records[e.Args[0].Type]; ok {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
 	}
-	signed := e.Args[0].Type == "int"
+	signed := signedWidth(e.Args[0].Type, f.p.Bits) != 0
 	switch e.Op {
 	case "read":
 		if y >= uint64(len(a.Slice)) {

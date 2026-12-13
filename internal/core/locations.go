@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"go/ast"
 	"go/token"
 	"path/filepath"
@@ -23,6 +24,7 @@ type Location struct {
 type sourceMap struct {
 	function, loop Location
 	checks         map[*Expr]Location
+	renderSites    map[*Expr]token.Position
 	exits          map[*Node]Location
 }
 
@@ -65,4 +67,25 @@ func (l *lowering) site(i ssa.Instruction) Location {
 		return l.p.locations.loop
 	}
 	return l.p.locations.function
+}
+
+// Calls and signed operators can depend on a result adapter. Keep
+// their SSA positions until the call graph has selected that adapter.
+func (l *lowering) renderSite(e *Expr, pos token.Pos) {
+	if !pos.IsValid() {
+		return
+	}
+	m := &l.p.locations
+	if m.renderSites == nil {
+		m.renderSites = make(map[*Expr]token.Position)
+	}
+	m.renderSites[e] = l.f.Prog.Fset.PositionFor(pos, false)
+}
+
+func (p *Program) renderError(e *Expr, reason string) error {
+	msg := fmt.Sprintf("%s: %s", p.Function, reason)
+	if at, ok := p.locations.renderSites[e]; ok {
+		return &instructionError{position: at, code: "unsupported_rendering", message: msg}
+	}
+	return fmt.Errorf("%s", msg)
 }

@@ -18,6 +18,9 @@ func (v *view) quotedTerm(e *Expr) string {
 	case "slot":
 		return v.slots[e.ID]
 	case "const":
+		if fixedSigned(e.Type) {
+			return par(e.Value + " : Int")
+		}
 		if strings.HasPrefix(e.Value, "-") {
 			return par(e.Value)
 		}
@@ -94,9 +97,12 @@ func (v *view) expression(e *Expr) string {
 	case "byte-table":
 		return bin("Vergo.read", val(v.tables[e.Value]), v.expression(e.Args[0]))
 	case "convert":
+		src, dst := e.Args[0].Type, e.Type
+		if fixedSigned(src) || fixedSigned(dst) {
+			return un("(id : Int → Int)", v.expression(e.Args[0]))
+		}
 		if v.mixed {
 			f := "Int.ofNat"
-			src, dst := e.Args[0].Type, e.Type
 			if dst != "int" {
 				m := modulus(unsignedWidth(dst, v.p.Bits))
 				if src == "int" {
@@ -155,8 +161,8 @@ func (v *view) expression(e *Expr) string {
 		t = "Bool"
 	case v.words && e.Args[0].Type == "uint64":
 		t = "BitVec 64"
-	case e.Args[0].Type == "int" && v.signed:
-		t = "Int"
+	case fixedSigned(e.Args[0].Type), e.Args[0].Type == "int" && v.signed:
+		t = v.leanType(e.Args[0].Type)
 	}
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
 	if op != "" {

@@ -92,6 +92,7 @@ type callInterface struct {
 	ns       string
 	encoding resultEncoding
 	padding  bool
+	boundary RenderInterface
 }
 
 // CalleeNamespace follows the local call graph index used by Expr.ID.
@@ -112,6 +113,17 @@ func every(ts []string, t string) bool {
 }
 
 func (v *view) leanType(t string) string {
+	if v.values != nil {
+		if value, ok := v.values[t]; ok {
+			return value.LeanType
+		}
+		v.reject("unplanned Go type " + t)
+		return ""
+	}
+	return v.resolveLeanType(t)
+}
+
+func (v *view) resolveLeanType(t string) string {
 	if r, ok := v.records[t]; ok {
 		return r.name
 	}
@@ -128,6 +140,8 @@ func (v *view) leanType(t string) string {
 		}
 	}
 	switch t {
+	case "int32", "int64":
+		return "Int"
 	case "int":
 		if v.signed {
 			return "Int"
@@ -173,10 +187,12 @@ func acyclicSignedSlice(p *Program) bool {
 	return p.Step == nil && len(p.Inputs) >= 3 && p.Inputs[0] == "[]uint64" && every(p.Inputs[1:], "int") && every(p.Results, "int")
 }
 
-// layout selects representations once from the graph. Scalar JSON proofs
+// planLayout selects the compatibility adapter for the resolved representations. Scalar JSON proofs
 // additionally request a tagged result and numeric boolean arguments.
 // The slice proof surface retains its unused parameters for compatibility.
-func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord, machine bool) (*view, error) {
+func planLayout(p *Program, policy planPolicy) (*view, error) {
+	tagged, words, mixed, machine := policy.tagged, policy.words, policy.mixed, policy.machine
+	records := policy.records
 	v := &view{p: p, records: records, machine: machine, words: words, mixed: mixed, signed: mixed, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
 	invalid := func() (*view, error) {
 		return nil, fmt.Errorf("%s: unsupported Lean interface (%v) %v with slots %v", p.Function, p.Inputs, p.Results, p.Slots)
@@ -189,7 +205,6 @@ func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord
 		}
 		if mayPanic(p) {
 			v.encoding = panicResult
-			v.callBindings = make(map[*Expr]string)
 		}
 		v.signed = true
 	case p.Writable:
@@ -249,7 +264,6 @@ func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord
 	case acyclicSignedSlice(p):
 		v.encoding, v.signed = optionalResult, true
 		v.acyclicCalls = make(map[*Expr]string)
-		v.numberCalls(p.Entry)
 		v.names[0] = "xs"
 	case seq:
 		if len(p.Results) != 1 || !slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) || p.Inputs[0] != "[]uint64" || len(p.Inputs) > 2 {
@@ -282,17 +296,14 @@ func layout(p *Program, tagged, words, mixed bool, records map[string]leanRecord
 		v.out = "Step"
 	case p.Step != nil:
 		return invalid()
-	case !mixed && slices.Contains(p.Inputs, "int"):
-		if !every(p.Inputs, "int") || !slices.Equal(p.Results, []string{"int"}) {
-			return invalid()
-		}
+	case !mixed && !policy.signed && legacyNatInt(p):
 		v.encoding = optionalResult
 		if len(p.Inputs) == 2 {
 			v.names = []string{"lo", "hi"}
 		}
 	default:
 		v.encoding = directResult
-		v.signed = mixed || slices.Contains(p.Results, "int")
+		v.signed = mixed || policy.signed || slices.Contains(p.Results, "int")
 		// Stable readable binders for the published proof files.
 		if len(p.Inputs) > 0 && len(p.Inputs) <= 3 {
 			names := []string{"x", "y", "c"}
