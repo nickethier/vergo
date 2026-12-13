@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: matrix-free
+    package: .
+    func: matrixPassed
+    contract: verify/Free.lean
+    proof: verify/FreeProof.lean
+  - name: matrix-receiver
+    package: .
+    func: Counts.AllPassed
+    contract: verify/Receiver.lean
+    proof: verify/ReceiverProof.lean
+  - name: matrix-helper
+    package: .
+    func: MatrixViaHelper
+    contract: verify/Free.lean
+    proof: verify/HelperProof.lean
+  - name: matrix-tuple
+    package: .
+    func: MatrixTuple
+    contract: verify/Tuple.lean
+    proof: verify/TupleProof.lean

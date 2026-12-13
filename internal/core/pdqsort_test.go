@@ -3,6 +3,7 @@ package core_test
 import (
 	"fmt"
 	"math"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,9 @@ func main() {
 			}
 			const audit = "\ntheorem checked : Agreement := validated\n#print axioms checked\n"
 			replay.WriteString("example : implementation [1] 0 2 0 = none := by decide\nexample : runRec 0 [1] 0 1 0 = none := by decide\n")
+			if _, err := exec.LookPath("lean"); err != nil {
+				t.Skip("Lean required for agreement replay")
+			}
 			if _, out, err := check.Run(model + "\n" + replay.String() + audit); err != nil {
 				t.Fatalf("%v\n%.4000s", err, out)
 			}

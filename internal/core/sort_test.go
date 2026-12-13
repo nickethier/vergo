@@ -70,6 +70,9 @@ func TestSortNativeReplay(t *testing.T) {
 			}
 			// Agreement alone uses this subset of the public proof's approved axioms.
 			const axioms = "'checked' depends on axioms: [propext, Quot.sound]"
+			if _, err := exec.LookPath("lean"); err != nil {
+				t.Skip("Lean required for agreement replay")
+			}
 			if _, out, err := check.Run(model + "\n" + replay.String() + audit); err != nil || !slices.Contains(strings.Split(out, "\n"), axioms) {
 				t.Fatalf("unexpected agreement audit: %v\n%.4000s", err, out)
 			}

@@ -3,6 +3,7 @@ package core_test
 import (
 	"fmt"
 	"math"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +61,9 @@ func main() {
 				t.Fatal(err)
 			}
 			const audit = "\ntheorem checked : Agreement := validated\n#print axioms checked\n"
+			if _, err := exec.LookPath("lean"); err != nil {
+				t.Skip("Lean required for agreement replay")
+			}
 			if _, out, err := check.Run(model + "\n" + replay.String() + audit); err != nil {
 				t.Fatalf("replay: %v\n%s", err, out)
 			}
