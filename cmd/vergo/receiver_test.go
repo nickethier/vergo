@@ -165,7 +165,7 @@ targets:
 	}
 	var value engineResult
 	if err := json.Unmarshal(obligations.Bytes(), &value); err != nil || !value.validRendering(0) ||
-		value.IR == proof.IR || value.InterfacesSHA256 == proof.InterfacesSHA256 || hasReadOnlyReceiver(value.Interfaces.Functions[0]) {
+		value.IR == proof.IR || value.InterfacesSHA256 == proof.InterfacesSHA256 || value.Interfaces.Functions[0].ReadOnlyReceiver {
 		t.Fatalf("value receiver reused pointer evidence (%v): %+v", err, value)
 	}
 
@@ -216,5 +216,36 @@ func (h *Header) SetMark(v Mark) { h.Mark=v }
 	}
 	if _, err := renderingDigest(report.RenderInterfaces, nil, "ir", "model"); err == nil {
 		t.Fatal("accepted missing domain")
+	}
+}
+
+func TestRenderingRejectsInconsistentReceiverTrees(t *testing.T) {
+	type boundary = core.RenderInterface
+	read := boundary{ReadOnlyReceiver: true}
+	write := boundary{WritableReceiver: true}
+	for _, tc := range []struct {
+		name          string
+		root          boundary
+		reads, writes bool
+	}{
+		{"both domains", boundary{ReadOnlyReceiver: true, WritableReceiver: true}, true, true},
+		{"nested write", boundary{Callees: []boundary{write}}, false, false},
+		{"caller missing marker", boundary{Callees: []boundary{read}}, true, false},
+		{"callee missing marker", boundary{ReadOnlyReceiver: true, Callees: []boundary{{}}}, true, false},
+		{"setter with call", boundary{WritableReceiver: true, Callees: []boundary{{}}}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assumptions := map[string]string{}
+			if tc.reads {
+				assumptions[core.ReadOnlyReceiverAssumptionKey] = core.ReadOnlyReceiverAssumption
+			}
+			if tc.writes {
+				assumptions[core.WritableReceiverAssumptionKey] = core.WritableReceiverAssumption
+			}
+			plan := renderedInterfaces{Functions: []boundary{tc.root}}
+			if _, err := renderingDigest(plan, assumptions, "ir", "model"); err == nil {
+				t.Fatal("accepted inconsistent receiver domains")
+			}
+		})
 	}
 }

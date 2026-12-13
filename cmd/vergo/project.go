@@ -56,19 +56,40 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	return nil
 }
 
-func hasReadOnlyReceiver(boundary core.RenderInterface) bool {
-	return boundary.ReadOnlyReceiver || slices.ContainsFunc(boundary.Callees, hasReadOnlyReceiver)
+// A receipt can be read without its source IR. Check the receiver shape
+// before trusting the assumptions attached to the root functions.
+func validReceiverTree(root core.RenderInterface) bool {
+	if root.WritableReceiver {
+		return !root.ReadOnlyReceiver && len(root.Callees) == 0
+	}
+	for _, child := range root.Callees {
+		if child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
+			return false
+		}
+	}
+	return true
 }
 
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
+	var reads, writes bool
+	for _, root := range plan.Functions {
+		if !validReceiverTree(root) {
+			return "", errors.New("inconsistent receiver domains in rendering evidence")
+		}
+		reads = reads || root.ReadOnlyReceiver
+		writes = writes || root.WritableReceiver
+	}
+	if d := plan.Dispatch; d != nil && (d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
+		return "", errors.New("invalid receiver domain on dispatch")
+	}
 	rule, ok := assumptions[core.WritableReceiverAssumptionKey]
-	if ok != slices.ContainsFunc(plan.Functions, func(i core.RenderInterface) bool { return i.WritableReceiver }) || ok && rule != core.WritableReceiverAssumption {
+	if ok != writes || ok && rule != core.WritableReceiverAssumption {
 		return "", errors.New("rendering evidence lacks a matching writable receiver domain")
 	}
 	receiverAssumption, recorded := assumptions[core.ReadOnlyReceiverAssumptionKey]
-	if recorded != slices.ContainsFunc(plan.Functions, hasReadOnlyReceiver) ||
+	if recorded != reads ||
 		(recorded && receiverAssumption != core.ReadOnlyReceiverAssumption) {
 		return "", errors.New("rendering evidence lacks a matching read-only receiver domain")
 	}
