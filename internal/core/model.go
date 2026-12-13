@@ -86,7 +86,7 @@ func (v *view) render(stepDeclared bool) string {
 		}
 		if v.acyclicCalls != nil || v.orderedCalls != nil {
 			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval_bindOption", "Vergo.eval", "Vergo.value", "Vergo.read"}
-			if v.p.Writable {
+			if v.p.Writable || indexedSliceRead(v.p) {
 				// Quotation uses Int.ofNat where the executable uses a coercion.
 				lemmas = append(lemmas, "Int.ofNat_eq_natCast")
 			}

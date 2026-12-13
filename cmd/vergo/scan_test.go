@@ -83,7 +83,7 @@ func (s *State) reset() { s.Value = 0 }
 		t.Fatalf("unexpected scan outcome: %s %v %+v", status, err, report)
 	}
 	stats := report.Stats
-	if stats.Packages != 4 || stats.LoadErrors != 1 || stats.Candidates != 5 || stats.Blocked != 3 || stats.Probes != 7 || stats.SSAPackages != 2 || stats.AllocatedBytes == 0 {
+	if stats.Packages != 4 || stats.LoadErrors != 1 || stats.Candidates != 6 || stats.Blocked != 2 || stats.Probes != 7 || stats.SSAPackages != 2 || stats.AllocatedBytes == 0 {
 		t.Fatalf("unexpected scan statistics: %+v", stats)
 	}
 	var packageNames []string
@@ -102,7 +102,7 @@ func (s *State) reset() { s.Value = 0 }
 	if !slices.Equal(packageNames, []string{"example.com/discover/blocked", "example.com/discover/broken", "example.com/discover/good", "example.com/discover/other"}) {
 		t.Fatalf("unexpected package inventory: %v", packageNames)
 	}
-	for _, name := range []string{"example.com/discover/good.tokenByte", "example.com/discover/other.tokenByte", "example.com/discover/other.widen", "(example.com/discover/good.State).Test", "(*example.com/discover/good.State).reset"} {
+	for _, name := range []string{"example.com/discover/good.count", "example.com/discover/good.tokenByte", "example.com/discover/other.tokenByte", "example.com/discover/other.widen", "(example.com/discover/good.State).Test", "(*example.com/discover/good.State).reset"} {
 		s := symbols[name]
 		if s.Status != "candidate" || !s.SignatureSupported || s.Blocker != nil || !strings.Contains(s.NextAction, "vergo add ") || !strings.Contains(s.NextAction, " --name ") {
 			t.Fatalf("unexpected candidate %q: %+v", name, s)
@@ -117,7 +117,6 @@ func (s *State) reset() { s.Value = 0 }
 		signature                 bool
 	}{
 		{"example.com/discover/good.narrow", "unsupported_conversion", "good/classify.go", "int32", 4, true},
-		{"example.com/discover/good.count", "unsupported_rendering", "good/classify.go", "unsupported Lean interface", 6, true},
 		{"example.com/discover/blocked.unsupported", "unsupported_argument", "blocked/blocked.go", "int16", 2, false},
 	} {
 		s := symbols[tc.name]
@@ -126,7 +125,7 @@ func (s *State) reset() { s.Value = 0 }
 		}
 	}
 	var human bytes.Buffer
-	if err := run([]string{"scan", "./good"}, &human); err != nil || !strings.Contains(human.String(), "unsupported_conversion (good/classify.go:4:") || !strings.Contains(human.String(), "3 candidates, 2 blocked") {
+	if err := run([]string{"scan", "./good"}, &human); err != nil || !strings.Contains(human.String(), "unsupported_conversion (good/classify.go:4:") || !strings.Contains(human.String(), "4 candidates, 1 blocked") {
 		t.Fatalf("unexpected human report: %v\n%s", err, &human)
 	}
 	for _, file := range []string{"go.sum", "vergo.yaml", ".vergo"} {

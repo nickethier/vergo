@@ -190,7 +190,7 @@ func primitive(actual types.Type) string {
 	if zoneHandle(actual) {
 		return zoneType
 	}
-	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
+	if seq, ok := actual.Underlying().(*types.Slice); ok && types.Identical(seq.Elem().Underlying(), types.Typ[types.Uint64]) {
 		return "[]uint64"
 	}
 	for _, k := range []types.BasicKind{types.Int, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Bool} {
@@ -232,8 +232,8 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 	if !ok || t.TypeParams().Len() != 0 {
 		return nil, fmt.Errorf("expected a declared value receiver on a struct")
 	}
-	if _, ok := t.Underlying().(*types.Struct); !ok {
-		return nil, fmt.Errorf("expected struct receiver")
+	if _, ok := t.Underlying().(*types.Struct); !ok && !(packageType(t) && primitive(t) == "[]uint64") {
+		return nil, fmt.Errorf("expected struct or uint64 slice receiver")
 	}
 	return t, nil
 }
@@ -346,7 +346,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		slices.Equal(p.Results, []string{"int"}) ||
 		slices.Equal(p.Results, []string{"int", "bool"})
 	if len(p.Results) == 0 || writableResult && l.storesToSlice() {
-		if !writableInputs(p.Inputs) {
+		if !sliceWindowInputs(p.Inputs) {
 			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by int arguments", f)
 		}
 		p.Writable = true
@@ -360,8 +360,8 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		if err := l.findScalarLocals(); err != nil {
 			return nil, err
 		}
-		if l.header == nil && l.storesToSlice() {
-			return nil, fmt.Errorf("%s: direct slice stores require a loop", f)
+		if l.header == nil && l.storesToSlice() && len(f.Blocks) != 1 {
+			return nil, fmt.Errorf("%s: direct slice stores require straight-line control or a loop", f)
 		}
 		if l.header != nil && l.loops == nil {
 			p.Slots = append(p.Slots, "[]uint64")

@@ -327,7 +327,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			return
 		}
 	}
-	if sig.Results().Len() == 0 && !writableMethod && !writableInputs(inputs) {
+	if sig.Results().Len() == 0 && !writableMethod && !sliceWindowInputs(inputs) {
 		symbol.block("unsupported_signature", "a writable function requires a leading []uint64 argument followed by int arguments", &symbol.Location)
 		return
 	}

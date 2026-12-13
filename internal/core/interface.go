@@ -185,6 +185,11 @@ func bindTypes(ns, ts []string) string {
 	return b.String()
 }
 
+func indexedSliceRead(p *Program) bool {
+	return !p.Writable && p.Step == nil && len(p.Callees) == 0 && sliceWindowInputs(p.Inputs) && !acyclicSignedSlice(p) &&
+		len(p.Results) == 1 && (p.Results[0] == "int" || p.Results[0] == "bool")
+}
+
 func acyclicSignedSlice(p *Program) bool {
 	return p.Step == nil && len(p.Inputs) >= 3 && p.Inputs[0] == "[]uint64" && every(p.Inputs[1:], "int") && every(p.Results, "int")
 }
@@ -263,7 +268,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.encoding = optionalResult
 		v.names = []string{"xs", "key"}
 		v.slots = []string{"lo", "hi"}
-	case acyclicSignedSlice(p):
+	case acyclicSignedSlice(p), indexedSliceRead(p):
 		v.encoding, v.signed = optionalResult, true
 		v.acyclicCalls = make(map[*Expr]string)
 		v.names[0] = "xs"

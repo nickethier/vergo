@@ -551,6 +551,9 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 		case value.GoType == "bool" && value.LeanType == "Nat":
 			out = append(out, fmt.Sprintf("%s is a Go bool represented as Nat, with 0 for false and 1 for true.", name))
 		case value.Element != nil:
+			if !boundary.Writable {
+				out = append(out, "The visible slice contents must remain stable during the call.")
+			}
 			out = append(out, fmt.Sprintf("%s represents a Go slice. Its length must fit a Go int (at most %s).", name, value.Max))
 			if value.Element.LeanType == "Nat" && value.Element.Max != "" {
 				out = append(out, fmt.Sprintf("Every element of %s must be at most %s.", name, value.Element.Max))

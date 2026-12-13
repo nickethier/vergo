@@ -107,6 +107,7 @@ func NoLoop(s []uint64) { s[0] = 1 }
 		err  error
 	}{
 		{"Sequential", []uint64{9, 9}, nil},
+		{"NoLoop", []uint64{1, 9}, nil},
 		{"Delayed", []uint64{2, 3}, nil},
 		{"Calls", []uint64{1, 1}, nil},
 		{"TwoCalls", []uint64{2, 2}, nil},
@@ -118,7 +119,7 @@ func NoLoop(s []uint64) { s[0] = 1 }
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "Delayed" || tc.name == "TwoCalls" {
+			if tc.name == "NoLoop" || tc.name == "Delayed" || tc.name == "TwoCalls" {
 				if _, err := core.Render(p, "auto"); err != nil {
 					t.Fatal(err)
 				}
@@ -145,7 +146,7 @@ func NoLoop(s []uint64) { s[0] = 1 }
 			}
 		})
 	}
-	for _, name := range []string{"Aliased", "TwoInputs", "NoLoop"} {
+	for _, name := range []string{"Aliased", "TwoInputs"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}
