@@ -3,45 +3,83 @@ package core
 import (
 	"fmt"
 	"go/token"
+	"go/types"
 	"strings"
 )
 
-// The SSA pass checks aliasing and non-escape before erasing addresses.
-// Validate the invariants still observable in a serialized snapshot.
-func validateReceiverBoundary(p *Program) error {
-	if p.Step != nil || p.Writable || p.Recursive || len(p.Inputs) != 1 || len(p.Results) != 1 || p.Results[0] != "bool" && !number(p.Results[0]) {
-		return fmt.Errorf("expected an acyclic read-only method with a single scalar result")
+func isReceiverScalar(t types.Type) bool {
+	if _, ok := t.Underlying().(*types.Basic); !ok {
+		return false
 	}
-	record, ok := p.Records[p.Inputs[0]]
-	name, method, found := strings.Cut(p.Function, ".")
-	if !ok || !found || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || p.Inputs[0] != "record:"+p.Package+"."+name {
-		return fmt.Errorf("invalid read-only receiver identity")
-	}
-	return validateSnapshotFields(p, p.Inputs[0])
+	return primitive(types.Default(types.Unalias(t))) != ""
 }
 
-// inspectRecords has already checked cycles, expanded size and depth.
-func validateSnapshotFields(p *Program, id string) error {
-	seen := map[string]bool{}
-	var visit func(string) error
-	visit = func(key string) error {
-		if seen[key] {
+func snapshotReceiver(recv types.Type) (*types.Named, error) {
+	ptr, ok := types.Unalias(recv).(*types.Pointer)
+	if !ok {
+		return nil, fmt.Errorf("expected a declared pointer receiver on a named struct")
+	}
+	named, ok := types.Unalias(ptr.Elem()).(*types.Named)
+	if !ok || !packageType(named) {
+		return nil, fmt.Errorf("expected a declared pointer receiver on a non-generic named struct")
+	}
+	if _, ok := named.Underlying().(*types.Struct); !ok {
+		return nil, fmt.Errorf("expected a struct receiver")
+	}
+	// Walk even fields the method never reads. A hidden reference would make
+	// the snapshot depend on memory outside the receiver.
+	seen := map[*types.Named]bool{}
+	var visit func(*types.Named, int) error
+	visit = func(n *types.Named, depth int) error {
+		if depth > maxIRDepth {
+			return fmt.Errorf("receiver exceeds depth limit")
+		}
+		if seen[n] {
 			return nil
 		}
-		seen[key] = true
-		r, ok := p.Records[key]
-		if !ok || r.Name == "" || !strings.HasSuffix(key, "."+r.Name) {
-			return fmt.Errorf("receiver requires named records with scalar leaves, got %q", key)
-		}
-		for _, f := range r.Fields {
-			if f.Type == "bool" || number(f.Type) {
+		seen[n] = true
+		for field := range n.Underlying().(*types.Struct).Fields() {
+			if isReceiverScalar(field.Type()) {
 				continue
 			}
-			if err := visit(f.Type); err != nil {
-				return fmt.Errorf("receiver field %s: %w", f.Name, err)
+			child, ok := types.Unalias(field.Type()).(*types.Named)
+			if ok && packageType(child) {
+				if _, ok := child.Underlying().(*types.Struct); ok {
+					if err := visit(child, depth+1); err != nil {
+						return fmt.Errorf("receiver field %s: %w", field.Name(), err)
+					}
+					continue
+				}
 			}
+			return fmt.Errorf("receiver field %s has unsupported scalar type or record %s", field.Name(), field.Type())
 		}
 		return nil
 	}
-	return visit(id)
+	if err := visit(named, 0); err != nil {
+		return nil, err
+	}
+	return named, nil
+}
+
+// The SSA pass checks aliasing and non-escape before erasing addresses.
+// Validate the invariants still observable in a serialized snapshot.
+func validateReadOnlyReceiver(p *Program, details map[string]recordDetails) error {
+	if p.Step != nil || p.Writable || p.Recursive || len(p.Inputs) != 1 || len(p.Results) != 1 || p.Results[0] != "bool" && !number(p.Results[0]) {
+		return fmt.Errorf("expected an acyclic read-only method with a single scalar result")
+	}
+	return validateSnapshot(p, details, "read-only")
+}
+
+// Both method shapes have already checked that input zero exists.
+func validateSnapshot(p *Program, details map[string]recordDetails, kind string) error {
+	id := p.Inputs[0]
+	record, ok := p.Records[id]
+	name, method, found := strings.Cut(p.Function, ".")
+	if !ok || !found || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || id != "record:"+p.Package+"."+name {
+		return fmt.Errorf("invalid %s receiver identity", kind)
+	}
+	if !details[id].snapshot {
+		return fmt.Errorf("receiver requires named records with scalar leaves, got %q", id)
+	}
+	return nil
 }

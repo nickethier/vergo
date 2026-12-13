@@ -9,60 +9,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func readOnlyScalar(t types.Type) string {
-	if _, ok := t.Underlying().(*types.Basic); !ok {
-		return ""
-	}
-	return primitive(types.Default(types.Unalias(t)))
-}
-
-func snapshotReceiver(recv types.Type) (*types.Named, error) {
-	ptr, ok := types.Unalias(recv).(*types.Pointer)
-	if !ok {
-		return nil, fmt.Errorf("expected a declared pointer receiver on a named struct")
-	}
-	named, ok := types.Unalias(ptr.Elem()).(*types.Named)
-	if !ok || named.TypeParams().Len() != 0 || named.Obj().Pkg() == nil || named.Obj().Parent() != named.Obj().Pkg().Scope() {
-		return nil, fmt.Errorf("expected a declared pointer receiver on a non-generic named struct")
-	}
-	if _, ok := named.Underlying().(*types.Struct); !ok {
-		return nil, fmt.Errorf("expected a struct receiver")
-	}
-	// Walk even fields the method never reads. A hidden reference would make
-	// the snapshot depend on memory outside the receiver.
-	seen := map[*types.Named]bool{}
-	var visit func(*types.Named, int) error
-	visit = func(n *types.Named, depth int) error {
-		if depth > maxIRDepth {
-			return fmt.Errorf("receiver exceeds depth limit")
-		}
-		if seen[n] {
-			return nil
-		}
-		seen[n] = true
-		for field := range n.Underlying().(*types.Struct).Fields() {
-			if readOnlyScalar(field.Type()) != "" {
-				continue
-			}
-			child, ok := types.Unalias(field.Type()).(*types.Named)
-			if ok && child.TypeParams().Len() == 0 && child.Obj().Pkg() != nil && child.Obj().Parent() == child.Obj().Pkg().Scope() {
-				if _, ok := child.Underlying().(*types.Struct); ok {
-					if err := visit(child, depth+1); err != nil {
-						return fmt.Errorf("receiver field %s: %w", field.Name(), err)
-					}
-					continue
-				}
-			}
-			return fmt.Errorf("receiver field %s has unsupported scalar type or record %s", field.Name(), field.Type())
-		}
-		return nil
-	}
-	if err := visit(named, 0); err != nil {
-		return nil, err
-	}
-	return named, nil
-}
-
 func readOnlyMethodSignature(sig *types.Signature) (*types.Named, error) {
 	if sig.Recv() == nil {
 		return nil, fmt.Errorf("expected a pointer receiver")
@@ -71,7 +17,7 @@ func readOnlyMethodSignature(sig *types.Signature) (*types.Named, error) {
 	if err != nil {
 		return nil, err
 	}
-	if sig.Params().Len() != 0 || sig.Results().Len() != 1 || readOnlyScalar(sig.Results().At(0).Type()) == "" {
+	if sig.Params().Len() != 0 || sig.Results().Len() != 1 || !isReceiverScalar(sig.Results().At(0).Type()) {
 		return nil, fmt.Errorf("read-only pointer method requires no explicit arguments and one scalar result")
 	}
 	return named, nil
@@ -158,12 +104,12 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 }
 
 func scalarOperands(inst ssa.Instruction) bool {
-	if v, ok := inst.(ssa.Value); ok && readOnlyScalar(v.Type()) == "" {
+	if v, ok := inst.(ssa.Value); ok && !isReceiverScalar(v.Type()) {
 		return false
 	}
 	var operands [4]*ssa.Value
 	for _, v := range inst.Operands(operands[:0]) {
-		if *v != nil && readOnlyScalar((*v).Type()) == "" {
+		if *v != nil && !isReceiverScalar((*v).Type()) {
 			return false
 		}
 	}

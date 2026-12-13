@@ -7,6 +7,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+func packageType(t *types.Named) bool {
+	obj := t.Obj()
+	return t.TypeParams().Len() == 0 && obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope()
+}
+
 // Keep type identities separate across packages, even for equal layouts.
 // The compiler has already checked assignments and resolved aliases.
 func (l *lowering) record(t types.Type) string {
@@ -20,7 +25,7 @@ func (l *lowering) record(t types.Type) string {
 	}
 	r := Record{Fields: make([]Field, st.NumFields())}
 	if named, ok := t.(*types.Named); ok {
-		if named.TypeParams().Len() != 0 || named.Obj().Parent() != named.Obj().Pkg().Scope() {
+		if !packageType(named) {
 			return ""
 		}
 		r.Name = named.Obj().Name()

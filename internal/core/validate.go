@@ -51,6 +51,7 @@ func supportedValueType(p *Program, t string) bool {
 type recordDetails struct {
 	depth, size int
 	comparable  bool
+	snapshot    bool // Named records with only scalar leaves.
 }
 
 // Walk the schema DAG before checking expressions or traversing native values.
@@ -70,9 +71,10 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 			return d, nil
 		}
 		active[id] = true
-		d := recordDetails{size: 1, comparable: true}
-		for _, f := range records[id].Fields {
-			member := recordDetails{size: 1, comparable: f.Type != "[]uint64"}
+		r := records[id]
+		d := recordDetails{size: 1, comparable: true, snapshot: r.Name != "" && strings.HasSuffix(id, "."+r.Name)}
+		for _, f := range r.Fields {
+			member := recordDetails{size: 1, comparable: f.Type != "[]uint64", snapshot: f.Type == "bool" || number(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -83,6 +85,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 			d.size += member.size
 			d.depth = max(d.depth, member.depth+1)
 			d.comparable = d.comparable && member.comparable
+			d.snapshot = d.snapshot && member.snapshot
 			if d.size > maxIRSize || d.depth > maxIRDepth {
 				return recordDetails{}, fmt.Errorf("record schema %q exceeds depth or expanded size limit", id)
 			}
@@ -254,7 +257,7 @@ func (v *validation) program(p *Program) error {
 		return fmt.Errorf("inconsistent writable receiver effect")
 	}
 	if p.ReadOnlyReceiver {
-		if err := validateReceiverBoundary(p); err != nil {
+		if err := validateReadOnlyReceiver(p, details); err != nil {
 			return err
 		}
 	}

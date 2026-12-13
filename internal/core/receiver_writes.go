@@ -5,7 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -27,7 +26,7 @@ func writableMethodSignature(sig *types.Signature) (*types.Named, error) {
 	}
 	if sig.Params().Len() == 1 {
 		arg := sig.Params().At(0).Type()
-		if readOnlyScalar(arg) == "" {
+		if !isReceiverScalar(arg) {
 			for f := range named.Underlying().(*types.Struct).Fields() {
 				if f.Name() != "_" && types.Identical(f.Type(), arg) {
 					return named, nil
@@ -49,7 +48,7 @@ func (l *lowering) checkReceiverWrites() error {
 	}
 	stored := false
 	var replacement *ssa.Parameter
-	if len(l.f.Params) == 2 && readOnlyScalar(l.f.Params[1].Type()) == "" {
+	if len(l.f.Params) == 2 && !isReceiverScalar(l.f.Params[1].Type()) {
 		replacement = l.f.Params[1]
 	}
 	replaced := false
@@ -61,7 +60,7 @@ func (l *lowering) checkReceiverWrites() error {
 			}
 		case *ssa.Store:
 			if a, ok := v.Addr.(*ssa.FieldAddr); ok && a.X == recv {
-				if readOnlyScalar(v.Val.Type()) == "" {
+				if !isReceiverScalar(v.Val.Type()) {
 					if replacement == nil || v.Val != replacement {
 						return l.fail(v, "expected a direct record argument store")
 					}
@@ -106,12 +105,8 @@ func (b *bodyValidator) validateReceiverWrites() error {
 		return fmt.Errorf("invalid writable receiver boundary")
 	}
 	id := p.Inputs[0]
-	record, ok := p.Records[id]
-	name, method, found := strings.Cut(p.Function, ".")
-	if !ok || !found || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || id != "record:"+p.Package+"."+name {
-		return fmt.Errorf("invalid writable receiver identity")
-	}
-	if err := validateSnapshotFields(p, id); err != nil {
+	record := p.Records[id]
+	if err := validateSnapshot(p, b.details, "writable"); err != nil {
 		return err
 	}
 	// A non-scalar argument must be consumed in a direct whole-field

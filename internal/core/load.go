@@ -243,7 +243,8 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
 	name := f.Name()
-	var readOnlyType, writeType *types.Named
+	var snapshot *types.Named
+	var writable bool
 	if recv := f.Signature.Recv(); recv != nil && !borrowReceiver {
 		if f.Synthetic != "" {
 			return nil, fmt.Errorf("%s: expected a declared value receiver on a struct", f)
@@ -251,16 +252,16 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		var t *types.Named
 		var err error
 		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
-			if f.Signature.Results().Len() == 0 {
-				writeType, err = writableMethodSignature(f.Signature)
-				t = writeType
+			writable = f.Signature.Results().Len() == 0
+			if writable {
+				t, err = writableMethodSignature(f.Signature)
 			} else {
-				readOnlyType, err = g.readOnly.method(f)
-				t = readOnlyType
+				t, err = g.readOnly.method(f)
 			}
 			if err != nil {
 				return nil, err
 			}
+			snapshot = t
 		} else {
 			t, err = valueReceiver(recv.Type())
 			if err != nil {
@@ -280,14 +281,14 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
-	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: readOnlyType != nil, WritableReceiver: writeType != nil}
+	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
 	l := lowering{
 		graph: g, f: f, p: p,
 		callees: map[*ssa.Function]int{},
 		active:  map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
 		increment: map[*ssa.Phi]*ssa.BinOp{}, locals: map[ssa.Value]string{},
 	}
-	if writeType != nil {
+	if writable {
 		if err := l.checkReceiverWrites(); err != nil {
 			return nil, err
 		}
@@ -299,10 +300,11 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	env := bindings{}
 	for i, x := range f.Params {
 		t := l.typ(x.Type())
-		if readOnlyType != nil && i == 0 {
-			l.readOnly, t = x, l.typ(readOnlyType)
-		} else if writeType != nil && i == 0 {
-			t = l.typ(writeType)
+		if snapshot != nil && i == 0 {
+			t = l.typ(snapshot)
+			if !writable {
+				l.readOnly = x
+			}
 		} else if borrowReceiver && i == 0 {
 			ptr, ok := x.Type().(*types.Pointer)
 			if !ok || l.typ(ptr.Elem()) != "uint64" || !directAccesses(x, false, nil) {
