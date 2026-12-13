@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 import sys
 
-from compose import PACKAGE, require
+if __package__:
+    from .compose import PACKAGE, require
+else:
+    from compose import PACKAGE, require
 
 NEW = {f"{receiver}.{method}" for receiver, methods in {
     "InBucket": ["SetRootPage", "SetInSequence", "IncSequence"],
@@ -20,14 +23,16 @@ def result(path, command):
     return obj["result"]
 
 
-def check(folder):
-    pins = json.loads(Path(__file__).with_name("m7-models.json").read_bytes())
+def check(folder, *, baseline=Path(__file__).with_name("m7-models.json"), additions=NEW,
+          writes=NEW, previous=20, excluded=()):
+    pins = json.loads(baseline.read_bytes())
+    count = previous + len(additions)
     matrix = {}
     for command in ("verify", "status"):
         report = result(folder / f"{command}.json", command)
         rows = report["checks"]
         checks = {(c["platform"], c["function"]): c for c in rows}
-        require(len(rows) == len(checks) == report["passed"] == report["required"] == 68,
+        require(len(rows) == len(checks) == report["passed"] == report["required"] == 2 * count,
                 f"{command}: incomplete or duplicate checks")
         for key, c in checks.items():
             require(c["package"] == PACKAGE and c["translation"] == "translation_validated"
@@ -41,18 +46,22 @@ def check(folder):
         require(scan["stats"]["load_errors"] == 0, "package loading failed")
         candidates = {(p["package"], s["selector"]) for p in scan["packages"]
                       for s in p.get("symbols", []) if s["status"] == "candidate"}
-        expected = set(pins[arch]) | NEW
-        require(len(expected) == 34 and {(PACKAGE, name) for name in expected} <= candidates,
+        expected = set(pins[arch]) | additions
+        require(len(expected) == count and {(PACKAGE, name) for name in expected} <= candidates,
                 f"{arch}: missing selectors")
+        blocked = {s["selector"] for p in scan["packages"] if p["package"] == PACKAGE
+                   for s in p["symbols"] if s["status"] == "blocked"}
+        require(set(excluded) <= blocked, f"{arch}: missing exclusion {set(excluded) - blocked}")
         for name in expected:
             report = checks["linux/" + arch, name]["report"]
-            if name in NEW:
-                require(report["model_assumptions"].get("writable_receiver"),
+            if name in additions:
+                key = "writable_receiver" if name in writes else "read_only_receiver"
+                require(report["model_assumptions"].get(key),
                         f"missing domain for {name}")
             else:
                 require(report["module_sha256"]["Model"] == pins[arch][name],
-                        f"{arch}: M7 model changed for {name}")
-        print(f"linux/{arch}: 20 unchanged models, 14 update proofs, {len(candidates)-34} extra candidates")
+                        f"{arch}: baseline model changed for {name}")
+        print(f"linux/{arch}: {previous} unchanged models, {len(additions)} new proofs, {len(candidates)-count} extra candidates")
 
 
 if __name__ == "__main__":

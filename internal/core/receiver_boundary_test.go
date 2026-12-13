@@ -54,7 +54,7 @@ func TestReceiverBoundary(t *testing.T) {
 		{"other type", "invalid read-only receiver identity", func(p *Program) { p.Function = "Other.Valid" }},
 		{"other package", "invalid read-only receiver identity", func(p *Program) { p.Package = "other" }},
 		{"extra argument", "single scalar result", func(p *Program) { p.Inputs = append(p.Inputs, "int") }},
-		{"reference field", "flat scalar fields", func(p *Program) { p.Records[id].Fields[0].Type = "[]uint64" }},
+		{"reference field", "named records with scalar leaves", func(p *Program) { p.Records[id].Fields[0].Type = "[]uint64" }},
 		{"copy instead of receiver", "original receiver", func(p *Program) {
 			p.Entry.Values[0].Args[0] = &Expr{Op: "struct", Type: id, Args: []*Expr{{Op: "const", Type: "bool", Value: "false"}}}
 		}},

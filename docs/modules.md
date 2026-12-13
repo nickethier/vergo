@@ -53,7 +53,7 @@ vergo verify page-valid
 
 The model takes a snapshot of the record. **The caller must provide a non-nil receiver and keep its contents stable throughout the call.** The proof does not cover nil dereferences or concurrent changes. Review this assumption at call sites. Vergo shows it in the generated scaffold and verification report. The JSON report records `read_only_receiver` on the interface and the corresponding rule in `model_assumptions`. Changing from a pointer method to a value method invalidates evidence even when the field projections look identical.
 
-The supported subset consists of non-generic named structs with flat scalar fields, no explicit method parameters, a single scalar result and acyclic control flow. Methods may read fields and directly call supported methods on the same receiver. The analyzer follows those calls even when the return value is discarded. It rejects writes, escaping addresses, pointer comparisons, nil checks, dynamic dispatch, unsafe operations and synthetic method wrappers. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+The supported subset consists of non-generic named structs whose fields are supported scalars or other named value records, no explicit method parameters, a single scalar result and acyclic control flow. Methods may read fields and directly call supported methods on the same receiver. The analyzer follows those calls even when the return value is discarded. It rejects writes, escaping addresses, pointer comparisons, nil checks, dynamic dispatch, unsafe operations and synthetic method wrappers. A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
 A Go `uint16` field, including a named type with that representation, uses Lean `BitVec 16`. Equality and inequality preserve the entire 0 through 65535 range. The initial support excludes ordering, conversions, arithmetic and masks at that width.
 
@@ -73,7 +73,17 @@ Here the sequence is a 64-bit word. Incrementing its maximum gives zero. The upd
 
 **The caller must provide a non-nil receiver with exclusive access throughout the call.** Vergo records this domain under `writable_receiver`. Check the caller separately. The model cannot establish exclusivity, mapped-memory safety or the effects of a transaction.
 
-Start with a named, non-generic record of supported scalar fields, zero or one scalar argument and no Go results. The method must have straight-line control flow and store directly to at least one field. Loads observe the latest preceding store. Values already loaded retain their earlier contents. Calls, escapes, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check the operations and types used by a particular method.
+Start with a named, non-generic record, zero or one value argument and no Go results. Every leaf of a nested record must be a supported scalar, even if the method never reads it. The method must have straight-line control flow and store directly to at least one field. Loads observe the latest preceding store. Values already loaded retain their earlier contents. Calls, escapes, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check the operations and types used by a particular method.
+
+A record argument must have the exact named type of a receiver field and replace that field directly. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
+
+```lean
+def Contract : Prop :=
+  ∀ (h : GoRecords.Meta) (v : GoRecords.InBucket),
+    implementation h v = { h with f_root := v }
+```
+
+The snapshot can carry nested values through an update. Taking a pointer to a nested field and modifying its contents through that pointer remains unsupported.
 
 ## Signed inputs and rendering evidence
 

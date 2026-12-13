@@ -136,7 +136,7 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Header.DifferentReceiver": "static read-only method call on the same receiver",
 		"Header.Loop":              "acyclic control",
 		"Header.CycleStart":        "recursive or excessively deep read-only receiver call",
-		"Nested.Read":              "unsupported scalar type",
+		"Nested.Read":              "direct read-only receiver field address",
 		"Slice.Read":               "unsupported scalar type",
 		"Generic.Read":             "non-generic named struct",
 	} {

@@ -33,12 +33,30 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def assemble(binary, module, arch, checks, environ=None):
+def collect_schemas(model, schemas):
+    # Vergo emits dependencies first. Keep that order, even when a type is
+    # shared by a constructor and a method on its enclosing record.
+    marker = "structure GoRecords."
+    base, found, rest = model.partition(marker)
+    require(found, "missing record declaration")
+    while True:
+        declaration, end, body = rest.partition("  deriving DecidableEq, Repr\n")
+        name, where, _ = declaration.partition(" where\n")
+        require(end and where and name and "\n" not in name, "invalid record declaration")
+        schema = marker + declaration + end
+        require(schemas.setdefault(name, schema) == schema, f"incompatible layouts for {name}")
+        if not body.lstrip().startswith(marker):
+            return base, body
+        rest = body.lstrip()[len(marker):]
+
+
+def assemble(binary, module, arch, checks, environ=None, *, targets=TARGETS,
+             composition=HERE / "composition.lean"):
     env = dict(environ or os.environ, GOOS="linux", GOARCH=arch)
     prelude = None
     schemas = {}
     methods = []
-    for target, (namespace, selector) in TARGETS.items():
+    for target, (namespace, selector) in targets.items():
         check = checks[target, "linux/" + arch]
         require(check["package"] == PACKAGE and check["function"] == selector
                 and check["freshness"] == "fresh" and check["property"] == "model_proved"
@@ -53,14 +71,9 @@ def assemble(binary, module, arch, checks, environ=None):
                 and current["render_interfaces_sha256"] == report["render_interfaces_sha256"],
                 f"{target}: extracted model differs from receipt")
         # Share only byte-identical record definitions and the SSA interpreter.
-        base, found, rest = model.partition("structure GoRecords.")
-        require(found and (prelude is None or prelude == base), "incompatible interpreter")
+        base, body = collect_schemas(model, schemas)
+        require(prelude is None or prelude == base, "incompatible interpreter")
         prelude = base
-        declaration, found, body = rest.partition("  deriving DecidableEq, Repr\n")
-        require(found, f"{target}: missing record declaration")
-        schema = "structure GoRecords." + declaration + found
-        receiver = selector.split(".")[0]
-        require(schemas.setdefault(receiver, schema) == schema, "incompatible receiver layouts")
         parts = [f"namespace {namespace}", body]
         for kind, dep in [("contract", "Model"), ("proof", "Contract")]:
             source = (module / check[kind]).read_bytes().decode()
@@ -70,19 +83,19 @@ def assemble(binary, module, arch, checks, environ=None):
             parts.append(source[len(header):])
         methods.append("\n".join(parts + [f"end {namespace}"]))
     return "\n".join([prelude, *schemas.values(), *methods,
-                      (HERE / "composition.lean").read_text()])
+                      composition.read_text()])
 
 
-def audit(source, directory):
+def audit(source, directory, theorems=THEOREMS):
     # Only the separate audit process supplies the axiom report.
     env = dict(os.environ, LEAN_PATH=str(directory))
     (directory / "Models.lean").write_text(source)
     subprocess.run(["lean", "-o", "Models.olean", "Models.lean"], cwd=directory, env=env, check=True)
-    audit_source = "import Models\n" + "".join(f"#print axioms {t}\n" for t in THEOREMS)
+    audit_source = "import Models\n" + "".join(f"#print axioms {t}\n" for t in theorems)
     (directory / "Audit.lean").write_text(audit_source)
     lines = subprocess.check_output(["lean", "Audit.lean"], cwd=directory, env=env, text=True).splitlines()
-    require(len(lines) == len(THEOREMS), "incomplete Lean audit")
-    for name, line in zip(THEOREMS, lines):
+    require(len(lines) == len(theorems), "incomplete Lean audit")
+    for name, line in zip(theorems, lines):
         if line == f"'{name}' does not depend on any axioms":
             continue
         prefix = f"'{name}' depends on axioms: ["
@@ -91,16 +104,16 @@ def audit(source, directory):
                 f"unexpected axiom report: {line}")
 
 
-def replay(binary, module):
-    raw = subprocess.check_output([binary, "status", "--json", *TARGETS], cwd=module)
+def replay(binary, module, targets=TARGETS, theorems=THEOREMS, composition=HERE / "composition.lean"):
+    raw = subprocess.check_output([binary, "status", "--json", *targets], cwd=module)
     rows = json.loads(raw)["result"]["checks"]
     checks = {(c["target"], c["platform"]): c for c in rows}
-    require(len(checks) == len(rows) == 2 * len(TARGETS), "incomplete evidence matrix")
+    require(len(checks) == len(rows) == 2 * len(targets), "incomplete evidence matrix")
     for arch in ("amd64", "386"):
-        source = assemble(binary, module, arch, checks)
+        source = assemble(binary, module, arch, checks, targets=targets, composition=composition)
         with tempfile.TemporaryDirectory() as temp:
-            audit(source, Path(temp))
-        print(f"linux/{arch}: {len(THEOREMS)} corollaries passed, source SHA-256 {digest(source)}",
+            audit(source, Path(temp), theorems)
+        print(f"linux/{arch}: {len(theorems)} corollaries passed, source SHA-256 {digest(source)}",
               flush=True)
 
 

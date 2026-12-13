@@ -82,7 +82,7 @@ func TestUpdateOracle(t *testing.T) {
 							t.Fatalf("%v: %.900s", err, out)
 						}
 						if layout == 0 && step == 0 {
-							checkSwappedUpdates(t, model, probes.String())
+							checkSwappedUpdates(t, model, probes.String(), "«f_Stamp»", "«f_Mark»")
 						}
 					})
 				}
@@ -91,7 +91,7 @@ func TestUpdateOracle(t *testing.T) {
 	}
 }
 
-func checkSwappedUpdates(t *testing.T, model, probes string) {
+func checkSwappedUpdates(t *testing.T, model, probes, first, second string) {
 	t.Helper()
 	const marker = "-- Agreement certificate"
 	direct, quoted, ok := strings.Cut(model, marker)
@@ -99,12 +99,12 @@ func checkSwappedUpdates(t *testing.T, model, probes string) {
 		t.Fatal("missing agreement")
 	}
 	swap := func(s string) string {
-		for _, field := range []string{"«f_Stamp»", "«f_Mark»"} {
+		for _, field := range []string{first, second} {
 			if strings.Count(s, field) != 1 {
 				t.Fatalf("unexpected projection %s: %.800s", field, s)
 			}
 		}
-		return strings.NewReplacer("«f_Stamp»", "«f_Mark»", "«f_Mark»", "«f_Stamp»").Replace(s)
+		return strings.NewReplacer(first, second, second, first).Replace(s)
 	}
 	bad := marker + swap(quoted)
 	if _, out, err := check.Run(direct + bad + pageOracleAudit); err == nil || !strings.Contains(out, "tactic 'rfl' failed") {
