@@ -50,6 +50,7 @@ type DiscoveredPackage struct {
 }
 
 type DiscoveredSymbol struct {
+	ReadOnlyReceiver   bool            `json:"read_only_receiver,omitempty"`
 	Selector           string          `json:"selector"`
 	QualifiedName      string          `json:"qualified_name"`
 	Kind               string          `json:"kind"`
@@ -290,11 +291,15 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	var inputs []string
 	if recv := sig.Recv(); recv != nil {
 		location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
-		if _, err := valueReceiver(recv.Type()); err != nil {
+		receiverType, err := valueReceiver(recv.Type())
+		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
+			receiverType, err = readOnlyMethodSignature(sig)
+		}
+		if err != nil {
 			symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)
 			return
 		}
-		typ := l.typ(recv.Type())
+		typ := l.typ(receiverType)
 		if typ == "" {
 			symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
 			return
@@ -394,6 +399,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				continue
 			}
 			s.Status = discoveryCandidate
+			s.ReadOnlyReceiver = prog.ReadOnlyReceiver
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r

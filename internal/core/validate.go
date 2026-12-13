@@ -250,9 +250,17 @@ func (v *validation) program(p *Program) error {
 			}
 		}
 	}
+	if p.ReadOnlyReceiver {
+		if err := validateReceiverBoundary(p); err != nil {
+			return err
+		}
+	}
 	for i, q := range p.Callees {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
+		}
+		if q.ReadOnlyReceiver != p.ReadOnlyReceiver || p.ReadOnlyReceiver && (q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
+			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if p.Writable && !writableCallee(q) {
 			return fmt.Errorf("callee %d: unsupported callee in writable function", i)
@@ -416,6 +424,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid callee %d", e.ID)
 		}
 		q := b.p.callee(e.ID)
+		if q.ReadOnlyReceiver && (len(e.Args) != 1 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
+			return fmt.Errorf("read-only callee must use the original receiver")
+		}
 		if q.Writable && (len(e.Args) == 0 || !b.borrowedSlice(e.Args[0])) {
 			return fmt.Errorf("writable callee must borrow the caller's first parameter")
 		}
@@ -485,6 +496,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		t, args = "uint8", []string{"uint8"}
 	case "complement":
+		if t == "uint16" {
+			return fmt.Errorf("unsupported uint16 complement")
+		}
 		if unsignedWidth(t, b.p.Bits) == 0 {
 			return fmt.Errorf("expected unsigned complement")
 		}
@@ -495,12 +509,13 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = []string{e.Args[0].Type}
 	case "<<", ">>":
-		if !number(t) || fixedSigned(t) || len(e.Args) != 2 || e.Args[1] == nil || !number(e.Args[1].Type) || fixedSigned(e.Args[1].Type) {
+		if !number(t) || fixedSigned(t) || t == "uint16" || len(e.Args) != 2 || e.Args[1] == nil ||
+			!number(e.Args[1].Type) || fixedSigned(e.Args[1].Type) || e.Args[1].Type == "uint16" {
 			return fmt.Errorf("invalid shift")
 		}
 		args = []string{t, e.Args[1].Type}
 	case "+", "-", "*", "/", "%", "&", "|", "^", "&^", "min", "max":
-		if !number(t) || fixedSigned(t) {
+		if !number(t) || fixedSigned(t) || t == "uint16" {
 			return fmt.Errorf("invalid arithmetic type %.32q", t)
 		}
 		args = []string{t, t}
@@ -510,6 +525,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
+		if a == "uint16" && !equality {
+			return fmt.Errorf("uint16 supports only equality and inequality comparisons")
+		}
 		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
 		if !number(a) && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)

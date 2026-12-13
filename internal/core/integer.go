@@ -49,6 +49,9 @@ func fixedSigned(t string) bool {
 }
 
 func integerConversion(src, dst string, bits int) bool {
+	if src == "uint16" || dst == "uint16" {
+		return false
+	}
 	if fixedSigned(src) || fixedSigned(dst) {
 		source, target := signedWidth(src, bits), signedWidth(dst, bits)
 		return source != 0 && target >= source
@@ -62,6 +65,8 @@ func unsignedWidth(t string, bits int) int {
 		return bits
 	case "uint8":
 		return 8
+	case "uint16":
+		return 16
 	case "uint32":
 		return 32
 	case "uint64":

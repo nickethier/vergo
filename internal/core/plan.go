@@ -8,19 +8,20 @@ import (
 
 // RenderInterface describes the emitted function and its modeled Go domain.
 type RenderInterface struct {
-	Function    string            `json:"function"`
-	Declaration string            `json:"declaration"`
-	Binders     []RenderBinder    `json:"binders"`
-	Results     []RenderValue     `json:"results"`
-	Slots       []RenderValue     `json:"slots,omitempty"`
-	LeanResult  string            `json:"lean_result"`
-	Adapter     string            `json:"adapter"`
-	Bits        int               `json:"bits"`
-	MayPanic    bool              `json:"may_panic"`
-	MayExhaust  bool              `json:"may_exhaust"`
-	MayReject   bool              `json:"may_reject"`
-	Writable    bool              `json:"writable"`
-	Callees     []RenderInterface `json:"callees,omitempty"`
+	ReadOnlyReceiver bool              `json:"read_only_receiver,omitempty"`
+	Function         string            `json:"function"`
+	Declaration      string            `json:"declaration"`
+	Binders          []RenderBinder    `json:"binders"`
+	Results          []RenderValue     `json:"results"`
+	Slots            []RenderValue     `json:"slots,omitempty"`
+	LeanResult       string            `json:"lean_result"`
+	Adapter          string            `json:"adapter"`
+	Bits             int               `json:"bits"`
+	MayPanic         bool              `json:"may_panic"`
+	MayExhaust       bool              `json:"may_exhaust"`
+	MayReject        bool              `json:"may_reject"`
+	Writable         bool              `json:"writable"`
+	Callees          []RenderInterface `json:"callees,omitempty"`
 }
 
 type RenderBinder struct {
@@ -288,7 +289,7 @@ func valueDomainWithType(value RenderValue, leanType string, bits int) RenderVal
 func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{
-		Function: p.Function, Bits: p.Bits, Writable: p.Writable,
+		Function: p.Function, Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
 		LeanResult:  v.out, MayExhaust: p.Step != nil || p.Recursive,
 	}

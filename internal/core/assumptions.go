@@ -2,6 +2,11 @@ package core
 
 import "slices"
 
+const (
+	ReadOnlyReceiverAssumptionKey = "read_only_receiver"
+	ReadOnlyReceiverAssumption    = "The read-only receiver must be non-nil, with stable contents for the duration of the call."
+)
+
 // ModelAssumptions identifies abstractions outside the Lean agreement theorem.
 // Traverse the selected call graphs because a helper can hide an error result
 // or compare a zone sentinel even when its caller returns only a Boolean.
@@ -9,6 +14,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
 	var visit func(*Program)
 	visit = func(p *Program) {
+		if p.ReadOnlyReceiver {
+			out[ReadOnlyReceiverAssumptionKey] = ReadOnlyReceiverAssumption
+		}
 		for _, r := range p.Records {
 			for _, f := range r.Fields {
 				if f.Type == zoneType {

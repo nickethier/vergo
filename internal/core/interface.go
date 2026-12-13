@@ -140,6 +140,8 @@ func (v *view) resolveLeanType(t string) string {
 		}
 	}
 	switch t {
+	case "uint16":
+		return fmt.Sprintf("BitVec %d", v.width(t))
 	case "int32", "int64":
 		return "Int"
 	case "int":

@@ -19,6 +19,9 @@ func (v *view) term(e *Expr) string {
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
+		if e.Type == "uint16" {
+			return par(e.Value + " : " + v.leanType(e.Type))
+		}
 		if strings.HasPrefix(e.Value, "-") {
 			return par(e.Value)
 		}

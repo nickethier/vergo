@@ -8,16 +8,19 @@ type Record struct {
 }
 type Field struct{ Name, Type string }
 
-// Types include bool, uint8, uint32, uint64, int, int32 (including rune), int64, uint, []uint64, record keys,
+// Types include bool, uint8, uint16, uint32, uint64, int, int32 (including rune), int64, uint, []uint64, record keys,
 // opaque netip zone tokens and error nilness results.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
-	locations              sourceMap // nonsemantic, excluded from serialized IR
-	Version                int
-	Records                map[string]Record `json:",omitempty"`
-	Package, Function      string
-	Bits                   int
-	Writable               bool `json:",omitempty"` // synthetic slice state result
+	locations         sourceMap // nonsemantic, excluded from serialized IR
+	Version           int
+	Records           map[string]Record `json:",omitempty"`
+	Package, Function string
+	Bits              int
+	Writable          bool `json:",omitempty"` // synthetic slice state result
+	// ReadOnlyReceiver marks input zero as a snapshot of a non-nil,
+	// stable pointer receiver. Keep this distinction in serialized IR.
+	ReadOnlyReceiver       bool `json:"read_only_receiver,omitempty"`
 	Recursive              bool `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
 	Entry, Step            *Node      // Step absent for acyclic code

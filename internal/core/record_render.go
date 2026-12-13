@@ -95,14 +95,8 @@ func transferShape(p *Program) bool {
 }
 
 func (v *view) width(t string) int {
-	switch t {
-	case "uint32":
-		return 32
-	case "uint8":
-		return 8
-	case "uint64":
-		return 64
-	default:
-		return v.p.Bits
+	if width := unsignedWidth(t, v.p.Bits); width != 0 {
+		return width
 	}
+	return v.p.Bits
 }

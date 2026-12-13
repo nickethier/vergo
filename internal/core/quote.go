@@ -21,6 +21,9 @@ func (v *view) quotedTerm(e *Expr) string {
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
+		if e.Type == "uint16" {
+			return par(e.Value + " : " + v.leanType(e.Type))
+		}
 		if strings.HasPrefix(e.Value, "-") {
 			return par(e.Value)
 		}
@@ -155,7 +158,7 @@ func (v *view) expression(e *Expr) string {
 	y := v.expression(e.Args[1])
 	t := "Nat"
 	switch {
-	case v.machine:
+	case v.machine || e.Args[0].Type == "uint16":
 		t = v.leanType(e.Args[0].Type)
 	case e.Args[0].Type == "bool":
 		t = "Bool"

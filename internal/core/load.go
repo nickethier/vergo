@@ -101,25 +101,27 @@ func lowerRoot(f *ssa.Function, sizes types.Sizes) (*Program, error) {
 }
 
 type graph struct {
-	bits   int
-	active map[*ssa.Function]bool
-	work   int
+	bits     int
+	active   map[*ssa.Function]bool
+	work     int
+	readOnly readOnlyAnalysis
 }
 
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
 	*graph
-	f       *ssa.Function
-	p       *Program
-	types   map[types.Type]types.Type
-	callees map[*ssa.Function]int
-	header  *ssa.BasicBlock
-	phis    []*ssa.Phi
-	loops   *loopPlan
-	locals  map[ssa.Value]string
-	carried []ssa.Value
-	borrow  *ssa.Parameter
+	f        *ssa.Function
+	p        *Program
+	types    map[types.Type]types.Type
+	callees  map[*ssa.Function]int
+	header   *ssa.BasicBlock
+	phis     []*ssa.Phi
+	loops    *loopPlan
+	locals   map[ssa.Value]string
+	carried  []ssa.Value
+	borrow   *ssa.Parameter
+	readOnly *ssa.Parameter
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -191,7 +193,7 @@ func primitive(actual types.Type) string {
 	if types.Identical(actual, types.NewSlice(types.Typ[types.Uint64])) {
 		return "[]uint64"
 	}
-	for _, k := range []types.BasicKind{types.Int, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint32, types.Uint64, types.Bool} {
+	for _, k := range []types.BasicKind{types.Int, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Bool} {
 		if types.Identical(actual.Underlying(), types.Typ[k]) {
 			return types.Typ[k].Name()
 		}
@@ -209,7 +211,7 @@ func (e *instructionError) Error() string {
 	return fmt.Sprintf("%s:%d:%d: %s", filepath.Base(at.Filename), at.Line, at.Column, e.message)
 }
 
-func (l *lowering) fail(i ssa.Instruction, msg string) error {
+func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 	pos := i.Pos()
 	if !pos.IsValid() {
 		pos = l.f.Pos()
@@ -236,21 +238,32 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 	return t, nil
 }
 
-func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
+func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
 	name := f.Name()
-	if recv := f.Signature.Recv(); recv != nil && !receiver {
+	var readOnlyType *types.Named
+	if recv := f.Signature.Recv(); recv != nil && !borrowReceiver {
 		if f.Synthetic != "" {
 			return nil, fmt.Errorf("%s: expected a declared value receiver on a struct", f)
 		}
-		t, err := valueReceiver(recv.Type())
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", f, err)
+		var t *types.Named
+		var err error
+		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
+			readOnlyType, err = g.readOnly.method(f)
+			if err != nil {
+				return nil, err
+			}
+			t = readOnlyType
+		} else {
+			t, err = valueReceiver(recv.Type())
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f, err)
+			}
 		}
 		name = t.Obj().Name() + "." + name
-	} else if !receiver && f.Pkg.Func(name) != f {
+	} else if !borrowReceiver && f.Pkg.Func(name) != f {
 		return nil, fmt.Errorf("%s: expected direct package function", f)
 	}
 	if g.active[f] || len(g.active) >= 32 {
@@ -262,7 +275,7 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
-	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
+	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: readOnlyType != nil}
 	l := lowering{
 		graph: g, f: f, p: p,
 		callees: map[*ssa.Function]int{},
@@ -276,13 +289,15 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 	env := bindings{}
 	for i, x := range f.Params {
 		t := l.typ(x.Type())
-		if receiver && i == 0 {
+		if readOnlyType != nil && i == 0 {
+			l.readOnly, t = x, l.typ(readOnlyType)
+		} else if borrowReceiver && i == 0 {
 			ptr, ok := x.Type().(*types.Pointer)
 			if !ok || l.typ(ptr.Elem()) != "uint64" || !directAccesses(x, false, nil) {
 				return nil, fmt.Errorf("%s: receiver escapes or aliases", f)
 			}
 			l.borrow, t = x, "uint64"
-		} else if !receiver && intPointer(x.Type()) && len(g.active) > 1 && l.borrow == nil && scalarAccesses(x) {
+		} else if !borrowReceiver && intPointer(x.Type()) && len(g.active) > 1 && l.borrow == nil && scalarAccesses(x) {
 			if c := ambiguousScalarBorrow(f, x); c != nil {
 				return nil, l.fail(c, "ambiguous scalar read and borrow")
 			}
@@ -305,7 +320,7 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 		p.Results = append(p.Results, t)
 	}
 	if l.borrow != nil {
-		if receiver && len(p.Results) == 0 {
+		if borrowReceiver && len(p.Results) == 0 {
 			return nil, fmt.Errorf("%s: expected receiver method with a value result", f)
 		}
 		p.Results = append(p.Results, l.locals[l.borrow])
@@ -335,7 +350,7 @@ func (g *graph) lower(f *ssa.Function, receiver bool) (*Program, error) {
 			p.Slots = append(p.Slots, "[]uint64")
 		}
 	}
-	if l.borrow != nil && !receiver && (l.header != nil || l.loops != nil || p.Writable) {
+	if l.borrow != nil && !borrowReceiver && (l.header != nil || l.loops != nil || p.Writable) {
 		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
 	}
 	l.initLocations()
@@ -475,7 +490,7 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
-	if l.locals[v] != "" {
+	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
 		return nil
 	}
 	if _, address := v.(*ssa.IndexAddr); address {
@@ -572,7 +587,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	var borrowed ssa.Value
 	for _, a := range c.Call.Args {
 		x := l.value(env, a)
-		if l.locals[a] != "" {
+		if a == l.readOnly {
+			x = env[a]
+		} else if l.locals[a] != "" {
 			if borrowed != nil {
 				return nil, l.fail(c, "multiple borrowed addresses")
 			}
@@ -588,6 +605,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		case "min", "max":
 			if fixedSigned(e.Type) {
 				return nil, l.fail(c, "unsupported fixed-width signed arithmetic")
+			}
+			if e.Type == "uint16" {
+				return nil, l.fail(c, "unsupported uint16 arithmetic")
 			}
 			fallthrough
 		case "len":
@@ -612,11 +632,11 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 		f = orig
 	}
-	receiver := false
-	if f.Signature.Recv() != nil {
-		_, receiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
+	borrowReceiver := false
+	if f.Signature.Recv() != nil && l.readOnly == nil {
+		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
-	if receiver {
+	if borrowReceiver {
 		if len(c.Call.Args) == 0 || borrowed != c.Call.Args[0] || l.locals[borrowed] != "uint64" || f.Signature.Results().Len() != 1 {
 			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
 		}
@@ -629,8 +649,11 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		id = selfCallee
 		l.p.Recursive = true
 	} else if !ok {
-		p, err := l.lower(f, receiver)
+		p, err := l.lower(f, borrowReceiver)
 		if err != nil {
+			if l.readOnly != nil {
+				return nil, l.readOnlyCallError(c, f, err)
+			}
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
 		if l.p.Writable && !writableCallee(p) {
@@ -736,6 +759,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if l.readOnlyField(env, inst) {
+			continue
+		}
 		if handled, err := l.scalarStorage(env, inst); err != nil {
 			return nil, err
 		} else if handled {
@@ -806,6 +832,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if x == nil || y == nil {
 				break
 			}
+			if (x.Type == "uint16" || y.Type == "uint16") && v.Op != token.EQL && v.Op != token.NEQ {
+				return nil, l.fail(v, "unsupported uint16 binary operator "+v.Op.String())
+			}
 			switch v.Op {
 			case token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
 			case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
@@ -850,6 +879,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{x}}
 				continue
 			case v.Op == token.XOR && unsignedWidth(x.Type, l.p.Bits) != 0:
+				if x.Type == "uint16" {
+					return nil, l.fail(v, "unsupported uint16 complement")
+				}
 				env[v] = &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
 				continue
 			}
@@ -881,7 +913,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if x == nil || t == "" {
 				break
 			}
-			if (fixedSigned(x.Type) || fixedSigned(t)) && !integerConversion(x.Type, t, l.p.Bits) {
+			if !integerConversion(x.Type, t, l.p.Bits) {
 				return nil, l.fail(v, "unsupported conversion")
 			}
 			if x.Type == t && signedWidth(t, l.p.Bits) != 0 {
