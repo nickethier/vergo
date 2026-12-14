@@ -355,6 +355,9 @@ func (a request) bind(p *core.Program, model, kind string, deps []dependency, r 
 		if err != nil {
 			return nil, err
 		}
+		if len(p.Results) != 1 {
+			return nil, errors.New("scalar JSON contracts require exactly one result")
+		}
 		c, err := check.DecodeSignature(data, p.Inputs, p.Results[0])
 		if err != nil {
 			return nil, err

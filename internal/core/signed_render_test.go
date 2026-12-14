@@ -98,12 +98,11 @@ func TestSignedDivisionOverflow(t *testing.T) {
 		for _, tc := range []struct {
 			inputs      []string
 			denominator *core.Expr
-			rejected    bool
 		}{
-			{[]string{"int"}, minusOne, true},
-			{[]string{"int", "uint"}, minusOne, true},
-			{[]string{"int", "int", "uint"}, otherInt, true},
-			{[]string{"int", "uint"}, minusTwo, false},
+			{[]string{"int"}, minusOne},
+			{[]string{"int", "uint"}, minusOne},
+			{[]string{"int", "int", "uint"}, otherInt},
+			{[]string{"int", "uint"}, minusTwo},
 		} {
 			division := &core.Expr{Op: "/", Type: "int", Args: []*core.Expr{x, tc.denominator}}
 			positive := &core.Expr{Op: ">", Type: "bool", Args: []*core.Expr{division, zero}}
@@ -117,9 +116,56 @@ func TestSignedDivisionOverflow(t *testing.T) {
 			if err := core.Validate(p); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := core.Render(p, "auto"); (err != nil) != tc.rejected {
+			if _, err := core.Render(p, "auto"); err != nil {
 				t.Fatalf("int%d %v division with %+v: %v", bits, tc.inputs, tc.denominator, err)
 			}
 		}
+	}
+}
+
+// A machine int can occur at the public boundary or only as a temporary.
+// Neither case should inherit the Nat index adapter used by search loops.
+func TestMachineIntComposition(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	for file, src := range map[string]string{
+		"go.mod": "module machine\ngo 1.26\n",
+		"machine.go": `package machine
+func Next(x int) int { return x + 1 }
+func Negative(x uint64) bool { return (int(x) + 1) < 0 }
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, target := range []struct{ arch, max, min, negative32 string }{
+		{"386", "2147483647", "(-2147483648)", "true"},
+		{"amd64", "9223372036854775807", "(-9223372036854775808)", "false"},
+	} {
+		t.Run(target.arch, func(t *testing.T) {
+			t.Setenv("GOARCH", target.arch)
+			for _, tc := range []struct{ name, result, probe string }{
+				{"Next", "Int", " " + target.max + " = " + target.min},
+				{"Negative", "Bool", " 2147483647 = " + target.negative32},
+			} {
+				model, abi, err := core.RenderWithInterface(evalLoad(t, dir, ".", tc.name), "auto")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if abi.LeanResult != tc.result || abi.MayPanic || abi.MayReject {
+					t.Fatalf("%s: %+v", tc.name, abi)
+				}
+				if _, err := exec.LookPath("lean"); err != nil {
+					continue
+				}
+				for _, fn := range []string{"implementation", "interpreted"} {
+					model += "\nexample : " + fn + tc.probe + " := by decide\n"
+				}
+				if _, out, err := check.Run(model + signedAgreementAudit); err != nil {
+					t.Fatalf("%s: %v\n%.1200s", tc.name, err, out)
+				}
+			}
+		})
 	}
 }

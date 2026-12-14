@@ -188,14 +188,14 @@ class Replay:
               flush=True)
         return targets
 
-    def regression(self, module, label, baseline, affected):
+    def regression(self, module, label, baseline, affected, *, package=PACKAGE):
         targets = self.stale(module, label, baseline, affected)
         translations = {}
         for arch in ARCHES:
             for name in sorted(affected):
                 key = (name, f"linux/{arch}")
                 translated = self.json(module, f"{label}-validate-{name}-{arch}", "validate",
-                                       "-pkg", PACKAGE, "-func", name, "-profile", "auto", arch=arch)
+                                       "-pkg", package, "-func", name, "-profile", "auto", arch=arch)
                 require(translated["status"] == "translation_validated"
                         and translated["translation"] == "ir_model_agreement",
                         f"{label}/{key}: mutation did not validate against the IR")

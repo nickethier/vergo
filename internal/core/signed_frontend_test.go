@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -88,22 +87,13 @@ func Negate(r rune) rune { return -r }
 					}
 				}
 			}
-			if bits == 32 {
-				check(load(".", "ToRune"), uint64(math.MaxInt32), math.MaxInt32)
-			}
-			blocked := map[string]string{
-				"Add": "unsupported fixed-width signed arithmetic", "Divide": "unsupported fixed-width signed arithmetic",
-				"Shift": "unsupported fixed-width signed arithmetic or shift", "Unsigned": "unsupported conversion",
-				"Complement": "unsupported SSA instruction", "Negate": "unsupported SSA instruction",
-			}
-			if bits == 64 {
-				blocked["ToRune"] = "unsupported conversion"
-			}
-			for fn, want := range blocked {
-				if _, err := core.Load(dir, ".", fn); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "signed.go:") {
-					t.Errorf("%s load error = %v, want source-located %q", fn, err, want)
-				}
-			}
+			check(load(".", "ToRune"), uint64(int64(int32(max))), max)
+			check(load(".", "Add"), uint64(math.MaxUint64-math.MaxInt32), math.MaxInt32)
+			check(load(".", "Divide"), math.MaxUint64, -3)
+			check(load(".", "Shift"), 0, 1, int64(bits))
+			check(load(".", "Unsigned"), math.MaxUint64, -1)
+			check(load(".", "Complement"), math.MaxUint64, 0)
+			check(load(".", "Negate"), uint64(math.MaxUint64-math.MaxInt32), math.MinInt32)
 
 			validRune := load("unicode/utf8", "ValidRune")
 			isSurrogate := load("unicode/utf16", "IsSurrogate")
@@ -157,12 +147,10 @@ func TestSignedMalformedIR(t *testing.T) {
 		{"mixed comparison", "int32", "bool", binary("<", "bool", arg("int32"), literal("int64", "0"))},
 		{"comparison result", "int32", "int32", binary("<", "int32", arg("int32"), literal("int32", "0"))},
 		{"missing result conversion", "int32", "int64", arg("int32")},
-		{"narrowing", "int64", "int32", convert("int32", "int64")},
-		{"signed to unsigned", "int64", "uint64", convert("uint64", "int64")},
-		{"unsigned to signed", "uint64", "int64", convert("int64", "uint64")},
-		{"arithmetic", "int64", "int64", binary("+", "int64", arg("int64"), literal("int64", "1"))},
-		{"shift", "uint64", "uint64", binary(">>", "uint64", arg("uint64"), literal("int32", "1"))},
-		{"complement", "int32", "int32", &core.Expr{Op: "complement", Type: "int32", Args: []*core.Expr{arg("int32")}}},
+		{"boolean conversion", "bool", "int32", convert("int32", "bool")},
+		{"mixed addition", "int64", "int64", binary("+", "int64", arg("int64"), literal("int32", "1"))},
+		{"boolean shift", "uint64", "uint64", binary(">>", "uint64", arg("uint64"), literal("bool", "true"))},
+		{"complement width", "int32", "int64", &core.Expr{Op: "complement", Type: "int64", Args: []*core.Expr{arg("int32")}}},
 		{"callee arg width", "int32", "int64", &core.Expr{Op: "call", Type: "int64", Args: []*core.Expr{arg("int32")}}},
 		{"callee result width", "int64", "int32", &core.Expr{Op: "call", Type: "int32", Args: []*core.Expr{arg("int64")}}},
 	} {

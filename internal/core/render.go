@@ -81,8 +81,16 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 		return "", RenderInterface{}, err
 	}
 	support := interpreter
-	if plan.layout.encoding == panicResult {
+	if plan.needsPanicSupport() {
 		support += "\n" + panicSupport
+		if plan.layout.encoding == optionalResult {
+			support += `
+def Vergo.Outcome.toOption (outcome : Vergo.Outcome α) : Option α :=
+  match outcome with
+  | .done x => some x
+  | .panic => none
+`
+		}
 	}
 	return support + "\n" + declarations + body, plan.describe(), nil
 }

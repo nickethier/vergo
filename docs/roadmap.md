@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1 through 9 complete.** [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1–10 complete. Milestone 11 is in progress.** [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -105,9 +105,32 @@ The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbo
 
 [Milestone 9](milestone-9-results.md) adds 20 Meta methods, bringing bbolt coverage to 54 targets and 108 checks across both widths. Three new theorems cover the freelist sentinel, root replacement and transaction ID wraparound. [Replay the metadata benchmark](../research/m9/README.md).
 
-## 10. Named slices and ordered writes (planned)
+## 10. Named slices and ordered writes (complete)
 
-[Milestone 10](milestone-10.md) targets bbolt’s Pgids.Len, Less and Swap. Generalize named slice receivers and straight-line writes, including bounds failures before mutation. The goal is 57 targets and 114 checks across both widths.
+[Milestone 10](milestone-10.md) adds named uint64 slice receivers and straight-line writes. The [Vergo implementation](https://github.com/nickethier/vergo/tree/54d050ce60bcb0c6c5fb71bf5d21987d4177223c) and [bbolt benchmark](https://github.com/nickethier/bbolt/tree/114132b82d35d8eefcf733ddfb20cc4989bbbe95) passed the six Pgids checks and six composition checks across both widths. All 114 bbolt checks passed across both widths. The [Vergo regression workflow](https://github.com/nickethier/vergo/pull/7/checks) passed before merge. [Replay the targeted checks](../research/m10/README.md).
+
+## 11–22. Make supported Go features work together
+
+A new operation should work wherever its operands, results and effects are already supported. For example, a checked slice load should work as a return value, a tuple component or an input to arithmetic. Each milestone should document the remaining restrictions, test equivalent code in unrelated packages and preserve earlier proofs. The examples below are proposed acceptance targets.
+
+| Milestone | Capability | What should become verifiable |
+|---|---|---|
+| [11. Semantic composition](milestone-11.md) | Complete integer operations and derive function signatures from types and effects | Return an indexed value, compute a slice update and return the old value. Prove mixed-width arithmetic on both targets. |
+| 12. Conditional mutation | Merge record states across branches and combine receiver updates with explicit results | Prove bbolt’s BucketStats.Add sums the counters and takes the maximum depth. Check a separate conditional increment returning the prior value. |
+| 13. General control flow | Derive loop state from control flow and live values | Handle independent and nested loops, early exits and multiple back edges. Separate termination from budget exhaustion. |
+| 14. Typed collections | Parameterize element semantics and add fixed arrays and byte slices | Verify direct byte loads and endian assembly in selected encoding/binary methods. Preserve array value copies. |
+| 15. Strings and UTF-8 | Represent immutable bytes, indexing, slicing and decoding | Verify a string prefix check and UTF-8 decoding on malformed and truncated input. |
+| 16. Memory identity | Model pointer arguments, nil, aliasing and multiple objects | Prove Meta.Copy for distinct objects and self-copy. Specify nil behavior separately. |
+| 17. Slice backing storage | Model allocation, length, capacity, overlapping windows, copy and append | Prove Pgids.Merge, including ownership of returned storage and empty inputs. |
+| 18. Maps | Model key equality, lookup, updates, deletion, nil and shared identity | Prove a frequency counter and distinguish absent keys from stored zero values. Handle unspecified iteration order explicitly. |
+| 19. Generic specialization | Accept user-selected concrete instantiations, including several in one call graph | Reuse slices and maps algorithms across named types and widths with separate evidence per instantiation. |
+| 20. Function values and closures | Track callable values, captures and their effects | Verify comparator-driven sorting with a captured ordering parameter. |
+| 21. Interfaces and dispatch | Track dynamic types and values, initially over a closed set of implementations | Verify calls through sort.Interface and distinguish nil interfaces from typed nil values. |
+| 22. Panic, defer and recovery | Carry observable memory and panic values through unwinding | Verify deferred cleanup, recovery and named return updates after partial writes. |
+
+**Dependencies.** Milestones 12 and 13 build on the result and effect rules from 11. Typed collections enable byte-oriented string work. Memory identity and typed collections meet in 17. Higher-order calls and interface dispatch depend on explicit call effects. Keep newly admitted writers safe on failure until 22 supplies a general post-panic memory model.
+
+**Longer-term work.** Plan concurrency and the Go memory model, floating-point and complex arithmetic, unsafe memory and layout, reflection, package initialization and external effects separately. The sequence above covers a growing sequential subset.
 
 ## Evidence required for every target
 

@@ -15,6 +15,10 @@ concurrency:
 
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [regression, composition, bbolt]
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -80,4 +84,33 @@ jobs:
           "$bindir/go_linux_386_exec" /tmp/hello386
 
       - name: Run the full suite on the host with both Go targets
+        if: matrix.suite == 'regression'
         run: sh scripts/verify.sh
+
+      - name: Build the candidate verifier
+        if: matrix.suite != 'regression'
+        run: go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
+
+      - name: Check frozen models, new proofs and mutations
+        if: matrix.suite == 'composition'
+        run: |
+          set -eu
+          python3 -B research/m11/compare.py "$RUNNER_TEMP/vergo"
+          python3 -B research/m11/replay.py "$RUNNER_TEMP/vergo"
+          python3 -B research/m11/challenge.py "$RUNNER_TEMP/vergo"
+          python3 -B research/m6/compare.py "$RUNNER_TEMP/vergo"
+          python3 -B research/m3/replay.py
+
+      - name: Checkout the reviewed bbolt benchmark and its parent
+        if: matrix.suite == 'bbolt'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nickethier/bbolt
+          ref: 114132b82d35d8eefcf733ddfb20cc4989bbbe95
+          fetch-depth: 2
+          path: bbolt
+          persist-credentials: false
+
+      - name: Check all 114 bbolt proofs and Pgids challenges
+        if: matrix.suite == 'bbolt'
+        run: sh scripts/verify-bbolt.sh "$RUNNER_TEMP/vergo" "$GITHUB_WORKSPACE/bbolt"

@@ -193,9 +193,11 @@ func primitive(actual types.Type) string {
 	if seq, ok := actual.Underlying().(*types.Slice); ok && types.Identical(seq.Elem().Underlying(), types.Typ[types.Uint64]) {
 		return "[]uint64"
 	}
-	for _, k := range []types.BasicKind{types.Int, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Bool} {
-		if types.Identical(actual.Underlying(), types.Typ[k]) {
-			return types.Typ[k].Name()
+	if basic, ok := actual.Underlying().(*types.Basic); ok {
+		// Use canonical names for byte and rune, including through named types.
+		name := types.Typ[basic.Kind()].Name()
+		if name == "bool" || number(name) {
+			return name
 		}
 	}
 	return ""
@@ -342,12 +344,12 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	if p.WritableReceiver {
 		p.Results = []string{p.Inputs[0]}
 	}
-	writableResult := slices.Equal(p.Results, []string{"bool"}) ||
-		slices.Equal(p.Results, []string{"int"}) ||
-		slices.Equal(p.Results, []string{"int", "bool"})
-	if len(p.Results) == 0 || writableResult && l.storesToSlice() {
+	// Effects determine whether to append a post-state. A void result alone
+	// does not imply mutation, and a scalar return does not exclude it.
+	direct := l.storesToSlice()
+	if direct || len(p.Results) == 0 && sliceWindowInputs(p.Inputs) && l.callsSliceWriter(map[*ssa.Function]bool{}, 0) {
 		if !sliceWindowInputs(p.Inputs) {
-			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by int arguments", f)
+			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by scalar arguments", f)
 		}
 		p.Writable = true
 		p.Results = append(p.Results, "[]uint64")
@@ -360,7 +362,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		if err := l.findScalarLocals(); err != nil {
 			return nil, err
 		}
-		if l.header == nil && l.storesToSlice() && len(f.Blocks) != 1 {
+		if l.header == nil && direct && len(f.Blocks) != 1 {
 			return nil, fmt.Errorf("%s: direct slice stores require straight-line control or a loop", f)
 		}
 		if l.header != nil && l.loops == nil {
@@ -400,6 +402,44 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	return p, nil
 }
 
+// Look through void wrappers before assigning loop slots. A read-only
+// procedure may also take a leading slice. Preserve the existing recursive
+// loop convention when a call leads back to the current function.
+func (l *lowering) callsSliceWriter(writers map[*ssa.Function]bool, depth int) bool {
+	if writes, ok := writers[l.f]; ok {
+		return writes
+	}
+	if depth >= 32 {
+		return false // Lowering diagnoses excessive call depth.
+	}
+	writers[l.f] = true // Recursive calls borrow the current window.
+	for _, b := range l.f.Blocks {
+		for _, inst := range b.Instrs {
+			c, ok := inst.(*ssa.Call)
+			if !ok || len(c.Call.Args) == 0 || !l.firstSlice(c.Call.Args[0]) {
+				continue
+			}
+			f := c.Call.StaticCallee()
+			if f == nil || f.Signature.Results().Len() != 0 {
+				continue
+			}
+			if origin := f.Origin(); origin != nil {
+				f = origin
+			}
+			if f.Pkg == nil {
+				continue
+			}
+			f.Pkg.Build()
+			child := lowering{graph: l.graph, f: f, p: &Program{}}
+			if child.specialize(f.Signature) == nil && (child.storesToSlice() || child.callsSliceWriter(writers, depth+1)) {
+				return true
+			}
+		}
+	}
+	writers[l.f] = false
+	return false
+}
+
 func (l *lowering) storesToSlice() bool {
 	if len(l.f.Params) == 0 {
 		return false
@@ -410,7 +450,7 @@ func (l *lowering) storesToSlice() bool {
 			if !ok {
 				continue
 			}
-			if addr, ok := store.Addr.(*ssa.IndexAddr); ok && addr.X == l.f.Params[0] {
+			if addr, ok := store.Addr.(*ssa.IndexAddr); ok && l.firstSlice(addr.X) {
 				return true
 			}
 		}
@@ -620,13 +660,16 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if b, ok := c.Call.Value.(*ssa.Builtin); ok {
 		switch b.Name() {
 		case "min", "max":
-			if fixedSigned(e.Type) {
-				return nil, l.fail(c, "unsupported fixed-width signed arithmetic")
+			// SSA evaluates the arguments before the builtin. Fold the
+			// resulting values into the IR's binary min and max operations.
+			if len(e.Args) == 0 || !number(e.Type) {
+				return nil, l.fail(c, "expected integer min/max arguments")
 			}
-			if e.Type == "uint16" {
-				return nil, l.fail(c, "unsupported uint16 arithmetic")
+			acc := e.Args[0]
+			for _, arg := range e.Args[1:] {
+				acc = &Expr{Op: b.Name(), Type: e.Type, Args: []*Expr{acc, arg}}
 			}
-			fallthrough
+			return acc, nil
 		case "len":
 			e.Op = b.Name()
 			return e, nil
@@ -683,7 +726,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	e.Op, e.ID = "call", id
 	callee := l.p.callee(id)
 	results := callee.Results
-	if len(results) > 1 {
+	if len(results) != 1 {
 		e.Type = "tuple"
 	}
 	if borrowed != nil {
@@ -774,6 +817,18 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			start++
 		}
 	}
+	// Keep checks in SSA order even when an arithmetic result is discarded.
+	recordArithmetic := func(inst ssa.Instruction, e *Expr) {
+		shift := signedShiftCheck(e)
+		if e.Type == "int" || shift {
+			l.renderSite(e, inst.Pos())
+		}
+		if e.Op == "/" || e.Op == "%" || shift ||
+			e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
+			l.p.locations.checks[e] = l.site(inst)
+			checks = append(checks, e)
+		}
+	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
 		if l.readOnlyField(env, inst) {
@@ -849,15 +904,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if x == nil || y == nil {
 				break
 			}
-			if (x.Type == "uint16" || y.Type == "uint16") && v.Op != token.EQL && v.Op != token.NEQ {
-				return nil, l.fail(v, "unsupported uint16 binary operator "+v.Op.String())
-			}
 			switch v.Op {
 			case token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
 			case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
-				if fixedSigned(x.Type) || fixedSigned(y.Type) {
-					return nil, l.fail(v, "unsupported fixed-width signed arithmetic or shift")
-				}
 			default:
 				return nil, l.fail(v, "unsupported binary operator")
 			}
@@ -866,16 +915,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			e := &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
 			env[v] = e
-			if e.Type == "int" || signedShiftCheck(e) {
-				l.renderSite(e, v.Pos())
-			}
-			// Preserve faults even when the computed SSA value is unused.
-			if v.Op == token.QUO || v.Op == token.REM ||
-				signedShiftCheck(e) ||
-				e.Type == "int" && (v.Op == token.ADD || v.Op == token.SUB || v.Op == token.MUL) {
-				l.p.locations.checks[e] = l.site(v)
-				checks = append(checks, e)
-			}
+			recordArithmetic(v, e)
 			continue
 		case *ssa.UnOp:
 			if v.Op == token.MUL {
@@ -895,10 +935,13 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			case v.Op == token.NOT:
 				env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{x}}
 				continue
-			case v.Op == token.XOR && unsignedWidth(x.Type, l.p.Bits) != 0:
-				if x.Type == "uint16" {
-					return nil, l.fail(v, "unsupported uint16 complement")
-				}
+			case v.Op == token.SUB && number(x.Type):
+				zero := &Expr{Op: "const", Type: x.Type, Value: "0"}
+				e := &Expr{Op: "-", Type: x.Type, Args: []*Expr{zero, x}}
+				env[v] = e
+				recordArithmetic(v, e)
+				continue
+			case v.Op == token.XOR && number(x.Type):
 				env[v] = &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
 				continue
 			}
@@ -957,7 +1000,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if env[v] == nil {
 				env[v] = e
 			}
-			if e.Op == "call" {
+			// Unary min/max return their evaluated argument. It may be a
+			// prior call, whose check and source location are already recorded.
+			if e.Op == "call" && v.Call.StaticCallee() != nil {
 				l.renderSite(e, v.Pos())
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
@@ -1021,7 +1066,7 @@ func (l *lowering) memory(env bindings, inst ssa.Instruction) (*Expr, error) {
 	}
 	switch v := inst.(type) {
 	case *ssa.IndexAddr:
-		if index := l.value(env, v.Index); v.X == l.f.Params[0] && index != nil && index.Type == "int" {
+		if index := l.value(env, v.Index); l.firstSlice(v.X) && index != nil && index.Type == "int" {
 			e := read(index)
 			env[v] = e
 			return e, nil

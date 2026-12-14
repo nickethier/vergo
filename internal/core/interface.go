@@ -133,7 +133,7 @@ func (v *view) resolveLeanType(t string) string {
 			return "Bool"
 		case zoneType:
 			return "Nat"
-		case "uint8", "uint32", "uint64", "uint":
+		case "uint8", "uint32", "uint64", "uint", "uintptr":
 			return fmt.Sprintf("BitVec %d", v.width(t))
 		case "[]uint64":
 			return "List (BitVec 64)"
@@ -142,7 +142,7 @@ func (v *view) resolveLeanType(t string) string {
 	switch t {
 	case "uint16":
 		return fmt.Sprintf("BitVec %d", v.width(t))
-	case "int32", "int64":
+	case "int8", "int16", "int32", "int64":
 		return "Int"
 	case "int":
 		if v.signed {
@@ -154,7 +154,7 @@ func (v *view) resolveLeanType(t string) string {
 			return "BitVec 64"
 		}
 		return "Nat"
-	case "uint8", "uint32", "uint":
+	case "uint8", "uint32", "uint", "uintptr":
 		return "Nat"
 	case "bool":
 		return "Bool"
@@ -185,9 +185,21 @@ func bindTypes(ns, ts []string) string {
 	return b.String()
 }
 
+// Direct observations can return scalar tuples, including the empty tuple.
+// Keep the historical signed slice adapter for its existing call graphs.
 func indexedSliceRead(p *Program) bool {
-	return !p.Writable && p.Step == nil && len(p.Callees) == 0 && sliceWindowInputs(p.Inputs) && !acyclicSignedSlice(p) &&
-		len(p.Results) == 1 && (p.Results[0] == "int" || p.Results[0] == "bool")
+	if p.Writable || p.Step != nil || acyclicSignedSlice(p) || slices.ContainsFunc(p.Callees, func(q *Program) bool { return q.Step != nil }) {
+		return false
+	}
+	windows := 0
+	for _, t := range p.Inputs {
+		if t == "[]uint64" {
+			windows++
+		} else if !scalarType(t) {
+			return false
+		}
+	}
+	return windows == 1 && !slices.ContainsFunc(p.Results, func(t string) bool { return !scalarType(t) })
 }
 
 func acyclicSignedSlice(p *Program) bool {
@@ -271,7 +283,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	case acyclicSignedSlice(p), indexedSliceRead(p):
 		v.encoding, v.signed = optionalResult, true
 		v.acyclicCalls = make(map[*Expr]string)
-		v.names[0] = "xs"
+		v.names[slices.Index(p.Inputs, "[]uint64")] = "xs"
 	case seq:
 		if len(p.Results) != 1 || !slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) || p.Inputs[0] != "[]uint64" || len(p.Inputs) > 2 {
 			return invalid()
@@ -303,14 +315,18 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.out = "Step"
 	case p.Step != nil:
 		return invalid()
-	case !mixed && !policy.signed && legacyNatInt(p):
+	case policy.indexHelper:
 		v.encoding = optionalResult
 		if len(p.Inputs) == 2 {
 			v.names = []string{"lo", "hi"}
 		}
 	default:
 		v.encoding = directResult
-		v.signed = mixed || policy.signed || slices.Contains(p.Results, "int")
+		v.signed = mixed || policy.signed || slices.Contains(p.Results, "int") ||
+			visitExpressions(p, func(e *Expr) bool { return e.Type == "int" })
+		if mayPanic(p) {
+			v.encoding = panicResult
+		}
 		// Stable readable binders for the published proof files.
 		if len(p.Inputs) > 0 && len(p.Inputs) <= 3 {
 			names := []string{"x", "y", "c"}
@@ -334,6 +350,9 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	}
 	if v.out == "" {
 		v.out = strings.Join(v.resultTypes, " × ")
+		if len(v.resultTypes) == 0 {
+			v.out = "Unit"
+		}
 		if v.encoding == panicResult {
 			v.out = "Vergo.Outcome " + par(v.out)
 		}

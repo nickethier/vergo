@@ -125,21 +125,13 @@ func requireWord16Domain(t *testing.T, v core.RenderValue) {
 func TestUint16Discovery(t *testing.T) {
 	report, err := core.Discover(words16Fixture, ".")
 	if err != nil || report.Stats.LoadErrors != 0 || len(report.Packages) != 1 ||
-		report.Stats.Candidates != 4 || report.Stats.Blocked != 10 {
+		report.Stats.Candidates != 14 || report.Stats.Blocked != 0 {
 		t.Fatalf("discovering uint16 fixture: %+v, %v", report, err)
 	}
 	for _, s := range report.Packages[0].Symbols {
 		t.Run(s.Selector, func(t *testing.T) {
-			switch s.Selector {
-			case "Project", "Listed", "Different", "Same":
-				if s.Status != "candidate" {
-					t.Fatalf("not a candidate: %+v", s)
-				}
-			default:
-				if s.Status != "blocked" || !s.SignatureSupported || s.Blocker == nil || s.Blocker.Location == nil ||
-					!strings.HasPrefix(s.Blocker.Code, "unsupported_") {
-					t.Fatalf("missing source blocker for unsupported operation: %+v", s)
-				}
+			if s.Status != "candidate" || s.Blocker != nil {
+				t.Fatalf("not a candidate: %+v", s)
 			}
 		})
 	}
@@ -152,18 +144,14 @@ func TestUint16RejectsMalformedIR(t *testing.T) {
 	word := literal("uint16", "32768")
 	fixed := literal("uint64", "1")
 	for name, e := range map[string]*core.Expr{
-		"negative":    literal("uint16", "-1"),
-		"overflow":    literal("uint16", "65536"),
-		"mismatch":    {Op: "==", Type: "bool", Args: []*core.Expr{word, fixed}},
-		"order":       {Op: "<", Type: "bool", Args: []*core.Expr{word, word}},
-		"add":         {Op: "+", Type: "uint16", Args: []*core.Expr{word, word}},
-		"mask":        {Op: "&", Type: "uint16", Args: []*core.Expr{word, word}},
-		"min":         {Op: "min", Type: "uint16", Args: []*core.Expr{word, word}},
-		"complement":  {Op: "complement", Type: "uint16", Args: []*core.Expr{word}},
-		"shift word":  {Op: "<<", Type: "uint16", Args: []*core.Expr{word, fixed}},
-		"shift count": {Op: ">>", Type: "uint64", Args: []*core.Expr{fixed, word}},
-		"convert in":  {Op: "convert", Type: "uint16", Args: []*core.Expr{fixed}},
-		"convert out": {Op: "convert", Type: "uint64", Args: []*core.Expr{word}},
+		"negative":         literal("uint16", "-1"),
+		"overflow":         literal("uint16", "65536"),
+		"mismatch":         {Op: "==", Type: "bool", Args: []*core.Expr{word, fixed}},
+		"order result":     {Op: "<", Type: "uint16", Args: []*core.Expr{word, word}},
+		"add width":        {Op: "+", Type: "uint16", Args: []*core.Expr{word, fixed}},
+		"min width":        {Op: "min", Type: "uint16", Args: []*core.Expr{word, fixed}},
+		"shift width":      {Op: "<<", Type: "uint64", Args: []*core.Expr{word, fixed}},
+		"conversion arity": {Op: "convert", Type: "uint16", Args: []*core.Expr{fixed, word}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, bits := range []int{32, 64} {

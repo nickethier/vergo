@@ -77,12 +77,23 @@ func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
 				for i, arg := range e.Args {
 					args[i] = v.quotedTerm(arg)
 				}
-				code = fmt.Sprintf("(.bindOption (%s) (.yield none) (fun %s => %s))", app(abi.ns+".interpreted", args), v.acyclicCalls[e], code)
+				call := app(abi.ns+".interpreted", args)
+				code = quoteBindPartial(abi.encoding, call, "none", v.acyclicCalls[e], code)
 			}
 		case "read":
 			xs, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s.length : Int)", i, xs), code, failure)
-		case "+", "-", "*", "/":
+		case "<<", ">>":
+			if signedShiftCheck(e) {
+				code = quoteChoice("0 ≤ "+v.quotedTerm(e.Args[1]), code, failure)
+			}
+		case "+", "-", "*", "/", "%":
+			if v.wrapInt() || e.Type != "int" || e.Op == "%" {
+				if divisionCheck(e) {
+					code = quoteChoice(v.quotedTerm(e.Args[1])+" ≠ 0", code, failure)
+				}
+				continue
+			}
 			x := v.quotedTerm(e)
 			guard := fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", x)
 			if e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "0") {
@@ -94,6 +105,13 @@ func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
 		}
 	}
 	return code
+}
+
+func quoteBindPartial(encoding resultEncoding, call, failure, name, code string) string {
+	if encoding == panicResult {
+		call = fmt.Sprintf("Vergo.Outcome.toOption (%s)", call)
+	}
+	return fmt.Sprintf("(.bindOption %s %s (fun %s => %s))", par(call), quoteYield(failure), name, code)
 }
 
 func quoteYield(value string) string {
@@ -125,6 +143,9 @@ func (v *view) quoteTest(e *Expr) string {
 
 func (v *view) quoteExit(n *Node) string {
 	if n.Kind == "panic" {
+		if v.acyclicCalls != nil {
+			return "none"
+		}
 		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
 		}
@@ -210,10 +231,13 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				guard = fmt.Sprintf("%s < %s.length", i, x)
 			}
 		case "<<", ">>":
-			if _, ok := smallBound(v.p, e.Args[1]); !ok {
-				v.reject("unbounded signed shift count")
+			if _, ok := smallBound(v.p, e.Args[1]); !ok && signedShiftCheck(e) {
+				guard = "0 ≤ " + v.quotedTerm(e.Args[1])
 			}
 		case "+":
+			if v.wrapInt() {
+				continue
+			}
 			if v.mixed {
 				if _, ok := smallBound(v.p, e); !ok {
 					guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
@@ -236,7 +260,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 				continue
 			}
 		case "*":
-			if v.machine {
+			if v.machine || v.wrapInt() {
 				continue
 			}
 			// Match the signed machine bounds used for writable multiplication in eval.go.
@@ -245,7 +269,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 			}
 			guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
 		case "-":
-			if v.machine {
+			if v.machine || v.wrapInt() {
 				continue
 			}
 			x, y := e.Args[0], e.Args[1]
@@ -302,7 +326,7 @@ func (v *view) quoteCall(e *Expr, code string) string {
 		if v.p.Step == nil {
 			invalid = "none"
 		}
-		return fmt.Sprintf("(.bindOption %s %s (fun %s => %s))", par(call), quoteYield(invalid), name, code)
+		return quoteBindPartial(abi.encoding, call, invalid, name, code)
 	}
 	if abi.encoding == optionalResult {
 		return fmt.Sprintf("(match %s with | none => %s | some bound => %s)", call, quoteYield(".invalid"), code)
