@@ -60,7 +60,7 @@ func Blend(a, b uint64) (uint64, uint64) {
 			const maxWord = math.MaxUint64
 			fixtures := []automaticFixture{
 				{
-					"Pivot", "Nat → Nat → Option Nat",
+					"Pivot", "Int → Int → Int",
 					[][2]uint64{{0, 0}, {2, 3}, {maxInt, 0}, {maxInt, 1}, {maxInt, maxInt}},
 					1,
 				},
@@ -131,7 +131,7 @@ func checkAutomaticFixture(t *testing.T, dir string, bits int, fixture automatic
 	for i, in := range fixture.inputs {
 		first, second := native[i][0], native[i][1]
 		want := []core.Value{{Word: first}}
-		outcome := fmt.Sprintf("some %d", first)
+		outcome := fmt.Sprintf("%d", first)
 		if fixture.results == 2 {
 			want = append(want, core.Value{Word: second})
 			outcome = fmt.Sprintf("(%d, %d)", first, second)

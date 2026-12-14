@@ -88,7 +88,11 @@ func TestStructuredLowering(t *testing.T) {
 	if checks := load("Discard").Entry.Checks; len(checks) != 1 || checks[0].Op != "<<" {
 		t.Fatal("discarded a potentially panicking shift")
 	}
-	for _, name := range []string{"Write", "Recursive", "Indirect", "Other", "Nested", "Missing"} {
+	write := load("Write")
+	if !write.Writable || !slices.Equal(write.Results, []string{"uint64", "[]uint64"}) {
+		t.Fatalf("lost slice state after write: writable=%v results=%v", write.Writable, write.Results)
+	}
+	for _, name := range []string{"Recursive", "Indirect", "Other", "Nested", "Missing"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}
