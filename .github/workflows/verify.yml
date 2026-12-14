@@ -50,7 +50,7 @@ jobs:
           go test -count=1 -timeout=15m ./...
 
   core:
-    name: core + composition (go ${{ matrix.go }})
+    name: core + conformance (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
@@ -86,20 +86,11 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
-      - name: Run self-verification and core Lean test suite
+      - name: Run self-verification, core Lean tests, and conformance suites
         run: |
           set -eu
           go run ./cmd/vergo verify
           go test -count=1 -timeout=45m ./...
-
-      - name: Run composition and frozen model checks
-        run: |
-          set -eu
-          go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
-          python3 -B research/m11/compare.py "$RUNNER_TEMP/vergo"
-          python3 -B research/m11/replay.py "$RUNNER_TEMP/vergo"
-          python3 -B research/m11/challenge.py "$RUNNER_TEMP/vergo"
-          python3 -B research/m6/compare.py "$RUNNER_TEMP/vergo"
 
   stdlib:
     name: stdlib proofs (go 1.27.5)
