@@ -17,6 +17,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testenv"
 )
 
 func TestInsertionSortOrderedEval(t *testing.T) {
@@ -100,7 +101,7 @@ func nativeInsertion(t *testing.T, cases []insertionCase) [][]uint64 {
 	bridge := write("bridge.go", `package slices
 func VergoInsertion(xs []uint64, a, b int) { insertionSortOrdered(xs, a, b) }
 `)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_insertion_test_bridge.go")
+	virtual := filepath.Join(testenv.GOROOT(t), "src", "slices", "vergo_insertion_test_bridge.go")
 	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
 	if err != nil {
 		t.Fatal(err)

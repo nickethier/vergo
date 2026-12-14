@@ -9,12 +9,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testenv"
 )
 
 type unicodeTarget struct {
@@ -136,7 +136,7 @@ func writeUnicodeOracle(t *testing.T, targets []unicodeTarget, inputs []rune) {
 	for _, target := range targets {
 		base := filepath.Base(target.pkg)
 		fmt.Fprintf(&driver, "%s %q\n", base, target.pkg)
-		source, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "src", target.pkg, target.file))
+		source, err := os.ReadFile(filepath.Join(testenv.GOROOT(t), "src", target.pkg, target.file))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/manifest"
 )
 
@@ -85,6 +86,70 @@ func requireLeanForVerify(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean 4.22.0 required")
+	}
+}
+
+func TestModuleFailureClassification(t *testing.T) {
+	requireLeanForVerify(t)
+	if checkFailureCode(errors.New("boom"), engineResult{}) != "check_error" {
+		t.Fatal("plain failure lost check_error")
+	}
+	if checkFailureCode(errors.New("boom"), engineResult{Lean: "4.22.0"}) != "proof_error" {
+		t.Fatal("recorded Lean output lost proof_error")
+	}
+	if checkFailureCode(errors.New("build inputs changed during verification"), engineResult{Lean: "4.22.0"}) != "inputs_changed" {
+		t.Fatal("input change was classified as a proof error")
+	}
+	audit := check.Module{Name: "Audit", Source: "theorem checked : True := trivial\n#print axioms checked\n"}
+	model := check.Module{Name: "Model", Source: "def implementation (x : Nat) := x\n"}
+	contract := check.Module{Name: "Contract", Source: "def Contract : Prop := True\n"}
+	for _, tc := range []struct {
+		name, code string
+		modules    []check.Module
+	}{
+		{"model", "translation_error", []check.Module{{Name: "Model", Source: "not lean\n"}, audit}},
+		{"contract", "contract_error", []check.Module{model, {Name: "Contract", Source: "not lean\n"}, audit}},
+		{"proof", "proof_error", []check.Module{model, contract, {Name: "Proof", Source: "not lean\n"}, audit}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			version, _, err := check.RunModules(tc.modules)
+			var module *check.ModuleError
+			if err == nil || !errors.As(err, &module) || module.Unwrap() == nil {
+				t.Fatalf("expected a module failure, got %v", err)
+			}
+			if got := checkFailureCode(err, engineResult{Lean: version}); got != tc.code {
+				t.Fatalf("classified %s as %s: %s", module.Name, got, err)
+			}
+			switch tc.code {
+			case "translation_error":
+				if module.Name != "Model" {
+					t.Fatalf("translation error came from %s", module.Name)
+				}
+			case "contract_error":
+				if module.Name != "Contract" {
+					t.Fatalf("contract error came from %s", module.Name)
+				}
+			default:
+				if module.Name == "Model" || module.Name == "Contract" {
+					t.Fatalf("proof error came from %s", module.Name)
+				}
+			}
+		})
+	}
+}
+
+func TestVerificationRejectsBrokenContract(t *testing.T) {
+	requireLeanForVerify(t)
+	verifyFixture(t)
+	writeVerifyFixture(t, "Identity.lean", "this is not a contract\n")
+	failed, err := runVerificationJSON(t, "verify", "left")
+	if err == nil || failed.Passed != 0 || len(failed.Checks) == 0 {
+		t.Fatalf("broken contract was accepted: %+v %v", failed, err)
+	}
+	for _, c := range failed.Checks {
+		if c.ErrorCode != "contract_error" {
+			t.Fatalf("%s/%s classified as %s: %s", c.Target, c.Platform, c.ErrorCode, c.Error)
+		}
 	}
 }
 

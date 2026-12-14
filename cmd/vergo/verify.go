@@ -235,22 +235,7 @@ func (p *plannedCheck) run(root string) {
 			}
 		}
 		if err != nil {
-			code := "check_error"
-			switch {
-			case errors.Is(err, context.DeadlineExceeded):
-				code = "timeout"
-			case engine.Status == "unsupported":
-				code = "unsupported"
-			case strings.Contains(err.Error(), "changed during verification"):
-				code = "inputs_changed"
-			case strings.HasPrefix(err.Error(), "Lean module Model "):
-				code = "translation_error"
-			case strings.HasPrefix(err.Error(), "Lean module Contract "):
-				code = "contract_error"
-			case engine.Lean != "" || strings.HasPrefix(err.Error(), "Lean module "):
-				code = "proof_error"
-			}
-			c.fail(code, relativeDiagnostic(root, err.Error()), "unknown")
+			c.fail(checkFailureCode(err, engine), relativeDiagnostic(root, err.Error()), "unknown")
 			return
 		}
 		if !c.hasProof() {
@@ -296,6 +281,29 @@ type engineResult struct {
 	InterfacesSHA256                                                    string              `json:"render_interfaces_sha256"`
 	ModelAssumptions                                                    map[string]string   `json:"model_assumptions"`
 	Diagnostics                                                         []check.Diagnostic  `json:"lean_diagnostics"`
+}
+
+// checkFailureCode preserves the status codes for a failed check.
+// A Model failure is a translation error, a Contract failure is a contract
+// error, and any other Lean module is a proof error.
+func checkFailureCode(err error, engine engineResult) string {
+	var module *check.ModuleError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case engine.Status == "unsupported":
+		return "unsupported"
+	case strings.Contains(err.Error(), "changed during verification"):
+		return "inputs_changed"
+	case errors.As(err, &module) && module.Name == "Model":
+		return "translation_error"
+	case errors.As(err, &module) && module.Name == "Contract":
+		return "contract_error"
+	case engine.Lean != "" || errors.As(err, &module):
+		return "proof_error"
+	default:
+		return "check_error"
+	}
 }
 
 func (c verificationCheck) hasProof() bool {
@@ -373,7 +381,7 @@ func (c verificationCheck) helperProofsMatch() bool {
 
 func (p *plannedCheck) collect(root string) (*verificationInputs, string, string, error) {
 	if _, err := exec.LookPath("go"); err != nil {
-		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
+		return nil, "", "tool_missing", errors.New("the Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
 	}
 	build, err := evidence.Collect(root, p.target.Package)
 	if err != nil {
@@ -385,7 +393,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	pkg := build.Targets[0]
 	for path := range build.Files {
 		if strings.Contains(path, "/"+receiptDirectory+"/") {
-			return nil, pkg, "build_error", fmt.Errorf("Go package inputs include the %s receipt directory", receiptDirectory)
+			return nil, pkg, "build_error", fmt.Errorf("the Go package inputs include the %s receipt directory", receiptDirectory)
 		}
 	}
 	data, err := json.Marshal(p.target)
@@ -448,7 +456,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 func leanIdentity() (string, string, error) {
 	path, err := exec.LookPath("lean")
 	if err != nil {
-		return "", "", fmt.Errorf("Lean executable is unavailable; install Lean 4.22.0 and rerun vergo doctor: %w", err)
+		return "", "", fmt.Errorf("the Lean executable is unavailable; install Lean 4.22.0 and rerun vergo doctor: %w", err)
 	}
 	launcher, err := hashRegularFile(path)
 	if err != nil {

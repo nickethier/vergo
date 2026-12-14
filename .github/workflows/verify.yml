@@ -13,12 +13,44 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GOTOOLCHAIN: local
+
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: true
+
+      - name: Confirm local Go 1.26.12
+        run: sh scripts/confirm-go.sh
+
+      - name: gofmt
+        run: |
+          set -eu
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files"
+            exit 1
+          fi
+
+      - name: staticcheck
+        run: |
+          set -eu
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          staticcheck ./...
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
-      GOTOOLCHAIN: local
       VERGO_TEST_TIMEOUT: 120m
     steps:
       - name: Checkout
@@ -31,13 +63,24 @@ jobs:
           cache: true
 
       - name: Confirm local Go 1.26.12
-        run: sh .github/workflows/confirm-go.sh
+        run: sh scripts/confirm-go.sh
+
+      - name: Cache elan
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
 
       - name: Install elan
         run: |
           set -eu
           if [ ! -x "$HOME/.elan/bin/elan" ]; then
-            curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+            url=https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+            sum=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+            curl -sSfL "$url" -o /tmp/elan.tar.gz
+            echo "$sum  /tmp/elan.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/elan.tar.gz -C /tmp
+            /tmp/elan-init -y --default-toolchain none
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
@@ -49,9 +92,10 @@ jobs:
           elan default "$toolchain"
           lean --version
 
-      # docs/consolidation.md: hosts that cannot execute linux/386 binaries
-      # need a runner named go_linux_386_exec, such as QEMU i386.
-      - name: Enable linux/386 execution
+      # docs/consolidation.md: a host that cannot execute linux/386 binaries
+      # needs a runner such as QEMU i386 on PATH named go_linux_386_exec.
+      # CI requires the kernel to run those binaries directly.
+      - name: Require linux/386 execution
         run: |
           set -eu
           cat > /tmp/hello386.go <<'EOF'
@@ -60,24 +104,7 @@ jobs:
           func main() { fmt.Println("ok") }
           EOF
           GOARCH=386 go build -o /tmp/hello386 /tmp/hello386.go
-          if /tmp/hello386 > /tmp/hello386.out 2>/tmp/hello386.err; then
-            echo "linux/386 binaries run on this kernel; go_linux_386_exec is not required"
-            exit 0
-          fi
-          echo "direct linux/386 execution failed:"
-          cat /tmp/hello386.err
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-user
-          command -v qemu-i386
-          bindir="$HOME/.local/bin"
-          mkdir -p "$bindir"
-          cat > "$bindir/go_linux_386_exec" <<'EOF'
-          #!/bin/sh
-          exec qemu-i386 "$@"
-          EOF
-          chmod +x "$bindir/go_linux_386_exec"
-          echo "$bindir" >> "$GITHUB_PATH"
-          "$bindir/go_linux_386_exec" /tmp/hello386
+          /tmp/hello386
 
       - name: Run the full suite on the host with both Go targets
         run: sh scripts/verify.sh

@@ -2,7 +2,7 @@
 
 **Vergo checks whether a rule holds for every input covered by a Go function’s contract.** It builds an executable model from your Go code and uses Lean 4 to check a proof against that model. Commit the contract and proof alongside your code, then rerun the check whenever the implementation changes.
 
-[Try it](#try-it) · [Adopt in a Go module](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [Examples and CLI reference](docs/examples.md) · [What a pass means](#what-a-pass-means)
+[Try it](#try-it) · [Adopt in a Go module](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [Continuous integration](#continuous-integration) · [Examples and CLI reference](docs/examples.md) · [What a pass means](#what-a-pass-means)
 
 ## Can this check admit more work than we have capacity for?
 
@@ -110,6 +110,14 @@ vergo verify --json > vergo-report.json
 ```
 
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
+
+## Continuous integration
+
+Pull requests and pushes to `main` run [`.github/workflows/verify.yml`](.github/workflows/verify.yml). The lint job requires `gofmt -l .` to print nothing and runs staticcheck v0.8.2. The verify job installs Go 1.26.12 with `GOTOOLCHAIN=local` and Lean 4.22.0 from [`lean-toolchain`](lean-toolchain) using elan v4.5.0, then runs `sh scripts/verify.sh` on the `ubuntu-latest` host. That script vets the module, checks the manifest on linux/amd64 and linux/386, and runs the Go tests. Those tests execute linux/386 helper binaries from the amd64 host, so the job requires the kernel to run a linux/386 binary. Reproduce the suite from a checkout with the same toolchains:
+
+```sh
+sh scripts/verify.sh
+```
 
 ## What a pass means
 

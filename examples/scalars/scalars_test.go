@@ -37,5 +37,6 @@ func TestQuot(t *testing.T) {
 			t.Fatal("expected division by zero to panic")
 		}
 	}()
+	//lint:ignore SA4017 Quot(7, 0) is an intentional division-by-zero panic probe.
 	Quot(7, 0)
 }

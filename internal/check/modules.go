@@ -17,6 +17,19 @@ type Module struct {
 	Name, Source string
 }
 
+// ModuleError is a Lean failure of one generated module. Name is the module
+// that failed. Callers classify Model, Contract, and every other name from it.
+type ModuleError struct {
+	Name string
+	Err  error
+}
+
+func (e *ModuleError) Error() string {
+	return fmt.Sprintf("checking Lean module %s failed: %v", e.Name, e.Err)
+}
+
+func (e *ModuleError) Unwrap() error { return e.Err }
+
 // modulePath keeps the generated filenames inside the temporary project.
 // Limit the generated import names, never the syntax of the proof itself.
 func modulePath(name string) (string, error) {
@@ -114,7 +127,7 @@ func RunModules(ms []Module) (version, output string, err error) {
 		}
 		output, err = run(append(args, src)...)
 		if err != nil {
-			return version, output, fmt.Errorf("Lean module %s failed: %w", m.Name, err)
+			return version, output, &ModuleError{Name: m.Name, Err: err}
 		}
 	}
 	return version, output, audit(output)
