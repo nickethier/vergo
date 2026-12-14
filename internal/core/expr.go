@@ -14,6 +14,9 @@ func (v *view) relation(e *Expr) string {
 	return v.term(e.Args[0]) + " " + op + " " + v.term(e.Args[1])
 }
 func (v *view) term(e *Expr) string {
+	if v.typedInteger(e) {
+		return v.typedTerm(e)
+	}
 	switch e.Op {
 	case "const":
 		if fixedSigned(e.Type) {

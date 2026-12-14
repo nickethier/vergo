@@ -14,7 +14,7 @@ go build -o "$trial/current" ./cmd/vergo
 python3 -B research/m11/compare.py "$trial/current"
 ```
 
-Both modes fail on fixture or inventory drift, loss of a historical candidate, or a changed Model or interface hash. Historical mode also requires exact blockers. Current mode reports new candidates and changed blockers separately. A changed first blocker alone gives no evidence of successful translation.
+Both modes fail on fixture or inventory drift, loss of a historical candidate, or a changed Model or interface hash. Historical mode also requires exact blockers. Current mode requires all twelve candidates and reports changed blockers. A changed first blocker alone gives no evidence of successful translation.
 
 ## Implementation inventory at 54d050c
 
@@ -27,8 +27,36 @@ Both modes fail on fixture or inventory drift, loss of a historical candidate, o
 
 Update the rejection cases in [signed frontend](../../internal/core/signed_frontend_test.go), [signed division](../../internal/core/signed_render_test.go), [uint16](../../internal/core/uint16_test.go) and [scan](../../cmd/vergo/scan_test.go) as operations gain coverage. Replace each newly legal case with a positive boundary test. Keep malformed constants, mismatched operands, [late faults and corrupted store histories](../../internal/core/named_slice_test.go) as negative controls.
 
-## Prove the first four contracts
+## Replay contracts and cross-package reuse
 
-Run `python3 -B research/m11/replay.py "$trial/current"` with the binary built above and Lean 4.22.0 on PATH. The script copies the unchanged probe package into a temporary module with its own manifest. It checks Count, Zero, At and Read, then requests fresh status on both widths. The root self-check manifest stays unchanged.
+Run `python3 -B research/m11/replay.py "$trial/current"` with the binary built above and Lean 4.22.0 on PATH. The script copies the original probe package into a temporary module, leaving the repository manifest untouched. It requires validated translation, proved properties and fresh receipts from both verify and status for every package, selector and platform.
 
-At must return no result on an out-of-bounds read. Read guards its load and must return a successful pair containing zero and false for the same index. A missing result cannot satisfy that contract. The slice contents must remain stable during reads and the caller must lend the window exclusively to Zero.
+| Checks | Scope |
+|---|---|
+| 24 | Twelve original probes on linux/386 and linux/amd64 |
+| 4 | [Balances.Credit and Deposit](testdata/ledger/ledger.go) on both targets using the exact [Inc contract](Inc.lean) and [proof](IncProof.lean) |
+
+At panics on an invalid index. Read guards the same access and returns zero and false instead. Zero, Flip and Inc specify the visible length and every final element. Inc also returns the original value at the index. Credit uses a named receiver, while Deposit calls an imported arithmetic helper. Read-only windows must remain stable. Writable windows require exclusive access. A failed optional result carries no memory, so the [direct-store validator](../../internal/core/direct_stores.go) separately checks that no failing access follows a write.
+
+The integer contracts use least nonnegative residues for narrowing, balanced residues for signed wraparound, and the target's unsigned width for uintptr. Split distinguishes a zero divisor from signed overflow. Mask removes the intersection of its inputs using XOR. Its proof checks each bit independently.
+
+## Challenge the proofs
+
+Run `python3 -B research/m11/challenge.py "$trial/current"`. Each edit starts from fresh receipts. A native Go witness must distinguish the edit, status must mark the old receipts stale, and the new IR must validate against its model before the frozen proof fails on both targets.
+
+| Change | Native witness |
+|---|---|
+| Compare the index as unsigned | Read(nil, −1) must return zero and false |
+| Allow an index equal to the length | Read(nil, 0) must return zero and false |
+| Exchange quotient and remainder | Split(7, 3) must return (2, 1) |
+| Return the updated cell | Inc([7], 0, 3) must return 7 and leave [10] |
+
+Run `go test -count=1 -v ./internal/core -run '^Test(IntegerMatrix|SignedTranslationMutations)$'` with Lean available. The integer matrix checks 66 generated functions and 533 observations per architecture, including 16 panics. It covers all 121 ordered conversions and 11 rotating shift-type pairs. The native result is compared with the IR evaluator and each Lean translation. Corrupting both translations can preserve agreement, so the mutation tests also require a native witness.
+
+## Regression gate
+
+GitHub Actions runs three independent jobs. The regression job runs `scripts/verify.sh`. The composition job runs these probes and challenges, the 64 historical models and the 24 historical proof sessions. The bbolt job runs [the pinned benchmark](../../scripts/verify-bbolt.sh) with the [Pgids checks](../m10/README.md). A signed reinterpretation of Pgids.Less now translates and fails its unsigned ordering proof.
+
+The proofs assume the selected Go target width and the documented input domains. They rely on the Go frontend and the correspondence between Go and the IR. The differential checks sample that correspondence. Direct writes require one leading, exclusively borrowed uint64 slice. Conditional writes, a second writable window and unchecked failures after a write remain blocked.
+
+The integrated local replay used Go 1.26.12 and Lean 4.22.0. Verify and status both reported 24 fresh probe checks and four fresh reuse checks in 44.9 seconds combined. The largest child process used 557,904 KiB peak RSS. All four source edits produced the expected failure on both platforms. The full regression remains a separate CI requirement.

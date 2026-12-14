@@ -9,7 +9,7 @@ from research.m7.challenge import ARCHES, COMMON, PACKAGE, proof_inputs, replace
 from research.m10.baseline import CASES
 from research.m10.compose import TARGETS
 
-BLOCKERS = {"capacity": "unsupported builtin: cap", "signed": "unsupported conversion",
+BLOCKERS = {"capacity": "unsupported builtin: cap",
             "early-write": "unchecked slice index after first write"}
 
 

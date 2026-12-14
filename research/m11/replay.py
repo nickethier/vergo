@@ -1,5 +1,6 @@
-"""Run the current composition contracts without replacing the repository manifest."""
+"""Verify 24 probe checks and four independent uses of the Inc contract and proof."""
 
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,31 +9,50 @@ import tempfile
 
 from compare import FIXTURE, HERE, PACKAGE, ROOT, WIDTHS, run
 
-TARGETS = ("Count", "Zero", "At", "Read")
+PROBES = ("Count", "Zero", "At", "Read", "Pair", "Mask", "Narrow", "Sum", "Word", "Split", "Flip", "Inc")
+LEDGER = "github.com/nickethier/vergo/ledger"
+REUSE = ("Balances.Credit", "Deposit")
+
+
+def prepare(module):
+    shutil.copy(ROOT / "go.mod", module)
+    shutil.copytree(ROOT / FIXTURE, module / FIXTURE)
+    shutil.copytree(HERE / "testdata/ledger", module / "ledger")
+    lines = ["version: 1", "platforms: [linux/amd64, linux/386]", "targets:"]
+    for name in PROBES:
+        for suffix in (".lean", "Proof.lean"):
+            shutil.copy(HERE / (name + suffix), module)
+    for package, names in ((PACKAGE, PROBES), (LEDGER, REUSE)):
+        for name in names:
+            source = name if package == PACKAGE else "Inc"
+            target = name.lower().replace(".", "-")
+            lines.extend([f"  - name: {target}", f"    package: {package}",
+                          f"    func: {name}", f"    contract: {source}.lean",
+                          f"    proof: {source}Proof.lean"])
+    (module / "vergo.yaml").write_text("\n".join(lines) + "\n")
 
 
 def replay(binary, module):
-    shutil.copy(ROOT / "go.mod", module)
-    shutil.copytree(ROOT / FIXTURE, module / FIXTURE)
-    lines = ["version: 1", "platforms: [linux/amd64, linux/386]", "targets:"]
-    for name in TARGETS:
-        for suffix in (".lean", "Proof.lean"):
-            shutil.copy(HERE / (name + suffix), module)
-        lines.extend([f"  - name: {name.lower()}", f"    package: {PACKAGE}",
-                      f"    func: {name}", f"    contract: {name}.lean",
-                      f"    proof: {name}Proof.lean"])
-    (module / "vergo.yaml").write_text("\n".join(lines) + "\n")
-    expected = {(name, "linux/" + arch) for name in TARGETS for arch in WIDTHS}
+    prepare(module)
+    expected = {(package, name, "linux/" + arch)
+                for package, names in ((PACKAGE, PROBES), (LEDGER, REUSE))
+                for name in names for arch in WIDTHS}
     for command in ("verify", "status"):
-        report = run(binary, "amd64", command, "--json", cwd=module)
+        try:
+            report = run(binary, "amd64", command, "--json", cwd=module)
+        except subprocess.CalledProcessError as exc:
+            for row in json.loads(exc.output).get("result", {}).get("checks", []):
+                if row.get("error"):
+                    print(row["target"], row["platform"], row["error"], file=sys.stderr)
+            raise
         rows = report["result"]["checks"]
         if (report["status"] != "ok" or len(rows) != len(expected)
-                or {(c["function"], c["platform"]) for c in rows} != expected
-                or any(c["package"] != PACKAGE or c["property"] != "model_proved"
-                       or c["translation"] != "translation_validated" or c["freshness"] != "fresh"
-                       for c in rows)):
+                or {(c["package"], c["function"], c["platform"]) for c in rows} != expected
+                or any(c["property"] != "model_proved" or c["translation"] != "translation_validated"
+                       or c["freshness"] != "fresh" for c in rows)):
             sys.exit(f"{command}: incomplete or stale composition checks")
-        print(f"{command}: {len(rows)} fresh checks")
+        print(f"{command}: {len(PROBES)*len(WIDTHS)} fresh probe checks, "
+              f"{len(REUSE)*len(WIDTHS)} fresh Inc reuse checks", flush=True)
 
 
 if __name__ == "__main__":

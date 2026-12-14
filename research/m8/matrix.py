@@ -24,7 +24,7 @@ def result(path, command):
 
 
 def check(folder, *, baseline=Path(__file__).with_name("m7-models.json"), additions=NEW,
-          writes=NEW, previous=20, excluded=()):
+          writes=NEW, previous=20, excluded=(), domains=None):
     pins = json.loads(baseline.read_bytes())
     count = previous + len(additions)
     matrix = {}
@@ -55,7 +55,8 @@ def check(folder, *, baseline=Path(__file__).with_name("m7-models.json"), additi
         for name in expected:
             report = checks["linux/" + arch, name]["report"]
             if name in additions:
-                key = "writable_receiver" if name in writes else "read_only_receiver"
+                key = domains[name] if domains is not None else (
+                    "writable_receiver" if name in writes else "read_only_receiver")
                 require(report["model_assumptions"].get(key),
                         f"missing domain for {name}")
             else:

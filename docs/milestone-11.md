@@ -1,6 +1,6 @@
 # Milestone 11 — Semantic composition, integers and function signatures
 
-**Proposed** · [Roadmap](roadmap.md) · [Baseline probes](../testdata/composition/probes.go) · [Milestone 10](milestone-10.md)
+**In progress** · [Replay instructions](../research/m11/README.md) · [Roadmap](roadmap.md) · [Baseline probes](../testdata/composition/probes.go) · [Milestone 10](milestone-10.md)
 
 Can Vergo check the following function by combining the rules for a load, unsigned addition, a store and a return?
 

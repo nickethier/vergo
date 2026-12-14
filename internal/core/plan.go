@@ -45,9 +45,9 @@ type RenderValue struct {
 }
 
 type planPolicy struct {
-	tagged, words, mixed, machine bool
-	localWidths, signed           bool
-	records                       map[string]leanRecord
+	tagged, words, mixed, machine    bool
+	localWidths, signed, indexHelper bool
+	records                          map[string]leanRecord
 }
 
 type renderPlan struct {
@@ -58,17 +58,12 @@ type renderPlan struct {
 	abi       RenderInterface
 }
 
-func legacyNatInt(p *Program) bool {
-	return len(p.Inputs) > 0 && every(p.Inputs, "int") && slices.Equal(p.Results, []string{"int"})
-}
-
 func hasIntBoundary(p *Program) bool {
 	return slices.Contains(p.Inputs, "int") || slices.Contains(p.Results, "int")
 }
 
 func hasDirectIntBoundary(p *Program) bool {
-	return p.Step == nil && hasIntBoundary(p) && !slices.Contains(p.Inputs, "[]uint64") &&
-		(!legacyNatInt(p) || hasFixedSigned(p))
+	return p.Step == nil && hasIntBoundary(p) && !slices.Contains(p.Inputs, "[]uint64")
 }
 
 func hasFixedSigned(p *Program) bool {
@@ -92,7 +87,7 @@ func needsSignedGraph(p *Program, legacyMixed, machine bool) bool {
 		legacyMixed = false
 	}
 	if hasFixedSigned(p) || !machine && !legacyMixed && p.Step == nil &&
-		!legacyNatInt(p) && slices.Contains(p.Inputs, "int") && !slices.Contains(p.Inputs, "[]uint64") {
+		slices.Contains(p.Inputs, "int") && !slices.Contains(p.Inputs, "[]uint64") {
 		return true
 	}
 	for _, child := range p.Callees {
@@ -109,30 +104,33 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 	// through an edge that actually transports that type.
 	if policy.localWidths {
 		policy.mixed = !policy.machine && mixedUnit(p)
-		policy.words = wordGraph(p)
+		// Preserve the caller's representation for uint64. A tuple in a
+		// helper alone must not change a Nat argument into a BitVec.
 	}
 	if p.Writable && !mixedUnit(p) {
 		policy.mixed = false
 	}
 	policy.words = policy.words && !policy.mixed
 	fixed := hasFixedSigned(p)
-	if fixed && (p.Step != nil || p.Writable) {
-		return nil, fmt.Errorf("%s: signed fixed-width integers require an acyclic read-only Lean interface", p.Function)
+	if fixed && p.Step != nil {
+		return nil, fmt.Errorf("%s: signed fixed-width integers require an acyclic Lean interface", p.Function)
 	}
 	policy.signed = fixed || !policy.machine && policy.localWidths && p.Step == nil &&
 		!slices.Contains(p.Inputs, "[]uint64") &&
 		(policy.signed && hasIntBoundary(p) ||
-			slices.Contains(p.Inputs, "int") && !legacyNatInt(p) ||
+			slices.Contains(p.Inputs, "int") ||
 			slices.ContainsFunc(p.Callees, hasDirectIntBoundary))
-	if fixed || policy.signed {
-		if err := checkSignedOperations(p); err != nil {
-			return nil, err
-		}
-	}
 	plan := &renderPlan{earlyStep: path != "" && len(p.Callees) != 0}
 	for i, q := range p.Callees {
 		childPolicy := policy
 		childPolicy.tagged = false
+		// A search loop's helper consumes natural-number index bounds.
+		// Standalone int functions always use the signed machine domain.
+		childPolicy.indexHelper = p.Step != nil && !p.Writable && !policy.machine &&
+			every(q.Inputs, "int") && slices.Equal(q.Results, []string{"int"})
+		if indexedSliceRead(p) && hasIntBoundary(q) {
+			childPolicy.localWidths, childPolicy.signed = true, true
+		}
 		childPolicy.mixed = policy.mixed || !policy.machine && mixedGraph(q)
 		child, err := planUnit(q, path+CalleeNamespace(i)+".", childPolicy)
 		if err != nil {
@@ -183,32 +181,6 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 	v.tables, plan.tableDefs = tableDefs(p)
 	plan.layout = *v
 	return plan, v.err
-}
-
-// A new signed interface only admits operations that preserve mathematical
-// value. The historical checked arithmetic adapters are selected separately.
-func checkSignedOperations(p *Program) error {
-	var err error
-	visitExpressions(p, func(e *Expr) bool {
-		switch e.Op {
-		case "convert":
-			src, dst := signedWidth(e.Args[0].Type, p.Bits), signedWidth(e.Type, p.Bits)
-			if src == 0 && dst == 0 || src > 0 && dst >= src {
-				return false
-			}
-		case "+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^", "&^", "complement":
-			if signedWidth(e.Type, p.Bits) == 0 && !slices.ContainsFunc(e.Args, func(x *Expr) bool {
-				return signedWidth(x.Type, p.Bits) != 0
-			}) {
-				return false
-			}
-		default:
-			return false
-		}
-		err = p.renderError(e, "unsupported signed operation "+e.Op+" in an unwrapped Int interface")
-		return true
-	})
-	return err
 }
 
 func (v *view) planValues() {
@@ -348,9 +320,11 @@ func localEffects(v *view) (panicPossible, guardPossible bool) {
 			case "/", "%":
 				panicPossible = panicPossible || e.Args[1].Op != "const" || e.Args[1].Value == "0"
 			case "<<", ">>":
-				panicPossible = panicPossible || signedShiftCheck(e)
+				if _, safe := smallBound(v.p, e.Args[1]); !safe {
+					panicPossible = panicPossible || signedShiftCheck(e)
+				}
 			case "+", "-", "*":
-				guardPossible = guardPossible || !v.machine && e.Type == "int"
+				guardPossible = guardPossible || !v.machine && e.Type == "int" && !v.wrapInt()
 			}
 		}
 		walk(n.Yes)
@@ -359,6 +333,12 @@ func localEffects(v *view) (panicPossible, guardPossible bool) {
 	walk(v.p.Entry)
 	walk(v.p.Step)
 	return
+}
+
+// A slice adapter can handle a helper panic by returning none. The helper
+// still needs the Outcome declarations even if the root returns Option.
+func (plan *renderPlan) needsPanicSupport() bool {
+	return plan.layout.encoding == panicResult || slices.ContainsFunc(plan.children, (*renderPlan).needsPanicSupport)
 }
 
 func (plan *renderPlan) describe() RenderInterface {
@@ -397,14 +377,14 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		return fail("scan Step requires the scan compatibility adapter")
 	case optionalResult:
 		switch {
-		case v.acyclicCalls != nil && acyclicSignedSlice(q):
+		case v.acyclicCalls != nil && (acyclicSignedSlice(q) || indexedSliceRead(q)):
 		case v.p.Writable && (q.Writable || acyclicSignedSlice(q)):
 		case v.encoding == optionalResult && v.p.Step != nil && q.Step == nil && every(q.Inputs, "int"):
 		default:
 			return fail("optional result has no compatible effect handler")
 		}
 	case panicResult:
-		if v.encoding != panicResult {
+		if v.encoding != panicResult && v.acyclicCalls == nil && !(v.p.Writable && v.p.Step == nil) {
 			return fail("panic outcome has no compatible effect handler")
 		}
 	case directResult:

@@ -11,7 +11,11 @@ func signedShiftCheck(e *Expr) bool {
 		return false
 	}
 	count := e.Args[1]
-	return count.Type == "int" && (count.Op != "const" || strings.HasPrefix(count.Value, "-"))
+	return goInteger(count.Type, 64).signed && (count.Op != "const" || strings.HasPrefix(count.Value, "-"))
+}
+
+func divisionCheck(e *Expr) bool {
+	return (e.Op == "/" || e.Op == "%") && (e.Args[1].Op != "const" || e.Args[1].Value == "0")
 }
 
 func mayPanic(p *Program) bool {
@@ -20,12 +24,24 @@ func mayPanic(p *Program) bool {
 		if n == nil {
 			return false
 		}
-		return n.Kind == "panic" || slices.ContainsFunc(n.Checks, signedShiftCheck) || check(n.Yes) || check(n.No)
+		return n.Kind == "panic" || slices.ContainsFunc(n.Checks, func(e *Expr) bool {
+			if signedShiftCheck(e) {
+				_, safe := smallBound(p, e.Args[1])
+				return !safe
+			}
+			return divisionCheck(e)
+		}) || check(n.Yes) || check(n.No)
 	}
 	return check(p.Entry) || slices.ContainsFunc(p.Callees, mayPanic)
 }
 
 func (v *view) callBinding(e *Expr) string {
+	if name := v.acyclicCalls[e]; name != "" {
+		return name
+	}
+	if name := v.orderedCalls[e]; name != "" {
+		return name
+	}
 	if name, ok := v.callBindings[e]; ok {
 		return name
 	}
@@ -37,7 +53,7 @@ func (v *view) callBinding(e *Expr) string {
 func (v *view) machineChecks(es []*Expr, body string) string {
 	for _, e := range slices.Backward(es) {
 		switch e.Op {
-		case "+", "-": // Machine integer arithmetic wraps.
+		case "+", "-", "*": // Machine integer arithmetic wraps.
 		case "<<", ">>":
 			if signedShiftCheck(e) {
 				body = branch("0 ≤ "+v.term(e.Args[1]), body, ".panic")
@@ -52,8 +68,8 @@ func (v *view) machineChecks(es []*Expr, body string) string {
 				body = par("Vergo.Outcome.bind " + par(app(call.ns+".implementation", args)) + " (fun " + v.callBinding(e) + " => " + body + ")")
 			}
 		case "/", "%":
-			if e.Args[1].Op != "const" || e.Args[1].Value == "0" {
-				v.reject("potential division by zero")
+			if divisionCheck(e) {
+				body = branch(v.term(e.Args[1])+" ≠ 0", body, ".panic")
 			}
 		default:
 			v.reject("unsupported deferred operation " + e.Op)
@@ -65,7 +81,7 @@ func (v *view) machineChecks(es []*Expr, body string) string {
 func (v *view) quoteMachineChecks(es []*Expr, code string) string {
 	for _, e := range slices.Backward(es) {
 		switch e.Op {
-		case "+", "-": // Machine integer arithmetic wraps.
+		case "+", "-", "*": // Machine integer arithmetic wraps.
 		case "<<", ">>":
 			if signedShiftCheck(e) {
 				code = quoteChoice("0 ≤ "+v.quotedTerm(e.Args[1]), code, quoteYield(".panic"))
@@ -80,8 +96,8 @@ func (v *view) quoteMachineChecks(es []*Expr, code string) string {
 				code = fmt.Sprintf("(Vergo.Outcome.check (%s) (fun %s => %s) .panic)", app(call.ns+".interpreted", args), v.callBinding(e), code)
 			}
 		case "/", "%":
-			if e.Args[1].Op != "const" || e.Args[1].Value == "0" {
-				v.reject("potential division by zero")
+			if divisionCheck(e) {
+				code = quoteChoice(v.quotedTerm(e.Args[1])+" ≠ 0", code, quoteYield(".panic"))
 			}
 		default:
 			v.reject("unsupported deferred operation " + e.Op)

@@ -40,7 +40,7 @@ func (v *validation) charge(n, depth int) error {
 }
 
 func number(t string) bool {
-	return signedWidth(t, 64) != 0 || unsignedWidth(t, 64) != 0
+	return goInteger(t, 64).width != 0
 }
 
 func supportedValueType(p *Program, t string) bool {
@@ -103,15 +103,11 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 }
 
 func sliceWindowInputs(inputs []string) bool {
-	if len(inputs) == 0 || inputs[0] != "[]uint64" {
-		return false
-	}
-	for _, t := range inputs[1:] {
-		if t != "int" {
-			return false
-		}
-	}
-	return true
+	return len(inputs) > 0 && inputs[0] == "[]uint64" && scalarTypes(inputs[1:])
+}
+
+func scalarTypes(ts []string) bool {
+	return !slices.ContainsFunc(ts, func(t string) bool { return !scalarType(t) })
 }
 
 // The leading Bool selects a second loop phase, nested or sequential.
@@ -186,7 +182,7 @@ func (v *validation) program(p *Program) error {
 	if err := v.charge(1+len(p.Inputs)+len(p.Results)+len(p.Slots), 0); err != nil {
 		return err
 	}
-	if len(p.Results) == 0 || (p.Step == nil) != (len(p.Slots) == 0) {
+	if len(p.Results) == 0 && (p.Step != nil || p.Writable || p.WritableReceiver) || (p.Step == nil) != (len(p.Slots) == 0) {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
 	if p.Recursive && (!sliceTransformer(p) || p.Step == nil) {
@@ -195,10 +191,15 @@ func (v *validation) program(p *Program) error {
 	if p.Writable {
 		// A writable function returns its Go result (if any), then the
 		// final contents of the single borrowed slice.
-		stateResult := slices.Equal(p.Results, []string{"[]uint64"}) ||
-			slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
-			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
-			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
+		n := len(p.Results)
+		stateResult := n > 0 && p.Results[n-1] == "[]uint64" && scalarTypes(p.Results[:n-1])
+		if p.Step != nil {
+			// Preserve the legacy loop layouts until loop state is generalized.
+			stateResult = stateResult && len(p.Inputs) > 0 && every(p.Inputs[1:], "int") &&
+				(sliceTransformer(p) || slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
+					slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
+					slices.Equal(p.Results, []string{"int", "bool", "[]uint64"}))
+		}
 		if (len(v.stack) > 1 && !v.stack[len(v.stack)-2].Writable) || !sliceWindowInputs(p.Inputs) || !stateResult {
 			return fmt.Errorf("invalid writable function signature")
 		}
@@ -452,7 +453,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if q.Writable && (len(e.Args) == 0 || !b.borrowedSlice(e.Args[0])) {
 			return fmt.Errorf("writable callee must borrow the caller's first parameter")
 		}
-		if len(q.Results) > 1 {
+		if len(q.Results) != 1 {
 			t = "tuple"
 		} else {
 			t = q.Results[0]
@@ -520,11 +521,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		t, args = "uint8", []string{"uint8"}
 	case "complement":
-		if t == "uint16" {
-			return fmt.Errorf("unsupported uint16 complement")
-		}
-		if unsignedWidth(t, b.p.Bits) == 0 {
-			return fmt.Errorf("expected unsigned complement")
+		if !number(t) {
+			return fmt.Errorf("expected integer complement")
 		}
 		args = []string{t}
 	case "convert":
@@ -533,13 +531,13 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = []string{e.Args[0].Type}
 	case "<<", ">>":
-		if !number(t) || fixedSigned(t) || t == "uint16" || len(e.Args) != 2 || e.Args[1] == nil ||
-			!number(e.Args[1].Type) || fixedSigned(e.Args[1].Type) || e.Args[1].Type == "uint16" {
+		if !number(t) || len(e.Args) != 2 || e.Args[1] == nil ||
+			!number(e.Args[1].Type) {
 			return fmt.Errorf("invalid shift")
 		}
 		args = []string{t, e.Args[1].Type}
 	case "+", "-", "*", "/", "%", "&", "|", "^", "&^", "min", "max":
-		if !number(t) || fixedSigned(t) || t == "uint16" {
+		if !number(t) {
 			return fmt.Errorf("invalid arithmetic type %.32q", t)
 		}
 		args = []string{t, t}
@@ -549,9 +547,6 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
-		if a == "uint16" && !equality {
-			return fmt.Errorf("uint16 supports only equality and inequality comparisons")
-		}
 		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
 		if !number(a) && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
@@ -567,10 +562,10 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if err := b.values(e.Args, args, d+1); err != nil {
 		return err
 	}
-	if b.p.Writable && t == "int" && e.Op == "*" && !positiveIntConstant(e.Args[0]) && !positiveIntConstant(e.Args[1]) {
+	if b.p.Writable && b.p.Step != nil && t == "int" && e.Op == "*" && !positiveIntConstant(e.Args[0]) && !positiveIntConstant(e.Args[1]) {
 		return fmt.Errorf("checked int multiplication needs a positive constant operand")
 	}
-	if b.p.Writable && t == "int" && e.Op == "/" && !positiveIntConstant(e.Args[1]) {
+	if b.p.Writable && b.p.Step != nil && t == "int" && e.Op == "/" && !positiveIntConstant(e.Args[1]) {
 		return fmt.Errorf("signed division needs a positive constant divisor")
 	}
 	return nil

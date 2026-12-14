@@ -21,14 +21,17 @@ func (v *view) result(n *Node) string {
 		return par(".next " + strings.Join(values, " "))
 	}
 	if n.Kind == "panic" {
+		if v.acyclicCalls != nil {
+			return "none"
+		}
 		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
 		}
 		return ".panic"
 	}
-	x := values[0]
 	switch v.encoding {
 	case scalarResult:
+		x := values[0]
 		if v.p.Results[0] == "bool" {
 			return par(".flag " + x)
 		}
@@ -38,6 +41,7 @@ func (v *view) result(n *Node) string {
 	case panicResult:
 		return par(".done " + tuple(values))
 	case stepResult:
+		x := values[0]
 		if v.p.Results[0] == "bool" {
 			if n.Values[0].Op == "const" {
 				if x == "true" {
@@ -58,7 +62,7 @@ func (v *view) result(n *Node) string {
 		}
 		return par(".done " + strings.Join(values, " "))
 	}
-	return x
+	panic("unknown result encoding")
 }
 
 // Build guards and partial calls in instruction order, so an expression
@@ -73,14 +77,21 @@ func (v *view) acyclicChecks(es []*Expr, body string) string {
 				for i, a := range e.Args {
 					args[i] = v.term(a)
 				}
-				body = par("Option.elim " + par(app(v.calls[e.ID].ns+".implementation", args)) + " none (fun " + v.acyclicCalls[e] + " => " + body + ")")
+				call := app(v.calls[e.ID].ns+".implementation", args)
+				body = bindPartial(v.calls[e.ID].encoding, call, "none", v.acyclicCalls[e], body)
 			}
 		case "read":
 			i, xs := v.term(e.Args[1]), v.term(e.Args[0])
 			guard = "0 ≤ " + i + " ∧ " + i + " < (" + xs + ".length : Int)"
-		case "+", "-", "*", "/":
-			if e.Type != "int" {
-				v.reject("expected signed index arithmetic")
+		case "<<", ">>":
+			if signedShiftCheck(e) {
+				guard = "0 ≤ " + v.term(e.Args[1])
+			}
+		case "+", "-", "*", "/", "%":
+			if v.wrapInt() || e.Type != "int" || e.Op == "%" {
+				if divisionCheck(e) {
+					body = branch(v.term(e.Args[1])+" ≠ 0", body, "none")
+				}
 				continue
 			}
 			x := v.term(e)
@@ -96,6 +107,13 @@ func (v *view) acyclicChecks(es []*Expr, body string) string {
 		}
 	}
 	return body
+}
+
+func bindPartial(encoding resultEncoding, call, failure, name, body string) string {
+	if encoding == panicResult {
+		call = "Vergo.Outcome.toOption " + par(call)
+	}
+	return par("Option.elim " + par(call) + " " + failure + " (fun " + name + " => " + body + ")")
 }
 
 func (v *view) node(n *Node) string {
@@ -130,7 +148,7 @@ func (v *view) node(n *Node) string {
 				if e.ID != selfCallee {
 					fn = v.calls[e.ID].ns + ".implementation"
 				}
-				r = par("Option.elim " + par(app(fn, args)) + " " + invalid + " (fun " + name + " => " + r + ")")
+				r = bindPartial(v.callABI(e).encoding, app(fn, args), invalid, name, r)
 				end = i
 			}
 		}
@@ -174,10 +192,13 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 				guards = append(guards, i+" < "+x+".length")
 			}
 		case "<<", ">>":
-			if _, ok := smallBound(v.p, e.Args[1]); !ok {
-				v.reject("unbounded signed shift count")
+			if _, ok := smallBound(v.p, e.Args[1]); !ok && signedShiftCheck(e) {
+				guards = append(guards, "0 ≤ "+v.term(e.Args[1]))
 			}
 		case "+":
+			if v.wrapInt() {
+				continue
+			}
 			if v.mixed {
 				if _, ok := smallBound(v.p, e); !ok {
 					x := v.term(e)
@@ -203,7 +224,7 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 				guards = append(guards, g)
 			}
 		case "*":
-			if v.machine {
+			if v.machine || v.wrapInt() {
 				continue
 			}
 			if !v.signed {
@@ -212,7 +233,7 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 			product := v.term(e)
 			guards = append(guards, "-indexLimit ≤ "+product+" ∧ "+product+" < indexLimit")
 		case "-":
-			if v.machine {
+			if v.machine || v.wrapInt() {
 				continue
 			}
 			if v.signed {

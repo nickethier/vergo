@@ -62,25 +62,15 @@ func goInteger(t string, bits int) integerDomain {
 	return integerDomain{}
 }
 
-// Width queries also gate serialized IR acceptance through number. Keep
-// types without complete evaluator and Lean support out of that boundary.
-func irInteger(t string, bits int) integerDomain {
-	switch t {
-	case "int8", "int16", "uintptr":
-		return integerDomain{}
-	}
-	return goInteger(t, bits)
-}
-
 func signedWidth(t string, bits int) int {
-	if d := irInteger(t, bits); d.signed {
+	if d := goInteger(t, bits); d.signed {
 		return d.width
 	}
 	return 0
 }
 
 func unsignedWidth(t string, bits int) int {
-	if d := irInteger(t, bits); !d.signed {
+	if d := goInteger(t, bits); !d.signed {
 		return d.width
 	}
 	return 0
@@ -92,18 +82,11 @@ func (d integerDomain) fixedSigned() bool {
 
 func fixedSigned(t string) bool {
 	// Fixed-width classification is independent of the target.
-	return irInteger(t, 64).fixedSigned()
+	return goInteger(t, 64).fixedSigned()
 }
 
 func integerConversion(src, dst string, bits int) bool {
-	if src == "uint16" || dst == "uint16" {
-		return false
-	}
-	source, target := irInteger(src, bits), irInteger(dst, bits)
-	if source.fixedSigned() || target.fixedSigned() {
-		return source.signed && target.signed && target.width >= source.width
-	}
-	return source.width != 0 && target.width != 0
+	return goInteger(src, bits).width != 0 && goInteger(dst, bits).width != 0
 }
 
 func modulus(width int) string {

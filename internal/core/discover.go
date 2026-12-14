@@ -289,14 +289,11 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
 		return
 	}
-	var inputs []string
-	writableMethod := false
 	if recv := sig.Recv(); recv != nil {
 		location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 		receiverType, err := valueReceiver(recv.Type())
 		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
 			if sig.Results().Len() == 0 {
-				writableMethod = true
 				receiverType, err = writableMethodSignature(sig)
 			} else {
 				receiverType, err = readOnlyMethodSignature(sig)
@@ -311,7 +308,6 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
 			return
 		}
-		inputs = append(inputs, typ)
 	}
 	for v := range sig.Params().Variables() {
 		typ := l.typ(v.Type())
@@ -319,17 +315,12 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
 			return
 		}
-		inputs = append(inputs, typ)
 	}
 	for v := range sig.Results().Variables() {
 		if l.typ(v.Type()) == "" {
 			symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 			return
 		}
-	}
-	if sig.Results().Len() == 0 && !writableMethod && !sliceWindowInputs(inputs) {
-		symbol.block("unsupported_signature", "a writable function requires a leading []uint64 argument followed by int arguments", &symbol.Location)
-		return
 	}
 	symbol.SignatureSupported = true
 	if decl.Body == nil {

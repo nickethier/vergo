@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1–9 complete. Milestone 10 is in verification.** [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1–10 complete. Milestone 11 is in progress.** [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -105,9 +105,9 @@ The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbo
 
 [Milestone 9](milestone-9-results.md) adds 20 Meta methods, bringing bbolt coverage to 54 targets and 108 checks across both widths. Three new theorems cover the freelist sentinel, root replacement and transaction ID wraparound. [Replay the metadata benchmark](../research/m9/README.md).
 
-## 10. Named slices and ordered writes (in verification)
+## 10. Named slices and ordered writes (complete)
 
-[Milestone 10](milestone-10.md) adds named uint64 slice receivers and straight-line writes. The [Vergo implementation](https://github.com/nickethier/vergo/tree/54d050ce60bcb0c6c5fb71bf5d21987d4177223c) and [bbolt benchmark](https://github.com/nickethier/bbolt/tree/114132b82d35d8eefcf733ddfb20cc4989bbbe95) passed the six Pgids checks and six composition checks across both widths. Confirm all 114 checks and the full regression suite on the reconstructed branches before closing this milestone. [Replay the targeted checks](../research/m10/README.md).
+[Milestone 10](milestone-10.md) adds named uint64 slice receivers and straight-line writes. The [Vergo implementation](https://github.com/nickethier/vergo/tree/54d050ce60bcb0c6c5fb71bf5d21987d4177223c) and [bbolt benchmark](https://github.com/nickethier/bbolt/tree/114132b82d35d8eefcf733ddfb20cc4989bbbe95) passed the six Pgids checks and six composition checks across both widths. All 114 bbolt checks passed across both widths. The [Vergo regression workflow](https://github.com/nickethier/vergo/pull/7/checks) passed before merge. [Replay the targeted checks](../research/m10/README.md).
 
 ## 11–22. Make supported Go features work together
 

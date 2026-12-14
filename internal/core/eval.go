@@ -282,13 +282,17 @@ func (f *frame) expr(e *Expr) (Value, error) {
 // Applying the output width on every operation also preserves the bits
 // in int -> uint -> int conversions after signed midpoint addition.
 func narrow(w uint64, typ string, bits int) uint64 {
-	if signedWidth(typ, bits) == 32 {
-		return uint64(int32(w))
+	d := goInteger(typ, bits)
+	if d.width == 0 || d.width == 64 {
+		return w
 	}
-	if width := unsignedWidth(typ, bits); width != 0 && width < 64 {
-		return w & (uint64(1)<<width - 1)
+	// Shift out the high bits, then extend the destination sign bit for
+	// signed values. This also normalizes results after a narrowing cast.
+	shift := 64 - d.width
+	if d.signed {
+		return uint64(int64(w<<shift) >> shift)
 	}
-	return w
+	return w << shift >> shift
 }
 
 func boolWord(b bool) uint64 {
@@ -348,6 +352,8 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
 	}
 	signed := signedWidth(e.Args[0].Type, f.p.Bits) != 0
+	// Preserve the range-checked index convention of legacy sorting loops.
+	checkedIndex := e.Type == "int" && (f.p.Writable && f.p.Step != nil || acyclicSignedSlice(f.p))
 	switch e.Op {
 	case "read":
 		if y >= uint64(len(a.Slice)) {
@@ -355,7 +361,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		return a.Slice[y], nil
 	case "+":
-		if signed && (f.p.Writable || acyclicSignedSlice(f.p)) {
+		if checkedIndex {
 			min, max := signedBounds(f.p.Bits)
 			a, b := int64(x), int64(y)
 			if (b > 0 && a > max-b) || (b < 0 && a < min-b) {
@@ -364,7 +370,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		return x + y, nil
 	case "-":
-		if signed && (f.p.Writable || acyclicSignedSlice(f.p)) {
+		if checkedIndex {
 			min, max := signedBounds(f.p.Bits)
 			a, b := int64(x), int64(y)
 			if (b > 0 && a < min+b) || (b < 0 && a > max+b) {
@@ -374,7 +380,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return x - y, nil
 	case "*":
 		product := x * y
-		if signed && (f.p.Writable || acyclicSignedSlice(f.p)) {
+		if checkedIndex {
 			min, max := signedBounds(f.p.Bits)
 			a, b, r := int64(x), int64(y), int64(product)
 			// Division detects a wrapped product except for Go's MinInt/-1 case.
@@ -389,7 +395,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		if e.Op == "/" {
 			if signed {
-				if f.p.Writable || acyclicSignedSlice(f.p) {
+				if checkedIndex {
 					min, _ := signedBounds(f.p.Bits)
 					if int64(x) == min && int64(y) == -1 {
 						return 0, ErrInvalid
@@ -412,7 +418,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	case "&^":
 		return x &^ y, nil
 	case "<<", ">>":
-		if e.Args[1].Type == "int" && int64(y) < 0 {
+		if signedWidth(e.Args[1].Type, f.p.Bits) != 0 && int64(y) < 0 {
 			return 0, ErrNegativeShift
 		}
 		if e.Op == "<<" {

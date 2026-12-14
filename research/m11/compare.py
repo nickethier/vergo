@@ -83,6 +83,7 @@ def main():
                 print(label, "changed blocker", actual["code"], actual["message"])
                 failed |= args.historical
         count = sum(row is None for row in rows.values())
+        failed |= not args.historical and count != len(rows)
         print(f"linux/{arch}: {count} candidates, {len(rows) - count} blocked")
     return int(failed)
 

@@ -40,7 +40,7 @@ func TestIntegerIRAdmission(t *testing.T) {
 	allowedTypes := map[string]bool{
 		"int": true, "int32": true, "int64": true,
 		"uint": true, "uint8": true, "uint16": true, "uint32": true, "uint64": true,
-		"int8": false, "int16": false, "uintptr": false,
+		"int8": true, "int16": true, "uintptr": true,
 		"int24": false, "rune": false, "byte": false,
 	}
 	for _, bits := range []int{32, 64} {
