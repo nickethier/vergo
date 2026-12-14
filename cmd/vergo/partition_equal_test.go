@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
