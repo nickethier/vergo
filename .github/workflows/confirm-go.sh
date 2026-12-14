@@ -1,8 +1,8 @@
 #!/bin/sh
-# Fail if Go is not the local 1.26.12 install. A toolchain downloaded into
-# GOMODCACHE rejects the standard-library overlays used by native replay,
-# and the netip zone gate accepts only this patch's src/net/netip/netip.go.
+# Fail if Go is not the expected local install. A toolchain downloaded into
+# GOMODCACHE rejects the standard-library overlays used by native replay.
 set -eu
+want_version="${1:-1.26.12}"
 go version
 echo "GOTOOLCHAIN=$(go env GOTOOLCHAIN)"
 echo "GOROOT=$(go env GOROOT)"
@@ -19,9 +19,9 @@ case "$goroot" in
     ;;
 esac
 case "$(go version)" in
-  *" go1.26.12 "*) ;;
+  *" go${want_version} "*|*" go${want_version}."*) ;;
   *)
-    echo "expected go1.26.12"
+    echo "expected go${want_version}, got: $(go version)"
     exit 1
     ;;
 esac
