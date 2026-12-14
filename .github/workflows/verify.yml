@@ -1,4 +1,4 @@
-name: Vergo regression
+name: Vergo CI
 
 on:
   pull_request:
@@ -49,25 +49,16 @@ jobs:
           go vet ./...
           go test -count=1 -timeout=15m ./...
 
-  verify:
-    name: ${{ matrix.suite }} (go ${{ matrix.go }})
+  core:
+    name: core + composition (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - suite: regression
-            go: "1.27.5"
-          - suite: composition
-            go: "1.27.5"
-          - suite: composition
-            go: "1.26.12"
-          - suite: bbolt
-            go: "1.27.5"
+        go: ["1.26.12", "1.27.5"]
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     env:
       GOTOOLCHAIN: local
-      VERGO_TEST_TIMEOUT: 120m
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,61 +75,64 @@ jobs:
         run: sh .github/workflows/confirm-go.sh "${{ matrix.go }}"
 
       - name: Cache elan and Lean toolchain
-        id: cache-elan
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.elan
           key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
 
       - name: Install elan and Lean toolchain
-        run: |
-          set -eu
-          if [ ! -x "$HOME/.elan/bin/elan" ]; then
-            curl -sSf https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
-          fi
-          export PATH="$HOME/.elan/bin:$PATH"
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          toolchain=$(tr -d '[:space:]' < lean-toolchain)
-          if ! elan toolchain list | grep -Fq "$toolchain"; then
-            elan toolchain install "$toolchain"
-          fi
-          elan default "$toolchain"
-          lean --version
+        run: sh .github/workflows/install-lean.sh
 
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
-      - name: Run the full suite on the host with both Go targets
-        if: matrix.suite == 'regression'
-        run: sh scripts/verify.sh
-
-      - name: Build the candidate verifier
-        if: matrix.suite != 'regression'
-        run: go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
-
-      - name: Check self-verification, frozen models, new proofs and mutations
-        if: matrix.suite == 'composition'
+      - name: Run self-verification and core Lean test suite
         run: |
           set -eu
-          "$RUNNER_TEMP/vergo" verify
+          go run ./cmd/vergo verify
+          go test -count=1 -timeout=45m ./...
+
+      - name: Run composition and frozen model checks
+        run: |
+          set -eu
+          go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
           python3 -B research/m11/compare.py "$RUNNER_TEMP/vergo"
           python3 -B research/m11/replay.py "$RUNNER_TEMP/vergo"
           python3 -B research/m11/challenge.py "$RUNNER_TEMP/vergo"
           python3 -B research/m6/compare.py "$RUNNER_TEMP/vergo"
-          if [ "${{ matrix.go }}" = "1.26.12" ]; then
-            python3 -B research/m3/replay.py
-          fi
 
-      - name: Checkout the reviewed bbolt benchmark and its parent
-        if: matrix.suite == 'bbolt'
+  stdlib:
+    name: stdlib proofs (go 1.27.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: nickethier/bbolt
-          ref: 114132b82d35d8eefcf733ddfb20cc4989bbbe95
-          fetch-depth: 2
-          path: bbolt
           persist-credentials: false
 
-      - name: Check all 114 bbolt proofs and Pgids challenges
-        if: matrix.suite == 'bbolt'
-        run: sh scripts/verify-bbolt.sh "$RUNNER_TEMP/vergo" "$GITHUB_WORKSPACE/bbolt"
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Confirm local Go 1.27.5
+        run: sh .github/workflows/confirm-go.sh "1.27.5"
+
+      - name: Cache elan and Lean toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and Lean toolchain
+        run: sh .github/workflows/install-lean.sh
+
+      - name: Enable linux/386 execution
+        run: sh .github/workflows/enable-386.sh
+
+      - name: Replay full stdlib proof suite on both Linux widths
+        run: go test -tags=stdlib -count=1 -timeout=120m ./cmd/vergo

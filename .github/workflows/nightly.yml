@@ -1,0 +1,166 @@
+name: Vergo Nightly
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stdlib-n-minus-1:
+    name: stdlib proofs (go 1.26.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: true
+
+      - name: Confirm local Go 1.26.12
+        run: sh .github/workflows/confirm-go.sh "1.26.12"
+
+      - name: Cache elan and Lean toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and Lean toolchain
+        run: sh .github/workflows/install-lean.sh
+
+      - name: Enable linux/386 execution
+        run: sh .github/workflows/enable-386.sh
+
+      - name: Replay full stdlib proof suite on Go 1.26.12
+        run: go test -tags=stdlib -count=1 -timeout=120m ./cmd/vergo
+
+  bbolt:
+    name: bbolt benchmark (go 1.27.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Confirm local Go 1.27.5
+        run: sh .github/workflows/confirm-go.sh "1.27.5"
+
+      - name: Cache elan and Lean toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and Lean toolchain
+        run: sh .github/workflows/install-lean.sh
+
+      - name: Enable linux/386 execution
+        run: sh .github/workflows/enable-386.sh
+
+      - name: Build vergo
+        run: go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
+
+      - name: Checkout the frozen bbolt benchmark
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nickethier/bbolt
+          ref: 114132b82d35d8eefcf733ddfb20cc4989bbbe95
+          fetch-depth: 2
+          path: bbolt
+          persist-credentials: false
+
+      - name: Check all 114 bbolt proofs and Pgids challenges
+        run: |
+          sh scripts/verify-bbolt.sh \
+            "$RUNNER_TEMP/vergo" "$GITHUB_WORKSPACE/bbolt"
+
+  m3-pilot:
+    name: m3 historical replay (go 1.26.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: true
+
+      - name: Confirm local Go 1.26.12
+        run: sh .github/workflows/confirm-go.sh "1.26.12"
+
+      - name: Cache elan and Lean toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and Lean toolchain
+        run: sh .github/workflows/install-lean.sh
+
+      - name: Replay frozen M3 pilot trials
+        run: python3 -B research/m3/replay.py
+
+  go-canary:
+    name: go tip canary (allow failure)
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup bootstrap Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Install gotip
+        run: |
+          set -eu
+          go install golang.org/dl/gotip@latest
+          gotip download
+          gotip version
+
+      - name: Enable linux/386 execution
+        run: sh .github/workflows/enable-386.sh
+
+      - name: Run non-Lean suite against Go tip
+        run: |
+          set -eu
+          gotip vet ./...
+          gotip test -count=1 -timeout=30m ./...
