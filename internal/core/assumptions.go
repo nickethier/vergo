@@ -16,6 +16,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
 	var visit func(*Program)
 	visit = func(p *Program) {
+		if indexedSliceRead(p) {
+			out["slice_read"] = "The visible slice contents must remain stable during the call. Nil and empty slices have the same observations."
+		}
+		if p.Writable && p.Step == nil && visitExpressions(p, func(e *Expr) bool { return e.Op == "store" }) {
+			out["slice_write"] = "The caller lends an exclusive writable slice window. Bounds failure precedes mutation."
+		}
 		if p.WritableReceiver {
 			out[WritableReceiverAssumptionKey] = WritableReceiverAssumption
 		}

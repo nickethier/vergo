@@ -102,7 +102,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 	return details, nil
 }
 
-func writableInputs(inputs []string) bool {
+func sliceWindowInputs(inputs []string) bool {
 	if len(inputs) == 0 || inputs[0] != "[]uint64" {
 		return false
 	}
@@ -197,7 +197,7 @@ func (v *validation) program(p *Program) error {
 			slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "[]uint64"}) ||
 			slices.Equal(p.Results, []string{"int", "bool", "[]uint64"})
-		if (len(v.stack) > 1 && !v.stack[len(v.stack)-2].Writable) || !writableInputs(p.Inputs) || !stateResult {
+		if (len(v.stack) > 1 && !v.stack[len(v.stack)-2].Writable) || !sliceWindowInputs(p.Inputs) || !stateResult {
 			return fmt.Errorf("invalid writable function signature")
 		}
 	}
@@ -279,6 +279,11 @@ func (v *validation) program(p *Program) error {
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
 	}
+	if b.directStore {
+		if err := validateDirectStores(p); err != nil {
+			return err
+		}
+	}
 	if p.WritableReceiver {
 		if err := b.validateReceiverWrites(); err != nil {
 			return err
@@ -301,6 +306,7 @@ type bodyValidator struct {
 	p              *Program
 	details        map[string]recordDetails
 	inStep, enters bool
+	directStore    bool
 }
 
 func (b *bodyValidator) node(n *Node, d int) error {
@@ -493,10 +499,12 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		t = "uint64"
 		args = []string{"[]uint64", "int"}
 	case "store":
-		if !b.p.Writable || b.p.Step == nil {
+		if !b.p.Writable {
 			return fmt.Errorf("store in read-only function")
 		}
+		b.directStore = b.p.Step == nil
 		t = "[]uint64"
+
 		args = []string{"[]uint64", "int", "uint64"}
 	case "!":
 		t = "bool"

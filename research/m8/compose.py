@@ -38,7 +38,10 @@ def collect_schemas(model, schemas):
     # shared by a constructor and a method on its enclosing record.
     marker = "structure GoRecords."
     base, found, rest = model.partition(marker)
-    require(found, "missing record declaration")
+    if not found:
+        prelude, end, body = model.partition("end Vergo\n")
+        require(end, "missing interpreter")
+        return prelude + end, body
     while True:
         declaration, end, body = rest.partition("  deriving DecidableEq, Repr\n")
         name, where, _ = declaration.partition(" where\n")
