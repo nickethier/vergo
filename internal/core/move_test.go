@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func pool(a, b uint64) core.Value {
@@ -79,7 +80,7 @@ func Touch(x *uint64) {*x++}
 func Aliased(p Pair) Pair {Touch(&p.A);return p}
 func Wrong(p struct{A,B float32}) float32 { return p.A }
 `
-	for file, s := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "pair.go": src} {
+	for file, s := range map[string]string{"go.mod": testutil.GoMod("probe"), "pair.go": src} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(s), 0600); err != nil {
 			t.Fatal(err)
 		}

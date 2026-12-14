@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const receiverSource = `package probe
@@ -65,7 +66,7 @@ func receiverFixture(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
 	for name, src := range map[string]string{
-		"go.mod":    "module probe\n\ngo 1.26\n",
+		"go.mod":    testutil.GoMod("probe"),
 		"header.go": receiverSource,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 // Construct model inputs only through the public API. In particular, As16
@@ -79,7 +80,7 @@ func TestNetipPublicMethods(t *testing.T) {
 func TestOpaqueBoundaries(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
-	for name, body := range map[string]string{"go.mod": "module probe\n\ngo 1.26\n", "x.go": `package probe
+	for name, body := range map[string]string{"go.mod": testutil.GoMod("probe"), "x.go": `package probe
 import ("errors"; "net/netip"; "unique")
 type State struct{ N uint32 }
 type Detail struct{ z unique.Handle[bool] }

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func obligationIndex(t *testing.T, p *core.Program) map[string]core.Obligation {
@@ -88,7 +89,7 @@ func TestCalleeObligations(t *testing.T) {
 func TestObligationIDsSurviveSourceEdits(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.org/sites\n\ngo 1.26\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(testutil.GoMod("example.org/sites")), 0600); err != nil {
 		t.Fatal(err)
 	}
 	load := func(body, name string) *core.Program {

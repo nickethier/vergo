@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func transferFixtures(t *testing.T) string {
@@ -62,7 +63,7 @@ func TestMoveMutants(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			source := "package mutant\ntype Pool struct { A, B uint64 }\nfunc Move(p Pool, n uint64) (Pool, bool) { " + tc.body + " }\n"
-			for path, data := range map[string]string{"go.mod": "module mutant\n\ngo 1.26.12\n", "move.go": source} {
+			for path, data := range map[string]string{"go.mod": testutil.GoMod("mutant"), "move.go": source} {
 				if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 					t.Fatal(err)
 				}

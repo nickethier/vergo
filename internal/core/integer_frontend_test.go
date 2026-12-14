@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 // Exercise normalization between operations where checking the final
@@ -31,7 +32,7 @@ func Divide(x int8,y int8) (int8,int8) { return x/y,x%y }
 `
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
-	for path, body := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "ops.go": source} {
+	for path, body := range map[string]string{"go.mod": testutil.GoMod("probe"), "ops.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

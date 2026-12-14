@@ -11,6 +11,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const siftProof = "../../examples/slices/SiftDown.proof"
@@ -106,7 +107,7 @@ func TestMutableSiftDownSiblingMutation(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Chdir(t.TempDir())
 	for file, data := range map[string]string{
-		"go.mod":  "module example.org/siftmutant\n\ngo 1.26.12\n",
+		"go.mod":  testutil.GoMod("example.org/siftmutant"),
 		"sift.go": "package siftmutant\nimport \"cmp\"\n" + decl + mutated + "\n}\n",
 	} {
 		if err := os.WriteFile(file, []byte(data), 0600); err != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestBitsLenTargets(t *testing.T) {
@@ -61,7 +62,7 @@ func Scatter(xs []uint64, lo, hi int) {
  for i := lo; i < hi; i++ { %s }
 }
 `
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.org/borrow\n\ngo 1.26.12\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(testutil.GoMod("example.org/borrow")), 0600); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ method, caller, loop, diagnostic string }{

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func writeDiscoveryFixture(t *testing.T, root string, files map[string]string) {
@@ -228,7 +229,7 @@ func TestScanSignedArithmetic(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
 	writeDiscoveryFixture(t, root, map[string]string{
-		"go.mod":          "module example.org/site\n\ngo 1.26.12\n",
+		"go.mod":          testutil.GoMod("example.org/site"),
 		"policy/guard.go": "package policy\nfunc PositiveAfterAdd(x int) bool {\n return x+1 > 0\n}\n",
 	})
 	t.Chdir(root)
@@ -245,7 +246,7 @@ func TestScanTupleCall(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
 	writeDiscoveryFixture(t, root, map[string]string{
-		"go.mod": "module example.org/call\n\ngo 1.26.12\n",
+		"go.mod": testutil.GoMod("example.org/call"),
 		"edge.go": `package edge
 func Pair(x uint64) (uint64,uint64) {return x,x}
 func Caller(x uint64, n int) bool {

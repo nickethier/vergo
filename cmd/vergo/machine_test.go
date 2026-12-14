@@ -11,6 +11,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const reservationMethods = "State.Reserve,State.Commit,State.Release,State.Cancel"
@@ -51,7 +52,7 @@ func TestMachineCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/reservation\n\ngo 1.26\n")
+	write("go.mod", testutil.GoMod("example.org/reservation"))
 	write("state.go", string(data))
 	base := []string{"-machine", reservationMethods}
 	spec := append(base, "-contract", filepath.Join(root, "Contract.lean"))

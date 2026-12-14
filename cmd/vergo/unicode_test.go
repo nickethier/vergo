@@ -15,6 +15,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 type unicodeTarget struct {
@@ -130,7 +131,7 @@ func writeUnicodeOracle(t *testing.T, targets []unicodeTarget, inputs []rune) {
 		}
 	}
 
-	write("go.mod", "module "+unicodeModule+"\n\ngo 1.26\n")
+	write("go.mod", testutil.GoMod(unicodeModule))
 	var driver, calls strings.Builder
 	driver.WriteString("package main\nimport (\n\"fmt\"\n")
 	for _, target := range targets {

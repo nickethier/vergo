@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func sortArgs(pkg string) []string {
@@ -111,7 +112,7 @@ func TestSortSourceMutation(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Chdir(t.TempDir())
 	for file, data := range map[string]string{
-		"go.mod":     "module example.org/sortmutant\n\ngo 1.26.12\n",
+		"go.mod":     testutil.GoMod("example.org/sortmutant"),
 		"ordered.go": read("zsortordered.go"),
 		"sort.go":    mutant + "\ntype sortedHint" + support,
 	} {

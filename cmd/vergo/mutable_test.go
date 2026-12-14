@@ -11,6 +11,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestMutableArguments(t *testing.T) {
@@ -131,7 +132,7 @@ func reverseRangeOrdered[E cmp.Ordered](data []E, a, b int) {
 	}
 }
 `
-	if err := os.WriteFile("go.mod", []byte("module example.org/reverserange\n\ngo 1.26.12\n"), 0600); err != nil {
+	if err := os.WriteFile("go.mod", []byte(testutil.GoMod("example.org/reverserange")), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile("range.go", []byte(originalSource), 0600); err != nil {
@@ -199,7 +200,7 @@ func TestMutableReverseRenamedAndMutated(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeFile("go.mod", "module example.org/mutable\n\ngo 1.26.12\n")
+	writeFile("go.mod", testutil.GoMod("example.org/mutable"))
 	const renamed = `package mutable
 func Exchange(items []uint64) {
 	for left, right := 0, len(items)-1; left < right; left, right = left+1, right-1 {
