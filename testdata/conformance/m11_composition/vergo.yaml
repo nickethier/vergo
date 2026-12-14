@@ -1,0 +1,73 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: count
+    package: example.org/vergo/conformance/m11
+    func: Count
+    contract: verify/Count.lean
+    proof: verify/CountProof.lean
+  - name: zero
+    package: example.org/vergo/conformance/m11
+    func: Zero
+    contract: verify/Zero.lean
+    proof: verify/ZeroProof.lean
+  - name: at
+    package: example.org/vergo/conformance/m11
+    func: At
+    contract: verify/At.lean
+    proof: verify/AtProof.lean
+  - name: read
+    package: example.org/vergo/conformance/m11
+    func: Read
+    contract: verify/Read.lean
+    proof: verify/ReadProof.lean
+  - name: pair
+    package: example.org/vergo/conformance/m11
+    func: Pair
+    contract: verify/Pair.lean
+    proof: verify/PairProof.lean
+  - name: mask
+    package: example.org/vergo/conformance/m11
+    func: Mask
+    contract: verify/Mask.lean
+    proof: verify/MaskProof.lean
+  - name: narrow
+    package: example.org/vergo/conformance/m11
+    func: Narrow
+    contract: verify/Narrow.lean
+    proof: verify/NarrowProof.lean
+  - name: sum
+    package: example.org/vergo/conformance/m11
+    func: Sum
+    contract: verify/Sum.lean
+    proof: verify/SumProof.lean
+  - name: word
+    package: example.org/vergo/conformance/m11
+    func: Word
+    contract: verify/Word.lean
+    proof: verify/WordProof.lean
+  - name: split
+    package: example.org/vergo/conformance/m11
+    func: Split
+    contract: verify/Split.lean
+    proof: verify/SplitProof.lean
+  - name: flip
+    package: example.org/vergo/conformance/m11
+    func: Flip
+    contract: verify/Flip.lean
+    proof: verify/FlipProof.lean
+  - name: inc
+    package: example.org/vergo/conformance/m11
+    func: Inc
+    contract: verify/Inc.lean
+    proof: verify/IncProof.lean
+  - name: balances-credit
+    package: example.org/vergo/conformance/m11/ledger
+    func: Balances.Credit
+    contract: verify/Inc.lean
+    proof: verify/IncProof.lean
+  - name: deposit
+    package: example.org/vergo/conformance/m11/ledger
+    func: Deposit
+    contract: verify/Inc.lean
+    proof: verify/IncProof.lean

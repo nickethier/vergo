@@ -1,0 +1,58 @@
+name: m11_composition
+packages:
+  - path: example.org/vergo/conformance/m11
+    candidates:
+      - At
+      - Count
+      - Flip
+      - Inc
+      - Mask
+      - Narrow
+      - Pair
+      - Read
+      - Split
+      - Sum
+      - Word
+      - Zero
+    blockers:
+      - selector: LateFault
+        code: unsupported_extraction
+      - selector: FloatAdd
+        code: unsupported_argument
+  - path: example.org/vergo/conformance/m11/ledger
+    candidates: [Balances.Credit, Deposit]
+  - path: example.org/vergo/conformance/m11/ledger/arithmetic
+    candidates: [Add]
+challenges:
+  - name: signedness
+    package: example.org/vergo/conformance/m11
+    target: read
+    func: Read
+    file: probes.go
+    old: "i < 0"
+    new: "uint(i) < 0"
+    witness: "_, found := Read(nil, -1); return !found"
+  - name: bounds
+    package: example.org/vergo/conformance/m11
+    target: read
+    func: Read
+    file: probes.go
+    old: "i >= len(s)"
+    new: "i > len(s)"
+    witness: "_, found := Read(nil, 0); return !found"
+  - name: tuple
+    package: example.org/vergo/conformance/m11
+    target: split
+    func: Split
+    file: probes.go
+    old: "x / y, x % y"
+    new: "x % y, x / y"
+    witness: "q, r := Split(7, 3); return q == 2 && r == 1"
+  - name: poststate
+    package: example.org/vergo/conformance/m11
+    target: inc
+    func: Inc
+    file: probes.go
+    old: "return old"
+    new: "_ = old; return s[i]"
+    witness: "s := []uint64{7}; return Inc(s, 0, 3) == 7 && s[0] == 10"
