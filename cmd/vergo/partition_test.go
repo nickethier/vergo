@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const partitionProof = "../../examples/slices/Partition.proof"
@@ -59,7 +60,7 @@ func TestMutablePartitionFlagMutation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/partition\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("example.org/partition"))
 	args := []string{"-profile", "mutable", "-spec", "partition", "-pkg", ".", "-func", "partitionOrdered"}
 	checkArgs := append(slices.Clone(args), "-proof", proof, "-helper-proof", helper)
 	write("partition.go", source)

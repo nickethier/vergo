@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestMachineWordShifts(t *testing.T) {
@@ -29,7 +30,7 @@ func TestMachineWordShifts(t *testing.T) {
 	}
 	func Signed(w Word, n uint64) (int, int) { return int(w.N) >> n, int(w.N) << n }
 	`
-	for name, body := range map[string]string{"go.mod": "module probe\n\ngo 1.26\n", "shift.go": source} {
+	for name, body := range map[string]string{"go.mod": testutil.GoMod("probe"), "shift.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

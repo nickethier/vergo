@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestSignedPlanPreservesMixedHelperABI(t *testing.T) {
@@ -16,7 +17,7 @@ func TestSignedPlanPreservesMixedHelperABI(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
 	for path, text := range map[string]string{
-		"go.mod": "module challenge\n\ngo 1.26\n",
+		"go.mod": testutil.GoMod("challenge"),
 		"f.go": `package challenge
 func NoInput() bool { return signed(-3) }
 func signed(n int) bool { return n < 0 }

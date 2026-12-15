@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 type matrixInput struct{ x, y uint64 }
@@ -97,7 +98,7 @@ func run(f func()) {
 		}
 	}
 	dir := t.TempDir()
-	for file, data := range map[string]string{"go.mod": "module matrix\ngo 1.26\n", "main.go": source.String() + driver.String() + "}\n"} {
+	for file, data := range map[string]string{"go.mod": testutil.GoMod("matrix"), "main.go": source.String() + driver.String() + "}\n"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}

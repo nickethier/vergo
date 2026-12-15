@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 type report struct {
@@ -57,7 +59,7 @@ func TestComposedCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", []byte("module example.org/compose\n\ngo 1.26.12\n"))
+	write("go.mod", []byte(testutil.GoMod("example.org/compose")))
 	for _, name := range []string{"helper.go", "LowerBoundHelper.proof", "Midpoint.proof"} {
 		data, e := os.ReadFile("../../examples/search/" + name)
 		if e != nil {

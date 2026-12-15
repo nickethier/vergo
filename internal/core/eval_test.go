@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func bitWord(b bool) uint64 {
@@ -183,7 +184,7 @@ func TestCoreBoundaries(t *testing.T) {
  func Bool(b bool) bool {return !b}
  func Shift(x,s int) int {_=x<<s;return x>>1}
  `
-	for path, body := range map[string]string{"go.mod": "module edges\ngo 1.26\n", "edges.go": source} {
+	for path, body := range map[string]string{"go.mod": testutil.GoMod("edges"), "edges.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

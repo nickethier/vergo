@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestSliceEvidence(t *testing.T) {
@@ -67,7 +69,7 @@ func TestScanComposition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module scans\ngo 1.26\n")
+	write("go.mod", testutil.GoMod("scans"))
 	const base = `package scans
  func Find(xs []uint64,k uint64)int{for n:=range xs{if xs[n]==k{return n}};return -1}
  func Counted(xs []uint64,k uint64)int{for i:=0;i<len(xs);i++{if k==xs[i]{return i}};return -1}

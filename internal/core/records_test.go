@@ -13,6 +13,7 @@ import (
 	"github.com/nickethier/vergo/examples/records"
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func fields(v ...uint64) core.Value {
@@ -65,7 +66,7 @@ func recordFixture(t *testing.T) string {
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
 	for name, src := range map[string]string{
-		"go.mod": "module probe\n\ngo 1.26\n",
+		"go.mod": testutil.GoMod("probe"),
 		"other/state.go": `package other
 type State struct { Ready bool }
 func (s State) Step() State {s.Ready=!s.Ready;return s}

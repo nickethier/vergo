@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const dir = "../../examples/scalars"
@@ -56,7 +58,7 @@ func TestChangeReplay(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	write("go.mod", "module test.local/vergo\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("test.local/vergo"))
 	write("goal.json", `{"inputs":["uint64","uint64"],"result":"uint64","post":"out = .number (max x0 x1)"}`)
 	write("proof", "simp [implementation]; split <;> simp_all <;> omega")
 	seen := map[string]bool{}

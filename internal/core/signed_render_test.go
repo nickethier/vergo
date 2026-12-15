@@ -9,6 +9,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestSignedWideningAgreement(t *testing.T) {
@@ -18,7 +19,7 @@ func TestSignedWideningAgreement(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
 	files := map[string]string{
-		"go.mod": "module signed\n\ngo 1.26\n",
+		"go.mod": testutil.GoMod("signed"),
 		"signed.go": `package signed
 func pair(r rune) (int64, int) { return int64(r), int(r) }
 func ordered(r rune, n int) (int64, bool) {
@@ -129,7 +130,7 @@ func TestMachineIntComposition(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GOWORK", "off")
 	for file, src := range map[string]string{
-		"go.mod": "module machine\ngo 1.26\n",
+		"go.mod": testutil.GoMod("machine"),
 		"machine.go": `package machine
 func Next(x int) int { return x + 1 }
 func Negative(x uint64) bool { return (int(x) + 1) < 0 }

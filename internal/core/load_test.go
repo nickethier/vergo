@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 // The fixtures deliberately mix operations from the formerly distinct
@@ -51,7 +52,7 @@ func TestStructuredLowering(t *testing.T) {
   return k
  }
  `
-	for path, s := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "probe.go": body} {
+	for path, s := range map[string]string{"go.mod": testutil.GoMod("probe"), "probe.go": body} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(s), 0600); err != nil {
 			t.Fatal(err)
 		}

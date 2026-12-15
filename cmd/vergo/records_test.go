@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestValueMethodCLI(t *testing.T) {
@@ -29,7 +31,7 @@ func TestValueMethodCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/quota\n\ngo 1.26\n")
+	write("go.mod", testutil.GoMod("example.org/quota"))
 	args := []string{"-profile", "auto", "-pkg", ".", "-func", "State.Step", "-contract", filepath.Join(root, "Step.lean"), "-proof", filepath.Join(root, "StepProof.lean")}
 	write("state.go", string(src))
 	for _, arch := range []string{"386", "amd64"} {

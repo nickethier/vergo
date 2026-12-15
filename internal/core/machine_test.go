@@ -13,6 +13,7 @@ import (
 	"github.com/nickethier/vergo/examples/reservation"
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestMachineHistories(t *testing.T) {
@@ -106,7 +107,7 @@ func (s Count) Number() (Count,uint64) {return s,s.N}
 func (s Rule) Clear() Rule {return Rule{}}
 func Free(s Count) Count{return s}
 `
-	for file, body := range map[string]string{"go.mod": "module mix\n\ngo 1.26\n", "mix.go": src} {
+	for file, body := range map[string]string{"go.mod": testutil.GoMod("mix"), "mix.go": src} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
