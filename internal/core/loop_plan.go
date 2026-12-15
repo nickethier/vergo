@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"maps"
+	"math/bits"
 	"slices"
 	"strconv"
 
@@ -10,7 +11,7 @@ import (
 )
 
 // Each header is a cut point in the SSA graph. A transition evaluates
-// all incoming values before updating the tag, integer slots and memory.
+// all incoming values before updating the tag, typed slots and optional memory.
 type loopPhase struct {
 	header  *ssa.BasicBlock
 	phis    []*ssa.Phi
@@ -20,8 +21,9 @@ type loopPhase struct {
 }
 
 type loopPlan struct {
-	phases             []loopPhase
-	tagBits, registers int
+	phases    []loopPhase
+	tagBits   int
+	registers []string
 }
 
 func (p *loopPlan) at(b *ssa.BasicBlock) *loopPhase {
@@ -66,12 +68,12 @@ func (l *lowering) naturalLoop(h *ssa.BasicBlock, maxPhis int) (loopPhase, map[*
 		if !ok {
 			break
 		}
-		if len(loop.phis) == maxPhis || l.typ(phi.Type()) != "int" {
+		if maxPhis > 0 && (len(loop.phis) == maxPhis || l.typ(phi.Type()) != "int") {
 			return loop, nil, l.fail(phi, "unsupported nested loop phi")
 		}
 		loop.phis = append(loop.phis, phi)
 	}
-	if len(loop.phis) == 0 {
+	if maxPhis > 0 && len(loop.phis) == 0 {
 		return loop, nil, l.fail(h.Instrs[0], "missing nested loop phi")
 	}
 	return loop, blocks, nil
@@ -81,15 +83,26 @@ func (l *lowering) naturalLoop(h *ssa.BasicBlock, maxPhis int) (loopPhase, map[*
 // and transition builder below are independent of the loop topology.
 func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 	blocks := l.f.DomPreorder()
-	p := &loopPlan{tagBits: len(headers) / 2, registers: 2}
+	p := &loopPlan{tagBits: bits.Len(uint(len(headers) - 1))}
+	maxPhis := 0
+	if l.p.Writable {
+		maxPhis = 3
+		p.registers = []string{"int", "int"}
+	}
 	var regions []map[*ssa.BasicBlock]bool
 	for _, b := range blocks {
 		if !slices.Contains(headers, b) {
 			continue
 		}
-		phase, region, err := l.naturalLoop(b, 3)
+		phase, region, err := l.naturalLoop(b, maxPhis)
 		if err != nil {
 			return err
+		}
+		if !l.p.Writable {
+			l.work += len(region)
+			if l.work > maxIRSize {
+				return l.fail(b.Instrs[0], "excessive loop region expansion")
+			}
 		}
 		phase.tag = len(p.phases)
 		p.phases = append(p.phases, phase)
@@ -105,12 +118,16 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 		}
 	}
 	switch {
+	case !l.p.Writable:
+		// Ordinary value loops use dominance-order tags. Any transition
+		// between headers is legal, including jumps between sibling loops.
+		l.p.Version = 3
 	case len(headers) == 2:
 		if !p.phases[0].header.Dominates(p.phases[1].header) {
 			return l.fail(headers[0].Instrs[0], "writable loops must be nested or sequential")
 		}
 	case enclosed:
-		p.registers = 3
+		p.registers = append(p.registers, "int")
 	default:
 		// Two sequential scans followed by a nested pair. For this
 		// layout the two bits mean inner and initial, respectively.
@@ -124,7 +141,7 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 		}
 	}
 	for i := range p.phases {
-		p.phases[i].slots = make([]ssa.Value, p.registers)
+		p.phases[i].slots = make([]ssa.Value, len(p.registers))
 	}
 	if err := l.allocateSlots(p, blocks); err != nil {
 		return err
@@ -133,16 +150,22 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 	for range p.tagBits {
 		l.p.Slots = append(l.p.Slots, "bool")
 	}
-	for range p.registers {
-		l.p.Slots = append(l.p.Slots, "int")
+	l.p.Slots = append(l.p.Slots, p.registers...)
+	if l.p.Writable {
+		l.p.Slots = append(l.p.Slots, "[]uint64")
+	} else if len(l.p.Slots) == 0 {
+		// A single stateless loop still has a Step. Use one inert bit.
+		p.registers = []string{"bool"}
+		p.phases[0].slots = []ssa.Value{nil}
+		l.p.Slots = append(l.p.Slots, "bool")
 	}
-	l.p.Slots = append(l.p.Slots, "[]uint64")
 	return nil
 }
 
 // The liveness at a block starts after its phis, whose operands are read
 // on predecessor edges. Arguments and constants need no state slots.
-func liveAfterPhis(blocks []*ssa.BasicBlock) map[*ssa.BasicBlock]map[ssa.Value]bool {
+func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
+	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
 		if _, ok := v.(ssa.Instruction); ok {
@@ -181,16 +204,25 @@ func liveAfterPhis(blocks []*ssa.BasicBlock) map[*ssa.BasicBlock]map[ssa.Value]b
 				}
 			}
 			if !maps.Equal(set, live[b]) {
+				// Sets grow monotonically. Bound the block/value pairs
+				// retained by the fixed point before coloring registers.
+				budget -= len(set) - len(live[b])
+				if budget < 0 {
+					return nil, l.fail(b.Instrs[0], "excessive loop liveness")
+				}
 				live[b] = set
 				changed = true
 			}
 		}
 	}
-	return live
+	return live, nil
 }
 
 func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) error {
-	live := liveAfterPhis(blocks)
+	live, err := l.liveAfterPhis(blocks)
+	if err != nil {
+		return err
+	}
 	// Prefer header phis in dominance order, then values defined between
 	// headers. Interference depends only on values carried together.
 	needed := make(map[ssa.Value]bool)
@@ -206,7 +238,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			values = append(values, phi)
 			set[phi] = true
 		}
-		if len(set) > loops.registers {
+		if l.p.Writable && len(set) > len(loops.registers) {
 			return l.fail(loop.phis[0], "too many live values at loop header")
 		}
 		maps.Copy(needed, set)
@@ -224,10 +256,14 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	assigned := make(map[ssa.Value]int, len(values))
 	for _, v := range values {
 		inst := v.(ssa.Instruction)
-		if l.typ(v.Type()) != "int" {
+		t := l.typ(v.Type())
+		if !scalarType(t) || l.p.Writable && t != "int" {
 			return l.fail(inst, "unsupported live value at loop header")
 		}
-		occupied := make([]bool, loops.registers)
+		occupied := make([]bool, len(loops.registers))
+		for i, typ := range loops.registers {
+			occupied[i] = typ != t
+		}
 		for _, loop := range loops.phases {
 			if live[loop.header][v] {
 				for i, w := range loop.slots {
@@ -245,7 +281,18 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			}
 		}
 		if slot < 0 {
-			return l.fail(inst, "cannot assign live loop slots")
+			if l.p.Writable {
+				return l.fail(inst, "cannot assign live loop slots")
+			}
+			if (len(loops.registers)+1)*len(loops.phases) > maxIRSize {
+				return l.fail(inst, "excessive loop state expansion")
+			}
+			slot = len(loops.registers)
+			loops.registers = append(loops.registers, t)
+			for i := range loops.phases {
+				loop := &loops.phases[i]
+				loop.slots = append(loop.slots, nil)
+			}
 		}
 		assigned[v] = slot
 		for i := range loops.phases {
@@ -259,14 +306,16 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 }
 
 func (l *lowering) loopStep(args bindings) (*Node, error) {
-	args[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: l.loops.tagBits + l.loops.registers}
+	if l.p.Writable {
+		args[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: len(l.p.Slots) - 1}
+	}
 	trees := make([]*Node, len(l.loops.phases))
 	for i := range l.loops.phases {
 		loop := &l.loops.phases[i]
 		env := maps.Clone(args)
 		for j, v := range loop.slots {
 			if v != nil {
-				env[v] = &Expr{Op: "slot", Type: "int", ID: l.loops.tagBits + j}
+				env[v] = &Expr{Op: "slot", Type: l.loops.registers[j], ID: l.loops.tagBits + j}
 			}
 		}
 		tree, err := l.walk(nil, loop.header, env, nil)
@@ -285,7 +334,12 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 		if len(nodes) == 1 {
 			return nodes[0]
 		}
-		half := len(nodes) / 2
+		// An incomplete final subtree may have no high half. Its unused
+		// encodings are unreachable because loopNext emits only real tags.
+		half := 1 << (l.loops.tagBits - bit - 1)
+		if len(nodes) <= half {
+			return selectTag(nodes, bit+1)
+		}
 		return &Node{Kind: "branch", Cond: &Expr{Op: "slot", Type: "bool", ID: bit},
 			Yes: selectTag(nodes[half:], bit+1), No: selectTag(nodes[:half], bit+1)}
 	}
@@ -295,18 +349,24 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings, checks []*Expr) (*Node, error) {
 	pred := slices.Index(loop.header.Preds, from)
 	if pred < 0 {
-		return nil, l.fail(loop.phis[0], "missing predecessor")
+		return nil, l.fail(loop.header.Instrs[0], "missing predecessor")
 	}
 	if !loop.header.Dominates(from) {
 		loop.entered = true
+	}
+	if l.p.genericLoop() {
+		l.work += len(l.p.Slots)
+		if l.work > maxIRSize {
+			return nil, l.fail(loop.header.Instrs[0], "excessive loop transition expansion")
+		}
 	}
 	n := &Node{Kind: "next", Checks: checks}
 	for bit := l.loops.tagBits - 1; bit >= 0; bit-- {
 		n.Values = append(n.Values, &Expr{Op: "const", Type: "bool", Value: strconv.FormatBool(loop.tag&(1<<bit) != 0)})
 	}
-	for _, v := range loop.slots {
+	for i, v := range loop.slots {
 		if v == nil {
-			n.Values = append(n.Values, &Expr{Op: "const", Type: "int", Value: "0"})
+			n.Values = append(n.Values, l.zeroField(l.loops.registers[i], nil))
 			continue
 		}
 		incoming := v
@@ -319,7 +379,11 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 		}
 		n.Values = append(n.Values, value)
 	}
-	n.Values = append(n.Values, env[nil])
-	l.p.locations.exits[n] = l.site(loop.phis[0])
+	if l.p.Writable {
+		n.Values = append(n.Values, env[nil])
+		l.p.locations.exits[n] = l.site(loop.phis[0])
+	} else {
+		l.p.locations.exits[n] = l.loopSite(loop.header)
+	}
 	return n, nil
 }

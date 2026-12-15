@@ -224,6 +224,9 @@ func (v *view) integerTerm(e *Expr) string {
 		return par(x + " % " + m)
 	}
 	if e.Op == "byte-table" {
+		if v.machine {
+			return fmt.Sprintf("(BitVec.ofNat 8 ((%s[%s.toNat]?).getD 0))", v.tables[e.Value], x)
+		}
 		return fmt.Sprintf("((%s[%s]?).getD 0)", v.tables[e.Value], x)
 	}
 	y := v.term(e.Args[1])

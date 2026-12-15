@@ -163,7 +163,7 @@ func pureScalar(q *Program) bool {
 }
 
 func (v *validation) program(p *Program) error {
-	if p == nil || (p.Version != 1 && p.Version != 2) || (p.Bits != 32 && p.Bits != 64) {
+	if p == nil || (p.Version != 1 && p.Version != 2 && !p.genericLoop()) || (p.Bits != 32 && p.Bits != 64) {
 		return fmt.Errorf("missing function, unsupported version or invalid target width")
 	}
 	if len(v.stack) >= 32 {
@@ -182,7 +182,24 @@ func (v *validation) program(p *Program) error {
 	if err := v.charge(1+len(p.Inputs)+len(p.Results)+len(p.Slots), 0); err != nil {
 		return err
 	}
-	if len(p.Results) == 0 && (p.Step != nil || p.Writable || p.WritableReceiver) || (p.Step == nil) != (len(p.Slots) == 0) {
+	if p.genericLoop() {
+		if p.Step == nil || p.Writable || p.WritableReceiver || p.ReadOnlyReceiver || p.Recursive ||
+			len(p.Callees) != 0 || len(v.stack) != 1 || len(p.Records) != 0 ||
+			!scalarTypes(p.Slots) || !scalarTypes(p.Results) {
+			return fmt.Errorf("invalid generic loop boundary")
+		}
+		window := false
+		for _, t := range p.Inputs {
+			if scalarType(t) {
+				continue
+			}
+			if t != "[]uint64" || window {
+				return fmt.Errorf("unsupported generic loop input %s", t)
+			}
+			window = true
+		}
+	}
+	if len(p.Results) == 0 && (p.Step != nil && !p.genericLoop() || p.Writable || p.WritableReceiver) || (p.Step == nil) != (len(p.Slots) == 0) {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
 	if p.Recursive && (!sliceTransformer(p) || p.Step == nil) {
@@ -248,7 +265,7 @@ func (v *validation) program(p *Program) error {
 			if i == 1 && t == errorFlag {
 				continue
 			}
-			if i == 2 && fixedSigned(t) {
+			if i == 2 && fixedSigned(t) && !p.genericLoop() {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if !supportedValueType(p, t) {
@@ -302,6 +319,14 @@ func (v *validation) program(p *Program) error {
 		b.inStep = true
 		if err := b.node(p.Step, 0); err != nil {
 			return fmt.Errorf("step: %w", err)
+		}
+		if p.genericLoop() {
+			if err := make(checkedExpressions).loop(p.Entry); err != nil {
+				return fmt.Errorf("entry: %w", err)
+			}
+			if err := make(checkedExpressions).loop(p.Step); err != nil {
+				return fmt.Errorf("step: %w", err)
+			}
 		}
 	}
 	return nil

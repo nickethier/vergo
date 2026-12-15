@@ -89,3 +89,30 @@ func (p *Program) renderError(e *Expr, reason string) error {
 	}
 	return fmt.Errorf("%s", msg)
 }
+
+// loopSite ties each transition to the innermost source loop containing
+// its header condition. A synthetic header may have no source position.
+func (l *lowering) loopSite(header *ssa.BasicBlock) Location {
+	if l.p.genericLoop() && l.f.Syntax() != nil {
+		for _, inst := range header.Instrs {
+			if _, phi := inst.(*ssa.Phi); phi || !inst.Pos().IsValid() {
+				continue
+			}
+			var pos token.Pos
+			ast.Inspect(l.f.Syntax(), func(n ast.Node) bool {
+				if n == nil || inst.Pos() < n.Pos() || inst.Pos() >= n.End() {
+					return false
+				}
+				switch n.(type) {
+				case *ast.ForStmt, *ast.RangeStmt:
+					pos = n.Pos()
+				}
+				return true
+			})
+			if pos.IsValid() {
+				return l.position(pos, "loop")
+			}
+		}
+	}
+	return l.site(header.Instrs[0])
+}

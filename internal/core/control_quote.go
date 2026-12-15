@@ -48,6 +48,9 @@ func (v *view) quoteChecked(es []*Expr, wrapped map[*Expr]bool, code string) str
 		code = quoteChoice(zero, quoteYield(".divideByZero"), code)
 	}
 	invalid := quoteYield(".invalid")
+	if v.p.genericLoop() {
+		invalid = quoteYield(".panic")
+	}
 	if v.encoding == optionalResult && v.p.Step == nil {
 		invalid = quoteYield("none")
 	}
@@ -176,6 +179,9 @@ func (v *view) quoteExit(n *Node) string {
 			return fmt.Sprintf("(some (%s))", strings.Join(values, ", "))
 		}
 	case stepResult:
+		if v.p.genericLoop() {
+			return par(app(".done", values))
+		}
 		values[0] = v.quoteIntResult(n.Values[0], values[0])
 	case panicResult:
 		return "(.done " + tuple(values) + ")"

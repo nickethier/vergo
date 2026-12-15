@@ -115,6 +115,11 @@ type frame struct {
 const scanFuelFactor = 20
 
 func defaultFuel(p *Program, args []Value) uint64 {
+	// General control flow has no inferred length bound. Use the same
+	// finite exploration budget as scalar loops, even for a slice input.
+	if p.genericLoop() {
+		return 256
+	}
 	for i, t := range p.Inputs {
 		if t == "[]uint64" {
 			visits := uint64(len(args[i].Slice)) + 1

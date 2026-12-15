@@ -11,3 +11,6 @@ func (p *Program) splitResults() (values []string, postState string) {
 	n := len(p.Results) - 1
 	return p.Results[:n:n], p.Results[n]
 }
+
+// Version 3 models use explicit fuel and typed loop results.
+func (p *Program) genericLoop() bool { return p.Version == 3 }

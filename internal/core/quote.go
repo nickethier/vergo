@@ -101,6 +101,9 @@ func (v *view) expression(e *Expr) string {
 		}
 		return bin(fn, v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "byte-table":
+		if v.machine {
+			return un("(BitVec.ofNat 8)", bin("Vergo.read", val(v.tables[e.Value]), un("BitVec.toNat", v.expression(e.Args[0]))))
+		}
 		return bin("Vergo.read", val(v.tables[e.Value]), v.expression(e.Args[0]))
 	case "convert":
 		src, dst := e.Args[0].Type, e.Type
@@ -181,6 +184,9 @@ func (v *view) expression(e *Expr) string {
 	if e.Op == "read" {
 		if v.signed {
 			y = un("Int.toNat", y)
+		}
+		if v.machine {
+			return bin("(fun (xs : List (BitVec 64)) (i : Nat) => (xs[i]?).getD 0)", x, y)
 		}
 		return bin("Vergo.read", x, y)
 	}

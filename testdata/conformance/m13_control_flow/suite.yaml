@@ -1,0 +1,44 @@
+name: m13_control_flow
+packages:
+  - path: example.org/vergo/conformance/m13
+    candidates: [Sequential, Nested, Early, BackEdges, Countdown, Spin]
+    blockers:
+      - selector: Irreducible
+        code: unsupported_operation
+      - selector: Indirect
+        code: unsupported_argument
+      - selector: Pointer
+        code: unsupported_argument
+challenges:
+  - name: second-loop
+    package: example.org/vergo/conformance/m13
+    target: sequential
+    func: Sequential
+    file: probes.go
+    old: "x *= 2"
+    new: "x *= 3"
+    witness: "return Sequential(1, 1, 1) == 8"
+  - name: inner-bound
+    package: example.org/vergo/conformance/m13
+    target: nested
+    func: Nested
+    file: probes.go
+    old: "j <= i"
+    new: "j < i"
+    witness: "return Nested(0) == 9"
+  - name: exit
+    package: example.org/vergo/conformance/m13
+    target: early
+    func: Early
+    file: probes.go
+    old: "i == stop"
+    new: "i != stop"
+    witness: "return Early(7, 1) == 8"
+  - name: continue-stride
+    package: example.org/vergo/conformance/m13
+    target: backedges
+    func: BackEdges
+    file: probes.go
+    old: "i += 2"
+    new: "i += 1"
+    witness: "return BackEdges(1) == 8"

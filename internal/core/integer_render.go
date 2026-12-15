@@ -8,7 +8,7 @@ import (
 // Only legacy index proofs require overflow guards instead of wrapping.
 // Their natural-number midpoint adapter is handled by shift.
 func (v *view) wrapInt() bool {
-	return v.signed && v.p.Step == nil && !acyclicSignedSlice(v.p)
+	return v.p.genericLoop() || v.signed && v.p.Step == nil && !acyclicSignedSlice(v.p)
 }
 
 // Retain the established Lean primitives for operations already covered by

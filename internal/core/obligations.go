@@ -72,9 +72,16 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			state := "(" + p.arguments(n.Values) + ")"
 			if step {
 				add("invariant", "", loc, "Preserve the invariant after simultaneous slot update to "+state)
-				add("progress", "", loc, "Show the remaining measure decreases for "+state+" and the next visit fits the fuel budget")
+				if p.genericLoop() {
+					add("progress", "", loc, "For termination, show the remaining measure decreases on the transition to "+state)
+				} else {
+					add("progress", "", loc, "Show the remaining measure decreases for "+state+" and the next visit fits the fuel budget")
+				}
 			} else {
 				add("invariant", "", loc, "Establish the loop invariant at initial slots "+state)
+			}
+			if p.genericLoop() {
+				add("budget", "", loc, "For a completed result, cover the remaining header visits from "+state+", including the final exit check")
 			}
 		case "return":
 			if p.Writable {

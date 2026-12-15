@@ -541,6 +541,10 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 	for _, binder := range boundary.Binders {
 		value := binder.Value
 		name := binder.Name
+		if binder.Padding && boundary.Adapter == "fuel-step" && binder.Name == "fuel" {
+			out = append(out, "fuel counts loop header visits, including the final exit check. Exhaustion says nothing about termination. Prove a sufficient budget, then use implementation_stable for larger budgets.")
+			continue
+		}
 		if binder.Padding {
 			out = append(out, fmt.Sprintf("%s is a model-only parameter. Fix it when specifying the Go call.", name))
 			continue
