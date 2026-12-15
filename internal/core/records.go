@@ -130,6 +130,11 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 	switch a := addr.(type) {
 	case *ssa.Parameter:
+		if l.p.HasMemoryPair() {
+			if i, ok := l.object(a); ok && i != absent {
+				return env[l.f.Params[i]]
+			}
+		}
 		if l.p.WritableReceiver && a == l.f.Params[0] {
 			return env[a]
 		}
@@ -146,6 +151,14 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 	switch a := addr.(type) {
 	case *ssa.Parameter:
+		if l.p.HasMemoryPair() {
+			i, ok := l.object(a)
+			if !ok || i == absent || val.Type != l.p.Inputs[2] {
+				return false
+			}
+			env[l.f.Params[i]] = val
+			return true
+		}
 		if !l.p.WritableReceiver || a != l.f.Params[0] || val.Type != l.p.Inputs[0] {
 			return false
 		}

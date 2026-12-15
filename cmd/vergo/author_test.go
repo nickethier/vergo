@@ -171,10 +171,11 @@ func unsupported(s []string) []string { return s }
 	if _, _, err := addModule(root, []string{".:State.Clear", "--name", "clear"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"State.CopyFrom", "unsupported"} {
-		_, _, err := addModule(root, []string{".:" + name, "--name", "blocked"})
-		requireAuthorCode(t, err, "unsupported_target")
+	if _, human, err := explainModule(root, []string{".:State.CopyFrom"}); err != nil || !strings.Contains(human, "object identities") {
+		t.Fatalf("memory boundary: %s %v", human, err)
 	}
+	_, _, err = addModule(root, []string{".:unsupported", "--name", "blocked"})
+	requireAuthorCode(t, err, "unsupported_target")
 	if _, err := os.Stat(filepath.Join(root, "verify", "blocked")); !os.IsNotExist(err) {
 		t.Fatalf("unsupported target changed workspace: %v", err)
 	}

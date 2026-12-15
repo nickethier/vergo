@@ -6,7 +6,7 @@ packages:
       - selector: Counter.Escape
         code: unsupported_operation
       - selector: Counter.Alias
-        code: unsupported_receiver
+        code: unsupported_operation
       - selector: Counter.Loop
         code: unsupported_operation
       - selector: Counter.Divide
@@ -14,7 +14,7 @@ packages:
       - selector: Counter.Shift
         code: unsupported_operation
       - selector: Counter.SecondWriter
-        code: unsupported_receiver
+        code: unsupported_operation
   - path: example.org/vergo/conformance/m12/ledger
     candidates: [Ledger.Apply]
 challenges:

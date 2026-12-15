@@ -46,10 +46,10 @@ func renderInterfaces(roots []*core.Program, kind string, machine bool) (string,
 }
 
 func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterface) error {
-	if p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
+	if p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
-	if p.WritableReceiver {
+	if p.WritableReceiver || p.HasMemoryPair() {
 		if len(boundary.Results) != len(p.Results) {
 			return fmt.Errorf("%s: receiver result count differs from IR", p.Function)
 		}
@@ -70,6 +70,19 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 // A receipt can be read without its source IR. Check the receiver shape
 // before trusting the assumptions attached to the root functions.
 func validReceiverTree(root core.RenderInterface) bool {
+	if root.MemoryPair {
+		b, n := root.Binders, len(root.Results)
+		if root.WritableReceiver || root.ReadOnlyReceiver || root.Writable || len(root.Callees) != 0 || len(b) < 4 || n < 2 {
+			return false
+		}
+		for i := 0; i < 2; i++ {
+			if b[i].Padding || b[i+2].Padding || b[i].Value.GoType != "uintptr" || b[i].Value.Width != root.Bits ||
+				!strings.HasPrefix(b[i+2].Value.GoType, "record:") || !reflect.DeepEqual(b[i+2].Value, root.Results[n-2+i]) {
+				return false
+			}
+		}
+		return reflect.DeepEqual(b[2].Value, b[3].Value)
+	}
 	if root.WritableReceiver {
 		// The final slot has the full receiver domain, including named
 		// record identity and each field's target-dependent width.
@@ -79,7 +92,7 @@ func validReceiverTree(root core.RenderInterface) bool {
 			reflect.DeepEqual(root.Binders[0].Value, root.Results[len(root.Results)-1])
 	}
 	for _, child := range root.Callees {
-		if child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
+		if child.MemoryPair || child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
 			return false
 		}
 	}
@@ -89,16 +102,20 @@ func validReceiverTree(root core.RenderInterface) bool {
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
-	var reads, writes bool
+	var reads, writes, pairs bool
 	for _, root := range plan.Functions {
 		if !validReceiverTree(root) {
 			return "", errors.New("inconsistent receiver domains in rendering evidence")
 		}
+		pairs = pairs || root.MemoryPair
 		reads = reads || root.ReadOnlyReceiver
 		writes = writes || root.WritableReceiver
 	}
-	if d := plan.Dispatch; d != nil && (d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
+	if d := plan.Dispatch; d != nil && (d.MemoryPair || d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
 		return "", errors.New("invalid receiver domain on dispatch")
+	}
+	if rule, ok := assumptions[core.MemoryPairAssumptionKey]; ok != pairs || ok && rule != core.MemoryPairAssumption {
+		return "", errors.New("rendering evidence lacks a matching memory pair domain")
 	}
 	rule, ok := assumptions[core.WritableReceiverAssumptionKey]
 	if ok != writes || ok && rule != core.WritableReceiverAssumption {

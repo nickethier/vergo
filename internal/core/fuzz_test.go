@@ -174,6 +174,7 @@ func FuzzLoadValidateRender(f *testing.F) {
 	f.Add(uint8(2), uint8(3), uint8(5))
 	f.Add(uint8(8), uint8(0), uint8(5))
 	f.Add(uint8(4), uint8(1), uint8(6))
+	f.Add(uint8(7), uint8(0), uint8(7))
 
 	intTypes := []string{"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "int", "uint", "uintptr"}
 	binOps := []string{"+", "-", "*", "/", "%", "&", "|", "^", "&^"}
@@ -184,7 +185,7 @@ func FuzzLoadValidateRender(f *testing.F) {
 
 		var src string
 		selector := "Target"
-		switch shape % 7 {
+		switch shape % 8 {
 		case 0:
 			src = fmt.Sprintf("package fuzzgen\nfunc Target(a, b %s) %s { return a %s b }\n", typ, typ, op)
 		case 1:
@@ -213,6 +214,16 @@ func Target(a, b %[1]s, n uint8) %[1]s {
 		}
 	}
 	return a
+}
+`, typ, op)
+		case 7:
+			src = fmt.Sprintf(`package fuzzgen
+type Cell struct{ N %[1]s }
+func Target(a,b *Cell,d %[1]s) %[1]s {
+ if a == nil || b == nil { return 0 }
+ a.N = a.N %[2]s d
+ b.N++
+ return a.N
 }
 `, typ, op)
 		case 6:

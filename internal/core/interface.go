@@ -12,7 +12,7 @@ func compatible(p *Program, spec string) bool {
 	if spec == "auto" {
 		return true
 	}
-	if p.genericLoop() || typedCollectionGraph(p) {
+	if p.HasMemoryPair() || p.genericLoop() || typedCollectionGraph(p) {
 		return false
 	}
 	sig := func(in, out string) bool {

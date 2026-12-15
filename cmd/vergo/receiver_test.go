@@ -281,3 +281,38 @@ func (h *Header) Update(enable bool) (Mark, uint64) {
 		t.Fatal("accepted a receiver update without final state")
 	}
 }
+
+func TestMemoryPairEvidence(t *testing.T) {
+	root := authorTestModule(t)
+	t.Chdir(root)
+	writeVerifyFixture(t, "header.go", receiverRecord+`
+func (h *Header) Copy(dst *Header){ *dst=*h }
+`)
+	var human bytes.Buffer
+	if err := run([]string{"scan", "."}, &human); err != nil || !strings.Contains(human.String(), core.MemoryPairAssumption) {
+		t.Fatalf("missing memory assumptions: %s %v", human.String(), err)
+	}
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := addModule(root, []string{".:Header.Copy", "--name", "copy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := item.(*authorReport)
+	if !strings.Contains(readAuthorTestFile(t, root, r.Contract), core.MemoryPairAssumption) {
+		t.Fatal("missing scaffold assumptions")
+	}
+	plan := r.RenderInterfaces
+	b := &plan.Functions[0]
+	if !b.MemoryPair || !b.MayPanic || !validReceiverTree(*b) {
+		t.Fatalf("incorrect memory interface: %+v", b)
+	}
+	if _, err := renderingDigest(plan, nil, "ir", "model"); err == nil {
+		t.Fatal("accepted missing memory assumptions")
+	}
+	b.Results = b.Results[:1]
+	if _, err := renderingDigest(plan, r.ModelAssumptions, "ir", "model"); err == nil {
+		t.Fatal("accepted missing destination snapshot")
+	}
+}

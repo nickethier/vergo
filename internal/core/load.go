@@ -123,6 +123,7 @@ type lowering struct {
 	carried  []ssa.Value
 	borrow   *ssa.Parameter
 	readOnly *ssa.Parameter
+	objects  partition
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -263,6 +264,11 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	f.Pkg.Build()
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
+	}
+	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
+		if t := pairSignature(f.Signature); t != nil {
+			return g.lowerPair(f, t)
+		}
 	}
 	name := f.Name()
 	var snapshot *types.Named
@@ -614,6 +620,9 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
+	if l.p.HasMemoryPair() && (v == l.f.Params[0] || v == l.f.Params[1]) {
+		return nil
+	}
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
 		return nil
 	}
@@ -904,6 +913,22 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if l.p.HasMemoryPair() {
+			if n, err := l.memoryAccess(env, inst); err != nil || n != nil {
+				if n != nil {
+					n.Checks = checks
+				}
+				return n, err
+			}
+			if v, ok := inst.(*ssa.BinOp); ok && (v.Op == token.EQL || v.Op == token.NEQ) {
+				a, ax := l.object(v.X)
+				b, bx := l.object(v.Y)
+				if ax && bx {
+					env[v] = &Expr{Op: "const", Type: "bool", Value: fmt.Sprint((a == b) == (v.Op == token.EQL))}
+					continue
+				}
+			}
+		}
 		if l.readOnlyField(env, inst) {
 			continue
 		}
@@ -1114,6 +1139,13 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if cond == nil {
 				break
 			}
+			if l.p.HasMemoryPair() && cond.Op == "const" {
+				i := 0
+				if cond.Value == "false" {
+					i = 1
+				}
+				return l.walkSegment(b, b.Succs[i], env, checks, stores)
+			}
 			yes, err := l.walk(b, b.Succs[0], maps.Clone(env), nil)
 			if err != nil {
 				return nil, err
@@ -1134,6 +1166,14 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 					return nil, l.fail(v, "unresolved return")
 				}
 				n.Values = append(n.Values, e)
+			}
+			if l.p.HasMemoryPair() {
+				for i, obj := range l.objects {
+					if obj == absent {
+						obj = i
+					}
+					n.Values = append(n.Values, env[l.f.Params[obj]])
+				}
 			}
 			if l.p.WritableReceiver {
 				n.Values = append(n.Values, env[l.f.Params[0]])
