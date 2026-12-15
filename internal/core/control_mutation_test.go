@@ -31,6 +31,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "(Storage.lt ", after: "(Storage.gt ",
 			probe: "implementation (fun _ _ => 0) ⟨[1], [], 1, 0⟩ ⟨[2], [], 2, 0⟩",
 			want:  "some ⟨[1, 2], [], 0, 0⟩", mutant: "some ⟨[2, 1], [], 0, 0⟩",
+		}, {
+			name: "inverted map identity", dir: mapsFixture, pkg: ".", fn: "Remove", kind: "auto",
+			before: "if x0 = x1 then", after: "if x0 ≠ x1 then",
+			probe: "implementation 1 1 ⟨false,0,true,3⟩ ⟨false,0,true,9⟩ true", want: "(0,false,⟨false,0,false,0⟩,⟨false,0,false,0⟩)", mutant: "(9,true,⟨false,0,false,0⟩,⟨false,0,true,9⟩)",
 		},
 		{
 			name: "inverted pointer identity", dir: memoryFixture, pkg: ".", fn: "Same", kind: "auto",

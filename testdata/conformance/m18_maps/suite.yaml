@@ -1,0 +1,34 @@
+name: m18_maps
+packages:
+  - path: example.org/vergo/conformance/m18
+    candidates: [Increment, Observe, Remove]
+    blockers:
+      - selector: First
+        code: unsupported_operation
+      - selector: Late
+        code: unsupported_operation
+challenges:
+  - name: count
+    package: example.org/vergo/conformance/m18
+    target: increment
+    func: Increment
+    file: probes.go
+    old: "m[key]++"
+    new: "m[key] += 2"
+    witness: "m:=map[bool]uint64{}; Increment(m,true); return m[true]==1"
+  - name: present
+    package: example.org/vergo/conformance/m18
+    target: observe
+    func: Observe
+    file: probes.go
+    old: "n, ok := m[key]"
+    new: "n, ok := m[false]"
+    witness: "_,found:=Observe(map[bool]uint64{true:0},true); return found"
+  - name: delete
+    package: example.org/vergo/conformance/m18
+    target: remove
+    func: Remove
+    file: probes.go
+    old: "delete(m, key)"
+    new: "delete(m, false)"
+    witness: "m:=map[bool]uint64{true:0}; _,found:=Remove(m,m,true); return !found"

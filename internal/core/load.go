@@ -269,6 +269,9 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		if storageSignature(f.Signature) {
 			return lowerStorage(f, g.bits)
 		}
+		if mapSignature(f.Signature) {
+			return g.lowerMaps(f, nil)
+		}
 		if t := pairSignature(f.Signature); t != nil {
 			return g.lowerPair(f, t)
 		}
@@ -623,7 +626,7 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
-	if l.p.HasMemoryPair() && (v == l.f.Params[0] || v == l.f.Params[1]) {
+	if l.p.Version == 4 && (v == l.f.Params[0] || v == l.f.Params[1]) {
 		return nil
 	}
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {

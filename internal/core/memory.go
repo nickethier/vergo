@@ -10,10 +10,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// HasMemoryPair identifies version 4 programs. They use two opaque
+// HasMemoryPair identifies pointer and map snapshot programs. They use two opaque
 // identities, two initial snapshots, then scalar parameters.
 // Only equality and nilness of identities are observable.
-func (p *Program) HasMemoryPair() bool { return p.Version == 4 }
+func (p *Program) HasMemoryPair() bool { return p.Version == 4 || p.Version == 6 }
 
 const MemoryPairAssumptionKey = "memory_pair"
 const MemoryPairAssumption = "The first two inputs are object identities (zero means nil), followed by their snapshots and any scalar arguments. Equal nonzero identities share the first snapshot. Return values are followed by the two final snapshots in pointer order. A nil slot keeps its placeholder. The caller excludes concurrent access."
@@ -70,6 +70,18 @@ func sameIdentity(i, j int) *Expr {
 }
 func snapshotArg(i int, t string) *Expr { return &Expr{Op: "arg", Type: t, ID: i + 2} }
 
+func identityCases() [5]partition {
+	return [5]partition{{absent, absent}, {absent, 1}, {0, absent}, {0, 0}, {0, 1}}
+}
+
+func identityDispatch(p *Program, paths [5]*Node) *Program {
+	branch := func(a, b int, y, n *Node) *Node {
+		return &Node{Kind: "branch", Cond: sameIdentity(a, b), Yes: y, No: n}
+	}
+	p.Entry = branch(0, absent, branch(1, absent, paths[0], paths[1]), branch(1, absent, paths[2], branch(0, 1, paths[3], paths[4])))
+	return p
+}
+
 func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 	name := f.Name()
 	if f.Signature.Recv() != nil {
@@ -110,7 +122,7 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 			}
 		}
 	}
-	cases := []partition{{absent, absent}, {absent, 1}, {0, absent}, {0, 0}, {0, 1}}
+	cases := identityCases()
 	var paths [5]*Node
 	for i, part := range cases {
 		l.objects = part
@@ -128,15 +140,11 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 		}
 		paths[i] = n
 	}
-	branch := func(a, b int, y, n *Node) *Node {
-		return &Node{Kind: "branch", Cond: sameIdentity(a, b), Yes: y, No: n}
-	}
-	p.Entry = branch(0, absent, branch(1, absent, paths[0], paths[1]), branch(1, absent, paths[2], branch(0, 1, paths[3], paths[4])))
-	return p, nil
+	return identityDispatch(p, paths), nil
 }
 
 func (l *lowering) object(v ssa.Value) (int, bool) {
-	for i, x := range l.f.Params[:2] {
+	for i, x := range l.f.Params[:min(2, len(l.f.Params))] {
 		if v == x {
 			return l.objects[i], true
 		}
@@ -190,6 +198,9 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, erro
 }
 
 func (p *Program) validatePair(details map[string]recordDetails) error {
+	if p.Version == 6 && (len(p.Inputs) < 4 || p.Inputs[2] != mapRecord || !reflect.DeepEqual(p.Records[mapRecord], mapLayout())) {
+		return fmt.Errorf("invalid map snapshot layout")
+	}
 	n := len(p.Results)
 	if p.Writable || p.WritableReceiver || p.ReadOnlyReceiver || p.Step != nil || len(p.Callees) != 0 || len(p.Inputs) < 4 || n < 2 ||
 		p.Inputs[0] != "uintptr" || p.Inputs[1] != "uintptr" || p.Inputs[2] != p.Inputs[3] || !details[p.Inputs[2]].snapshot ||

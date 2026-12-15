@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: increment
+    package: example.org/vergo/conformance/m18
+    func: Increment
+    contract: verify/Increment.lean
+    proof: verify/IncrementProof.lean
+  - name: observe
+    package: example.org/vergo/conformance/m18
+    func: Observe
+    contract: verify/Observe.lean
+    proof: verify/ObserveProof.lean
+  - name: remove
+    package: example.org/vergo/conformance/m18
+    func: Remove
+    contract: verify/Remove.lean
+    proof: verify/RemoveProof.lean
