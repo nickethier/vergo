@@ -1,0 +1,8 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: sort3
+    package: example.org/vergo/conformance/m20
+    func: Sort3
+    contract: verify/Sort3.lean
+    proof: verify/Sort3Proof.lean
