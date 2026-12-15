@@ -48,7 +48,7 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 
 ### Tier 4 — Live Stdlib Proofs & Real-World Corpus
 
-- **Live stdlib proofs** (`slices`, `cmp`, `math/bits`, `net/netip`, `image`, `unicode`) are tagged `//go:build stdlib` in `cmd/vergo/`.
+- **Live stdlib proofs** (`slices`, `cmp`, `math/bits`, `net/netip`, `image`, `unicode`, `encoding/binary`) are tagged `//go:build stdlib` in `cmd/vergo/`.
   - PR-blocking on **latest Go (`1.27.5`)** in `.github/workflows/verify.yml` (`stdlib` job).
   - Nightly on **Go `1.26.12`** in `.github/workflows/nightly.yml` (`stdlib-n-minus-1` job).
   - Local full replay: `sh scripts/verify.sh` (passes `-tags=stdlib`).

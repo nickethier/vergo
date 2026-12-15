@@ -29,9 +29,9 @@ func (v *view) numberCalls(n *Node) {
 // on every path to its use. SSA values are shared by pointer by Load.
 // A check on the other branch or a previous iteration cannot justify a use.
 func (v *view) effects(n *Node, seen map[*Expr]bool) {
-	// Receiver replay and general loop validation already establish
+	// Receiver replay, generic loops and pure collection paths establish
 	// dominance structurally, including after a JSON round trip.
-	if n == nil || v.p.WritableReceiver || v.p.genericLoop() {
+	if n == nil || v.p.WritableReceiver || v.p.genericLoop() || v.p.structuralCollectionChecks() {
 		return
 	}
 	var visit func(*Expr)
@@ -109,8 +109,14 @@ func (c checkedExpressions) record(e *Expr) func() {
 	return func() { c[key]-- }
 }
 
+// An array update constructs a fresh value. Unlike slice writes, it has
+// no external effect, so a structurally identical checked update suffices.
+func immutableCheck(e *Expr) bool {
+	return checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "read" || e.Op == "store" && isArray(e.Type)
+}
+
 func (c checkedExpressions) available(e *Expr) bool {
-	if checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "read" {
+	if immutableCheck(e) {
 		return c[checkKey(e)] > 0
 	}
 	if e.Op == "call" || e.Op == "store" {
@@ -124,10 +130,10 @@ func (c checkedExpressions) available(e *Expr) bool {
 	return true
 }
 
-func (c checkedExpressions) loop(n *Node) error {
+func (c checkedExpressions) path(n *Node) error {
 	for _, e := range n.Checks {
-		if !checkedArithmetic(e) && !signedShiftCheck(e) && e.Op != "read" {
-			return fmt.Errorf("unsupported loop check %s", e.Op)
+		if !immutableCheck(e) {
+			return fmt.Errorf("unsupported check %s", e.Op)
 		}
 		for _, a := range e.Args {
 			if !c.available(a) {
@@ -138,17 +144,23 @@ func (c checkedExpressions) loop(n *Node) error {
 	}
 	if n.Kind == "branch" {
 		if !c.available(n.Cond) {
-			return fmt.Errorf("unchecked loop condition")
+			return fmt.Errorf("unchecked condition")
 		}
-		if err := c.loop(n.Yes); err != nil {
+		if err := c.path(n.Yes); err != nil {
 			return err
 		}
-		return c.loop(n.No)
+		return c.path(n.No)
 	}
 	for _, e := range n.Values {
 		if !c.available(e) {
-			return fmt.Errorf("unchecked loop %s operand", n.Kind)
+			return fmt.Errorf("unchecked %s operand", n.Kind)
 		}
 	}
 	return nil
+}
+
+// Structural equality suffices for pure expressions. Preserve call-site
+// identity when a helper can occur inside a collection access.
+func (p *Program) structuralCollectionChecks() bool {
+	return p.Step == nil && len(p.Callees) == 0 && p.typedCollections()
 }

@@ -3,6 +3,7 @@ package core
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -57,6 +58,12 @@ func Render(p *Program, kind string) (string, error) {
 	return body, err
 }
 
+// A callee may allocate a local array while exposing only scalar values.
+// Keep the scalar representation consistent across that call boundary.
+func typedCollectionGraph(p *Program) bool {
+	return p.typedCollections() || slices.ContainsFunc(p.Callees, typedCollectionGraph)
+}
+
 // RenderWithInterface returns the model and the checked interface it implements.
 func RenderWithInterface(p *Program, kind string) (string, RenderInterface, error) {
 	if err := Validate(p); err != nil {
@@ -66,7 +73,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 		return "", RenderInterface{}, fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
 	records, declarations := recordLayout(p, kind)
-	machine := records != nil && kind == "auto"
+	machine := (records != nil || typedCollectionGraph(p)) && kind == "auto"
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		tagged: kind == "scalar", records: records, machine: machine,

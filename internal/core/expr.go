@@ -36,6 +36,9 @@ func (v *view) term(e *Expr) string {
 			return "(decide (" + v.arguments[e.ID] + " = 1))"
 		}
 		return v.arguments[e.ID]
+	case "zero-array":
+		c, _ := collectionType(e.Type)
+		return fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type))
 	case "struct":
 		fields := make([]string, len(e.Args))
 		for i, x := range e.Args {
@@ -99,6 +102,9 @@ func (v *view) term(e *Expr) string {
 	x := v.term(e.Args[0])
 	switch e.Op {
 	case "len":
+		if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
+			return fmt.Sprintf("(%d : Int)", c.length)
+		}
 		if v.signed {
 			return par(x + ".length : Int")
 		}
@@ -113,10 +119,15 @@ func (v *view) term(e *Expr) string {
 	}
 	y := v.term(e.Args[1])
 	if e.Op == "store" {
+		if isArray(e.Type) {
+			return par(x + ".setIfInBounds (Int.toNat " + y + ") " + v.term(e.Args[2]))
+		}
 		return par(x + ".set " + y + ".toNat " + v.term(e.Args[2]))
 	}
 	if e.Op == "read" {
-		if v.signed {
+		if v.machine && e.Args[1].Op == "const" {
+			y = par("Int.toNat " + y)
+		} else if v.signed {
 			y += ".toNat"
 		}
 		return "((" + x + "[" + y + "]?).getD 0)"

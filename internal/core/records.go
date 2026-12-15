@@ -46,7 +46,7 @@ func (l *lowering) record(t types.Type) string {
 }
 
 func (l *lowering) zeroRecord(t string) *Expr {
-	if _, ok := l.p.Records[t]; !ok {
+	if _, ok := l.p.Records[t]; !ok && !isArray(t) {
 		return nil
 	}
 	return l.zeroField(t, make(map[string]*Expr))
@@ -64,11 +64,14 @@ func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
 		zeroes[t] = e
 		return e
 	}
+	if isArray(t) {
+		return &Expr{Op: "zero-array", Type: t}
+	}
 	z := "0"
-	switch t {
-	case "bool":
+	switch {
+	case t == "bool":
 		z = "false"
-	case "[]uint64":
+	case isSlice(t):
 		z = "[]"
 	}
 	return &Expr{Op: "const", Type: t, Value: z}
@@ -98,6 +101,10 @@ func directAccesses(addr ssa.Value, allowFields bool, allowCall func(*ssa.Call) 
 			}
 		case *ssa.Call:
 			if allowCall == nil || !allowCall(v) {
+				return false
+			}
+		case *ssa.IndexAddr:
+			if !allowFields || v.X != addr || !localAccesses(v, false) {
 				return false
 			}
 		case *ssa.FieldAddr:

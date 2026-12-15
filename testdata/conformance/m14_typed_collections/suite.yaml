@@ -1,0 +1,52 @@
+name: m14_typed_collections
+packages:
+  - path: example.org/vergo/conformance/m14
+    candidates: [ByteAt, WordAt, Little, Big, Replace, Single, UInt32At, UInt64At, Swap]
+    blockers:
+      - selector: NestedWindow
+        code: unsupported_argument
+      - selector: Borrowed
+        code: unsupported_argument
+      - selector: Escape
+        code: unsupported_operation
+challenges:
+  - name: offset
+    package: example.org/vergo/conformance/m14
+    target: byteat
+    func: ByteAt
+    file: probes.go
+    old: "return b[i]"
+    new: "return b[i+1]"
+    witness: "return ByteAt([]byte{8}, 0) == 8"
+  - name: truncate
+    package: example.org/vergo/conformance/m14
+    target: wordat
+    func: WordAt
+    file: probes.go
+    old: "return w[i]"
+    new: "return uint16(byte(w[i]))"
+    witness: "return WordAt(Words{0xff01}, 0) == 0xff01"
+  - name: endian
+    package: example.org/vergo/conformance/m14
+    target: little
+    func: Little
+    file: probes.go
+    old: "uint16(b[0]) | uint16(b[1])<<8"
+    new: "uint16(b[1]) | uint16(b[0])<<8"
+    witness: "return Little([]byte{0x34, 0x12}) == 0x1234"
+  - name: copy
+    package: example.org/vergo/conformance/m14
+    target: replace
+    func: Replace
+    file: probes.go
+    old: "return a, updated"
+    new: "return updated, updated"
+    witness: "a, b := Replace([4]byte{1}, 0, 9); return a[0] == 1 && b[0] == 9"
+  - name: short-input
+    package: example.org/vergo/conformance/m14
+    target: big
+    func: Big
+    file: probes.go
+    old: "func Big(b []byte) uint16 {"
+    new: "func Big(b []byte) uint16 { if len(b) < 2 { return 0 }"
+    witness: "defer func() { ok = recover() != nil }(); Big([]byte{1}); return false"

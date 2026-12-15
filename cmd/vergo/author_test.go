@@ -356,3 +356,20 @@ func Combine(x uint64) uint64 {
 		t.Fatalf("expected distinct header sites at lines 3 and 4, got %v", sites)
 	}
 }
+
+func TestAuthorArrayDomain(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "arrays.go", `package arrays
+func Replace(a [4]byte, i int, v byte) [4]byte {
+	a[i] = v
+	return a
+}
+`)
+	_, human, err := explainModule(root, []string{".:Replace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(human, "exactly 4 elements of type uint8") || strings.Contains(human, "visible slice contents") {
+		t.Fatalf("unexpected array guidance: %s", human)
+	}
+}

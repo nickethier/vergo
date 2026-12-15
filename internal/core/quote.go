@@ -45,6 +45,9 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "const", "slot", "arg":
 		return val(v.quotedTerm(e))
+	case "zero-array":
+		c, _ := collectionType(e.Type)
+		return val(fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type)))
 	case "struct":
 		ctor := v.records[e.Type].name + ".mk"
 		if len(e.Args) == 0 {
@@ -155,6 +158,9 @@ func (v *view) expression(e *Expr) string {
 		}
 		return un("(fun a : "+v.leanType(e.Type)+" => ~~~a)", x)
 	case "len":
+		if isArray(e.Args[0].Type) {
+			return un("Int.ofNat", un("Vector.size", x))
+		}
 		r := un("List.length", x)
 		if v.signed {
 			return un("Int.ofNat", r)
@@ -178,6 +184,10 @@ func (v *view) expression(e *Expr) string {
 		return bin("(fun a b : "+t+" => decide (a "+op+" b))", x, y)
 	}
 	if e.Op == "store" {
+		if isArray(e.Type) {
+			update := bin("(fun (xs : "+t+") (i : Int) => xs.setIfInBounds i.toNat)", x, y)
+			return bin("(fun f a => f a)", update, v.expression(e.Args[2]))
+		}
 		update := bin("(fun (xs : List Nat) (i : Int) => List.set xs i.toNat)", x, y)
 		return bin("(fun (f : Nat → List Nat) (a : Nat) => f a)", update, v.expression(e.Args[2]))
 	}
@@ -186,7 +196,7 @@ func (v *view) expression(e *Expr) string {
 			y = un("Int.toNat", y)
 		}
 		if v.machine {
-			return bin("(fun (xs : List (BitVec 64)) (i : Nat) => (xs[i]?).getD 0)", x, y)
+			return bin("(fun (xs : "+t+") (i : Nat) => (xs[i]?).getD 0)", x, y)
 		}
 		return bin("Vergo.read", x, y)
 	}

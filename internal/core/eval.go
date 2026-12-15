@@ -20,6 +20,8 @@ var (
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
 // number, a sign-extended signed integer (decode via int64), or 0/1 for a boolean.
+// Slice holds unsigned slice or fixed array elements. Arrays use immutable
+// versions internally and are copied at result boundaries.
 // Fields holds struct members or intermediate tuple results. Slice and
 // Fields inputs are borrowed and must remain stable throughout evaluation.
 type Value struct {
@@ -76,12 +78,21 @@ func (p *Program) validArgument(t string, a Value) bool {
 		return true
 	}
 	bits := p.Bits
-	switch t {
-	case "[]uint64":
-		return a.Word == 0 && a.Fields == nil && uint64(len(a.Slice)) < uint64(1)<<(bits-1)
-	default:
-		return a.Slice == nil && a.Fields == nil && narrow(a.Word, t, bits) == a.Word && (t != "bool" || a.Word <= 1)
+	if c, ok := collectionType(t); ok {
+		if a.Word != 0 || a.Fields != nil || uint64(len(a.Slice)) >= uint64(1)<<(bits-1) ||
+			c.length >= 0 && len(a.Slice) != c.length {
+			return false
+		}
+		if width := unsignedWidth(c.elem, bits); width < 64 {
+			for _, x := range a.Slice {
+				if x>>width != 0 {
+					return false
+				}
+			}
+		}
+		return true
 	}
+	return a.Slice == nil && a.Fields == nil && narrow(a.Word, t, bits) == a.Word && (t != "bool" || a.Word <= 1)
 }
 
 func zeroValue(v Value) bool {
@@ -121,7 +132,7 @@ func defaultFuel(p *Program, args []Value) uint64 {
 		return 256
 	}
 	for i, t := range p.Inputs {
-		if t == "[]uint64" {
+		if isSlice(t) {
 			visits := uint64(len(args[i].Slice)) + 1
 			if threeCursorLoop(p) {
 				if visits > ^uint64(0)/scanFuelFactor {
@@ -188,9 +199,10 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 				return nil, err
 			}
 			if n.Kind == "return" {
-				if p.Writable {
-					state := &vs[len(vs)-1]
-					state.Slice = slices.Clone(state.Slice)
+				for i, t := range p.Results {
+					if isArray(t) || p.Writable && i == len(vs)-1 {
+						vs[i].Slice = slices.Clone(vs[i].Slice)
+					}
 				}
 				return vs, nil
 			}
@@ -262,6 +274,9 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		} else {
 			v.Fields = results
 		}
+	case "zero-array":
+		c, _ := collectionType(e.Type)
+		v.Slice = make([]uint64, c.length)
 	case "store":
 		args, err := f.values(e.Args)
 		if err != nil {
@@ -319,9 +334,10 @@ func (f *frame) word(e *Expr) (uint64, error) {
 			n, err := strconv.ParseInt(e.Value, 10, width)
 			return uint64(n), err
 		}
-		switch e.Type {
-		case "[]uint64":
+		if isSlice(e.Type) {
 			return 0, nil
+		}
+		switch e.Type {
 		case "bool", errorFlag:
 			return boolWord(e.Value == "true"), nil
 		default:

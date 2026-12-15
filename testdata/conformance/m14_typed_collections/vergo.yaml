@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: byteat
+    package: example.org/vergo/conformance/m14
+    func: ByteAt
+    contract: verify/ByteAt.lean
+    proof: verify/AtProof.lean
+  - name: wordat
+    package: example.org/vergo/conformance/m14
+    func: WordAt
+    contract: verify/WordAt.lean
+    proof: verify/AtProof.lean
+  - name: little
+    package: example.org/vergo/conformance/m14
+    func: Little
+    contract: verify/Little.lean
+    proof: verify/EndianProof.lean
+  - name: big
+    package: example.org/vergo/conformance/m14
+    func: Big
+    contract: verify/Big.lean
+    proof: verify/EndianProof.lean
+  - name: replace
+    package: example.org/vergo/conformance/m14
+    func: Replace
+    contract: verify/Replace.lean
+    proof: verify/ReplaceProof.lean
+  - name: single
+    package: example.org/vergo/conformance/m14
+    func: Single
+    contract: verify/Single.lean
+    proof: verify/SingleProof.lean

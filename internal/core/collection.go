@@ -1,0 +1,56 @@
+package core
+
+import (
+	"strconv"
+	"strings"
+)
+
+// Collection identities use canonical Go element names. A negative length
+// denotes a slice. Zero is a valid, distinct fixed array length.
+type collection struct {
+	elem   string
+	length int
+}
+
+func collectionType(t string) (collection, bool) {
+	if len(t) < 2 || t[0] != '[' {
+		return collection{}, false
+	}
+	size, elem, ok := strings.Cut(t[1:], "]")
+	if !ok {
+		return collection{}, false
+	}
+	switch elem {
+	case "uint8", "uint16", "uint32", "uint64":
+	default:
+		return collection{}, false
+	}
+	n := -1
+	if size != "" {
+		v, err := strconv.Atoi(size)
+		if err != nil || v < 0 || v > maxIRSize || strconv.Itoa(v) != size {
+			return collection{}, false
+		}
+		n = v
+	}
+	return collection{elem: elem, length: n}, true
+}
+
+func isCollection(t string) bool { _, ok := collectionType(t); return ok }
+func isArray(t string) bool      { c, ok := collectionType(t); return ok && c.length >= 0 }
+func isSlice(t string) bool      { c, ok := collectionType(t); return ok && c.length < 0 }
+
+// Keep the historical uint64 window ABI unless a new collection occurs.
+// Inspect the body too, since a local array need not escape its function.
+// Call only after validating the node tree.
+func (p *Program) typedCollections() bool {
+	typed := func(t string) bool { return t != "[]uint64" && isCollection(t) }
+	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
+		for _, t := range ts {
+			if typed(t) {
+				return true
+			}
+		}
+	}
+	return visitExpressions(p, func(e *Expr) bool { return typed(e.Type) })
+}
