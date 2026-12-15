@@ -6,13 +6,16 @@ import (
 )
 
 // Collection identities use canonical Go element names. A negative length
-// denotes a slice. Zero is a valid, distinct fixed array length.
+// denotes a dynamic length (slice or string). Zero is a valid, distinct fixed array length.
 type collection struct {
 	elem   string
 	length int
 }
 
 func collectionType(t string) (collection, bool) {
+	if t == "string" {
+		return collection{elem: "uint8", length: -1}, true
+	}
 	if len(t) < 2 || t[0] != '[' {
 		return collection{}, false
 	}
@@ -38,7 +41,7 @@ func collectionType(t string) (collection, bool) {
 
 func isCollection(t string) bool { _, ok := collectionType(t); return ok }
 func isArray(t string) bool      { c, ok := collectionType(t); return ok && c.length >= 0 }
-func isSlice(t string) bool      { c, ok := collectionType(t); return ok && c.length < 0 }
+func isSlice(t string) bool      { c, ok := collectionType(t); return ok && t != "string" && c.length < 0 }
 
 // Keep the historical uint64 window ABI unless a new collection occurs.
 // Inspect the body too, since a local array need not escape its function.

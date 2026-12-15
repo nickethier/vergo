@@ -135,7 +135,7 @@ func (s State) Add(n uint64) State { s.Count += n; return s }
 func (s State) Reset() (State, bool) { return State{}, s.Count != 0 }
 func (s *State) Clear() { s.Count = 0 }
 func (s *State) CopyFrom(other *State) { s.Count = other.Count }
-func unsupported(s string) string { return s }
+func unsupported(s []string) []string { return s }
 `)
 	if err := manifest.Init(root); err != nil {
 		t.Fatal(err)
@@ -371,5 +371,23 @@ func Replace(a [4]byte, i int, v byte) [4]byte {
 	}
 	if !strings.Contains(human, "exactly 4 elements of type uint8") || strings.Contains(human, "visible slice contents") {
 		t.Fatalf("unexpected array guidance: %s", human)
+	}
+}
+
+func TestAuthorStringDomain(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "text.go", `package text
+func Tail(s string, i int) string {return s[i:]}
+`)
+	item, human, err := explainModule(root, []string{".:Tail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := item.(*authorReport)
+	if !strings.Contains(human, "Invalid UTF-8 is allowed") || strings.Contains(human, "visible slice contents") || !strings.Contains(r.LeanSignature, "List (BitVec 8)") {
+		t.Fatalf("unexpected string guidance: %s", human)
+	}
+	if len(r.Obligations) != 2 || r.Obligations[0].Kind != "bounds" || r.Obligations[0].Location.Line != 2 {
+		t.Fatalf("missing slice bounds: %+v", r.Obligations)
 	}
 }

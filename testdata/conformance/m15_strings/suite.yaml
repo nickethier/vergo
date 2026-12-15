@@ -1,0 +1,42 @@
+name: m15_strings
+packages:
+  - path: example.org/vergo/conformance/m15
+    candidates: [Prefix, Window, At, Literal, Tail, Decode]
+    blockers:
+      - selector: Concat
+        code: unsupported_operation
+      - selector: Runes
+        code: unsupported_operation
+challenges:
+  - name: equal-length
+    package: example.org/vergo/conformance/m15
+    target: prefix
+    func: Prefix
+    file: probes.go
+    old: "len(s) >= len(p)"
+    new: "len(s) > len(p)"
+    witness: 'return Prefix("x", "x")'
+  - name: wrong-bound
+    package: example.org/vergo/conformance/m15
+    target: window
+    func: Window
+    file: probes.go
+    old: "return s[i:j]"
+    new: "return s[:j]"
+    witness: 'return Window("abc", 1, 2) == "b"'
+  - name: surrogate
+    package: example.org/vergo/conformance/m15
+    target: decode
+    func: Decode
+    file: probes.go
+    old: "b >= 0xa0"
+    new: "b > 0xa0"
+    witness: 'r, n := Decode("\xed\xa0\x80"); return r == 0xfffd && n == 1'
+  - name: truncated
+    package: example.org/vergo/conformance/m15
+    target: decode
+    func: Decode
+    file: probes.go
+    old: "if len(s) < 4 {\n\t\treturn 0xfffd, 1"
+    new: "if len(s) < 4 {\n\t\treturn 0xfffd, 3"
+    witness: 'r, n := Decode("\xf0\x90\x80"); return r == 0xfffd && n == 1'

@@ -1,8 +1,10 @@
 package core
 
 import (
+	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -46,6 +48,17 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			loc := p.locations.checks[e]
 			idx := fmt.Sprintf(".%d", i)
 			switch e.Op {
+			case "substring":
+				lo, hi := p.describe(e.Args[1]), p.describe(e.Args[2])
+				limit := "len(" + p.describe(e.Args[0]) + ")"
+				goal := lo + " <= " + hi
+				if lo != "0" {
+					goal = "0 <= " + goal
+				}
+				if hi != limit {
+					goal += " && " + hi + " <= " + limit
+				}
+				add("bounds", idx, loc, goal)
 			case "read":
 				x, j := p.describe(e.Args[0]), p.describe(e.Args[1])
 				add("bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
@@ -123,6 +136,10 @@ func (p *Program) describe(e *Expr) string {
 	case "zero-array":
 		return e.Type + "{}"
 	case "const":
+		if e.Type == "string" {
+			raw, _ := hex.DecodeString(e.Value)
+			return strconv.Quote(string(raw))
+		}
 		return e.Value
 	case "call":
 		q := p.callee(e.ID)
@@ -137,6 +154,8 @@ func (p *Program) describe(e *Expr) string {
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
 	case "complement":
 		return "^(" + p.describe(e.Args[0]) + ")"
+	case "substring":
+		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + ":" + p.describe(e.Args[2]) + "]"
 	case "store", "len", "min", "max", "!", "byte-table":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:

@@ -18,6 +18,9 @@ func (v *view) quotedTerm(e *Expr) string {
 	case "slot":
 		return v.slots[e.ID]
 	case "const":
+		if e.Type == "string" {
+			return byteLiteral(e.Value)
+		}
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
@@ -45,6 +48,9 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "const", "slot", "arg":
 		return val(v.quotedTerm(e))
+	case "substring":
+		prefix := bin("(fun (s : List (BitVec 8)) (h : Int) => List.take h.toNat s)", v.expression(e.Args[0]), v.expression(e.Args[2]))
+		return bin("(fun (s : List (BitVec 8)) (l : Int) => List.drop l.toNat s)", prefix, v.expression(e.Args[1]))
 	case "zero-array":
 		c, _ := collectionType(e.Type)
 		return val(fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type)))

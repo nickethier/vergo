@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: prefix
+    package: example.org/vergo/conformance/m15
+    func: Prefix
+    contract: verify/Prefix.lean
+    proof: verify/PrefixProof.lean
+  - name: window
+    package: example.org/vergo/conformance/m15
+    func: Window
+    contract: verify/Window.lean
+    proof: verify/WindowProof.lean
+  - name: decode
+    package: example.org/vergo/conformance/m15
+    func: Decode
+    contract: verify/Decode.lean
+    proof: verify/DecodeProof.lean

@@ -20,8 +20,8 @@ var (
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
 // number, a sign-extended signed integer (decode via int64), or 0/1 for a boolean.
-// Slice holds unsigned slice or fixed array elements. Arrays use immutable
-// versions internally and are copied at result boundaries.
+// Slice holds unsigned elements or raw string bytes. Arrays and strings
+// use immutable versions internally and are copied at result boundaries.
 // Fields holds struct members or intermediate tuple results. Slice and
 // Fields inputs are borrowed and must remain stable throughout evaluation.
 type Value struct {
@@ -200,7 +200,7 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 			}
 			if n.Kind == "return" {
 				for i, t := range p.Results {
-					if isArray(t) || p.Writable && i == len(vs)-1 {
+					if t == "string" || isArray(t) || p.Writable && i == len(vs)-1 {
 						vs[i].Slice = slices.Clone(vs[i].Slice)
 					}
 				}
@@ -274,6 +274,16 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		} else {
 			v.Fields = results
 		}
+	case "substring":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		lo, hi := args[1].Word, args[2].Word
+		if lo > hi || hi > uint64(len(args[0].Slice)) {
+			return Value{}, ErrInvalid
+		}
+		v.Slice = args[0].Slice[lo:hi]
 	case "zero-array":
 		c, _ := collectionType(e.Type)
 		v.Slice = make([]uint64, c.length)
@@ -289,6 +299,14 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		v.Slice = slices.Clone(args[0].Slice)
 		v.Slice[index] = args[2].Word
 	default:
+		if e.Op == "const" && e.Type == "string" {
+			raw, _ := hex.DecodeString(e.Value)
+			v.Slice = make([]uint64, len(raw))
+			for i, x := range raw {
+				v.Slice[i] = uint64(x)
+			}
+			break
+		}
 		w, err := f.word(e)
 		if err != nil {
 			return Value{}, err
@@ -369,6 +387,9 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return 0, err
 	}
 	y := b.Word
+	if e.Args[0].Type == "string" && (e.Op == "==" || e.Op == "!=") {
+		return boolWord(slices.Equal(a.Slice, b.Slice) == (e.Op == "==")), nil
+	}
 	if _, ok := f.p.Records[e.Args[0].Type]; ok {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
 	}

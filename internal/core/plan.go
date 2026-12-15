@@ -328,7 +328,7 @@ func localEffects(v *view) (panicPossible, guardPossible bool) {
 		panicPossible = panicPossible || n.Kind == "panic"
 		for _, e := range n.Checks {
 			switch e.Op {
-			case "read", "store":
+			case "substring", "read", "store":
 				panicPossible = true
 			case "/", "%":
 				panicPossible = panicPossible || e.Args[1].Op != "const" || e.Args[1].Value == "0"

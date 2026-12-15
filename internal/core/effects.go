@@ -40,7 +40,7 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			return
 		}
 		switch e.Op {
-		case "read", "store", "call", "/", "%":
+		case "substring", "read", "store", "call", "/", "%":
 			if !seen[e] {
 				v.reject("missing dominating check for " + e.Op)
 			}
@@ -112,7 +112,7 @@ func (c checkedExpressions) record(e *Expr) func() {
 // An array update constructs a fresh value. Unlike slice writes, it has
 // no external effect, so a structurally identical checked update suffices.
 func immutableCheck(e *Expr) bool {
-	return checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "read" || e.Op == "store" && isArray(e.Type)
+	return checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "substring" || e.Op == "read" || e.Op == "store" && isArray(e.Type)
 }
 
 func (c checkedExpressions) available(e *Expr) bool {

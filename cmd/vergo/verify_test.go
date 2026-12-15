@@ -29,7 +29,7 @@ func verifyFixture(t *testing.T) string {
 import _ "example.org/verifyfixture/dependency"
 func Left(x uint64) uint64 { return x }
 func Right(x uint64) uint64 { return x }
-func Unsupported(x string) string { return x }
+func Unsupported(x []string) []string { return x }
 `)
 	if err := os.Mkdir("dependency", 0700); err != nil {
 		t.Fatal(err)

@@ -200,7 +200,7 @@ func primitive(actual types.Type) string {
 	if basic, ok := actual.Underlying().(*types.Basic); ok {
 		// Use canonical names for byte and rune, including through named types.
 		name := types.Typ[basic.Kind()].Name()
-		if name == "bool" || number(name) {
+		if name == "bool" || name == "string" || number(name) {
 			return name
 		}
 	}
@@ -633,6 +633,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		}
 		return l.zeroRecord(typ)
 	}
+	if c, ok := v.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
+		return &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(constant.StringVal(c.Value)))}
+	}
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && (c.Value.Kind() == constant.Int || c.Value.Kind() == constant.Bool) {
 		return &Expr{Op: "const", Type: l.typ(c.Type()), Value: c.Value.ExactString()}
 	}
@@ -957,6 +960,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			default:
 				return nil, l.fail(v, "unsupported binary operator")
 			}
+			if x.Type == "string" && v.Op != token.EQL && v.Op != token.NEQ {
+				return nil, l.fail(v, "unsupported string operator")
+			}
 			if v.Op == token.EQL && x.Op == "read" && y.Op == "arg" && len(l.p.Results) == 1 && l.p.Results[0] == "int" {
 				x, y = y, x
 			}
@@ -1013,6 +1019,26 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				env[v] = &Expr{Op: "struct", Type: dest, Args: args}
 				continue
 			}
+		case *ssa.Slice:
+			base := l.value(env, v.X)
+			if base == nil || base.Type != "string" || v.Max != nil {
+				break
+			}
+			lo, hi := l.value(env, v.Low), l.value(env, v.High)
+			if v.Low == nil {
+				lo = &Expr{Op: "const", Type: "int", Value: "0"}
+			}
+			if v.High == nil {
+				hi = &Expr{Op: "len", Type: "int", Args: []*Expr{base}}
+			}
+			if lo == nil || hi == nil || lo.Type != "int" || hi.Type != "int" {
+				return nil, l.fail(v, "expected int string bounds")
+			}
+			e := &Expr{Op: "substring", Type: "string", Args: []*Expr{base, lo, hi}}
+			env[v] = e
+			l.p.locations.checks[e] = l.site(v)
+			checks = append(checks, e)
+			continue
 		case *ssa.Index:
 			if e := indexedRead(l.value(env, v.X), l.value(env, v.Index)); e != nil {
 				env[v] = e

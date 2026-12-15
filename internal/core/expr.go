@@ -1,10 +1,20 @@
 package core
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 )
 
+// Literal bytes cross JSON as hexadecimal so malformed UTF-8 survives unchanged.
+func byteLiteral(s string) string {
+	raw, _ := hex.DecodeString(s)
+	xs := make([]string, len(raw))
+	for i, x := range raw {
+		xs[i] = fmt.Sprint(x)
+	}
+	return "([" + strings.Join(xs, ", ") + "] : List (BitVec 8))"
+}
 func par(s string) string { return "(" + s + ")" }
 func (v *view) relation(e *Expr) string {
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
@@ -19,6 +29,9 @@ func (v *view) term(e *Expr) string {
 	}
 	switch e.Op {
 	case "const":
+		if e.Type == "string" {
+			return byteLiteral(e.Value)
+		}
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
@@ -36,6 +49,8 @@ func (v *view) term(e *Expr) string {
 			return "(decide (" + v.arguments[e.ID] + " = 1))"
 		}
 		return v.arguments[e.ID]
+	case "substring":
+		return fmt.Sprintf("((%s.take (Int.toNat %s)).drop (Int.toNat %s))", v.term(e.Args[0]), v.term(e.Args[2]), v.term(e.Args[1]))
 	case "zero-array":
 		c, _ := collectionType(e.Type)
 		return fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type))
