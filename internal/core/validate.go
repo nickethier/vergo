@@ -18,6 +18,9 @@ const (
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
 func Validate(p *Program) error {
+	if p != nil && p.Version == 5 {
+		return validateStorage(p)
+	}
 	// Bound total traversal work, including transitive callees and repeated IR subtrees.
 	v := validation{remaining: 65536, records: make(map[string]Record)}
 	return v.program(p)

@@ -266,6 +266,9 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
 	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
+		if storageSignature(f.Signature) {
+			return lowerStorage(f, g.bits)
+		}
 		if t := pairSignature(f.Signature); t != nil {
 			return g.lowerPair(f, t)
 		}

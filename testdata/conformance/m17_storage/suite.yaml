@@ -1,0 +1,34 @@
+name: m17_storage
+packages:
+  - path: example.org/vergo/conformance/m17
+    candidates: [Pgids.Merge, Shift, Grow, Spare]
+    blockers:
+      - selector: Escape
+        code: unsupported_operation
+      - selector: Write
+        code: unsupported_operation
+challenges:
+  - name: order
+    package: example.org/vergo/conformance/m17
+    target: merge
+    func: Pgids.Merge
+    file: probes.go
+    old: "a[0] < b[0]"
+    new: "a[0] > b[0]"
+    witness: "z := Pgids{1}.Merge(Pgids{2}); return len(z)==2 && z[0]==1 && z[1]==2"
+  - name: ownership
+    package: example.org/vergo/conformance/m17
+    target: merge
+    func: Pgids.Merge
+    file: probes.go
+    old: "return append(out, b...)"
+    new: "return b"
+    witness: "x := Pgids{5}; z := Pgids{}.Merge(x); z[0]=0; return x[0]==5"
+  - name: overlap
+    package: example.org/vergo/conformance/m17
+    target: shift
+    func: Shift
+    file: probes.go
+    old: "copy(y[1:], y)"
+    new: "copy(y, y[1:])"
+    witness: "z := Shift([]uint64{1,2}); return len(z)==3 && z[0]==1 && z[1]==1 && z[2]==2"

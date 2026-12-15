@@ -1,0 +1,109 @@
+package core
+
+import (
+	"encoding/json"
+	"errors"
+	"github.com/nickethier/vergo/internal/testutil"
+	"os"
+	"slices"
+	"testing"
+)
+
+func TestStorageValidation(t *testing.T) {
+	p, err := Load("../../testdata/conformance/m17_storage", ".", "Pgids.Merge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(p)
+	clone := func() *Program {
+		var q Program
+		if err := json.Unmarshal(data, &q); err != nil {
+			t.Fatal(err)
+		}
+		return &q
+	}
+	if err := Validate(clone()); err != nil {
+		t.Fatal(err)
+	}
+	for name, mutate := range map[string]func(*Program){
+		"missing allocation check": func(q *Program) { q.Entry.Checks = q.Entry.Checks[:1] },
+		"out of order":             func(q *Program) { c := q.Entry.Checks; c[0], c[1] = c[1], c[0] },
+		"unchecked head":           func(q *Program) { q.Step.No.No.Checks = nil },
+		"foreign check":            func(q *Program) { q.Entry.Checks = append(q.Entry.Checks, q.Entry.Values[0]) },
+		"borrowed destination":     func(q *Program) { q.Step.Yes.Values[0].Args[0] = q.Step.Yes.Values[0].Args[1] },
+		"aliased owned slots":      func(q *Program) { q.Slots[0] = owned },
+		"cycle":                    func(q *Program) { q.Step.No = q.Step },
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := clone()
+			mutate(q)
+			if Validate(q) == nil {
+				t.Fatal("accepted corrupt storage program")
+			}
+		})
+	}
+	if _, err := EvalFuel(p, []Value{{Slice: []uint64{1}}, {Slice: []uint64{2}}}, 1); !errors.Is(err, ErrFuel) {
+		t.Fatalf("short budget: %v", err)
+	}
+}
+
+func TestStorageWindowFrame(t *testing.T) {
+	p, err := Load("../../testdata/conformance/m17_storage", ".", "Spare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := []uint64{5, 6, 7, 8}
+	r, err := Eval(p, []Value{{Slice: x[1:2:3]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := r[0]
+	if v.Word != 1 || v.Fields[0].Word != 1 || len(v.Slice) != 1 || cap(v.Slice) != 1 || &v.Slice[0] != &x[2] {
+		t.Fatalf("lost backing window: %v", v)
+	}
+}
+
+func TestStoragePacket(t *testing.T) {
+	dir := t.TempDir()
+	for k, v := range map[string]string{"go.mod": testutil.GoMod("example.org/packet"), "packet.go": `package packet
+ type Frame []uint64
+ func Duplicate(x Frame) Frame {
+   buf:=make(Frame,len(x),4)
+   copy(buf,x)
+   return append(buf,buf...)
+ }
+ func Short(x Frame) Frame { return x[:1:1] }
+ func Stale(x Frame) Frame {
+   buf:=make(Frame,len(x))
+   old:=buf[:]
+   copy(buf,x)
+   return old
+ }
+ `} {
+		if err := os.WriteFile(dir+"/"+k, []byte(v), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := LoadRoots(dir, ".", []string{"Duplicate", "Short"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if _, err := Render(p, "auto"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Eval(ps[0], []Value{{Slice: []uint64{3, 4}}})
+	if err != nil || !slices.Equal(r[0].Slice, []uint64{3, 4, 3, 4}) || cap(r[0].Slice) != 4 {
+		t.Fatal(r, err)
+	}
+	if _, err := Eval(ps[0], []Value{{Slice: make([]uint64, 5)}}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := Eval(ps[1], []Value{{}}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	if _, err := Load(dir, ".", "Stale"); err == nil {
+		t.Fatal("read invalidated storage view")
+	}
+}

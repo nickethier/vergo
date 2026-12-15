@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: merge
+    package: example.org/vergo/conformance/m17
+    func: Pgids.Merge
+    contract: verify/Merge.lean
+    proof: verify/MergeProof.lean
+  - name: shift
+    package: example.org/vergo/conformance/m17
+    func: Shift
+    contract: verify/Shift.lean
+    proof: verify/ShiftProof.lean
+  - name: grow
+    package: example.org/vergo/conformance/m17
+    func: Grow
+    contract: verify/Grow.lean
+    proof: verify/GrowProof.lean
+  - name: spare
+    package: example.org/vergo/conformance/m17
+    func: Spare
+    contract: verify/Spare.lean
+    proof: verify/SpareProof.lean
