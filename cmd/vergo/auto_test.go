@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestAutoCLI(t *testing.T) {
@@ -30,7 +32,7 @@ func TestAutoCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/automatic\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("example.org/automatic"))
 	check := func(src, status string) report {
 		t.Helper()
 		write("join.go", src)

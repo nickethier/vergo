@@ -3,9 +3,7 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -18,24 +16,10 @@ import (
 // loaded by Vergo. No overlay is used during extraction or verification.
 func nativeRangeCases(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	write := func(name, body string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	bridge := write("bridge.go", `package slices
+	bridge := `package slices
 func VergoRange(xs []uint64, a,b int) { reverseRangeOrdered(xs,a,b) }
-`)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_range_test_bridge.go")
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := write("main.go", `package main
+`
+	main := `package main
 import ("encoding/json"; "os"; "slices")
 func main(){
  out:=json.NewEncoder(os.Stdout)
@@ -49,13 +33,8 @@ func main(){
   }
  }
 }
-`)
-	cmd := exec.Command("go", "run", "-overlay", write("overlay.json", string(overlay)), main)
-	cmd.Env = append(os.Environ(), "GOARCH="+runtime.GOARCH, "GOOS="+runtime.GOOS, "GOWORK=off")
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native range helper: %v\n%s", err, raw)
-	}
+`
+	raw := runSliceBridge(t, runtime.GOOS, runtime.GOARCH, "reverseRangeOrdered", bridge, main, nil)
 	rows := strings.Split(strings.TrimSpace(string(raw)), "\n")
 	if len(rows) != 37 {
 		t.Fatalf("unexpected native output: %s", raw)

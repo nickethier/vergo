@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const partialInsertionProof = "../../examples/slices/PartialInsertion.proof"
@@ -162,7 +165,7 @@ func TestMutablePartialInsertionShortFlagMutation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/partialinsertion\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("example.org/partialinsertion"))
 	args := partialInsertionArgs(".")
 	checkArgs := append(slices.Clone(args), "-proof", proof, "-helper-proof", helper)
 	write("partial.go", source)

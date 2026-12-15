@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const identityContract = "import Model\n\ndef Contract : Prop := ∀ x : Nat, x < 2 ^ 64 → implementation x = x\n"
@@ -23,7 +24,7 @@ func verifyFixture(t *testing.T) string {
 	t.Chdir(root)
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "")
-	writeVerifyFixture(t, "go.mod", "module example.org/verifyfixture\n\ngo 1.26\n")
+	writeVerifyFixture(t, "go.mod", testutil.GoMod("example.org/verifyfixture"))
 	writeVerifyFixture(t, "target.go", `package verifyfixture
 import _ "example.org/verifyfixture/dependency"
 func Left(x uint64) uint64 { return x }
@@ -319,7 +320,7 @@ func TestVerificationBuiltInContractWithNamedHelper(t *testing.T) {
 	}
 	t.Chdir(root)
 	t.Setenv("GOWORK", "off")
-	writeVerifyFixture(t, "go.mod", "module example.org/search\n\ngo 1.26\n")
+	writeVerifyFixture(t, "go.mod", testutil.GoMod("example.org/search"))
 	writeVerifyFixture(t, manifest.Filename, `version: 1
 platforms: [linux/386]
 targets:

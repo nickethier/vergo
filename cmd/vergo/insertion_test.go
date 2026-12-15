@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const insertionProof = "../../examples/slices/InsertionSort.proof"
@@ -154,7 +157,7 @@ func TestMutableInsertionComparatorMutation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/insertion\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("example.org/insertion"))
 	const source = `package insertion
 import "cmp"
 func SortWindow[E cmp.Ordered](items []E, first, last int) {

@@ -1,14 +1,9 @@
 package core_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -160,46 +155,4 @@ theorem checked : True := trivial
 	if _, out, err := check.Run(mutant + model[cut:] + audit); err == nil || !strings.Contains(out, "error: tactic 'rfl' failed") {
 		t.Fatalf("expected Lean to reject the changed flag against the fixed quote: %v\n%.2000s", err, out)
 	}
-}
-
-// Run one batch against an unexported helper in the host standard library.
-func replayNativeSliceHelper[Result, Input any](t *testing.T, helper, bridgeSource, runnerSource string, cases []Input) []Result {
-	t.Helper()
-	return replayNativeSliceHelperOn[Result](t, runtime.GOOS, runtime.GOARCH, helper, bridgeSource, runnerSource, cases)
-}
-
-func replayNativeSliceHelperOn[Result, Input any](t *testing.T, osName, arch, helper, bridgeSource, runnerSource string, cases []Input) []Result {
-	t.Helper()
-	dir := t.TempDir()
-	write := func(name, source string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	bridge := write("bridge.go", bridgeSource)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_test_bridge.go")
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := write("main.go", runnerSource)
-	input, err := json.Marshal(cases)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("go", "run", "-overlay", write("overlay.json", string(overlay)), main)
-	cmd.Env = append(os.Environ(), "GOARCH="+arch, "GOOS="+osName, "GOWORK=off")
-	cmd.Stdin = bytes.NewReader(input)
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native %s helper: %v\n%s", helper, err, raw)
-	}
-	var results []Result
-	if err := json.Unmarshal(raw, &results); err != nil || len(results) != len(cases) {
-		t.Fatalf("native %s results: got %d rows, want %d: %v", helper, len(results), len(cases), err)
-	}
-	return results
 }

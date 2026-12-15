@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 type pivotCase struct {
@@ -203,7 +204,7 @@ func pivotFixture(t *testing.T, source string) {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
 	dir := t.TempDir()
-	for name, body := range map[string]string{"go.mod": "module example.org/pivot\n\ngo 1.26.12\n", "pivot.go": source} {
+	for name, body := range map[string]string{"go.mod": testutil.GoMod("example.org/pivot"), "pivot.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

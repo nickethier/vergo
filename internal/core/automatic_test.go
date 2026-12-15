@@ -14,6 +14,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 type automaticFixture struct {
@@ -40,7 +41,7 @@ func Blend(a, b uint64) (uint64, uint64) {
 }
 `
 	dir := t.TempDir()
-	for name, data := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "probe.go": source} {
+	for name, data := range map[string]string{"go.mod": testutil.GoMod("probe"), "probe.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}

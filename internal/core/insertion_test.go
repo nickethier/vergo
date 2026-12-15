@@ -1,15 +1,10 @@
 package core_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
-	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,24 +83,10 @@ type insertionCase struct {
 // Extraction still reads the unmodified package.
 func nativeInsertion(t *testing.T, cases []insertionCase) [][]uint64 {
 	t.Helper()
-	dir := t.TempDir()
-	write := func(name, source string) string {
-		t.Helper()
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	bridge := write("bridge.go", `package slices
+	bridge := `package slices
 func VergoInsertion(xs []uint64, a, b int) { insertionSortOrdered(xs, a, b) }
-`)
-	virtual := filepath.Join(runtime.GOROOT(), "src", "slices", "vergo_insertion_test_bridge.go")
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {virtual: bridge}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	main := write("main.go", `package main
+`
+	main := `package main
 import (
 	"encoding/json"
 	"os"
@@ -125,23 +106,8 @@ func main() {
 		panic(err)
 	}
 }
-`)
-	input, err := json.Marshal(cases)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("go", "run", "-overlay", write("overlay.json", string(overlay)), main)
-	cmd.Env = append(os.Environ(), "GOARCH="+runtime.GOARCH, "GOOS="+runtime.GOOS, "GOWORK=off")
-	cmd.Stdin = bytes.NewReader(input)
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native insertion helper: %v\n%s", err, raw)
-	}
-	var results [][]uint64
-	if err := json.Unmarshal(raw, &results); err != nil || len(results) != len(cases) {
-		t.Fatalf("native insertion results: got %d rows, want %d: %v", len(results), len(cases), err)
-	}
-	return results
+`
+	return replayNativeSliceHelper[[]uint64](t, "insertionSortOrdered", bridge, main, cases)
 }
 
 func TestInsertionSortOrderedLean(t *testing.T) {

@@ -13,13 +13,14 @@ import (
 
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func authorTestModule(t *testing.T) string {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
-	writeAuthorTestFile(t, root, "go.mod", "module example.test/author\n\ngo 1.26\n")
+	writeAuthorTestFile(t, root, "go.mod", testutil.GoMod("example.test/author"))
 	return root
 }
 

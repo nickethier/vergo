@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const breakPatternsProof = "../../examples/slices/BreakPatterns.proof"
@@ -101,7 +104,7 @@ func TestBreakPatternsSourceMutation(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")
-	for name, text := range map[string]string{"go.mod": "module example.org/mutant\n\ngo 1.26.12\n", "mutant.go": source} {
+	for name, text := range map[string]string{"go.mod": testutil.GoMod("example.org/mutant"), "mutant.go": source} {
 		if err := os.WriteFile(name, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}

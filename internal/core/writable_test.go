@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestWritableReverse(t *testing.T) {
@@ -96,7 +97,7 @@ func TwoInputs(s, t []uint64) {
 }
 func NoLoop(s []uint64) { s[0] = 1 }
 `
-	for path, contents := range map[string]string{"go.mod": "module probe\ngo 1.26\n", "probe.go": code} {
+	for path, contents := range map[string]string{"go.mod": testutil.GoMod("probe"), "probe.go": code} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(contents), 0600); err != nil {
 			t.Fatal(err)
 		}

@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func pdqSortArgs(pkg string) []string {
@@ -106,7 +109,7 @@ func TestPdqSortSourceMutation(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Chdir(t.TempDir())
 	for file, data := range map[string]string{
-		"go.mod":     "module example.org/pdqmutant\n\ngo 1.26.12\n",
+		"go.mod":     testutil.GoMod("example.org/pdqmutant"),
 		"ordered.go": mutant,
 		"support.go": "package slices\nimport \"math/bits\"\ntype sortedHint" + support,
 	} {

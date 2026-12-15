@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestSignedFrontend(t *testing.T) {
@@ -33,7 +34,7 @@ func Unsigned(r rune) uint64 { return uint64(r) }
 func Complement(r rune) rune { return ^r }
 func Negate(r rune) rune { return -r }
 `
-	for path, body := range map[string]string{"go.mod": "module signed\ngo 1.26\n", "signed.go": source} {
+	for path, body := range map[string]string{"go.mod": testutil.GoMod("signed"), "signed.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, path), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

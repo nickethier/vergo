@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const heapProof = "../../examples/slices/HeapSort.proof"
@@ -106,7 +109,7 @@ func TestMutableHeapSortExtractionMutation(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Chdir(t.TempDir())
 	for file, data := range map[string]string{
-		"go.mod":  "module example.org/heapmutant\n\ngo 1.26.12\n",
+		"go.mod":  testutil.GoMod("example.org/heapmutant"),
 		"heap.go": "package heapmutant\nimport \"cmp\"\n" + decl("siftDownOrdered") + mutant,
 	} {
 		if err := os.WriteFile(file, []byte(data), 0600); err != nil {

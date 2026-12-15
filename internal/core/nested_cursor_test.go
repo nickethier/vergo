@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 func TestNestedCursorIncomingEdges(t *testing.T) {
@@ -55,7 +56,7 @@ scan:
  goto scan
 }
 `
-	for file, body := range map[string]string{"go.mod": "module probe\n\ngo 1.26\n", "probe.go": source} {
+	for file, body := range map[string]string{"go.mod": testutil.GoMod("probe"), "probe.go": source} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}

@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -12,6 +14,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const choosePivotProof = "../../examples/slices/ChoosePivot.proof"
@@ -105,7 +108,7 @@ const (unknownHint sortedHint = iota; increasingHint; decreasingHint)
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/pivot\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("example.org/pivot"))
 	args := choosePivotArgs(".")
 	proofArgs := append(slices.Clone(args), "-proof", proof, "-helper-proof", helper)
 

@@ -101,10 +101,11 @@ func lowerRoot(f *ssa.Function, sizes types.Sizes) (*Program, error) {
 }
 
 type graph struct {
-	bits     int
-	active   map[*ssa.Function]bool
-	work     int
-	readOnly readOnlyAnalysis
+	bits        int
+	active      map[*ssa.Function]bool
+	work        int
+	readOnly    readOnlyAnalysis
+	zoneChecked map[*ssa.Package]bool
 }
 
 type bindings map[ssa.Value]*Expr

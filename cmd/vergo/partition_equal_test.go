@@ -1,3 +1,5 @@
+//go:build stdlib
+
 package main
 
 import (
@@ -11,6 +13,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/testutil"
 )
 
 const partitionEqualProof = "../../examples/slices/PartitionEqual.proof"
@@ -127,7 +130,7 @@ func TestMutablePartitionEqualReturnMutation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("go.mod", "module example.org/partition\n\ngo 1.26.12\n")
+	write("go.mod", testutil.GoMod("example.org/partition"))
 	const source = `package partition
 import "cmp"
 func Split[E cmp.Ordered](data []E, a, b, pivot int) int {
