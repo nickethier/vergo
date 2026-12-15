@@ -3,20 +3,7 @@ package core
 import (
 	"fmt"
 	"slices"
-	"strings"
 )
-
-func signedShiftCheck(e *Expr) bool {
-	if e.Op != "<<" && e.Op != ">>" {
-		return false
-	}
-	count := e.Args[1]
-	return goInteger(count.Type, 64).signed && (count.Op != "const" || strings.HasPrefix(count.Value, "-"))
-}
-
-func divisionCheck(e *Expr) bool {
-	return (e.Op == "/" || e.Op == "%") && (e.Args[1].Op != "const" || e.Args[1].Value == "0")
-}
 
 func mayPanic(p *Program) bool {
 	var check func(*Node) bool
@@ -25,14 +12,7 @@ func mayPanic(p *Program) bool {
 			return false
 		}
 		return n.Kind == "panic" || slices.ContainsFunc(n.Checks, func(e *Expr) bool {
-			if e.Op == "substring" || e.Op == "read" || e.Op == "store" {
-				return true
-			}
-			if signedShiftCheck(e) {
-				_, safe := smallBound(p, e.Args[1])
-				return !safe
-			}
-			return divisionCheck(e)
+			return localCheckMayPanic(p, e)
 		}) || check(n.Yes) || check(n.No)
 	}
 	return check(p.Entry) || slices.ContainsFunc(p.Callees, mayPanic)

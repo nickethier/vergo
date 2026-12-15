@@ -335,18 +335,8 @@ func localEffects(v *view) (panicPossible, guardPossible bool) {
 			panicPossible = true
 		}
 		for _, e := range n.Checks {
-			switch e.Op {
-			case "substring", "read", "store":
-				panicPossible = true
-			case "/", "%":
-				panicPossible = panicPossible || e.Args[1].Op != "const" || e.Args[1].Value == "0"
-			case "<<", ">>":
-				if _, safe := smallBound(v.p, e.Args[1]); !safe {
-					panicPossible = panicPossible || signedShiftCheck(e)
-				}
-			case "+", "-", "*":
-				guardPossible = guardPossible || !v.machine && e.Type == "int" && !v.wrapInt()
-			}
+			panicPossible = panicPossible || localCheckMayPanic(v.p, e)
+			guardPossible = guardPossible || operationCheck(e) == checkInt && !v.machine && !v.wrapInt()
 		}
 		walk(n.Yes)
 		walk(n.No)

@@ -113,7 +113,7 @@ func (c checkedExpressions) record(e *Expr) func() {
 }
 
 func requiresCheck(e *Expr) bool {
-	return checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "substring" || e.Op == "read" || e.Op == "store" || e.Op == "call"
+	return operationCheck(e) != noCheck
 }
 
 func (c checkedExpressions) available(e *Expr) bool {

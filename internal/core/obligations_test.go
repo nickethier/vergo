@@ -132,3 +132,49 @@ func TestObligationIDsSurviveSourceEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestStorageObligations(t *testing.T) {
+	dir := "../../testdata/conformance/m17_storage"
+	for _, tc := range []struct{ fn, kind, goal string }{
+		{"Grow", "allocation", "len(arg0) <= len(arg0)"},
+		{"Grow", "capacity", " + len(arg0) < 2^"},
+		{"Shift", "arithmetic", "(len(arg0) + 1) < 2^"},
+		{"Spare", "bounds", "cap(arg0) <= cap(arg0)"},
+		{"Pgids.Merge", "bounds", "0 < len("},
+	} {
+		sites := obligationIndex(t, evalLoad(t, dir, ".", tc.fn))
+		found := false
+		for _, site := range sites {
+			if site.Kind == tc.kind && strings.Contains(site.Goal, tc.goal) && site.Location.File == "probes.go" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s missing %s goal containing %q", tc.fn, tc.kind, tc.goal)
+		}
+	}
+}
+
+func TestUnwindObligations(t *testing.T) {
+	for _, fn := range []string{"Cleanup", "Recover"} {
+		sites := obligationIndex(t, evalLoad(t, unwindFixture, ".", fn))
+		src, err := os.ReadFile(filepath.Join(unwindFixture, "probes.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(src), "\n")
+		panicSite, returnSite := false, false
+		for _, site := range sites {
+			loc := site.Location
+			if loc.File != "probes.go" || loc.Line > len(lines) {
+				t.Fatalf("bad exit location %+v", loc)
+			}
+			line := strings.TrimSpace(lines[loc.Line-1])
+			panicSite = panicSite || strings.HasPrefix(line, "panic(")
+			returnSite = returnSite || strings.HasPrefix(line, "return ")
+		}
+		if !panicSite || !returnSite {
+			t.Errorf("%s lost exit source %+v", fn, sites)
+		}
+	}
+}
