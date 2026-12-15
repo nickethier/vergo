@@ -65,6 +65,7 @@ func VergoChoosePivot(xs []uint64, lo, hi int) (int, int) {
 }
 `
 	const runner = `package main
+import ("encoding/json"; "os"; "slices")
 func main() {
 	var cases []struct { Xs []uint64; Lo, Hi int }
 	if err := json.NewDecoder(os.Stdin).Decode(&cases); err != nil { panic(err) }
