@@ -41,3 +41,8 @@ func Find[S ~[]E, E comparable](xs S, needle E) int {
 func Increment[K ~bool, V ~uint16 | ~uint64](m map[K]V, key K) {
 	m[key]++
 }
+
+// The default uint64 specialization should be discoverable just like Plain.
+func Generic[T ~uint16 | ~uint64](m map[bool]T) T { return m[true] }
+func Plain(m map[bool]uint64) uint64              { return m[true] }
+func Narrow[T ~uint16](m map[bool]T) T            { return m[true] }

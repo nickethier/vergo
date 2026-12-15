@@ -75,3 +75,31 @@ func (l *lowering) typeArguments(sig *types.Signature) []string {
 	}
 	return args
 }
+
+// entryBoundary selects a specialized root ABI. Its zero value uses ordinary
+// value lowering. Body-dependent checks (including the recovery block) stay
+// in the SSA probe, which both discovery and explicit selection run.
+type entryBoundary struct {
+	storage bool
+	mapElem string
+	unwind  bool
+	pair    *types.Named
+}
+
+// Call after specialize. Only the map frontend currently carries type
+// substitutions through its specialized memory representation.
+func (l *lowering) entryBoundary(sig *types.Signature) entryBoundary {
+	if l.specialized != nil {
+		return entryBoundary{mapElem: mapElement(l.specialized)}
+	}
+	if storageSignature(sig) {
+		return entryBoundary{storage: true}
+	}
+	if elem := mapElement(sig); elem != "" {
+		return entryBoundary{mapElem: elem}
+	}
+	if unwindSignature(sig) {
+		return entryBoundary{unwind: true}
+	}
+	return entryBoundary{pair: pairSignature(sig)}
+}

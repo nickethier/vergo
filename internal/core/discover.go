@@ -291,8 +291,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
 		return
 	}
-	// Pair signatures model both pointer parameters at a single boundary.
-	if pairSignature(sig) == nil && !mapSignature(sig) && !unwindSignature(sig) {
+	if l.entryBoundary(sig) == (entryBoundary{}) {
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())

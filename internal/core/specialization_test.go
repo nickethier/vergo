@@ -104,3 +104,41 @@ func TestSpecializedMapUpdate(t *testing.T) {
 		t.Fatal("accepted mismatched payload width")
 	}
 }
+
+func TestSpecializedMapDiscovery(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOOS", "linux")
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			report, err := core.Discover(specializationFixture, ".")
+			if err != nil || len(report.Packages) != 1 {
+				t.Fatalf("discovery: %+v %v", report, err)
+			}
+			got := map[string]core.DiscoveredSymbol{}
+			for _, s := range report.Packages[0].Symbols {
+				got[s.Selector] = s
+			}
+			if b := got["Narrow"].Blocker; b == nil || b.Code != "unsupported_type_parameters" {
+				t.Fatalf("invalid default: %+v", b)
+			}
+			for _, name := range []string{"Generic", "Plain"} {
+				if s := got[name]; s.Status != "candidate" || !s.MemoryPair {
+					t.Fatalf("%s: %+v", name, s.Blocker)
+				}
+			}
+			for _, name := range []string{"Generic", "Plain", "Generic[uint16]", "Narrow[uint16]"} {
+				p := evalLoad(t, specializationFixture, ".", name)
+				if _, err := core.Render(p, "auto"); err != nil {
+					t.Fatal(err)
+				}
+				for _, present := range []uint64{0, 1} {
+					out, err := core.Eval(p, []core.Value{{Word: 1}, {}, fields(0, 0, present, 42), fields(0, 0, 0, 0)})
+					if err != nil || len(out) != 3 || out[0].Word != present*42 {
+						t.Fatalf("%s: %v %v", name, out, err)
+					}
+				}
+			}
+		})
+	}
+}
