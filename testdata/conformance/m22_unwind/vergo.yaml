@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: cleanup
+    package: example.org/vergo/conformance/m22
+    func: Cleanup
+    contract: verify/Cleanup.lean
+    proof: verify/CleanupProof.lean
+  - name: recover
+    package: example.org/vergo/conformance/m22
+    func: Recover
+    contract: verify/Recover.lean
+    proof: verify/RecoverProof.lean

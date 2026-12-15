@@ -1,0 +1,26 @@
+name: m22_unwind
+packages:
+  - path: example.org/vergo/conformance/m22
+    candidates: [Cleanup, Recover]
+    blockers:
+      - selector: Nested
+        code: unsupported_operation
+      - selector: Other
+        code: unsupported_operation
+challenges:
+  - name: cleanup
+    package: example.org/vergo/conformance/m22
+    target: cleanup
+    func: Cleanup
+    file: probes.go
+    old: "*p *= 2"
+    new: "*p *= 3"
+    witness: "p := uint64(9); defer func(){ok = recover() == uint64(4) && p == 17}(); Cleanup(&p,4,true); return false"
+  - name: recovery
+    package: example.org/vergo/conformance/m22
+    target: recover
+    func: Recover
+    file: probes.go
+    old: "result += value"
+    new: "result += value + 1"
+    witness: "p := uint64(9); return Recover(&p,4,true) == 23 && p == 10"

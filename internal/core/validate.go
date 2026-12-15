@@ -166,8 +166,11 @@ func pureScalar(q *Program) bool {
 }
 
 func (v *validation) program(p *Program) error {
-	if p == nil || (p.Version != 1 && p.Version != 2 && !p.genericLoop() && !p.HasMemoryPair()) || (p.Bits != 32 && p.Bits != 64) {
+	if p == nil || (p.Version != 1 && p.Version != 2 && !p.genericLoop() && !p.HasMemoryPair() && !p.HasUnwind()) || (p.Bits != 32 && p.Bits != 64) {
 		return fmt.Errorf("missing function, unsupported version or invalid target width")
+	}
+	if p.HasUnwind() && (len(v.stack) != 0 || !p.validUnwindBoundary()) {
+		return fmt.Errorf("invalid unwind boundary")
 	}
 	if len(v.stack) >= 32 {
 		return fmt.Errorf("excessive call depth")
@@ -372,6 +375,9 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	if err := b.charge(1, d); err != nil {
 		return err
 	}
+	if b.p.HasUnwind() && (n.Kind == "panic" || len(n.Checks) != 0) {
+		return fmt.Errorf("unwind outcomes must carry memory")
+	}
 	if len(n.ReceiverStores) != 0 && b.p.Version != 2 {
 		return fmt.Errorf("node receiver stores require version 2")
 	}
@@ -397,6 +403,18 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	}
 	switch n.Kind {
 	case "return":
+		if b.p.HasUnwind() {
+			if len(n.Values) != 4 || n.Values[0] == nil || n.Values[0].Op != "const" {
+				return fmt.Errorf("missing unwind tag")
+			}
+			inactive := 1
+			if n.Values[0].Value == "true" {
+				inactive = 2
+			}
+			if e := n.Values[inactive]; e == nil || e.Op != "const" || e.Value != "0" {
+				return fmt.Errorf("nonzero inactive unwind value")
+			}
+		}
 		return b.values(n.Values, b.p.Results, d+1)
 	case "next":
 		if b.p.Step == nil {
@@ -481,6 +499,13 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	}
 	if err := b.charge(1, d); err != nil {
 		return err
+	}
+	if b.p.HasUnwind() {
+		switch e.Op {
+		case "arg", "const", "+", "-", "*", "==", "!=", "<", ">":
+		default:
+			return fmt.Errorf("invalid unwind expression")
+		}
 	}
 	if want != "" && e.Type != want {
 		return fmt.Errorf("expected %s, got %.32q", want, e.Type)

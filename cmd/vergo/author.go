@@ -529,6 +529,9 @@ func qualifyLeanDeclaration(declaration, namespace string) string {
 
 func authorDomain(boundary core.RenderInterface, function string) []string {
 	var out []string
+	if boundary.Adapter == core.UnwindAdapter {
+		out = append(out, core.UnwindAssumption)
+	}
 	if boundary.MemoryPair {
 		out = append(out, core.MemoryPairAssumption)
 	}

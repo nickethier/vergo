@@ -307,6 +307,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if elem := mapElement(concrete); elem != "" {
 			return l.lowerMaps(elem)
 		}
+		if unwindSignature(f.Signature) && f.Recover != nil {
+			return g.lowerUnwind(f)
+		}
 		if t := pairSignature(f.Signature); t != nil {
 			return g.lowerPair(f, t)
 		}
