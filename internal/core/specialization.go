@@ -1,0 +1,77 @@
+package core
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/selector"
+	"golang.org/x/tools/go/ssa"
+)
+
+func resolveSelector(pkg *types.Package, s string) (string, []types.Type, error) {
+	if !strings.Contains(s, "[") {
+		return s, nil, nil
+	} // includes methods
+	name, names, ok := selector.Parse(s)
+	if !ok {
+		return "", nil, fmt.Errorf("invalid function selector %q", s)
+	}
+	args := make([]types.Type, len(names))
+	for i, n := range names {
+		tv, err := types.Eval(token.NewFileSet(), pkg, token.NoPos, n)
+		if err != nil {
+			return "", nil, fmt.Errorf("type argument %q: %w", n, err)
+		}
+		if !tv.IsType() {
+			return "", nil, fmt.Errorf("unsupported type argument %q", n)
+		}
+		args[i] = tv.Type
+	}
+	return name, args, nil
+}
+
+func concreteArgument(t types.Type) bool {
+	switch x := types.Unalias(t).Underlying().(type) {
+	case *types.Basic, *types.Slice:
+		return primitive(t) != ""
+	case *types.Map:
+		return primitive(x.Key()) != "" && primitive(x.Elem()) != ""
+	}
+	return false
+}
+
+// The SSA instance is the cache key within its caller. Lower the shared
+// origin body under the caller's substitution, including forwarded arguments.
+func (l *lowering) instance(f *ssa.Function) (*ssa.Function, []types.Type) {
+	if origin := f.Origin(); origin != nil {
+		args := make([]types.Type, len(f.TypeArgs()))
+		for i, t := range f.TypeArgs() {
+			args[i] = l.resolve(t)
+		}
+		return origin, args
+	}
+	return f, nil
+}
+
+func (l *lowering) sameInstance(args []types.Type) bool {
+	params := l.f.Signature.TypeParams()
+	if params.Len() != len(args) {
+		return false
+	}
+	for i, t := range args {
+		if !types.Identical(l.resolve(params.At(i)), t) {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *lowering) typeArguments(sig *types.Signature) []string {
+	var args []string
+	for i := 0; i < sig.TypeParams().Len(); i++ {
+		args = append(args, types.TypeString(l.resolve(sig.TypeParams().At(i)), nil))
+	}
+	return args
+}

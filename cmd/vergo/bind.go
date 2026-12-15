@@ -279,6 +279,9 @@ func recordModel(r map[string]any, prefix string, p *core.Program, source string
 		out = "(" + out + ")"
 	}
 	r[prefix+"specialization"] = "(" + strings.Join(p.Inputs, ", ") + ") " + out
+	if len(p.TypeArgs) > 0 {
+		r[prefix+"type_args"] = p.TypeArgs
+	}
 	return recordCertificate(r, prefix, source)
 }
 

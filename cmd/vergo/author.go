@@ -464,7 +464,7 @@ func loadAuthorDeclarations(root string, pkg *packages.Package, names []string, 
 				}
 				fn = n.Name + "." + fn
 			}
-			i := slices.Index(names, fn)
+			i := slices.IndexFunc(names, func(name string) bool { base, _, _ := strings.Cut(name, "["); return base == fn })
 			if i < 0 {
 				continue
 			}
@@ -476,7 +476,7 @@ func loadAuthorDeclarations(root string, pkg *packages.Package, names []string, 
 				return moduleError("declaration_unavailable", err)
 			}
 			dest[i] = goDeclaration{
-				Function: fn, Declaration: source.String(),
+				Function: names[i], Declaration: source.String(),
 				Location: core.Location{File: moduleSourcePath(root, at.Filename), Line: at.Line, Column: at.Column, Origin: "function"},
 			}
 		}
