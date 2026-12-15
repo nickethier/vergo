@@ -318,6 +318,9 @@ func (v *view) describe() RenderInterface {
 		abi.Declaration = "def implementation" + v.bind + " (fuel : Nat) : " + v.out
 	}
 	abi.MayPanic, abi.MayReject = localEffects(v)
+	if p.HasUnwind() {
+		abi.Adapter = UnwindAdapter
+	}
 	return abi
 }
 
@@ -328,6 +331,9 @@ func localEffects(v *view) (panicPossible, guardPossible bool) {
 			return
 		}
 		panicPossible = panicPossible || n.Kind == "panic"
+		if v.p.HasUnwind() && n.Kind == "return" && n.Values[0].Value == "true" {
+			panicPossible = true
+		}
 		for _, e := range n.Checks {
 			switch e.Op {
 			case "substring", "read", "store":

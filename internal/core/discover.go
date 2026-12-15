@@ -50,6 +50,7 @@ type DiscoveredPackage struct {
 }
 
 type DiscoveredSymbol struct {
+	Unwind             bool            `json:"unwind,omitempty"`
 	MemoryPair         bool            `json:"memory_pair,omitempty"`
 	WritableReceiver   bool            `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver   bool            `json:"read_only_receiver,omitempty"`
@@ -291,7 +292,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		return
 	}
 	// Pair signatures model both pointer parameters at a single boundary.
-	if pairSignature(sig) == nil && !mapSignature(sig) {
+	if pairSignature(sig) == nil && !mapSignature(sig) && !unwindSignature(sig) {
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
@@ -398,6 +399,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				continue
 			}
 			s.Status = discoveryCandidate
+			s.Unwind = prog.HasUnwind()
 			s.MemoryPair = prog.HasMemoryPair()
 			s.ReadOnlyReceiver = prog.ReadOnlyReceiver
 			s.WritableReceiver = prog.WritableReceiver

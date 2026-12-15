@@ -733,6 +733,9 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			fmt.Fprintf(&b, " (%s, %ds old)", c.Freshness, *c.AgeSeconds)
 		}
 		b.WriteByte('\n')
+		if rule := engine.ModelAssumptions[core.UnwindKey]; rule != "" {
+			fmt.Fprintf(&b, "  %s\n", rule)
+		}
 		if rule := engine.ModelAssumptions[core.MemoryPairAssumptionKey]; rule != "" {
 			fmt.Fprintf(&b, "  %s\n", rule)
 		}

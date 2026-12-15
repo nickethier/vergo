@@ -20,6 +20,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			out["storage"] = "Borrowed inputs include capacity tails and remain stable. Origin zero means fresh storage. Growth surplus is implementation dependent. Allocation assumes sufficient resources. Absence denotes a failed check or exhausted loop fuel."
 			return
 		}
+		if p.HasUnwind() {
+			out[UnwindKey] = UnwindAssumption
+		}
 		if p.HasMemoryPair() {
 			out[MemoryPairAssumptionKey] = MemoryPairAssumption
 		}

@@ -25,6 +25,9 @@ func scanModule(root string, args []string) (any, string, error) {
 			if s.Blocker != nil {
 				writeScanIssue(&out, s.Blocker.Code, *s.Blocker)
 			} else {
+				if s.Unwind {
+					fmt.Fprintf(&out, "    %s\n", core.UnwindAssumption)
+				}
 				if s.MemoryPair {
 					fmt.Fprintf(&out, "    %s\n", core.MemoryPairAssumption)
 				}
