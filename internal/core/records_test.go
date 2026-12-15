@@ -92,11 +92,11 @@ type Local struct { X uint64 }
 func (s Local) Step() Local {s.X++;return s}
 func (s Local) Scale(f uint64) Local {s.X*=f; return s}
 func (s Local) Use(t Local) bool {return s.Step()==t}
-func (s *Local) Bad() Local {s.X++;return *s}
+func (s *Local) Advance() Local {old:=*s;s.X++;return old}
 func (s Local) Escape() *uint64 {return &s.X}
 func (s Local) Loop() Local {return s.Loop()}
 func (s Local) Indirect() Local { fn:=s.Step;return fn() }
-func PointerCall(s *Local) Local {return s.Bad()}
+func PointerCall(s *Local) Local {return s.Advance()}
 type AA struct { Z Local; _ Local }
 func Nested(s AA) (AA, bool) { return AA{}, s == AA{Local{7}, Local{9}} }
 func Unsupported(s struct{Memo string}) bool {return true}
@@ -115,7 +115,7 @@ func Unsupported(s struct{Memo string}) bool {return true}
 
 func TestRecordBoundaries(t *testing.T) {
 	dir := recordFixture(t)
-	for _, fn := range []string{"Local.Bad", "Local.Escape", "Local.Loop", "Local.Indirect", "PointerCall", "Unsupported", "State.Missing", "Step"} {
+	for _, fn := range []string{"Local.Escape", "Local.Loop", "Local.Indirect", "PointerCall", "Unsupported", "State.Missing", "Step"} {
 		if _, err := core.Load(dir, ".", fn); err == nil {
 			t.Errorf("accepted %s", fn)
 		}
@@ -127,6 +127,13 @@ func TestRecordModels(t *testing.T) {
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
+			// The explicit value has the receiver type too. Only the last slot
+			// represents the post-state.
+			writer := evalLoad(t, dir, ".", "Local.Advance")
+			got, err := core.Eval(writer, []core.Value{fields(7)})
+			if err != nil || !reflect.DeepEqual(got, []core.Value{fields(7), fields(8)}) {
+				t.Fatalf("record result and final receiver: %+v, %v", got, err)
+			}
 			p := evalLoad(t, dir, ".", "State.Tick")
 			max := uint64(math.MaxUint64)
 			if arch == "386" {
@@ -138,7 +145,7 @@ func TestRecordModels(t *testing.T) {
 			in.Fields = append(in.Fields, core.Value{Slice: []uint64{9}})
 			want := fields(0, imin, 0, 1, 1)
 			want.Fields = append(want.Fields, core.Value{Slice: []uint64{9}})
-			got, err := core.Eval(p, []core.Value{in, {Word: 1}})
+			got, err = core.Eval(p, []core.Value{in, {Word: 1}})
 			if err != nil || !reflect.DeepEqual(got, []core.Value{want}) {
 				t.Fatalf("boundary replay: %v %v", got, err)
 			}

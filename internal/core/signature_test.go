@@ -1,6 +1,8 @@
 package core
 
 import (
+	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -63,5 +65,31 @@ func TestPlanCallResultSignature(t *testing.T) {
 				t.Fatalf("expected %q, got %v", tc.reason, err)
 			}
 		})
+	}
+}
+
+func TestReceiverRenderRoundTrip(t *testing.T) {
+	p, err := Load("../../testdata/conformance/m12_conditional_mutation", ".", "Stats.Accumulate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, plan, err := RenderWithInterface(p, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded Program
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	again, boundary, err := RenderWithInterface(&decoded, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model != again || !reflect.DeepEqual(plan, boundary) {
+		t.Fatal("receiver rendering changed across IR round trip")
 	}
 }

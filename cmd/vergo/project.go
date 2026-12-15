@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -48,6 +49,16 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	if p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
+	if p.WritableReceiver {
+		if len(boundary.Results) != len(p.Results) {
+			return fmt.Errorf("%s: receiver result count differs from IR", p.Function)
+		}
+		for i, typ := range p.Results {
+			if boundary.Results[i].GoType != typ {
+				return fmt.Errorf("%s: receiver result %d differs from IR", p.Function, i+1)
+			}
+		}
+	}
 	for i, callee := range p.Callees {
 		if err := validateRecordedReceiverDomain(callee, boundary.Callees[i]); err != nil {
 			return err
@@ -60,7 +71,12 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 // before trusting the assumptions attached to the root functions.
 func validReceiverTree(root core.RenderInterface) bool {
 	if root.WritableReceiver {
-		return !root.ReadOnlyReceiver && len(root.Callees) == 0
+		// The final slot has the full receiver domain, including named
+		// record identity and each field's target-dependent width.
+		return !root.ReadOnlyReceiver && !root.Writable && len(root.Callees) == 0 &&
+			len(root.Binders) > 0 && !root.Binders[0].Padding && len(root.Results) > 0 &&
+			strings.HasPrefix(root.Binders[0].Value.GoType, "record:") &&
+			reflect.DeepEqual(root.Binders[0].Value, root.Results[len(root.Results)-1])
 	}
 	for _, child := range root.Callees {
 		if child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {

@@ -43,7 +43,7 @@ func TestNestedReceiver(t *testing.T) {
 	for _, arch := range []string{"amd64", "386"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			ps, err := core.LoadRoots(dir, ".", []string{"Outer.Known", "Outer.Advance", "Outer.Set"})
+			ps, err := core.LoadRoots(dir, ".", []string{"Outer.Known", "Outer.Advance", "Outer.Set", "Outer.Ignore"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,9 +58,9 @@ func TestNestedReceiver(t *testing.T) {
 				}
 				input := outer(fields(7, 9), id)
 				replacement := fields(0, 23)
-				for i, want := range []core.Value{{Word: bitWord(id != ^uint64(0))}, outer(fields(7, 9), id+1), outer(fields(0, 23), id)} {
+				for i, want := range []core.Value{{Word: bitWord(id != ^uint64(0))}, outer(fields(7, 9), id+1), outer(fields(0, 23), id), outer(fields(7, 9), id+1)} {
 					args := []core.Value{input}
-					if i == 2 {
+					if len(ps[i].Inputs) == 2 {
 						args = append(args, replacement)
 					}
 					got, err := core.Eval(ps[i], args)
@@ -75,7 +75,7 @@ func TestNestedReceiver(t *testing.T) {
 
 func TestNestedReceiverBoundary(t *testing.T) {
 	dir := nestedReceiverFixture(t)
-	for _, name := range []string{"Outer.Wrong", "Outer.Indirect", "Outer.Ignore", "Outer.Escape", "Outer.Partial", "Bad.Value", "Bad.Change", "Anonymous.Valid"} {
+	for _, name := range []string{"Outer.Wrong", "Outer.Indirect", "Outer.Escape", "Outer.Partial", "Bad.Value", "Bad.Change", "Anonymous.Valid"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}

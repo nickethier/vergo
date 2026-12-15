@@ -161,7 +161,7 @@ func FuzzIntegerEvalDifferential(f *testing.F) {
 }
 
 // FuzzLoadValidateRender generates small valid Go functions across integer
-// types, operators, and slice operations and asserts that Load, Validate, and
+// types, operators, slice operations and receiver updates and asserts that Load, Validate, and
 // Render never panic.
 func FuzzLoadValidateRender(f *testing.F) {
 	f.Add(uint8(0), uint8(0), uint8(0))
@@ -169,6 +169,8 @@ func FuzzLoadValidateRender(f *testing.F) {
 	f.Add(uint8(2), uint8(5), uint8(2))
 	f.Add(uint8(3), uint8(7), uint8(3))
 	f.Add(uint8(4), uint8(9), uint8(0))
+	f.Add(uint8(8), uint8(0), uint8(4))
+	f.Add(uint8(7), uint8(3), uint8(4))
 
 	intTypes := []string{"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "int", "uint", "uintptr"}
 	binOps := []string{"+", "-", "*", "/", "%", "&", "|", "^", "&^"}
@@ -178,7 +180,8 @@ func FuzzLoadValidateRender(f *testing.F) {
 		op := binOps[int(opIdx)%len(binOps)]
 
 		var src string
-		switch shape % 4 {
+		selector := "Target"
+		switch shape % 5 {
 		case 0:
 			src = fmt.Sprintf("package fuzzgen\nfunc Target(a, b %s) %s { return a %s b }\n", typ, typ, op)
 		case 1:
@@ -187,6 +190,16 @@ func FuzzLoadValidateRender(f *testing.F) {
 			src = fmt.Sprintf("package fuzzgen\nfunc Target(s []uint64, i int, d %s) uint64 { old := s[i]; s[i] = old + uint64(d); return old }\n", typ)
 		case 3:
 			src = fmt.Sprintf("package fuzzgen\nfunc Target(a %s, s int8) %s { return a >> s }\n", typ, typ)
+		case 4:
+			selector = "Cell.Target"
+			src = fmt.Sprintf(`package fuzzgen
+type Cell struct { N %[1]s }
+func (c *Cell) Target(d %[1]s) (%[1]s, %[1]s) {
+	old := c.N
+	if old < d { c.N = old %[2]s d } else { c.N++ }
+	return old, c.N
+}
+`, typ, op)
 		}
 
 		dir := t.TempDir()
@@ -197,7 +210,7 @@ func FuzzLoadValidateRender(f *testing.F) {
 			t.Fatal(err)
 		}
 
-		p, err := core.Load(dir, ".", "Target")
+		p, err := core.Load(dir, ".", selector)
 		if err != nil {
 			return // Clean rejection is always valid.
 		}

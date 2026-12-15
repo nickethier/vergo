@@ -1,0 +1,52 @@
+name: m12_conditional_mutation
+packages:
+  - path: example.org/vergo/conformance/m12
+    candidates: [Counter.Inc, Counter.IncIf, Counter.Adjust, Stats.Accumulate]
+    blockers:
+      - selector: Counter.Escape
+        code: unsupported_operation
+      - selector: Counter.Alias
+        code: unsupported_receiver
+      - selector: Counter.Loop
+        code: unsupported_operation
+      - selector: Counter.Divide
+        code: unsupported_operation
+      - selector: Counter.Shift
+        code: unsupported_operation
+      - selector: Counter.SecondWriter
+        code: unsupported_receiver
+  - path: example.org/vergo/conformance/m12/ledger
+    candidates: [Ledger.Apply]
+challenges:
+  - name: returned-value
+    package: example.org/vergo/conformance/m12
+    target: incif
+    func: Counter.IncIf
+    file: probes.go
+    old: "if enabled {\n\t\tc.N++\n\t}\n\treturn old"
+    new: "if enabled { c.N++; return c.N }; return old"
+    witness: "c := Counter{N: 7}; return c.IncIf(true) == 7 && c.N == 8"
+  - name: disabled-frame
+    package: example.org/vergo/conformance/m12
+    target: incif
+    func: Counter.IncIf
+    file: probes.go
+    old: "if enabled {\n\t\tc.N++\n\t}"
+    new: "if enabled { c.N++ } else { c.Tag = 0 }"
+    witness: "c := Counter{Tag: 3}; c.IncIf(false); return c.Tag == 3"
+  - name: depth
+    package: example.org/vergo/conformance/m12
+    target: accumulate
+    func: Stats.Accumulate
+    file: probes.go
+    old: "s.Depth < other.Depth"
+    new: "s.Depth > other.Depth"
+    witness: "s := Stats{Depth: 2}; s.Accumulate(Stats{Depth: 5}); return s.Depth == 5"
+  - name: suffix
+    package: example.org/vergo/conformance/m12
+    target: accumulate
+    func: Stats.Accumulate
+    file: probes.go
+    old: "s.Bytes += other.Bytes"
+    new: ""
+    witness: "s := Stats{Bytes: 3}; s.Accumulate(Stats{Bytes: 4}); return s.Bytes == 7"

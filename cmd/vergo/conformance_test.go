@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/nickethier/vergo/internal/manifest"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -191,16 +193,35 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 	copyDir(t, suiteDir, base)
 
 	// 1. Verify all targets in vergo.yaml and confirm fresh status.
+	file, err := manifest.Load(base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, cmd := range []string{"verify", "status"} {
+		type key struct{ target, platform string }
+		missing := make(map[key]bool)
+		for _, target := range file.Targets {
+			for _, platform := range []string{"linux/386", "linux/amd64"} {
+				missing[key{target.Name, platform}] = true
+			}
+		}
 		out := runConformanceJSON(t, base, []string{cmd, "--json"}, true)
 		if out.Status != "ok" || len(out.Result.Checks) == 0 {
 			t.Fatalf("%s: unexpected status=%q checks=%d", cmd, out.Status, len(out.Result.Checks))
 		}
 		for _, row := range out.Result.Checks {
+			k := key{row.Target, row.Platform}
+			if !missing[k] {
+				t.Fatalf("%s: unexpected or duplicate check %+v", cmd, k)
+			}
+			delete(missing, k)
 			if row.Translation != "translation_validated" || row.Property != "model_proved" || row.Freshness != "fresh" {
 				t.Errorf("%s %s [%s]: got translation=%q property=%q freshness=%q err=%q",
 					cmd, row.Target, row.Platform, row.Translation, row.Property, row.Freshness, row.Error)
 			}
+		}
+		if len(missing) != 0 {
+			t.Fatalf("%s: missing checks %v", cmd, missing)
 		}
 	}
 
@@ -219,34 +240,38 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 			if strings.Count(src, ch.Old) != 1 {
 				t.Fatalf("%s: expected 1 occurrence of %q in %s, found %d", ch.Name, ch.Old, ch.File, strings.Count(src, ch.Old))
 			}
-			if err := os.WriteFile(targetFile, []byte(strings.Replace(src, ch.Old, ch.New, 1)), 0600); err != nil {
-				t.Fatal(err)
-			}
-
-			// Native witness test must fail on the mutated code on both architectures.
+			// Require the same witness to distinguish the original and the mutant.
 			pkgDir := filepath.Dir(targetFile)
 			pkgName := packageClause(t, src)
 			witnessSrc := "package " + pkgName + "\n" +
-				"import \"testing\"\n" +
+				"import (\"testing\"; \"os\")\n" +
 				"func conformanceWitness() (ok bool) {\n" +
 				"\tdefer func() { if recover() != nil { ok = false } }()\n" +
 				"\t" + ch.Witness + "\n" +
 				"}\n" +
 				"func TestConformanceWitness(t *testing.T) {\n" +
-				"\tif conformanceWitness() { t.Fatal(\"mutation survived native witness\") }\n" +
+				"\tif conformanceWitness() != (os.Getenv(\"VERGO_EXPECT_ORIGINAL\") == \"true\") { t.Fatal(\"unexpected witness result\") }\n" +
 				"}\n"
 			witnessFile := filepath.Join(pkgDir, "conformance_witness_test.go")
 			if err := os.WriteFile(witnessFile, []byte(witnessSrc), 0600); err != nil {
 				t.Fatal(err)
 			}
-			for _, arch := range []string{"386", "amd64"} {
-				cmd := exec.Command("go", "test", "-count=1", "-run", "^TestConformanceWitness$", ".")
-				cmd.Dir = pkgDir
-				cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "GOWORK=off")
-				if out, err := cmd.CombinedOutput(); err != nil {
-					t.Fatalf("%s/%s: native witness did not detect mutation: %v\n%s", ch.Name, arch, err, out)
+			checkWitness := func(original bool) {
+				t.Helper()
+				for _, arch := range []string{"386", "amd64"} {
+					cmd := exec.Command("go", "test", "-count=1", "-run", "^TestConformanceWitness$", ".")
+					cmd.Dir = pkgDir
+					cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "GOWORK=off", "VERGO_EXPECT_ORIGINAL="+strconv.FormatBool(original))
+					if out, err := cmd.CombinedOutput(); err != nil {
+						t.Fatalf("%s/%s: native witness (original=%t): %v\n%s", ch.Name, arch, original, err, out)
+					}
 				}
 			}
+			checkWitness(true)
+			if err := os.WriteFile(targetFile, []byte(strings.Replace(src, ch.Old, ch.New, 1)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			checkWitness(false)
 			if err := os.Remove(witnessFile); err != nil {
 				t.Fatal(err)
 			}

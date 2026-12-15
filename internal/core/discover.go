@@ -293,11 +293,8 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 		receiverType, err := valueReceiver(recv.Type())
 		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
-			if sig.Results().Len() == 0 {
-				receiverType, err = writableMethodSignature(sig)
-			} else {
-				receiverType, err = readOnlyMethodSignature(sig)
-			}
+			// Only SSA can distinguish a getter from a writer returning a value.
+			receiverType, err = snapshotMethodSignature(sig)
 		}
 		if err != nil {
 			symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)

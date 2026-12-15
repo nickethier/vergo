@@ -531,6 +531,9 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 	var out []string
 	if boundary.WritableReceiver {
 		out = append(out, core.WritableReceiverAssumption)
+		if len(boundary.Results) > 1 {
+			out = append(out, "The model returns the Go results in declaration order followed by the final receiver. The first input is the original receiver.")
+		}
 	}
 	if boundary.ReadOnlyReceiver {
 		out = append(out, core.ReadOnlyReceiverAssumption)

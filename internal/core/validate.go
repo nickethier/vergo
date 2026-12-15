@@ -163,7 +163,7 @@ func pureScalar(q *Program) bool {
 }
 
 func (v *validation) program(p *Program) error {
-	if p == nil || p.Version != 1 || (p.Bits != 32 && p.Bits != 64) {
+	if p == nil || (p.Version != 1 && p.Version != 2) || (p.Bits != 32 && p.Bits != 64) {
 		return fmt.Errorf("missing function, unsupported version or invalid target width")
 	}
 	if len(v.stack) >= 32 {
@@ -256,7 +256,10 @@ func (v *validation) program(p *Program) error {
 			}
 		}
 	}
-	if p.WritableReceiver != (len(p.ReceiverStores) > 0) {
+	if p.Version == 2 && !p.WritableReceiver {
+		return fmt.Errorf("version 2 requires a writable receiver")
+	}
+	if (p.Version == 1 && p.WritableReceiver) != (len(p.ReceiverStores) > 0) {
 		return fmt.Errorf("inconsistent writable receiver effect")
 	}
 	if p.ReadOnlyReceiver {
@@ -318,6 +321,9 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	}
 	if err := b.charge(1, d); err != nil {
 		return err
+	}
+	if len(n.ReceiverStores) != 0 && b.p.Version != 2 {
+		return fmt.Errorf("node receiver stores require version 2")
 	}
 	for i, e := range n.Checks {
 		if err := b.expr(e, "", d+1); err != nil {

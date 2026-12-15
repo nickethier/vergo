@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// checkedArithmetic covers the division and machine-int operations logged
+// by the frontend. Signed shift counts have a separate value-dependent check.
+func checkedArithmetic(e *Expr) bool {
+	return e.Op == "/" || e.Op == "%" || e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*")
+}
+
 func mixedUnit(p *Program) bool {
 	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range ts {

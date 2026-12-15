@@ -27,7 +27,7 @@ func (h Header) Value() Mark { return h.Mark }
 func (h *Header) Store() Mark { h.Mark = 32768; return h.Mark }
 `)
 	scan, status, err := scanJSON(t, ".")
-	if err != nil || status != "ok" || scan.Stats.Candidates != 2 || scan.Stats.Blocked != 1 {
+	if err != nil || status != "ok" || scan.Stats.Candidates != 3 || scan.Stats.Blocked != 0 {
 		t.Fatalf("unexpected scan result %s: %+v (%v)", status, scan, err)
 	}
 	var pointer, value, store core.DiscoveredSymbol
@@ -42,7 +42,7 @@ func (h *Header) Store() Mark { h.Mark = 32768; return h.Mark }
 		}
 	}
 	if pointer.Status != "candidate" || !pointer.ReadOnlyReceiver || pointer.QualifiedName != "(*example.test/author.Header).Accepts" ||
-		value.Status != "candidate" || value.ReadOnlyReceiver || store.Status != "blocked" || store.ReadOnlyReceiver {
+		value.Status != "candidate" || value.ReadOnlyReceiver || store.Status != "candidate" || store.ReadOnlyReceiver || !store.WritableReceiver {
 		t.Fatalf("unexpected receiver symbols: %+v, %+v, %+v", pointer, value, store)
 	}
 	var human bytes.Buffer
@@ -247,5 +247,37 @@ func TestRenderingRejectsInconsistentReceiverTrees(t *testing.T) {
 				t.Fatal("accepted inconsistent receiver domains")
 			}
 		})
+	}
+}
+
+func TestConditionalReceiverAuthoring(t *testing.T) {
+	root := authorTestModule(t)
+	t.Chdir(root)
+	writeVerifyFixture(t, "header.go", receiverRecord+`
+func (h *Header) Update(enable bool) (Mark, uint64) {
+	mark := h.Mark
+	if enable { h.Mark++ }
+	return mark, h.Sequence
+}
+`)
+	if err := manifest.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	item, _, err := addModule(root, []string{".:Header.Update", "--name", "update"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := item.(*authorReport)
+	contract := readAuthorTestFile(t, root, report.Contract)
+	if !strings.Contains(contract, "Go results in declaration order followed by the final receiver") {
+		t.Fatalf("missing receiver layout in contract scaffold:\n%s", contract)
+	}
+	b := report.RenderInterfaces.Functions[0]
+	if !b.WritableReceiver || len(b.Results) != 3 || b.Results[0].GoType != "uint16" || b.Results[1].GoType != "uint64" || !validReceiverTree(b) {
+		t.Fatalf("incorrect receiver boundary: %+v", b)
+	}
+	b.Results = b.Results[:2]
+	if validReceiverTree(b) {
+		t.Fatal("accepted a receiver update without final state")
 	}
 }

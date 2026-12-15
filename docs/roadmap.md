@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Milestones 1–10 complete. Milestone 11 is in progress.** [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1–11 implemented.** [Milestone 12 conditional mutation](milestone-12.md) · [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -116,7 +116,7 @@ A new operation should work wherever its operands, results and effects are alrea
 | Milestone | Capability | What should become verifiable |
 |---|---|---|
 | [11. Semantic composition](milestone-11.md) | Complete integer operations and derive function signatures from types and effects | Return an indexed value, compute a slice update and return the old value. Prove mixed-width arithmetic on both targets. |
-| 12. Conditional mutation | Merge record states across branches and combine receiver updates with explicit results | Prove bbolt’s BucketStats.Add sums the counters and takes the maximum depth. Check a separate conditional increment returning the prior value. |
+| [12. Conditional mutation](milestone-12.md) | Merge record states across branches and combine receiver updates with explicit results | Prove Stats.Accumulate updates counters on both paths and takes the signed maximum depth. Prove Counter.IncIf returns the prior value. |
 | 13. General control flow | Derive loop state from control flow and live values | Handle independent and nested loops, early exits and multiple back edges. Separate termination from budget exhaustion. |
 | 14. Typed collections | Parameterize element semantics and add fixed arrays and byte slices | Verify direct byte loads and endian assembly in selected encoding/binary methods. Preserve array value copies. |
 | 15. Strings and UTF-8 | Represent immutable bytes, indexing, slicing and decoding | Verify a string prefix check and UTF-8 decoding on malformed and truncated input. |

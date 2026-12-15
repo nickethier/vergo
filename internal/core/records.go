@@ -167,13 +167,32 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 			args[i] = l.field(p, i)
 		}
 		args[a.Field] = val
-		if l.p.WritableReceiver && a.X == l.f.Params[0] {
-			l.p.ReceiverStores = append(l.p.ReceiverStores, ReceiverStore{Field: a.Field, Value: val})
-		}
 		return l.localStore(env, a.X, &Expr{Op: "struct", Type: p.Type, Args: args})
 	default:
 		return false
 	}
+}
+
+// Capture only direct writes to the receiver in the current segment.
+// Stores to by-value copies update the local bindings alone.
+func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverStore) error {
+	field, ok := v.Addr.(*ssa.FieldAddr)
+	receiver := ok && l.p.WritableReceiver && field.X == l.f.Params[0]
+	if receiver {
+		// Charge the entire snapshot even if another store overwrites it.
+		l.work += len(l.p.Records[l.p.Inputs[0]].Fields)
+		if l.work > maxIRSize {
+			return l.fail(v, "excessive receiver snapshot expansion")
+		}
+	}
+	val := l.value(env, v.Val)
+	if val == nil || !l.localStore(env, v.Addr, val) {
+		return l.fail(v, "unsupported local storage or address use")
+	}
+	if receiver {
+		*stores = append(*stores, ReceiverStore{Field: field.Field, Value: val})
+	}
+	return nil
 }
 
 // Use immutable expressions for every snapshot. In particular, a store
@@ -188,9 +207,6 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		return env[v] != nil
 	case *ssa.FieldAddr:
 		return l.localLoad(env, v.X) != nil
-	case *ssa.Store:
-		val := l.value(env, v.Val)
-		return val != nil && l.localStore(env, v.Addr, val)
 	case *ssa.UnOp:
 		env[v] = l.localLoad(env, v.X)
 		return env[v] != nil

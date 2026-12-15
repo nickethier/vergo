@@ -40,11 +40,14 @@ func (p *Program) callee(id int) *Program {
 }
 
 type Node struct {
-	Kind    string  // branch, return, next (simultaneous), panic
-	Checks  []*Expr `json:",omitempty"` // partial operations evaluated in this block, in source order
-	Cond    *Expr   `json:",omitempty"`
-	Yes, No *Node   `json:",omitempty"`
-	Values  []*Expr `json:",omitempty"`
+	// Version 2 records ordered direct receiver writes before this terminator.
+	// Version 1 keeps the straight-line log on Program for frozen models.
+	ReceiverStores []ReceiverStore `json:"receiver_stores,omitempty"`
+	Kind           string          // branch, return, next (simultaneous), panic
+	Checks         []*Expr         `json:",omitempty"` // partial operations evaluated in this block, in source order
+	Cond           *Expr           `json:",omitempty"`
+	Yes, No        *Node           `json:",omitempty"`
+	Values         []*Expr         `json:",omitempty"`
 }
 type Expr struct {
 	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, or Go binary token
