@@ -49,9 +49,9 @@ type RenderValue struct {
 }
 
 type planPolicy struct {
-	tagged, words, mixed, machine    bool
-	localWidths, signed, indexHelper bool
-	records                          map[string]leanRecord
+	tagged, words, mixed, machine                    bool
+	localWidths, signed, indexHelper, checkedIndices bool
+	records                                          map[string]leanRecord
 }
 
 type renderPlan struct {

@@ -129,6 +129,8 @@ These proofs use the actual Go 1.26.12 bodies in `slices/sort.go` and `slices/zs
 
 [ChoosePivot.proof](../examples/slices/ChoosePivot.proof) checks the local swap counter through `order2Ordered`, `medianOrdered` and `medianAdjacentOrdered`. It proves an in-range pivot and a valid hint tag for a nonempty window. The model is read-only; the theorem does not assess pivot quality.
 
+The `choose-pivot` adapter and its enclosing `pdqsort` and `sort` proofs require representable intermediate indices. Their Lean guards reject overflow with `none`. Ordinary `auto` rendering and Eval use wrapping Go arithmetic for acyclic functions, including functions with the same signature. The legacy writable loop adapter retains checked index transitions.
+
 ### `breakPatternsOrdered`
 
 [BreakPatterns.proof](../examples/slices/BreakPatterns.proof) checks xorshift, the extracted `bits.Len`, the power-of-two mask and index reduction. Every swap stays in the window, preserving length, permutation and the exterior. No distribution property is claimed.

@@ -7,6 +7,14 @@ import (
 	"strings"
 )
 
+// The legacy writable loop adapter proves that its index transitions stay
+// representable. All ordinary Go arithmetic wraps, including arithmetic in
+// acyclic helpers called from these loops. Never infer overflow semantics
+// from a parameter layout or a Lean representation.
+func (p *Program) checkedLoopIndices() bool {
+	return p.Writable && p.Step != nil
+}
+
 // checkedArithmetic covers the division and machine-int operations logged
 // by the frontend. Signed shift counts have a separate value-dependent check.
 func checkedArithmetic(e *Expr) bool {

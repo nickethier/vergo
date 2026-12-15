@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -163,32 +162,24 @@ func sub(xs []uint64, a, b int) (int, int) { return a - b, 1 }
 func div(xs []uint64, a, b int) (int, int) { return a / b, 1 }
 `)
 	for _, tc := range []struct {
-		fn       string
-		a, b     int64
-		wantNone bool
-		want     int64
+		fn   string
+		a, b int64
+		want int64
 	}{
-		{"sub", 1<<31 - 1, -1, true, 0},
-		{"sub", -1 << 31, 1, true, 0},
-		{"sub", 1<<31 - 1, 0, false, 1<<31 - 1},
-		{"div", -1 << 31, -1, true, 0},
-		{"div", -1 << 31, -3, false, 715827882},
+		{"sub", 1<<31 - 1, -1, -1 << 31},
+		{"sub", -1 << 31, 1, 1<<31 - 1},
+		{"sub", 1<<31 - 1, 0, 1<<31 - 1},
+		{"div", -1 << 31, -1, -1 << 31},
+		{"div", -1 << 31, -3, 715827882},
 	} {
 		p := evalLoad(t, ".", ".", tc.fn)
 		got, err := core.Eval(p, []core.Value{{}, {Word: uint64(tc.a)}, {Word: uint64(tc.b)}})
-		want := "none"
-		if tc.wantNone {
-			if !errors.Is(err, core.ErrInvalid) {
-				t.Fatalf("%+v: got %v, %v; want ErrInvalid", tc, got, err)
-			}
-		} else {
-			if err != nil || len(got) != 2 || got[0].Word != uint64(tc.want) || got[1].Word != 1 {
-				t.Fatalf("%+v: got %v, %v", tc, got, err)
-			}
-			want = fmt.Sprintf("some (%d, 1)", tc.want)
+		if err != nil || len(got) != 2 || got[0].Word != uint64(tc.want) || got[1].Word != 1 {
+			t.Fatalf("%+v: got %v, %v", tc, got, err)
 		}
+		want := fmt.Sprintf("some (%d, 1)", tc.want)
 		if _, err := exec.LookPath("lean"); err == nil {
-			model, err := core.Render(p, "choose-pivot")
+			model, err := core.Render(p, "auto")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -226,5 +217,63 @@ func checkChoosePivotMutation(t *testing.T, model, audit string) {
 	}
 	if _, out, err := check.Run(mutant + model[cut:] + audit); err == nil || !strings.Contains(out, "unsolved goals") {
 		t.Fatalf("fixed quotation accepted changed result: %v\n%.1500s", err, out)
+	}
+}
+
+// The same Go addition must survive changes to unused parameters, helper
+// boundaries and the presence of a string operation in the function body.
+func TestIntArithmeticInvariant(t *testing.T) {
+	pivotFixture(t, `package main
+func Plain(a,b int) int {return a+b}
+func Unused(xs []uint64,a,b int) int {return a+b}
+func Helper(xs []uint64,a,b int) int {return Plain(a,b)}
+func Mixed(xs []uint64,a,b int) int {if "abc"[b]=='x' {return 0};return a+b}
+func main() {
+ a:=int(^uint(0)>>1)
+ println(Plain(a,1),Unused(nil,a,1),Helper(nil,a,1),Mixed(nil,a,1))
+}`)
+	t.Setenv("GOOS", "linux")
+	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			raw, err := exec.Command("go", "run", ".").CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %s", err, raw)
+			}
+			var native [4]int64
+			if _, err := fmt.Sscan(string(raw), &native[0], &native[1], &native[2], &native[3]); err != nil {
+				t.Fatal(err)
+			}
+			maxInt := int64(1)<<(bits-1) - 1
+			for i, name := range []string{"Plain", "Unused", "Helper", "Mixed"} {
+				p := evalLoad(t, ".", ".", name)
+				args := []core.Value{{Word: uint64(maxInt)}, {Word: 1}}
+				input := fmt.Sprintf("%d 1", maxInt)
+				want := fmt.Sprintf("(%d)", native[i])
+				if name != "Plain" {
+					args = append([]core.Value{{}}, args...)
+					input = "[] " + input
+					if name == "Mixed" {
+						want = ".done " + want
+					} else {
+						want = "some " + want
+					}
+				}
+				got, err := core.Eval(p, args)
+				if p.Bits != bits || native[i] != -maxInt-1 || err != nil || len(got) != 1 || int64(got[0].Word) != native[i] {
+					t.Fatalf("%s: got %v, %v; native %v", name, got, err, native[i])
+				}
+				model, err := core.Render(p, "auto")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := exec.LookPath("lean"); err == nil {
+					probe := fmt.Sprintf("\ntheorem checked : implementation %s = %s := by decide\nexample : interpreted %s = %s := by decide\n#print axioms checked\n", input, want, input, want)
+					if _, out, err := check.Run(model + probe); err != nil {
+						t.Fatalf("%s: %v\n%.1500s", name, err, out)
+					}
+				}
+			}
+		})
 	}
 }
