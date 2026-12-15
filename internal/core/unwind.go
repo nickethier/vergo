@@ -6,7 +6,6 @@ import (
 	"go/types"
 	"maps"
 	"slices"
-	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -64,8 +63,7 @@ func (s unwindState) fork() unwindState {
 	return s
 }
 
-func unwindBool(b bool) *Expr { return &Expr{Op: "const", Type: "bool", Value: strconv.FormatBool(b)} }
-func unwindZero() *Expr       { return &Expr{Op: "const", Type: "uint64", Value: "0"} }
+func unwindZero() *Expr { return &Expr{Op: "const", Type: "uint64", Value: "0"} }
 
 func (g *graph) lowerUnwind(f *ssa.Function) (*Program, error) {
 	p := &Program{Version: 10, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Results: []string{"bool", "uint64", "uint64", "uint64"}}
@@ -101,7 +99,7 @@ func (l *lowering) unwindOutcome(s unwindState, result *Expr) (*Node, error) {
 	if result == nil || len(s.stack) != 0 {
 		return nil, fmt.Errorf("incomplete unwind")
 	}
-	n := &Node{Kind: "return", Values: []*Expr{unwindBool(s.payload != nil), panicValue, result, s.store[l.f.Params[0]]}}
+	n := &Node{Kind: "return", Values: []*Expr{boolLiteral(s.payload != nil), panicValue, result, s.store[l.f.Params[0]]}}
 	l.p.locations.exits[n] = s.exitSite
 	return n, nil
 }
@@ -148,10 +146,9 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 	if depth > maxIRDepth {
 		return nil, fmt.Errorf("cyclic or excessive unwind control flow")
 	}
-	val := func(v ssa.Value) *Expr { return l.value(s.values, v) }
+	val := l.operands(s.values)
 	for i, inst := range code {
-		l.work++
-		if l.work > maxIRSize {
+		if !l.work.charge(1, maxIRSize) {
 			return nil, l.fail(inst, "excessive unwind work")
 		}
 		switch x := inst.(type) {
@@ -162,7 +159,7 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 			case types.Identical(t, types.Typ[types.Uint64]):
 				s.store[x] = unwindZero()
 			case types.Identical(t, types.Typ[types.Bool]):
-				s.store[x] = unwindBool(false)
+				s.store[x] = boolLiteral(false)
 			case types.Identical(t, l.f.Params[0].Type()):
 				delete(s.store, x)
 			default:
@@ -232,7 +229,7 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 			if a, ok := x.Tuple.(*ssa.TypeAssert); ok {
 				v := s.boxes[a.X]
 				if x.Index == 1 {
-					s.values[x] = unwindBool(v != nil)
+					s.values[x] = boolLiteral(v != nil)
 				} else if v == nil {
 					s.values[x] = unwindZero()
 				} else {
@@ -243,14 +240,14 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 		case *ssa.BinOp:
 			if v, ok := s.boxes[x.X]; ok {
 				if c, ok := x.Y.(*ssa.Const); ok && c.IsNil() && (x.Op == token.EQL || x.Op == token.NEQ) {
-					s.values[x] = unwindBool((v == nil) == (x.Op == token.EQL))
+					s.values[x] = boolLiteral((v == nil) == (x.Op == token.EQL))
 					continue
 				}
 			}
 			switch x.Op {
 			case token.ADD, token.SUB, token.MUL, token.EQL, token.NEQ, token.LSS, token.GTR:
-				if a, b := val(x.X), val(x.Y); a != nil && b != nil {
-					s.values[x] = &Expr{Op: x.Op.String(), Type: l.typ(x.Type()), Args: []*Expr{a, b}}
+				if e := l.binary(x, val); e != nil {
+					s.values[x] = e
 					continue
 				}
 			}
@@ -258,16 +255,9 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 			return l.unwindPath(s, x.Block().Succs[0].Instrs, depth+1)
 		case *ssa.If:
 			if c := val(x.Cond); c != nil {
-				succ := x.Block().Succs
-				yes, err := l.unwindPath(s.fork(), succ[0].Instrs, depth+1)
-				if err != nil {
-					return nil, err
-				}
-				no, err := l.unwindPath(s, succ[1].Instrs, depth+1)
-				if err != nil {
-					return nil, err
-				}
-				return &Node{Kind: "branch", Cond: c, Yes: yes, No: no}, nil
+				return walkBranch(&Node{}, c, s, unwindState.fork, func(path unwindState, edge int) (*Node, error) {
+					return l.unwindPath(path, x.Block().Succs[edge].Instrs, depth+1)
+				})
 			}
 		case *ssa.Return:
 			if x.Parent() != l.f {

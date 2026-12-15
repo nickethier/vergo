@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -83,20 +82,27 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 	}
 	p.Results = append(p.Results, mapRecord, mapRecord)
 	var paths [5]*Node
-	budget := 1024
+	var work expansionWork
 	for i, part := range identityCases() {
 		l.objects = part
 		s := mapPath{elem: elem, env: bindings{}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}, states: [2]*Expr{snapshotArg(0, mapRecord), snapshotArg(1, mapRecord)}}
 		for j, x := range f.Params[count:] {
 			s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
 		}
-		n, err := l.mapWalk(f.Blocks[0].Instrs, s, &budget)
+		n, err := l.mapWalk(f.Blocks[0].Instrs, s, &work)
 		if err != nil {
 			return nil, err
 		}
 		paths[i] = n
 	}
 	return identityDispatch(p, paths), nil
+}
+
+func (s mapPath) fork() mapPath {
+	s.env = maps.Clone(s.env)
+	s.presence = maps.Clone(s.presence)
+	s.known = maps.Clone(s.known)
+	return s
 }
 
 func (s mapPath) truth(e *Expr) (bool, bool) {
@@ -109,39 +115,19 @@ func (s mapPath) truth(e *Expr) (bool, bool) {
 
 // Split only when an access needs a key or a presence bit. Each child
 // resumes at the access with its own bindings and immutable prior snapshots.
-func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Node, error) {
+func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWork) (*Node, error) {
 	elem := s.elem
 	for pc, inst := range code {
-		*budget--
-		if *budget < 0 {
+		if !work.charge(1, 1024) {
 			return nil, l.fail(inst, "map decision tree too large")
 		}
 		split := func(cond *Expr) (*Node, error) {
-			t := s
-			t.env = maps.Clone(s.env)
-			t.presence = maps.Clone(s.presence)
-			t.known = maps.Clone(s.known)
-			t.known[cond] = true
-			s.known[cond] = false
-			yes, err := l.mapWalk(code[pc:], t, budget)
-			if err != nil {
-				return nil, err
-			}
-			no, err := l.mapWalk(code[pc:], s, budget)
-			if err != nil {
-				return nil, err
-			}
-			return &Node{Kind: "branch", Cond: cond, Yes: yes, No: no}, nil
+			return walkBranch(&Node{}, cond, s, mapPath.fork, func(path mapPath, edge int) (*Node, error) {
+				path.known[cond] = edge == 0
+				return l.mapWalk(code[pc:], path, work)
+			})
 		}
-		value := func(x ssa.Value) *Expr {
-			if e := s.env[x]; e != nil {
-				return e
-			}
-			if _, ok := x.(*ssa.Const); ok {
-				return l.value(nil, x)
-			}
-			return nil
-		}
+		value := l.operands(s.env)
 		var root, key ssa.Value
 		var payload *Expr
 		switch v := inst.(type) {
@@ -168,11 +154,11 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Nod
 			}
 			continue
 		case *ssa.BinOp:
-			a, b := value(v.X), value(v.Y)
-			if v.Op != token.ADD || l.typ(v.Type()) != elem || a == nil || b == nil {
+			e := l.binary(v, value)
+			if v.Op != token.ADD || e == nil || e.Type != elem {
 				return nil, l.fail(inst, "unsupported map arithmetic")
 			}
-			s.env[v] = &Expr{Op: "+", Type: elem, Args: []*Expr{a, b}}
+			s.env[v] = e
 			continue
 		case *ssa.Return:
 			n := &Node{Kind: "return"}
@@ -200,10 +186,9 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Nod
 			return nil, l.fail(inst, "unsupported map access")
 		}
 		zero := &Expr{Op: "const", Type: elem, Value: "0"}
-		flag := func(b bool) *Expr { return &Expr{Op: "const", Type: "bool", Value: strconv.FormatBool(b)} }
 		if obj == absent {
 			if v, ok := inst.(*ssa.Lookup); ok {
-				s.env[v], s.presence[v] = zero, flag(false)
+				s.env[v], s.presence[v] = zero, boolLiteral(false)
 				continue
 			}
 			if payload == nil {
@@ -235,14 +220,14 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Nod
 			if !known {
 				return split(has)
 			}
-			s.env[v], s.presence[v] = zero, flag(present)
+			s.env[v], s.presence[v] = zero, boolLiteral(present)
 			if present {
 				s.env[v] = l.field(snapshot, offset+1)
 			}
 			continue
 		}
 		updated := l.mapFields(snapshot)
-		updated.Args[offset] = flag(payload != nil)
+		updated.Args[offset] = boolLiteral(payload != nil)
 		if payload == nil {
 			payload = zero
 		}

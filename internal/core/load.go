@@ -107,7 +107,7 @@ func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program
 type graph struct {
 	bits        int
 	active      map[*ssa.Function]bool
-	work        int
+	work        expansionWork
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 }
@@ -930,8 +930,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 	if b == l.header && from != nil {
 		return l.next(from, env, checks)
 	}
-	l.work += len(b.Instrs)
-	if l.work > maxIRSize || len(l.active) > 512 || l.active[b] {
+	if !l.work.charge(len(b.Instrs), maxIRSize) || len(l.active) > 512 || l.active[b] {
 		return nil, l.fail(b.Instrs[0], "cycle or excessive path expansion")
 	}
 	l.active[b], l.seen[b] = true, true
@@ -991,7 +990,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				a, ax := l.object(v.X)
 				b, bx := l.object(v.Y)
 				if ax && bx {
-					env[v] = &Expr{Op: "const", Type: "bool", Value: fmt.Sprint((a == b) == (v.Op == token.EQL))}
+					env[v] = boolLiteral((a == b) == (v.Op == token.EQL))
 					continue
 				}
 			}
@@ -1050,23 +1049,13 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if messagePart(v) && messagePart(v.X) && messagePart(v.Y) {
 				continue
 			}
-			x, y := l.value(env, v.X), l.value(env, v.Y)
-			if x == nil || y == nil {
+			e := l.binary(v, l.operands(env))
+			if e == nil {
 				break
 			}
-			switch v.Op {
-			case token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ:
-			case token.ADD, token.SUB, token.MUL, token.QUO, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.SHL, token.SHR:
-			default:
-				return nil, l.fail(v, "unsupported binary operator")
-			}
-			if x.Type == "string" && v.Op != token.EQL && v.Op != token.NEQ {
+			if e.Args[0].Type == "string" && v.Op != token.EQL && v.Op != token.NEQ {
 				return nil, l.fail(v, "unsupported string operator")
 			}
-			if v.Op == token.EQL && x.Op == "read" && y.Op == "arg" && len(l.p.Results) == 1 && l.p.Results[0] == "int" {
-				x, y = y, x
-			}
-			e := &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
 			if l.p.WritableReceiver && (divisionCheck(e) || signedShiftCheck(e)) {
 				return nil, l.fail(v, "potentially panicking arithmetic in writable receiver method")
 			}
@@ -1232,15 +1221,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				}
 				return l.walkSegment(b, b.Succs[i], env, checks, stores)
 			}
-			yes, err := l.walk(b, b.Succs[0], maps.Clone(env), nil)
-			if err != nil {
-				return nil, err
-			}
-			no, err := l.walk(b, b.Succs[1], env, nil)
-			if err != nil {
-				return nil, err
-			}
-			return &Node{Kind: "branch", Checks: checks, ReceiverStores: stores, Cond: cond, Yes: yes, No: no}, nil
+			return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+				return l.walk(b, b.Succs[edge], path, nil)
+			})
 		case *ssa.Jump:
 			return l.walkSegment(b, b.Succs[0], env, checks, stores)
 		case *ssa.Return:

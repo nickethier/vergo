@@ -83,11 +83,10 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 			}
 		}
 	}
-	budget := maxIRSize
+	var work expansionWork
 	var walk func(*ssa.BasicBlock, *ssa.BasicBlock, storageEnv, int) (*Node, error)
 	walk = func(prev, b *ssa.BasicBlock, e storageEnv, depth int) (*Node, error) {
-		budget -= len(b.Instrs)
-		if depth > maxIRDepth || budget < 0 {
+		if depth > maxIRDepth || !work.charge(len(b.Instrs), maxIRSize) {
 			return nil, fmt.Errorf("storage graph too large")
 		}
 		n := &Node{}
@@ -195,7 +194,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				}
 				v = e.get(x.X)
 			case *ssa.BinOp:
-				v = &Expr{Op: x.Op.String(), Type: primitive(x.Type()), Args: []*Expr{e.get(x.X), e.get(x.Y)}}
+				v = l.binary(x, e.get)
 			case *ssa.Call:
 				fn, ok := x.Call.Value.(*ssa.Builtin)
 				if !ok {
@@ -254,15 +253,9 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				child.Checks = append(n.Checks, child.Checks...)
 				return child, nil
 			case *ssa.If:
-				n.Kind = "branch"
-				n.Cond = e.get(x.Cond)
-				var err error
-				n.Yes, err = walk(b, b.Succs[0], maps.Clone(e), depth+1)
-				if err != nil {
-					return nil, err
-				}
-				n.No, err = walk(b, b.Succs[1], e, depth+1)
-				return n, err
+				return walkBranch(n, e.get(x.Cond), e, maps.Clone[storageEnv], func(path storageEnv, edge int) (*Node, error) {
+					return walk(b, b.Succs[edge], path, depth+1)
+				})
 			default:
 				return nil, l.fail(i, "unsupported storage instruction")
 			}

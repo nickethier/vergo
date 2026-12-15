@@ -99,8 +99,7 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 			return err
 		}
 		if !l.p.Writable {
-			l.work += len(region)
-			if l.work > maxIRSize {
+			if !l.work.charge(len(region), maxIRSize) {
 				return l.fail(b.Instrs[0], "excessive loop region expansion")
 			}
 		}
@@ -355,8 +354,7 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 		loop.entered = true
 	}
 	if l.p.genericLoop() {
-		l.work += len(l.p.Slots)
-		if l.work > maxIRSize {
+		if !l.work.charge(len(l.p.Slots), maxIRSize) {
 			return nil, l.fail(loop.header.Instrs[0], "excessive loop transition expansion")
 		}
 	}
