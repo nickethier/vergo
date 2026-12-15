@@ -131,6 +131,8 @@ func (p *Program) arguments(es []*Expr) string {
 
 func (p *Program) describe(e *Expr) string {
 	switch e.Op {
+	case "alloc", "window", "copyAt", "extend", "cap", "head":
+		return e.Op + "(" + p.arguments(e.Args) + ")"
 	case "arg", "slot":
 		return fmt.Sprintf("%s%d", e.Op, e.ID)
 	case "zero-array":

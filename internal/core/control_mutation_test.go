@@ -27,6 +27,12 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "reversed merge comparison", dir: storageFixture, pkg: ".", fn: "Pgids.Merge", kind: "auto",
+			before: "(Storage.lt ", after: "(Storage.gt ",
+			probe: "implementation (fun _ _ => 0) ⟨[1], [], 1, 0⟩ ⟨[2], [], 2, 0⟩",
+			want:  "some ⟨[1, 2], [], 0, 0⟩", mutant: "some ⟨[2, 1], [], 0, 0⟩",
+		},
+		{
 			name: "inverted pointer identity", dir: memoryFixture, pkg: ".", fn: "Same", kind: "auto",
 			before: "if x0 = x1 then", after: "if x0 ≠ x1 then",
 			probe: "implementation 1 1 ⟨4,5⟩ ⟨8,9⟩", want: "(true, ⟨4,5⟩, ⟨4,5⟩)", mutant: "(false, ⟨4,5⟩, ⟨8,9⟩)",

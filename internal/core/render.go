@@ -69,6 +69,9 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err := Validate(p); err != nil {
 		return "", RenderInterface{}, err
 	}
+	if p.Version == 5 {
+		return renderStorage(p, kind)
+	}
 	if !compatible(p, kind) {
 		return "", RenderInterface{}, fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
