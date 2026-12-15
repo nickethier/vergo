@@ -200,19 +200,20 @@ func checkStaleLoad(t *testing.T, p *core.Program, model, tests string) {
 }
 
 // Exercise non-leading windows and repeated scalar types without giving the
-// renderer a fixture-specific signature. Neither a slice result nor an extra
+// renderer a fixture-specific signature. Neither a mixed slice result nor an extra
 // input window belongs to this adapter.
 func TestSliceResultComposition(t *testing.T) {
 	dir := sliceFixture(t)
 	const source = `package probe
 func Lookup(i int,q Queue,flag bool) (Ticket,int,bool,Ticket) {return q[i],i,flag,q[i]}
 func EscapeSlice(q Queue) Queue{return q}
+func Mixed(q Queue) (Queue,int){return q,len(q)}
 func Multiple(a,b Queue,i int) bool{return a[i]==b[i]}
 `
 	if err := os.WriteFile(filepath.Join(dir, "read.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"EscapeSlice", "Multiple"} {
+	for _, name := range []string{"Mixed", "Multiple"} {
 		p, err := core.Load(dir, ".", name)
 		if err == nil {
 			_, err = core.Render(p, "auto")
@@ -224,6 +225,19 @@ func Multiple(a,b Queue,i int) bool{return a[i]==b[i]}
 	for _, arch := range []string{"amd64", "386"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
+			borrow, err := core.Load(dir, ".", "EscapeSlice")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := core.Render(borrow, "auto"); err != nil {
+				t.Fatal(err)
+			}
+			backing := []uint64{7, 9}
+			out, err := core.Eval(borrow, []core.Value{{Slice: backing[:1]}})
+			if err != nil || len(out) != 1 || out[0].Word != 1 || len(out[0].Fields) != 1 || out[0].Fields[0].Word != 0 ||
+				len(out[0].Slice) != 1 || cap(out[0].Slice) != 2 || &out[0].Slice[0] != &backing[0] {
+				t.Fatalf("borrowed result lost its origin or window: %v, %v", out, err)
+			}
 			p, err := core.Load(dir, ".", "Lookup")
 			if err != nil {
 				t.Fatal(err)
