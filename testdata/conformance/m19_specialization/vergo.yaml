@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: byteat
+    package: example.org/vergo/conformance/m19
+    func: "At[[]Octet,Octet]"
+    contract: verify/ByteAt.lean
+    proof: verify/AtProof.lean
+  - name: wordat
+    package: example.org/vergo/conformance/m19
+    func: "At[Words,Word]"
+    contract: verify/WordAt.lean
+    proof: verify/AtProof.lean
+  - name: mixed
+    package: example.org/vergo/conformance/m19
+    func: Mixed
+    contract: verify/Mixed.lean
+    proof: verify/MixedProof.lean
+  - name: lookup
+    package: example.org/vergo/conformance/m19
+    func: "Lookup[Counts,Flag,Count]"
+    contract: verify/Observe.lean
+    proof: verify/ObserveProof.lean
+  - name: lookup-word
+    package: example.org/vergo/conformance/m19
+    func: "Lookup[map[Flag]Word,Flag,Word]"
+    contract: verify/ObserveWord.lean
+    proof: verify/ObserveProof.lean

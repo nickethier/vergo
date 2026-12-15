@@ -16,6 +16,7 @@ type Program struct {
 	Version           int
 	Records           map[string]Record `json:",omitempty"`
 	Package, Function string
+	TypeArgs          []string `json:"type_args,omitempty"` // ordered Go identities before representation lowering
 	Bits              int
 	Writable          bool `json:",omitempty"` // synthetic slice state result
 	WritableReceiver  bool `json:"writable_receiver,omitempty"`

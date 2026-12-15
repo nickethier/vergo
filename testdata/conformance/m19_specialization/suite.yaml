@@ -1,0 +1,24 @@
+name: m19_specialization
+packages:
+  - path: example.org/vergo/conformance/m19
+    candidates: [At, Mixed, SameWidth]
+    blockers:
+      - selector: Forward
+        code: unsupported_type_parameters
+challenges:
+  - name: offset
+    package: example.org/vergo/conformance/m19
+    target: wordat
+    func: "At[Words,Word]"
+    file: probes.go
+    old: "return xs[index]"
+    new: "return xs[index+1]"
+    witness: "return At(Words{511, 1}, 0) == 511"
+  - name: nested-helper
+    package: example.org/vergo/conformance/m19
+    target: mixed
+    func: Mixed
+    file: probes.go
+    old: "return x + x"
+    new: "return x - x"
+    witness: "return Mixed(255, 1) == 256"

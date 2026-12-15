@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/nickethier/vergo/internal/selector"
+
 	"go.yaml.in/yaml/v3"
 )
 
@@ -42,9 +44,9 @@ type Target struct {
 var id = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 var platform = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9]+$`)
 
-func selector(s string, method bool) bool {
+func methodSelector(s string) bool {
 	a, b, ok := strings.Cut(s, ".")
-	return token.IsIdentifier(a) && a != "_" && ((!method && !ok) || (ok && token.IsIdentifier(b) && b != "_"))
+	return token.IsIdentifier(a) && a != "_" && ok && token.IsIdentifier(b) && b != "_"
 }
 
 func local(s string) bool {
@@ -89,12 +91,12 @@ func (t Target) validate() error {
 	if (t.Func == "") == (len(t.Machine) == 0) {
 		return errors.New("select exactly one of func or machine")
 	}
-	if t.Func != "" && !selector(t.Func, false) {
+	if _, _, valid := selector.Parse(t.Func); t.Func != "" && !valid && !methodSelector(t.Func) {
 		return fmt.Errorf("invalid func %q", t.Func)
 	}
 	seen := map[string]bool{}
 	for _, m := range t.Machine {
-		if !selector(m, true) || seen[m] {
+		if !methodSelector(m) || seen[m] {
 			return fmt.Errorf("invalid or repeated method %q", m)
 		}
 		seen[m] = true

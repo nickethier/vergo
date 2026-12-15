@@ -96,7 +96,10 @@ func TestStructuredLowering(t *testing.T) {
 	nested := load("Nested")
 	// Three outer iterations and 0+1+2 inner iterations, with four exit tests.
 	checkLoopBudget(t, nested, 10, fields(3).Fields, 3)
-	for _, name := range []string{"Recursive", "Indirect", "Other", "Missing"} {
+	if got := load("Other").Callees[0].TypeArgs; !slices.Equal(got, []string{"uint8"}) {
+		t.Fatal(got)
+	}
+	for _, name := range []string{"Recursive", "Indirect", "Missing"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}

@@ -11,37 +11,44 @@ import (
 
 // A Boolean key domain admits an exact finite representation. The payload
 // under an unset presence bit is ignored, including on noncanonical inputs.
-const mapRecord = "record:map[bool]uint64.BoolCounts"
+func mapRecordKey(elem string) string { return "record:map[bool]" + elem + ".BoolCounts" }
 
-func mapLayout() Record {
-	return Record{"BoolCounts", []Field{{"HasFalse", "bool"}, {"FalseCount", "uint64"}, {"HasTrue", "bool"}, {"TrueCount", "uint64"}}}
+func mapLayout(elem string) Record {
+	return Record{"BoolCounts", []Field{{"HasFalse", "bool"}, {"FalseCount", elem}, {"HasTrue", "bool"}, {"TrueCount", elem}}}
 }
 
-func mapSignature(sig *types.Signature) bool {
+func mapSignature(sig *types.Signature) bool { return mapElement(sig) != "" }
+
+func mapElement(sig *types.Signature) string {
 	if sig.Recv() != nil || sig.TypeParams().Len() != 0 {
-		return false
+		return ""
 	}
 	count := 0
+	var elem string
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
 		if m, ok := v.Type().Underlying().(*types.Map); ok {
-			if i != count || count == 2 || primitive(m.Key()) != "bool" || primitive(m.Elem()) != "uint64" {
-				return false
+			if i == 0 {
+				elem = primitive(m.Elem())
+			}
+			if i != count || count == 2 || primitive(m.Key()) != "bool" || primitive(m.Elem()) != elem || (elem != "uint16" && elem != "uint64") {
+				return ""
 			}
 			count++
 		} else if !scalarType(primitive(v.Type())) {
-			return false
+			return ""
 		}
 	}
 	for v := range sig.Results().Variables() {
 		if !scalarType(primitive(v.Type())) {
-			return false
+			return ""
 		}
 	}
-	return count > 0
+	return elem
 }
 
 type mapPath struct {
+	elem     string
 	env      bindings
 	presence map[ssa.Value]*Expr
 	known    map[*Expr]bool
@@ -49,9 +56,11 @@ type mapPath struct {
 	written  bool
 }
 
-func (g *graph) lowerMaps(f *ssa.Function, substitutions map[types.Type]types.Type) (*Program, error) {
-	p := &Program{Version: 6, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout()}, Inputs: []string{"uintptr", "uintptr", mapRecord, mapRecord}}
-	l := lowering{graph: g, f: f, p: p, types: substitutions}
+func (l *lowering) lowerMaps(elem string) (*Program, error) {
+	f := l.f
+	mapRecord := mapRecordKey(elem)
+	p := &Program{Version: 6, Bits: l.bits, TypeArgs: l.typeArguments(f.Signature), Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout(elem)}, Inputs: []string{"uintptr", "uintptr", mapRecord, mapRecord}}
+	l.p = p
 	l.initLocations()
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
@@ -79,7 +88,7 @@ func (g *graph) lowerMaps(f *ssa.Function, substitutions map[types.Type]types.Ty
 	budget := 1024
 	for i, part := range identityCases() {
 		l.objects = part
-		s := mapPath{env: bindings{}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}, states: [2]*Expr{snapshotArg(0, mapRecord), snapshotArg(1, mapRecord)}}
+		s := mapPath{elem: elem, env: bindings{}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}, states: [2]*Expr{snapshotArg(0, mapRecord), snapshotArg(1, mapRecord)}}
 		for j, x := range f.Params[count:] {
 			s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
 		}
@@ -103,6 +112,7 @@ func (s mapPath) truth(e *Expr) (bool, bool) {
 // Split only when an access needs a key or a presence bit. Each child
 // resumes at the access with its own bindings and immutable prior snapshots.
 func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Node, error) {
+	elem := s.elem
 	for pc, inst := range code {
 		*budget--
 		if *budget < 0 {
@@ -161,10 +171,10 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Nod
 			continue
 		case *ssa.BinOp:
 			a, b := value(v.X), value(v.Y)
-			if v.Op != token.ADD || l.typ(v.Type()) != "uint64" || a == nil || b == nil {
+			if v.Op != token.ADD || l.typ(v.Type()) != elem || a == nil || b == nil {
 				return nil, l.fail(inst, "unsupported map arithmetic")
 			}
-			s.env[v] = &Expr{Op: "+", Type: "uint64", Args: []*Expr{a, b}}
+			s.env[v] = &Expr{Op: "+", Type: elem, Args: []*Expr{a, b}}
 			continue
 		case *ssa.Return:
 			n := &Node{Kind: "return"}
@@ -191,7 +201,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Nod
 		if !ok || k == nil || k.Type != "bool" {
 			return nil, l.fail(inst, "unsupported map access")
 		}
-		zero := &Expr{Op: "const", Type: "uint64", Value: "0"}
+		zero := &Expr{Op: "const", Type: elem, Value: "0"}
 		flag := func(b bool) *Expr { return &Expr{Op: "const", Type: "bool", Value: strconv.FormatBool(b)} }
 		if obj == absent {
 			if v, ok := inst.(*ssa.Lookup); ok {
@@ -246,7 +256,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, budget *int) (*Nod
 }
 
 func (l *lowering) mapFields(snapshot *Expr) *Expr {
-	e := &Expr{Op: "struct", Type: mapRecord}
+	e := &Expr{Op: "struct", Type: snapshot.Type}
 	for i := range 4 {
 		e.Args = append(e.Args, l.field(snapshot, i))
 	}

@@ -198,8 +198,18 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, erro
 }
 
 func (p *Program) validatePair(details map[string]recordDetails) error {
-	if p.Version == 6 && (len(p.Inputs) < 4 || p.Inputs[2] != mapRecord || !reflect.DeepEqual(p.Records[mapRecord], mapLayout())) {
-		return fmt.Errorf("invalid map snapshot layout")
+	if p.Version == 6 {
+		valid := false
+		for _, elem := range []string{"uint16", "uint64"} {
+			key := mapRecordKey(elem)
+			if len(p.Inputs) >= 4 && p.Inputs[2] == key && reflect.DeepEqual(p.Records[key], mapLayout(elem)) {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			return fmt.Errorf("invalid map snapshot layout")
+		}
 	}
 	n := len(p.Results)
 	if p.Writable || p.WritableReceiver || p.ReadOnlyReceiver || p.Step != nil || len(p.Callees) != 0 || len(p.Inputs) < 4 || n < 2 ||

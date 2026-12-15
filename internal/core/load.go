@@ -20,7 +20,7 @@ import (
 // Load builds one SSA graph in the selected Go build context, including
 // source for imported functions. Only packages on a direct call path need
 // their SSA bodies built. No function names or specification IDs select a
-// lowering. Each generic origin has one supported specialization.
+// lowering. Explicit type arguments override the historical uint64 defaults.
 func Load(dir, pkg, fn string) (*Program, error) {
 	roots, err := LoadRoots(dir, pkg, []string{fn})
 	if err != nil {
@@ -54,11 +54,15 @@ func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
 	src[0].Build()
 	roots := make([]*Program, 0, len(names))
 	for _, fn := range names {
-		f := entryFunction(src[0], fn)
+		name, args, err := resolveSelector(p.Types, fn)
+		if err != nil {
+			return nil, err
+		}
+		f := entryFunction(src[0], name)
 		if f == nil {
 			return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 		}
-		out, err := lowerRoot(f, p.TypesSizes)
+		out, err := lowerRoot(f, p.TypesSizes, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -88,9 +92,9 @@ func entryFunction(p *ssa.Package, selector string) *ssa.Function {
 	return nil
 }
 
-func lowerRoot(f *ssa.Function, sizes types.Sizes) (*Program, error) {
+func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
 	g := graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
-	p, err := g.lower(f, false)
+	p, err := g.lower(f, false, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -112,18 +116,19 @@ type bindings map[ssa.Value]*Expr
 
 type lowering struct {
 	*graph
-	f        *ssa.Function
-	p        *Program
-	types    map[types.Type]types.Type
-	callees  map[*ssa.Function]int
-	header   *ssa.BasicBlock
-	phis     []*ssa.Phi
-	loops    *loopPlan
-	locals   map[ssa.Value]string
-	carried  []ssa.Value
-	borrow   *ssa.Parameter
-	readOnly *ssa.Parameter
-	objects  partition
+	f           *ssa.Function
+	p           *Program
+	types       map[types.Type]types.Type
+	specialized *types.Signature
+	callees     map[*ssa.Function]int
+	header      *ssa.BasicBlock
+	phis        []*ssa.Phi
+	loops       *loopPlan
+	locals      map[ssa.Value]string
+	carried     []ssa.Value
+	borrow      *ssa.Parameter
+	readOnly    *ssa.Parameter
+	objects     partition
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -142,18 +147,30 @@ func specialize(n int) []types.Type {
 	return nil
 }
 
-func (l *lowering) specialize(sig *types.Signature) error {
+func (l *lowering) specialize(sig *types.Signature, ts ...types.Type) error {
 	n := sig.TypeParams().Len()
-	if n == 0 {
-		return nil
+	if ts == nil {
+		if n == 0 {
+			return nil
+		}
+		ts = specialize(n)
 	}
-	ts := specialize(n)
 	if ts == nil {
 		return fmt.Errorf("unsupported type parameters")
 	}
-	if _, err := types.Instantiate(nil, sig, ts, true); err != nil {
+	if len(ts) != n || n == 0 {
+		return fmt.Errorf("expected %d type arguments, got %d", n, len(ts))
+	}
+	for _, arg := range ts {
+		if !concreteArgument(arg) {
+			return fmt.Errorf("unsupported type argument %s", arg)
+		}
+	}
+	concrete, err := types.Instantiate(nil, sig, ts, true)
+	if err != nil {
 		return err
 	}
+	l.specialized = concrete.(*types.Signature)
 	l.types = make(map[types.Type]types.Type, n)
 	for i, t := range ts {
 		l.types[sig.TypeParams().At(i)] = t
@@ -166,10 +183,13 @@ func (l *lowering) resolve(t types.Type) types.Type {
 	if actual := l.types[t]; actual != nil {
 		return actual
 	}
-	if s, ok := t.(*types.Slice); ok {
-		if elem := l.types[types.Unalias(s.Elem())]; elem != nil {
-			return types.NewSlice(elem)
-		}
+	switch x := t.(type) {
+	case *types.Slice:
+		return types.NewSlice(l.resolve(x.Elem()))
+	case *types.Map:
+		return types.NewMap(l.resolve(x.Key()), l.resolve(x.Elem()))
+	case *types.Array:
+		return types.NewArray(l.resolve(x.Elem()), x.Len())
 	}
 	return t
 }
@@ -257,7 +277,7 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 	return t, nil
 }
 
-func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
+func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Type) (*Program, error) {
 	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
@@ -265,12 +285,21 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
+	l := lowering{graph: g, f: f}
+	sig := f.Signature
+	if err := l.specialize(sig, typeArgs...); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
 	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
 		if storageSignature(f.Signature) {
 			return lowerStorage(f, g.bits)
 		}
-		if mapSignature(f.Signature) {
-			return g.lowerMaps(f, nil)
+		concrete := sig
+		if l.specialized != nil {
+			concrete = l.specialized
+		}
+		if elem := mapElement(concrete); elem != "" {
+			return l.lowerMaps(elem)
 		}
 		if t := pairSignature(f.Signature); t != nil {
 			return g.lowerPair(f, t)
@@ -312,21 +341,17 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	g.active[f] = true
 	defer delete(g.active, f)
 	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
-	l := lowering{
-		graph: g, f: f, p: p,
-		callees: map[*ssa.Function]int{},
-		active:  map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
-		increment: map[*ssa.Phi]*ssa.BinOp{}, locals: map[ssa.Value]string{},
-	}
+	l.p = p
+	l.callees = map[*ssa.Function]int{}
+	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
+	l.increment = map[*ssa.Phi]*ssa.BinOp{}
+	l.locals = map[ssa.Value]string{}
 	if writable {
 		if err := l.checkReceiverWrites(); err != nil {
 			return nil, err
 		}
 	}
-	sig := f.Signature
-	if err := l.specialize(sig); err != nil {
-		return nil, fmt.Errorf("%s: %w", f, err)
-	}
+	p.TypeArgs = l.typeArguments(sig)
 	env := bindings{}
 	for i, x := range f.Params {
 		t := l.typ(x.Type())
@@ -454,15 +479,13 @@ func (l *lowering) callsSliceWriter(writers map[*ssa.Function]bool, depth int) b
 			if f == nil || f.Signature.Results().Len() != 0 {
 				continue
 			}
-			if origin := f.Origin(); origin != nil {
-				f = origin
-			}
+			f, args := l.instance(f)
 			if f.Pkg == nil {
 				continue
 			}
 			f.Pkg.Build()
 			child := lowering{graph: l.graph, f: f, p: &Program{}}
-			if child.specialize(f.Signature) == nil && (child.storesToSlice() || child.callsSliceWriter(writers, depth+1)) {
+			if child.specialize(f.Signature, args...) == nil && (child.storesToSlice() || child.callsSliceWriter(writers, depth+1)) {
 				return true
 			}
 		}
@@ -765,18 +788,8 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if f == nil {
 		return nil, l.fail(c, "indirect call")
 	}
-	if orig := f.Origin(); orig != nil {
-		ts := specialize(orig.Signature.TypeParams().Len())
-		if ts == nil || len(ts) != len(f.TypeArgs()) {
-			return nil, l.fail(c, "unresolved specialization")
-		}
-		for i, a := range f.TypeArgs() {
-			if !types.Identical(ts[i], l.resolve(a)) {
-				return nil, l.fail(c, "mismatched specialization")
-			}
-		}
-		f = orig
-	}
+	instance := f
+	f, args := l.instance(f)
 	borrowReceiver := false
 	if f.Signature.Recv() != nil && l.readOnly == nil {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
@@ -786,15 +799,18 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
 		}
 	}
-	id, ok := l.callees[f]
+	id, ok := l.callees[instance]
 	if f == l.f {
+		if !l.sameInstance(args) {
+			return nil, l.fail(c, "recursive call changes type arguments")
+		}
 		if !sliceTransformer(l.p) || l.header == nil {
 			return nil, l.fail(c, "recursive call requires a writable slice transformer with a loop")
 		}
 		id = selfCallee
 		l.p.Recursive = true
 	} else if !ok {
-		p, err := l.lower(f, borrowReceiver)
+		p, err := l.lower(f, borrowReceiver, args...)
 		if err != nil {
 			if l.readOnly != nil {
 				return nil, l.readOnlyCallError(c, f, err)
@@ -805,7 +821,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return nil, l.fail(c, "unsupported callee in writable function")
 		}
 		id = len(l.p.Callees)
-		l.callees[f] = id
+		l.callees[instance] = id
 		l.p.Callees = append(l.p.Callees, p)
 	}
 	e.Op, e.ID = "call", id
