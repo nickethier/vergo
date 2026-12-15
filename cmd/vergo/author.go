@@ -557,6 +557,8 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 			out = append(out, fmt.Sprintf("%s is a Go byte represented as Nat. Quantify over 0 through 255 (%s < 256).", name, binder.Name))
 		case value.GoType == "bool" && value.LeanType == "Nat":
 			out = append(out, fmt.Sprintf("%s is a Go bool represented as Nat, with 0 for false and 1 for true.", name))
+		case value.GoType == "string":
+			out = append(out, fmt.Sprintf("%s is an immutable sequence of bytes. Its length is at most %s. Invalid UTF-8 is allowed.", name, value.Max))
 		case value.Element != nil && !strings.HasPrefix(value.GoType, "[]"):
 			out = append(out, fmt.Sprintf("%s is a Go array passed by value with exactly %s elements of type %s. Updating a copy leaves the original unchanged.", name, value.Max, value.Element.GoType))
 		case value.Element != nil:

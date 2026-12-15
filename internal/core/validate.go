@@ -433,6 +433,13 @@ func (b *bodyValidator) values(es []*Expr, types []string, d int) error {
 }
 
 func literalOK(t, s string, bits int) bool {
+	if t == "string" {
+		if len(s) > 2*maxIRSize {
+			return false
+		}
+		raw, err := hex.DecodeString(s)
+		return err == nil && hex.EncodeToString(raw) == s
+	}
 	if len(s) > 20 {
 		return false
 	}
@@ -485,6 +492,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid %s %d", e.Op, e.ID)
 		}
 	case "const":
+		if t == "string" {
+			if err := b.charge(len(e.Value)/2, d); err != nil {
+				return err
+			}
+		}
 		if !literalOK(t, e.Value, b.p.Bits) {
 			return fmt.Errorf("invalid %.32q constant %.24q", t, e.Value)
 		}
@@ -549,6 +561,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if err := b.charge(c.length, d); err != nil {
 			return err
 		}
+	case "substring":
+		if b.p.Step != nil {
+			return fmt.Errorf("substring requires acyclic control flow")
+		}
+		t, args = "string", []string{"string", "int", "int"}
 	case "len", "read", "store":
 		if len(e.Args) == 0 || e.Args[0] == nil {
 			return fmt.Errorf("missing collection operand")
@@ -611,7 +628,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
 		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
-		if !number(a) && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
+		if !number(a) && !(equality && (nilError || a == "string" || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

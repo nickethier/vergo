@@ -27,6 +27,11 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "exclusive string upper bound", dir: stringFixture, pkg: ".", fn: "Window", kind: "auto",
+			before: "x2 ≤ (x0.length : Int)", after: "x2 < (x0.length : Int)",
+			probe: "implementation [7] 0 1", want: ".done [7]", mutant: ".panic",
+		},
+		{
 			name: "inclusive byte slice upper bound",
 			dir:  collectionFixture, pkg: ".", fn: "ByteAt", kind: "auto",
 			before: "x1 < (x0.length : Int)", after: "x1 ≤ (x0.length : Int)",

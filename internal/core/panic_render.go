@@ -25,7 +25,7 @@ func mayPanic(p *Program) bool {
 			return false
 		}
 		return n.Kind == "panic" || slices.ContainsFunc(n.Checks, func(e *Expr) bool {
-			if e.Op == "read" || e.Op == "store" {
+			if e.Op == "substring" || e.Op == "read" || e.Op == "store" {
 				return true
 			}
 			if signedShiftCheck(e) {
@@ -56,6 +56,9 @@ func (v *view) callBinding(e *Expr) string {
 func (v *view) machineChecks(es []*Expr, body string) string {
 	for _, e := range slices.Backward(es) {
 		switch e.Op {
+		case "substring":
+			lo, hi := v.term(e.Args[1]), v.term(e.Args[2])
+			body = branch("0 ≤ "+lo+" ∧ "+lo+" ≤ "+hi+" ∧ "+hi+" ≤ ("+v.term(e.Args[0])+".length : Int)", body, ".panic")
 		case "read", "store":
 			i := v.term(e.Args[1])
 			length := v.term(e.Args[0]) + ".length"
@@ -91,6 +94,8 @@ func (v *view) machineChecks(es []*Expr, body string) string {
 func (v *view) quoteMachineChecks(es []*Expr, code string) string {
 	for _, e := range slices.Backward(es) {
 		switch e.Op {
+		case "substring":
+			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", v.quotedTerm(e.Args[1]), v.quotedTerm(e.Args[2]), v.quotedTerm(e.Args[0])), code, quoteYield(".panic"))
 		case "read", "store":
 			i := v.quotedTerm(e.Args[1])
 			length := v.quotedTerm(e.Args[0]) + ".length"
