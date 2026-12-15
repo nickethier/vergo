@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: inc
+    package: example.org/vergo/conformance/m12
+    func: Counter.Inc
+    contract: verify/Inc.lean
+    proof: verify/IncProof.lean
+  - name: incif
+    package: example.org/vergo/conformance/m12
+    func: Counter.IncIf
+    contract: verify/IncIf.lean
+    proof: verify/IncIfProof.lean
+  - name: adjust
+    package: example.org/vergo/conformance/m12
+    func: Counter.Adjust
+    contract: verify/Adjust.lean
+    proof: verify/AdjustProof.lean
+  - name: accumulate
+    package: example.org/vergo/conformance/m12
+    func: Stats.Accumulate
+    contract: verify/Accumulate.lean
+    proof: verify/AccumulateProof.lean
+  - name: apply
+    package: example.org/vergo/conformance/m12/ledger
+    func: Ledger.Apply
+    contract: verify/Apply.lean
+    proof: verify/ApplyProof.lean

@@ -71,4 +71,4 @@ testdata/conformance/m12_conditional_mutation/
 
 1. **`scan` (no Lean required):** every listed candidate is discovered and every listed blocker fails closed with the expected code on both `linux/386` and `linux/amd64`.
 2. **`verify` + `status` (Lean):** every target in `vergo.yaml` validates translation, proves its contract, and records fresh evidence on both platforms.
-3. **`challenges` (Lean):** each source mutation breaks its native Go witness on `386` and `amd64`, marks receipts `stale`, validates translation on the mutant, and fails the frozen contract proof.
+3. **`challenges` (Lean):** each native Go witness passes on the original and fails on the mutation on `386` and `amd64`, marks receipts `stale`, validates translation on the mutant, and fails the frozen contract proof.

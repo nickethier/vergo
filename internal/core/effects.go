@@ -28,7 +28,10 @@ func (v *view) numberCalls(n *Node) {
 // on every path to its use. SSA values are shared by pointer by Load.
 // A check on the other branch or a previous iteration cannot justify a use.
 func (v *view) effects(n *Node, seen map[*Expr]bool) {
-	if n == nil {
+	// Receiver replay already enforces dominance structurally and permits
+	// only total arithmetic. Rechecking pointer identity here would reject
+	// a valid writer after the IR was decoded from JSON.
+	if n == nil || v.p.WritableReceiver {
 		return
 	}
 	var visit func(*Expr)

@@ -245,6 +245,10 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
+	f.Pkg.Build()
+	if len(f.Blocks) == 0 {
+		return nil, fmt.Errorf("%s: missing SSA body", f)
+	}
 	name := f.Name()
 	var snapshot *types.Named
 	var writable bool
@@ -255,9 +259,9 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		var t *types.Named
 		var err error
 		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
-			writable = f.Signature.Results().Len() == 0
+			writable = writesReceiver(f)
 			if writable {
-				t, err = writableMethodSignature(f.Signature)
+				t, err = snapshotMethodSignature(f.Signature)
 			} else {
 				t, err = g.readOnly.method(f)
 			}
@@ -280,10 +284,6 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	}
 	g.active[f] = true
 	defer delete(g.active, f)
-	f.Pkg.Build()
-	if len(f.Blocks) == 0 {
-		return nil, fmt.Errorf("%s: missing SSA body", f)
-	}
 	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
 	l := lowering{
 		graph: g, f: f, p: p,
@@ -343,7 +343,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 		p.Results = append(p.Results, l.locals[l.borrow])
 	}
 	if p.WritableReceiver {
-		p.Results = []string{p.Inputs[0]}
+		p.Results = append(p.Results, p.Inputs[0])
 	}
 	// Effects determine whether to append a post-state. A void result alone
 	// does not imply mutation, and a scalar return does not exclude it.
@@ -382,6 +382,9 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool) (*Program, error) {
 	p.Entry, err = l.walk(nil, f.Blocks[0], env, nil)
 	if err != nil {
 		return nil, err
+	}
+	if p.WritableReceiver {
+		p.encodeReceiverStores()
 	}
 	if l.loops != nil {
 		p.Step, err = l.loopStep(args)
@@ -469,6 +472,9 @@ func (l *lowering) findLoop() error {
 	for _, b := range l.f.Blocks {
 		for _, s := range b.Succs {
 			if s.Dominates(b) && !slices.Contains(headers, s) {
+				if l.p.WritableReceiver {
+					return l.fail(b.Instrs[len(b.Instrs)-1], "writable receiver requires acyclic control")
+				}
 				headers = append(headers, s)
 				if len(headers) > 4 || len(headers) == 2 && !l.p.Writable {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
@@ -778,6 +784,10 @@ func (l *lowering) firstSlice(v ssa.Value) bool {
 }
 
 func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (*Node, error) {
+	return l.walkSegment(from, b, env, checks, nil)
+}
+
+func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	var phase *loopPhase
 	if l.loops != nil {
 		phase = l.loops.at(b)
@@ -789,7 +799,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 		return l.next(from, env, checks)
 	}
 	l.work += len(b.Instrs)
-	if l.work > 16384 || len(l.active) > 512 || l.active[b] {
+	if l.work > maxIRSize || len(l.active) > 512 || l.active[b] {
 		return nil, l.fail(b.Instrs[0], "cycle or excessive path expansion")
 	}
 	l.active[b], l.seen[b] = true, true
@@ -824,8 +834,7 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 		if e.Type == "int" || shift {
 			l.renderSite(e, inst.Pos())
 		}
-		if e.Op == "/" || e.Op == "%" || shift ||
-			e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
+		if checkedArithmetic(e) || shift {
 			l.p.locations.checks[e] = l.site(inst)
 			checks = append(checks, e)
 		}
@@ -875,7 +884,12 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
 			continue
-		case *ssa.Alloc, *ssa.FieldAddr, *ssa.Field, *ssa.Store:
+		case *ssa.Store:
+			if err := l.recordStore(env, v, &stores); err != nil {
+				return nil, err
+			}
+			continue
+		case *ssa.Alloc, *ssa.FieldAddr, *ssa.Field:
 			if l.localRecord(env, inst) {
 				continue
 			}
@@ -915,6 +929,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 				x, y = y, x
 			}
 			e := &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
+			if l.p.WritableReceiver && (divisionCheck(e) || signedShiftCheck(e)) {
+				return nil, l.fail(v, "potentially panicking arithmetic in writable receiver method")
+			}
 			env[v] = e
 			recordArithmetic(v, e)
 			continue
@@ -987,6 +1004,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			continue
 		case *ssa.Call:
+			if l.p.WritableReceiver {
+				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
+			}
 			if standardCall(v, "strconv", "Itoa") && l.value(env, v.Call.Args[0]) != nil {
 				continue
 			}
@@ -1010,6 +1030,9 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			}
 			continue
 		case *ssa.MakeInterface:
+			if l.p.WritableReceiver {
+				return nil, l.fail(v, "interface boxing in writable receiver methods is unsupported")
+			}
 			c, ok := v.X.(*ssa.Const)
 			p, isPanic := b.Instrs[j+1].(*ssa.Panic)
 			if ok && c.Value != nil && c.Value.Kind() == constant.String && isPanic && p.X == v {
@@ -1030,11 +1053,11 @@ func (l *lowering) walk(from, b *ssa.BasicBlock, env bindings, checks []*Expr) (
 			if err != nil {
 				return nil, err
 			}
-			return &Node{Kind: "branch", Checks: checks, Cond: cond, Yes: yes, No: no}, nil
+			return &Node{Kind: "branch", Checks: checks, ReceiverStores: stores, Cond: cond, Yes: yes, No: no}, nil
 		case *ssa.Jump:
-			return l.walk(b, b.Succs[0], env, checks)
+			return l.walkSegment(b, b.Succs[0], env, checks, stores)
 		case *ssa.Return:
-			n := &Node{Kind: "return", Checks: checks}
+			n := &Node{Kind: "return", Checks: checks, ReceiverStores: stores}
 			l.p.locations.exits[n] = l.site(v)
 			for _, r := range v.Results {
 				e := l.value(env, r)

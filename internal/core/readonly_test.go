@@ -119,7 +119,6 @@ func TestReadOnlyReceiverComposition(t *testing.T) {
 func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 	dir := receiverFixture(t)
 	for method, want := range map[string]string{
-		"Header.Mutate":            "store in read-only receiver method",
 		"Header.Hidden":            "read-only receiver call from (*probe.Header).Hidden to (*probe.Header).Mutate",
 		"Header.Deep":              "read-only receiver call from (*probe.Header).Deep to (*probe.Header).Hidden",
 		"Header.Address":           "one scalar result",
@@ -160,7 +159,10 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		t.Fatalf("composed method: %+v", s)
 	}
 	line := strings.Count(receiverSource[:strings.Index(receiverSource, "h.Tag = 3")], "\n") + 1
-	for _, method := range []string{"Header.Mutate", "Header.Hidden", "Header.Deep"} {
+	if s := symbols["Header.Mutate"]; s.Status != "candidate" || !s.WritableReceiver || s.ReadOnlyReceiver {
+		t.Fatalf("writer returning a bool: %+v", s)
+	}
+	for _, method := range []string{"Header.Hidden", "Header.Deep"} {
 		s := symbols[method]
 		if s.Status != "blocked" || s.Blocker == nil || s.Blocker.Location == nil ||
 			s.Blocker.Location.File != "header.go" || s.Blocker.Location.Line != line ||
