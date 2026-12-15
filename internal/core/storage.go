@@ -317,7 +317,7 @@ func validateStorage(p *Program) error {
 	var expr func(*Expr, bool, int) bool
 	expr = func(x *Expr, step bool, d int) bool {
 		budget--
-		if budget < 0 || d > maxIRDepth || x == nil || len(x.Args) > 4 || x.ID < 0 || x.ID != 0 && x.Op != "arg" && x.Op != "slot" || x.Value != "" && x.Op != "const" {
+		if budget < 0 || d > maxIRDepth || x == nil || x.Site != 0 || len(x.Args) > 4 || x.ID < 0 || x.ID != 0 && x.Op != "arg" && x.Op != "slot" || x.Value != "" && x.Op != "const" {
 			return false
 		}
 		var a []string

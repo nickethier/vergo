@@ -3,7 +3,6 @@ package core
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 )
 
 func (v *view) numberCalls(n *Node) {
@@ -14,57 +13,63 @@ func (v *view) numberCalls(n *Node) {
 		if e.Op != "call" {
 			continue
 		}
-		if v.acyclicCalls != nil && v.acyclicCalls[e] == "" {
-			v.acyclicCalls[e] = fmt.Sprintf("bound%d", len(v.acyclicCalls))
+		if v.acyclicCalls != nil && v.acyclicCalls[e.Site] == "" {
+			v.acyclicCalls[e.Site] = fmt.Sprintf("bound%d", len(v.acyclicCalls))
 		}
-		if v.orderedCalls != nil && v.callABI(e).encoding != directResult && v.orderedCalls[e] == "" {
-			v.orderedCalls[e] = fmt.Sprintf("b%d", len(v.orderedCalls))
+		if v.orderedCalls != nil && v.callABI(e).encoding != directResult && v.orderedCalls[e.Site] == "" {
+			v.orderedCalls[e.Site] = fmt.Sprintf("b%d", len(v.orderedCalls))
 		}
 	}
 	v.numberCalls(n.Yes)
 	v.numberCalls(n.No)
 }
 
-// A quoted read or division uses a total Lean primitive. Require a check
-// on every path to its use. SSA values are shared by pointer by Load.
-// A check on the other branch or a previous iteration cannot justify a use.
-func (v *view) effects(n *Node, seen map[*Expr]bool) {
-	// Receiver replay, generic loops and pure collection paths establish
-	// dominance structurally, including after a JSON round trip.
-	if n == nil || v.p.WritableReceiver || v.p.genericLoop() || v.p.structuralCollectionChecks() {
+// Assign identity only to operations whose occurrences must remain distinct.
+// Walk the finished tree in source order so identity survives JSON and does
+// not depend on allocation order or source positions.
+func (e *Expr) needsSite() bool {
+	return e.Op == "call" || e.Op == "store" && isSlice(e.Type)
+}
+
+func (p *Program) numberSites() {
+	next := 0
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n == nil {
+			return
+		}
+		for _, e := range n.Checks {
+			if e.needsSite() {
+				e.Site = next
+				next++
+			}
+		}
+		walk(n.Yes)
+		walk(n.No)
+	}
+	walk(p.Entry)
+	walk(p.Step)
+}
+
+// Dominance is established by Validate. Only restrictions of the chosen
+// Lean representation remain here.
+func (v *view) effects(n *Node) {
+	if n == nil {
 		return
 	}
 	var visit func(*Expr)
 	visit = func(e *Expr) {
-		if e == nil {
+		if e == nil || v.wrapped == nil {
 			return
 		}
-		switch e.Op {
-		case "substring", "read", "store", "call", "/", "%":
-			if !seen[e] {
-				v.reject("missing dominating check for " + e.Op)
+		if sum, _, ok := wordSum(e); ok {
+			for _, x := range sum.Args {
+				visit(x)
 			}
-		case "<<", ">>":
-			if signedShiftCheck(e) && !seen[e] {
-				v.reject("missing dominating check for signed shift")
-			}
-		case "+", "-", "*":
-			if e.Type == "int" && !seen[e] {
-				v.reject("missing integer check")
-			}
-			if e == v.wrapped {
-				v.reject("wrapped sum also used as a signed value")
-			}
-		case "convert":
-			if sum, _, ok := wordSum(e); ok {
-				if !seen[sum] {
-					v.reject("missing machine sum check")
-				}
-				for _, x := range sum.Args {
-					visit(x)
-				}
-				return
-			}
+			return
+		}
+		if e.Op == "+" && checkKey(e) == checkKey(v.wrapped) {
+			v.reject("wrapped sum also used as a signed value")
 		}
 		for _, x := range e.Args {
 			visit(x)
@@ -75,26 +80,24 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 			visit(x)
 		}
 		if v.acyclicCalls == nil && v.orderedCalls == nil && e.Op == "call" && v.callABI(e).encoding != directResult && v.callABI(e).encoding != panicResult {
-			if v.partial != nil && v.partial != e {
+			if v.partial != nil && v.partial.Site != e.Site {
 				v.reject("multiple partial call sites")
 			}
 			v.partial = e
 		}
-		seen[e] = true
 	}
 	visit(n.Cond)
 	for _, e := range n.Values {
 		visit(e)
 	}
 	if n.Kind == "branch" {
-		v.effects(n.Yes, maps.Clone(seen))
-		v.effects(n.No, seen)
+		v.effects(n.Yes)
+		v.effects(n.No)
 	}
 }
 
-// For immutable expressions, a dominating check of the same operands
-// establishes safety even when decoding JSON erased shared SSA pointers.
-// Calls and mutable memory require stronger identity and never use this path.
+// Keys include the complete operand tree, including the site of every
+// call and mutable store. A site never authorizes changed operands.
 type checkedExpressions map[string]int
 
 func checkKey(e *Expr) string {
@@ -109,58 +112,53 @@ func (c checkedExpressions) record(e *Expr) func() {
 	return func() { c[key]-- }
 }
 
-// An array update constructs a fresh value. Unlike slice writes, it has
-// no external effect, so a structurally identical checked update suffices.
-func immutableCheck(e *Expr) bool {
-	return checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "substring" || e.Op == "read" || e.Op == "store" && isArray(e.Type)
+func requiresCheck(e *Expr) bool {
+	return checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "substring" || e.Op == "read" || e.Op == "store" || e.Op == "call"
 }
 
 func (c checkedExpressions) available(e *Expr) bool {
-	if immutableCheck(e) {
+	return c.ready(e, requiresCheck)
+}
+
+func (c checkedExpressions) ready(e *Expr, partial func(*Expr) bool) bool {
+	if partial(e) {
 		return c[checkKey(e)] > 0
 	}
-	if e.Op == "call" || e.Op == "store" {
-		return false
-	}
 	for _, a := range e.Args {
-		if !c.available(a) {
+		if !c.ready(a, partial) {
 			return false
 		}
 	}
 	return true
 }
 
-func (c checkedExpressions) path(n *Node) error {
+// A check becomes available only after all its operands and expires at
+// block exit. Entry and loop step start with independent scopes.
+func (c checkedExpressions) path(n *Node, partial func(*Expr) bool) error {
 	for _, e := range n.Checks {
-		if !immutableCheck(e) {
+		if !partial(e) {
 			return fmt.Errorf("unsupported check %s", e.Op)
 		}
 		for _, a := range e.Args {
-			if !c.available(a) {
+			if !c.ready(a, partial) {
 				return fmt.Errorf("unchecked operand of %s", e.Op)
 			}
 		}
 		defer c.record(e)()
 	}
 	if n.Kind == "branch" {
-		if !c.available(n.Cond) {
+		if !c.ready(n.Cond, partial) {
 			return fmt.Errorf("unchecked condition")
 		}
-		if err := c.path(n.Yes); err != nil {
+		if err := c.path(n.Yes, partial); err != nil {
 			return err
 		}
-		return c.path(n.No)
+		return c.path(n.No, partial)
 	}
 	for _, e := range n.Values {
-		if !c.available(e) {
+		if !c.ready(e, partial) {
 			return fmt.Errorf("unchecked %s operand", n.Kind)
 		}
 	}
 	return nil
-}
-
-// Structural equality suffices for pure expressions. Preserve call-site
-// identity when a helper can occur inside a collection access.
-func (p *Program) structuralCollectionChecks() bool {
-	return p.Step == nil && len(p.Callees) == 0 && p.typedCollections()
 }

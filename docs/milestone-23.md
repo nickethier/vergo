@@ -36,3 +36,9 @@ Keep the executable Lean renderer and quotation independent. Use native executio
 A failed proof or exhausted budget is inconclusive. A model with no observable post-panic state cannot imply that memory was unchanged. Keep earlier restrictions where the representation cannot express the observation. This milestone does not add arbitrary heap aliases, nested panic recovery or concurrent execution.
 
 Run the fast compiler suite on both supported Go releases, the focused native and Lean oracles on linux/386 and linux/amd64, and the existing conformance and standard-library proof jobs in CI. Keep external pilot expansion separate.
+
+## Replaying serialized IR after 23.3
+
+Each call and mutable slice store has a unit-local occurrence number in `Expr.Site`. The first site uses the JSON default of zero. Uses must match the checked operation, including its operands, and the check must dominate the use on the same path and iteration. Two equivalent calls can therefore bind different results. Pure operations use structural equality.
+
+Earlier JSON with multiple unnumbered effects in one unit is ambiguous. Re-extract those programs from Go before replaying them. Vergo rejects duplicate sites instead of guessing which operation produced a result. As with any IR change, regenerate evidence for changed digests. Source locations remain extraction metadata.

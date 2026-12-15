@@ -11,7 +11,7 @@ func (v *view) quoteNode(n *Node) string {
 	return v.quoteBlock(n, quotedWordSums(v.p))
 }
 
-func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
+func (v *view) quoteBlock(n *Node, wrapped map[string]bool) string {
 	var code string
 	if n.Kind == "branch" {
 		code = quoteChoice(v.quoteTest(n.Cond), v.quoteBlock(n.Yes, wrapped), v.quoteBlock(n.No, wrapped))
@@ -32,9 +32,9 @@ func (v *view) quoteBlock(n *Node, wrapped map[*Expr]bool) string {
 	return v.quoteChecked(n.Checks, wrapped, code)
 }
 
-func (v *view) quoteOrdered(es []*Expr, wrapped map[*Expr]bool, code string) string {
+func (v *view) quoteOrdered(es []*Expr, wrapped map[string]bool, code string) string {
 	for i, e := range es {
-		if v.orderedCalls[e] != "" {
+		if e.Op == "call" && v.orderedCalls[e.Site] != "" {
 			continuation := v.quoteOrdered(es[i+1:], wrapped, code)
 			return v.quoteChecked(es[:i], wrapped, v.quoteCall(e, continuation))
 		}
@@ -42,7 +42,7 @@ func (v *view) quoteOrdered(es []*Expr, wrapped map[*Expr]bool, code string) str
 	return v.quoteChecked(es, wrapped, code)
 }
 
-func (v *view) quoteChecked(es []*Expr, wrapped map[*Expr]bool, code string) string {
+func (v *view) quoteChecked(es []*Expr, wrapped map[string]bool, code string) string {
 	checks := v.quoteChecks(es, wrapped)
 	for _, zero := range checks.divisionFaults {
 		code = quoteChoice(zero, quoteYield(".divideByZero"), code)
@@ -81,7 +81,7 @@ func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
 					args[i] = v.quotedTerm(arg)
 				}
 				call := app(abi.ns+".interpreted", args)
-				code = quoteBindPartial(abi.encoding, call, "none", v.acyclicCalls[e], code)
+				code = quoteBindPartial(abi.encoding, call, "none", v.acyclicCalls[e.Site], code)
 			}
 		case "read":
 			xs, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
@@ -220,7 +220,7 @@ type quotedChecks struct {
 	call           *Expr
 }
 
-func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
+func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 	var checks quotedChecks
 	var increments []string
 	for _, e := range es {
@@ -257,7 +257,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[*Expr]bool) quotedChecks {
 			if v.machine {
 				continue
 			}
-			if wrapped[e] {
+			if wrapped[checkKey(e)] {
 				continue
 			}
 			rhs := e.Args[1]
@@ -331,7 +331,7 @@ func (v *view) quoteCall(e *Expr, code string) string {
 		fn = "recur"
 	}
 	call := app(fn, args)
-	if name := v.orderedCalls[e]; name != "" {
+	if name := v.orderedCalls[e.Site]; name != "" {
 		invalid := ".invalid"
 		if v.p.Step == nil {
 			invalid = "none"
@@ -347,8 +347,8 @@ func (v *view) quoteCall(e *Expr, code string) string {
 
 // A word shift consumes a wrapping sum rather than a checked index sum.
 // Find these operands from the IR independently of executable lowering.
-func quotedWordSums(p *Program) map[*Expr]bool {
-	wrapped := make(map[*Expr]bool)
+func quotedWordSums(p *Program) map[string]bool {
+	wrapped := make(map[string]bool)
 	seen := make(map[*Expr]bool)
 	var visitExpr func(*Expr)
 	visitExpr = func(e *Expr) {
@@ -357,7 +357,7 @@ func quotedWordSums(p *Program) map[*Expr]bool {
 		}
 		seen[e] = true
 		if sum, _, ok := wordSum(e); ok {
-			wrapped[sum] = true
+			wrapped[checkKey(sum)] = true
 		}
 		for _, arg := range e.Args {
 			visitExpr(arg)

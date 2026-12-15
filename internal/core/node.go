@@ -81,7 +81,7 @@ func (v *view) acyclicChecks(es []*Expr, body string) string {
 					args[i] = v.term(a)
 				}
 				call := app(v.calls[e.ID].ns+".implementation", args)
-				body = bindPartial(v.calls[e.ID].encoding, call, "none", v.acyclicCalls[e], body)
+				body = bindPartial(v.calls[e.ID].encoding, call, "none", v.acyclicCalls[e.Site], body)
 			}
 		case "read":
 			i, xs := v.term(e.Args[1]), v.term(e.Args[0])
@@ -141,7 +141,7 @@ func (v *view) node(n *Node) string {
 		}
 		end := len(n.Checks)
 		for i, e := range slices.Backward(n.Checks) {
-			if name := v.orderedCalls[e]; name != "" {
+			if name := v.orderedCalls[e.Site]; e.Op == "call" && name != "" {
 				r = v.nodeChecks(n.Checks[i+1:end], r)
 				args := make([]string, len(e.Args))
 				for j, a := range e.Args {
@@ -213,7 +213,7 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 				continue
 			}
 			if v.mid != nil {
-				if s, _, ok := wordSum(v.mid); ok && s == e {
+				if s, _, ok := wordSum(v.mid); ok && checkKey(s) == checkKey(e) {
 					continue
 				}
 			}

@@ -74,10 +74,10 @@ func (v *view) term(e *Expr) string {
 			return v.callBinding(e)
 		}
 		if call.encoding != directResult {
-			if name := v.acyclicCalls[e]; name != "" {
+			if name := v.acyclicCalls[e.Site]; name != "" {
 				return name
 			}
-			if name := v.orderedCalls[e]; name != "" {
+			if name := v.orderedCalls[e.Site]; name != "" {
 				return name
 			}
 			return "bound"
@@ -266,7 +266,7 @@ func (v *view) shift(e *Expr) string {
 		v.reject("unsupported integer conversion")
 		return "0"
 	}
-	if v.mid != nil && v.mid != e {
+	if v.mid != nil && checkKey(v.mid) != checkKey(e) {
 		v.reject("multiple distinct word shifts")
 	}
 	v.mid, v.wrapped = e, sum

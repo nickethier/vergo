@@ -176,12 +176,12 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		return nil, fmt.Errorf("%s: effects require a non-total Lean interface", p.Function)
 	}
 	if p.Writable {
-		v.orderedCalls = make(map[*Expr]string)
+		v.orderedCalls = make(map[int]string)
 	}
 	v.numberCalls(p.Entry)
 	v.numberCalls(p.Step)
-	v.effects(p.Entry, map[*Expr]bool{})
-	v.effects(p.Step, map[*Expr]bool{})
+	v.effects(p.Entry)
+	v.effects(p.Step)
 	v.tables, plan.tableDefs = tableDefs(p)
 	plan.layout = *v
 	return plan, v.err

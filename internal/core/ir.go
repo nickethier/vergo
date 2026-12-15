@@ -51,6 +51,9 @@ type Node struct {
 	Values         []*Expr         `json:",omitempty"`
 }
 type Expr struct {
+	// Site distinguishes calls and mutable stores with identical operands.
+	// Numbered from zero in each function, independently of callee ID.
+	Site     int     `json:"site,omitempty"`
 	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
 	Value    string  `json:",omitempty"` // decimal or true/false
