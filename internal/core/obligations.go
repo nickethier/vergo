@@ -120,6 +120,8 @@ func (p *Program) describe(e *Expr) string {
 	switch e.Op {
 	case "arg", "slot":
 		return fmt.Sprintf("%s%d", e.Op, e.ID)
+	case "zero-array":
+		return e.Type + "{}"
 	case "const":
 		return e.Value
 	case "call":

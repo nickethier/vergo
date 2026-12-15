@@ -56,6 +56,8 @@ func TestPlanCallResultSignature(t *testing.T) {
 		{"wrong order", "result 1", func(a *RenderInterface) { a.Results[0], a.Results[1] = a.Results[1], a.Results[0] }},
 		{"wrong signedness", "signedness", func(a *RenderInterface) { a.Results[0].Signed = false }},
 		{"wrong width", "width", func(a *RenderInterface) { a.Results[0].Width = 32 }},
+		{"wrong length bound", "collection domain", func(a *RenderInterface) { a.Binders[0].Value.Max = "1" }},
+		{"missing element", "collection domain", func(a *RenderInterface) { a.Results[2].Element = nil }},
 		{"missing binder", "argument count", func(a *RenderInterface) { a.Binders = a.Binders[:3] }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

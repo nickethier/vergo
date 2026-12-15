@@ -81,3 +81,67 @@ func TestScanResultDomains(t *testing.T) {
 		})
 	}
 }
+
+func TestCollectionPlanDomains(t *testing.T) {
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	for path, text := range map[string]string{
+		"go.mod": testutil.GoMod("domain"),
+		"f.go": `package domain
+func Read(xs []uint32, i int) uint32 { return xs[i] }
+func Empty(a [0]uint64) [0]uint64 { return a }
+func Change(a [2]uint16, i int, v uint16) [2]uint16 { a[i] = v; return a }
+func local(x byte) byte { a := [1]byte{x}; return a[0] }
+func Caller(x byte) byte { return local(x) }
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			ps, err := core.LoadRoots(dir, ".", []string{"Read", "Empty", "Change", "Caller"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range ps {
+				_, abi, err := core.RenderWithInterface(p, "auto")
+				if err != nil {
+					t.Fatal(err)
+				}
+				input := abi.Binders[0].Value
+				result := abi.Results[0]
+				switch p.Function {
+				case "Caller":
+					if len(abi.Callees) != 1 || input.LeanType != "BitVec 8" || result.LeanType != input.LeanType || abi.Callees[0].Binders[0].Value.LeanType != input.LeanType {
+						t.Fatalf("inconsistent scalar boundary around a local array: %+v", abi)
+					}
+					continue
+				case "Read":
+					if input.Min != "0" || input.Max != fmt.Sprint((int64(1)<<(p.Bits-1))-1) || input.Element == nil || input.Element.Width != 32 || input.Element.LeanType != result.LeanType || !abi.MayPanic {
+						t.Fatalf("read domain: %+v", abi)
+					}
+				case "Change", "Empty":
+					n, w := "2", 16
+					if p.Function == "Empty" {
+						n, w = "0", 64
+					}
+					for _, value := range []core.RenderValue{input, result} {
+						if value.Min != n || value.Max != n || value.Element == nil || value.Element.Width != w || value.LeanType != fmt.Sprintf("Vector (BitVec %d) %s", w, n) {
+							t.Fatalf("array domain: %+v", value)
+						}
+					}
+				default:
+					t.Fatal(p.Function)
+				}
+				_, read := core.ModelAssumptions([]*core.Program{p})["slice_read"]
+				if read != (p.Function == "Read") || abi.Writable || abi.WritableReceiver {
+					t.Fatalf("unexpected memory domain for %s", p.Function)
+				}
+			}
+		})
+	}
+}

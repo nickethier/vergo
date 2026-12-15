@@ -9,8 +9,11 @@ import (
 // A specification constrains which IR it can claim. It does not choose a
 // lowering, a helper name, or an arithmetic operator.
 func compatible(p *Program, spec string) bool {
-	if p.genericLoop() {
-		return spec == "auto"
+	if spec == "auto" {
+		return true
+	}
+	if p.genericLoop() || typedCollectionGraph(p) {
+		return false
 	}
 	sig := func(in, out string) bool {
 		return strings.Join(p.Inputs, ",") == in && strings.Join(p.Results, ",") == out
@@ -45,8 +48,6 @@ func compatible(p *Program, spec string) bool {
 			inputs += ",int,int"
 		}
 		return p.Writable && loop && calls == 0 && sig(inputs, "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
-	case "auto":
-		return true
 	case "scalar":
 		return !loop && calls == 0 && len(p.Results) == 1 && !slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), func(t string) bool { return t != "bool" && t != "uint64" })
 	case "byte-loop":
@@ -131,6 +132,13 @@ func (v *view) resolveLeanType(t string) string {
 		return r.name
 	}
 	if v.machine {
+		if c, ok := collectionType(t); ok {
+			elem := par(v.resolveLeanType(c.elem))
+			if c.length >= 0 {
+				return fmt.Sprintf("Vector %s %d", elem, c.length)
+			}
+			return "List " + elem
+		}
 		switch t {
 		case errorFlag:
 			return "Bool"
@@ -138,8 +146,6 @@ func (v *view) resolveLeanType(t string) string {
 			return "Nat"
 		case "uint8", "uint32", "uint64", "uint", "uintptr":
 			return fmt.Sprintf("BitVec %d", v.width(t))
-		case "[]uint64":
-			return "List (BitVec 64)"
 		}
 	}
 	switch t {

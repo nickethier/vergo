@@ -1,0 +1,95 @@
+package core
+
+import (
+	"go/token"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func indexedRead(base, index *Expr) *Expr {
+	if base == nil || index == nil || index.Type != "int" {
+		return nil
+	}
+	c, ok := collectionType(base.Type)
+	if !ok {
+		return nil
+	}
+	return &Expr{Op: "read", Type: c.elem, Args: []*Expr{base, index}}
+}
+
+// Address formation checks bounds in SSA order. A later dereference uses
+// the current version of the same local array or borrowed slice. Retain
+// the checked index even when a parallel assignment replaces the owner.
+func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction) (*Expr, bool, error) {
+	var address *ssa.IndexAddr
+	var load *ssa.UnOp
+	switch v := inst.(type) {
+	case *ssa.IndexAddr:
+		base := l.value(env, v.X)
+		if l.p.Writable {
+			if !l.firstSlice(v.X) {
+				return nil, true, l.fail(v, "expected the borrowed slice")
+			}
+			base = env[nil]
+		}
+		check := indexedRead(base, l.value(env, v.Index))
+		if check == nil || !localAccesses(v, false) {
+			return nil, true, l.fail(v, "expected a direct collection access with int index")
+		}
+		env[v] = check
+		return check, true, nil
+	case *ssa.UnOp:
+		if v.Op != token.MUL {
+			return nil, false, nil
+		}
+		address, _ = v.X.(*ssa.IndexAddr)
+		load = v
+	case *ssa.Store:
+		address, _ = v.Addr.(*ssa.IndexAddr)
+	default:
+		return nil, false, nil
+	}
+	if address == nil {
+		if l.p.Writable {
+			return nil, true, l.fail(inst, "unsupported slice address or mutation")
+		}
+		return nil, false, nil
+	}
+	checked := env[address]
+	if checked == nil {
+		return nil, true, l.fail(inst, "missing collection address check")
+	}
+	// Immutable slices retain the checked value. Only an exclusive slice
+	// (the nil binding) or a nonescaping stack array can change versions.
+	var owner ssa.Value
+	if !l.p.Writable {
+		if !isArray(checked.Args[0].Type) {
+			if load == nil {
+				return nil, true, l.fail(inst, "store to read-only slice")
+			}
+			env[load] = checked
+			return nil, true, nil
+		}
+		if _, ok := address.X.(*ssa.Alloc); !ok {
+			return nil, true, l.fail(inst, "expected a nonescaping local array")
+		}
+		owner = address.X
+	}
+	current := env[owner]
+	index := checked.Args[1]
+	if load != nil {
+		if current == checked.Args[0] {
+			env[load] = checked
+			return nil, true, nil
+		}
+		env[load] = indexedRead(current, index)
+		return env[load], true, nil
+	}
+	value := l.value(env, inst.(*ssa.Store).Val)
+	if value == nil || value.Type != checked.Type {
+		return nil, true, l.fail(inst, "invalid collection store value")
+	}
+	update := &Expr{Op: "store", Type: current.Type, Args: []*Expr{current, index, value}}
+	env[owner] = update
+	return update, true, nil
+}

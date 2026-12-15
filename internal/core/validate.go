@@ -193,7 +193,7 @@ func (v *validation) program(p *Program) error {
 			if scalarType(t) {
 				continue
 			}
-			if t != "[]uint64" || window {
+			if !isSlice(t) || window {
 				return fmt.Errorf("unsupported generic loop input %s", t)
 			}
 			window = true
@@ -268,6 +268,12 @@ func (v *validation) program(p *Program) error {
 			if i == 2 && fixedSigned(t) && !p.genericLoop() {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
+			if isCollection(t) && t != "[]uint64" {
+				if i == 2 || i == 1 && isSlice(t) || p.Step != nil && !p.genericLoop() {
+					return fmt.Errorf("unsupported collection boundary %s", t)
+				}
+				continue
+			}
 			if !supportedValueType(p, t) {
 				return fmt.Errorf("invalid type %.32q", t)
 			}
@@ -302,6 +308,14 @@ func (v *validation) program(p *Program) error {
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
 	}
+	if p.Step == nil && p.typedCollections() && (p.WritableReceiver || p.ReadOnlyReceiver || p.Writable || slices.ContainsFunc(p.Results, isSlice)) {
+		return fmt.Errorf("typed collections require a value boundary and non-slice results")
+	}
+	if p.structuralCollectionChecks() {
+		if err := make(checkedExpressions).path(p.Entry); err != nil {
+			return fmt.Errorf("entry: %w", err)
+		}
+	}
 	if b.directStore {
 		if err := validateDirectStores(p); err != nil {
 			return err
@@ -321,10 +335,10 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("step: %w", err)
 		}
 		if p.genericLoop() {
-			if err := make(checkedExpressions).loop(p.Entry); err != nil {
+			if err := make(checkedExpressions).path(p.Entry); err != nil {
 				return fmt.Errorf("entry: %w", err)
 			}
-			if err := make(checkedExpressions).loop(p.Step); err != nil {
+			if err := make(checkedExpressions).path(p.Step); err != nil {
 				return fmt.Errorf("step: %w", err)
 			}
 		}
@@ -426,9 +440,10 @@ func literalOK(t, s string, bits int) bool {
 		n, err := strconv.ParseInt(s, 10, width)
 		return err == nil && strconv.FormatInt(n, 10) == s
 	}
-	switch t {
-	case "[]uint64":
+	if isSlice(t) {
 		return s == "[]"
+	}
+	switch t {
 	case "bool", errorFlag:
 		return s == "true" || s == "false"
 	case zoneType:
@@ -526,20 +541,37 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		t = results[e.ID]
 		args = []string{"tuple"}
-	case "len":
-		t = "int"
-		args = []string{"[]uint64"}
-	case "read":
-		t = "uint64"
-		args = []string{"[]uint64", "int"}
-	case "store":
-		if !b.p.Writable {
-			return fmt.Errorf("store in read-only function")
+	case "zero-array":
+		c, ok := collectionType(t)
+		if !ok || c.length < 0 || b.p.Step != nil {
+			return fmt.Errorf("invalid zero array")
 		}
-		b.directStore = b.p.Step == nil
-		t = "[]uint64"
-
-		args = []string{"[]uint64", "int", "uint64"}
+		if err := b.charge(c.length, d); err != nil {
+			return err
+		}
+	case "len", "read", "store":
+		if len(e.Args) == 0 || e.Args[0] == nil {
+			return fmt.Errorf("missing collection operand")
+		}
+		container := e.Args[0].Type
+		c, ok := collectionType(container)
+		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0) {
+			return fmt.Errorf("invalid collection operand %.32q", container)
+		}
+		switch e.Op {
+		case "len":
+			t, args = "int", []string{container}
+		case "read":
+			t, args = c.elem, []string{container, "int"}
+		case "store":
+			if c.length < 0 {
+				if !b.p.Writable || container != "[]uint64" {
+					return fmt.Errorf("store in read-only function")
+				}
+				b.directStore = b.p.Step == nil
+			}
+			t, args = container, []string{container, "int", c.elem}
+		}
 	case "!":
 		t = "bool"
 		args = []string{"bool"}

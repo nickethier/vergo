@@ -22,10 +22,16 @@ func TestControlAgreementMutants(t *testing.T) {
 	const sum = "((x + y) + c)"
 	const carry = "(((x &&& y) ||| ((x ||| y) &&& (~~~((x + y) + c)))) >>> (63 : Nat))"
 	for _, tc := range []struct {
-		name, pkg, fn, kind string
-		before, after       string
-		probe, want, mutant string
+		name, dir, pkg, fn, kind string
+		before, after            string
+		probe, want, mutant      string
 	}{
+		{
+			name: "inclusive byte slice upper bound",
+			dir:  collectionFixture, pkg: ".", fn: "ByteAt", kind: "auto",
+			before: "x1 < (x0.length : Int)", after: "x1 ≤ (x0.length : Int)",
+			probe: "implementation [7] 1", want: ".panic", mutant: ".done 0",
+		},
 		{
 			name: "omitted bounds check",
 			pkg:  "./testdata/search", fn: "Ignored", kind: "lower-bound",
@@ -65,7 +71,11 @@ func TestControlAgreementMutants(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model, err := core.Render(evalLoad(t, ".", tc.pkg, tc.fn), tc.kind)
+			dir := tc.dir
+			if dir == "" {
+				dir = "."
+			}
+			model, err := core.Render(evalLoad(t, dir, tc.pkg, tc.fn), tc.kind)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 )
@@ -32,7 +33,8 @@ type RenderBinder struct {
 }
 
 // RenderValue records inclusive numeric bounds when the Go domain has them.
-// Slice bounds describe its length. An element or field has its own domain.
+// Collection bounds describe length, with matching bounds for an array.
+// An element or field has its own domain.
 type RenderValue struct {
 	GoType   string         `json:"go_type,omitempty"`
 	LeanType string         `json:"lean_type"`
@@ -226,16 +228,22 @@ func (v *view) planValues() {
 
 func valueDomain(goType, leanType string, bits int) RenderValue {
 	result := RenderValue{GoType: goType, LeanType: leanType}
+	c, collection := collectionType(goType)
 	switch {
-	case goType == "[]uint64":
+	case collection:
 		elemType := "Nat"
-		if leanType == "List (BitVec 64)" {
-			elemType = "BitVec 64"
+		if leanType != "List Nat" {
+			elemType = fmt.Sprintf("BitVec %d", unsignedWidth(c.elem, bits))
 		}
-		element := valueDomain("uint64", elemType, bits)
-		_, max := signedBounds(bits)
-		result.Min, result.Max = "0", strconv.FormatInt(max, 10)
+		element := valueDomain(c.elem, elemType, bits)
 		result.Element = &element
+		if c.length >= 0 {
+			result.Min = strconv.Itoa(c.length)
+			result.Max = result.Min
+		} else {
+			_, max := signedBounds(bits)
+			result.Min, result.Max = "0", strconv.FormatInt(max, 10)
+		}
 	case signedWidth(goType, bits) != 0:
 		result.Width, result.Signed = signedWidth(goType, bits), true
 		min, max := signedBounds(result.Width)
@@ -409,6 +417,10 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		}
 		if caller.Width != callee.Width || caller.Signed != callee.Signed {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
+		}
+		if isCollection(t) && (caller.Min != callee.Min || caller.Max != callee.Max ||
+			!reflect.DeepEqual(caller.Element, callee.Element)) {
+			return fail(fmt.Sprintf("%s %d has inconsistent collection domain for %s", position, i+1, t))
 		}
 		if caller.LeanType != callee.LeanType {
 			return fail(fmt.Sprintf("%s %d represents %s as %s in the caller and %s in the callee", position, i+1, t, caller.LeanType, callee.LeanType))

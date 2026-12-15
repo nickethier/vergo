@@ -191,13 +191,28 @@ func primitive(actual types.Type) string {
 	if zoneHandle(actual) {
 		return zoneType
 	}
-	if seq, ok := actual.Underlying().(*types.Slice); ok && types.Identical(seq.Elem().Underlying(), types.Typ[types.Uint64]) {
-		return "[]uint64"
+	switch seq := actual.Underlying().(type) {
+	case *types.Slice:
+		return collectionName("[]", seq.Elem())
+	case *types.Array:
+		return collectionName(fmt.Sprintf("[%d]", seq.Len()), seq.Elem())
 	}
 	if basic, ok := actual.Underlying().(*types.Basic); ok {
 		// Use canonical names for byte and rune, including through named types.
 		name := types.Typ[basic.Kind()].Name()
 		if name == "bool" || number(name) {
+			return name
+		}
+	}
+	return ""
+}
+
+// Canonicalize byte and defined element types without recursively
+// following named slices (a slice can contain its own named type).
+func collectionName(prefix string, elem types.Type) string {
+	if basic, ok := elem.Underlying().(*types.Basic); ok {
+		name := prefix + types.Typ[basic.Kind()].Name()
+		if isCollection(name) {
 			return name
 		}
 	}
@@ -235,8 +250,8 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 	if !ok || t.TypeParams().Len() != 0 {
 		return nil, fmt.Errorf("expected a declared value receiver on a struct")
 	}
-	if _, ok := t.Underlying().(*types.Struct); !ok && !(packageType(t) && primitive(t) == "[]uint64") {
-		return nil, fmt.Errorf("expected struct or uint64 slice receiver")
+	if _, ok := t.Underlying().(*types.Struct); !ok && !(packageType(t) && isCollection(primitive(t))) {
+		return nil, fmt.Errorf("expected struct, slice or array receiver")
 	}
 	return t, nil
 }
@@ -613,7 +628,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
 		}
-		if typ == "[]uint64" {
+		if isSlice(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
 		return l.zeroRecord(typ)
@@ -894,32 +909,14 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 		} else if handled {
 			continue
 		}
-		if l.p.Writable {
-			switch v := inst.(type) {
-			case *ssa.IndexAddr, *ssa.Store:
-				e, err := l.memory(env, inst)
-				if err != nil {
-					return nil, err
-				}
-				l.p.locations.checks[e] = l.site(inst)
-				checks = append(checks, e)
-				continue
-			case *ssa.UnOp:
-				if v.Op == token.MUL {
-					e, err := l.memory(env, inst)
-					if err != nil {
-						return nil, err
-					}
-					env[v] = e
-					if e != env[v.X] {
-						l.p.locations.checks[e] = l.site(v)
-						checks = append(checks, e)
-					}
-					continue
-				}
-			case *ssa.Alloc, *ssa.Field, *ssa.FieldAddr:
-				return nil, l.fail(inst, "local storage in writable function")
+		if check, handled, err := l.indexedAccess(env, inst); err != nil {
+			return nil, err
+		} else if handled {
+			if check != nil {
+				l.p.locations.checks[check] = l.site(inst)
+				checks = append(checks, check)
 			}
+			continue
 		}
 		switch v := inst.(type) {
 		case *ssa.Extract:
@@ -935,23 +932,13 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			}
 			continue
 		case *ssa.Alloc, *ssa.FieldAddr, *ssa.Field:
+			if l.p.Writable {
+				return nil, l.fail(inst, "local storage in writable function")
+			}
 			if l.localRecord(env, inst) {
 				continue
 			}
 			return nil, l.fail(inst, "unsupported local storage or address use")
-		case *ssa.IndexAddr:
-			addr := l.value(env, v.X)
-			index := l.value(env, v.Index)
-			load, ok := b.Instrs[j+1].(*ssa.UnOp)
-			if !ok || load.X != v || load.Op != token.MUL || addr == nil || index == nil {
-				break
-			}
-			e := &Expr{Op: "read", Type: l.typ(load.Type()), Args: []*Expr{addr, index}}
-			env[load] = e
-			l.p.locations.checks[e] = l.site(v)
-			checks = append(checks, e)
-			j++
-			continue
 		case *ssa.BinOp:
 			// Normalized range increments are already bound to slots.
 			if env[v] != nil {
@@ -1014,7 +1001,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if x == nil || dest == "" {
 				break
 			}
-			if dest == x.Type && (dest != "[]uint64" || l.p.Writable && l.firstSlice(v.X)) {
+			if dest == x.Type && (!isSlice(dest) || !l.p.Writable || l.firstSlice(v.X)) {
 				env[v] = x
 				continue
 			}
@@ -1027,6 +1014,12 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				continue
 			}
 		case *ssa.Index:
+			if e := indexedRead(l.value(env, v.X), l.value(env, v.Index)); e != nil {
+				env[v] = e
+				l.p.locations.checks[e] = l.site(v)
+				checks = append(checks, e)
+				continue
+			}
 			if e := l.constantByteIndex(env, v); e != nil {
 				env[v] = e
 				continue
@@ -1130,37 +1123,4 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 		return nil, l.fail(inst, "unsupported SSA instruction")
 	}
 	return nil, fmt.Errorf("%s: missing terminator", l.f)
-}
-
-// IndexAddr checks bounds at address creation. The eventual dereference
-// reads the memory version at that later instruction, which may follow a store.
-func (l *lowering) memory(env bindings, inst ssa.Instruction) (*Expr, error) {
-	read := func(index *Expr) *Expr {
-		return &Expr{Op: "read", Type: "uint64", Args: []*Expr{env[nil], index}}
-	}
-	switch v := inst.(type) {
-	case *ssa.IndexAddr:
-		if index := l.value(env, v.Index); l.firstSlice(v.X) && index != nil && index.Type == "int" {
-			e := read(index)
-			env[v] = e
-			return e, nil
-		}
-	case *ssa.UnOp:
-		if addr, ok := v.X.(*ssa.IndexAddr); ok && env[addr] != nil {
-			check := env[addr]
-			if check.Args[0] == env[nil] {
-				return check, nil
-			}
-			return read(check.Args[1]), nil
-		}
-	case *ssa.Store:
-		addr, ok := v.Addr.(*ssa.IndexAddr)
-		value := l.value(env, v.Val)
-		if ok && env[addr] != nil && value != nil && value.Type == "uint64" {
-			e := &Expr{Op: "store", Type: "[]uint64", Args: []*Expr{env[nil], env[addr].Args[1], value}}
-			env[nil] = e
-			return e, nil
-		}
-	}
-	return nil, l.fail(inst, "unsupported slice address or mutation")
 }

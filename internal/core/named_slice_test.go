@@ -45,7 +45,7 @@ func (s Links) Count() int {return len(s)}
 
 func TestDirectStoreBoundary(t *testing.T) {
 	dir := sliceFixture(t)
-	for _, name := range []string{"Late", "Bad", "Two", "Resize", "Escape", "Small.Count", "Links.Count"} {
+	for _, name := range []string{"Late", "Bad", "Two", "Resize", "Escape", "Links.Count"} {
 		_, err := core.Load(dir, ".", name)
 		if err == nil {
 			t.Fatalf("accepted %s", name)
@@ -54,6 +54,11 @@ func TestDirectStoreBoundary(t *testing.T) {
 			t.Errorf("missing late access diagnostic: %v", err)
 		}
 	}
+	small := evalLoad(t, dir, ".", "Small.Count")
+	if !slices.Equal(small.Inputs, []string{"[]uint32"}) {
+		t.Fatalf("lost named slice element width: %v", small.Inputs)
+	}
+	checkEval(t, small, []core.Value{{Slice: []uint64{1, 2}}}, nil, 2)
 	p, err := core.Load(dir, ".", "Queue.Exchange")
 	if err != nil {
 		t.Fatal(err)
