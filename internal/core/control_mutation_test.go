@@ -35,6 +35,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			name: "inverted map identity", dir: mapsFixture, pkg: ".", fn: "Remove", kind: "auto",
 			before: "if x0 = x1 then", after: "if x0 ≠ x1 then",
 			probe: "implementation 1 1 ⟨false,0,true,3⟩ ⟨false,0,true,9⟩ true", want: "(0,false,⟨false,0,false,0⟩,⟨false,0,false,0⟩)", mutant: "(9,true,⟨false,0,false,0⟩,⟨false,0,true,9⟩)",
+		}, {
+			name: "wrong interface method", dir: dispatchFixture, pkg: ".", fn: "First", kind: "auto",
+			before: "Callee0.implementation x0 0 1", after: "Callee1.implementation x0 0 1",
+			probe: "implementation [2,1] true", want: ".done true", mutant: ".done false",
 		},
 		{
 			name: "inverted pointer identity", dir: memoryFixture, pkg: ".", fn: "Same", kind: "auto",

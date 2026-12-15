@@ -1,0 +1,26 @@
+name: m21_dispatch
+packages:
+  - path: example.org/vergo/conformance/m21
+    candidates: [First, Size, Invoke]
+    blockers:
+      - selector: Write
+        code: unsupported_operation
+      - selector: Equal
+        code: unsupported_operation
+challenges:
+  - name: wrong_method
+    package: example.org/vergo/conformance/m21
+    target: first
+    func: First
+    file: probes.go
+    old: "if reverse {"
+    new: "if !reverse {"
+    witness: "return First([]byte{2, 1}, true)"
+  - name: wrong_nil
+    package: example.org/vergo/conformance/m21
+    target: size
+    func: Size
+    file: probes.go
+    old: "if x == nil"
+    new: "if x != nil"
+    witness: "return Size(true) == 0"
