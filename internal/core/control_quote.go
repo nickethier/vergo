@@ -126,6 +126,10 @@ func quoteChoice(test, yes, no string) string {
 }
 
 func (v *view) quoteTest(e *Expr) string {
+	// The branch expects Prop. Pin curried calls to Bool before coercion.
+	if e.Op == "call" && e.Type == "bool" && len(e.Args) > 2 {
+		return v.quotedTerm(e) + " : Bool"
+	}
 	var relation string
 	switch e.Op {
 	case "==":

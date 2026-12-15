@@ -1,0 +1,22 @@
+name: m20_closures
+packages:
+  - path: example.org/vergo/conformance/m20
+    candidates: [Sort3, Ascending3, Divide, Both]
+    blockers:
+      - selector: Nil
+        code: unsupported_operation
+      - selector: Mutable
+        code: unsupported_operation
+      - selector: Rebound
+        code: unsupported_operation
+      - selector: Unknown
+        code: unsupported_argument
+challenges:
+  - name: ordering
+    package: example.org/vergo/conformance/m20
+    target: sort3
+    func: Sort3
+    file: probes.go
+    old: "if desc {"
+    new: "if !desc {"
+    witness: "a,b,c := Sort3(2,1,3,true); return a==3 && b==2 && c==1"

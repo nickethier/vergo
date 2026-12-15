@@ -115,6 +115,7 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	callback *callable
 	*graph
 	f           *ssa.Function
 	p           *Program
@@ -278,7 +279,11 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 }
 
 func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Type) (*Program, error) {
-	if f.Pkg == nil || f.Parent() != nil || f.Signature.Variadic() {
+	return g.lowerBound(f, borrowReceiver, nil, nil, typeArgs...)
+}
+
+func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, literal *callable, typeArgs ...types.Type) (*Program, error) {
+	if f.Pkg == nil || f.Parent() != nil && literal == nil || f.Signature.Variadic() {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
 	f.Pkg.Build()
@@ -332,7 +337,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Ty
 			}
 		}
 		name = t.Obj().Name() + "." + name
-	} else if !borrowReceiver && f.Pkg.Func(name) != f {
+	} else if !borrowReceiver && literal == nil && f.Pkg.Func(name) != f {
 		return nil, fmt.Errorf("%s: expected direct package function", f)
 	}
 	if g.active[f] || len(g.active) >= 32 {
@@ -341,6 +346,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Ty
 	g.active[f] = true
 	defer delete(g.active, f)
 	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
+	l.callback = callback
 	l.p = p
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
@@ -354,6 +360,9 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Ty
 	p.TypeArgs = l.typeArguments(sig)
 	env := bindings{}
 	for i, x := range f.Params {
+		if callback != nil && i == len(f.Params)-1 {
+			break
+		}
 		t := l.typ(x.Type())
 		if snapshot != nil && i == 0 {
 			t = l.typ(snapshot)
@@ -380,6 +389,19 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Ty
 		}
 		p.Inputs = append(p.Inputs, t)
 		env[x] = &Expr{Op: "arg", Type: t, ID: i}
+	}
+	if callback != nil {
+		for _, x := range callback.captures {
+			p.Inputs = append(p.Inputs, x.Type)
+		}
+	}
+	if literal != nil {
+		for i, v := range f.FreeVars {
+			t := literal.captures[i].Type
+			l.locals[v] = t
+			env[v] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs)}
+			p.Inputs = append(p.Inputs, t)
+		}
 	}
 	for v := range sig.Results().Variables() {
 		t := l.typ(v.Type())
@@ -748,6 +770,9 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 }
 
 func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
+	if e, handled, err := l.callableCall(env, c); handled {
+		return e, err
+	}
 	e := &Expr{Type: l.typ(c.Type())}
 	var borrowed ssa.Value
 	for _, a := range c.Call.Args {
@@ -954,6 +979,11 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 		if l.readOnlyField(env, inst) {
 			continue
 		}
+		if handled, err := l.captureStorage(env, inst); err != nil {
+			return nil, err
+		} else if handled {
+			continue
+		}
 		if handled, err := l.scalarStorage(env, inst); err != nil {
 			return nil, err
 		} else if handled {
@@ -1139,7 +1169,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			}
 			// Unary min/max return their evaluated argument. It may be a
 			// prior call, whose check and source location are already recorded.
-			if e.Op == "call" && v.Call.StaticCallee() != nil {
+			if _, builtin := v.Call.Value.(*ssa.Builtin); e.Op == "call" && !builtin {
 				l.renderSite(e, v.Pos())
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
