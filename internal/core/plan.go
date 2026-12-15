@@ -112,7 +112,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 	}
 	policy.words = policy.words && !policy.mixed
 	fixed := hasFixedSigned(p)
-	if fixed && p.Step != nil {
+	if fixed && p.Step != nil && !p.genericLoop() {
 		return nil, fmt.Errorf("%s: signed fixed-width integers require an acyclic Lean interface", p.Function)
 	}
 	policy.signed = fixed || !policy.machine && policy.localWidths && p.Step == nil &&
@@ -301,6 +301,11 @@ func (v *view) describe() RenderInterface {
 	}
 	for _, t := range p.Slots {
 		abi.Slots = append(abi.Slots, v.values[t])
+	}
+	if p.genericLoop() {
+		abi.Adapter = "fuel-step"
+		abi.Binders = append(abi.Binders, RenderBinder{Name: "fuel", Value: RenderValue{LeanType: "Nat"}, Padding: true})
+		abi.Declaration = "def implementation" + v.bind + " (fuel : Nat) : " + v.out
 	}
 	abi.MayPanic, abi.MayReject = localEffects(v)
 	return abi

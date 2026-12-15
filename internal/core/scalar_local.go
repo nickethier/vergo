@@ -35,7 +35,11 @@ func (l *lowering) findScalarLocals() error {
 	}
 	// Preserve checked preheader values as immutable live-ins, so neither
 	// renderer re-executes their computations outside the entry's guards.
-	live := liveAfterPhis(l.f.Blocks)[l.header]
+	states, err := l.liveAfterPhis(l.f.Blocks)
+	if err != nil {
+		return err
+	}
+	live := states[l.header]
 	for _, b := range l.f.Blocks {
 		if b == l.header || !b.Dominates(l.header) {
 			continue

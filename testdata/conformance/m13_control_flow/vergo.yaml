@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: sequential
+    package: example.org/vergo/conformance/m13
+    func: Sequential
+    contract: verify/Sequential.lean
+    proof: verify/SequentialProof.lean
+  - name: nested
+    package: example.org/vergo/conformance/m13
+    func: Nested
+    contract: verify/Nested.lean
+    proof: verify/NestedProof.lean
+  - name: early
+    package: example.org/vergo/conformance/m13
+    func: Early
+    contract: verify/Early.lean
+    proof: verify/EarlyProof.lean
+  - name: backedges
+    package: example.org/vergo/conformance/m13
+    func: BackEdges
+    contract: verify/BackEdges.lean
+    proof: verify/BackEdgesProof.lean
+  - name: countdown
+    package: example.org/vergo/conformance/m13
+    func: Countdown
+    contract: verify/Countdown.lean
+    proof: verify/CountdownProof.lean
+  - name: spin
+    package: example.org/vergo/conformance/m13
+    func: Spin
+    contract: verify/Spin.lean
+    proof: verify/SpinProof.lean

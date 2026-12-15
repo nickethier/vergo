@@ -325,3 +325,34 @@ func Fits(r rune, n int, limit int64) bool { return int64(r) <= int64(n) && int6
 		})
 	}
 }
+
+func TestAuthorLoopBudget(t *testing.T) {
+	root := authorTestModule(t)
+	writeAuthorTestFile(t, root, "loops.go", `package loops
+func Combine(x uint64) uint64 {
+	for i := 0; i < 2; i++ {
+		for j := 0; j < i; j++ {
+			x++
+		}
+	}
+	return x
+}
+`)
+	item, human, err := explainModule(root, []string{".:Combine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := item.(*authorReport)
+	if !strings.Contains(r.LeanSignature, "(fuel : Nat) : Step") || !strings.Contains(human, "implementation_stable") {
+		t.Fatalf("missing budget guidance: %s", human)
+	}
+	sites := map[int]bool{}
+	for _, o := range r.Obligations {
+		if o.Kind == "budget" {
+			sites[o.Location.Line] = true
+		}
+	}
+	if len(sites) != 2 || !sites[3] || !sites[4] {
+		t.Fatalf("expected distinct header sites at lines 3 and 4, got %v", sites)
+	}
+}

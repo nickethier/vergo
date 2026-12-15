@@ -93,7 +93,10 @@ func TestStructuredLowering(t *testing.T) {
 	if !write.Writable || !slices.Equal(write.Results, []string{"uint64", "[]uint64"}) {
 		t.Fatalf("lost slice state after write: writable=%v results=%v", write.Writable, write.Results)
 	}
-	for _, name := range []string{"Recursive", "Indirect", "Other", "Nested", "Missing"} {
+	nested := load("Nested")
+	// Three outer iterations and 0+1+2 inner iterations, with four exit tests.
+	checkLoopBudget(t, nested, 10, fields(3).Fields, 3)
+	for _, name := range []string{"Recursive", "Indirect", "Other", "Missing"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}

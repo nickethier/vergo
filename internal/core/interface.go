@@ -9,6 +9,9 @@ import (
 // A specification constrains which IR it can claim. It does not choose a
 // lowering, a helper name, or an arithmetic operator.
 func compatible(p *Program, spec string) bool {
+	if p.genericLoop() {
+		return spec == "auto"
+	}
 	sig := func(in, out string) bool {
 		return strings.Join(p.Inputs, ",") == in && strings.Join(p.Results, ",") == out
 	}
@@ -47,7 +50,7 @@ func compatible(p *Program, spec string) bool {
 	case "scalar":
 		return !loop && calls == 0 && len(p.Results) == 1 && !slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), func(t string) bool { return t != "bool" && t != "uint64" })
 	case "byte-loop":
-		return loop && every(p.Inputs, "uint8") && calls == 0 && every(p.Slots, "uint8") && slices.Equal(p.Results, []string{"uint8"})
+		return loop && calls == 0 && p.byteLoopLayout(p.Slots)
 	case "move":
 		return !loop && calls == 0 && transferShape(p) && sig(p.Inputs[0]+",uint64", p.Inputs[0]+",bool")
 	case "sequence":
@@ -206,6 +209,27 @@ func acyclicSignedSlice(p *Program) bool {
 	return p.Step == nil && len(p.Inputs) >= 3 && p.Inputs[0] == "[]uint64" && every(p.Inputs[1:], "int") && every(p.Results, "int")
 }
 
+// These legacy proof interfaces also determine when lowering must retain
+// historical slot order and range normalization for a single header.
+func (p *Program) byteLoopLayout(slots []string) bool {
+	return every(slots, "uint8") && every(p.Inputs, "uint8") && slices.Equal(p.Results, []string{"uint8"})
+}
+
+func (p *Program) searchLoopLayout(slots []string) bool {
+	return slices.Equal(slots, []string{"int", "int"}) &&
+		slices.Equal(p.Inputs, []string{"[]uint64", "uint64"}) &&
+		(slices.Equal(p.Results, []string{"int"}) || slices.Equal(p.Results, []string{"int", "bool"}))
+}
+
+func (p *Program) scanLoopLayout(slots []string) bool {
+	if !slices.Equal(slots, []string{"int"}) && !slices.Equal(slots, []string{"int", "uint64"}) {
+		return false
+	}
+	return len(p.Results) == 1 && slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) &&
+		len(p.Inputs) > 0 && p.Inputs[0] == "[]uint64" &&
+		(len(p.Inputs) == 1 || len(p.Inputs) == 2 && (p.Inputs[1] == "[]uint64" || p.Inputs[1] == "uint64"))
+}
+
 // planLayout selects the compatibility adapter for the resolved representations. Scalar JSON proofs
 // additionally request a tagged result and numeric boolean arguments.
 // The slice proof surface retains its unused parameters for compatibility.
@@ -218,6 +242,12 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	}
 	seq := slices.Contains(p.Inputs, "[]uint64")
 	switch {
+	case p.genericLoop():
+		if tagged {
+			return invalid()
+		}
+		v.encoding, v.signed, v.machine, v.mixed = stepResult, true, true, false
+		v.out, v.budget, v.timeout = "Step", "fuel", ".exhausted"
 	case machine:
 		if tagged || p.Step != nil || p.Writable {
 			return invalid()
@@ -270,13 +300,10 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.encoding = scalarResult
 		v.bind = binder(v.names, "Nat")
 		v.out = "Outcome"
-	case p.Step != nil && every(p.Slots, "uint8") && every(p.Inputs, "uint8") && slices.Equal(p.Results, []string{"uint8"}):
+	case p.Step != nil && p.byteLoopLayout(p.Slots):
 		v.encoding = optionalResult
 		v.budget = "256"
-	case p.Step != nil && slices.Equal(p.Slots, []string{"int", "int"}) && slices.Equal(p.Inputs, []string{"[]uint64", "uint64"}):
-		if !slices.Equal(p.Results, []string{"int"}) && !slices.Equal(p.Results, []string{"int", "bool"}) {
-			return invalid()
-		}
+	case p.Step != nil && p.searchLoopLayout(p.Slots):
 		v.encoding = optionalResult
 		v.names = []string{"xs", "key"}
 		v.slots = []string{"lo", "hi"}
@@ -285,16 +312,11 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.acyclicCalls = make(map[*Expr]string)
 		v.names[slices.Index(p.Inputs, "[]uint64")] = "xs"
 	case seq:
-		if len(p.Results) != 1 || !slices.Contains([]string{"int", "uint64", "bool"}, p.Results[0]) || p.Inputs[0] != "[]uint64" || len(p.Inputs) > 2 {
-			return invalid()
-		}
-		if len(p.Inputs) == 2 && p.Inputs[1] != "[]uint64" && p.Inputs[1] != "uint64" {
-			return invalid()
-		}
-		if p.Step != nil && !slices.Equal(p.Slots, []string{"int"}) && !slices.Equal(p.Slots, []string{"int", "uint64"}) {
-			return invalid()
-		}
-		if p.Step == nil && (len(p.Callees) != 1 || !slices.Equal(p.Inputs, []string{"[]uint64", "uint64"}) || p.Results[0] != "bool") {
+		if p.Step != nil {
+			if !p.scanLoopLayout(p.Slots) {
+				return invalid()
+			}
+		} else if len(p.Callees) != 1 || !slices.Equal(p.Inputs, []string{"[]uint64", "uint64"}) || !slices.Equal(p.Results, []string{"bool"}) {
 			return invalid()
 		}
 		v.encoding = stepResult
@@ -345,7 +367,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	}
 	v.slotBind = bindTypes(v.slots, v.slotTypes)
 	v.resultTypes = v.types(p.Results)
-	if v.encoding == stepResult {
+	if v.encoding == stepResult && !p.genericLoop() {
 		v.resultTypes = []string{"Int"}
 	}
 	if v.out == "" {
@@ -364,7 +386,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		}
 	}
 	v.arguments = slices.Clone(v.names[:len(p.Inputs)])
-	if seq && v.encoding == stepResult && len(p.Inputs) == 2 && p.Inputs[1] == "uint64" {
+	if seq && !p.genericLoop() && v.encoding == stepResult && len(p.Inputs) == 2 && p.Inputs[1] == "uint64" {
 		v.arguments[1] = "key"
 	}
 	return v, v.err

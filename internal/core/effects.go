@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 )
@@ -28,10 +29,9 @@ func (v *view) numberCalls(n *Node) {
 // on every path to its use. SSA values are shared by pointer by Load.
 // A check on the other branch or a previous iteration cannot justify a use.
 func (v *view) effects(n *Node, seen map[*Expr]bool) {
-	// Receiver replay already enforces dominance structurally and permits
-	// only total arithmetic. Rechecking pointer identity here would reject
-	// a valid writer after the IR was decoded from JSON.
-	if n == nil || v.p.WritableReceiver {
+	// Receiver replay and general loop validation already establish
+	// dominance structurally, including after a JSON round trip.
+	if n == nil || v.p.WritableReceiver || v.p.genericLoop() {
 		return
 	}
 	var visit func(*Expr)
@@ -90,4 +90,65 @@ func (v *view) effects(n *Node, seen map[*Expr]bool) {
 		v.effects(n.Yes, maps.Clone(seen))
 		v.effects(n.No, seen)
 	}
+}
+
+// For immutable expressions, a dominating check of the same operands
+// establishes safety even when decoding JSON erased shared SSA pointers.
+// Calls and mutable memory require stronger identity and never use this path.
+type checkedExpressions map[string]int
+
+func checkKey(e *Expr) string {
+	data, _ := json.Marshal(e) // Validated, bounded expressions contain only JSON primitives.
+	return string(data)
+}
+
+// Record a check now and return the action to undo it on leaving this path.
+func (c checkedExpressions) record(e *Expr) func() {
+	key := checkKey(e)
+	c[key]++
+	return func() { c[key]-- }
+}
+
+func (c checkedExpressions) available(e *Expr) bool {
+	if checkedArithmetic(e) || signedShiftCheck(e) || e.Op == "read" {
+		return c[checkKey(e)] > 0
+	}
+	if e.Op == "call" || e.Op == "store" {
+		return false
+	}
+	for _, a := range e.Args {
+		if !c.available(a) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c checkedExpressions) loop(n *Node) error {
+	for _, e := range n.Checks {
+		if !checkedArithmetic(e) && !signedShiftCheck(e) && e.Op != "read" {
+			return fmt.Errorf("unsupported loop check %s", e.Op)
+		}
+		for _, a := range e.Args {
+			if !c.available(a) {
+				return fmt.Errorf("unchecked operand of %s", e.Op)
+			}
+		}
+		defer c.record(e)()
+	}
+	if n.Kind == "branch" {
+		if !c.available(n.Cond) {
+			return fmt.Errorf("unchecked loop condition")
+		}
+		if err := c.loop(n.Yes); err != nil {
+			return err
+		}
+		return c.loop(n.No)
+	}
+	for _, e := range n.Values {
+		if !c.available(e) {
+			return fmt.Errorf("unchecked loop %s operand", n.Kind)
+		}
+	}
+	return nil
 }

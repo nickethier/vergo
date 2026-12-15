@@ -41,6 +41,9 @@ func (v *view) result(n *Node) string {
 	case panicResult:
 		return par(".done " + tuple(values))
 	case stepResult:
+		if v.p.genericLoop() {
+			return par(app(".done", values))
+		}
 		x := values[0]
 		if v.p.Results[0] == "bool" {
 			if n.Values[0].Op == "const" {
@@ -268,6 +271,9 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 		v.reject("no invalid outcome for guarded computation")
 	}
 	failure := ".invalid"
+	if v.p.genericLoop() {
+		failure = ".panic"
+	}
 	if v.encoding == optionalResult && v.p.Step == nil {
 		failure = "none"
 	}

@@ -467,6 +467,51 @@ func intLiteral(v ssa.Value, n int64) bool {
 	return ok && c.Value != nil && c.Value.Kind() == constant.Int && constant.Compare(c.Value, token.EQL, constant.MakeInt64(n))
 }
 
+// Preserve the published byte and read-only scan layouts. All other
+// scalar loops use the same live-value planner as multi-header control.
+func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
+	var slots []string
+	for _, inst := range h.Instrs {
+		phi, ok := inst.(*ssa.Phi)
+		if !ok {
+			break
+		}
+		slots = append(slots, l.typ(phi.Type()))
+	}
+	if len(slots) == 0 {
+		return false
+	}
+	// Legacy extraction handles direct callees even when the resulting
+	// layout has no proof adapter. Keep these graphs on their original ABI.
+	for _, b := range l.f.Blocks {
+		for _, inst := range b.Instrs {
+			if call, ok := inst.(*ssa.Call); ok && call.Call.StaticCallee() != nil {
+				return true
+			}
+		}
+	}
+	// The legacy single-entry environment cannot select between paths.
+	entries := 0
+	for _, pred := range h.Preds {
+		if !h.Dominates(pred) {
+			entries++
+			for b := pred; b != nil; b = b.Idom() {
+				if len(b.Preds) > 1 {
+					return false
+				}
+			}
+		}
+	}
+	if entries != 1 {
+		return false
+	}
+	// The compatibility path below puts int cursors before accumulators.
+	if slices.Equal(slots, []string{"uint64", "int"}) {
+		slices.Reverse(slots)
+	}
+	return l.p.byteLoopLayout(slots) || l.p.searchLoopLayout(slots) || l.p.scanLoopLayout(slots)
+}
+
 func (l *lowering) findLoop() error {
 	var headers []*ssa.BasicBlock
 	for _, b := range l.f.Blocks {
@@ -476,7 +521,7 @@ func (l *lowering) findLoop() error {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "writable receiver requires acyclic control")
 				}
 				headers = append(headers, s)
-				if len(headers) > 4 || len(headers) == 2 && !l.p.Writable {
+				if l.p.Writable && len(headers) > 4 {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
 				}
 			}
@@ -485,10 +530,10 @@ func (l *lowering) findLoop() error {
 	if len(headers) == 0 {
 		return nil
 	}
-	if len(headers) == 3 {
+	if l.p.Writable && len(headers) == 3 {
 		return l.fail(headers[2].Instrs[0], "multiple loop headers")
 	}
-	if len(headers) > 1 {
+	if len(headers) > 1 || !l.p.Writable && !l.legacyLoop(headers[0]) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
@@ -1004,6 +1049,11 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			}
 			continue
 		case *ssa.Call:
+			if l.p.genericLoop() {
+				if _, ok := v.Call.Value.(*ssa.Builtin); !ok {
+					return nil, l.fail(v, "calls in typed loops are unsupported")
+				}
+			}
 			if l.p.WritableReceiver {
 				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
 			}

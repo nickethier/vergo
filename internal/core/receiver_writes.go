@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -132,7 +131,7 @@ func (b *bodyValidator) validateReceiverWrites() error {
 		return fmt.Errorf("invalid version 1 receiver boundary")
 	}
 
-	r := receiverReplay{bodyValidator: b, fields: p.Records[id].Fields, checked: make(map[string]int)}
+	r := receiverReplay{bodyValidator: b, fields: p.Records[id].Fields, checkedExpressions: make(checkedExpressions)}
 	if err := r.walk(p.Entry, &Expr{Op: "arg", Type: id}, 0); err != nil {
 		return err
 	}
@@ -144,31 +143,9 @@ func (b *bodyValidator) validateReceiverWrites() error {
 
 type receiverReplay struct {
 	*bodyValidator
-	fields  []Field
-	checked map[string]int
-	stored  bool
-}
-
-// Arithmetic checks are the only checks in a receiver writer. Compare them
-// structurally because a JSON round trip loses shared SSA expression pointers.
-func receiverCheckKey(e *Expr) string {
-	data, _ := json.Marshal(e) // Validated, bounded expressions contain only JSON primitives.
-	return string(data)
-}
-
-func (r *receiverReplay) available(e *Expr) bool {
-	if checkedArithmetic(e) {
-		return r.checked[receiverCheckKey(e)] > 0
-	}
-	if signedShiftCheck(e) || e.Op == "read" || e.Op == "len" || e.Op == "call" || e.Op == "store" {
-		return false
-	}
-	for _, a := range e.Args {
-		if !r.available(a) {
-			return false
-		}
-	}
-	return true
+	fields []Field
+	checkedExpressions
+	stored bool
 }
 
 func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
@@ -176,9 +153,7 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 		if !checkedArithmetic(e) || divisionCheck(e) || !r.available(e.Args[0]) || !r.available(e.Args[1]) {
 			return fmt.Errorf("invalid receiver arithmetic check")
 		}
-		key := receiverCheckKey(e)
-		r.checked[key]++
-		defer func() { r.checked[key]-- }()
+		defer r.record(e)()
 	}
 
 	stores := n.ReceiverStores
