@@ -34,16 +34,13 @@ type Value struct {
 // of its header, including the final return test. Each callee gets its own
 // visit budget. ErrFuel is inconclusive about termination.
 func Eval(p *Program, args []Value) ([]Value, error) {
-	return evaluate(p, args, nil)
+	return p.legacy(Execute(p, args))
 }
 
 // EvalFuel overrides the outermost loop budget, including the final exit
 // check. Callees still receive their normal input-dependent budgets.
 func EvalFuel(p *Program, args []Value, fuel int) ([]Value, error) {
-	if fuel < 0 {
-		return nil, fmt.Errorf("negative visit budget: %w", ErrInvalid)
-	}
-	return evaluate(p, args, &fuel)
+	return p.legacy(ExecuteFuel(p, args, fuel))
 }
 
 func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
@@ -303,7 +300,7 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		}
 		lo, hi := args[1].Word, args[2].Word
 		if lo > hi || hi > uint64(len(args[0].Slice)) {
-			return Value{}, ErrInvalid
+			return Value{}, ErrBounds
 		}
 		v.Slice = args[0].Slice[lo:hi]
 	case "zero-array":
@@ -316,7 +313,7 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		}
 		index := args[1].Word
 		if index >= uint64(len(args[0].Slice)) {
-			return Value{}, ErrInvalid
+			return Value{}, ErrBounds
 		}
 		v.Slice = slices.Clone(args[0].Slice)
 		v.Slice[index] = args[2].Word
@@ -428,7 +425,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	switch e.Op {
 	case "read":
 		if y >= uint64(len(a.Slice)) {
-			return 0, ErrInvalid
+			return 0, ErrBounds
 		}
 		return a.Slice[y], nil
 	case "+":

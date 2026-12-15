@@ -42,3 +42,26 @@ Run the fast compiler suite on both supported Go releases, the focused native an
 Each call and mutable slice store has a unit-local occurrence number in `Expr.Site`. The first site uses the JSON default of zero. Uses must match the checked operation, including its operands, and the check must dominate the use on the same path and iteration. Two equivalent calls can therefore bind different results. Pure operations use structural equality.
 
 Earlier JSON with multiple unnumbered effects in one unit is ambiguous. Re-extract those programs from Go before replaying them. Vergo rejects duplicate sites instead of guessing which operation produced a result. As with any IR change, regenerate evidence for changed digests. Source locations remain extraction metadata.
+
+## Reading an execution outcome
+
+Use `core.Execute` for a default budget or `core.ExecuteFuel` for a specific outer budget. Check the Go error first. Invalid inputs, unsupported IR and host allocation limits provide no execution outcome.
+
+| Status | Observations |
+|---|---|
+| Returned | Ordinary Go results in order, followed separately by any modeled post-state. Recovery counts as a return. |
+| Panicked | The cause describes the fault. A present payload with word zero means an explicit panic carrying zero. Only the unwind model supplies the final cell on panic. |
+| Exhausted | The budget ran out. Neither termination nor final memory can be inferred. |
+
+A successful writer supplies one final slice or receiver. Pointer pairs and maps supply two snapshots in argument order, including any observer. A slice returned by a storage model is an ordinary result. The existing Eval functions and Lean contracts keep their flat calling conventions.
+
+## Focused replay
+
+With Go and Lean on PATH, run the following from the repository root. Execution of 386 binaries must be available directly or through Go's cross-execution helper.
+
+```sh
+go test -count=1 ./internal/core -run 'Test(IntArithmeticInvariant|SpecializedMapDiscovery|CheckDominanceRoundTrip|StorageObligations|UnwindObligations|SharedSSAPaths|CapabilityWireCompatibility|UnsupportedCapabilities|Outcome|UnwindOracle)'
+go test -count=1 ./cmd/vergo -run 'TestConformance/m19'
+```
+
+The [invariance test](../internal/core/invariance_test.go) compares native execution, the original and reloaded models, and both Lean definitions for six forms of the same addition. The explicit sorting proof adapters still impose representability conditions on index calculations. These restrictions do not apply to ordinary acyclic addition.

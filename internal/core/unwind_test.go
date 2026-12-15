@@ -48,7 +48,16 @@ func TestUnwindOracle(t *testing.T) {
 				if _, err := fmt.Sscan(raw, &before, &code, &fail, &panicked, &payload, &result, &after); err != nil {
 					t.Fatal(err)
 				}
-				got, err := core.Eval(p, []core.Value{{Word: before}, {Word: code}, word(fail)})
+				args := []core.Value{{Word: before}, {Word: code}, word(fail)}
+				outcome, err := core.Execute(p, args)
+				expected := core.Outcome{Status: core.Returned, Results: []core.Value{{Word: result}}, PostState: []core.Value{{Word: after}}}
+				if panicked {
+					expected.Status, expected.Results, expected.Payload, expected.Cause = core.Panicked, nil, &core.Value{Word: payload}, core.ErrPanic
+				}
+				if err != nil || !reflect.DeepEqual(outcome, expected) {
+					t.Fatalf("%s: %+v %v", line, outcome, err)
+				}
+				got, err := core.Eval(p, args)
 				want := []core.Value{word(panicked), {Word: payload}, {Word: result}, {Word: after}}
 				if err != nil || !reflect.DeepEqual(got, want) {
 					t.Fatalf("%s: %v %v", line, got, err)
