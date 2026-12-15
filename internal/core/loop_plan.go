@@ -120,7 +120,7 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 	case !l.p.Writable:
 		// Ordinary value loops use dominance-order tags. Any transition
 		// between headers is legal, including jumps between sibling loops.
-		l.p.Version = 3
+		l.p.Version = wireVersion(explicitFuel)
 	case len(headers) == 2:
 		if !p.phases[0].header.Dominates(p.phases[1].header) {
 			return l.fail(headers[0].Instrs[0], "writable loops must be nested or sequential")

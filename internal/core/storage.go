@@ -52,7 +52,7 @@ func (env storageEnv) get(x ssa.Value) *Expr {
 }
 
 func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
-	p := &Program{Version: 5, Function: f.Name(), Package: f.Pkg.Pkg.Path(), Bits: bits, Results: []string{borrowed}}
+	p := &Program{Version: wireVersion(backingStorage), Function: f.Name(), Package: f.Pkg.Pkg.Path(), Bits: bits, Results: []string{borrowed}}
 	if r := f.Signature.Recv(); r != nil {
 		p.Function = types.Unalias(r.Type()).(*types.Named).Obj().Name() + "." + p.Function
 	}
@@ -290,7 +290,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 
 func validateStorage(p *Program) error {
 	bad := fmt.Errorf("malformed slice storage IR")
-	if p.Bits != 32 && p.Bits != 64 || p.Writable || p.WritableReceiver || p.ReadOnlyReceiver || p.Recursive || len(p.Callees)+len(p.Records)+len(p.ReceiverStores) != 0 || len(p.Inputs) == 0 || len(p.Inputs) > 128 || !slices.Equal(p.Results, []string{borrowed}) || (p.Step == nil) != (len(p.Slots) == 0) || len(p.Slots) > 128 {
+	if len(p.Records) != 0 || len(p.Inputs) == 0 || len(p.Inputs) > 128 || !slices.Equal(p.Results, []string{borrowed}) || (p.Step == nil) != (len(p.Slots) == 0) || len(p.Slots) > 128 {
 		return bad
 	}
 	for _, t := range p.Inputs {

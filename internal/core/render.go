@@ -69,7 +69,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err := Validate(p); err != nil {
 		return "", RenderInterface{}, err
 	}
-	if p.Version == 5 {
+	if p.HasStorage() {
 		return renderStorage(p, kind)
 	}
 	if !compatible(p, kind) {

@@ -16,7 +16,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
 	var visit func(*Program)
 	visit = func(p *Program) {
-		if p.Version == 5 {
+		if p.HasStorage() {
 			out["storage"] = "Borrowed inputs include capacity tails and remain stable. Origin zero means fresh storage. Growth surplus is implementation dependent. Allocation assumes sufficient resources. Absence denotes a failed check or exhausted loop fuel."
 			return
 		}

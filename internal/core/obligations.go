@@ -77,7 +77,7 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			case checkCall:
 				add("call_precondition", idx, loc, "Establish the callee preconditions for "+p.describe(e))
 			case checkInt:
-				if p.Version == 5 {
+				if p.HasStorage() {
 					add("arithmetic", idx, loc, fmt.Sprintf("%s < 2^%d", p.describe(e), p.Bits-1))
 					continue
 				}

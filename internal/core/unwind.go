@@ -15,8 +15,6 @@ const UnwindKey = "unwind"
 
 const UnwindAssumption = "Input zero is the initial contents of an exclusively accessible non-nil *uint64. Outputs are (panicked, uint64 panic payload, result, final contents). The inactive payload or result is zero."
 
-func (p *Program) HasUnwind() bool { return p.Version == 10 }
-
 func unwindSignature(s *types.Signature) bool {
 	if s.Recv() != nil || s.TypeParams().Len() != 0 || s.Params().Len() == 0 || s.Results().Len() != 1 || !types.Identical(s.Results().At(0).Type(), types.Typ[types.Uint64]) {
 		return false
@@ -35,7 +33,7 @@ func unwindSignature(s *types.Signature) bool {
 
 func (p *Program) validUnwindBoundary() bool {
 	return len(p.Inputs) > 0 && p.Inputs[0] == "uint64" && !slices.ContainsFunc(p.Inputs, func(t string) bool { return t != "uint64" && t != "bool" }) &&
-		slices.Equal(p.Results, []string{"bool", "uint64", "uint64", "uint64"}) && len(p.Records) == 0 && len(p.Callees) == 0 && !p.Recursive && !p.Writable && !p.ReadOnlyReceiver && !p.WritableReceiver && p.Step == nil
+		slices.Equal(p.Results, []string{"bool", "uint64", "uint64", "uint64"}) && len(p.Records) == 0
 }
 
 // Specialize an acyclic stack of deferred calls at each exit. Values are
@@ -66,7 +64,7 @@ func (s unwindState) fork() unwindState {
 func unwindZero() *Expr { return &Expr{Op: "const", Type: "uint64", Value: "0"} }
 
 func (g *graph) lowerUnwind(f *ssa.Function) (*Program, error) {
-	p := &Program{Version: 10, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Results: []string{"bool", "uint64", "uint64", "uint64"}}
+	p := &Program{Version: wireVersion(unwindOutcome), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Results: []string{"bool", "uint64", "uint64", "uint64"}}
 	l := lowering{graph: g, f: f, p: p}
 	l.initLocations()
 	s := unwindState{values: bindings{}, indirect: map[ssa.Value]ssa.Value{}, refs: map[ssa.Value]ssa.Value{}, store: bindings{}, boxes: bindings{}}
