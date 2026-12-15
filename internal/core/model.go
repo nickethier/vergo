@@ -96,7 +96,7 @@ func (v *view) render(stepDeclared bool) string {
 			proof = "intros; simp only [" + strings.Join(lemmas, ", ") + "]"
 			// A composed call or computed store can leave definitionally equal
 			// wrapping primitives under a binder after simplification.
-			if len(v.acyclicCalls) != 0 || visitExpressions(v.p, func(e *Expr) bool {
+			if (!v.checkedIndices && len(v.acyclicCalls) != 0) || visitExpressions(v.p, func(e *Expr) bool {
 				return e.Op == "store" && e.Args[2].Op != "const" && e.Args[2].Op != "read"
 			}) {
 				proof += " <;> rfl"
