@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: first
+    package: example.org/vergo/conformance/m21
+    func: First
+    contract: verify/First.lean
+    proof: verify/FirstProof.lean
+  - name: size
+    package: example.org/vergo/conformance/m21
+    func: Size
+    contract: verify/Size.lean
+    proof: verify/SizeProof.lean
+  - name: invoke
+    package: example.org/vergo/conformance/m21
+    func: Invoke
+    contract: verify/Invoke.lean
+    proof: verify/InvokeProof.lean

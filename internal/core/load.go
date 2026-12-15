@@ -116,6 +116,7 @@ type bindings map[ssa.Value]*Expr
 
 type lowering struct {
 	callback *callable
+	boxes    map[*Expr]interfaceBox
 	*graph
 	f           *ssa.Function
 	p           *Program
@@ -681,6 +682,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		return nil
 	}
 	if e := env[v]; e != nil {
+		if e.Op == "box" || e.Op == "nil-interface" {
+			return nil
+		}
 		return e
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
@@ -810,6 +814,14 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, l.fail(c, "unsupported builtin")
 	}
 	f := c.Call.StaticCallee()
+	if c.Call.IsInvoke() {
+		method, x, err := l.dispatch(env, c)
+		if err != nil {
+			return nil, err
+		}
+		f = method
+		e.Args = append([]*Expr{x}, e.Args...)
+	}
 	if f == nil {
 		return nil, l.fail(c, "indirect call")
 	}
@@ -851,6 +863,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	e.Op, e.ID = "call", id
 	callee := l.p.callee(id)
+	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
+		return nil, l.fail(c, "interface method must be read-only")
+	}
 	results := callee.Results
 	if len(results) != 1 {
 		e.Type = "tuple"
@@ -939,7 +954,14 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if pred < 0 {
 				return nil, l.fail(i, "missing predecessor")
 			}
-			e := l.value(prior, phi.Edges[pred])
+			edge := phi.Edges[pred]
+			e := l.value(prior, edge)
+			if _, ok := l.interfaceValue(prior, edge); ok {
+				e = prior[edge]
+				if nilInterface(edge) {
+					e = &Expr{Op: "nil-interface"}
+				}
+			}
 			if e == nil {
 				return nil, l.fail(i, "unresolved phi")
 			}
@@ -1022,6 +1044,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 		case *ssa.BinOp:
 			// Normalized range increments are already bound to slots.
 			if env[v] != nil {
+				continue
+			}
+			if l.interfaceTest(env, v) {
 				continue
 			}
 			if messagePart(v) && messagePart(v.X) && messagePart(v.Y) {
@@ -1160,6 +1185,13 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				env[v] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
 				continue
 			}
+			if v.Call.IsInvoke() {
+				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.HasMemoryPair() {
+					n := &Node{Kind: "panic", Checks: checks}
+					l.p.locations.exits[n] = l.site(v)
+					return n, nil
+				}
+			}
 			e, err := l.call(env, v)
 			if err != nil {
 				return nil, err
@@ -1186,6 +1218,10 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				l.p.locations.exits[n] = l.site(p)
 				return n, nil
 			}
+			if err := l.box(env, v); err != nil {
+				return nil, err
+			}
+			continue
 		case *ssa.If:
 			cond := l.value(env, v.Cond)
 			if cond == nil {
