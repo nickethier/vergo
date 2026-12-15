@@ -50,6 +50,7 @@ type DiscoveredPackage struct {
 }
 
 type DiscoveredSymbol struct {
+	MemoryPair         bool            `json:"memory_pair,omitempty"`
 	WritableReceiver   bool            `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver   bool            `json:"read_only_receiver,omitempty"`
 	Selector           string          `json:"selector"`
@@ -289,34 +290,37 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
 		return
 	}
-	if recv := sig.Recv(); recv != nil {
-		location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
-		receiverType, err := valueReceiver(recv.Type())
-		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
-			// Only SSA can distinguish a getter from a writer returning a value.
-			receiverType, err = snapshotMethodSignature(sig)
+	// Pair signatures model both pointer parameters at a single boundary.
+	if pairSignature(sig) == nil {
+		if recv := sig.Recv(); recv != nil {
+			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
+			receiverType, err := valueReceiver(recv.Type())
+			if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
+				// Only SSA can distinguish a getter from a writer returning a value.
+				receiverType, err = snapshotMethodSignature(sig)
+			}
+			if err != nil {
+				symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)
+				return
+			}
+			typ := l.typ(receiverType)
+			if typ == "" {
+				symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
+				return
+			}
 		}
-		if err != nil {
-			symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)
-			return
+		for v := range sig.Params().Variables() {
+			typ := l.typ(v.Type())
+			if typ == "" {
+				symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
+				return
+			}
 		}
-		typ := l.typ(receiverType)
-		if typ == "" {
-			symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
-			return
-		}
-	}
-	for v := range sig.Params().Variables() {
-		typ := l.typ(v.Type())
-		if typ == "" {
-			symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
-			return
-		}
-	}
-	for v := range sig.Results().Variables() {
-		if l.typ(v.Type()) == "" {
-			symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
-			return
+		for v := range sig.Results().Variables() {
+			if l.typ(v.Type()) == "" {
+				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
+				return
+			}
 		}
 	}
 	symbol.SignatureSupported = true
@@ -394,6 +398,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				continue
 			}
 			s.Status = discoveryCandidate
+			s.MemoryPair = prog.HasMemoryPair()
 			s.ReadOnlyReceiver = prog.ReadOnlyReceiver
 			s.WritableReceiver = prog.WritableReceiver
 			name := strings.Map(func(r rune) rune {

@@ -108,6 +108,16 @@ func zeroValue(v Value) bool {
 }
 
 // Comparable values contain only words and records of comparable values.
+// Snapshots describe Go values. Keep their host-side field arrays independent
+// even when two views denote the same object or a copy retained nested fields.
+func cloneSnapshot(v Value) Value {
+	v.Fields = slices.Clone(v.Fields)
+	for i, x := range v.Fields {
+		v.Fields[i] = cloneSnapshot(x)
+	}
+	return v
+}
+
 func equalValue(x, y Value) bool {
 	return x.Word == y.Word && slices.EqualFunc(x.Fields, y.Fields, equalValue)
 }
@@ -200,6 +210,9 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 			}
 			if n.Kind == "return" {
 				for i, t := range p.Results {
+					if p.HasMemoryPair() && i >= len(vs)-2 {
+						vs[i] = cloneSnapshot(vs[i])
+					}
 					if t == "string" || isArray(t) || p.Writable && i == len(vs)-1 {
 						vs[i].Slice = slices.Clone(vs[i].Slice)
 					}

@@ -1,0 +1,46 @@
+name: m16_memory
+packages:
+  - path: example.org/vergo/conformance/m16
+    candidates: [Meta.Copy, Update, Same, Cell.CopyField]
+    blockers:
+      - selector: Escape
+        code: unsupported_operation
+      - selector: Late
+        code: unsupported_operation
+      - selector: Choose
+        code: unsupported_operation
+      - selector: Zero
+        code: unsupported_extraction
+challenges:
+  - name: reverse
+    package: example.org/vergo/conformance/m16
+    target: copy
+    func: Meta.Copy
+    file: probes.go
+    old: "*dst = *m"
+    new: "*m = *dst"
+    witness: "x, y := Meta{TxID:9}, Meta{}; x.Copy(&y); return x.TxID == 9 && y.TxID == 9"
+  - name: nil
+    package: example.org/vergo/conformance/m16
+    target: copy
+    func: Meta.Copy
+    file: probes.go
+    old: "*dst = *m"
+    new: "if dst != nil { *dst = *m }"
+    witness: "defer func(){ ok = recover() != nil }(); new(Meta).Copy(nil); return false"
+  - name: alias
+    package: example.org/vergo/conformance/m16
+    target: update
+    func: Update
+    file: probes.go
+    old: "b.N++"
+    new: "if a != b { b.N++ }"
+    witness: "x := Cell{N:5}; same,n := Update(&x,&x,3); return same && n == 9 && x.N == 9"
+  - name: identity
+    package: example.org/vergo/conformance/m16
+    target: same
+    func: Same
+    file: probes.go
+    old: "return a == b }"
+    new: "if a != nil && b != nil { return *a == *b }; return a == b }"
+    witness: "x,y := Cell{N:1},Cell{N:1}; return !Same(&x,&y)"

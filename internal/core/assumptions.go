@@ -16,6 +16,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
 	var visit func(*Program)
 	visit = func(p *Program) {
+		if p.HasMemoryPair() {
+			out[MemoryPairAssumptionKey] = MemoryPairAssumption
+		}
 		if indexedSliceRead(p) || (p.genericLoop() || p.typedCollections()) && slices.ContainsFunc(p.Inputs, isSlice) {
 			out["slice_read"] = "The visible slice contents must remain stable during the call. Nil and empty slices have the same observations."
 		}

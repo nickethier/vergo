@@ -27,6 +27,11 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "inverted pointer identity", dir: memoryFixture, pkg: ".", fn: "Same", kind: "auto",
+			before: "if x0 = x1 then", after: "if x0 ≠ x1 then",
+			probe: "implementation 1 1 ⟨4,5⟩ ⟨8,9⟩", want: "(true, ⟨4,5⟩, ⟨4,5⟩)", mutant: "(false, ⟨4,5⟩, ⟨8,9⟩)",
+		},
+		{
 			name: "exclusive string upper bound", dir: stringFixture, pkg: ".", fn: "Window", kind: "auto",
 			before: "x2 ≤ (x0.length : Int)", after: "x2 < (x0.length : Int)",
 			probe: "implementation [7] 0 1", want: ".done [7]", mutant: ".panic",

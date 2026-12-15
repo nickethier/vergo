@@ -43,7 +43,7 @@ func (h *Header) Raw() bool { return *(*bool)(unsafe.Pointer(h)) }
 func (h *Header) Indirect() bool { f := h.Allows; return f() }
 func (h *Header) Interface() bool { return any(h) != nil }
 func (h *Header) WithArg(_ uint32) bool { return true }
-func (h *Header) WithPointer(_ *Header) bool { return true }
+func (h *Header) WithPointer(_ *uint32) bool { return true }
 func (h *Header) WholeRecord() bool { return (*h) == (Header{}) }
 
 var another Header

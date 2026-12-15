@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: copy
+    package: example.org/vergo/conformance/m16
+    func: Meta.Copy
+    contract: verify/Copy.lean
+    proof: verify/CopyProof.lean
+  - name: update
+    package: example.org/vergo/conformance/m16
+    func: Update
+    contract: verify/Update.lean
+    proof: verify/UpdateProof.lean
+  - name: same
+    package: example.org/vergo/conformance/m16
+    func: Same
+    contract: verify/Same.lean
+    proof: verify/SameProof.lean
+  - name: field
+    package: example.org/vergo/conformance/m16
+    func: Cell.CopyField
+    contract: verify/Field.lean
+    proof: verify/FieldProof.lean

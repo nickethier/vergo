@@ -163,7 +163,7 @@ func pureScalar(q *Program) bool {
 }
 
 func (v *validation) program(p *Program) error {
-	if p == nil || (p.Version != 1 && p.Version != 2 && !p.genericLoop()) || (p.Bits != 32 && p.Bits != 64) {
+	if p == nil || (p.Version != 1 && p.Version != 2 && !p.genericLoop() && !p.HasMemoryPair()) || (p.Bits != 32 && p.Bits != 64) {
 		return fmt.Errorf("missing function, unsupported version or invalid target width")
 	}
 	if len(v.stack) >= 32 {
@@ -307,6 +307,14 @@ func (v *validation) program(p *Program) error {
 	b := bodyValidator{validation: v, p: p, details: details}
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
+	}
+	if p.HasMemoryPair() {
+		if len(v.stack) != 1 {
+			return fmt.Errorf("memory pairs require a root function")
+		}
+		if err := p.validatePair(details); err != nil {
+			return err
+		}
 	}
 	if p.Step == nil && p.typedCollections() && (p.WritableReceiver || p.ReadOnlyReceiver || p.Writable || slices.ContainsFunc(p.Results, isSlice)) {
 		return fmt.Errorf("typed collections require a value boundary and non-slice results")
