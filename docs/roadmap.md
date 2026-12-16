@@ -154,7 +154,14 @@ A caller should retain its proof when an operation moves into a helper, when two
 
 **Third wave.** The [slice](milestone-35.md), [pointer](milestone-36.md) and [closure](milestone-39.md) reports describe which writes an observer can see. The other reports cover [interface values and typed nils](milestone-40.md), [recovery across calls](milestone-41.md) and [tail recursion with explicit fuel](milestone-42.md). Each documents the supported subset, native Go comparisons and negative tests.
 
-**Next.** Prove an order-independent reduction over stable maps (43) before attempting maps.Clone. For standard-library integration (44), record the exact Go revision and the first unsupported operation for each target that still fails.
+**Fourth wave.** [Stable map iteration](milestone-43.md) covers both orders of a local Boolean-keyed map. The sum proof quantifies over the order argument. The first-key proof refutes a fixed answer. For the four library targets, replay used Go 1.26.12 and 1.27.5 on linux/386 and linux/amd64.
+
+| Installed target | Result and boundary |
+|---|---|
+| [slices.IndexFunc](milestone-44-indexfunc.md) | Replayed the first-match proofs for three predicates on byte slices. |
+| [slices.Delete](milestone-44-delete.md) | Proved the retained prefix and suffix, cleared spare cells and invalid-interval behavior on a private uint64 copy with nonnegative bounds. |
+| [strings.Compare](milestone-44-compare.md) | Blocked at an assembly call. Native comparisons against a separate Go implementation cover examples only. |
+| [maps.Clone](milestone-44-clone.md) | Blocked at the map result. The implementation delegates to a runtime helper without an SSA body, independently of map iteration. |
 
 ### A. Effects, memory and control flow
 

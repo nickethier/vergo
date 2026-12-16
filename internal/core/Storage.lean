@@ -34,6 +34,8 @@ def extend (grow : Grow) (x y : Window) : Window :=
   let tail := if y.data.length ≤ x.spare.length then x.spare.drop y.data.length
               else List.replicate (grow (cap x) n) 0
   ⟨x.data ++ y.data, tail, 0, if y.data.length ≤ x.spare.length then x.offset else 0⟩
+def clearSpare (x dst : Window) : Window :=
+  { x with spare := List.replicate (len dst) 0 ++ x.spare.drop (len dst) }
 def lt (a b : Nat) := decide (a < b)
 def gt (a b : Nat) := decide (a > b)
 def eq (a b : Nat) := decide (a = b)

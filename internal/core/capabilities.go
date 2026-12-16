@@ -99,6 +99,9 @@ func (p *Program) checkCapabilities(root bool) error {
 	if p.MapOrder != c.has(mapOrderWitness) {
 		return fmt.Errorf("inconsistent map order witness")
 	}
+	if p.InlinedStorage != "" && !c.has(backingStorage) {
+		return fmt.Errorf("storage helper requires storage IR")
+	}
 	if p.FailureState && !p.HasMemoryPair() {
 		return fmt.Errorf("failure snapshots require paired memory")
 	}

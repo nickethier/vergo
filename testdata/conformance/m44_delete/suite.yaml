@@ -1,0 +1,18 @@
+name: m44_delete
+packages:
+  - path: example.org/vergo/conformance/m44delete
+    candidates: [Delete]
+    blockers:
+      - selector: Borrow
+        code: unsupported_operation
+      - selector: ClearData
+        code: unsupported_operation
+challenges:
+  - name: empty-interval
+    package: example.org/vergo/conformance/m44delete
+    target: delete
+    func: Delete
+    file: probes.go
+    old: "len(low), len(high)"
+    new: "len(low), len(low)"
+    witness: "z := Delete([]uint64{7,8}, nil, []uint64{1}); return len(z)==1 && z[0]==8"

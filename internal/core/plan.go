@@ -10,6 +10,7 @@ import (
 
 // RenderInterface describes the emitted function and its modeled Go domain.
 type RenderInterface struct {
+	InlinedStorage   string            `json:"inlined_storage,omitempty"`
 	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs         []string          `json:"type_args,omitempty"`
 	MapOrder         bool              `json:"map_order,omitempty"`

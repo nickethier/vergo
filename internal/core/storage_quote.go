@@ -31,7 +31,7 @@ func quoteStorageExpr(e *Expr) string {
 		fn = "Storage.ne"
 	case "extend":
 		fn = "(Storage.extend grow)"
-	case "window", "alloc", "copyAt", "refresh", "copied", "observe":
+	case "window", "alloc", "copyAt", "refresh", "copied", "observe", "clearSpare":
 		fn = "Storage." + e.Op
 	default:
 		panic("unvalidated storage expression")
