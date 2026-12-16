@@ -21,12 +21,7 @@ func TestDispatchOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-run", "^TestNativeDispatch$", "-count=1", "-v", ".")
-			cmd.Dir = dispatchFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, dispatchFixture, "TestNativeDispatch")
 			for name, count := range map[string]int{"First": 10, "Invoke": 2, "Size": 2} {
 				p := evalLoad(t, dispatchFixture, ".", name)
 				if p.Bits != bits {

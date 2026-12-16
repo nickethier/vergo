@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"slices"
 	"testing"
 
@@ -52,12 +51,7 @@ func TestSpecializationOracle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			cmd := exec.Command("go", "test", "-v", "-count=1", "-run", "^TestNative$", ".")
-			cmd.Dir = specializationFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, specializationFixture, "TestNative")
 			count := 0
 			for line := range bytes.SplitSeq(raw, []byte("\n")) {
 				if !bytes.HasPrefix(line, []byte("oracle ")) {

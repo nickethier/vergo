@@ -54,3 +54,19 @@ func checkOracleLean(t *testing.T, model, probes string) bool {
 	}
 	return true
 }
+
+// runNativeFixture inherits the caller's GOOS and GOARCH. A misspelled
+// -run selector or a skipped test can otherwise exit successfully.
+func runNativeFixture(t *testing.T, dir, name string) []byte {
+	t.Helper()
+	cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^"+name+"$", ".")
+	cmd.Dir = dir
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("native %s in %s: %v\n%s", name, dir, err, raw)
+	}
+	if !strings.Contains(string(raw), "--- PASS: "+name+" (") {
+		t.Fatalf("missing native result for %s in %s:\n%s", name, dir, raw)
+	}
+	return raw
+}

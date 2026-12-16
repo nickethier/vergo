@@ -150,7 +150,9 @@ A caller should retain its proof when an operation moves into a helper, when two
 
 **First wave.** [Function effects](milestone-25.md) now support [read-only helper arguments](milestone-27.md), [loop calls](milestone-29.md) and [string operations](milestone-33.md). [Nested records](milestone-31.md) and [composite specialization](milestone-37.md) extend the supported value types. Each report documents the restrictions that remain.
 
-**Second wave.** Start with memory on failure (26), then use its observable state for writable helpers (28) and mutable loops (30). Work on typed collections (32), map operations (34) and callbacks (38) can proceed in parallel. Verify counting loops only after their key and state representations work together. Milestone numbers identify targets and do not prescribe merge order.
+**Second wave.** [Memory on failure](milestone-26.md) makes writes observable through [helper calls](milestone-28.md) and [mutable loops](milestone-30.md). The other three reports cover [typed collections](milestone-32.md), [local maps](milestone-34.md) and [callbacks](milestone-38.md).
+
+**Third wave.** Track which writes an observer can see through overlapping slices (35), pointer paths (36) and captured variables (39). Exercise dynamic receivers and typed nils (40), recovery across calls (41) and recursion with explicit fuel (42). Each milestone needs a native Go comparison, replay from serialized IR and a negative test that would catch an incorrect model. Map iteration (43) and standard-library integration (44) follow separately.
 
 ### A. Effects, memory and control flow
 

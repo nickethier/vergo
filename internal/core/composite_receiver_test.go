@@ -2,7 +2,6 @@ package core_test
 
 import (
 	"fmt"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,12 +18,7 @@ func TestMeterReceiver(t *testing.T) {
 	for arch, bits := range map[string]int{"amd64": 64, "386": 32} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^TestNativeMeter$", ".")
-			cmd.Dir = meterDir
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, meterDir, "TestNativeMeter")
 			p := evalLoad(t, meterDir, ".", "Meter.Tick")
 			replay, model := replayModel(t, p)
 			meter := func(n, b, l, id uint64) core.Value {

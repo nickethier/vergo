@@ -19,12 +19,7 @@ type word16Observation struct {
 
 func nativeWords16(t *testing.T, bits int) []word16Observation {
 	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeOracle$", "-v", ".")
-	cmd.Dir = words16Fixture
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native uint16 oracle: %v\n%s", err, raw)
-	}
+	raw := runNativeFixture(t, words16Fixture, "TestNativeOracle")
 	if !strings.Contains(string(raw), fmt.Sprintf("bits: %d\n", bits)) {
 		t.Fatalf("native oracle did not use %d-bit architecture:\n%s", bits, raw)
 	}

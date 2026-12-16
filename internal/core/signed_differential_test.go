@@ -23,12 +23,7 @@ type signedObservation struct {
 
 func nativeSignedObservations(t *testing.T, bits int) []signedObservation {
 	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeOracle$", "-v", ".")
-	cmd.Dir = signedFixture
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native Go oracle: %v\n%s", err, raw)
-	}
+	raw := runNativeFixture(t, signedFixture, "TestNativeOracle")
 	prefix := []byte(fmt.Sprintf("oracle/%d/: ", bits))
 	for _, line := range bytes.Split(raw, []byte("\n")) {
 		if data, ok := bytes.CutPrefix(line, prefix); ok {

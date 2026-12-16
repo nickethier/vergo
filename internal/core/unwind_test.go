@@ -24,12 +24,7 @@ func TestUnwindOracle(t *testing.T) {
 	}
 	for _, arch := range []string{"386", "amd64"} {
 		t.Setenv("GOARCH", arch)
-		cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^TestNativeUnwind$", ".")
-		cmd.Dir = unwindFixture
-		data, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v: %s", err, data)
-		}
+		data := runNativeFixture(t, unwindFixture, "TestNativeUnwind")
 		for _, name := range []string{"Cleanup", "Recover"} {
 			p := evalLoad(t, unwindFixture, ".", name)
 			model, abi, err := core.RenderWithInterface(p, "auto")

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -74,12 +73,7 @@ func TestTypedWriterOracle(t *testing.T) {
 
 func nativeWriterRows(t *testing.T, dir string) map[string][]writerObservation {
 	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "-v", ".")
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	out := runNativeFixture(t, dir, "TestNative")
 	rows := map[string][]writerObservation{}
 	for line := range bytes.SplitSeq(out, []byte("\n")) {
 		if data, ok := bytes.CutPrefix(line, []byte("collection: ")); ok {

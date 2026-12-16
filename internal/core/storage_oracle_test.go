@@ -35,12 +35,7 @@ func TestStorageOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeStorage$", "-v", ".")
-			cmd.Dir = storageFixture
-			data, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, data)
-			}
+			data := runNativeFixture(t, storageFixture, "TestNativeStorage")
 			rows := map[string][]storageRow{}
 			for line := range strings.SplitSeq(string(data), "\n") {
 				if raw, ok := strings.CutPrefix(line, fmt.Sprintf("storage/%d ", bits)); ok {

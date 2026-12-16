@@ -31,12 +31,7 @@ func TestCollectionOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeCollections$", "-v", ".")
-			cmd.Dir = collectionFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, collectionFixture, "TestNativeCollections")
 			var rows []collectionObservation
 			prefix := []byte(fmt.Sprintf("collections/%d/: ", bits))
 			for line := range bytes.SplitSeq(raw, []byte("\n")) {

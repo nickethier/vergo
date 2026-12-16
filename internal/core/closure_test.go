@@ -20,11 +20,9 @@ func TestClosureOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^TestNativeClosure$", ".")
-			cmd.Dir = closureFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil || !strings.Contains(string(raw), fmt.Sprintf("width %d\n", bits)) {
-				t.Fatalf("%v %s", err, raw)
+			raw := runNativeFixture(t, closureFixture, "TestNativeClosure")
+			if !strings.Contains(string(raw), fmt.Sprintf("width %d\n", bits)) {
+				t.Fatalf("expected %d-bit native results: %s", bits, raw)
 			}
 			p := evalLoad(t, closureFixture, ".", "Sort3")
 			named := evalLoad(t, closureFixture, ".", "Ascending3")
