@@ -39,6 +39,11 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "(Callee0.implementation s1)", after: "s1",
 			probe: "implementation 2 9 3", want: ".done 11", mutant: ".done 9",
 		}, {
+			name: "lost append visibility", dir: aliasFixture, pkg: ".", fn: "Watch", kind: "auto",
+			before: "(Storage.observe ", after: "((fun (root _dst _out : Window) => root) ",
+			probe: "implementation (fun _ _ => 0) ⟨[7], [], 1, 0⟩",
+			want:  "some ⟨[0, 7], [0], 0, 1⟩", mutant: "some ⟨[0, 0], [0], 0, 1⟩",
+		}, {
 			name: "reversed merge comparison", dir: storageFixture, pkg: ".", fn: "Pgids.Merge", kind: "auto",
 			before: "(Storage.lt ", after: "(Storage.gt ",
 			probe: "implementation (fun _ _ => 0) ⟨[1], [], 1, 0⟩ ⟨[2], [], 2, 0⟩",

@@ -32,18 +32,33 @@ func storageSignature(s *types.Signature) bool {
 	return s.Recv() != nil || s.Params().Len() > 0
 }
 
-// A single live allocation permits arbitrarily overlapping sources while
-// keeping every visible write local. Retire old views at a write, including
-// append (which might reuse the old storage).
+// Local windows share one writable root. An append may split the allocation,
+// so previous aliases become read-only observers until the next write.
 type storageEnv map[ssa.Value]*Expr
 
-func (env storageEnv) retire() {
+func storageRoot(x *Expr) *Expr {
+	for x.Op == "window" || x.Op == "refresh" {
+		x = x.Args[0]
+	}
+	return x
+}
+
+func (env storageEnv) update(root, next *Expr) {
 	for k, e := range env {
-		if e != nil && (e.Type == owned || e.Type == localView) {
+		if e.Type != owned && e.Type != localView {
+			continue
+		}
+		switch {
+		case storageRoot(e) != root:
 			delete(env, k)
+		case e == root:
+			env[k] = next
+		default:
+			env[k] = &Expr{Op: "refresh", Type: localView, Args: []*Expr{next, e}}
 		}
 	}
 }
+
 func (env storageEnv) get(x ssa.Value) *Expr {
 	if c, ok := x.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.Int && primitive(c.Type()) == "int" {
 		return &Expr{Op: "const", Type: "int", Value: c.Value.ExactString()}
@@ -211,32 +226,19 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				switch fn.Name() {
 				case "len", "cap":
 					v = &Expr{Op: fn.Name(), Type: "int", Args: []*Expr{a}}
-				case "append":
-					if len(args) != 2 || a.Type != owned {
-						return nil, l.fail(i, "append needs local storage")
+				case "append", "copy":
+					root := storageRoot(a)
+					if len(args) != 2 || root.Type != owned || e.get(args[1]) == nil {
+						return nil, l.fail(i, "write needs live local storage")
 					}
-					v = &Expr{Op: "extend", Type: owned, Args: []*Expr{a, e.get(args[1])}}
-					e.retire()
-				case "copy":
-					if len(*x.Referrers()) != 0 {
-						return nil, l.fail(i, "copy count escapes")
+					src := e.get(args[1])
+					if fn.Name() == "append" {
+						v = &Expr{Op: "extend", Type: a.Type, Args: []*Expr{a, src}}
+						e.update(root, &Expr{Op: "observe", Type: localView, Args: []*Expr{root, a, v}})
+					} else {
+						e.update(root, &Expr{Op: "copyAt", Type: owned, Args: []*Expr{root, a, src}})
+						v = &Expr{Op: "copied", Type: "int", Args: []*Expr{a, src}}
 					}
-					dst := args[0]
-					if a.Op == "window" {
-						window, ok := dst.(*ssa.Slice)
-						if !ok {
-							return nil, l.fail(i, "expected direct destination window")
-						}
-						dst = window.X
-					}
-					root := e.get(dst)
-					if root == nil || root.Type != owned || e.get(args[1]) == nil {
-						return nil, l.fail(i, "copy needs local storage")
-					}
-					v = &Expr{Op: "copyAt", Type: owned, Args: []*Expr{root, a, e.get(args[1])}}
-					e.retire()
-					e[dst] = v
-					continue
 				default:
 					return nil, l.fail(i, "unsupported storage builtin")
 				}
@@ -355,16 +357,26 @@ func validateStorage(p *Program) error {
 					return true
 				}
 			case "extend":
-				if match(owned, owned, t) {
+				if match(owned, owned, t) || match(localView, localView, t) && storageRoot(x.Args[0]).Type == owned {
 					return true
+				}
+			case "copied":
+				if match("int", owned, t) || match("int", localView, t) {
+					return storageRoot(x.Args[0]).Type == owned
 				}
 			case "copyAt":
 				if match(owned, owned, owned, t) || match(owned, owned, localView, t) {
-					dst := x.Args[1]
-					if dst.Type == localView {
-						dst = dst.Args[0]
-					}
-					return checkKey(dst) == checkKey(x.Args[0])
+					return checkKey(storageRoot(x.Args[1])) == checkKey(x.Args[0])
+				}
+			case "observe":
+				if match(localView, owned, t, t) {
+					dst, extended := x.Args[1], x.Args[2]
+					return extended.Op == "extend" && checkKey(extended.Args[0]) == checkKey(dst) && checkKey(storageRoot(dst)) == checkKey(x.Args[0])
+				}
+			case "refresh":
+				if match(localView, t, localView) {
+					next := x.Args[0]
+					return (next.Op == "copyAt" || next.Op == "observe") && checkKey(next.Args[0]) == checkKey(storageRoot(x.Args[1]))
 				}
 			}
 		}

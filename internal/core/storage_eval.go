@@ -70,7 +70,15 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 				return Value{}, ErrInvalid
 			}
 			return Value{Slice: make([]uint64, u, v), Fields: []Value{{}}}, nil
-		case "extend", "copyAt":
+		case "copied":
+			n = uint64(min(len(s), len(t)))
+		case "refresh":
+			off := int(a[1].Fields[0].Word)
+			if off > cap(s)-cap(t) {
+				return Value{}, ErrInvalid
+			}
+			return Value{Slice: s[off : off+len(t) : off+cap(t)], Fields: a[1].Fields}, nil
+		case "extend", "copyAt", "observe":
 			// Persistent updates keep SSA reads and overlapping copy sources stable.
 			z := make([]uint64, len(s), cap(s))
 			copy(z[:cap(z)], s[:cap(s)])
@@ -79,8 +87,17 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 					return Value{}, ErrInvalid
 				}
 				z = append(z, t...)
+				if len(z) <= cap(s) {
+					return Value{Slice: z, Fields: a[0].Fields}, nil
+				}
 			} else {
 				off := a[1].Fields[0].Word
+				if x.Op == "observe" {
+					if len(a[2].Slice) > cap(t) {
+						return a[0], nil
+					}
+					t = t[:cap(t)]
+				}
 				if off+uint64(len(t)) > uint64(cap(z)) {
 					return Value{}, ErrInvalid
 				}

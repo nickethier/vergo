@@ -22,11 +22,18 @@ def copyAt (x dst src : Window) : Window :=
   let written := src.data.take dst.data.length
   let new := all.take dst.offset ++ written ++ all.drop (dst.offset + written.length)
   ⟨new.take x.data.length, new.drop x.data.length, x.origin, x.offset⟩
+def copied (dst src : Window) := min (len dst) (len src)
+def refresh (root old : Window) :=
+  window root old.offset (old.offset + len old) (old.offset + cap old)
+def observe (root dst extended : Window) :=
+  if len extended ≤ cap dst then
+    copyAt root { dst with data := dst.data ++ dst.spare } extended
+  else root
 def extend (grow : Grow) (x y : Window) : Window :=
   let n := x.data.length + y.data.length
   let tail := if y.data.length ≤ x.spare.length then x.spare.drop y.data.length
               else List.replicate (grow (cap x) n) 0
-  ⟨x.data ++ y.data, tail, 0, 0⟩
+  ⟨x.data ++ y.data, tail, 0, if y.data.length ≤ x.spare.length then x.offset else 0⟩
 def lt (a b : Nat) := decide (a < b)
 def gt (a b : Nat) := decide (a > b)
 def eq (a b : Nat) := decide (a = b)

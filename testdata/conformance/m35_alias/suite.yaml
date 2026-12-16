@@ -1,0 +1,26 @@
+name: m35_alias
+packages:
+  - path: example.org/vergo/conformance/m35
+    candidates: [Slide, Watch]
+    blockers:
+      - selector: Borrow
+        code: unsupported_operation
+      - selector: Split
+        code: unsupported_operation
+challenges:
+  - name: count
+    package: example.org/vergo/conformance/m35
+    target: slide
+    func: Slide
+    file: probes.go
+    old: "old[:n]"
+    new: "old[n:]"
+    witness: "z := Slide([]uint64{7,8}); return len(z)==2 && z[0]==7 && z[1]==8"
+  - name: capacity
+    package: example.org/vergo/conformance/m35
+    target: watch
+    func: Watch
+    file: probes.go
+    old: "y[1:2:3]"
+    new: "y[1:2:4]"
+    witness: "z := Watch([]uint64{7,8}); return z[1]==0"

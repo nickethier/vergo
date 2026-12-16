@@ -73,6 +73,13 @@ func TestStoragePacket(t *testing.T) {
    return append(buf,buf...)
  }
  func Short(x Frame) Frame { return x[:1:1] }
+ func Rewrite(x Frame) Frame {
+   buf:=make(Frame,5)
+   left,right:=buf[:3],buf[1:4]
+   n:=copy(left,x)
+   copy(right[1:],left)
+   return right[:n]
+ }
  func Stale(x Frame) Frame {
    buf:=make(Frame,len(x))
    old:=buf[:]
@@ -103,7 +110,51 @@ func TestStoragePacket(t *testing.T) {
 	if _, err := Eval(ps[1], []Value{{}}); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
-	if _, err := Load(dir, ".", "Stale"); err == nil {
-		t.Fatal("read invalidated storage view")
+	rewrite, err := Load(dir, ".", "Rewrite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ input, want []uint64 }{
+		{[]uint64{3}, []uint64{0}},
+		{[]uint64{3, 4}, []uint64{4, 3}},
+		{[]uint64{3, 4, 5, 6}, []uint64{4, 3, 4}},
+	} {
+		got, err := Eval(rewrite, []Value{{Slice: tc.input}})
+		if err != nil || !slices.Equal(got[0].Slice, tc.want) || cap(got[0].Slice) != 4 {
+			t.Fatal(got, err)
+		}
+	}
+	p, err := Load(dir, ".", "Stale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := Eval(p, []Value{{Slice: []uint64{42}}}); err != nil || !slices.Equal(r[0].Slice, []uint64{42}) {
+		t.Fatal("stale storage view")
+	}
+}
+
+func TestStorageObserverValidation(t *testing.T) {
+	for name, mutate := range map[string]func(*Node){
+		"missing append guard":  func(n *Node) { n.Checks = n.Checks[:len(n.Checks)-1] },
+		"different destination": func(n *Node) { r := n.Values[0]; r.Args[0].Args[1] = r.Args[1] },
+		"wrong prior root":      func(n *Node) { r := n.Values[0]; r.Args[1] = r.Args[0] },
+		"forged ownership":      func(n *Node) { n.Values[0].Args[0].Type = owned },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := Load("../../testdata/conformance/m35_alias", ".", "Watch")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mutate(p.Entry)
+			if Validate(p) == nil {
+				t.Fatal("accepted invalid observer")
+			}
+			if _, err := Eval(p, []Value{{}}); err == nil {
+				t.Fatal("executed invalid observer")
+			}
+			if _, err := Render(p, "auto"); err == nil {
+				t.Fatal("rendered invalid observer")
+			}
+		})
 	}
 }
