@@ -1,0 +1,8 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: repeat
+    package: example.org/vergo/conformance/m29
+    func: Repeat
+    contract: verify/Repeat.lean
+    proof: verify/RepeatProof.lean

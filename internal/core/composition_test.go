@@ -30,11 +30,12 @@ func escape(a,b *Cell) uint64 { return edit(b) }
 func discard(n uint16) uint64 { for n>0 {indirect(uint64(n)); n--}; return 1 }
 func nested(x uint64,n uint16) uint64 { for n>0 {x=spin(x);n--}; return x }
 `)
-	for _, name := range []string{"late", "escape", "discard", "nested"} {
+	for _, name := range []string{"late", "escape", "discard"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
+	checkLoopBudget(t, evalLoad(t, ".", ".", "nested"), 3+4+1, fields(3, 2).Fields, 0)
 	for _, name := range []string{"update", "loop"} {
 		t.Run(name, func(t *testing.T) {
 			p := evalLoad(t, ".", ".", name)
