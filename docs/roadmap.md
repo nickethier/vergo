@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Current work · [Milestone 24 — Composing memory, control flow and helper calls](milestone-24.md)**
+**Next work · [Milestones 25–44](#m25-44) · [Milestone 24 baseline](milestone-24.md)**
 
 **Milestones 1–23 implemented.** [Milestone 23 semantic consolidation](milestone-23.md) · [Milestone 22 panic, defer and recovery](milestone-22.md) · [Milestone 21 interfaces and dispatch](milestone-21.md) · [Milestone 20 function values and closures](milestone-20.md) · [Milestone 19 generic specialization](milestone-19.md) · [Milestone 18 maps](milestone-18.md) · [Milestone 17 slice backing storage](milestone-17.md) · [Milestone 16 memory identity](milestone-16.md) · [Milestone 15 strings and UTF-8](milestone-15.md) · [Milestone 14 typed collections](milestone-14.md) · [Milestone 13 general control flow](milestone-13.md) · [Milestone 12 conditional mutation](milestone-12.md) · [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
@@ -141,6 +141,62 @@ A new operation should work wherever its operands, results and effects are alrea
 [Milestone 24](milestone-24.md) carries one scalar helper across conditional map writes, aliased record updates and typed loops. Verify that a helper observes the right memory version, runs only on the selected branch and leaves loop fuel accounting unchanged. Preserve call edges and check the entire helper graph on extraction, IR replay and proof evidence review.
 
 The acceptance targets include nil and alias cases, wraparound, bounds panic and exact fuel, with source mutations on both widths. Keep map iteration, writable borrows across helper calls, fallible helpers after writes and calls into other loops outside this increment. Future extensions need an explicit account of which memory and fuel cross a call.
+
+<a id="m25-44"></a>
+
+## 25–44. Compose sequential Go programs
+
+A caller should retain its proof when an operation moves into a helper, when two names refer to the same memory or when a loop replaces repeated statements. The examples below specify proposed acceptance targets. An entry here does not claim that a feature is supported.
+
+**First assignments.** Start 25, 31, 33 and 37 in parallel. Develop fixtures and contracts for 27 and 29 against 25's effect summary, then review each implementation as a separate child of 25. The dependency column describes semantic prerequisites. Milestone numbers do not prescribe merge order.
+
+### A. Effects, memory and control flow
+
+| Milestone | Acceptance target | Needs |
+|---|---|---|
+| 25. Function effects | Derive transitive memory reads and writes, panic potential and fuel requirements from validated IR. Preserve ownership and alias assumptions. Reject forged or stale evidence and keep existing proofs replayable. | 24 |
+| 26. Memory on failure | In [Risky and LateWrite](../testdata/conformance/m24_composition/rejected.go), preserve an earlier map write after division by zero or a later nil write. Reversing the writes must change the observation. | 25 |
+| 27. Read-only memory arguments | Extract a read into a pointer, slice or map helper. After a caller write, a shared observer sees the change and an independent observer keeps its old value. Reject hidden writes and escapes. | 25 |
+| 28. Writable memory arguments | Verify a helper updating two caller-owned accounts, including self-transfer and failure after the first write. Return the resulting memory to the caller. | 26, 27 |
+| 29. Loops across calls | Invoke a looping helper from an outer loop. Count visits to both headers, including their final tests. Prove the exact budget boundary and stability with extra fuel. | 25 |
+| 30. Mutable loop state | Verify [Cycle](../testdata/conformance/m24_composition/rejected.go) and equivalent record and slice updates. Cover zero trips, early exits, wraparound and panic after completed iterations. | 26, 29 |
+
+Keep one account of effects across call admission, evaluation, Lean planning and evidence replay. Separate a successful return, a panic with observable state and fuel exhaustion. Reject malformed IR before execution. A call that the current representation cannot express stays unsupported.
+
+### B. Values and storage
+
+| Milestone | Acceptance target | Needs |
+|---|---|---|
+| 31. Composite records | Copy a nested value struct, update a promoted field in the copy and prove that the original is unchanged. Resolve field paths even when leaf names repeat. | 24 |
+| 32. Typed arrays and slices | Read and update named collections at each supported integer width. Distinguish array value copies from shared slice contents and check bounds. | 31 |
+| 33. Strings | Compare concatenated strings in byte order, copy between strings and byte slices, and range over malformed UTF-8 with the correct byte offsets and replacement runes. | 24 |
+| 34. Maps | Count integer and string keys with typed values. Exercise make, lookup, delete and clear. Distinguish absent entries, stored zeroes and nil maps. | 33, 30 for counting loops |
+| 35. Slice ownership and aliasing | Verify an overlapping copy and its count. Prove when append reuses capacity, which windows see writes and when allocation isolates an earlier observer. | 32 |
+| 36. Pointer identity | Select among three objects at a branch, follow a reference field and update the selected object. Check local allocation, nilness and every supported alias partition. | 28, 31 |
+
+### C. Generic and dynamic calls
+
+| Milestone | Acceptance target | Needs |
+|---|---|---|
+| 37. Generic composition | Instantiate one algorithm at several composite types in a single call graph. Bind each proof to its concrete types and reject a substituted specialization. | 24 |
+| 38. Function values | Verify a search such as slices.IndexFunc with a supplied predicate, a method value and an immutable capture. | 37, 29 for looping helpers |
+| 39. Mutable closures | Call two closures sharing a captured counter. Distinguish the shared cell from a second factory invocation and preserve updates across calls. | 38, 28 |
+| 40. Interface values | Dispatch on record and pointer implementations. Verify type assertions, type switches, equality, a nil interface and an interface containing a typed nil. | 38, 31 |
+| 41. Cross-frame unwinding | Trigger an implicit fault in a callee and prove that deferred cleanup, direct recovery and named results expose the right state in the caller. | 28 |
+| 42. Recursion | Verify recursive binary search and a mutually recursive predicate with explicit termination or fuel obligations. Exercise a budget one step too small. | 29 |
+
+### D. Unspecified order and integration
+
+| Milestone | Acceptance target | Needs |
+|---|---|---|
+| 43. Map iteration | Prove an order-independent reduction for every permitted order. An order-sensitive first-key claim must fail. Begin with stable maps and state the restrictions on mutation. | 30, 34 |
+| 44. Standard-library integration | Verify real implementations across multiple features, targeting strings.Compare, slices.Delete, slices.IndexFunc and maps.Clone. Record the exact Go revision and any remaining blockers per target. | 33, 35, 38, 43 |
+
+### Review and delivery
+
+Give each independent change its own PR. Stack dependent changes on the branch that supplies their prerequisite. Before opening a PR, review the diff against its parent, run targeted checks and document the supported subset, remaining rejections and any trusted lowering steps. Recheck the combined tree before merging sibling changes.
+
+Use the [M24 differential test](../internal/core/composition_oracle_test.go) as a reference. Compare native Go, fresh and JSON-restored IR, executable Lean and quoted Lean on linux/386 and linux/amd64 when applicable. For infrastructure changes, exercise existing call sites and corrupt the derived evidence or serialized IR. Follow the [CI tiers](testing-and-ci.md) for full regression runs.
 
 **Longer-term work.** Plan concurrency and the Go memory model, floating-point and complex arithmetic, unsafe memory and layout, reflection, package initialization and external effects separately. The sequence above covers a growing sequential subset.
 
