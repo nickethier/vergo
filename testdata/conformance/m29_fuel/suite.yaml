@@ -1,0 +1,15 @@
+name: m29_fuel
+packages:
+  - path: example.org/vergo/conformance/m29
+    candidates: [Advance, Repeat]
+    blockers:
+      - selector: Twice
+challenges:
+  - name: helper-body
+    package: example.org/vergo/conformance/m29
+    target: repeat
+    func: Repeat
+    file: probes.go
+    old: "x++"
+    new: "x += 2"
+    witness: "return Repeat(1, 5) == 7"

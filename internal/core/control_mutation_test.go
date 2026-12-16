@@ -27,6 +27,10 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "short inner loop", dir: "../../testdata/conformance/m29_fuel", pkg: ".", fn: "Repeat", kind: "auto",
+			before: ".next s0 s1 2 s1 true", after: ".next s0 s1 1 s1 true",
+			probe: "implementation 1 9 4", want: ".exhausted", mutant: ".done 10",
+		}, {
 			name: "skipped loop helper", dir: "../../testdata/conformance/m24_composition", pkg: ".", fn: "Repeat", kind: "auto",
 			before: "(Callee0.implementation s1)", after: "s1",
 			probe: "implementation 2 9 3", want: ".done 11", mutant: ".done 9",
