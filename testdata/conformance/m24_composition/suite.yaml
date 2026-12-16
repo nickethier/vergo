@@ -1,9 +1,7 @@
 name: m24_composition
 packages:
   - path: example.org/vergo/conformance/m24
-    candidates: [Advance, Tick, Update, Repeat, Score, Risky, LateWrite]
-    blockers:
-      - selector: Cycle
+    candidates: [Advance, Tick, Update, Repeat, Score, Risky, LateWrite, Cycle]
 challenges:
   - name: helper-body
     package: example.org/vergo/conformance/m24

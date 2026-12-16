@@ -34,7 +34,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.HasMemoryPair() {
 			out[MemoryPairAssumptionKey] = MemoryPairAssumption
 		}
-		if !p.Writable && (indexedSliceRead(p) || (p.genericLoop() || p.typedCollections()) && slices.ContainsFunc(p.Inputs, isSlice)) {
+		if p.genericLoop() && p.Writable {
+			out["slice_write"] = "The caller lends an exclusive writable slice window. Bounds failure retains completed writes."
+		} else if !p.Writable && (indexedSliceRead(p) || (p.genericLoop() || p.typedCollections()) && slices.ContainsFunc(p.Inputs, isSlice)) {
 			out["slice_read"] = "The visible slice contents must remain stable during the call. Nil and empty slices have the same observations."
 		}
 		if p.Writable && p.Step == nil && visitExpressions(p, func(e *Expr) bool { return e.Op == "store" }) {

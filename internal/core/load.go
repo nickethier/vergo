@@ -616,6 +616,10 @@ func (l *lowering) findLoop() error {
 	if len(headers) == 0 {
 		return nil
 	}
+	// Keep all historical all-int sorting layouts intact.
+	if l.p.Writable && len(headers) == 1 && !every(l.p.Inputs[1:], "int") {
+		l.p.Version = wireVersion(explicitFuel)
+	}
 	if l.p.Writable && len(headers) == 3 {
 		return l.fail(headers[2].Instrs[0], "multiple loop headers")
 	}
@@ -642,7 +646,7 @@ func (l *lowering) findLoop() error {
 			break
 		}
 		t := l.typ(phi.Type())
-		if t == "" || fixedSigned(t) || (l.p.Writable && t != "int" && t != "bool") {
+		if t == "" || fixedSigned(t) || (l.p.Writable && !l.p.genericLoop() && t != "int" && t != "bool") {
 			return l.fail(phi, "unsupported loop slot")
 		}
 		l.phis = append(l.phis, phi)

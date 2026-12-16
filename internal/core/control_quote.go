@@ -18,6 +18,15 @@ func (v *view) quoteBlock(n *Node, wrapped map[string]bool) string {
 	} else {
 		code = quoteYield(v.quoteExit(n))
 	}
+	if v.p.genericLoop() && v.p.Writable {
+		for _, e := range slices.Backward(n.Checks) {
+			if e.Op == "read" || e.Op == "store" {
+				xs, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
+				code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s.length : Int)", i, xs), code, quoteYield(par(".panic "+xs)))
+			}
+		}
+		return code
+	}
 	if v.encoding == panicResult {
 		return v.quoteMachineChecks(n, code)
 	}
@@ -150,6 +159,9 @@ func (v *view) quoteTest(e *Expr) string {
 
 func (v *view) quoteExit(n *Node) string {
 	if n.Kind == "panic" {
+		if v.p.HasMemoryPair() && v.p.genericLoop() {
+			return par(".panic " + v.quotedTerm(n.Values[0]) + " " + v.quotedTerm(n.Values[1]))
+		}
 		if v.acyclicCalls != nil {
 			return "none"
 		}

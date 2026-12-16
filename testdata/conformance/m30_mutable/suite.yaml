@@ -1,0 +1,32 @@
+name: m30_mutable
+packages:
+  - path: example.org/vergo/conformance/m30
+    candidates: [Cycle, Advance, Bump]
+    blockers:
+      - selector: Nested
+      - selector: Escape
+challenges:
+  - name: wrong-key
+    package: example.org/vergo/conformance/m30
+    target: cycle
+    func: Cycle
+    file: probes.go
+    old: "m[true]++"
+    new: "m[false]++"
+    witness: "m := map[bool]uint64{}; Cycle(m, 2); return m[true] == 2"
+  - name: early-return
+    package: example.org/vergo/conformance/m30
+    target: advance
+    func: Advance
+    file: probes.go
+    old: "if n == 1"
+    new: "if n == 2"
+    witness: "a, b := Cell{}, Cell{}; Advance(&a, &b, 2); return a.N == 1 && b.N == 1"
+  - name: double-increment
+    package: example.org/vergo/conformance/m30
+    target: bump
+    func: Bump
+    file: probes.go
+    old: "xs[0]++"
+    new: "xs[0] += 2"
+    witness: "x := []uint64{0}; Bump(x, 2); return x[0] == 2"
