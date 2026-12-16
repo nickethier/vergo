@@ -51,6 +51,7 @@ type DiscoveredPackage struct {
 
 type DiscoveredSymbol struct {
 	Unwind             bool            `json:"unwind,omitempty"`
+	MemoryTriple       bool            `json:"memory_triple,omitempty"`
 	MemoryPair         bool            `json:"memory_pair,omitempty"`
 	WritableReceiver   bool            `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver   bool            `json:"read_only_receiver,omitempty"`
@@ -399,6 +400,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 			}
 			s.Status = discoveryCandidate
 			s.Unwind = prog.HasUnwind()
+			s.MemoryTriple = prog.HasMemoryTriple()
 			s.MemoryPair = prog.HasMemoryPair()
 			s.ReadOnlyReceiver = prog.ReadOnlyReceiver
 			s.WritableReceiver = prog.WritableReceiver

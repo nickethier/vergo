@@ -12,6 +12,7 @@ import (
 type RenderInterface struct {
 	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs         []string          `json:"type_args,omitempty"`
+	MemoryTriple     bool              `json:"memory_triple,omitempty"`
 	MemoryPair       bool              `json:"memory_pair,omitempty"`
 	WritableReceiver bool              `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver bool              `json:"read_only_receiver,omitempty"`
@@ -273,7 +274,7 @@ func valueDomainWithType(value RenderValue, leanType string, bits int) RenderVal
 
 func (v *view) describe() RenderInterface {
 	p := v.p
-	abi := RenderInterface{MemoryPair: p.HasMemoryPair(),
+	abi := RenderInterface{MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
@@ -455,7 +456,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 			adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
 		}
 		if c.Adapter != adapter || c.Bits != root.Bits || c.MayExhaust || c.MayReject ||
-			c.MemoryPair || c.Writable || c.WritableReceiver || c.ReadOnlyReceiver || len(c.Slots) != 0 ||
+			c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver || c.ReadOnlyReceiver || len(c.Slots) != 0 ||
 			!valid(c.Results[0]) || c.LeanResult != out {
 			return false
 		}
@@ -506,7 +507,7 @@ func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(R
 	loop := root.Adapter == "fuel-step" && root.MayExhaust && len(root.Slots) >= 2
 	if !root.MemoryPair || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" && !loop ||
 		len(root.Binders) < 4 || len(c.Binders) < 2 || c.Adapter != "direct" || c.Bits != root.Bits ||
-		c.MayPanic || c.MayExhaust || c.MayReject || c.MemoryPair || c.Writable || c.WritableReceiver ||
+		c.MayPanic || c.MayExhaust || c.MayReject || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver ||
 		c.ReadOnlyReceiver || len(c.Slots) != 0 || len(c.Callees) != 0 || len(c.TypeArgs) != 0 {
 		return false
 	}

@@ -256,22 +256,22 @@ func (p *Program) validatePair(details map[string]recordDetails) error {
 		!scalarTypes(p.Inputs[4:]) || !scalarTypes(p.Results[:n-2]) || !slices.Equal(p.Inputs[2:4], p.Results[n-2:]) {
 		return fmt.Errorf("invalid memory pair boundary")
 	}
-	var hasData func(string) bool
-	hasData = func(t string) bool {
-		if scalarType(t) {
-			return true
-		}
-		for _, f := range p.Records[t].Fields {
-			if hasData(f.Type) {
-				return true
-			}
-		}
-		return false
-	}
-	if !hasData(p.Inputs[2]) {
+	if !p.hasData(p.Inputs[2]) {
 		return fmt.Errorf("zero-sized memory object")
 	}
 	return p.validatePartition(p.Entry)
+}
+
+func (p *Program) hasData(t string) bool {
+	if scalarType(t) {
+		return true
+	}
+	for _, f := range p.Records[t].Fields {
+		if p.hasData(f.Type) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Program) validatePartition(root *Node) error {
@@ -288,7 +288,7 @@ func (p *Program) validatePartition(root *Node) error {
 		{root.Yes.Yes, partition{absent, absent}}, {root.Yes.No, partition{absent, 1}},
 		{root.No.Yes, partition{0, absent}}, {root.No.No.Yes, partition{0, 0}}, {root.No.No.No, partition{0, 1}},
 	} {
-		if !p.validPath(c.node, c.part, root == p.Step) {
+		if !p.validPath(c.node, c.part[:], root == p.Step) {
 			return fmt.Errorf("inconsistent memory snapshots for %v", c.part)
 		}
 	}
@@ -298,15 +298,16 @@ func (p *Program) validatePartition(root *Node) error {
 // Identities cannot contribute to data. Only live canonical snapshots
 // may occur in computations. A step reads live snapshots only from its slots.
 // Inactive slots retain the original argument on every exit.
-func (p *Program) validPath(n *Node, part partition, step bool) bool {
+func (p *Program) validPath(n *Node, part []int, step bool) bool {
+	width := len(part)
 	var valid func(*Expr) bool
 	valid = func(e *Expr) bool {
-		if e.Op == "slot" && e.ID >= len(p.Slots)-2 {
-			i := e.ID - len(p.Slots) + 2
+		if e.Op == "slot" && e.ID >= len(p.Slots)-width {
+			i := e.ID - len(p.Slots) + width
 			return part[i] == i
 		}
 		if e.Op == "arg" {
-			return e.ID >= 4 || !step && e.ID >= 2 && part[e.ID-2] == e.ID-2
+			return e.ID >= 2*width || !step && e.ID >= width && part[e.ID-width] == e.ID-width
 		}
 		if e.Op == "/" || e.Op == "%" || signedShiftCheck(e) || isCollection(e.Type) {
 			return false
@@ -322,7 +323,7 @@ func (p *Program) validPath(n *Node, part partition, step bool) bool {
 		for i, slot := range part {
 			e := state[i]
 			if slot == absent {
-				if !reflect.DeepEqual(e, snapshotArg(i, p.Inputs[2])) {
+				if !reflect.DeepEqual(e, &Expr{Op: "arg", Type: p.Inputs[width], ID: i + width}) {
 					return false
 				}
 			} else if !valid(e) || slot != i && !reflect.DeepEqual(e, state[slot]) {
@@ -345,9 +346,9 @@ func (p *Program) validPath(n *Node, part partition, step bool) bool {
 		return valid(n.Cond) && p.validPath(n.Yes, part, step) && p.validPath(n.No, part, step)
 	}
 	if n.Kind == "panic" {
-		return (part[0] == absent || part[1] == absent) && (!p.FailureState || validState(n.Values))
+		return slices.Contains(part, absent) && (!p.FailureState || validState(n.Values))
 	}
-	k := len(n.Values) - 2
+	k := len(n.Values) - width
 	for _, e := range n.Values[:k] {
 		if !valid(e) {
 			return false

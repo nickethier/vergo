@@ -135,6 +135,7 @@ type lowering struct {
 	borrow      *ssa.Parameter
 	readOnly    *ssa.Parameter
 	objects     partition
+	triple      *tripleMemory
 	beforeCheck map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
@@ -324,6 +325,8 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return l.lowerMaps(root.mapElem)
 		case root.unwind && f.Recover != nil:
 			return g.lowerUnwind(f)
+		case root.triple != nil:
+			return g.lowerTriple(f, root.triple)
 		case root.pair != nil:
 			return g.lowerPair(f, root.pair)
 		}
@@ -1017,6 +1020,18 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if l.triple != nil {
+			n, handled, err := l.tripleAccess(env, inst)
+			if n != nil || err != nil {
+				if n != nil {
+					n.Checks = checks
+				}
+				return n, err
+			}
+			if handled {
+				continue
+			}
+		}
 		if l.p.HasMemoryPair() {
 			if n, err := l.memoryAccess(env, inst); err != nil || n != nil {
 				if n != nil {
@@ -1300,7 +1315,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if l.p.HasMemoryPair() && cond.Op == "const" {
+			if (l.triple != nil || l.p.HasMemoryPair()) && cond.Op == "const" {
 				i := 0
 				if cond.Value == "false" {
 					i = 1
@@ -1321,6 +1336,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					return nil, l.fail(v, "unresolved return")
 				}
 				n.Values = append(n.Values, e)
+			}
+			if l.triple != nil {
+				for i, root := range l.triple.part {
+					if root == absent {
+						root = i
+					}
+					n.Values = append(n.Values, env[l.f.Params[root]])
+				}
 			}
 			if l.p.HasMemoryPair() {
 				n.Values = append(n.Values, l.pointerState(env)...)
@@ -1356,6 +1379,9 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 		}
 		edge := phi.Edges[pred]
 		e := l.value(prior, edge)
+		if l.triple != nil && types.Identical(phi.Type(), l.f.Params[0].Type()) {
+			e = l.triple.reference(prior, edge)
+		}
 		if _, ok := l.interfaceValue(prior, edge); ok {
 			e = prior[edge]
 			if nilInterface(edge) {

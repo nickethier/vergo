@@ -532,6 +532,9 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 	if boundary.Adapter == core.UnwindAdapter {
 		out = append(out, core.UnwindAssumption)
 	}
+	if boundary.MemoryTriple {
+		out = append(out, core.MemoryTripleAssumption)
+	}
 	if boundary.MemoryPair {
 		out = append(out, core.MemoryPairAssumption)
 	}

@@ -302,6 +302,11 @@ func (v *validation) program(p *Program) error {
 			return err
 		}
 	}
+	if p.HasMemoryTriple() {
+		if err := p.validateTriple(details); err != nil {
+			return err
+		}
+	}
 	if p.Step == nil && p.typedCollections() {
 		if p.WritableReceiver || p.ReadOnlyReceiver || !p.Writable && slices.ContainsFunc(p.Results, isSlice) {
 			return fmt.Errorf("typed collections require a value boundary and non-slice results")
