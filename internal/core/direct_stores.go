@@ -14,8 +14,10 @@ func validateDirectStores(p *Program) error {
 	if n.Kind != "return" || !p.Writable || !slices.Contains(p.Results, "[]uint64") {
 		return fmt.Errorf("direct stores require straight-line control")
 	}
-	for _, q := range p.Callees {
-		if !pureScalar(q) {
+	helpers := make([]effectSummary, len(p.Callees))
+	for i, q := range p.Callees {
+		helpers[i] = summarizeEffects(q)
+		if !helpers[i].ScalarOnly {
 			return fmt.Errorf("direct stores require scalar helpers")
 		}
 	}
@@ -47,8 +49,7 @@ func validateDirectStores(p *Program) error {
 				memory = e
 			}
 		case "call":
-			q := p.Callees[e.ID]
-			if memory.Op == "store" && mayPanic(q) {
+			if memory.Op == "store" && helpers[e.ID].MayPanic {
 				return fail("fallible helper after first write")
 			}
 		default:

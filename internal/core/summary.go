@@ -1,0 +1,88 @@
+package core
+
+// parameterAccess describes the authority needed at the IR boundary, even for
+// unused parameters. A snapshot may alias its peer. Exclusive borrows
+// cannot, and stable borrows permit no visible writes.
+type parameterAccess uint8
+
+const (
+	byValue parameterAccess = iota
+	stableBorrow
+	exclusiveBorrow
+	sharedSnapshot
+)
+
+// Recompute from a validated program. Never accept a summary as input
+// evidence. The parameter vector is local to this boundary. The flags
+// cover the whole call graph, including calls with discarded results.
+type effectSummary struct {
+	Parameters                           []parameterAccess
+	ReadsMemory, WritesMemory, Allocates bool
+	MayPanic, MayExhaust                 bool
+	ScalarOnly, SingleScalar             bool
+	checkedInt                           bool // local only, representability depends on the adapter
+}
+
+func summarizeEffects(p *Program) effectSummary {
+	s := effectSummary{
+		Parameters: make([]parameterAccess, len(p.Inputs)),
+		MayExhaust: p.Step != nil || p.Recursive,
+	}
+	for i, t := range p.Inputs {
+		switch {
+		case p.HasMemoryPair() && (i == 2 || i == 3):
+			// Identity tokens are values. The two snapshots
+			// may both reflect one write through either reference.
+			s.Parameters[i] = sharedSnapshot
+		case i == 0 && (p.Writable || p.WritableReceiver || p.HasUnwind()):
+			s.Parameters[i] = exclusiveBorrow
+		case isSlice(t) || i == 0 && p.ReadOnlyReceiver:
+			s.Parameters[i] = stableBorrow
+		}
+		s.ReadsMemory = s.ReadsMemory || s.Parameters[i] != byValue
+		s.WritesMemory = s.WritesMemory || s.Parameters[i] == sharedSnapshot || s.Parameters[i] == exclusiveBorrow
+	}
+
+	// The specialized unwind ABI returns the panic tag as data. Check
+	// both entry and step, including operations absent from return values.
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n == nil {
+			return
+		}
+		if n.Kind == "panic" || p.HasUnwind() && n.Kind == "return" && n.Values[0].Value == "true" {
+			s.MayPanic = true
+		}
+		for _, e := range n.Checks {
+			s.MayPanic = s.MayPanic || localCheckMayPanic(p, e)
+			switch operationCheck(e) {
+			case checkInt:
+				s.checkedInt = true
+			case checkAlloc, checkExtend:
+				s.Allocates = true
+			}
+		}
+		walk(n.Yes)
+		walk(n.No)
+	}
+	walk(p.Entry)
+	walk(p.Step)
+
+	// Legacy slice transformers admit acyclic scalar signatures. M24
+	// additionally requires a single scalar throughout each helper body.
+	s.ScalarOnly = !s.ReadsMemory && !s.MayExhaust && scalarTypes(p.Inputs) && scalarTypes(p.Results)
+	s.SingleScalar = s.ScalarOnly && p.capabilities() == valueIR && len(p.Results) == 1 && len(p.Records) == 0 &&
+		!visitExpressions(p, func(e *Expr) bool { return !scalarType(e.Type) })
+	// Self calls use selfCallee and are accounted for by Recursive above.
+	for _, child := range p.Callees {
+		c := summarizeEffects(child)
+		s.MayPanic = s.MayPanic || c.MayPanic
+		s.MayExhaust = s.MayExhaust || c.MayExhaust
+		s.ReadsMemory = s.ReadsMemory || c.ReadsMemory
+		s.WritesMemory = s.WritesMemory || c.WritesMemory
+		s.Allocates = s.Allocates || c.Allocates
+		s.ScalarOnly = s.ScalarOnly && c.ScalarOnly
+		s.SingleScalar = s.SingleScalar && c.SingleScalar
+	}
+	return s
+}
