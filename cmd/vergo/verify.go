@@ -736,6 +736,9 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 		if rule := engine.ModelAssumptions[core.UnwindKey]; rule != "" {
 			fmt.Fprintf(&b, "  %s\n", rule)
 		}
+		if rule := engine.ModelAssumptions[core.MapOrderKey]; rule != "" {
+			fmt.Fprintf(&b, "  %s\n", rule)
+		}
 		if rule := engine.ModelAssumptions[core.MemoryTripleAssumptionKey]; rule != "" {
 			fmt.Fprintf(&b, "  %s\n", rule)
 		}

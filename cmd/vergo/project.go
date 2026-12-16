@@ -76,6 +76,12 @@ func validReceiverTree(root core.RenderInterface) bool {
 	if !root.ValidFailureState() {
 		return false
 	}
+	if root.MapOrder {
+		last := len(root.Binders) - 1
+		return !root.MemoryPair && !root.MemoryTriple && !root.ReadOnlyReceiver && !root.WritableReceiver &&
+			!root.Writable && root.Adapter == "direct" && len(root.Callees) == 0 && len(root.Results) == 1 &&
+			last >= 0 && !root.Binders[last].Padding && root.Binders[last].Value.GoType == "bool" && root.Binders[last].Value.LeanType == "Bool"
+	}
 	if root.Adapter == core.UnwindAdapter {
 		if root.MemoryTriple || root.MemoryPair || root.ReadOnlyReceiver || root.Writable || root.WritableReceiver || len(root.Callees) != 0 || len(root.Binders) == 0 || root.Binders[0].Value.GoType != "uint64" || len(root.Results) != 4 || root.Results[0].GoType != "bool" {
 			return false
@@ -125,7 +131,7 @@ func validReceiverTree(root core.RenderInterface) bool {
 			reflect.DeepEqual(root.Binders[0].Value, root.Results[len(root.Results)-1])
 	}
 	for _, child := range root.Callees {
-		if child.Adapter == core.UnwindAdapter || child.MemoryTriple || child.MemoryPair || child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
+		if child.MapOrder || child.Adapter == core.UnwindAdapter || child.MemoryTriple || child.MemoryPair || child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
 			return false
 		}
 	}
@@ -135,19 +141,23 @@ func validReceiverTree(root core.RenderInterface) bool {
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
-	var reads, writes, pairs, triples, unwind bool
+	var reads, writes, pairs, triples, unwind, order bool
 	for _, root := range plan.Functions {
 		if !validReceiverTree(root) {
 			return "", errors.New("inconsistent receiver domains in rendering evidence")
 		}
+		order = order || root.MapOrder
 		triples = triples || root.MemoryTriple
 		pairs = pairs || root.MemoryPair
 		unwind = unwind || root.Adapter == core.UnwindAdapter
 		reads = reads || root.ReadOnlyReceiver
 		writes = writes || root.WritableReceiver
 	}
-	if d := plan.Dispatch; d != nil && (d.Adapter == core.UnwindAdapter || d.MemoryTriple || d.MemoryPair || d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
+	if d := plan.Dispatch; d != nil && (d.MapOrder || d.Adapter == core.UnwindAdapter || d.MemoryTriple || d.MemoryPair || d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
 		return "", errors.New("invalid receiver domain on dispatch")
+	}
+	if rule, ok := assumptions[core.MapOrderKey]; ok != order || ok && rule != core.MapOrderAssumption {
+		return "", errors.New("inconsistent map order domain")
 	}
 	if rule, ok := assumptions[core.UnwindKey]; ok != unwind || ok && rule != core.UnwindAssumption {
 		return "", errors.New("inconsistent unwind domain")

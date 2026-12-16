@@ -27,6 +27,10 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "fixed map order", dir: stableRangeFixture, pkg: ".", fn: "First", kind: "auto",
+			before: "if x then true else false", after: "if x then false else false",
+			probe: "implementation true", want: "true", mutant: "false",
+		}, {
 			name: "wrong recursive phase", dir: tailFixture, pkg: ".", fn: "Even", kind: "auto",
 			before: ".next (s0 - 1) true", after: ".next (s0 - 1) false",
 			probe: "implementation 1 2", want: ".done false", mutant: ".done true",

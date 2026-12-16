@@ -460,6 +460,16 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		p.Results = append(p.Results, p.Inputs[0])
 		env[nil] = env[f.Params[0]] // Current memory version, distinct from the slice identity.
 	}
+	if len(g.active) == 1 && sig.Recv() == nil && callback == nil && literal == nil &&
+		sig.TypeParams().Len() == 0 && scalarTypes(p.Inputs) && len(p.Results) == 1 && scalarTypes(p.Results) {
+		for _, inst := range f.Blocks[0].Instrs {
+			if it, ok := inst.(*ssa.Range); ok {
+				if m, ok := it.X.(*ssa.MakeMap); ok {
+					return l.stableRange(env, m, it)
+				}
+			}
+		}
+	}
 	if err := l.findLoop(); err != nil {
 		return nil, err
 	}
