@@ -23,6 +23,7 @@ func TestAgreementMutants(t *testing.T) {
 		{"miss", ".", "slices", "Index", "index", ".done (-1)", ".done 0"},
 		{"guard", ".", "../../examples/search", "LowerBound", "lower-bound", "lo < hi", "lo ≤ hi"},
 		{"division", ".", "../../examples/scalars", "Quot", "scalar", "x1 = 0", "x1 = 1"},
+		{"typed-write", typedWriterFixture, ".", "Share", "auto", ".set x1.toNat x2", ".set x1.toNat 0"},
 		{"dot-product", compositeFixture, ".", "Dot[[2]uint16,uint16]", "auto", ") * (", ") + ("},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

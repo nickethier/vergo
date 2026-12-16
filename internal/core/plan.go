@@ -232,7 +232,9 @@ func valueDomain(goType, leanType string, bits int) RenderValue {
 	switch {
 	case collection:
 		elemType := "Nat"
-		if leanType != "List Nat" {
+		if signedWidth(c.elem, bits) != 0 {
+			elemType = "Int"
+		} else if leanType != "List Nat" {
 			elemType = fmt.Sprintf("BitVec %d", unsignedWidth(c.elem, bits))
 		}
 		element := valueDomain(c.elem, elemType, bits)

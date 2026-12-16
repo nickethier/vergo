@@ -256,7 +256,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.encoding, v.signed, v.machine, v.mixed = stepResult, true, true, false
 		v.out, v.budget, v.timeout = "Step", "fuel", ".exhausted"
 	case machine:
-		if tagged || p.Step != nil || p.Writable {
+		if tagged || p.Step != nil {
 			return invalid()
 		}
 		if v.summary.MayPanic && !p.HasUnwind() {

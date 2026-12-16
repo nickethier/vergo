@@ -435,18 +435,21 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	// Effects determine whether to append a post-state. A void result alone
 	// does not imply mutation, and a scalar return does not exclude it.
 	direct := l.storesToSlice()
-	if direct || len(p.Results) == 0 && sliceWindowInputs(p.Inputs) && l.callsSliceWriter(map[*ssa.Function]bool{}, 0) {
+	if direct || len(p.Results) == 0 && sliceWindowInputs(p.Inputs) && p.Inputs[0] == "[]uint64" && l.callsSliceWriter(map[*ssa.Function]bool{}, 0) {
 		if !sliceWindowInputs(p.Inputs) {
-			return nil, fmt.Errorf("%s: writable function requires a leading []uint64 argument followed by scalar arguments", f)
+			return nil, fmt.Errorf("%s: writable function requires a leading integer slice argument followed by scalar arguments", f)
 		}
 		p.Writable = true
-		p.Results = append(p.Results, "[]uint64")
+		p.Results = append(p.Results, p.Inputs[0])
 		env[nil] = env[f.Params[0]] // Current memory version, distinct from the slice identity.
 	}
 	if err := l.findLoop(); err != nil {
 		return nil, err
 	}
 	if p.Writable {
+		if p.Inputs[0] != "[]uint64" && (l.header != nil || l.loops != nil) {
+			return nil, fmt.Errorf("%s: unsupported typed slice writer loop", f)
+		}
 		if err := l.findScalarLocals(); err != nil {
 			return nil, err
 		}
@@ -915,7 +918,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 func (l *lowering) firstSlice(v ssa.Value) bool {
 	for {
 		change, ok := v.(*ssa.ChangeType)
-		if !ok || l.typ(change.Type()) != "[]uint64" || l.typ(change.X.Type()) != "[]uint64" {
+		if !ok || !isSlice(l.typ(change.Type())) || l.typ(change.X.Type()) != l.typ(change.Type()) {
 			break
 		}
 		v = change.X

@@ -198,6 +198,10 @@ func (v *view) expression(e *Expr) string {
 		return bin("(fun a b : "+t+" => decide (a "+op+" b))", x, y)
 	}
 	if e.Op == "store" {
+		if v.machine && isSlice(e.Type) {
+			update := bin("(fun (xs : "+t+") (i : Int) => xs.set i.toNat)", x, y)
+			return bin("(fun (f : "+v.leanType(e.Args[2].Type)+" → "+t+") a => f a)", update, v.expression(e.Args[2]))
+		}
 		if isArray(e.Type) {
 			update := bin("(fun (xs : "+t+") (i : Int) => xs.setIfInBounds i.toNat)", x, y)
 			return bin("(fun f a => f a)", update, v.expression(e.Args[2]))

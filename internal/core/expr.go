@@ -143,17 +143,17 @@ func (v *view) term(e *Expr) string {
 		return par("~~~" + x)
 	}
 	y := v.term(e.Args[1])
-	if e.Op == "store" {
+	if e.Op == "store" || e.Op == "read" {
 		if isArray(e.Type) {
 			return par(x + ".setIfInBounds (Int.toNat " + y + ") " + v.term(e.Args[2]))
 		}
-		return par(x + ".set " + y + ".toNat " + v.term(e.Args[2]))
-	}
-	if e.Op == "read" {
 		if v.machine && e.Args[1].Op == "const" {
 			y = par("Int.toNat " + y)
 		} else if v.signed {
 			y += ".toNat"
+		}
+		if e.Op == "store" {
+			return par(x + ".set " + y + " " + v.term(e.Args[2]))
 		}
 		return "((" + x + "[" + y + "]?).getD 0)"
 	}

@@ -103,7 +103,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 }
 
 func sliceWindowInputs(inputs []string) bool {
-	return len(inputs) > 0 && inputs[0] == "[]uint64" && scalarTypes(inputs[1:])
+	return len(inputs) > 0 && isSlice(inputs[0]) && scalarTypes(inputs[1:])
 }
 
 func scalarTypes(ts []string) bool {
@@ -192,7 +192,7 @@ func (v *validation) program(p *Program) error {
 		// A writable function returns its Go result (if any), then the
 		// final contents of the single borrowed slice.
 		n := len(p.Results)
-		stateResult := n > 0 && p.Results[n-1] == "[]uint64" && scalarTypes(p.Results[:n-1])
+		stateResult := n > 0 && len(p.Inputs) > 0 && p.Results[n-1] == p.Inputs[0] && scalarTypes(p.Results[:n-1])
 		if p.Step != nil {
 			// Preserve the legacy loop layouts until loop state is generalized.
 			stateResult = stateResult && len(p.Inputs) > 0 && every(p.Inputs[1:], "int") &&
@@ -252,7 +252,7 @@ func (v *validation) program(p *Program) error {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if isCollection(t) && t != "[]uint64" {
-				if i == 2 || i == 1 && isSlice(t) || p.Step != nil && !p.genericLoop() {
+				if i == 2 || i == 1 && isSlice(t) && !p.Writable || p.Step != nil && !p.genericLoop() {
 					return fmt.Errorf("unsupported collection boundary %s", t)
 				}
 				continue
@@ -293,8 +293,13 @@ func (v *validation) program(p *Program) error {
 			return err
 		}
 	}
-	if p.Step == nil && p.typedCollections() && (p.WritableReceiver || p.ReadOnlyReceiver || p.Writable || slices.ContainsFunc(p.Results, isSlice)) {
-		return fmt.Errorf("typed collections require a value boundary and non-slice results")
+	if p.Step == nil && p.typedCollections() {
+		if p.WritableReceiver || p.ReadOnlyReceiver || !p.Writable && slices.ContainsFunc(p.Results, isSlice) {
+			return fmt.Errorf("typed collections require a value boundary and non-slice results")
+		}
+		if p.Writable && (!b.directStore || len(v.stack) > 1) {
+			return fmt.Errorf("typed slice writers require direct stores in a root function")
+		}
 	}
 	if !p.WritableReceiver {
 		if err := make(checkedExpressions).path(p.Entry, requiresCheck); err != nil {
@@ -614,7 +619,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			t, args = c.elem, []string{container, "int"}
 		case "store":
 			if c.length < 0 {
-				if !b.p.Writable || container != "[]uint64" {
+				if !b.p.Writable || container != b.p.Inputs[0] {
 					return fmt.Errorf("store in read-only function")
 				}
 				b.directStore = b.p.Step == nil
