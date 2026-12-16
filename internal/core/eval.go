@@ -21,7 +21,7 @@ var (
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
 // number, a sign-extended signed integer (decode via int64), or 0/1 for a boolean.
-// Slice holds unsigned elements or raw string bytes. Arrays and strings
+// Slice holds elements encoded like Word or raw string bytes. Arrays and strings
 // use immutable versions internally and are copied at result boundaries.
 // Fields holds struct members or intermediate tuple results. Slice and
 // Fields inputs are borrowed and must remain stable throughout evaluation.
@@ -84,9 +84,9 @@ func (p *Program) validArgument(t string, a Value) bool {
 			c.length >= 0 && len(a.Slice) != c.length {
 			return false
 		}
-		if width := unsignedWidth(c.elem, bits); width < 64 {
+		if goInteger(c.elem, bits).width < 64 {
 			for _, x := range a.Slice {
-				if x>>width != 0 {
+				if narrow(x, c.elem, bits) != x {
 					return false
 				}
 			}

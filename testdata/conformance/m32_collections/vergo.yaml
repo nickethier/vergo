@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: replace
+    package: example.org/vergo/conformance/m32
+    func: Replace
+    contract: verify/Replace.lean
+    proof: verify/ReplaceProof.lean
+  - name: share
+    package: example.org/vergo/conformance/m32
+    func: Share
+    contract: verify/Share.lean
+    proof: verify/ShareProof.lean

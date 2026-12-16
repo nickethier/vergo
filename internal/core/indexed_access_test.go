@@ -27,6 +27,7 @@ func (a Fixed) Replace(i int) Fixed {
 }
 func (a Fixed) Discard(i int) { _ = a[i] }
 func (s Window) Store(i int) {s[i]++}
+func (s Window) Bump() Octet { alias := []Octet(s); alias[0]++; return s[0] }
 func (a Fixed) Escape(i int) *Octet {return &a[i]}
 `
 	if err := os.WriteFile(filepath.Join(dir, "indexed.go"), []byte(source), 0600); err != nil {
@@ -48,9 +49,19 @@ func (a Fixed) Escape(i int) *Octet {return &a[i]}
 			t.Errorf("%s lost bounds check: %v", p.Function, err)
 		}
 	}
-	for _, name := range []string{"Window.Store", "Fixed.Escape"} {
-		if _, err := core.Load(dir, ".", name); err == nil {
-			t.Errorf("accepted %s", name)
-		}
+	writer := evalLoad(t, dir, ".", "Window.Store")
+	if _, err := core.Eval(writer, args); !errors.Is(err, core.ErrInvalid) {
+		t.Fatal("missing bounds check")
+	}
+	args[1].Word = 0
+	got, err = core.Eval(writer, args)
+	if err != nil || !slices.Equal(got[0].Slice, []uint64{0, 2, 3, 4}) {
+		t.Fatalf("wraparound: %v %v", got, err)
+	}
+	bump := evalLoad(t, dir, ".", "Window.Bump")
+	_, model := replayModel(t, bump)
+	checkOracleLean(t, model, "\nexample : implementation [255,2] = .done (0,[0,2]) := by decide\n")
+	if _, err := core.Load(dir, ".", "Fixed.Escape"); err == nil {
+		t.Error("accepted Fixed.Escape")
 	}
 }

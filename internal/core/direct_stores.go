@@ -11,7 +11,7 @@ import (
 // across versions because a store preserves the window length.
 func validateDirectStores(p *Program) error {
 	n := p.Entry
-	if n.Kind != "return" || !p.Writable || !slices.Contains(p.Results, "[]uint64") {
+	if n.Kind != "return" || !p.Writable {
 		return fmt.Errorf("direct stores require straight-line control")
 	}
 	helpers := make([]effectSummary, len(p.Callees))
@@ -21,7 +21,7 @@ func validateDirectStores(p *Program) error {
 			return fmt.Errorf("direct stores require scalar helpers")
 		}
 	}
-	memory := &Expr{Op: "arg", Type: "[]uint64"}
+	memory := &Expr{Op: "arg", Type: p.Inputs[0]}
 	var indices []*Expr
 	for i, e := range n.Checks {
 		fail := func(msg string) error {
@@ -53,8 +53,8 @@ func validateDirectStores(p *Program) error {
 				return fail("fallible helper after first write")
 			}
 		default:
-			if memory.Op == "store" && (divisionCheck(e) || signedShiftCheck(e)) {
-				return fail("potential arithmetic failure after first write")
+			if memory.Op == "store" && localCheckMayPanic(p, e) {
+				return fail("potential runtime failure after first write")
 			}
 		}
 	}

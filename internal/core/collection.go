@@ -23,9 +23,7 @@ func collectionType(t string) (collection, bool) {
 	if !ok {
 		return collection{}, false
 	}
-	switch elem {
-	case "uint8", "uint16", "uint32", "uint64":
-	default:
+	if !number(elem) {
 		return collection{}, false
 	}
 	n := -1

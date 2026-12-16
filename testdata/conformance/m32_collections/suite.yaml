@@ -1,0 +1,32 @@
+name: m32_collections
+packages:
+  - path: example.org/vergo/conformance/m32
+    candidates: [Replace, Share]
+    blockers:
+      - selector: Nested
+        code: unsupported_argument
+      - selector: Escape
+        code: unsupported_operation
+      - selector: Cut
+        code: unsupported_extraction
+      - selector: Late
+        code: unsupported_extraction
+      - selector: Two
+        code: unsupported_operation
+challenges:
+  - name: original
+    package: example.org/vergo/conformance/m32
+    target: replace
+    func: Replace
+    file: probes.go
+    old: "return a, b"
+    new: "return b, b"
+    witness: "a, b := Replace(Pair{4}, 0, -2); return a[0] == 4 && b[0] == -2"
+  - name: negate
+    package: example.org/vergo/conformance/m32
+    target: share
+    func: Share
+    file: probes.go
+    old: "alias[i] = v"
+    new: "alias[i] = -v"
+    witness: "return Share(Stream{4}, 0, -2) == -2"
