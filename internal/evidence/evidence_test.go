@@ -130,3 +130,15 @@ func TestFailClosed(t *testing.T) {
 		t.Fatal("overlay should be rejected without echoing flags")
 	}
 }
+
+func TestManifestMatches(t *testing.T) {
+	m := get(t, fixture(t))
+	want := m.Digest
+	if !m.Matches(want) || m.Matches("unrelated") {
+		t.Fatal("expected the collected fingerprint alone to match")
+	}
+	delete(m.Files, "package/example.org/dep/dep.go")
+	if m.Matches(want) {
+		t.Fatal("accepted a missing dependency with the original digest")
+	}
+}

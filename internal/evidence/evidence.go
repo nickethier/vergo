@@ -169,12 +169,27 @@ func Collect(dir, pattern string) (Manifest, error) {
 	}
 	sort.Strings(m.Targets)
 	sort.Slice(m.Packages, func(i, j int) bool { return m.Packages[i].ImportPath < m.Packages[j].ImportPath })
+	m.Digest, err = m.fingerprint()
+	return m, err
+}
+
+// Matches checks the reported build against an independently collected digest.
+// The digest itself is excluded from the hashed JSON, as in Collect.
+func (m Manifest) Matches(expected string) bool {
+	if m.Digest != expected || expected == "" {
+		return false
+	}
+	sum, err := m.fingerprint()
+	return err == nil && sum == expected
+}
+
+func (m Manifest) fingerprint() (string, error) {
+	m.Digest = ""
 	body, err := json.Marshal(m)
 	if err != nil {
-		return Manifest{}, err
+		return "", err
 	}
-	m.Digest = digest(body)
-	return m, nil
+	return digest(body), nil
 }
 
 func (m *Manifest) add(key, path string, optional bool) error {

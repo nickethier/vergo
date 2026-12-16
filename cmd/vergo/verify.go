@@ -287,7 +287,7 @@ func (p plannedCheck) checkArgs() []string {
 type engineResult struct {
 	Action, Package, Profile, Function, Spec, Status, Lean, Translation string
 	Methods                                                             []string
-	Build                                                               struct{ Digest string }
+	Build                                                               evidence.Manifest
 	IR                                                                  string              `json:"ir_sha256"`
 	Contract                                                            string              `json:"contract_sha256"`
 	Proof                                                               string              `json:"proof_sha256"`
@@ -302,7 +302,7 @@ func (c verificationCheck) hasProof() bool {
 	var e engineResult
 	if c.Inputs == nil || !c.Completed || json.Unmarshal(c.Report, &e) != nil || e.Status != "model_proved" || e.Action != "check" ||
 		e.Package != c.Package || e.Profile != c.Profile || e.Function != c.Function || !slices.Equal(e.Methods, c.Machine) ||
-		(c.Spec != "" && e.Spec != c.Spec) || e.Build.Digest != c.Inputs.BuildSHA256 || e.Lean != c.Inputs.LeanVersion ||
+		(c.Spec != "" && e.Spec != c.Spec) || !e.Build.Matches(c.Inputs.BuildSHA256) || e.Lean != c.Inputs.LeanVersion ||
 		e.Translation == "" || e.IR == "" || e.Contract == "" || e.Proof != c.Inputs.Files[c.Proof] ||
 		(c.Contract != "" && e.Contract != c.Inputs.Files[c.Contract]) {
 		return false

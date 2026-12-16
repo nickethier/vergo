@@ -151,6 +151,21 @@ func TestVerificationMatrixAndStatus(t *testing.T) {
 	if err := json.Unmarshal(changedPlan.Check.Report, &raw); err != nil {
 		t.Fatal(err)
 	}
+	// Keep both copies of the digest intact while changing the report it covers.
+	t.Run("modified build evidence", func(t *testing.T) {
+		receipt := changedPlan
+		version := receipt.Check.Inputs.GoVersion
+		receipt.Check.Report = bytes.Replace(receipt.Check.Report, []byte(version), []byte(version+"-changed"), 1)
+		data, err := json.Marshal(receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeVerifyFixture(t, receiptPath, string(data))
+		report, err := runVerificationJSON(t, "status", "left")
+		if err == nil || report.Passed != 1 || report.Checks[0].ErrorCode != "invalid_receipt" {
+			t.Fatalf("changed build report accepted: %v", err)
+		}
+	})
 	var interfaces renderedInterfaces
 	if err := json.Unmarshal(raw["render_interfaces"], &interfaces); err != nil {
 		t.Fatal(err)
