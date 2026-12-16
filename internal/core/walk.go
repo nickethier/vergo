@@ -63,3 +63,21 @@ func (l *lowering) binary(v *ssa.BinOp, read operandReader) *Expr {
 	}
 	return &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
 }
+
+// unary handles value operators after the caller resolves address operations.
+func unary(v *ssa.UnOp, read operandReader) *Expr {
+	x := read(v.X)
+	if x == nil {
+		return nil
+	}
+	switch {
+	case v.Op == token.NOT && x.Type == "bool":
+		return &Expr{Op: "!", Type: "bool", Args: []*Expr{x}}
+	case v.Op == token.SUB && number(x.Type):
+		zero := &Expr{Op: "const", Type: x.Type, Value: "0"}
+		return &Expr{Op: "-", Type: x.Type, Args: []*Expr{zero, x}}
+	case v.Op == token.XOR && number(x.Type):
+		return &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
+	}
+	return nil
+}

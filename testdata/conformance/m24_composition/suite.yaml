@@ -1,0 +1,41 @@
+name: m24_composition
+packages:
+  - path: example.org/vergo/conformance/m24
+    candidates: [Advance, Tick, Update, Repeat, Score]
+    blockers:
+      - selector: Risky
+      - selector: Cycle
+      - selector: LateWrite
+challenges:
+  - name: helper-body
+    package: example.org/vergo/conformance/m24
+    target: repeat
+    func: Repeat
+    file: probes.go
+    old: "return x + 1"
+    new: "return x + 2"
+    witness: "return Repeat(2, 5) == 7"
+  - name: double-increment
+    package: example.org/vergo/conformance/m24
+    target: tick
+    func: Tick
+    file: probes.go
+    old: "m[key] = Advance(old)"
+    new: "m[key] = Advance(Advance(old))"
+    witness: "m := map[bool]uint64{}; Tick(m, true, true); return m[true] == 1"
+  - name: alias-observation
+    package: example.org/vergo/conformance/m24
+    target: update
+    func: Update
+    file: probes.go
+    old: "return Advance(b.N)"
+    new: "return Advance(a.N)"
+    witness: "a, b := Cell{1}, Cell{7}; return Update(&a, &b, true) == 8"
+  - name: inverted-byte-test
+    package: example.org/vergo/conformance/m24
+    target: score
+    func: Score
+    file: probes.go
+    old: "xs[int(i)] != 0"
+    new: "xs[int(i)] == 0"
+    witness: "return Score([]byte{2, 3}, 7) == 9"

@@ -74,6 +74,7 @@ func identityDispatch(p *Program, paths [5]*Node) *Program {
 		return &Node{Kind: "branch", Cond: sameIdentity(a, b), Yes: y, No: n}
 	}
 	p.Entry = branch(0, absent, branch(1, absent, paths[0], paths[1]), branch(1, absent, paths[2], branch(0, 1, paths[3], paths[4])))
+	p.numberSites()
 	return p
 }
 
@@ -84,6 +85,9 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 	}
 	p := &Program{Version: wireVersion(pairSnapshots), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
 	l := lowering{graph: g, f: f, p: p, locals: map[ssa.Value]string{}, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}}
+	l.callees = map[*ssa.Function]int{}
+	g.active[f] = true
+	defer delete(g.active, f)
 	l.initLocations()
 	id := l.typ(t)
 	p.Inputs = []string{"uintptr", "uintptr", id, id}
@@ -111,7 +115,7 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 				if v.Op == token.QUO || v.Op == token.REM || (v.Op == token.SHL || v.Op == token.SHR) && signedWidth(l.typ(v.Y.Type()), p.Bits) > 0 {
 					return nil, l.fail(inst, "potentially panicking memory arithmetic")
 				}
-			case *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Alloc, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.Call, *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Alloc, *ssa.Convert, *ssa.ChangeType:
 			default:
 				return nil, l.fail(inst, "unsupported memory operation")
 			}
@@ -267,7 +271,7 @@ func (p *Program) validPath(n *Node, part partition) bool {
 		return true
 	}
 	for _, e := range n.Checks {
-		if !valid(e) || !checkedArithmetic(e) {
+		if !valid(e) || (!checkedArithmetic(e) && e.Op != "call") {
 			return false
 		}
 	}
@@ -294,4 +298,18 @@ func (p *Program) validPath(n *Node, part partition) bool {
 		}
 	}
 	return true
+}
+
+// identityTest evaluates equality inside the current alias partition. Only
+// caller-owned roots and nil can carry an identity in a snapshot model.
+func (l *lowering) identityTest(v *ssa.BinOp) *Expr {
+	if v.Op != token.EQL && v.Op != token.NEQ {
+		return nil
+	}
+	x, xok := l.object(v.X)
+	y, yok := l.object(v.Y)
+	if !xok || !yok {
+		return nil
+	}
+	return boolLiteral((x == y) == (v.Op == token.EQL))
 }

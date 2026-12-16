@@ -58,7 +58,7 @@ Start with a small decision where a mistake would be expensive and the rule is e
 | Can replacing the root change the freelist decision? | [bbolt metadata](docs/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
 | Can the verifier report success on an incomplete run? | [Vergo’s own checks](docs/examples.md#check-vergo-itself) | The acceptance decision requires a positive check count, matching totals and zero failures. The counting logic has separate tests. |
 
-Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](docs/modules.md#read-only-pointer-methods) on flat records with a stable, non-nil receiver. Dynamic dispatch remains unsupported. Selected loops and slice algorithms have [specialized profiles](docs/examples.md#choose-a-profile).
+Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](docs/modules.md#read-only-pointer-methods) on flat records with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](docs/milestone-24.md). [Interface dispatch](docs/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](docs/examples.md#choose-a-profile).
 
 ## Adopt in a Go module
 

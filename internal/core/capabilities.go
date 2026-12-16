@@ -98,8 +98,12 @@ func (p *Program) checkCapabilities(root bool) error {
 	switch c {
 	case valueIR, valueIR | loopControl, valueIR | sliceWriter, valueIR | loopControl | sliceWriter, valueIR | receiverReader:
 		return nil
-	case valueIR | receiverWriter, branchStores | receiverWriter, explicitFuel | loopControl,
-		pairSnapshots, pairSnapshots | mapSnapshots, backingStorage, backingStorage | loopControl, unwindOutcome:
+	case explicitFuel | loopControl, pairSnapshots, pairSnapshots | mapSnapshots:
+		if !root {
+			return fmt.Errorf("typed loops and memory pairs require a root function")
+		}
+		return nil
+	case valueIR | receiverWriter, branchStores | receiverWriter, backingStorage, backingStorage | loopControl, unwindOutcome:
 		if !root || len(p.Callees) != 0 {
 			return fmt.Errorf("selected capabilities require a standalone root")
 		}

@@ -441,3 +441,28 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	}
 	return nil
 }
+
+// ValidScalarHelpers checks the evidence-only projection of the total helper
+// rule. A receipt has no IR body, but retains all target domains and effects.
+func (root RenderInterface) ValidScalarHelpers() bool {
+	v := view{p: &Program{Bits: root.Bits}, machine: true, signed: true}
+	valid := func(x RenderValue) bool {
+		return scalarType(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
+	}
+	for _, c := range root.Callees {
+		if c.Adapter != "direct" || c.Bits != root.Bits || c.MayPanic || c.MayExhaust || c.MayReject ||
+			c.MemoryPair || c.Writable || c.WritableReceiver || c.ReadOnlyReceiver || len(c.Slots) != 0 ||
+			len(c.Results) != 1 || !valid(c.Results[0]) || c.LeanResult != c.Results[0].LeanType {
+			return false
+		}
+		for _, b := range c.Binders {
+			if b.Padding || !valid(b.Value) {
+				return false
+			}
+		}
+		if !c.ValidScalarHelpers() {
+			return false
+		}
+	}
+	return true
+}

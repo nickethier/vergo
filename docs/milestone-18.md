@@ -22,7 +22,7 @@ Remove then looks up the same key through another reference. A shared reference 
 
 [Lowering](../internal/core/maps.go) resolves SSA lookups, comma-ok extracts, map updates, uint64 addition and builtin delete in program order. Branches on keys and presence bits select immutable record fields. The frontend limits expansion to 1024 instruction visits across the identity partitions. Validation checks the snapshot schema, identity partition, alias equality and preservation of nil slots. The ordinary record evaluator, Lean renderer and quoted interpreter handle the resulting tree.
 
-This subset accepts straight-line entry points. Allocation, escapes, general calls and loops are outside it. A map range receives an explicit diagnostic because Go leaves iteration order unspecified. In particular, First cannot justify a deterministic choice of key. Code needing a fixed order can access false and true explicitly. A general range proof would need to cover every allowed order.
+The original subset accepts straight-line entry points. [Milestone 24](milestone-24.md) adds acyclic branches and total scalar helpers. Allocation, escapes, general calls and loops are outside it. A map range receives an explicit diagnostic because Go leaves iteration order unspecified. In particular, First cannot justify a deterministic choice of key. Code needing a fixed order can access false and true explicitly. A general range proof would need to cover every allowed order.
 
 ## Replay
 

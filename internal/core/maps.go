@@ -44,6 +44,8 @@ func mapElement(sig *types.Signature) string {
 	return elem
 }
 
+const maxMapWork = 1024
+
 type mapPath struct {
 	elem     string
 	env      bindings
@@ -58,16 +60,22 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 	mapRecord := mapRecordKey(elem)
 	p := &Program{Version: wireVersion(pairSnapshots | mapSnapshots), Bits: l.bits, TypeArgs: l.typeArguments(f.Signature), Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout(elem)}, Inputs: []string{"uintptr", "uintptr", mapRecord, mapRecord}}
 	l.p = p
+	l.callees = make(map[*ssa.Function]int)
+	l.active = make(map[*ssa.BasicBlock]bool)
+	l.graph.active[f] = true
+	defer delete(l.graph.active, f)
 	l.initLocations()
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
-			if _, ok := inst.(*ssa.Range); ok {
+			switch v := inst.(type) {
+			case *ssa.Range:
 				return nil, l.fail(inst, "map iteration order is unspecified")
+			case *ssa.Phi:
+				if !scalarType(l.typ(v.Type())) {
+					return nil, l.fail(inst, "unsupported map phi")
+				}
 			}
 		}
-	}
-	if len(f.Blocks) != 1 {
-		return nil, l.fail(f.Blocks[0].Instrs[0], "unsupported map control flow")
 	}
 	count := 0
 	for _, x := range f.Params {
@@ -89,7 +97,7 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 		for j, x := range f.Params[count:] {
 			s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
 		}
-		n, err := l.mapWalk(f.Blocks[0].Instrs, s, &work)
+		n, err := l.mapBlock(nil, f.Blocks[0], s, &work)
 		if err != nil {
 			return nil, err
 		}
@@ -113,17 +121,54 @@ func (s mapPath) truth(e *Expr) (bool, bool) {
 	return b, ok
 }
 
-// Split only when an access needs a key or a presence bit. Each child
-// resumes at the access with its own bindings and immutable prior snapshots.
+// Enter a real SSA block once per path. Key and presence splits resume
+// inside the same block, without rebinding phis or replaying prior calls.
+func (l *lowering) mapBlock(from, b *ssa.BasicBlock, s mapPath, work *expansionWork) (*Node, error) {
+	if l.active[b] {
+		return nil, l.fail(b.Instrs[0], "unsupported map loop")
+	}
+	l.active[b] = true
+	defer delete(l.active, b)
+	start := 0
+	if from != nil {
+		var err error
+		start, err = l.bindPhis(from, b, s.env)
+		if err != nil {
+			return nil, err
+		}
+		if !work.charge(start, maxMapWork) {
+			return nil, l.fail(b.Instrs[0], "map decision tree too large")
+		}
+	}
+	return l.mapWalk(b.Instrs[start:], s, work)
+}
+
+// An SSA branch advances to its successor. A synthetic key or presence
+// branch resumes at the same access with the condition resolved.
 func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWork) (*Node, error) {
 	elem := s.elem
+	n := &Node{}
+	// A jump or a known condition introduces no new IR node. Preserve
+	// checks from the current block before those of the chosen successor.
+	follow := func(b *ssa.BasicBlock, edge int) (*Node, error) {
+		next, err := l.mapBlock(b, b.Succs[edge], s, work)
+		if err != nil {
+			return nil, err
+		}
+		next.Checks = append(n.Checks, next.Checks...)
+		return next, nil
+	}
 	for pc, inst := range code {
-		if !work.charge(1, 1024) {
+		if !work.charge(1, maxMapWork) {
 			return nil, l.fail(inst, "map decision tree too large")
 		}
 		split := func(cond *Expr) (*Node, error) {
-			return walkBranch(&Node{}, cond, s, mapPath.fork, func(path mapPath, edge int) (*Node, error) {
+			return walkBranch(n, cond, s, mapPath.fork, func(path mapPath, edge int) (*Node, error) {
 				path.known[cond] = edge == 0
+				if _, branch := inst.(*ssa.If); branch {
+					b := inst.Block()
+					return l.mapBlock(b, b.Succs[edge], path, work)
+				}
 				return l.mapWalk(code[pc:], path, work)
 			})
 		}
@@ -140,7 +185,16 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 			}
 		case *ssa.Call:
 			b, ok := v.Call.Value.(*ssa.Builtin)
-			if !ok || b.Name() != "delete" {
+			if !ok {
+				e, err := l.compositionCall(s.env, v)
+				if err != nil {
+					return nil, err
+				}
+				s.env[v] = e
+				n.Checks = append(n.Checks, e)
+				continue
+			}
+			if b.Name() != "delete" {
 				return nil, l.fail(inst, "unsupported map call")
 			}
 			root, key = v.Call.Args[0], v.Call.Args[1]
@@ -153,15 +207,40 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				s.env[v] = s.presence[v.Tuple]
 			}
 			continue
+		case *ssa.UnOp:
+			e := unary(v, value)
+			if e == nil || requiresCheck(e) {
+				return nil, l.fail(inst, "unsupported map unary operation")
+			}
+			s.env[v] = e
+			continue
 		case *ssa.BinOp:
+			if result := l.identityTest(v); result != nil {
+				s.env[v] = result
+				continue
+			}
 			e := l.binary(v, value)
-			if v.Op != token.ADD || e == nil || e.Type != elem {
+			if e == nil || !(e.Type == "bool" && scalarType(e.Args[0].Type) || v.Op == token.ADD && e.Type == elem) {
 				return nil, l.fail(inst, "unsupported map arithmetic")
 			}
 			s.env[v] = e
 			continue
+		case *ssa.Jump:
+			return follow(v.Block(), 0)
+		case *ssa.If:
+			cond := value(v.Cond)
+			if cond == nil {
+				return nil, l.fail(inst, "unsupported map branch")
+			}
+			if bit, known := s.truth(cond); known {
+				if bit {
+					return follow(v.Block(), 0)
+				}
+				return follow(v.Block(), 1)
+			}
+			return split(cond)
 		case *ssa.Return:
-			n := &Node{Kind: "return"}
+			n.Kind = "return"
 			for _, r := range v.Results {
 				e := value(r)
 				if e == nil {
@@ -197,7 +276,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 			if s.written {
 				return nil, l.fail(inst, "nil map write after visible update")
 			}
-			n := &Node{Kind: "panic"}
+			n.Kind = "panic"
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil
 		}

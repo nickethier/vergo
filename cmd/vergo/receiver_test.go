@@ -316,3 +316,38 @@ func (h *Header) Copy(dst *Header){ *dst=*h }
 		t.Fatal("accepted missing destination snapshot")
 	}
 }
+
+func TestCompositionReceipt(t *testing.T) {
+	for _, name := range []string{"Tick", "Update", "Repeat", "Score"} {
+		p, err := core.Load("../../testdata/conformance/m24_composition", ".", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, root, err := core.RenderWithInterface(p, "auto")
+		if err != nil || len(root.Callees) != 1 || !validReceiverTree(root) {
+			t.Fatalf("%s: %v %+v", name, err, root)
+		}
+		for _, mutate := range []func(*core.RenderInterface){
+			func(c *core.RenderInterface) { c.MayPanic = true },
+			func(c *core.RenderInterface) { c.Writable = true },
+			func(c *core.RenderInterface) { c.MayExhaust = true },
+			func(c *core.RenderInterface) { c.Adapter = "checked-option" },
+			func(c *core.RenderInterface) { c.Results[0].Width = 8 },
+			func(c *core.RenderInterface) { c.Binders[0].Padding = true },
+			func(c *core.RenderInterface) { c.Callees = []core.RenderInterface{{MemoryPair: true}} },
+		} {
+			b, err := json.Marshal(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var bad core.RenderInterface
+			if err := json.Unmarshal(b, &bad); err != nil {
+				t.Fatal(err)
+			}
+			mutate(&bad.Callees[0])
+			if validReceiverTree(bad) {
+				t.Fatalf("%s accepted invalid helper %+v", name, bad.Callees[0])
+			}
+		}
+	}
+}

@@ -552,15 +552,6 @@ func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
 	if len(slots) == 0 {
 		return false
 	}
-	// Legacy extraction handles direct callees even when the resulting
-	// layout has no proof adapter. Keep these graphs on their original ABI.
-	for _, b := range l.f.Blocks {
-		for _, inst := range b.Instrs {
-			if call, ok := inst.(*ssa.Call); ok && call.Call.StaticCallee() != nil {
-				return true
-			}
-		}
-	}
 	// The legacy single-entry environment cannot select between paths.
 	entries := 0
 	for _, pred := range h.Preds {
@@ -941,29 +932,10 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 	} else if b == l.header {
 		start = len(l.phis)
 	} else if from != nil {
-		pred := slices.Index(b.Preds, from)
-		prior := maps.Clone(env)
-		for _, i := range b.Instrs {
-			phi, ok := i.(*ssa.Phi)
-			if !ok {
-				break
-			}
-			if pred < 0 {
-				return nil, l.fail(i, "missing predecessor")
-			}
-			edge := phi.Edges[pred]
-			e := l.value(prior, edge)
-			if _, ok := l.interfaceValue(prior, edge); ok {
-				e = prior[edge]
-				if nilInterface(edge) {
-					e = &Expr{Op: "nil-interface"}
-				}
-			}
-			if e == nil {
-				return nil, l.fail(i, "unresolved phi")
-			}
-			env[phi] = e
-			start++
+		var err error
+		start, err = l.bindPhis(from, b, env)
+		if err != nil {
+			return nil, err
 		}
 	}
 	// Keep checks in SSA order even when an arithmetic result is discarded.
@@ -986,11 +958,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				}
 				return n, err
 			}
-			if v, ok := inst.(*ssa.BinOp); ok && (v.Op == token.EQL || v.Op == token.NEQ) {
-				a, ax := l.object(v.X)
-				b, bx := l.object(v.Y)
-				if ax && bx {
-					env[v] = boolLiteral((a == b) == (v.Op == token.EQL))
+			if v, ok := inst.(*ssa.BinOp); ok {
+				if result := l.identityTest(v); result != nil {
+					env[v] = result
 					continue
 				}
 			}
@@ -1072,22 +1042,11 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if v.Op == token.MUL && l.localRecord(env, v) {
 				continue
 			}
-			x := l.value(env, v.X)
-			if x == nil {
-				break
-			}
-			switch {
-			case v.Op == token.NOT:
-				env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{x}}
-				continue
-			case v.Op == token.SUB && number(x.Type):
-				zero := &Expr{Op: "const", Type: x.Type, Value: "0"}
-				e := &Expr{Op: "-", Type: x.Type, Args: []*Expr{zero, x}}
+			if e := unary(v, l.operands(env)); e != nil {
 				env[v] = e
-				recordArithmetic(v, e)
-				continue
-			case v.Op == token.XOR && number(x.Type):
-				env[v] = &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
+				if operationCheck(e) != noCheck {
+					recordArithmetic(v, e)
+				}
 				continue
 			}
 		case *ssa.ChangeType:
@@ -1157,10 +1116,14 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			}
 			continue
 		case *ssa.Call:
-			if l.p.genericLoop() {
-				if _, ok := v.Call.Value.(*ssa.Builtin); !ok {
-					return nil, l.fail(v, "calls in typed loops are unsupported")
+			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.HasMemoryPair()) {
+				e, err := l.compositionCall(env, v)
+				if err != nil {
+					return nil, err
 				}
+				env[v] = e
+				checks = append(checks, e)
+				continue
 			}
 			if l.p.WritableReceiver {
 				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
@@ -1258,4 +1221,34 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 		return nil, l.fail(inst, "unsupported SSA instruction")
 	}
 	return nil, fmt.Errorf("%s: missing terminator", l.f)
+}
+
+// Select every incoming value against the same predecessor snapshot.
+func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) {
+	start := 0
+	pred := slices.Index(b.Preds, from)
+	prior := maps.Clone(env)
+	for _, i := range b.Instrs {
+		phi, ok := i.(*ssa.Phi)
+		if !ok {
+			break
+		}
+		if pred < 0 {
+			return 0, l.fail(i, "missing predecessor")
+		}
+		edge := phi.Edges[pred]
+		e := l.value(prior, edge)
+		if _, ok := l.interfaceValue(prior, edge); ok {
+			e = prior[edge]
+			if nilInterface(edge) {
+				e = &Expr{Op: "nil-interface"}
+			}
+		}
+		if e == nil {
+			return 0, l.fail(i, "unresolved phi")
+		}
+		env[phi] = e
+		start++
+	}
+	return start, nil
 }

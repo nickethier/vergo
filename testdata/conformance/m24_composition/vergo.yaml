@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: tick
+    package: example.org/vergo/conformance/m24
+    func: Tick
+    contract: verify/Tick.lean
+    proof: verify/TickProof.lean
+  - name: update
+    package: example.org/vergo/conformance/m24
+    func: Update
+    contract: verify/Update.lean
+    proof: verify/UpdateProof.lean
+  - name: repeat
+    package: example.org/vergo/conformance/m24
+    func: Repeat
+    contract: verify/Repeat.lean
+    proof: verify/RepeatProof.lean
+  - name: score
+    package: example.org/vergo/conformance/m24
+    func: Score
+    contract: verify/Score.lean
+    proof: verify/ScoreProof.lean
