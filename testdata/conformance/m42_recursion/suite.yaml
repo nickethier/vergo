@@ -1,0 +1,23 @@
+name: m42_recursion
+packages:
+  - path: example.org/vergo/conformance/m42
+    candidates: [Search, Even, Odd]
+    blockers:
+      - selector: Pending
+challenges:
+  - name: skip-equal
+    package: example.org/vergo/conformance/m42
+    target: search
+    func: Search
+    file: probes.go
+    old: "xs[int(mid)] < key"
+    new: "xs[int(mid)] <= key"
+    witness: "return Search([]uint64{4,4},4,0,2) == 0"
+  - name: wrong-base
+    package: example.org/vergo/conformance/m42
+    target: even
+    func: Even
+    file: probes.go
+    old: "return false"
+    new: "return true"
+    witness: "return !Even(3)"

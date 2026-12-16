@@ -116,6 +116,7 @@ type bindings map[ssa.Value]*Expr
 
 type lowering struct {
 	factoryCode  map[*ssa.Extract]*ssa.Function
+	tailRoot     *ssa.Function
 	callback     *callable
 	callbackLoop *Program
 	projection   map[*ssa.MakeMap]ssa.Value
@@ -475,6 +476,12 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
 	}
 	l.initLocations()
+	if len(g.active) == 1 && !p.Writable && l.header == nil && l.loops == nil &&
+		sig.Recv() == nil && sig.TypeParams().Len() == 0 && len(p.Results) == 1 && scalarTypes(p.Results) {
+		if target := tailTarget(f); target != nil && (target == f || tailTarget(target) == f) {
+			return l.tailLoop(target)
+		}
+	}
 	var args bindings
 	if l.loops != nil {
 		args = maps.Clone(env)
@@ -1221,6 +1228,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Call:
+			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
+				return l.tailNext(v, env, checks)
+			}
 			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.HasMemoryPair()) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
