@@ -4,6 +4,7 @@ packages:
     candidates: [Risky, LateWrite]
     blockers:
       - selector: Escape
+        code: unsupported_result
       - selector: Iterate
 challenges:
   - name: different-committed-value

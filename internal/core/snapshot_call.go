@@ -19,7 +19,7 @@ func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, stat
 	var x *Expr
 	var elem string
 	if l.p.HasMaps() {
-		elem = mapElement(f.Signature)
+		elem = mapBoundary(f.Signature).mapElem
 		if elem == "" || mapRecordKey(elem) != t {
 			return nil, l.fail(c, "incompatible map reader")
 		}

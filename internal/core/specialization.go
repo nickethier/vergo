@@ -110,24 +110,25 @@ func (l *lowering) typeArguments(sig *types.Signature) []string {
 // value lowering. Body-dependent checks (including the recovery block) stay
 // in the SSA probe, which both discovery and explicit selection run.
 type entryBoundary struct {
-	storage bool
-	mapElem string
-	unwind  bool
-	pair    *types.Named
-	triple  *types.Named
+	storage   bool
+	mapElem   string
+	mapResult *types.Var // unsupported result of an otherwise eligible map function
+	unwind    bool
+	pair      *types.Named
+	triple    *types.Named
 }
 
 // Call after specialize. Only the map frontend currently carries type
 // substitutions through its specialized memory representation.
 func (l *lowering) entryBoundary(sig *types.Signature) entryBoundary {
 	if l.specialized != nil {
-		return entryBoundary{mapElem: mapElement(l.specialized)}
+		return mapBoundary(l.specialized)
 	}
 	if storageSignature(sig) {
 		return entryBoundary{storage: true}
 	}
-	if elem := mapElement(sig); elem != "" {
-		return entryBoundary{mapElem: elem}
+	if root := mapBoundary(sig); root != (entryBoundary{}) {
+		return root
 	}
 	if unwindSignature(sig) {
 		return entryBoundary{unwind: true}

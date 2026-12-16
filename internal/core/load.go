@@ -329,6 +329,8 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return g.lowerTriple(f, root.triple)
 		case root.pair != nil:
 			return g.lowerPair(f, root.pair)
+		case root.mapResult != nil:
+			return nil, fmt.Errorf("%s: unsupported map result %s", f, root.mapResult.Type())
 		}
 	}
 	name := f.Name()

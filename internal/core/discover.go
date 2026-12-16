@@ -292,7 +292,12 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
 		return
 	}
-	if l.entryBoundary(sig) == (entryBoundary{}) {
+	root := l.entryBoundary(sig)
+	if v := root.mapResult; v != nil {
+		symbol.block("unsupported_result", fmt.Sprintf("unsupported map result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
+		return
+	}
+	if root == (entryBoundary{}) {
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
