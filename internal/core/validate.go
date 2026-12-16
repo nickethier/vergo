@@ -278,7 +278,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if (p.genericLoop() || p.HasMemoryPair()) && !p.allowsHelper(q) {
-			return fmt.Errorf("callee %d: expected a total scalar helper or reader", i)
+			return fmt.Errorf("callee %d: incompatible scalar or snapshot helper effects", i)
 		}
 		if p.Writable && !writableCallee(q) {
 			return fmt.Errorf("callee %d: unsupported callee in writable function", i)
@@ -328,8 +328,10 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("step: %w", err)
 		}
 	}
-	if p.FailureState && !p.genericLoop() && !summarizeEffects(p).MayPanic {
-		return fmt.Errorf("failure snapshots without a panic effect")
+	if !p.genericLoop() && (p.FailureState || p.HasMemoryPair() && slices.ContainsFunc(p.Callees, func(q *Program) bool { return len(q.Results) == 2 })) {
+		if summarizeEffects(p).MayPanic != p.FailureState {
+			return fmt.Errorf("failure snapshots inconsistent with panic effect")
+		}
 	}
 	return nil
 }

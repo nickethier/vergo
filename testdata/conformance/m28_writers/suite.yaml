@@ -1,0 +1,26 @@
+name: m28_writers
+packages:
+  - path: example.org/vergo/conformance/m28
+    candidates: [Transfer]
+    blockers:
+      - selector: Escape
+      - selector: Branch
+      - selector: Forward
+      - selector: Local
+challenges:
+  - name: wrong-debit
+    package: example.org/vergo/conformance/m28
+    target: transfer
+    func: Transfer
+    file: probes.go
+    old: "from.Balance -= amount"
+    new: "from.Balance += amount"
+    witness: "a := Account{9}; return Transfer(&a,&a,4) == 9"
+  - name: reversed-order
+    package: example.org/vergo/conformance/m28
+    target: transfer
+    func: Transfer
+    file: probes.go
+    old: "from.Balance -= amount\n\tto.Balance += amount"
+    new: "to.Balance += amount\n\tfrom.Balance -= amount"
+    witness: "a := Account{9}; defer func(){ ok = recover() != nil && a.Balance == 5 }(); Transfer(&a,nil,4); return false"

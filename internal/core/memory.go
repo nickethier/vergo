@@ -99,7 +99,7 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 	}
 	p.Results = append(p.Results, id, id)
 	// Only direct loads, stores, scalar control flow and pointer comparison.
-	// In particular a pointer must not escape into a phi, call or result.
+	// In particular a pointer may cross a call only as a checked reader or writer input.
 	for _, block := range f.Blocks {
 		for _, inst := range block.Instrs {
 			switch v := inst.(type) {
@@ -115,7 +115,12 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 				if v.Op == token.QUO || v.Op == token.REM || (v.Op == token.SHL || v.Op == token.SHR) && signedWidth(l.typ(v.Y.Type()), p.Bits) > 0 {
 					return nil, l.fail(inst, "potentially panicking memory arithmetic")
 				}
-			case *ssa.Call, *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Alloc, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.Call:
+				if !p.FailureState && writerTarget(v) != nil {
+					p.FailureState = true
+					l.beforeCheck = make(map[*Expr][]*Expr)
+				}
+			case *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Alloc, *ssa.Convert, *ssa.ChangeType:
 			default:
 				return nil, l.fail(inst, "unsupported memory operation")
 			}
@@ -139,7 +144,15 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 		}
 		paths[i] = n
 	}
-	return identityDispatch(p, paths), nil
+	identityDispatch(p, paths)
+	// Guards can make every call total. In that case preserve the direct
+	// result interface and omit unused snapshots.
+	if p.FailureState && summarizeEffects(p).MayPanic {
+		l.attachFailures(p.Entry)
+	} else {
+		p.FailureState = false
+	}
+	return p, nil
 }
 
 func (l *lowering) object(v ssa.Value) (int, bool) {
@@ -183,10 +196,13 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, erro
 		return nil, nil
 	}
 	if obj == absent {
-		if env[nil] != nil {
+		if env[nil] != nil && !l.p.FailureState {
 			return nil, l.fail(inst, "nil dereference after an externally visible store")
 		}
 		n := &Node{Kind: "panic"}
+		if l.p.FailureState {
+			n.Values = l.pointerState(env)
+		}
 		l.p.locations.exits[n] = l.site(inst)
 		return n, nil
 	}

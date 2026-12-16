@@ -426,8 +426,8 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 
 const MemoryOutcomeAdapter = "memory-outcome"
 
-// ValidScalarHelpers checks the evidence-only projection of the scalar result
-// rule. A receipt has no IR body, but retains all target domains and effects.
+// ValidScalarHelpers checks the evidence for scalar and snapshot calls.
+// A receipt has no IR body, but retains all target domains and effects.
 func (root RenderInterface) ValidScalarHelpers() bool {
 	return root.validScalarHelpers(root.Adapter == MemoryOutcomeAdapter)
 }
@@ -437,6 +437,12 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 		return scalarType(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
 	}
 	for _, c := range root.Callees {
+		if len(c.Results) == 2 {
+			if !root.validSnapshotWriter(c, valid) {
+				return false
+			}
+			continue
+		}
 		if len(c.Results) != 1 {
 			return false
 		}
@@ -491,4 +497,29 @@ func (root RenderInterface) ValidFailureState() bool {
 		types[i] = r.LeanType
 	}
 	return root.LeanResult == memoryOutcomeType(types)
+}
+
+// Writers are specialized to total value functions, one per alias path.
+// Both arguments and both results must retain the caller's record domain.
+func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(RenderValue) bool) bool {
+	if !root.MemoryPair || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" ||
+		len(root.Binders) < 4 || len(c.Binders) < 2 || c.Adapter != "direct" || c.Bits != root.Bits ||
+		c.MayPanic || c.MayExhaust || c.MayReject || c.MemoryPair || c.Writable || c.WritableReceiver ||
+		c.ReadOnlyReceiver || len(c.Slots) != 0 || len(c.Callees) != 0 || len(c.TypeArgs) != 0 {
+		return false
+	}
+	t := root.Binders[2].Value
+	for i, b := range c.Binders {
+		if b.Padding {
+			return false
+		}
+		if i < 2 {
+			if !reflect.DeepEqual(t, b.Value) || !reflect.DeepEqual(t, c.Results[i]) {
+				return false
+			}
+		} else if !scalar(b.Value) {
+			return false
+		}
+	}
+	return c.LeanResult == t.LeanType+" × "+t.LeanType
 }

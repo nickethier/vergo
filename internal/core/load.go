@@ -131,6 +131,7 @@ type lowering struct {
 	borrow      *ssa.Parameter
 	readOnly    *ssa.Parameter
 	objects     partition
+	beforeCheck map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -965,6 +966,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			l.renderSite(e, inst.Pos())
 		}
 		if kind != noCheck {
+			if l.beforeCheck != nil {
+				l.beforeCheck[e] = l.pointerState(env)
+			}
 			l.p.locations.checks[e] = l.site(inst)
 			checks = append(checks, e)
 		}
@@ -1170,12 +1174,17 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			continue
 		case *ssa.Call:
 			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.HasMemoryPair()) {
-				e, err := l.compositionCall(env, v, [2]*Expr{})
+				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
 					return nil, err
 				}
-				env[v] = e
 				checks = append(checks, e)
+				if fault {
+					n := &Node{Kind: "panic", Checks: checks, Values: l.pointerState(env)}
+					l.p.locations.exits[n] = l.site(v)
+					return n, nil
+				}
+				env[v] = e
 				continue
 			}
 			if l.p.WritableReceiver {
@@ -1253,12 +1262,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				n.Values = append(n.Values, e)
 			}
 			if l.p.HasMemoryPair() {
-				for i, obj := range l.objects {
-					if obj == absent {
-						obj = i
-					}
-					n.Values = append(n.Values, env[l.f.Params[obj]])
-				}
+				n.Values = append(n.Values, l.pointerState(env)...)
 			}
 			if l.p.WritableReceiver {
 				n.Values = append(n.Values, env[l.f.Params[0]])
