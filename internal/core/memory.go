@@ -10,11 +10,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// HasMemoryPair identifies pointer and map snapshot programs. They use two opaque
-// identities, two initial snapshots, then scalar parameters.
-// Only equality and nilness of identities are observable.
-func (p *Program) HasMemoryPair() bool { return p.Version == 4 || p.Version == 6 }
-
 const MemoryPairAssumptionKey = "memory_pair"
 const MemoryPairAssumption = "The first two inputs are object identities (zero means nil), followed by their snapshots and any scalar arguments. Equal nonzero identities share the first snapshot. Return values are followed by the two final snapshots in pointer order. A nil slot keeps its placeholder. The caller excludes concurrent access."
 
@@ -87,7 +82,7 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 	if f.Signature.Recv() != nil {
 		name = t.Obj().Name() + "." + name
 	}
-	p := &Program{Version: 4, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
+	p := &Program{Version: wireVersion(pairSnapshots), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
 	l := lowering{graph: g, f: f, p: p, locals: map[ssa.Value]string{}, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}}
 	l.initLocations()
 	id := l.typ(t)
@@ -198,7 +193,7 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, erro
 }
 
 func (p *Program) validatePair(details map[string]recordDetails) error {
-	if p.Version == 6 {
+	if p.HasMaps() {
 		valid := false
 		for _, elem := range []string{"uint16", "uint64"} {
 			key := mapRecordKey(elem)
@@ -212,7 +207,7 @@ func (p *Program) validatePair(details map[string]recordDetails) error {
 		}
 	}
 	n := len(p.Results)
-	if p.Writable || p.WritableReceiver || p.ReadOnlyReceiver || p.Step != nil || len(p.Callees) != 0 || len(p.Inputs) < 4 || n < 2 ||
+	if len(p.Inputs) < 4 || n < 2 ||
 		p.Inputs[0] != "uintptr" || p.Inputs[1] != "uintptr" || p.Inputs[2] != p.Inputs[3] || !details[p.Inputs[2]].snapshot ||
 		!scalarTypes(p.Inputs[4:]) || !scalarTypes(p.Results[:n-2]) || !slices.Equal(p.Inputs[2:4], p.Results[n-2:]) {
 		return fmt.Errorf("invalid memory pair boundary")

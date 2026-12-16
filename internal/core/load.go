@@ -343,7 +343,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	g.active[f] = true
 	defer delete(g.active, f)
-	p := &Program{Version: 1, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
+	p := &Program{Version: wireVersion(valueIR), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
 	l.callback = callback
 	l.p = p
 	l.callees = map[*ssa.Function]int{}
@@ -670,7 +670,7 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
-	if l.p.Version == 4 && (v == l.f.Params[0] || v == l.f.Params[1]) {
+	if l.p.HasMemoryPair() && !l.p.HasMaps() && (v == l.f.Params[0] || v == l.f.Params[1]) {
 		return nil
 	}
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {

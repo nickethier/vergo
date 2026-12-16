@@ -58,7 +58,7 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t, ErrInvalid)
 		}
 	}
-	if p.Version == 5 {
+	if p.HasStorage() {
 		return evalStorage(p, args, limit)
 	}
 	fuel := defaultFuel(p, args)

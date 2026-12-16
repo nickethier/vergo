@@ -18,9 +18,6 @@ const (
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
 func Validate(p *Program) error {
-	if p != nil && p.Version == 5 {
-		return validateStorage(p)
-	}
 	// Bound total traversal work, including transitive callees and repeated IR subtrees.
 	v := validation{remaining: 65536, records: make(map[string]Record)}
 	return v.program(p)
@@ -166,10 +163,16 @@ func pureScalar(q *Program) bool {
 }
 
 func (v *validation) program(p *Program) error {
-	if p == nil || (p.Version != 1 && p.Version != 2 && !p.genericLoop() && !p.HasMemoryPair() && !p.HasUnwind()) || (p.Bits != 32 && p.Bits != 64) {
-		return fmt.Errorf("missing function, unsupported version or invalid target width")
+	if err := p.checkCapabilities(len(v.stack) == 0); err != nil {
+		return err
 	}
-	if p.HasUnwind() && (len(v.stack) != 0 || !p.validUnwindBoundary()) {
+	if p.Bits != 32 && p.Bits != 64 {
+		return fmt.Errorf("invalid target width")
+	}
+	if p.HasStorage() {
+		return validateStorage(p)
+	}
+	if p.HasUnwind() && !p.validUnwindBoundary() {
 		return fmt.Errorf("invalid unwind boundary")
 	}
 	if len(v.stack) >= 32 {
@@ -189,8 +192,7 @@ func (v *validation) program(p *Program) error {
 		return err
 	}
 	if p.genericLoop() {
-		if p.Step == nil || p.Writable || p.WritableReceiver || p.ReadOnlyReceiver || p.Recursive ||
-			len(p.Callees) != 0 || len(v.stack) != 1 || len(p.Records) != 0 ||
+		if len(p.Records) != 0 ||
 			!scalarTypes(p.Slots) || !scalarTypes(p.Results) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
@@ -208,7 +210,7 @@ func (v *validation) program(p *Program) error {
 	if len(p.Results) == 0 && (p.Step != nil && !p.genericLoop() || p.Writable || p.WritableReceiver) || (p.Step == nil) != (len(p.Slots) == 0) {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
-	if p.Recursive && (!sliceTransformer(p) || p.Step == nil) {
+	if p.Recursive && !sliceTransformer(p) {
 		return fmt.Errorf("recursive call requires a writable slice transformer with a loop")
 	}
 	if p.Writable {
@@ -285,12 +287,6 @@ func (v *validation) program(p *Program) error {
 			}
 		}
 	}
-	if p.Version == 2 && !p.WritableReceiver {
-		return fmt.Errorf("version 2 requires a writable receiver")
-	}
-	if (p.Version == 1 && p.WritableReceiver) != (len(p.ReceiverStores) > 0) {
-		return fmt.Errorf("inconsistent writable receiver effect")
-	}
 	if p.ReadOnlyReceiver {
 		if err := validateReadOnlyReceiver(p, details); err != nil {
 			return err
@@ -315,9 +311,6 @@ func (v *validation) program(p *Program) error {
 		return fmt.Errorf("entry: %w", err)
 	}
 	if p.HasMemoryPair() {
-		if len(v.stack) != 1 {
-			return fmt.Errorf("memory pairs require a root function")
-		}
 		if err := p.validatePair(details); err != nil {
 			return err
 		}
@@ -374,8 +367,8 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	if b.p.HasUnwind() && (n.Kind == "panic" || len(n.Checks) != 0) {
 		return fmt.Errorf("unwind outcomes must carry memory")
 	}
-	if len(n.ReceiverStores) != 0 && b.p.Version != 2 {
-		return fmt.Errorf("node receiver stores require version 2")
+	if len(n.ReceiverStores) != 0 && !b.p.capabilities().has(branchStores) {
+		return fmt.Errorf("node receiver stores require branch-local logging")
 	}
 	for i, e := range n.Checks {
 		if err := b.expr(e, "", d+1); err != nil {

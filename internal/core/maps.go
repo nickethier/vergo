@@ -56,7 +56,7 @@ type mapPath struct {
 func (l *lowering) lowerMaps(elem string) (*Program, error) {
 	f := l.f
 	mapRecord := mapRecordKey(elem)
-	p := &Program{Version: 6, Bits: l.bits, TypeArgs: l.typeArguments(f.Signature), Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout(elem)}, Inputs: []string{"uintptr", "uintptr", mapRecord, mapRecord}}
+	p := &Program{Version: wireVersion(pairSnapshots | mapSnapshots), Bits: l.bits, TypeArgs: l.typeArguments(f.Signature), Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout(elem)}, Inputs: []string{"uintptr", "uintptr", mapRecord, mapRecord}}
 	l.p = p
 	l.initLocations()
 	for _, b := range f.Blocks {

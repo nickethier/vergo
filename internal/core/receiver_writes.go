@@ -104,7 +104,7 @@ func (p *Program) encodeReceiverStores() {
 			return
 		}
 	}
-	p.Version = 2
+	p.Version = wireVersion(branchStores)
 }
 
 // Reconstruct every exit independently of the snapshots used by the evaluator
@@ -113,8 +113,7 @@ func (p *Program) encodeReceiverStores() {
 func (b *bodyValidator) validateReceiverWrites() error {
 	p := b.p
 	values, id := p.splitResults()
-	if p.ReadOnlyReceiver || p.Writable || p.Recursive || p.Step != nil || len(p.Callees) != 0 ||
-		len(p.Inputs) == 0 || id != p.Inputs[0] {
+	if len(p.Inputs) == 0 || id != p.Inputs[0] {
 		return fmt.Errorf("invalid writable receiver boundary")
 	}
 	if err := validateSnapshot(p, b.details, "writable"); err != nil {
@@ -127,8 +126,8 @@ func (b *bodyValidator) validateReceiverWrites() error {
 			}
 		}
 	}
-	if p.Version == 1 && (len(p.Inputs) > 2 || len(values) != 0 || p.Entry.Kind != "return" || len(p.Entry.Checks) != 0) {
-		return fmt.Errorf("invalid version 1 receiver boundary")
+	if p.programStores() && (len(p.Inputs) > 2 || len(values) != 0 || p.Entry.Kind != "return" || len(p.Entry.Checks) != 0) {
+		return fmt.Errorf("invalid straight-line receiver boundary")
 	}
 
 	r := receiverReplay{bodyValidator: b, fields: p.Records[id].Fields, checkedExpressions: make(checkedExpressions)}
@@ -157,7 +156,7 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 	}
 
 	stores := n.ReceiverStores
-	if r.p.Version == 1 {
+	if r.p.programStores() {
 		stores = r.p.ReceiverStores
 	}
 	if len(stores) > 0 {
@@ -207,7 +206,7 @@ func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, depth int) (
 	} else {
 		copy(next.Args, state.Args)
 	}
-	needsReplacement := r.p.Version == 1 && len(r.p.Inputs) == 2 && !scalarType(r.p.Inputs[1])
+	needsReplacement := r.p.programStores() && len(r.p.Inputs) == 2 && !scalarType(r.p.Inputs[1])
 	for i, store := range stores {
 		if store.Field < 0 || store.Field >= len(r.fields) || r.fields[store.Field].Name == "_" {
 			return nil, fmt.Errorf("invalid receiver store %d", i)
