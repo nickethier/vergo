@@ -16,9 +16,9 @@ func mapLayout(elem string) Record {
 	return Record{"BoolCounts", []Field{{"HasFalse", "bool"}, {"FalseCount", elem}, {"HasTrue", "bool"}, {"TrueCount", elem}}}
 }
 
-func mapElement(sig *types.Signature) string {
+func mapBoundary(sig *types.Signature) entryBoundary {
 	if sig.Recv() != nil || sig.TypeParams().Len() != 0 {
-		return ""
+		return entryBoundary{}
 	}
 	count := 0
 	var elem string
@@ -29,19 +29,24 @@ func mapElement(sig *types.Signature) string {
 				elem = primitive(m.Elem())
 			}
 			if i != count || count == 2 || primitive(m.Key()) != "bool" || primitive(m.Elem()) != elem || (elem != "uint16" && elem != "uint64") {
-				return ""
+				return entryBoundary{}
 			}
 			count++
 		} else if !scalarType(primitive(v.Type())) {
-			return ""
+			return entryBoundary{}
 		}
 	}
 	for v := range sig.Results().Variables() {
+		// A map result needs an identity of its own. Do not fall back
+		// to blaming a parameter that fits the snapshot model.
+		if _, ok := v.Type().Underlying().(*types.Map); ok && elem != "" {
+			return entryBoundary{mapResult: v}
+		}
 		if !scalarType(primitive(v.Type())) {
-			return ""
+			return entryBoundary{}
 		}
 	}
-	return elem
+	return entryBoundary{mapElem: elem}
 }
 
 const maxMapWork = 1024
