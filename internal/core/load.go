@@ -715,7 +715,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		return nil
 	}
 	if e := env[v]; e != nil {
-		if e.Op == "map-history" || e.Op == "box" || e.Op == "nil-interface" {
+		if e.Op == "asserted-pointer" || e.Op == "map-history" || e.Op == "box" || e.Op == "nil-interface" {
 			return nil
 		}
 		return e
@@ -861,7 +861,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	instance := f
 	f, args := l.instance(f)
 	borrowReceiver := false
-	if f.Signature.Recv() != nil && l.readOnly == nil {
+	if f.Signature.Recv() != nil && l.readOnly == nil && !c.Call.IsInvoke() {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
 	if borrowReceiver {
@@ -886,6 +886,17 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 				return nil, l.readOnlyCallError(c, f, err)
 			}
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
+		}
+		// A local address cannot escape. After checking the pointer method,
+		// pass its snapshot as an ordinary value, with no assumption on callers.
+		if c.Call.IsInvoke() && p.ReadOnlyReceiver {
+			if len(p.Callees) != 0 {
+				return nil, l.fail(c, "expected a leaf pointer method")
+			}
+			if err := Validate(p); err != nil {
+				return nil, err
+			}
+			p.ReadOnlyReceiver = false
 		}
 		id = len(l.p.Callees)
 		l.callees[instance] = id
@@ -1054,7 +1065,15 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			advance := &Expr{Op: "next-offset", Type: "int", Args: []*Expr{str, env[it]}}
 			env[v], env[it] = advance, advance
 			continue
+		case *ssa.TypeAssert:
+			if err := l.assertConcrete(env, v); err != nil {
+				return nil, err
+			}
+			continue
 		case *ssa.Extract:
+			if _, ok := v.Tuple.(*ssa.TypeAssert); ok && env[v] != nil {
+				continue
+			}
 			if _, ok := v.Tuple.(*ssa.Lookup); ok && env[v] != nil {
 				continue
 			}
