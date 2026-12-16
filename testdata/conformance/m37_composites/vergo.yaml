@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: dot
+    package: example.org/vergo/conformance/m37
+    func: "Dot[[2]uint16,uint16]"
+    contract: verify/Dot.lean
+    proof: verify/DotProof.lean
+  - name: named
+    package: example.org/vergo/conformance/m37
+    func: "Dot[Block[uint16],uint16]"
+    contract: verify/Dot.lean
+    proof: verify/DotProof.lean
+  - name: energy
+    package: example.org/vergo/conformance/m37
+    func: Energy
+    contract: verify/Energy.lean
+    proof: verify/EnergyProof.lean

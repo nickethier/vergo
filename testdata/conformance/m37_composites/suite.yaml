@@ -1,0 +1,27 @@
+name: m37_composites
+packages:
+  - path: example.org/vergo/conformance/m37
+    candidates: [Energy]
+    blockers:
+      - selector: Phantom
+      - selector: Dot
+        code: unsupported_type_parameters
+      - selector: Norm
+        code: unsupported_type_parameters
+challenges:
+  - name: wrong-lane
+    package: example.org/vergo/conformance/m37
+    target: dot
+    func: "Dot[[2]uint16,uint16]"
+    file: probes.go
+    old: "a[1]*b[1]"
+    new: "a[1]*b[0]"
+    witness: "return Dot([2]uint16{1,2}, [2]uint16{3,4}) == 11"
+  - name: forwarded-product
+    package: example.org/vergo/conformance/m37
+    target: energy
+    func: Energy
+    file: probes.go
+    old: "a[0]*b[0]"
+    new: "a[0]+b[0]"
+    witness: "return Energy(Block[uint8]{3,0}, Block[uint16]{}) == 9"
