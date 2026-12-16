@@ -297,21 +297,15 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		return nil, fmt.Errorf("%s: %w", f, err)
 	}
 	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
-		if storageSignature(f.Signature) {
+		switch root := l.entryBoundary(sig); {
+		case root.storage:
 			return lowerStorage(f, g.bits)
-		}
-		concrete := sig
-		if l.specialized != nil {
-			concrete = l.specialized
-		}
-		if elem := mapElement(concrete); elem != "" {
-			return l.lowerMaps(elem)
-		}
-		if unwindSignature(f.Signature) && f.Recover != nil {
+		case root.mapElem != "":
+			return l.lowerMaps(root.mapElem)
+		case root.unwind && f.Recover != nil:
 			return g.lowerUnwind(f)
-		}
-		if t := pairSignature(f.Signature); t != nil {
-			return g.lowerPair(f, t)
+		case root.pair != nil:
+			return g.lowerPair(f, root.pair)
 		}
 	}
 	name := f.Name()

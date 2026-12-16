@@ -17,8 +17,6 @@ func mapLayout(elem string) Record {
 	return Record{"BoolCounts", []Field{{"HasFalse", "bool"}, {"FalseCount", elem}, {"HasTrue", "bool"}, {"TrueCount", elem}}}
 }
 
-func mapSignature(sig *types.Signature) bool { return mapElement(sig) != "" }
-
 func mapElement(sig *types.Signature) string {
 	if sig.Recv() != nil || sig.TypeParams().Len() != 0 {
 		return ""

@@ -1,8 +1,10 @@
 name: m19_specialization
 packages:
   - path: example.org/vergo/conformance/m19
-    candidates: [At, Mixed, SameWidth]
+    candidates: [At, Mixed, SameWidth, Generic, Plain]
     blockers:
+      - selector: Narrow
+        code: unsupported_type_parameters
       - selector: Forward
         code: unsupported_type_parameters
 challenges:
