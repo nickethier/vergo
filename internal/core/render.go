@@ -76,7 +76,10 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 		return "", RenderInterface{}, fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
 	records, declarations := recordLayout(p, kind)
-	machine := (records != nil || typedCollectionGraph(p)) && kind == "auto"
+	// Generic loops use machine integers even without records or typed slices.
+	// Select the representation before planning children so total helpers
+	// receive the same signed and BitVec domains as their caller.
+	machine := (p.genericLoop() || records != nil || typedCollectionGraph(p)) && kind == "auto"
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		// These published index proofs require representability of every

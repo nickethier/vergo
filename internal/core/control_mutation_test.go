@@ -27,6 +27,10 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "skipped loop helper", dir: "../../testdata/conformance/m24_composition", pkg: ".", fn: "Repeat", kind: "auto",
+			before: "(Callee0.implementation s1)", after: "s1",
+			probe: "implementation 2 9 3", want: ".done 11", mutant: ".done 9",
+		}, {
 			name: "reversed merge comparison", dir: storageFixture, pkg: ".", fn: "Pgids.Merge", kind: "auto",
 			before: "(Storage.lt ", after: "(Storage.gt ",
 			probe: "implementation (fun _ _ => 0) ⟨[1], [], 1, 0⟩ ⟨[2], [], 2, 0⟩",

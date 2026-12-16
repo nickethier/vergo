@@ -26,7 +26,7 @@ Passing nil is legal. A dereference on the executed path panics. The [Meta.Copy 
 
 Validation checks the dispatch predicates, record schemas, input and output order and per-path use of live snapshots. It rejects computations on identity tokens, reads from unused snapshots, changes to nil placeholders and divergent alias results. The rendering evidence records the domain and both post-states. Existing single-receiver methods retain their calling conventions.
 
-Pointer phis, escapes, calls, general heap allocation, zero-sized objects, loops and references inside records are outside this model. The compiler rejects potential nil dereferences after a visible store, since the panic outcome cannot carry partial state. This keeps the two late-access fixtures from Milestone 12 blocked at the offending operation. Checking both pointers before writing allows Update to write through both.
+[Milestone 24](milestone-24.md) adds total scalar helper calls over values read from snapshots. Pointer phis, escapes, calls passing pointers, general heap allocation, zero-sized objects, loops and references inside records are outside this model. The compiler rejects potential nil dereferences after a visible store, since the panic outcome cannot carry partial state. This keeps the two late-access fixtures from Milestone 12 blocked at the offending operation. Checking both pointers before writing allows Update to write through both.
 
 ## Replay
 

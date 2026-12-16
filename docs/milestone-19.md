@@ -29,7 +29,7 @@ Both serialized IR and render interfaces carry ordered `type_args` for the root 
 | Lookup | Two instances distinguish missing keys and stored zero values and preserve both snapshots, including nil and alias cases. |
 | SameWidth and Find | Native Go and the evaluator agree on distinct named byte types and a word-slice search. |
 
-Each specialized body must fit an existing translation boundary. The [map model](milestone-18.md) now admits Boolean keys with uint16 or uint64 payloads, including defined types. Two map inputs must use the same payload width. The snapshot schema, zero on a miss and arithmetic all use that width. Map entry points retain their straight-line restriction.
+Each specialized body must fit an existing translation boundary. The [map model](milestone-18.md) now admits Boolean keys with uint16 or uint64 payloads, including defined types. Two map inputs must use the same payload width. The snapshot schema, zero on a miss and arithmetic all use that width. For later support of branches and direct scalar calls, see [Milestone 24](milestone-24.md).
 
 Run the native oracle and the Lean conformance checks on linux/386 and linux/amd64 with the following commands.
 

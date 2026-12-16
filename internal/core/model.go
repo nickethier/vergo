@@ -218,7 +218,9 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 		stepProof = "unfold step code; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 	}
 	entryProof := "rfl"
-	if len(v.orderedCalls) != 0 {
+	// Total loop helpers need no effect binding, but their independent
+	// definitions still compose via the callee agreement theorem.
+	if len(v.orderedCalls) != 0 || v.p.genericLoop() && len(v.calls) != 0 {
 		lemmas := []string{"Vergo.eval_bindOption", "Vergo.eval", "Vergo.value"}
 		for _, c := range v.calls {
 			lemmas = append(lemmas, "← "+c.ns+".implementation_eq_interpreted")

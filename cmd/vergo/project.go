@@ -86,9 +86,12 @@ func validReceiverTree(root core.RenderInterface) bool {
 		}
 		return true
 	}
+	if (root.MemoryPair || root.Adapter == "fuel-step") && !root.ValidScalarHelpers() {
+		return false
+	}
 	if root.MemoryPair {
 		b, n := root.Binders, len(root.Results)
-		if root.WritableReceiver || root.ReadOnlyReceiver || root.Writable || len(root.Callees) != 0 || len(b) < 4 || n < 2 {
+		if root.WritableReceiver || root.ReadOnlyReceiver || root.Writable || len(b) < 4 || n < 2 {
 			return false
 		}
 		for i := 0; i < 2; i++ {

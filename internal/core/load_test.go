@@ -70,7 +70,9 @@ func TestStructuredLowering(t *testing.T) {
 		t.Fatal("range counter and unit-stride counted loop differ")
 	}
 	p := load("Fold")
-	if !slices.Equal(p.Slots, []string{"int", "uint64", "uint64"}) || !slices.Equal(p.Results, []string{"uint64", "bool"}) {
+	// Fold has two results outside the legacy scan ABI. The typed loop
+	// carries both accumulators, the range index and the cached length.
+	if !slices.Equal(p.Slots, []string{"uint64", "uint64", "int", "int"}) || !slices.Equal(p.Results, []string{"uint64", "bool"}) {
 		t.Fatalf("slots %v, results %v", p.Slots, p.Results)
 	}
 	if len(p.Callees) != 2 || p.Callees[0].Package != "cmp" || p.Callees[0].Function != "Less" || p.Callees[1].Package != "probe" || p.Callees[1].Function != "Adjust" {
