@@ -9,6 +9,11 @@ const (
 	ReadOnlyReceiverAssumption    = "The read-only receiver must be non-nil, with stable contents for the duration of the call."
 )
 
+// String allocation can fail for lack of resources, outside modeled Go panics.
+func (p *Program) stringAllocation() bool {
+	return visitExpressions(p, func(e *Expr) bool { return e.Op == "concat" || e.Op == "byte-copy" })
+}
+
 // ModelAssumptions identifies abstractions outside the Lean agreement theorem.
 // Traverse the selected call graphs because a helper can hide an error result
 // or compare a zone sentinel even when its caller returns only a Boolean.
@@ -19,6 +24,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.HasStorage() {
 			out["storage"] = "Borrowed inputs include capacity tails and remain stable. Origin zero means fresh storage. Growth surplus is implementation dependent. Allocation assumes sufficient resources. Absence denotes a failed check or exhausted loop fuel."
 			return
+		}
+		if p.stringAllocation() {
+			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}
 		if p.HasUnwind() {
 			out[UnwindKey] = UnwindAssumption

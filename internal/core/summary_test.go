@@ -20,6 +20,10 @@ func TestEffectSummaryReplay(t *testing.T) {
 		{"m24_composition", "Repeat", byValue, false, false, true, false},
 		{"m24_composition", "Tick", byValue, true, true, false, false},
 		{"m24_composition", "Update", byValue, true, false, false, false},
+		{"m33_strings", "Join", byValue, false, false, false, true},
+		{"m33_strings", "Snapshot", stableBorrow, false, false, false, true},
+		{"m33_strings", "Before", byValue, false, false, false, false},
+		{"m33_strings", "Find", byValue, false, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Load("../../testdata/conformance/"+tc.fixture, ".", tc.name)

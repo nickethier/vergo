@@ -1,0 +1,32 @@
+name: m33_strings
+packages:
+  - path: example.org/vergo/conformance/m33
+    candidates: [Join, Before, Copy, Find, Count, Snapshot]
+    blockers:
+      - selector: Mutable
+        code: unsupported_operation
+challenges:
+  - name: reversed-concatenation
+    package: example.org/vergo/conformance/m33
+    target: copy
+    func: Copy
+    file: probes.go
+    old: "string([]byte(s)) + string(b)"
+    new: "string(b) + string([]byte(s))"
+    witness: 'return Copy("\xff", []byte{0}) == "\xff\x00"'
+  - name: non-strict
+    package: example.org/vergo/conformance/m33
+    target: before
+    func: Before
+    file: probes.go
+    old: "return a < b"
+    new: "return a <= b"
+    witness: 'return !Before("", "")'
+  - name: inverted-match
+    package: example.org/vergo/conformance/m33
+    target: find
+    func: Find
+    file: probes.go
+    old: "r == target"
+    new: "r != target"
+    witness: 'return Find("πx", 120) == 2'

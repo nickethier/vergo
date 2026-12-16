@@ -97,6 +97,11 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "if x1 = 0 then", after: "if x1 = 1 then",
 			probe: "implementation 7 0", want: ".divideByZero", mutant: ".number 0",
 		},
+		{
+			name: "swapped string append", dir: stringOperationsFixture, pkg: ".", fn: "Copy", kind: "auto",
+			before: "(x0 ++ x1)", after: "(x1 ++ x0)",
+			probe: "implementation [255] [0]", want: "[255,0]", mutant: "[0,255]",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := tc.dir

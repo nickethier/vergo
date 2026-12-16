@@ -159,7 +159,7 @@ func (p *Program) describe(e *Expr) string {
 	case "call":
 		q := p.callee(e.ID)
 		return q.Package + "." + q.Function + "(" + p.arguments(e.Args) + ")"
-	case "convert", "struct":
+	case "convert", "struct", "byte-copy":
 		return e.Type + "(" + p.arguments(e.Args) + ")"
 	case "field":
 		return p.describe(e.Args[0]) + "." + p.Records[e.Args[0].Type].Fields[e.ID].Name
@@ -171,7 +171,7 @@ func (p *Program) describe(e *Expr) string {
 		return "^(" + p.describe(e.Args[0]) + ")"
 	case "substring":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + ":" + p.describe(e.Args[2]) + "]"
-	case "store", "len", "min", "max", "!", "byte-table":
+	case "concat", "next-offset", "decode-rune", "store", "len", "min", "max", "!", "byte-table":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"

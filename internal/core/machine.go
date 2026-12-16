@@ -57,7 +57,7 @@ func RenderMachineWithInterfaces(roots []*Program) (string, RenderInterface, []R
 		plans = append(plans, plan)
 	}
 	var b, events, exec, quoted, agreement, premises, cases strings.Builder
-	b.WriteString(interpreter + "\n" + decls + "namespace Machine\n")
+	b.WriteString(interpreterFor(roots...) + "\n" + decls + "namespace Machine\n")
 	fmt.Fprintf(&b, "abbrev State := %s\nabbrev Word := BitVec %d\n", table[receiver].name, roots[0].Bits)
 	interfaces := make([]RenderInterface, 0, len(plans))
 	for _, plan := range plans {

@@ -67,6 +67,7 @@ func summarizeEffects(p *Program) effectSummary {
 	}
 	walk(p.Entry)
 	walk(p.Step)
+	s.Allocates = s.Allocates || p.stringAllocation()
 
 	// Legacy slice transformers admit acyclic scalar signatures. M24
 	// additionally requires a single scalar throughout each helper body.

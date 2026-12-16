@@ -21,7 +21,7 @@ The [differential tests](../internal/core/string_test.go) compare the extracted 
 - Strings retain their own IR type. The evaluator uses the byte elements of Value.Slice and copies returned data. JSON string literals use canonical lowercase hex to preserve invalid UTF-8 and embedded zeros.
 - Lean receives a list of 8-bit vectors. The Go input length must fit the target's signed int. Equality compares bytes. Indexing requires `0 ≤ i < len(s)`. Slicing requires `0 ≤ lo ≤ hi ≤ len(s)`. Omitted bounds default to zero and the byte length.
 - Validation requires a dominating bounds check with matching operands. The executable renderer and quoted interpreter both preserve panic behavior. A mutation test changes the executable high bound to reject a legal end position and requires agreement to fail.
-- This scope covers acyclic string operations with int indices, equality and inequality. Concatenation, ordering, conversions to mutable storage and range over runes remain unsupported.
+- This scope covers acyclic string operations with int indices, equality and inequality. [Milestone 33](milestone-33.md) extends this model with concatenation, lexical ordering, read-only byte conversions and range over runes.
 
 ## Replay
 

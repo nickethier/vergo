@@ -176,7 +176,7 @@ func (v *validation) program(p *Program) error {
 			if scalarType(t) {
 				continue
 			}
-			if !isSlice(t) || window {
+			if (!isSlice(t) && t != "string") || window {
 				return fmt.Errorf("unsupported generic loop input %s", t)
 			}
 			window = true
@@ -576,6 +576,23 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if err := b.charge(c.length, d); err != nil {
 			return err
 		}
+	case "decode-rune", "next-offset":
+		t = "int32"
+		if e.Op == "next-offset" {
+			t = "int"
+		}
+		args = []string{"string", "int"}
+	case "concat":
+		t, args = "string", []string{"string", "string"}
+	case "byte-copy":
+		switch t {
+		case "string":
+			args = []string{"[]uint8"}
+		case "[]uint8":
+			args = []string{"string"}
+		default:
+			return fmt.Errorf("invalid byte conversion")
+		}
 	case "substring":
 		if b.p.Step != nil {
 			return fmt.Errorf("substring requires acyclic control flow")
@@ -643,7 +660,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
 		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
-		if !number(a) && !(equality && (nilError || a == "string" || a == "bool" || a == zoneType || b.details[a].comparable)) {
+		if !number(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

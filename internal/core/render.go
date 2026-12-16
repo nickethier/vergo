@@ -10,6 +10,9 @@ import (
 //go:embed Interpreter.lean
 var interpreter string
 
+//go:embed Rune.lean
+var runeSupport string
+
 //go:embed Panic.lean
 var panicSupport string
 
@@ -98,7 +101,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
-	support := interpreter
+	support := interpreterFor(p)
 	if plan.needsPanicSupport() {
 		support += "\n" + panicSupport
 		if plan.layout.encoding == optionalResult {
@@ -111,6 +114,17 @@ def Vergo.Outcome.toOption (outcome : Vergo.Outcome α) : Option α :=
 		}
 	}
 	return support + "\n" + declarations + body, plan.describe(), nil
+}
+
+func interpreterFor(roots ...*Program) string {
+	if slices.ContainsFunc(roots, usesRune) {
+		return interpreter + "\n" + runeSupport
+	}
+	return interpreter
+}
+
+func usesRune(p *Program) bool {
+	return visitExpressions(p, func(e *Expr) bool { return e.Op == "decode-rune" || e.Op == "next-offset" }) || slices.ContainsFunc(p.Callees, usesRune)
 }
 
 func emitUnit(plan *renderPlan) (string, *view, error) {

@@ -12,7 +12,7 @@ Validation establishes the body and call references of a child before checking i
 |---|---|
 | Parameters | One entry per IR input. Ordinary values and identity tokens pass by value. A stable borrow admits reads, an exclusive borrow permits writes, and paired snapshots can reflect the same write through either reference. |
 | ReadsMemory and WritesMemory | Conservative permissions for caller-visible memory across the entire graph. All borrowed parameters count, even when unused. Both snapshots retain write authority on a read-only path. A private storage copy does not mutate its input. |
-| Allocates | The storage model can create or grow backing storage. This excludes compiler temporaries and unmodeled runtime allocation. |
+| Allocates | The storage model can create or grow backing storage. [M33](milestone-33.md) includes retained concatenations and byte conversions that can allocate. This excludes compiler temporaries and unmodeled runtime allocation. |
 | MayPanic | A check can fail, a panic terminator is reachable in the structured tree, or an unwind return carries an active panic. Inspect both entry and step and include discarded checks. |
 | MayExhaust | The graph contains a loop or recursion. Self calls have a dedicated reference and need no second traversal. This flag makes no termination claim. |
 | ScalarOnly and SingleScalar | The legacy acyclic scalar boundary and the stricter M24 single-result, scalar-body rule respectively. Total helpers must also exclude panics. |

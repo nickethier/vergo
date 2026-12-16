@@ -48,6 +48,14 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "const", "slot", "arg":
 		return val(v.quotedTerm(e))
+	case "concat":
+		return bin("List.append", v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case "byte-copy":
+		return un("(id : List (BitVec 8) → List (BitVec 8))", v.expression(e.Args[0]))
+	case "decode-rune":
+		return bin("Vergo.runeAt", v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case "next-offset":
+		return bin("Vergo.nextOffset", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "substring":
 		prefix := bin("(fun (s : List (BitVec 8)) (h : Int) => List.take h.toNat s)", v.expression(e.Args[0]), v.expression(e.Args[2]))
 		return bin("(fun (s : List (BitVec 8)) (l : Int) => List.drop l.toNat s)", prefix, v.expression(e.Args[1]))
