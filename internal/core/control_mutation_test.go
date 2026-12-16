@@ -27,6 +27,10 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "wrong recursive phase", dir: tailFixture, pkg: ".", fn: "Even", kind: "auto",
+			before: ".next (s0 - 1) true", after: ".next (s0 - 1) false",
+			probe: "implementation 1 2", want: ".done false", mutant: ".done true",
+		}, {
 			name: "lost panic state", dir: mutableFixture, pkg: ".", fn: "Advance", kind: "auto",
 			before: "(.panic s1 x3)", after: "(.panic x2 x3)",
 			probe: "implementation 1 0 ⟨7⟩ ⟨0⟩ 3 3", want: ".panic ⟨9⟩ ⟨0⟩", mutant: ".panic ⟨7⟩ ⟨0⟩",

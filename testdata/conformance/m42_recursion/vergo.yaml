@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: search
+    package: example.org/vergo/conformance/m42
+    func: Search
+    contract: verify/Search.lean
+    proof: verify/SearchProof.lean
+  - name: even
+    package: example.org/vergo/conformance/m42
+    func: Even
+    contract: verify/Even.lean
+    proof: verify/EvenProof.lean
