@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: cycle
+    package: example.org/vergo/conformance/m30
+    func: Cycle
+    contract: verify/Cycle.lean
+    proof: verify/CycleProof.lean
+  - name: advance
+    package: example.org/vergo/conformance/m30
+    func: Advance
+    contract: verify/Advance.lean
+    proof: verify/AdvanceProof.lean
+  - name: bump
+    package: example.org/vergo/conformance/m30
+    func: Bump
+    contract: verify/Bump.lean
+    proof: verify/BumpProof.lean

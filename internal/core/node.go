@@ -21,6 +21,9 @@ func (v *view) result(n *Node) string {
 		return par(".next " + strings.Join(values, " "))
 	}
 	if n.Kind == "panic" {
+		if v.p.HasMemoryPair() && v.p.genericLoop() {
+			return par(app(".panic", values))
+		}
 		if v.acyclicCalls != nil {
 			return "none"
 		}
@@ -130,6 +133,15 @@ func (v *view) node(n *Node) string {
 		r = branch(cond, yes, no)
 	} else {
 		r = v.result(n)
+	}
+	if v.p.genericLoop() && v.p.Writable {
+		for _, e := range slices.Backward(n.Checks) {
+			if e.Op == "read" || e.Op == "store" {
+				xs, i := v.term(e.Args[0]), v.term(e.Args[1])
+				r = branch("0 ≤ "+i+" ∧ "+i+" < ("+xs+".length : Int)", r, par(".panic "+xs))
+			}
+		}
+		return r
 	}
 	if v.encoding == panicResult {
 		return v.machineChecks(n, r)

@@ -89,7 +89,10 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 		p.Results = append(p.Results, l.typ(v.Type()))
 	}
 	p.Results = append(p.Results, mapRecord, mapRecord)
-	var paths [5]*Node
+	if err := l.planPairLoop(); err != nil {
+		return nil, err
+	}
+	var paths, steps [5]*Node
 	var work expansionWork
 	for i, part := range identityCases() {
 		l.objects = part
@@ -102,6 +105,22 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 			return nil, err
 		}
 		paths[i] = n
+		if l.loops != nil {
+			s.env = bindings{}
+			for j, x := range f.Params[count:] {
+				s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
+			}
+			s.known = map[*Expr]bool{}
+			s.presence = map[ssa.Value]*Expr{}
+			s.states = l.pairSlots(s.env)
+			steps[i], err = l.mapBlock(nil, l.header, s, &work)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if l.loops != nil {
+		p.Step = partitionTree(steps)
 	}
 	identityDispatch(p, paths)
 	p.trimFailureState(p.Entry)
@@ -126,13 +145,22 @@ func (s mapPath) truth(e *Expr) (bool, bool) {
 // Enter a real SSA block once per path. Key and presence splits resume
 // inside the same block, without rebinding phis or replaying prior calls.
 func (l *lowering) mapBlock(from, b *ssa.BasicBlock, s mapPath, work *expansionWork) (*Node, error) {
+	if b == l.header && from != nil {
+		n, err := l.loopNext(from, &l.loops.phases[0], s.env, nil)
+		if err == nil {
+			n.Values = append(n.Values, l.pairState(s.states)...)
+		}
+		return n, err
+	}
 	if l.active[b] {
 		return nil, l.fail(b.Instrs[0], "unsupported map loop")
 	}
 	l.active[b] = true
 	defer delete(l.active, b)
 	start := 0
-	if from != nil {
+	if b == l.header {
+		start = len(l.loops.phases[0].phis)
+	} else if from != nil {
 		var err error
 		start, err = l.bindPhis(from, b, s.env)
 		if err != nil {
@@ -229,7 +257,12 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				continue
 			}
 			e := l.binary(v, value)
-			if e == nil || !(e.Type == "bool" && scalarType(e.Args[0].Type) || v.Op == token.ADD && e.Type == elem) {
+			if e == nil {
+				return nil, l.fail(inst, "unsupported map arithmetic")
+			}
+			comparison := e.Type == "bool" && scalarType(e.Args[0].Type)
+			counter := l.loops != nil && (v.Op == token.SUB || v.Op == token.ADD) && scalarType(e.Type) && !requiresCheck(e)
+			if !comparison && !counter && !(v.Op == token.ADD && e.Type == elem) {
 				return nil, l.fail(inst, "unsupported map arithmetic")
 			}
 			s.env[v] = e

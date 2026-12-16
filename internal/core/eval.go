@@ -189,6 +189,13 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 		// Checks in untaken branches are not evaluated.
 		for i, e := range n.Checks {
 			if _, err := f.expr(e); err != nil {
+				if p.genericLoop() && p.Writable && err == ErrBounds {
+					state, fault := f.expr(e.Args[0])
+					if fault != nil {
+						return nil, fault
+					}
+					return []Value{{Slice: slices.Clone(state.Slice)}}, err
+				}
 				if p.FailureState {
 					return f.failure(n.OnFailure[i], err)
 				}

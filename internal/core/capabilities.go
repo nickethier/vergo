@@ -35,6 +35,8 @@ var wireFeatures = [...]capabilities{
 	5:  backingStorage,
 	6:  pairSnapshots | mapSnapshots,
 	10: unwindOutcome,
+	30: explicitFuel | pairSnapshots,
+	31: explicitFuel | pairSnapshots | mapSnapshots,
 }
 
 // Lowering selects a supported combination. Unknown combinations produce
@@ -101,7 +103,9 @@ func (p *Program) checkCapabilities(root bool) error {
 	switch c {
 	case valueIR, valueIR | loopControl, valueIR | sliceWriter, valueIR | loopControl | sliceWriter, valueIR | receiverReader:
 		return nil
-	case explicitFuel | loopControl, pairSnapshots, pairSnapshots | mapSnapshots:
+	case explicitFuel | loopControl, explicitFuel | loopControl | sliceWriter,
+		explicitFuel | loopControl | pairSnapshots, explicitFuel | loopControl | pairSnapshots | mapSnapshots,
+		pairSnapshots, pairSnapshots | mapSnapshots:
 		if !root {
 			return fmt.Errorf("typed loops and memory pairs require a root function")
 		}

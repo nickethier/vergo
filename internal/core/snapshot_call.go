@@ -120,7 +120,7 @@ func (l *lowering) lowerReader(c *ssa.Call, f *ssa.Function, t, elem, result str
 
 func (p *Program) allowsHelper(q *Program) bool {
 	s := summarizeEffects(q)
-	if s.totalScalarHelper() || p.FailureState && s.SingleScalar {
+	if s.totalScalarHelper() || p.FailureState && !p.genericLoop() && s.SingleScalar {
 		return true
 	}
 	if s.MayPanic || s.MayExhaust || s.WritesMemory || s.Allocates {

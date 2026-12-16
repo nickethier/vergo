@@ -27,6 +27,10 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "lost panic state", dir: mutableFixture, pkg: ".", fn: "Advance", kind: "auto",
+			before: "(.panic s1 x3)", after: "(.panic x2 x3)",
+			probe: "implementation 1 0 ⟨7⟩ ⟨0⟩ 3 3", want: ".panic ⟨9⟩ ⟨0⟩", mutant: ".panic ⟨7⟩ ⟨0⟩",
+		}, {
 			name: "short inner loop", dir: "../../testdata/conformance/m29_fuel", pkg: ".", fn: "Repeat", kind: "auto",
 			before: ".next s0 s1 2 s1 true", after: ".next s0 s1 1 s1 true",
 			probe: "implementation 1 9 4", want: ".exhausted", mutant: ".done 10",

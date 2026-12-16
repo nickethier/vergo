@@ -166,7 +166,16 @@ func (v *validation) program(p *Program) error {
 	if err := v.charge(1+len(p.Inputs)+len(p.Results)+len(p.Slots), 0); err != nil {
 		return err
 	}
-	if p.genericLoop() {
+	if p.genericLoop() && p.HasMemoryPair() {
+		n := len(p.Slots)
+		if !p.FailureState || n < 2 || len(p.Inputs) < 4 || !scalarTypes(p.Slots[:n-2]) || !slices.Equal(p.Slots[n-2:], p.Inputs[2:4]) {
+			return fmt.Errorf("invalid memory loop slots")
+		}
+	} else if p.genericLoop() && p.Writable {
+		if len(p.Records) != 0 || len(p.Callees) != 0 || len(p.Slots) < 2 || !scalarTypes(p.Slots[:len(p.Slots)-1]) {
+			return fmt.Errorf("invalid mutable window loop")
+		}
+	} else if p.genericLoop() {
 		if len(p.Records) != 0 ||
 			!scalarTypes(p.Slots) || !scalarTypes(p.Results) {
 			return fmt.Errorf("invalid generic loop boundary")
@@ -193,7 +202,7 @@ func (v *validation) program(p *Program) error {
 		// final contents of the single borrowed slice.
 		n := len(p.Results)
 		stateResult := n > 0 && len(p.Inputs) > 0 && p.Results[n-1] == p.Inputs[0] && scalarTypes(p.Results[:n-1])
-		if p.Step != nil {
+		if p.Step != nil && !p.genericLoop() {
 			// Preserve the legacy loop layouts until loop state is generalized.
 			stateResult = stateResult && len(p.Inputs) > 0 && every(p.Inputs[1:], "int") &&
 				(sliceTransformer(p) || slices.Equal(p.Results, []string{"bool", "[]uint64"}) ||
@@ -323,6 +332,14 @@ func (v *validation) program(p *Program) error {
 		b.inStep = true
 		if err := b.node(p.Step, 0); err != nil {
 			return fmt.Errorf("step: %w", err)
+		}
+		if p.HasMemoryPair() {
+			if err := p.validatePartition(p.Step); err != nil {
+				return err
+			}
+		}
+		if p.genericLoop() && p.Writable && (!currentWindow(p.Entry, &Expr{Op: "arg", Type: "[]uint64"}) || !currentWindow(p.Step, &Expr{Op: "slot", Type: "[]uint64", ID: len(p.Slots) - 1})) {
+			return fmt.Errorf("inconsistent mutable window")
 		}
 		if err := make(checkedExpressions).path(p.Step, requiresCheck); err != nil {
 			return fmt.Errorf("step: %w", err)

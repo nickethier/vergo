@@ -503,13 +503,21 @@ func (root RenderInterface) ValidFailureState() bool {
 // Writers are specialized to total value functions, one per alias path.
 // Both arguments and both results must retain the caller's record domain.
 func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(RenderValue) bool) bool {
-	if !root.MemoryPair || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" ||
+	loop := root.Adapter == "fuel-step" && root.MayExhaust && len(root.Slots) >= 2
+	if !root.MemoryPair || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" && !loop ||
 		len(root.Binders) < 4 || len(c.Binders) < 2 || c.Adapter != "direct" || c.Bits != root.Bits ||
 		c.MayPanic || c.MayExhaust || c.MayReject || c.MemoryPair || c.Writable || c.WritableReceiver ||
 		c.ReadOnlyReceiver || len(c.Slots) != 0 || len(c.Callees) != 0 || len(c.TypeArgs) != 0 {
 		return false
 	}
 	t := root.Binders[2].Value
+	if loop {
+		for _, slot := range root.Slots[len(root.Slots)-2:] {
+			if !reflect.DeepEqual(slot, t) {
+				return false
+			}
+		}
+	}
 	for i, b := range c.Binders {
 		if b.Padding {
 			return false

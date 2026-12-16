@@ -36,10 +36,14 @@ func Loop(m map[bool]uint64,b bool){for b {m[b]++}}
 func Divide(x uint64)uint64{return 7/x}
 func Partial(m map[bool]uint64,b bool){m[b]=2; if b {_=Divide(m[b])}}
 `)
-	for _, name := range []string{"Escape", "Loop"} {
-		if _, err := core.Load(".", ".", name); err == nil {
-			t.Fatalf("accepted %s", name)
-		}
+	if _, err := core.Load(".", ".", "Escape"); err == nil {
+		t.Fatal("accepted a map-valued join")
+	}
+	loop := evalLoad(t, ".", ".", "Loop")
+	zero := fields(0, 0, 0, 0)
+	out, err := core.ExecuteFuel(loop, []core.Value{{Word: 1}, {}, zero, zero, {Word: 1}}, 4)
+	if err != nil || out.Status != core.Exhausted || out.PostState != nil {
+		t.Fatalf("nonterminating loop: %+v %v", out, err)
 	}
 	p := evalLoad(t, ".", ".", "Change[uint16]")
 	if len(p.Callees) != 1 {

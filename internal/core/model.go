@@ -44,7 +44,14 @@ func (v *view) stepDeclaration() string {
 	for i, t := range v.resultTypes {
 		done += binder(names[i:i+1], t)
 	}
-	return "inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | panic | exhausted\n  deriving DecidableEq, Repr\n"
+	fault := "panic"
+	if v.p.Writable && v.p.genericLoop() {
+		fault += binder([]string{"xs"}, v.leanType("[]uint64"))
+	}
+	if v.p.HasMemoryPair() && v.p.genericLoop() {
+		fault += binder([]string{"a", "b"}, v.leanType(v.p.Inputs[2]))
+	}
+	return "inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | " + fault + " | exhausted\n  deriving DecidableEq, Repr\n"
 }
 
 func (v *view) render(stepDeclared bool) string {
@@ -273,7 +280,7 @@ theorem %s%s : %s := by
 		b.WriteString(v.renderFuelLaw())
 	}
 	// Only a unary region transformer can be lifted to an arbitrary window.
-	if v.p.Writable && len(v.p.Inputs) == 1 && len(v.p.Results) == 1 {
+	if !v.p.genericLoop() && v.p.Writable && len(v.p.Inputs) == 1 && len(v.p.Results) == 1 {
 		b.WriteString(`
 -- The caller lends a single writable window into a backing array.
 def onView (before xs after : List Nat) : Option (List Nat) :=

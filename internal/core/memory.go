@@ -69,11 +69,14 @@ func identityCases() [5]partition {
 	return [5]partition{{absent, absent}, {absent, 1}, {0, absent}, {0, 0}, {0, 1}}
 }
 
-func identityDispatch(p *Program, paths [5]*Node) *Program {
+func partitionTree(paths [5]*Node) *Node {
 	branch := func(a, b int, y, n *Node) *Node {
 		return &Node{Kind: "branch", Cond: sameIdentity(a, b), Yes: y, No: n}
 	}
-	p.Entry = branch(0, absent, branch(1, absent, paths[0], paths[1]), branch(1, absent, paths[2], branch(0, 1, paths[3], paths[4])))
+	return branch(0, absent, branch(1, absent, paths[0], paths[1]), branch(1, absent, paths[2], branch(0, 1, paths[3], paths[4])))
+}
+func identityDispatch(p *Program, paths [5]*Node) *Program {
+	p.Entry = partitionTree(paths)
 	p.numberSites()
 	return p
 }
@@ -116,9 +119,8 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 					return nil, l.fail(inst, "potentially panicking memory arithmetic")
 				}
 			case *ssa.Call:
-				if !p.FailureState && writerTarget(v) != nil {
+				if writerTarget(v) != nil {
 					p.FailureState = true
-					l.beforeCheck = make(map[*Expr][]*Expr)
 				}
 			case *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Alloc, *ssa.Convert, *ssa.ChangeType:
 			default:
@@ -126,8 +128,14 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 			}
 		}
 	}
+	if err := l.planPairLoop(); err != nil {
+		return nil, err
+	}
+	if p.FailureState {
+		l.beforeCheck = make(map[*Expr][]*Expr)
+	}
 	cases := identityCases()
-	var paths [5]*Node
+	var paths, steps [5]*Node
 	for i, part := range cases {
 		l.objects = part
 		env := bindings{}
@@ -143,12 +151,28 @@ func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
 			return nil, err
 		}
 		paths[i] = n
+		if l.loops != nil {
+			env = bindings{}
+			for j, x := range f.Params[2:] {
+				env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
+			}
+			states := l.pairSlots(env)
+			env[f.Params[0]], env[f.Params[1]] = states[0], states[1]
+			steps[i], err = l.walk(nil, l.header, env, nil)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if l.loops != nil {
+		p.Step = partitionTree(steps)
 	}
 	identityDispatch(p, paths)
-	// Guards can make every call total. In that case preserve the direct
-	// result interface and omit unused snapshots.
-	if p.FailureState && summarizeEffects(p).MayPanic {
+	// Only an acyclic caller can drop the failure convention when guards
+	// rule out panic. Loops always carry both snapshots across visits.
+	if p.FailureState && (p.genericLoop() || summarizeEffects(p).MayPanic) {
 		l.attachFailures(p.Entry)
+		l.attachFailures(p.Step)
 	} else {
 		p.FailureState = false
 	}
@@ -247,10 +271,13 @@ func (p *Program) validatePair(details map[string]recordDetails) error {
 	if !hasData(p.Inputs[2]) {
 		return fmt.Errorf("zero-sized memory object")
 	}
+	return p.validatePartition(p.Entry)
+}
+
+func (p *Program) validatePartition(root *Node) error {
 	branch := func(x *Node, i, j int) bool {
 		return x.Kind == "branch" && len(x.Checks) == 0 && reflect.DeepEqual(x.Cond, sameIdentity(i, j))
 	}
-	root := p.Entry
 	if !branch(root, 0, absent) || !branch(root.Yes, 1, absent) || !branch(root.No, 1, absent) || !branch(root.No.No, 0, 1) {
 		return fmt.Errorf("invalid memory partition")
 	}
@@ -261,7 +288,7 @@ func (p *Program) validatePair(details map[string]recordDetails) error {
 		{root.Yes.Yes, partition{absent, absent}}, {root.Yes.No, partition{absent, 1}},
 		{root.No.Yes, partition{0, absent}}, {root.No.No.Yes, partition{0, 0}}, {root.No.No.No, partition{0, 1}},
 	} {
-		if !p.validPath(c.node, c.part) {
+		if !p.validPath(c.node, c.part, root == p.Step) {
 			return fmt.Errorf("inconsistent memory snapshots for %v", c.part)
 		}
 	}
@@ -269,12 +296,17 @@ func (p *Program) validatePair(details map[string]recordDetails) error {
 }
 
 // Identities cannot contribute to data. Only live canonical snapshots
-// may occur in computations. Inactive slots are preserved on return.
-func (p *Program) validPath(n *Node, part partition) bool {
+// may occur in computations. A step reads live snapshots only from its slots.
+// Inactive slots retain the original argument on every exit.
+func (p *Program) validPath(n *Node, part partition, step bool) bool {
 	var valid func(*Expr) bool
 	valid = func(e *Expr) bool {
+		if e.Op == "slot" && e.ID >= len(p.Slots)-2 {
+			i := e.ID - len(p.Slots) + 2
+			return part[i] == i
+		}
 		if e.Op == "arg" {
-			return e.ID >= 4 || e.ID >= 2 && part[e.ID-2] == e.ID-2
+			return e.ID >= 4 || !step && e.ID >= 2 && part[e.ID-2] == e.ID-2
 		}
 		if e.Op == "/" || e.Op == "%" || signedShiftCheck(e) || isCollection(e.Type) {
 			return false
@@ -310,7 +342,7 @@ func (p *Program) validPath(n *Node, part partition) bool {
 		}
 	}
 	if n.Kind == "branch" {
-		return valid(n.Cond) && p.validPath(n.Yes, part) && p.validPath(n.No, part)
+		return valid(n.Cond) && p.validPath(n.Yes, part, step) && p.validPath(n.No, part, step)
 	}
 	if n.Kind == "panic" {
 		return (part[0] == absent || part[1] == absent) && (!p.FailureState || validState(n.Values))

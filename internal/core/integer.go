@@ -12,7 +12,7 @@ import (
 // acyclic helpers called from these loops. Never infer overflow semantics
 // from a parameter layout or a Lean representation.
 func (p *Program) checkedLoopIndices() bool {
-	return p.Writable && p.Step != nil
+	return p.Writable && p.Step != nil && !p.genericLoop()
 }
 
 func mixedUnit(p *Program) bool {
