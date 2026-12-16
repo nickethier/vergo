@@ -12,7 +12,7 @@ go run ./cmd/vergo emit -profile auto -pkg slices -func 'Index[[]uint16,uint16]'
 
 In a manifest, give each instance its own target name. The conformance suite uses `func: "At[Words,Word]"` and `func: "At[[]Octet,Octet]"` with the same proof script and different contracts. The same selector syntax works in `add` and `explain`.
 
-The selector accepts package-scope and predeclared type names, `[]T` and `map[K]V` with identifier components. Go type checking enforces the constraint of each parameter. Supply all arguments in declaration order. Imported qualifiers, partially specified type lists and generic receiver types are outside this syntax. An unqualified function without brackets keeps the existing defaults of `uint64` for one type parameter or `[]uint64, uint64` for two. Scan tries those defaults once. A declaration that rejects them can still be verified by explicit selection.
+The selector accepts package-scope and predeclared type names, `[]T` and `map[K]V` with identifier components. [Milestone 37](milestone-37.md) extends this grammar to fixed arrays and instantiated package types. Go type checking enforces the constraint of each parameter. Supply all arguments in declaration order. Imported qualifiers, partially specified type lists and generic receiver types are outside this syntax. An unqualified function without brackets keeps the existing defaults of `uint64` for one type parameter or `[]uint64, uint64` for two. Scan tries those defaults once. A declaration that rejects them can still be verified by explicit selection.
 
 ## Calls and evidence
 

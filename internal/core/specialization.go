@@ -32,9 +32,39 @@ func resolveSelector(pkg *types.Package, s string) (string, []types.Type, error)
 	return name, args, nil
 }
 
+// Check the full identity tree before lowering to a representation. A
+// parameter can be absent from the underlying type, as in Tagged[*T]
+// with underlying [2]uint16. Its occurrence must still be resolved.
+func resolvedArgument(t types.Type) bool {
+	switch x := types.Unalias(t).(type) {
+	case *types.Named:
+		if x.TypeArgs().Len() != x.TypeParams().Len() {
+			return false
+		}
+		for i := 0; i < x.TypeArgs().Len(); i++ {
+			if !resolvedArgument(x.TypeArgs().At(i)) {
+				return false
+			}
+		}
+		return true
+	case *types.Basic:
+		return true
+	case *types.Slice:
+		return resolvedArgument(x.Elem())
+	case *types.Array:
+		return resolvedArgument(x.Elem())
+	case *types.Map:
+		return resolvedArgument(x.Key()) && resolvedArgument(x.Elem())
+	}
+	return false
+}
+
 func concreteArgument(t types.Type) bool {
+	if !resolvedArgument(t) {
+		return false
+	}
 	switch x := types.Unalias(t).Underlying().(type) {
-	case *types.Basic, *types.Slice:
+	case *types.Basic, *types.Slice, *types.Array:
 		return primitive(t) != ""
 	case *types.Map:
 		return primitive(x.Key()) != "" && primitive(x.Elem()) != ""

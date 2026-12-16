@@ -186,6 +186,21 @@ func (l *lowering) resolve(t types.Type) types.Type {
 		return actual
 	}
 	switch x := t.(type) {
+	case *types.Named:
+		// The origin SSA can forward a named composite such as Block[T].
+		// Preserve its declaration and instantiate the substituted arguments
+		// so both the underlying element width and evidence are concrete.
+		if len(l.types) == 0 || x.TypeArgs().Len() == 0 {
+			return t
+		}
+		args := make([]types.Type, x.TypeArgs().Len())
+		for i := range args {
+			args[i] = l.resolve(x.TypeArgs().At(i))
+		}
+		// SSA has already type checked this instantiation, and specialize
+		// checked the substitution against the caller's constraints.
+		actual, _ := types.Instantiate(nil, x.Origin(), args, false)
+		return actual
 	case *types.Slice:
 		return types.NewSlice(l.resolve(x.Elem()))
 	case *types.Map:
