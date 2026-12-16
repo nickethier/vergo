@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 )
 
 var (
@@ -293,6 +294,19 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		} else {
 			v.Fields = results
 		}
+	case "byte-copy":
+		// Converted bytes are immutable within this model. Return boundaries
+		// already copy strings and writable slice results are disallowed.
+		return f.expr(e.Args[0])
+	case "concat":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		if len(args[0].Slice) > 1<<24-len(args[1].Slice) {
+			return Value{}, fmt.Errorf("string concatenation exceeds evaluator limit: %w", ErrInvalid)
+		}
+		v.Slice = slices.Concat(args[0].Slice, args[1].Slice)
 	case "substring":
 		args, err := f.values(e.Args)
 		if err != nil {
@@ -413,8 +427,26 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return 0, err
 	}
 	y := b.Word
-	if e.Args[0].Type == "string" && (e.Op == "==" || e.Op == "!=") {
-		return boolWord(slices.Equal(a.Slice, b.Slice) == (e.Op == "==")), nil
+	if e.Op == "next-offset" || e.Op == "decode-rune" {
+		// Invalid offsets are unreachable from Go range. Define them for
+		// replay of well-typed IR with arbitrary integer operands.
+		if y >= uint64(len(a.Slice)) {
+			if e.Op == "next-offset" {
+				return y, nil
+			}
+			return utf8.RuneError, nil
+		}
+		var buf [utf8.UTFMax]byte
+		tail := a.Slice[y:]
+		n := min(len(tail), len(buf))
+		for i, b := range tail[:n] {
+			buf[i] = byte(b)
+		}
+		r, width := utf8.DecodeRune(buf[:n])
+		if e.Op == "decode-rune" {
+			return uint64(r), nil
+		}
+		return y + uint64(width), nil
 	}
 	if _, ok := f.p.Records[e.Args[0].Type]; ok {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
@@ -498,7 +530,9 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return x >> y, nil
 	}
 	order := cmp.Compare(x, y)
-	if signed {
+	if e.Args[0].Type == "string" {
+		order = slices.Compare(a.Slice, b.Slice)
+	} else if signed {
 		order = cmp.Compare(int64(x), int64(y))
 	}
 	switch e.Op {

@@ -256,6 +256,9 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	for _, v := range values {
 		inst := v.(ssa.Instruction)
 		t := l.typ(v.Type())
+		if it, ok := v.(*ssa.Range); ok && l.typ(it.X.Type()) == "string" && l.p.genericLoop() {
+			t = "int" // hidden byte offset carried by the string iterator
+		}
 		if !scalarType(t) || l.p.Writable && t != "int" {
 			return l.fail(inst, "unsupported live value at loop header")
 		}

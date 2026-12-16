@@ -1,12 +1,7 @@
 name: m15_strings
 packages:
   - path: example.org/vergo/conformance/m15
-    candidates: [Prefix, Window, At, Literal, Tail, Decode]
-    blockers:
-      - selector: Concat
-        code: unsupported_operation
-      - selector: Runes
-        code: unsupported_operation
+    candidates: [Prefix, Window, At, Literal, Tail, Decode, Concat, Runes]
 challenges:
   - name: equal-length
     package: example.org/vergo/conformance/m15

@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: copy
+    package: example.org/vergo/conformance/m33
+    func: Copy
+    contract: verify/Copy.lean
+    proof: verify/CopyProof.lean
+  - name: before
+    package: example.org/vergo/conformance/m33
+    func: Before
+    contract: verify/Before.lean
+    proof: verify/BeforeProof.lean
+  - name: find
+    package: example.org/vergo/conformance/m33
+    func: Find
+    contract: verify/Find.lean
+    proof: verify/FindProof.lean

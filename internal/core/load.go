@@ -1002,8 +1002,40 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			continue
 		}
 		switch v := inst.(type) {
+		case *ssa.Range:
+			if l.typ(v.X.Type()) == "string" {
+				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
+				continue
+			}
+		case *ssa.Next:
+			it, ok := v.Iter.(*ssa.Range)
+			if !ok || !v.IsString || env[it] == nil {
+				break
+			}
+			str := l.value(env, it.X)
+			if str == nil {
+				break
+			}
+			// The iterator carries a byte offset. Preserve its old value for
+			// both the key and the rune before advancing to the next scalar.
+			advance := &Expr{Op: "next-offset", Type: "int", Args: []*Expr{str, env[it]}}
+			env[v], env[it] = advance, advance
+			continue
 		case *ssa.Extract:
 			tuple := env[v.Tuple]
+			if tuple != nil && tuple.Op == "next-offset" {
+				str, index := tuple.Args[0], tuple.Args[1]
+				switch v.Index {
+				case 0:
+					length := &Expr{Op: "len", Type: "int", Args: []*Expr{str}}
+					env[v] = &Expr{Op: "<", Type: "bool", Args: []*Expr{index, length}}
+				case 1:
+					env[v] = index
+				case 2:
+					env[v] = &Expr{Op: "decode-rune", Type: "int32", Args: []*Expr{str, index}}
+				}
+				continue
+			}
 			if tuple == nil || tuple.Op != "call" || tuple.Type != "tuple" {
 				break
 			}
@@ -1037,8 +1069,8 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if e == nil {
 				break
 			}
-			if e.Args[0].Type == "string" && v.Op != token.EQL && v.Op != token.NEQ {
-				return nil, l.fail(v, "unsupported string operator")
+			if e.Type == "string" && v.Op == token.ADD {
+				e.Op = "concat"
 			}
 			if l.p.WritableReceiver && (divisionCheck(e) || signedShiftCheck(e)) {
 				return nil, l.fail(v, "potentially panicking arithmetic in writable receiver method")
@@ -1116,6 +1148,10 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			x, t := l.value(env, v.X), l.typ(v.Type())
 			if x == nil || t == "" {
 				break
+			}
+			if x.Type == "string" && t == "[]uint8" || x.Type == "[]uint8" && t == "string" {
+				env[v] = &Expr{Op: "byte-copy", Type: t, Args: []*Expr{x}}
+				continue
 			}
 			if !integerConversion(x.Type, t, l.p.Bits) {
 				return nil, l.fail(v, "unsupported conversion")

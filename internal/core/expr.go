@@ -49,6 +49,16 @@ func (v *view) term(e *Expr) string {
 			return "(decide (" + v.arguments[e.ID] + " = 1))"
 		}
 		return v.arguments[e.ID]
+	case "concat":
+		return par(v.term(e.Args[0]) + " ++ " + v.term(e.Args[1]))
+	case "byte-copy":
+		return v.term(e.Args[0])
+	case "decode-rune", "next-offset":
+		fn := "Vergo.runeAt"
+		if e.Op == "next-offset" {
+			fn = "Vergo.nextOffset"
+		}
+		return par(fn + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case "substring":
 		return fmt.Sprintf("((%s.take (Int.toNat %s)).drop (Int.toNat %s))", v.term(e.Args[0]), v.term(e.Args[2]), v.term(e.Args[1]))
 	case "zero-array":
