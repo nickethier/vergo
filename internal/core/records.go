@@ -128,6 +128,11 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 // An address describes a path into the current root value. Loads snapshot the
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
+	if l.triple != nil {
+		if ref := l.triple.reference(env, addr); ref != nil && ref.ID != absent {
+			return env[l.triple.roots[ref.ID]]
+		}
+	}
 	switch a := addr.(type) {
 	case *ssa.Parameter:
 		if l.p.HasMemoryPair() {
@@ -149,6 +154,12 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 }
 
 func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
+	if l.triple != nil {
+		if ref := l.triple.reference(env, addr); ref != nil && ref.ID != absent && val.Type == l.p.Inputs[3] {
+			env[l.triple.roots[ref.ID]] = val
+			return true
+		}
+	}
 	switch a := addr.(type) {
 	case *ssa.Parameter:
 		if l.p.HasMemoryPair() {

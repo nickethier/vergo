@@ -114,6 +114,7 @@ type entryBoundary struct {
 	mapElem string
 	unwind  bool
 	pair    *types.Named
+	triple  *types.Named
 }
 
 // Call after specialize. Only the map frontend currently carries type
@@ -131,5 +132,5 @@ func (l *lowering) entryBoundary(sig *types.Signature) entryBoundary {
 	if unwindSignature(sig) {
 		return entryBoundary{unwind: true}
 	}
-	return entryBoundary{pair: pairSignature(sig)}
+	return entryBoundary{pair: pairSignature(sig), triple: tripleSignature(sig)}
 }

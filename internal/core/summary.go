@@ -30,9 +30,9 @@ func summarizeEffects(p *Program) effectSummary {
 	}
 	for i, t := range p.Inputs {
 		switch {
-		case p.HasMemoryPair() && (i == 2 || i == 3):
-			// Identity tokens are values. The two snapshots
-			// may both reflect one write through either reference.
+		case p.HasMemoryPair() && (i == 2 || i == 3), p.HasMemoryTriple() && i >= 3 && i < 6:
+			// Identity tokens are values. Aliased snapshots
+			// reflect a write through any matching reference.
 			s.Parameters[i] = sharedSnapshot
 		case i == 0 && (p.Writable || p.WritableReceiver || p.HasUnwind()):
 			s.Parameters[i] = exclusiveBorrow

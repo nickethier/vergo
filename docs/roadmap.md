@@ -152,7 +152,9 @@ A caller should retain its proof when an operation moves into a helper, when two
 
 **Second wave.** [Memory on failure](milestone-26.md) makes writes observable through [helper calls](milestone-28.md) and [mutable loops](milestone-30.md). The other three reports cover [typed collections](milestone-32.md), [local maps](milestone-34.md) and [callbacks](milestone-38.md).
 
-**Third wave.** Track which writes an observer can see through overlapping slices (35), pointer paths (36) and captured variables (39). Exercise dynamic receivers and typed nils (40), recovery across calls (41) and recursion with explicit fuel (42). Each milestone needs a native Go comparison, replay from serialized IR and a negative test that would catch an incorrect model. Map iteration (43) and standard-library integration (44) follow separately.
+**Third wave.** The [slice](milestone-35.md), [pointer](milestone-36.md) and [closure](milestone-39.md) reports describe which writes an observer can see. The other reports cover [interface values and typed nils](milestone-40.md), [recovery across calls](milestone-41.md) and [tail recursion with explicit fuel](milestone-42.md). Each documents the supported subset, native Go comparisons and negative tests.
+
+**Next.** Prove an order-independent reduction over stable maps (43) before attempting maps.Clone. For standard-library integration (44), record the exact Go revision and the first unsupported operation for each target that still fails.
 
 ### A. Effects, memory and control flow
 

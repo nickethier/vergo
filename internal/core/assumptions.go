@@ -31,6 +31,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.HasUnwind() {
 			out[UnwindKey] = UnwindAssumption
 		}
+		if p.HasMemoryTriple() {
+			out[MemoryTripleAssumptionKey] = MemoryTripleAssumption
+		}
 		if p.HasMemoryPair() {
 			out[MemoryPairAssumptionKey] = MemoryPairAssumption
 		}

@@ -16,7 +16,7 @@ const (
 )
 
 // Outcome separates ordinary Go results from observable writes. PostState
-// contains a receiver, a slice, two snapshots in argument order, or the cell
+// contains a receiver, a slice, snapshots in argument order, or the cell
 // after cleanup. Absent state makes no claim about memory on failure.
 //
 // A panicking execution may have no modeled payload. A non-nil Payload with
@@ -72,6 +72,8 @@ func (p *Program) outcome(values []Value, err error) (Outcome, error) {
 	n := len(results)
 	if p.HasMemoryPair() {
 		n -= 2
+	} else if p.HasMemoryTriple() {
+		n -= 3
 	}
 	o := Outcome{Status: Returned, Results: values[:n:n]}
 	if n < len(values) {

@@ -1,0 +1,25 @@
+name: m36_pointers
+packages:
+  - path: example.org/vergo/conformance/m36
+    candidates: [Select]
+    blockers:
+      - selector: Escape
+      - selector: Fault
+      - selector: Leak
+challenges:
+  - name: wrong-root
+    package: example.org/vergo/conformance/m36
+    target: select
+    func: Select
+    file: probes.go
+    old: "p = b"
+    new: "p = a"
+    witness: "a,b := Cell{3},Cell{5}; return Select(&a,&b,nil,false,true)==6 && b.N==6"
+  - name: wrong-local
+    package: example.org/vergo/conformance/m36
+    target: select
+    func: Select
+    file: probes.go
+    old: "N: 7"
+    new: "N: 8"
+    witness: "return Select(nil,nil,nil,true,false)==8"

@@ -16,6 +16,7 @@ const (
 	mapSnapshots
 	backingStorage
 	unwindOutcome
+	tripleSnapshots
 
 	// Derived from the unit, never additional wire tags.
 	loopControl
@@ -37,6 +38,7 @@ var wireFeatures = [...]capabilities{
 	10: unwindOutcome,
 	30: explicitFuel | pairSnapshots,
 	31: explicitFuel | pairSnapshots | mapSnapshots,
+	36: tripleSnapshots,
 }
 
 // Lowering selects a supported combination. Unknown combinations produce
@@ -77,12 +79,13 @@ func (c capabilities) has(feature capabilities) bool { return c&feature == featu
 
 // These queries describe the selected ABI during lowering as well as
 // after validation. Only Validate establishes that a body implements it.
-func (p *Program) HasMemoryPair() bool { return p.capabilities().has(pairSnapshots) }
-func (p *Program) HasMaps() bool       { return p.capabilities().has(mapSnapshots) }
-func (p *Program) HasStorage() bool    { return p.capabilities().has(backingStorage) }
-func (p *Program) HasUnwind() bool     { return p.capabilities().has(unwindOutcome) }
-func (p *Program) genericLoop() bool   { return p.capabilities().has(explicitFuel) }
-func (p *Program) programStores() bool { return p.capabilities().has(valueIR | receiverWriter) }
+func (p *Program) HasMemoryTriple() bool { return p.capabilities().has(tripleSnapshots) }
+func (p *Program) HasMemoryPair() bool   { return p.capabilities().has(pairSnapshots) }
+func (p *Program) HasMaps() bool         { return p.capabilities().has(mapSnapshots) }
+func (p *Program) HasStorage() bool      { return p.capabilities().has(backingStorage) }
+func (p *Program) HasUnwind() bool       { return p.capabilities().has(unwindOutcome) }
+func (p *Program) genericLoop() bool     { return p.capabilities().has(explicitFuel) }
+func (p *Program) programStores() bool   { return p.capabilities().has(valueIR | receiverWriter) }
 
 // Check combinations before inspecting operands. Layout-specific validation
 // still checks the actual effects, state transitions and result shapes.
@@ -110,7 +113,7 @@ func (p *Program) checkCapabilities(root bool) error {
 			return fmt.Errorf("typed loops and memory pairs require a root function")
 		}
 		return nil
-	case valueIR | receiverWriter, branchStores | receiverWriter, backingStorage, backingStorage | loopControl, unwindOutcome:
+	case tripleSnapshots, valueIR | receiverWriter, branchStores | receiverWriter, backingStorage, backingStorage | loopControl, unwindOutcome:
 		if !root || len(p.Callees) != 0 {
 			return fmt.Errorf("selected capabilities require a standalone root")
 		}
