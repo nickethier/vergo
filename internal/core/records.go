@@ -200,8 +200,7 @@ func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverSto
 	receiver := ok && l.p.WritableReceiver && field.X == l.f.Params[0]
 	if receiver {
 		// Charge the entire snapshot even if another store overwrites it.
-		l.work += len(l.p.Records[l.p.Inputs[0]].Fields)
-		if l.work > maxIRSize {
+		if !l.work.charge(len(l.p.Records[l.p.Inputs[0]].Fields), maxIRSize) {
 			return l.fail(v, "excessive receiver snapshot expansion")
 		}
 	}
