@@ -1,0 +1,8 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: transfer
+    package: example.org/vergo/conformance/m28
+    func: Transfer
+    contract: verify/Transfer.lean
+    proof: verify/TransferProof.lean
