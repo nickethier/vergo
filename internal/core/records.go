@@ -226,7 +226,7 @@ func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverSto
 func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	switch v := inst.(type) {
 	case *ssa.Alloc:
-		if v.Heap || l.header != nil || !localAccesses(v, true) {
+		if l.header != nil || (v.Heap || !localAccesses(v, true)) && !boxedLocal(v) {
 			return false
 		}
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))

@@ -1,0 +1,34 @@
+name: m40_interfaces
+packages:
+  - path: example.org/vergo/conformance/m40
+    candidates: [Alias, Assert, Cell.Read, Dispatch, Equal, Switch, Value.Read, Writer.Read]
+    blockers:
+      - selector: Deref
+        code: unsupported_operation
+      - selector: ZeroSize
+        code: unsupported_operation
+      - selector: Must
+        code: unsupported_operation
+      - selector: NilCall
+        code: unsupported_operation
+      - selector: Open
+        code: unsupported_argument
+      - selector: Write
+        code: unsupported_operation
+challenges:
+  - name: stale-snapshot
+    package: example.org/vergo/conformance/m40
+    target: dispatch
+    func: Dispatch
+    file: probes.go
+    old: "p.N = n"
+    new: "p.N = 0"
+    witness: "return Dispatch(7, true) == 8"
+  - name: typed-nil
+    package: example.org/vergo/conformance/m40
+    target: switch
+    func: Switch
+    file: probes.go
+    old: "if v == nil"
+    new: "if v != nil"
+    witness: "return Switch(9, true, true) == 2"

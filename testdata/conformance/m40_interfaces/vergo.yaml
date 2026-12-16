@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: dispatch
+    package: example.org/vergo/conformance/m40
+    func: Dispatch
+    contract: verify/Dispatch.lean
+    proof: verify/DispatchProof.lean
+  - name: switch
+    package: example.org/vergo/conformance/m40
+    func: Switch
+    contract: verify/Switch.lean
+    proof: verify/SwitchProof.lean
+  - name: assert
+    package: example.org/vergo/conformance/m40
+    func: Assert
+    contract: verify/Assert.lean
+    proof: verify/AssertProof.lean
+  - name: equal
+    package: example.org/vergo/conformance/m40
+    func: Equal
+    contract: verify/Equal.lean
+    proof: verify/EqualProof.lean
+  - name: alias
+    package: example.org/vergo/conformance/m40
+    func: Alias
+    contract: verify/Alias.lean
+    proof: verify/AliasProof.lean
