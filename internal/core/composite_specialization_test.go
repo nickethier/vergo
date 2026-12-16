@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -98,12 +97,7 @@ func TestCompositeSpecializationOracle(t *testing.T) {
 			if count != 12 {
 				t.Fatalf("observations %d", count)
 			}
-			if _, err := exec.LookPath("lean"); err != nil {
-				return
-			}
-			if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-				t.Fatalf("%v %.1000s", err, out)
-			}
+			checkOracleLean(t, model, probes.String())
 		})
 	}
 }

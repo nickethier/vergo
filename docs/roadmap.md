@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Next work · [Milestones 25–44](#m25-44) · [Milestone 24 baseline](milestone-24.md)**
+**Current work · [Milestones 25–44](#m25-44) · [Milestone 24 baseline](milestone-24.md)**
 
 **Milestones 1–23 implemented.** [Milestone 23 semantic consolidation](milestone-23.md) · [Milestone 22 panic, defer and recovery](milestone-22.md) · [Milestone 21 interfaces and dispatch](milestone-21.md) · [Milestone 20 function values and closures](milestone-20.md) · [Milestone 19 generic specialization](milestone-19.md) · [Milestone 18 maps](milestone-18.md) · [Milestone 17 slice backing storage](milestone-17.md) · [Milestone 16 memory identity](milestone-16.md) · [Milestone 15 strings and UTF-8](milestone-15.md) · [Milestone 14 typed collections](milestone-14.md) · [Milestone 13 general control flow](milestone-13.md) · [Milestone 12 conditional mutation](milestone-12.md) · [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
@@ -148,7 +148,9 @@ The acceptance targets include nil and alias cases, wraparound, bounds panic and
 
 A caller should retain its proof when an operation moves into a helper, when two names refer to the same memory or when a loop replaces repeated statements. The examples below specify proposed acceptance targets. An entry here does not claim that a feature is supported.
 
-**First assignments.** Start 25, 31, 33 and 37 in parallel. Develop fixtures and contracts for 27 and 29 against 25's effect summary, then review each implementation as a separate child of 25. The dependency column describes semantic prerequisites. Milestone numbers do not prescribe merge order.
+**First wave.** [Function effects](milestone-25.md) now support [read-only helper arguments](milestone-27.md), [loop calls](milestone-29.md) and [string operations](milestone-33.md). [Nested records](milestone-31.md) and [composite specialization](milestone-37.md) extend the supported value types. Each report documents the restrictions that remain.
+
+**Second wave.** Start with memory on failure (26), then use its observable state for writable helpers (28) and mutable loops (30). Work on typed collections (32), map operations (34) and callbacks (38) can proceed in parallel. Verify counting loops only after their key and state representations work together. Milestone numbers identify targets and do not prescribe merge order.
 
 ### A. Effects, memory and control flow
 
@@ -196,7 +198,7 @@ Keep one account of effects across call admission, evaluation, Lean planning and
 
 Give each independent change its own PR. Stack dependent changes on the branch that supplies their prerequisite. Before opening a PR, review the diff against its parent, run targeted checks and document the supported subset, remaining rejections and any trusted lowering steps. Recheck the combined tree before merging sibling changes.
 
-Use the [M24 differential test](../internal/core/composition_oracle_test.go) as a reference. Compare native Go, fresh and JSON-restored IR, executable Lean and quoted Lean on linux/386 and linux/amd64 when applicable. For infrastructure changes, exercise existing call sites and corrupt the derived evidence or serialized IR. Follow the [CI tiers](testing-and-ci.md) for full regression runs.
+Use the [shared replay helpers](../internal/core/oracle_replay_test.go) and the [M24 differential test](../internal/core/composition_oracle_test.go) as a reference. Compare native Go, fresh and JSON-restored IR, executable Lean and quoted Lean on linux/386 and linux/amd64 when applicable. For infrastructure changes, exercise existing call sites and corrupt the derived evidence or serialized IR. Follow the [CI tiers](testing-and-ci.md) for full regression runs.
 
 **Longer-term work.** Plan concurrency and the Go memory model, floating-point and complex arithmetic, unsafe memory and layout, reflection, package initialization and external effects separately. The sequence above covers a growing sequential subset.
 

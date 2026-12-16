@@ -1,15 +1,12 @@
 package core_test
 
 import (
-	"encoding/json"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -34,26 +31,10 @@ func TestStringOperations(t *testing.T) {
 func checkStringOperation(t *testing.T, name string) {
 	t.Helper()
 	p := evalLoad(t, stringOperationsFixture, ".", name)
-	data, err := json.Marshal(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var q core.Program
-	if err := json.Unmarshal(data, &q); err != nil {
-		t.Fatal(err)
-	}
-	model, err := core.Render(&q, "auto")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if original, err := core.Render(p, "auto"); err != nil || original != model {
-		t.Fatalf("render changed on replay: %v", err)
-	}
+	q, model := replayModel(t, p)
 	var probes strings.Builder
 	probe := func(input, want string) {
-		for _, fn := range []string{"implementation", "interpreted"} {
-			fmt.Fprintf(&probes, "\nexample : %s %s = %s := by decide\n", fn, input, want)
-		}
+		oracleExample(&probes, input, want)
 	}
 	corpus := []string{
 		"", "a", "a\x00", "πx", "€x", "🚀x",
@@ -116,7 +97,7 @@ func checkStringOperation(t *testing.T, name string) {
 			}
 		}
 		probe(input, output)
-		for _, program := range []*core.Program{p, &q} {
+		for _, program := range []*core.Program{p, q} {
 			if fuel > 0 {
 				short, err := core.ExecuteFuel(program, args, fuel-1)
 				if err != nil || short.Status != core.Exhausted {
@@ -135,11 +116,7 @@ func checkStringOperation(t *testing.T, name string) {
 			}
 		}
 	}
-	if _, err := exec.LookPath("lean"); err == nil {
-		if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-			t.Fatalf("%v: %.1200s", err, out)
-		}
-	}
+	checkOracleLean(t, model, probes.String())
 }
 
 func TestStringOperationsValidation(t *testing.T) {
@@ -172,13 +149,7 @@ func TestStringIteratorOffsets(t *testing.T) {
 		if err != nil || len(results) != 2 || results[0].Word != utf8.RuneError || results[1].Word != uint64(i) {
 			t.Fatalf("offset %d: %v %v", i, results, err)
 		}
-		for _, fn := range []string{"implementation", "interpreted"} {
-			fmt.Fprintf(&probes, "\nexample : %s [120] (%d) = (65533, %d) := by decide\n", fn, i, i)
-		}
+		oracleExample(&probes, fmt.Sprintf("[120] (%d)", i), fmt.Sprintf("(65533, %d)", i))
 	}
-	if _, err := exec.LookPath("lean"); err == nil {
-		if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-			t.Fatalf("%v: %.1200s", err, out)
-		}
-	}
+	checkOracleLean(t, model, probes.String())
 }
