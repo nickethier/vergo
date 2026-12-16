@@ -186,7 +186,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 		case *ssa.Call:
 			b, ok := v.Call.Value.(*ssa.Builtin)
 			if !ok {
-				e, err := l.compositionCall(s.env, v)
+				e, err := l.compositionCall(s.env, v, s.states)
 				if err != nil {
 					return nil, err
 				}
@@ -215,7 +215,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 			s.env[v] = e
 			continue
 		case *ssa.BinOp:
-			if result := l.identityTest(v); result != nil {
+			if result := l.identityTest(v); l.p.HasMaps() && result != nil {
 				s.env[v] = result
 				continue
 			}
@@ -248,11 +248,13 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				}
 				n.Values = append(n.Values, e)
 			}
-			for i, j := range l.objects {
-				if j == absent {
-					j = i
+			if l.p.HasMemoryPair() {
+				for i, j := range l.objects {
+					if j == absent {
+						j = i
+					}
+					n.Values = append(n.Values, s.states[j])
 				}
-				n.Values = append(n.Values, s.states[j])
 			}
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil

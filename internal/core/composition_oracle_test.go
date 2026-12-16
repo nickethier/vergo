@@ -24,14 +24,31 @@ type compositionRow struct {
 	Panic           bool
 }
 
+type compositionCase struct {
+	count  int
+	helper string
+}
+
 func TestCompositionOracle(t *testing.T) {
+	compositionOracle(t, compositionFixture, map[string]compositionCase{
+		"Tick": {40, "Advance"}, "Update": {10, "Advance"}, "Repeat": {8, "Advance"}, "Score": {12, "Advance"},
+	})
+}
+
+func TestReaderOracle(t *testing.T) {
+	compositionOracle(t, "../../testdata/conformance/m27_readers", map[string]compositionCase{
+		"Inspect": {20, "lookup"}, "Observe": {10, "read"}, "Sized": {4, "size"},
+	})
+}
+
+func compositionOracle(t *testing.T, fixture string, cases map[string]compositionCase) {
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			cmd := exec.Command("go", "test", "-v", "-count=1", "-run", "^TestNativeComposition$", ".")
-			cmd.Dir = compositionFixture
+			cmd.Dir = fixture
 			raw, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("%v: %s", err, raw)
@@ -46,10 +63,10 @@ func TestCompositionOracle(t *testing.T) {
 					rows[r.Name] = append(rows[r.Name], r)
 				}
 			}
-			for name, count := range map[string]int{"Tick": 40, "Update": 10, "Repeat": 8, "Score": 12} {
+			for name, target := range cases {
 				t.Run(name, func(t *testing.T) {
-					p := evalLoad(t, compositionFixture, ".", name)
-					if p.Bits != bits || len(rows[name]) != count || len(p.Callees) != 1 || p.Callees[0].Function != "Advance" {
+					p := evalLoad(t, fixture, ".", name)
+					if p.Bits != bits || len(rows[name]) != target.count || len(p.Callees) != 1 || p.Callees[0].Function != target.helper {
 						t.Fatalf("bits=%d observations=%d callees=%d", p.Bits, len(rows[name]), len(p.Callees))
 					}
 					data, err := json.Marshal(p)
@@ -77,8 +94,8 @@ func TestCompositionOracle(t *testing.T) {
 					if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
 						t.Fatalf("%v %.1400s", err, out)
 					}
-					if name == "Repeat" {
-						rejectLostAdvance(t, model)
+					if name == "Repeat" || name == "Observe" {
+						rejectLostHelper(t, model)
 					}
 				})
 			}
@@ -93,9 +110,12 @@ func (r compositionRow) compare(t *testing.T, probes *strings.Builder, programs 
 			fmt.Fprintf(probes, "\nexample : %s %s = %s := by decide\n", f, input, output)
 		}
 	}
-	if r.Name == "Score" {
+	if r.Name == "Score" || r.Name == "Sized" {
 		args := []core.Value{{Slice: r.Bytes}, {Word: r.Seed}}
-		visits := min(3, len(r.Bytes)+1)
+		visits := 3
+		if r.Panic {
+			visits = len(r.Bytes) + 1
+		}
 		input := fmt.Sprintf("%s %d ", leanNatList(r.Bytes), r.Seed)
 		example(input+fmt.Sprint(visits-1), ".exhausted")
 		want := core.Outcome{Status: core.Returned, Results: []core.Value{{Word: r.Result}}}
@@ -125,14 +145,14 @@ func (r compositionRow) compare(t *testing.T, probes *strings.Builder, programs 
 		return
 	}
 	snapshot := func(s []uint64) string {
-		if r.Name == "Update" {
+		if r.Name == "Update" || r.Name == "Observe" {
 			return fmt.Sprintf("⟨%d⟩", s[0])
 		}
 		return fmt.Sprintf("⟨%t,%d,%t,%d⟩", s[0] != 0, s[1], s[2] != 0, s[3])
 	}
 	args := []core.Value{{Word: r.A}, {Word: r.B}, fields(r.Before[0]...), fields(r.Before[1]...)}
 	input := fmt.Sprintf("%d %d %s %s", r.A, r.B, snapshot(r.Before[0]), snapshot(r.Before[1]))
-	if r.Name == "Tick" {
+	if r.Name == "Tick" || r.Name == "Inspect" {
 		args = append(args, core.Value{Word: bitWord(r.Key)})
 		input += fmt.Sprintf(" %t", r.Key)
 	}
@@ -143,7 +163,7 @@ func (r compositionRow) compare(t *testing.T, probes *strings.Builder, programs 
 	if r.Panic {
 		want = core.Outcome{Status: core.Panicked, Cause: core.ErrPanic}
 		output = ".panic"
-	} else if r.Name == "Tick" {
+	} else if r.Name == "Tick" || r.Name == "Inspect" {
 		output = ".done " + output
 	}
 	for _, p := range programs {
@@ -155,8 +175,8 @@ func (r compositionRow) compare(t *testing.T, probes *strings.Builder, programs 
 }
 
 // Change the executable helper alone. Its independently quoted SSA must
-// still compute the successor, so the agreement proof must fail.
-func rejectLostAdvance(t *testing.T, model string) {
+// still compute the original value, so the agreement proof must fail.
+func rejectLostHelper(t *testing.T, model string) {
 	t.Helper()
 	before, decl, ok := strings.Cut(model, "def implementation ")
 	sig, body, found := strings.Cut(decl, ":=\n")

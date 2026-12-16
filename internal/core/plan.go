@@ -418,7 +418,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	return nil
 }
 
-// ValidScalarHelpers checks the evidence-only projection of the total helper
+// ValidScalarHelpers checks the evidence-only projection of the scalar result
 // rule. A receipt has no IR body, but retains all target domains and effects.
 func (root RenderInterface) ValidScalarHelpers() bool {
 	v := view{p: &Program{Bits: root.Bits}, machine: true, signed: true}
@@ -431,7 +431,10 @@ func (root RenderInterface) ValidScalarHelpers() bool {
 			len(c.Results) != 1 || !valid(c.Results[0]) || c.LeanResult != c.Results[0].LeanType {
 			return false
 		}
-		for _, b := range c.Binders {
+		for i, b := range c.Binders {
+			if i == 0 && !b.Padding && len(c.Callees) == 0 && root.readerInput(b.Value) {
+				continue
+			}
 			if b.Padding || !valid(b.Value) {
 				return false
 			}
@@ -441,4 +444,11 @@ func (root RenderInterface) ValidScalarHelpers() bool {
 		}
 	}
 	return true
+}
+
+func (root RenderInterface) readerInput(x RenderValue) bool {
+	if root.MemoryPair && len(root.Binders) >= 4 {
+		return reflect.DeepEqual(root.Binders[2].Value, x)
+	}
+	return root.Adapter == "fuel-step" && isSlice(x.GoType) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
 }

@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: observe
+    package: example.org/vergo/conformance/m27
+    func: Observe
+    contract: verify/Observe.lean
+    proof: verify/ObserveProof.lean
+  - name: inspect
+    package: example.org/vergo/conformance/m27
+    func: Inspect
+    contract: verify/Inspect.lean
+    proof: verify/InspectProof.lean
+  - name: sized
+    package: example.org/vergo/conformance/m27
+    func: Sized
+    contract: verify/Sized.lean
+    proof: verify/SizedProof.lean
