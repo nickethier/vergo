@@ -19,7 +19,7 @@ func (v *view) quoteBlock(n *Node, wrapped map[string]bool) string {
 		code = quoteYield(v.quoteExit(n))
 	}
 	if v.encoding == panicResult {
-		return v.quoteMachineChecks(n.Checks, code)
+		return v.quoteMachineChecks(n, code)
 	}
 	if v.acyclicCalls != nil {
 		return v.quoteAcyclicChecks(n.Checks, code)
@@ -155,6 +155,9 @@ func (v *view) quoteExit(n *Node) string {
 		}
 		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
+		}
+		if v.p.FailureState && v.encoding == panicResult {
+			return failureTerm(n.Values, v.quotedTerm)
 		}
 		return ".panic"
 	}

@@ -1,11 +1,9 @@
 name: m18_maps
 packages:
   - path: example.org/vergo/conformance/m18
-    candidates: [Increment, Observe, Remove]
+    candidates: [Increment, Observe, Remove, Late]
     blockers:
       - selector: First
-        code: unsupported_operation
-      - selector: Late
         code: unsupported_operation
 challenges:
   - name: count

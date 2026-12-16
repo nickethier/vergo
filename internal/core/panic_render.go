@@ -20,8 +20,8 @@ func (v *view) callBinding(e *Expr) string {
 	return name
 }
 
-func (v *view) machineChecks(es []*Expr, body string) string {
-	for _, e := range slices.Backward(es) {
+func (v *view) machineChecks(n *Node, body string) string {
+	for i, e := range slices.Backward(n.Checks) {
 		switch e.Op {
 		case "substring":
 			lo, hi := v.term(e.Args[1]), v.term(e.Args[2])
@@ -45,6 +45,10 @@ func (v *view) machineChecks(es []*Expr, body string) string {
 				for i, arg := range e.Args {
 					args[i] = v.term(arg)
 				}
+				if v.p.FailureState {
+					body = par("Vergo.Outcome.bindOr " + par(app(call.ns+".implementation", args)) + " (fun " + v.callBinding(e) + " => " + body + ") " + failureTerm(n.OnFailure[i], v.term))
+					continue
+				}
 				body = par("Vergo.Outcome.bind " + par(app(call.ns+".implementation", args)) + " (fun " + v.callBinding(e) + " => " + body + ")")
 			}
 		case "/", "%":
@@ -58,8 +62,8 @@ func (v *view) machineChecks(es []*Expr, body string) string {
 	return body
 }
 
-func (v *view) quoteMachineChecks(es []*Expr, code string) string {
-	for _, e := range slices.Backward(es) {
+func (v *view) quoteMachineChecks(n *Node, code string) string {
+	for i, e := range slices.Backward(n.Checks) {
 		switch e.Op {
 		case "substring":
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", v.quotedTerm(e.Args[1]), v.quotedTerm(e.Args[2]), v.quotedTerm(e.Args[0])), code, quoteYield(".panic"))
@@ -82,7 +86,11 @@ func (v *view) quoteMachineChecks(es []*Expr, code string) string {
 				for i, arg := range e.Args {
 					args[i] = v.quotedTerm(arg)
 				}
-				code = fmt.Sprintf("(Vergo.Outcome.check (%s) (fun %s => %s) .panic)", app(call.ns+".interpreted", args), v.callBinding(e), code)
+				failure := ".panic"
+				if v.p.FailureState {
+					failure = failureTerm(n.OnFailure[i], v.quotedTerm)
+				}
+				code = fmt.Sprintf("(Vergo.Outcome.check (%s) (fun %s => %s) %s)", app(call.ns+".interpreted", args), v.callBinding(e), code, failure)
 			}
 		case "/", "%":
 			if divisionCheck(e) {
@@ -93,4 +101,12 @@ func (v *view) quoteMachineChecks(es []*Expr, code string) string {
 		}
 	}
 	return code
+}
+
+func failureTerm(state []*Expr, render func(*Expr) string) string {
+	values := make([]string, len(state))
+	for i, e := range state {
+		values[i] = render(e)
+	}
+	return par(".panic " + tuple(values))
 }

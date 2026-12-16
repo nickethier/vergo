@@ -187,13 +187,19 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 	for {
 		// Partial operations must execute even if their results are unused.
 		// Checks in untaken branches are not evaluated.
-		for _, e := range n.Checks {
+		for i, e := range n.Checks {
 			if _, err := f.expr(e); err != nil {
+				if p.FailureState {
+					return f.failure(n.OnFailure[i], err)
+				}
 				return nil, err
 			}
 		}
 		switch n.Kind {
 		case "panic":
+			if p.FailureState {
+				return f.failure(n.Values, ErrPanic)
+			}
 			return nil, ErrPanic
 		case "branch":
 			cond, err := f.expr(n.Cond)

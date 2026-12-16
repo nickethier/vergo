@@ -270,6 +270,24 @@ func (p *Program) validPath(n *Node, part partition) bool {
 		}
 		return true
 	}
+	validState := func(state []*Expr) bool {
+		for i, slot := range part {
+			e := state[i]
+			if slot == absent {
+				if !reflect.DeepEqual(e, snapshotArg(i, p.Inputs[2])) {
+					return false
+				}
+			} else if !valid(e) || slot != i && !reflect.DeepEqual(e, state[slot]) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, state := range n.OnFailure {
+		if !validState(state) {
+			return false
+		}
+	}
 	for _, e := range n.Checks {
 		if !valid(e) || (!checkedArithmetic(e) && e.Op != "call") {
 			return false
@@ -279,7 +297,7 @@ func (p *Program) validPath(n *Node, part partition) bool {
 		return valid(n.Cond) && p.validPath(n.Yes, part) && p.validPath(n.No, part)
 	}
 	if n.Kind == "panic" {
-		return part[0] == absent || part[1] == absent
+		return (part[0] == absent || part[1] == absent) && (!p.FailureState || validState(n.Values))
 	}
 	k := len(n.Values) - 2
 	for _, e := range n.Values[:k] {
@@ -287,17 +305,7 @@ func (p *Program) validPath(n *Node, part partition) bool {
 			return false
 		}
 	}
-	for i, slot := range part {
-		e := n.Values[k+i]
-		if slot == absent {
-			if !reflect.DeepEqual(e, snapshotArg(i, p.Inputs[2])) {
-				return false
-			}
-		} else if !valid(e) || slot != i && !reflect.DeepEqual(e, n.Values[k+slot]) {
-			return false
-		}
-	}
-	return true
+	return validState(n.Values[k:])
 }
 
 // identityTest evaluates equality inside the current alias partition. Only

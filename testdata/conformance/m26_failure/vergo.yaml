@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: risky
+    package: example.org/vergo/conformance/m26
+    func: Risky
+    contract: verify/Risky.lean
+    proof: verify/RiskyProof.lean
+  - name: late
+    package: example.org/vergo/conformance/m26
+    func: LateWrite
+    contract: verify/LateWrite.lean
+    proof: verify/LateWriteProof.lean

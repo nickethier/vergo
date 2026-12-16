@@ -103,7 +103,9 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 		}
 		paths[i] = n
 	}
-	return identityDispatch(p, paths), nil
+	identityDispatch(p, paths)
+	p.trimFailureState(p.Entry)
+	return p, nil
 }
 
 func (s mapPath) fork() mapPath {
@@ -155,6 +157,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 		if err != nil {
 			return nil, err
 		}
+		next.OnFailure = append(n.OnFailure, next.OnFailure...)
 		next.Checks = append(n.Checks, next.Checks...)
 		return next, nil
 	}
@@ -191,6 +194,12 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 					return nil, err
 				}
 				s.env[v] = e
+				if l.p.HasMemoryPair() {
+					if summarizeEffects(l.p.callee(e.ID)).MayPanic {
+						l.p.FailureState = true
+					}
+					n.OnFailure = append(n.OnFailure, l.pairState(s.states))
+				}
 				n.Checks = append(n.Checks, e)
 				continue
 			}
@@ -249,12 +258,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				n.Values = append(n.Values, e)
 			}
 			if l.p.HasMemoryPair() {
-				for i, j := range l.objects {
-					if j == absent {
-						j = i
-					}
-					n.Values = append(n.Values, s.states[j])
-				}
+				n.Values = append(n.Values, l.pairState(s.states)...)
 			}
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil
@@ -276,9 +280,10 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				continue
 			}
 			if s.written {
-				return nil, l.fail(inst, "nil map write after visible update")
+				l.p.FailureState = true
 			}
 			n.Kind = "panic"
+			n.Values = l.pairState(s.states)
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil
 		}

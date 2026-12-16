@@ -112,7 +112,11 @@ func (v *view) render(stepDeclared bool) string {
 			b.WriteString("set_option linter.unusedSimpArgs false in\n")
 			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval", "Vergo.value"}
 			if len(v.callBindings) > 0 {
-				lemmas = append(lemmas, "Vergo.Outcome.bind", "Vergo.Outcome.eval_check")
+				if v.p.FailureState {
+					lemmas = append(lemmas, "Vergo.Outcome.eval_bindOr")
+				} else {
+					lemmas = append(lemmas, "Vergo.Outcome.bind", "Vergo.Outcome.eval_check")
+				}
 			}
 			proof = "intros; "
 			for i, call := range v.calls {

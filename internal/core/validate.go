@@ -328,6 +328,9 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("step: %w", err)
 		}
 	}
+	if p.FailureState && !p.genericLoop() && !summarizeEffects(p).MayPanic {
+		return fmt.Errorf("failure snapshots without a panic effect")
+	}
 	return nil
 }
 
@@ -353,7 +356,15 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	if len(n.ReceiverStores) != 0 && !b.p.capabilities().has(branchStores) {
 		return fmt.Errorf("node receiver stores require branch-local logging")
 	}
+	if (!b.p.FailureState && len(n.OnFailure) != 0) || (b.p.FailureState && (len(n.OnFailure) != len(n.Checks) || len(b.p.Results) < 2)) {
+		return fmt.Errorf("invalid failure snapshot count")
+	}
 	for i, e := range n.Checks {
+		if b.p.FailureState {
+			if err := b.values(n.OnFailure[i], b.p.Results[len(b.p.Results)-2:], d+1); err != nil {
+				return fmt.Errorf("failure snapshot %d: %w", i, err)
+			}
+		}
 		if err := b.expr(e, "", d+1); err != nil {
 			return fmt.Errorf("check %d: %w", i, err)
 		}
@@ -404,6 +415,9 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		b.enters = true
 		return b.values(n.Values, b.p.Slots, d+1)
 	case "panic":
+		if b.p.FailureState {
+			return b.values(n.Values, b.p.Results[len(b.p.Results)-2:], d+1)
+		}
 		return b.values(n.Values, nil, d+1)
 	default:
 		return fmt.Errorf("unknown node %.32q", n.Kind)

@@ -18,6 +18,7 @@ type Program struct {
 	Package, Function string
 	TypeArgs          []string `json:"type_args,omitempty"` // ordered Go identities before representation lowering
 	Bits              int
+	FailureState      bool `json:",omitempty"` // panic exits carry the pair of observable snapshots
 	Writable          bool `json:",omitempty"` // synthetic slice state result
 	WritableReceiver  bool `json:"writable_receiver,omitempty"`
 	// ReadOnlyReceiver marks input zero as a snapshot of a non-nil,
@@ -45,6 +46,7 @@ type Node struct {
 	// Version 1 keeps the straight-line log on Program for frozen models.
 	ReceiverStores []ReceiverStore `json:"receiver_stores,omitempty"`
 	Kind           string          // branch, return, next (simultaneous), panic
+	OnFailure      [][]*Expr       `json:",omitempty"` // pre-check state, in Checks order, for FailureState programs
 	Checks         []*Expr         `json:",omitempty"` // partial operations evaluated in this block, in source order
 	Cond           *Expr           `json:",omitempty"`
 	Yes, No        *Node           `json:",omitempty"`

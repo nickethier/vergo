@@ -135,7 +135,14 @@ func (c checkedExpressions) ready(e *Expr, partial func(*Expr) bool) bool {
 // A check becomes available only after all its operands and expires at
 // block exit. Entry and loop step start with independent scopes.
 func (c checkedExpressions) path(n *Node, partial func(*Expr) bool) error {
-	for _, e := range n.Checks {
+	for i, e := range n.Checks {
+		if len(n.OnFailure) > 0 {
+			for _, v := range n.OnFailure[i] {
+				if !c.ready(v, partial) {
+					return fmt.Errorf("unchecked failure snapshot")
+				}
+			}
+		}
 		if !partial(e) {
 			return fmt.Errorf("unsupported check %s", e.Op)
 		}
