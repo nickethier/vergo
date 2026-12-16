@@ -3,12 +3,10 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -29,13 +27,23 @@ type storageRow struct {
 	In   []storageView
 }
 
+const aliasFixture = "../../testdata/conformance/m35_alias"
+
 func TestStorageOracle(t *testing.T) {
+	storageOracle(t, storageFixture, map[string]int{"Pgids.Merge": 9, "Grow": 6, "Shift": 6, "Spare": 6})
+}
+
+func TestStorageAliases(t *testing.T) {
+	storageOracle(t, aliasFixture, map[string]int{"Slide": 8, "Watch": 8})
+}
+
+func storageOracle(t *testing.T, dir string, counts map[string]int) {
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			data := runNativeFixture(t, storageFixture, "TestNativeStorage")
+			data := runNativeFixture(t, dir, "TestNativeStorage")
 			rows := map[string][]storageRow{}
 			for line := range strings.SplitSeq(string(data), "\n") {
 				if raw, ok := strings.CutPrefix(line, fmt.Sprintf("storage/%d ", bits)); ok {
@@ -46,25 +54,19 @@ func TestStorageOracle(t *testing.T) {
 					rows[r.Name] = append(rows[r.Name], r)
 				}
 			}
-			for name, want := range map[string]int{"Pgids.Merge": 9, "Grow": 6, "Shift": 6, "Spare": 6} {
+			for name, want := range counts {
 				t.Run(name, func(t *testing.T) {
-					p := evalLoad(t, storageFixture, ".", name)
+					p := evalLoad(t, dir, ".", name)
 					if p.Bits != bits || len(rows[name]) != want {
 						t.Fatalf("width %d, %d observations", p.Bits, len(rows[name]))
 					}
+					replayed, model := replayModel(t, p)
 					var probes strings.Builder
 					for _, r := range rows[name] {
 						r.check(t, p, &probes)
+						r.check(t, replayed, &strings.Builder{})
 					}
-					if _, err := exec.LookPath("lean"); err == nil {
-						model, err := core.Render(p, "auto")
-						if err != nil {
-							t.Fatal(err)
-						}
-						if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-							t.Fatalf("%v: %.1600s", err, out)
-						}
-					}
+					checkOracleLean(t, model, probes.String())
 				})
 			}
 		})

@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: slide
+    package: example.org/vergo/conformance/m35
+    func: Slide
+    contract: verify/Slide.lean
+    proof: verify/SlideProof.lean
+  - name: watch
+    package: example.org/vergo/conformance/m35
+    func: Watch
+    contract: verify/Watch.lean
+    proof: verify/WatchProof.lean
