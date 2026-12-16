@@ -25,6 +25,8 @@ func captureScalar(t string) bool { return number(t) || t == "bool" }
 // env[a] remains absent until the store has executed on this path.
 func (l *lowering) captureStorage(env bindings, inst ssa.Instruction) (bool, error) {
 	switch v := inst.(type) {
+	case *ssa.Call, *ssa.Extract:
+		return l.factoryInstruction(env, inst)
 	case *ssa.Store:
 		if t := l.locals[v.Addr]; t != "" && env[v.Addr] == nil {
 			x := l.value(env, v.Val)

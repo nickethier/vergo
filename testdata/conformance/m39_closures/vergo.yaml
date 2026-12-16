@@ -1,0 +1,8 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: observe
+    package: example.org/vergo/conformance/m39
+    func: Observe
+    contract: verify/Observe.lean
+    proof: verify/ObserveProof.lean
