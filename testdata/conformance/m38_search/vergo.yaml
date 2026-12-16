@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: named
+    package: example.org/vergo/conformance/m38
+    func: Named
+    contract: verify/Named.lean
+    proof: verify/SearchProof.lean
+  - name: method
+    package: example.org/vergo/conformance/m38
+    func: Method
+    contract: verify/Method.lean
+    proof: verify/SearchProof.lean
+  - name: capture
+    package: example.org/vergo/conformance/m38
+    func: Capture
+    contract: verify/Capture.lean
+    proof: verify/SearchProof.lean

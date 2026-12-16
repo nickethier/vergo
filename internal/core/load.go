@@ -115,8 +115,9 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
-	callback *callable
-	boxes    map[*Expr]interfaceBox
+	callback     *callable
+	callbackLoop *Program
+	boxes        map[*Expr]interfaceBox
 	*graph
 	f           *ssa.Function
 	p           *Program
@@ -344,7 +345,14 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			}
 			snapshot = t
 		} else {
-			t, err = valueReceiver(recv.Type())
+			if literal != nil && captureScalar(primitive(recv.Type())) {
+				t, _ = types.Unalias(recv.Type()).(*types.Named)
+				if t == nil {
+					return nil, fmt.Errorf("expected a named scalar receiver")
+				}
+			} else {
+				t, err = valueReceiver(recv.Type())
+			}
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", f, err)
 			}
@@ -490,6 +498,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
+	if l.callbackLoop != nil {
+		return l.tailSearch()
+	}
 	if len(g.active) == 1 {
 		if err := l.fuseLoopCall(); err != nil {
 			return nil, err
@@ -615,7 +626,7 @@ func (l *lowering) findLoop() error {
 	if l.p.Writable && len(headers) == 3 {
 		return l.fail(headers[2].Instrs[0], "multiple loop headers")
 	}
-	if len(headers) > 1 || !l.p.Writable && !l.legacyLoop(headers[0]) {
+	if len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
