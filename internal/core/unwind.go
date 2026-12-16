@@ -39,23 +39,36 @@ func (p *Program) validUnwindBoundary() bool {
 // Specialize an acyclic stack of deferred calls at each exit. Values are
 // immutable SSA snapshots. Addresses refer into the path's shared store,
 // including Go's result slot. A nil payload means no active panic.
+type unwindPayload struct {
+	word  *Expr
+	fault ssa.Instruction // opaque runtime fault, cannot assert to uint64
+}
+
 type unwindState struct {
-	values   bindings
-	refs     map[ssa.Value]ssa.Value
-	indirect map[ssa.Value]ssa.Value
-	store    bindings
-	boxes    bindings // makeInterface or recover, including a present nil
-	stack    []*ssa.Defer
-	exitSite Location
-	payload  *Expr
-	resume   []ssa.Instruction
+	frame     *ssa.Function
+	caller    *unwindState
+	afterCall []ssa.Instruction
+	values    bindings
+	refs      map[ssa.Value]ssa.Value
+	indirect  map[ssa.Value]ssa.Value
+	store     bindings
+	boxes     map[ssa.Value]*unwindPayload // makeInterface or recover, including a present nil
+	stack     []*ssa.Defer
+	exitSite  Location
+	payload   *unwindPayload
+	resume    []ssa.Instruction
 }
 
 func (s unwindState) fork() unwindState {
+	return s.withStore(maps.Clone(s.store))
+}
+
+// A callee may branch. Resume each path with its own copy of the saved caller.
+func (s unwindState) withStore(store bindings) unwindState {
 	s.values = maps.Clone(s.values)
 	s.refs = maps.Clone(s.refs)
 	s.indirect = maps.Clone(s.indirect)
-	s.store = maps.Clone(s.store)
+	s.store = store
 	s.boxes = maps.Clone(s.boxes)
 	s.stack = slices.Clone(s.stack)
 	return s
@@ -67,7 +80,7 @@ func (g *graph) lowerUnwind(f *ssa.Function) (*Program, error) {
 	p := &Program{Version: wireVersion(unwindOutcome), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Results: []string{"bool", "uint64", "uint64", "uint64"}}
 	l := lowering{graph: g, f: f, p: p}
 	l.initLocations()
-	s := unwindState{values: bindings{}, indirect: map[ssa.Value]ssa.Value{}, refs: map[ssa.Value]ssa.Value{}, store: bindings{}, boxes: bindings{}}
+	s := newUnwindFrame(f, bindings{})
 	for i, x := range f.Params {
 		t := "uint64"
 		if i != 0 {
@@ -88,10 +101,12 @@ func (g *graph) lowerUnwind(f *ssa.Function) (*Program, error) {
 }
 
 func (l *lowering) unwindOutcome(s unwindState, result *Expr) (*Node, error) {
-	panicValue := s.payload
-	if panicValue == nil {
-		panicValue = unwindZero()
-	} else {
+	panicValue := unwindZero()
+	if s.payload != nil {
+		panicValue = s.payload.word
+		if panicValue == nil {
+			return nil, l.fail(s.payload.fault, "unrecovered runtime fault in unwind")
+		}
 		result = unwindZero()
 	}
 	if result == nil || len(s.stack) != 0 {
@@ -102,11 +117,75 @@ func (l *lowering) unwindOutcome(s unwindState, result *Expr) (*Node, error) {
 	return n, nil
 }
 
+func newUnwindFrame(f *ssa.Function, store bindings) unwindState {
+	return unwindState{frame: f, values: bindings{}, indirect: map[ssa.Value]ssa.Value{}, refs: map[ssa.Value]ssa.Value{}, store: store, boxes: map[ssa.Value]*unwindPayload{}}
+}
+
+// A direct leaf writer borrows scalar cells. Keep its locals and defer
+// registrations private and share only the addressed store with its caller.
+func (l *lowering) unwindCall(s unwindState, call *ssa.Call, rest []ssa.Instruction, depth int) (*Node, error) {
+	f, ok := call.Call.Value.(*ssa.Function)
+	if !ok || f == l.f || f.Pkg != l.f.Pkg || f.Parent() != nil || f.Synthetic != "" || len(f.Blocks) == 0 ||
+		f.Signature.Recv() != nil || f.Signature.Variadic() || f.Signature.Results().Len() != 0 || f.TypeParams().Len() != 0 || len(f.TypeArgs()) != 0 {
+		return nil, l.fail(call, "expected direct unwind writer")
+	}
+	child := newUnwindFrame(f, s.store)
+	child.caller, child.afterCall = &s, rest
+	for i, param := range f.Params {
+		arg := call.Call.Args[i]
+		switch {
+		case types.Identical(param.Type(), l.f.Params[0].Type()):
+			if isNilCell(arg) {
+				child.refs[param] = arg
+			} else if ref := s.refs[arg]; ref != nil {
+				child.refs[param] = ref
+			} else {
+				return nil, l.fail(call, "unknown unwind address")
+			}
+		case types.Identical(param.Type(), types.Typ[types.Uint64]), types.Identical(param.Type(), types.Typ[types.Bool]):
+			child.values[param] = l.value(s.values, arg)
+			if child.values[param] == nil {
+				return nil, l.fail(call, "unknown unwind argument")
+			}
+		default:
+			return nil, l.fail(call, "unsupported unwind parameter")
+		}
+	}
+	return l.unwindPath(child, f.Blocks[0].Instrs, depth+1)
+}
+
+func isNilCell(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.IsNil() && types.Identical(c.Type(), types.NewPointer(types.Typ[types.Uint64]))
+}
+
+func (l *lowering) unwindFault(s unwindState, inst ssa.Instruction, depth int) (*Node, error) {
+	if s.caller == nil || inst.Parent() != s.frame {
+		return nil, l.fail(inst, "unsupported nil access during unwind")
+	}
+	s.payload = &unwindPayload{fault: inst}
+	return l.unwindPanic(s, inst, depth)
+}
+
+func (l *lowering) unwindPanic(s unwindState, inst ssa.Instruction, depth int) (*Node, error) {
+	s.exitSite = l.site(inst)
+	if s.frame.Recover != nil {
+		s.resume = s.frame.Recover.Instrs
+	}
+	return l.unwindNext(s, depth)
+}
+
 // Execute the most recent registration. SSA operands remain bound to their
 // registration-time values. Captured addresses observe later writes.
 func (l *lowering) unwindNext(s unwindState, depth int) (*Node, error) {
 	if len(s.stack) == 0 {
 		if s.payload != nil {
+			if s.caller != nil {
+				caller := s.caller.withStore(s.store)
+				caller.payload, caller.exitSite = s.payload, s.exitSite
+				caller.resume = caller.frame.Recover.Instrs
+				return l.unwindNext(caller, depth+1)
+			}
 			return l.unwindOutcome(s, nil)
 		}
 		code := s.resume
@@ -165,6 +244,9 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 			}
 			continue
 		case *ssa.Store:
+			if isNilCell(s.refs[x.Addr]) || isNilCell(x.Addr) {
+				return l.unwindFault(s, x, depth)
+			}
 			if a := s.refs[x.Addr]; a != nil {
 				if v := val(x.Val); v != nil {
 					s.store[a] = v
@@ -177,6 +259,9 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 			}
 		case *ssa.UnOp:
 			if x.Op == token.MUL {
+				if isNilCell(s.refs[x.X]) || isNilCell(x.X) {
+					return l.unwindFault(s, x, depth)
+				}
 				if ref := s.indirect[s.refs[x.X]]; ref != nil {
 					s.refs[x] = ref
 					continue
@@ -187,34 +272,35 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 				}
 			}
 		case *ssa.MakeClosure:
-			if x.Parent() == l.f {
+			if x.Parent() == s.frame {
 				continue
 			}
 		case *ssa.Defer:
 			f := x.Call.StaticCallee()
-			if x.Parent() == l.f && f != nil && f.Parent() == l.f && len(f.Blocks) > 0 && !f.Signature.Variadic() && f.Signature.Results().Len() == 0 && x.DeferStack == nil {
+			if x.Parent() == s.frame && f != nil && f.Parent() == s.frame && len(f.Blocks) > 0 && !f.Signature.Variadic() && f.Signature.Results().Len() == 0 && x.DeferStack == nil {
 				s.stack = append(s.stack, x)
 				continue
 			}
 		case *ssa.RunDefers:
-			if x.Parent() == l.f {
+			if x.Parent() == s.frame {
 				s.resume = code[i+1:]
 				return l.unwindNext(s, depth)
 			}
 		case *ssa.MakeInterface:
 			if types.Identical(x.X.Type(), types.Typ[types.Uint64]) && val(x.X) != nil {
-				s.boxes[x] = val(x.X)
+				s.boxes[x] = &unwindPayload{word: val(x.X)}
 				continue
 			}
 		case *ssa.Panic:
-			if x.Parent() == l.f && s.boxes[x.X] != nil {
+			if x.Parent() == s.frame && s.boxes[x.X] != nil {
 				s.payload = s.boxes[x.X]
-				s.exitSite = l.site(x)
-				s.resume = l.f.Recover.Instrs
-				return l.unwindNext(s, depth)
+				return l.unwindPanic(s, x, depth)
 			}
 		case *ssa.Call:
-			if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "recover" && x.Parent() != l.f {
+			if x.Parent() == l.f {
+				return l.unwindCall(s, x, code[i+1:], depth)
+			}
+			if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "recover" && x.Parent() != s.frame {
 				s.boxes[x] = s.payload
 				s.payload = nil
 				continue
@@ -225,7 +311,10 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 			}
 		case *ssa.Extract:
 			if a, ok := x.Tuple.(*ssa.TypeAssert); ok {
-				v := s.boxes[a.X]
+				var v *Expr
+				if payload := s.boxes[a.X]; payload != nil {
+					v = payload.word
+				}
 				if x.Index == 1 {
 					s.values[x] = boolLiteral(v != nil)
 				} else if v == nil {
@@ -258,8 +347,12 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 				})
 			}
 		case *ssa.Return:
-			if x.Parent() != l.f {
+			if x.Parent() != s.frame {
 				return l.unwindNext(s, depth)
+			}
+			if s.caller != nil {
+				caller := s.caller.withStore(s.store)
+				return l.unwindPath(caller, s.afterCall, depth+1)
 			}
 			// Recovery resumes at a synthetic return. Preserve the initiating
 			// panic location even after its payload has been consumed.

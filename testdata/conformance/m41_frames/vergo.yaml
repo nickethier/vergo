@@ -1,0 +1,8 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: across
+    package: example.org/vergo/conformance/m41
+    func: Across
+    contract: verify/Across.lean
+    proof: verify/AcrossProof.lean
