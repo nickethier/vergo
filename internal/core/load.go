@@ -475,6 +475,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
+	p.numberSites()
 	return p, nil
 }
 

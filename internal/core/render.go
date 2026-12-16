@@ -26,8 +26,8 @@ type view struct {
 	tables                                          map[string]string
 	values                                          map[string]RenderValue
 	self                                            callInterface
-	acyclicCalls, orderedCalls                      map[*Expr]string
-	callBindings                                    map[*Expr]string
+	acyclicCalls, orderedCalls                      map[int]string
+	callBindings                                    map[int]string
 	mid, wrapped, partial                           *Expr
 	binding, bindingProof                           string
 	err                                             error
@@ -113,7 +113,7 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	v := plan.layout
 	p := v.p
 	if v.encoding == panicResult {
-		v.callBindings = make(map[*Expr]string)
+		v.callBindings = make(map[int]string)
 	}
 	var b strings.Builder
 	// Lean's deriving handlers can resolve a constructor against a child
@@ -138,8 +138,8 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	body := v.render(plan.earlyStep)
 	// The executable lowering identifies the legacy wrapped midpoint. Check
 	// that the same sum is not also observed as an ordinary signed value.
-	v.effects(p.Entry, map[*Expr]bool{})
-	v.effects(p.Step, map[*Expr]bool{})
+	v.effects(p.Entry)
+	v.effects(p.Step)
 	if v.err != nil {
 		return "", nil, v.err
 	}

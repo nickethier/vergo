@@ -325,8 +325,8 @@ func (v *validation) program(p *Program) error {
 	if p.Step == nil && p.typedCollections() && (p.WritableReceiver || p.ReadOnlyReceiver || p.Writable || slices.ContainsFunc(p.Results, isSlice)) {
 		return fmt.Errorf("typed collections require a value boundary and non-slice results")
 	}
-	if p.structuralCollectionChecks() {
-		if err := make(checkedExpressions).path(p.Entry); err != nil {
+	if !p.WritableReceiver {
+		if err := make(checkedExpressions).path(p.Entry, requiresCheck); err != nil {
 			return fmt.Errorf("entry: %w", err)
 		}
 	}
@@ -348,13 +348,8 @@ func (v *validation) program(p *Program) error {
 		if err := b.node(p.Step, 0); err != nil {
 			return fmt.Errorf("step: %w", err)
 		}
-		if p.genericLoop() {
-			if err := make(checkedExpressions).path(p.Entry); err != nil {
-				return fmt.Errorf("entry: %w", err)
-			}
-			if err := make(checkedExpressions).path(p.Step); err != nil {
-				return fmt.Errorf("step: %w", err)
-			}
+		if err := make(checkedExpressions).path(p.Step, requiresCheck); err != nil {
+			return fmt.Errorf("step: %w", err)
 		}
 	}
 	return nil
@@ -366,6 +361,7 @@ type bodyValidator struct {
 	details        map[string]recordDetails
 	inStep, enters bool
 	directStore    bool
+	sites          map[int]bool
 }
 
 func (b *bodyValidator) node(n *Node, d int) error {
@@ -384,6 +380,15 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	for i, e := range n.Checks {
 		if err := b.expr(e, "", d+1); err != nil {
 			return fmt.Errorf("check %d: %w", i, err)
+		}
+		if e.needsSite() {
+			if b.sites == nil {
+				b.sites = make(map[int]bool)
+			}
+			if b.sites[e.Site] {
+				return fmt.Errorf("duplicate effect site %d", e.Site)
+			}
+			b.sites[e.Site] = true
 		}
 	}
 	if n.Kind == "branch" {
@@ -509,6 +514,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	}
 	if want != "" && e.Type != want {
 		return fmt.Errorf("expected %s, got %.32q", want, e.Type)
+	}
+	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
+		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
 	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)

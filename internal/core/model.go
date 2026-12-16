@@ -94,9 +94,9 @@ func (v *view) render(stepDeclared bool) string {
 				lemmas = append(lemmas, "← "+c.ns+".implementation_eq_interpreted")
 			}
 			proof = "intros; simp only [" + strings.Join(lemmas, ", ") + "]"
-			// Computed stores may leave definitionally equal wrapping primitives
-			// after simplification. Preserve the original plain-copy certificates.
-			if visitExpressions(v.p, func(e *Expr) bool {
+			// A composed call or computed store can leave definitionally equal
+			// wrapping primitives under a binder after simplification.
+			if (!v.checkedIndices && len(v.acyclicCalls) != 0) || visitExpressions(v.p, func(e *Expr) bool {
 				return e.Op == "store" && e.Args[2].Op != "const" && e.Args[2].Op != "read"
 			}) {
 				proof += " <;> rfl"

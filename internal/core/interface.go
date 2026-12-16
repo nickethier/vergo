@@ -316,7 +316,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.slots = []string{"lo", "hi"}
 	case acyclicSignedSlice(p), indexedSliceRead(p):
 		v.encoding, v.signed = optionalResult, true
-		v.acyclicCalls = make(map[*Expr]string)
+		v.acyclicCalls = make(map[int]string)
 		v.names[slices.Index(p.Inputs, "[]uint64")] = "xs"
 	case seq:
 		if p.Step != nil {

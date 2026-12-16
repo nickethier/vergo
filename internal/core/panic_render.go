@@ -39,17 +39,17 @@ func mayPanic(p *Program) bool {
 }
 
 func (v *view) callBinding(e *Expr) string {
-	if name := v.acyclicCalls[e]; name != "" {
+	if name := v.acyclicCalls[e.Site]; name != "" {
 		return name
 	}
-	if name := v.orderedCalls[e]; name != "" {
+	if name := v.orderedCalls[e.Site]; name != "" {
 		return name
 	}
-	if name, ok := v.callBindings[e]; ok {
+	if name, ok := v.callBindings[e.Site]; ok {
 		return name
 	}
 	name := fmt.Sprintf("bound%d", len(v.callBindings))
-	v.callBindings[e] = name
+	v.callBindings[e.Site] = name
 	return name
 }
 

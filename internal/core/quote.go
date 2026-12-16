@@ -86,10 +86,10 @@ func (v *view) expression(e *Expr) string {
 			return val(v.callBinding(e))
 		}
 		if call.encoding != directResult {
-			if name := v.acyclicCalls[e]; name != "" {
+			if name := v.acyclicCalls[e.Site]; name != "" {
 				return val(name)
 			}
-			if name := v.orderedCalls[e]; name != "" {
+			if name := v.orderedCalls[e.Site]; name != "" {
 				return val(name)
 			}
 			return val("bound")

@@ -130,8 +130,9 @@ type frame struct {
 	args, slots []Value
 	// A checked expression can also appear in a branch or a return.
 	// Reuse the original value until the next simultaneous slot update.
-	cache map[*Expr]Value
-	depth uint64
+	cache   map[*Expr]Value
+	effects map[int]Value
+	depth   uint64
 }
 
 // A bounded repair pass can scan the window in both directions.
@@ -228,6 +229,7 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 			fuel--
 			f.slots = vs
 			clear(f.cache)
+			clear(f.effects)
 			n = p.Step
 		default:
 			return nil, ErrInvalid
@@ -254,7 +256,11 @@ func (f *frame) expr(e *Expr) (Value, error) {
 	case "slot":
 		return f.slots[e.ID], nil
 	}
-	if v, ok := f.cache[e]; ok {
+	if e.needsSite() {
+		if v, ok := f.effects[e.Site]; ok {
+			return v, nil
+		}
+	} else if v, ok := f.cache[e]; ok {
 		return v, nil
 	}
 	var v Value
@@ -329,7 +335,14 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		}
 		v = Value{Word: narrow(w, e.Type, f.p.Bits)}
 	}
-	f.cache[e] = v
+	if e.needsSite() {
+		if f.effects == nil {
+			f.effects = make(map[int]Value)
+		}
+		f.effects[e.Site] = v
+	} else {
+		f.cache[e] = v
+	}
 	return v, nil
 }
 
