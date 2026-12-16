@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"go/types"
 	"maps"
 	"math/bits"
 	"slices"
@@ -256,6 +257,9 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	for _, v := range values {
 		inst := v.(ssa.Instruction)
 		t := l.typ(v.Type())
+		if m, ok := v.(*ssa.MakeMap); ok && l.projection[m] != nil {
+			t = l.typ(m.Type().Underlying().(*types.Map).Elem())
+		}
 		if it, ok := v.(*ssa.Range); ok && l.typ(it.X.Type()) == "string" && l.p.genericLoop() {
 			t = "int" // hidden byte offset carried by the string iterator
 		}

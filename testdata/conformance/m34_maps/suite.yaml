@@ -1,0 +1,50 @@
+name: m34_maps
+packages:
+  - path: example.org/vergo/conformance/m34
+    candidates: [Count, Words, Remove, Nil, Tags]
+    blockers:
+      - selector: First
+        code: unsupported_operation
+      - selector: Cross
+        code: unsupported_operation
+challenges:
+  - name: ignored-observation
+    package: example.org/vergo/conformance/m34
+    target: count
+    func: Count
+    file: probes.go
+    old: "m[x]++"
+    new: "m[x] += 2"
+    witness: 'return Count([]byte{7},7) == 1'
+  - name: wrong-key
+    package: example.org/vergo/conformance/m34
+    target: words
+    func: Words
+    file: probes.go
+    old: "m[b]++"
+    new: "m[a]++"
+    witness: 'v,ok:=Words("x","y",0); return ok && v==0'
+  - name: missing-clear
+    package: example.org/vergo/conformance/m34
+    target: remove
+    func: Remove
+    file: probes.go
+    old: "if reset {"
+    new: "if !reset {"
+    witness: '_,present:=Remove(1,2,true); return !present'
+  - name: wrong-tag
+    package: example.org/vergo/conformance/m34
+    target: tags
+    func: Tags
+    file: probes.go
+    old: 'm["\xff"]++'
+    new: 'm["x"]++'
+    witness: 'return Tags("\xff",2)==2'
+  - name: nil-write
+    package: example.org/vergo/conformance/m34
+    target: nil
+    func: Nil
+    file: probes.go
+    old: "if write {"
+    new: "if !write {"
+    witness: '_,present:=Nil("",false); return !present'

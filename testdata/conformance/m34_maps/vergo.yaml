@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: count
+    package: example.org/vergo/conformance/m34
+    func: Count
+    contract: verify/Count.lean
+    proof: verify/CountProof.lean
+  - name: words
+    package: example.org/vergo/conformance/m34
+    func: Words
+    contract: verify/Words.lean
+    proof: verify/WordsProof.lean
+  - name: remove
+    package: example.org/vergo/conformance/m34
+    func: Remove
+    contract: verify/Remove.lean
+    proof: verify/RemoveProof.lean
+  - name: tags
+    package: example.org/vergo/conformance/m34
+    func: Tags
+    contract: verify/Tags.lean
+    proof: verify/TagsProof.lean
+  - name: nil
+    package: example.org/vergo/conformance/m34
+    func: Nil
+    contract: verify/Nil.lean
+    proof: verify/NilProof.lean
