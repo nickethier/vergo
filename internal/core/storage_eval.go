@@ -44,7 +44,7 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 			n = uint64(cap(s))
 		case "head":
 			if len(s) == 0 {
-				return Value{}, ErrInvalid
+				return Value{}, ErrBounds
 			}
 			n = s[0]
 		case "+":
@@ -59,11 +59,14 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 		case "window":
 			h, m := a[2].Word, a[3].Word
 			if v > h || h > m || m > uint64(cap(s)) {
-				return Value{}, ErrInvalid
+				return Value{}, ErrBounds
 			}
 			return Value{Word: u, Slice: s[v:h:m], Fields: []Value{{Word: a[0].Fields[0].Word + v}}}, nil
 		case "alloc":
-			if u > v || v >= bound || v > 1<<24 {
+			if u > v {
+				return Value{}, ErrBounds
+			}
+			if v >= bound || v > 1<<24 {
 				return Value{}, ErrInvalid
 			}
 			return Value{Slice: make([]uint64, u, v), Fields: []Value{{}}}, nil
