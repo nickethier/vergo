@@ -19,7 +19,7 @@ type view struct {
 	records                                         map[string]leanRecord
 	machine                                         bool
 	encoding                                        resultEncoding
-	signed, words, mixed                            bool
+	signed, words, mixed, checkedIndices            bool
 	names, arguments, slots, slotTypes, resultTypes []string
 	bind, slotBind, out, timeout, budget            string
 	calls                                           []callInterface
@@ -79,7 +79,11 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	machine := (records != nil || typedCollectionGraph(p)) && kind == "auto"
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
-		tagged: kind == "scalar", records: records, machine: machine,
+		// These published index proofs require representability of every
+		// intermediate pivot index. The adapter guards this precondition,
+		// including when the pivot is reached through the sorting driver.
+		checkedIndices: kind == "choose-pivot" || kind == "pdqsort" || kind == "sort",
+		tagged:         kind == "scalar", records: records, machine: machine,
 		mixed: mixed, words: wordGraph(p),
 		localWidths: needsSignedGraph(p, mixed, machine),
 	})

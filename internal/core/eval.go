@@ -411,7 +411,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	}
 	signed := signedWidth(e.Args[0].Type, f.p.Bits) != 0
 	// Preserve the range-checked index convention of legacy sorting loops.
-	checkedIndex := e.Type == "int" && (f.p.Writable && f.p.Step != nil || acyclicSignedSlice(f.p))
+	checkedIndex := e.Type == "int" && f.p.checkedLoopIndices()
 	switch e.Op {
 	case "read":
 		if y >= uint64(len(a.Slice)) {

@@ -243,6 +243,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	tagged, words, mixed, machine := policy.tagged, policy.words, policy.mixed, policy.machine
 	records := policy.records
 	v := &view{p: p, records: records, machine: machine, words: words, mixed: mixed, signed: mixed, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
+	v.checkedIndices = p.checkedLoopIndices() || policy.checkedIndices && acyclicSignedSlice(p)
 	invalid := func() (*view, error) {
 		return nil, fmt.Errorf("%s: unsupported Lean interface (%v) %v with slots %v", p.Function, p.Inputs, p.Results, p.Slots)
 	}

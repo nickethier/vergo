@@ -1,5 +1,7 @@
 # Vergo roadmap
 
+**Current work · [Milestone 23 — Semantic consolidation](milestone-23.md)**
+
 **Milestones 1–22 implemented.** [Milestone 22 panic, defer and recovery](milestone-22.md) · [Milestone 21 interfaces and dispatch](milestone-21.md) · [Milestone 20 function values and closures](milestone-20.md) · [Milestone 19 generic specialization](milestone-19.md) · [Milestone 18 maps](milestone-18.md) · [Milestone 17 slice backing storage](milestone-17.md) · [Milestone 16 memory identity](milestone-16.md) · [Milestone 15 strings and UTF-8](milestone-15.md) · [Milestone 14 typed collections](milestone-14.md) · [Milestone 13 general control flow](milestone-13.md) · [Milestone 12 conditional mutation](milestone-12.md) · [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
@@ -128,7 +130,11 @@ A new operation should work wherever its operands, results and effects are alrea
 | [21. Interfaces and dispatch](milestone-21.md) | Track dynamic types and values, initially over a closed set of implementations | Verify calls through sort.Interface and distinguish nil interfaces from typed nil values. |
 | [22. Panic, defer and recovery](milestone-22.md) | Carry observable memory and panic values through unwinding | Verify deferred cleanup, recovery and named return updates after partial writes. |
 
-**Dependencies.** Milestones 12 and 13 build on the result and effect rules from 11. Typed collections enable byte-oriented string work. Memory identity and typed collections meet in 17. Higher-order calls and interface dispatch depend on explicit call effects. Keep newly admitted writers safe on failure until 22 supplies a general post-panic memory model.
+**Dependencies.** Milestones 12 and 13 build on the result and effect rules from 11. Typed collections enable byte-oriented string work. Memory identity and typed collections meet in 17. Higher-order calls and interface dispatch depend on explicit call effects. Keep newly admitted writers safe on failure outside the explicit single-frame unwind model introduced in 22.
+
+## 23. Semantic consolidation and compositional correctness
+
+[Seven incremental changes](milestone-23.md) address mismatches between discovery, extraction, validation, evaluation and proof generation. The first regression combines a string read with signed addition at the target width. Native Go and both Lean paths wrap, while the old evaluator treats an unused slice parameter as a reason to reject overflow. Exercise equivalent programs under signature changes, specialization, helper calls and serialization before widening language support.
 
 **Longer-term work.** Plan concurrency and the Go memory model, floating-point and complex arithmetic, unsafe memory and layout, reflection, package initialization and external effects separately. The sequence above covers a growing sequential subset.
 
