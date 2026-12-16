@@ -1,0 +1,16 @@
+name: m43_range
+packages:
+  - path: example.org/vergo/conformance/m43
+    candidates: [Sum, First]
+    blockers:
+      - selector: Mutate
+        code: unsupported_operation
+challenges:
+  - name: repeated-payload
+    package: example.org/vergo/conformance/m43
+    target: sum
+    func: Sum
+    file: probes.go
+    old: "true: b"
+    new: "true: a"
+    witness: 'return Sum(1,2)==3'

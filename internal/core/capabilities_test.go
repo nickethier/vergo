@@ -20,6 +20,7 @@ func TestCapabilityWireCompatibility(t *testing.T) {
 		{"m17_storage", "Pgids.Merge", 5, backingStorage | loopControl},
 		{"m18_maps", "Increment", 6, pairSnapshots | mapSnapshots},
 		{"m22_unwind", "Recover", 10, unwindOutcome},
+		{"m43_range", "Sum", 43, valueIR | mapOrderWitness},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, err := Load("../../testdata/conformance/"+tc.fixture, ".", tc.name)

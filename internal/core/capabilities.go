@@ -17,6 +17,7 @@ const (
 	backingStorage
 	unwindOutcome
 	tripleSnapshots
+	mapOrderWitness
 
 	// Derived from the unit, never additional wire tags.
 	loopControl
@@ -39,6 +40,7 @@ var wireFeatures = [...]capabilities{
 	30: explicitFuel | pairSnapshots,
 	31: explicitFuel | pairSnapshots | mapSnapshots,
 	36: tripleSnapshots,
+	43: valueIR | mapOrderWitness,
 }
 
 // Lowering selects a supported combination. Unknown combinations produce
@@ -94,6 +96,9 @@ func (p *Program) checkCapabilities(root bool) error {
 	if c == 0 {
 		return fmt.Errorf("missing function or unsupported version")
 	}
+	if p.MapOrder != c.has(mapOrderWitness) {
+		return fmt.Errorf("inconsistent map order witness")
+	}
 	if p.FailureState && !p.HasMemoryPair() {
 		return fmt.Errorf("failure snapshots require paired memory")
 	}
@@ -104,6 +109,11 @@ func (p *Program) checkCapabilities(root bool) error {
 		return fmt.Errorf("inconsistent writable receiver effect")
 	}
 	switch c {
+	case valueIR | mapOrderWitness:
+		if !root || !p.validMapOrder() {
+			return fmt.Errorf("invalid map order witness")
+		}
+		return nil
 	case valueIR, valueIR | loopControl, valueIR | sliceWriter, valueIR | loopControl | sliceWriter, valueIR | receiverReader:
 		return nil
 	case explicitFuel | loopControl, explicitFuel | loopControl | sliceWriter,

@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: sum
+    package: example.org/vergo/conformance/m43
+    func: Sum
+    contract: verify/Sum.lean
+    proof: verify/SumProof.lean
+  - name: first
+    package: example.org/vergo/conformance/m43
+    func: First
+    contract: verify/First.lean
+    proof: verify/FirstProof.lean

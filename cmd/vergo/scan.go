@@ -28,6 +28,9 @@ func scanModule(root string, args []string) (any, string, error) {
 				if s.Unwind {
 					fmt.Fprintf(&out, "    %s\n", core.UnwindAssumption)
 				}
+				if s.MapOrder {
+					fmt.Fprintf(&out, "    %s\n", core.MapOrderAssumption)
+				}
 				if s.MemoryTriple {
 					fmt.Fprintf(&out, "    %s\n", core.MemoryTripleAssumption)
 				}
