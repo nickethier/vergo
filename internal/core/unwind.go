@@ -49,6 +49,7 @@ type unwindState struct {
 	store    bindings
 	boxes    bindings // makeInterface or recover, including a present nil
 	stack    []*ssa.Defer
+	exitSite Location
 	payload  *Expr
 	resume   []ssa.Instruction
 }
@@ -69,6 +70,7 @@ func unwindZero() *Expr       { return &Expr{Op: "const", Type: "uint64", Value:
 func (g *graph) lowerUnwind(f *ssa.Function) (*Program, error) {
 	p := &Program{Version: 10, Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Results: []string{"bool", "uint64", "uint64", "uint64"}}
 	l := lowering{graph: g, f: f, p: p}
+	l.initLocations()
 	s := unwindState{values: bindings{}, indirect: map[ssa.Value]ssa.Value{}, refs: map[ssa.Value]ssa.Value{}, store: bindings{}, boxes: bindings{}}
 	for i, x := range f.Params {
 		t := "uint64"
@@ -99,7 +101,9 @@ func (l *lowering) unwindOutcome(s unwindState, result *Expr) (*Node, error) {
 	if result == nil || len(s.stack) != 0 {
 		return nil, fmt.Errorf("incomplete unwind")
 	}
-	return &Node{Kind: "return", Values: []*Expr{unwindBool(s.payload != nil), panicValue, result, s.store[l.f.Params[0]]}}, nil
+	n := &Node{Kind: "return", Values: []*Expr{unwindBool(s.payload != nil), panicValue, result, s.store[l.f.Params[0]]}}
+	l.p.locations.exits[n] = s.exitSite
+	return n, nil
 }
 
 // Execute the most recent registration. SSA operands remain bound to their
@@ -210,6 +214,7 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 		case *ssa.Panic:
 			if x.Parent() == l.f && s.boxes[x.X] != nil {
 				s.payload = s.boxes[x.X]
+				s.exitSite = l.site(x)
 				s.resume = l.f.Recover.Instrs
 				return l.unwindNext(s, depth)
 			}
@@ -267,6 +272,11 @@ func (l *lowering) unwindPath(s unwindState, code []ssa.Instruction, depth int) 
 		case *ssa.Return:
 			if x.Parent() != l.f {
 				return l.unwindNext(s, depth)
+			}
+			// Recovery resumes at a synthetic return. Preserve the initiating
+			// panic location even after its payload has been consumed.
+			if s.exitSite.Line == 0 {
+				s.exitSite = l.site(x)
 			}
 			return l.unwindOutcome(s, val(x.Results[0]))
 		}

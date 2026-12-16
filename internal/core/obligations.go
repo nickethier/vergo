@@ -47,8 +47,17 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 		for i, e := range n.Checks {
 			loc := p.locations.checks[e]
 			idx := fmt.Sprintf(".%d", i)
-			switch e.Op {
-			case "substring":
+			switch operationCheck(e) {
+			case checkAlloc:
+				add("allocation", idx, loc, fmt.Sprintf("0 <= %s && %s <= %s && %s < 2^%d", p.describe(e.Args[0]), p.describe(e.Args[0]), p.describe(e.Args[1]), p.describe(e.Args[1]), p.Bits-1))
+			case checkWindow:
+				x, lo, hi, m := p.describe(e.Args[0]), p.describe(e.Args[1]), p.describe(e.Args[2]), p.describe(e.Args[3])
+				add("bounds", idx, loc, fmt.Sprintf("0 <= %s && %s <= %s && %s <= %s && %s <= cap(%s)", lo, lo, hi, hi, m, m, x))
+			case checkHead:
+				add("bounds", idx, loc, "0 < len("+p.describe(e.Args[0])+")")
+			case checkExtend:
+				add("capacity", idx, loc, fmt.Sprintf("len(%s) + len(%s) < 2^%d", p.describe(e.Args[0]), p.describe(e.Args[1]), p.Bits-1))
+			case checkSubstring:
 				lo, hi := p.describe(e.Args[1]), p.describe(e.Args[2])
 				limit := "len(" + p.describe(e.Args[0]) + ")"
 				goal := lo + " <= " + hi
@@ -59,19 +68,23 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 					goal += " && " + hi + " <= " + limit
 				}
 				add("bounds", idx, loc, goal)
-			case "read":
+			case checkRead:
 				x, j := p.describe(e.Args[0]), p.describe(e.Args[1])
 				add("bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
-			case "store":
+			case checkWrite:
 				x, j := p.describe(e.Args[0]), p.describe(e.Args[1])
 				add("write_bounds", idx, loc, fmt.Sprintf("0 <= %s && %s < len(%s)", j, j, x))
-			case "call":
+			case checkCall:
 				add("call_precondition", idx, loc, "Establish the callee preconditions for "+p.describe(e))
-			case "+", "-", "*":
+			case checkInt:
+				if p.Version == 5 {
+					add("arithmetic", idx, loc, fmt.Sprintf("%s < 2^%d", p.describe(e), p.Bits-1))
+					continue
+				}
 				add("arithmetic", idx, loc, fmt.Sprintf("Justify %s at int%d width, accounting for any wraparound", p.describe(e), p.Bits))
-			case "/", "%":
+			case checkDivisor:
 				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")
-			case "<<", ">>":
+			case checkShift:
 				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" or prove the contract's negative-shift panic outcome")
 			}
 		}

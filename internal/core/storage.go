@@ -94,6 +94,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 		edge := slices.Index(b.Preds, prev)
 		if b == header && prev != nil {
 			n.Kind = "next"
+			p.locations.exits[n] = p.locations.loop
 			for _, x := range phis {
 				a := e.get(x.Edges[edge])
 				if a == nil {
@@ -273,8 +274,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 			case *ssa.ChangeType, *ssa.UnOp:
 				continue
 			}
-			switch v.Op {
-			case "alloc", "window", "head", "extend", "+":
+			if storageCheckKind(v) != noCheck {
 				n.Checks = append(n.Checks, v)
 				p.locations.checks[v] = l.site(i)
 			}
@@ -416,48 +416,7 @@ func validateStorage(p *Program) error {
 // Safety follows a path through immutable snapshots. A guard for a
 // subexpression must precede any use, including uses in later guards.
 func storageChecked(root *Node) bool {
-	checked := checkedExpressions{}
-	partial := func(x *Expr) bool {
-		switch x.Op {
-		case "alloc", "window", "extend", "head", "+":
-			return true
-		}
-		return false
-	}
-	var ready func(*Expr) bool
-	ready = func(x *Expr) bool {
-		if partial(x) {
-			return checked[checkKey(x)] > 0
-		}
-		for _, a := range x.Args {
-			if !ready(a) {
-				return false
-			}
-		}
-		return true
-	}
-	var walk func(*Node) bool
-	walk = func(n *Node) bool {
-		for _, x := range n.Checks {
-			if !partial(x) {
-				return false
-			}
-			for _, a := range x.Args {
-				if !ready(a) {
-					return false
-				}
-			}
-			defer checked.record(x)()
-		}
-		if n.Kind == "branch" {
-			return ready(n.Cond) && walk(n.Yes) && walk(n.No)
-		}
-		for _, x := range n.Values {
-			if !ready(x) {
-				return false
-			}
-		}
-		return true
-	}
-	return walk(root)
+	return make(checkedExpressions).path(root, func(e *Expr) bool {
+		return storageCheckKind(e) != noCheck
+	}) == nil
 }

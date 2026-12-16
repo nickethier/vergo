@@ -969,11 +969,11 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 	}
 	// Keep checks in SSA order even when an arithmetic result is discarded.
 	recordArithmetic := func(inst ssa.Instruction, e *Expr) {
-		shift := signedShiftCheck(e)
-		if e.Type == "int" || shift {
+		kind := operationCheck(e)
+		if e.Type == "int" || kind == checkShift {
 			l.renderSite(e, inst.Pos())
 		}
-		if checkedArithmetic(e) || shift {
+		if kind != noCheck {
 			l.p.locations.checks[e] = l.site(inst)
 			checks = append(checks, e)
 		}
