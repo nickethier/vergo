@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os/exec"
 	"reflect"
@@ -27,18 +26,7 @@ func TestMeterReceiver(t *testing.T) {
 				t.Fatalf("%v: %s", err, raw)
 			}
 			p := evalLoad(t, meterDir, ".", "Meter.Tick")
-			data, err := json.Marshal(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var replay core.Program
-			if err := json.Unmarshal(data, &replay); err != nil {
-				t.Fatal(err)
-			}
-			model, err := core.Render(&replay, "auto")
-			if err != nil {
-				t.Fatal(err)
-			}
+			replay, model := replayModel(t, p)
 			meter := func(n, b, l, id uint64) core.Value {
 				counters := core.Value{Fields: []core.Value{fields(n, b), {Word: l}}}
 				return core.Value{Fields: []core.Value{counters, {Word: id}}}
@@ -55,25 +43,20 @@ func TestMeterReceiver(t *testing.T) {
 				if _, err := fmt.Sscan(row, &n, &enabled, &old, &next, &backup, &label, &id); err != nil {
 					t.Fatal(err)
 				}
-				for _, q := range []*core.Program{p, &replay} {
+				for _, q := range []*core.Program{p, replay} {
 					want := []core.Value{{Word: old}, meter(next, backup, label, id)}
 					got, err := core.Eval(q, []core.Value{meter(n, 11, 13, 17), {Word: bitWord(enabled)}})
 					if err != nil || !reflect.DeepEqual(got, want) {
 						t.Fatalf("%s got %v %v", line, got, err)
 					}
 				}
-				for _, f := range []string{"implementation", "interpreted"} {
-					fmt.Fprintf(&probes, "\nexample : %s ⟨⟨⟨%d,11⟩,13⟩,17⟩ %t = (%d,⟨⟨⟨%d,%d⟩,%d⟩,%d⟩) := by decide\n", f, n, enabled, old, next, backup, label, id)
-				}
+				oracleExample(&probes, fmt.Sprintf("⟨⟨⟨%d,11⟩,13⟩,17⟩ %t", n, enabled), fmt.Sprintf("(%d,⟨⟨⟨%d,%d⟩,%d⟩,%d⟩)", old, next, backup, label, id))
 				count++
 			}
 			if count != 8 || p.Bits != bits {
 				t.Fatalf("%d observations at %d bits", count, p.Bits)
 			}
-			if _, err := exec.LookPath("lean"); err == nil {
-				if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-					t.Fatalf("%v %.1000s", err, out)
-				}
+			if checkOracleLean(t, model, probes.String()) {
 				// Swap two fields of identical type in the executable result only.
 				bad := strings.Replace(model, ".«f_Backup»", ".«f_Count»", 1)
 				if _, out, err := check.Run(bad); err == nil || !strings.Contains(out, "tactic 'rfl' failed") {
@@ -82,7 +65,7 @@ func TestMeterReceiver(t *testing.T) {
 			}
 			for _, path := range [][]int{{0, 1}, {0, 2}, {1, 0}, {0, -1}, nil} {
 				replay.Entry.Yes.ReceiverStores[0].Path = path
-				if err := core.Validate(&replay); err == nil {
+				if err := core.Validate(replay); err == nil {
 					t.Fatalf("accepted corrupt field path %v", path)
 				}
 			}

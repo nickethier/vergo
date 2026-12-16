@@ -69,32 +69,12 @@ func compositionOracle(t *testing.T, fixture string, cases map[string]compositio
 					if p.Bits != bits || len(rows[name]) != target.count || len(p.Callees) != 1 || p.Callees[0].Function != target.helper {
 						t.Fatalf("bits=%d observations=%d callees=%d", p.Bits, len(rows[name]), len(p.Callees))
 					}
-					data, err := json.Marshal(p)
-					if err != nil {
-						t.Fatal(err)
-					}
-					var restored core.Program
-					if err := json.Unmarshal(data, &restored); err != nil {
-						t.Fatal(err)
-					}
-					model, err := core.Render(&restored, "auto")
-					if err != nil {
-						t.Fatal(err)
-					}
-					if original, err := core.Render(p, "auto"); err != nil || model != original {
-						t.Fatalf("render changed after JSON replay: %v", err)
-					}
+					restored, model := replayModel(t, p)
 					var probes strings.Builder
 					for _, r := range rows[name] {
-						r.compare(t, &probes, p, &restored)
+						r.compare(t, &probes, p, restored)
 					}
-					if _, err := exec.LookPath("lean"); err != nil {
-						return
-					}
-					if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-						t.Fatalf("%v %.1400s", err, out)
-					}
-					if name == "Repeat" || name == "Observe" {
+					if checkOracleLean(t, model, probes.String()) && (name == "Repeat" || name == "Observe") {
 						rejectLostHelper(t, model)
 					}
 				})
@@ -106,9 +86,7 @@ func compositionOracle(t *testing.T, fixture string, cases map[string]compositio
 func (r compositionRow) compare(t *testing.T, probes *strings.Builder, programs ...*core.Program) {
 	t.Helper()
 	example := func(input, output string) {
-		for _, f := range []string{"implementation", "interpreted"} {
-			fmt.Fprintf(probes, "\nexample : %s %s = %s := by decide\n", f, input, output)
-		}
+		oracleExample(probes, input, output)
 	}
 	if r.Name == "Score" || r.Name == "Sized" {
 		args := []core.Value{{Slice: r.Bytes}, {Word: r.Seed}}

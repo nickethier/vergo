@@ -1,13 +1,10 @@
 package core_test
 
 import (
-	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/core/testdata/looporacle"
 )
@@ -23,18 +20,7 @@ func TestLoopCallOracle(t *testing.T) {
 			if p.Bits != bits {
 				t.Fatalf("unexpected width %d", p.Bits)
 			}
-			data, err := json.Marshal(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var restored core.Program
-			if err := json.Unmarshal(data, &restored); err != nil {
-				t.Fatal(err)
-			}
-			model, err := core.Render(&restored, "auto")
-			if err != nil {
-				t.Fatal(err)
-			}
+			restored, model := replayModel(t, p)
 			var probes strings.Builder
 			for n := 0; n <= 7; n++ {
 				visits := n + 1
@@ -45,23 +31,18 @@ func TestLoopCallOracle(t *testing.T) {
 				}
 				for _, x := range []uint64{2, ^uint64(1)} {
 					want := looporacle.Cascade(uint8(n), x)
-					for _, q := range []*core.Program{p, &restored} {
+					for _, q := range []*core.Program{p, restored} {
 						checkLoopBudget(t, q, visits, fields(uint64(n), x).Fields, want)
 					}
 					if n <= 4 {
-						for _, f := range []string{"implementation", "interpreted"} {
-							fmt.Fprintf(&probes, "\nexample : %s %d %d %d = .done %d := by decide\nexample : %s %d %d %d = .exhausted := by decide\n", f, n, x, visits, want, f, n, x, visits-1)
-						}
+						oracleExample(&probes, fmt.Sprintf("%d %d %d", n, x, visits), fmt.Sprintf(".done %d", want))
+						oracleExample(&probes, fmt.Sprintf("%d %d %d", n, x, visits-1), ".exhausted")
 					}
 				}
 			}
 			discarded := evalLoad(t, "./testdata/looporacle", ".", "Discard")
 			checkLoopBudget(t, discarded, 3+3+2, fields(2).Fields, uint64(looporacle.Discard(2)))
-			if _, err := exec.LookPath("lean"); err == nil {
-				if _, out, err := check.Run(model + probes.String() + pageOracleAudit); err != nil {
-					t.Fatalf("%v %.1200s", err, out)
-				}
-			}
+			checkOracleLean(t, model, probes.String())
 		})
 	}
 }

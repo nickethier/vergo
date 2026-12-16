@@ -1,0 +1,56 @@
+package core_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
+)
+
+// replayModel checks that serialization preserves the generated model.
+// Callers run their own native observations against both programs.
+func replayModel(t *testing.T, p *core.Program) (*core.Program, string) {
+	t.Helper()
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored core.Program
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatal(err)
+	}
+	model, err := core.Render(&restored, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if original, err := core.Render(p, "auto"); err != nil || original != model {
+		t.Fatalf("render changed after JSON replay: %v", err)
+	}
+	return &restored, model
+}
+
+func oracleExample(probes *strings.Builder, input, output string) {
+	for _, fn := range []string{"implementation", "interpreted"} {
+		fmt.Fprintf(probes, "\nexample : %s %s = %s := by decide\n", fn, input, output)
+	}
+}
+
+// Return false only in the Go-only test tier. Mutation checks can then
+// reuse the successfully compiled model without a second tool lookup.
+func checkOracleLean(t *testing.T, model, probes string) bool {
+	t.Helper()
+	if strings.TrimSpace(probes) == "" {
+		t.Fatal("no oracle observations")
+	}
+	if _, err := exec.LookPath("lean"); err != nil {
+		return false
+	}
+	if _, out, err := check.Run(model + probes + pageOracleAudit); err != nil {
+		t.Fatalf("%v %.1600s", err, out)
+	}
+	return true
+}
