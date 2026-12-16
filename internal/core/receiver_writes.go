@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -13,6 +14,7 @@ import (
 // already resolved against the SSA snapshots in scope at the store.
 type ReceiverStore struct {
 	Field int
+	Path  []int `json:",omitempty"` // Further field indices, in declaration order from the root.
 	Value *Expr
 }
 
@@ -36,46 +38,42 @@ func snapshotMethodSignature(sig *types.Signature) (*types.Named, error) {
 	return named, nil
 }
 
-// Only direct stores through the receiver select the writer boundary.
-// Address uses that obscure ownership fail the subsequent use checks in
-// either boundary. Stores to local copies do not select this boundary.
+// A chain of FieldAddr instructions contains the compiler-resolved indices,
+// including every embedded field in a promoted selector. Never follow an
+// intervening load, conversion, phi or call.
+func receiverPath(addr, recv ssa.Value) []int {
+	var path []int
+	for addr != recv {
+		a, ok := addr.(*ssa.FieldAddr)
+		if !ok {
+			return nil
+		}
+		path = append(path, a.Field)
+		addr = a.X
+	}
+	slices.Reverse(path)
+	return path
+}
+
 func writesReceiver(f *ssa.Function) bool {
-	for _, ref := range *f.Params[0].Referrers() {
-		if field, ok := ref.(*ssa.FieldAddr); ok {
-			for _, use := range *field.Referrers() {
-				if store, ok := use.(*ssa.Store); ok && store.Addr == field {
-					return true
-				}
+	for _, b := range f.Blocks {
+		for _, inst := range b.Instrs {
+			if v, ok := inst.(*ssa.Store); ok && len(receiverPath(v.Addr, f.Params[0])) != 0 {
+				return true
 			}
 		}
 	}
 	return false
 }
 
-// Check all pointer uses before erasing addresses. Ordinary value operations
-// and nonescaping local record copies still go through the shared walker.
+// Check every use of each intermediate address before erasing pointers.
 func (l *lowering) checkReceiverWrites() error {
 	recv := l.f.Params[0]
 	for _, ref := range *recv.Referrers() {
 		switch v := ref.(type) {
 		case *ssa.FieldAddr:
-			for _, use := range *v.Referrers() {
-				switch x := use.(type) {
-				case *ssa.Store:
-					if x.Addr == v {
-						if !isReceiverScalar(x.Val.Type()) {
-							if _, ok := x.Val.(*ssa.Parameter); !ok {
-								return l.fail(x, "expected a direct record argument store")
-							}
-						}
-						continue
-					}
-				case *ssa.UnOp:
-					if x.Op == token.MUL {
-						continue
-					}
-				}
-				return l.fail(use, "unsupported receiver field address use")
+			if !localAccesses(v, true) {
+				return l.fail(v, "unsupported receiver field address use")
 			}
 		case *ssa.UnOp:
 			if v.Op != token.MUL {
@@ -95,6 +93,10 @@ func (p *Program) encodeReceiverStores() {
 	if n.Kind == "return" && len(n.Checks) == 0 && len(p.Results) == 1 && len(p.Inputs) <= 2 {
 		legacy := len(p.Inputs) == 1 || scalarType(p.Inputs[1])
 		for _, store := range n.ReceiverStores {
+			if _, record := p.Records[store.Value.Type]; record && store.Value.Op != "arg" {
+				legacy = false
+				break
+			}
 			if store.Value.Op == "arg" && store.Value.ID == 1 {
 				legacy = true
 			}
@@ -192,38 +194,59 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 	}
 }
 
+// Replay has its own reconstruction, independent of the lowering snapshot.
+// Rebuild one level at a time so untouched siblings retain the prior value.
+func replayFields(state *Expr, fields []Field) *Expr {
+	next := &Expr{Op: "struct", Type: state.Type, Args: make([]*Expr, len(fields))}
+	if state.Op == "struct" {
+		copy(next.Args, state.Args)
+	} else {
+		for i, f := range fields {
+			next.Args[i] = &Expr{Op: "field", Type: f.Type, ID: i, Args: []*Expr{state}}
+		}
+	}
+	return next
+}
+
 // Allocate a new vector only for segments with writes. Siblings may safely
 // reuse the incoming snapshot, including argument zero on a no-write path.
 func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, depth int) (*Expr, error) {
 	if err := r.charge(len(r.fields)+len(stores), depth); err != nil {
 		return nil, err
 	}
-	next := &Expr{Op: "struct", Type: state.Type, Args: make([]*Expr, len(r.fields))}
-	if state.Op == "arg" {
-		for i, f := range r.fields {
-			next.Args[i] = &Expr{Op: "field", Type: f.Type, ID: i, Args: []*Expr{state}}
-		}
-	} else {
-		copy(next.Args, state.Args)
-	}
+	next := replayFields(state, r.fields)
 	needsReplacement := r.p.programStores() && len(r.p.Inputs) == 2 && !scalarType(r.p.Inputs[1])
 	for i, store := range stores {
 		if store.Field < 0 || store.Field >= len(r.fields) || r.fields[store.Field].Name == "_" {
 			return nil, fmt.Errorf("invalid receiver store %d", i)
 		}
-		if err := r.expr(store.Value, r.fields[store.Field].Type, depth+1); err != nil {
+		dest := &next.Args[store.Field]
+		for j, index := range store.Path {
+			parent := *dest
+			fields := r.p.Records[parent.Type].Fields
+			if index < 0 || index >= len(fields) || fields[index].Name == "_" {
+				return nil, fmt.Errorf("invalid receiver store %d path", i)
+			}
+			if err := r.charge(len(fields), depth+j+1); err != nil {
+				return nil, err
+			}
+			child := replayFields(parent, fields)
+			*dest = child
+			dest = &child.Args[index]
+		}
+		if err := r.expr(store.Value, (*dest).Type, depth+1); err != nil {
 			return nil, fmt.Errorf("receiver store %d: %w", i, err)
 		}
 		if !r.available(store.Value) {
 			return nil, fmt.Errorf("unchecked receiver store %d", i)
 		}
-		if _, nested := r.p.Records[store.Value.Type]; nested {
+		if _, nested := r.p.Records[store.Value.Type]; nested && r.p.programStores() {
 			if store.Value.Op != "arg" || store.Value.ID == 0 {
 				return nil, fmt.Errorf("expected direct record argument in store %d", i)
 			}
 			needsReplacement = false
 		}
-		next.Args[store.Field] = store.Value
+		*dest = store.Value
 	}
 	if needsReplacement {
 		return nil, fmt.Errorf("missing receiver replacement")

@@ -1,0 +1,18 @@
+name: m31_records
+packages:
+  - path: example.org/vergo/conformance/m31
+    candidates: [Meter.Read, Meter.Tick]
+    blockers:
+      - selector: Meter.Escape
+        code: unsupported_receiver
+      - selector: Indirect.Read
+        code: unsupported_receiver
+challenges:
+  - name: copy-after-store
+    package: example.org/vergo/conformance/m31
+    target: tick
+    func: Meter.Tick
+    file: probes.go
+    old: "Backup = old.Count"
+    new: "Backup = m.Count"
+    witness: "var m Meter; m.Count = 7; m.Tick(true); return m.Backup == 7"

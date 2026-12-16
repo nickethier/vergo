@@ -965,9 +965,6 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 				}
 			}
 		}
-		if l.readOnlyField(env, inst) {
-			continue
-		}
 		if handled, err := l.captureStorage(env, inst); err != nil {
 			return nil, err
 		} else if handled {

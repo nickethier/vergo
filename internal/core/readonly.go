@@ -69,12 +69,12 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 		for _, inst := range block.Instrs {
 			switch v := inst.(type) {
 			case *ssa.FieldAddr:
-				if v.X != recv {
+				if len(receiverPath(v, recv)) == 0 {
 					return nil, l.fail(v, "expected a direct read-only receiver field address")
 				}
 			case *ssa.UnOp:
 				if v.Op == token.MUL {
-					if addr, ok := v.X.(*ssa.FieldAddr); !ok || addr.X != recv {
+					if len(receiverPath(v.X, recv)) == 0 {
 						return nil, l.fail(v, "expected a direct read-only receiver field load")
 					}
 				} else if !scalarOperands(v) {
@@ -126,20 +126,4 @@ func (l *lowering) readOnlyCallError(c *ssa.Call, callee *ssa.Function, err erro
 		code:     "unsupported_callee",
 		message:  fmt.Sprintf("read-only receiver call from %s to %s: %s", l.f, callee, detail.message),
 	}
-}
-
-func (l *lowering) readOnlyField(env bindings, inst ssa.Instruction) bool {
-	if l.readOnly == nil {
-		return false
-	}
-	switch v := inst.(type) {
-	case *ssa.FieldAddr:
-		return v.X == l.readOnly
-	case *ssa.UnOp:
-		if addr, ok := v.X.(*ssa.FieldAddr); ok && v.Op == token.MUL && addr.X == l.readOnly {
-			env[v] = l.field(env[l.readOnly], addr.Field)
-			return true
-		}
-	}
-	return false
 }
