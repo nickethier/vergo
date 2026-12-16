@@ -1,0 +1,28 @@
+name: m41_frames
+packages:
+  - path: example.org/vergo/conformance/m41
+    candidates: [Across]
+    blockers:
+      - selector: Uncaught
+        code: unsupported_operation
+      - selector: Indirect
+        code: unsupported_operation
+      - selector: Recursive
+        code: unsupported_operation
+challenges:
+  - name: cleanup
+    package: example.org/vergo/conformance/m41
+    target: across
+    func: Across
+    file: probes.go
+    old: "*p *= 2"
+    new: "*p *= 3"
+    witness: "p := uint64(9); return Across(&p,4,true) == 45 && p == 33"
+  - name: recovery
+    package: example.org/vergo/conformance/m41
+    target: across
+    func: Across
+    file: probes.go
+    old: "result += 3"
+    new: "result += 4"
+    witness: "p := uint64(9); return Across(&p,4,true) == 45 && p == 33"
