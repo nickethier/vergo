@@ -83,7 +83,7 @@ func renderStorage(p *Program, kind string) (string, RenderInterface, error) {
 		fuel += " + " + x + ".data.length"
 	}
 	v := RenderValue{GoType: borrowed, LeanType: "Window", Min: "0", Max: strconv.FormatUint((1<<(p.Bits-1))-1, 10), Element: &RenderValue{GoType: "uint64", LeanType: "Nat", Width: 64, Min: "0", Max: "18446744073709551615"}}
-	abi := RenderInterface{Bits: p.Bits, Function: p.Function, Declaration: "def implementation" + bind + " : Option Window", LeanResult: "Option Window", Adapter: "storage", MayReject: true, MayExhaust: p.Step != nil, Results: []RenderValue{v}, Binders: []RenderBinder{{Name: "grow", Value: RenderValue{LeanType: "Storage.Grow"}, Padding: true}}}
+	abi := RenderInterface{InlinedStorage: p.InlinedStorage, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Function: p.Function, Declaration: "def implementation" + bind + " : Option Window", LeanResult: "Option Window", Adapter: "storage", MayReject: true, MayExhaust: p.Step != nil, Results: []RenderValue{v}, Binders: []RenderBinder{{Name: "grow", Value: RenderValue{LeanType: "Storage.Grow"}, Padding: true}}}
 	for _, x := range names {
 		abi.Binders = append(abi.Binders, RenderBinder{Name: x, Value: v})
 	}

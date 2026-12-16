@@ -3,11 +3,14 @@ package core
 import (
 	"fmt"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
+	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -99,8 +102,8 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 		}
 	}
 	var work expansionWork
-	var walk func(*ssa.BasicBlock, *ssa.BasicBlock, storageEnv, int) (*Node, error)
-	walk = func(prev, b *ssa.BasicBlock, e storageEnv, depth int) (*Node, error) {
+	var walk func(*lowering, *ssa.BasicBlock, *ssa.BasicBlock, storageEnv, int) (*Node, error)
+	walk = func(l *lowering, prev, b *ssa.BasicBlock, e storageEnv, depth int) (*Node, error) {
 		if depth > maxIRDepth || !work.charge(len(b.Instrs), maxIRSize) {
 			return nil, fmt.Errorf("storage graph too large")
 		}
@@ -123,7 +126,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 			}
 			return n, nil
 		}
-		for _, i := range b.Instrs {
+		for index, i := range b.Instrs {
 			var v *Expr
 			switch x := i.(type) {
 			case *ssa.Phi:
@@ -132,7 +135,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				}
 				continue
 			case *ssa.ChangeType:
-				if primitive(x.Type()) != borrowed || primitive(x.X.Type()) != borrowed {
+				if primitive(l.resolve(x.Type())) != borrowed || primitive(l.resolve(x.X.Type())) != borrowed {
 					return nil, l.fail(i, "unsupported storage conversion")
 				}
 				v = e.get(x.X)
@@ -213,7 +216,22 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 			case *ssa.Call:
 				fn, ok := x.Call.Value.(*ssa.Builtin)
 				if !ok {
-					return nil, l.fail(i, "unsupported callee")
+					// A direct tail call transfers the private root. No caller
+					// alias can be read after the helper mutates it.
+					target := x.Call.StaticCallee()
+					if target == nil || b.Parent() != f || len(f.Blocks) != 1 || !returnsStorage(b, index, x) {
+						return nil, l.fail(i, "unsupported callee")
+					}
+					inner, inputs, err := l.storageHelper(x, target, e)
+					if err != nil {
+						return nil, err
+					}
+					child, err := walk(inner, nil, inner.f.Blocks[0], inputs, depth+1)
+					if err != nil {
+						return nil, err
+					}
+					child.Checks = append(n.Checks, child.Checks...)
+					return child, nil
 				}
 				args := x.Call.Args
 				if len(args) == 0 {
@@ -226,6 +244,16 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				switch fn.Name() {
 				case "len", "cap":
 					v = &Expr{Op: fn.Name(), Type: "int", Args: []*Expr{a}}
+				case "clear":
+					// Only clear a prefix of spare capacity immediately
+					// before returning its base. No alias survives the write.
+					w, ok := args[0].(*ssa.Slice)
+					if !ok || a.Op != "window" || !returnsStorage(b, index, w.X) || e.get(w.X) != a.Args[0] ||
+						a.Args[0].Op != "extend" || a.Args[0].Type != localView || a.Args[1].Op != "len" || a.Args[1].Args[0] != a.Args[0] {
+						return nil, l.fail(i, "expected terminal spare clear")
+					}
+					e[w.X] = &Expr{Op: "clearSpare", Type: localView, Args: []*Expr{a.Args[0], a}}
+					continue
 				case "append", "copy":
 					root := storageRoot(a)
 					if len(args) != 2 || root.Type != owned || e.get(args[1]) == nil {
@@ -248,7 +276,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				l.p.locations.exits[n] = l.site(i)
 				return n, nil
 			case *ssa.Jump:
-				child, err := walk(b, b.Succs[0], e, depth+1)
+				child, err := walk(l, b, b.Succs[0], e, depth+1)
 				if err != nil {
 					return nil, err
 				}
@@ -256,7 +284,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				return child, nil
 			case *ssa.If:
 				return walkBranch(n, e.get(x.Cond), e, maps.Clone[storageEnv], func(path storageEnv, edge int) (*Node, error) {
-					return walk(b, b.Succs[edge], path, depth+1)
+					return walk(l, b, b.Succs[edge], path, depth+1)
 				})
 			default:
 				return nil, l.fail(i, "unsupported storage instruction")
@@ -277,7 +305,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 		return nil, fmt.Errorf("missing storage terminator")
 	}
 	var err error
-	p.Entry, err = walk(nil, f.Blocks[0], maps.Clone(env), 0)
+	p.Entry, err = walk(&l, nil, f.Blocks[0], maps.Clone(env), 0)
 	if err == nil && header != nil {
 		if len(phis) == 0 || len(p.Slots) != len(phis) {
 			return nil, fmt.Errorf("missing storage loop state")
@@ -285,13 +313,77 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 		for i, x := range phis {
 			env[x] = &Expr{Op: "slot", Type: p.Slots[i], ID: i}
 		}
-		p.Step, err = walk(nil, header, env, 0)
+		p.Step, err = walk(&l, nil, header, env, 0)
 	}
 	return p, err
 }
 
+// storageHelper binds one concrete slice and two nonnegative int
+// expressions to the original SSA parameters of a generic helper.
+func (l *lowering) storageHelper(call *ssa.Call, target *ssa.Function, env storageEnv) (*lowering, storageEnv, error) {
+	callee, args := l.instance(target)
+	inner := &lowering{f: callee, p: l.p}
+	sig := callee.Signature
+	if callee.Pkg == nil || callee.Parent() != nil || sig.Recv() != nil || sig.Variadic() ||
+		len(args) == 0 || inner.specialize(sig, args...) != nil {
+		return nil, nil, l.fail(call, "unsupported callee")
+	}
+	concrete := inner.specialized
+	params := concrete.Params()
+	if params.Len() != 3 || primitive(params.At(0).Type()) != borrowed ||
+		primitive(params.At(1).Type()) != "int" || primitive(params.At(2).Type()) != "int" ||
+		concrete.Results().Len() != 1 || primitive(concrete.Results().At(0).Type()) != borrowed {
+		return nil, nil, l.fail(call, "unsupported callee")
+	}
+	callee.Pkg.Build()
+	if len(callee.Blocks) == 0 {
+		return nil, nil, l.fail(call, "missing storage helper body")
+	}
+	inputs := storageEnv{}
+	for j, param := range callee.Params {
+		arg := env.get(call.Call.Args[j])
+		if arg == nil || j == 0 && arg.Type != owned || j > 0 && arg.Type != "int" {
+			return nil, nil, l.fail(call, "expected private storage and two bounds")
+		}
+		inputs[param] = arg
+	}
+	l.p.InlinedStorage = callee.Pkg.Pkg.Path() + "." + callee.Name()
+	l.p.TypeArgs = inner.typeArguments(sig)
+	return inner, inputs, nil
+}
+
+func returnsStorage(b *ssa.BasicBlock, index int, v ssa.Value) bool {
+	if index+2 != len(b.Instrs) {
+		return false
+	}
+	ret, ok := b.Instrs[index+1].(*ssa.Return)
+	return ok && len(ret.Results) == 1 && ret.Results[0] == v
+}
+
+func spareWindow(base, w *Expr) bool {
+	// Called only after recursive operand validation and size checks.
+	return base.Op == "extend" && base.Type == localView && w.Op == "window" && len(w.Args) == 4 &&
+		w.Args[1].Op == "len" && len(w.Args[1].Args) == 1 &&
+		checkKey(w.Args[0]) == checkKey(base) && checkKey(w.Args[1].Args[0]) == checkKey(base)
+}
+
 func validateStorage(p *Program) error {
 	bad := fmt.Errorf("malformed slice storage IR")
+	if p.InlinedLoop != "" {
+		return bad
+	}
+	if p.InlinedStorage == "" {
+		if len(p.TypeArgs) != 0 {
+			return bad
+		}
+	} else {
+		sep := strings.LastIndexByte(p.InlinedStorage, '.')
+		if p.Step != nil || sep <= 0 || module.CheckImportPath(p.InlinedStorage[:sep]) != nil ||
+			!token.IsIdentifier(p.InlinedStorage[sep+1:]) || p.InlinedStorage[sep+1:] == "_" ||
+			!slices.Equal(p.TypeArgs, []string{borrowed, "uint64"}) {
+			return bad
+		}
+	}
 	if len(p.Records) != 0 || len(p.Inputs) == 0 || len(p.Inputs) > 128 || !slices.Equal(p.Results, []string{borrowed}) || (p.Step == nil) != (len(p.Slots) == 0) || len(p.Slots) > 128 {
 		return bad
 	}
@@ -326,6 +418,8 @@ func validateStorage(p *Program) error {
 		switch x.Op {
 		case "arg":
 			return x.ID < len(p.Inputs) && match(borrowed)
+		case "clearSpare":
+			return match(localView, localView, localView) && spareWindow(x.Args[0], x.Args[1])
 		case "slot":
 			return step && x.ID < len(p.Slots) && match(p.Slots[x.ID])
 		case "const":

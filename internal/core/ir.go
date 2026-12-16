@@ -16,6 +16,7 @@ type Program struct {
 	Version           int
 	Records           map[string]Record `json:",omitempty"`
 	Package, Function string
+	InlinedStorage    string   `json:"inlined_storage,omitempty"`
 	InlinedLoop       string   `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs          []string `json:"type_args,omitempty"`    // ordered Go identities before representation lowering
 	Bits              int

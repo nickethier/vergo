@@ -1,0 +1,8 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: delete
+    package: example.org/vergo/conformance/m44delete
+    func: Delete
+    contract: verify/Delete.lean
+    proof: verify/DeleteProof.lean
