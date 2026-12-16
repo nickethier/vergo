@@ -277,8 +277,8 @@ func (v *validation) program(p *Program) error {
 		if q.ReadOnlyReceiver != p.ReadOnlyReceiver || p.ReadOnlyReceiver && (q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
-		if (p.genericLoop() || p.HasMemoryPair()) && !totalScalarHelper(q) {
-			return fmt.Errorf("callee %d: expected a total scalar helper", i)
+		if (p.genericLoop() || p.HasMemoryPair()) && !p.allowsHelper(q) {
+			return fmt.Errorf("callee %d: expected a total scalar helper or reader", i)
 		}
 		if p.Writable && !writableCallee(q) {
 			return fmt.Errorf("callee %d: unsupported callee in writable function", i)

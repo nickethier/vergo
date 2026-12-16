@@ -318,8 +318,11 @@ func (h *Header) Copy(dst *Header){ *dst=*h }
 }
 
 func TestCompositionReceipt(t *testing.T) {
-	for _, name := range []string{"Tick", "Update", "Repeat", "Score"} {
-		p, err := core.Load("../../testdata/conformance/m24_composition", ".", name)
+	for name, fixture := range map[string]string{
+		"Tick": "m24_composition", "Update": "m24_composition", "Repeat": "m24_composition", "Score": "m24_composition",
+		"Observe": "m27_readers", "Inspect": "m27_readers", "Sized": "m27_readers",
+	} {
+		p, err := core.Load("../../testdata/conformance/"+fixture, ".", name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -334,6 +337,7 @@ func TestCompositionReceipt(t *testing.T) {
 			func(c *core.RenderInterface) { c.Adapter = "checked-option" },
 			func(c *core.RenderInterface) { c.Results[0].Width = 8 },
 			func(c *core.RenderInterface) { c.Binders[0].Padding = true },
+			func(c *core.RenderInterface) { c.Binders[0].Value.LeanType = "Wrong" },
 			func(c *core.RenderInterface) { c.Callees = []core.RenderInterface{{MemoryPair: true}} },
 		} {
 			b, err := json.Marshal(root)

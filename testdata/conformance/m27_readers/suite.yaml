@@ -1,0 +1,34 @@
+name: m27_readers
+packages:
+  - path: example.org/vergo/conformance/m27
+    candidates: [Observe, Inspect, Sized]
+    blockers:
+      - selector: Unsafe
+      - selector: Mutate
+      - selector: Remove
+      - selector: Fault
+challenges:
+  - name: wrong-pointer
+    package: example.org/vergo/conformance/m27
+    target: observe
+    func: Observe
+    file: probes.go
+    old: "return read(b)"
+    new: "return read(a)"
+    witness: "a, b := Cell{1}, Cell{8}; return Observe(&a, &b, true) == 8"
+  - name: wrong-key
+    package: example.org/vergo/conformance/m27
+    target: inspect
+    func: Inspect
+    file: probes.go
+    old: "return lookup(other, key)"
+    new: "return lookup(other, !key)"
+    witness: "m := map[bool]uint64{}; return Inspect(m, m, true, true) == 7"
+  - name: wrong-length
+    package: example.org/vergo/conformance/m27
+    target: sized
+    func: Sized
+    file: probes.go
+    old: "return uint64(len(xs))"
+    new: "return uint64(len(xs)) + 1"
+    witness: "return Sized([]byte{3,4}, 5) == 9"

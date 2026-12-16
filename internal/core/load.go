@@ -1126,7 +1126,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			continue
 		case *ssa.Call:
 			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.HasMemoryPair()) {
-				e, err := l.compositionCall(env, v)
+				e, err := l.compositionCall(env, v, [2]*Expr{})
 				if err != nil {
 					return nil, err
 				}
