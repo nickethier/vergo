@@ -56,7 +56,7 @@ func (p *Program) outcome(values []Value, err error) (Outcome, error) {
 	case ErrFuel:
 		return Outcome{Status: Exhausted, Cause: err}, nil
 	case ErrPanic, ErrNegativeShift, ErrDivideByZero, ErrBounds:
-		return Outcome{Status: Panicked, Cause: err}, nil
+		return Outcome{Status: Panicked, PostState: values, Cause: err}, nil
 	case nil:
 	default:
 		return Outcome{}, err

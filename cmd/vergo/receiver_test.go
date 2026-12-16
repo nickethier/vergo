@@ -319,6 +319,7 @@ func (h *Header) Copy(dst *Header){ *dst=*h }
 
 func TestCompositionReceipt(t *testing.T) {
 	for name, fixture := range map[string]string{
+		"Risky": "m26_failure", "LateWrite": "m26_failure",
 		"Tick": "m24_composition", "Update": "m24_composition", "Repeat": "m24_composition", "Score": "m24_composition",
 		"Observe": "m27_readers", "Inspect": "m27_readers", "Sized": "m27_readers",
 	} {
@@ -330,8 +331,20 @@ func TestCompositionReceipt(t *testing.T) {
 		if err != nil || len(root.Callees) != 1 || !validReceiverTree(root) {
 			t.Fatalf("%s: %v %+v", name, err, root)
 		}
+		if p.FailureState {
+			bad := root
+			bad.LeanResult += " × Bool"
+			if validReceiverTree(bad) {
+				t.Fatal("accepted incorrect failure result type")
+			}
+			bad = root
+			bad.Adapter = "panic-outcome"
+			if validReceiverTree(bad) || validateRecordedReceiverDomain(p, bad) == nil {
+				t.Fatal("accepted missing failure state")
+			}
+		}
 		for _, mutate := range []func(*core.RenderInterface){
-			func(c *core.RenderInterface) { c.MayPanic = true },
+			func(c *core.RenderInterface) { c.MayPanic = !c.MayPanic },
 			func(c *core.RenderInterface) { c.Writable = true },
 			func(c *core.RenderInterface) { c.MayExhaust = true },
 			func(c *core.RenderInterface) { c.Adapter = "checked-option" },

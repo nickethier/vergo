@@ -146,7 +146,7 @@ func visitExpressions(p *Program, visit func(*Expr) bool) bool {
 		if expr(n.Cond) {
 			return true
 		}
-		for _, es := range [][]*Expr{n.Checks, n.Values} {
+		for _, es := range append([][]*Expr{n.Checks, n.Values}, n.OnFailure...) {
 			for _, e := range es {
 				if expr(e) {
 					return true

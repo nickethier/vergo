@@ -16,7 +16,7 @@ The [memory pair convention](milestone-16.md) supplies two opaque identities, tw
 | Increment | panic | inserts 1 | stores 1 |
 | Remove | no effect | remains absent | becomes absent |
 
-Remove then looks up the same key through another reference. A shared reference sees the deletion and a distinct map keeps its original binding. A potential nil write after a visible mutation is rejected because the panic result cannot describe partial state.
+Remove then looks up the same key through another reference. A shared reference sees the deletion and a distinct map keeps its original binding. [Milestone 26](milestone-26.md) adds failure snapshots so that Late preserves a visible mutation when a subsequent nil write panics.
 
 ## Translation boundary
 

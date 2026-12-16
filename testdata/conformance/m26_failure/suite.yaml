@@ -1,0 +1,24 @@
+name: m26_failure
+packages:
+  - path: example.org/vergo/conformance/m26
+    candidates: [Risky, LateWrite]
+    blockers:
+      - selector: Escape
+      - selector: Iterate
+challenges:
+  - name: different-committed-value
+    package: example.org/vergo/conformance/m26
+    target: risky
+    func: Risky
+    file: probes.go
+    old: "m[true] = 1"
+    new: "m[true] = 2"
+    witness: "m := map[bool]uint64{}; func(){ defer func(){ recover() }(); Risky(m,0) }(); return m[true] == 1"
+  - name: reversed-writes
+    package: example.org/vergo/conformance/m26
+    target: late
+    func: LateWrite
+    file: probes.go
+    old: "m[key] = advance(m[key])\n\t\tother[key] = 0"
+    new: "other[key] = 0\n\t\tm[key] = advance(m[key])"
+    witness: "m := map[bool]uint64{}; func(){ defer func(){ recover() }(); LateWrite(m,nil,true) }(); return m[true] == 1"

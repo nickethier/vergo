@@ -383,7 +383,11 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 			v.out = "Unit"
 		}
 		if v.encoding == panicResult {
-			v.out = "Vergo.Outcome " + par(v.out)
+			if p.FailureState {
+				v.out = memoryOutcomeType(v.resultTypes)
+			} else {
+				v.out = "Vergo.Outcome " + par(v.out)
+			}
 		}
 		if v.encoding == optionalResult {
 			if len(p.Results) > 1 || strings.Contains(v.out, " ") {

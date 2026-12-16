@@ -36,7 +36,7 @@ func Loop(m map[bool]uint64,b bool){for b {m[b]++}}
 func Divide(x uint64)uint64{return 7/x}
 func Partial(m map[bool]uint64,b bool){m[b]=2; if b {_=Divide(m[b])}}
 `)
-	for _, name := range []string{"Late", "Escape", "Loop", "Partial"} {
+	for _, name := range []string{"Escape", "Loop"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Fatalf("accepted %s", name)
 		}
@@ -86,7 +86,7 @@ func Partial(m map[bool]uint64,b bool){m[b]=2; if b {_=Divide(m[b])}}
 		}
 	}
 	guard := evalLoad(t, ".", ".", "Guard")
-	for _, q := range []*core.Program{guard, nonzero, &restored} {
+	for _, q := range []*core.Program{guard, nonzero, &restored, evalLoad(t, ".", ".", "Late"), evalLoad(t, ".", ".", "Partial")} {
 		model, err := core.Render(q, "auto")
 		if err != nil {
 			t.Fatal(err)

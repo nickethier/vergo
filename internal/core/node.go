@@ -27,6 +27,9 @@ func (v *view) result(n *Node) string {
 		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
 		}
+		if v.p.FailureState && v.encoding == panicResult {
+			return par(".panic " + tuple(values))
+		}
 		return ".panic"
 	}
 	switch v.encoding {
@@ -129,7 +132,7 @@ func (v *view) node(n *Node) string {
 		r = v.result(n)
 	}
 	if v.encoding == panicResult {
-		return v.machineChecks(n.Checks, r)
+		return v.machineChecks(n, r)
 	}
 	if v.acyclicCalls != nil {
 		return v.acyclicChecks(n.Checks, r)

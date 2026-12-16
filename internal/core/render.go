@@ -104,6 +104,24 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	support := interpreterFor(p)
 	if plan.needsPanicSupport() {
 		support += "\n" + panicSupport
+		if p.FailureState && plan.layout.encoding == panicResult {
+			support += `
+inductive Vergo.MemoryOutcome (α σ : Type) where
+  | done (value : α)
+  | panic (state : σ)
+  deriving DecidableEq, Repr
+
+def Vergo.Outcome.bindOr (result : Vergo.Outcome β) (next : β → α) (failure : α) : α :=
+  match result with
+  | .done x => next x
+  | .panic => failure
+
+theorem Vergo.Outcome.eval_bindOr (result : Vergo.Outcome β) (next : β → Vergo.Code α) (failure : α) :
+    Vergo.eval (Vergo.Outcome.check result next failure) =
+      Vergo.Outcome.bindOr result (fun x => Vergo.eval (next x)) failure := by
+  cases result <;> rfl
+`
+		}
 		if plan.layout.encoding == optionalResult {
 			support += `
 def Vergo.Outcome.toOption (outcome : Vergo.Outcome α) : Option α :=

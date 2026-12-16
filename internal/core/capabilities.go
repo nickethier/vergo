@@ -89,6 +89,9 @@ func (p *Program) checkCapabilities(root bool) error {
 	if c == 0 {
 		return fmt.Errorf("missing function or unsupported version")
 	}
+	if p.FailureState && !p.HasMemoryPair() {
+		return fmt.Errorf("failure snapshots require paired memory")
+	}
 	if p.Recursive && !c.has(sliceWriter|loopControl) {
 		return fmt.Errorf("recursive call requires a writable slice transformer with a loop")
 	}

@@ -2,16 +2,15 @@ package core
 
 import "golang.org/x/tools/go/ssa"
 
-// A call in a loop consumes no additional loop fuel. A call amid snapshot
-// writes must never fail, since those roots cannot report partial writes.
-// Check the entire validated helper graph, including calls with unused results.
+// Roots without failure snapshots require total scalar helpers. Check the
+// entire validated graph, including calls with unused results.
 func (s effectSummary) totalScalarHelper() bool {
 	return s.SingleScalar && !s.MayPanic
 }
 
 // Retain real call edges, specialization and source sites. Resolve the
 // optional leading snapshot here, before ordinary scalar lowering.
-// The validator establishes totality once the child IR is structurally valid.
+// Validation checks the allowed effects after checking the child IR.
 func (l *lowering) compositionCall(env bindings, c *ssa.Call, states [2]*Expr) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {

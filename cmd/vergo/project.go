@@ -46,6 +46,9 @@ func renderInterfaces(roots []*core.Program, kind string, machine bool) (string,
 }
 
 func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterface) error {
+	if (p.FailureState && p.Step == nil) != (boundary.Adapter == core.MemoryOutcomeAdapter) {
+		return fmt.Errorf("%s: incorrect failure state convention", p.Function)
+	}
 	if p.HasUnwind() != (boundary.Adapter == core.UnwindAdapter) || p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
@@ -70,6 +73,9 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 // A receipt can be read without its source IR. Check the receiver shape
 // before trusting the assumptions attached to the root functions.
 func validReceiverTree(root core.RenderInterface) bool {
+	if !root.ValidFailureState() {
+		return false
+	}
 	if root.Adapter == core.UnwindAdapter {
 		if root.MemoryPair || root.ReadOnlyReceiver || root.Writable || root.WritableReceiver || len(root.Callees) != 0 || len(root.Binders) == 0 || root.Binders[0].Value.GoType != "uint64" || len(root.Results) != 4 || root.Results[0].GoType != "bool" {
 			return false

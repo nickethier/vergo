@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // RenderInterface describes the emitted function and its modeled Go domain.
@@ -286,6 +287,9 @@ func (v *view) describe() RenderInterface {
 		abi.Adapter = "checked-option"
 	case panicResult:
 		abi.Adapter = "panic-outcome"
+		if p.FailureState {
+			abi.Adapter = MemoryOutcomeAdapter
+		}
 	case directResult:
 		abi.Adapter = "direct"
 	}
@@ -421,28 +425,43 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	return nil
 }
 
+const MemoryOutcomeAdapter = "memory-outcome"
+
 // ValidScalarHelpers checks the evidence-only projection of the scalar result
 // rule. A receipt has no IR body, but retains all target domains and effects.
 func (root RenderInterface) ValidScalarHelpers() bool {
+	return root.validScalarHelpers(root.Adapter == MemoryOutcomeAdapter)
+}
+func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 	v := view{p: &Program{Bits: root.Bits}, machine: true, signed: true}
 	valid := func(x RenderValue) bool {
 		return scalarType(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
 	}
 	for _, c := range root.Callees {
-		if c.Adapter != "direct" || c.Bits != root.Bits || c.MayPanic || c.MayExhaust || c.MayReject ||
+		if len(c.Results) != 1 {
+			return false
+		}
+		adapter, out := "direct", c.Results[0].LeanType
+		if c.MayPanic {
+			if !allowPanic {
+				return false
+			}
+			adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
+		}
+		if c.Adapter != adapter || c.Bits != root.Bits || c.MayExhaust || c.MayReject ||
 			c.MemoryPair || c.Writable || c.WritableReceiver || c.ReadOnlyReceiver || len(c.Slots) != 0 ||
-			len(c.Results) != 1 || !valid(c.Results[0]) || c.LeanResult != c.Results[0].LeanType {
+			!valid(c.Results[0]) || c.LeanResult != out {
 			return false
 		}
 		for i, b := range c.Binders {
-			if i == 0 && !b.Padding && len(c.Callees) == 0 && root.readerInput(b.Value) {
+			if !c.MayPanic && i == 0 && !b.Padding && len(c.Callees) == 0 && root.readerInput(b.Value) {
 				continue
 			}
 			if b.Padding || !valid(b.Value) {
 				return false
 			}
 		}
-		if !c.ValidScalarHelpers() {
+		if !c.validScalarHelpers(allowPanic && c.MayPanic) {
 			return false
 		}
 	}
@@ -454,4 +473,23 @@ func (root RenderInterface) readerInput(x RenderValue) bool {
 		return reflect.DeepEqual(root.Binders[2].Value, x)
 	}
 	return root.Adapter == "fuel-step" && isSlice(x.GoType) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
+}
+
+func memoryOutcomeType(results []string) string {
+	return "Vergo.MemoryOutcome " + par(strings.Join(results, " × ")) + " " + par(strings.Join(results[len(results)-2:], " × "))
+}
+
+// ValidFailureState checks the panic payload against the recorded result domains.
+func (root RenderInterface) ValidFailureState() bool {
+	if root.Adapter != MemoryOutcomeAdapter {
+		return !strings.HasPrefix(root.LeanResult, "Vergo.MemoryOutcome ")
+	}
+	if !root.MemoryPair || !root.MayPanic || root.MayExhaust || root.MayReject || len(root.Results) < 2 {
+		return false
+	}
+	types := make([]string, len(root.Results))
+	for i, r := range root.Results {
+		types[i] = r.LeanType
+	}
+	return root.LeanResult == memoryOutcomeType(types)
 }
