@@ -135,7 +135,7 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 				return env[l.f.Params[i]]
 			}
 		}
-		if l.p.WritableReceiver && a == l.f.Params[0] {
+		if a == l.readOnly || l.p.WritableReceiver && a == l.f.Params[0] {
 			return env[a]
 		}
 	case *ssa.Alloc:
@@ -193,23 +193,30 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 	}
 }
 
-// Capture only direct writes to the receiver in the current segment.
-// Stores to by-value copies update the local bindings alone.
+// Capture a store to any receiver field, but never a store to a local copy.
 func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverStore) error {
-	field, ok := v.Addr.(*ssa.FieldAddr)
-	receiver := ok && l.p.WritableReceiver && field.X == l.f.Params[0]
-	if receiver {
-		// Charge the entire snapshot even if another store overwrites it.
-		if !l.work.charge(len(l.p.Records[l.p.Inputs[0]].Fields), maxIRSize) {
-			return l.fail(v, "excessive receiver snapshot expansion")
+	var path []int
+	if l.p.WritableReceiver {
+		path = receiverPath(v.Addr, l.f.Params[0])
+		t := l.p.Inputs[0]
+		for _, i := range path {
+			fields := l.p.Records[t].Fields
+			if !l.work.charge(len(fields), maxIRSize) {
+				return l.fail(v, "excessive receiver snapshot expansion")
+			}
+			t = fields[i].Type
 		}
 	}
 	val := l.value(env, v.Val)
 	if val == nil || !l.localStore(env, v.Addr, val) {
 		return l.fail(v, "unsupported local storage or address use")
 	}
-	if receiver {
-		*stores = append(*stores, ReceiverStore{Field: field.Field, Value: val})
+	if len(path) > 0 {
+		store := ReceiverStore{Field: path[0], Value: val}
+		if len(path) > 1 {
+			store.Path = path[1:]
+		}
+		*stores = append(*stores, store)
 	}
 	return nil
 }

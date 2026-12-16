@@ -81,11 +81,14 @@ func TestReadOnlyReceiverComposition(t *testing.T) {
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			ps, err := core.LoadRoots(dir, ".", []string{"Header.KeyValue", "Header.ValueKey", "Header.Twice"})
+			ps, err := core.LoadRoots(dir, ".", []string{"Header.KeyValue", "Header.ValueKey", "Header.Twice", "Nested.Read"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			getter, value, root := ps[0], ps[1], ps[2]
+			if got, err := core.Eval(ps[3], []core.Value{{Fields: []core.Value{fields(0, 0, 1, 0)}}}); err != nil || got[0].Word != 1 {
+				t.Fatalf("nested read: %v %v", got, err)
+			}
 			if !getter.ReadOnlyReceiver || value.ReadOnlyReceiver || !root.ReadOnlyReceiver ||
 				!slices.Equal(root.Inputs, getter.Inputs) || !slices.Equal(root.Results, []string{"bool"}) {
 				t.Fatalf("wrong receiver or signature: %+v, %+v, %+v", getter, value, root)
@@ -136,7 +139,6 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Header.DifferentReceiver": "static read-only method call on the same receiver",
 		"Header.Loop":              "acyclic control",
 		"Header.CycleStart":        "recursive or excessively deep read-only receiver call",
-		"Nested.Read":              "direct read-only receiver field address",
 		"Slice.Read":               "unsupported scalar type",
 		"Generic.Read":             "non-generic named struct",
 	} {
