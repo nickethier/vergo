@@ -843,9 +843,6 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			}
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
-		if l.p.Writable && !writableCallee(p) {
-			return nil, l.fail(c, "unsupported callee in writable function")
-		}
 		id = len(l.p.Callees)
 		l.callees[instance] = id
 		l.p.Callees = append(l.p.Callees, p)

@@ -5,19 +5,6 @@ import (
 	"slices"
 )
 
-func mayPanic(p *Program) bool {
-	var check func(*Node) bool
-	check = func(n *Node) bool {
-		if n == nil {
-			return false
-		}
-		return n.Kind == "panic" || slices.ContainsFunc(n.Checks, func(e *Expr) bool {
-			return localCheckMayPanic(p, e)
-		}) || check(n.Yes) || check(n.No)
-	}
-	return check(p.Entry) || slices.ContainsFunc(p.Callees, mayPanic)
-}
-
 func (v *view) callBinding(e *Expr) string {
 	if name := v.acyclicCalls[e.Site]; name != "" {
 		return name

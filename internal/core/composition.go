@@ -8,20 +8,8 @@ import (
 // writes must never fail, since those roots cannot report partial writes.
 // Check the entire validated helper graph, including calls with unused results.
 func totalScalarHelper(q *Program) bool {
-	return pureScalar(q) && !mayPanic(q) && scalarBodies(q)
-}
-
-func scalarBodies(q *Program) bool {
-	if q.capabilities() != valueIR || len(q.Results) != 1 || len(q.Records) != 0 ||
-		visitExpressions(q, func(e *Expr) bool { return !scalarType(e.Type) }) {
-		return false
-	}
-	for _, child := range q.Callees {
-		if !scalarBodies(child) {
-			return false
-		}
-	}
-	return true
+	s := summarizeEffects(q)
+	return s.SingleScalar && !s.MayPanic
 }
 
 // Retain real call edges, specialization and source sites. Reject borrows

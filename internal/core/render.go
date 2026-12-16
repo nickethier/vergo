@@ -15,6 +15,7 @@ var panicSupport string
 
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
+	summary                                         effectSummary
 	p                                               *Program
 	records                                         map[string]leanRecord
 	machine                                         bool

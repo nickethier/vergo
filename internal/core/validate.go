@@ -128,7 +128,7 @@ func sliceTransformer(p *Program) bool {
 }
 
 func writableCallee(p *Program) bool {
-	return p.Writable || acyclicSignedSlice(p) || pureScalar(p)
+	return p.Writable || acyclicSignedSlice(p) || summarizeEffects(p).ScalarOnly
 }
 
 func hasWritableCallees(p *Program) bool {
@@ -136,31 +136,6 @@ func hasWritableCallees(p *Program) bool {
 }
 
 func scalarType(t string) bool { return t == "bool" || number(t) }
-
-// Call only on an acyclic graph already checked by the validator or loader.
-// Restrict the entire call tree to scalar values, excluding access to memory.
-func pureScalar(q *Program) bool {
-	var scalar func(*Program) bool
-	scalar = func(p *Program) bool {
-		if p.Writable || p.Step != nil {
-			return false
-		}
-		for _, ts := range [][]string{p.Inputs, p.Results} {
-			for _, t := range ts {
-				if !scalarType(t) {
-					return false
-				}
-			}
-		}
-		for _, child := range p.Callees {
-			if !scalar(child) {
-				return false
-			}
-		}
-		return true
-	}
-	return scalar(q)
-}
 
 func (v *validation) program(p *Program) error {
 	if err := p.checkCapabilities(len(v.stack) == 0); err != nil {

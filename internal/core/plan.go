@@ -161,8 +161,6 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 			return nil, err
 		}
 		v.calls = append(v.calls, edge)
-		plan.abi.MayPanic = plan.abi.MayPanic || child.abi.MayPanic
-		plan.abi.MayExhaust = plan.abi.MayExhaust || child.abi.MayExhaust
 		plan.abi.MayReject = plan.abi.MayReject || child.abi.MayReject
 	}
 	if p.Recursive {
@@ -274,7 +272,7 @@ func (v *view) describe() RenderInterface {
 	abi := RenderInterface{MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
-		LeanResult:  v.out, MayExhaust: p.Step != nil || p.Recursive,
+		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
 	switch v.encoding {
 	case scalarResult:
@@ -317,33 +315,11 @@ func (v *view) describe() RenderInterface {
 		abi.Binders = append(abi.Binders, RenderBinder{Name: "fuel", Value: RenderValue{LeanType: "Nat"}, Padding: true})
 		abi.Declaration = "def implementation" + v.bind + " (fuel : Nat) : " + v.out
 	}
-	abi.MayPanic, abi.MayReject = localEffects(v)
+	abi.MayReject = v.summary.checkedInt && !v.machine && !v.wrapInt()
 	if p.HasUnwind() {
 		abi.Adapter = UnwindAdapter
 	}
 	return abi
-}
-
-func localEffects(v *view) (panicPossible, guardPossible bool) {
-	var walk func(*Node)
-	walk = func(n *Node) {
-		if n == nil {
-			return
-		}
-		panicPossible = panicPossible || n.Kind == "panic"
-		if v.p.HasUnwind() && n.Kind == "return" && n.Values[0].Value == "true" {
-			panicPossible = true
-		}
-		for _, e := range n.Checks {
-			panicPossible = panicPossible || localCheckMayPanic(v.p, e)
-			guardPossible = guardPossible || operationCheck(e) == checkInt && !v.machine && !v.wrapInt()
-		}
-		walk(n.Yes)
-		walk(n.No)
-	}
-	walk(v.p.Entry)
-	walk(v.p.Step)
-	return
 }
 
 // A slice adapter can handle a helper panic by returning none. The helper
