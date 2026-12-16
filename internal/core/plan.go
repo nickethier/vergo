@@ -9,6 +9,7 @@ import (
 
 // RenderInterface describes the emitted function and its modeled Go domain.
 type RenderInterface struct {
+	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs         []string          `json:"type_args,omitempty"`
 	MemoryPair       bool              `json:"memory_pair,omitempty"`
 	WritableReceiver bool              `json:"writable_receiver,omitempty"`
@@ -272,7 +273,7 @@ func valueDomainWithType(value RenderValue, leanType string, bits int) RenderVal
 func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{MemoryPair: p.HasMemoryPair(),
-		Function: p.Function, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
+		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}

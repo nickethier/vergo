@@ -14,7 +14,12 @@ func (s effectSummary) totalScalarHelper() bool {
 // The validator establishes totality once the child IR is structurally valid.
 func (l *lowering) compositionCall(env bindings, c *ssa.Call, states [2]*Expr) (*Expr, error) {
 	f := c.Call.StaticCallee()
-	if f == nil || f.Parent() != nil || f.Signature.Recv() != nil || f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type())) {
+	if l.callsCallback(c) {
+		f = l.callback.fn
+	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil {
+		return nil, l.fail(c, "expected a direct scalar helper")
+	}
+	if f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type())) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	reader := false

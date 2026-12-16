@@ -1,0 +1,40 @@
+name: m38_search
+packages:
+  - path: example.org/vergo/conformance/m38
+    candidates: [Named, Method, Capture, nonzero]
+    blockers:
+      - selector: Threshold.Below
+        code: unsupported_receiver
+      - selector: slicesIndex
+        code: unsupported_argument
+      - selector: Threshold.pointer
+        code: unsupported_receiver
+      - selector: After
+        code: unsupported_extraction
+      - selector: Borrow
+        code: unsupported_operation
+      - selector: Mutable
+        code: unsupported_operation
+      - selector: Nil
+        code: unsupported_operation
+      - selector: Partial
+        code: unsupported_extraction
+      - selector: Unknown
+        code: unsupported_argument
+challenges:
+  - name: include-threshold
+    package: example.org/vergo/conformance/m38
+    target: method
+    func: Method
+    file: probes.go
+    old: "Threshold(x) < t"
+    new: "Threshold(x) <= t"
+    witness: "return Method([]byte{1,0},1) == 1"
+  - name: invert-capture
+    package: example.org/vergo/conformance/m38
+    target: capture
+    func: Capture
+    file: probes.go
+    old: "x == target"
+    new: "x != target"
+    witness: "return Capture([]byte{2,1},1) == 1"
