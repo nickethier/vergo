@@ -115,6 +115,7 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	factoryCode  map[*ssa.Extract]*ssa.Function
 	callback     *callable
 	callbackLoop *Program
 	projection   map[*ssa.MakeMap]ssa.Value

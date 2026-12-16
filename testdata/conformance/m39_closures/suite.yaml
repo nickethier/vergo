@@ -1,0 +1,40 @@
+name: m39_closures
+packages:
+  - path: example.org/vergo/conformance/m39
+    candidates: [Observe]
+    blockers:
+      - selector: Escape
+        code: unsupported_result
+      - selector: counter
+        code: unsupported_result
+      - selector: unsafePair
+        code: unsupported_result
+      - selector: Partial
+        code: unsupported_operation
+      - selector: Forward
+        code: unsupported_operation
+      - selector: branch
+        code: unsupported_operation
+      - selector: use
+        code: unsupported_argument
+      - selector: split
+        code: unsupported_result
+      - selector: TwoCells
+        code: unsupported_operation
+challenges:
+  - name: lost-step
+    package: example.org/vergo/conformance/m39
+    target: observe
+    func: Observe
+    file: probes.go
+    old: "n += step"
+    new: "n -= step"
+    witness: "x,_,_:=Observe(4,8,2);return x==7"
+  - name: wrong-cell
+    package: example.org/vergo/conformance/m39
+    target: observe
+    func: Observe
+    file: probes.go
+    old: "separate := peek()"
+    new: "_ = peek; separate := next()"
+    witness: "_,y,_:=Observe(4,8,2);return y==11"
