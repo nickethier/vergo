@@ -117,6 +117,7 @@ type bindings map[ssa.Value]*Expr
 type lowering struct {
 	callback     *callable
 	callbackLoop *Program
+	projection   map[*ssa.MakeMap]ssa.Value
 	boxes        map[*Expr]interfaceBox
 	*graph
 	f           *ssa.Function
@@ -626,7 +627,10 @@ func (l *lowering) findLoop() error {
 	if l.p.Writable && len(headers) == 3 {
 		return l.fail(headers[2].Instrs[0], "multiple loop headers")
 	}
-	if len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
+	if err := l.prepareLocalMaps(); err != nil {
+		return err
+	}
+	if l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
@@ -702,7 +706,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		return nil
 	}
 	if e := env[v]; e != nil {
-		if e.Op == "box" || e.Op == "nil-interface" {
+		if e.Op == "map-history" || e.Op == "box" || e.Op == "nil-interface" {
 			return nil
 		}
 		return e
@@ -966,6 +970,10 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			return nil, err
 		}
 	}
+	return l.walkTail(b, start, env, checks, stores)
+}
+
+func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	// Keep checks in SSA order even when an arithmetic result is discarded.
 	recordArithmetic := func(inst ssa.Instruction, e *Expr) {
 		kind := operationCheck(e)
@@ -1013,6 +1021,8 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			continue
 		}
 		switch v := inst.(type) {
+		case *ssa.MakeMap, *ssa.Lookup, *ssa.MapUpdate:
+			return l.localMap(b, j, env, checks)
 		case *ssa.Range:
 			if l.typ(v.X.Type()) == "string" {
 				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
@@ -1033,6 +1043,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			env[v], env[it] = advance, advance
 			continue
 		case *ssa.Extract:
+			if _, ok := v.Tuple.(*ssa.Lookup); ok && env[v] != nil {
+				continue
+			}
 			tuple := env[v.Tuple]
 			if tuple != nil && tuple.Op == "next-offset" {
 				str, index := tuple.Args[0], tuple.Args[1]
@@ -1070,7 +1083,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if env[v] != nil {
 				continue
 			}
-			if l.interfaceTest(env, v) {
+			if localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
 			}
 			if messagePart(v) && messagePart(v.X) && messagePart(v.Y) {
@@ -1195,6 +1208,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 			if standardCall(v, "errors", "New") && messagePart(v.Call.Args[0]) {
 				env[v] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
 				continue
+			}
+			if builtin, ok := v.Call.Value.(*ssa.Builtin); ok && (builtin.Name() == "delete" || builtin.Name() == "clear") {
+				return l.localMap(b, j, env, checks)
 			}
 			if v.Call.IsInvoke() {
 				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.HasMemoryPair() {

@@ -102,6 +102,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			probe: "implementation 7 0", want: ".divideByZero", mutant: ".number 0",
 		},
 		{
+			name: "inverted local map equality", dir: localMapsFixture, pkg: ".", fn: "Words", kind: "auto",
+			before: "if x1 = x0 then", after: "if x1 ≠ x0 then",
+			probe: "implementation [255] [255] 5", want: "(6,true)", mutant: "(1,true)",
+		}, {
 			name: "swapped string append", dir: stringOperationsFixture, pkg: ".", fn: "Copy", kind: "auto",
 			before: "(x0 ++ x1)", after: "(x1 ++ x0)",
 			probe: "implementation [255] [0]", want: "[255,0]", mutant: "[0,255]",

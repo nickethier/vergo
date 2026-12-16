@@ -1,0 +1,239 @@
+package core
+
+import (
+	"go/token"
+	"go/types"
+	"maps"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func mapAtom(t string) bool { return t == "string" || scalarType(t) }
+
+// A loop needs a finite representation even after arbitrarily many inserts.
+// Track exactly the value at a fixed parameter key. All other reads must
+// feed only an increment at the same key, so dropping those writes cannot
+// affect an observation, control flow or panic.
+func (l *lowering) prepareLocalMaps() error {
+	for _, b := range l.f.Blocks {
+		for _, i := range b.Instrs {
+			if m, ok := i.(*ssa.MakeMap); ok {
+				if err := l.projectMap(m); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (l *lowering) projectMap(m *ssa.MakeMap) error {
+	t := l.typ(m.Type().Underlying().(*types.Map).Elem())
+	if !number(t) || t == "int" || l.p.Writable {
+		return l.fail(m, "unsupported loop map payload")
+	}
+	var key ssa.Value
+	for _, i := range *m.Referrers() {
+		switch v := i.(type) {
+		case *ssa.Lookup:
+			if v.CommaOk {
+				return l.fail(v, "unsupported loop presence query")
+			}
+			if isLocalIncrement(m, v) {
+				continue
+			}
+			if _, ok := v.Index.(*ssa.Parameter); !ok || key != nil && key != v.Index {
+				return l.fail(v, "expected one stable loop lookup key")
+			}
+			key = v.Index
+		case *ssa.MapUpdate:
+		default:
+			return l.fail(i, "unsupported loop map use")
+		}
+	}
+	if key == nil {
+		return l.fail(m, "missing loop lookup key")
+	}
+	if l.projection == nil {
+		l.projection = map[*ssa.MakeMap]ssa.Value{}
+	}
+	l.projection[m] = key
+	return nil
+}
+
+func isLocalIncrement(m *ssa.MakeMap, r *ssa.Lookup) bool {
+	if len(*r.Referrers()) != 1 {
+		return false
+	}
+	add, ok := (*r.Referrers())[0].(*ssa.BinOp)
+	if !ok || add.Op != token.ADD || add.X != r || len(*add.Referrers()) != 1 {
+		return false
+	}
+	if _, ok := add.Y.(*ssa.Const); !ok {
+		return false
+	}
+	w, ok := (*add.Referrers())[0].(*ssa.MapUpdate)
+	if !ok || w.Map != m || w.Key != r.Index || w.Value != add {
+		return false
+	}
+	// Do not let an intervening store or loop transition change the key.
+	for j, i := range r.Block().Instrs {
+		if i == r {
+			return j+2 < len(r.Block().Instrs) && r.Block().Instrs[j+1] == add && r.Block().Instrs[j+2] == w
+		}
+	}
+	return false
+}
+
+// Only a fresh allocation and a typed nil have known nilness.
+func localMapTest(env bindings, v *ssa.BinOp) bool {
+	if v.Op != token.EQL && v.Op != token.NEQ {
+		return false
+	}
+	if _, ok := v.X.Type().Underlying().(*types.Map); !ok {
+		return false
+	}
+	made := false
+	for _, x := range []ssa.Value{v.X, v.Y} {
+		switch value := x.(type) {
+		case *ssa.MakeMap:
+			made = true
+		case *ssa.Const:
+			if !value.IsNil() {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	env[v] = boolLiteral(made == (v.Op == token.NEQ))
+	return true
+}
+
+// Acyclic maps use immutable reverse histories in the private SSA environment.
+// A nil payload is a deletion. Only ordinary comparisons and values reach IR.
+// Resume after the access, retaining checks exactly once before any split.
+func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Expr) (*Node, error) {
+	i := b.Instrs[j]
+	if l.p.WritableReceiver || l.p.Writable || l.p.HasMemoryPair() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
+		return nil, l.fail(i, "unsupported local map context or excessive expansion")
+	}
+	resume := func(path bindings, c []*Expr) (*Node, error) { return l.walkTail(b, j+1, path, c, nil) }
+	read := l.operands(env)
+	var root, index ssa.Value
+	var payload *Expr
+	switch v := i.(type) {
+	case *ssa.MakeMap:
+		root = v
+	case *ssa.Lookup:
+		root, index = v.X, v.Index
+	case *ssa.MapUpdate:
+		root, index, payload = v.Map, v.Key, read(v.Value)
+		if payload == nil {
+			return nil, l.fail(i, "unresolved map value")
+		}
+	case *ssa.Call:
+		root = v.Call.Args[0]
+		if len(v.Call.Args) == 2 {
+			index = v.Call.Args[1]
+		}
+	}
+	mt, ok := root.Type().Underlying().(*types.Map)
+	if !ok || !mapAtom(l.typ(mt.Key())) || !mapAtom(l.typ(mt.Elem())) {
+		return nil, l.fail(i, "unsupported local map type")
+	}
+	m, made := root.(*ssa.MakeMap)
+	c, constant := root.(*ssa.Const)
+	if !made && !(constant && c.IsNil()) {
+		return nil, l.fail(i, "expected a local or nil map")
+	}
+	elem := l.typ(mt.Elem())
+	zero := l.zeroField(elem, nil)
+	if elem == "string" {
+		zero.Value = ""
+	}
+	q := l.projection[m]
+	if index == nil { // make or clear
+		if made {
+			env[m] = nil
+			if q != nil {
+				env[m] = zero
+			}
+		}
+		return resume(env, checks)
+	}
+	k := read(index)
+	if k == nil {
+		return nil, l.fail(i, "unresolved map key")
+	}
+	eq := func(x *Expr) *Expr { return &Expr{Op: "==", Type: "bool", Args: []*Expr{k, x}} }
+	if r, lookup := i.(*ssa.Lookup); lookup {
+		bind := func(path bindings, e *Expr, c []*Expr) (*Node, error) {
+			present := e != nil
+			if !present {
+				e = zero
+			}
+			if r.CommaOk {
+				for _, use := range *r.Referrers() {
+					x, ok := use.(*ssa.Extract)
+					if !ok {
+						return nil, l.fail(use, "unsupported lookup tuple use")
+					}
+					path[x] = e
+					if x.Index == 1 {
+						path[x] = boolLiteral(present)
+					}
+				}
+			} else {
+				path[r] = e
+			}
+			return resume(path, c)
+		}
+		if q != nil {
+			if env[m] == nil {
+				return nil, l.fail(i, "missing loop map state")
+			}
+			return bind(env, env[m], checks)
+		}
+		var search func(*Expr, []*Expr) (*Node, error)
+		search = func(h *Expr, c []*Expr) (*Node, error) {
+			if h == nil {
+				return bind(env, nil, c)
+			}
+			if !l.work.charge(1, maxMapWork) {
+				return nil, l.fail(i, "map history too large")
+			}
+			if k == h.Args[0] {
+				return bind(env, h.Args[1], c)
+			}
+			return walkBranch(&Node{Checks: c}, eq(h.Args[0]), env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+				if edge == 0 {
+					return bind(path, h.Args[1], nil)
+				}
+				return search(h.Args[2], nil)
+			})
+		}
+		return search(env[m], checks)
+	}
+	if !made {
+		if payload == nil {
+			return resume(env, checks)
+		}
+		n := &Node{Kind: "panic", Checks: checks}
+		l.p.locations.exits[n] = l.site(i)
+		return n, nil
+	}
+	if q != nil {
+		if read(q) == nil {
+			return nil, l.fail(i, "missing loop map query")
+		}
+		return walkBranch(&Node{Checks: checks}, eq(read(q)), env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+			if edge == 0 {
+				path[m] = payload
+			}
+			return resume(path, nil)
+		})
+	}
+	env[m] = &Expr{Op: "map-history", Args: []*Expr{k, payload, env[m]}}
+	return resume(env, checks)
+}
