@@ -3,7 +3,6 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -26,12 +25,7 @@ func TestMutableOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-run", "^TestNativeMutable$", "-count=1", "-v", ".")
-			cmd.Dir = mutableFixture
-			data, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, data)
-			}
+			data := runNativeFixture(t, mutableFixture, "TestNativeMutable")
 			rows := map[string][]mutableRow{}
 			for line := range strings.SplitSeq(string(data), "\n") {
 				if raw, ok := strings.CutPrefix(line, fmt.Sprintf("mutable/%d ", bits)); ok {

@@ -19,11 +19,9 @@ func TestConditionalReceiverOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"amd64": 64, "386": 32} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeConditional$", "-v", ".")
-			cmd.Dir = conditionalFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil || !strings.Contains(string(raw), fmt.Sprintf("width %d\n", bits)) {
-				t.Fatalf("%v: %s", err, raw)
+			raw := runNativeFixture(t, conditionalFixture, "TestNativeConditional")
+			if !strings.Contains(string(raw), fmt.Sprintf("width %d\n", bits)) {
+				t.Fatalf("expected %d-bit native results: %s", bits, raw)
 			}
 			for name, count := range map[string]int{"Stats.Accumulate": 12, "Counter.Adjust": 20} {
 				t.Run(name, func(t *testing.T) { checkConditionalRows(t, name, string(raw), bits, count) })

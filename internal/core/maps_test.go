@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -38,12 +37,7 @@ func mapOracle(t *testing.T, fixture string, names []string, compare func(*testi
 	for arch, bits := range map[string]int{"amd64": 64, "386": 32} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-run", "^TestNativeMaps$", "-v", "-count=1", ".")
-			cmd.Dir = fixture
-			data, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, data)
-			}
+			data := runNativeFixture(t, fixture, "TestNativeMaps")
 			rows := map[string][]mapRow{}
 			for line := range strings.SplitSeq(string(data), "\n") {
 				if raw, ok := strings.CutPrefix(line, fmt.Sprintf("map/%d ", bits)); ok {

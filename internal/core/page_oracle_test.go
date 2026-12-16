@@ -48,12 +48,7 @@ func (c pageOracleCase) leanLiteral() string {
 
 func nativePageObservations(t *testing.T, bits int) []pageOracleObservation {
 	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativePageOracle$", "-v", ".")
-	cmd.Dir = pageOracleFixture
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("native %d-bit Go oracle: %v\n%s", bits, err, raw)
-	}
+	raw := runNativeFixture(t, pageOracleFixture, "TestNativePageOracle")
 	prefix := []byte(fmt.Sprintf("page-oracle/%d/: ", bits))
 	for _, line := range bytes.Split(raw, []byte("\n")) {
 		if data, ok := bytes.CutPrefix(line, prefix); ok {

@@ -21,12 +21,7 @@ func TestUpdateOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeUpdates$", "-v", ".")
-			cmd.Dir = pageOracleFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, pageOracleFixture, "TestNativeUpdates")
 			var rows [][6][4]uint64
 			for line := range bytes.SplitSeq(raw, []byte("\n")) {
 				if data, ok := bytes.CutPrefix(line, []byte(fmt.Sprintf("updates/%d/: ", bits))); ok {

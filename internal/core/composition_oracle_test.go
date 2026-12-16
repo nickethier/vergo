@@ -3,7 +3,6 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,12 +46,7 @@ func compositionOracle(t *testing.T, fixture string, cases map[string]compositio
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-v", "-count=1", "-run", "^TestNativeComposition$", ".")
-			cmd.Dir = fixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, fixture, "TestNativeComposition")
 			rows := map[string][]compositionRow{}
 			for line := range strings.SplitSeq(string(raw), "\n") {
 				if data, ok := strings.CutPrefix(line, fmt.Sprintf("composition/%d ", bits)); ok {

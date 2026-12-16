@@ -3,7 +3,6 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -66,12 +65,7 @@ func TestCompositeSpecializationOracle(t *testing.T) {
 					t.Fatalf("forwarding %s: %+v", typ, child)
 				}
 			}
-			cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^TestNative$", ".")
-			cmd.Dir = compositeFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, compositeFixture, "TestNative")
 			var probes strings.Builder
 			count := 0
 			for line := range strings.SplitSeq(string(raw), "\n") {

@@ -3,7 +3,6 @@ package core_test
 import (
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -20,12 +19,7 @@ func TestWriterOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^TestNativeTransfer$", ".")
-			cmd.Dir = writerFixture
-			raw, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, raw)
-			}
+			raw := runNativeFixture(t, writerFixture, "TestNativeTransfer")
 			p := evalLoad(t, writerFixture, ".", "Transfer")
 			if p.Bits != bits || !p.FailureState || len(p.Callees) != 5 {
 				t.Fatal("lost transfer partitions")

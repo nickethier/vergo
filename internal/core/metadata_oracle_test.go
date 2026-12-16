@@ -37,12 +37,7 @@ func (m oracleMeta) encode(rotated bool) (core.Value, string) {
 
 func nativeMetadata(t *testing.T, bits int) []metaRow {
 	t.Helper()
-	cmd := exec.Command("go", "test", "-count=1", "-run", "^TestNativeMetadata$", "-v", ".")
-	cmd.Dir = pageOracleFixture
-	raw, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %s", err, raw)
-	}
+	raw := runNativeFixture(t, pageOracleFixture, "TestNativeMetadata")
 	var rows []metaRow
 	prefix := []byte(fmt.Sprintf("nested/%d/ ", bits))
 	for line := range bytes.SplitSeq(raw, []byte("\n")) {

@@ -29,12 +29,7 @@ func TestMemoryOracle(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			cmd := exec.Command("go", "test", "-run", "^TestNativeMemory$", "-v", "-count=1", ".")
-			cmd.Dir = memoryFixture
-			data, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("%v: %s", err, data)
-			}
+			data := runNativeFixture(t, memoryFixture, "TestNativeMemory")
 			rows := map[string][]pairRow{}
 			for line := range strings.SplitSeq(string(data), "\n") {
 				if raw, ok := strings.CutPrefix(line, fmt.Sprintf("pair/%d ", bits)); ok {
