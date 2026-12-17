@@ -415,3 +415,163 @@ targets:
 		t.Fatal("conformanceTestFiles accepted symlink under testdata")
 	}
 }
+
+func TestConformanceTestOnlyDependencyStalesReceipt(t *testing.T) {
+	root := newMultiEngineModule(t)
+	writeModuleFile(t, root, "helper/helper.go", "package helper\nfunc Delta() int { return 1 }\n")
+	writeModuleFile(t, root, "conf/counter.go", counterGo)
+	writeModuleFile(t, root, "conf/regs/r0.itf.json", `{"vars":["x"],"states":[{"x":{"#bigint":"0"}},{"x":{"#bigint":"1"},"mbt::actionTaken":"inc","mbt::nondetPicks":{}}]}`)
+	writeModuleFile(t, root, "conf/counter_test.go", `package conf
+
+import (
+	"context"
+	"testing"
+
+	"example.org/multi/helper"
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+type depDriver struct{ x int }
+
+func (d *depDriver) Reset(context.Context) error { d.x = 0; return nil }
+func (d *depDriver) Step(context.Context, string, itf.Picks) error {
+	d.x += helper.Delta()
+	return nil
+}
+func (d *depDriver) Snapshot(context.Context) (map[string]int, error) {
+	return map[string]int{"x": d.x}, nil
+}
+func (d *depDriver) Close() error { return nil }
+
+func TestHelperConformance(t *testing.T) {
+	mbt.Run(t, mbt.Config[map[string]int]{
+		RegressionsDir: "regs",
+		NewDriver:      func() mbt.Driver[map[string]int] { return &depDriver{} },
+	})
+}
+`)
+	writeModuleFile(t, root, "vergo.yaml", `version: 1
+targets:
+  - name: dep-conf
+    engine: go-conformance
+    package: ./conf
+    tests: [TestHelperConformance]
+    race: true
+    require_quint: false
+`)
+	r := checkReport(t, moduleJSON(t, "", "verify"))
+	if r.Passed != 1 || r.Checks[0].Freshness != "fresh" {
+		t.Fatalf("initial verify = %+v", r)
+	}
+	st := checkReport(t, moduleJSON(t, "", "status"))
+	if st.Passed != 1 || st.Checks[0].Freshness != "fresh" {
+		t.Fatalf("initial status = %+v", st)
+	}
+	// Editing a helper package imported ONLY by _test.go must stale the receipt.
+	writeModuleFile(t, root, "helper/helper.go", "package helper\nfunc Delta() int { return 2 }\n")
+	st = checkReport(t, moduleJSON(t, "evidence_incomplete", "status"))
+	if st.Checks[0].Freshness != "stale" {
+		t.Fatalf("after editing test-only dependency: %+v", st.Checks[0])
+	}
+	r = checkReport(t, moduleJSON(t, "verification_failed", "verify"))
+	if r.Checks[0].Status != "conformance_failed" {
+		t.Fatalf("verify after breaking test-only dependency = %+v", r.Checks[0])
+	}
+}
+
+func TestConformanceTraceMutationAfterReplayRejected(t *testing.T) {
+	t.Run("overwrite_after_replay", func(t *testing.T) {
+		root := newMultiEngineModule(t)
+		writeModuleFile(t, root, "conf/counter.go", counterGo)
+		writeModuleFile(t, root, "conf/regs/r0.itf.json", `{"vars":["x"],"states":[{"x":{"#bigint":"0"}},{"x":{"#bigint":"1"},"mbt::actionTaken":"inc","mbt::nondetPicks":{}}]}`)
+		writeModuleFile(t, root, "conf/counter_test.go", `package conf
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+type mutDriver struct{ x int }
+
+func (d *mutDriver) Reset(context.Context) error { d.x = 0; return nil }
+func (d *mutDriver) Step(context.Context, string, itf.Picks) error { d.x++; return nil }
+func (d *mutDriver) Snapshot(context.Context) (map[string]int, error) {
+	return map[string]int{"x": d.x}, nil
+}
+func (d *mutDriver) Close() error { return nil }
+
+func TestOverwriteAfterReplay(t *testing.T) {
+	defer func() { _ = os.WriteFile("regs/r0.itf.json", []byte("{invalid json"), 0o600) }()
+	mbt.Run(t, mbt.Config[map[string]int]{
+		RegressionsDir: "regs",
+		NewDriver:      func() mbt.Driver[map[string]int] { return &mutDriver{} },
+	})
+}
+`)
+		writeModuleFile(t, root, "vergo.yaml", `version: 1
+targets:
+  - name: mut-trace
+    engine: go-conformance
+    package: ./conf
+    tests: [TestOverwriteAfterReplay]
+    race: false
+    require_quint: false
+`)
+		r := checkReport(t, moduleJSON(t, "verification_failed", "verify"))
+		if c := r.Checks[0]; c.Status != "inputs_changed" {
+			t.Fatalf("overwrite after replay = %+v, want inputs_changed", c)
+		}
+	})
+
+	t.Run("add_unreplayed_trace_after_replay", func(t *testing.T) {
+		root := newMultiEngineModule(t)
+		writeModuleFile(t, root, "conf/counter.go", counterGo)
+		writeModuleFile(t, root, "conf/regs/r0.itf.json", `{"vars":["x"],"states":[{"x":{"#bigint":"0"}},{"x":{"#bigint":"1"},"mbt::actionTaken":"inc","mbt::nondetPicks":{}}]}`)
+		writeModuleFile(t, root, "conf/counter_test.go", `package conf
+
+import (
+	"context"
+	"os"
+	"testing"
+
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+type addDriver struct{ x int }
+
+func (d *addDriver) Reset(context.Context) error { d.x = 0; return nil }
+func (d *addDriver) Step(context.Context, string, itf.Picks) error { d.x++; return nil }
+func (d *addDriver) Snapshot(context.Context) (map[string]int, error) {
+	return map[string]int{"x": d.x}, nil
+}
+func (d *addDriver) Close() error { return nil }
+
+func TestAddTraceAfterReplay(t *testing.T) {
+	defer func() { _ = os.WriteFile("regs/r1.itf.json", []byte("{invalid json"), 0o600) }()
+	mbt.Run(t, mbt.Config[map[string]int]{
+		RegressionsDir: "regs",
+		NewDriver:      func() mbt.Driver[map[string]int] { return &addDriver{} },
+	})
+}
+`)
+		writeModuleFile(t, root, "vergo.yaml", `version: 1
+targets:
+  - name: add-trace
+    engine: go-conformance
+    package: ./conf
+    tests: [TestAddTraceAfterReplay]
+    race: false
+    require_quint: false
+`)
+		r := checkReport(t, moduleJSON(t, "verification_failed", "verify"))
+		if c := r.Checks[0]; c.Status != "inputs_changed" {
+			t.Fatalf("add trace after replay = %+v, want inputs_changed", c)
+		}
+	})
+}

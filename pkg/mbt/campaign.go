@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -60,8 +61,8 @@ type Report struct {
 	Status          string
 	Spec            string
 	SpecSHA256      string
-	SavedTraceDirs  []string
-	SavedTraceFiles []string
+	SavedTraceDirs  map[string][]string
+	SavedTraceFiles map[string]string
 	QuintVersion    string
 	Seed           string
 	TracesRun      int
@@ -154,15 +155,24 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 		if dir == "" {
 			continue
 		}
-		report.SavedTraceDirs = append(report.SavedTraceDirs, dir)
+		if report.SavedTraceDirs == nil {
+			report.SavedTraceDirs = make(map[string][]string)
+		}
+		if report.SavedTraceFiles == nil {
+			report.SavedTraceFiles = make(map[string]string)
+		}
 		traces, err := itf.ReadDir(dir)
 		if err != nil {
 			return report, fmt.Errorf("read MBT traces from %q: %w", dir, err)
 		}
+		members := make([]string, 0, len(traces))
 		for _, tr := range traces {
-			report.SavedTraceFiles = append(report.SavedTraceFiles, tr.Path)
+			members = append(members, filepath.Base(tr.Path))
+			report.SavedTraceFiles[tr.Path] = tr.SHA256
 			replayOne(tr, false)
 		}
+		slices.Sort(members)
+		report.SavedTraceDirs[dir] = members
 	}
 	if cfg.Traces > 0 {
 		if runner == nil {

@@ -30,11 +30,11 @@ type Artifact struct {
 	Kind         string          `json:"kind"` // "mbt" or "trace"
 	Test         string          `json:"test"`
 	Status       string          `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "refuted"
-	Spec         string          `json:"spec,omitempty"`
-	SpecSHA256   string          `json:"spec_sha256,omitempty"`
-	TraceDirs    []string        `json:"trace_dirs,omitempty"`
-	TraceFiles   []string        `json:"trace_files,omitempty"`
-	QuintVersion string          `json:"quint_version,omitempty"`
+	Spec         string              `json:"spec,omitempty"`
+	SpecSHA256   string              `json:"spec_sha256,omitempty"`
+	TraceDirs    map[string][]string `json:"trace_dirs,omitempty"`
+	TraceFiles   map[string]string   `json:"trace_files,omitempty"`
+	QuintVersion string              `json:"quint_version,omitempty"`
 	Seed         string          `json:"seed,omitempty"`
 	TracesRun    int             `json:"traces_run,omitempty"`
 	PassedTraces int             `json:"passed_traces,omitempty"`

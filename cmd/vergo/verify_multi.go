@@ -463,7 +463,7 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
 	}
-	build, err := evidence.Collect(root, t.Package)
+	build, err := evidence.CollectTest(root, t.Package, t.RaceEnabled())
 	if err != nil {
 		return nil, "", "build_error", err
 	}
@@ -491,7 +491,7 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 		var rep conformanceReport
 		if json.Unmarshal(priorReport, &rep) == nil {
 			for _, a := range rep.Artifacts {
-				for _, td := range a.TraceDirs {
+				for td := range a.TraceDirs {
 					extra, err := p.conformanceTraceDirFiles(root, td)
 					if err != nil {
 						return nil, pkg, "input_error", err
@@ -667,13 +667,15 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 		if a.QuintVersion != "" {
 			versions[a.QuintVersion] = true
 		}
-		for _, td := range a.TraceDirs {
+		for td, replayed := range a.TraceDirs {
 			files, err := p.conformanceTraceDirFiles(root, td)
 			if err != nil {
 				inputErr = errors.Join(inputErr, fmt.Errorf("conformance trace dir %q: %w", td, err))
 				continue
 			}
+			currentMembers := make([]string, 0, len(files))
 			for _, name := range files {
+				currentMembers = append(currentMembers, path.Base(name))
 				sum, err := hashRootFile(moduleRoot, filepath.FromSlash(name))
 				if err != nil {
 					inputErr = errors.Join(inputErr, fmt.Errorf("read conformance trace %q: %w", name, err))
@@ -681,8 +683,14 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 				}
 				in.Files[name] = sum
 			}
+			replayedSorted := slices.Clone(replayed)
+			slices.Sort(replayedSorted)
+			slices.Sort(currentMembers)
+			if !slices.Equal(replayedSorted, currentMembers) {
+				changed = errors.Join(changed, fmt.Errorf("conformance trace dir %q membership changed during test run (replayed %v, now %v)", td, replayedSorted, currentMembers))
+			}
 		}
-		for _, tf := range a.TraceFiles {
+		for tf, replayedSHA := range a.TraceFiles {
 			rel, err := p.moduleRelativeSpec(root, tf)
 			if err != nil {
 				inputErr = errors.Join(inputErr, fmt.Errorf("conformance trace %q: %w", tf, err))
@@ -690,8 +698,15 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 			}
 			sum, err := hashRootFile(moduleRoot, filepath.FromSlash(rel))
 			if err != nil {
-				inputErr = errors.Join(inputErr, fmt.Errorf("read conformance trace %q: %w", rel, err))
+				if errors.Is(err, os.ErrNotExist) {
+					changed = errors.Join(changed, fmt.Errorf("conformance trace %q vanished after replay", tf))
+				} else {
+					inputErr = errors.Join(inputErr, fmt.Errorf("read conformance trace %q: %w", rel, err))
+				}
 				continue
+			}
+			if replayedSHA == "" || sum != replayedSHA {
+				changed = errors.Join(changed, fmt.Errorf("conformance trace %q changed after replay", tf))
 			}
 			in.Files[rel] = sum
 		}
