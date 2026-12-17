@@ -31,24 +31,30 @@ func Load(dir, pkg, fn string) (*Program, error) {
 
 // LoadRoots builds SSA once so independent entry points share a type universe.
 func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
+	roots, _, err := InspectRoots(dir, pkg, names)
+	return roots, err
+}
+
+// InspectRoots also reports the first failed stage for authoring diagnostics.
+func InspectRoots(dir, pkg string, names []string) ([]*Program, string, error) {
 	if len(names) == 0 {
-		return nil, fmt.Errorf("missing entry point")
+		return nil, "load", fmt.Errorf("missing entry point")
 	}
 	cfg := packageConfig(dir)
 	cfg.Mode = packages.LoadAllSyntax
 	ps, err := packages.Load(&cfg, pkg)
 	if err != nil {
-		return nil, err
+		return nil, "load", err
 	}
 	if len(ps) != 1 {
-		return nil, fmt.Errorf("%q: expected one package, got %d", pkg, len(ps))
+		return nil, "load", fmt.Errorf("%q: expected one package, got %d", pkg, len(ps))
 	}
 	p := ps[0]
 	if len(p.Errors) != 0 {
-		return nil, p.Errors[0]
+		return nil, "load", p.Errors[0]
 	}
 	if p.IllTyped || p.Types == nil || p.TypesSizes == nil {
-		return nil, fmt.Errorf("%s: missing or invalid types", pkg)
+		return nil, "load", fmt.Errorf("%s: missing or invalid types", pkg)
 	}
 	_, src := ssautil.AllPackages(ps, 0)
 	src[0].Build()
@@ -56,19 +62,24 @@ func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
 	for _, fn := range names {
 		name, args, err := resolveSelector(p.Types, fn)
 		if err != nil {
-			return nil, err
+			return nil, "signature", err
 		}
 		f := entryFunction(src[0], name)
 		if f == nil {
-			return nil, fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
+			return nil, "signature", fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 		}
 		out, err := lowerRoot(f, p.TypesSizes, args...)
 		if err != nil {
-			return nil, err
+			// Classify errors using the same preflight as scan. Do not
+			// use the preflight to decide what the compiler accepts.
+			if symbols := packageSymbols(dir, p, fn); len(symbols) == 1 && symbols[0].Blocker != nil {
+				return nil, "signature", err
+			}
+			return nil, "extraction", err
 		}
 		roots = append(roots, out)
 	}
-	return roots, nil
+	return roots, "", nil
 }
 
 func packageConfig(dir string) packages.Config {

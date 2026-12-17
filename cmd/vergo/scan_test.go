@@ -264,3 +264,69 @@ func Caller(x uint64, n int) bool {
 		t.Fatal(err)
 	}
 }
+
+func TestDiscoverySelection(t *testing.T) {
+	t.Setenv("GOOS", "linux")
+	for _, arch := range []string{"amd64", "386"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			checkDiscoverySelection(t)
+		})
+	}
+}
+
+func checkDiscoverySelection(t *testing.T) {
+	root := authorTestModule(t)
+	t.Chdir(root)
+	writeAuthorTestFile(t, root, "p.go", `package p
+ import "slices"
+ type Count uint16
+ func Identity[T any](x T) T {return x}
+ func Bad[T any](x T) T {println("log"); return x}
+ func Triple[A,B,C any](a A,b B,c C) A {return a}
+ func Delete(x,low,high []uint64) []uint64 {
+ y:=make([]uint64,len(x)); copy(y,x); return slices.Delete(y,len(low),len(high))
+ }
+ `)
+	for _, tc := range []struct{ name, concrete, source, stage, storage string }{
+		{"Identity", "Identity[uint64]", "default", "", ""},
+		{"Identity[Count]", "Identity[Count]", "explicit", "", ""},
+		{"Identity[Missing]", "Identity[Missing]", "explicit", "signature", ""},
+		{"Triple", "", "requires_type_arguments", "signature", ""},
+		{"Bad", "Bad[uint64]", "default", "extraction", ""},
+		{"Delete", "Delete", "declaration", "", "slices.Delete"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := ".:" + tc.name
+			report, _, err := scanJSON(t, target)
+			if err != nil || len(report.Packages) != 1 || len(report.Packages[0].Symbols) != 1 {
+				t.Fatalf("%v %+v", err, report)
+			}
+			s := report.Packages[0].Symbols[0]
+			if s.ConcreteSelector != tc.concrete || s.Provenance != tc.source || s.FailedStage != tc.stage || s.InlinedStorage != tc.storage || (s.Blocker != nil) != (tc.stage != "") {
+				t.Fatalf("%+v", s)
+			}
+			if s.Blocker == nil && !strings.Contains(s.NextAction, tc.concrete) {
+				t.Fatal(s.NextAction)
+			}
+			var buf bytes.Buffer
+			err = run([]string{"explain", target, "--json"}, &buf)
+			var e struct {
+				Result authorReport `json:"result"`
+			}
+			if json.Unmarshal(buf.Bytes(), &e) != nil || (err != nil) != (tc.stage != "") || e.Result.FailedStage != tc.stage || len(e.Result.GoDeclarations) != 1 || e.Result.GoDeclarations[0].Selection != s.Selection {
+				t.Fatalf("%v %s", err, buf.String())
+			}
+			if tc.name != "Bad" && tc.name != "Identity[Count]" {
+				return
+			}
+			for _, cmd := range []string{"scan", "explain"} {
+				buf.Reset()
+				_ = run([]string{cmd, target}, &buf)
+				if !strings.Contains(buf.String(), tc.concrete) || !strings.Contains(buf.String(), tc.storage) || tc.stage != "" && !strings.Contains(buf.String(), "Failed stage "+tc.stage) {
+					t.Fatal(buf.String())
+				}
+			}
+		})
+	}
+}

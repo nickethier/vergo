@@ -31,7 +31,7 @@ Low-level commands`
 var moduleHelp = map[string]string{
 	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
-	"scan":    "vergo scan [./...] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
+	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
 	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a target before writing proofs.",
 	"verify":  "vergo verify [ID ...] [--json]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.",

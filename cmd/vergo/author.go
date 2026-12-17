@@ -24,6 +24,7 @@ import (
 )
 
 type authorReport struct {
+	FailedStage string `json:"failed_stage,omitempty"`
 	manifest.Target
 	IntBits           int                `json:"int_bits"`
 	GoDeclarations    []goDeclaration    `json:"go_declarations"`
@@ -37,6 +38,7 @@ type authorReport struct {
 }
 
 type goDeclaration struct {
+	core.Selection
 	Function      string        `json:"function"`
 	Declaration   string        `json:"declaration"`
 	Location      core.Location `json:"location"`
@@ -316,6 +318,14 @@ func explainModule(root string, args []string) (any, string, error) {
 		a.target = f.Targets[idx]
 	}
 	r, err := inspectAuthor(root, a.target, nil)
+	if err != nil && r != nil {
+		var out strings.Builder
+		for _, d := range r.GoDeclarations {
+			writeSelection(&out, r.Package, d.Selection)
+		}
+		fmt.Fprintln(&out, "Failed stage", r.FailedStage)
+		return r, out.String(), err
+	}
 	if err != nil {
 		return r, "", err
 	}
@@ -349,6 +359,7 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 	if len(names) == 0 {
 		names = []string{t.Func}
 	}
+	r := &authorReport{Target: t, FailedStage: "load", DomainAssumptions: []string{}, Obligations: []core.Obligation{}}
 	// Load cheap file metadata for declaration text and source paths. Core
 	// builds the typed SSA graph separately to confirm the model can render.
 	ps, err := packages.Load(&packages.Config{
@@ -356,27 +367,31 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 		Env: append(os.Environ(), "GOPACKAGESDRIVER=off"),
 	}, t.Package)
 	if err != nil {
-		return nil, moduleError("package_load_error", err)
+		return r, moduleError("package_load_error", err)
 	}
 	if len(ps) != 1 || ps[0].PkgPath == "" {
-		return nil, moduleError("package_load_error", fmt.Errorf("%q: expected one Go package. Try vergo scan", t.Package))
+		return r, moduleError("package_load_error", fmt.Errorf("%q: expected one Go package. Try vergo scan", t.Package))
 	}
 	pkg := ps[0]
 	if len(pkg.Errors) > 0 {
-		return nil, moduleError("package_load_error", authorSourceError(root, nil, pkg.Errors[0]))
+		return r, moduleError("package_load_error", authorSourceError(root, nil, pkg.Errors[0]))
 	}
 	t.Package = pkg.PkgPath
-	r := &authorReport{
-		Target: t, GoDeclarations: make([]goDeclaration, len(names)),
-		DomainAssumptions: []string{}, Obligations: []core.Obligation{},
-	}
+	r.Package = t.Package
+	r.GoDeclarations = make([]goDeclaration, len(names))
+	r.FailedStage = "declaration"
 	if err := loadAuthorDeclarations(root, pkg, names, r.GoDeclarations); err != nil {
 		return r, err
 	}
-	roots, err := core.LoadRoots(root, t.Package, names)
+	roots, stage, err := core.InspectRoots(root, t.Package, names)
+	r.FailedStage = stage
 	if err != nil {
 		return r, moduleError("unsupported_target", authorSourceError(root, r.GoDeclarations, err))
 	}
+	for i, root := range roots {
+		r.GoDeclarations[i].RecordOrigins(root)
+	}
+	r.FailedStage = "rendering"
 	p := roots[0]
 	r.IntBits, r.ModelAssumptions = p.Bits, core.ModelAssumptions(roots)
 	kind, err := contractKind(t.Profile, t.Spec, p)
@@ -388,6 +403,7 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 		return r, moduleError("unsupported_target", authorSourceError(root, r.GoDeclarations, err))
 	}
 
+	r.FailedStage = ""
 	if dir != nil {
 		deps, err := helpersFor(kind, p, evidence.Manifest{}, false)
 		if err != nil {
@@ -476,7 +492,8 @@ func loadAuthorDeclarations(root string, pkg *packages.Package, names []string, 
 				return moduleError("declaration_unavailable", err)
 			}
 			dest[i] = goDeclaration{
-				Function: names[i], Declaration: source.String(),
+				Selection: core.DescribeSelection(names[i], decl.Type.TypeParams.NumFields()),
+				Function:  names[i], Declaration: source.String(),
 				Location: core.Location{File: moduleSourcePath(root, at.Filename), Line: at.Line, Column: at.Column, Origin: "function"},
 			}
 		}
@@ -628,6 +645,7 @@ func (r authorReport) describe() string {
 	fmt.Fprintf(&out, "Profile %s · Go int%d\n", r.Profile, r.IntBits)
 	for _, d := range r.GoDeclarations {
 		fmt.Fprintf(&out, "%s:%d:%d  %s\n", d.Location.File, d.Location.Line, d.Location.Column, d.Declaration)
+		writeSelection(&out, r.Package, d.Selection)
 		if d.LeanSignature != "" {
 			fmt.Fprintln(&out, "  "+d.LeanSignature)
 		}

@@ -18,6 +18,7 @@ import (
 )
 
 const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-func NAME | -machine METHODS)
+  -coverage  generate a return-coverage goal for auto check or obligations
   -machine State.Reserve,State.Commit  select methods instead of -func (auto)
   -func NAME, NAME[T,...] or Type.Method  select a package function or supported method
   -profile scalar (default), auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable
@@ -48,6 +49,7 @@ type request struct {
 	action, profile, pkg, fn, machine string
 	spec, contract, proof, input      string
 	helpers                           []string
+	coverage                          bool
 }
 
 func (a *request) parse(args []string) error {
@@ -63,6 +65,7 @@ func (a *request) parse(args []string) error {
 	}
 	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
 	f.StringVar(&a.profile, "profile", "scalar", "scalar, auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable")
+	f.BoolVar(&a.coverage, "coverage", false, "generate a return-coverage goal")
 	f.StringVar(&a.pkg, "pkg", ".", "one package")
 	f.StringVar(&a.machine, "machine", "", "comma-separated value methods on one state type")
 	f.StringVar(&a.fn, "func", "", "Go function")
@@ -98,6 +101,9 @@ func (a *request) parse(args []string) error {
 	}
 	if a.pkg == "" || strings.HasPrefix(a.pkg, "-") || strings.Contains(a.pkg, "=") || (a.fn == "" && a.machine == "") || f.NArg() != 0 {
 		return errors.New(usage)
+	}
+	if a.coverage && ((a.action != "check" && a.action != "obligations") || a.profile != "auto" || a.machine != "" || a.contract == "") {
+		return errors.New("-coverage requires check or obligations with -profile auto -func and -contract")
 	}
 	if a.input != "" && a.action != "witness" {
 		return errors.New("-input requires witness")
@@ -281,6 +287,26 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 	if err != nil {
 		return fail(err)
 	}
+	var coverageApplication string
+	if a.coverage {
+		coverage, err := returnCoverage(interfaces.Functions[0], model)
+		if err != nil {
+			r["status"] = "unsupported"
+			return fail(err)
+		}
+		r["return_coverage"] = coverage
+		coverageApplication = coverage.Application
+		ms = slices.Insert(ms, 1, check.Module{Name: "Coverage", Source: "import Model\n\n" + coverage.Proposition + "\n"})
+		for i := range ms {
+			switch ms[i].Name {
+			case "Contract":
+				ms[i].Source = "import Coverage\n" + ms[i].Source + "\ndef Contract.Contract : Prop := " + coverageApplication + "\n"
+			case "Audit":
+				// Check the generated proposition independently of the author's namespace.
+				ms[i] = auditModuleFor(true, coverageApplication, namespaces, agreements...)
+			}
+		}
+	}
 	if a.action == "emit" {
 		_, err = io.WriteString(w, flatten(ms))
 		return err
@@ -314,7 +340,7 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 		for _, m := range ms {
 			modules[m.Name] = m.Source
 		}
-		audit := auditModule(true, namespaces, agreements...)
+		audit := auditModuleFor(true, coverageApplication, namespaces, agreements...)
 		modules[audit.Name] = audit.Source
 		hashes[audit.Name] = digest([]byte(audit.Source))
 		r["modules"] = modules
@@ -362,6 +388,9 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 		return replay(r)
 	}
 	r["status"] = "model_proved"
+	if a.coverage {
+		r["claim_scope"] = "model_return_coverage"
+	}
 	if a.action == "validate" {
 		r["status"] = "translation_validated"
 	}

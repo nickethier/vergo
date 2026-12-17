@@ -18,6 +18,10 @@ vergo verify take
 
 Substitute a selector from scan. Scan works without Lean and lists candidates for the default profile alongside the first known blocker. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
 
+To check a particular specialization, run `vergo scan './pkg:Identity[uint16]'` and `vergo explain './pkg:Identity[uint16]'`. Both commands show the concrete selector and its provenance. A bare generic name probes only the built-in default (`uint64` or `[]uint64,uint64`), when available. An explicit selector resolves types in the package. Follow the suggested command if a package shadows a built-in name.
+
+In JSON, look for `concrete_selector` and `provenance` on each scan symbol or explain declaration. The optional `inlined_loop` and `inlined_storage` fields identify forwarded code recorded by the IR. The selected declaration remains the proof target. On failure, `failed_stage` identifies the first blocker on the package or symbol in scan and on the result in explain. A failed default leaves other instantiations untested.
+
 The initial verification should fail. Replace the scaffold in `verify/take/Contract.lean` with the independently reviewed property. This example specifies rejection without mutation and the precise successful debit.
 
 ```lean
