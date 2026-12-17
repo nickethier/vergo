@@ -285,6 +285,7 @@ func (p plannedCheck) checkArgs() []string {
 }
 
 type engineResult struct {
+	ClaimScope                                                          string `json:"claim_scope"`
 	Action, Package, Profile, Function, Spec, Status, Lean, Translation string
 	Methods                                                             []string
 	Build                                                               evidence.Manifest
@@ -322,7 +323,7 @@ func (c verificationCheck) hasProof() bool {
 }
 
 func (e engineResult) validRendering(methods int) bool {
-	if e.Interfaces == nil || len(e.Interfaces.Functions) != max(1, methods) || (e.Interfaces.Dispatch != nil) != (methods > 0) {
+	if e.ClaimScope != modelScope || e.Interfaces == nil || len(e.Interfaces.Functions) != max(1, methods) || (e.Interfaces.Dispatch != nil) != (methods > 0) {
 		return false
 	}
 	sum, err := renderingDigest(*e.Interfaces, e.ModelAssumptions, e.IR, e.Modules["Model"])
@@ -761,6 +762,13 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 				fmt.Fprintf(&b, "  %s:%d:%d %s\n", d.File, d.Line, d.Column, d.Message)
 			}
 			fmt.Fprintf(&b, "  Rerun with %s\n", c.Rerun)
+		}
+		if c.Property == "model_proved" && engine.Interfaces != nil {
+			for _, root := range engine.Interfaces.Functions {
+				if note := guardScope(root); note != "" {
+					fmt.Fprintf(&b, "  %s\n", note)
+				}
+			}
 		}
 	}
 	return strings.TrimRight(b.String(), "\n")

@@ -30,7 +30,7 @@ func TestOutcomeSnapshots(t *testing.T) {
 	}
 	args[0].Word = 0
 	o, err = core.Execute(pair, args)
-	if err != nil || !reflect.DeepEqual(o, core.Outcome{Status: core.Panicked, Cause: core.ErrPanic}) {
+	if err != nil || !reflect.DeepEqual(o, core.Outcome{Status: core.Panicked, Cause: core.ErrPanic}) || o.Cause.Error() != "panic" {
 		t.Fatalf("nil map: %+v %v", o, err)
 	}
 }

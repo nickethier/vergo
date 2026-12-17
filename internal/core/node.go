@@ -97,21 +97,21 @@ func (v *view) acyclicChecks(es []*Expr, body string) string {
 				guard = "0 ≤ " + v.term(e.Args[1])
 			}
 		case "+", "-", "*", "/", "%":
-			if v.wrapInt() || e.Type != "int" || e.Op == "%" {
-				if divisionCheck(e) {
-					body = branch(v.term(e.Args[1])+" ≠ 0", body, "none")
-				}
-				continue
+			if !v.wrapInt() && e.Type == "int" && e.Op != "%" {
+				x := v.term(e)
+				guard = "-indexLimit ≤ " + x + " ∧ " + x + " < indexLimit"
 			}
-			x := v.term(e)
-			guard = "-indexLimit ≤ " + x + " ∧ " + x + " < indexLimit"
-			if e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "0") {
-				guard = v.term(e.Args[1]) + " ≠ 0 ∧ " + guard
+			if divisionCheck(e) {
+				if guard != "" {
+					guard = " ∧ " + guard
+				}
+				guard = v.term(e.Args[1]) + " ≠ 0" + guard
 			}
 		default:
 			v.reject("unsupported checked index operation " + e.Op)
 		}
 		if guard != "" {
+			v.emitted.Guards = append(v.emitted.Guards, guard)
 			body = branch(guard, body, "none")
 		}
 	}
@@ -281,6 +281,9 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 		default:
 			v.reject("unsupported deferred operation " + e.Op)
 		}
+	}
+	if !v.p.genericLoop() {
+		v.emitted.Guards = append(v.emitted.Guards, guards...)
 	}
 	if len(guards) > 0 && (v.encoding == directResult || v.encoding == scalarResult) {
 		v.reject("no invalid outcome for guarded computation")

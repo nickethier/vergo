@@ -13,6 +13,7 @@ const (
 	Returned ExecutionStatus = iota + 1
 	Panicked
 	Exhausted
+	Rejected // The adapter cannot represent this execution. No Go outcome follows.
 )
 
 // Outcome separates ordinary Go results from observable writes. PostState
@@ -34,9 +35,13 @@ type Outcome struct {
 // Eval and EvalFuel retain their historical ErrInvalid for this case.
 var ErrBounds = errors.New("bounds panic")
 
+// ErrRepresentation marks an adapter guard, distinct from a source panic,
+// a malformed argument, or a host evaluator resource limit.
+var ErrRepresentation = errors.New("model representation guard failed")
+
 // Execute runs with the default visit budget. Only evaluation errors, including
 // malformed inputs and unsupported model operations, return a non-nil error.
-// Inspect Status for modeled panics and exhaustion.
+// Inspect Status for modeled panics, rejection and exhaustion.
 func Execute(p *Program, args []Value) (Outcome, error) {
 	return p.outcome(evaluate(p, args, nil))
 }
@@ -53,6 +58,8 @@ func ExecuteFuel(p *Program, args []Value, fuel int) (Outcome, error) {
 // still pass their declared tuples directly, including any borrowed state.
 func (p *Program) outcome(values []Value, err error) (Outcome, error) {
 	switch err {
+	case ErrRepresentation:
+		return Outcome{Status: Rejected, Cause: err}, nil
 	case ErrFuel:
 		return Outcome{Status: Exhausted, Cause: err}, nil
 	case ErrPanic, ErrNegativeShift, ErrDivideByZero, ErrBounds:
@@ -91,7 +98,7 @@ func (p *Program) legacy(o Outcome, err error) ([]Value, error) {
 	if o.Payload != nil {
 		return []Value{{Word: 1}, *o.Payload, {}, o.PostState[0]}, nil
 	}
-	if o.Cause == ErrBounds {
+	if o.Status == Rejected || o.Cause == ErrBounds {
 		return nil, ErrInvalid
 	}
 	if o.Cause != nil {

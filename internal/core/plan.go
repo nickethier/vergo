@@ -10,6 +10,9 @@ import (
 
 // RenderInterface describes the emitted function and its modeled Go domain.
 type RenderInterface struct {
+	// Guards contains the executable Lean predicates for legacy index and
+	// storage checks, local to this function. They may be path conditional.
+	Guards           []string          `json:"guards,omitempty"`
 	InlinedStorage   string            `json:"inlined_storage,omitempty"`
 	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs         []string          `json:"type_args,omitempty"`
@@ -325,7 +328,13 @@ func (v *view) describe() RenderInterface {
 		abi.Binders = append(abi.Binders, RenderBinder{Name: "fuel", Value: RenderValue{LeanType: "Nat"}, Padding: true})
 		abi.Declaration = "def implementation" + v.bind + " (fuel : Nat) : " + v.out
 	}
-	abi.MayReject = v.summary.checkedInt && !v.machine && !v.wrapInt()
+	if !v.machine && !v.wrapInt() {
+		// acyclicChecks also guards the signed quotient, even when the
+		// divisor is a nonzero constant.
+		abi.MayReject = v.summary.checkedInt || v.acyclicCalls != nil && visitExpressions(p, func(e *Expr) bool {
+			return e.Type == "int" && e.Op == "/"
+		})
+	}
 	if p.HasUnwind() {
 		abi.Adapter = UnwindAdapter
 	}
@@ -336,14 +345,6 @@ func (v *view) describe() RenderInterface {
 // still needs the Outcome declarations even if the root returns Option.
 func (plan *renderPlan) needsPanicSupport() bool {
 	return plan.layout.encoding == panicResult || slices.ContainsFunc(plan.children, (*renderPlan).needsPanicSupport)
-}
-
-func (plan *renderPlan) describe() RenderInterface {
-	abi := plan.abi
-	for _, c := range plan.children {
-		abi.Callees = append(abi.Callees, c.describe())
-	}
-	return abi
 }
 
 func (v *view) planCall(id int, q *Program, edge callInterface) error {
