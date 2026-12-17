@@ -8,7 +8,7 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 )
 
-// Lean uses mathematical Int with explicit machine-range guards. Check both
+// Ordinary signed loop arithmetic wraps at the target width. Check both
 // endpoints and both overflow directions independently of model agreement.
 func TestSignedDifferenceBounds(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
@@ -33,9 +33,9 @@ func TestSignedDifferenceBounds(t *testing.T) {
 		const probe = `
 example : implementation [] 0 (indexLimit - 1) = some (1 - indexLimit, []) := by decide
 example : implementation [] (-1) (indexLimit - 1) = some (-indexLimit, []) := by decide
-example : implementation [] (-indexLimit) 1 = none := by decide
+example : implementation [] (-indexLimit) 1 = some (indexLimit - 1, []) := by decide
 example : implementation [] (indexLimit - 2) (-1) = some (indexLimit - 1, []) := by decide
-example : implementation [] (indexLimit - 1) (-1) = none := by decide
+example : implementation [] (indexLimit - 1) (-1) = some (-indexLimit, []) := by decide
 theorem checked : Agreement := validated
 #print axioms checked
 `

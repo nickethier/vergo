@@ -720,16 +720,10 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if err := b.values(e.Args, args, d+1); err != nil {
 		return err
 	}
-	if b.p.Writable && b.p.Step != nil && t == "int" && e.Op == "*" && !positiveIntConstant(e.Args[0]) && !positiveIntConstant(e.Args[1]) {
-		return fmt.Errorf("checked int multiplication needs a positive constant operand")
-	}
-	if b.p.Writable && b.p.Step != nil && t == "int" && e.Op == "/" && !positiveIntConstant(e.Args[1]) {
-		return fmt.Errorf("signed division needs a positive constant divisor")
+	// This adapter cannot expose partial writes on a divisor fault.
+	// Any nonzero constant is safe, including -1 at MinInt.
+	if b.p.Writable && b.p.Step != nil && t == "int" && e.Op == "/" && divisionCheck(e) {
+		return fmt.Errorf("signed division needs a nonzero constant divisor")
 	}
 	return nil
-}
-
-// Call only on a validated int operand.
-func positiveIntConstant(e *Expr) bool {
-	return e.Op == "const" && e.Value != "0" && e.Value[0] != '-'
 }

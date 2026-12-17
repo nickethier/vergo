@@ -20,11 +20,17 @@ func quoteStorageExpr(e *Expr) string {
 	case "head", "len", "cap":
 		return "(Vergo.Expr.unary Storage." + e.Op + " " + quoteStorageExpr(e.Args[0]) + ")"
 	case "+":
-		fn = "Nat.add"
+		fn = "(Storage.add storageLimit)"
 	case "<":
 		fn = "Storage.lt"
+		if e.Args[0].Type == "int" {
+			fn = "(Storage.signedLt storageLimit)"
+		}
 	case ">":
 		fn = "Storage.gt"
+		if e.Args[0].Type == "int" {
+			fn = "(Storage.signedGt storageLimit)"
+		}
 	case "==":
 		fn = "Storage.eq"
 	case "!=":
@@ -52,8 +58,6 @@ func quoteStorageCheck(e *Expr) string {
 		return fmt.Sprintf("%[1]s ≤ %[2]s ∧ %[2]s < storageLimit", arg(0), arg(1))
 	case "head":
 		return "0 < Storage.len " + arg(0)
-	case "+":
-		return storageValue(e) + " < storageLimit"
 	case "window":
 		return fmt.Sprintf("%[1]s ≤ %[2]s ∧ %[2]s ≤ %[3]s ∧ %[3]s ≤ Storage.cap %[4]s", arg(1), arg(2), arg(3), arg(0))
 	case "extend":
@@ -78,6 +82,9 @@ func quoteStorageNode(n *Node) string {
 		code = quoteChoice(storageValue(n.Cond)+" = true", quoteStorageNode(n.Yes), quoteStorageNode(n.No))
 	}
 	for _, x := range slices.Backward(n.Checks) {
+		if storageCheckKind(x) == checkInt {
+			continue
+		}
 		code = quoteChoice(quoteStorageCheck(x), code, quoteYield("none"))
 	}
 	return code

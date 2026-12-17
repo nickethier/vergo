@@ -2,9 +2,11 @@ package core_test
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -268,9 +270,28 @@ func TestLegacySearch(t *testing.T) {
 	if got, err := oneResult(t, p, core.Value{Slice: []uint64{1}}, core.Value{Word: 1}); err != nil || got != 0 {
 		t.Fatalf("terminating input returned %d %v", got, err)
 	}
-	if _, err := core.Load(".", pkg, "Writes"); err == nil {
-		t.Fatal("accepted mutation of read-only slice")
+	// Constant division by two is safe in the writable loop. Never
+	// discard the post-state by accepting a read-only search contract.
+	writer := loadLegacy(t, pkg, "Writes")
+	if !writer.Writable {
+		t.Fatal("missing write effect")
 	}
+	if _, err := core.Render(writer, "lower-bound"); err == nil {
+		t.Fatal("accepted mutation under read-only search contract")
+	}
+	restored, model := replayModel(t, writer)
+	before := []uint64{1, 3, 5}
+	after := slices.Clone(before)
+	index := fixtures.Writes(after, 7)
+	for _, q := range []*core.Program{writer, restored} {
+		out, err := core.ExecuteFuel(q, []core.Value{{Slice: slices.Clone(before)}, {Word: 7}}, 4)
+		if err != nil || out.Status != core.Returned || len(out.Results) != 1 || out.Results[0].Word != uint64(index) || len(out.PostState) != 1 || !slices.Equal(out.PostState[0].Slice, after) {
+			t.Fatalf("Writes: %+v %v, want %d %v", out, err, index, after)
+		}
+	}
+	var probes strings.Builder
+	oracleExample(&probes, "[1,3,5] 7 4", fmt.Sprintf(".done %d %s", index, insertionList(after)))
+	checkOracleLean(t, model, probes.String())
 	// An ignored result still evaluates the read or divisor.
 	for name, want := range map[string]error{"Ignored": core.ErrInvalid, "VariableDivisor": core.ErrDivideByZero} {
 		p := loadLegacy(t, pkg, name)

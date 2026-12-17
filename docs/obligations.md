@@ -25,6 +25,10 @@ The [inventory](../internal/core/obligations.go) walks entry, step and direct ca
 
 `arg0` and `slot0` identify parameters and simultaneous loop slots in IR order. Static hypotheses describe types and branch conditions. A step assumes the invariant under construction. These are prompts for proof authors. The generator does not synthesize the invariant or establish a logical correspondence between a site and a particular Lean subgoal.
 
+In ordinary loop models and the Go IR evaluator, each Go `int` operation wraps at the target width before any conversion or bounds check. For example, `uint64(MaxInt + len(xs))` with one element yields `uint64(MinInt)`. A negative wrapped subscript still fails the subsequent bounds check.
+
+The [published scan, search and sorting contracts](../internal/core/interface.go) retain their mathematical index projections. Inspect each rendered function's `Guards` and `MayReject`, including its callees. A proof of a successful result must discharge every reached representability guard. For example, the public Sort contract requires `2 * xs.length < Target.intLimit`. Agreement alone also holds when both translations reject an out-of-domain input.
+
 On a failed check, inspect `lean_diagnostics` alongside the full `diagnostics` string. The [parser](../internal/check/diagnostics.go) preserves the generated file, one-based line, zero-based column, severity, message and any recognizable case contexts and goals. Names refer to generated modules. Syntax errors and timeouts can lack goals. Proof failure is inconclusive about the Go behavior.
 
 ## Freezing a trial
@@ -35,7 +39,7 @@ The [pilot](../research/m3/README.md) demonstrates one workflow. The raw and ass
 
 ## Storage and unwinding
 
-Storage checks appear at the operation that needs the guard. An allocation requires ordered length and capacity within the target signed integer range. A window requires ordered bounds through the source capacity, and a head read requires a nonempty visible prefix. Append and storage index addition require a representable length. In these goals the upper bound is exclusive, so a 32-bit target uses 2^31. Copy uses the shorter visible length and has no additional failure site.
+Storage checks appear at the operation that needs the guard. An allocation requires ordered length and capacity within the target signed integer range. A window requires ordered bounds through the source capacity, and a head read requires a nonempty visible prefix. Append requires a representable length. The exclusive length limit is 2^31 on a 32-bit target. Ordinary storage index addition wraps at the target int width. Its arithmetic obligation records the operation, and any subsequent allocation or window checks the wrapped value. Copy uses the shorter visible length and has no additional failure site.
 
 For deferred cleanup, an ordinary exit points to the enclosing return. A path initiated by a panic points to that panic even when a deferred call recovers and execution ends at a synthetic return. The postcondition covers the entire outcome including the final cell.
 

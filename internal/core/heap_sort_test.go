@@ -26,6 +26,12 @@ func TestHeapSortNativeReplay(t *testing.T) {
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
+			p := evalLoad(t, ".", "slices", "heapSortOrdered")
+			restored, automatic := replayModel(t, p)
+			limit := uint64(1) << (p.Bits - 1)
+			// The final native case wraps and exits before any access. The
+			// mathematical index adapter must still reject this input.
+			inputs := append(slices.Clone(cases), input{nil, int(-limit), int(limit - 1)})
 			native := replayNativeSliceHelperOn[[]uint64](t, "linux", arch, "heapSortOrdered", `package slices
 func VergoHeapSort(xs []uint64, lo, hi int) { heapSortOrdered(xs, lo, hi) }
 `, `package main
@@ -37,25 +43,28 @@ func main() {
  for i, tc := range cases { slices.VergoHeapSort(tc.Xs, tc.Lo, tc.Hi); results[i] = tc.Xs }
  if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
 }
-`, cases)
-			p := evalLoad(t, ".", "slices", "heapSortOrdered")
-			var replay strings.Builder
-			for i, tc := range cases {
+`, inputs)
+			var replay, autoReplay strings.Builder
+			for i, tc := range inputs {
 				original := slices.Clone(tc.Xs)
-				got, err := core.Eval(p, []core.Value{{Slice: tc.Xs}, {Word: uint64(tc.Lo)}, {Word: uint64(tc.Hi)}})
-				if err != nil || len(got) != 1 || !slices.Equal(got[0].Slice, native[i]) || !slices.Equal(tc.Xs, original) {
-					t.Fatalf("%+v: IR %v, %v; native %v", tc, got, err, native[i])
+				for _, q := range []*core.Program{p, restored} {
+					got, err := core.Eval(q, []core.Value{{Slice: tc.Xs}, {Word: uint64(tc.Lo)}, {Word: uint64(tc.Hi)}})
+					if err != nil || len(got) != 1 || !slices.Equal(got[0].Slice, native[i]) || !slices.Equal(tc.Xs, original) {
+						t.Fatalf("%+v: IR %v, %v; native %v", tc, got, err, native[i])
+					}
+				}
+				if i == len(cases) {
+					args := fmt.Sprintf("[] (%d) (%d)", tc.Lo, tc.Hi)
+					oracleExample(&autoReplay, args, "some []")
+					oracleExample(&replay, args, "none")
+					continue
 				}
 				fmt.Fprintf(&replay, "example : implementation %s %d %d = some %s := by decide\n", insertionList(tc.Xs), tc.Lo, tc.Hi, insertionList(native[i]))
 			}
 			// The heap-build call reaches an out-of-bounds child before any pop.
 			checkEval(t, p, []core.Value{{Slice: []uint64{1}}, {Word: 2}, {Word: 4}}, core.ErrInvalid)
 			replay.WriteString("example : implementation [1] 2 4 = none := by decide\n")
-			// The checked model must reject hi-lo overflow even if a wrapped
-			// negative width would let both loops exit without a slice access.
-			limit := uint64(1) << (p.Bits - 1)
-			checkEval(t, p, []core.Value{{}, {Word: -limit}, {Word: limit - 1}}, core.ErrInvalid)
-			fmt.Fprintf(&replay, "example : implementation [] (-%d) %d = none := by decide\n", limit, limit-1)
+			checkOracleLean(t, automatic, autoReplay.String())
 			model, err := core.Render(p, "heap-sort")
 			if err != nil {
 				t.Fatal(err)

@@ -87,10 +87,10 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	machine := (p.genericLoop() || records != nil || typedCollectionGraph(p)) && kind == "auto"
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
-		// These published index proofs require representability of every
-		// intermediate pivot index. The adapter guards this precondition,
-		// including when the pivot is reached through the sorting driver.
-		checkedIndices: kind == "choose-pivot" || kind == "pdqsort" || kind == "sort",
+		// Named contracts prove representability of intermediate indices.
+		// Propagate their proof surface through helper calls, never into
+		// auto rendering or the Go evaluator.
+		checkedIndices: indexContract(kind),
 		tagged:         kind == "scalar", records: records, machine: machine,
 		mixed: mixed, words: wordGraph(p),
 		localWidths: needsSignedGraph(p, mixed, machine),

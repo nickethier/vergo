@@ -1,7 +1,6 @@
 package core
 
 import (
-	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -27,19 +26,48 @@ func isError(t types.Type) bool {
 	return types.Identical(t, types.Universe.Lookup("error").Type())
 }
 
-// Discard only total, unobservable message construction. The SSA walk still
-// evaluates the inputs (including their checks) before visiting each call.
-// A message cannot escape this sublanguage into a supported Go result.
-func messagePart(v ssa.Value) bool {
-	switch x := v.(type) {
-	case *ssa.Const:
-		return x.Value != nil && x.Value.Kind() == constant.String
-	case *ssa.BinOp:
-		return x.Op == token.ADD && types.Identical(x.Type(), types.Typ[types.String])
-	case *ssa.Call:
-		return standardCall(x, "strconv", "Itoa")
+func stringConcat(v *ssa.BinOp) bool {
+	return v.Op == token.ADD && types.Identical(v.Type(), types.Typ[types.String])
+}
+
+// A message operand must be an ordinary lowered value or part of a
+// discarded string computation. SSA definitions precede uses on this path.
+func (l *lowering) messageInput(env bindings, v ssa.Value) bool {
+	return l.messages[v] || l.value(env, v) != nil
+}
+
+// Only discard a string if every use discards its contents. The SSA walk
+// still visits each operand and records its checks in instruction order.
+// Follow only concatenations, so even a loop-carried phi stops the search.
+// Cache shared suffixes (e.g. repeated s += s) once per lowering.
+func (l *lowering) messageOnly(v ssa.Value) bool {
+	if b, ok := l.messages[v]; ok {
+		return b
 	}
-	return false
+	if l.messages == nil {
+		l.messages = make(map[ssa.Value]bool)
+	}
+	l.messages[v] = false
+	refs := v.Referrers()
+	if refs == nil {
+		return false
+	}
+	for _, use := range *refs {
+		switch x := use.(type) {
+		case *ssa.Call:
+			if !standardCall(x, "errors", "New") {
+				return false
+			}
+		case *ssa.BinOp:
+			if !stringConcat(x) || !l.messageOnly(x) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	l.messages[v] = true
+	return true
 }
 
 func standardCall(c *ssa.Call, pkg, name string) bool {

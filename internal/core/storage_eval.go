@@ -1,6 +1,9 @@
 package core
 
-import "strconv"
+import (
+	"cmp"
+	"strconv"
+)
 
 // Storage results expose the visible length and capacity via Slice. Word is
 // zero for fresh allocation or the one-based argument number for a borrow.
@@ -48,26 +51,24 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 			}
 			n = s[0]
 		case "+":
-			n = u + v
-			if n >= bound {
-				return Value{}, ErrRepresentation
-			}
+			n = narrow(u+v, x.Type, p.Bits)
 		case "==", "!=", "<", ">":
-			if x.Op == "==" && u == v || x.Op == "!=" && u != v || x.Op == "<" && u < v || x.Op == ">" && u > v {
-				n = 1
+			order := cmp.Compare(u, v)
+			if x.Args[0].Type == "int" {
+				order = cmp.Compare(int64(u), int64(v))
 			}
+			n = boolWord(x.Op == "==" && order == 0 || x.Op == "!=" && order != 0 ||
+				x.Op == "<" && order < 0 || x.Op == ">" && order > 0)
 		case "window":
+			// Negative ints are sign-extended words above every valid capacity.
 			h, m := a[2].Word, a[3].Word
 			if v > h || h > m || m > uint64(cap(s)) {
 				return Value{}, ErrBounds
 			}
 			return Value{Word: u, Slice: s[v:h:m], Fields: []Value{{Word: a[0].Fields[0].Word + v}}}, nil
 		case "alloc":
-			if u > v {
+			if u > v || v >= bound {
 				return Value{}, ErrBounds
-			}
-			if v >= bound {
-				return Value{}, ErrRepresentation
 			}
 			if v > 1<<24 {
 				return Value{}, ErrInvalid

@@ -138,7 +138,7 @@ func TestStorageObligations(t *testing.T) {
 	for _, tc := range []struct{ fn, kind, goal string }{
 		{"Grow", "allocation", "len(arg0) <= len(arg0)"},
 		{"Grow", "capacity", " + len(arg0) < 2^"},
-		{"Shift", "arithmetic", "(len(arg0) + 1) < 2^"},
+		{"Shift", "arithmetic", "Justify (len(arg0) + 1) at int"},
 		{"Spare", "bounds", "cap(arg0) <= cap(arg0)"},
 		{"Pgids.Merge", "bounds", "0 < len("},
 	} {

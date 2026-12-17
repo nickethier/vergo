@@ -138,7 +138,7 @@ func NoLoop(s []uint64) { s[0] = 1 }
 	for _, tc := range []struct{ name, want string }{
 		{"WrongSlice", "writable callee must borrow the caller's first parameter"},
 		{"MutualA", "recursive or excessively deep call"},
-		{"SignedDivisor", "signed division needs a positive constant divisor"},
+		{"SignedDivisor", "signed division needs a nonzero constant divisor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := core.Load(dir, ".", tc.name)

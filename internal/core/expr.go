@@ -147,7 +147,7 @@ func (v *view) term(e *Expr) string {
 		if isArray(e.Type) {
 			return par(x + ".setIfInBounds (Int.toNat " + y + ") " + v.term(e.Args[2]))
 		}
-		if v.machine && e.Args[1].Op == "const" {
+		if v.signed && e.Args[1].Op == "const" {
 			y = par("Int.toNat " + y)
 		} else if v.signed {
 			y += ".toNat"

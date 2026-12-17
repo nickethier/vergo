@@ -30,6 +30,12 @@ func TestSiftDownNativeReplay(t *testing.T) {
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
+			p := evalLoad(t, ".", "slices", "siftDownOrdered")
+			restored, automatic := replayModel(t, p)
+			limit := uint64(1) << (p.Bits - 1)
+			// The final native case wraps and exits before any access. The
+			// mathematical index adapter must still reject this input.
+			inputs := append(slices.Clone(cases), input{nil, int(-(limit / 2) - 1), 0, 0})
 			native := replayNativeSliceHelperOn[[]uint64](t, "linux", arch, "siftDownOrdered", `package slices
 func VergoSiftDown(xs []uint64, lo, hi, first int) { siftDownOrdered(xs, lo, hi, first) }
 `, `package main
@@ -41,22 +47,35 @@ func main() {
  for i, tc := range cases { slices.VergoSiftDown(tc.Xs, tc.Lo, tc.Hi, tc.First); results[i] = tc.Xs }
  if err := json.NewEncoder(os.Stdout).Encode(results); err != nil { panic(err) }
 }
-`, cases)
-			p := evalLoad(t, ".", "slices", "siftDownOrdered")
-			var replay strings.Builder
-			for i, tc := range cases {
+`, inputs)
+			var replay, autoReplay strings.Builder
+			for i, tc := range inputs {
 				original := slices.Clone(tc.Xs)
-				got, err := core.Eval(p, []core.Value{{Slice: tc.Xs}, {Word: uint64(tc.Lo)}, {Word: uint64(tc.Hi)}, {Word: uint64(tc.First)}})
-				if err != nil || len(got) != 1 || !slices.Equal(got[0].Slice, native[i]) || !slices.Equal(tc.Xs, original) {
-					t.Fatalf("%+v: IR %v, %v; native %v", tc, got, err, native[i])
+				for _, q := range []*core.Program{p, restored} {
+					got, err := core.Eval(q, []core.Value{{Slice: tc.Xs}, {Word: uint64(tc.Lo)}, {Word: uint64(tc.Hi)}, {Word: uint64(tc.First)}})
+					if err != nil || len(got) != 1 || !slices.Equal(got[0].Slice, native[i]) || !slices.Equal(tc.Xs, original) {
+						t.Fatalf("%+v: IR %v, %v; native %v", tc, got, err, native[i])
+					}
+				}
+				if i == len(cases) {
+					args := fmt.Sprintf("[] (%d) 0 0", tc.Lo)
+					oracleExample(&autoReplay, args, "some []")
+					oracleExample(&replay, args, "none")
+					continue
 				}
 				fmt.Fprintf(&replay, "example : implementation %s %d %d %d = some %s := by decide\n", insertionList(tc.Xs), tc.Lo, tc.Hi, tc.First, insertionList(native[i]))
 			}
-			limit := uint64(1) << (p.Bits - 1)
-			for _, lo := range []uint64{limit / 2, -(limit / 2) - 1} {
-				checkEval(t, p, []core.Value{{}, {Word: lo}, {}, {}}, core.ErrInvalid)
-				fmt.Fprintf(&replay, "example : implementation [] (%d) 0 0 = none := by decide\n", int64(lo))
+			// Positive overflow wraps to a negative child and faults on access.
+			for _, q := range []*core.Program{p, restored} {
+				out, err := core.Execute(q, []core.Value{{}, {Word: limit / 2}, {}, {}})
+				if err != nil || out.Status != core.Panicked || out.Cause != core.ErrBounds {
+					t.Fatalf("wrapped child: %+v %v", out, err)
+				}
 			}
+			args := fmt.Sprintf("[] %d 0 0", limit/2)
+			oracleExample(&autoReplay, args, "none")
+			oracleExample(&replay, args, "none")
+			checkOracleLean(t, automatic, autoReplay.String())
 			if _, err := exec.LookPath("lean"); err != nil {
 				t.Skip("Lean required")
 			}

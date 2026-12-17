@@ -8,7 +8,7 @@ import (
 // Only legacy index proofs require overflow guards instead of wrapping.
 // Their natural-number midpoint adapter is handled by shift.
 func (v *view) wrapInt() bool {
-	return !v.checkedIndices && (v.p.genericLoop() || v.signed && v.p.Step == nil)
+	return !v.checkedIndices
 }
 
 // Retain the established Lean primitives for operations already covered by
@@ -58,10 +58,17 @@ func (v *view) typedInteger(e *Expr) bool {
 			return true
 		}
 		if e.Type == "int" {
+			// A cast length is already an Int.ofNat. Keep the same kernel-safe
+			// addition in the BitVec and list-based loop interfaces.
+			if v.machine && e.Op == "+" && e.Args[0].Op == "len" && e.Args[1].Op == "const" {
+				return true
+			}
 			if v.machine && (e.Op == "+" || e.Op == "-" || e.Op == "*" || e.Op == "&") {
 				return false
 			}
-			if v.wrapInt() {
+			// Even a checked index quotient may be MinInt / -1. This
+			// operation wraps in Go and is not an index projection.
+			if v.wrapInt() || v.signed && e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "-1") {
 				if v.mixed && e.Op == "+" {
 					_, safe := smallBound(v.p, e)
 					return !safe
@@ -150,6 +157,12 @@ func (v *view) typedTerm(e *Expr) string {
 			return project(bits(par(fn + " " + x + " " + y)))
 		}
 		return par(x + " " + e.Op + " " + y)
+	}
+	// Lean reduces Nat.add on the second argument. Under a length cast,
+	// a large literal there can exhaust the kernel stack during agreement.
+	// Commute only the pure addition, after evaluating both operands.
+	if t == "Int" && e.Op == "+" && e.Args[1].Op == "const" {
+		x, y = y, x
 	}
 	raw := par(x + " " + e.Op + " " + y)
 	if t == "Nat" && e.Op != "-" {

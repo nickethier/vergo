@@ -77,10 +77,6 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			case checkCall:
 				add("call_precondition", idx, loc, "Establish the callee preconditions for "+p.describe(e))
 			case checkInt:
-				if p.HasStorage() {
-					add("arithmetic", idx, loc, fmt.Sprintf("%s < 2^%d", p.describe(e), p.Bits-1))
-					continue
-				}
 				add("arithmetic", idx, loc, fmt.Sprintf("Justify %s at int%d width, accounting for any wraparound", p.describe(e), p.Bits))
 			case checkDivisor:
 				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")
