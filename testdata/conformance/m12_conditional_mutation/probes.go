@@ -43,3 +43,13 @@ func (s *Stats) Accumulate(other Stats) {
 	}
 	s.Bytes += other.Bytes
 }
+
+func (c *Counter) Alias(alias *Counter) {
+	c.N++
+	c.N += alias.N
+}
+
+func (c *Counter) SecondWriter(other *Counter) {
+	c.N++
+	other.N++
+}

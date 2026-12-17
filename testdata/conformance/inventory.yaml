@@ -20,6 +20,8 @@ m12_conditional_mutation:
   apply: {gap: "Stats challenges do not cover the imported ledger update."}
   inc: {gap: "IncIf covers the conditional update. The unconditional receiver remains unchallenged."}
   incif: {challenges: [disabled-frame, returned-value]}
+  alias: {challenges: [alias-read]}
+  second-writer: {challenges: [receiver-before-nil]}
 m13_control_flow:
   backedges: {challenges: [continue-stride]}
   countdown: {gap: "Loop challenges target control flow. A countdown accumulator mutation remains open."}
