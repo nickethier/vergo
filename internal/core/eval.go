@@ -51,9 +51,11 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 	if len(args) != len(p.Inputs) {
 		return nil, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
 	}
-	for i, t := range p.Inputs {
+	sig := p.signature()
+	for i := range p.Inputs {
+		t := sig.input(i).semanticType
 		if !p.validArgument(t, args[i]) {
-			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t, ErrInvalid)
+			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t.id, ErrInvalid)
 		}
 	}
 	if p.HasStorage() {
@@ -66,20 +68,20 @@ func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
 	return invoke(p, args, fuel, recursionDepth(p, args))
 }
 
-func (p *Program) validArgument(t string, a Value) bool {
-	if r, ok := p.Records[t]; ok {
+func (p *Program) validArgument(t semanticType, a Value) bool {
+	if r, ok := p.Records[t.id]; ok {
 		if a.Word != 0 || a.Slice != nil || len(a.Fields) != len(r.Fields) {
 			return false
 		}
 		for i, f := range r.Fields {
-			if !p.validArgument(f.Type, a.Fields[i]) || f.Name == "_" && !zeroValue(a.Fields[i]) {
+			if !p.validArgument(p.resolveType(f.Type), a.Fields[i]) || f.Name == "_" && !zeroValue(a.Fields[i]) {
 				return false
 			}
 		}
 		return true
 	}
 	bits := p.Bits
-	if c, ok := collectionType(t); ok {
+	if c, ok := collectionType(t.id); ok {
 		if a.Word != 0 || a.Fields != nil || uint64(len(a.Slice)) >= uint64(1)<<(bits-1) ||
 			c.length >= 0 && len(a.Slice) != c.length {
 			return false
@@ -93,7 +95,7 @@ func (p *Program) validArgument(t string, a Value) bool {
 		}
 		return true
 	}
-	return a.Slice == nil && a.Fields == nil && narrow(a.Word, t, bits) == a.Word && (t != "bool" || a.Word <= 1)
+	return a.Slice == nil && a.Fields == nil && t.narrow(a.Word) == a.Word && (t.id != "bool" || a.Word <= 1)
 }
 
 func zeroValue(v Value) bool {
@@ -224,11 +226,13 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 				return nil, err
 			}
 			if n.Kind == "return" {
-				for i, t := range p.Results {
-					if p.HasMemoryPair() && i >= len(vs)-2 {
+				sig := p.signature()
+				for i := range p.Results {
+					b := sig.result(i)
+					if b.role.access() == sharedSnapshot {
 						vs[i] = cloneSnapshot(vs[i])
 					}
-					if t == "string" || isArray(t) || p.Writable && i == len(vs)-1 {
+					if b.id == "string" || isArray(b.id) || b.role == writeSlice {
 						vs[i].Slice = slices.Clone(vs[i].Slice)
 					}
 				}
@@ -267,8 +271,9 @@ func (f *frame) expr(e *Expr) (Value, error) {
 	case "slot":
 		return f.slots[e.ID], nil
 	}
-	if e.needsSite() {
-		if v, ok := f.effects[e.Site]; ok {
+	op := f.p.operation(e)
+	if op.site >= 0 {
+		if v, ok := f.effects[op.site]; ok {
 			return v, nil
 		}
 	} else if v, ok := f.cache[e]; ok {
@@ -353,17 +358,17 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			}
 			break
 		}
-		w, err := f.word(e)
+		w, err := f.word(op)
 		if err != nil {
 			return Value{}, err
 		}
-		v = Value{Word: narrow(w, e.Type, f.p.Bits)}
+		v = Value{Word: op.result.narrow(w)}
 	}
-	if e.needsSite() {
+	if op.site >= 0 {
 		if f.effects == nil {
 			f.effects = make(map[int]Value)
 		}
-		f.effects[e.Site] = v
+		f.effects[op.site] = v
 	} else {
 		f.cache[e] = v
 	}
@@ -373,7 +378,10 @@ func (f *frame) expr(e *Expr) (Value, error) {
 // Applying the output width on every operation also preserves the bits
 // in int -> uint -> int conversions after signed midpoint addition.
 func narrow(w uint64, typ string, bits int) uint64 {
-	d := goInteger(typ, bits)
+	return goInteger(typ, bits).narrow(w)
+}
+
+func (d integerDomain) narrow(w uint64) uint64 {
 	if d.width == 0 || d.width == 64 {
 		return w
 	}
@@ -398,11 +406,11 @@ func signedBounds(bits int) (min, max int64) {
 	return -max - 1, max
 }
 
-func (f *frame) word(e *Expr) (uint64, error) {
+func (f *frame) word(e operation) (uint64, error) {
 	switch e.Op {
 	case "const":
-		if width := signedWidth(e.Type, f.p.Bits); width != 0 {
-			n, err := strconv.ParseInt(e.Value, 10, width)
+		if e.result.signed {
+			n, err := strconv.ParseInt(e.Value, 10, e.result.width)
 			return uint64(n), err
 		}
 		if isSlice(e.Type) {
@@ -464,7 +472,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	if _, ok := f.p.Records[e.Args[0].Type]; ok {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
 	}
-	signed := signedWidth(e.Args[0].Type, f.p.Bits) != 0
+	signed := e.operand(0).signed
 	switch e.Op {
 	case "read":
 		if y >= uint64(len(a.Slice)) {
@@ -500,7 +508,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 	case "&^":
 		return x &^ y, nil
 	case "<<", ">>":
-		if signedWidth(e.Args[1].Type, f.p.Bits) != 0 && int64(y) < 0 {
+		if e.operand(1).signed && int64(y) < 0 {
 			return 0, ErrNegativeShift
 		}
 		if e.Op == "<<" {

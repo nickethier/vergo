@@ -78,15 +78,58 @@ func divisionCheck(e *Expr) bool {
 
 // localCheckMayPanic excludes callee effects (handled by the call graph)
 // and adapter-specific representability guards, which are model restrictions.
-func localCheckMayPanic(p *Program, e *Expr) bool {
-	switch operationCheck(e) {
+func (op operation) localCheckMayPanic() bool {
+	switch op.check {
 	case checkRead, checkWrite, checkSubstring, checkHead, checkWindow, checkAlloc, checkExtend:
 		return true
 	case checkShift:
-		_, safe := smallBound(p, e.Args[1])
+		_, safe := smallBound(op.unit, op.Args[1])
 		return !safe
 	case checkDivisor:
-		return divisionCheck(e)
+		return divisionCheck(op.Expr)
 	}
 	return false
+}
+
+// Preserve IR identity even for types with identical machine layouts.
+// The target is always the program's target, never the verifier host.
+type semanticType struct {
+	id string
+	integerDomain
+}
+
+func (p *Program) resolveType(id string) semanticType {
+	return semanticType{id, goInteger(id, p.Bits)}
+}
+
+// A typed view over one checked SSA operation. Operands are resolved on
+// demand so calls and records need no arity limit or second operand list.
+// A site identifies a call or mutable store within this unit and visit.
+// Other partial operations are ordered by their position in Node.Checks.
+type operation struct {
+	*Expr
+	unit   *Program
+	result semanticType
+	check  checkKind
+	site   int // -1 for operations without identity, zero is a real site
+}
+
+func (p *Program) operation(e *Expr) operation {
+	op := operation{e, p, p.resolveType(e.Type), operationCheck(e), -1}
+	if e.needsSite() {
+		op.site = e.Site
+	}
+	return op
+}
+
+func (op operation) operand(i int) binding {
+	x := op.Args[i]
+	switch x.Op {
+	case "arg":
+		return op.unit.signature().input(x.ID)
+	case "slot":
+		return op.unit.signature().slot(x.ID)
+	default:
+		return binding{semanticType: op.unit.resolveType(x.Type)}
+	}
 }

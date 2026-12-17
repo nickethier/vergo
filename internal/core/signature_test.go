@@ -50,6 +50,9 @@ func TestPlanCallResultSignature(t *testing.T) {
 		name, reason string
 		change       func(*RenderInterface)
 	}{
+		{"target", "target width", func(a *RenderInterface) { a.Bits = 32 }},
+		{"spurious receiver", "argument roles", func(a *RenderInterface) { a.ReadOnlyReceiver = true }},
+		{"spurious witness", "argument roles", func(a *RenderInterface) { a.MapOrder = true }},
 		{"lost effect", "post-state effect", func(a *RenderInterface) { a.Writable = false }},
 		{"lost state", "result count", func(a *RenderInterface) { a.Results = a.Results[:2] }},
 		{"wrong state", "post-state", func(a *RenderInterface) { a.Results[2] = a.Results[0] }},
@@ -93,5 +96,38 @@ func TestReceiverRenderRoundTrip(t *testing.T) {
 	}
 	if model != again || !reflect.DeepEqual(plan, boundary) {
 		t.Fatal("receiver rendering changed across IR round trip")
+	}
+}
+
+func TestOperationTypesAndEffects(t *testing.T) {
+	// Same-width values can require different domains. A shift can also
+	// have an independently typed count and a discarded fault check.
+	for _, bits := range []int{32, 64} {
+		e := &Expr{Op: ">>", Type: "uintptr", Args: []*Expr{
+			{Op: "arg", Type: "uintptr"}, {Op: "arg", Type: "int", ID: 1},
+		}}
+		p := &Program{Version: 1, Bits: bits, Inputs: []string{"uintptr", "int"}, Results: []string{"uintptr"},
+			Entry: &Node{Kind: "return", Checks: []*Expr{e}, Values: []*Expr{e}}}
+		if err := Validate(p); err != nil {
+			t.Fatal(err)
+		}
+		op := p.operation(e)
+		x, y := op.operand(0), op.operand(1)
+		if op.result != x.semanticType || x.role != valueRole || x.signed || !y.signed || x.width != bits || y.width != bits ||
+			x.semanticType == p.resolveType("uint") || op.site != -1 || op.check != checkShift || !op.localCheckMayPanic() {
+			t.Fatalf("wrong operation %+v (%+v,%+v)", op, x, y)
+		}
+		if o, err := Execute(p, []Value{{Word: 1}, {Word: ^uint64(0)}}); err != nil || o.Cause != ErrNegativeShift {
+			t.Fatalf("lost signed shift check: %+v %v", o, err)
+		}
+		e.Args[1].Type = "uint"
+		if Validate(p) == nil {
+			t.Fatal("accepted a same-width unsigned count in a signed slot")
+		}
+		e.Args[1].Type = "int"
+		e.Args = e.Args[:1]
+		if Validate(p) == nil {
+			t.Fatal("accepted missing shift count")
+		}
 	}
 }

@@ -12,25 +12,6 @@ const (
 	sharedSnapshot
 )
 
-// parameterAccesses is the common source of permissions for effect analysis
-// and evidence. Indices refer to IR inputs including snapshot projections.
-func (p *Program) parameterAccesses() []parameterAccess {
-	access := make([]parameterAccess, len(p.Inputs))
-	for i, t := range p.Inputs {
-		switch {
-		case p.HasMemoryPair() && (i == 2 || i == 3), p.HasMemoryTriple() && i >= 3 && i < 6:
-			// Identity tokens are values. Aliased snapshots
-			// reflect a write through any matching reference.
-			access[i] = sharedSnapshot
-		case i == 0 && (p.Writable || p.WritableReceiver || p.HasUnwind()):
-			access[i] = exclusiveBorrow
-		case isSlice(t) || i == 0 && p.ReadOnlyReceiver:
-			access[i] = stableBorrow
-		}
-	}
-	return access
-}
-
 // Recompute from a validated program. Never accept a summary as input
 // evidence. The parameter vector is local to this boundary. The flags
 // cover the whole call graph, including calls with discarded results.
@@ -44,10 +25,13 @@ type effectSummary struct {
 
 func summarizeEffects(p *Program) effectSummary {
 	s := effectSummary{
-		Parameters: p.parameterAccesses(),
+		Parameters: make([]parameterAccess, len(p.Inputs)),
 		MayExhaust: p.Step != nil || p.Recursive,
 	}
-	for _, permission := range s.Parameters {
+	sig := p.signature()
+	for i := range p.Inputs {
+		permission := sig.input(i).role.access()
+		s.Parameters[i] = permission
 		s.ReadsMemory = s.ReadsMemory || permission != byValue
 		s.WritesMemory = s.WritesMemory || permission == sharedSnapshot || permission == exclusiveBorrow
 	}
@@ -63,8 +47,9 @@ func summarizeEffects(p *Program) effectSummary {
 			s.MayPanic = true
 		}
 		for _, e := range n.Checks {
-			s.MayPanic = s.MayPanic || localCheckMayPanic(p, e)
-			switch operationCheck(e) {
+			op := p.operation(e)
+			s.MayPanic = s.MayPanic || op.localCheckMayPanic()
+			switch op.check {
 			case checkInt:
 				s.checkedInt = true
 			case checkAlloc, checkExtend:

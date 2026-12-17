@@ -75,7 +75,15 @@ func LeftRight(a,b int, flag bool) int { if flag {return a/b}; return a/b }
 				if core.Validate(&q) == nil {
 					t.Fatal("accepted duplicate call site")
 				}
+				// Change the declaration and every use together. Dominance
+				// alone would accept this gap in the canonical site order.
+				calls[1].Site = saved + 1
+				q.Entry.Values[0].Args[1].Site = saved + 1
+				if core.Validate(&q) == nil {
+					t.Fatal("accepted skipped call site")
+				}
 				calls[1].Site = saved
+				q.Entry.Values[0].Args[1].Site = saved
 				q.Entry.Checks = calls[:1]
 			case "LeftRight":
 				q.Entry.No.Checks = nil // the opposite branch has the identical operation

@@ -135,3 +135,17 @@ func TestTripleReferenceLifetime(t *testing.T) {
 		}
 	}
 }
+
+func TestTripleSnapshotIsolation(t *testing.T) {
+	p := evalLoad(t, tripleFixture, ".", "Select")
+	// a and b alias. Updating c leaves both projections of a unchanged.
+	args := []core.Value{{Word: 1}, {Word: 1}, {Word: 2}, fields(7), fields(7), fields(11), {}, {}}
+	o, err := core.Execute(p, args)
+	if err != nil || o.Status != core.Returned || len(o.PostState) != 3 {
+		t.Fatalf("got %+v: %v", o, err)
+	}
+	o.PostState[0].Fields[0].Word = 42
+	if args[3].Fields[0].Word != 7 || o.PostState[1].Fields[0].Word != 7 {
+		t.Fatal("output snapshot shares host storage with an input or peer")
+	}
+}
