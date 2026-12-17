@@ -32,14 +32,15 @@ type Value struct {
 }
 
 // Eval calls a validated program. A loop charges one visit per execution
-// of its header, including the final return test. Each callee gets its own
-// visit budget. ErrFuel is inconclusive about termination.
+// of its header, including the final return test. Explicit-fuel calls
+// share the remaining visits. Legacy loops keep separate budgets.
+// ErrFuel is inconclusive about termination.
 func Eval(p *Program, args []Value) ([]Value, error) {
 	return p.legacy(Execute(p, args))
 }
 
 // EvalFuel overrides the outermost loop budget, including the final exit
-// check. Callees still receive their normal input-dependent budgets.
+// check. Only legacy callees receive separate input-dependent budgets.
 func EvalFuel(p *Program, args []Value, fuel int) ([]Value, error) {
 	return p.legacy(ExecuteFuel(p, args, fuel))
 }
@@ -67,7 +68,7 @@ func evaluate(p *Program, args []Value, limit *int) (Execution, error) {
 	if limit != nil {
 		fuel = uint64(*limit)
 	}
-	return invoke(p, args, fuel, recursionDepth(p, args))
+	return (&frame{p: p, args: args, fuel: &fuel, depth: recursionDepth(p, args)}).invoke()
 }
 
 func (p *Program) validArgument(t semanticType, a Value) bool {
@@ -135,6 +136,7 @@ type frame struct {
 	cache   map[*Expr]Value
 	effects map[int]Value
 	depth   uint64
+	fuel    *uint64
 }
 
 // A bounded repair pass can scan the window in both directions.
@@ -144,7 +146,7 @@ const scanFuelFactor = 20
 func defaultFuel(p *Program, args []Value) uint64 {
 	// General control flow has no inferred length bound. Use the same
 	// finite exploration budget as scalar loops, even for a slice input.
-	if p.genericLoop() {
+	if p.genericLoop() || p.sharedCallee() != nil {
 		return 256
 	}
 	for i, t := range p.Inputs {
@@ -182,12 +184,13 @@ func recursionDepth(p *Program, args []Value) uint64 {
 	return 0
 }
 
-func invoke(p *Program, args []Value, fuel, depth uint64) (Execution, error) {
+func (f *frame) invoke() (Execution, error) {
+	p := f.p
 	var pos cursor
-	if p.Recursive && depth == 0 {
+	if p.Recursive && f.depth == 0 {
 		return p.exit(pos.site(p, "call", 0), nil, ErrFuel)
 	}
-	f := frame{p: p, args: args, cache: make(map[*Expr]Value), depth: depth}
+	f.cache = make(map[*Expr]Value)
 	n := p.Entry
 	for {
 		// Partial operations must execute even if their results are unused.
@@ -245,10 +248,10 @@ func invoke(p *Program, args []Value, fuel, depth uint64) (Execution, error) {
 				}
 				return p.exit(site, vs, nil)
 			}
-			if fuel == 0 {
+			if *f.fuel == 0 {
 				return p.exit(pos.site(p, "next", len(n.Checks)), nil, ErrFuel)
 			}
-			fuel--
+			*f.fuel--
 			pos.next()
 			f.slots = vs
 			clear(f.cache)
@@ -270,6 +273,37 @@ func (f *frame) values(es []*Expr) ([]Value, error) {
 		vs[i] = v
 	}
 	return vs, nil
+}
+
+// Every typed call binds parameters and environment in the validated
+// input order. A successful return fills one effect site (including all
+// tuple components). A fault unwinds instead of resuming that site.
+func (f *frame) call(op operation) (Value, error) {
+	args, err := f.values(op.Args)
+	if err != nil {
+		return Value{}, err
+	}
+	q := f.p.callee(op.ID)
+	child := frame{p: q, args: args, fuel: f.fuel, depth: recursionDepth(q, args)}
+	if op.ID == selfCallee {
+		child.depth = f.depth - 1
+	}
+	if q.Step != nil && !q.genericLoop() {
+		legacy := defaultFuel(q, args)
+		child.fuel = &legacy
+	}
+	observed, err := child.invoke()
+	if err != nil {
+		return Value{}, err
+	}
+	if observed.Status != Returned {
+		return Value{}, &callFailure{observed}
+	}
+	results := append(observed.Results, observed.PostState...)
+	if len(results) == 1 {
+		return results[0], nil
+	}
+	return Value{Fields: results}, nil
 }
 
 func (f *frame) expr(e *Expr) (Value, error) {
@@ -304,27 +338,10 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		}
 		v = r.Fields[e.ID]
 	case "call":
-		args, err := f.values(e.Args)
+		var err error
+		v, err = f.call(op)
 		if err != nil {
 			return Value{}, err
-		}
-		callee := f.p.callee(e.ID)
-		depth := recursionDepth(callee, args)
-		if e.ID == selfCallee {
-			depth = f.depth - 1
-		}
-		observed, err := invoke(callee, args, defaultFuel(callee, args), depth)
-		if err != nil {
-			return Value{}, err
-		}
-		if observed.Status != Returned {
-			return Value{}, &callFailure{observed}
-		}
-		results := append(observed.Results, observed.PostState...)
-		if len(results) == 1 {
-			v = results[0]
-		} else {
-			v.Fields = results
 		}
 	case "byte-copy":
 		// Converted bytes are immutable within this model. Return boundaries

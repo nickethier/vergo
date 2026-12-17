@@ -1,6 +1,10 @@
 package core
 
-import "golang.org/x/tools/go/ssa"
+import (
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 // Roots without failure snapshots require total scalar helpers. Check the
 // entire validated graph, including calls with unused results.
@@ -23,6 +27,13 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call, states [2]*Expr) (
 	}
 	reader := false
 	for i, arg := range c.Call.Args {
+		if i == len(c.Call.Args)-1 && l.p.genericLoop() && !l.p.hasMemory() {
+			// callableCall checks the concrete signature and binds the
+			// statically known callback before constructing the call edge.
+			if _, ok := arg.Type().Underlying().(*types.Signature); ok {
+				continue
+			}
+		}
 		t := l.typ(arg.Type())
 		switch {
 		case scalarType(t):

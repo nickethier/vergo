@@ -6,7 +6,7 @@ The standard-library proofs use the same [SSA loader](../internal/core/load.go),
 
 A program records the target word width, argument and result types, typed loop slots, entry tree, optional step tree and direct callees. Each branch has two subtrees. Leaves return values, panic, jump to a shared continuation or transfer a complete vector of new slot values simultaneously. Checks attached to a node retain partial operations such as reads and division even if their results are discarded. A branch only evaluates checks on the selected path.
 
-The loader follows SSA edges and resolves phi operands using the incoming predecessor. It normalizes Go range increments and specializes supported generic functions to uint64 or the pair of []uint64 and uint64. Calls reference the actual loaded SSA body, including imported helpers. [A mixed fixture](../internal/core/load_test.go) combines a range, multiple accumulators, a cross-package comparison, word arithmetic and a tuple result in one extraction.
+The loader follows SSA edges and resolves phi operands using the incoming predecessor. It normalizes Go range increments and specializes supported generic functions using explicit or forwarded arguments. The historical defaults are uint64 or the pair of []uint64 and uint64. Calls reference the actual loaded SSA body, including imported helpers. [A mixed fixture](../internal/core/load_test.go) combines a range, multiple accumulators, a cross-package comparison, word arithmetic and a tuple result in one extraction.
 
 The [validator](../internal/core/validate.go) checks types, slot scope, call signatures, control shape, size limits and [check dominance](../internal/core/effects.go). Calls and mutable stores carry consecutive site IDs in entry, then step, visiting the true branch first. IDs start at zero per function. They survive JSON replay even though expression pointer sharing does not. The [renderer](../internal/core/render.go) additionally checks whether a proof interface exists.
 
@@ -24,6 +24,16 @@ The [regression](../internal/core/joins_test.go) compares native Go, fresh and r
 | D24 | 73 | 121 | 24 | 7,716 | 14,591 / 14,600 |
 
 Calls, mutation, non-scalar boundaries and legacy loop layouts retain their existing paths. Those paths can still duplicate joins. Passing object identity, memory versions and failure state through the same edges requires explicit support before those restrictions can be lifted.
+
+### Typed call frames and visits
+
+[Callable resolution](../internal/core/closure.go) pairs a concrete SSA instance with its origin, type substitution and ordered captures. The caller binds the environment as ordinary typed inputs. Direct calls and callback instances use the same callee table and result convention. A specialized higher-order helper keeps its bound code separate from other uses of the same declaration.
+
+[Execution](../internal/core/eval.go) keeps the original call graph. Each invocation has private slots, local effects and a result site in its caller. A fault unwinds through those sites. Explicit-fuel calls share the remaining visits, including the final return test. Entering or returning from a forwarding wrapper costs zero. Historical scan and sorting adapters retain independent input-dependent budgets. The standalone byte-loop contract retains its fixed bound. A byte loop composed into another frame uses explicit fuel.
+
+The [Lean projection](../internal/core/loop_call.go) handles a forwarding return or one static call in a typed loop step. A wrapper can apply a pure expression to the result of a single-exit loop. Only a normal return evaluates that expression, without consuming another visit. A suspended caller keeps its slots while the scalar helper runs. The helper must enter its loop unconditionally and have one normal return site. The last inner visit resumes the caller, with checked operations preserved on their original sides of the call. Both the original graph and the projected driver must validate. Multiple shared calls, deeper shared edges, unrepresentable cross-visit values and mutable shared frames fail closed.
+
+The root agreement covers the projected driver. The audit also checks every separately emitted callee, including callbacks within the driver. Both Lean paths share frame projection, so agreement alone cannot catch an incorrect projection. The [frame oracle](../internal/core/call_frames_test.go) compares native Go with original and JSON-restored frames and both Lean paths at zero, short, exact and excess budgets. The Go observer additionally checks fault-site identity and call order.
 
 ### Historical IR and typed execution
 

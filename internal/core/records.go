@@ -67,6 +67,10 @@ func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
 	if isArray(t) {
 		return &Expr{Op: "zero-array", Type: t}
 	}
+	return zeroLiteral(t)
+}
+
+func zeroLiteral(t string) *Expr {
 	z := "0"
 	switch {
 	case t == "bool":

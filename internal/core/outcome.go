@@ -120,7 +120,7 @@ func Execute(p *Program, args []Value) (Outcome, error) {
 }
 
 // ExecuteFuel overrides the outermost visit budget, including the final exit
-// check. Callees still receive their normal input-dependent budgets.
+// check. Explicit-fuel calls share visits, legacy loops keep separate budgets.
 func ExecuteFuel(p *Program, args []Value, fuel int) (Outcome, error) {
 	r, err := Observe(p, args, &fuel)
 	return r.Outcome, err

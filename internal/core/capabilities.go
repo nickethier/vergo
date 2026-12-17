@@ -147,7 +147,10 @@ func (p *Program) checkCapabilities(root bool) error {
 		return nil
 	case valueIR, valueIR | loopControl, valueIR | sliceWriter, valueIR | loopControl | sliceWriter, valueIR | receiverReader:
 		return nil
-	case explicitFuel | loopControl, explicitFuel | loopControl | sliceWriter,
+	case explicitFuel | loopControl:
+		// The caller checks the shared edge and its continuation.
+		return nil
+	case explicitFuel | loopControl | sliceWriter,
 		explicitFuel | loopControl | pairSnapshots, explicitFuel | loopControl | pairSnapshots | mapSnapshots,
 		pairSnapshots, pairSnapshots | mapSnapshots, tripleSnapshots, recordSnapshots, recordSnapshots | explicitFuel | loopControl:
 		if !root {
