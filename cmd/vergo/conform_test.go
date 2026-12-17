@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
 	"github.com/nickethier/vergo/internal/conform"
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
-	"os"
-	"path/filepath"
-	"testing"
 )
 
 func TestConformCLI(t *testing.T) {
@@ -67,10 +70,45 @@ func TestConformIncomplete(t *testing.T) {
 	var r sampleReport
 	var sampleErr error
 	err = withVerificationPlatform(checks[0].check.Platform, func() {
-		sampleErr = sampleTarget(root, checks[0], conform.GenerateOptions{Samples: 2, MaxAttempts: 3, Admit: func(conform.Case) (string, error) { return "outside", nil }}, &r)
+		sampleErr = sampleTarget(root, checks[0], conform.GenerateOptions{Seed: 73, Samples: 2, MaxAttempts: 3, Admit: func(conform.Case) (string, error) { return "outside", nil }}, &r)
 	})
 	if err != nil || !errors.Is(sampleErr, conform.ErrAttempts) || r.Attempts != 3 || r.Discarded["outside"] != 3 || r.Compared != 0 {
 		t.Fatal(err, sampleErr, r)
+	}
+	e := r.Evidence
+	if e.Seed != 73 || e.Generator != conform.GeneratorVersion || e.Build == "" || e.Contract == "" || e.Model != "" {
+		t.Fatalf("generation failure evidence: %+v", e)
+	}
+}
+
+func TestConformMissingLeanEvidence(t *testing.T) {
+	verifyFixture(t)
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(goPath))
+	if _, err := exec.LookPath("lean"); err == nil {
+		t.Skip("Go and Lean share a tool directory")
+	}
+	var buf bytes.Buffer
+	err = run([]string{"conform", "-target", "left", "-samples", "2", "-seed", "42", "--json"}, &buf)
+	var failure *moduleFailure
+	if !errors.As(err, &failure) || failure.Code != "incomplete" {
+		t.Fatal(err, buf.String())
+	}
+	var out struct{ Result []sampleReport }
+	if err := json.Unmarshal(buf.Bytes(), &out); err != nil || len(out.Result) != 2 {
+		t.Fatal(err, buf.String())
+	}
+	for _, r := range out.Result {
+		if r.Status != "incomplete" || r.Attempts != 2 || r.Compared != 0 || !strings.Contains(r.Error, "lean") {
+			t.Fatal(buf.String())
+		}
+		e := r.Evidence
+		if e.Seed != 42 || e.Generator != conform.GeneratorVersion || e.Build == "" || e.Contract == "" || e.Model == "" {
+			t.Errorf("%s missing runner failure evidence: %+v", r.Platform, e)
+		}
 	}
 }
 

@@ -139,11 +139,14 @@ func sampleEvidence(root string, pc plannedCheck) (conform.Evidence, error) {
 const sampleFuel = 10000
 
 func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r *sampleReport) error {
+	r.Evidence.Seed = opts.Seed
+	r.Evidence.Generator = conform.GeneratorVersion
 	t := pc.target
 	if t.Profile != "auto" || len(t.Machine) > 0 {
 		return errors.New("conform requires an auto single-function target")
 	}
 	before, err := sampleEvidence(root, pc)
+	r.Evidence.Build, r.Evidence.Contract = before.Build, before.Contract
 	if err != nil {
 		return err
 	}
@@ -162,13 +165,10 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 	}
 	ctx := context.Background()
 	lean, model, err := conform.RunLean(ctx, plan, p, b.Cases, sampleFuel)
+	r.Evidence.Model = model
 	if err != nil {
 		return err
 	}
-	r.Evidence = before
-	r.Evidence.Model = model
-	r.Evidence.Generator = conform.GeneratorVersion
-	r.Evidence.Seed = opts.Seed
 	native, err := conform.RunNative(ctx, root, plan, p, b.Cases)
 	if err != nil {
 		return err
