@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"go/token"
 	"go/types"
 	"slices"
@@ -14,8 +13,32 @@ import (
 // appends free variables in SSA binding order. A bound method instead
 // takes its captured receiver before the explicit arguments.
 type callable struct {
-	fn       *ssa.Function
-	captures []*Expr
+	// instance is the cache key. fn owns the SSA body, which is
+	// lowered under typeArgs fixed where the callable was bound.
+	instance, fn *ssa.Function
+	typeArgs     []types.Type
+	captures     []*Expr
+}
+
+func (l *lowering) target(f *ssa.Function) callable {
+	origin, args := l.instance(f)
+	return callable{instance: f, fn: origin, typeArgs: args}
+}
+
+// Check the concrete signature, even for F[T] under a generic caller.
+// A synthetic SSA instance is never used as a substitute body.
+func (f callable) signature() *types.Signature {
+	if f.fn == nil || f.fn.Pkg == nil || f.fn.Synthetic != "" || f.fn.Signature.Variadic() || f.fn.Signature.TypeParams().Len() != len(f.typeArgs) {
+		return nil
+	}
+	if len(f.typeArgs) == 0 {
+		return f.fn.Signature
+	}
+	sig, err := types.Instantiate(nil, f.fn.Signature, f.typeArgs, true)
+	if err != nil {
+		return nil
+	}
+	return sig.(*types.Signature)
 }
 
 func captureScalar(t string) bool { return number(t) || t == "bool" }
@@ -74,13 +97,13 @@ func (l *lowering) captureStorage(env bindings, inst ssa.Instruction) (bool, err
 }
 
 func (l *lowering) resolveCallable(env bindings, v ssa.Value) (*callable, bool) {
-	b := &callable{}
+	var b callable
 	switch x := v.(type) {
 	case *ssa.Function:
 		if x.Signature.Recv() != nil {
 			return nil, false
 		}
-		b.fn = x
+		b = l.target(x)
 	case *ssa.MakeClosure:
 		f, ok := x.Fn.(*ssa.Function)
 		if ok && strings.HasPrefix(f.Synthetic, "bound method wrapper for ") && len(x.Bindings) == 1 {
@@ -96,12 +119,12 @@ func (l *lowering) resolveCallable(env bindings, v ssa.Value) (*callable, bool) 
 				!types.Identical(method.Signature.Recv().Type(), x.Bindings[0].Type()) {
 				return nil, false
 			}
-			return &callable{fn: method, captures: []*Expr{recv}}, true
+			return &callable{instance: method, fn: method, captures: []*Expr{recv}}, true
 		}
 		if !ok || f.Parent() != l.f || len(f.FreeVars) != len(x.Bindings) {
 			return nil, false
 		}
-		b.fn = f
+		b = l.target(f)
 		for i, a := range x.Bindings {
 			if _, ok := a.(*ssa.Alloc); !ok || env[a] == nil || l.locals[a] == "" {
 				return nil, false
@@ -117,16 +140,15 @@ func (l *lowering) resolveCallable(env bindings, v ssa.Value) (*callable, bool) 
 	default:
 		return nil, false
 	}
-	return b, len(b.captures) == len(b.fn.FreeVars) && scalarFunction(b.fn)
+	sig := b.signature()
+	return &b, sig != nil && len(b.captures) == len(b.fn.FreeVars) && callbackSignature(sig, false)
 }
 
 // Restrict the specialized boundary to scalar values. Thus callbacks
 // can fail (including panic) but cannot borrow writable state.
 func scalarFunction(f *ssa.Function) bool {
-	if f == nil || f.Pkg == nil || f.Synthetic != "" || f.Origin() != nil || f.Signature.Variadic() || f.Signature.TypeParams().Len() != 0 {
-		return false
-	}
-	return callbackSignature(f.Signature, false)
+	sig := callable{fn: f}.signature()
+	return sig != nil && f.Origin() == nil && callbackSignature(sig, false)
 }
 
 // A specialized helper can also borrow one read-only slice. Check its
@@ -160,11 +182,11 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 	args := c.Call.Args
 	f := c.Call.StaticCallee()
 	var callback, literal *callable
-	var typeArgs []types.Type
+	var target callable
 	var captures []*Expr
 	if l.callsCallback(c) {
 		literal = l.callback
-		f = literal.fn
+		target = *literal
 		for i, x := range literal.captures {
 			captures = append(captures, &Expr{Op: "arg", Type: x.Type, ID: len(l.f.Params) - 1 + i})
 		}
@@ -173,6 +195,7 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 		if !ok {
 			return nil, true, l.fail(c, "unsupported function literal")
 		}
+		target = *literal
 		captures = literal.captures
 	} else if f != nil && len(args) > 0 {
 		last := args[len(args)-1]
@@ -181,14 +204,13 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 		}
 		var resolved bool
 		callback, resolved = l.resolveCallable(env, last)
-		sig := f.Signature
-		if !resolved || sig.Recv() != nil || sig.Variadic() || !callbackSignature(sig, true) {
+		target = l.target(f)
+		sig := target.signature()
+		if !resolved || sig == nil || sig.Recv() != nil || !callbackSignature(sig, true) {
 			return nil, true, l.fail(c, "unsupported callback")
 		}
-		if f.Origin() != nil {
-			f, typeArgs = l.instance(f)
-		}
-		if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" || len(args) != f.Signature.Params().Len() {
+		f = target.fn
+		if f.Parent() != nil || len(args) != f.Signature.Params().Len() {
 			return nil, true, l.fail(c, "unsupported callback")
 		}
 		f.Pkg.Build()
@@ -207,10 +229,11 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 	} else {
 		return nil, false, nil
 	}
-	if l.p.Writable || (l.header != nil || l.loops != nil) && !l.callsCallback(c) {
-		return nil, true, l.fail(c, "callable requires acyclic value control")
+	boundCall := l.callsCallback(c) || l.p.genericLoop() && callback != nil
+	if l.p.Writable || (l.header != nil || l.loops != nil) && !boundCall {
+		return nil, true, l.fail(c, "unsupported callable control")
 	}
-	e := &Expr{Op: "call", Type: l.typ(c.Type()), ID: len(l.p.Callees)}
+	e := &Expr{Type: l.typ(c.Type())}
 	for _, arg := range args {
 		x := l.value(env, arg)
 		if x == nil || !captureScalar(x.Type) && !(callback != nil && len(e.Args) == 0 && isSlice(x.Type)) {
@@ -218,55 +241,18 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 		}
 		e.Args = append(e.Args, x)
 	}
-	if literal != nil && f.Signature.Recv() != nil {
+	if literal != nil && target.fn.Signature.Recv() != nil {
 		e.Args = append(captures, e.Args...)
 	} else {
 		e.Args = append(e.Args, captures...)
 	}
-	// Do not reuse the direct-call cache keyed only by helper identity:
-	// the same helper may be called with different code and environments.
-	if id, found := l.callees[f]; found && callback == nil {
-		e.ID = id
-	} else {
-		p, err := l.lowerBound(f, false, callback, literal, typeArgs...)
-		if err != nil {
-			return nil, true, err
-		}
-		if p.Writable {
-			return nil, true, l.fail(c, "writable callback helper")
-		}
-		if callback != nil && p.genericLoop() {
-			l.callbackLoop = p
-		}
-		if callback == nil {
-			l.callees[f] = e.ID
-		}
-		l.p.Callees = append(l.p.Callees, p)
+	id, err := l.bindCallee(target, false, false, callback, literal)
+	if err != nil {
+		return nil, true, err
 	}
-	if len(l.p.Callees[e.ID].Results) != 1 {
-		e.Type = "tuple"
+	if l.p.Callees[id].Writable {
+		return nil, true, l.fail(c, "writable callback helper")
 	}
+	l.finishCall(e, id)
 	return e, true, nil
-}
-
-// A forwarding tail call adds no visits. Reuse the helper's frame only
-// when every input (including the environment) occupies its original slot.
-func (l *lowering) tailSearch() (*Program, error) {
-	p, q := l.p, l.callbackLoop
-	n := p.Entry
-	if len(l.graph.active) != 1 || p.capabilities() != valueIR || len(p.Callees) != 1 || len(p.TypeArgs) != 0 ||
-		n.Kind != "return" || len(n.Checks) != 1 || len(n.Values) != 1 || n.Values[0] != n.Checks[0] ||
-		!slices.Equal(p.Inputs, q.Inputs) || !slices.Equal(p.Results, q.Results) || len(n.Values[0].Args) != len(p.Inputs) {
-		return nil, fmt.Errorf("%s: expected forwarding tail call to callback loop", l.f)
-	}
-	for i, x := range n.Values[0].Args {
-		if x.Op != "arg" || x.ID != i {
-			return nil, fmt.Errorf("%s: expected forwarded callback inputs", l.f)
-		}
-	}
-	q.Erased |= p.Erased
-	q.InlinedLoop = q.Package + "." + q.Function
-	q.Package, q.Function = p.Package, p.Function
-	q.locations.function = p.locations.function
-	return q, nil
 }

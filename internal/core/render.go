@@ -72,7 +72,8 @@ func typedCollectionGraph(p *Program) bool {
 
 // RenderWithInterface returns the model and the checked interface it implements.
 func RenderWithInterface(p *Program, kind string) (string, RenderInterface, error) {
-	if err := Validate(p); err != nil {
+	p, err := validatedProjection(p)
+	if err != nil {
 		return "", RenderInterface{}, err
 	}
 	if p.HasStorage() {

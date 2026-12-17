@@ -18,6 +18,30 @@ const (
 // Both sides of a branch must be valid, even for a constant condition. Reads,
 // arithmetic faults and termination remain obligations of the execution model.
 func Validate(p *Program) error {
+	_, err := validatedProjection(p)
+	return err
+}
+
+// Check both the source call graph and the execution-equivalent shape
+// consumed by the Lean backend. Never trust a serialized budget flag.
+func validatedProjection(p *Program) (*Program, error) {
+	if err := validateGraph(p); err != nil {
+		return nil, err
+	}
+	if q := p.sharedCallee(); q != nil {
+		projected, err := p.projectLoopCall(q)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateGraph(projected); err != nil {
+			return nil, fmt.Errorf("loop continuation: %w", err)
+		}
+		return projected, nil
+	}
+	return p, nil
+}
+
+func validateGraph(p *Program) error {
 	// Bound total traversal work, including transitive callees and repeated IR subtrees.
 	v := validation{remaining: 65536, records: make(map[string]Record)}
 	return v.program(p)
@@ -140,6 +164,12 @@ func scalarType(t string) bool { return t == "bool" || number(t) }
 func (v *validation) program(p *Program) error {
 	if err := p.checkCapabilities(len(v.stack) == 0); err != nil {
 		return err
+	}
+	if p.Step == nil {
+		q := p.sharedCallee()
+		if q != nil && p.InlinedLoop != q.Package+"."+q.Function || q == nil && p.InlinedLoop != "" {
+			return fmt.Errorf("inconsistent forwarded loop origin")
+		}
 	}
 	if p.Erased&^(erasedNew|erasedItoa|erasedConcat) != 0 {
 		return fmt.Errorf("unknown erased operation")
@@ -301,7 +331,14 @@ func (v *validation) program(p *Program) error {
 		if q.ReadOnlyReceiver != p.ReadOnlyReceiver || p.ReadOnlyReceiver && (q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
-		if (p.genericLoop() || p.hasMemory()) && !p.allowsHelper(q) {
+		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {
+			return fmt.Errorf("callee %d: unsupported legacy loop budget", i)
+		}
+		if q.genericLoop() {
+			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities() != valueIR && p.capabilities() != explicitFuel|loopControl) {
+				return fmt.Errorf("callee %d: incompatible shared budget", i)
+			}
+		} else if (p.genericLoop() || p.hasMemory()) && !p.allowsHelper(q) {
 			return fmt.Errorf("callee %d: incompatible scalar or snapshot helper effects", i)
 		}
 		if p.Writable && !writableCallee(q) {

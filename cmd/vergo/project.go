@@ -49,7 +49,7 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	if (p.FailureState && p.Step == nil) != (boundary.Adapter == core.MemoryOutcomeAdapter) {
 		return fmt.Errorf("%s: incorrect failure state convention", p.Function)
 	}
-	if p.HasUnwind() != (boundary.Adapter == core.UnwindAdapter) || p.MemoryWidth() != boundary.MemoryWidth() || p.HasMemoryTriple() != boundary.MemoryTriple || p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
+	if p.HasUnwind() != (boundary.Adapter == core.UnwindAdapter) || p.MemoryWidth() != boundary.MemoryWidth() || p.HasMemoryTriple() != boundary.MemoryTriple || p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.RenderedCallees()) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
 	if p.HasUnwind() || p.WritableReceiver || p.MemoryWidth() > 0 {
@@ -62,7 +62,7 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 			}
 		}
 	}
-	for i, callee := range p.Callees {
+	for i, callee := range p.RenderedCallees() {
 		if err := validateRecordedReceiverDomain(callee, boundary.Callees[i]); err != nil {
 			return err
 		}
