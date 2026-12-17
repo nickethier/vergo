@@ -48,8 +48,13 @@ func (v *view) stepDeclaration() string {
 	if v.p.Writable && v.p.genericLoop() {
 		fault += binder([]string{"xs"}, v.leanType("[]uint64"))
 	}
-	if v.p.HasMemoryPair() && v.p.genericLoop() {
-		fault += binder([]string{"a", "b"}, v.leanType(v.p.Inputs[2]))
+	if v.p.hasMemory() && v.p.genericLoop() {
+		w := v.p.MemoryWidth()
+		names := numbered("obj", w)
+		if w == 2 {
+			names = []string{"a", "b"}
+		}
+		fault += binder(names, v.leanType(v.p.Inputs[w]))
 	}
 	return "inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | " + fault + " | exhausted\n  deriving DecidableEq, Repr\n"
 }

@@ -30,7 +30,7 @@ func returnCoverage(abi core.RenderInterface, model string) (coverageGoal, error
 		Inputs:      []string{},
 		Choices:     []string{},
 		Trust:       "Model only. Assumes Go loading, lowering and the reported representation and model assumptions. Post receives the entire returned value including modeled post-state."}
-	if abi.MemoryPair || abi.MemoryTriple || abi.WritableReceiver || abi.ReadOnlyReceiver {
+	if abi.MemoryWidth() != 0 || abi.WritableReceiver || abi.ReadOnlyReceiver {
 		return g, fmt.Errorf("coverage: unsupported receiver or shared memory domain")
 	}
 	var inputs, args, types string

@@ -1,16 +1,16 @@
 package core
 
 import (
-	"fmt"
 	"go/token"
 	"reflect"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 func writerTarget(c *ssa.Call) *ssa.Function {
 	f := c.Call.StaticCallee()
-	if f == nil || f.Signature.Recv() != nil || pairSignature(f.Signature) == nil {
+	if f == nil || f.Signature.Recv() != nil || f.Signature.Results().Len() != 0 || recordSignature(f.Signature).elem == nil {
 		return nil
 	}
 	return f
@@ -41,12 +41,13 @@ func (l *lowering) composedCheck(env bindings, c *ssa.Call) (*Expr, bool, error)
 // failing specialization has only a failure continuation, which remaps
 // snapshots from formal parameter order to the caller's live objects.
 func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr, bool, error) {
-	t := l.p.Inputs[2]
-	if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" || f.Signature.Results().Len() != 0 || l.graph.active[f] || l.typ(pairSignature(f.Signature)) != t {
-		return nil, false, l.fail(c, "expected direct two-pointer writer with no results")
+	b := recordSignature(f.Signature)
+	t := l.store.elem
+	if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" || l.graph.active[f] || l.typ(b.elem) != t {
+		return nil, false, l.fail(c, "expected direct record writer with no results")
 	}
 	f.Pkg.Build()
-	if len(f.Blocks) != 1 || !localAccesses(f.Params[0], true) || !localAccesses(f.Params[1], true) {
+	if len(f.Blocks) != 1 || slices.ContainsFunc(f.Params[:b.width], func(a *ssa.Parameter) bool { return !localAccesses(a, true) }) {
 		return nil, false, l.fail(c, "expected straight-line writer with nonescaping arguments")
 	}
 	// Check the whole body, including instructions beyond an early fault.
@@ -66,43 +67,44 @@ func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr
 		}
 		return nil, false, l.fail(c, "unsupported operation in snapshot writer")
 	}
-	// Reuse ordered pair loads and stores. Identities are resolved here, so
-	// bind argument numbers for the eventual value-only interface.
+	// A specialized helper receives values only. Its independent cell
+	// numbers are assigned by first occurrence in formal parameter order.
 	q := &Program{
-		Version: wireVersion(pairSnapshots), Bits: l.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(),
-		Records: l.p.Records, Inputs: []string{"uintptr", "uintptr", t, t}, Results: []string{t, t}, FailureState: true,
+		Version: wireVersion(valueIR), Bits: l.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(),
+		Records: l.p.Records, FailureState: true,
 	}
-	r := lowering{graph: l.graph, p: q, f: f, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}}
+	r := lowering{graph: l.graph, p: q, f: f, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
+		store: newRecordStore(f, b.width, t), objects: make([]int, b.width)}
 	r.initLocations()
-	args := c.Call.Args
-	roots := partition{}
+	roots := make([]int, b.width)
 	local := bindings{}
 	e := &Expr{Op: "call", Type: "tuple", ID: len(l.p.Callees)}
-	for i, a := range args {
+	if b.width == 1 {
+		e.Type = t
+	}
+	for i, a := range c.Call.Args {
 		var x *Expr
-		if i < 2 {
-			root, ok := l.object(a)
-			if !ok || (a != l.f.Params[0] && a != l.f.Params[1]) {
+		if i < b.width {
+			ref := l.reference(env, a)
+			if ref == nil || ref.ID >= len(l.objects) {
 				return nil, false, l.fail(c, "writer requires caller-owned pointers")
 			}
-			roots[i] = root
-			r.objects[i] = i
-			if root == absent {
+			roots[i] = ref.ID
+			if ref.ID == absent {
 				r.objects[i] = absent
 				x = l.zeroRecord(t)
 			} else {
-				if i == 1 && root == roots[0] {
-					r.objects[i] = 0
-				}
-				x = env[l.f.Params[root]]
+				r.objects[i] = slices.Index(roots[:i+1], ref.ID)
+				x = env[l.store.cells[ref.ID]]
 			}
+			q.Results = append(q.Results, t)
 		} else {
 			x = l.value(env, a)
 			if x == nil || !scalarType(x.Type) {
 				return nil, false, l.fail(c, "expected scalar writer argument")
 			}
-			q.Inputs = append(q.Inputs, x.Type)
 		}
+		q.Inputs = append(q.Inputs, x.Type)
 		e.Args = append(e.Args, x)
 		local[f.Params[i]] = &Expr{Op: "arg", ID: i, Type: x.Type}
 	}
@@ -115,22 +117,24 @@ func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr
 		n.Kind = "nilFault"
 	}
 	q.Entry = n
-	q.Version = wireVersion(valueIR)
-	q.Inputs = q.Inputs[2:]
 	q.FailureState = false
 	l.p.Callees = append(l.p.Callees, q)
 	l.renderSite(e, c.Pos())
 	l.p.locations.checks[e] = l.site(c)
 	for i, root := range roots {
 		if root != absent && r.objects[i] == i {
-			env[l.f.Params[root]] = &Expr{Op: "extract", Type: t, ID: i, Args: []*Expr{e}}
+			output := e
+			if b.width > 1 {
+				output = &Expr{Op: "extract", Type: t, ID: i, Args: []*Expr{e}}
+			}
+			env[l.store.cells[root]] = output
 		}
 	}
 	return e, fault, nil
 }
 
 func (l *lowering) pointerState(env bindings) []*Expr {
-	return l.pairState([2]*Expr{env[l.f.Params[0]], env[l.f.Params[1]]})
+	return l.projectRoots(func(i int) *Expr { return env[l.store.cells[i]] })
 }
 
 func (l *lowering) attachFailures(n *Node) {
@@ -149,27 +153,39 @@ func (p *Program) writerFault() bool {
 	return p.Entry != nil && p.Entry.Kind == "nilFault"
 }
 
-// A projected slot either keeps its pre-call value or receives the same
-// live argument's final snapshot. The only unprojected arguments of a
-// failing writer are nil placeholders, which must remain untouched.
-func (p *Program) validateProjection(n *Node, call *Expr) error {
-	before := n.OnFailure[len(n.Checks)-1]
-	var projected [2]bool
+// Each live caller cell can receive at most one projection. Repeated
+// caller roots are checked for equal snapshots separately by validPath.
+// Repeated helper formals resolve to the same output. An unused nil
+// placeholder must pass through the helper unchanged.
+func (p *Program) validProjection(n *Node, part []int) bool {
+	last := len(n.Checks) - 1
+	call, before := n.Checks[last], n.OnFailure[last]
+	q := p.callee(call.ID)
+	projected := make([]bool, len(q.Results))
 	for i, v := range n.Values {
-		if reflect.DeepEqual(v, before[i]) {
+		if part[i] != i || reflect.DeepEqual(v, before[i]) {
 			continue
 		}
-		if v.Op != "extract" || !reflect.DeepEqual(v.Args[0], call) || !reflect.DeepEqual(call.Args[v.ID], before[i]) || projected[v.ID] {
-			return fmt.Errorf("invalid writer failure projection")
+		if v.Op != "extract" || !reflect.DeepEqual(v.Args[0], call) || projected[v.ID] || !reflect.DeepEqual(call.Args[v.ID], before[i]) {
+			return false
 		}
 		projected[v.ID] = true
 	}
-	q := p.callee(call.ID)
 	zero := (&lowering{p: p}).zeroRecord(q.Inputs[0])
 	for i, used := range projected {
-		if !used && (!reflect.DeepEqual(call.Args[i], zero) || !reflect.DeepEqual(q.Entry.Values[i], &Expr{Op: "arg", Type: q.Inputs[i], ID: i})) {
-			return fmt.Errorf("lost writer failure snapshot")
+		if used || reflect.DeepEqual(call.Args[i], zero) && reflect.DeepEqual(q.Entry.Values[i], &Expr{Op: "arg", Type: q.Inputs[i], ID: i}) {
+			continue
+		}
+		alias := false
+		for j := 0; j < i; j++ {
+			if projected[j] && reflect.DeepEqual(call.Args[i], call.Args[j]) && reflect.DeepEqual(q.Entry.Values[i], q.Entry.Values[j]) {
+				alias = true
+				break
+			}
+		}
+		if !alias {
+			return false
 		}
 	}
-	return nil
+	return true
 }

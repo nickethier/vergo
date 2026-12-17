@@ -60,6 +60,8 @@ type mapPath struct {
 	written  bool
 }
 
+func (s *mapPath) snapshot(i int) *Expr { return s.states[i] }
+
 func (l *lowering) lowerMaps(elem string) (*Program, error) {
 	f := l.f
 	mapRecord := mapRecordKey(elem)
@@ -94,22 +96,20 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 		p.Results = append(p.Results, l.typ(v.Type()))
 	}
 	p.Results = append(p.Results, mapRecord, mapRecord)
-	if err := l.planPairLoop(); err != nil {
+	if err := l.planMemoryLoop(); err != nil {
 		return nil, err
 	}
-	var paths, steps [5]*Node
 	var work expansionWork
-	for i, part := range identityCases() {
-		l.objects = part
-		s := mapPath{elem: elem, env: bindings{}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}, states: [2]*Expr{snapshotArg(0, mapRecord), snapshotArg(1, mapRecord)}}
+	err := l.dispatchIdentities(2, func() (*Node, *Node, error) {
+		var step *Node
+		s := mapPath{elem: elem, env: bindings{}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}, states: [2]*Expr{{Op: "arg", Type: mapRecord, ID: 2}, {Op: "arg", Type: mapRecord, ID: 3}}}
 		for j, x := range f.Params[count:] {
 			s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
 		}
 		n, err := l.mapBlock(nil, f.Blocks[0], s, &work)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		paths[i] = n
 		if l.loops != nil {
 			s.env = bindings{}
 			for j, x := range f.Params[count:] {
@@ -117,17 +117,15 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 			}
 			s.known = map[*Expr]bool{}
 			s.presence = map[ssa.Value]*Expr{}
-			s.states = l.pairSlots(s.env)
-			steps[i], err = l.mapBlock(nil, l.header, s, &work)
-			if err != nil {
-				return nil, err
-			}
+			s.states = [2]*Expr(l.memorySlots(s.env))
+			step, err = l.mapBlock(nil, l.header, s, &work)
+
 		}
+		return n, step, err
+	})
+	if err != nil {
+		return nil, err
 	}
-	if l.loops != nil {
-		p.Step = partitionTree(steps)
-	}
-	identityDispatch(p, paths)
 	p.trimFailureState(p.Entry)
 	return p, nil
 }
@@ -153,7 +151,7 @@ func (l *lowering) mapBlock(from, b *ssa.BasicBlock, s mapPath, work *expansionW
 	if b == l.header && from != nil {
 		n, err := l.loopNext(from, &l.loops.phases[0], s.env, nil)
 		if err == nil {
-			n.Values = append(n.Values, l.pairState(s.states)...)
+			n.Values = append(n.Values, l.projectRoots(s.snapshot)...)
 		}
 		return n, err
 	}
@@ -231,7 +229,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 					if summarizeEffects(l.p.callee(e.ID)).MayPanic {
 						l.p.FailureState = true
 					}
-					n.OnFailure = append(n.OnFailure, l.pairState(s.states))
+					n.OnFailure = append(n.OnFailure, l.projectRoots(s.snapshot))
 				}
 				n.Checks = append(n.Checks, e)
 				continue
@@ -296,7 +294,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				n.Values = append(n.Values, e)
 			}
 			if l.p.HasMemoryPair() {
-				n.Values = append(n.Values, l.pairState(s.states)...)
+				n.Values = append(n.Values, l.projectRoots(s.snapshot)...)
 			}
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil
@@ -321,7 +319,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				l.p.FailureState = true
 			}
 			n.Kind = "panic"
-			n.Values = l.pairState(s.states)
+			n.Values = l.projectRoots(s.snapshot)
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil
 		}
@@ -368,4 +366,29 @@ func (l *lowering) mapFields(snapshot *Expr) *Expr {
 		e.Args = append(e.Args, l.field(snapshot, i))
 	}
 	return e
+}
+func (l *lowering) object(v ssa.Value) (int, bool) {
+	for i, x := range l.f.Params[:min(2, len(l.f.Params))] {
+		if v == x {
+			return l.objects[i], true
+		}
+	}
+	if c, ok := v.(*ssa.Const); ok && c.IsNil() {
+		return absent, true
+	}
+	return 0, false
+}
+
+// identityTest evaluates equality inside the current alias partition. Only
+// caller-owned roots and nil can carry an identity in a snapshot model.
+func (l *lowering) identityTest(v *ssa.BinOp) *Expr {
+	if v.Op != token.EQL && v.Op != token.NEQ {
+		return nil
+	}
+	x, xok := l.object(v.X)
+	y, yok := l.object(v.Y)
+	if !xok || !yok {
+		return nil
+	}
+	return boolLiteral((x == y) == (v.Op == token.EQL))
 }

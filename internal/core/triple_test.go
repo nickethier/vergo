@@ -79,7 +79,7 @@ func TestTripleBoundary(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{"Escape", "Fault", "Leak"} {
+	for _, name := range []string{"Escape", "Leak"} {
 		if _, err := core.Load(tripleFixture, ".", name); err == nil {
 			t.Fatalf("admitted %s", name)
 		}
@@ -106,6 +106,7 @@ func TestTripleReferenceLifetime(t *testing.T) {
  }
  func read(a,b,c *Box) uint64{return c.Value}
  func loop(a,b,c *Box, flag bool){ for flag { a=b; flag=a==c } }
+ func carried(a,b,c *Box, flag bool){ for flag { a,b=b,a; flag=a==c } }
  func leakField(a,b,c *Box) bool{return &a.Value==&b.Value}
  `)
 	p := evalLoad(t, ".", ".", "change")
@@ -129,7 +130,17 @@ func TestTripleReferenceLifetime(t *testing.T) {
 	if err != nil || got.Status != core.Returned || got.Results[0].Word != 1 {
 		t.Fatalf("local identities: %+v %v", got, err)
 	}
-	for _, name := range []string{"loop", "leakField", "empty"} {
+	p = evalLoad(t, ".", ".", "loop")
+	for _, tc := range []struct {
+		c      uint64
+		status core.ExecutionStatus
+	}{{2, core.Exhausted}, {3, core.Returned}} {
+		out, err := core.ExecuteFuel(p, []core.Value{{Word: 1}, {Word: 2}, {Word: tc.c}, fields(1), fields(2), fields(3), {Word: 1}}, 2)
+		if err != nil || out.Status != tc.status {
+			t.Fatalf("loop %+v: %+v %v", tc, out, err)
+		}
+	}
+	for _, name := range []string{"carried", "leakField", "empty"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Fatalf("admitted %s", name)
 		}

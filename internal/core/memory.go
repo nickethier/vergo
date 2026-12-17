@@ -13,44 +13,56 @@ import (
 const MemoryPairAssumptionKey = "memory_pair"
 const MemoryPairAssumption = "The first two inputs are object identities (zero means nil), followed by their snapshots and any scalar arguments. Equal nonzero identities share the first snapshot. Return values are followed by the two final snapshots in pointer order. A nil slot keeps its placeholder. The caller excludes concurrent access."
 
-func pairSignature(sig *types.Signature) *types.Named {
-	if sig.TypeParams().Len() != 0 {
-		return nil
+const MemoryTripleAssumptionKey = "memory_triple"
+const MemoryTripleAssumption = "The first three inputs are identities (zero means nil), followed by three snapshots and any scalar arguments. Equal nonzero identities share the first matching snapshot. Returns include all three final snapshots in pointer order, retaining nil placeholders. Allocation succeeds and concurrent access is excluded."
+
+const MemoryRootsAssumptionKey = "memory_roots"
+const MemoryRootsAssumption = "The leading uintptr inputs are object identities (zero means nil), followed by their snapshots in order and any scalar arguments. Equal nonzero identities share the first matching snapshot. Final snapshots follow the return values in pointer order, retaining nil placeholders. Allocation succeeds and concurrent access is excluded."
+
+// Record boundaries admit a homogeneous prefix of pointers, including a
+// pointer receiver. A single receiver keeps its non-nil receiver contract.
+type recordBoundary struct {
+	elem  *types.Named
+	width int
+}
+
+func recordSignature(sig *types.Signature) recordBoundary {
+	if sig.TypeParams().Len() != 0 || sig.Variadic() {
+		return recordBoundary{}
 	}
-	params := sig.Params()
 	first := sig.Recv()
-	second := 0
+	count := 1
 	if first == nil {
-		if params.Len() < 2 {
-			return nil
+		if sig.Params().Len() == 0 {
+			return recordBoundary{}
 		}
-		first = params.At(0)
-		second = 1
-	}
-	if params.Len() <= second || !types.Identical(first.Type(), params.At(second).Type()) {
-		return nil
+		first = sig.Params().At(0)
+		count = 0
 	}
 	t, err := snapshotReceiver(first.Type())
 	if err != nil {
-		return nil
+		return recordBoundary{}
 	}
-	for i := second + 1; i < params.Len(); i++ {
-		if !scalarType(primitive(params.At(i).Type())) {
-			return nil
+	scalar := false
+	for x := range sig.Params().Variables() {
+		if !scalar && types.Identical(first.Type(), x.Type()) {
+			count++
+		} else if scalarType(primitive(x.Type())) {
+			scalar = true
+		} else {
+			return recordBoundary{}
 		}
 	}
-	for v := range sig.Results().Variables() {
-		if !scalarType(primitive(v.Type())) {
-			return nil
+	for x := range sig.Results().Variables() {
+		if !scalarType(primitive(x.Type())) {
+			return recordBoundary{}
 		}
 	}
-	return t
+	if sig.Recv() != nil && count == 1 {
+		return recordBoundary{}
+	}
+	return recordBoundary{t, count}
 }
-
-// The five partitions exhaust the observable relationships between two
-// pointers to nonzero-sized records. Each non-nil root names its storage
-// binding. A shared root always uses the first binding.
-type partition [2]int
 
 const absent = -1
 
@@ -63,180 +75,200 @@ func identity(i int) *Expr {
 func sameIdentity(i, j int) *Expr {
 	return &Expr{Op: "==", Type: "bool", Args: []*Expr{identity(i), identity(j)}}
 }
-func snapshotArg(i int, t string) *Expr { return &Expr{Op: "arg", Type: t, ID: i + 2} }
 
-func identityCases() [5]partition {
-	return [5]partition{{absent, absent}, {absent, 1}, {0, absent}, {0, 0}, {0, 1}}
-}
-
-func partitionTree(paths [5]*Node) *Node {
-	branch := func(a, b int, y, n *Node) *Node {
-		return &Node{Kind: "branch", Cond: sameIdentity(a, b), Yes: y, No: n}
+// Keep the historical operand order of the two-root wire format.
+func identityCondition(width, i, j int) *Expr {
+	if width == 2 && j != absent {
+		return sameIdentity(j, i)
 	}
-	return branch(0, absent, branch(1, absent, paths[0], paths[1]), branch(1, absent, paths[2], branch(0, 1, paths[3], paths[4])))
-}
-func identityDispatch(p *Program, paths [5]*Node) *Program {
-	p.Entry = partitionTree(paths)
-	p.numberSites()
-	return p
+	return sameIdentity(i, j)
 }
 
-func (g *graph) lowerPair(f *ssa.Function, t *types.Named) (*Program, error) {
+// Enumerate nil, each distinct live cell, then fresh. Each leaf is a
+// symbolic execution with immutable references and branch-local contents.
+// Build the entry and (if present) step together to retain call-site order.
+// Charge prefixes, even for functions that inspect no pointers.
+func (l *lowering) dispatchIdentities(width int, leaf func() (*Node, *Node, error)) error {
+	if width > maxIRDepth {
+		return fmt.Errorf("memory boundary exceeds IR depth")
+	}
+	l.objects = make([]int, width)
+	var visit func(int, int) (*Node, *Node, error)
+	visit = func(i, j int) (*Node, *Node, error) {
+		if !l.work.charge(1, maxIRSize) {
+			return nil, nil, fmt.Errorf("excessive memory partition expansion")
+		}
+		if i == width {
+			return leaf()
+		}
+		for j >= 0 && j < i && l.objects[j] != j {
+			j++
+		}
+		l.objects[i] = j
+		if j == i {
+			return visit(i+1, absent)
+		}
+		yes, ys, err := visit(i+1, absent)
+		if err != nil {
+			return nil, nil, err
+		}
+		no, ns, err := visit(i, j+1)
+		if err != nil {
+			return nil, nil, err
+		}
+		branch := func(y, n *Node) *Node {
+			if y == nil {
+				return nil
+			}
+			return &Node{Kind: "branch", Cond: identityCondition(width, i, j), Yes: y, No: n}
+		}
+		return branch(yes, no), branch(ys, ns), nil
+	}
+	var err error
+	l.p.Entry, l.p.Step, err = visit(0, absent)
+	if err == nil {
+		l.p.numberSites()
+	}
+	return err
+}
+
+func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program, error) {
+	t, width := boundary.elem, boundary.width
+	feature := recordSnapshots
+	switch width {
+	case 2:
+		feature = pairSnapshots
+	case 3:
+		feature = tripleSnapshots
+	}
 	name := f.Name()
 	if f.Signature.Recv() != nil {
 		name = t.Obj().Name() + "." + name
 	}
-	p := &Program{Version: wireVersion(pairSnapshots), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
+	p := &Program{Version: wireVersion(feature), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
 	l := lowering{graph: g, f: f, p: p, locals: map[ssa.Value]string{}, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}}
 	l.callees = map[*ssa.Function]int{}
 	g.active[f] = true
 	defer delete(g.active, f)
 	l.initLocations()
 	id := l.typ(t)
-	p.Inputs = []string{"uintptr", "uintptr", id, id}
-	for _, x := range f.Params[2:] {
+
+	l.store = newRecordStore(f, width, id)
+	for range width {
+		p.Inputs = append(p.Inputs, "uintptr")
+	}
+	for range width {
+		p.Inputs = append(p.Inputs, id)
+	}
+	for _, x := range f.Params[width:] {
 		p.Inputs = append(p.Inputs, l.typ(x.Type()))
 	}
 	for x := range f.Signature.Results().Variables() {
 		p.Results = append(p.Results, l.typ(x.Type()))
 	}
-	p.Results = append(p.Results, id, id)
-	// Only direct loads, stores, scalar control flow and pointer comparison.
-	// In particular a pointer may cross a call only as a checked reader or writer input.
+	for range width {
+		p.Results = append(p.Results, id)
+	}
+	if err := l.planMemoryLoop(); err != nil {
+		return nil, err
+	}
+	ptr := f.Params[0].Type()
 	for _, block := range f.Blocks {
 		for _, inst := range block.Instrs {
 			switch v := inst.(type) {
+			case *ssa.Alloc:
+				if l.loops != nil {
+					return nil, l.fail(v, "allocation across memory loop iterations")
+				}
+				if types.Identical(v.Type(), ptr) {
+					l.store.add(v)
+					continue
+				}
+				st, ok := v.Type().(*types.Pointer).Elem().Underlying().(*types.Struct)
+				if !ok || !localAccesses(v, true) {
+					return nil, l.fail(v, "unsupported local link")
+				}
+				// Nonescaping value temporaries remain local snapshots, with
+				// no observable pointer identity.
+				if !v.Heap && l.typ(v.Type().(*types.Pointer).Elem()) != "" {
+					continue
+				}
+				for field := range st.Fields() {
+					if !types.Identical(field.Type(), ptr) || field.Name() == "_" {
+						return nil, l.fail(v, "unsupported reference field")
+					}
+				}
 			case *ssa.FieldAddr:
 				if !localAccesses(v, true) {
-					return nil, l.fail(inst, "escaping field address")
+					return nil, l.fail(v, "escaping field address")
 				}
 			case *ssa.Phi:
-				if !scalarType(l.typ(v.Type())) {
-					return nil, l.fail(inst, "unsupported memory phi")
+				if !types.Identical(v.Type(), ptr) && !scalarType(l.typ(v.Type())) {
+					return nil, l.fail(v, "unsupported memory phi")
 				}
 			case *ssa.BinOp:
 				if v.Op == token.QUO || v.Op == token.REM || (v.Op == token.SHL || v.Op == token.SHR) && signedWidth(l.typ(v.Y.Type()), p.Bits) > 0 {
-					return nil, l.fail(inst, "potentially panicking memory arithmetic")
+					return nil, l.fail(v, "potentially panicking memory arithmetic")
 				}
 			case *ssa.Call:
 				if writerTarget(v) != nil {
 					p.FailureState = true
 				}
-			case *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Alloc, *ssa.Convert, *ssa.ChangeType:
+			case *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Convert, *ssa.ChangeType:
 			default:
 				return nil, l.fail(inst, "unsupported memory operation")
 			}
 		}
 	}
-	if err := l.planPairLoop(); err != nil {
+
+	// Keep provisional failure state until every branch has run. A later
+	// partition may fault after a visible write even if the first did not.
+	l.beforeCheck = make(map[*Expr][]*Expr)
+	err := l.dispatchIdentities(width, func() (*Node, *Node, error) {
+		env := bindings{}
+		for i, x := range f.Params {
+			env[x] = &Expr{Op: "arg", Type: p.Inputs[i+width], ID: i + width}
+		}
+		entry, err := l.walk(nil, f.Blocks[0], env, nil)
+		if err != nil || l.loops == nil {
+			return entry, nil, err
+		}
+		env = bindings{}
+		for i, x := range f.Params[width:] {
+			env[x] = &Expr{Op: "arg", Type: p.Inputs[i+2*width], ID: i + 2*width}
+		}
+		for i, slot := range l.memorySlots(env) {
+			env[f.Params[i]] = slot
+		}
+		step, err := l.walk(nil, l.header, env, nil)
+		return entry, step, err
+	})
+	if err != nil {
 		return nil, err
 	}
-	if p.FailureState {
-		l.beforeCheck = make(map[*Expr][]*Expr)
-	}
-	cases := identityCases()
-	var paths, steps [5]*Node
-	for i, part := range cases {
-		l.objects = part
-		env := bindings{}
-		for j, x := range f.Params {
-			if j < 2 {
-				env[x] = snapshotArg(j, id)
-			} else {
-				env[x] = &Expr{Op: "arg", Type: p.Inputs[j+2], ID: j + 2}
-			}
-		}
-		n, err := l.walk(nil, f.Blocks[0], env, nil)
-		if err != nil {
-			return nil, err
-		}
-		paths[i] = n
-		if l.loops != nil {
-			env = bindings{}
-			for j, x := range f.Params[2:] {
-				env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
-			}
-			states := l.pairSlots(env)
-			env[f.Params[0]], env[f.Params[1]] = states[0], states[1]
-			steps[i], err = l.walk(nil, l.header, env, nil)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if l.loops != nil {
-		p.Step = partitionTree(steps)
-	}
-	identityDispatch(p, paths)
 	// Only an acyclic caller can drop the failure convention when guards
-	// rule out panic. Loops always carry both snapshots across visits.
+	// rule out panic. Loops always carry all snapshots across visits.
 	if p.FailureState && (p.genericLoop() || summarizeEffects(p).MayPanic) {
 		l.attachFailures(p.Entry)
 		l.attachFailures(p.Step)
 	} else {
 		p.FailureState = false
+		p.trimFailureState(p.Entry)
 	}
 	return p, nil
 }
 
-func (l *lowering) object(v ssa.Value) (int, bool) {
-	for i, x := range l.f.Params[:min(2, len(l.f.Params))] {
-		if v == x {
-			return l.objects[i], true
+func (p *Program) validateMemory(details map[string]recordDetails) error {
+	w, n := p.MemoryWidth(), len(p.Results)
+	if !scalarTypes(p.Inputs[2*w:]) || !scalarTypes(p.Results[:n-w]) ||
+		!slices.Equal(p.Inputs[w:2*w], p.Results[n-w:]) || !details[p.Inputs[w]].snapshot || !p.hasData(p.Inputs[w]) {
+		return fmt.Errorf("invalid memory boundary")
+	}
+	for i := range w {
+		if p.Inputs[i] != "uintptr" || p.Inputs[i+w] != p.Inputs[w] {
+			return fmt.Errorf("invalid memory object %d", i)
 		}
 	}
-	if c, ok := v.(*ssa.Const); ok && c.IsNil() {
-		return absent, true
-	}
-	return 0, false
-}
-
-// Resolve an access at its SSA instruction, preserving the order of loads
-// and stores. The nil binding marks paths that have committed a write.
-func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, error) {
-	var addr ssa.Value
-	switch v := inst.(type) {
-	case *ssa.FieldAddr:
-		addr = v.X
-	case *ssa.UnOp:
-		if v.Op == token.MUL {
-			addr = v.X
-		}
-	case *ssa.Store:
-		addr = v.Addr
-	}
-	if addr == nil {
-		return nil, nil
-	}
-	for {
-		field, ok := addr.(*ssa.FieldAddr)
-		if !ok {
-			break
-		}
-		addr = field.X
-	}
-	obj, ok := l.object(addr)
-	if !ok {
-		return nil, nil
-	}
-	if obj == absent {
-		if env[nil] != nil && !l.p.FailureState {
-			return nil, l.fail(inst, "nil dereference after an externally visible store")
-		}
-		n := &Node{Kind: "panic"}
-		if l.p.FailureState {
-			n.Values = l.pointerState(env)
-		}
-		l.p.locations.exits[n] = l.site(inst)
-		return n, nil
-	}
-	if _, write := inst.(*ssa.Store); write {
-		env[nil] = env[l.f.Params[obj]]
-	}
-	return nil, nil
-}
-
-func (p *Program) validatePair(details map[string]recordDetails) error {
 	if p.HasMaps() {
 		valid := false
 		for _, elem := range []string{"uint16", "uint64"} {
@@ -249,15 +281,6 @@ func (p *Program) validatePair(details map[string]recordDetails) error {
 		if !valid {
 			return fmt.Errorf("invalid map snapshot layout")
 		}
-	}
-	n := len(p.Results)
-	if len(p.Inputs) < 4 || n < 2 ||
-		p.Inputs[0] != "uintptr" || p.Inputs[1] != "uintptr" || p.Inputs[2] != p.Inputs[3] || !details[p.Inputs[2]].snapshot ||
-		!scalarTypes(p.Inputs[4:]) || !scalarTypes(p.Results[:n-2]) || !slices.Equal(p.Inputs[2:4], p.Results[n-2:]) {
-		return fmt.Errorf("invalid memory pair boundary")
-	}
-	if !p.hasData(p.Inputs[2]) {
-		return fmt.Errorf("zero-sized memory object")
 	}
 	return p.validatePartition(p.Entry)
 }
@@ -274,23 +297,27 @@ func (p *Program) hasData(t string) bool {
 	return false
 }
 
+// Check serialized branches as we consume them. Never construct an
+// exponential expected tree from an untrusted root count.
 func (p *Program) validatePartition(root *Node) error {
-	branch := func(x *Node, i, j int) bool {
-		return x.Kind == "branch" && len(x.Checks) == 0 && reflect.DeepEqual(x.Cond, sameIdentity(i, j))
-	}
-	if !branch(root, 0, absent) || !branch(root.Yes, 1, absent) || !branch(root.No, 1, absent) || !branch(root.No.No, 0, 1) {
-		return fmt.Errorf("invalid memory partition")
-	}
-	for _, c := range []struct {
-		node *Node
-		part partition
-	}{
-		{root.Yes.Yes, partition{absent, absent}}, {root.Yes.No, partition{absent, 1}},
-		{root.No.Yes, partition{0, absent}}, {root.No.No.Yes, partition{0, 0}}, {root.No.No.No, partition{0, 1}},
-	} {
-		if !p.validPath(c.node, c.part[:], root == p.Step) {
-			return fmt.Errorf("inconsistent memory snapshots for %v", c.part)
+	part := make([]int, p.MemoryWidth())
+	var check func(*Node, int, int) bool
+	check = func(n *Node, i, j int) bool {
+		if i == len(part) {
+			return p.validPath(n, part, root == p.Step)
 		}
+		for j >= 0 && j < i && part[j] != j {
+			j++
+		}
+		part[i] = j
+		if j == i {
+			return check(n, i+1, absent)
+		}
+		return n.Kind == "branch" && len(n.Checks) == 0 && reflect.DeepEqual(n.Cond, identityCondition(len(part), i, j)) &&
+			check(n.Yes, i+1, absent) && check(n.No, i, j+1)
+	}
+	if !check(root, 0, absent) {
+		return fmt.Errorf("invalid memory partition or snapshots")
 	}
 	return nil
 }
@@ -345,6 +372,9 @@ func (p *Program) validPath(n *Node, part []int, step bool) bool {
 	if n.Kind == "branch" {
 		return valid(n.Cond) && p.validPath(n.Yes, part, step) && p.validPath(n.No, part, step)
 	}
+	if n.Kind == "propagate" && !p.validProjection(n, part) {
+		return false
+	}
 	if n.Kind == "panic" || n.Kind == "propagate" {
 		return slices.Contains(part, absent) && (!p.FailureState || validState(n.Values))
 	}
@@ -355,18 +385,4 @@ func (p *Program) validPath(n *Node, part []int, step bool) bool {
 		}
 	}
 	return validState(n.Values[k:])
-}
-
-// identityTest evaluates equality inside the current alias partition. Only
-// caller-owned roots and nil can carry an identity in a snapshot model.
-func (l *lowering) identityTest(v *ssa.BinOp) *Expr {
-	if v.Op != token.EQL && v.Op != token.NEQ {
-		return nil
-	}
-	x, xok := l.object(v.X)
-	y, yok := l.object(v.Y)
-	if !xok || !yok {
-		return nil
-	}
-	return boolLiteral((x == y) == (v.Op == token.EQL))
 }

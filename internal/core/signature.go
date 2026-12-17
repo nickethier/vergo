@@ -68,10 +68,8 @@ func (p *Program) signature() signature {
 	case p.HasUnwind():
 		s.first = 2
 		s.end--
-	case p.HasMemoryPair():
-		s.objects = 2
-	case p.HasMemoryTriple():
-		s.objects = 3
+	case p.hasMemory():
+		s.objects = p.MemoryWidth()
 	case p.Writable || p.WritableReceiver:
 		s.end--
 	}

@@ -6,10 +6,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// A pair loop cuts the CFG at one natural header. Each transition carries
+// A memory loop cuts the CFG at one natural header. Each transition carries
 // the scalar registers followed by canonical snapshots in argument order.
 // Identity is immutable, so redispatch at every visit uses the original IDs.
-func (l *lowering) planPairLoop() error {
+func (l *lowering) planMemoryLoop() error {
 	var header *ssa.BasicBlock
 	for _, b := range l.f.Blocks {
 		for _, s := range b.Succs {
@@ -25,26 +25,32 @@ func (l *lowering) planPairLoop() error {
 		return nil
 	}
 	features := l.p.capabilities()
+	w := l.p.MemoryWidth()
 	if err := l.planLoops([]*ssa.BasicBlock{header}); err != nil {
 		return err
 	}
 	l.p.FailureState = true
-	l.p.Version = wireVersion(features | explicitFuel)
-	l.p.Slots = append(l.p.Slots, l.p.Inputs[2:4]...)
+	if features.has(pairSnapshots) {
+		l.p.Version = wireVersion(features | explicitFuel)
+	} else {
+		l.p.Version = wireVersion(recordSnapshots)
+	}
+	l.p.Slots = append(l.p.Slots, l.p.Inputs[w:2*w]...)
 	return nil
 }
 
-func (l *lowering) pairSlots(env bindings) [2]*Expr {
+func (l *lowering) memorySlots(env bindings) []*Expr {
 	for i, v := range l.loops.phases[0].slots {
 		if v != nil {
 			env[v] = &Expr{Op: "slot", Type: l.p.Slots[i], ID: i}
 		}
 	}
-	var states [2]*Expr
+	w := len(l.objects)
+	states := make([]*Expr, w)
 	for i, obj := range l.objects {
-		states[i] = snapshotArg(i, l.p.Inputs[2])
+		states[i] = &Expr{Op: "arg", Type: l.p.Inputs[w], ID: i + w}
 		if obj != absent {
-			states[i] = &Expr{Op: "slot", Type: l.p.Inputs[2], ID: len(l.p.Slots) - 2 + obj}
+			states[i] = &Expr{Op: "slot", Type: l.p.Inputs[w], ID: len(l.p.Slots) - w + obj}
 		}
 	}
 	return states

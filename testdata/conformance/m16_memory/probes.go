@@ -27,3 +27,10 @@ func Update(a, b *Cell, delta uint64) (bool, uint64) {
 func Same(a, b *Cell) bool { return a == b }
 
 func (a *Cell) CopyField(b *Cell) { a.N = b.N }
+
+func Choose(a, b *Cell, first bool) uint64 {
+	if first {
+		b = a
+	}
+	return b.N
+}

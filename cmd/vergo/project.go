@@ -49,10 +49,10 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	if (p.FailureState && p.Step == nil) != (boundary.Adapter == core.MemoryOutcomeAdapter) {
 		return fmt.Errorf("%s: incorrect failure state convention", p.Function)
 	}
-	if p.HasUnwind() != (boundary.Adapter == core.UnwindAdapter) || p.HasMemoryTriple() != boundary.MemoryTriple || p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.Callees) != len(boundary.Callees) {
+	if p.HasUnwind() != (boundary.Adapter == core.UnwindAdapter) || p.MemoryWidth() != boundary.MemoryWidth() || p.HasMemoryTriple() != boundary.MemoryTriple || p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.RenderedCallees()) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
-	if p.HasUnwind() || p.WritableReceiver || p.HasMemoryTriple() || p.HasMemoryPair() {
+	if p.HasUnwind() || p.WritableReceiver || p.MemoryWidth() > 0 {
 		if len(boundary.Results) != len(p.Results) {
 			return fmt.Errorf("%s: receiver result count differs from IR", p.Function)
 		}
@@ -62,7 +62,7 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 			}
 		}
 	}
-	for i, callee := range p.Callees {
+	for i, callee := range p.RenderedCallees() {
 		if err := validateRecordedReceiverDomain(callee, boundary.Callees[i]); err != nil {
 			return err
 		}
@@ -73,17 +73,18 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 // A receipt can be read without its source IR. Check the receiver shape
 // before trusting the assumptions attached to the root functions.
 func validReceiverTree(root core.RenderInterface) bool {
-	if !root.ValidFailureState() {
+	if root.MemoryRoots < 0 || (root.MemoryRoots != 0 && (root.MemoryPair || root.MemoryTriple)) ||
+		(root.MemoryPair && root.MemoryTriple) || !root.ValidFailureState() {
 		return false
 	}
 	if root.MapOrder {
 		last := len(root.Binders) - 1
-		return !root.MemoryPair && !root.MemoryTriple && !root.ReadOnlyReceiver && !root.WritableReceiver &&
+		return root.MemoryWidth() == 0 && !root.ReadOnlyReceiver && !root.WritableReceiver &&
 			!root.Writable && root.Adapter == "direct" && len(root.Callees) == 0 && len(root.Results) == 1 &&
 			last >= 0 && !root.Binders[last].Padding && root.Binders[last].Value.GoType == "bool" && root.Binders[last].Value.LeanType == "Bool"
 	}
 	if root.Adapter == core.UnwindAdapter {
-		if root.MemoryTriple || root.MemoryPair || root.ReadOnlyReceiver || root.Writable || root.WritableReceiver || len(root.Callees) != 0 || len(root.Binders) == 0 || root.Binders[0].Value.GoType != "uint64" || len(root.Results) != 4 || root.Results[0].GoType != "bool" {
+		if root.MemoryWidth() != 0 || root.ReadOnlyReceiver || root.Writable || root.WritableReceiver || len(root.Callees) != 0 || len(root.Binders) == 0 || root.Binders[0].Value.GoType != "uint64" || len(root.Results) != 4 || root.Results[0].GoType != "bool" {
 			return false
 		}
 		for _, result := range root.Results[1:] {
@@ -98,19 +99,27 @@ func validReceiverTree(root core.RenderInterface) bool {
 		}
 		return true
 	}
-	if (root.MemoryPair || root.Adapter == "fuel-step") && !root.ValidScalarHelpers() {
+	if (root.MemoryWidth() != 0 || root.Adapter == "fuel-step") && !root.ValidScalarHelpers() {
 		return false
 	}
-	if root.MemoryPair || root.MemoryTriple {
-		width := 2
-		if root.MemoryTriple {
-			width = 3
-			if root.MemoryPair || len(root.Callees) != 0 || root.Adapter != "direct" && root.Adapter != "panic-outcome" {
-				return false
-			}
+	if width := root.MemoryWidth(); width != 0 {
+		if root.Adapter != "direct" && root.Adapter != "panic-outcome" && root.Adapter != core.MemoryOutcomeAdapter && root.Adapter != "fuel-step" {
+			return false
 		}
 		b, n := root.Binders, len(root.Results)
-		if root.WritableReceiver || root.ReadOnlyReceiver || root.Writable || len(b) < 2*width || n < width {
+		if root.WritableReceiver || root.ReadOnlyReceiver || root.Writable || width > len(b)/2 || n < width {
+			return false
+		}
+		if root.Adapter == "fuel-step" {
+			if !root.MayExhaust || len(root.Slots) < width {
+				return false
+			}
+			for _, slot := range root.Slots[len(root.Slots)-width:] {
+				if !reflect.DeepEqual(slot, b[width].Value) {
+					return false
+				}
+			}
+		} else if root.MayExhaust || len(root.Slots) != 0 {
 			return false
 		}
 		for i := 0; i < width; i++ {
@@ -131,7 +140,7 @@ func validReceiverTree(root core.RenderInterface) bool {
 			reflect.DeepEqual(root.Binders[0].Value, root.Results[len(root.Results)-1])
 	}
 	for _, child := range root.Callees {
-		if child.MapOrder || child.Adapter == core.UnwindAdapter || child.MemoryTriple || child.MemoryPair || child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
+		if child.MapOrder || child.Adapter == core.UnwindAdapter || child.MemoryWidth() != 0 || child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
 			return false
 		}
 	}
@@ -141,7 +150,7 @@ func validReceiverTree(root core.RenderInterface) bool {
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
-	var reads, writes, pairs, triples, unwind, order bool
+	var reads, writes, pairs, triples, roots, unwind, order bool
 	for _, root := range plan.Functions {
 		if !validReceiverTree(root) {
 			return "", errors.New("inconsistent receiver domains in rendering evidence")
@@ -149,11 +158,12 @@ func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir,
 		order = order || root.MapOrder
 		triples = triples || root.MemoryTriple
 		pairs = pairs || root.MemoryPair
+		roots = roots || root.MemoryRoots > 0
 		unwind = unwind || root.Adapter == core.UnwindAdapter
 		reads = reads || root.ReadOnlyReceiver
 		writes = writes || root.WritableReceiver
 	}
-	if d := plan.Dispatch; d != nil && (d.MapOrder || d.Adapter == core.UnwindAdapter || d.MemoryTriple || d.MemoryPair || d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
+	if d := plan.Dispatch; d != nil && (d.MapOrder || d.Adapter == core.UnwindAdapter || d.MemoryWidth() != 0 || d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
 		return "", errors.New("invalid receiver domain on dispatch")
 	}
 	if rule, ok := assumptions[core.MapOrderKey]; ok != order || ok && rule != core.MapOrderAssumption {
@@ -161,6 +171,9 @@ func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir,
 	}
 	if rule, ok := assumptions[core.UnwindKey]; ok != unwind || ok && rule != core.UnwindAssumption {
 		return "", errors.New("inconsistent unwind domain")
+	}
+	if rule, ok := assumptions[core.MemoryRootsAssumptionKey]; ok != roots || ok && rule != core.MemoryRootsAssumption {
+		return "", errors.New("inconsistent memory root domain")
 	}
 	if rule, ok := assumptions[core.MemoryTripleAssumptionKey]; ok != triples || ok && rule != core.MemoryTripleAssumption {
 		return "", errors.New("inconsistent memory triple domain")

@@ -55,6 +55,7 @@ type DiscoveredSymbol struct {
 	FailedStage        string          `json:"failed_stage,omitempty"`
 	Unwind             bool            `json:"unwind,omitempty"`
 	MapOrder           bool            `json:"map_order,omitempty"`
+	MemoryRoots        int             `json:"memory_roots,omitempty"`
 	MemoryTriple       bool            `json:"memory_triple,omitempty"`
 	MemoryPair         bool            `json:"memory_pair,omitempty"`
 	WritableReceiver   bool            `json:"writable_receiver,omitempty"`
@@ -456,6 +457,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 			s.Status = discoveryCandidate
 			s.Unwind = prog.HasUnwind()
 			s.MapOrder = prog.MapOrder
+			s.MemoryRoots = prog.memoryRoots()
 			s.MemoryTriple = prog.HasMemoryTriple()
 			s.MemoryPair = prog.HasMemoryPair()
 			s.ReadOnlyReceiver = prog.ReadOnlyReceiver

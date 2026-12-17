@@ -56,9 +56,16 @@ func before(n uint16) uint16 {x:=spin(n);for n!=0{n--};return x}
 func both(n uint16) uint16 {x:=spin(n);for n!=0{x=spin(x);n--};return x}
 func fault(n,d uint16) uint16 {for n!=0{risky(n,d);n--};return n}
 `)
-	for _, name := range []string{"two", "before", "both", "fault"} {
+	for _, name := range []string{"two", "before", "both"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
+	}
+	p := evalLoad(t, ".", ".", "fault")
+	if _, err := core.EvalFuel(p, fields(1, 0).Fields, 1); err != core.ErrFuel {
+		t.Fatal(err)
+	}
+	if _, err := core.EvalFuel(p, fields(1, 0).Fields, 2); err != core.ErrDivideByZero {
+		t.Fatal(err)
 	}
 }

@@ -47,6 +47,9 @@ func scanModule(root string, args []string) (any, string, error) {
 				if s.MapOrder {
 					fmt.Fprintf(&out, "    %s\n", core.MapOrderAssumption)
 				}
+				if s.MemoryRoots > 0 {
+					fmt.Fprintf(&out, "    %s\n", core.MemoryRootsAssumption)
+				}
 				if s.MemoryTriple {
 					fmt.Fprintf(&out, "    %s\n", core.MemoryTripleAssumption)
 				}

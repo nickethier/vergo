@@ -97,6 +97,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.HasUnwind() {
 			out[UnwindKey] = UnwindAssumption
 		}
+		if p.memoryRoots() > 0 {
+			out[MemoryRootsAssumptionKey] = MemoryRootsAssumption
+		}
 		if p.HasMemoryTriple() {
 			out[MemoryTripleAssumptionKey] = MemoryTripleAssumption
 		}

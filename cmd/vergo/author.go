@@ -562,6 +562,9 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 	if boundary.MapOrder {
 		out = append(out, core.MapOrderAssumption)
 	}
+	if boundary.MemoryRoots > 0 {
+		out = append(out, core.MemoryRootsAssumption)
+	}
 	if boundary.MemoryTriple {
 		out = append(out, core.MemoryTripleAssumption)
 	}

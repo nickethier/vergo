@@ -67,6 +67,10 @@ func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
 	if isArray(t) {
 		return &Expr{Op: "zero-array", Type: t}
 	}
+	return zeroLiteral(t)
+}
+
+func zeroLiteral(t string) *Expr {
 	z := "0"
 	switch {
 	case t == "bool":
@@ -128,18 +132,8 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 // An address describes a path into the current root value. Loads snapshot the
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
-	if l.triple != nil {
-		if ref := l.triple.reference(env, addr); ref != nil && ref.ID != absent {
-			return env[l.triple.roots[ref.ID]]
-		}
-	}
 	switch a := addr.(type) {
 	case *ssa.Parameter:
-		if l.p.HasMemoryPair() {
-			if i, ok := l.object(a); ok && i != absent {
-				return env[l.f.Params[i]]
-			}
-		}
 		if a == l.readOnly || l.p.WritableReceiver && a == l.f.Params[0] {
 			return env[a]
 		}
@@ -153,55 +147,53 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 	return nil
 }
 
-func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
-	if l.triple != nil {
-		if ref := l.triple.reference(env, addr); ref != nil && ref.ID != absent && val.Type == l.p.Inputs[3] {
-			env[l.triple.roots[ref.ID]] = val
-			return true
+func (l *lowering) updateRecord(p *Expr, path []int, val *Expr) *Expr {
+	if len(path) == 0 {
+		if val.Type != p.Type {
+			return nil
 		}
+		return val
 	}
-	switch a := addr.(type) {
+	fields := l.p.Records[p.Type].Fields
+	i := path[0]
+	if i < 0 || i >= len(fields) {
+		return nil
+	}
+	if fields[i].Name == "_" {
+		return p
+	}
+	child := l.updateRecord(l.field(p, i), path[1:], val)
+	if child == nil {
+		return nil
+	}
+	args := make([]*Expr, len(fields))
+	for j := range args {
+		args[j] = l.field(p, j)
+	}
+	args[i] = child
+	return &Expr{Op: "struct", Type: p.Type, Args: args}
+}
+
+func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
+	root, path := addressPath(addr)
+	switch a := root.(type) {
 	case *ssa.Parameter:
-		if l.p.HasMemoryPair() {
-			i, ok := l.object(a)
-			if !ok || i == absent || val.Type != l.p.Inputs[2] {
-				return false
-			}
-			env[l.f.Params[i]] = val
-			return true
-		}
-		if !l.p.WritableReceiver || a != l.f.Params[0] || val.Type != l.p.Inputs[0] {
+		if !l.p.WritableReceiver || a != l.f.Params[0] {
 			return false
 		}
-		env[a] = val
-		return true
 	case *ssa.Alloc:
-		if env[a] == nil || env[a].Type != val.Type {
-			return false
-		}
-		env[a] = val
-		return true
-	case *ssa.FieldAddr:
-		p := l.localLoad(env, a.X)
-		if p == nil {
-			return false
-		}
-		fields := l.p.Records[p.Type].Fields
-		if fields[a.Field].Type != val.Type {
-			return false
-		}
-		if fields[a.Field].Name == "_" {
-			return true
-		}
-		args := make([]*Expr, len(fields))
-		for i := range args {
-			args[i] = l.field(p, i)
-		}
-		args[a.Field] = val
-		return l.localStore(env, a.X, &Expr{Op: "struct", Type: p.Type, Args: args})
 	default:
 		return false
 	}
+	if env[root] == nil {
+		return false
+	}
+	next := l.updateRecord(env[root], path, val)
+	if next == nil {
+		return false
+	}
+	env[root] = next
+	return true
 }
 
 // Capture a store to any receiver field, but never a store to a local copy.

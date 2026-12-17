@@ -26,3 +26,13 @@ targets:
     func: Ledger.Apply
     contract: verify/Apply.lean
     proof: verify/ApplyProof.lean
+  - name: alias
+    package: example.org/vergo/conformance/m12
+    func: Counter.Alias
+    contract: verify/Alias.lean
+    proof: verify/AliasProof.lean
+  - name: second-writer
+    package: example.org/vergo/conformance/m12
+    func: Counter.SecondWriter
+    contract: verify/SecondWriter.lean
+    proof: verify/SecondWriterProof.lean

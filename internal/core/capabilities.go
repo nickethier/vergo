@@ -18,6 +18,7 @@ const (
 	unwindOutcome
 	tripleSnapshots
 	mapOrderWitness
+	recordSnapshots
 
 	// Derived from the unit, never additional wire tags.
 	loopControl
@@ -41,6 +42,7 @@ var wireFeatures = [...]capabilities{
 	31: explicitFuel | pairSnapshots | mapSnapshots,
 	36: tripleSnapshots,
 	43: valueIR | mapOrderWitness,
+	44: recordSnapshots,
 }
 
 // Lowering selects a supported combination. Unknown combinations produce
@@ -61,6 +63,9 @@ func (p *Program) capabilities() capabilities {
 	c := wireFeatures[p.Version]
 	if c == 0 {
 		return 0
+	}
+	if c.has(recordSnapshots) && len(p.Slots) != 0 {
+		c |= explicitFuel
 	}
 	if p.Step != nil {
 		c |= loopControl
@@ -83,11 +88,34 @@ func (c capabilities) has(feature capabilities) bool { return c&feature == featu
 // after validation. Only Validate establishes that a body implements it.
 func (p *Program) HasMemoryTriple() bool { return p.capabilities().has(tripleSnapshots) }
 func (p *Program) HasMemoryPair() bool   { return p.capabilities().has(pairSnapshots) }
-func (p *Program) HasMaps() bool         { return p.capabilities().has(mapSnapshots) }
-func (p *Program) HasStorage() bool      { return p.capabilities().has(backingStorage) }
-func (p *Program) HasUnwind() bool       { return p.capabilities().has(unwindOutcome) }
-func (p *Program) genericLoop() bool     { return p.capabilities().has(explicitFuel) }
-func (p *Program) programStores() bool   { return p.capabilities().has(valueIR | receiverWriter) }
+func (p *Program) hasMemory() bool {
+	return p.capabilities()&(pairSnapshots|tripleSnapshots|recordSnapshots) != 0
+}
+
+// MemoryWidth returns the number of snapshot roots in the value boundary.
+// The general layout is self-delimiting: identity arguments are followed by
+// non-scalar records, so scalar uintptr arguments cannot change this count.
+func (p *Program) MemoryWidth() int {
+	switch {
+	case p.HasMemoryPair():
+		return 2
+	case p.HasMemoryTriple():
+		return 3
+	case p.capabilities().has(recordSnapshots):
+		i := 0
+		for i < len(p.Inputs) && p.Inputs[i] == "uintptr" {
+			i++
+		}
+		return i
+	}
+	return 0
+}
+
+func (p *Program) HasMaps() bool       { return p.capabilities().has(mapSnapshots) }
+func (p *Program) HasStorage() bool    { return p.capabilities().has(backingStorage) }
+func (p *Program) HasUnwind() bool     { return p.capabilities().has(unwindOutcome) }
+func (p *Program) genericLoop() bool   { return p.capabilities().has(explicitFuel) }
+func (p *Program) programStores() bool { return p.capabilities().has(valueIR | receiverWriter) }
 
 // Check combinations before inspecting operands. Layout-specific validation
 // still checks the actual effects, state transitions and result shapes.
@@ -102,8 +130,8 @@ func (p *Program) checkCapabilities(root bool) error {
 	if p.InlinedStorage != "" && !c.has(backingStorage) {
 		return fmt.Errorf("storage helper requires storage IR")
 	}
-	if p.FailureState && !p.HasMemoryPair() {
-		return fmt.Errorf("failure snapshots require paired memory")
+	if p.FailureState && !p.hasMemory() {
+		return fmt.Errorf("failure snapshots require memory roots")
 	}
 	if p.Recursive && !c.has(sliceWriter|loopControl) {
 		return fmt.Errorf("recursive call requires a writable slice transformer with a loop")
@@ -119,14 +147,17 @@ func (p *Program) checkCapabilities(root bool) error {
 		return nil
 	case valueIR, valueIR | loopControl, valueIR | sliceWriter, valueIR | loopControl | sliceWriter, valueIR | receiverReader:
 		return nil
-	case explicitFuel | loopControl, explicitFuel | loopControl | sliceWriter,
+	case explicitFuel | loopControl:
+		// The caller checks the shared edge and its continuation.
+		return nil
+	case explicitFuel | loopControl | sliceWriter,
 		explicitFuel | loopControl | pairSnapshots, explicitFuel | loopControl | pairSnapshots | mapSnapshots,
-		pairSnapshots, pairSnapshots | mapSnapshots:
+		pairSnapshots, pairSnapshots | mapSnapshots, tripleSnapshots, recordSnapshots, recordSnapshots | explicitFuel | loopControl:
 		if !root {
-			return fmt.Errorf("typed loops and memory pairs require a root function")
+			return fmt.Errorf("typed loops and memory roots require a root function")
 		}
 		return nil
-	case tripleSnapshots, valueIR | receiverWriter, branchStores | receiverWriter, backingStorage, backingStorage | loopControl, unwindOutcome:
+	case valueIR | receiverWriter, branchStores | receiverWriter, backingStorage, backingStorage | loopControl, unwindOutcome:
 		if !root || len(p.Callees) != 0 {
 			return fmt.Errorf("selected capabilities require a standalone root")
 		}

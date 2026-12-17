@@ -126,14 +126,13 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
-	joins        map[*ssa.BasicBlock]*join
-	messages     map[ssa.Value]bool
-	factoryCode  map[*ssa.Extract]*ssa.Function
-	tailRoot     *ssa.Function
-	callback     *callable
-	callbackLoop *Program
-	projection   map[*ssa.MakeMap]ssa.Value
-	boxes        map[*Expr]interfaceBox
+	joins       map[*ssa.BasicBlock]*join
+	messages    map[ssa.Value]bool
+	factoryCode map[*ssa.Extract]*ssa.Function
+	tailRoot    *ssa.Function
+	callback    *callable
+	projection  map[*ssa.MakeMap]ssa.Value
+	boxes       map[*Expr]interfaceBox
 	*graph
 	f           *ssa.Function
 	p           *Program
@@ -147,8 +146,8 @@ type lowering struct {
 	carried     []ssa.Value
 	borrow      *ssa.Parameter
 	readOnly    *ssa.Parameter
-	objects     partition
-	triple      *tripleMemory
+	objects     []int
+	store       *recordStore
 	beforeCheck map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
@@ -338,10 +337,8 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return l.lowerMaps(root.mapElem)
 		case root.unwind && f.Recover != nil:
 			return g.lowerUnwind(f)
-		case root.triple != nil:
-			return g.lowerTriple(f, root.triple)
-		case root.pair != nil:
-			return g.lowerPair(f, root.pair)
+		case root.records.elem != nil:
+			return g.lowerRecords(f, root.records)
 		case root.mapResult != nil:
 			return nil, fmt.Errorf("%s: unsupported map result %s", f, root.mapResult.Type())
 		}
@@ -504,7 +501,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
 	}
 	l.initLocations()
-	if len(g.active) == 1 && !p.Writable && l.header == nil && l.loops == nil &&
+	if callback == nil && !p.Writable && l.header == nil && l.loops == nil &&
 		sig.Recv() == nil && sig.TypeParams().Len() == 0 && len(p.Results) == 1 && scalarTypes(p.Results) {
 		if target := tailTarget(f); target != nil && (target == f || tailTarget(target) == f) {
 			return l.tailLoop(target)
@@ -542,12 +539,10 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
-	if l.callbackLoop != nil {
-		return l.tailSearch()
-	}
-	if len(g.active) == 1 {
-		if err := l.fuseLoopCall(); err != nil {
-			return nil, err
+	if q := p.sharedCallee(); q != nil && p.Step == nil {
+		p.InlinedLoop = q.Package + "." + q.Function
+		if len(p.TypeArgs) == 0 {
+			p.TypeArgs = slices.Clone(q.TypeArgs)
 		}
 	}
 	p.numberSites()
@@ -646,7 +641,22 @@ func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
 	if slices.Equal(slots, []string{"uint64", "int"}) {
 		slices.Reverse(slots)
 	}
-	return l.p.byteLoopLayout(slots) || l.p.searchLoopLayout(slots) || l.p.scanLoopLayout(slots)
+	if l.p.byteLoopLayout(slots) {
+		// Only a leaf root has the historical byte-loop contract. A
+		// nested loop must not silently restart at the 256-visit bound.
+		if len(l.graph.active) > 1 {
+			return false
+		}
+		for _, b := range l.f.Blocks {
+			for _, i := range b.Instrs {
+				if c, ok := i.(*ssa.Call); ok && c.Call.StaticCallee() != nil {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return l.p.searchLoopLayout(slots) || l.p.scanLoopLayout(slots)
 }
 
 func (l *lowering) findLoop() error {
@@ -743,7 +753,7 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
-	if l.p.HasMemoryPair() && !l.p.HasMaps() && (v == l.f.Params[0] || v == l.f.Params[1]) {
+	if l.store != nil && l.reference(env, v) != nil {
 		return nil
 	}
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
@@ -844,6 +854,42 @@ func (l *lowering) next(from *ssa.BasicBlock, env bindings, checks []*Expr) (*No
 	return n, nil
 }
 
+// Direct calls and statically resolved callbacks share code identity and
+// result projection. The specialized higher-order helper itself must not
+// be cached by declaration alone: its bound code can vary at every site.
+func (l *lowering) bindCallee(target callable, borrow, invoke bool, callback, literal *callable) (int, error) {
+	if id, ok := l.callees[target.instance]; ok && callback == nil {
+		return id, nil
+	}
+	p, err := l.lowerBound(target.fn, borrow, callback, literal, target.typeArgs...)
+	if err != nil {
+		return 0, err
+	}
+	if invoke && p.ReadOnlyReceiver {
+		// Only a snapshot of a non-escaping local crosses this boundary.
+		if len(p.Callees) != 0 {
+			return 0, fmt.Errorf("expected a leaf pointer method")
+		}
+		if err := Validate(p); err != nil {
+			return 0, err
+		}
+		p.ReadOnlyReceiver = false
+	}
+	id := len(l.p.Callees)
+	if callback == nil {
+		l.callees[target.instance] = id
+	}
+	l.p.Callees = append(l.p.Callees, p)
+	return id, nil
+}
+
+func (l *lowering) finishCall(e *Expr, id int) {
+	e.Op, e.ID = "call", id
+	if len(l.p.callee(id).Results) != 1 {
+		e.Type = "tuple"
+	}
+}
+
 func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if e, handled, err := l.callableCall(env, c); handled {
 		return e, err
@@ -896,8 +942,8 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if f == nil {
 		return nil, l.fail(c, "indirect call")
 	}
-	instance := f
-	f, args := l.instance(f)
+	target := l.target(f)
+	f = target.fn
 	borrowReceiver := false
 	if f.Signature.Recv() != nil && l.readOnly == nil && !c.Call.IsInvoke() {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
@@ -907,48 +953,31 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
 		}
 	}
-	id, ok := l.callees[instance]
+	id := selfCallee
 	if f == l.f {
-		if !l.sameInstance(args) {
+		if !l.sameInstance(target.typeArgs) {
 			return nil, l.fail(c, "recursive call changes type arguments")
 		}
 		if !sliceTransformer(l.p) || l.header == nil {
 			return nil, l.fail(c, "recursive call requires a writable slice transformer with a loop")
 		}
-		id = selfCallee
 		l.p.Recursive = true
-	} else if !ok {
-		p, err := l.lower(f, borrowReceiver, args...)
+	} else {
+		var err error
+		id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
 		if err != nil {
 			if l.readOnly != nil {
 				return nil, l.readOnlyCallError(c, f, err)
 			}
 			return nil, fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
 		}
-		// A local address cannot escape. After checking the pointer method,
-		// pass its snapshot as an ordinary value, with no assumption on callers.
-		if c.Call.IsInvoke() && p.ReadOnlyReceiver {
-			if len(p.Callees) != 0 {
-				return nil, l.fail(c, "expected a leaf pointer method")
-			}
-			if err := Validate(p); err != nil {
-				return nil, err
-			}
-			p.ReadOnlyReceiver = false
-		}
-		id = len(l.p.Callees)
-		l.callees[instance] = id
-		l.p.Callees = append(l.p.Callees, p)
 	}
-	e.Op, e.ID = "call", id
+	l.finishCall(e, id)
 	callee := l.p.callee(id)
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
 	results := callee.Results
-	if len(results) != 1 {
-		e.Type = "tuple"
-	}
 	if borrowed != nil {
 		if len(results) == 1 {
 			e.Type = results[0]
@@ -1051,8 +1080,8 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
-		if l.triple != nil {
-			n, handled, err := l.tripleAccess(env, inst)
+		if l.store != nil {
+			n, handled, err := l.memoryAccess(env, inst)
 			if n != nil || err != nil {
 				if n != nil {
 					n.Checks = checks
@@ -1061,20 +1090,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if handled {
 				continue
-			}
-		}
-		if l.p.HasMemoryPair() {
-			if n, err := l.memoryAccess(env, inst); err != nil || n != nil {
-				if n != nil {
-					n.Checks = checks
-				}
-				return n, err
-			}
-			if v, ok := inst.(*ssa.BinOp); ok {
-				if result := l.identityTest(v); result != nil {
-					env[v] = result
-					continue
-				}
 			}
 		}
 		if handled, err := l.captureStorage(env, inst); err != nil {
@@ -1278,7 +1293,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
 				return l.tailNext(v, env, checks)
 			}
-			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.HasMemoryPair()) {
+			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
 					return nil, err
@@ -1308,7 +1323,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return l.localMap(b, j, env, checks)
 			}
 			if v.Call.IsInvoke() {
-				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.HasMemoryPair() {
+				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.hasMemory() {
 					n := &Node{Kind: "panic", Checks: checks}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
@@ -1349,7 +1364,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if (l.triple != nil || l.p.HasMemoryPair()) && cond.Op == "const" {
+			if l.store != nil && cond.Op == "const" {
 				i := 0
 				if cond.Value == "false" {
 					i = 1
@@ -1371,15 +1386,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				n.Values = append(n.Values, e)
 			}
-			if l.triple != nil {
-				for i, root := range l.triple.part {
-					if root == absent {
-						root = i
-					}
-					n.Values = append(n.Values, env[l.f.Params[root]])
-				}
-			}
-			if l.p.HasMemoryPair() {
+			if l.store != nil {
 				n.Values = append(n.Values, l.pointerState(env)...)
 			}
 			if l.p.WritableReceiver {
@@ -1413,8 +1420,8 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 		}
 		edge := phi.Edges[pred]
 		e := l.value(prior, edge)
-		if l.triple != nil && types.Identical(phi.Type(), l.f.Params[0].Type()) {
-			e = l.triple.reference(prior, edge)
+		if l.store != nil && types.Identical(phi.Type(), l.f.Params[0].Type()) {
+			e = l.reference(prior, edge)
 		}
 		if _, ok := l.interfaceValue(prior, edge); ok {
 			e = prior[edge]

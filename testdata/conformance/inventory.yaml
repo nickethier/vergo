@@ -20,6 +20,8 @@ m12_conditional_mutation:
   apply: {gap: "Stats challenges do not cover the imported ledger update."}
   inc: {gap: "IncIf covers the conditional update. The unconditional receiver remains unchallenged."}
   incif: {challenges: [disabled-frame, returned-value]}
+  alias: {challenges: [alias-read]}
+  second-writer: {challenges: [receiver-before-nil]}
 m13_control_flow:
   backedges: {challenges: [continue-stride]}
   countdown: {gap: "Loop challenges target control flow. A countdown accumulator mutation remains open."}
@@ -39,6 +41,8 @@ m15_strings:
   prefix: {challenges: [equal-length]}
   window: {challenges: [wrong-bound]}
 m16_memory:
+  late: {challenges: [reversed-before-nil]}
+  choose: {challenges: [selected-reference]}
   copy: {challenges: [nil, reverse]}
   field: {gap: "The record copy challenges leave single-field frame preservation unchallenged."}
   same: {challenges: [identity]}
@@ -107,6 +111,7 @@ m35_alias:
   slide: {challenges: [count]}
   watch: {challenges: [capacity]}
 m36_pointers:
+  fault: {challenges: [reversed-before-nil]}
   select: {challenges: [wrong-local, wrong-root]}
 m37_composites:
   dot: {challenges: [wrong-lane]}

@@ -169,8 +169,12 @@ func (v *view) quoteTest(e *Expr) string {
 }
 
 func (v *view) quoteExit(n *Node) string {
+	values := make([]string, len(n.Values))
+	for i, e := range n.Values {
+		values[i] = v.quotedTerm(e)
+	}
 	if n.Kind == "nilFault" {
-		return "⟨.nilPointer, none, (" + v.quotedTerm(n.Values[0]) + ", " + v.quotedTerm(n.Values[1]) + ")⟩"
+		return "⟨.nilPointer, none, " + tuple(values) + "⟩"
 	}
 	if n.Kind == "propagate" {
 		call := n.Checks[len(n.Checks)-1]
@@ -181,13 +185,13 @@ func (v *view) quoteExit(n *Node) string {
 		failure := app(v.calls[call.ID].ns+".interpreted", args)
 		result := failureTerm(n.Values, v.quotedTerm)
 		if v.p.genericLoop() {
-			result = par(".panic " + v.quotedTerm(n.Values[0]) + " " + v.quotedTerm(n.Values[1]))
+			result = par(app(".panic", values))
 		}
 		return par("let failed := " + failure + "; " + result)
 	}
 	if n.Kind == "panic" {
-		if v.p.HasMemoryPair() && v.p.genericLoop() {
-			return par(".panic " + v.quotedTerm(n.Values[0]) + " " + v.quotedTerm(n.Values[1]))
+		if v.p.hasMemory() && v.p.genericLoop() {
+			return par(app(".panic", values))
 		}
 		if v.acyclicCalls != nil {
 			return "none"
@@ -200,10 +204,7 @@ func (v *view) quoteExit(n *Node) string {
 		}
 		return ".panic"
 	}
-	values := make([]string, len(n.Values))
-	for i, e := range n.Values {
-		values[i] = v.quotedTerm(e)
-	}
+
 	if n.Kind == "next" {
 		for len(values) < len(v.slots) {
 			values = append(values, "0")

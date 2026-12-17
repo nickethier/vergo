@@ -11,14 +11,17 @@ import (
 // call boundary, even when a prior store replaced the original argument.
 func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, states [2]*Expr) (*Expr, error) {
 	a := c.Call.Args[0]
-	obj, ok := l.object(a)
-	if !ok || f.Pkg == nil || f.Synthetic != "" || f.Signature.Variadic() || f.Signature.TypeParams().Len() != 0 {
+	if f.Pkg == nil || f.Synthetic != "" || f.Signature.Variadic() || f.Signature.TypeParams().Len() != 0 {
 		return nil, l.fail(c, "expected a direct snapshot reader")
 	}
-	t := l.p.Inputs[2]
+	t := l.p.Inputs[l.p.MemoryWidth()]
 	var x *Expr
 	var elem string
 	if l.p.HasMaps() {
+		obj, ok := l.object(a)
+		if !ok {
+			return nil, l.fail(c, "expected a direct map reader")
+		}
 		elem = mapBoundary(f.Signature).mapElem
 		if elem == "" || mapRecordKey(elem) != t {
 			return nil, l.fail(c, "incompatible map reader")
@@ -30,10 +33,11 @@ func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, stat
 		}
 	} else {
 		named, err := snapshotReceiver(a.Type())
-		if err != nil || l.typ(named) != t || obj == absent {
+		ref := l.reference(env, a)
+		if err != nil || l.typ(named) != t || ref == nil || ref.ID == absent {
 			return nil, l.fail(c, "expected a non-nil pointer reader argument")
 		}
-		x = env[l.f.Params[obj]]
+		x = env[l.store.cells[ref.ID]]
 	}
 	e := &Expr{Op: "call", Type: l.typ(c.Type()), Args: []*Expr{x}}
 	for _, a := range c.Call.Args[1:] {
@@ -66,7 +70,7 @@ func (l *lowering) lowerReader(c *ssa.Call, f *ssa.Function, t, elem, result str
 		return nil, l.fail(c, "missing or recursive snapshot reader")
 	}
 	q := &Program{Version: wireVersion(valueIR), Bits: l.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: l.p.Records, Inputs: []string{t}, Results: []string{result}}
-	r := lowering{graph: l.graph, f: f, p: q, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}, objects: partition{0, absent}}
+	r := lowering{graph: l.graph, f: f, p: q, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}, objects: []int{0, absent}}
 	r.initLocations()
 	root := f.Params[0]
 	arg := &Expr{Op: "arg", Type: t}
@@ -126,17 +130,30 @@ func (p *Program) allowsHelper(q *Program) bool {
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
 	}
-	if len(q.Results) == 2 {
-		return p.HasMemoryPair() && !p.HasMaps() && len(p.Inputs) >= 4 && q.capabilities() == valueIR &&
-			len(q.Callees) == 0 && len(q.TypeArgs) == 0 && len(q.Inputs) >= 2 && (q.Entry.Kind == "return" || q.writerFault() && p.FailureState) &&
-			slices.Equal(q.Inputs[:2], p.Inputs[2:4]) && scalarTypes(q.Inputs[2:]) && slices.Equal(q.Results, p.Inputs[2:4])
+	if q.snapshotResult() {
+		return p.hasMemory() && !p.HasMaps() && q.capabilities() == valueIR &&
+			len(q.Callees) == 0 && len(q.TypeArgs) == 0 && (q.Entry.Kind == "return" || q.writerFault() && p.FailureState) &&
+			q.writerShape(p.Inputs[p.MemoryWidth()])
 	}
 	if q.capabilities() != valueIR || len(q.Results) != 1 || !scalarType(q.Results[0]) || len(q.Inputs) == 0 || !scalarTypes(q.Inputs[1:]) || len(q.Callees) != 0 {
 		return false
 	}
 	t := q.Inputs[0]
-	if p.HasMemoryPair() {
-		return len(p.Inputs) >= 4 && t == p.Inputs[2]
+	if p.hasMemory() {
+		return t == p.Inputs[p.MemoryWidth()]
 	}
 	return p.genericLoop() && s.Parameters[0] == stableBorrow && slices.Contains(p.Inputs, t)
+}
+
+func (p *Program) snapshotResult() bool {
+	if len(p.Results) == 0 {
+		return false
+	}
+	_, ok := p.Records[p.Results[0]]
+	return ok
+}
+
+func (p *Program) writerShape(t string) bool {
+	w := len(p.Results)
+	return w >= 1 && len(p.Inputs) >= w && slices.Equal(p.Inputs[:w], p.Results) && !slices.ContainsFunc(p.Results, func(x string) bool { return x != t }) && scalarTypes(p.Inputs[w:])
 }
