@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 )
@@ -311,10 +312,54 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 		}
 	}
 	report, err := execute(t, cfg, runner)
+	if emitErr := emitMBTArtifact(t.Name(), report, err); emitErr != nil {
+		err = errors.Join(err, emitErr)
+	}
 	if err != nil || report.Status != "conformance_passed" {
 		failCampaign(t, report, err)
 	}
 	return report
+}
+
+func emitMBTArtifact(testName string, report Report, runErr error) error {
+	status := report.Status
+	if status == "" {
+		status = "driver_error"
+	}
+	cov := make([]conformance.CoverageEntry, 0, len(report.Coverage))
+	for _, c := range report.Coverage {
+		cov = append(cov, conformance.CoverageEntry{
+			Name:          c.Name,
+			MinTraces:     c.MinTraces,
+			ReachedTraces: c.ReachedTraces,
+			Passed:        c.Passed,
+		})
+	}
+	var errMsg string
+	switch {
+	case runErr != nil:
+		errMsg = runErr.Error()
+	case report.FirstDriverErr != nil:
+		errMsg = report.FirstDriverErr.String()
+	case report.FirstMismatch != nil:
+		errMsg = report.FirstMismatch.String()
+	}
+	return conformance.Emit(conformance.Artifact{
+		Version:      1,
+		Kind:         "mbt",
+		Test:         testName,
+		Status:       status,
+		Spec:         report.Spec,
+		SpecSHA256:   report.SpecSHA256,
+		QuintVersion: report.QuintVersion,
+		Seed:         report.Seed,
+		TracesRun:    report.TracesRun,
+		PassedTraces: report.PassedTraces,
+		FailedTraces: report.FailedTraces,
+		Coverage:     cov,
+		DurationMS:   report.TotalDuration.Milliseconds(),
+		Error:        errMsg,
+	})
 }
 
 func failCampaign(t *testing.T, report Report, err error) {
