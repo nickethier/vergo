@@ -25,8 +25,13 @@ func TestResolve(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("PATH", dir)
+	fakeJava21 := filepath.Join(dir, "java21")
+	if err := os.MkdirAll(filepath.Join(fakeJava21, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(fakeJava21, "bin", "java"), "#!/bin/sh\necho 'openjdk version \"21.0.1\"' >&2\n", 0o755)
 	t.Setenv("VERGO_JAVA_HOME", "/override-java")
-	t.Setenv("JAVA_HOME", "/environment-java")
+	t.Setenv("JAVA_HOME", fakeJava21)
 	t.Setenv("VERGO_QUINT_BIN", "")
 	if _, err := Resolve(); err == nil {
 		t.Fatal("resolved a missing Quint executable")
@@ -51,7 +56,7 @@ func TestResolve(t *testing.T) {
 	writeFile(t, override, "#!/bin/sh\n", 0o755)
 	t.Setenv("VERGO_QUINT_BIN", "./quint-override")
 	t.Setenv("VERGO_JAVA_HOME", "")
-	check(override, "/environment-java")
+	check(override, fakeJava21)
 	t.Setenv("VERGO_QUINT_BIN", filepath.Join(dir, "missing"))
 	if _, err := Resolve(); err == nil {
 		t.Fatal("invalid override silently fell back to PATH")

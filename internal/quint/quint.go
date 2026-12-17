@@ -51,21 +51,43 @@ func Resolve() (*Runner, error) {
 	}
 	javaHome := os.Getenv("VERGO_JAVA_HOME")
 	if javaHome == "" {
-		javaHome = os.Getenv("JAVA_HOME")
-	}
-	if javaHome == "" {
-		const fallback = "/usr/lib/jvm/zulu-21-amd64"
-		if info, err := os.Stat(fallback); err == nil && info.IsDir() && !javaAtLeast21() {
-			javaHome = fallback
+		envJava := os.Getenv("JAVA_HOME")
+		javaBin := "java"
+		if envJava != "" {
+			javaBin = filepath.Join(envJava, "bin", "java")
+		}
+		if javaAtLeast21(javaBin) {
+			javaHome = envJava
+		} else {
+			javaHome = findJava21Home()
+			if javaHome == "" {
+				javaHome = envJava
+			}
 		}
 	}
 	return &Runner{Bin: bin, JavaHome: javaHome}, nil
 }
 
-func javaAtLeast21() bool {
+func findJava21Home() string {
+	candidates := []string{
+		"/usr/lib/jvm/zulu-21-amd64",
+		"/usr/lib/jvm/java-21-openjdk-amd64",
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates, filepath.Join(home, ".jenv", "versions", "21"))
+	}
+	for _, dir := range candidates {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() && javaAtLeast21(filepath.Join(dir, "bin", "java")) {
+			return dir
+		}
+	}
+	return ""
+}
+
+func javaAtLeast21(javaBin string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "java", "-version").CombinedOutput()
+	out, err := exec.CommandContext(ctx, javaBin, "-version").CombinedOutput()
 	if err != nil {
 		return false
 	}
