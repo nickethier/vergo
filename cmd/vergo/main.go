@@ -31,7 +31,9 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-
   obligations  export generated modules and source-linked proof guidance
   validate  prove model agreement with the quoted IR
   check     check a contract using -proof FILE with Lean
-  witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
+  witness   check a refutation with -contract FILE -input 100,90,18446744073709551615
+
+vergo model <sim|verify> -spec FILE   sample or check a Quint specification`
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func main() {
@@ -174,6 +176,9 @@ func (a *request) parse(args []string) error {
 const modelScope = "model"
 
 func run(args []string, w io.Writer) error {
+	if len(args) > 0 && args[0] == "model" {
+		return runModel(args[1:], w)
+	}
 	if len(args) > 0 && moduleHelp[args[0]] != "" {
 		return runModule(args[0], args[1:], w)
 	}
