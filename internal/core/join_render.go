@@ -15,6 +15,10 @@ func (v *view) renderBlocks(quoted bool) string {
 		name := fmt.Sprintf("block%d", i+1)
 		if !quoted {
 			out.WriteString(define(name, bind, v.out, v.node(b.Body)))
+			// Let grind follow shared predicates without naming generated blocks.
+			if v.encoding == directResult && v.out == "Bool" {
+				fmt.Fprintf(&out, "attribute [grind =] %s\n", name)
+			}
 			// A short-circuit expression may join solely to return its phi.
 			// Keep scalar proofs using simp [implementation] independent of
 			// block numbering. Never unfold branches or checks by default.
