@@ -351,6 +351,10 @@ func proofSource(src, ns string) string {
 }
 
 func auditModule(withProof bool, helpers []string, agreements ...string) check.Module {
+	return auditModuleFor(withProof, "", helpers, agreements...)
+}
+
+func auditModuleFor(withProof bool, coverage string, helpers []string, agreements ...string) check.Module {
 	var imports string
 	if withProof {
 		imports = "import Contract\nimport Proof\n"
@@ -358,13 +362,13 @@ func auditModule(withProof bool, helpers []string, agreements ...string) check.M
 		agreements = auditPaths(agreements, helpers)
 		helpers = nil
 	}
-	return auditStatements(withProof, imports, helpers, agreements...)
-}
 
-func auditStatements(withProof bool, imports string, helpers []string, agreements ...string) check.Module {
 	header := "import Model\n" + imports
 	goals, terms := []string{"Agreement"}, []string{"validated"}
-	if withProof {
+	if withProof && coverage != "" {
+		goals = append(goals, coverage)
+		terms = append(terms, "_root_.Proof.proved")
+	} else if withProof {
 		goals = append(goals, "Contract.Contract")
 		terms = append(terms, "Proof.proved")
 	}
@@ -378,13 +382,22 @@ func auditStatements(withProof bool, imports string, helpers []string, agreement
 			terms = append(terms, ns+".Proof.proved")
 		}
 	}
+	goal := strings.Join(goals, " ∧ ")
+	if coverage != "" {
+		// Authored notation cannot replace conjunction in a coverage audit.
+		// Refer to the verifier-owned definition rather than Contract.Contract.
+		goal = goals[len(goals)-1]
+		for i := len(goals) - 2; i >= 0; i-- {
+			goal = "_root_.And (" + goals[i] + ") (" + goal + ")"
+		}
+	}
 	rhs := strings.Join(terms, ", ")
 	if len(terms) > 1 {
 		rhs = "⟨" + rhs + "⟩"
 	}
 	return check.Module{
 		Name: "Audit",
-		Source: header + "\ntheorem checked : " + strings.Join(goals, " ∧ ") +
+		Source: header + "\ntheorem checked : " + goal +
 			" := " + rhs + "\n#print axioms checked\n",
 	}
 }

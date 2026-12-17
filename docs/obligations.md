@@ -38,3 +38,41 @@ The [pilot](../research/m3/README.md) demonstrates one workflow. The raw and ass
 Storage checks appear at the operation that needs the guard. An allocation requires ordered length and capacity within the target signed integer range. A window requires ordered bounds through the source capacity, and a head read requires a nonempty visible prefix. Append and storage index addition require a representable length. In these goals the upper bound is exclusive, so a 32-bit target uses 2^31. Copy uses the shorter visible length and has no additional failure site.
 
 For deferred cleanup, an ordinary exit points to the enclosing return. A path initiated by a panic points to that panic even when a deferred call recovers and execution ends at a synthetic return. The postcondition covers the entire outcome including the final cell.
+
+## Audited return coverage
+
+An ordinary contract may prove a fact about one map order or require that a model already returned successfully. Keep such proofs at `claim_scope: model`. To require a successful return throughout a nonempty represented domain, use `-coverage` with the single-function `auto` profile.
+
+For example, build `vergo` as above and use the following files in [the stable range fixture](../testdata/conformance/m43_range). In `Goal.lean` supply two predicates.
+
+```lean
+import Model
+def Domain (_ _ : Nat) : Prop := True
+def Post (a b r : Nat) : Prop := r = (a+b)%256
+```
+
+In `GoalProof.lean`, prove the generated contract.
+
+```lean
+import Contract
+theorem proved : Contract := by
+  refine ⟨⟨0,0,by simp [Domain]⟩, ?_⟩
+  intro a b _ order
+  cases order <;> simp [Post, implementation] <;> omega
+```
+
+```sh
+cd testdata/conformance/m43_range
+../../../vergo obligations -profile auto -coverage -func Sum -contract Goal.lean
+../../../vergo check -profile auto -coverage -func Sum -contract Goal.lean -proof GoalProof.lean
+```
+
+Inspect `return_coverage` alongside `build`, `ir_sha256`, `model_assumptions` and `render_interfaces`. It identifies the function, Model module digest, represented binders, synthetic choices, explicit fuel if any, generated proposition and its application. The Coverage module imports only Model. It fixes the following conditions before Lean loads authored declarations.
+
+- Some represented input satisfies `Domain`. Both the witness and universal premise include the same bounds. Numeric values must fit the modeled range. Collections have length and element constraints. A Window includes visible data and spare elements within capacity bounds, with input origin and offset set to zero before borrowing.
+- Every such input returns successfully for every synthetic order and growth policy in the interface. Neither `Domain` nor `Post` receives those choices.
+- `Post` takes the represented inputs followed by the complete successful result, including any returned state. Multiple results use a tuple. Direct results are total. Checked options and storage must produce `some`. Explicit-fuel loops require a third definition `Budget` taking the same inputs as `Domain` and returning a Nat. The model must reach `.done` at that budget. Rejection, panic and exhaustion cannot discharge a return obligation.
+
+Only a fresh successful `check` with the generated goal and axiom audit reports `claim_scope: model_return_coverage`. The final Audit checks the qualified application independently of the contract alias. Unknown representations, shared memory and receiver domains, and other outcome adapters are rejected. Existing manifest checks and cached reports retain their original scope.
+
+A user can still choose a singleton domain or a weak postcondition. Review both predicates, including which state fields they constrain. A pass relies on the reported model assumptions, Go frontend, lowering, and representation choices. Agreement checks the executable and quoted models. It does not prove either captures all Go behavior. As with ordinary proofs, trust all supplied Lean code and its metaprogramming environment, including syntax extensions, elaborators and imports. The axiom audit cannot sandbox code or protect against malicious changes to elaboration.

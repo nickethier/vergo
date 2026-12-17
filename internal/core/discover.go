@@ -42,14 +42,17 @@ type DiscoveryStats struct {
 }
 
 type DiscoveredPackage struct {
-	Package string             `json:"package"`
-	Status  string             `json:"status"`
-	IntBits int                `json:"int_bits,omitempty"`
-	Errors  []DiscoveryIssue   `json:"errors,omitempty"`
-	Symbols []DiscoveredSymbol `json:"symbols,omitempty"`
+	FailedStage string             `json:"failed_stage,omitempty"`
+	Package     string             `json:"package"`
+	Status      string             `json:"status"`
+	IntBits     int                `json:"int_bits,omitempty"`
+	Errors      []DiscoveryIssue   `json:"errors,omitempty"`
+	Symbols     []DiscoveredSymbol `json:"symbols,omitempty"`
 }
 
 type DiscoveredSymbol struct {
+	Selection
+	FailedStage        string          `json:"failed_stage,omitempty"`
 	Unwind             bool            `json:"unwind,omitempty"`
 	MapOrder           bool            `json:"map_order,omitempty"`
 	MemoryTriple       bool            `json:"memory_triple,omitempty"`
@@ -83,7 +86,17 @@ const (
 
 // Discover inventories Go declarations and checks extraction and auto rendering
 // in the active Go build context. It neither runs Lean nor verifies a property.
-func Discover(dir string, patterns ...string) (report DiscoveryReport, err error) {
+func Discover(dir string, patterns ...string) (DiscoveryReport, error) {
+	return discover(dir, "", patterns...)
+}
+
+// DiscoverSelector probes one requested instantiation in the same two package
+// loads as discovery. Never reuse go/types arguments across package loads.
+func DiscoverSelector(dir, pkg, selected string) (DiscoveryReport, error) {
+	return discover(dir, selected, pkg)
+}
+
+func discover(dir, selected string, patterns ...string) (report DiscoveryReport, err error) {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
@@ -129,10 +142,14 @@ func Discover(dir string, patterns ...string) (report DiscoveryReport, err error
 	for _, p := range ps {
 		pkg := DiscoveredPackage{Package: relativePath(dir, p.PkgPath), Status: discoveryLoaded}
 		if issues := packageIssues(dir, p); len(issues) != 0 {
-			pkg.Status, pkg.Errors = discoveryLoadError, issues
+			pkg.Status, pkg.Errors, pkg.FailedStage = discoveryLoadError, issues, "load"
 		} else {
 			pkg.IntBits = int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int]))
-			pkg.Symbols = packageSymbols(dir, p)
+			pkg.Symbols = packageSymbols(dir, p, selected)
+			if selected != "" && len(pkg.Symbols) == 0 {
+				pkg.Status, pkg.FailedStage = discoveryLoadError, "declaration"
+				pkg.Errors = []DiscoveryIssue{{Code: "symbol_not_found", Message: fmt.Sprintf("missing declaration %q", selected), NextAction: "Scan the package without a selector."}}
+			}
 			if slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
 				probePatterns = append(probePatterns, p.PkgPath)
 			}
@@ -237,7 +254,8 @@ func parsePackagePosition(s string) token.Position {
 	return token.Position{Filename: file, Line: n}
 }
 
-func packageSymbols(dir string, p *packages.Package) []DiscoveredSymbol {
+func packageSymbols(dir string, p *packages.Package, selected string) []DiscoveredSymbol {
+	base, _, _ := strings.Cut(selected, "[")
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
 	for _, file := range p.Syntax {
@@ -269,7 +287,23 @@ func packageSymbols(dir string, p *packages.Package) []DiscoveredSymbol {
 				symbol.QualifiedName = "(" + types.TypeString(qualifiedReceiver, qualify) + ")." + obj.Name()
 				symbol.Kind = "method"
 			}
-			checkDiscoverySignature(p.Fset, dir, sig, decl, &symbol)
+			if selected != "" && symbol.Selector != base {
+				continue
+			}
+			requested := symbol.Selector
+			if selected != "" {
+				requested = selected
+			}
+			symbol.Selection = DescribeSelection(requested, sig.TypeParams().Len())
+			_, args, err := resolveSelector(p.Types, requested)
+			if err != nil {
+				symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
+			} else {
+				checkDiscoverySignature(p.Fset, dir, sig, decl, &symbol, args)
+			}
+			if symbol.Blocker != nil {
+				symbol.FailedStage = "signature"
+			}
 			symbols = append(symbols, symbol)
 		}
 	}
@@ -279,7 +313,7 @@ func packageSymbols(dir string, p *packages.Package) []DiscoveredSymbol {
 	return symbols
 }
 
-func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol) {
+func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type) {
 	switch {
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
@@ -289,7 +323,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		return
 	}
 	l := lowering{p: &Program{}}
-	if err := l.specialize(sig); err != nil {
+	if err := l.specialize(sig, args...); err != nil {
 		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
 		return
 	}
@@ -364,7 +398,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 			}
 		}
 		if len(p.Errors) != 0 {
-			p.Status = discoveryLoadError
+			p.Status, p.FailedStage = discoveryLoadError, "load"
 		}
 		for j := range p.Symbols {
 			s := &p.Symbols[j]
@@ -372,17 +406,29 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				continue
 			}
 			if p.Status == discoveryLoadError {
+				s.FailedStage = "load"
 				issue := p.Errors[0]
 				s.Status, s.Blocker, s.NextAction = discoveryLoadError, &issue, issue.NextAction
 				continue
 			}
 			r.Stats.Probes++
+			var args []types.Type
+			if s.Provenance == "explicit" {
+				_, resolved, e := resolveSelector(ps[index].Types, s.ConcreteSelector)
+				if e != nil {
+					s.FailedStage = "signature"
+					s.block("unsupported_type_parameters", e.Error(), &s.Location)
+					continue
+				}
+				args = resolved
+			}
+			s.FailedStage = "extraction"
 			f := entryFunction(src[index], s.Selector)
 			if f == nil {
 				s.block("missing_body", "no SSA function found for the declaration", &s.Location)
 				continue
 			}
-			prog, err := lowerRoot(f, ps[index].TypesSizes)
+			prog, err := lowerRoot(f, ps[index].TypesSizes, args...)
 			if err != nil {
 				var op *instructionError
 				if errors.As(err, &op) {
@@ -395,6 +441,8 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				}
 				continue
 			}
+			s.RecordOrigins(prog)
+			s.FailedStage = "rendering"
 			if _, err := Render(prog, "auto"); err != nil {
 				var op *instructionError
 				if errors.As(err, &op) {
@@ -404,6 +452,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				}
 				continue
 			}
+			s.FailedStage = ""
 			s.Status = discoveryCandidate
 			s.Unwind = prog.HasUnwind()
 			s.MapOrder = prog.MapOrder
@@ -417,7 +466,13 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				}
 				return '-'
 			}, path.Base(p.Package)+"-"+s.Selector)
-			s.NextAction = fmt.Sprintf("Scaffold a property with `vergo add %s --name %s`.", shellWord(p.Package+":"+s.Selector), strings.Trim(name, "-"))
+			// A package can shadow uint64. Preserve the built-in default
+			// rather than re-resolving that spelling to a different type.
+			target := s.ConcreteSelector
+			if s.Provenance == "default" && ps[index].Types.Scope().Lookup("uint64") != nil {
+				target = s.Selector
+			}
+			s.NextAction = fmt.Sprintf("Scaffold a property with `vergo add %s --name %s`.", shellWord(p.Package+":"+target), strings.Trim(name, "-"))
 		}
 	}
 }
