@@ -28,6 +28,14 @@ func TestTakePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := plan.ValidateProgram(p); err != nil {
+		t.Fatal(err)
+	}
+	stale := plan
+	stale.Results = nil
+	if stale.ValidateProgram(p) == nil {
+		t.Fatal("accepted stale plan")
+	}
 	if !plan.Receiver || len(plan.PostState) != 0 || len(plan.Inputs) != 2 || plan.Inputs[0].Path != "input[0].Remaining" || len(plan.Results) != 2 || plan.Results[0].Path != "result[0].Remaining" || plan.Results[1].Type != "bool" {
 		t.Fatal(plan)
 	}

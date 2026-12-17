@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/manifest"
 )
 
 // Case is the entire request sent to a runner. All leaves are canonical
@@ -133,4 +134,17 @@ func (p Plan) Decode(r io.Reader) (Artifact, error) {
 		return Artifact{}, err
 	}
 	return a, nil
+}
+
+// ValidateProgram prevents using a stale wire layout with a different ABI.
+// The caller separately tracks source and model identity for replay.
+func (p Plan) ValidateProgram(root *core.Program) error {
+	current, err := NewPlan(manifest.Target{Name: p.Target, Package: p.Package, Func: p.Function}, p.Platform, root)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current, p) {
+		return fmt.Errorf("conformance plan does not match program signature")
+	}
+	return nil
 }
