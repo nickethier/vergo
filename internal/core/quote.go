@@ -39,6 +39,9 @@ func (v *view) quotedTerm(e *Expr) string {
 // arithmetic emitter. The Lean type checker enforces the input and output
 // types of every primitive, including calls to earlier definitions.
 func (v *view) expression(e *Expr) string {
+	if v.closedIntegers && integerInstruction(e) {
+		return v.quoteInteger(e)
+	}
 	if v.typedInteger(e) {
 		return v.typedExpression(e)
 	}
