@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -139,7 +140,7 @@ func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 	}
 	c.Freshness, c.Eligibility = "fresh", prior.Eligibility
 	if passingStatus(p.target.Engine, prior.Status) {
-		if prior.Freshness != "fresh" || !p.validReport() {
+		if prior.Freshness != "fresh" || prior.Eligibility != "eligible" || prior.ErrorCode != "" || prior.Error != "" || !p.validReport(root) {
 			c.fail("invalid_receipt", "receipt lacks a complete report for these inputs", "unknown")
 			return
 		}
@@ -155,11 +156,11 @@ func (p *plannedCheck) collectMulti(root string, prior *verificationInputs, prio
 	return p.collectConformance(root, prior, priorReport)
 }
 
-func (p *plannedCheck) validReport() bool {
+func (p *plannedCheck) validReport(root string) bool {
 	if p.target.Engine == engineQuint {
 		return p.validQuintReport()
 	}
-	return p.validConformanceReport()
+	return p.validConformanceReport(root)
 }
 
 // baseInputs fingerprints the target declaration and this verifier binary.
@@ -278,7 +279,7 @@ func (p *plannedCheck) collectQuint(root string) (*verificationInputs, *quint.Ru
 		return nil, nil, code, err
 	}
 	in.QuintVersion = version
-	_, in.Files, err = specClosureFiles(root, p.target.Spec)
+	in.SpecSHA256, in.Files, err = specClosureFiles(root, p.target.Spec)
 	if err != nil {
 		return nil, nil, "input_error", fmt.Errorf("read %s: %w", p.target.Spec, err)
 	}
@@ -292,6 +293,13 @@ func (p *plannedCheck) quintMode() string {
 	return p.target.Mode
 }
 
+func (p *plannedCheck) bmcSteps() int {
+	if p.quintMode() == "both" && p.target.BMCMaxSteps != 0 {
+		return p.target.BMCMaxSteps
+	}
+	return cmp.Or(p.target.MaxSteps, defaultBMCSteps)
+}
+
 func (p *plannedCheck) runQuint(root string) {
 	c := &p.check
 	in, runner, code, err := p.collectQuint(root)
@@ -300,11 +308,6 @@ func (p *plannedCheck) runQuint(root string) {
 		return
 	}
 	c.Inputs = in
-	specSHA, _, err := quint.SpecClosureSHA256(filepath.Join(root, filepath.FromSlash(p.target.Spec)))
-	if err != nil {
-		c.fail("input_error", relativeDiagnostic(root, err.Error()), "unknown")
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), multiEngineTimeout)
 	defer cancel()
 	t := p.target
@@ -312,7 +315,7 @@ func (p *plannedCheck) runQuint(root string) {
 	mode := p.quintMode()
 	rep := quintReport{
 		Domain: "quint_specification", Mode: mode, Module: t.Module, Invariant: t.Invariant,
-		QuintVersion: in.QuintVersion, SpecSHA256: specSHA,
+		QuintVersion: in.QuintVersion, SpecSHA256: in.SpecSHA256,
 	}
 	status, message := p.execQuint(ctx, runner, spec, mode, &rep)
 	rep.Status = status
@@ -343,13 +346,7 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, spec, mod
 		return fail(err)
 	}
 	if mode == "sim" || mode == "both" {
-		samples, steps := t.Samples, t.MaxSteps
-		if samples == 0 {
-			samples = defaultSamples
-		}
-		if steps == 0 {
-			steps = defaultSimSteps
-		}
+		samples, steps := cmp.Or(t.Samples, defaultSamples), cmp.Or(t.MaxSteps, defaultSimSteps)
 		sim, err := r.Simulate(ctx, quint.SimOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, Samples: samples, MaxSteps: steps, Seed: t.Seed})
 		if err != nil {
 			return fail(err)
@@ -381,16 +378,7 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, spec, mod
 		}
 	}
 	if mode == "bmc" || mode == "both" {
-		steps := t.MaxSteps
-		if mode == "both" {
-			steps = t.BMCMaxSteps
-			if steps == 0 {
-				steps = t.MaxSteps
-			}
-		}
-		if steps == 0 {
-			steps = defaultBMCSteps
-		}
+		steps := p.bmcSteps()
 		bmc, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, MaxSteps: steps})
 		if err != nil {
 			return fail(err)
@@ -422,12 +410,23 @@ func (p *plannedCheck) validQuintReport() bool {
 	var rep quintReport
 	if c.Inputs == nil || !c.Completed || json.Unmarshal(c.Report, &rep) != nil ||
 		rep.Status != c.Status || rep.Mode != p.quintMode() || rep.Module != t.Module || rep.Invariant != t.Invariant ||
-		rep.QuintVersion != c.Inputs.QuintVersion || rep.SpecSHA256 == "" {
+		rep.QuintVersion != c.Inputs.QuintVersion || rep.SpecSHA256 == "" || rep.SpecSHA256 != c.Inputs.SpecSHA256 ||
+		rep.Domain != "quint_specification" || rep.TrustBoundary != quintTrustBoundary(rep.Mode, &rep) {
 		return false
 	}
 	wantSim, wantBMC := rep.Mode == "sim" || rep.Mode == "both", rep.Mode == "bmc" || rep.Mode == "both"
-	if wantSim != (rep.Simulation != nil && rep.Simulation.Status == "simulated") ||
-		wantBMC != (rep.BMC != nil && rep.BMC.Status == "checked_bounded") {
+	if wantSim != (rep.Simulation != nil) || wantBMC != (rep.BMC != nil) {
+		return false
+	}
+	if sim := rep.Simulation; sim != nil {
+		if sim.Status != "simulated" || sim.Samples != cmp.Or(t.Samples, defaultSamples) ||
+			sim.MaxSteps != cmp.Or(t.MaxSteps, defaultSimSteps) || sim.Seed == "" ||
+			sim.Seed != rep.Seed || (t.Seed != "" && sim.Seed != t.Seed) {
+			return false
+		}
+	}
+	if bmc := rep.BMC; bmc != nil && (bmc.Status != "checked_bounded" ||
+		bmc.MaxSteps != p.bmcSteps()) {
 		return false
 	}
 	if len(rep.Observations) != len(t.Observations) {
@@ -442,6 +441,8 @@ func (p *plannedCheck) validQuintReport() bool {
 }
 
 // ---- Go conformance ----
+
+const conformanceTrustBoundary = "Go tests check only the exercised traces and observed event streams. Passing results do not cover all possible behaviors."
 
 type conformanceReport struct {
 	Domain        string                 `json:"domain"`
@@ -490,6 +491,7 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 	if len(priorReport) > 0 {
 		var rep conformanceReport
 		if json.Unmarshal(priorReport, &rep) == nil {
+			in.ArtifactsSHA256 = artifactDigest(rep.Artifacts)
 			for _, a := range rep.Artifacts {
 				for td := range a.TraceDirs {
 					extra, err := p.conformanceTraceDirFiles(root, td)
@@ -633,7 +635,7 @@ func (p *plannedCheck) runConformance(root string) {
 	rep := conformanceReport{
 		Domain: "go_conformance", Package: t.Package, Tests: t.Tests, Race: t.RaceEnabled(),
 		Artifacts: artifacts, QuintVersion: in.QuintVersion,
-		TrustBoundary: "Go tests replay Quint-generated or recorded traces against the implementation; only the traces exercised are checked, not the whole behavior space.",
+		TrustBoundary: conformanceTrustBoundary,
 	}
 	if rep.Artifacts == nil {
 		rep.Artifacts = []conformance.Artifact{}
@@ -651,10 +653,19 @@ func (p *plannedCheck) runConformance(root string) {
 	c.Completed, c.Eligibility, c.Status = true, "eligible", status
 }
 
+// Bind the complete emitted artifact set, including gate names and trace
+// directory membership that cannot be inferred from a target declaration.
+// This detects inconsistent edits, not forgery of an entire local receipt.
+func artifactDigest(artifacts []conformance.Artifact) string {
+	data, _ := json.Marshal(artifacts) // Artifact contains only JSON primitives.
+	return digest(data)
+}
+
 // conformanceOutcome applies the fail-closed rules and binds conformance specs
 // and the Quint version to the receipt inputs.
 func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, rep *conformanceReport, runErr, readErr error, output []byte) (string, string) {
 	t := p.target
+	in.ArtifactsSHA256 = artifactDigest(rep.Artifacts)
 	// Record every spec the tests used so editing one invalidates the receipt.
 	var inputErr, changed error
 	versions := map[string]bool{}
@@ -723,7 +734,7 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 			inputErr = errors.Join(inputErr, fmt.Errorf("conformance spec %q: %w", a.Spec, err))
 			continue
 		}
-		if a.SpecSHA256 != "" && a.SpecSHA256 != sum {
+		if a.SpecSHA256 != sum {
 			changed = errors.Join(changed, fmt.Errorf("conformance spec %q changed while its test ran", a.Spec))
 		}
 		for name, h := range files {
@@ -759,6 +770,9 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 	for _, a := range rep.Artifacts {
 		if a.Status != "conformance_passed" {
 			return "conformance_failed", fmt.Sprintf("%s %s: %s %s", a.Kind, a.Test, a.Status, a.Error)
+		}
+		if !consistentArtifact(a) {
+			return "conformance_error", fmt.Sprintf("%s %s: incomplete or contradictory artifact", a.Kind, a.Test)
 		}
 	}
 	if missing := uncoveredTests(t.Tests, rep.Artifacts); len(missing) > 0 {
@@ -826,20 +840,64 @@ func uncoveredTests(tests []string, artifacts []conformance.Artifact) []string {
 	return missing
 }
 
-func (p *plannedCheck) validConformanceReport() bool {
+func consistentArtifact(a conformance.Artifact) bool {
+	if a.Version != 1 || a.Error != "" || (a.Spec == "") != (a.SpecSHA256 == "") {
+		return false
+	}
+	switch a.Kind {
+	case "trace":
+		// Exact validation can explicitly allow an empty history.
+		return a.Spec != "" && a.QuintVersion != "" && a.Ops >= 0 && a.Segments >= 0 &&
+			a.Segments <= a.Ops && (a.Ops == 0) == (a.Segments == 0)
+	case "mbt":
+		if a.TracesRun <= 0 || a.TracesRun != a.PassedTraces || a.FailedTraces != 0 {
+			return false
+		}
+		if a.QuintVersion != "" && (a.Spec == "" || a.Seed == "") {
+			return false
+		}
+		if a.QuintVersion == "" && len(a.TraceFiles) == 0 {
+			return false
+		}
+		for dir, names := range a.TraceDirs {
+			for _, name := range names {
+				if a.TraceFiles[filepath.Join(dir, name)] == "" {
+					return false
+				}
+			}
+		}
+		for _, gate := range a.Coverage {
+			if !gate.Passed || gate.MinTraces < 0 || gate.ReachedTraces < gate.MinTraces || gate.ReachedTraces > a.TracesRun {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (p *plannedCheck) validConformanceReport(root string) bool {
 	c, t := p.check, p.target
 	var rep conformanceReport
 	if c.Inputs == nil || !c.Completed || json.Unmarshal(c.Report, &rep) != nil || rep.Status != c.Status ||
-		rep.Package != t.Package || !slices.Equal(rep.Tests, t.Tests) || rep.Race != t.RaceEnabled() ||
+		rep.TrustBoundary != conformanceTrustBoundary || rep.Package != t.Package || !slices.Equal(rep.Tests, t.Tests) || rep.Race != t.RaceEnabled() ||
 		rep.QuintVersion != c.Inputs.QuintVersion || len(rep.Artifacts) == 0 {
 		return false
 	}
-	for _, a := range rep.Artifacts {
-		if a.Status != "conformance_passed" {
+	// Re-discover imports and replay inputs from the report. Merely hashing
+	// prior.Files cannot detect a dropped dependency or a stale artifact hash.
+	in := verificationInputs{QuintVersion: c.Inputs.QuintVersion, Files: make(map[string]string)}
+	status, _ := p.conformanceOutcome(root, &in, &rep, nil, nil, nil)
+	if rep.Domain != "go_conformance" || status != "conformance_passed" ||
+		in.QuintVersion != c.Inputs.QuintVersion || in.ArtifactsSHA256 != c.Inputs.ArtifactsSHA256 {
+		return false
+	}
+	for name, sum := range in.Files {
+		if c.Inputs.Files[name] != sum {
 			return false
 		}
 	}
-	return len(uncoveredTests(t.Tests, rep.Artifacts)) == 0
+	return true
 }
 
 // ---- Links ----

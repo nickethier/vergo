@@ -15,3 +15,25 @@ targets:
       profile: auto
       contract: verify/matrix/Contract.lean
       proof: verify/matrix/Proof.lean
+    - name: outbox-kernel
+      engine: lean
+      package: ./examples/concurrent/transfer
+      func: Move
+      profile: move
+      proof: examples/concurrent/transfer/verify/Move.proof.lean
+    - name: outbox-protocol
+      engine: quint
+      spec: examples/distributed/outbox/verify/outbox.qnt
+      module: outbox
+      invariant: safe
+      observations: [completed, recoveredCommit, duplicateAppliedOnce, isolatedPending, deliveredFour]
+      mode: both
+      samples: 300
+      max_steps: 28
+      seed: "42"
+      bmc_max_steps: 7
+    - name: outbox-conformance
+      engine: go-conformance
+      package: ./examples/distributed/outbox
+      tests: [TestOutboxMBT, TestOutboxMonitor]
+      links: [outbox-kernel, outbox-protocol]

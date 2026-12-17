@@ -135,14 +135,18 @@ func localImports(data []byte) ([]string, error) {
 		if lex.Scan() != scanner.String {
 			return nil, fmt.Errorf("%s: expected quoted import path after from", lex.Pos())
 		}
-		target, err := strconv.Unquote(lex.TokenText())
-		if err != nil || target == "" || filepath.IsAbs(target) {
-			return nil, fmt.Errorf("unsupported Quint import %s", lex.TokenText())
+		// Quint 0.35 takes the literal text between quotes and appends
+		// .qnt even to a stem that already ends in .qnt. Never interpret
+		// Go escapes here or we could fingerprint a different dependency.
+		raw := lex.TokenText()
+		if len(raw) < 3 || raw[len(raw)-1] != '"' || strings.Contains(raw, "\\") {
+			return nil, fmt.Errorf("unsupported Quint import %s", raw)
 		}
-		if !strings.HasSuffix(target, ".qnt") {
-			target += ".qnt"
+		target := raw[1 : len(raw)-1]
+		if filepath.IsAbs(target) {
+			return nil, fmt.Errorf("unsupported Quint import %s", raw)
 		}
-		paths = append(paths, target)
+		paths = append(paths, target+".qnt")
 	}
 	return paths, scanErr
 }

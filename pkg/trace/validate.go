@@ -67,7 +67,8 @@ type Report struct {
 	Ops                int
 	Segments           int
 	MaxObservedOverlap int
-	// FailingSegment is the zero-based segment with no accepted linearization,
+	// FailingSegment is the zero-based segment with no accepted linearization
+	// (zero on a causal monitor violation),
 	// or -1 when the trace passed or could not be checked.
 	FailingSegment int
 	Diagnosis      string
@@ -192,8 +193,8 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 		}
 	}()
 
-	if cfg.Spec == "" {
-		return report, errors.New("trace: Config.Spec is required")
+	if !strings.HasSuffix(cfg.Spec, ".qnt") {
+		return report, errors.New("trace: Config.Spec must name a .qnt file")
 	}
 	module := cfg.Module
 	if module == "" {
@@ -253,26 +254,10 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 	if err := os.WriteFile(filepath.Join(dir, "engine.qnt"), []byte(engineSource), 0o600); err != nil {
 		return report, err
 	}
-	checkPath := filepath.Join(dir, "check.qnt")
-	if err := os.WriteFile(checkPath, []byte(source), 0o600); err != nil {
+	sim, err := runCheck(ctx, runner, dir, source, len(ops)+2, report)
+	if err != nil {
 		return report, err
 	}
-
-	sim, err := runner.Simulate(ctx, quint.SimOpts{
-		Spec: checkPath, Main: checkModule, Invariant: "alive", Samples: 1, MaxSteps: len(ops) + 2,
-	})
-	if err != nil {
-		return report, fmt.Errorf("trace: quint: %w", err)
-	}
-
-	hashAfter, _, err := quint.SpecClosureSHA256(cfg.Spec)
-	if err != nil {
-		return report, fmt.Errorf("trace: re-hash spec: %w", err)
-	}
-	if hashAfter != hashBefore {
-		return report, errors.New("trace: spec files changed while validating")
-	}
-
 	if sim.Status != "refuted" {
 		report.Status = StatusPassed
 		return report, nil
@@ -288,6 +273,32 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 	report.FailingSegment = failing
 	report.Diagnosis = diagnose(failing, len(segments), segments[failing], rendered, linearized, frontier)
 	return report, nil
+}
+
+// runCheck runs a deterministic check and binds it to the same spec closure
+// as the one hashed before invoking Quint.
+func runCheck(ctx context.Context, runner *quint.Runner, dir, source string, steps int, report Report) (*quint.SimResult, error) {
+	checkPath := filepath.Join(dir, "check.qnt")
+	if err := os.WriteFile(checkPath, []byte(source), 0o600); err != nil {
+		return nil, err
+	}
+
+	sim, err := runner.Simulate(ctx, quint.SimOpts{
+		Spec: checkPath, Main: checkModule, Invariant: "alive", Samples: 1, MaxSteps: steps,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("trace: quint: %w", err)
+	}
+
+	hashAfter, _, err := quint.SpecClosureSHA256(report.Spec)
+	if err != nil {
+		return nil, fmt.Errorf("trace: re-hash spec: %w", err)
+	}
+	if hashAfter != report.SpecSHA256 {
+		return nil, errors.New("trace: spec files changed while validating")
+	}
+
+	return sim, nil
 }
 
 // generateCheck builds the Quint module that searches for a linearization of
@@ -432,6 +443,12 @@ func diagnose(index, total int, seg []Op, rendered map[int]string, linearized, f
 // conformance artifact when VERGO_CONFORMANCE_ARTIFACT_DIR is set.
 func Validate(t *testing.T, rec *Recorder, cfg Config) Report {
 	t.Helper()
+	report, err := execute(t, requireRunner(t), rec, cfg)
+	return finishValidation(t, report, err, nil)
+}
+
+func requireRunner(t *testing.T) *quint.Runner {
+	t.Helper()
 	runner, err := quint.Resolve()
 	if err != nil {
 		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
@@ -439,8 +456,12 @@ func Validate(t *testing.T, rec *Recorder, cfg Config) Report {
 		}
 		t.Skipf("trace: Quint unavailable: %v", err)
 	}
-	report, err := execute(t, runner, rec, cfg)
-	emitArtifact(t, report, err)
+	return runner
+}
+
+func finishValidation(t *testing.T, report Report, err error, files map[string]string) Report {
+	t.Helper()
+	emitArtifact(t, report, err, files)
 	switch {
 	case err != nil:
 		t.Fatalf("trace validation error: %v", err)
@@ -452,7 +473,7 @@ func Validate(t *testing.T, rec *Recorder, cfg Config) Report {
 
 // emitArtifact records the outcome for vergo verify when
 // VERGO_CONFORMANCE_ARTIFACT_DIR is set.
-func emitArtifact(t *testing.T, report Report, runErr error) {
+func emitArtifact(t *testing.T, report Report, runErr error, files map[string]string) {
 	t.Helper()
 	artifact := conformance.Artifact{
 		Kind:         "trace",
@@ -460,6 +481,7 @@ func emitArtifact(t *testing.T, report Report, runErr error) {
 		Status:       report.Status,
 		Spec:         report.Spec,
 		SpecSHA256:   report.SpecSHA256,
+		TraceFiles:   files,
 		QuintVersion: report.QuintVersion,
 		Ops:          report.Ops,
 		Segments:     report.Segments,

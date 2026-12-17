@@ -4,6 +4,10 @@
 // segments the recorded operations at quiescent points and asks Quint to
 // search for a linearization of each segment that the protocol's transition
 // relation accepts.
+//
+// For distributed logs, Monitor and MonitorFile check a deterministic Quint
+// safety monitor over a causal merge of per-node observations. They require
+// no synchronized clock or shared atomic counter.
 package trace
 
 import (
