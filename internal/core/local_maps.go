@@ -115,7 +115,7 @@ func localMapTest(env bindings, v *ssa.BinOp) bool {
 // Resume after the access, retaining checks exactly once before any split.
 func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Expr) (*Node, error) {
 	i := b.Instrs[j]
-	if l.p.WritableReceiver || l.p.Writable || l.p.HasMemoryPair() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
+	if l.p.WritableReceiver || l.p.Writable || l.p.hasMemory() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
 		return nil, l.fail(i, "unsupported local map context or excessive expansion")
 	}
 	resume := func(path bindings, c []*Expr) (*Node, error) { return l.walkTail(b, j+1, path, c, nil) }

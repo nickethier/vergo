@@ -3,13 +3,13 @@ package core
 import "slices"
 
 // Preserve nil placeholders and canonicalize aliases on both exits.
-func (l *lowering) pairState(states [2]*Expr) []*Expr {
-	result := make([]*Expr, 2)
+func (l *lowering) projectRoots(read func(int) *Expr) []*Expr {
+	result := make([]*Expr, len(l.objects))
 	for i, j := range l.objects {
 		if j == absent {
 			j = i
 		}
-		result[i] = states[j]
+		result[i] = read(j)
 	}
 	return result
 }

@@ -1,13 +1,9 @@
 name: m16_memory
 packages:
   - path: example.org/vergo/conformance/m16
-    candidates: [Meta.Copy, Update, Same, Cell.CopyField]
+    candidates: [Meta.Copy, Update, Same, Cell.CopyField, Choose, Late]
     blockers:
       - selector: Escape
-        code: unsupported_operation
-      - selector: Late
-        code: unsupported_operation
-      - selector: Choose
         code: unsupported_operation
       - selector: Zero
         code: unsupported_extraction
@@ -44,3 +40,19 @@ challenges:
     old: "return a == b }"
     new: "if a != nil && b != nil { return *a == *b }; return a == b }"
     witness: "x,y := Cell{N:1},Cell{N:1}; return !Same(&x,&y)"
+  - name: selected-reference
+    package: example.org/vergo/conformance/m16
+    target: choose
+    func: Choose
+    file: probes.go
+    old: "if first {"
+    new: "if !first {"
+    witness: "x,y := Cell{N:1},Cell{N:2}; return Choose(&x,&y,true)==1"
+  - name: reversed-before-nil
+    package: example.org/vergo/conformance/m16
+    target: late
+    func: Late
+    file: late.go
+    old: "a.N++; b.N++"
+    new: "b.N++; a.N++"
+    witness: "x:=Cell{N:3}; defer func(){ok=recover()!=nil && x.N==4}(); Late(&x,nil); return false"

@@ -6,3 +6,8 @@ targets:
     func: Select
     contract: verify/Select.lean
     proof: verify/SelectProof.lean
+  - name: fault
+    package: example.org/vergo/conformance/m36
+    func: Fault
+    contract: verify/Fault.lean
+    proof: verify/FaultProof.lean

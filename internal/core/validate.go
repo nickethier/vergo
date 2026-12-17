@@ -174,9 +174,13 @@ func (v *validation) program(p *Program) error {
 	if err := v.charge(1+len(p.Inputs)+len(p.Results)+len(p.Slots), 0); err != nil {
 		return err
 	}
-	if p.genericLoop() && p.HasMemoryPair() {
+	w := p.MemoryWidth()
+	if p.hasMemory() && (w < 1 || w > maxIRDepth || len(p.Inputs) < 2*w || len(p.Results) < w) {
+		return fmt.Errorf("invalid memory root count")
+	}
+	if p.genericLoop() && p.hasMemory() {
 		n := len(p.Slots)
-		if !p.FailureState || n < 2 || len(p.Inputs) < 4 || !scalarTypes(p.Slots[:n-2]) || !slices.Equal(p.Slots[n-2:], p.Inputs[2:4]) {
+		if !p.FailureState || n < w || !scalarTypes(p.Slots[:n-w]) || !slices.Equal(p.Slots[n-w:], p.Inputs[w:2*w]) {
 			return fmt.Errorf("invalid memory loop slots")
 		}
 	} else if p.genericLoop() && p.Writable {
@@ -288,7 +292,7 @@ func (v *validation) program(p *Program) error {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
 		}
-		if q.writerFault() && (!p.HasMemoryPair() || !p.FailureState) {
+		if q.writerFault() && (!p.hasMemory() || !p.FailureState) {
 			return fmt.Errorf("unhandled writer failure")
 		}
 		if q.WritableReceiver {
@@ -297,7 +301,7 @@ func (v *validation) program(p *Program) error {
 		if q.ReadOnlyReceiver != p.ReadOnlyReceiver || p.ReadOnlyReceiver && (q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
-		if (p.genericLoop() || p.HasMemoryPair()) && !p.allowsHelper(q) {
+		if (p.genericLoop() || p.hasMemory()) && !p.allowsHelper(q) {
 			return fmt.Errorf("callee %d: incompatible scalar or snapshot helper effects", i)
 		}
 		if p.Writable && !writableCallee(q) {
@@ -311,13 +315,8 @@ func (v *validation) program(p *Program) error {
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
 	}
-	if p.HasMemoryPair() {
-		if err := p.validatePair(details); err != nil {
-			return err
-		}
-	}
-	if p.HasMemoryTriple() {
-		if err := p.validateTriple(details); err != nil {
+	if p.hasMemory() {
+		if err := p.validateMemory(details); err != nil {
 			return err
 		}
 	}
@@ -352,7 +351,7 @@ func (v *validation) program(p *Program) error {
 		if err := b.node(p.Step, 0); err != nil {
 			return fmt.Errorf("step: %w", err)
 		}
-		if p.HasMemoryPair() {
+		if p.hasMemory() {
 			if err := p.validatePartition(p.Step); err != nil {
 				return err
 			}
@@ -367,7 +366,7 @@ func (v *validation) program(p *Program) error {
 	if slices.Contains(b.used, false) {
 		return fmt.Errorf("unreachable block")
 	}
-	if !p.genericLoop() && (p.FailureState || p.HasMemoryPair() && slices.ContainsFunc(p.Callees, func(q *Program) bool { return len(q.Results) == 2 })) {
+	if !p.genericLoop() && (p.FailureState || p.hasMemory() && slices.ContainsFunc(p.Callees, (*Program).snapshotResult)) {
 		if summarizeEffects(p).MayPanic != p.FailureState {
 			return fmt.Errorf("failure snapshots inconsistent with panic effect")
 		}
@@ -403,12 +402,12 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	if len(n.ReceiverStores) != 0 && !b.p.capabilities().has(branchStores) {
 		return fmt.Errorf("node receiver stores require branch-local logging")
 	}
-	if (!b.p.FailureState && len(n.OnFailure) != 0) || (b.p.FailureState && (len(n.OnFailure) != len(n.Checks) || len(b.p.Results) < 2)) {
+	if (!b.p.FailureState && len(n.OnFailure) != 0) || (b.p.FailureState && (len(n.OnFailure) != len(n.Checks) || len(b.p.Results) < b.p.MemoryWidth())) {
 		return fmt.Errorf("invalid failure snapshot count")
 	}
 	for i, e := range n.Checks {
 		if b.p.FailureState {
-			if err := b.values(n.OnFailure[i], b.p.Results[len(b.p.Results)-2:], d+1); err != nil {
+			if err := b.values(n.OnFailure[i], b.p.Results[b.p.signature().end:], d+1); err != nil {
 				return fmt.Errorf("failure snapshot %d: %w", i, err)
 			}
 		}
@@ -469,12 +468,11 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		b.enters = true
 		return b.values(n.Values, b.p.Slots, d+1)
 	case "nilFault":
-		// A specialized writer has no normal exit. Its two record snapshots
+		// A specialized writer has no normal exit. Its record snapshots
 		// are failure data, never ordinary return values.
 		p := b.p
 		if len(b.stack) < 2 || n != p.Entry || p.capabilities() != valueIR || len(p.Callees) != 0 || len(p.TypeArgs) != 0 ||
-			len(p.Results) != 2 || len(p.Inputs) < 2 || p.Inputs[0] != p.Inputs[1] || !b.details[p.Inputs[0]].snapshot ||
-			!slices.Equal(p.Results, p.Inputs[:2]) || !scalarTypes(p.Inputs[2:]) {
+			len(p.Inputs) == 0 || !b.details[p.Inputs[0]].snapshot || !p.writerShape(p.Inputs[0]) {
 			return fmt.Errorf("invalid faulting writer")
 		}
 		for _, e := range n.Checks {
@@ -491,13 +489,11 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		if last.Op != "call" || !b.p.callee(last.ID).writerFault() {
 			return fmt.Errorf("missing faulting writer")
 		}
-		if err := b.values(n.Values, b.p.Results[len(b.p.Results)-2:], d+1); err != nil {
-			return err
-		}
-		return b.p.validateProjection(n, last)
+		// The partition determines which slots may share a projection.
+		return b.values(n.Values, b.p.Results[b.p.signature().end:], d+1)
 	case "panic":
 		if b.p.FailureState {
-			return b.values(n.Values, b.p.Results[len(b.p.Results)-2:], d+1)
+			return b.values(n.Values, b.p.Results[b.p.signature().end:], d+1)
 		}
 		return b.values(n.Values, nil, d+1)
 	default:

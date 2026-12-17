@@ -147,8 +147,8 @@ type lowering struct {
 	carried     []ssa.Value
 	borrow      *ssa.Parameter
 	readOnly    *ssa.Parameter
-	objects     partition
-	triple      *tripleMemory
+	objects     []int
+	store       *recordStore
 	beforeCheck map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
@@ -338,10 +338,8 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return l.lowerMaps(root.mapElem)
 		case root.unwind && f.Recover != nil:
 			return g.lowerUnwind(f)
-		case root.triple != nil:
-			return g.lowerTriple(f, root.triple)
-		case root.pair != nil:
-			return g.lowerPair(f, root.pair)
+		case root.records.elem != nil:
+			return g.lowerRecords(f, root.records)
 		case root.mapResult != nil:
 			return nil, fmt.Errorf("%s: unsupported map result %s", f, root.mapResult.Type())
 		}
@@ -743,7 +741,7 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
-	if l.p.HasMemoryPair() && !l.p.HasMaps() && (v == l.f.Params[0] || v == l.f.Params[1]) {
+	if l.store != nil && l.reference(env, v) != nil {
 		return nil
 	}
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
@@ -1051,8 +1049,8 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
-		if l.triple != nil {
-			n, handled, err := l.tripleAccess(env, inst)
+		if l.store != nil {
+			n, handled, err := l.memoryAccess(env, inst)
 			if n != nil || err != nil {
 				if n != nil {
 					n.Checks = checks
@@ -1061,20 +1059,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if handled {
 				continue
-			}
-		}
-		if l.p.HasMemoryPair() {
-			if n, err := l.memoryAccess(env, inst); err != nil || n != nil {
-				if n != nil {
-					n.Checks = checks
-				}
-				return n, err
-			}
-			if v, ok := inst.(*ssa.BinOp); ok {
-				if result := l.identityTest(v); result != nil {
-					env[v] = result
-					continue
-				}
 			}
 		}
 		if handled, err := l.captureStorage(env, inst); err != nil {
@@ -1278,7 +1262,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
 				return l.tailNext(v, env, checks)
 			}
-			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.HasMemoryPair()) {
+			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
 					return nil, err
@@ -1308,7 +1292,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return l.localMap(b, j, env, checks)
 			}
 			if v.Call.IsInvoke() {
-				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.HasMemoryPair() {
+				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.hasMemory() {
 					n := &Node{Kind: "panic", Checks: checks}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
@@ -1349,7 +1333,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if (l.triple != nil || l.p.HasMemoryPair()) && cond.Op == "const" {
+			if l.store != nil && cond.Op == "const" {
 				i := 0
 				if cond.Value == "false" {
 					i = 1
@@ -1371,15 +1355,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				n.Values = append(n.Values, e)
 			}
-			if l.triple != nil {
-				for i, root := range l.triple.part {
-					if root == absent {
-						root = i
-					}
-					n.Values = append(n.Values, env[l.f.Params[root]])
-				}
-			}
-			if l.p.HasMemoryPair() {
+			if l.store != nil {
 				n.Values = append(n.Values, l.pointerState(env)...)
 			}
 			if l.p.WritableReceiver {
@@ -1413,8 +1389,8 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 		}
 		edge := phi.Edges[pred]
 		e := l.value(prior, edge)
-		if l.triple != nil && types.Identical(phi.Type(), l.f.Params[0].Type()) {
-			e = l.triple.reference(prior, edge)
+		if l.store != nil && types.Identical(phi.Type(), l.f.Params[0].Type()) {
+			e = l.reference(prior, edge)
 		}
 		if _, ok := l.interfaceValue(prior, edge); ok {
 			e = prior[edge]

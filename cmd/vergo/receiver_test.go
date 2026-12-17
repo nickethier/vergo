@@ -368,3 +368,43 @@ func TestCompositionReceipt(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordStoreEvidence(t *testing.T) {
+	root := authorTestModule(t)
+	t.Chdir(root)
+	writeVerifyFixture(t, "header.go", receiverRecord+`
+func write(a,b *Header){a.Sequence++; b.Sequence++}
+func Observe(a,b,c,d *Header){write(a,d)}
+`)
+	p, err := core.Load(".", ".", "Observe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, abi, err := core.RenderWithInterface(p, "auto")
+	if err != nil || abi.MemoryRoots != 4 || !validReceiverTree(abi) {
+		t.Fatalf("memory domain: %v", err)
+	}
+	if _, err := returnCoverage(abi, model); err == nil {
+		t.Fatal("accepted shared state as pure return coverage")
+	}
+	assumptions := core.ModelAssumptions([]*core.Program{p})
+	plan := renderedInterfaces{Functions: []core.RenderInterface{abi}}
+	if _, err := renderingDigest(plan, assumptions, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	delete(assumptions, core.MemoryRootsAssumptionKey)
+	if _, err := renderingDigest(plan, assumptions, "", ""); err == nil {
+		t.Fatal("missing reference assumption")
+	}
+	for _, width := range []int{-1, 0, 1, 3, 5, int(^uint(0) >> 1)} {
+		edited := abi
+		edited.MemoryRoots = width
+		if validReceiverTree(edited) {
+			t.Fatalf("accepted forged memory width %d", width)
+		}
+	}
+	abi.Results[3].GoType = "record:other.Header"
+	if validReceiverTree(abi) {
+		t.Fatal("accepted a foreign record domain")
+	}
+}

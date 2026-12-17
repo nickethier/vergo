@@ -41,17 +41,25 @@ func snapshotMethodSignature(sig *types.Signature) (*types.Named, error) {
 // A chain of FieldAddr instructions contains the compiler-resolved indices,
 // including every embedded field in a promoted selector. Never follow an
 // intervening load, conversion, phi or call.
-func receiverPath(addr, recv ssa.Value) []int {
+func addressPath(addr ssa.Value) (ssa.Value, []int) {
 	var path []int
-	for addr != recv {
+	for {
 		a, ok := addr.(*ssa.FieldAddr)
 		if !ok {
-			return nil
+			break
 		}
 		path = append(path, a.Field)
 		addr = a.X
 	}
 	slices.Reverse(path)
+	return addr, path
+}
+
+func receiverPath(addr, recv ssa.Value) []int {
+	root, path := addressPath(addr)
+	if root != recv {
+		return nil
+	}
 	return path
 }
 

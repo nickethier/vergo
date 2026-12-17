@@ -1,10 +1,9 @@
 name: m36_pointers
 packages:
   - path: example.org/vergo/conformance/m36
-    candidates: [Select]
+    candidates: [Select, Fault]
     blockers:
       - selector: Escape
-      - selector: Fault
       - selector: Leak
 challenges:
   - name: wrong-root
@@ -23,3 +22,11 @@ challenges:
     old: "N: 7"
     new: "N: 8"
     witness: "return Select(nil,nil,nil,true,false)==8"
+  - name: reversed-before-nil
+    package: example.org/vergo/conformance/m36
+    target: fault
+    func: Fault
+    file: probes.go
+    old: "a.N++; b.N++"
+    new: "b.N++; a.N++"
+    witness: "x:=Cell{N:3}; defer func(){ok=recover()!=nil && x.N==4}(); Fault(&x,nil,nil); return false"

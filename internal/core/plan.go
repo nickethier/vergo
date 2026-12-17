@@ -17,6 +17,7 @@ type RenderInterface struct {
 	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs         []string          `json:"type_args,omitempty"`
 	MapOrder         bool              `json:"map_order,omitempty"`
+	MemoryRoots      int               `json:"memory_roots,omitempty"`
 	MemoryTriple     bool              `json:"memory_triple,omitempty"`
 	MemoryPair       bool              `json:"memory_pair,omitempty"`
 	WritableReceiver bool              `json:"writable_receiver,omitempty"`
@@ -282,7 +283,7 @@ func valueDomainWithType(value RenderValue, leanType string, bits int) RenderVal
 
 func (v *view) describe() RenderInterface {
 	p := v.p
-	abi := RenderInterface{MapOrder: p.MapOrder, MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
+	abi := RenderInterface{MapOrder: p.MapOrder, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
@@ -371,7 +372,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		return fail("target width differs from callee")
 	}
 	if edge.boundary.ReadOnlyReceiver != q.ReadOnlyReceiver || edge.boundary.MapOrder != q.MapOrder ||
-		edge.boundary.MemoryPair != q.HasMemoryPair() || edge.boundary.MemoryTriple != q.HasMemoryTriple() {
+		edge.boundary.MemoryRoots != q.memoryRoots() || edge.boundary.MemoryPair != q.HasMemoryPair() || edge.boundary.MemoryTriple != q.HasMemoryTriple() {
 		return fail("argument roles differ from callee")
 	}
 	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver {
@@ -460,7 +461,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 		return scalarType(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
 	}
 	for _, c := range root.Callees {
-		if len(c.Results) == 2 {
+		if len(c.Results) > 0 && strings.HasPrefix(c.Results[0].GoType, "record:") {
 			if !root.validSnapshotWriter(c, valid) {
 				return false
 			}
@@ -477,7 +478,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 			adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
 		}
 		if c.Adapter != adapter || c.Bits != root.Bits || c.MayExhaust || c.MayReject ||
-			c.MapOrder || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver || c.ReadOnlyReceiver || len(c.Slots) != 0 ||
+			c.MapOrder || c.MemoryRoots != 0 || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver || c.ReadOnlyReceiver || len(c.Slots) != 0 ||
 			!valid(c.Results[0]) || c.LeanResult != out {
 			return false
 		}
@@ -496,15 +497,33 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 	return true
 }
 
+func (p *Program) memoryRoots() int {
+	if p.capabilities().has(recordSnapshots) {
+		return p.MemoryWidth()
+	}
+	return 0
+}
+
+// MemoryWidth decodes the snapshot arity in both old and new receipts.
+func (root RenderInterface) MemoryWidth() int {
+	if root.MemoryPair {
+		return 2
+	}
+	if root.MemoryTriple {
+		return 3
+	}
+	return root.MemoryRoots
+}
+
 func (root RenderInterface) readerInput(x RenderValue) bool {
-	if root.MemoryPair && len(root.Binders) >= 4 {
-		return reflect.DeepEqual(root.Binders[2].Value, x)
+	if w := root.MemoryWidth(); w >= 1 && w <= len(root.Binders)/2 {
+		return reflect.DeepEqual(root.Binders[w].Value, x)
 	}
 	return root.Adapter == "fuel-step" && isSlice(x.GoType) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
 }
 
-func memoryOutcomeType(results []string) string {
-	return "Vergo.MemoryOutcome " + par(strings.Join(results, " × ")) + " " + par(strings.Join(results[len(results)-2:], " × "))
+func memoryOutcomeType(results []string, width int) string {
+	return "Vergo.MemoryOutcome " + par(strings.Join(results, " × ")) + " " + par(strings.Join(results[len(results)-width:], " × "))
 }
 
 // ValidFailureState checks the panic payload against the recorded result domains.
@@ -512,31 +531,33 @@ func (root RenderInterface) ValidFailureState() bool {
 	if root.Adapter != MemoryOutcomeAdapter {
 		return !strings.HasPrefix(root.LeanResult, "Vergo.MemoryOutcome ")
 	}
-	if !root.MemoryPair || !root.MayPanic || root.MayExhaust || root.MayReject || len(root.Results) < 2 {
+	w := root.MemoryWidth()
+	if w < 1 || !root.MayPanic || root.MayExhaust || root.MayReject || len(root.Results) < w {
 		return false
 	}
 	types := make([]string, len(root.Results))
 	for i, r := range root.Results {
 		types[i] = r.LeanType
 	}
-	return root.LeanResult == memoryOutcomeType(types)
+	return root.LeanResult == memoryOutcomeType(types, w)
 }
 
 const writerFaultAdapter = "writer-failure"
 
 // A writer specialization has either a success or a failure edge.
-// Both arguments and both results must retain the caller's record domain.
+// All pointer arguments and their snapshots must retain the caller's record domain.
 func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(RenderValue) bool) bool {
-	loop := root.Adapter == "fuel-step" && root.MayExhaust && len(root.Slots) >= 2
-	if !root.MemoryPair || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" && !loop ||
-		len(root.Binders) < 4 || len(c.Binders) < 2 || c.Bits != root.Bits ||
-		c.MayExhaust || c.MayReject || c.MapOrder || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver ||
+	w, n := root.MemoryWidth(), len(c.Results)
+	loop := root.Adapter == "fuel-step" && root.MayExhaust && len(root.Slots) >= w
+	if w < 1 || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" && !loop ||
+		w > len(root.Binders)/2 || len(c.Binders) < n || c.Bits != root.Bits ||
+		c.MayExhaust || c.MayReject || c.MapOrder || c.MemoryRoots != 0 || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver ||
 		c.ReadOnlyReceiver || len(c.Slots) != 0 || len(c.Callees) != 0 || len(c.TypeArgs) != 0 {
 		return false
 	}
-	t := root.Binders[2].Value
+	t := root.Binders[w].Value
 	if loop {
-		for _, slot := range root.Slots[len(root.Slots)-2:] {
+		for _, slot := range root.Slots[len(root.Slots)-w:] {
 			if !reflect.DeepEqual(slot, t) {
 				return false
 			}
@@ -546,7 +567,7 @@ func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(R
 		if b.Padding {
 			return false
 		}
-		if i < 2 {
+		if i < n {
 			if !reflect.DeepEqual(t, b.Value) || !reflect.DeepEqual(t, c.Results[i]) {
 				return false
 			}
@@ -554,9 +575,9 @@ func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(R
 			return false
 		}
 	}
-	pair := t.LeanType + " × " + t.LeanType
+	state := strings.Repeat(t.LeanType+" × ", n-1) + t.LeanType
 	if c.MayPanic {
-		return (loop || root.Adapter == MemoryOutcomeAdapter) && c.Adapter == writerFaultAdapter && c.LeanResult == "Vergo.Failure "+par(pair)
+		return (loop || root.Adapter == MemoryOutcomeAdapter) && c.Adapter == writerFaultAdapter && c.LeanResult == "Vergo.Failure "+par(state)
 	}
-	return c.Adapter == "direct" && c.LeanResult == pair
+	return c.Adapter == "direct" && c.LeanResult == state
 }

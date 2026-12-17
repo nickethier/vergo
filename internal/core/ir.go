@@ -22,7 +22,7 @@ type Program struct {
 	TypeArgs          []string `json:"type_args,omitempty"`    // ordered Go identities before representation lowering
 	Bits              int
 	MapOrder          bool `json:",omitempty"` // final input selects the first Boolean key to try
-	FailureState      bool `json:",omitempty"` // panic exits carry the pair of observable snapshots
+	FailureState      bool `json:",omitempty"` // panic exits carry all observable snapshots
 	Writable          bool `json:",omitempty"` // synthetic slice state result
 	WritableReceiver  bool `json:"writable_receiver,omitempty"`
 	// ReadOnlyReceiver marks input zero as a snapshot of a non-nil,

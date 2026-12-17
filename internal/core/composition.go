@@ -26,7 +26,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call, states [2]*Expr) (
 		t := l.typ(arg.Type())
 		switch {
 		case scalarType(t):
-		case i == 0 && l.p.HasMemoryPair():
+		case i == 0 && l.p.hasMemory():
 			reader = true
 		case i == 0 && l.p.genericLoop() && isSlice(t):
 		default:

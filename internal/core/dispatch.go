@@ -18,7 +18,7 @@ type interfaceBox struct {
 }
 
 func (l *lowering) box(env bindings, v *ssa.MakeInterface) error {
-	if l.header != nil || l.loops != nil || l.p.Writable || l.p.HasMemoryPair() || l.p.WritableReceiver || l.readOnly != nil {
+	if l.header != nil || l.loops != nil || l.p.Writable || l.p.hasMemory() || l.p.WritableReceiver || l.readOnly != nil {
 		return l.fail(v, "expected a read-only acyclic interface call")
 	}
 	b := interfaceBox{dynamic: types.Unalias(v.X.Type())}

@@ -21,3 +21,13 @@ targets:
     func: Cell.CopyField
     contract: verify/Field.lean
     proof: verify/FieldProof.lean
+  - name: choose
+    package: example.org/vergo/conformance/m16
+    func: Choose
+    contract: verify/Choose.lean
+    proof: verify/ChooseProof.lean
+  - name: late
+    package: example.org/vergo/conformance/m16
+    func: Late
+    contract: verify/Late.lean
+    proof: verify/LateProof.lean

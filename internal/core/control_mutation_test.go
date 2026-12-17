@@ -42,6 +42,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: ".next (s0 - 1) true", after: ".next (s0 - 1) false",
 			probe: "implementation 1 2", want: ".done false", mutant: ".done true",
 		}, {
+			name: "lost third root on panic", dir: tripleFixture, pkg: ".", fn: "Fault", kind: "auto",
+			before: "if x2 = x0 then (.panic", after: "if x2 ≠ x0 then (.panic",
+			probe: "implementation 8 0 8 ⟨3⟩ ⟨7⟩ ⟨11⟩", want: ".panic (⟨4⟩,⟨7⟩,⟨4⟩)", mutant: ".panic (⟨4⟩,⟨7⟩,⟨11⟩)",
+		}, {
 			name: "lost panic state", dir: mutableFixture, pkg: ".", fn: "Advance", kind: "auto",
 			before: "(.panic s1 x3)", after: "(.panic x2 x3)",
 			probe: "implementation 1 0 ⟨7⟩ ⟨0⟩ 3 3", want: ".panic ⟨9⟩ ⟨0⟩", mutant: ".panic ⟨7⟩ ⟨0⟩",

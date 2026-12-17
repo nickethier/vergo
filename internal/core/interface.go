@@ -26,7 +26,7 @@ func compatible(p *Program, spec string) bool {
 	if spec == "auto" {
 		return true
 	}
-	if p.HasUnwind() || p.HasMemoryPair() || p.genericLoop() || typedCollectionGraph(p) {
+	if p.HasUnwind() || p.hasMemory() || p.genericLoop() || typedCollectionGraph(p) {
 		return false
 	}
 	sig := func(in, out string) bool {
@@ -407,7 +407,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		}
 		if v.encoding == panicResult {
 			if p.FailureState {
-				v.out = memoryOutcomeType(v.resultTypes)
+				v.out = memoryOutcomeType(v.resultTypes, p.MemoryWidth())
 			} else {
 				v.out = "Vergo.Outcome " + par(v.out)
 			}
