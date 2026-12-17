@@ -1,0 +1,471 @@
+// Package quint runs the Quint CLI and checks its machine-readable results.
+package quint
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Runner invokes Quint using trusted executable configuration. JavaHome
+// applies only to Apalache verification.
+type Runner struct {
+	Bin      string
+	JavaHome string
+}
+
+func Resolve() (*Runner, error) {
+	var bin string
+	var err error
+	if override := os.Getenv("VERGO_QUINT_BIN"); override != "" {
+		bin, err = exec.LookPath(override)
+		if err != nil {
+			return nil, fmt.Errorf("VERGO_QUINT_BIN: %w", err)
+		}
+	} else {
+		bin, err = exec.LookPath("quint")
+		if errors.Is(err, exec.ErrNotFound) {
+			bin, err = exec.LookPath("./node_modules/.bin/quint")
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("Quint not found on PATH or in ./node_modules/.bin: %w", exec.ErrNotFound)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve Quint: %w", err)
+		}
+	}
+	bin, err = filepath.Abs(bin)
+	if err != nil {
+		return nil, fmt.Errorf("resolve Quint path: %w", err)
+	}
+	javaHome := os.Getenv("VERGO_JAVA_HOME")
+	if javaHome == "" {
+		javaHome = os.Getenv("JAVA_HOME")
+	}
+	if javaHome == "" {
+		const fallback = "/usr/lib/jvm/zulu-21-amd64"
+		if info, err := os.Stat(fallback); err == nil && info.IsDir() && !javaAtLeast21() {
+			javaHome = fallback
+		}
+	}
+	return &Runner{Bin: bin, JavaHome: javaHome}, nil
+}
+
+func javaAtLeast21() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "java", "-version").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	_, version, found := strings.Cut(string(out), `version "`)
+	if !found {
+		return false
+	}
+	major, _, _ := strings.Cut(version, `"`)
+	major, _, _ = strings.Cut(major, ".")
+	major, _, _ = strings.Cut(major, "-")
+	n, err := strconv.Atoi(major)
+	return err == nil && n >= 21
+}
+
+func FileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, f); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+func (r *Runner) Version(ctx context.Context) (string, error) {
+	out, err := r.run(ctx, "", "--version")
+	if err != nil {
+		return "", out.diagnostic("read version", err)
+	}
+	version := strings.TrimSpace(out.stdout)
+	if version == "" {
+		return "", out.diagnostic("read version", errors.New("empty version"))
+	}
+	return version, nil
+}
+
+func (r *Runner) Typecheck(ctx context.Context, spec string) error {
+	spec, err := specPath(spec)
+	if err != nil {
+		return err
+	}
+	out, err := r.run(ctx, "", "typecheck", spec)
+	if err != nil {
+		return out.diagnostic("typecheck", err)
+	}
+	return nil
+}
+
+type GenerateOpts struct {
+	Spec, Main, Invariant, OutDir string
+	Traces, MaxSamples, MaxSteps  int
+	Seed                          string
+}
+
+type GenerateResult struct {
+	OutDir         string
+	TraceFiles     []string
+	Seed           string
+	Duration       time.Duration
+	Stdout, Stderr string
+}
+
+// GenerateMBT requires an output directory without existing ITF traces so that
+// stale or overwritten traces cannot be counted as results of this run.
+func (r *Runner) GenerateMBT(ctx context.Context, opts GenerateOpts) (*GenerateResult, error) {
+	spec, err := specPath(opts.Spec)
+	if err != nil {
+		return nil, err
+	}
+	if opts.OutDir == "" || opts.Traces <= 0 {
+		return nil, errors.New("Quint MBT requires an output directory and a positive trace count")
+	}
+	if strings.Contains(opts.OutDir, "{seq}") {
+		return nil, errors.New("Quint MBT output directory must not contain the {seq} placeholder")
+	}
+	if err := os.MkdirAll(opts.OutDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create Quint trace directory: %w", err)
+	}
+	entries, err := os.ReadDir(opts.OutDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".itf.json") {
+			return nil, fmt.Errorf("Quint trace directory %q contains an existing ITF trace: %s", opts.OutDir, entry.Name())
+		}
+	}
+	args := []string{"run", "--backend=rust", "--mbt", "--n-traces=" + strconv.Itoa(opts.Traces)}
+	args = append(args, runFlags(opts.Main, opts.Invariant, max(opts.MaxSamples, opts.Traces), opts.MaxSteps, opts.Seed)...)
+	args = append(args, "--out-itf="+filepath.Join(opts.OutDir, "trace_{seq}.itf.json"), spec)
+	out, err := r.run(ctx, "", args...)
+	if err != nil {
+		return nil, out.diagnostic("generate MBT traces", err)
+	}
+	files, err := listTraces(opts.OutDir)
+	if err != nil {
+		return nil, out.diagnostic("generate MBT traces", err)
+	}
+	if len(files) != opts.Traces {
+		return nil, out.diagnostic("generate MBT traces", fmt.Errorf("got %d ITF traces, want %d", len(files), opts.Traces))
+	}
+	return &GenerateResult{opts.OutDir, files, opts.Seed, out.duration, out.stdout, out.stderr}, nil
+}
+
+func listTraces(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	bySeq := make(map[int]string)
+	var order []int
+	for _, entry := range entries {
+		stem, ok := strings.CutSuffix(entry.Name(), ".itf.json")
+		if !ok {
+			continue
+		}
+		seq, hasPrefix := strings.CutPrefix(stem, "trace_")
+		n, err := strconv.Atoi(seq)
+		if !hasPrefix || err != nil || n < 0 || !entry.Type().IsRegular() {
+			return nil, fmt.Errorf("unexpected Quint trace file %q", entry.Name())
+		}
+		if _, exists := bySeq[n]; exists {
+			return nil, fmt.Errorf("duplicate Quint trace sequence %d", n)
+		}
+		bySeq[n] = filepath.Join(dir, entry.Name())
+		order = append(order, n)
+	}
+	slices.Sort(order)
+	files := make([]string, 0, len(order))
+	for _, n := range order {
+		files = append(files, bySeq[n])
+	}
+	return files, nil
+}
+
+type SimOpts struct {
+	Spec, Main, Invariant string
+	Samples, MaxSteps     int
+	Seed                  string
+}
+
+type SimResult struct {
+	Status         string
+	Seed           string
+	Duration       time.Duration
+	Violations     int
+	RawJSON        []byte
+	Stdout, Stderr string
+}
+
+func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error) {
+	args := append([]string{"run", "--backend=rust"}, runFlags(opts.Main, opts.Invariant, opts.Samples, opts.MaxSteps, opts.Seed)...)
+	out, err := r.runJSON(ctx, opts.Spec, "simulation", args, "ok", "violation", false)
+	if err != nil {
+		return nil, err
+	}
+	status, violations := "simulated", 0
+	if out.status == "violation" {
+		status, violations = "refuted", 1
+	}
+	return &SimResult{status, out.seed, out.duration, violations, out.raw, out.stdout, out.stderr}, nil
+}
+
+type ObservationOpts struct {
+	Spec, Main, Observation string
+	Samples, MaxSteps       int
+	Seed                    string
+}
+
+type ObservationResult struct {
+	Name     string
+	Reached  bool
+	Seed     string
+	Duration time.Duration
+	RawJSON  []byte
+}
+
+func (r *Runner) CheckObservation(ctx context.Context, opts ObservationOpts) (*ObservationResult, error) {
+	if strings.TrimSpace(opts.Observation) == "" || strings.Contains(opts.Observation, ",") {
+		return nil, errors.New("Quint observation check requires one observation name")
+	}
+	args := []string{"run", "--backend=rust", "--observation=" + opts.Observation}
+	args = append(args, runFlags(opts.Main, "", opts.Samples, opts.MaxSteps, opts.Seed)...)
+	out, err := r.runJSON(ctx, opts.Spec, fmt.Sprintf("check observation %q", opts.Observation), args, "observed", "not observed", false)
+	if err != nil {
+		return nil, err
+	}
+	return &ObservationResult{opts.Observation, out.status == "observed", out.seed, out.duration, out.raw}, nil
+}
+
+// CheckObservations checks each goal separately; Quint otherwise reports success
+// when any of several observations is reached.
+func (r *Runner) CheckObservations(ctx context.Context, spec, main string, observations []string, samples, maxSteps int, seed string) ([]ObservationResult, error) {
+	results := make([]ObservationResult, 0, len(observations))
+	for _, name := range observations {
+		result, err := r.CheckObservation(ctx, ObservationOpts{spec, main, name, samples, maxSteps, seed})
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, *result)
+	}
+	return results, nil
+}
+
+type BMCOpts struct {
+	Spec, Main, Invariant string
+	MaxSteps              int
+}
+
+type BMCResult struct {
+	Status         string
+	Duration       time.Duration
+	Stdout, Stderr string
+}
+
+func (r *Runner) VerifyBMC(ctx context.Context, opts BMCOpts) (*BMCResult, error) {
+	args := append([]string{"verify", "--backend=apalache"}, runFlags(opts.Main, opts.Invariant, 0, opts.MaxSteps, "")...)
+	out, err := r.runJSON(ctx, opts.Spec, "Apalache BMC", args, "ok", "violation", true)
+	if err != nil {
+		return nil, err
+	}
+	status := "checked_bounded"
+	if out.status == "violation" {
+		status = "refuted"
+	}
+	return &BMCResult{status, out.duration, out.stdout, out.stderr}, nil
+}
+
+func specPath(spec string) (string, error) {
+	if spec == "" {
+		return "", errors.New("Quint requires a specification path")
+	}
+	return filepath.Abs(spec)
+}
+
+func runFlags(main, invariant string, samples, steps int, seed string) []string {
+	var args []string
+	if samples > 0 {
+		args = append(args, "--max-samples="+strconv.Itoa(samples))
+	}
+	if steps > 0 {
+		args = append(args, "--max-steps="+strconv.Itoa(steps))
+	}
+	if seed != "" {
+		args = append(args, "--seed="+seed)
+	}
+	if main != "" {
+		args = append(args, "--main="+main)
+	}
+	if invariant != "" {
+		args = append(args, "--invariant="+invariant)
+	}
+	return args
+}
+
+type commandOutput struct {
+	stdout, stderr string
+	duration       time.Duration
+}
+
+func (o commandOutput) diagnostic(op string, err error) error {
+	return fmt.Errorf("quint %s: %w\nstdout: %s\nstderr: %s", op, err, strings.TrimSpace(o.stdout), strings.TrimSpace(o.stderr))
+}
+
+func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOutput, error) {
+	if err := ctx.Err(); err != nil {
+		return commandOutput{}, err
+	}
+	// Bin comes from trusted runner configuration, not from the spec or its options.
+	cmd := exec.CommandContext(ctx, r.Bin, args...)
+	if dir != "" {
+		// Resolve relative executable paths before changing the working directory.
+		if cmd.Err == nil {
+			path, err := filepath.Abs(cmd.Path)
+			if err != nil {
+				return commandOutput{}, err
+			}
+			cmd.Path = path
+		}
+		cmd.Dir = dir
+		// Apalache and its tools write scratch files outside _apalache-out too.
+		cmd.Env = append(cmd.Environ(), "TMPDIR="+dir)
+		if r.JavaHome != "" {
+			home, err := filepath.Abs(r.JavaHome)
+			if err != nil {
+				return commandOutput{}, err
+			}
+			cmd.Env = append(cmd.Env, "JAVA_HOME="+home, "PATH="+filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.WaitDelay = 2 * time.Second
+	start := time.Now()
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return commandOutput{stdout.String(), stderr.String(), time.Since(start)}, err
+}
+
+type jsonOutput struct {
+	commandOutput
+	status, seed string
+	raw          []byte
+}
+
+func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, success, failure string, isolate bool) (jsonOutput, error) {
+	spec, err := specPath(spec)
+	if err != nil {
+		return jsonOutput{}, err
+	}
+	tmp, err := os.MkdirTemp("", "vergo-quint-")
+	if err != nil {
+		return jsonOutput{}, err
+	}
+	defer os.RemoveAll(tmp)
+	tmp, err = filepath.Abs(tmp)
+	if err != nil {
+		return jsonOutput{}, err
+	}
+	outputPath := filepath.Join(tmp, "result.json")
+	dir := ""
+	if isolate {
+		dir = tmp
+	}
+	out, runErr := r.run(ctx, dir, append(args, "--out="+outputPath, spec)...)
+	expected := success
+	if runErr != nil {
+		var exit *exec.ExitError
+		if !errors.As(runErr, &exit) || exit.ExitCode() != 1 {
+			return jsonOutput{}, out.diagnostic(op, runErr)
+		}
+		expected = failure
+	}
+	raw, err := os.ReadFile(outputPath)
+	if err != nil {
+		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("read result JSON (process: %v): %w", runErr, err))
+	}
+	status, seed, err := parseResult(raw)
+	if err != nil {
+		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("invalid result JSON (process: %v): %w", runErr, err))
+	}
+	if status != expected {
+		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("unexpected result status %q; want %q (process: %v)", status, expected, runErr))
+	}
+	return jsonOutput{out, status, seed, raw}, nil
+}
+
+// Only the top-level status and seed are part of the runner's contract. Reject
+// ambiguous fields instead of letting the JSON decoder accept the last value.
+func parseResult(raw []byte) (status, seed string, err error) {
+	if !json.Valid(raw) {
+		return "", "", errors.New("malformed JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if token, _ := dec.Token(); token != json.Delim('{') {
+		return "", "", errors.New("expected an object")
+	}
+	seen := make(map[string]bool)
+	for dec.More() {
+		token, err := dec.Token()
+		if err != nil {
+			return "", "", err
+		}
+		key := token.(string)
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return "", "", err
+		}
+		var dst *string
+		switch key {
+		case "status":
+			dst = &status
+		case "seed":
+			dst = &seed
+		default:
+			continue
+		}
+		if seen[key] {
+			return "", "", fmt.Errorf("duplicate field %q", key)
+		}
+		seen[key] = true
+		if value[0] == '"' {
+			if err := json.Unmarshal(value, dst); err != nil {
+				return "", "", err
+			}
+			continue
+		}
+		if key == "seed" {
+			// Rust emits a u64. Preserve its decimal representation without a float conversion.
+			if _, err := strconv.ParseUint(string(value), 10, 64); err == nil {
+				seed = string(value)
+				continue
+			}
+		}
+		return "", "", fmt.Errorf("invalid field %q", key)
+	}
+	return status, seed, nil
+}

@@ -1,0 +1,270 @@
+package quint
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func writeFile(t *testing.T, path, contents string, mode os.FileMode) string {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(contents), mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestResolve(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("VERGO_JAVA_HOME", "/override-java")
+	t.Setenv("JAVA_HOME", "/environment-java")
+	t.Setenv("VERGO_QUINT_BIN", "")
+	if _, err := Resolve(); err == nil {
+		t.Fatal("resolved a missing Quint executable")
+	}
+	localDir := filepath.Join(dir, "node_modules", ".bin")
+	if err := os.MkdirAll(localDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	local := writeFile(t, filepath.Join(localDir, "quint"), "#!/bin/sh\n", 0o755)
+	onPATH := filepath.Join(dir, "quint")
+	override := filepath.Join(dir, "quint-override")
+	check := func(bin, java string) {
+		t.Helper()
+		r, err := Resolve()
+		if err != nil || r.Bin != bin || r.JavaHome != java {
+			t.Fatalf("Resolve() = %+v, %v; want %s, %s", r, err, bin, java)
+		}
+	}
+	check(local, "/override-java")
+	writeFile(t, onPATH, "#!/bin/sh\n", 0o755)
+	check(onPATH, "/override-java")
+	writeFile(t, override, "#!/bin/sh\n", 0o755)
+	t.Setenv("VERGO_QUINT_BIN", "./quint-override")
+	t.Setenv("VERGO_JAVA_HOME", "")
+	check(override, "/environment-java")
+	t.Setenv("VERGO_QUINT_BIN", filepath.Join(dir, "missing"))
+	if _, err := Resolve(); err == nil {
+		t.Fatal("invalid override silently fell back to PATH")
+	}
+}
+
+func TestSimulateExitAndJSON(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		exit       string
+		want, seed string
+	}{
+		{"success", `{"status":"ok","seed":18446744073709551615}`, "0", "simulated", "18446744073709551615"},
+		{"violation", `{"status":"violation","seed":"1"}`, "1", "refuted", "1"},
+		{"failure with success JSON", `{"status":"ok"}`, "1", "", ""},
+		{"success with violation JSON", `{"status":"violation"}`, "0", "", ""},
+		{"unexpected exit", `{"status":"violation"}`, "2", "", ""},
+		{"unknown status", `{"status":"error"}`, "0", "", ""},
+		{"wrong status type", `{"status":17}`, "0", "", ""},
+		{"duplicate status", `{"status":"error","status":"ok"}`, "0", "", ""},
+		{"malformed JSON", `{"status":"ok"`, "0", "", ""},
+		{"missing JSON", "", "0", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			script := "#!/bin/sh\n"
+			if tt.body != "" {
+				script += `for arg; do case "$arg" in --out=*) printf '%s' '` + tt.body + `' > "${arg#--out=}";; esac; done` + "\n"
+			}
+			r := Runner{Bin: writeFile(t, filepath.Join(t.TempDir(), "quint"), script+"exit "+tt.exit+"\n", 0o755)}
+			got, err := r.Simulate(t.Context(), SimOpts{Spec: "tiny.qnt"})
+			if tt.want == "" {
+				if err == nil || got != nil {
+					t.Fatalf("Simulate() = %+v, %v; want hard error", got, err)
+				}
+			} else if err != nil || got.Status != tt.want || got.Seed != tt.seed || string(got.RawJSON) != tt.body {
+				t.Fatalf("Simulate() = %+v, %v; want %s with seed and raw JSON", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestCanceledRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := Runner{Bin: "quint"}
+	if _, err := r.Simulate(ctx, SimOpts{Spec: "tiny.qnt"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Simulate() error = %v; want context.Canceled", err)
+	}
+}
+
+func TestGenerateMBTArgumentsAndTraceOrdering(t *testing.T) {
+	for _, samples := range []struct{ given, want int }{{0, 3}, {1, 3}, {12, 12}} {
+		dir := t.TempDir()
+		r := Runner{Bin: writeFile(t, filepath.Join(dir, "quint"), `#!/bin/sh
+set -eu
+for arg; do
+  case "$arg" in
+    --max-samples=*) samples=${arg#*=};;
+    --seed=*) seed=${arg#*=};;
+    --out-itf=*) trace=${arg#*=};;
+  esac
+done
+[ "$seed" = 1 ]
+printf '%s' "$samples"
+for seq in 10 2 1; do
+  printf '{}' > "${trace%/*}/trace_$seq.itf.json"
+done
+`, 0o755)}
+		out := filepath.Join(dir, "traces")
+		opts := GenerateOpts{Spec: "tiny.qnt", OutDir: out, Traces: 3, MaxSamples: samples.given, Seed: "1"}
+		got, err := r.GenerateMBT(t.Context(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{filepath.Join(out, "trace_1.itf.json"), filepath.Join(out, "trace_2.itf.json"), filepath.Join(out, "trace_10.itf.json")}
+		if !reflect.DeepEqual(got.TraceFiles, want) || got.Stdout != strconv.Itoa(samples.want) || got.Seed != "1" {
+			t.Fatalf("GenerateMBT(%+v) = %+v; want traces %v, max-samples %d and seed 1", opts, got, want, samples.want)
+		}
+		if _, err := r.GenerateMBT(t.Context(), opts); err == nil {
+			t.Fatal("GenerateMBT accepted stale traces")
+		}
+	}
+}
+
+const tiny = `module tiny {
+  var x: int
+  action init = x' = 0
+  action step = x' = x + 1
+  val good = x >= 0
+  val bad = x == 0
+  val initial = x == 0
+  val reached = x == 2
+  val later = x == 3
+}
+`
+
+func integrationRunner(t *testing.T) (*Runner, context.Context) {
+	t.Helper()
+	r, err := Resolve()
+	if err != nil {
+		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	t.Cleanup(cancel)
+	return r, ctx
+}
+
+func TestQuintTypecheck(t *testing.T) {
+	r, ctx := integrationRunner(t)
+	dir := t.TempDir()
+	spec := writeFile(t, filepath.Join(dir, "tiny.qnt"), tiny, 0o644)
+	if version, err := r.Version(ctx); err != nil || version == "" {
+		t.Fatalf("Version() = %q, %v", version, err)
+	}
+	if err := r.Typecheck(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, broken := range []string{"module tiny { val invalid = }", "module tiny { val invalid = 1 + true }"} {
+		writeFile(t, spec, broken, 0o644)
+		if err := r.Typecheck(ctx, spec); err == nil {
+			t.Fatalf("Typecheck accepted %q", broken)
+		}
+	}
+}
+
+func TestQuintGenerateMBT(t *testing.T) {
+	r, ctx := integrationRunner(t)
+	dir := t.TempDir()
+	spec := writeFile(t, filepath.Join(dir, "tiny.qnt"), tiny, 0o644)
+	out := filepath.Join(dir, "new", "traces")
+	opts := GenerateOpts{Spec: spec, Main: "tiny", Invariant: "good", OutDir: out, Traces: 5, MaxSteps: 3, Seed: "1"}
+	got, err := r.GenerateMBT(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i := range 5 {
+		want = append(want, filepath.Join(out, "trace_"+strconv.Itoa(i)+".itf.json"))
+	}
+	if !reflect.DeepEqual(got.TraceFiles, want) || got.Seed != "1" || got.OutDir != out {
+		t.Fatalf("GenerateMBT() = %+v; want paths %v, seed 1, out dir %s", got, want, out)
+	}
+	opts.Invariant, opts.OutDir = "bad", filepath.Join(dir, "refuted")
+	if _, err := r.GenerateMBT(ctx, opts); err == nil || !strings.Contains(strings.ToLower(err.Error()), "violation") {
+		t.Fatalf("GenerateMBT(bad) error = %v; want violation diagnostic", err)
+	}
+}
+
+func TestQuintSimulate(t *testing.T) {
+	r, ctx := integrationRunner(t)
+	spec := writeFile(t, filepath.Join(t.TempDir(), "tiny.qnt"), tiny, 0o644)
+	for _, tc := range []struct {
+		invariant, status string
+		violations        int
+	}{{"good", "simulated", 0}, {"bad", "refuted", 1}} {
+		got, err := r.Simulate(ctx, SimOpts{Spec: spec, Main: "tiny", Invariant: tc.invariant, Samples: 2, MaxSteps: 3, Seed: "1"})
+		if err != nil || got.Status != tc.status || got.Violations != tc.violations {
+			t.Fatalf("Simulate(%s) = %+v, %v; want %s with %d violations", tc.invariant, got, err, tc.status, tc.violations)
+		}
+	}
+}
+
+func TestQuintCheckObservations(t *testing.T) {
+	r, ctx := integrationRunner(t)
+	spec := writeFile(t, filepath.Join(t.TempDir(), "tiny.qnt"), tiny, 0o644)
+	check := func(names []string, want []bool) {
+		t.Helper()
+		got, err := r.CheckObservations(ctx, spec, "tiny", names, 2, 3, "1")
+		if err != nil || len(got) != len(want) {
+			t.Fatalf("CheckObservations(%v) returned %d results, %v", names, len(got), err)
+		}
+		for i, result := range got {
+			if result.Reached != want[i] || result.Name != names[i] || len(result.RawJSON) == 0 {
+				t.Fatalf("observation %q reached = %t, want %t (result name %q)", names[i], result.Reached, want[i], result.Name)
+			}
+		}
+	}
+	check([]string{"reached", "later"}, []bool{true, true})
+	writeFile(t, spec, strings.Replace(tiny, "x' = x + 1", "x' = x", 1), 0o644)
+	check([]string{"reached", "later"}, []bool{false, false})
+	check([]string{"initial", "reached"}, []bool{true, false})
+	if got, err := r.CheckObservations(ctx, spec, "tiny", []string{"initial", "undefinedGoal"}, 2, 3, "1"); err == nil || got != nil {
+		t.Fatalf("CheckObservations with undefined goal = %v, %v; want hard error", got, err)
+	}
+}
+
+func TestQuintVerifyBMC(t *testing.T) {
+	r, ctx := integrationRunner(t)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	scratch := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	writeFile(t, filepath.Join(dir, "tiny.qnt"), tiny, 0o644)
+	for _, tc := range []struct{ invariant, status string }{{"good", "checked_bounded"}, {"bad", "refuted"}} {
+		got, err := r.VerifyBMC(ctx, BMCOpts{Spec: "tiny.qnt", Main: "tiny", Invariant: tc.invariant, MaxSteps: 3})
+		if err != nil || got.Status != tc.status {
+			t.Fatalf("VerifyBMC(%s) = %+v, %v; want %s", tc.invariant, got, err, tc.status)
+		}
+	}
+	for path, want := range map[string][]string{dir: {"tiny.qnt"}, scratch: {}} {
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		if !reflect.DeepEqual(names, want) {
+			t.Fatalf("stray files in %s: %v; want %v", path, names, want)
+		}
+	}
+}
