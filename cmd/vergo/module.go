@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,9 +10,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/internal/quint"
 )
 
 const moduleUsage = `Vergo module commands (all accept --json)
@@ -160,5 +164,49 @@ func doctorModule(root string) (any, string, error) {
 	if info["GOWORK"] == "" {
 		info["GOWORK"] = "none"
 	}
-	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nWorkspace %s\nLean     %s", info["GOMOD"], info["GOVERSION"], info["GOOS"], info["GOARCH"], info["GOWORK"], info["lean"]), err
+	// Quint is optional: report readiness but never fail doctor for it.
+	inspectQuint(info)
+	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nWorkspace %s\nLean     %s\nQuint    %s\nApalache Java 21 %s", info["GOMOD"], info["GOVERSION"], info["GOOS"], info["GOARCH"], info["GOWORK"], info["lean"], info["quint"], info["apalache_java21"]), err
+}
+
+// inspectQuint records optional Quint and Apalache readiness in info.
+func inspectQuint(info map[string]string) {
+	info["quint"], info["apalache_java21"] = "unavailable", "unavailable"
+	runner, err := quint.Resolve()
+	if err != nil {
+		return
+	}
+	info["quint_bin"] = runner.Bin
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if version, err := runner.Version(ctx); err == nil {
+		info["quint"] = version
+	}
+	// Apalache runs with the runner's JAVA_HOME when set, otherwise the PATH java.
+	javaBin := "java"
+	if runner.JavaHome != "" {
+		javaBin = filepath.Join(runner.JavaHome, "bin", "java")
+	}
+	if javaMajor(javaBin) >= 21 {
+		info["apalache_java21"] = "available"
+	}
+}
+
+// javaMajor returns the major version reported by javaBin -version, or 0.
+func javaMajor(javaBin string) int {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, javaBin, "-version").CombinedOutput()
+	if err != nil {
+		return 0
+	}
+	_, rest, ok := strings.Cut(string(out), `version "`)
+	if !ok {
+		return 0
+	}
+	version, _, _ := strings.Cut(rest, `"`)
+	major, _, _ := strings.Cut(version, ".")
+	major, _, _ = strings.Cut(major, "-")
+	n, _ := strconv.Atoi(major)
+	return n
 }
