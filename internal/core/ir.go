@@ -51,7 +51,7 @@ type Node struct {
 	// Version 2 records ordered direct receiver writes before this terminator.
 	// Version 1 keeps the straight-line log on Program for frozen models.
 	ReceiverStores []ReceiverStore `json:"receiver_stores,omitempty"`
-	Kind           string          // branch, return, jump, next (simultaneous), panic
+	Kind           string          // branch, return, jump, next (simultaneous), panic, nilFault, propagate
 	OnFailure      [][]*Expr       `json:",omitempty"` // pre-check state, in Checks order, for FailureState programs
 	Checks         []*Expr         `json:",omitempty"` // partial operations evaluated in this block, in source order
 	Cond           *Expr           `json:",omitempty"`

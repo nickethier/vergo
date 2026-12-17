@@ -15,7 +15,13 @@ The Lean contract covers every identity pair, snapshot and amount. Balances wrap
 
 ## Call boundary and trust
 
-The existing identity dispatch fixes nilness and aliasing before each call. For a straight-line writer, the first nil access is therefore known at extraction. The frontend specializes the helper to the instructions before that fault or through its return. It retains an ordered call to this total function of two current snapshots and the scalar arguments. Its tuple replaces the caller's live roots in argument order. A fault then exits the caller immediately with those snapshots using [M26](milestone-26.md). The original nil placeholders stay in the caller. For shared arguments only one canonical root is updated.
+Identity dispatch fixes nilness and aliasing before each call. For a straight-line writer, the first nil access is therefore known at extraction. The helper specializes to a normal return or a `nilFault` carrying the snapshots at the dereference. A failure-only helper cannot be loaded as a standalone function. Its caller ends the block at the call with `propagate`, remapping the completed writes into caller order. Nil placeholders retain their original values. A shared pair has one live root.
+
+The [evaluator](../internal/core/outcome.go) returns an execution observation at every call. `core.Observe(p, args, nil)` runs with the default budget. Passing a pointer to an integer selects the outer visit budget. The first trace entry locates the failure, followed by its call sites from the innermost frame out. Each occurrence includes a function, branch path, loop visit and ordered index. An exit follows all checks in the block. Invalid inputs return an error without a trace. Exhaustion gives no evidence of a Go panic or termination.
+
+The existing `Execute` interface projects the same outcome without diagnostics. An absent post-state supplies no information about the final store. An observed unchanged store supplies an explicit snapshot. A missing payload is distinct from a payload of zero. These distinctions apply only within each declared observation boundary. For example, this change does not add post-state to historical slice adapters that omit it on failure.
+
+Both Lean translations emit a [typed failure](../internal/core/Execution.lean) with cause, optional payload and completed state. The existing paired-memory contract still sees only the projected snapshots on panic. The failure origin remains available in the helper agreement and the evaluator trace. The projection lemmas specify what the optional, tagged and unwind interfaces preserve. They do not establish that the Go frontend selected the correct operation.
 
 SSA extraction, partition selection, identification of the faulting instruction and connection of tuple projections to caller roots remain trusted. Validation checks the helper's typed interface and recomputed effects, call dominance and the caller's alias and nil invariants. Receipt replay checks both returned record domains. Translation agreement compares independent Lean traversals of this IR. The separate transfer proof checks the expected algorithm.
 
@@ -28,6 +34,6 @@ The [oracle](../internal/core/writer_test.go) compares 25 native observations pe
 With [the supported toolchains](testing-and-ci.md), Lean on PATH and linux/386 execution available, run
 
 ```sh
-go test -count=1 ./internal/core -run 'TestWriter|TestReaderBoundary|TestMemoryOracle|TestCompositionOracle'
+go test -count=1 ./internal/core -run 'TestWriter|TestOrderedDiscardedFaults|TestExecutionExits|TestReaderBoundary|TestMemoryOracle|TestCompositionOracle'
 go test -count=1 ./cmd/vergo -run 'TestCompositionReceipt|TestConformance/m28'
 ```

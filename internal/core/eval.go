@@ -44,22 +44,24 @@ func EvalFuel(p *Program, args []Value, fuel int) ([]Value, error) {
 	return p.legacy(ExecuteFuel(p, args, fuel))
 }
 
-func evaluate(p *Program, args []Value, limit *int) ([]Value, error) {
+func evaluate(p *Program, args []Value, limit *int) (Execution, error) {
 	if err := Validate(p); err != nil {
-		return nil, err
+		return Execution{}, err
 	}
 	if len(args) != len(p.Inputs) {
-		return nil, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
+		return Execution{}, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
 	}
 	sig := p.signature()
 	for i := range p.Inputs {
 		t := sig.input(i).semanticType
 		if !p.validArgument(t, args[i]) {
-			return nil, fmt.Errorf("argument %d is not a %s: %w", i, t.id, ErrInvalid)
+			return Execution{}, fmt.Errorf("argument %d is not a %s: %w", i, t.id, ErrInvalid)
 		}
 	}
 	if p.HasStorage() {
-		return evalStorage(p, args, limit)
+		var site FaultSite
+		values, err := evalStorage(p, args, limit, &site)
+		return p.exit(site, values, err)
 	}
 	fuel := defaultFuel(p, args)
 	if limit != nil {
@@ -180,9 +182,10 @@ func recursionDepth(p *Program, args []Value) uint64 {
 	return 0
 }
 
-func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
+func invoke(p *Program, args []Value, fuel, depth uint64) (Execution, error) {
+	var pos cursor
 	if p.Recursive && depth == 0 {
-		return nil, ErrFuel
+		return p.exit(pos.site(p, "call", 0), nil, ErrFuel)
 	}
 	f := frame{p: p, args: args, cache: make(map[*Expr]Value), depth: depth}
 	n := p.Entry
@@ -191,41 +194,35 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 		// Checks in untaken branches are not evaluated.
 		for i, e := range n.Checks {
 			if _, err := f.expr(e); err != nil {
-				if p.genericLoop() && p.Writable && err == ErrBounds {
-					state, fault := f.expr(e.Args[0])
-					if fault != nil {
-						return nil, fault
-					}
-					return []Value{{Slice: slices.Clone(state.Slice)}}, err
-				}
-				if p.FailureState {
-					return f.failure(n.OnFailure[i], err)
-				}
-				return nil, err
+				return f.checkFailure(n, i, pos.site(p, e.Op, i), err)
 			}
 		}
 		switch n.Kind {
-		case "panic":
-			if p.FailureState {
-				return f.failure(n.Values, ErrPanic)
+		case "panic", "nilFault":
+			r, _ := p.exit(pos.site(p, n.Kind, len(n.Checks)), nil, ErrPanic)
+			if p.FailureState || n.Kind == "nilFault" {
+				return f.failure(n.Values, r)
 			}
-			return nil, ErrPanic
+			return r, nil
 		case "branch":
 			cond, err := f.expr(n.Cond)
 			if err != nil {
-				return nil, err
+				return Execution{}, err
 			}
 			if cond.Word != 0 {
+				pos.branch(true)
 				n = n.Yes
 			} else {
+				pos.branch(false)
 				n = n.No
 			}
 		case "return", "next", "jump":
 			vs, err := f.values(n.Values)
 			if err != nil {
-				return nil, err
+				return Execution{}, err
 			}
 			if n.Kind == "jump" {
+				pos.jump(n.Target)
 				f.params = vs
 				clear(f.cache)
 				n = p.Blocks[n.Target-1].Body
@@ -242,18 +239,23 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 						vs[i].Slice = slices.Clone(vs[i].Slice)
 					}
 				}
-				return vs, nil
+				var site FaultSite
+				if p.HasUnwind() && vs[0].Word != 0 {
+					site = pos.site(p, "panic", len(n.Checks))
+				}
+				return p.exit(site, vs, nil)
 			}
 			if fuel == 0 {
-				return nil, ErrFuel
+				return p.exit(pos.site(p, "next", len(n.Checks)), nil, ErrFuel)
 			}
 			fuel--
+			pos.next()
 			f.slots = vs
 			clear(f.cache)
 			clear(f.effects)
 			n = p.Step
 		default:
-			return nil, ErrInvalid
+			return Execution{}, ErrInvalid
 		}
 	}
 }
@@ -311,10 +313,14 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		if e.ID == selfCallee {
 			depth = f.depth - 1
 		}
-		results, err := invoke(callee, args, defaultFuel(callee, args), depth)
+		observed, err := invoke(callee, args, defaultFuel(callee, args), depth)
 		if err != nil {
 			return Value{}, err
 		}
+		if observed.Status != Returned {
+			return Value{}, &callFailure{observed}
+		}
+		results := append(observed.Results, observed.PostState...)
 		if len(results) == 1 {
 			v = results[0]
 		} else {

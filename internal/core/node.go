@@ -10,6 +10,13 @@ func branch(test, a, b string) string {
 	return "(if " + test + " then " + a + " else " + b + ")"
 }
 
+func (v *view) memoryPanic(values []string) string {
+	if v.p.genericLoop() {
+		return par(app(".panic", values))
+	}
+	return par(".panic " + tuple(values))
+}
+
 func (v *view) result(n *Node) string {
 	values := []string{}
 	for _, e := range n.Values {
@@ -24,18 +31,27 @@ func (v *view) result(n *Node) string {
 		}
 		return par(".next " + strings.Join(values, " "))
 	}
+	if n.Kind == "nilFault" {
+		return "(Vergo.Failure.mk .nilPointer none " + tuple(values) + ")"
+	}
+	if n.Kind == "propagate" {
+		call := n.Checks[len(n.Checks)-1]
+		var args []string
+		for _, e := range call.Args {
+			args = append(args, v.term(e))
+		}
+		failure := app(v.calls[call.ID].ns+".implementation", args)
+		return par("let failed := " + failure + "; " + v.memoryPanic(values))
+	}
 	if n.Kind == "panic" {
-		if v.p.HasMemoryPair() && v.p.genericLoop() {
-			return par(app(".panic", values))
+		if v.p.FailureState {
+			return v.memoryPanic(values)
 		}
 		if v.acyclicCalls != nil {
 			return "none"
 		}
 		if v.encoding != stepResult && v.encoding != panicResult {
 			v.reject("panic outcome unavailable")
-		}
-		if v.p.FailureState && v.encoding == panicResult {
-			return par(".panic " + tuple(values))
 		}
 		return ".panic"
 	}

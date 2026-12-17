@@ -8,7 +8,7 @@ import (
 // Storage results expose the visible length and capacity via Slice. Word is
 // zero for fresh allocation or the one-based argument number for a borrow.
 // Fields[0].Word records the offset relative to that argument.
-func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
+func evalStorage(p *Program, args []Value, limit *int, site *FaultSite) ([]Value, error) {
 	bound := uint64(1) << (p.Bits - 1)
 	fuel := uint64(1)
 	for _, a := range args {
@@ -118,9 +118,11 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 		}
 		return Value{Word: n}, nil
 	}
+	var pos cursor
 	for n := p.Entry; ; {
-		for _, x := range n.Checks {
+		for i, x := range n.Checks {
 			if _, err := expr(x); err != nil {
+				*site = pos.site(p, x.Op, i)
 				return nil, err
 			}
 		}
@@ -130,8 +132,10 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 				return nil, err
 			}
 			if c.Word != 0 {
+				pos.branch(true)
 				n = n.Yes
 			} else {
+				pos.branch(false)
 				n = n.No
 			}
 			continue
@@ -148,9 +152,11 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 			return vs, nil
 		}
 		if fuel == 0 {
+			*site = pos.site(p, "next", len(n.Checks))
 			return nil, ErrFuel
 		}
 		fuel--
+		pos.next()
 		state = vs
 		n = p.Step
 	}

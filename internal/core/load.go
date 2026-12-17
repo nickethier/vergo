@@ -1285,7 +1285,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				checks = append(checks, e)
 				if fault {
-					n := &Node{Kind: "panic", Checks: checks, Values: l.pointerState(env)}
+					n := &Node{Kind: "propagate", Checks: checks, Values: l.pointerState(env)}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
 				}

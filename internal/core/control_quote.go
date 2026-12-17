@@ -169,6 +169,22 @@ func (v *view) quoteTest(e *Expr) string {
 }
 
 func (v *view) quoteExit(n *Node) string {
+	if n.Kind == "nilFault" {
+		return "⟨.nilPointer, none, (" + v.quotedTerm(n.Values[0]) + ", " + v.quotedTerm(n.Values[1]) + ")⟩"
+	}
+	if n.Kind == "propagate" {
+		call := n.Checks[len(n.Checks)-1]
+		var args []string
+		for _, e := range call.Args {
+			args = append(args, v.quotedTerm(e))
+		}
+		failure := app(v.calls[call.ID].ns+".interpreted", args)
+		result := failureTerm(n.Values, v.quotedTerm)
+		if v.p.genericLoop() {
+			result = par(".panic " + v.quotedTerm(n.Values[0]) + " " + v.quotedTerm(n.Values[1]))
+		}
+		return par("let failed := " + failure + "; " + result)
+	}
 	if n.Kind == "panic" {
 		if v.p.HasMemoryPair() && v.p.genericLoop() {
 			return par(".panic " + v.quotedTerm(n.Values[0]) + " " + v.quotedTerm(n.Values[1]))

@@ -112,6 +112,10 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 				add("frame", "", loc, "Show that the result has the original length and preserves every element outside the contract’s writable interval")
 			}
 			add("postcondition", "", loc, "Establish the contract for return ("+p.arguments(n.Values)+")")
+		case "propagate":
+			add("postcondition", "", loc, "Preserve the callee fault and project its completed writes into caller order")
+		case "nilFault":
+			add("postcondition", "", loc, "Show that the nil dereference preserves the preceding writes ("+p.arguments(n.Values)+")")
 		case "panic":
 			add("postcondition", "", loc, "Show this panic satisfies the contract or the path is unreachable")
 		}

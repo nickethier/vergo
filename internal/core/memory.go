@@ -345,7 +345,7 @@ func (p *Program) validPath(n *Node, part []int, step bool) bool {
 	if n.Kind == "branch" {
 		return valid(n.Cond) && p.validPath(n.Yes, part, step) && p.validPath(n.No, part, step)
 	}
-	if n.Kind == "panic" {
+	if n.Kind == "panic" || n.Kind == "propagate" {
 		return slices.Contains(part, absent) && (!p.FailureState || validState(n.Values))
 	}
 	k := len(n.Values) - width

@@ -288,6 +288,9 @@ func (v *validation) program(p *Program) error {
 		if err := v.program(q); err != nil {
 			return fmt.Errorf("callee %d: %w", i, err)
 		}
+		if q.writerFault() && (!p.HasMemoryPair() || !p.FailureState) {
+			return fmt.Errorf("unhandled writer failure")
+		}
 		if q.WritableReceiver {
 			return fmt.Errorf("writable receiver calls are unsupported")
 		}
@@ -412,6 +415,9 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		if err := b.expr(e, "", d+1); err != nil {
 			return fmt.Errorf("check %d: %w", i, err)
 		}
+		if e.Op == "call" && b.p.callee(e.ID).writerFault() && (n.Kind != "propagate" || i != len(n.Checks)-1) {
+			return fmt.Errorf("writer failure must terminate its block")
+		}
 		if op := b.p.operation(e); op.site >= 0 {
 			if op.site != b.nextSite {
 				return fmt.Errorf("invalid effect site %d, want %d", op.site, b.nextSite)
@@ -462,6 +468,33 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		}
 		b.enters = true
 		return b.values(n.Values, b.p.Slots, d+1)
+	case "nilFault":
+		// A specialized writer has no normal exit. Its two record snapshots
+		// are failure data, never ordinary return values.
+		p := b.p
+		if len(b.stack) < 2 || n != p.Entry || p.capabilities() != valueIR || len(p.Callees) != 0 || len(p.TypeArgs) != 0 ||
+			len(p.Results) != 2 || len(p.Inputs) < 2 || p.Inputs[0] != p.Inputs[1] || !b.details[p.Inputs[0]].snapshot ||
+			!slices.Equal(p.Results, p.Inputs[:2]) || !scalarTypes(p.Inputs[2:]) {
+			return fmt.Errorf("invalid faulting writer")
+		}
+		for _, e := range n.Checks {
+			if operationCheck(e) != checkInt {
+				return fmt.Errorf("unexpected partial operation in faulting writer")
+			}
+		}
+		return b.values(n.Values, p.Results, d+1)
+	case "propagate":
+		if !b.p.FailureState || len(n.Checks) == 0 {
+			return fmt.Errorf("missing failure edge")
+		}
+		last := n.Checks[len(n.Checks)-1]
+		if last.Op != "call" || !b.p.callee(last.ID).writerFault() {
+			return fmt.Errorf("missing faulting writer")
+		}
+		if err := b.values(n.Values, b.p.Results[len(b.p.Results)-2:], d+1); err != nil {
+			return err
+		}
+		return b.p.validateProjection(n, last)
 	case "panic":
 		if b.p.FailureState {
 			return b.values(n.Values, b.p.Results[len(b.p.Results)-2:], d+1)
