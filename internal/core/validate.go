@@ -147,6 +147,11 @@ func (v *validation) program(p *Program) error {
 	if p.Bits != 32 && p.Bits != 64 {
 		return fmt.Errorf("invalid target width")
 	}
+	if len(p.Blocks) > 0 && (len(v.stack) != 0 || len(p.Blocks) > maxIRSize ||
+		p.capabilities() != valueIR && p.capabilities() != explicitFuel|loopControl ||
+		len(p.Callees) != 0 || !scalarTypes(p.Inputs) || !scalarTypes(p.Results)) {
+		return fmt.Errorf("invalid shared block boundary")
+	}
 	if p.HasStorage() {
 		return validateStorage(p)
 	}
@@ -297,6 +302,9 @@ func (v *validation) program(p *Program) error {
 		}
 	}
 	b := bodyValidator{validation: v, p: p, details: details}
+	if err := b.blocks(); err != nil {
+		return err
+	}
 	if err := b.node(p.Entry, 0); err != nil {
 		return fmt.Errorf("entry: %w", err)
 	}
@@ -353,6 +361,9 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("step: %w", err)
 		}
 	}
+	if slices.Contains(b.used, false) {
+		return fmt.Errorf("unreachable block")
+	}
 	if !p.genericLoop() && (p.FailureState || p.HasMemoryPair() && slices.ContainsFunc(p.Callees, func(q *Program) bool { return len(q.Results) == 2 })) {
 		if summarizeEffects(p).MayPanic != p.FailureState {
 			return fmt.Errorf("failure snapshots inconsistent with panic effect")
@@ -362,6 +373,9 @@ func (v *validation) program(p *Program) error {
 }
 
 type bodyValidator struct {
+	reachesNext []bool
+	params      []string
+	used        []bool
 	*validation
 	p              *Program
 	details        map[string]recordDetails
@@ -376,6 +390,9 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	}
 	if err := b.charge(1, d); err != nil {
 		return err
+	}
+	if n.Kind != "jump" && n.Target != 0 {
+		return fmt.Errorf("unexpected jump target")
 	}
 	if b.p.HasUnwind() && (n.Kind == "panic" || len(n.Checks) != 0) {
 		return fmt.Errorf("unwind outcomes must carry memory")
@@ -418,6 +435,13 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		return fmt.Errorf("unexpected branch fields")
 	}
 	switch n.Kind {
+	case "jump":
+		if n.Target <= 0 || n.Target > len(b.reachesNext) {
+			return fmt.Errorf("invalid jump target %d", n.Target)
+		}
+		b.used[n.Target-1] = true
+		b.enters = b.enters || b.reachesNext[n.Target-1]
+		return b.values(n.Values, b.p.Blocks[n.Target-1].Params, d+1)
 	case "return":
 		if b.p.HasUnwind() {
 			if len(n.Values) != 4 || n.Values[0] == nil || n.Values[0].Op != "const" {
@@ -532,14 +556,17 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
 	var args []string
 	switch e.Op {
-	case "arg", "slot":
+	case "arg", "slot", "param":
 		types := b.p.Inputs
+		if e.Op == "param" {
+			types = b.params
+		}
 		if e.Op == "slot" {
 			if !b.inStep {
 				return fmt.Errorf("loop slot in entry")

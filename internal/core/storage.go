@@ -479,7 +479,7 @@ func validateStorage(p *Program) error {
 	var node func(*Node, bool, int) bool
 	node = func(n *Node, step bool, d int) bool {
 		budget--
-		if n == nil || budget < 0 || d > maxIRDepth || len(n.OnFailure) != 0 || len(n.ReceiverStores) != 0 {
+		if n == nil || n.Target != 0 || budget < 0 || d > maxIRDepth || len(n.OnFailure) != 0 || len(n.ReceiverStores) != 0 {
 			return false
 		}
 		for _, x := range n.Checks {

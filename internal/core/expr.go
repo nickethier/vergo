@@ -42,6 +42,8 @@ func (v *view) term(e *Expr) string {
 			return par(e.Value)
 		}
 		return e.Value
+	case "param":
+		return fmt.Sprintf("p%d", e.ID)
 	case "slot":
 		return v.slots[e.ID]
 	case "arg":

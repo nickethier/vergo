@@ -4,11 +4,26 @@ The standard-library proofs use the same [SSA loader](../internal/core/load.go),
 
 ## What the compiler shares
 
-A program records the target word width, argument and result types, typed loop slots, entry tree, optional step tree and direct callees. Each branch has two subtrees. Leaves return values, panic or transfer a complete vector of new slot values simultaneously. Checks attached to a node retain partial operations such as reads and division even if their results are discarded. A branch only evaluates checks on the selected path.
+A program records the target word width, argument and result types, typed loop slots, entry tree, optional step tree and direct callees. Each branch has two subtrees. Leaves return values, panic, jump to a shared continuation or transfer a complete vector of new slot values simultaneously. Checks attached to a node retain partial operations such as reads and division even if their results are discarded. A branch only evaluates checks on the selected path.
 
 The loader follows SSA edges and resolves phi operands using the incoming predecessor. It normalizes Go range increments and specializes supported generic functions to uint64 or the pair of []uint64 and uint64. Calls reference the actual loaded SSA body, including imported helpers. [A mixed fixture](../internal/core/load_test.go) combines a range, multiple accumulators, a cross-package comparison, word arithmetic and a tuple result in one extraction.
 
 The [validator](../internal/core/validate.go) checks types, slot scope, call signatures, control shape, size limits and [check dominance](../internal/core/effects.go). Calls and mutable stores carry consecutive site IDs in entry, then step, visiting the true branch first. IDs start at zero per function. They survive JSON replay even though expression pointer sharing does not. The [renderer](../internal/core/render.go) additionally checks whether a proof interface exists.
+
+### Shared control flow
+
+[Join lowering](../internal/core/joins.go) uses the loop planner's post-phi liveness analysis. For scalar entry functions with branches, conversions and arithmetic, each non-header merge gets a typed block. One edge evaluates all incoming phi operands against the same predecessor snapshot. The jump passes these values and other live definitions to the block. Function inputs stay in scope. Loop slots and earlier block parameters must cross the edge explicitly. Checks on discarded operations remain in their original control region.
+
+A jump uses a one-based index into `Program.Blocks`. A block may only target an earlier block. Validation checks the argument vector, parameter scope, reachability and local check dominance. The evaluator consumes fuel only at a loop header transition. Compilation and validation have separate resource limits. Both Lean emitters define each body once, and the [agreement proof](../internal/core/join_render.go) uses the direct successors' lemmas.
+
+The [regression](../internal/core/joins_test.go) compares native Go, fresh and restored IR, and both Lean paths. These measurements use consecutive integer diamonds in [D12 and D24](../internal/core/testdata/joins/joins.go), Go 1.26.12 and 1.27.5. Instructions count expression occurrences in the wire representation. Lean sizes include the interpreter and certificates.
+
+| Function | Control nodes | Instructions | Shared blocks | JSON bytes | Lean bytes (386 / amd64) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D12 | 37 | 61 | 12 | 3,960 | 8,723 / 8,732 |
+| D24 | 73 | 121 | 24 | 7,716 | 14,591 / 14,600 |
+
+Calls, mutation, non-scalar boundaries and legacy loop layouts retain their existing paths. Those paths can still duplicate joins. Passing object identity, memory versions and failure state through the same edges requires explicit support before those restrictions can be lifted.
 
 ### Historical IR and typed execution
 

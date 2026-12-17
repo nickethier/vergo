@@ -61,6 +61,9 @@ func summarizeEffects(p *Program) effectSummary {
 	}
 	walk(p.Entry)
 	walk(p.Step)
+	for _, block := range p.Blocks {
+		walk(block.Body)
+	}
 	s.Allocates = s.Allocates || p.stringAllocation()
 
 	// Legacy slice transformers admit acyclic scalar signatures. M24

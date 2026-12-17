@@ -8,13 +8,24 @@ import (
 
 // quoteNode builds interpreter code directly from a checked IR block.
 func (v *view) quoteNode(n *Node) string {
-	return v.quoteBlock(n, quotedWordSums(v.p))
+	// A continuation has its own parameter names. Equal operand text in
+	// another block must not change how this block treats a word sum.
+	if len(v.p.Blocks) > 0 {
+		return v.quoteBlock(n, quotedWordSums(n))
+	}
+	return v.quoteBlock(n, quotedWordSums(v.p.Entry, v.p.Step))
 }
 
 func (v *view) quoteBlock(n *Node, wrapped map[string]bool) string {
 	var code string
 	if n.Kind == "branch" {
 		code = quoteChoice(v.quoteTest(n.Cond), v.quoteBlock(n.Yes, wrapped), v.quoteBlock(n.No, wrapped))
+	} else if n.Kind == "jump" {
+		args := slices.Clone(v.names)
+		for _, e := range n.Values {
+			args = append(args, v.quotedTerm(e))
+		}
+		code = par(app(fmt.Sprintf("code%d", n.Target), args))
 	} else {
 		code = quoteYield(v.quoteExit(n))
 	}
@@ -362,7 +373,7 @@ func (v *view) quoteCall(e *Expr, code string) string {
 
 // A word shift consumes a wrapping sum rather than a checked index sum.
 // Find these operands from the IR independently of executable lowering.
-func quotedWordSums(p *Program) map[string]bool {
+func quotedWordSums(roots ...*Node) map[string]bool {
 	wrapped := make(map[string]bool)
 	seen := make(map[*Expr]bool)
 	var visitExpr func(*Expr)
@@ -393,8 +404,9 @@ func quotedWordSums(p *Program) map[string]bool {
 		visitNode(n.Yes)
 		visitNode(n.No)
 	}
-	visitNode(p.Entry)
-	visitNode(p.Step)
+	for _, n := range roots {
+		visitNode(n)
+	}
 	return wrapped
 }
 

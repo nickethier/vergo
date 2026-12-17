@@ -126,8 +126,8 @@ func equalValue(x, y Value) bool {
 }
 
 type frame struct {
-	p           *Program
-	args, slots []Value
+	p                   *Program
+	args, slots, params []Value
 	// A checked expression can also appear in a branch or a return.
 	// Reuse the original value until the next simultaneous slot update.
 	cache   map[*Expr]Value
@@ -220,10 +220,16 @@ func invoke(p *Program, args []Value, fuel, depth uint64) ([]Value, error) {
 			} else {
 				n = n.No
 			}
-		case "return", "next":
+		case "return", "next", "jump":
 			vs, err := f.values(n.Values)
 			if err != nil {
 				return nil, err
+			}
+			if n.Kind == "jump" {
+				f.params = vs
+				clear(f.cache)
+				n = p.Blocks[n.Target-1].Body
+				continue
 			}
 			if n.Kind == "return" {
 				sig := p.signature()
@@ -268,6 +274,8 @@ func (f *frame) expr(e *Expr) (Value, error) {
 	switch e.Op {
 	case "arg":
 		return f.args[e.ID], nil
+	case "param":
+		return f.params[e.ID], nil
 	case "slot":
 		return f.slots[e.ID], nil
 	}

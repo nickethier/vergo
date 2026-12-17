@@ -126,6 +126,7 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	joins        map[*ssa.BasicBlock]*join
 	messages     map[ssa.Value]bool
 	factoryCode  map[*ssa.Extract]*ssa.Function
 	tailRoot     *ssa.Function
@@ -508,6 +509,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if target := tailTarget(f); target != nil && (target == f || tailTarget(target) == f) {
 			return l.tailLoop(target)
 		}
+	}
+	if err := l.planJoins(); err != nil {
+		return nil, err
 	}
 	var args bindings
 	if l.loops != nil {
@@ -1006,6 +1010,9 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 	}
 	if b == l.header && from != nil {
 		return l.next(from, env, checks)
+	}
+	if j := l.joins[b]; j != nil {
+		return l.jump(from, b, j, env, checks)
 	}
 	if !l.work.charge(len(b.Instrs), maxIRSize) || len(l.active) > 512 || l.active[b] {
 		return nil, l.fail(b.Instrs[0], "cycle or excessive path expansion")
