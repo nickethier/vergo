@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -67,13 +66,16 @@ func TestReverseRangeLean(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			automatic, err := core.Render(p, "auto")
-			if err != nil || automatic != model || strings.Contains(model, "def onView") {
-				t.Fatalf("expected direct rendering of whole backing array: %v", err)
-			}
-			const audit = "\ntheorem checked : Agreement := validated\n#print axioms checked\n"
-			if _, out, err := check.Run(model + "\n" + cases + audit); err != nil {
-				t.Fatalf("%v\n%.1500s", err, out)
+			// Auto wraps indices and the named proof checks representability.
+			// Both must agree with native Go throughout the valid range.
+			_, automatic := replayModel(t, p)
+			for name, src := range map[string]string{"auto": automatic, "reverse-range": model} {
+				t.Run(name, func(t *testing.T) {
+					if strings.Contains(src, "def onView") {
+						t.Fatal("expected direct rendering of whole backing array")
+					}
+					checkOracleLean(t, src, "\n"+cases)
+				})
 			}
 		})
 	}
