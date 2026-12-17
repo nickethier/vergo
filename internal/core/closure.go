@@ -264,6 +264,7 @@ func (l *lowering) tailSearch() (*Program, error) {
 			return nil, fmt.Errorf("%s: expected forwarded callback inputs", l.f)
 		}
 	}
+	q.Erased |= p.Erased
 	q.InlinedLoop = q.Package + "." + q.Function
 	q.Package, q.Function = p.Package, p.Function
 	q.locations.function = p.locations.function

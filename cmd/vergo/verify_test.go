@@ -356,6 +356,35 @@ targets:
 	if r.Checks[0].Inputs.Files["Midpoint.proof"] == "" || !r.Checks[0].hasProof() {
 		t.Fatal("receipt omitted checked helper inputs")
 	}
+	for _, tc := range []struct{ key, replacement string }{
+		{"Audit", "x"}, {"Audit", digest([]byte("other audit"))},
+		{"HelperProof", digest([]byte("different helper"))}, {"Proof", ""}, {"Target", digest(nil)},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			rejectReceiptEdit(t, r.Checks[0], func(raw map[string]json.RawMessage) {
+				var modules map[string]string
+				if err := json.Unmarshal(raw["module_sha256"], &modules); err != nil || modules[tc.key] == "" {
+					t.Fatalf("missing module %s: %v", tc.key, err)
+				}
+				modules[tc.key] = tc.replacement
+				data, err := json.Marshal(modules)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw["module_sha256"] = data
+			})
+		})
+	}
+	for _, key := range []string{"specialization", "int_bits", "translation"} {
+		t.Run(key, func(t *testing.T) {
+			rejectReceiptEdit(t, r.Checks[0], func(raw map[string]json.RawMessage) {
+				if raw[key] == nil {
+					t.Fatalf("missing %s", key)
+				}
+				raw[key] = json.RawMessage(`"changed"`)
+			})
+		})
+	}
 	writeVerifyFixture(t, "Midpoint.proof", "skip\n")
 	r, err = runVerificationJSON(t, "status")
 	if err == nil || r.Passed != 0 || r.Checks[0].Freshness != "stale" {

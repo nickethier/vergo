@@ -171,6 +171,12 @@ func run(args []string, w io.Writer) error {
 	if err := a.parse(args); err != nil {
 		return err
 	}
+	return a.execute(w, nil)
+}
+
+// A replay stops after generating the check inputs. It never runs proof
+// modules or emits a successful proof result.
+func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	r := map[string]any{"status": "unknown", "action": a.action, "profile": a.profile}
@@ -307,7 +313,7 @@ func run(args []string, w io.Writer) error {
 		modules[audit.Name] = audit.Source
 		hashes[audit.Name] = digest([]byte(audit.Source))
 		r["modules"] = modules
-	} else {
+	} else if replay == nil {
 		version, out, err := check.RunModules(ms)
 		r["lean"], r["diagnostics"] = version, out
 		if err != nil {
@@ -345,27 +351,36 @@ func run(args []string, w io.Writer) error {
 		r["status"] = "obligations_generated"
 		return enc.Encode(r)
 	}
+	r["translation"] = a.translation()
+	if replay != nil {
+		delete(r, "status")
+		return replay(r)
+	}
 	r["status"] = "model_proved"
 	if a.action == "validate" {
 		r["status"] = "translation_validated"
-	}
-	if a.profile == "auto" {
-		r["translation"] = "ir_model_agreement"
-	} else if a.profile == "ordered" {
-		r["translation"] = "ordered_ir_model_agreement"
-	} else if a.profile == "move" || a.profile == "sequence" {
-		r["translation"] = "record_ir_model_agreement"
-	} else if a.profile == "mutable" {
-		r["translation"] = "mutable_ir_model_agreement"
-	} else if a.profile == "byte-loop" {
-		r["translation"] = "byte_ir_model_agreement"
-	} else if a.profile == "scalar" {
-		r["translation"] = "scalar_ir_model_agreement"
-	} else {
-		r["translation"] = "slice_ir_model_agreement"
 	}
 	if a.action == "witness" {
 		r["status"] = "model_refuted"
 	}
 	return enc.Encode(r)
+}
+
+func (a request) translation() string {
+	switch a.profile {
+	case "auto":
+		return "ir_model_agreement"
+	case "ordered":
+		return "ordered_ir_model_agreement"
+	case "move", "sequence":
+		return "record_ir_model_agreement"
+	case "mutable":
+		return "mutable_ir_model_agreement"
+	case "byte-loop":
+		return "byte_ir_model_agreement"
+	case "scalar":
+		return "scalar_ir_model_agreement"
+	default:
+		return "slice_ir_model_agreement"
+	}
 }

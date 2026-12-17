@@ -52,6 +52,7 @@ func (l *lowering) fuseLoopCall() error {
 	p.Slots = append(p.Slots, q.Slots...)
 	p.Step = &Node{Kind: "branch", Cond: &Expr{Op: "slot", ID: len(p.Slots), Type: "bool"}, Yes: q.Step, No: p.Step}
 	p.Slots = append(p.Slots, "bool")
+	p.Erased |= q.Erased
 	p.Callees = nil
 	return nil
 }

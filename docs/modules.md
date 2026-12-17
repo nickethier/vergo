@@ -93,6 +93,10 @@ The new acyclic interface accepts comparisons and signed conversions that preser
 
 The JSON field `render_interfaces` records binders, results, adapters, target widths, effects and callee interfaces. Numeric bounds are decimal strings to preserve 64-bit endpoints. Check the actual Lean type and padding for older adapters. The verification report binds this metadata and the model assumptions to the IR and Model hashes through `render_interfaces_sha256`. Rerun `vergo verify` to refresh receipts from older versions. A digest checks consistency and cannot establish that the translation is correct.
 
+The `model_assumptions` inventory appears in `explain`, generated contract comments and verification summaries. Keys beginning with `access.` identify the qualified root, any callee path and a zero-based IR input. For example, `access.example.org/probe.Read.arg000000` describes input 0 of Read. Check each input for a stable read, exclusive access or shared snapshot. A helper's rule applies during its own call. A bounds failure can expose earlier writes in a loop even when a different function checks bounds before its first write.
+
+Keys beginning with `erased.` identify assumptions about message construction, integer formatting and error constructors, even when a caller discards the result. Lowering records these facts before removing operations. Historical IR may lack them. Re-extract from source before relying on the inventory.
+
 ## Manifest v1
 
 ```yaml
@@ -127,7 +131,9 @@ Lean source can execute code. Use a disposable environment without secrets or wr
 
 Review result.checks for the selector, platform, contract, proof, fingerprints, translation and property status. Require the full expected matrix. An edited manifest can remove a target. Review the manifest and propositions independently. A model_proved result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. See [trust boundaries](consolidation.md). Other Go behavior, callers, package-wide correctness and compiler correctness remain outside that claim.
 
-Use `vergo status` for local receipt freshness. It does not run proofs. Receipts are editable local records. Always use fresh verify in CI.
+Use `vergo status` for local receipt freshness. For a recorded success whose inputs still match, status reloads the selected Go sources, regenerates the IR, interfaces, assumptions and Lean modules, and compares the generated evidence including helper and Audit hashes. This requires the build environment but skips proof execution. Stale or inconsistent records cannot count as current proofs. Inspect the recorded report under `checks[].report` and rerun `vergo verify` to refresh older records.
+
+The field `checks[].recorded` is true for results read from local receipts. A matching report shows consistency with the current source. It cannot authenticate an earlier Lean run or prove that the frontend preserved Go behavior. Receipts remain editable. Always use fresh verification in CI.
 
 ## Named slice methods
 

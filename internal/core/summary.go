@@ -12,6 +12,25 @@ const (
 	sharedSnapshot
 )
 
+// parameterAccesses is the common source of permissions for effect analysis
+// and evidence. Indices refer to IR inputs including snapshot projections.
+func (p *Program) parameterAccesses() []parameterAccess {
+	access := make([]parameterAccess, len(p.Inputs))
+	for i, t := range p.Inputs {
+		switch {
+		case p.HasMemoryPair() && (i == 2 || i == 3), p.HasMemoryTriple() && i >= 3 && i < 6:
+			// Identity tokens are values. Aliased snapshots
+			// reflect a write through any matching reference.
+			access[i] = sharedSnapshot
+		case i == 0 && (p.Writable || p.WritableReceiver || p.HasUnwind()):
+			access[i] = exclusiveBorrow
+		case isSlice(t) || i == 0 && p.ReadOnlyReceiver:
+			access[i] = stableBorrow
+		}
+	}
+	return access
+}
+
 // Recompute from a validated program. Never accept a summary as input
 // evidence. The parameter vector is local to this boundary. The flags
 // cover the whole call graph, including calls with discarded results.
@@ -25,22 +44,12 @@ type effectSummary struct {
 
 func summarizeEffects(p *Program) effectSummary {
 	s := effectSummary{
-		Parameters: make([]parameterAccess, len(p.Inputs)),
+		Parameters: p.parameterAccesses(),
 		MayExhaust: p.Step != nil || p.Recursive,
 	}
-	for i, t := range p.Inputs {
-		switch {
-		case p.HasMemoryPair() && (i == 2 || i == 3), p.HasMemoryTriple() && i >= 3 && i < 6:
-			// Identity tokens are values. Aliased snapshots
-			// reflect a write through any matching reference.
-			s.Parameters[i] = sharedSnapshot
-		case i == 0 && (p.Writable || p.WritableReceiver || p.HasUnwind()):
-			s.Parameters[i] = exclusiveBorrow
-		case isSlice(t) || i == 0 && p.ReadOnlyReceiver:
-			s.Parameters[i] = stableBorrow
-		}
-		s.ReadsMemory = s.ReadsMemory || s.Parameters[i] != byValue
-		s.WritesMemory = s.WritesMemory || s.Parameters[i] == sharedSnapshot || s.Parameters[i] == exclusiveBorrow
+	for _, permission := range s.Parameters {
+		s.ReadsMemory = s.ReadsMemory || permission != byValue
+		s.WritesMemory = s.WritesMemory || permission == sharedSnapshot || permission == exclusiveBorrow
 	}
 
 	// The specialized unwind ABI returns the panic tag as data. Check
