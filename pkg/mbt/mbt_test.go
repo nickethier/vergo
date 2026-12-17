@@ -210,3 +210,41 @@ func TestRunQuintReplaysRegressionsBeforeGeneratedTraces(t *testing.T) {
 		t.Fatalf("report = %+v", got)
 	}
 }
+
+func TestExecuteRejectsZeroStepGeneratedTracesAndPanickingGate(t *testing.T) {
+	cfg := config(counter())
+	cfg.TracesDir = t.TempDir()
+	writeFile(t, cfg.TracesDir, "trace_0.itf.json", traceJSON)
+	cfg.Require = map[string]mbt.CoverageGate{
+		"boom": {MinTraces: 1, Pred: func(*itf.Trace) bool { panic("bad cast") }},
+	}
+	if _, err := mbt.Execute(t, cfg); err == nil || !strings.Contains(err.Error(), "panicked") {
+		t.Fatalf("expected panicking gate error, got %v", err)
+	}
+
+	// Verify deadlocked Quint spec (0 steps across all generated traces) fails closed.
+	dir := t.TempDir()
+	spec := writeFile(t, dir, "deadlocked.qnt", `module deadlocked {
+  var x: int
+  action init = x' = 0
+  action step = all { x > 100, x' = x + 1 }
+  val ok = x == 0
+}`)
+	deadCfg := config(driver{
+		reset:    func() error { return nil },
+		step:     func(string, itf.Picks) error { return nil },
+		snapshot: func() (map[string]int, error) { return map[string]int{"x": 0}, nil },
+	})
+	deadCfg.Spec, deadCfg.Module, deadCfg.Invariant = spec, "deadlocked", "ok"
+	deadCfg.Traces, deadCfg.MaxSteps = 3, 5
+	report, err := mbt.Execute(t, deadCfg)
+	if err != nil {
+		if os.Getenv("VERGO_REQUIRE_QUINT") != "1" && strings.Contains(err.Error(), "Quint not found") {
+			t.Skip(err)
+		}
+		t.Fatal(err)
+	}
+	if report.Status != "coverage_insufficient" || report.Seed == "" {
+		t.Fatalf("expected zero-step spec to fail closed with coverage_insufficient and recorded seed, got %+v", report)
+	}
+}

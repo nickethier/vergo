@@ -21,11 +21,13 @@ func TestModelUsage(t *testing.T) {
 		{"unknown", "vergo model <sim|verify>"},
 		{"sim", "-spec"},
 		{"verify", "-spec"},
-		{"sim -spec tiny.qnt -samples 0", "-samples"},
-		{"verify -spec tiny.qnt -max-steps -1", "-max-steps"},
-		{"sim -spec tiny.qnt -observe first,,second", "-observe"},
-		{"verify -spec tiny.qnt -observe first", "observe"},
-		{"sim -spec tiny.qnt extra", "extra"},
+		{"sim -spec tiny.qnt", "-invariant"},
+		{"verify -spec tiny.qnt", "-invariant"},
+		{"sim -spec tiny.qnt -invariant good -samples 0", "-samples"},
+		{"verify -spec tiny.qnt -invariant good -max-steps -1", "-max-steps"},
+		{"sim -spec tiny.qnt -invariant good -observe first,,second", "-observe"},
+		{"verify -spec tiny.qnt -invariant good -observe first", "observe"},
+		{"sim -spec tiny.qnt -invariant good extra", "extra"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {
 			var out bytes.Buffer

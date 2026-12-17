@@ -253,8 +253,11 @@ func ReadDir(dir string) ([]NamedTrace, error) {
 	}
 	var names []namedFile
 	for _, file := range files {
-		if !file.Type().IsRegular() || !strings.HasSuffix(file.Name(), traceSuffix) {
+		if !strings.HasSuffix(file.Name(), traceSuffix) {
 			continue
+		}
+		if !file.Type().IsRegular() {
+			return nil, fmt.Errorf("non-regular ITF trace entry %q", file.Name())
 		}
 		name := strings.TrimSuffix(file.Name(), traceSuffix)
 		end := len(name)

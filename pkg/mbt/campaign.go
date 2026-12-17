@@ -31,6 +31,7 @@ type Config[S any] struct {
 	MaxSteps        int
 	Seed            string
 	DisableSynctest bool
+	AllowZeroSteps  bool
 	Observe         []string
 	Require         map[string]CoverageGate
 	RegressionsDir  string
@@ -120,17 +121,21 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 		}
 	}
 	if cfg.Spec != "" {
-		report.SpecSHA256, err = quint.FileSHA256(cfg.Spec)
+		report.SpecSHA256, _, err = quint.SpecClosureSHA256(cfg.Spec)
 		if err != nil {
 			return report, fmt.Errorf("hash MBT spec: %w", err)
 		}
 	}
 
 	var replayed []*itf.Trace
+	var generatedSteps int
 	var saveErr error
-	replayOne := func(tr itf.NamedTrace) {
+	replayOne := func(tr itf.NamedTrace, fromSpec bool) {
 		result := ReplayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, cfg)
 		replayed = append(replayed, tr.Trace)
+		if fromSpec {
+			generatedSteps += result.Steps
+		}
 		report.addResult(result, tr.Trace)
 		if !result.OK() && report.FailedTraces == 1 && cfg.SaveFailureDir != "" {
 			var saved string
@@ -150,7 +155,7 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 			return report, fmt.Errorf("read MBT traces from %q: %w", dir, err)
 		}
 		for _, tr := range traces {
-			replayOne(tr)
+			replayOne(tr, false)
 		}
 	}
 	if cfg.Traces > 0 {
@@ -171,13 +176,20 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 		if err != nil {
 			return report, err
 		}
+		afterDigest, _, err := quint.SpecClosureSHA256(cfg.Spec)
+		if err != nil {
+			return report, fmt.Errorf("re-hash MBT spec: %w", err)
+		}
+		if afterDigest != report.SpecSHA256 {
+			return report, errors.New("MBT Quint spec changed during trace generation")
+		}
 		report.Seed = generated.Seed
 		for _, path := range generated.TraceFiles {
 			tr, err := readTrace(path)
 			if err != nil {
 				return report, fmt.Errorf("read generated MBT trace: %w", err)
 			}
-			replayOne(tr)
+			replayOne(tr, true)
 		}
 	}
 	if report.TracesRun == 0 {
@@ -185,9 +197,16 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 	}
 
 	coveragePassed := true
+	if cfg.Traces > 0 && !cfg.AllowZeroSteps && generatedSteps == 0 {
+		report.Coverage = append(report.Coverage, CoverageResult{Name: "transitions", MinTraces: 1, ReachedTraces: 0, Passed: false})
+		coveragePassed = false
+	}
 	for _, name := range names {
 		gate := cfg.Require[name]
-		reached := Reaching(replayed, gate.Pred)
+		reached, predErr := evalCoverageGate(replayed, name, gate.Pred)
+		if predErr != nil {
+			return report, predErr
+		}
 		passed := reached >= gate.MinTraces
 		report.Coverage = append(report.Coverage, CoverageResult{name, gate.MinTraces, reached, passed})
 		coveragePassed = coveragePassed && passed
@@ -254,8 +273,18 @@ func saveFailure(dir, source string) (string, error) {
 	return out.Name(), nil
 }
 
+func evalCoverageGate(traces []*itf.Trace, name string, pred func(*itf.Trace) bool) (reached int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("MBT coverage gate %q panicked: %v", name, r)
+		}
+	}()
+	return Reaching(traces, pred), nil
+}
+
 // Run executes a campaign and fails the test unless conformance and coverage pass.
-// When Quint is unavailable, a campaign with a spec skips unless required.
+// When Quint is unavailable, saved traces in RegressionsDir and TracesDir still
+// run before skipping Quint trace generation unless VERGO_REQUIRE_QUINT=1.
 func Run[S any](t *testing.T, cfg Config[S]) Report {
 	t.Helper()
 	var runner *quint.Runner
@@ -263,25 +292,41 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 		var err error
 		runner, err = quint.Resolve()
 		if err != nil {
-			if os.Getenv("VERGO_REQUIRE_QUINT") != "1" {
-				t.Skipf("MBT requires Quint: %v (install Quint or set VERGO_QUINT_BIN)", err)
+			if os.Getenv("VERGO_REQUIRE_QUINT") == "1" {
+				t.Fatalf("MBT requires Quint: %v (install Quint or set VERGO_QUINT_BIN)", err)
 			}
-			t.Fatalf("MBT requires Quint: %v (install Quint or set VERGO_QUINT_BIN)", err)
+			if cfg.RegressionsDir != "" || cfg.TracesDir != "" {
+				savedCfg := cfg
+				savedCfg.Spec = ""
+				savedCfg.Traces = 0
+				savedCfg.Require = nil
+				savedReport, savedErr := execute(t, savedCfg, nil)
+				if savedErr != nil || savedReport.Status != "conformance_passed" {
+					failCampaign(t, savedReport, savedErr)
+				}
+				t.Skipf("MBT replayed %d saved trace(s), skipped Quint generation: %v (install Quint or set VERGO_QUINT_BIN)", savedReport.TracesRun, err)
+			}
+			t.Skipf("MBT requires Quint: %v (install Quint or set VERGO_QUINT_BIN)", err)
 		}
 	}
 	report, err := execute(t, cfg, runner)
 	if err != nil || report.Status != "conformance_passed" {
-		var details []error
-		details = append(details, err, driverError(report.FirstDriverErr), mismatchError(report.FirstMismatch))
-		for _, gate := range report.Coverage {
-			if !gate.Passed {
-				details = append(details, fmt.Errorf("coverage gate %q reached %d traces; requires %d", gate.Name, gate.ReachedTraces, gate.MinTraces))
-			}
-		}
-		if report.Status == "" {
-			t.Fatalf("MBT campaign could not finish: %v", errors.Join(details...))
-		}
-		t.Fatalf("MBT %s (%d passed, %d failed):\n%v", report.Status, report.PassedTraces, report.FailedTraces, errors.Join(details...))
+		failCampaign(t, report, err)
 	}
 	return report
+}
+
+func failCampaign(t *testing.T, report Report, err error) {
+	t.Helper()
+	var details []error
+	details = append(details, err, driverError(report.FirstDriverErr), mismatchError(report.FirstMismatch))
+	for _, gate := range report.Coverage {
+		if !gate.Passed {
+			details = append(details, fmt.Errorf("coverage gate %q reached %d traces; requires %d", gate.Name, gate.ReachedTraces, gate.MinTraces))
+		}
+	}
+	if report.Status == "" {
+		t.Fatalf("MBT campaign could not finish: %v", errors.Join(details...))
+	}
+	t.Fatalf("MBT %s (%d passed, %d failed):\n%v", report.Status, report.PassedTraces, report.FailedTraces, errors.Join(details...))
 }

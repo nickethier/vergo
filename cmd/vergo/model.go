@@ -13,9 +13,9 @@ import (
 	"github.com/nickethier/vergo/internal/quint"
 )
 
-const modelUsage = `vergo model <sim|verify> -spec FILE
-  sim    [-module M] [-invariant INV] [-observe a,b] [-samples N] [-max-steps K] [-seed S]
-  verify [-module M] [-invariant INV] [-max-steps K]`
+const modelUsage = `vergo model <sim|verify> -spec FILE -invariant INV
+  sim    [-module M] -invariant INV [-observe a,b] [-samples N] [-max-steps K] [-seed S]
+  verify [-module M] -invariant INV [-max-steps K]`
 
 type modelObservation struct {
 	Name       string `json:"name"`
@@ -45,13 +45,13 @@ func runModel(args []string, w io.Writer) error {
 		steps = 20
 		f.IntVar(&samples, "samples", 1000, "maximum number of samples")
 		f.StringVar(&seed, "seed", "", "Quint random seed")
-		f.Func("observe", "comma-separated Quint observation names", func(value string) error {
-			goals = strings.Split(value, ",")
-			for i, goal := range goals {
-				goals[i] = strings.TrimSpace(goal)
-				if goals[i] == "" {
+		f.Func("observe", "comma-separated Quint observation names (repeatable)", func(value string) error {
+			for _, part := range strings.Split(value, ",") {
+				goal := strings.TrimSpace(part)
+				if goal == "" {
 					return errors.New("-observe requires nonempty observation names")
 				}
+				goals = append(goals, goal)
 			}
 			return nil
 		})
@@ -68,6 +68,9 @@ func runModel(args []string, w io.Writer) error {
 	}
 	if strings.TrimSpace(*spec) == "" {
 		return errors.New("-spec FILE is required")
+	}
+	if strings.TrimSpace(*invariant) == "" {
+		return errors.New("-invariant INV is required")
 	}
 	if steps <= 0 || (sim && samples <= 0) {
 		return errors.New("-max-steps and -samples (sim only) must be positive")
@@ -101,11 +104,12 @@ func runModel(args []string, w io.Writer) error {
 			return err
 		}
 		receipt["engine"] = "quint " + ver
-		before, err := quint.FileSHA256(*spec)
+		before, beforeFiles, err := quint.SpecClosureSHA256(*spec)
 		if err != nil {
 			return fmt.Errorf("hash Quint spec: %w", err)
 		}
 		receipt["spec_sha256"] = before
+		receipt["spec_files_sha256"] = beforeFiles
 		if err := runner.Typecheck(ctx, *spec); err != nil {
 			return err
 		}
@@ -122,7 +126,7 @@ func runModel(args []string, w io.Writer) error {
 				status = result.Status
 			}
 		}
-		after, err := quint.FileSHA256(*spec)
+		after, _, err := quint.SpecClosureSHA256(*spec)
 		if err != nil {
 			return fmt.Errorf("re-hash Quint spec: %w", err)
 		}
@@ -152,13 +156,15 @@ func simulateModel(ctx context.Context, runner *quint.Runner, opts quint.SimOpts
 	if err != nil {
 		return "error", err
 	}
-	if opts.Seed == "" {
+	obsSeed := opts.Seed
+	if obsSeed == "" {
 		domain["seed"] = result.Seed
+		obsSeed = result.Seed
 	}
 	if result.Status == "refuted" || len(goals) == 0 {
 		return result.Status, nil
 	}
-	results, err := runner.CheckObservations(ctx, opts.Spec, opts.Main, goals, opts.Samples, opts.MaxSteps, opts.Seed)
+	results, err := runner.CheckObservations(ctx, opts.Spec, opts.Main, goals, opts.Samples, opts.MaxSteps, obsSeed)
 	if err != nil {
 		return "error", err
 	}

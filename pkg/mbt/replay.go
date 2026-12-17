@@ -15,7 +15,9 @@ import (
 )
 
 // Driver adapts an implementation to the model's actions and observed state.
-// Close must stop any work the driver started, including after a failed Reset.
+// Close must stop all goroutines and work the driver started, including after a
+// failed Reset or mismatched Step; under testing/synctest, leaked blocked
+// goroutines cause synctest.Test to panic with a bubble deadlock after Close.
 type Driver[S any] interface {
 	Reset(ctx context.Context) error
 	Step(ctx context.Context, action string, picks itf.Picks) error

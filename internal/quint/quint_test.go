@@ -40,7 +40,10 @@ func TestResolve(t *testing.T) {
 	if err := os.MkdirAll(localDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	local := writeFile(t, filepath.Join(localDir, "quint"), "#!/bin/sh\n", 0o755)
+	writeFile(t, filepath.Join(localDir, "quint"), "#!/bin/sh\n", 0o755)
+	if _, err := Resolve(); err == nil {
+		t.Fatal("implicitly resolved untrusted ./node_modules/.bin/quint from cwd")
+	}
 	onPATH := filepath.Join(dir, "quint")
 	override := filepath.Join(dir, "quint-override")
 	check := func(bin, java string) {
@@ -50,7 +53,6 @@ func TestResolve(t *testing.T) {
 			t.Fatalf("Resolve() = %+v, %v; want %s, %s", r, err, bin, java)
 		}
 	}
-	check(local, "/override-java")
 	writeFile(t, onPATH, "#!/bin/sh\n", 0o755)
 	check(onPATH, "/override-java")
 	writeFile(t, override, "#!/bin/sh\n", 0o755)
@@ -60,6 +62,21 @@ func TestResolve(t *testing.T) {
 	t.Setenv("VERGO_QUINT_BIN", filepath.Join(dir, "missing"))
 	if _, err := Resolve(); err == nil {
 		t.Fatal("invalid override silently fell back to PATH")
+	}
+}
+
+func TestSpecClosureSHA256(t *testing.T) {
+	dir := t.TempDir()
+	lib := writeFile(t, filepath.Join(dir, "lib.qnt"), "module lib { pure val k = 1 }\n", 0o600)
+	root := writeFile(t, filepath.Join(dir, "main.qnt"), "module main {\n  import lib.* from \"./lib\"\n  pure val v = k\n}\n", 0o600)
+	d1, files1, err := SpecClosureSHA256(root)
+	if err != nil || len(d1) != 64 || len(files1) != 2 {
+		t.Fatalf("SpecClosureSHA256 = %q, %v, %v", d1, files1, err)
+	}
+	writeFile(t, lib, "module lib { pure val k = 2 }\n", 0o600)
+	d2, _, err := SpecClosureSHA256(root)
+	if err != nil || d2 == d1 {
+		t.Fatalf("imported module edit did not change closure digest: %q vs %q (%v)", d1, d2, err)
 	}
 }
 

@@ -4,7 +4,9 @@ package quint
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,10 +39,7 @@ func Resolve() (*Runner, error) {
 	} else {
 		bin, err = exec.LookPath("quint")
 		if errors.Is(err, exec.ErrNotFound) {
-			bin, err = exec.LookPath("./node_modules/.bin/quint")
-			if errors.Is(err, os.ErrNotExist) {
-				return nil, fmt.Errorf("Quint not found on PATH or in ./node_modules/.bin: %w", exec.ErrNotFound)
-			}
+			return nil, fmt.Errorf("Quint not found on PATH (install Quint or set VERGO_QUINT_BIN): %w", exec.ErrNotFound)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("resolve Quint: %w", err)
@@ -115,6 +115,83 @@ func FileSHA256(path string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
+var quintImportFromRe = regexp.MustCompile(`\bfrom\s+"([^"]+)"`)
+
+// SpecClosureSHA256 hashes specPath together with all transitively imported
+// local relative Quint modules (from "./..." or "../...").
+func SpecClosureSHA256(specPath string) (string, map[string]string, error) {
+	absRoot, err := filepath.Abs(specPath)
+	if err != nil {
+		return "", nil, err
+	}
+	rootDir := filepath.Dir(absRoot)
+	files := make(map[string]string)
+	visited := make(map[string]bool)
+
+	var visit func(absPath string) error
+	visit = func(absPath string) error {
+		clean := filepath.Clean(absPath)
+		if visited[clean] {
+			return nil
+		}
+		visited[clean] = true
+		data, err := os.ReadFile(clean)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(rootDir, clean)
+		if err != nil {
+			rel = filepath.Base(clean)
+		}
+		rel = filepath.ToSlash(rel)
+		files[rel] = fmt.Sprintf("%x", sha256.Sum256(data))
+
+		for _, line := range strings.Split(string(data), "\n") {
+			if idx := strings.Index(line, "//"); idx >= 0 {
+				line = line[:idx]
+			}
+			for _, m := range quintImportFromRe.FindAllStringSubmatch(line, -1) {
+				target := m[1]
+				if !strings.HasPrefix(target, "./") && !strings.HasPrefix(target, "../") {
+					continue
+				}
+				if !strings.HasSuffix(target, ".qnt") {
+					target += ".qnt"
+				}
+				nextPath := filepath.Join(filepath.Dir(clean), target)
+				if err := visit(nextPath); err != nil {
+					return fmt.Errorf("imported by %s: %w", rel, err)
+				}
+			}
+		}
+		return nil
+	}
+	if err := visit(absRoot); err != nil {
+		return "", nil, err
+	}
+	keys := make([]string, 0, len(files))
+	for k := range files {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if len(keys) == 1 {
+		return files[keys[0]], files, nil
+	}
+	h := sha256.New()
+	for _, k := range keys {
+		fmt.Fprintf(h, "%s\x00%s\n", k, files[k])
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), files, nil
+}
+
+func randomSeed() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate random seed: %w", err)
+	}
+	return strconv.FormatUint(binary.LittleEndian.Uint64(b[:]), 10), nil
+}
+
 func (r *Runner) Version(ctx context.Context) (string, error) {
 	out, err := r.run(ctx, "", "--version")
 	if err != nil {
@@ -178,8 +255,15 @@ func (r *Runner) GenerateMBT(ctx context.Context, opts GenerateOpts) (*GenerateR
 			return nil, fmt.Errorf("Quint trace directory %q contains an existing ITF trace: %s", opts.OutDir, entry.Name())
 		}
 	}
+	seed := opts.Seed
+	if seed == "" {
+		seed, err = randomSeed()
+		if err != nil {
+			return nil, err
+		}
+	}
 	args := []string{"run", "--backend=rust", "--mbt", "--n-traces=" + strconv.Itoa(opts.Traces)}
-	args = append(args, runFlags(opts.Main, opts.Invariant, max(opts.MaxSamples, opts.Traces), opts.MaxSteps, opts.Seed)...)
+	args = append(args, runFlags(opts.Main, opts.Invariant, max(opts.MaxSamples, opts.Traces), opts.MaxSteps, seed)...)
 	args = append(args, "--out-itf="+filepath.Join(opts.OutDir, "trace_{seq}.itf.json"), spec)
 	out, err := r.run(ctx, "", args...)
 	if err != nil {
@@ -192,7 +276,7 @@ func (r *Runner) GenerateMBT(ctx context.Context, opts GenerateOpts) (*GenerateR
 	if len(files) != opts.Traces {
 		return nil, out.diagnostic("generate MBT traces", fmt.Errorf("got %d ITF traces, want %d", len(files), opts.Traces))
 	}
-	return &GenerateResult{opts.OutDir, files, opts.Seed, out.duration, out.stdout, out.stderr}, nil
+	return &GenerateResult{opts.OutDir, files, seed, out.duration, out.stdout, out.stderr}, nil
 }
 
 func listTraces(dir string) ([]string, error) {

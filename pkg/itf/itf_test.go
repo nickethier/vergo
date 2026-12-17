@@ -149,3 +149,17 @@ func TestCanonicalizeAndDiffState(t *testing.T) {
 		t.Fatal(v, err)
 	}
 }
+
+func TestReadDirRejectsNonRegularTrace(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.txt")
+	if err := os.WriteFile(target, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, "link.itf.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDir(dir); err == nil {
+		t.Fatal("ReadDir silently ignored symlinked .itf.json entry")
+	}
+}
