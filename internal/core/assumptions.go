@@ -33,17 +33,19 @@ func assumptionName(p *Program) string {
 // Keep the aggregate slice keys for existing readers. Failure visibility
 // belongs to the individual window, never to all writers in a batch.
 func (p *Program) accessAssumptions(out map[string]string, path string) {
-	for i, access := range p.parameterAccesses() {
+	sig := p.signature()
+	for i := range p.Inputs {
+		r := sig.input(i).role
 		var rule string
-		switch access {
+		switch r.access() {
 		case stableBorrow:
 			rule = "stable read"
-			if isSlice(p.Inputs[i]) && !p.HasStorage() {
+			if r == readSlice {
 				out["slice_read"] = "Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations."
 			}
 		case exclusiveBorrow:
 			rule = "exclusive access"
-			if p.Writable {
+			if r == writeSlice {
 				out["slice_write"] = "The caller lends an exclusive writable slice window."
 				switch {
 				case p.genericLoop():

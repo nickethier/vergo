@@ -299,9 +299,10 @@ func (v *view) describe() RenderInterface {
 	case directResult:
 		abi.Adapter = "direct"
 	}
+	sig := p.signature()
 	parameters := make(map[string]string, len(p.Inputs))
 	for i, name := range v.arguments {
-		parameters[name] = p.Inputs[i]
+		parameters[name] = sig.input(i).id
 	}
 	for i, name := range v.names {
 		t, ok := parameters[name]
@@ -317,11 +318,12 @@ func (v *view) describe() RenderInterface {
 		}
 		abi.Binders = append(abi.Binders, RenderBinder{Name: name, Value: value, Padding: !ok})
 	}
-	for i, t := range p.Results {
+	for i := range p.Results {
+		t := sig.result(i).id
 		abi.Results = append(abi.Results, valueDomainWithType(v.values[t], v.resultTypes[i], p.Bits))
 	}
-	for _, t := range p.Slots {
-		abi.Slots = append(abi.Slots, v.values[t])
+	for i := range p.Slots {
+		abi.Slots = append(abi.Slots, v.values[sig.slot(i).id])
 	}
 	if p.genericLoop() {
 		abi.Adapter = "fuel-step"
@@ -359,6 +361,13 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		})
 		return v.p.renderError(site, fmt.Sprintf("incompatible call to %s: %s", q.Function, reason))
 	}
+	if edge.boundary.Bits != q.Bits || q.Bits != v.p.Bits {
+		return fail("target width differs from callee")
+	}
+	if edge.boundary.ReadOnlyReceiver != q.ReadOnlyReceiver || edge.boundary.MapOrder != q.MapOrder ||
+		edge.boundary.MemoryPair != q.HasMemoryPair() || edge.boundary.MemoryTriple != q.HasMemoryTriple() {
+		return fail("argument roles differ from callee")
+	}
 	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver {
 		return fail("post-state effect differs from callee")
 	}
@@ -395,12 +404,14 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	if len(edge.boundary.Binders) != len(q.Inputs) {
 		return fail("argument count differs from callee")
 	}
-	check := func(position string, i int, t string, callee RenderValue) error {
+	sig := q.signature()
+	check := func(position string, i int, b binding, callee RenderValue) error {
+		t := b.id
 		caller := v.values[t]
 		if t != callee.GoType {
 			return fail(fmt.Sprintf("%s %d expects %s, got %s", position, i+1, t, callee.GoType))
 		}
-		if caller.Width != callee.Width || caller.Signed != callee.Signed {
+		if caller.Width != callee.Width || caller.Signed != callee.Signed || callee.Width != b.width || callee.Signed != b.signed {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
 		}
 		if isCollection(t) && (caller.Min != callee.Min || caller.Max != callee.Max ||
@@ -412,19 +423,20 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		}
 		return nil
 	}
-	for i, t := range q.Inputs {
-		if err := check("argument", i, t, edge.boundary.Binders[i].Value); err != nil {
+	for i := range q.Inputs {
+		if err := check("argument", i, sig.input(i), edge.boundary.Binders[i].Value); err != nil {
 			return err
 		}
 	}
-	values, state := q.splitResults()
-	for i, t := range values {
-		if err := check("result", i, t, edge.boundary.Results[i]); err != nil {
+	for i := range q.Results {
+		result := sig.result(i)
+		position := "result"
+		if result.role == writeSlice || result.role == writeReceiver {
+			position = "post-state"
+		}
+		if err := check(position, i, result, edge.boundary.Results[i]); err != nil {
 			return err
 		}
-	}
-	if state != "" {
-		return check("post-state", len(values), state, edge.boundary.Results[len(values)])
 	}
 	return nil
 }

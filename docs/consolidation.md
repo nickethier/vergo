@@ -8,7 +8,13 @@ A program records the target word width, argument and result types, typed loop s
 
 The loader follows SSA edges and resolves phi operands using the incoming predecessor. It normalizes Go range increments and specializes supported generic functions to uint64 or the pair of []uint64 and uint64. Calls reference the actual loaded SSA body, including imported helpers. [A mixed fixture](../internal/core/load_test.go) combines a range, multiple accumulators, a cross-package comparison, word arithmetic and a tuple result in one extraction.
 
-The [validator](../internal/core/validate.go) checks types, slot scope, call signatures, control shape and size limits. The [renderer](../internal/core/render.go) additionally checks whether a proof interface exists and whether the necessary [checks dominate their uses](../internal/core/effects.go). The loader shares SSA expressions by identity. Treat the JSON from extract as inspection evidence. It is not a round-trip input format for the renderer.
+The [validator](../internal/core/validate.go) checks types, slot scope, call signatures, control shape, size limits and [check dominance](../internal/core/effects.go). Calls and mutable stores carry consecutive site IDs in entry, then step, visiting the true branch first. IDs start at zero per function. They survive JSON replay even though expression pointer sharing does not. The [renderer](../internal/core/render.go) additionally checks whether a proof interface exists.
+
+### Historical IR and typed execution
+
+[Wire tags](../internal/core/capabilities.go) select the historical calling convention. For a validated program, the [signature](../internal/core/signature.go) distinguishes ordinary values from receiver and slice borrows, identity tokens, snapshots, unwind cells and control fields, storage views and map-order witnesses. This projection drives parameter permissions, call planning and the separation of returned values from observable writes. The [operation view](../internal/core/operation.go) resolves operands and results by IR identity and target width. Ordinary integer behavior follows that domain. Historical adapter restrictions remain separate.
+
+Both views refer to the same program. Neither is serialized or cached. Effects are [recomputed](../internal/core/summary.go) from the program and its callees. Validation rejects inconsistent edits. A well-formed edit can describe a *different* program, so checking source provenance still requires reloading the source. The [wire tests](../internal/core/capabilities_test.go) pin serialized bytes by digest for all eleven tags on 386 and amd64 and compare execution and effects before and after decoding.
 
 ## What Lean checks
 

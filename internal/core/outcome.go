@@ -68,23 +68,15 @@ func (p *Program) outcome(values []Value, err error) (Outcome, error) {
 	default:
 		return Outcome{}, err
 	}
-	if p.HasUnwind() {
-		state := values[3:]
-		if values[0].Word != 0 {
-			return Outcome{Status: Panicked, Payload: &values[1], PostState: state, Cause: ErrPanic}, nil
-		}
-		return Outcome{Status: Returned, Results: values[2:3:3], PostState: state}, nil
+	sig := p.signature()
+	o := Outcome{Status: Returned}
+	if sig.end < len(values) {
+		o.PostState = values[sig.end:]
 	}
-	results, _ := p.splitResults()
-	n := len(results)
-	if p.HasMemoryPair() {
-		n -= 2
-	} else if p.HasMemoryTriple() {
-		n -= 3
-	}
-	o := Outcome{Status: Returned, Results: values[:n:n]}
-	if n < len(values) {
-		o.PostState = values[n:]
+	if sig.first != 0 && values[0].Word != 0 {
+		o.Status, o.Payload, o.Cause = Panicked, &values[1], ErrPanic
+	} else {
+		o.Results = values[sig.first:sig.end:sig.end]
 	}
 	return o, nil
 }

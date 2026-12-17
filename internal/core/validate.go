@@ -367,7 +367,7 @@ type bodyValidator struct {
 	details        map[string]recordDetails
 	inStep, enters bool
 	directStore    bool
-	sites          map[int]bool
+	nextSite       int
 }
 
 func (b *bodyValidator) node(n *Node, d int) error {
@@ -395,14 +395,11 @@ func (b *bodyValidator) node(n *Node, d int) error {
 		if err := b.expr(e, "", d+1); err != nil {
 			return fmt.Errorf("check %d: %w", i, err)
 		}
-		if e.needsSite() {
-			if b.sites == nil {
-				b.sites = make(map[int]bool)
+		if op := b.p.operation(e); op.site >= 0 {
+			if op.site != b.nextSite {
+				return fmt.Errorf("invalid effect site %d, want %d", op.site, b.nextSite)
 			}
-			if b.sites[e.Site] {
-				return fmt.Errorf("duplicate effect site %d", e.Site)
-			}
-			b.sites[e.Site] = true
+			b.nextSite++
 		}
 	}
 	if n.Kind == "branch" {

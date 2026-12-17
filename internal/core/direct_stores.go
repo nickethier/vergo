@@ -53,7 +53,7 @@ func validateDirectStores(p *Program) error {
 				return fail("fallible helper after first write")
 			}
 		default:
-			if memory.Op == "store" && localCheckMayPanic(p, e) {
+			if memory.Op == "store" && p.operation(e).localCheckMayPanic() {
 				return fail("potential runtime failure after first write")
 			}
 		}
