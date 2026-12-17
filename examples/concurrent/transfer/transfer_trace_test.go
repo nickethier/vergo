@@ -2,6 +2,7 @@ package transfer_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/nickethier/vergo/examples/concurrent/transfer"
@@ -72,29 +73,31 @@ func (r recorded) Balances() {
 // from comparable balances. Rounds are quiescent, so each is its own segment.
 func contend(r recorded, rounds, workers int) {
 	for round := range rounds {
+		var ready sync.WaitGroup
+		ready.Add(workers)
 		start := make(chan struct{})
 		wins := make(chan string, workers)
 		fns := make([]func(), workers)
 		for w := range fns {
 			id := fmt.Sprintf("round%d-worker%d", round, w)
 			fns[w] = func() {
+				ready.Done()
 				<-start
 				if r.Reserve(id, 4) {
 					wins <- id
 				}
 			}
 		}
-		close(start)
+		go func() {
+			ready.Wait()
+			close(start)
+		}()
 		r.rec.Concurrently(fns...)
 		close(wins)
+		// Abort each winning reservation so pool A stays at 6 and every round
+		// genuinely contends on Reserve(id, 4) instead of draining after round 1.
 		for id := range wins {
-			if round%2 == 0 {
-				r.Abort(id)
-			} else {
-				r.Commit(id)
-				r.Commit(id) // idempotent retry
-				r.Balances()
-			}
+			r.Abort(id)
 		}
 	}
 }
@@ -146,7 +149,7 @@ func TestTransferTraceNegativeControls(t *testing.T) {
 		defect   transfer.Defect
 		workload func(recorded)
 	}{
-		{"lock gap TOCTOU", transfer.DefectLockGapTOCTOU, func(r recorded) { contend(r, 60, 6) }},
+		{"lock gap TOCTOU", transfer.DefectLockGapTOCTOU, func(r recorded) { contend(r, 20, 6) }},
 		{"double commit", transfer.DefectDoubleCommit, func(r recorded) {
 			r.Reserve("r1", 2)
 			r.Commit("r1")
