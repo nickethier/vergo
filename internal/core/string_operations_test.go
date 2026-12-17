@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -152,4 +153,44 @@ func TestStringIteratorOffsets(t *testing.T) {
 		oracleExample(&probes, fmt.Sprintf("[120] (%d)", i), fmt.Sprintf("(65533, %d)", i))
 	}
 	checkOracleLean(t, model, probes.String())
+}
+
+// Both Lean paths use decodeBytes. A shared fault must survive agreement
+// and still be caught on both paths by an independent native observation.
+func TestSharedRuneMutation(t *testing.T) {
+	t.Setenv("GOOS", "linux")
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			p := evalLoad(t, stringOperationsFixture, ".", "Find")
+			q, model := replayModel(t, p)
+			const s = "\xff"
+			want := strings.IndexRune(s, utf8.RuneError)
+			args := []core.Value{stringValue(s), {Word: utf8.RuneError}}
+			for _, program := range []*core.Program{p, q} {
+				out, err := core.ExecuteFuel(program, args, 2)
+				if err != nil || out.Status != core.Returned || len(out.Results) != 1 || out.Results[0].Word != uint64(want) {
+					t.Fatalf("Find: got %v %v, want %d", out, err, want)
+				}
+			}
+			const input = "[255] 65533 2"
+			var baseline, mutant strings.Builder
+			oracleExample(&baseline, input, fmt.Sprintf(".done (%d)", want))
+			if !checkOracleLean(t, model, baseline.String()) {
+				return
+			}
+			const fallback = "else (65533, 1)"
+			if strings.Count(model, fallback) != 1 {
+				t.Fatal("expected one malformed UTF-8 fallback")
+			}
+			shared := strings.Replace(model, fallback, "else (0, 1)", 1)
+			oracleExample(&mutant, input, ".done (-1)")
+			checkOracleLean(t, shared, mutant.String())
+			_, out, err := check.Run(shared + baseline.String() + pageOracleAudit)
+			if err == nil || strings.Count(out, "error: tactic 'decide' proved that the proposition") != 2 ||
+				!strings.Contains(out, "implementation "+input) || !strings.Contains(out, "interpreted "+input) {
+				t.Fatalf("expected both native comparisons to fail: %v\n%.1500s", err, out)
+			}
+		})
+	}
 }
