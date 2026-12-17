@@ -51,11 +51,11 @@ func storageCheck(x *Expr) string {
 	panic("unvalidated storage check")
 }
 
-func storageNode(n *Node) string {
+func (abi *RenderInterface) storageNode(n *Node) string {
 	var s string
 	switch n.Kind {
 	case "branch":
-		s = branch(storageTerm(n.Cond)+" = true", storageNode(n.Yes), storageNode(n.No))
+		s = branch(storageTerm(n.Cond)+" = true", abi.storageNode(n.Yes), abi.storageNode(n.No))
 	case "return":
 		s = "(some (.inl " + storageTerm(n.Values[0]) + "))"
 	case "next":
@@ -66,7 +66,9 @@ func storageNode(n *Node) string {
 		s = "(some (.inr [" + strings.Join(args, ", ") + "]))"
 	}
 	for _, e := range slices.Backward(n.Checks) {
-		s = branch(storageCheck(e), s, "(none)")
+		guard := storageCheck(e)
+		abi.Guards = append(abi.Guards, guard)
+		s = branch(guard, s, "(none)")
 	}
 	return s
 }
@@ -95,7 +97,7 @@ func renderStorage(p *Program, kind string) (string, RenderInterface, error) {
 		if i == 1 {
 			src += "\n-- Agreement certificate\n"
 		}
-		node := storageNode
+		node := abi.storageNode
 		if i == 1 {
 			node = interpretStorage
 		}

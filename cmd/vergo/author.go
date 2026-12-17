@@ -527,8 +527,18 @@ func qualifyLeanDeclaration(declaration, namespace string) string {
 	return "def " + namespace + strings.TrimPrefix(declaration, "def ")
 }
 
+func guardScope(boundary core.RenderInterface) string {
+	if !boundary.MayReject {
+		return ""
+	}
+	return boundary.Function + " has a partial model. A representation guard can exclude a Go return. Neither invalid nor none alone proves a panic. See render_interfaces guards, including callees, and prove coverage separately."
+}
+
 func authorDomain(boundary core.RenderInterface, function string) []string {
 	var out []string
+	if note := guardScope(boundary); note != "" {
+		out = append(out, note)
+	}
 	if boundary.Adapter == core.UnwindAdapter {
 		out = append(out, core.UnwindAssumption)
 	}
@@ -555,6 +565,10 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 		name := binder.Name
 		if binder.Padding && boundary.Adapter == "fuel-step" && binder.Name == "fuel" {
 			out = append(out, "fuel counts loop header visits, including the final exit check. Exhaustion says nothing about termination. Prove a sufficient budget, then use implementation_stable for larger budgets.")
+			continue
+		}
+		if binder.Padding && boundary.Adapter == "storage" && name == "grow" {
+			out = append(out, "Quantify over admissible grow policies for a portable result. A fixed policy restricts the claim.")
 			continue
 		}
 		if binder.Padding {

@@ -12,7 +12,7 @@ import (
 
 var (
 	ErrInvalid = errors.New("invalid operation or out-of-bounds access")
-	ErrPanic   = errors.New("explicit panic")
+	ErrPanic   = errors.New("panic")
 	// Preserve ErrInvalid classification for older evaluator callers.
 	ErrNegativeShift = fmt.Errorf("negative shift count: %w (%w)", ErrPanic, ErrInvalid)
 	ErrFuel          = errors.New("loop visit budget exhausted")
@@ -478,7 +478,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 			min, max := signedBounds(f.p.Bits)
 			a, b := int64(x), int64(y)
 			if (b > 0 && a > max-b) || (b < 0 && a < min-b) {
-				return 0, ErrInvalid
+				return 0, ErrRepresentation
 			}
 		}
 		return x + y, nil
@@ -487,7 +487,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 			min, max := signedBounds(f.p.Bits)
 			a, b := int64(x), int64(y)
 			if (b > 0 && a < min+b) || (b < 0 && a > max+b) {
-				return 0, ErrInvalid
+				return 0, ErrRepresentation
 			}
 		}
 		return x - y, nil
@@ -498,7 +498,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 			a, b, r := int64(x), int64(y), int64(product)
 			// Division detects a wrapped product except for Go's MinInt/-1 case.
 			if r < min || r > max || b != 0 && (r/b != a || b == -1 && a == min) {
-				return 0, ErrInvalid
+				return 0, ErrRepresentation
 			}
 		}
 		return product, nil
@@ -511,7 +511,7 @@ func (f *frame) word(e *Expr) (uint64, error) {
 				if checkedIndex {
 					min, _ := signedBounds(f.p.Bits)
 					if int64(x) == min && int64(y) == -1 {
-						return 0, ErrInvalid
+						return 0, ErrRepresentation
 					}
 				}
 				return uint64(int64(x) / int64(y)), nil

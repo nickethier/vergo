@@ -163,6 +163,10 @@ func (a *request) parse(args []string) error {
 	return nil
 }
 
+// The audit checks a proposition about the generated model. It cannot
+// promote a conditional theorem to coverage of all Go executions.
+const modelScope = "model"
+
 func run(args []string, w io.Writer) error {
 	if len(args) > 0 && moduleHelp[args[0]] != "" {
 		return runModule(args[0], args[1:], w)
@@ -275,6 +279,8 @@ func run(args []string, w io.Writer) error {
 		_, err = io.WriteString(w, flatten(ms))
 		return err
 	}
+	r["claim_scope"] = modelScope
+	r["render_interfaces"] = interfaces
 	r["source_lean_sha256"] = digest([]byte(flatten(ms)))
 	hashes := map[string]string{}
 	for _, m := range ms {
@@ -287,7 +293,6 @@ func run(args []string, w io.Writer) error {
 		if err != nil {
 			return fail(err)
 		}
-		r["render_interfaces"] = interfaces
 		r["render_interfaces_sha256"] = planDigest
 		if a.machine != "" {
 			r["obligations"] = core.MachineObligations(roots)

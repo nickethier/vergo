@@ -50,7 +50,7 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 		case "+":
 			n = u + v
 			if n >= bound {
-				return Value{}, ErrInvalid
+				return Value{}, ErrRepresentation
 			}
 		case "==", "!=", "<", ">":
 			if x.Op == "==" && u == v || x.Op == "!=" && u != v || x.Op == "<" && u < v || x.Op == ">" && u > v {
@@ -66,7 +66,10 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 			if u > v {
 				return Value{}, ErrBounds
 			}
-			if v >= bound || v > 1<<24 {
+			if v >= bound {
+				return Value{}, ErrRepresentation
+			}
+			if v > 1<<24 {
 				return Value{}, ErrInvalid
 			}
 			return Value{Slice: make([]uint64, u, v), Fields: []Value{{}}}, nil
@@ -87,7 +90,10 @@ func evalStorage(p *Program, args []Value, limit *int) ([]Value, error) {
 				return Value{Slice: z, Fields: a[0].Fields}, nil
 			}
 			if x.Op == "extend" {
-				if uint64(len(s))+uint64(len(t)) >= bound || len(s)+len(t) > 1<<24 {
+				if uint64(len(s))+uint64(len(t)) >= bound {
+					return Value{}, ErrRepresentation
+				}
+				if len(s)+len(t) > 1<<24 {
 					return Value{}, ErrInvalid
 				}
 				z = append(z, t...)

@@ -18,6 +18,7 @@ var panicSupport string
 
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
+	emitted                                         RenderInterface // Populated during emission without changing the frozen plan.
 	summary                                         effectSummary
 	p                                               *Program
 	records                                         map[string]leanRecord
@@ -97,7 +98,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
-	body, _, err := emitUnit(plan)
+	body, v, err := emitUnit(plan)
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
@@ -131,7 +132,7 @@ def Vergo.Outcome.toOption (outcome : Vergo.Outcome α) : Option α :=
 `
 		}
 	}
-	return support + "\n" + declarations + body, plan.describe(), nil
+	return support + "\n" + declarations + body, v.emitted, nil
 }
 
 func interpreterFor(roots ...*Program) string {
@@ -147,6 +148,7 @@ func usesRune(p *Program) bool {
 
 func emitUnit(plan *renderPlan) (string, *view, error) {
 	v := plan.layout
+	v.emitted = plan.abi
 	p := v.p
 	if v.encoding == panicResult {
 		v.callBindings = make(map[int]string)
@@ -159,10 +161,11 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	}
 	for i, child := range plan.children {
 		ns := CalleeNamespace(i)
-		body, _, err := emitUnit(child)
+		body, nested, err := emitUnit(child)
 		if err != nil {
 			return "", nil, err
 		}
+		v.emitted.Callees = append(v.emitted.Callees, nested.emitted)
 		fmt.Fprintf(&b, "namespace %s\n%s\nend %s\n", ns, body, ns)
 	}
 	limit := "Nat"

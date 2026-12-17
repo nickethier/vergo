@@ -69,7 +69,7 @@ func RenderMachineWithInterfaces(roots []*Program) (string, RenderInterface, []R
 		if err != nil {
 			return "", RenderInterface{}, nil, err
 		}
-		interfaces = append(interfaces, plan.describe())
+		interfaces = append(interfaces, v.emitted)
 		fmt.Fprintf(&b, "namespace %s\n%s\nend %s\n", ns, body, ns)
 		payload := v.names[1:]
 		fmt.Fprintf(&events, "  | %s%s\n", ctor, bindTypes(payload, v.types(p.Inputs[1:])))
