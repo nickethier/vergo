@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +22,6 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/contracts"
-	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
 	"github.com/nickethier/vergo/internal/manifest"
 )
@@ -63,6 +64,7 @@ type verificationCheck struct {
 	Error        string              `json:"error,omitempty"`
 	Rerun        string              `json:"rerun"`
 	Receipt      string              `json:"receipt"`
+	Recorded     bool                `json:"recorded,omitempty"`
 	CheckedAt    *time.Time          `json:"checked_at,omitempty"`
 	AgeSeconds   *int64              `json:"age_seconds,omitempty"`
 	Inputs       *verificationInputs `json:"inputs,omitempty"`
@@ -309,7 +311,15 @@ func (c verificationCheck) hasProof() bool {
 		return false
 	}
 	for _, name := range []string{"Model", "Contract", "Proof", "Audit"} {
-		if e.Modules[name] == "" {
+		if _, ok := e.Modules[name]; !ok {
+			return false
+		}
+	}
+	for _, hash := range e.Modules {
+		if len(hash) != 2*sha256.Size {
+			return false
+		}
+		if _, err := hex.DecodeString(hash); err != nil {
 			return false
 		}
 	}
@@ -537,6 +547,7 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 		return
 	}
 	prior := stored.Check
+	c.Recorded = true
 	checkedAt := stored.CheckedAt
 	age := int64(time.Since(checkedAt) / time.Second)
 	c.CheckedAt, c.AgeSeconds = &checkedAt, &age
@@ -575,12 +586,51 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 				c.fail("invalid_receipt", "receipt lacks a complete proof report for these inputs", "unknown")
 				return
 			}
+			if err := p.replayReport(); err != nil {
+				c.fail("invalid_receipt", relativeDiagnostic(root, err.Error()), "unknown")
+				return
+			}
 			c.Translation, c.Property = "translation_validated", "model_proved"
 		}
 	})
 	if err != nil {
 		c.fail("platform_error", err.Error(), "unknown")
 	}
+}
+
+// Rebuild the entire deterministic part of the report from the selected Go
+// sources and proof inputs. This binds synthetic roles, specializations and
+// every module (including helpers and Audit) even if someone recomputes the
+// receipt's internal digests. It cannot authenticate the original Lean run.
+func (p plannedCheck) replayReport() error {
+	var a request
+	if err := a.parse(p.checkArgs()); err != nil {
+		return err
+	}
+	var recorded map[string]json.RawMessage
+	if err := json.Unmarshal(p.check.Report, &recorded); err != nil {
+		return err
+	}
+	// hasProof separately checks the recorded result and Lean version.
+	for _, key := range []string{"status", "lean", "diagnostics"} {
+		delete(recorded, key)
+	}
+	return a.execute(io.Discard, func(generated map[string]any) error {
+		for _, key := range slices.Sorted(maps.Keys(generated)) {
+			expected, err := json.Marshal(generated[key])
+			if err != nil {
+				return err
+			}
+			actual, err := json.Marshal(recorded[key])
+			if err != nil || recorded[key] == nil || !bytes.Equal(actual, expected) {
+				return fmt.Errorf("recorded %s differs from regenerated evidence", key)
+			}
+		}
+		if len(recorded) != len(generated) {
+			return errors.New("unexpected fields in recorded proof report")
+		}
+		return nil
+	})
 }
 
 func hashRegularFile(path string) (string, error) {
@@ -712,7 +762,7 @@ func relativeDiagnostic(root, text string) string {
 func verificationSummary(r verificationReport, statusOnly bool) string {
 	var b strings.Builder
 	if statusOnly {
-		fmt.Fprintf(&b, "%d of %d checks have current proof evidence\n", r.Passed, r.Required)
+		fmt.Fprintf(&b, "%d of %d checks have current recorded proof evidence (proofs not rerun)\n", r.Passed, r.Required)
 	} else {
 		fmt.Fprintf(&b, "%d of %d required checks proved (%d completed)\n", r.Passed, r.Required, r.Completed)
 	}
@@ -734,22 +784,7 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			fmt.Fprintf(&b, " (%s, %ds old)", c.Freshness, *c.AgeSeconds)
 		}
 		b.WriteByte('\n')
-		if rule := engine.ModelAssumptions[core.UnwindKey]; rule != "" {
-			fmt.Fprintf(&b, "  %s\n", rule)
-		}
-		if rule := engine.ModelAssumptions[core.MapOrderKey]; rule != "" {
-			fmt.Fprintf(&b, "  %s\n", rule)
-		}
-		if rule := engine.ModelAssumptions[core.MemoryTripleAssumptionKey]; rule != "" {
-			fmt.Fprintf(&b, "  %s\n", rule)
-		}
-		if rule := engine.ModelAssumptions[core.MemoryPairAssumptionKey]; rule != "" {
-			fmt.Fprintf(&b, "  %s\n", rule)
-		}
-		if rule := engine.ModelAssumptions[core.WritableReceiverAssumptionKey]; rule != "" {
-			fmt.Fprintf(&b, "  %s\n", rule)
-		}
-		if rule := engine.ModelAssumptions[core.ReadOnlyReceiverAssumptionKey]; rule != "" {
+		for _, rule := range assumptionLines(nil, engine.ModelAssumptions) {
 			fmt.Fprintf(&b, "  %s\n", rule)
 		}
 		if c.Error != "" {

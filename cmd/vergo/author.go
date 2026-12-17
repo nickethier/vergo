@@ -249,7 +249,7 @@ func writeAuthorScaffold(dir *os.Root, r *authorReport, contract, proof bool) ([
 		var content strings.Builder
 		content.WriteString("import Model\n\n")
 		fmt.Fprintf(&content, "-- Go target %s\n-- %s\n", r.identity(), r.LeanSignature)
-		for _, rule := range r.DomainAssumptions {
+		for _, rule := range assumptionLines(r.DomainAssumptions, r.ModelAssumptions) {
 			fmt.Fprintf(&content, "-- %s\n", rule)
 		}
 		content.WriteString("-- Replace False with the property you want to verify, including its input domain.\n")
@@ -588,9 +588,6 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 		case value.Element != nil && !strings.HasPrefix(value.GoType, "[]"):
 			out = append(out, fmt.Sprintf("%s is a Go array passed by value with exactly %s elements of type %s. Updating a copy leaves the original unchanged.", name, value.Max, value.Element.GoType))
 		case value.Element != nil:
-			if !boundary.Writable {
-				out = append(out, "The visible slice contents must remain stable during the call.")
-			}
 			out = append(out, fmt.Sprintf("%s represents a Go slice. Its length must fit a Go int (at most %s).", name, value.Max))
 			if value.Element.LeanType == "Nat" && value.Element.Max != "" {
 				out = append(out, fmt.Sprintf("Every element of %s must be at most %s.", name, value.Element.Max))
@@ -598,9 +595,6 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 		case value.Min != "" && value.Max != "" && (value.LeanType == "Int" || value.LeanType == "Nat"):
 			out = append(out, fmt.Sprintf("%s is a Go %s represented as %s. Its modeled range is %s ≤ %s ≤ %s.", name, value.GoType, value.LeanType, value.Min, binder.Name, value.Max))
 		}
-	}
-	if boundary.Writable {
-		out = append(out, "The caller lends an exclusive writable slice window.")
 	}
 	return out
 }
@@ -610,6 +604,18 @@ func (r authorReport) identity() string {
 		return r.Package + ":" + strings.Join(r.Machine, ",")
 	}
 	return r.Package + ":" + r.Func
+}
+
+// Use one deterministic presentation of the JSON rules across authoring,
+// generated contract comments and verification summaries.
+func assumptionLines(domain []string, model map[string]string) []string {
+	lines := slices.Clone(domain)
+	for _, k := range slices.Sorted(maps.Keys(model)) {
+		if rule := model[k]; !slices.Contains(domain, rule) {
+			lines = append(lines, rule)
+		}
+	}
+	return lines
 }
 
 func (r authorReport) describe() string {
@@ -627,13 +633,8 @@ func (r authorReport) describe() string {
 		}
 	}
 	fmt.Fprintln(&out, "Lean "+r.LeanSignature)
-	for _, d := range r.DomainAssumptions {
-		fmt.Fprintln(&out, "  "+d)
-	}
-	for _, k := range slices.Sorted(maps.Keys(r.ModelAssumptions)) {
-		if rule := r.ModelAssumptions[k]; !slices.Contains(r.DomainAssumptions, rule) {
-			fmt.Fprintln(&out, "  "+rule)
-		}
+	for _, rule := range assumptionLines(r.DomainAssumptions, r.ModelAssumptions) {
+		fmt.Fprintln(&out, "  "+rule)
 	}
 	if r.Contract != "" {
 		fmt.Fprintln(&out, "Contract "+r.Contract)

@@ -141,6 +141,9 @@ func (v *validation) program(p *Program) error {
 	if err := p.checkCapabilities(len(v.stack) == 0); err != nil {
 		return err
 	}
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat) != 0 {
+		return fmt.Errorf("unknown erased operation")
+	}
 	if p.Bits != 32 && p.Bits != 64 {
 		return fmt.Errorf("invalid target width")
 	}

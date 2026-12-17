@@ -1152,6 +1152,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 			if messagePart(v) && messagePart(v.X) && messagePart(v.Y) {
+				l.p.Erased |= erasedConcat
 				continue
 			}
 			e := l.binary(v, l.operands(env))
@@ -1276,9 +1277,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
 			}
 			if standardCall(v, "strconv", "Itoa") && l.value(env, v.Call.Args[0]) != nil {
+				l.p.Erased |= erasedItoa
 				continue
 			}
 			if standardCall(v, "errors", "New") && messagePart(v.Call.Args[0]) {
+				l.p.Erased |= erasedNew
 				env[v] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
 				continue
 			}

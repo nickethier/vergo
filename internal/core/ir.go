@@ -14,6 +14,7 @@ type Field struct{ Name, Type string }
 type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	Version           int
+	Erased            erasedOperations  `json:"erased_operations,omitempty"`
 	Records           map[string]Record `json:",omitempty"`
 	Package, Function string
 	InlinedStorage    string   `json:"inlined_storage,omitempty"`

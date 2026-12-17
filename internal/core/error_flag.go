@@ -8,6 +8,17 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Erased operations have no residual call in the IR. Retain their source
+// assumptions even for discarded results and after JSON replay. These flags
+// can add obligations only. Source correspondence requires fresh extraction.
+type erasedOperations uint8
+
+const (
+	erasedItoa erasedOperations = 1 << iota
+	erasedNew
+	erasedConcat
+)
+
 // Model only whether an error result is non-nil. No inspection, equality
 // between errors, or conversion to a concrete Go error is supported.
 const errorFlag = "error.nonNil"

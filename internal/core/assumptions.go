@@ -1,6 +1,10 @@
 package core
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
 
 const (
 	MapOrderKey                   = "map_order"
@@ -16,13 +20,68 @@ func (p *Program) stringAllocation() bool {
 	return visitExpressions(p, func(e *Expr) bool { return e.Op == "concat" || e.Op == "byte-copy" })
 }
 
+// Use qualified instances, not root positions, so reversing a batch yields
+// the same evidence. Callee indices distinguish different captured environments.
+func assumptionName(p *Program) string {
+	name := p.Package + "." + p.Function
+	if len(p.TypeArgs) != 0 {
+		name += "[" + strings.Join(p.TypeArgs, ",") + "]"
+	}
+	return name
+}
+
+// Keep the aggregate slice keys for existing readers. Failure visibility
+// belongs to the individual window, never to all writers in a batch.
+func (p *Program) accessAssumptions(out map[string]string, path string) {
+	for i, access := range p.parameterAccesses() {
+		var rule string
+		switch access {
+		case stableBorrow:
+			rule = "stable read"
+			if isSlice(p.Inputs[i]) && !p.HasStorage() {
+				out["slice_read"] = "Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations."
+			}
+		case exclusiveBorrow:
+			rule = "exclusive access"
+			if p.Writable {
+				out["slice_write"] = "The caller lends an exclusive writable slice window."
+				switch {
+				case p.genericLoop():
+					rule += ". Bounds failure retains completed writes"
+				case p.Step == nil && visitExpressions(p, func(e *Expr) bool { return e.Op == "store" }):
+					rule += ". Bounds failure precedes mutation"
+				}
+			}
+		case sharedSnapshot:
+			rule = "shared snapshot"
+		default:
+			continue
+		}
+		out[fmt.Sprintf("access.%s.arg%06d", path, i)] = fmt.Sprintf("%s arg%d requires %s.", path, i, rule)
+	}
+}
+
+func (p *Program) erasedAssumptions(out map[string]string, path string) {
+	if p.Erased&erasedItoa != 0 {
+		out["erased."+path+".strconv.Itoa"] = path + " assumes strconv.Itoa is total."
+	}
+	if p.Erased&erasedNew != 0 {
+		out["erased."+path+".errors.New"] = path + " assumes errors.New returns a non-nil error."
+	}
+	if p.Erased&erasedConcat != 0 {
+		out["erased."+path+".concat"] = path + " assumes discarded message concatenation is total."
+	}
+}
+
 // ModelAssumptions identifies abstractions outside the Lean agreement theorem.
 // Traverse the selected call graphs because a helper can hide an error result
 // or compare a zone sentinel even when its caller returns only a Boolean.
 func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
-	var visit func(*Program)
-	visit = func(p *Program) {
+	var visit func(*Program, string)
+	visit = func(p *Program, path string) {
+		p.accessAssumptions(out, path)
+		p.erasedAssumptions(out, path)
 		if p.HasStorage() {
 			out["storage"] = "Borrowed inputs include capacity tails and remain stable. Origin zero means fresh storage. Growth surplus is implementation dependent. Allocation assumes sufficient resources. Absence denotes a failed check or exhausted loop fuel."
 			return
@@ -42,14 +101,6 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.HasMemoryPair() {
 			out[MemoryPairAssumptionKey] = MemoryPairAssumption
 		}
-		if p.genericLoop() && p.Writable {
-			out["slice_write"] = "The caller lends an exclusive writable slice window. Bounds failure retains completed writes."
-		} else if !p.Writable && (indexedSliceRead(p) || (p.genericLoop() || p.typedCollections()) && slices.ContainsFunc(p.Inputs, isSlice)) {
-			out["slice_read"] = "The visible slice contents must remain stable during the call. Nil and empty slices have the same observations."
-		}
-		if p.Writable && p.Step == nil && visitExpressions(p, func(e *Expr) bool { return e.Op == "store" }) {
-			out["slice_write"] = "The caller lends an exclusive writable slice window. Bounds failure precedes mutation."
-		}
 		if p.WritableReceiver {
 			out[WritableReceiverAssumptionKey] = WritableReceiverAssumption
 		}
@@ -66,12 +117,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if slices.Contains(p.Results, errorFlag) {
 			out[errorFlag] = "Only nilness is observed. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."
 		}
-		for _, child := range p.Callees {
-			visit(child)
+		for i, child := range p.Callees {
+			visit(child, fmt.Sprintf("%s/%s/%s", path, CalleeNamespace(i), assumptionName(child)))
 		}
 	}
 	for _, p := range roots {
-		visit(p)
+		visit(p, assumptionName(p))
 	}
 	return out
 }
