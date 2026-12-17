@@ -57,10 +57,12 @@ type CoverageResult struct {
 
 // Report aggregates trace outcomes and coverage for a campaign.
 type Report struct {
-	Status         string
-	Spec           string
-	SpecSHA256     string
-	QuintVersion   string
+	Status          string
+	Spec            string
+	SpecSHA256      string
+	SavedTraceDirs  []string
+	SavedTraceFiles []string
+	QuintVersion    string
 	Seed           string
 	TracesRun      int
 	PassedTraces   int
@@ -152,11 +154,13 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 		if dir == "" {
 			continue
 		}
+		report.SavedTraceDirs = append(report.SavedTraceDirs, dir)
 		traces, err := itf.ReadDir(dir)
 		if err != nil {
 			return report, fmt.Errorf("read MBT traces from %q: %w", dir, err)
 		}
 		for _, tr := range traces {
+			report.SavedTraceFiles = append(report.SavedTraceFiles, tr.Path)
 			replayOne(tr, false)
 		}
 	}
@@ -351,6 +355,8 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 		Status:       status,
 		Spec:         report.Spec,
 		SpecSHA256:   report.SpecSHA256,
+		TraceDirs:    report.SavedTraceDirs,
+		TraceFiles:   report.SavedTraceFiles,
 		QuintVersion: report.QuintVersion,
 		Seed:         report.Seed,
 		TracesRun:    report.TracesRun,

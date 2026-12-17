@@ -176,3 +176,25 @@ func TestSaveAppend(t *testing.T) {
 		t.Fatal(err, g)
 	}
 }
+
+func TestStrictBMCObservationsAndConformanceLinks(t *testing.T) {
+	bmcWithObs := &File{
+		Version: 1,
+		Targets: []Target{{
+			Name: "q", Engine: "quint", Spec: "m.qnt", Invariant: "safe", Mode: "bmc", Observations: []string{"o"},
+		}},
+	}
+	if err := Validate(bmcWithObs); err == nil {
+		t.Fatal("accepted observations under mode: bmc")
+	}
+	confToConf := &File{
+		Version: 1,
+		Targets: []Target{
+			{Name: "c1", Engine: "go-conformance", Package: ".", Tests: []string{"TestA"}},
+			{Name: "c2", Engine: "go-conformance", Package: ".", Tests: []string{"TestB"}, Links: []string{"c1"}},
+		},
+	}
+	if err := Validate(confToConf); err == nil {
+		t.Fatal("accepted go-conformance target linking to another go-conformance target")
+	}
+}

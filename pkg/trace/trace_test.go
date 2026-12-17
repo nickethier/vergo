@@ -343,6 +343,19 @@ func TestHangingCallIsRefuted(t *testing.T) {
 	}
 }
 
+func TestUnfinishedBeginFailsClosed(t *testing.T) {
+	rec := NewRecorder()
+	rec.Record(add(1, 1))
+	_ = rec.Begin() // intentionally never ended
+	if rec.Open() != 1 {
+		t.Fatalf("Open() = %d, want 1", rec.Open())
+	}
+	_, err := execute(t, nil, rec, Config{Spec: counterSpec})
+	if err == nil || !strings.Contains(err.Error(), "unfinished Begin") {
+		t.Fatalf("expected unfinished Begin error, got %v", err)
+	}
+}
+
 func TestExecuteDetectsInconsistentTotals(t *testing.T) {
 	requireQuint(t)
 	rec := NewRecorder()

@@ -39,6 +39,7 @@ type Op struct {
 // not memory-model correctness.
 type Recorder struct {
 	clock atomic.Int64
+	open  atomic.Int64
 	mu    sync.Mutex
 	ops   []Op
 }
@@ -46,15 +47,20 @@ type Recorder struct {
 // NewRecorder returns an empty Recorder.
 func NewRecorder() *Recorder { return &Recorder{} }
 
+// Open reports the number of Begin calls whose end function has not yet run.
+func (r *Recorder) Open() int64 { return r.open.Load() }
+
 // Begin stamps the invocation of a call. The returned end function stamps the
 // return and records events for the call; call it right after the call
 // returns. Only the first call to end records anything.
 func (r *Recorder) Begin() func(events ...Event) {
 	invoke := r.clock.Add(1)
+	r.open.Add(1)
 	var once sync.Once
 	return func(events ...Event) {
 		once.Do(func() {
 			ret := r.clock.Add(1)
+			r.open.Add(-1)
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			for _, ev := range events {

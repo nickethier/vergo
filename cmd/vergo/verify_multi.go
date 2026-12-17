@@ -102,7 +102,7 @@ func (p *plannedCheck) recheck(root string) {
 	if c.Inputs == nil {
 		return
 	}
-	after, pkg, _, err := p.collectMulti(root, c.Inputs)
+	after, pkg, _, err := p.collectMulti(root, c.Inputs, c.Report)
 	if err != nil {
 		c.fail("freshness_unknown", "could not recheck inputs: "+relativeDiagnostic(root, err.Error()), "unknown")
 		return
@@ -125,7 +125,7 @@ func (p *plannedCheck) markEvidence() {
 // statusMulti reads freshness for a stored non-Lean receipt.
 func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 	c := &p.check
-	current, pkg, _, err := p.collectMulti(root, prior.Inputs)
+	current, pkg, _, err := p.collectMulti(root, prior.Inputs, prior.Report)
 	if pkg != "" {
 		c.Package = pkg
 	}
@@ -147,12 +147,12 @@ func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 	}
 }
 
-func (p *plannedCheck) collectMulti(root string, prior *verificationInputs) (*verificationInputs, string, string, error) {
+func (p *plannedCheck) collectMulti(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
 	if p.target.Engine == engineQuint {
 		in, _, code, err := p.collectQuint(root)
 		return in, "", code, err
 	}
-	return p.collectConformance(root, prior)
+	return p.collectConformance(root, prior, priorReport)
 }
 
 func (p *plannedCheck) validReport() bool {
@@ -430,7 +430,7 @@ func (p *plannedCheck) validQuintReport() bool {
 		wantBMC != (rep.BMC != nil && rep.BMC.Status == "checked_bounded") {
 		return false
 	}
-	if wantSim && len(rep.Observations) != len(t.Observations) {
+	if len(rep.Observations) != len(t.Observations) {
 		return false
 	}
 	for i, o := range rep.Observations {
@@ -458,7 +458,7 @@ func (p *plannedCheck) packageDir(root string) string {
 	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(p.target.Package, "./")))
 }
 
-func (p *plannedCheck) collectConformance(root string, prior *verificationInputs) (*verificationInputs, string, string, error) {
+func (p *plannedCheck) collectConformance(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
 	t := p.target
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
@@ -486,6 +486,20 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 	tests, err := conformanceTestFiles(root, t.Package)
 	if err != nil {
 		return nil, pkg, "build_error", err
+	}
+	if len(priorReport) > 0 {
+		var rep conformanceReport
+		if json.Unmarshal(priorReport, &rep) == nil {
+			for _, a := range rep.Artifacts {
+				for _, td := range a.TraceDirs {
+					extra, err := p.conformanceTraceDirFiles(root, td)
+					if err != nil {
+						return nil, pkg, "input_error", err
+					}
+					tests = append(tests, extra...)
+				}
+			}
+		}
 	}
 	if prior != nil {
 		for name := range prior.Files {
@@ -547,23 +561,32 @@ func conformanceTestFiles(root, pattern string) ([]string, error) {
 		}
 	}
 	testdata := filepath.Join(dir, "testdata")
-	if info, err := os.Lstat(testdata); err == nil && info.IsDir() {
+	if info, err := os.Lstat(testdata); err == nil {
+		if !info.IsDir() {
+			return nil, errors.New("testdata must be a regular directory, not a symlink")
+		}
 		err = filepath.WalkDir(testdata, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if d.Type().IsRegular() {
-				r, err := filepath.Rel(dir, p)
-				if err != nil {
-					return err
-				}
-				names = append(names, path.Join(filepath.ToSlash(rel), filepath.ToSlash(r)))
+			if d.IsDir() {
+				return nil
 			}
+			if !d.Type().IsRegular() {
+				return fmt.Errorf("non-regular entry under testdata is unsupported: %s", d.Name())
+			}
+			r, err := filepath.Rel(dir, p)
+			if err != nil {
+				return err
+			}
+			names = append(names, path.Join(filepath.ToSlash(rel), filepath.ToSlash(r)))
 			return nil
 		})
 		if err != nil {
 			return nil, err
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	slices.Sort(names)
 	return slices.Compact(names), nil
@@ -571,7 +594,7 @@ func conformanceTestFiles(root, pattern string) ([]string, error) {
 
 func (p *plannedCheck) runConformance(root string) {
 	c, t := &p.check, p.target
-	in, pkg, code, err := p.collectConformance(root, nil)
+	in, pkg, code, err := p.collectConformance(root, nil, nil)
 	if pkg != "" {
 		c.Package = pkg
 	}
@@ -635,9 +658,42 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 	// Record every spec the tests used so editing one invalidates the receipt.
 	var inputErr, changed error
 	versions := map[string]bool{}
+	moduleRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return "input_error", err.Error()
+	}
+	defer moduleRoot.Close()
 	for _, a := range rep.Artifacts {
 		if a.QuintVersion != "" {
 			versions[a.QuintVersion] = true
+		}
+		for _, td := range a.TraceDirs {
+			files, err := p.conformanceTraceDirFiles(root, td)
+			if err != nil {
+				inputErr = errors.Join(inputErr, fmt.Errorf("conformance trace dir %q: %w", td, err))
+				continue
+			}
+			for _, name := range files {
+				sum, err := hashRootFile(moduleRoot, filepath.FromSlash(name))
+				if err != nil {
+					inputErr = errors.Join(inputErr, fmt.Errorf("read conformance trace %q: %w", name, err))
+					continue
+				}
+				in.Files[name] = sum
+			}
+		}
+		for _, tf := range a.TraceFiles {
+			rel, err := p.moduleRelativeSpec(root, tf)
+			if err != nil {
+				inputErr = errors.Join(inputErr, fmt.Errorf("conformance trace %q: %w", tf, err))
+				continue
+			}
+			sum, err := hashRootFile(moduleRoot, filepath.FromSlash(rel))
+			if err != nil {
+				inputErr = errors.Join(inputErr, fmt.Errorf("read conformance trace %q: %w", rel, err))
+				continue
+			}
+			in.Files[rel] = sum
 		}
 		if a.Spec == "" {
 			continue
@@ -694,6 +750,39 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 		return "missing_conformance", fmt.Sprintf("no passing conformance artifact from: %s", strings.Join(missing, ", "))
 	}
 	return "conformance_passed", ""
+}
+
+// conformanceTraceDirFiles returns all regular *.itf.json files under a
+// package-relative saved trace directory as module-relative slash paths.
+func (p *plannedCheck) conformanceTraceDirFiles(root, dir string) ([]string, error) {
+	relDir, err := p.moduleRelativeSpec(root, dir)
+	if err != nil {
+		return nil, err
+	}
+	absDir := filepath.Join(root, filepath.FromSlash(relDir))
+	info, err := os.Lstat(absDir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s must be a regular directory", relDir)
+	}
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".itf.json") {
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			return nil, fmt.Errorf("non-regular trace entry %s/%s is unsupported", relDir, entry.Name())
+		}
+		names = append(names, path.Join(relDir, entry.Name()))
+	}
+	slices.Sort(names)
+	return names, nil
 }
 
 // moduleRelativeSpec resolves an artifact's spec path (relative to the package

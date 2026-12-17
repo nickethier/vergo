@@ -88,12 +88,12 @@ func Validate(f *File) error {
 		}
 		platforms[p] = true
 	}
-	names := map[string]bool{}
+	targetsByName := make(map[string]Target, len(f.Targets))
 	for _, t := range f.Targets {
-		if !id.MatchString(t.Name) || names[t.Name] {
+		if !id.MatchString(t.Name) || targetsByName[t.Name].Name != "" {
 			return fmt.Errorf("invalid or duplicate target name %q", t.Name)
 		}
-		names[t.Name] = true
+		targetsByName[t.Name] = t
 		if err := t.validate(); err != nil {
 			return fmt.Errorf("target %q: %w", t.Name, err)
 		}
@@ -101,11 +101,14 @@ func Validate(f *File) error {
 	for _, t := range f.Targets {
 		seen := map[string]bool{}
 		for _, link := range t.Links {
+			linked, ok := targetsByName[link]
 			switch {
 			case link == t.Name:
 				return fmt.Errorf("target %q: cannot link to itself", t.Name)
-			case !names[link]:
+			case !ok:
 				return fmt.Errorf("target %q: linked target %q does not exist", t.Name, link)
+			case linked.Engine == "go-conformance":
+				return fmt.Errorf("target %q: cannot link to go-conformance target %q; link only to lean or quint targets", t.Name, link)
 			case seen[link]:
 				return fmt.Errorf("target %q: duplicate link %q", t.Name, link)
 			}
@@ -145,7 +148,7 @@ func (t Target) validateFields(has func(string) bool) error {
 	}
 	switch t.Mode {
 	case "bmc":
-		return reject("samples", "seed")
+		return reject("observations", "samples", "seed")
 	case "", "sim":
 		return reject("bmc_max_steps")
 	}

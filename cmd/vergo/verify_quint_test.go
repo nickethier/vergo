@@ -346,3 +346,72 @@ targets:
 		t.Fatalf("silent = %+v", c)
 	}
 }
+
+func TestConformanceTestdataSymlinkAndTraceDirStaleness(t *testing.T) {
+	requireQuint(t)
+	root := newMultiEngineModule(t)
+	writeModuleFile(t, root, "conf/counter.go", counterGo)
+	writeModuleFile(t, root, "conf/regs/r0.itf.json", `{"vars":["x"],"states":[{"x":{"#bigint":"0"}},{"x":{"#bigint":"1"},"mbt::actionTaken":"inc","mbt::nondetPicks":{}}]}`)
+	writeModuleFile(t, root, "conf/counter_test.go", `package conf
+
+import (
+	"context"
+	"testing"
+
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+type regDriver struct{ x int }
+
+func (d *regDriver) Reset(context.Context) error { d.x = 0; return nil }
+func (d *regDriver) Step(context.Context, string, itf.Picks) error { d.x++; return nil }
+func (d *regDriver) Snapshot(context.Context) (map[string]int, error) {
+	return map[string]int{"x": d.x}, nil
+}
+func (d *regDriver) Close() error { return nil }
+
+func TestRegressionTrace(t *testing.T) {
+	mbt.Run(t, mbt.Config[map[string]int]{
+		RegressionsDir: "regs",
+		NewDriver:      func() mbt.Driver[map[string]int] { return &regDriver{} },
+	})
+}
+`)
+	writeModuleFile(t, root, "vergo.yaml", `version: 1
+targets:
+  - name: regs-only
+    engine: go-conformance
+    package: ./conf
+    tests: [TestRegressionTrace]
+    race: false
+    require_quint: false
+`)
+	r := checkReport(t, moduleJSON(t, "", "verify"))
+	if r.Passed != 1 || r.Checks[0].Inputs.Files["conf/regs/r0.itf.json"] == "" {
+		t.Fatalf("verify = %+v inputs = %+v", r, r.Checks[0].Inputs)
+	}
+	// Removing a saved regression trace must stale the receipt.
+	if err := os.Remove(filepath.Join(root, "conf", "regs", "r0.itf.json")); err != nil {
+		t.Fatal(err)
+	}
+	st := checkReport(t, moduleJSON(t, "evidence_incomplete", "status"))
+	if st.Checks[0].Freshness != "stale" {
+		t.Fatalf("after removing regression trace: %+v", st.Checks[0])
+	}
+
+	// Symlinked files under testdata must fail closed.
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "conf", "testdata"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "conf", "testdata", "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conformanceTestFiles(root, "./conf"); err == nil {
+		t.Fatal("conformanceTestFiles accepted symlink under testdata")
+	}
+}

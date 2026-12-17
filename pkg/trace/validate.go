@@ -207,6 +207,9 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 		maxOverlap = defaultMaxOverlap
 	}
 
+	if open := rec.Open(); open > 0 {
+		return report, fmt.Errorf("trace: %d unfinished Begin call(s) were never ended; use Watchdog for potentially hanging calls", open)
+	}
 	ops := rec.Ops()
 	report.Ops = len(ops)
 	if len(ops) == 0 && !cfg.AllowEmpty {
