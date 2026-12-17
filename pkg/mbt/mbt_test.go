@@ -1,0 +1,212 @@
+package mbt_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nickethier/vergo/pkg/itf"
+	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+const traceJSON = `{"vars":["x","hidden"],"states":[{"x":{"#bigint":"0"},"hidden":true},{"x":{"#bigint":"2"},"hidden":true,"mbt::actionTaken":"add","mbt::nondetPicks":{"amount":{"#bigint":"2"}}}]}`
+
+type driver struct {
+	reset    func() error
+	step     func(string, itf.Picks) error
+	snapshot func() (map[string]int, error)
+	close    func() error
+}
+
+func (d driver) Reset(context.Context) error {
+	if d.reset != nil {
+		return d.reset()
+	}
+	return nil
+}
+func (d driver) Step(_ context.Context, action string, picks itf.Picks) error {
+	return d.step(action, picks)
+}
+func (d driver) Snapshot(context.Context) (map[string]int, error) { return d.snapshot() }
+func (d driver) Close() error {
+	if d.close != nil {
+		return d.close()
+	}
+	return nil
+}
+
+func config(d driver) mbt.Config[map[string]int] {
+	return mbt.Config[map[string]int]{Observe: []string{"x"}, NewDriver: func() mbt.Driver[map[string]int] { return d }}
+}
+
+func parseTrace(t *testing.T, data string) *itf.Trace {
+	t.Helper()
+	tr, err := itf.Parse([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tr
+}
+
+func writeFile(t *testing.T, dir, name, data string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func counter() driver {
+	var x int
+	return driver{
+		reset:    func() error { x = 0; return nil },
+		step:     func(_ string, p itf.Picks) error { r := p.Reader(); x += r.Int("amount"); return r.Err() },
+		snapshot: func() (map[string]int, error) { return map[string]int{"x": x}, nil },
+	}
+}
+
+func TestReplayVirtualTime(t *testing.T) {
+	var x int
+	var elapsed time.Duration
+	d := driver{
+		reset: func() error {
+			go func() { x = 1 }()
+			return nil
+		},
+		step: func(string, itf.Picks) error {
+			start := time.Now()
+			time.Sleep(time.Hour)
+			elapsed = time.Since(start)
+			go func() { x++ }()
+			return nil
+		},
+		snapshot: func() (map[string]int, error) { return map[string]int{"x": x}, nil },
+	}
+	start := time.Now()
+	tr := parseTrace(t, strings.Replace(traceJSON, `"#bigint":"0"`, `"#bigint":"1"`, 1))
+	got := mbt.ReplayTrace(t, "virtual", "", 0, tr, config(d))
+	if !got.OK() || got.Steps != 1 || elapsed != time.Hour || time.Since(start) > time.Second {
+		t.Fatalf("replay = %+v, virtual time %v, wall time %v", got, elapsed, time.Since(start))
+	}
+}
+
+func TestReplaySeparatesDriverFailuresAndMismatches(t *testing.T) {
+	tr := parseTrace(t, traceJSON)
+	stepErr := errors.New("step failed")
+	for _, tc := range []struct {
+		name, phase, msg string
+		step             func(string, itf.Picks) error
+	}{
+		{"mismatch", "", "", func(string, itf.Picks) error { return nil }},
+		{"panic", "panic", "unexpected panic", func(string, itf.Picks) error { panic("unexpected panic") }},
+		{"missing pick", "step", "absent", func(_ string, p itf.Picks) error { r := p.Reader(); r.Int("absent"); return r.Err() }},
+		{"step error", "step", "step failed", func(string, itf.Picks) error { return stepErr }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stop chan struct{}
+			var stopped bool
+			d := driver{
+				reset: func() error {
+					stop = make(chan struct{})
+					go func() { <-stop; stopped = true }()
+					return nil
+				},
+				step:     tc.step,
+				snapshot: func() (map[string]int, error) { return map[string]int{"x": 0}, nil },
+				close:    func() error { close(stop); return nil },
+			}
+			got := mbt.ReplayTrace(t, tc.name, "", 3, tr, config(d))
+			if got.OK() || !stopped || got.Steps != 1 {
+				t.Fatalf("replay = %+v, worker stopped = %v", got, stopped)
+			}
+			if tc.phase == "" {
+				want := []itf.FieldDiff{{Path: "x", Kind: "mismatch", Want: "2", Got: "0"}}
+				if got.DriverErr != nil || got.Mismatch == nil || got.Mismatch.TraceIndex != 3 || got.Mismatch.Step != 1 || got.Mismatch.Action != "add" || !got.Mismatch.Picks.Has("amount") || !reflect.DeepEqual(got.Mismatch.Diffs, want) {
+					t.Fatalf("mismatch = %+v, driver failure = %v", got.Mismatch, got.DriverErr)
+				}
+			} else if f := got.DriverErr; got.Mismatch != nil || f == nil || f.Phase != tc.phase || f.Step != 1 || f.Action != "add" || !strings.Contains(f.Err.Error(), tc.msg) {
+				t.Fatalf("mismatch = %v, driver failure = %+v", got.Mismatch, f)
+			}
+		})
+	}
+	cfg := config(counter())
+	cfg.Observe = nil
+	if m := mbt.ReplayTrace(t, "unprojected", "", 0, tr, cfg).Mismatch; m == nil || m.Step != 0 || len(m.Diffs) != 1 || m.Diffs[0].Path != "hidden" {
+		t.Fatalf("initial mismatch = %v", m)
+	}
+}
+
+func TestExecuteCoverage(t *testing.T) {
+	cfg := config(counter())
+	cfg.RegressionsDir = t.TempDir()
+	writeFile(t, cfg.RegressionsDir, "reg.itf.json", traceJSON)
+	cfg.Require = map[string]mbt.CoverageGate{
+		"z": {MinTraces: 2, Pred: func(tr *itf.Trace) bool { return tr.States[1].Action == "add" }},
+		"a": {MinTraces: 1, Pred: func(*itf.Trace) bool { return true }},
+	}
+	got, err := mbt.Execute(t, cfg)
+	want := []mbt.CoverageResult{{Name: "a", MinTraces: 1, ReachedTraces: 1, Passed: true}, {Name: "z", MinTraces: 2, ReachedTraces: 1}}
+	if err != nil || got.Status != "coverage_insufficient" || got.TracesRun != 1 || got.PassedTraces != 1 || got.FailedTraces != 0 || !reflect.DeepEqual(got.Coverage, want) || got.ActionCoverage["add"] != (mbt.ActionStats{Steps: 1, Traces: 1}) {
+		t.Fatalf("report = %+v, error = %v", got, err)
+	}
+}
+
+func TestExecuteSavesFirstFailureAndReplaysIt(t *testing.T) {
+	cfg := config(counter())
+	cfg.RegressionsDir = t.TempDir()
+	cfg.SaveFailureDir = filepath.Join(t.TempDir(), "saved")
+	writeFile(t, cfg.RegressionsDir, "trace_2.itf.json", traceJSON)
+	corruptModel := strings.Replace(traceJSON, `"#bigint":"2"`, `"#bigint":"3"`, 1)
+	writeFile(t, cfg.RegressionsDir, "trace_3.itf.json", corruptModel)
+	writeFile(t, cfg.RegressionsDir, "trace_10.itf.json", strings.Replace(corruptModel, `"#bigint":"3"`, `"#bigint":"4"`, 1))
+	got, err := mbt.Execute(t, cfg)
+	if err != nil || got.Status != "mismatch" || got.FailedTraces != 2 || got.FirstMismatch == nil || got.FirstMismatch.TraceIndex != 1 {
+		t.Fatalf("report = %+v, error = %v", got, err)
+	}
+	files, err := os.ReadDir(cfg.SaveFailureDir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("saved files = %v, error = %v", files, err)
+	}
+	path := filepath.Join(cfg.SaveFailureDir, files[0].Name())
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, []byte(corruptModel)) {
+		t.Fatalf("saved trace = %q, error = %v", data, err)
+	}
+	result, err := mbt.ReplayFile(t, path, cfg)
+	if err != nil || result.Mismatch == nil || !reflect.DeepEqual(result.Mismatch.Diffs, got.FirstMismatch.Diffs) {
+		t.Fatalf("saved replay = %+v, error = %v", result, err)
+	}
+	if _, err := mbt.ReplayFile(t, writeFile(t, t.TempDir(), "invalid.itf.json", "{}"), cfg); err == nil {
+		t.Fatal("invalid ITF did not return a parse error")
+	}
+}
+
+func TestRunQuintReplaysRegressionsBeforeGeneratedTraces(t *testing.T) {
+	dir := t.TempDir()
+	spec := writeFile(t, dir, "tiny.qnt", `module tiny {
+  var x: int
+  action init = x' = 0
+  action step = x' = x + 1
+  val good = x >= 0
+}`)
+	writeFile(t, dir, "regression.itf.json", strings.Replace(traceJSON, `"#bigint":"2"`, `"#bigint":"1"`, 1))
+	var x int
+	cfg := config(driver{
+		reset:    func() error { x = 0; return nil },
+		step:     func(string, itf.Picks) error { x++; return nil },
+		snapshot: func() (map[string]int, error) { return map[string]int{"x": x}, nil },
+	})
+	cfg.Spec, cfg.Module, cfg.Invariant = spec, "tiny", "good"
+	cfg.Traces, cfg.MaxSteps, cfg.Seed, cfg.RegressionsDir = 20, 5, "1", dir
+	got := mbt.Run(t, cfg)
+	if got.Status != "conformance_passed" || got.TracesRun != 21 || got.PassedTraces != 21 || got.Results[0].Name != "regression" || got.Results[1].Index != 1 || got.QuintVersion == "" || len(got.SpecSHA256) != 64 || got.Seed != "1" || got.ActionCoverage["add"] != (mbt.ActionStats{Steps: 1, Traces: 1}) {
+		t.Fatalf("report = %+v", got)
+	}
+}
