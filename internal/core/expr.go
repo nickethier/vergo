@@ -82,6 +82,9 @@ func (v *view) term(e *Expr) string {
 		return r
 	case "call":
 		call := v.callABI(e)
+		if call.boundary.Adapter == writerFaultAdapter {
+			return "failed.state"
+		}
 		if call.encoding == panicResult {
 			return v.callBinding(e)
 		}

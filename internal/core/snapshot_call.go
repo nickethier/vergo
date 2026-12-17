@@ -123,12 +123,12 @@ func (p *Program) allowsHelper(q *Program) bool {
 	if s.totalScalarHelper() || p.FailureState && !p.genericLoop() && s.SingleScalar {
 		return true
 	}
-	if s.MayPanic || s.MayExhaust || s.WritesMemory || s.Allocates {
+	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
 	}
 	if len(q.Results) == 2 {
 		return p.HasMemoryPair() && !p.HasMaps() && len(p.Inputs) >= 4 && q.capabilities() == valueIR &&
-			len(q.Callees) == 0 && len(q.TypeArgs) == 0 && len(q.Inputs) >= 2 && q.Entry.Kind == "return" &&
+			len(q.Callees) == 0 && len(q.TypeArgs) == 0 && len(q.Inputs) >= 2 && (q.Entry.Kind == "return" || q.writerFault() && p.FailureState) &&
 			slices.Equal(q.Inputs[:2], p.Inputs[2:4]) && scalarTypes(q.Inputs[2:]) && slices.Equal(q.Results, p.Inputs[2:4])
 	}
 	if q.capabilities() != valueIR || len(q.Results) != 1 || !scalarType(q.Results[0]) || len(q.Inputs) == 0 || !scalarTypes(q.Inputs[1:]) || len(q.Callees) != 0 {

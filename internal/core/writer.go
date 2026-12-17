@@ -1,7 +1,9 @@
 package core
 
 import (
+	"fmt"
 	"go/token"
+	"reflect"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -35,9 +37,9 @@ func (l *lowering) composedCheck(env bindings, c *ssa.Call) (*Expr, bool, error)
 }
 
 // A straight-line writer has a statically known first nil access in each
-// identity partition. Specialize the prefix up to that point to a total
-// function of the two snapshots. The caller installs its tuple even on the
-// failing edge, then propagates the fault without executing the continuation.
+// identity partition. Preserve the fault and store in the helper. A
+// failing specialization has only a failure continuation, which remaps
+// snapshots from formal parameter order to the caller's live objects.
 func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr, bool, error) {
 	t := l.p.Inputs[2]
 	if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" || f.Signature.Results().Len() != 0 || l.graph.active[f] || l.typ(pairSignature(f.Signature)) != t {
@@ -109,7 +111,9 @@ func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr
 		return nil, false, err
 	}
 	fault := n.Kind == "panic"
-	n.Kind = "return"
+	if fault {
+		n.Kind = "nilFault"
+	}
 	q.Entry = n
 	q.Version = wireVersion(valueIR)
 	q.Inputs = q.Inputs[2:]
@@ -138,4 +142,34 @@ func (l *lowering) attachFailures(n *Node) {
 	}
 	l.attachFailures(n.Yes)
 	l.attachFailures(n.No)
+}
+
+// A nil fault is the sole exit of this straight-line specialization.
+func (p *Program) writerFault() bool {
+	return p.Entry != nil && p.Entry.Kind == "nilFault"
+}
+
+// A projected slot either keeps its pre-call value or receives the same
+// live argument's final snapshot. The only unprojected arguments of a
+// failing writer are nil placeholders, which must remain untouched.
+func (p *Program) validateProjection(n *Node, call *Expr) error {
+	before := n.OnFailure[len(n.Checks)-1]
+	var projected [2]bool
+	for i, v := range n.Values {
+		if reflect.DeepEqual(v, before[i]) {
+			continue
+		}
+		if v.Op != "extract" || !reflect.DeepEqual(v.Args[0], call) || !reflect.DeepEqual(call.Args[v.ID], before[i]) || projected[v.ID] {
+			return fmt.Errorf("invalid writer failure projection")
+		}
+		projected[v.ID] = true
+	}
+	q := p.callee(call.ID)
+	zero := (&lowering{p: p}).zeroRecord(q.Inputs[0])
+	for i, used := range projected {
+		if !used && (!reflect.DeepEqual(call.Args[i], zero) || !reflect.DeepEqual(q.Entry.Values[i], &Expr{Op: "arg", Type: q.Inputs[i], ID: i})) {
+			return fmt.Errorf("lost writer failure snapshot")
+		}
+	}
+	return nil
 }

@@ -177,7 +177,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		}
 		v.self = callInterface{encoding: v.encoding, boundary: plan.abi}
 	}
-	if policy.signed && v.encoding == directResult &&
+	if policy.signed && v.encoding == directResult && !p.writerFault() &&
 		(plan.abi.MayPanic || plan.abi.MayExhaust || plan.abi.MayReject) {
 		return nil, fmt.Errorf("%s: effects require a non-total Lean interface", p.Function)
 	}
@@ -301,6 +301,9 @@ func (v *view) describe() RenderInterface {
 		}
 	case directResult:
 		abi.Adapter = "direct"
+		if p.writerFault() {
+			abi.Adapter = writerFaultAdapter
+		}
 	}
 	sig := p.signature()
 	parameters := make(map[string]string, len(p.Inputs))
@@ -349,7 +352,7 @@ func (v *view) describe() RenderInterface {
 // A slice adapter can handle a helper panic by returning none. The helper
 // still needs the Outcome declarations even if the root returns Option.
 func (plan *renderPlan) needsPanicSupport() bool {
-	return plan.layout.encoding == panicResult || slices.ContainsFunc(plan.children, (*renderPlan).needsPanicSupport)
+	return plan.layout.encoding == panicResult || plan.layout.p.writerFault() || slices.ContainsFunc(plan.children, (*renderPlan).needsPanicSupport)
 }
 
 func (v *view) planCall(id int, q *Program, edge callInterface) error {
@@ -519,13 +522,15 @@ func (root RenderInterface) ValidFailureState() bool {
 	return root.LeanResult == memoryOutcomeType(types)
 }
 
-// Writers are specialized to total value functions, one per alias path.
+const writerFaultAdapter = "writer-failure"
+
+// A writer specialization has either a success or a failure edge.
 // Both arguments and both results must retain the caller's record domain.
 func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(RenderValue) bool) bool {
 	loop := root.Adapter == "fuel-step" && root.MayExhaust && len(root.Slots) >= 2
 	if !root.MemoryPair || root.Adapter != MemoryOutcomeAdapter && root.Adapter != "direct" && !loop ||
-		len(root.Binders) < 4 || len(c.Binders) < 2 || c.Adapter != "direct" || c.Bits != root.Bits ||
-		c.MayPanic || c.MayExhaust || c.MayReject || c.MapOrder || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver ||
+		len(root.Binders) < 4 || len(c.Binders) < 2 || c.Bits != root.Bits ||
+		c.MayExhaust || c.MayReject || c.MapOrder || c.MemoryTriple || c.MemoryPair || c.Writable || c.WritableReceiver ||
 		c.ReadOnlyReceiver || len(c.Slots) != 0 || len(c.Callees) != 0 || len(c.TypeArgs) != 0 {
 		return false
 	}
@@ -549,5 +554,9 @@ func (root RenderInterface) validSnapshotWriter(c RenderInterface, scalar func(R
 			return false
 		}
 	}
-	return c.LeanResult == t.LeanType+" × "+t.LeanType
+	pair := t.LeanType + " × " + t.LeanType
+	if c.MayPanic {
+		return (loop || root.Adapter == MemoryOutcomeAdapter) && c.Adapter == writerFaultAdapter && c.LeanResult == "Vergo.Failure "+par(pair)
+	}
+	return c.Adapter == "direct" && c.LeanResult == pair
 }

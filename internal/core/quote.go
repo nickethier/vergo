@@ -95,6 +95,9 @@ func (v *view) expression(e *Expr) string {
 		return r
 	case "call":
 		call := v.callABI(e)
+		if call.boundary.Adapter == writerFaultAdapter {
+			return val("failed.state")
+		}
 		if call.encoding == panicResult {
 			return val(v.callBinding(e))
 		}

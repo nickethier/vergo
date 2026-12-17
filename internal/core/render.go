@@ -110,6 +110,9 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	}
 	if plan.needsPanicSupport() {
 		support += "\n" + panicSupport
+		if p.writerFault() || slices.ContainsFunc(p.Callees, (*Program).writerFault) {
+			support += "\n" + executionLean
+		}
 		if p.FailureState && plan.layout.encoding == panicResult {
 			support += `
 inductive Vergo.MemoryOutcome (α σ : Type) where

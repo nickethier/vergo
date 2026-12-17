@@ -384,6 +384,10 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 			v.names = names[:len(p.Inputs)]
 		}
 	}
+	if p.writerFault() {
+		v.encoding = directResult
+		v.out = "Vergo.Failure " + par(strings.Join(v.types(p.Results), " × "))
+	}
 	if v.bind == "" {
 		v.bind = bindTypes(v.names, v.types(p.Inputs))
 	}

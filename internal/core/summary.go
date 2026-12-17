@@ -43,7 +43,7 @@ func summarizeEffects(p *Program) effectSummary {
 		if n == nil {
 			return
 		}
-		if n.Kind == "panic" || p.HasUnwind() && n.Kind == "return" && n.Values[0].Value == "true" {
+		if n.Kind == "panic" || n.Kind == "nilFault" || p.HasUnwind() && n.Kind == "return" && n.Values[0].Value == "true" {
 			s.MayPanic = true
 		}
 		for _, e := range n.Checks {

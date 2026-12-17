@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ExecutionStatus describes an observation of a valid model. Zero is reserved
@@ -39,23 +40,102 @@ var ErrBounds = errors.New("bounds panic")
 // a malformed argument, or a host evaluator resource limit.
 var ErrRepresentation = errors.New("model representation guard failed")
 
+// FaultSite identifies an occurrence without relying on source locations or
+// node addresses. Block is the entry, step or shared block path used by Obligations. The
+// terminator follows the block's ordered checks at index len(Checks).
+// Visit counts completed next transitions in this invocation.
+type FaultSite struct {
+	Package, Function, Block, Operation string
+	Index                               int
+	Visit                               uint64
+}
+
+// Execution records one occurrence for the failing operation, followed
+// by its call sites from the innermost frame out. No sites are synthesized
+// for invalid inputs, successful returns or host resource errors.
+type Execution struct {
+	Outcome
+	Trace []FaultSite
+}
+
+// Validation bounds the depth of both ordinary and storage blocks.
+// Delay constructing diagnostic paths until an operation actually fails.
+type cursor struct {
+	target int
+	path   [maxIRDepth + 1]bool
+	depth  int
+	visit  uint64
+}
+
+func (c *cursor) branch(yes bool) {
+	c.path[c.depth] = yes
+	c.depth++
+}
+
+// A shared continuation has its own path. Incoming branches do not
+// contribute to the depth of its body or consume a loop visit.
+func (c *cursor) jump(target int) {
+	c.target = target
+	c.depth = 0
+}
+
+func (c *cursor) next() {
+	c.visit++
+	c.jump(0)
+}
+
+func (c *cursor) site(p *Program, op string, index int) FaultSite {
+	var block strings.Builder
+	if c.target != 0 {
+		fmt.Fprintf(&block, "block.%d", c.target)
+	} else if c.visit == 0 {
+		block.WriteString("entry")
+	} else {
+		block.WriteString("step")
+	}
+	for _, yes := range c.path[:c.depth] {
+		if yes {
+			block.WriteString(".yes")
+		} else {
+			block.WriteString(".no")
+		}
+	}
+	return FaultSite{Package: p.Package, Function: p.Function, Block: block.String(), Operation: op, Index: index, Visit: c.visit}
+}
+
+// Observe executes a validated program, optionally overriding the outer
+// visit budget. Execute and ExecuteFuel project the same observation.
+func Observe(p *Program, args []Value, limit *int) (Execution, error) {
+	if limit != nil && *limit < 0 {
+		return Execution{}, fmt.Errorf("negative visit budget: %w", ErrInvalid)
+	}
+	return evaluate(p, args, limit)
+}
+
 // Execute runs with the default visit budget. Only evaluation errors, including
 // malformed inputs and unsupported model operations, return a non-nil error.
-// Inspect Status for modeled panics, rejection and exhaustion.
 func Execute(p *Program, args []Value) (Outcome, error) {
-	return p.outcome(evaluate(p, args, nil))
+	r, err := Observe(p, args, nil)
+	return r.Outcome, err
 }
 
-// ExecuteFuel overrides the outermost visit budget, as in EvalFuel.
+// ExecuteFuel overrides the outermost visit budget, including the final exit
+// check. Callees still receive their normal input-dependent budgets.
 func ExecuteFuel(p *Program, args []Value, fuel int) (Outcome, error) {
-	if fuel < 0 {
-		return Outcome{}, fmt.Errorf("negative visit budget: %w", ErrInvalid)
-	}
-	return p.outcome(evaluate(p, args, &fuel))
+	r, err := Observe(p, args, &fuel)
+	return r.Outcome, err
 }
 
-// Interpret the validated root's return convention once. Nested SSA calls
-// still pass their declared tuples directly, including any borrowed state.
+// Decode the return convention at every call boundary. The first fault's
+// cause and payload travel separately from the caller's snapshot projection.
+func (p *Program) exit(site FaultSite, values []Value, err error) (Execution, error) {
+	o, err := p.outcome(values, err)
+	if err != nil || o.Status == Returned {
+		return Execution{Outcome: o}, err
+	}
+	return Execution{Outcome: o, Trace: []FaultSite{site}}, nil
+}
+
 func (p *Program) outcome(values []Value, err error) (Outcome, error) {
 	switch err {
 	case ErrRepresentation:
