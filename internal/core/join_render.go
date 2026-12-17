@@ -15,6 +15,12 @@ func (v *view) renderBlocks(quoted bool) string {
 		name := fmt.Sprintf("block%d", i+1)
 		if !quoted {
 			out.WriteString(define(name, bind, v.out, v.node(b.Body)))
+			// A short-circuit expression may join solely to return its phi.
+			// Keep scalar proofs using simp [implementation] independent of
+			// block numbering. Never unfold branches or checks by default.
+			if n := b.Body; v.encoding == scalarResult && n.Kind == "return" && len(n.Checks) == 0 && len(n.Values) == 1 && n.Values[0].Op == "param" {
+				fmt.Fprintf(&out, "attribute [simp] %s\n", name)
+			}
 			continue
 		}
 		code := fmt.Sprintf("code%d", i+1)
