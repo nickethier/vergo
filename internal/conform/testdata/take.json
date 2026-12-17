@@ -1,0 +1,5 @@
+{
+  "case":{"version":1,"id":"equal","inputs":["70","70"]},
+  "lean":{"version":1,"id":"equal","status":1,"results":["0","true"]},
+  "go":{"version":1,"id":"equal","status":1,"results":["0","true"]}
+}
