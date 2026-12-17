@@ -115,6 +115,7 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	messages     map[ssa.Value]bool
 	factoryCode  map[*ssa.Extract]*ssa.Function
 	tailRoot     *ssa.Function
 	callback     *callable
@@ -1151,7 +1152,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
 			}
-			if messagePart(v) && messagePart(v.X) && messagePart(v.Y) {
+			if stringConcat(v) && l.messageInput(env, v.X) && l.messageInput(env, v.Y) && l.messageOnly(v) {
 				l.p.Erased |= erasedConcat
 				continue
 			}
@@ -1276,11 +1277,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.p.WritableReceiver {
 				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
 			}
-			if standardCall(v, "strconv", "Itoa") && l.value(env, v.Call.Args[0]) != nil {
+			if standardCall(v, "strconv", "Itoa") && l.value(env, v.Call.Args[0]) != nil && l.messageOnly(v) {
 				l.p.Erased |= erasedItoa
 				continue
 			}
-			if standardCall(v, "errors", "New") && messagePart(v.Call.Args[0]) {
+			if standardCall(v, "errors", "New") && l.messageInput(env, v.Call.Args[0]) {
 				l.p.Erased |= erasedNew
 				env[v] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
 				continue

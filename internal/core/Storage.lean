@@ -36,6 +36,14 @@ def extend (grow : Grow) (x y : Window) : Window :=
   ⟨x.data ++ y.data, tail, 0, if y.data.length ≤ x.spare.length then x.offset else 0⟩
 def clearSpare (x dst : Window) : Window :=
   { x with spare := List.replicate (len dst) 0 ++ x.spare.drop (len dst) }
+-- Storage keeps machine ints as unsigned bit patterns. For valid windows,
+-- negative indices exceed every capacity, so bounds use Nat ordering.
+def add (limit a b : Nat) := Vergo.wrap (a+b) (2*limit)
+@[simp] theorem add_of_lt {limit a b : Nat} (h : a+b < limit) : add limit a b = a+b :=
+  Nat.mod_eq_of_lt (by omega)
+def signedLt (limit a b : Nat) :=
+  decide (Vergo.signedWord a (2*limit) limit < Vergo.signedWord b (2*limit) limit)
+def signedGt (limit a b : Nat) := signedLt limit b a
 def lt (a b : Nat) := decide (a < b)
 def gt (a b : Nat) := decide (a > b)
 def eq (a b : Nat) := decide (a = b)

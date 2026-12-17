@@ -57,6 +57,10 @@ func currentWindow(n *Node, memory *Expr) bool {
 	for _, e := range n.Checks {
 		switch operationCheck(e) {
 		case checkInt:
+		case checkDivisor:
+			if divisionCheck(e) {
+				return false
+			}
 		case checkRead, checkWrite:
 			if !reflect.DeepEqual(e.Args[0], memory) {
 				return false

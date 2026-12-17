@@ -6,4 +6,4 @@ theorem proved : Contract := by
   have hb : (x.data ++ [0]).take (x.data.length + 1) = x.data ++ [0] := List.take_of_length_le (by simp)
   have hc : (x.data ++ [0]).take 1 = [x.data.headD 0] := by cases x.data <;> simp
   simp [implementation, Storage.run, Storage.borrow, Storage.len, Storage.cap,
-    Storage.alloc, Storage.copyAt, Storage.window, Nat.add_eq, h, ha, hb, hc, Nat.add_comm 1]
+    Storage.alloc, Storage.copyAt, Storage.window, h, ha, hb, hc, Nat.add_comm 1]

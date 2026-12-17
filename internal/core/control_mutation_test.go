@@ -27,6 +27,10 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "lost loop increment", dir: "testdata/guards", pkg: ".", fn: "W", kind: "auto",
+			before: "(1 + x1)", after: "(0 + x1)",
+			probe: "implementation [9] (indexLimit - 1)", want: "some [2^64 - indexLimit.toNat]", mutant: "some [indexLimit.toNat - 1]",
+		}, {
 			name: "fixed map order", dir: stableRangeFixture, pkg: ".", fn: "First", kind: "auto",
 			before: "if x then true else false", after: "if x then false else false",
 			probe: "implementation true", want: "true", mutant: "false",
@@ -51,6 +55,11 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "(Storage.observe ", after: "((fun (root _dst _out : Window) => root) ",
 			probe: "implementation (fun _ _ => 0) ⟨[7], [], 1, 0⟩",
 			want:  "some ⟨[0, 7], [0], 0, 1⟩", mutant: "some ⟨[0, 0], [0], 0, 1⟩",
+		}, {
+			name: "unsigned wrapped comparison", dir: "testdata/guards", pkg: ".", fn: "Wrap", kind: "auto",
+			before: "(Storage.signedLt storageLimit)", after: "Storage.lt",
+			probe: "implementation (fun _ _ => 0) ⟨[42], [], 1, 0⟩",
+			want:  "some ⟨[42], [], 1, 0⟩", mutant: "some ⟨[], [42], 1, 0⟩",
 		}, {
 			name: "reversed merge comparison", dir: storageFixture, pkg: ".", fn: "Pgids.Merge", kind: "auto",
 			before: "(Storage.lt ", after: "(Storage.gt ",

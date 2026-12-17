@@ -6,8 +6,22 @@ import (
 	"strings"
 )
 
+// These published contracts use mathematical index projections. Their
+// proofs must discharge the generated range guards at every transition.
+// No custom contract or ordinary auto translation opts into this domain.
+func indexContract(kind string) bool {
+	switch kind {
+	case "sort", "pdqsort", "break-patterns", "choose-pivot", "partial-insertion",
+		"heap-sort", "sift-down", "partition", "partition-equal", "insertion",
+		"reverse", "reverse-range", "index", "contains", "equal", "min", "max",
+		"sorted", "lex", "lower-bound", "binary":
+		return true
+	}
+	return false
+}
+
 // A specification constrains which IR it can claim. It does not choose a
-// lowering, a helper name, or an arithmetic operator.
+// lowering or a helper name.
 func compatible(p *Program, spec string) bool {
 	if spec == "auto" {
 		return true
@@ -243,7 +257,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	tagged, words, mixed, machine := policy.tagged, policy.words, policy.mixed, policy.machine
 	records := policy.records
 	v := &view{p: p, summary: summarizeEffects(p), records: records, machine: machine, words: words, mixed: mixed, signed: mixed, names: numbered("x", len(p.Inputs)), slots: numbered("s", len(p.Slots)), budget: "(xs.length+1)", timeout: "none"}
-	v.checkedIndices = p.checkedLoopIndices() || policy.checkedIndices && acyclicSignedSlice(p)
+	v.checkedIndices = policy.checkedIndices && (p.Step != nil || policy.indexHelper || acyclicSignedSlice(p))
 	invalid := func() (*view, error) {
 		return nil, fmt.Errorf("%s: unsupported Lean interface (%v) %v with slots %v", p.Function, p.Inputs, p.Results, p.Slots)
 	}
@@ -304,13 +318,16 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 			v.slots[0], v.slots[1] = "i", "j"
 		}
 	case tagged:
+		v.signed = visitExpressions(p, func(e *Expr) bool { return e.Type == "int" })
 		v.encoding = scalarResult
 		v.bind = binder(v.names, "Nat")
 		v.out = "Outcome"
 	case p.Step != nil && p.byteLoopLayout(p.Slots):
+		v.signed = visitExpressions(p, func(e *Expr) bool { return e.Type == "int" })
 		v.encoding = optionalResult
 		v.budget = "256"
 	case p.Step != nil && p.searchLoopLayout(p.Slots):
+		v.signed = !v.checkedIndices
 		v.encoding = optionalResult
 		v.names = []string{"xs", "key"}
 		v.slots = []string{"lo", "hi"}
@@ -330,13 +347,14 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.timeout = ".exhausted"
 		v.names = []string{"xs", "ys"}
 		v.slots = []string{"i"}
-		// A reverse scan may reach -1, and a comparator can return -1.
-		v.signed = p.Step != nil && signedPositions(p)
-		if v.signed {
-			if len(p.Slots) != 1 || slices.Contains(p.Inputs, "uint64") {
+		// Keep the published reverse scan and comparator binders. Auto
+		// uses signed slots even in the padded, keyed scan interface.
+		reverse := p.Step != nil && signedPositions(p)
+		v.signed = !v.checkedIndices || reverse
+		if !reverse || len(p.Slots) != 1 || slices.Contains(p.Inputs, "uint64") {
+			if reverse && v.checkedIndices {
 				return invalid()
 			}
-		} else {
 			v.names = append(v.names, "key")
 			v.slots = append(v.slots, "acc")
 		}
@@ -345,6 +363,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	case p.Step != nil:
 		return invalid()
 	case policy.indexHelper:
+		v.signed = !v.checkedIndices
 		v.encoding = optionalResult
 		if len(p.Inputs) == 2 {
 			v.names = []string{"lo", "hi"}

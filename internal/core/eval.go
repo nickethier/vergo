@@ -465,8 +465,6 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		return boolWord(equalValue(a, b) == (e.Op == "==")), nil
 	}
 	signed := signedWidth(e.Args[0].Type, f.p.Bits) != 0
-	// Preserve the range-checked index convention of legacy sorting loops.
-	checkedIndex := e.Type == "int" && f.p.checkedLoopIndices()
 	switch e.Op {
 	case "read":
 		if y >= uint64(len(a.Slice)) {
@@ -474,46 +472,17 @@ func (f *frame) word(e *Expr) (uint64, error) {
 		}
 		return a.Slice[y], nil
 	case "+":
-		if checkedIndex {
-			min, max := signedBounds(f.p.Bits)
-			a, b := int64(x), int64(y)
-			if (b > 0 && a > max-b) || (b < 0 && a < min-b) {
-				return 0, ErrRepresentation
-			}
-		}
 		return x + y, nil
 	case "-":
-		if checkedIndex {
-			min, max := signedBounds(f.p.Bits)
-			a, b := int64(x), int64(y)
-			if (b > 0 && a < min+b) || (b < 0 && a > max+b) {
-				return 0, ErrRepresentation
-			}
-		}
 		return x - y, nil
 	case "*":
-		product := x * y
-		if checkedIndex {
-			min, max := signedBounds(f.p.Bits)
-			a, b, r := int64(x), int64(y), int64(product)
-			// Division detects a wrapped product except for Go's MinInt/-1 case.
-			if r < min || r > max || b != 0 && (r/b != a || b == -1 && a == min) {
-				return 0, ErrRepresentation
-			}
-		}
-		return product, nil
+		return x * y, nil
 	case "/", "%":
 		if y == 0 {
 			return 0, ErrDivideByZero
 		}
 		if e.Op == "/" {
 			if signed {
-				if checkedIndex {
-					min, _ := signedBounds(f.p.Bits)
-					if int64(x) == min && int64(y) == -1 {
-						return 0, ErrRepresentation
-					}
-				}
 				return uint64(int64(x) / int64(y)), nil
 			}
 			return x / y, nil

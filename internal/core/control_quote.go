@@ -288,7 +288,7 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 			if v.machine || v.wrapInt() {
 				continue
 			}
-			// Match the signed machine bounds used for writable multiplication in eval.go.
+			// Only a checked index projection requires a product bound.
 			if !v.signed {
 				v.reject("unsupported int multiplication")
 			}

@@ -7,14 +7,6 @@ import (
 	"strings"
 )
 
-// The legacy writable loop adapter proves that its index transitions stay
-// representable. All ordinary Go arithmetic wraps, including arithmetic in
-// acyclic helpers called from these loops. Never infer overflow semantics
-// from a parameter layout or a Lean representation.
-func (p *Program) checkedLoopIndices() bool {
-	return p.Writable && p.Step != nil && !p.genericLoop()
-}
-
 func mixedUnit(p *Program) bool {
 	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range ts {

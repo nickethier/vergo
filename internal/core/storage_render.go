@@ -20,7 +20,14 @@ func storageTerm(e *Expr) string {
 	case "const":
 		return "(" + e.Value + " : Nat)"
 	}
-	op := map[string]string{"+": "Nat.add", "<": "Storage.lt", ">": "Storage.gt", "==": "Storage.eq", "!=": "Storage.ne", "extend": "(Storage.extend grow)"}[e.Op]
+	op := map[string]string{"+": "(Storage.add storageLimit)", "<": "Storage.lt", ">": "Storage.gt", "==": "Storage.eq", "!=": "Storage.ne", "extend": "(Storage.extend grow)"}[e.Op]
+	if (e.Op == "<" || e.Op == ">") && e.Args[0].Type == "int" {
+		if e.Op == "<" {
+			op = "(Storage.signedLt storageLimit)"
+		} else {
+			op = "(Storage.signedGt storageLimit)"
+		}
+	}
 	if op == "" {
 		op = "Storage." + e.Op
 	}
@@ -45,8 +52,6 @@ func storageCheck(x *Expr) string {
 		return a[0] + " ≤ " + a[1] + " ∧ " + a[1] + " < storageLimit"
 	case "extend":
 		return "Storage.len " + a[0] + " + Storage.len " + a[1] + " < storageLimit"
-	case "+":
-		return storageTerm(x) + " < storageLimit"
 	}
 	panic("unvalidated storage check")
 }
@@ -66,6 +71,10 @@ func (abi *RenderInterface) storageNode(n *Node) string {
 		s = "(some (.inr [" + strings.Join(args, ", ") + "]))"
 	}
 	for _, e := range slices.Backward(n.Checks) {
+		// Preserve arithmetic sites in the IR, but addition itself is total.
+		if storageCheckKind(e) == checkInt {
+			continue
+		}
 		guard := storageCheck(e)
 		abi.Guards = append(abi.Guards, guard)
 		s = branch(guard, s, "(none)")
