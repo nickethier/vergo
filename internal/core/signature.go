@@ -141,3 +141,8 @@ func (s signature) slot(i int) binding {
 	}
 	return b
 }
+
+// ValueResults separates ordinary results from synthetic receiver or
+// slice state on a validated value program. Callers must exclude special
+// memory and unwind ABIs before using this projection.
+func (p *Program) ValueResults() ([]string, string) { return p.splitResults() }

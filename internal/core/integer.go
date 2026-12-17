@@ -258,3 +258,10 @@ func (v *view) integerTerm(e *Expr) string {
 		return fmt.Sprintf("((%s %s %s) %% %s)", x, e.Op, y, m)
 	}
 }
+
+// IntegerLayout reports the canonical scalar layout used by the IR.
+// A zero width indicates an unsupported type or target.
+func IntegerLayout(t string, bits int) (width int, signed bool) {
+	d := goInteger(t, bits)
+	return d.width, d.signed
+}
