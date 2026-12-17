@@ -64,6 +64,12 @@ func (v *view) machineChecks(n *Node, body string) string {
 
 func (v *view) quoteMachineChecks(n *Node, code string) string {
 	for i, e := range slices.Backward(n.Checks) {
+		if v.closedIntegers && (e.Op == "/" || e.Op == "%" || e.Op == "<<" || e.Op == ">>") {
+			if guard := v.integerGuard(e); guard != "" {
+				code = quoteChoice(guard, code, quoteYield(".panic"))
+			}
+			continue
+		}
 		switch e.Op {
 		case "substring":
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", v.quotedTerm(e.Args[1]), v.quotedTerm(e.Args[2]), v.quotedTerm(e.Args[0])), code, quoteYield(".panic"))

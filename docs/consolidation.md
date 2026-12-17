@@ -24,6 +24,23 @@ The [executable generator](../internal/core/node.go) and [quotation generator](.
 
 Both paths still use the same normalized IR, type layout, callee numbering, wrapping-sum recognition, fuel policy and Lean primitives. The quotation embeds Lean functions. Agreement cannot detect a mistake shared by both paths. Go loading, specialization, normalization, representation choices, quotation, interpreter semantics, the contract and Lean environment remain trusted. The proof does not cover compiled machine code.
 
+### Integer instruction pilot
+
+For acyclic scalar roots without calls using the direct or panic interface, [quotation](../internal/core/integer_instruction.go) selects closed instructions for conversion, addition, division, remainder and shifts. [Lean](../internal/core/Integer.lean) interprets the opcode over signed, unsigned or unsigned bit-vector domains. Operand and result widths come from validated operations. Signed shift counts and nonzero divisors are checked at their recorded fault sites even when the result is discarded. A bounded sum requires a static nonnegative upper bound below 2³¹. Lean proves the bounded and ordinary addition forms agree within the signed range.
+
+The executable emitter is unchanged. It still uses the older proof-friendly arithmetic forms. Both paths depend on Go extraction, the IR type table, carrier selection, static range analysis and Lean's numeric primitives. Outside the pilot, including loops, machine layouts, helper calls and named index proofs, quotation continues to use the existing arithmetic renderer.
+
+The [matrix](../internal/core/integer_matrix_test.go) compares 533 observations per width from native Go with fresh and restored IR and both Lean paths. Restoring JSON must reproduce the model byte for byte. The [compatibility test](../internal/core/integer_instruction_test.go) proves agreement of the old and new quotations for every argument of each of the 55 affected roots per width. Eleven comparison roots provide controls. A changed frontend addition passes agreement but fails its native witness. Independent quotation mutations must elaborate, change the witness and fail the proof.
+
+One local measurement with Go 1.26.12 and Lean 4.22.0 compared the same matrix at `b5c81d6` and with the pilot. The measured batch includes all 66 models, shared runtime, native probes and the agreement audit. Timing covers the Lean check only and varies with machine load. The separate compatibility proof is excluded from both measurements.
+
+| Target | Previous bytes | Pilot bytes | Previous check | Pilot check |
+|---|---:|---:|---:|---:|
+| linux/386 | 197,964 | 204,529 | 13.68 s | 15.93 s |
+| linux/amd64 | 207,548 | 213,837 | 14.46 s | 18.07 s |
+
+Run `go test -count=1 -v ./internal/core -run '^TestIntegerMatrix$/(amd64|386)/^Lean$'` to repeat the measurement. The batch shares the interpreter once. Measure standalone model size and proof cost before expanding the instruction family.
+
 ## Selecting a Lean interface
 
 [Interface selection](../internal/core/interface.go) inspects inputs, results, loop slots, operations and the direct call graph. Named specifications restrict compatible programs. The scalar profile additionally requests its legacy tagged outcome and numeric boolean arguments. Scan interfaces retain padding arguments and the integer encoding of successful boolean results to preserve existing proofs.

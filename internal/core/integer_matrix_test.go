@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/testutil"
@@ -152,13 +154,36 @@ func TestIntegerMatrix(t *testing.T) {
 				if roots[i].Bits != platform.bits {
 					t.Fatalf("unexpected width %d", roots[i].Bits)
 				}
+				data, err := json.Marshal(roots[i])
+				if err != nil {
+					t.Fatal(err)
+				}
+				var restored Program
+				if err = json.Unmarshal(data, &restored); err != nil {
+					t.Fatal(err)
+				}
+				fresh, err := Render(roots[i], "auto")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if replay, err := Render(&restored, "auto"); err != nil || replay != fresh {
+					t.Fatalf("%s: restored model differs: %v", p.name, err)
+				}
 				for _, in := range p.inputs {
+					matrixIR(t, &restored, in, lines[n])
 					matrixIR(t, roots[i], in, lines[n])
 					n++
 				}
+				roots[i] = &restored
 			}
 			t.Logf("%d functions, %d native observations, 121 conversion pairs", len(roots), n)
 			t.Run("Lean", func(t *testing.T) { matrixLean(t, roots, probes, lines) })
+			t.Run("Compatibility", func(t *testing.T) {
+				if _, err := exec.LookPath("lean"); err != nil {
+					t.Skip("Lean unavailable")
+				}
+				matrixCompatibility(t, roots)
+			})
 		})
 	}
 }
@@ -171,13 +196,15 @@ func matrixLean(t *testing.T, roots []*Program, probes []matrixProbe, lines []st
 	}
 	var batch strings.Builder
 	var claims, proofs []string
-	batch.WriteString(interpreter + "\n" + panicSupport + "\n")
+	batch.WriteString(interpreter + "\n" + integerSupport + "\n" + panicSupport + "\n")
 	for i, p := range probes {
 		model, abi, err := RenderWithInterface(roots[i], "auto")
 		if err != nil {
 			t.Fatalf("%s: %v", p.name, err)
 		}
-		body := strings.TrimPrefix(strings.TrimPrefix(model, interpreter+"\n"), panicSupport+"\n")
+		body := strings.TrimPrefix(model, interpreter+"\n")
+		body = strings.TrimPrefix(body, integerSupport+"\n")
+		body = strings.TrimPrefix(body, panicSupport+"\n")
 		fmt.Fprintf(&batch, "namespace %s\n%s\n", p.name, body)
 		for _, in := range p.inputs {
 			line := lines[0]
@@ -209,6 +236,8 @@ func matrixLean(t *testing.T, roots []*Program, probes []matrixProbe, lines []st
 		proofs = append(proofs, p.name+".validated")
 	}
 	fmt.Fprintf(&batch, "theorem checked : %s := ⟨%s⟩\n#print axioms checked\n", strings.Join(claims, " ∧ "), strings.Join(proofs, ", "))
+	start := time.Now()
+	defer func() { t.Logf("batch bytes=%d check duration=%v", batch.Len(), time.Since(start)) }()
 	if _, out, err := check.Run(batch.String()); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

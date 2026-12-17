@@ -18,6 +18,7 @@ var panicSupport string
 
 // A view carries the checked Lean boundary and executable rendering state.
 type view struct {
+	closedIntegers                                  bool
 	emitted                                         RenderInterface // Populated during emission without changing the frozen plan.
 	summary                                         effectSummary
 	p                                               *Program
@@ -98,11 +99,15 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
+	plan.layout.closedIntegers = plan.layout.integerPilot()
 	body, v, err := emitUnit(plan)
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
 	support := interpreterFor(p)
+	if v.closedIntegers {
+		support += "\n" + integerSupport
+	}
 	if plan.needsPanicSupport() {
 		support += "\n" + panicSupport
 		if p.FailureState && plan.layout.encoding == panicResult {
