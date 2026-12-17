@@ -1,0 +1,472 @@
+package trace
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/quint"
+)
+
+//go:embed engine.qnt
+var engineSource string
+
+// Report statuses.
+const (
+	StatusPassed  = "conformance_passed"
+	StatusRefuted = "refuted"
+	StatusError   = "error"
+)
+
+const (
+	defaultMaxOverlap = 12
+	checkModule       = "vergo_trace_check"
+	maxDiagnosedOps   = 12
+	quintTimeout      = 10 * time.Minute
+)
+
+// Config selects the protocol to validate a trace against.
+//
+// The Spec module must expose State, Event, initial and
+// transition(s: State, ev: Event): Set[State], and should be pure (no vars).
+// The generated check module reserves the names configs, segment, linearized,
+// alive, traceOp, TraceOp and seg_N.
+type Config struct {
+	// Spec is the path to the Quint protocol file.
+	Spec string
+	// Module is the module to import from Spec. Defaults to the base file name
+	// without ".qnt".
+	Module string
+	// MaxOverlap caps how many calls may be in flight at once in any segment.
+	// Linearization search is exponential in overlap, so larger traces fail
+	// closed instead. Defaults to 12.
+	MaxOverlap int
+	// AllowEmpty accepts a trace with no operations. By default it is an error,
+	// since an empty trace usually means the instrumentation recorded nothing.
+	AllowEmpty bool
+}
+
+// Report is the outcome of validating one trace.
+type Report struct {
+	Status             string
+	Spec               string
+	SpecSHA256         string
+	QuintVersion       string
+	Ops                int
+	Segments           int
+	MaxObservedOverlap int
+	// FailingSegment is the zero-based segment with no accepted linearization,
+	// or -1 when the trace passed or could not be checked.
+	FailingSegment int
+	Diagnosis      string
+	Duration       time.Duration
+}
+
+// segmentOps orders ops by (Invoke, Return, ID) and cuts them at quiescent
+// points, where every earlier op has returned before the next one is invoked.
+// Linearization order across such a cut is forced, so each segment can be
+// searched independently from the states the previous one reached. It also
+// returns the largest number of calls in flight at once in any segment; ops
+// that share an interval belong to one call.
+func segmentOps(ops []Op) ([][]Op, int) {
+	sorted := slices.Clone(ops)
+	slices.SortFunc(sorted, func(a, b Op) int {
+		switch {
+		case a.Invoke != b.Invoke:
+			return cmpInt64(a.Invoke, b.Invoke)
+		case a.Return != b.Return:
+			return cmpInt64(a.Return, b.Return)
+		}
+		return a.ID - b.ID
+	})
+	var segments [][]Op
+	var cur []Op
+	var maxReturn int64
+	for _, op := range sorted {
+		if len(cur) > 0 && maxReturn < op.Invoke {
+			segments = append(segments, cur)
+			cur = nil
+		}
+		cur = append(cur, op)
+		maxReturn = max(maxReturn, op.Return)
+	}
+	if len(cur) > 0 {
+		segments = append(segments, cur)
+	}
+	overlap := 0
+	for _, seg := range segments {
+		overlap = max(overlap, segmentOverlap(seg))
+	}
+	return segments, overlap
+}
+
+func cmpInt64(a, b int64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+	return 0
+}
+
+// segmentOverlap returns the maximum number of distinct calls in flight.
+func segmentOverlap(seg []Op) int {
+	type edge struct {
+		stamp int64
+		delta int
+	}
+	type interval struct{ invoke, ret int64 }
+	seen := make(map[interval]bool, len(seg))
+	var edges []edge
+	for _, op := range seg {
+		iv := interval{op.Invoke, op.Return}
+		if seen[iv] {
+			continue
+		}
+		seen[iv] = true
+		edges = append(edges, edge{op.Invoke, 1}, edge{op.Return, -1})
+	}
+	// Ties are impossible for recorder stamps; order returns first if forged.
+	slices.SortFunc(edges, func(a, b edge) int {
+		if a.stamp != b.stamp {
+			return cmpInt64(a.stamp, b.stamp)
+		}
+		return a.delta - b.delta
+	})
+	cur, peak := 0, 0
+	for _, e := range edges {
+		cur += e.delta
+		peak = max(peak, cur)
+	}
+	return peak
+}
+
+func checkOps(ops []Op) error {
+	ids := make(map[int]bool, len(ops))
+	for _, op := range ops {
+		if op.Invoke >= op.Return {
+			return fmt.Errorf("op %d: invoke stamp %d is not before return stamp %d", op.ID, op.Invoke, op.Return)
+		}
+		if ids[op.ID] {
+			return fmt.Errorf("duplicate op id %d", op.ID)
+		}
+		ids[op.ID] = true
+	}
+	return nil
+}
+
+// Execute validates the recorded trace against cfg.Spec using Quint. It never
+// fails or skips t; a refuted trace is reported as Status "refuted" with a nil
+// error, and anything that prevents a verdict returns Status "error" and an
+// error.
+func Execute(t *testing.T, rec *Recorder, cfg Config) (Report, error) {
+	t.Helper()
+	runner, err := quint.Resolve()
+	if err != nil {
+		return Report{Status: StatusError, Spec: cfg.Spec, FailingSegment: -1}, err
+	}
+	return execute(t, runner, rec, cfg)
+}
+
+func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (report Report, err error) {
+	t.Helper()
+	start := time.Now()
+	report = Report{Status: StatusError, Spec: cfg.Spec, FailingSegment: -1}
+	defer func() {
+		report.Duration = time.Since(start)
+		if err != nil {
+			report.Status = StatusError
+		}
+	}()
+
+	if cfg.Spec == "" {
+		return report, errors.New("trace: Config.Spec is required")
+	}
+	module := cfg.Module
+	if module == "" {
+		module = strings.TrimSuffix(filepath.Base(cfg.Spec), ".qnt")
+	}
+	if !identRe.MatchString(module) {
+		return report, fmt.Errorf("trace: invalid Quint module name %q", module)
+	}
+	maxOverlap := cfg.MaxOverlap
+	if maxOverlap <= 0 {
+		maxOverlap = defaultMaxOverlap
+	}
+
+	ops := rec.Ops()
+	report.Ops = len(ops)
+	if len(ops) == 0 && !cfg.AllowEmpty {
+		return report, errors.New("trace: empty trace (nothing was recorded); set Config.AllowEmpty to accept")
+	}
+	if err := checkOps(ops); err != nil {
+		return report, fmt.Errorf("trace: %w", err)
+	}
+	segments, overlap := segmentOps(ops)
+	report.Segments, report.MaxObservedOverlap = len(segments), overlap
+	if overlap > maxOverlap {
+		return report, fmt.Errorf("trace: %d calls overlap in one segment, above MaxOverlap %d; "+
+			"linearization search is exponential in overlap, so reduce concurrency or raise Config.MaxOverlap", overlap, maxOverlap)
+	}
+
+	hashBefore, _, err := quint.SpecClosureSHA256(cfg.Spec)
+	if err != nil {
+		return report, fmt.Errorf("trace: hash spec: %w", err)
+	}
+	report.SpecSHA256 = hashBefore
+	ctx, cancel := context.WithTimeout(t.Context(), quintTimeout)
+	defer cancel()
+	if report.QuintVersion, err = runner.Version(ctx); err != nil {
+		return report, err
+	}
+
+	if len(ops) == 0 {
+		report.Status = StatusPassed
+		return report, nil
+	}
+
+	specAbs, err := filepath.Abs(cfg.Spec)
+	if err != nil {
+		return report, err
+	}
+	dir := t.TempDir()
+	source, rendered, err := generateCheck(dir, specAbs, module, segments)
+	if err != nil {
+		return report, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "engine.qnt"), []byte(engineSource), 0o600); err != nil {
+		return report, err
+	}
+	checkPath := filepath.Join(dir, "check.qnt")
+	if err := os.WriteFile(checkPath, []byte(source), 0o600); err != nil {
+		return report, err
+	}
+
+	sim, err := runner.Simulate(ctx, quint.SimOpts{
+		Spec: checkPath, Main: checkModule, Invariant: "alive", Samples: 1, MaxSteps: len(ops) + 2,
+	})
+	if err != nil {
+		return report, fmt.Errorf("trace: quint: %w", err)
+	}
+
+	hashAfter, _, err := quint.SpecClosureSHA256(cfg.Spec)
+	if err != nil {
+		return report, fmt.Errorf("trace: re-hash spec: %w", err)
+	}
+	if hashAfter != hashBefore {
+		return report, errors.New("trace: spec files changed while validating")
+	}
+
+	if sim.Status != "refuted" {
+		report.Status = StatusPassed
+		return report, nil
+	}
+	failing, linearized, frontier, err := parseFailure(sim.RawJSON)
+	if err != nil {
+		return report, fmt.Errorf("trace: refuted but counterexample unreadable: %w", err)
+	}
+	if failing < 0 || failing >= len(segments) {
+		return report, fmt.Errorf("trace: counterexample names segment %d of %d", failing, len(segments))
+	}
+	report.Status = StatusRefuted
+	report.FailingSegment = failing
+	report.Diagnosis = diagnose(failing, len(segments), segments[failing], rendered, linearized, frontier)
+	return report, nil
+}
+
+// generateCheck builds the Quint module that searches for a linearization of
+// each segment in turn. Segments are separate small definitions, since Quint's
+// typechecker slows sharply on one very large literal.
+func generateCheck(dir, specAbs, module string, segments [][]Op) (source string, rendered map[int]string, err error) {
+	rel, err := filepath.Rel(dir, strings.TrimSuffix(specAbs, ".qnt"))
+	if err != nil {
+		return "", nil, fmt.Errorf("trace: locate spec from %s: %w", dir, err)
+	}
+	rendered = make(map[int]string)
+	var b strings.Builder
+	fmt.Fprintf(&b, "module %s {\n", checkModule)
+	fmt.Fprintf(&b, "  import %s.* from %q\n", module, filepath.ToSlash(rel))
+	b.WriteString("  import vergo_trace_engine as E from \"./engine\"\n")
+	b.WriteString("  type TraceOp = E::Op[Event]\n")
+	b.WriteString("  pure def traceOp(id: int, invoke: int, ret: int, ev: Event): TraceOp = { id: id, invoke: invoke, ret: ret, ev: ev }\n")
+	names := make([]string, len(segments))
+	for i, seg := range segments {
+		names[i] = "seg_" + strconv.Itoa(i)
+		items := make([]string, len(seg))
+		for j, op := range seg {
+			ev, err := Q(op.Event)
+			if err != nil {
+				return "", nil, fmt.Errorf("trace: op %d: %w", op.ID, err)
+			}
+			rendered[op.ID] = ev
+			items[j] = fmt.Sprintf("traceOp(%d, %d, %d, %s)", op.ID, op.Invoke, op.Return, ev)
+		}
+		fmt.Fprintf(&b, "  pure val %s: Set[TraceOp] = Set(\n    %s\n  )\n", names[i], strings.Join(items, ",\n    "))
+	}
+	fmt.Fprintf(&b, "  pure val segments: List[Set[TraceOp]] = [%s]\n", strings.Join(names, ", "))
+	b.WriteString(`
+  var configs: Set[E::Config[State]]
+  var segment: int
+  var linearized: int
+
+  action init = all {
+    configs' = Set({ st: initial, done: Set() }),
+    segment' = 0,
+    linearized' = 0,
+  }
+
+  // Each step linearizes one more op of the current segment in every
+  // configuration. Finishing a segment keeps only the reached states.
+  action step = {
+    val ops = segments[segment]
+    val advanced = E::advance(configs, ops, transition)
+    val finished = advanced.size() > 0 and linearized + 1 == ops.size()
+    all {
+      segment < segments.length(),
+      configs' = if (finished) E::collapse(advanced) else advanced,
+      segment' = if (finished) segment + 1 else segment,
+      linearized' = if (finished) 0 else linearized + 1,
+    }
+  }
+
+  val alive = configs.size() > 0
+}
+`)
+	return b.String(), rendered, nil
+}
+
+// irNode is the part of Quint's IR JSON needed to read a counterexample.
+type irNode struct {
+	Kind  string          `json:"kind"`
+	Value json.RawMessage `json:"value"`
+	Args  []irNode        `json:"args"`
+}
+
+// parseFailure reads the failing segment, the number of ops linearized in it
+// before every configuration died, and the live configuration count just
+// before that, from a violated simulation's counterexample.
+func parseFailure(raw []byte) (segment, linearized, frontier int, err error) {
+	var res struct {
+		Trace []irNode `json:"trace"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if err := dec.Decode(&res); err != nil {
+		return 0, 0, 0, err
+	}
+	if len(res.Trace) < 2 {
+		return 0, 0, 0, fmt.Errorf("counterexample has %d states", len(res.Trace))
+	}
+	last, prev := stateVars(res.Trace[len(res.Trace)-1]), stateVars(res.Trace[len(res.Trace)-2])
+	if segment, err = intVar(last, "segment"); err != nil {
+		return 0, 0, 0, err
+	}
+	if linearized, err = intVar(last, "linearized"); err != nil {
+		return 0, 0, 0, err
+	}
+	configs, ok := prev["configs"]
+	if !ok {
+		return 0, 0, 0, errors.New("counterexample lacks configs")
+	}
+	return segment, linearized - 1, len(configs.Args), nil
+}
+
+// stateVars maps variable names to values in a Rec node whose args alternate
+// name, value.
+func stateVars(state irNode) map[string]irNode {
+	vars := make(map[string]irNode)
+	for i := 0; i+1 < len(state.Args); i += 2 {
+		var name string
+		if json.Unmarshal(state.Args[i].Value, &name) == nil {
+			vars[name] = state.Args[i+1]
+		}
+	}
+	return vars
+}
+
+func intVar(vars map[string]irNode, name string) (int, error) {
+	node, ok := vars[name]
+	if !ok || node.Kind != "int" {
+		return 0, fmt.Errorf("counterexample lacks int variable %s", name)
+	}
+	n, err := strconv.Atoi(strings.Trim(string(node.Value), `"`))
+	if err != nil {
+		return 0, fmt.Errorf("counterexample variable %s: %w", name, err)
+	}
+	return n, nil
+}
+
+func diagnose(index, total int, seg []Op, rendered map[int]string, linearized, frontier int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "segment %d of %d has no linearization the protocol accepts: after linearizing %d of its %d ops, "+
+		"none of the %d surviving orderings could take any next op. Ops (id [invoke,return] event):",
+		index, total, linearized, len(seg), frontier)
+	for i, op := range seg {
+		if i == maxDiagnosedOps {
+			fmt.Fprintf(&b, "\n  ... and %d more", len(seg)-i)
+			break
+		}
+		fmt.Fprintf(&b, "\n  %d [%d,%d] %s", op.ID, op.Invoke, op.Return, rendered[op.ID])
+	}
+	return b.String()
+}
+
+// Validate checks the recorded trace against cfg and fails t unless it is
+// linearizable under the protocol. It skips t when Quint is not installed,
+// unless VERGO_REQUIRE_QUINT=1 (or VERGO_QUINT_BIN is set), and writes a
+// conformance artifact when VERGO_CONFORMANCE_ARTIFACT_DIR is set.
+func Validate(t *testing.T, rec *Recorder, cfg Config) Report {
+	t.Helper()
+	runner, err := quint.Resolve()
+	if err != nil {
+		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
+			t.Fatalf("trace: Quint unavailable: %v", err)
+		}
+		t.Skipf("trace: Quint unavailable: %v", err)
+	}
+	report, err := execute(t, runner, rec, cfg)
+	emitArtifact(t, report, err)
+	switch {
+	case err != nil:
+		t.Fatalf("trace validation error: %v", err)
+	case report.Status != StatusPassed:
+		t.Fatalf("trace %s: %s", report.Status, report.Diagnosis)
+	}
+	return report
+}
+
+// emitArtifact records the outcome for vergo verify when
+// VERGO_CONFORMANCE_ARTIFACT_DIR is set.
+func emitArtifact(t *testing.T, report Report, runErr error) {
+	t.Helper()
+	artifact := conformance.Artifact{
+		Kind:         "trace",
+		Test:         t.Name(),
+		Status:       report.Status,
+		Spec:         report.Spec,
+		SpecSHA256:   report.SpecSHA256,
+		QuintVersion: report.QuintVersion,
+		Ops:          report.Ops,
+		Segments:     report.Segments,
+		DurationMS:   report.Duration.Milliseconds(),
+		Error:        report.Diagnosis,
+	}
+	if runErr != nil {
+		artifact.Error = runErr.Error()
+	}
+	if err := conformance.Emit(artifact); err != nil {
+		t.Errorf("trace: emit conformance artifact: %v", err)
+	}
+}
