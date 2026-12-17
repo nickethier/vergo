@@ -156,15 +156,11 @@ func simulateModel(ctx context.Context, runner *quint.Runner, opts quint.SimOpts
 	if err != nil {
 		return "error", err
 	}
-	obsSeed := opts.Seed
-	if obsSeed == "" {
-		domain["seed"] = result.Seed
-		obsSeed = result.Seed
-	}
+	domain["seed"] = result.Seed
 	if result.Status == "refuted" || len(goals) == 0 {
 		return result.Status, nil
 	}
-	results, err := runner.CheckObservations(ctx, opts.Spec, opts.Main, goals, opts.Samples, opts.MaxSteps, obsSeed)
+	results, err := runner.CheckObservations(ctx, opts.Spec, opts.Main, goals, opts.Samples, opts.MaxSteps, result.Seed)
 	if err != nil {
 		return "error", err
 	}

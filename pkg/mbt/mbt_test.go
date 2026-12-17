@@ -248,3 +248,20 @@ func TestExecuteRejectsZeroStepGeneratedTracesAndPanickingGate(t *testing.T) {
 		t.Fatalf("expected zero-step spec to fail closed with coverage_insufficient and recorded seed, got %+v", report)
 	}
 }
+
+func TestSavedCampaignRequiresTransitions(t *testing.T) {
+	cfg := config(counter())
+	cfg.RegressionsDir = t.TempDir()
+	writeFile(t, cfg.RegressionsDir, "init.itf.json", `{"states":[{"x":0}]}`)
+	for _, allow := range []bool{false, true} {
+		cfg.AllowZeroSteps = allow
+		r, err := mbt.Execute(t, cfg)
+		want := "coverage_insufficient"
+		if allow {
+			want = "conformance_passed"
+		}
+		if err != nil || r.Status != want {
+			t.Fatalf("allow=%t: got %+v, %v", allow, r, err)
+		}
+	}
+}

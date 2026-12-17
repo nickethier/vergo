@@ -14,10 +14,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"text/scanner"
 	"time"
 )
 
@@ -115,7 +115,37 @@ func FileSHA256(path string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
-var quintImportFromRe = regexp.MustCompile(`\bfrom\s+"([^"]+)"`)
+// Scan tokens so comments and line breaks between from and the path are
+// insignificant. Quint uses apostrophes for next-state variables, not runes.
+func localImports(data []byte) ([]string, error) {
+	var lex scanner.Scanner
+	lex.Init(bytes.NewReader(data))
+	lex.Mode = scanner.ScanIdents | scanner.ScanStrings | scanner.ScanComments | scanner.SkipComments
+	var scanErr error
+	lex.Error = func(s *scanner.Scanner, msg string) {
+		if scanErr == nil {
+			scanErr = fmt.Errorf("%s: %s", s.Pos(), msg)
+		}
+	}
+	var paths []string
+	for tok := lex.Scan(); tok != scanner.EOF; tok = lex.Scan() {
+		if tok != scanner.Ident || lex.TokenText() != "from" {
+			continue
+		}
+		if lex.Scan() != scanner.String {
+			return nil, fmt.Errorf("%s: expected quoted import path after from", lex.Pos())
+		}
+		target, err := strconv.Unquote(lex.TokenText())
+		if err != nil || target == "" || filepath.IsAbs(target) {
+			return nil, fmt.Errorf("unsupported Quint import %s", lex.TokenText())
+		}
+		if !strings.HasSuffix(target, ".qnt") {
+			target += ".qnt"
+		}
+		paths = append(paths, target)
+	}
+	return paths, scanErr
+}
 
 // SpecClosureSHA256 hashes specPath together with all transitively imported
 // local relative Quint modules (from "./..." or "../...").
@@ -146,22 +176,13 @@ func SpecClosureSHA256(specPath string) (string, map[string]string, error) {
 		rel = filepath.ToSlash(rel)
 		files[rel] = fmt.Sprintf("%x", sha256.Sum256(data))
 
-		for _, line := range strings.Split(string(data), "\n") {
-			if idx := strings.Index(line, "//"); idx >= 0 {
-				line = line[:idx]
-			}
-			for _, m := range quintImportFromRe.FindAllStringSubmatch(line, -1) {
-				target := m[1]
-				if !strings.HasPrefix(target, "./") && !strings.HasPrefix(target, "../") {
-					continue
-				}
-				if !strings.HasSuffix(target, ".qnt") {
-					target += ".qnt"
-				}
-				nextPath := filepath.Join(filepath.Dir(clean), target)
-				if err := visit(nextPath); err != nil {
-					return fmt.Errorf("imported by %s: %w", rel, err)
-				}
+		imports, err := localImports(data)
+		if err != nil {
+			return fmt.Errorf("scan imports in %s: %w", rel, err)
+		}
+		for _, target := range imports {
+			if err := visit(filepath.Join(filepath.Dir(clean), target)); err != nil {
+				return fmt.Errorf("imported by %s: %w", rel, err)
 			}
 		}
 		return nil
@@ -330,6 +351,13 @@ func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error)
 	out, err := r.runJSON(ctx, opts.Spec, "simulation", args, "ok", "violation", false)
 	if err != nil {
 		return nil, err
+	}
+	// An explicit seed already binds the run. Otherwise require Quint to
+	// provide the seed before the caller can claim reproducible sampling.
+	if opts.Seed != "" {
+		out.seed = opts.Seed
+	} else if out.status == "ok" && strings.TrimSpace(out.seed) == "" {
+		return nil, errors.New("Quint simulation returned no seed")
 	}
 	status, violations := "simulated", 0
 	if out.status == "violation" {

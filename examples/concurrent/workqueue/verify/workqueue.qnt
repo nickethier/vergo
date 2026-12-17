@@ -77,6 +77,12 @@ module workqueue {
     }
   }
 
+  // A context canceled before Submit must never register the key.
+  action preCanceledSubmit = {
+    nondet unusedKey = KEYS.exclude(known).oneOf()
+    all { not(closing), noChange }
+  }
+
   // Duplicate and post-Close submits are refused and change nothing.
   action resubmit = {
     nondet dup = known.oneOf()
@@ -137,7 +143,7 @@ module workqueue {
     accepted' = accepted, completed' = completed, canceled' = canceled, retries' = retries,
   }
 
-  action step = any { submit, submit, resubmit, lateSubmit, complete, retry, cancel, close }
+  action step = any { submit, submit, preCanceledSubmit, resubmit, lateSubmit, complete, retry, cancel, close }
 
   val inFlight = toSet(queued).union(toSet(blocked)).union(runningKeys(running))
 

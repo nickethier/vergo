@@ -128,11 +128,12 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 	}
 
 	var replayed []*itf.Trace
-	var generatedSteps int
+	var totalSteps, generatedSteps int
 	var saveErr error
 	replayOne := func(tr itf.NamedTrace, fromSpec bool) {
 		result := ReplayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, cfg)
 		replayed = append(replayed, tr.Trace)
+		totalSteps += result.Steps
 		if fromSpec {
 			generatedSteps += result.Steps
 		}
@@ -197,7 +198,7 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 	}
 
 	coveragePassed := true
-	if cfg.Traces > 0 && !cfg.AllowZeroSteps && generatedSteps == 0 {
+	if !cfg.AllowZeroSteps && (totalSteps == 0 || (cfg.Traces > 0 && generatedSteps == 0)) {
 		report.Coverage = append(report.Coverage, CoverageResult{Name: "transitions", MinTraces: 1, ReachedTraces: 0, Passed: false})
 		coveragePassed = false
 	}

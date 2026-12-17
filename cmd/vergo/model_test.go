@@ -128,3 +128,46 @@ func TestModelQuint(t *testing.T) {
 		})
 	}
 }
+
+func TestModelObservationSeed(t *testing.T) {
+	dir := t.TempDir()
+	spec := filepath.Join(dir, "tiny.qnt")
+	if err := os.WriteFile(spec, []byte(modelTestSpec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "quint")
+	const script = `#!/bin/sh
+case "$1" in
+ --version) echo 0.35.0; exit 0;;
+ typecheck) exit 0;;
+esac
+for arg; do
+ case "$arg" in
+  --out=*) out=${arg#--out=};;
+  --seed=*) seed=${arg#--seed=};;
+  --observation=*) observe=yes;;
+ esac
+done
+if [ "$observe" = yes ]; then
+ [ "$seed" = 18446744073709551615 ] || exit 2
+ echo '{"status":"observed"}' > "$out"
+else
+ echo '{"status":"ok","seed":18446744073709551615}' > "$out"
+fi
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VERGO_QUINT_BIN", bin)
+	var buf bytes.Buffer
+	if err := runModel([]string{"sim", "-spec", spec, "-invariant", "good", "-observe", "first,second"}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	var receipt struct {
+		Domain       struct{ Seed string }
+		Observations []modelObservation
+	}
+	if err := json.Unmarshal(buf.Bytes(), &receipt); err != nil || receipt.Domain.Seed != "18446744073709551615" || len(receipt.Observations) != 2 {
+		t.Fatalf("receipt: %s, %v", buf.String(), err)
+	}
+}

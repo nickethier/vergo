@@ -163,3 +163,23 @@ func TestReadDirRejectsNonRegularTrace(t *testing.T) {
 		t.Fatal("ReadDir silently ignored symlinked .itf.json entry")
 	}
 }
+
+func TestObserveSkipsUnsupportedFields(t *testing.T) {
+	ch := make(chan int)
+	for _, snapshot := range []any{
+		&struct {
+			Count  int
+			Hidden chan int
+		}{1, ch},
+		map[string]any{"count": 1, "hidden": ch},
+		Map{Entries: []MapEntry{{"count", 1}, {"hidden", ch}}},
+	} {
+		model := map[string]any{"count": big.NewInt(1)}
+		if diffs, err := DiffState(model, snapshot, []string{"count"}); err != nil || len(diffs) != 0 {
+			t.Fatalf("%T: %v, %v", snapshot, diffs, err)
+		}
+		if _, err := DiffState(model, snapshot, nil); err == nil {
+			t.Fatalf("%T: expected unsupported field error", snapshot)
+		}
+	}
+}

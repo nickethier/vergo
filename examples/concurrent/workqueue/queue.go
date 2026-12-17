@@ -118,6 +118,10 @@ func (q *Queue) Submit(ctx context.Context, key string) error {
 		q.mu.Unlock()
 		return ErrDuplicate
 	}
+	if err := ctx.Err(); err != nil {
+		q.mu.Unlock()
+		return err
+	}
 	q.seq++
 	e := &entry{phase: submitting, seq: q.seq}
 	q.known[key] = e

@@ -88,6 +88,9 @@ func TestSimulateExitAndJSON(t *testing.T) {
 	}{
 		{"success", `{"status":"ok","seed":18446744073709551615}`, "0", "simulated", "18446744073709551615"},
 		{"violation", `{"status":"violation","seed":"1"}`, "1", "refuted", "1"},
+		{"unseeded violation", `{"status":"violation"}`, "1", "refuted", ""},
+		{"missing seed", `{"status":"ok"}`, "0", "", ""},
+		{"blank seed", `{"status":"ok","seed":" "}`, "0", "", ""},
 		{"failure with success JSON", `{"status":"ok"}`, "1", "", ""},
 		{"success with violation JSON", `{"status":"violation"}`, "0", "", ""},
 		{"unexpected exit", `{"status":"violation"}`, "2", "", ""},
@@ -288,5 +291,32 @@ func TestQuintVerifyBMC(t *testing.T) {
 		if !reflect.DeepEqual(names, want) {
 			t.Fatalf("stray files in %s: %v; want %v", path, names, want)
 		}
+	}
+}
+
+func TestClosureTracksMultilineImports(t *testing.T) {
+	dir := t.TempDir()
+	root := writeFile(t, filepath.Join(dir, "root.qnt"), `module root {
+ /* import fake.* from "./missing" */
+ import lib.* from
+   "./lib"
+ action step = x' = x
+ }`, 0600)
+	writeFile(t, filepath.Join(dir, "lib.qnt"), `module lib { import dep.* from /* comment */ "./dep" }`, 0600)
+	dep := writeFile(t, filepath.Join(dir, "dep.qnt"), "module dep { pure val k = 1 }", 0600)
+	before, files, err := SpecClosureSHA256(root)
+	if err != nil || len(files) != 3 {
+		t.Fatalf("files %v, err %v", files, err)
+	}
+	writeFile(t, dep, "module dep { pure val k = 2 }", 0600)
+	after, _, err := SpecClosureSHA256(root)
+	if err != nil || before == after {
+		t.Fatalf("dependency edit went undetected: %v", err)
+	}
+	if err := os.Remove(dep); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := SpecClosureSHA256(root); err == nil {
+		t.Fatal("accepted missing dependency")
 	}
 }

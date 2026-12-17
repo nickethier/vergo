@@ -43,6 +43,11 @@ func FormatDiffs(diffs []FieldDiff) string {
 func Canonicalize(v any) (any, error) { return canonical(reflect.ValueOf(v), 0) }
 
 func canonical(v reflect.Value, depth int) (any, error) {
+	return canonicalFields(v, depth, nil)
+}
+
+// Only the outer record is projected. Nested values are compared in full.
+func canonicalFields(v reflect.Value, depth int, fields map[string]bool) (any, error) {
 	// Bound recursion for cyclic snapshots as well as deeply nested inputs.
 	if depth > 1000 {
 		return nil, fmt.Errorf("snapshot exceeds maximum nesting depth (possibly cyclic)")
@@ -54,7 +59,7 @@ func canonical(v reflect.Value, depth int) (any, error) {
 		if n, ok := v.Interface().(*big.Int); ok {
 			return new(big.Int).Set(n), nil
 		}
-		return canonical(v.Elem(), depth+1)
+		return canonicalFields(v.Elem(), depth+1, fields)
 	}
 	if !v.IsValid() {
 		return nil, nil
@@ -78,17 +83,20 @@ func canonical(v reflect.Value, depth int) (any, error) {
 		elements, err := canonicalElements(reflect.ValueOf(x.Elements), depth)
 		return Tuple{elements}, err
 	case Map:
-		entries := make([]MapEntry, len(x.Entries))
+		entries := make([]MapEntry, 0, len(x.Entries))
 		for i, entry := range x.Entries {
 			key, err := convert(entry.Key)
 			if err != nil {
 				return nil, fmt.Errorf("entry %d key: %w", i, err)
 			}
+			if k, ok := key.(string); ok && fields != nil && !fields[k] {
+				continue
+			}
 			value, err := convert(entry.Value)
 			if err != nil {
 				return nil, fmt.Errorf("entry %d value: %w", i, err)
 			}
-			entries[i] = MapEntry{key, value}
+			entries = append(entries, MapEntry{key, value})
 		}
 		return normalizeMap(entries)
 	}
@@ -109,6 +117,9 @@ func canonical(v reflect.Value, depth int) (any, error) {
 			keys := v.MapKeys()
 			sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
 			for _, key := range keys {
+				if fields != nil && !fields[key.String()] {
+					continue
+				}
 				value, err := canonical(v.MapIndex(key), depth+1)
 				if err != nil {
 					return nil, fmt.Errorf("key %q: %w", key.String(), err)
@@ -145,6 +156,9 @@ func canonical(v reflect.Value, depth int) (any, error) {
 			name, _, _ := strings.Cut(tag, ",")
 			if name == "" {
 				name = lowerCamel(field.Name)
+			}
+			if fields != nil && !fields[name] {
+				continue
 			}
 			if _, exists := obj[name]; exists {
 				return nil, fmt.Errorf("duplicate snapshot field %q", name)
@@ -284,29 +298,26 @@ func appendElements(b *strings.Builder, values []any) {
 // DiffState compares decoded model variables (want) with a Go snapshot (got).
 // Observe selects top-level names; an empty selection compares all fields.
 func DiffState(modelVars map[string]any, snapshot any, observe []string) ([]FieldDiff, error) {
-	value, err := Canonicalize(snapshot)
+	want := modelVars
+	var fields map[string]bool
+	if len(observe) > 0 {
+		fields = make(map[string]bool, len(observe))
+		want = make(map[string]any, len(observe))
+		for _, name := range observe {
+			v, ok := modelVars[name]
+			if !ok {
+				return nil, fmt.Errorf("observed variable %q is missing from model state", name)
+			}
+			fields[name], want[name] = true, v
+		}
+	}
+	value, err := canonicalFields(reflect.ValueOf(snapshot), 0, fields)
 	if err != nil {
 		return nil, err
 	}
 	got, ok := value.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("snapshot must canonicalize to a string-keyed map, got %T", value)
-	}
-	want := modelVars
-	if len(observe) > 0 {
-		want = make(map[string]any, len(observe))
-		filtered := make(map[string]any, len(observe))
-		for _, name := range observe {
-			v, ok := modelVars[name]
-			if !ok {
-				return nil, fmt.Errorf("observed variable %q is missing from model state", name)
-			}
-			want[name] = v
-			if v, ok := got[name]; ok {
-				filtered[name] = v
-			}
-		}
-		got = filtered
 	}
 	var diffs []FieldDiff
 	diffMap(&diffs, "", want, got, fieldPath)
