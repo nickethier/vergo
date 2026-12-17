@@ -1,0 +1,173 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/quint"
+)
+
+func TestModelUsage(t *testing.T) {
+	t.Setenv("VERGO_QUINT_BIN", filepath.Join(t.TempDir(), "missing"))
+	for _, tc := range []struct{ args, want string }{
+		{"", "vergo model <sim|verify>"},
+		{"unknown", "vergo model <sim|verify>"},
+		{"sim", "-spec"},
+		{"verify", "-spec"},
+		{"sim -spec tiny.qnt", "-invariant"},
+		{"verify -spec tiny.qnt", "-invariant"},
+		{"sim -spec tiny.qnt -invariant good -samples 0", "-samples"},
+		{"verify -spec tiny.qnt -invariant good -max-steps -1", "-max-steps"},
+		{"sim -spec tiny.qnt -invariant good -observe first,,second", "-observe"},
+		{"verify -spec tiny.qnt -invariant good -observe first", "observe"},
+		{"sim -spec tiny.qnt -invariant good extra", "extra"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			var out bytes.Buffer
+			err := run(append([]string{"model"}, strings.Fields(tc.args)...), &out)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "VERGO_QUINT_BIN") {
+				t.Fatalf("wanted usage error mentioning %q, got %v (output %s)", tc.want, err, &out)
+			}
+		})
+	}
+}
+
+const modelTestSpec = `module tiny {
+  var x: int
+  action init = x' = 0
+  action step = x' = x + 1
+  val good = x >= 0
+  val bad = x == 0
+  val first = x == 1
+  val second = x == 2
+}`
+
+func TestModelQuint(t *testing.T) {
+	runner, err := quint.Resolve()
+	if err != nil {
+		if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	t.Setenv("VERGO_QUINT_BIN", runner.Bin)
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct {
+		name, command, spec, invariant, observe, status, tier string
+		wantReached                                           []bool
+		wantUnreached                                         []string
+	}{
+		{"sim", "sim", modelTestSpec, "good", "first,second", "simulated", "simulated", []bool{true, true}, nil},
+		{"vacuous", "sim", strings.Replace(modelTestSpec, "x' = x + 1", "x' = x", 1), "good", "first,second", "vacuous_spec", "simulated", []bool{false, false}, []string{"first", "second"}},
+		{"sim refutation", "sim", modelTestSpec, "bad", "", "refuted", "simulated", nil, nil},
+		{"verify", "verify", modelTestSpec, "good", "", "checked_bounded", "checked_bounded", nil, nil},
+		{"verify refutation", "verify", modelTestSpec, "bad", "", "refuted", "checked_bounded", nil, nil},
+		{"typecheck failure", "sim", "module tiny { val bad = 1 + true }", "bad", "", "error", "simulated", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const spec = "tiny.qnt"
+			if err := os.WriteFile(spec, []byte(tc.spec), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"model", tc.command, "-spec", spec, "-module", "tiny", "-invariant", tc.invariant, "-max-steps", "3"}
+			if tc.command == "sim" {
+				args = append(args, "-samples", "2", "-seed", "1")
+			}
+			if tc.observe != "" {
+				args = append(args, "-observe", tc.observe)
+			}
+			var out bytes.Buffer
+			err := run(args, &out)
+			var got struct {
+				Version                                                      int
+				Action, Status, Tier, Engine, Error, Module, Invariant, Spec string
+				SHA                                                          string `json:"spec_sha256"`
+				Domain                                                       map[string]any
+				Observations                                                 []struct {
+					Name    string
+					Reached bool
+				}
+				Unreached     []string `json:"unreached_observations"`
+				TrustBoundary string   `json:"trust_boundary"`
+			}
+			if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
+				t.Fatalf("invalid receipt: %v, output %q, run error %v", decodeErr, &out, err)
+			}
+			wantFailure := tc.status != tc.tier
+			if (err != nil) != wantFailure || (got.Error != "") != wantFailure || got.Status != tc.status || got.Tier != tc.tier {
+				t.Fatalf("want %s/%s, got %s (run error: %v)", tc.status, tc.tier, &out, err)
+			}
+			if got.Version != 1 || got.Action != "model_"+tc.command || !strings.HasPrefix(got.Engine, "quint ") || got.SHA != digest([]byte(tc.spec)) || got.Spec != spec || got.Module != "tiny" || got.Invariant != tc.invariant || !strings.Contains(got.TrustBoundary, "Go conformance") {
+				t.Fatalf("incorrect receipt metadata: %s", &out)
+			}
+			wantDomain := map[string]any{"max_steps": float64(3)}
+			if tc.command == "sim" {
+				wantDomain["samples"], wantDomain["seed"] = float64(2), "1"
+			}
+			if !reflect.DeepEqual(got.Domain, wantDomain) {
+				t.Fatalf("domain = %v, want %v", got.Domain, wantDomain)
+			}
+			if len(got.Observations) != len(tc.wantReached) || !reflect.DeepEqual(got.Unreached, tc.wantUnreached) {
+				t.Fatalf("incorrect observation results: %s", &out)
+			}
+			for i, want := range tc.wantReached {
+				if got.Observations[i].Name != strings.Split(tc.observe, ",")[i] || got.Observations[i].Reached != want {
+					t.Fatalf("incorrect observation results: %s", &out)
+				}
+			}
+			if _, err := os.Stat("_apalache-out"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected no _apalache-out in the working directory, stat error: %v", err)
+			}
+		})
+	}
+}
+
+func TestModelObservationSeed(t *testing.T) {
+	dir := t.TempDir()
+	spec := filepath.Join(dir, "tiny.qnt")
+	if err := os.WriteFile(spec, []byte(modelTestSpec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "quint")
+	const script = `#!/bin/sh
+case "$1" in
+ --version) echo 0.35.0; exit 0;;
+ typecheck) exit 0;;
+esac
+for arg; do
+ case "$arg" in
+  --out=*) out=${arg#--out=};;
+  --seed=*) seed=${arg#--seed=};;
+  --observation=*) observe=yes;;
+ esac
+done
+if [ "$observe" = yes ]; then
+ [ "$seed" = 18446744073709551615 ] || exit 2
+ echo '{"status":"observed"}' > "$out"
+else
+ echo '{"status":"ok","seed":18446744073709551615}' > "$out"
+fi
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VERGO_QUINT_BIN", bin)
+	var buf bytes.Buffer
+	if err := runModel([]string{"sim", "-spec", spec, "-invariant", "good", "-observe", "first,second"}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	var receipt struct {
+		Domain       struct{ Seed string }
+		Observations []modelObservation
+	}
+	if err := json.Unmarshal(buf.Bytes(), &receipt); err != nil || receipt.Domain.Seed != "18446744073709551615" || len(receipt.Observations) != 2 {
+		t.Fatalf("receipt: %s, %v", buf.String(), err)
+	}
+}
