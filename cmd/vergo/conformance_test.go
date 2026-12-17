@@ -7,13 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/manifest"
-	"go.yaml.in/yaml/v3"
 )
 
 type conformanceSuite struct {
@@ -34,14 +33,14 @@ type conformanceBlocker struct {
 }
 
 type conformanceChallenge struct {
-	Name    string `yaml:"name"`
-	Package string `yaml:"package"`
-	Target  string `yaml:"target"`
-	Func    string `yaml:"func"`
-	File    string `yaml:"file"`
-	Old     string `yaml:"old"`
-	New     string `yaml:"new"`
-	Witness string `yaml:"witness"`
+	Name    string  `yaml:"name"`
+	Package string  `yaml:"package"`
+	Target  string  `yaml:"target"`
+	Func    string  `yaml:"func"`
+	File    string  `yaml:"file"`
+	Old     string  `yaml:"old"`
+	New     *string `yaml:"new"` // An explicit empty replacement deletes the matched text.
+	Witness string  `yaml:"witness"`
 }
 
 type conformanceScanOutput struct {
@@ -66,14 +65,16 @@ type conformanceScanOutput struct {
 }
 
 type conformanceCheckRow struct {
-	Target      string `json:"target"`
-	Package     string `json:"package"`
-	Function    string `json:"function"`
-	Platform    string `json:"platform"`
-	Translation string `json:"translation"`
-	Property    string `json:"property"`
-	Freshness   string `json:"freshness"`
-	Error       string `json:"error"`
+	Target      string       `json:"target"`
+	Package     string       `json:"package"`
+	Function    string       `json:"function"`
+	Platform    string       `json:"platform"`
+	Translation string       `json:"translation"`
+	Property    string       `json:"property"`
+	Freshness   string       `json:"freshness"`
+	Error       string       `json:"error"`
+	ErrorCode   string       `json:"error_code"`
+	Report      engineResult `json:"report"`
 }
 
 type conformanceVerifyOutput struct {
@@ -91,18 +92,25 @@ func TestConformance(t *testing.T) {
 	if len(suites) == 0 {
 		t.Fatal("no conformance suites found under testdata/conformance")
 	}
-	slices.Sort(suites)
-
+	var inventory map[string]map[string]targetCoverage
+	readConformance(t, "../../testdata/conformance/inventory.yaml", &inventory)
+	if len(inventory) != len(suites) {
+		t.Fatalf("discovered %d suites, expected %d from inventory", len(suites), len(inventory))
+	}
 	for _, suitePath := range suites {
-		data, err := os.ReadFile(suitePath)
+		var suite conformanceSuite
+		readConformance(t, suitePath, &suite)
+		suiteDir := filepath.Dir(suitePath)
+		if suite.Name != filepath.Base(suiteDir) {
+			t.Fatalf("%s: mismatched suite ID %q", suitePath, suite.Name)
+		}
+		file, err := manifest.Load(suiteDir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var suite conformanceSuite
-		if err := yaml.Unmarshal(data, &suite); err != nil {
+		if err := reconcileSuite(suite, file, inventory[suite.Name]); err != nil {
 			t.Fatalf("%s: %v", suitePath, err)
 		}
-		suiteDir := filepath.Dir(suitePath)
 		t.Run(suite.Name, func(t *testing.T) {
 			t.Run("scan", func(t *testing.T) {
 				runConformanceScan(t, suiteDir, suite)
@@ -111,7 +119,7 @@ func TestConformance(t *testing.T) {
 				if _, err := exec.LookPath("lean"); err != nil {
 					t.Skip("Lean required")
 				}
-				runConformanceVerifyAndChallenges(t, suiteDir, suite)
+				runConformanceVerifyAndChallenges(t, suiteDir, suite, file)
 			})
 		})
 	}
@@ -183,7 +191,7 @@ func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {
 	}
 }
 
-func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conformanceSuite) {
+func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conformanceSuite, file *manifest.File) {
 	t.Helper()
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOOS", "linux")
@@ -193,10 +201,6 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 	copyDir(t, suiteDir, base)
 
 	// 1. Verify all targets in vergo.yaml and confirm fresh status.
-	file, err := manifest.Load(base)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, cmd := range []string{"verify", "status"} {
 		type key struct{ target, platform string }
 		missing := make(map[key]bool)
@@ -228,7 +232,7 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 	// 2. Run each mutation challenge against a copy of the verified baseline.
 	for _, ch := range suite.Challenges {
 		t.Run("challenge/"+ch.Name, func(t *testing.T) {
-			work := filepath.Join(t.TempDir(), ch.Name)
+			work := t.TempDir()
 			copyDir(t, base, work)
 
 			targetFile := filepath.Join(work, ch.File)
@@ -259,16 +263,16 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 			checkWitness := func(original bool) {
 				t.Helper()
 				for _, arch := range []string{"386", "amd64"} {
-					cmd := exec.Command("go", "test", "-count=1", "-run", "^TestConformanceWitness$", ".")
+					cmd := exec.Command("go", "test", "-count=1", "-v", "-run", "^TestConformanceWitness$", ".")
 					cmd.Dir = pkgDir
 					cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "GOWORK=off", "VERGO_EXPECT_ORIGINAL="+strconv.FormatBool(original))
-					if out, err := cmd.CombinedOutput(); err != nil {
+					if out, err := cmd.CombinedOutput(); err != nil || !bytes.Contains(out, []byte("--- PASS: TestConformanceWitness (")) {
 						t.Fatalf("%s/%s: native witness (original=%t): %v\n%s", ch.Name, arch, original, err, out)
 					}
 				}
 			}
 			checkWitness(true)
-			if err := os.WriteFile(targetFile, []byte(strings.Replace(src, ch.Old, ch.New, 1)), 0600); err != nil {
+			if err := os.WriteFile(targetFile, []byte(strings.Replace(src, ch.Old, *ch.New, 1)), 0600); err != nil {
 				t.Fatal(err)
 			}
 			checkWitness(false)
@@ -278,17 +282,10 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 
 			// status must mark the mutated target's receipts stale on both widths.
 			statusOut := runConformanceJSON(t, work, []string{"status", "--json", ch.Target}, false)
-			staleCount := 0
-			for _, row := range statusOut.Result.Checks {
-				if row.Target == ch.Target {
-					if row.Freshness != "stale" {
-						t.Errorf("%s [%s]: expected stale status after mutation, got %q", ch.Name, row.Platform, row.Freshness)
-					}
-					staleCount++
+			for _, row := range challengeRows(t, ch, statusOut) {
+				if row.Freshness != "stale" {
+					t.Errorf("%s [%s]: expected stale status after mutation, got %q", ch.Name, row.Platform, row.Freshness)
 				}
-			}
-			if staleCount != 2 {
-				t.Fatalf("%s: expected 2 stale platform checks for target %q, got %d", ch.Name, ch.Target, staleCount)
 			}
 
 			// Translation agreement must still validate on the mutated Go code on both widths.
@@ -308,23 +305,91 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 			if verifyOut.Status == "ok" {
 				t.Fatalf("%s: expected mutated verify to fail", ch.Name)
 			}
-			rejected := 0
-			for _, row := range verifyOut.Result.Checks {
-				if row.Target == ch.Target {
-					if row.Property == "model_proved" {
-						t.Errorf("%s [%s]: frozen contract accepted mutated implementation", ch.Name, row.Platform)
-					}
-					if !strings.Contains(row.Error, "Proof") {
-						t.Errorf("%s [%s]: expected Proof failure diagnostic, got %q", ch.Name, row.Platform, row.Error)
-					}
-					rejected++
+			for _, row := range challengeRows(t, ch, verifyOut) {
+				if row.Property == "model_proved" {
+					t.Errorf("%s [%s]: frozen contract accepted mutated implementation", ch.Name, row.Platform)
+				} else if !proofRejection(row) {
+					t.Errorf("%s [%s]: inconclusive mutation (infrastructure or unrelated failure): %s %s %+v", ch.Name, row.Platform, row.ErrorCode, row.Error, row.Report.Diagnostics)
 				}
-			}
-			if rejected != 2 {
-				t.Fatalf("%s: expected 2 rejected platform checks for target %q, got %d", ch.Name, ch.Target, rejected)
 			}
 		})
 	}
+}
+
+func challengeRows(t *testing.T, ch conformanceChallenge, out conformanceVerifyOutput) []conformanceCheckRow {
+	t.Helper()
+	rows := out.Result.Checks
+	missing := map[string]bool{"linux/386": true, "linux/amd64": true}
+	for _, row := range rows {
+		if row.Target != ch.Target || row.Function != ch.Func || row.Package != ch.Package || !missing[row.Platform] {
+			t.Fatalf("%s: unexpected or duplicate check %s %s.%s [%s]", ch.Name, row.Target, row.Package, row.Function, row.Platform)
+		}
+		delete(missing, row.Platform)
+	}
+	if len(missing) > 0 {
+		t.Fatalf("%s: missing platforms %v", ch.Name, missing)
+	}
+	return rows
+}
+
+func TestConformanceProofRejection(t *testing.T) {
+	row := conformanceCheckRow{ErrorCode: "proof_error", Error: "Lean module Proof failed: exit status 1"}
+	if proofRejection(row) {
+		t.Fatal("missing diagnostics counted as a proof rejection")
+	}
+	row.Report.Diagnostics = []check.Diagnostic{{Severity: "error", Module: "Proof", Message: "unsolved goals"}}
+	if !proofRejection(row) {
+		t.Fatal("missed genuine proof rejection")
+	}
+	for _, bad := range []check.Diagnostic{
+		{Severity: "error", Module: "Proof", Message: "(deterministic) timeout"},
+		{Severity: "error", Module: "Proof", Message: "unknown identifier 'typo'"},
+		{Severity: "error", Module: "Proof", Message: "unexpected token ')'; expected term"},
+		{Severity: "error", Module: "Proof", Message: "object file 'Contract.olean' of module Contract does not exist"},
+		{Severity: "error", Module: "Model", Message: "unsolved goals"},
+	} {
+		row.Report.Diagnostics = append(row.Report.Diagnostics[:1], bad)
+		if proofRejection(row) {
+			t.Errorf("counted unrelated failure %+v", bad)
+		}
+	}
+	row.Report.Diagnostics = row.Report.Diagnostics[:1]
+	row.ErrorCode = "timeout"
+	if proofRejection(row) {
+		t.Fatal("counted host timeout")
+	}
+}
+
+// Rejecting a frozen proof is distinct from a verifier failure. Proof in
+// a filename, a process exit alone or a timeout cannot count as evidence.
+// This checks observable diagnostics only. The independent native witness
+// remains essential even when the proof script fails to elaborate.
+func proofRejection(row conformanceCheckRow) bool {
+	if row.ErrorCode != "proof_error" || row.Error != "Lean module Proof failed: exit status 1" {
+		return false
+	}
+	rejected := false
+	for _, d := range row.Report.Diagnostics {
+		if d.Severity != "error" {
+			continue
+		}
+		if d.Module != "Proof" || d.Message == "" {
+			return false
+		}
+		// Lean can exit normally with a resource diagnostic before the host timeout.
+		msg := strings.ToLower(d.Message)
+		for _, failure := range []string{
+			"timeout", "maximum recursion depth", "out of memory", "stack overflow", "deep recursion",
+			"unknown identifier", "unknown constant", "unknown module", "unknown package", "object file",
+			"unexpected token", "unexpected identifier", "unexpected end of input", "syntax error",
+		} {
+			if strings.Contains(msg, failure) {
+				return false
+			}
+		}
+		rejected = true
+	}
+	return rejected
 }
 
 func runConformanceJSON(t *testing.T, dir string, args []string, requireSuccess bool) conformanceVerifyOutput {

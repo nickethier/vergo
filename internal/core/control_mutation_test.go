@@ -123,6 +123,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "if x1 = x0 then", after: "if x1 ≠ x0 then",
 			probe: "implementation [255] [255] 5", want: "(6,true)", mutant: "(1,true)",
 		}, {
+			name: "wrong rune decoder", dir: stringOperationsFixture, pkg: ".", fn: "Find", kind: "auto",
+			before: "Vergo.runeAt", after: "(fun (_ : List (BitVec 8)) (_ : Int) => (0 : Int))",
+			probe: "implementation [255] 65533 2", want: ".done 0", mutant: ".done (-1)",
+		}, {
 			name: "swapped string append", dir: stringOperationsFixture, pkg: ".", fn: "Copy", kind: "auto",
 			before: "(x0 ++ x1)", after: "(x1 ++ x0)",
 			probe: "implementation [255] [0]", want: "[255,0]", mutant: "[0,255]",

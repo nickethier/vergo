@@ -1,0 +1,136 @@
+# Independent source challenge inventory. Each target lists challenge IDs or an explicit gap.
+m11_composition:
+  at: {gap: "Read uses guarded bounds. A direct indexing fault needs its own witness."}
+  balances-credit: {gap: "The cross-package baseline lacks a receiver-only credit challenge."}
+  count: {gap: "Only length is observed. A dedicated length mutant is still missing."}
+  deposit: {gap: "A separate helper-call challenge is needed for the cross-package deposit path."}
+  flip: {gap: "The poststate challenge leaves the Flip XOR mask untested."}
+  inc: {challenges: [poststate]}
+  mask: {gap: "The scalar baseline has no bit-clear operator challenge."}
+  narrow: {gap: "Conversion coverage lacks a source challenge at the truncation boundary."}
+  pair: {gap: "Split mutates tuple order but leaves the mixed-width identity tuple unchallenged."}
+  read: {challenges: [bounds, signedness]}
+  split: {challenges: [tuple]}
+  sum: {gap: "The arithmetic baseline has no overflowing int32 source challenge."}
+  word: {gap: "Pointer-width wrap needs an architecture-dependent MaxUintptr witness."}
+  zero: {gap: "Inc checks a slice update but does not exercise zeroing a nonzero element."}
+m12_conditional_mutation:
+  accumulate: {challenges: [depth, suffix]}
+  adjust: {gap: "IncIf does not exercise the decrement branch or the pair of results."}
+  apply: {gap: "Stats challenges do not cover the imported ledger update."}
+  inc: {gap: "IncIf covers the conditional update. The unconditional receiver remains unchallenged."}
+  incif: {challenges: [disabled-frame, returned-value]}
+m13_control_flow:
+  backedges: {challenges: [continue-stride]}
+  countdown: {gap: "Loop challenges target control flow. A countdown accumulator mutation remains open."}
+  early: {challenges: [exit]}
+  nested: {challenges: [inner-bound]}
+  sequential: {challenges: [second-loop]}
+  spin: {gap: "The distinguishing nontermination case cannot run as a terminating native witness."}
+m14_typed_collections:
+  big: {challenges: [short-input]}
+  byteat: {challenges: [offset]}
+  little: {challenges: [endian]}
+  replace: {challenges: [copy]}
+  single: {gap: "The Replace challenge does not exercise zero initialization of a local array."}
+  wordat: {challenges: [truncate]}
+m15_strings:
+  decode: {challenges: [surrogate, truncated]}
+  prefix: {challenges: [equal-length]}
+  window: {challenges: [wrong-bound]}
+m16_memory:
+  copy: {challenges: [nil, reverse]}
+  field: {gap: "The record copy challenges leave single-field frame preservation unchallenged."}
+  same: {challenges: [identity]}
+  update: {challenges: [alias]}
+m17_storage:
+  grow: {gap: "Growth capacity is runtime dependent. A policy-independent content mutant remains open."}
+  merge: {challenges: [order, ownership]}
+  shift: {challenges: [overlap]}
+  spare: {gap: "The returned spare tail needs a witness with initialized cells beyond length."}
+m18_maps:
+  increment: {challenges: [count]}
+  observe: {challenges: [present]}
+  remove: {challenges: [delete]}
+m19_specialization:
+  byteat: {gap: "The offset mutant selects the Word instance only."}
+  lookup: {gap: "The named map instance lacks its own presence or payload mutant."}
+  lookup-word: {gap: "The wider map instance needs an independent typed payload witness."}
+  mixed: {challenges: [nested-helper]}
+  wordat: {challenges: [offset]}
+m20_closures:
+  sort3: {challenges: [ordering]}
+m21_dispatch:
+  first: {challenges: [wrong_method]}
+  invoke: {gap: "Dispatch challenges do not directly select Invoke."}
+  size: {challenges: [wrong_nil]}
+m22_unwind:
+  cleanup: {challenges: [cleanup]}
+  recover: {challenges: [recovery]}
+m24_composition:
+  repeat: {challenges: [helper-body]}
+  score: {challenges: [inverted-byte-test]}
+  tick: {challenges: [double-increment]}
+  update: {challenges: [alias-observation]}
+m26_failure:
+  late: {challenges: [reversed-writes]}
+  risky: {challenges: [different-committed-value]}
+m27_readers:
+  inspect: {challenges: [wrong-key]}
+  observe: {challenges: [wrong-pointer]}
+  sized: {challenges: [wrong-length]}
+m28_writers:
+  transfer: {challenges: [reversed-order, wrong-debit]}
+m29_fuel:
+  repeat: {challenges: [helper-body]}
+m30_mutable:
+  advance: {challenges: [early-return]}
+  bump: {challenges: [double-increment]}
+  cycle: {challenges: [wrong-key]}
+m31_records:
+  read: {gap: "Tick exercises updates. The promoted-field reader needs a witness distinguishing Count from Backup."}
+  tick: {challenges: [copy-after-store]}
+m32_collections:
+  replace: {challenges: [original]}
+  share: {challenges: [negate]}
+m33_strings:
+  before: {challenges: [non-strict]}
+  copy: {challenges: [reversed-concatenation]}
+  find: {challenges: [inverted-match]}
+m34_maps:
+  count: {challenges: [ignored-observation]}
+  nil: {challenges: [nil-write]}
+  remove: {challenges: [missing-clear]}
+  tags: {challenges: [wrong-tag]}
+  words: {challenges: [wrong-key]}
+m35_alias:
+  slide: {challenges: [count]}
+  watch: {challenges: [capacity]}
+m36_pointers:
+  select: {challenges: [wrong-local, wrong-root]}
+m37_composites:
+  dot: {challenges: [wrong-lane]}
+  energy: {challenges: [forwarded-product]}
+  named: {gap: "The named Block instance needs a separate specialization witness."}
+m38_search:
+  capture: {challenges: [invert-capture]}
+  method: {challenges: [include-threshold]}
+  named: {gap: "The method and capture probes leave the named nonzero predicate unchallenged."}
+m39_closures:
+  observe: {challenges: [lost-step, wrong-cell]}
+m40_interfaces:
+  alias: {gap: "Pointer comparison needs distinct addresses with equal contents."}
+  assert: {gap: "A failed comma-ok assertion needs a witness checking the zero payload."}
+  dispatch: {challenges: [stale-snapshot]}
+  equal: {gap: "Value equality across different dynamic types lacks a dedicated mutant."}
+  switch: {challenges: [typed-nil]}
+m41_frames:
+  across: {challenges: [cleanup, recovery]}
+m42_recursion:
+  even: {challenges: [wrong-base]}
+  search: {challenges: [skip-equal]}
+m43_range:
+  first: {gap: "Either key may occur first. A fixed native witness cannot refute one order universally."}
+  sum: {challenges: [repeated-payload]}
+m44_delete:
+  delete: {challenges: [empty-interval]}

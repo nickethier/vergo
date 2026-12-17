@@ -72,3 +72,18 @@ testdata/conformance/m12_conditional_mutation/
 1. **`scan` (no Lean required):** every listed candidate is discovered and every listed blocker fails closed with the expected code on both `linux/386` and `linux/amd64`.
 2. **`verify` + `status` (Lean):** every target in `vergo.yaml` validates translation, proves its contract, and records fresh evidence on both platforms.
 3. **`challenges` (Lean):** each native Go witness passes on the original and fails on the mutation on `386` and `amd64`, marks receipts `stale`, validates translation on the mutant, and fails the frozen contract proof.
+
+### Reviewing mutation coverage
+
+Update [the independent inventory](../testdata/conformance/inventory.yaml) alongside a suite or manifest change. Each suite ID matches its directory. Each manifest target must list its sorted challenge IDs or explain the remaining gap. For example, the stable map range suite challenges the sum and records why a single native run cannot establish which key comes first. A gap never counts as a challenge. Review removals explicitly, especially when replacing a challenge with a gap.
+
+The starting inventory contains 32 suites, 103 targets and 82 source challenges across 72 targets. The remaining 31 entries identify missing direct source challenges. The Go-only tier reconciles identities and checks mutation metadata even when running one suite. Lean runs also require a passing native witness test before and after mutation, stale evidence, validated mutant translation and a frozen proof rejection on each width. Missing witness runs, host timeouts, errors outside the Proof module and recognized Lean resource, import, identifier or syntax failures are inconclusive and fail the test. The diagnostic filter is specific to the pinned Lean release. A rejected proof script is evidence that the script failed on the mutant. The separate native witness establishes the behavioral difference.
+
+For a targeted replay, use both supported Go releases with Lean and 386 execution available.
+
+```sh
+go test -count=1 ./cmd/vergo -run '^TestConformance(Inventory|ProofRejection)?$/^m43_range$'
+go test -count=1 ./internal/core -run '^(TestControlAgreementMutants|TestSharedRuneMutation)$/(wrong_rune_decoder|386|amd64)$'
+```
+
+The rune tests exercise two independent checks. Replacing only the executable decoder breaks agreement. Replacing the shared decoder preserves agreement but both Lean definitions disagree with Go on a malformed byte.
