@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -13,6 +14,9 @@ func (v *view) result(n *Node) string {
 	values := []string{}
 	for _, e := range n.Values {
 		values = append(values, v.term(e))
+	}
+	if n.Kind == "jump" {
+		return par(app(fmt.Sprintf("block%d", n.Target), append(slices.Clone(v.names), values...)))
 	}
 	if n.Kind == "next" {
 		if len(values) < len(v.slots) {

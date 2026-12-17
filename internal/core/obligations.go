@@ -90,6 +90,8 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 			cond := p.describe(n.Cond)
 			walk(n.Yes, path+".yes", append(hypotheses, cond), step)
 			walk(n.No, path+".no", append(hypotheses, "!("+cond+")"), step)
+		case "jump":
+			add("edge", "", loc, fmt.Sprintf("Establish block %d with simultaneous arguments (%s)", n.Target, p.arguments(n.Values)))
 		case "next":
 			state := "(" + p.arguments(n.Values) + ")"
 			if step {
@@ -119,6 +121,13 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 		inputs = append(inputs, fmt.Sprintf("arg%d : %s", i, t))
 	}
 	walk(p.Entry, "entry", inputs, false)
+	for i, b := range p.Blocks {
+		hs := slices.Clone(inputs)
+		for j, t := range b.Params {
+			hs = append(hs, fmt.Sprintf("param%d : %s", j, t))
+		}
+		walk(b.Body, fmt.Sprintf("block.%d", i+1), hs, p.Step != nil)
+	}
 	if p.Step != nil {
 		for i, t := range p.Slots {
 			inputs = append(inputs, fmt.Sprintf("slot%d : %s", i, t))
@@ -142,7 +151,7 @@ func (p *Program) describe(e *Expr) string {
 	switch e.Op {
 	case "alloc", "window", "copyAt", "refresh", "copied", "observe", "clearSpare", "extend", "cap", "head":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
-	case "arg", "slot":
+	case "arg", "slot", "param":
 		return fmt.Sprintf("%s%d", e.Op, e.ID)
 	case "zero-array":
 		return e.Type + "{}"

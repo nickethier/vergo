@@ -188,6 +188,9 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 	v.numberCalls(p.Step)
 	v.effects(p.Entry)
 	v.effects(p.Step)
+	for _, block := range p.Blocks {
+		v.effects(block.Body)
+	}
 	v.tables, plan.tableDefs = tableDefs(p)
 	plan.layout = *v
 	return plan, v.err

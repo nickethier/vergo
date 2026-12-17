@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -147,7 +148,7 @@ func visitExpressions(p *Program, visit func(*Expr) bool) bool {
 		}
 		return walk(n.Yes) || walk(n.No)
 	}
-	return walk(p.Entry) || walk(p.Step)
+	return walk(p.Entry) || walk(p.Step) || slices.ContainsFunc(p.Blocks, func(b Block) bool { return walk(b.Body) })
 }
 
 func byteTable(e *Expr) string {

@@ -76,6 +76,7 @@ func (v *view) render(stepDeclared bool) string {
 	if !stepDeclared {
 		b.WriteString(v.stepDeclaration())
 	}
+	b.WriteString(v.renderBlocks(false))
 	args := strings.Join(v.names, " ")
 	if !loop {
 		if v.encoding == stepResult {
@@ -84,6 +85,7 @@ func (v *view) render(stepDeclared bool) string {
 		}
 		b.WriteString(define("implementation", v.bind, v.out, entry))
 		b.WriteString("\n-- Agreement certificate\n")
+		b.WriteString(v.renderBlocks(true))
 		b.WriteString(define("program", v.bind, "Vergo.Code "+par(v.out), pre))
 		b.WriteString(define("interpreted", v.bind, v.out, "Vergo.eval "+par(app("program", v.names))))
 		b.WriteString("def Agreement : Prop := " + forall(v.bind, app("implementation", v.names)+" = "+app("interpreted", v.names)) + "\n")
@@ -132,6 +134,9 @@ func (v *view) render(stepDeclared bool) string {
 				lemmas = append(lemmas, "← "+h)
 			}
 			proof += "simp only [" + strings.Join(lemmas, ", ") + "] <;> rfl"
+		}
+		if len(v.p.Blocks) > 0 {
+			proof = "intros; " + blockProof(v.p.Entry, "implementation", "interpreted", "program")
 		}
 		b.WriteString("theorem validated : Agreement := by unfold Agreement; " + proof + "\n")
 		fmt.Fprintf(&b, "theorem implementation_eq_interpreted%s : %s = %s := %s\n", v.bind, app("implementation", v.names), app("interpreted", v.names), app("validated", v.names))
@@ -217,6 +222,7 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 		b.WriteString(v.renderRunRec())
 	}
 	b.WriteString("\n-- Agreement certificate\n")
+	b.WriteString(v.renderBlocks(true))
 	b.WriteString(define("code", bind+v.slotBind, "Vergo.Code Step", quoted))
 	b.WriteString(define("start", bind, "Vergo.Code Step", pre))
 	b.WriteString("def edge : Step → Sum " + state + " " + par(v.out) + "\n  | .next " + vs + " => .inl " + tuple(vars) + "\n  " + edgeFinish + "\n")
@@ -239,6 +245,10 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 		simp := strings.Join(lemmas, ", ")
 		stepProof = "simp only [step, code, " + simp + "] <;> rfl"
 		entryProof = "simp only [entry, start, " + simp + "] <;> rfl"
+	}
+	if len(v.p.Blocks) > 0 {
+		stepProof = blockProof(v.p.Step, "step", "code")
+		entryProof = blockProof(v.p.Entry, "entry", "start")
 	}
 	stepEq := stepCall + " " + slots + " = Vergo.eval (" + app("code", names) + " " + slots + ")"
 	initEq := app("entry", names) + " = Vergo.eval (" + app("start", names) + ")"

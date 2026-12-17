@@ -31,6 +31,7 @@ type Program struct {
 	ReceiverStores         []ReceiverStore `json:"receiver_stores,omitempty"`
 	Recursive              bool            `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
+	Blocks                 []Block    `json:",omitempty"`
 	Entry, Step            *Node      // Step absent for acyclic code
 	Callees                []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
 }
@@ -46,10 +47,11 @@ func (p *Program) callee(id int) *Program {
 }
 
 type Node struct {
+	Target int `json:",omitempty"` // jump to Blocks[Target-1]
 	// Version 2 records ordered direct receiver writes before this terminator.
 	// Version 1 keeps the straight-line log on Program for frozen models.
 	ReceiverStores []ReceiverStore `json:"receiver_stores,omitempty"`
-	Kind           string          // branch, return, next (simultaneous), panic
+	Kind           string          // branch, return, jump, next (simultaneous), panic
 	OnFailure      [][]*Expr       `json:",omitempty"` // pre-check state, in Checks order, for FailureState programs
 	Checks         []*Expr         `json:",omitempty"` // partial operations evaluated in this block, in source order
 	Cond           *Expr           `json:",omitempty"`

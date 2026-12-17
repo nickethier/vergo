@@ -15,6 +15,8 @@ func (v *view) quotedTerm(e *Expr) string {
 			return fmt.Sprintf("(decide (%s = 1))", name)
 		}
 		return name
+	case "param":
+		return fmt.Sprintf("p%d", e.ID)
 	case "slot":
 		return v.slots[e.ID]
 	case "const":
@@ -49,7 +51,7 @@ func (v *view) expression(e *Expr) string {
 	un := func(f, x string) string { return par(".unary " + f + " " + x) }
 	bin := func(f, x, y string) string { return par(".binary " + f + " " + x + " " + y) }
 	switch e.Op {
-	case "const", "slot", "arg":
+	case "const", "slot", "arg", "param":
 		return val(v.quotedTerm(e))
 	case "concat":
 		return bin("List.append", v.expression(e.Args[0]), v.expression(e.Args[1]))

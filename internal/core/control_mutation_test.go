@@ -27,6 +27,9 @@ func TestControlAgreementMutants(t *testing.T) {
 		probe, want, mutant      string
 	}{
 		{
+			name: "wrong jump argument", dir: "testdata/joins", pkg: ".", fn: "D12", kind: "auto",
+			before: "(block12 x 1)", after: "(block12 x 0)", probe: "implementation 0", want: "12", mutant: "0",
+		}, {
 			name: "lost loop increment", dir: "testdata/guards", pkg: ".", fn: "W", kind: "auto",
 			before: "(1 + x1)", after: "(0 + x1)",
 			probe: "implementation [9] (indexLimit - 1)", want: "some [2^64 - indexLimit.toNat]", mutant: "some [indexLimit.toNat - 1]",
