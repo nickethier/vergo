@@ -55,6 +55,10 @@ type verificationCheck struct {
 	Proof        string              `json:"proof"`
 	HelperProofs []string            `json:"helper_proofs,omitempty"`
 	Status       string              `json:"status"`
+	ClaimTier    string              `json:"claim_tier,omitempty"`
+	Tests        []string            `json:"tests,omitempty"`
+	Links        []string            `json:"links,omitempty"`
+	LinkStatuses map[string]string   `json:"link_statuses,omitempty"`
 	Eligibility  string              `json:"eligibility"`
 	Translation  string              `json:"translation"`
 	Property     string              `json:"property"`
@@ -73,10 +77,11 @@ type verificationCheck struct {
 
 type verificationInputs struct {
 	TargetSHA256   string            `json:"target_sha256"`
-	BuildSHA256    string            `json:"build_sha256"`
-	GoVersion      string            `json:"go_version"`
-	LeanVersion    string            `json:"lean_version"`
-	LeanSHA256     string            `json:"lean_sha256"`
+	BuildSHA256    string            `json:"build_sha256,omitempty"`
+	GoVersion      string            `json:"go_version,omitempty"`
+	LeanVersion    string            `json:"lean_version,omitempty"`
+	LeanSHA256     string            `json:"lean_sha256,omitempty"`
+	QuintVersion   string            `json:"quint_version,omitempty"`
 	Verifier       string            `json:"verifier_version"`
 	VerifierSHA256 string            `json:"verifier_sha256"`
 	Files          map[string]string `json:"files"`
@@ -145,15 +150,20 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 		if manifestErr != nil || manifestAfter != manifestSHA {
 			c.fail("inputs_changed", "manifest changed during verification or status", "stale")
 		}
+		c.settleClaimTier()
 		if !statusOnly {
 			if err := writeReceipt(receipts, *c); err != nil {
 				c.fail("receipt_error", "cannot store receipt: "+err.Error(), "unknown")
 			}
 		}
+	}
+	applyLinks(root, file, plan, receipts)
+	for i := range plan {
+		c := &plan[i].check
 		if c.Completed {
 			result.Completed++
 		}
-		if c.Status == "model_proved" && c.Freshness == "fresh" && c.Completed {
+		if c.passes() {
 			result.Passed++
 		}
 		result.Checks = append(result.Checks, *c)
@@ -192,12 +202,13 @@ func verificationPlan(file *manifest.File, names []string) ([]plannedCheck, erro
 		if len(selected) > 0 && !selected[t.Name] {
 			continue
 		}
-		for _, platform := range file.Platforms {
+		for _, platform := range checkPlatforms(file, t) {
 			c := verificationCheck{
 				Target: t.Name, Platform: platform, Engine: t.Engine, Selector: t.Package,
 				Function: t.Func, Machine: t.Machine, Profile: t.Profile, Spec: t.Spec,
 				Contract: t.Contract, Proof: t.Proof, HelperProofs: t.HelperProofs,
 				Status: "unknown", Eligibility: "unknown", Translation: "unknown", Property: "unknown", Freshness: "unknown",
+				Tests: t.Tests, Links: t.Links,
 				Rerun: "vergo verify " + t.Name, Receipt: receiptDirectory + "/" + digest([]byte(t.Name+"\x00"+platform)) + ".json",
 			}
 			plan = append(plan, plannedCheck{target: t, check: c})
@@ -211,10 +222,10 @@ func verificationPlan(file *manifest.File, names []string) ([]plannedCheck, erro
 
 func (c *verificationCheck) fail(code, message, freshness string) {
 	c.Status, c.ErrorCode, c.Error, c.Freshness = code, code, message, freshness
-	c.Translation, c.Property = "unknown", "unknown"
+	c.Translation, c.Property, c.ClaimTier = "unknown", "unknown", ""
 }
 
-func (p *plannedCheck) run(root string) {
+func (p *plannedCheck) runLean(root string) {
 	c := &p.check
 	err := withVerificationPlatform(c.Platform, func() {
 		var code string
@@ -503,7 +514,7 @@ func leanIdentity() (string, string, error) {
 	return version, digest([]byte(launcher + selected)), nil
 }
 
-func (p *plannedCheck) recheck(root string) {
+func (p *plannedCheck) recheckLean(root string) {
 	c := &p.check
 	if c.Inputs == nil {
 		return
@@ -556,7 +567,7 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 	c.Status, c.ErrorCode, c.Error = prior.Status, prior.ErrorCode, prior.Error
 	if prior.Inputs == nil || prior.Freshness == "unknown" {
 		c.Freshness = "unknown"
-		if prior.Status == "model_proved" {
+		if passingStatus(c.Engine, prior.Status) {
 			c.fail("invalid_receipt", "receipt lacks a complete proof report for these inputs", "unknown")
 		}
 		return
@@ -565,6 +576,10 @@ func (p *plannedCheck) readStatus(root string, receipts *os.Root) {
 	// were later restored to the recorded fingerprint.
 	if prior.Freshness == "stale" {
 		c.fail("stale_receipt", "inputs changed during the recorded check", "stale")
+		return
+	}
+	if !p.target.IsPlatformSpecific() {
+		p.statusMulti(root, prior)
 		return
 	}
 	err = withVerificationPlatform(c.Platform, func() {
@@ -746,7 +761,7 @@ func readReceipt(dir *os.Root, name string) (verificationReceipt, error) {
 	if err == nil && (stored.Version != 1 || stored.CheckedAt.IsZero() || stored.Check.Status == "") {
 		err = errors.New("unrecognized receipt format")
 	}
-	if err == nil && stored.Check.Completed {
+	if err == nil && stored.Check.Completed && isLeanEngine(stored.Check.Engine) {
 		var engine engineResult
 		if json.Unmarshal(stored.Check.Report, &engine) != nil || engine.Action != "check" || engine.Status == "" {
 			err = errors.New("receipt lacks a checker report")
@@ -761,10 +776,16 @@ func relativeDiagnostic(root, text string) string {
 
 func verificationSummary(r verificationReport, statusOnly bool) string {
 	var b strings.Builder
-	if statusOnly {
+	leanOnly := !slices.ContainsFunc(r.Checks, func(c verificationCheck) bool { return !isLeanEngine(c.Engine) })
+	switch {
+	case statusOnly && leanOnly:
 		fmt.Fprintf(&b, "%d of %d checks have current recorded proof evidence (proofs not rerun)\n", r.Passed, r.Required)
-	} else {
+	case statusOnly:
+		fmt.Fprintf(&b, "%d of %d checks have current recorded evidence (checks not rerun)\n", r.Passed, r.Required)
+	case leanOnly:
 		fmt.Fprintf(&b, "%d of %d required checks proved (%d completed)\n", r.Passed, r.Required, r.Completed)
+	default:
+		fmt.Fprintf(&b, "%d of %d required checks passed (%d completed)\n", r.Passed, r.Required, r.Completed)
 	}
 	for _, c := range r.Checks {
 		var engine engineResult
@@ -776,7 +797,17 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 				property = c.Profile
 			}
 		}
+		if c.Engine == engineConformance {
+			property = c.Selector + " " + strings.Join(c.Tests, ",")
+		}
 		fmt.Fprintf(&b, "%s [%s] %s %s", c.Target, c.Platform, property, c.Status)
+		if !isLeanEngine(c.Engine) {
+			fmt.Fprintf(&b, " (engine %s", c.Engine)
+			if c.ClaimTier != "" {
+				fmt.Fprintf(&b, ", claim tier %s", c.ClaimTier)
+			}
+			b.WriteByte(')')
+		}
 		if c.Property == "model_proved" {
 			fmt.Fprintf(&b, " (contract SHA-256 %s)", engine.Contract)
 		}
@@ -786,6 +817,17 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 		b.WriteByte('\n')
 		for _, rule := range assumptionLines(nil, engine.ModelAssumptions) {
 			fmt.Fprintf(&b, "  %s\n", rule)
+		}
+		if c.ClaimTier != "" && !isLeanEngine(c.Engine) {
+			var boundary struct {
+				TrustBoundary string `json:"trust_boundary"`
+			}
+			if json.Unmarshal(c.Report, &boundary) == nil && boundary.TrustBoundary != "" {
+				fmt.Fprintf(&b, "  %s\n", boundary.TrustBoundary)
+			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(c.LinkStatuses)) {
+			fmt.Fprintf(&b, "  linked target %s: %s\n", id, c.LinkStatuses[id])
 		}
 		if c.Error != "" {
 			fmt.Fprintf(&b, "  %s\n", c.Error)

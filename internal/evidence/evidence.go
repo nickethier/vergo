@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -41,12 +42,13 @@ type module struct {
 	Replace                   *module
 }
 type listed struct {
-	Dir, ImportPath                                                     string
+	Name, Dir, ImportPath, ForTest                                      string
 	DepOnly                                                             bool
 	Imports                                                             []string
 	Module                                                              *module
 	GoFiles, CgoFiles, CFiles, CXXFiles, MFiles, HFiles, FFiles, SFiles []string
 	SwigFiles, SwigCXXFiles, SysoFiles, EmbedFiles                      []string
+	TestGoFiles, XTestGoFiles, TestEmbedFiles, XTestEmbedFiles          []string
 }
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
@@ -65,6 +67,17 @@ func run(dir string, args ...string) ([]byte, error) {
 // Collect enumerates the active, non-test package graph on every invocation.
 // Pattern is a Go package pattern interpreted relative to dir. Empty selects ".".
 func Collect(dir, pattern string) (Manifest, error) {
+	return collect(dir, pattern, false, false)
+}
+
+// CollectTest enumerates the active package graph including test files and
+// transitive test-only dependencies under the same build flags (including
+// -race when race is true) used to run go test.
+func CollectTest(dir, pattern string, race bool) (Manifest, error) {
+	return collect(dir, pattern, true, race)
+}
+
+func collect(dir, pattern string, includeTests, race bool) (Manifest, error) {
 	if pattern == "" {
 		pattern = "."
 	}
@@ -88,12 +101,24 @@ func Collect(dir, pattern string) (Manifest, error) {
 	work := env["GOWORK"]
 	delete(env, "GOWORK")
 	delete(env, "GOFLAGS")
+	if includeTests {
+		env["TEST"] = "true"
+		env["RACE"] = strconv.FormatBool(race)
+	}
 	context, err := json.Marshal(env)
 	if err != nil {
 		return Manifest{}, err
 	}
 	m.BuildContext = digest(context)
-	raw, err = run(dir, "list", "-deps", "-json", pattern)
+	listArgs := []string{"list"}
+	if includeTests {
+		listArgs = append(listArgs, "-test")
+		if race {
+			listArgs = append(listArgs, "-race")
+		}
+	}
+	listArgs = append(listArgs, "-deps", "-json", pattern)
+	raw, err = run(dir, listArgs...)
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -122,10 +147,15 @@ func Collect(dir, pattern string) (Manifest, error) {
 		if err != nil {
 			return Manifest{}, err
 		}
+		if includeTests && p.Name == "main" && strings.HasSuffix(p.ImportPath, ".test") {
+			// Skip the synthetic go-build _testmain.go wrapper whose generated file
+			// lives in GOCACHE; all real test and dependency packages are kept.
+			continue
+		}
 		if p.ImportPath == "" || strings.HasPrefix(p.ImportPath, "_/") || filepath.IsAbs(p.ImportPath) {
 			return Manifest{}, errors.New("evidence: import path is not portable")
 		}
-		if !p.DepOnly {
+		if !p.DepOnly && (!includeTests || p.ForTest == "") {
 			m.Targets = append(m.Targets, p.ImportPath)
 		}
 		sort.Strings(p.Imports)
@@ -152,7 +182,11 @@ func Collect(dir, pattern string) (Manifest, error) {
 			}
 		}
 		m.Packages = append(m.Packages, entry)
-		for _, names := range [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles} {
+		groups := [][]string{p.GoFiles, p.CgoFiles, p.CFiles, p.CXXFiles, p.MFiles, p.HFiles, p.FFiles, p.SFiles, p.SwigFiles, p.SwigCXXFiles, p.SysoFiles, p.EmbedFiles}
+		if includeTests && !p.DepOnly {
+			groups = append(groups, p.TestGoFiles, p.XTestGoFiles, p.TestEmbedFiles, p.XTestEmbedFiles)
+		}
+		for _, names := range groups {
 			for _, name := range names {
 				if !filepath.IsLocal(name) {
 					return Manifest{}, errors.New("evidence: nonlocal package input")

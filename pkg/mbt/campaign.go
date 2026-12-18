@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 )
@@ -56,10 +58,12 @@ type CoverageResult struct {
 
 // Report aggregates trace outcomes and coverage for a campaign.
 type Report struct {
-	Status         string
-	Spec           string
-	SpecSHA256     string
-	QuintVersion   string
+	Status          string
+	Spec            string
+	SpecSHA256      string
+	SavedTraceDirs  map[string][]string
+	SavedTraceFiles map[string]string
+	QuintVersion    string
 	Seed           string
 	TracesRun      int
 	PassedTraces   int
@@ -151,13 +155,24 @@ func execute[S any](t *testing.T, cfg Config[S], runner *quint.Runner) (report R
 		if dir == "" {
 			continue
 		}
+		if report.SavedTraceDirs == nil {
+			report.SavedTraceDirs = make(map[string][]string)
+		}
+		if report.SavedTraceFiles == nil {
+			report.SavedTraceFiles = make(map[string]string)
+		}
 		traces, err := itf.ReadDir(dir)
 		if err != nil {
 			return report, fmt.Errorf("read MBT traces from %q: %w", dir, err)
 		}
+		members := make([]string, 0, len(traces))
 		for _, tr := range traces {
+			members = append(members, filepath.Base(tr.Path))
+			report.SavedTraceFiles[tr.Path] = tr.SHA256
 			replayOne(tr, false)
 		}
+		slices.Sort(members)
+		report.SavedTraceDirs[dir] = members
 	}
 	if cfg.Traces > 0 {
 		if runner == nil {
@@ -311,10 +326,56 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 		}
 	}
 	report, err := execute(t, cfg, runner)
+	if emitErr := emitMBTArtifact(t.Name(), report, err); emitErr != nil {
+		err = errors.Join(err, emitErr)
+	}
 	if err != nil || report.Status != "conformance_passed" {
 		failCampaign(t, report, err)
 	}
 	return report
+}
+
+func emitMBTArtifact(testName string, report Report, runErr error) error {
+	status := report.Status
+	if status == "" {
+		status = "driver_error"
+	}
+	cov := make([]conformance.CoverageEntry, 0, len(report.Coverage))
+	for _, c := range report.Coverage {
+		cov = append(cov, conformance.CoverageEntry{
+			Name:          c.Name,
+			MinTraces:     c.MinTraces,
+			ReachedTraces: c.ReachedTraces,
+			Passed:        c.Passed,
+		})
+	}
+	var errMsg string
+	switch {
+	case runErr != nil:
+		errMsg = runErr.Error()
+	case report.FirstDriverErr != nil:
+		errMsg = report.FirstDriverErr.String()
+	case report.FirstMismatch != nil:
+		errMsg = report.FirstMismatch.String()
+	}
+	return conformance.Emit(conformance.Artifact{
+		Version:      1,
+		Kind:         "mbt",
+		Test:         testName,
+		Status:       status,
+		Spec:         report.Spec,
+		SpecSHA256:   report.SpecSHA256,
+		TraceDirs:    report.SavedTraceDirs,
+		TraceFiles:   report.SavedTraceFiles,
+		QuintVersion: report.QuintVersion,
+		Seed:         report.Seed,
+		TracesRun:    report.TracesRun,
+		PassedTraces: report.PassedTraces,
+		FailedTraces: report.FailedTraces,
+		Coverage:     cov,
+		DurationMS:   report.TotalDuration.Milliseconds(),
+		Error:        errMsg,
+	})
 }
 
 func failCampaign(t *testing.T, report Report, err error) {

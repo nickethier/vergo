@@ -3,6 +3,7 @@ package itf
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -28,9 +29,10 @@ type State struct {
 }
 
 type NamedTrace struct {
-	Name  string
-	Path  string
-	Trace *Trace
+	Name   string
+	Path   string
+	SHA256 string
+	Trace  *Trace
 }
 
 type Set struct{ Elements []any }
@@ -228,15 +230,20 @@ func decodeMap(list []any) (any, error) {
 }
 
 func ReadFile(path string) (*Trace, error) {
+	trace, _, err := readFileDigest(path)
+	return trace, err
+}
+
+func readFileDigest(path string) (*Trace, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	trace, err := Parse(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, "", fmt.Errorf("%s: %w", path, err)
 	}
-	return trace, nil
+	return trace, fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
 const traceSuffix = ".itf.json"
@@ -282,11 +289,11 @@ func ReadDir(dir string) ([]NamedTrace, error) {
 	traces := make([]NamedTrace, 0, len(names))
 	for _, file := range names {
 		path := filepath.Join(dir, file.name+traceSuffix)
-		trace, err := ReadFile(path)
+		trace, sum, err := readFileDigest(path)
 		if err != nil {
 			return nil, err
 		}
-		traces = append(traces, NamedTrace{file.name, path, trace})
+		traces = append(traces, NamedTrace{file.name, path, sum, trace})
 	}
 	return traces, nil
 }

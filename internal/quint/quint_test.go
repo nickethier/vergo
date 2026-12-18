@@ -78,6 +78,16 @@ func TestSpecClosureSHA256(t *testing.T) {
 	if err != nil || d2 == d1 {
 		t.Fatalf("imported module edit did not change closure digest: %q vs %q (%v)", d1, d2, err)
 	}
+	bare := writeFile(t, filepath.Join(dir, "bare.qnt"), "module bare {\n  import lib.* from \"lib\"\n  pure val v = k\n}\n", 0o600)
+	b1, bfiles, err := SpecClosureSHA256(bare)
+	if err != nil || len(bfiles) != 2 {
+		t.Fatalf("bare import not included in closure: %q, %v, %v", b1, bfiles, err)
+	}
+	writeFile(t, lib, "module lib { pure val k = 3 }\n", 0o600)
+	b2, _, err := SpecClosureSHA256(bare)
+	if err != nil || b2 == b1 {
+		t.Fatalf("bare imported module edit did not change closure digest: %q vs %q (%v)", b1, b2, err)
+	}
 }
 
 func TestSimulateExitAndJSON(t *testing.T) {

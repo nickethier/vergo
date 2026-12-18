@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nickethier/vergo/internal/selector"
 
@@ -31,18 +33,37 @@ type File struct {
 type Target struct {
 	Name         string   `yaml:"name" json:"name"`
 	Engine       string   `yaml:"engine,omitempty" json:"engine"`
-	Package      string   `yaml:"package" json:"package"`
+	Package      string   `yaml:"package,omitempty" json:"package"`
 	Func         string   `yaml:"func,omitempty" json:"func,omitempty"`
 	Machine      []string `yaml:"machine,omitempty" json:"machine,omitempty"`
 	Profile      string   `yaml:"profile,omitempty" json:"profile"`
 	Spec         string   `yaml:"spec,omitempty" json:"spec,omitempty"`
 	Contract     string   `yaml:"contract,omitempty" json:"contract,omitempty"`
-	Proof        string   `yaml:"proof" json:"proof"`
+	Proof        string   `yaml:"proof,omitempty" json:"proof"`
 	HelperProofs []string `yaml:"helper_proofs,omitempty" json:"helper_proofs,omitempty"`
+
+	Module       string   `yaml:"module,omitempty" json:"module,omitempty"`
+	Invariant    string   `yaml:"invariant,omitempty" json:"invariant,omitempty"`
+	Observations []string `yaml:"observations,omitempty" json:"observations,omitempty"`
+	Mode         string   `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Samples      int      `yaml:"samples,omitempty" json:"samples,omitempty"`
+	MaxSteps     int      `yaml:"max_steps,omitempty" json:"max_steps,omitempty"`
+	BMCMaxSteps  int      `yaml:"bmc_max_steps,omitempty" json:"bmc_max_steps,omitempty"`
+	Seed         string   `yaml:"seed,omitempty" json:"seed,omitempty"`
+
+	Tests        []string `yaml:"tests,omitempty" json:"tests,omitempty"`
+	Race         *bool    `yaml:"race,omitempty" json:"race,omitempty"`
+	RequireQuint *bool    `yaml:"require_quint,omitempty" json:"require_quint,omitempty"`
+	Links        []string `yaml:"links,omitempty" json:"links,omitempty"`
 }
+
+func (t Target) RaceEnabled() bool        { return t.Race == nil || *t.Race }
+func (t Target) QuintRequired() bool      { return t.RequireQuint == nil || *t.RequireQuint }
+func (t Target) IsPlatformSpecific() bool { return t.Engine == "" || t.Engine == "lean" }
 
 var id = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 var platform = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9]+$`)
+var quintID = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 func methodSelector(s string) bool {
 	a, b, ok := strings.Cut(s, ".")
@@ -67,27 +88,156 @@ func Validate(f *File) error {
 		}
 		platforms[p] = true
 	}
-	names := map[string]bool{}
+	targetsByName := make(map[string]Target, len(f.Targets))
 	for _, t := range f.Targets {
-		if !id.MatchString(t.Name) || names[t.Name] {
+		if !id.MatchString(t.Name) || targetsByName[t.Name].Name != "" {
 			return fmt.Errorf("invalid or duplicate target name %q", t.Name)
 		}
-		names[t.Name] = true
+		targetsByName[t.Name] = t
 		if err := t.validate(); err != nil {
 			return fmt.Errorf("target %q: %w", t.Name, err)
+		}
+	}
+	for _, t := range f.Targets {
+		seen := map[string]bool{}
+		for _, link := range t.Links {
+			linked, ok := targetsByName[link]
+			switch {
+			case link == t.Name:
+				return fmt.Errorf("target %q: cannot link to itself", t.Name)
+			case !ok:
+				return fmt.Errorf("target %q: linked target %q does not exist", t.Name, link)
+			case linked.Engine == "go-conformance":
+				return fmt.Errorf("target %q: cannot link to go-conformance target %q; link only to lean or quint targets", t.Name, link)
+			case seen[link]:
+				return fmt.Errorf("target %q: duplicate link %q", t.Name, link)
+			}
+			seen[link] = true
 		}
 	}
 	return nil
 }
 
+func (t Target) validateFields(has func(string) bool) error {
+	reject := func(fields ...string) error {
+		for _, field := range fields {
+			if has(field) {
+				return fmt.Errorf("%s is not allowed for engine %q with mode %q", field, t.Engine, t.Mode)
+			}
+		}
+		return nil
+	}
+	if !t.IsPlatformSpecific() {
+		if err := reject("func", "machine", "profile", "contract", "proof", "helper_proofs"); err != nil {
+			return err
+		}
+	}
+	if t.Engine != "go-conformance" {
+		if err := reject("tests", "race", "require_quint", "links"); err != nil {
+			return err
+		}
+	}
+	if t.Engine != "quint" {
+		if t.Engine == "go-conformance" && has("spec") {
+			return reject("spec")
+		}
+		return reject("module", "invariant", "observations", "mode", "samples", "max_steps", "bmc_max_steps", "seed")
+	}
+	if err := reject("package"); err != nil {
+		return err
+	}
+	switch t.Mode {
+	case "bmc":
+		return reject("observations", "samples", "seed")
+	case "", "sim":
+		return reject("bmc_max_steps")
+	}
+	return nil
+}
+
 func (t Target) validate() error {
-	if t.Engine != "" && t.Engine != "lean" {
+	if !t.IsPlatformSpecific() && t.Engine != "quint" && t.Engine != "go-conformance" {
 		return fmt.Errorf("unsupported engine %q", t.Engine)
+	}
+	fields := map[string]bool{
+		"package": t.Package != "", "func": t.Func != "", "machine": t.Machine != nil,
+		"profile": t.Profile != "", "spec": t.Spec != "", "contract": t.Contract != "",
+		"proof": t.Proof != "", "helper_proofs": t.HelperProofs != nil,
+		"module": t.Module != "", "invariant": t.Invariant != "", "observations": t.Observations != nil,
+		"mode": t.Mode != "", "samples": t.Samples != 0, "max_steps": t.MaxSteps != 0,
+		"bmc_max_steps": t.BMCMaxSteps != 0, "seed": t.Seed != "",
+		"tests": t.Tests != nil, "race": t.Race != nil, "require_quint": t.RequireQuint != nil, "links": t.Links != nil,
+	}
+	if err := t.validateFields(func(field string) bool { return fields[field] }); err != nil {
+		return err
+	}
+	if t.Engine == "quint" {
+		return t.validateQuint()
 	}
 	pkg := strings.TrimPrefix(t.Package, "./")
 	if t.Package != "." && (!local(pkg) || strings.Contains(pkg, "...") || strings.HasPrefix(pkg, "-") || strings.ContainsAny(pkg, " =\t@")) {
 		return fmt.Errorf("expected one package, got %q", t.Package)
 	}
+	if t.Engine == "go-conformance" {
+		if len(t.Tests) == 0 {
+			return errors.New("tests must name at least one Go test")
+		}
+		return distinctIdentifiers(t.Tests, "test", goTestID)
+	}
+	return t.validateLean()
+}
+
+func (t Target) validateQuint() error {
+	if !local(t.Spec) || !strings.HasSuffix(t.Spec, ".qnt") {
+		return errors.New("spec must be a module-relative .qnt file")
+	}
+	if t.Module != "" && !quintIdentifier(t.Module) {
+		return fmt.Errorf("invalid Quint module %q", t.Module)
+	}
+	if !quintIdentifier(t.Invariant) {
+		return fmt.Errorf("invalid Quint invariant %q", t.Invariant)
+	}
+	switch t.Mode {
+	case "", "sim", "bmc", "both":
+	default:
+		return fmt.Errorf("unknown Quint mode %q", t.Mode)
+	}
+	if t.Samples < 0 || t.MaxSteps < 0 || t.BMCMaxSteps < 0 {
+		return errors.New("samples, max_steps and bmc_max_steps must be non-negative")
+	}
+	return distinctIdentifiers(t.Observations, "Quint observation", quintIdentifier)
+}
+
+func quintIdentifier(name string) bool {
+	// Quint's identifier grammar permits some keyword tokens (such as
+	// "invariant"), but not reserved words or the standalone wildcard.
+	switch name {
+	case "module", "const", "var", "assume", "val", "pure", "type", "def",
+		"action", "run", "temporal", "nondet", "int", "str", "bool", "all", "any", "if", "else", "_",
+		"and", "or", "iff", "implies", "leadsTo", "match", "import", "export", "true", "false":
+		return false
+	}
+	return quintID.MatchString(name)
+}
+
+func distinctIdentifiers(values []string, label string, valid func(string) bool) error {
+	seen := map[string]bool{}
+	for _, value := range values {
+		if !valid(value) || seen[value] {
+			return fmt.Errorf("invalid or repeated %s %q", label, value)
+		}
+		seen[value] = true
+	}
+	return nil
+}
+
+func goTestID(name string) bool {
+	suffix, ok := strings.CutPrefix(name, "Test")
+	first, _ := utf8.DecodeRuneInString(suffix)
+	return ok && token.IsIdentifier(name) && !unicode.IsLower(first)
+}
+
+func (t Target) validateLean() error {
 	if (t.Func == "") == (len(t.Machine) == 0) {
 		return errors.New("select exactly one of func or machine")
 	}
@@ -175,6 +325,21 @@ func Load(root string) (*File, error) {
 			return nil, errors.New("platforms cannot be null")
 		}
 	}
+	// Retain explicit zero-valued keys (such as samples: 0) for engine field checks.
+	var fields struct {
+		Targets []map[string]yaml.Node `yaml:"targets"`
+	}
+	if err := doc.Decode(&fields); err != nil {
+		return nil, fmt.Errorf("%s: %w", Filename, err)
+	}
+	for i, t := range f.Targets {
+		if err := t.validateFields(func(field string) bool {
+			_, present := fields.Targets[i][field]
+			return present
+		}); err != nil {
+			return nil, fmt.Errorf("target %q: %w", t.Name, err)
+		}
+	}
 	if f.Platforms == nil {
 		cmd := exec.Command("go", "env", "GOOS", "GOARCH")
 		cmd.Dir = root
@@ -189,8 +354,11 @@ func Load(root string) (*File, error) {
 		if t.Engine == "" {
 			t.Engine = "lean"
 		}
-		if t.Profile == "" {
+		if t.IsPlatformSpecific() && t.Profile == "" {
 			t.Profile = "auto"
+		}
+		if t.Engine == "quint" && t.Mode == "" {
+			t.Mode = "sim"
 		}
 	}
 	f.original = raw

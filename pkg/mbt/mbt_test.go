@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/pkg/itf"
 	"github.com/nickethier/vergo/pkg/mbt"
 )
@@ -263,5 +264,22 @@ func TestSavedCampaignRequiresTransitions(t *testing.T) {
 		if err != nil || r.Status != want {
 			t.Fatalf("allow=%t: got %+v, %v", allow, r, err)
 		}
+	}
+}
+
+func TestRunEmitsConformanceArtifact(t *testing.T) {
+	artifactDir := t.TempDir()
+	t.Setenv(conformance.EnvArtifactDir, artifactDir)
+	cfg := config(counter())
+	cfg.TracesDir = t.TempDir()
+	writeFile(t, cfg.TracesDir, "trace_0.itf.json", traceJSON)
+	mbt.Run(t, cfg)
+	artifacts, err := conformance.ReadDir(artifactDir)
+	if err != nil || len(artifacts) != 1 {
+		t.Fatalf("artifacts = %+v, err = %v", artifacts, err)
+	}
+	a := artifacts[0]
+	if a.Kind != "mbt" || a.Test != t.Name() || a.Status != "conformance_passed" || a.TracesRun != 1 || a.PassedTraces != 1 {
+		t.Fatalf("unexpected artifact: %+v", a)
 	}
 }
