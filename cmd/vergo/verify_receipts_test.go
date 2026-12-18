@@ -1,0 +1,98 @@
+package main
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/manifest"
+)
+
+func TestQuintReceiptRequiresExactBounds(t *testing.T) {
+	p := plannedCheck{
+		target: manifest.Target{Mode: "both", MaxSteps: 10, BMCMaxSteps: 4, Samples: 30, Seed: "42", Invariant: "safe"},
+		check:  verificationCheck{Completed: true, Status: "checked_bounded", Inputs: &verificationInputs{QuintVersion: "0.35.0", SpecSHA256: "abc"}},
+	}
+	for name, edit := range map[string]func(*quintReport){
+		"original":         nil,
+		"edited closure":   func(r *quintReport) { r.SpecSHA256 = "other" },
+		"short simulation": func(r *quintReport) { r.Simulation.MaxSteps-- },
+		"short BMC":        func(r *quintReport) { r.BMC.MaxSteps-- },
+		"wrong seed":       func(r *quintReport) { r.Seed, r.Simulation.Seed = "43", "43" },
+		"no samples":       func(r *quintReport) { r.Simulation.Samples = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := quintReport{
+				Domain: "quint_specification", Mode: "both", Status: "checked_bounded", Invariant: "safe",
+				Seed: "42", QuintVersion: "0.35.0", SpecSHA256: "abc",
+				Simulation: &quintSimulation{Status: "simulated", Samples: 30, MaxSteps: 10, Seed: "42"},
+				BMC:        &quintBMC{Status: "checked_bounded", MaxSteps: 4},
+			}
+			if edit != nil {
+				edit(&r)
+			}
+			r.TrustBoundary = quintTrustBoundary(r.Mode, &r)
+			p.check.Report, _ = json.Marshal(r)
+			if p.validQuintReport() != (edit == nil) {
+				t.Fatal("unexpected verdict")
+			}
+		})
+	}
+}
+
+func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
+	root := t.TempDir()
+	writeModuleFile(t, root, "base.qnt", baseQnt)
+	writeModuleFile(t, root, "main.qnt", mainQnt)
+	writeModuleFile(t, root, "events.log", "event")
+	writeModuleFile(t, root, "regs/x.itf.json", "trace")
+	sum, files, err := specClosureFiles(root, "main.qnt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["events.log"], files["regs/x.itf.json"] = digest([]byte("event")), digest([]byte("trace"))
+	p := plannedCheck{
+		target: manifest.Target{Package: ".", Tests: []string{"TestMonitor", "TestMBT"}},
+		check:  verificationCheck{Completed: true, Status: "conformance_passed", Inputs: &verificationInputs{QuintVersion: "0.35.0", Files: files}},
+	}
+	report := conformanceReport{
+		Domain: "go_conformance", TrustBoundary: conformanceTrustBoundary, Package: ".", Race: true, Tests: p.target.Tests, Status: "conformance_passed", QuintVersion: "0.35.0",
+		Artifacts: []conformance.Artifact{
+			{Version: 1, Kind: "trace", Test: "TestMonitor", Status: "conformance_passed", Spec: "main.qnt", SpecSHA256: sum, QuintVersion: "0.35.0", Ops: 2, Segments: 1, TraceFiles: map[string]string{"events.log": files["events.log"]}},
+			{Version: 1, Kind: "mbt", Test: "TestMBT", Status: "conformance_passed", TracesRun: 1, PassedTraces: 1,
+				TraceDirs: map[string][]string{"regs": {"x.itf.json"}}, TraceFiles: map[string]string{"regs/x.itf.json": files["regs/x.itf.json"]},
+				Coverage: []conformance.CoverageEntry{{Name: "retry", MinTraces: 1, ReachedTraces: 1, Passed: true}}},
+		},
+	}
+	p.check.Inputs.ArtifactsSHA256 = artifactDigest(report.Artifacts)
+	p.check.Report, _ = json.Marshal(report)
+	if !p.validConformanceReport(root) {
+		t.Fatal("rejected original")
+	}
+	delete(files, "base.qnt")
+	if p.validConformanceReport(root) {
+		t.Fatal("accepted missing import fingerprint")
+	}
+	files["base.qnt"] = digest([]byte(baseQnt))
+	for name, edit := range map[string]func([]conformance.Artifact){
+		"log digest":     func(a []conformance.Artifact) { a[0].TraceFiles["events.log"] = "bad" },
+		"closure digest": func(a []conformance.Artifact) { a[0].SpecSHA256 = "" },
+		"missing trace":  func(a []conformance.Artifact) { a[1].TraceFiles = nil },
+		"deleted gate":   func(a []conformance.Artifact) { a[1].Coverage = nil },
+		"missed gate":    func(a []conformance.Artifact) { a[1].Coverage[0].ReachedTraces = 0 },
+		"failed run":     func(a []conformance.Artifact) { a[1].FailedTraces = 1 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			q := p
+			var r conformanceReport
+			if err := json.Unmarshal(p.check.Report, &r); err != nil {
+				t.Fatal(err)
+			}
+			edit(r.Artifacts)
+			q.check.Report, _ = json.Marshal(r)
+			if q.validConformanceReport(root) {
+				t.Fatal("accepted contradictory artifact")
+			}
+		})
+	}
+}

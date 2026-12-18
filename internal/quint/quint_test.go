@@ -330,3 +330,21 @@ func TestClosureTracksMultilineImports(t *testing.T) {
 		t.Fatal("accepted missing dependency")
 	}
 }
+
+func TestClosureMatchesQuintImportStems(t *testing.T) {
+	dir := t.TempDir()
+	root := writeFile(t, filepath.Join(dir, "root.qnt"), `module root { import lib.* from "./lib.qnt" }`, 0600)
+	writeFile(t, filepath.Join(dir, "lib.qnt"), "module decoy {}", 0600)
+	dep := writeFile(t, filepath.Join(dir, "lib.qnt.qnt"), "module lib {}", 0600)
+	before, files, err := SpecClosureSHA256(root)
+	if err != nil || files["lib.qnt.qnt"] == "" || len(files) != 2 {
+		t.Fatalf("wrong import closure: %v, %v", files, err)
+	}
+	writeFile(t, dep, "module lib { pure val k = 2 }", 0600)
+	if after, _, err := SpecClosureSHA256(root); err != nil || after == before {
+		t.Fatalf("dependency edit went undetected: %v", err)
+	}
+	if _, err := localImports([]byte(`import lib.* from "./a\tb"`)); err == nil {
+		t.Fatal("accepted ambiguous escape in import")
+	}
+}

@@ -113,6 +113,21 @@ vergo verify --json > vergo-report.json
 
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 
+## Distributed services
+
+The [durable outbox](examples/distributed/outbox/) runs a coordinator and a
+ledger worker in one Go test. The [Quint helpers](specs/) model unreliable
+delivery, recovery and fencing. Use [simnet](pkg/simnet/) to schedule the
+same faults in Go. For collected logs, [trace.MonitorFile](pkg/trace/monitor.go)
+orders events by local sequence and message dependencies and checks a
+deterministic Quint monitor at every prefix.
+
+The repository's root manifest includes this example. Full self-verification
+requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
+with `npm install -g @informalsystems/quint@0.35.0`. Quint downloads its Rust
+evaluator and Apalache on first use. To run just the existing Lean targets,
+use `vergo verify evaluator-bool matrix`.
+
 ## What a pass means
 
 Vergo reads the selected Go function and its supported dependencies, translates them into a program Lean can run, and checks two things.

@@ -76,15 +76,17 @@ type verificationCheck struct {
 }
 
 type verificationInputs struct {
-	TargetSHA256   string            `json:"target_sha256"`
-	BuildSHA256    string            `json:"build_sha256,omitempty"`
-	GoVersion      string            `json:"go_version,omitempty"`
-	LeanVersion    string            `json:"lean_version,omitempty"`
-	LeanSHA256     string            `json:"lean_sha256,omitempty"`
-	QuintVersion   string            `json:"quint_version,omitempty"`
-	Verifier       string            `json:"verifier_version"`
-	VerifierSHA256 string            `json:"verifier_sha256"`
-	Files          map[string]string `json:"files"`
+	TargetSHA256    string            `json:"target_sha256"`
+	BuildSHA256     string            `json:"build_sha256,omitempty"`
+	GoVersion       string            `json:"go_version,omitempty"`
+	LeanVersion     string            `json:"lean_version,omitempty"`
+	LeanSHA256      string            `json:"lean_sha256,omitempty"`
+	QuintVersion    string            `json:"quint_version,omitempty"`
+	SpecSHA256      string            `json:"spec_sha256,omitempty"`
+	ArtifactsSHA256 string            `json:"artifacts_sha256,omitempty"`
+	Verifier        string            `json:"verifier_version"`
+	VerifierSHA256  string            `json:"verifier_sha256"`
+	Files           map[string]string `json:"files"`
 }
 
 type verificationReceipt struct {

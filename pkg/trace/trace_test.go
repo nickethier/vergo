@@ -243,7 +243,7 @@ func TestWatchdogRecordsPendingForBlockedCall(t *testing.T) {
 func TestEmitArtifactWritesTraceArtifact(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(conformance.EnvArtifactDir, dir)
-	emitArtifact(t, Report{Status: StatusRefuted, Spec: "s.qnt", SpecSHA256: "abc", Ops: 4, Segments: 2, Diagnosis: "boom", Duration: 1500 * time.Millisecond}, nil)
+	emitArtifact(t, Report{Status: StatusRefuted, Spec: "s.qnt", SpecSHA256: "abc", Ops: 4, Segments: 2, Diagnosis: "boom", Duration: 1500 * time.Millisecond}, nil, nil)
 	arts, err := conformance.ReadDir(dir)
 	if err != nil || len(arts) != 1 {
 		t.Fatalf("artifacts = %v, %v", arts, err)
