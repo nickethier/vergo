@@ -1,0 +1,225 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/conform"
+	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/manifest"
+)
+
+var errDivergence = errors.New("native conformance mismatch")
+
+type sampleReport struct {
+	Target    string         `json:"target"`
+	Platform  string         `json:"platform"`
+	Status    string         `json:"status"`
+	Requested int            `json:"requested"`
+	Attempts  int            `json:"attempts"`
+	Discarded map[string]int `json:"discarded"`
+	conform.Comparison
+	Evidence    conform.Evidence `json:"evidence"`
+	Artifact    string           `json:"artifact,omitempty"`
+	Translation string           `json:"translation"`
+	Property    string           `json:"property"`
+	Freshness   string           `json:"freshness"`
+	Scope       string           `json:"proof_scope,omitempty"`
+	Error       string           `json:"error,omitempty"`
+}
+
+func conformModule(root string, args []string) (any, string, error) {
+	f := flag.NewFlagSet("conform", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	target := f.String("target", "", "manifest target")
+	samples := f.Int("samples", 1000, "samples per platform")
+	seed := f.Uint64("seed", 42, "generator seed")
+	if err := f.Parse(args); err != nil {
+		return nil, "", err
+	}
+	if f.NArg() != 0 || *target == "" || *samples < 1 {
+		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["conform"]))
+	}
+	file, err := manifest.Load(root)
+	if err != nil {
+		return nil, "", err
+	}
+	checks, err := verificationPlan(file, []string{*target})
+	if err != nil {
+		return nil, "", err
+	}
+	receipts, err := openReceipts(root, false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, "", err
+	}
+	if receipts != nil {
+		defer receipts.Close()
+	}
+	opts := conform.GenerateOptions{Samples: *samples, Seed: *seed}
+	var reports []sampleReport
+	var human strings.Builder
+	var incomplete, diverged bool
+	for _, pc := range checks {
+		c := pc.check
+		r := sampleReport{Target: c.Target, Platform: c.Platform, Requested: *samples, Status: "incomplete"}
+
+		var runErr error
+		if e := withVerificationPlatform(c.Platform, func() { runErr = sampleTarget(root, pc, opts, &r) }); e != nil {
+			runErr = e
+		}
+		pc.readStatus(root, receipts)
+		r.Translation, r.Property, r.Freshness = pc.check.Translation, pc.check.Property, pc.check.Freshness
+		if r.Property == "model_proved" {
+			if pc.check.Inputs.BuildSHA256 != r.Evidence.Build || pc.check.Inputs.Files[pc.target.Contract] != r.Evidence.Contract {
+				r.Translation, r.Property, r.Freshness = "unknown", "unknown", "unknown"
+			} else {
+				r.Scope = modelScope
+			}
+		}
+		switch {
+		case runErr != nil:
+			r.Error = relativeDiagnostic(root, runErr.Error())
+			incomplete = true
+		case r.Compared != r.Requested:
+			r.Error = fmt.Sprintf("incomplete comparisons (%d rejected, %d exhausted)", r.Rejected, r.Exhausted)
+			incomplete = true
+		case r.Mismatched > 0:
+			r.Status = "diverged"
+			diverged = true
+		default:
+			r.Status = "passed"
+		}
+		reports = append(reports, r)
+		fmt.Fprintf(&human, "%s %s: %s, %d/%d compared, %d mismatches, seed %d, translation %s, proof %s (%s)\n", r.Target, r.Platform, r.Status, r.Compared, r.Requested, r.Mismatched, *seed, r.Translation, r.Property, r.Freshness)
+		if r.PanicStatusOnly > 0 {
+			fmt.Fprintf(&human, "  %d panic comparisons checked status only\n", r.PanicStatusOnly)
+		}
+		if r.First != nil {
+			fmt.Fprintf(&human, "  case %s differs at %s, artifact %s\n", r.First.Case.ID, r.Path, r.Artifact)
+		}
+		if r.Error != "" {
+			fmt.Fprintf(&human, "  %s\n", r.Error)
+		}
+	}
+	var resultErr error
+	if incomplete {
+		resultErr = moduleError("incomplete", errors.New("native conformance incomplete"))
+	} else if diverged {
+		resultErr = errDivergence
+	}
+	return reports, human.String(), resultErr
+}
+
+// Fingerprint source and contract without requiring a proof to exist.
+func sampleEvidence(root string, pc plannedCheck) (conform.Evidence, error) {
+	b, err := evidence.Collect(root, pc.target.Package)
+	if err != nil {
+		return conform.Evidence{}, err
+	}
+	if len(b.Targets) != 1 || b.GOOS+"/"+b.GOARCH != pc.check.Platform {
+		return conform.Evidence{}, errors.New("unexpected native build context")
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return conform.Evidence{}, err
+	}
+	defer dir.Close()
+	contract, err := hashRootFile(dir, pc.target.Contract)
+	return conform.Evidence{Build: b.Digest, Contract: contract}, err
+}
+
+const sampleFuel = 10000
+
+func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r *sampleReport) error {
+	r.Evidence.Seed = opts.Seed
+	r.Evidence.Generator = conform.GeneratorVersion
+	t := pc.target
+	if t.Profile != "auto" || len(t.Machine) > 0 {
+		return errors.New("conform requires an auto single-function target")
+	}
+	before, err := sampleEvidence(root, pc)
+	r.Evidence.Build, r.Evidence.Contract = before.Build, before.Contract
+	if err != nil {
+		return err
+	}
+	p, err := core.Load(root, t.Package, t.Func)
+	if err != nil {
+		return err
+	}
+	plan, err := conform.NewPlan(t, pc.check.Platform, p)
+	if err != nil {
+		return err
+	}
+	b, err := conform.Generate(plan, opts)
+	r.Attempts, r.Discarded = b.Attempts, b.Discarded
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	lean, model, err := conform.RunLean(ctx, plan, p, b.Cases, sampleFuel)
+	r.Evidence.Model = model
+	if err != nil {
+		return err
+	}
+	native, err := conform.RunNative(ctx, root, plan, p, b.Cases)
+	if err != nil {
+		return err
+	}
+	after, err := sampleEvidence(root, pc)
+	if err != nil {
+		return err
+	}
+	if before != after {
+		return errors.New("build or contract changed while sampling")
+	}
+	return recordComparison(root, plan, b.Cases, lean, native, r)
+}
+
+func recordComparison(root string, plan conform.Plan, cases []conform.Case, lean, native []conform.Observation, r *sampleReport) error {
+	var err error
+	r.Comparison, err = plan.Compare(cases, lean, native)
+	if err != nil || r.First == nil {
+		return err
+	}
+	r.Artifact, err = saveMismatch(root, conform.Artifact{Version: conform.Version, Plan: plan, Evidence: r.Evidence, Records: []conform.Record{*r.First}})
+	return err
+}
+
+func saveMismatch(root string, a conform.Artifact) (string, error) {
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	const folder = ".vergo/conformance"
+	if err := dir.MkdirAll(folder, 0700); err != nil {
+		return "", err
+	}
+	data, err := json.MarshalIndent(a, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	name := filepath.Join(folder, "failure-"+digest(data)+".json")
+	f, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		if sum, e := hashRootFile(dir, name); e == nil && sum == digest(data) {
+			return name, nil
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return "", err
+	}
+	return name, nil
+}
