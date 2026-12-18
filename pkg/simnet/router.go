@@ -64,6 +64,11 @@ func (r *Router[M]) Pending() []Envelope[M] {
 // a later ID first. An unknown or partitioned message leaves the queue intact.
 // The driver controls whether crashed nodes can be chosen for delivery.
 func (r *Router[M]) Deliver(id int) (Envelope[M], error) {
+	return r.deliver(id, nil)
+}
+
+// deliver lets a Network reject an unbound destination before dequeuing.
+func (r *Router[M]) deliver(id int, bound func(string) bool) (Envelope[M], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	e, ok := r.queue[id]
@@ -72,6 +77,9 @@ func (r *Router[M]) Deliver(id int) (Envelope[M], error) {
 	}
 	if r.blocked[link(e.From, e.To)] {
 		return Envelope[M]{}, fmt.Errorf("simnet: message %d blocked by partition", id)
+	}
+	if bound != nil && !bound(e.To) {
+		return Envelope[M]{}, fmt.Errorf("simnet: no listener for %q", e.To)
 	}
 	delete(r.queue, id)
 	return e, nil

@@ -1,0 +1,65 @@
+# Driving a node clock
+
+Allocate one `simclock.New(start)` per running node inside the test bubble.
+Pass it to the node and its [datagram endpoint](../simnet/README.md). Use a
+fixed start instant from the model. A clock owns no goroutines and advances
+only when the driver takes a step.
+
+```go
+a := simclock.New(time.Unix(100, 0))
+defer a.Close()
+short := a.NewTimer(2 * time.Second)
+long := a.NewTimer(3 * time.Second)
+if err := a.Advance(3 * time.Second); err != nil {
+    t.Fatal(err)
+}
+// Both are eligible. The model chooses to fire the later deadline first.
+if err := a.Fire(long.ID()); err != nil {
+    t.Fatal(err)
+}
+tick := <-long.C
+if !tick.Equal(a.Now()) || !short.Stop() {
+    t.Fatal("unexpected timer state")
+}
+```
+
+## Mapping model choices to Go
+
+| Operation | Effect |
+| --- | --- |
+| `Advance(d)` | Add a nonnegative duration to wall and elapsed time. To model drift, choose different increments per node. Enforce rate and skew bounds in the model. |
+| `Adjust(delta)` | Move only wall time, including backwards. `Now()` strips process-local monotonic readings. Measure intervals with `Elapsed()`. |
+| `Pause()`, `Resume()` | Ignore advances while paused. Already due timers stay eligible. To suspend the node entirely, also withhold its fire and delivery actions. |
+| `Eligible()` | List every due handle in registration order. `Deadline(id)` gives a pending timer's absolute elapsed deadline. |
+| `Fire(id)` | Commit one eligible timer. A channel receives the current local wall time. A callback runs synchronously outside the clock lock. |
+| `Stop()`, `Reset(d)` | Revoke the old handle and discard any unread tick. Reset uses a new generation. Both return whether the previous handle was awaiting Fire. |
+
+Choose the fire order explicitly, including ties with packet delivery,
+cancellation and close. In a synctest driver, wait for handlers to finish
+or reach quiescence between choices. `synctest.Wait` does not advance these
+clocks. Standard `time.Sleep`, `time.After` and `context.WithTimeout` still
+use the shared bubble clock. Inject clock-aware operations where these
+choices need to be controlled.
+
+Use `AfterFunc(d, f)` for an elapsed timer. `AtFunc(when, f)` samples the
+difference from local wall time atomically at registration. It returns
+`(nil, nil)` for an already expired deadline, leaving the caller to apply
+the timeout immediately. Later wall adjustments leave pending deadlines
+unchanged. For a lease defined by wall time, compare the expiry with
+`Now()` on use and explicitly reschedule when the protocol requires it.
+Keep callbacks short. A callback waiting on the driver that called Fire
+would deadlock.
+
+Record node, incarnation, `ID.Serial` and `ID.Generation` in traces.
+Resolve that choice to a live handle from the corresponding clock during
+replay. The handle includes a private clock identity so it cannot fire on
+a different node or survive a restart. Avoid racing registrations. The
+clock serializes access, but Go decides which racing goroutine runs first.
+
+## Teardown
+
+Close sockets, close the node clock and join workers after any partial
+startup, crash or divergence. Use `Clock.Done()` or a separate cancellation
+path for goroutines waiting on timer channels. Close cancels pending timers
+and leaves timer channels open. It does not retract delivered ticks or
+interrupt a committed callback. A restarted node gets a new clock.

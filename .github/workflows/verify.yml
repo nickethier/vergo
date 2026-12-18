@@ -109,9 +109,11 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestLeaseRegressionReplay|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor)$' \
-            ./examples/concurrent/lease ./examples/distributed/outbox | tee "$log"
+          go test -count=1 -v -run '^(TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor)$' \
+            ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox | tee "$log"
           grep -q '^--- PASS: TestLeaseRegressionReplay ' "$log"
+          grep -q '^--- PASS: TestProbeRegression ' "$log"
+          grep -q '^--- SKIP: TestProbeMBT ' "$log"
           grep -q '^--- PASS: TestOutboxRegression ' "$log"
           grep -q '^--- SKIP: TestOutboxMBT ' "$log"
           grep -q '^--- SKIP: TestOutboxMonitor ' "$log"

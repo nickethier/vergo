@@ -38,3 +38,18 @@ targets:
       tests: [TestOutboxMBT, TestOutboxMonitor]
       implements: [outbox-protocol]
       uses_kernel: [outbox-kernel]
+    - name: probe-protocol
+      engine: quint
+      spec: examples/distributed/probe/verify/probe.qnt
+      module: probe
+      invariant: safe
+      observations: [received, retried, late, tie]
+      mode: sim
+      samples: 80
+      max_steps: 36
+      seed: "42"
+    - name: probe-conformance
+      engine: go-conformance
+      package: ./examples/distributed/probe
+      tests: [TestProbeMBT]
+      implements: [probe-protocol]
