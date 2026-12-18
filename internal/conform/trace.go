@@ -59,9 +59,11 @@ type Action struct {
 }
 
 // TraceOptions callbacks use one-based trace/step numbers and canonical values.
-// Enabled supplies concrete legal choices from the agreed pre-state. Observe
+// Enabled supplies concrete legal choices from the model pre-state. Observe
 // can check additional domain invariants, but cannot change the next state.
 type TraceOptions struct {
+	Oracle        *string // Optional standalone Lean source.
+	history       historyCheck
 	Seed          uint64
 	Traces, Depth int
 	Initial       func(trace int) ([]string, error)
@@ -70,13 +72,14 @@ type TraceOptions struct {
 }
 
 type TraceStep struct {
-	Trace  int         `json:"trace"`
-	Step   int         `json:"step"`
-	Before []string    `json:"before"`
-	Action Action      `json:"action"`
-	Lean   Observation `json:"lean"`
-	Go     Observation `json:"go"`
-	Path   string      `json:"path,omitempty"`
+	Trace    int         `json:"trace"`
+	Step     int         `json:"step"`
+	GoBefore []string    `json:"go_before,omitempty"`
+	Before   []string    `json:"before"`
+	Action   Action      `json:"action"`
+	Lean     Observation `json:"lean"`
+	Go       Observation `json:"go"`
+	Path     string      `json:"path,omitempty"`
 }
 
 type TraceFailure struct {
@@ -86,10 +89,11 @@ type TraceFailure struct {
 }
 
 type TraceResult struct {
-	Completed int           `json:"completed_traces"`
-	Compared  int           `json:"compared_steps"`
-	First     *TraceStep    `json:"first,omitempty"`
-	Failure   *TraceFailure `json:"-"`
+	Oracle    *TraceOracleResult `json:"oracle,omitempty"`
+	Completed int                `json:"completed_traces"`
+	Compared  int                `json:"compared_steps"`
+	First     *TraceStep         `json:"first,omitempty"`
+	Failure   *TraceFailure      `json:"-"`
 }
 
 func (m *Machine) drive(opts TraceOptions, lean, native stepRunner, out *TraceResult) error {
@@ -113,6 +117,18 @@ func (m *Machine) drive(opts TraceOptions, lean, native stepRunner, out *TraceRe
 			return fmt.Errorf("trace %d initial: %w", trace, err)
 		}
 		lstate, gstate := slices.Clone(initial), slices.Clone(initial)
+		if opts.history != nil {
+			verdict, err := opts.history(fmt.Sprintf("%d/0", trace), initial, Action{}, Observation{}, Observation{})
+			if err != nil {
+				return fmt.Errorf("initial oracle trace %d: %w", trace, err)
+			}
+			if verdict != "" {
+				out.Oracle.Backend = "both"
+				out.First = &TraceStep{Trace: trace, Before: initial, GoBefore: initial, Path: "oracle.initial"}
+				out.Failure = &TraceFailure{m.plans, initial, []TraceStep{}}
+				return nil
+			}
+		}
 		var prefix []TraceStep
 		for step := 1; step <= opts.Depth; step++ {
 			plan, action, err := m.selectAction(opts, trace, step, lstate, rng)
@@ -138,9 +154,28 @@ func (m *Machine) drive(opts TraceOptions, lean, native stepRunner, out *TraceRe
 				return fmt.Errorf("incomplete transition %s", id)
 			}
 			out.Compared++
-			row := TraceStep{trace, step, lstate, action, l, g, cmp.Path}
+			row := TraceStep{Trace: trace, Step: step, Before: lstate, Action: action, Lean: l, Go: g, Path: cmp.Path}
+			stop := cmp.First != nil
+			if opts.history != nil {
+				row.GoBefore = gstate
+				verdict, err := opts.history(id, nil, action, l, g)
+				if err != nil {
+					return fmt.Errorf("trace oracle %s: %w", id, err)
+				}
+				if stop {
+					out.Oracle.Differences++
+				}
+				out.Oracle.Checked++
+				stop = verdict != ""
+				if stop {
+					out.Oracle.Backend = verdict
+					row.Path = "oracle.transition"
+				} else if l.Status != core.Returned || g.Status != core.Returned {
+					return fmt.Errorf("no successor after accepted panic at %s", id)
+				}
+			}
 			prefix = append(prefix, row)
-			if cmp.First != nil {
+			if stop {
 				out.First = &row
 				out.Failure = &TraceFailure{m.plans, initial, prefix}
 				return nil
@@ -149,6 +184,7 @@ func (m *Machine) drive(opts TraceOptions, lean, native stepRunner, out *TraceRe
 				return fmt.Errorf("no successor state %s", id)
 			}
 			if opts.Observe != nil {
+				row.GoBefore = slices.Clone(row.GoBefore)
 				row.Before = slices.Clone(row.Before)
 				row.Action.Args = slices.Clone(row.Action.Args)
 				row.Lean.Results = slices.Clone(l.Results)
