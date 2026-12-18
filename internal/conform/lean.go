@@ -58,48 +58,13 @@ func RunLeanChecked(ctx context.Context, plan Plan, p *core.Program, cases []Cas
 // Use typed binders and record projections from the renderer. Inputs travel
 // via stdin only. No case data, including the ID, is emitted as Lean syntax.
 func leanDriver(abi core.RenderInterface, fuel uint64) (string, error) {
-	var names, args, results, values []string
-	var body strings.Builder
-	for _, b := range abi.Binders {
-		if b.Padding {
-			if abi.Adapter != "fuel-step" || b.Name != "fuel" {
-				return "", fmt.Errorf("unsupported Lean padding %q", b.Name)
-			}
-			args = append(args, fmt.Sprint(fuel))
-			continue
-		}
-		fields := b.Value.Fields
-		if len(fields) == 0 {
-			fields = []core.RenderBinder{b}
-		}
-		var parts []string
-		for _, field := range fields {
-			i := len(names)
-			name := fmt.Sprintf("s%d", i)
-			value := fmt.Sprintf("v%d", i)
-			names = append(names, name)
-			parts = append(parts, value)
-			t := field.Value.LeanType
-			switch {
-			case t == "Bool":
-				fmt.Fprintf(&body, "  let %s := %s == \"true\"\n", value, name)
-			case t == "Nat" || t == "Int":
-				if t == "Nat" && field.Value.Signed {
-					return "", fmt.Errorf("signed Lean input represented as Nat")
-				}
-				fmt.Fprintf(&body, "  let %s ← %s.to%s?\n", value, name, t)
-			case strings.HasPrefix(t, "BitVec "):
-				fmt.Fprintf(&body, "  let %s := BitVec.ofNat %d (← %s.toNat?)\n", value, field.Value.Width, name)
-			default:
-				return "", fmt.Errorf("unsupported Lean input %q", t)
-			}
-		}
-		arg := parts[0]
-		if len(b.Value.Fields) > 0 {
-			arg = "⟨" + strings.Join(parts, ", ") + "⟩"
-		}
-		args = append(args, arg)
+	names, args, bindings, err := leanBindings(abi, fuel)
+	if err != nil {
+		return "", err
 	}
+	var body strings.Builder
+	body.WriteString(bindings)
+	var results, values []string
 	for i, r := range abi.Results {
 		name := fmt.Sprintf("r%d", i)
 		results = append(results, name)
@@ -279,4 +244,49 @@ func decodeLean(plan Plan, cases []Case, data []byte) ([]Observation, error) {
 		return nil, fmt.Errorf("unexpected trailing Lean output")
 	}
 	return out, nil
+}
+
+func leanBindings(abi core.RenderInterface, fuel uint64) (names, args []string, bindings string, err error) {
+	var body strings.Builder
+	for _, b := range abi.Binders {
+		if b.Padding {
+			if abi.Adapter != "fuel-step" || b.Name != "fuel" {
+				return nil, nil, "", fmt.Errorf("unsupported Lean padding %q", b.Name)
+			}
+			args = append(args, fmt.Sprint(fuel))
+			continue
+		}
+		fields := b.Value.Fields
+		if len(fields) == 0 {
+			fields = []core.RenderBinder{b}
+		}
+		var parts []string
+		for _, field := range fields {
+			i := len(names)
+			name := fmt.Sprintf("s%d", i)
+			value := fmt.Sprintf("v%d", i)
+			names = append(names, name)
+			parts = append(parts, value)
+			t := field.Value.LeanType
+			switch {
+			case t == "Bool":
+				fmt.Fprintf(&body, "  let %s := %s == \"true\"\n", value, name)
+			case t == "Nat" || t == "Int":
+				if t == "Nat" && field.Value.Signed {
+					return nil, nil, "", fmt.Errorf("signed Lean input represented as Nat")
+				}
+				fmt.Fprintf(&body, "  let %s ← %s.to%s?\n", value, name, t)
+			case strings.HasPrefix(t, "BitVec "):
+				fmt.Fprintf(&body, "  let %s := BitVec.ofNat %d (← %s.toNat?)\n", value, field.Value.Width, name)
+			default:
+				return nil, nil, "", fmt.Errorf("unsupported Lean input %q", t)
+			}
+		}
+		arg := parts[0]
+		if len(b.Value.Fields) > 0 {
+			arg = "⟨" + strings.Join(parts, ", ") + "⟩"
+		}
+		args = append(args, arg)
+	}
+	return names, args, body.String(), nil
 }

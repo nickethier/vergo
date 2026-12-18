@@ -29,6 +29,52 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
+	tmp, err := os.MkdirTemp("", "vergo-native-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	cmd, err := prepareNative(ctx, dir, tmp, plan, p.Package, func(pkg string) (string, error) { return nativeSource(pkg, plan, p) })
+	if err != nil {
+		return nil, err
+	}
+	input, err := json.Marshal(cases)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.WriteFile(filepath.Join(tmp, "inputs.json"), input, 0600); err != nil {
+		return nil, err
+	}
+	if err = cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("native %s: %w", plan.Platform, err)
+	}
+	data, err := os.ReadFile(filepath.Join(tmp, "observations.json"))
+	if err != nil {
+		return nil, err
+	}
+	var out []Observation
+	if err = json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	if len(out) != len(cases) {
+		return nil, fmt.Errorf("native returned %d rows for %d cases", len(out), len(cases))
+	}
+	for i, r := range out {
+		if r.ID != cases[i].ID {
+			return nil, fmt.Errorf("native case %d: unexpected ID %q", i, r.ID)
+		}
+		if err = plan.ValidateObservation(r); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// prepareNative builds an isolated test binary shared by batch and trace drivers.
+func prepareNative(ctx context.Context, dir, tmp string, plan Plan, importPath string, source func(string) (string, error)) (*exec.Cmd, error) {
 	goos, arch, ok := strings.Cut(plan.Platform, "/")
 	if !ok || !token.IsIdentifier(goos) {
 		return nil, fmt.Errorf("invalid platform %q", plan.Platform)
@@ -37,25 +83,13 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.MkdirTemp("", "vergo-native-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(tmp)
 	env := append(os.Environ(), "GOOS="+goos, "GOARCH="+arch)
 	run := func(wd string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		cmd.Dir = wd
 		cmd.Env = env
 		cmd.WaitDelay = time.Second
-		// Only go list needs stdout. Discard all prints from the tested program.
-		var out []byte
-		var err error
-		if args[0] == "go" {
-			out, err = cmd.Output()
-		} else {
-			err = cmd.Run()
-		}
+		out, err := cmd.Output()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -79,10 +113,10 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 	if err = json.Unmarshal(info, &pkg); err != nil {
 		return nil, err
 	}
-	if pkg.ImportPath != p.Package {
-		return nil, fmt.Errorf("native package %q differs from model %q", pkg.ImportPath, p.Package)
+	if pkg.ImportPath != importPath {
+		return nil, fmt.Errorf("native package %q differs from model %q", pkg.ImportPath, importPath)
 	}
-	src, err := nativeSource(pkg.Name, plan, p)
+	src, err := source(pkg.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -107,9 +141,6 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 		return nil, err
 	}
 	exe := filepath.Join(tmp, "native.test")
-	if err = write("inputs.json", cases); err != nil {
-		return nil, err
-	}
 	if _, err = run(dir, "go", "test", "-vet=off", "-c", "-overlay", filepath.Join(tmp, "overlay.json"), "-o", exe, "--", plan.Package); err != nil {
 		return nil, err
 	}
@@ -117,29 +148,11 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 	if runner != "" {
 		args = append([]string{runner}, args...)
 	}
-	if _, err = run(tmp, args...); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(filepath.Join(tmp, "observations.json"))
-	if err != nil {
-		return nil, err
-	}
-	var out []Observation
-	if err = json.Unmarshal(data, &out); err != nil {
-		return nil, err
-	}
-	if len(out) != len(cases) {
-		return nil, fmt.Errorf("native returned %d rows for %d cases", len(out), len(cases))
-	}
-	for i, r := range out {
-		if r.ID != cases[i].ID {
-			return nil, fmt.Errorf("native case %d: unexpected ID %q", i, r.ID)
-		}
-		if err = plan.ValidateObservation(r); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+	cmd.Dir = tmp
+	cmd.Env = env
+	cmd.WaitDelay = time.Second
+	return cmd, nil
 }
 
 // Honor the Go cross-execution convention. Linux amd64 kernels may run
@@ -176,18 +189,26 @@ func TestVergoConformance(t *testing.T){
  data,err=json.Marshal(rows);if err!=nil{t.Fatal(err)}
  if err=os.WriteFile("observations.json",data,0600);err!=nil{t.Fatal(err)}
 }
-func vergoInvoke(t *testing.T,x vergoInput)(o vergoOutput){
+`, pkg)
+	if err := nativeInvoke(&b, "vergoInvoke", plan, p); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}
+
+func nativeInvoke(b *strings.Builder, name string, plan Plan, p *core.Program) error {
+	fmt.Fprintf(b, `func %s(t *testing.T,x vergoInput)(o vergoOutput){
  o.ID=x.ID
  o.Version=%d
 
-`, pkg, Version)
+`, name, Version)
 	var args, ptrs []string
 	for i, typ := range p.Inputs {
 		name := fmt.Sprintf("arg%d", i)
 		args = append(args, name)
 		if rec, ok := p.Records[typ]; ok {
 			if rec.Name == "" || typ != "record:"+p.Package+"."+rec.Name {
-				return "", fmt.Errorf("unsupported native record %q", typ)
+				return fmt.Errorf("unsupported native record %q", typ)
 			}
 			typ = rec.Name
 			for _, f := range rec.Fields {
@@ -197,21 +218,21 @@ func vergoInvoke(t *testing.T,x vergoInput)(o vergoOutput){
 		} else {
 			ptrs = append(ptrs, "&"+name)
 		}
-		fmt.Fprintf(&b, "var %s %s\n", name, typ)
+		fmt.Fprintf(b, "var %s %s\n", name, typ)
 	}
 	if len(ptrs) > 0 {
-		fmt.Fprintf(&b, "if _,err:=fmt.Fscan(strings.NewReader(strings.Join(x.Inputs,\" \")),%s);err!=nil{t.Fatal(err)}\n", strings.Join(ptrs, ","))
+		fmt.Fprintf(b, "if _,err:=fmt.Fscan(strings.NewReader(strings.Join(x.Inputs,\" \")),%s);err!=nil{t.Fatal(err)}\n", strings.Join(ptrs, ","))
 	}
 	call := plan.Function
 	if plan.Receiver {
 		_, method, _ := strings.Cut(call, ".")
 		if len(args) == 0 || !token.IsIdentifier(method) {
-			return "", errors.New("invalid native receiver")
+			return errors.New("invalid native receiver")
 		}
 		call = args[0] + "." + method
 		args = args[1:]
 	} else if !token.IsIdentifier(call) {
-		return "", fmt.Errorf("unsupported native function %q", call)
+		return fmt.Errorf("unsupported native function %q", call)
 	}
 
 	var lhs, results, state []string
@@ -233,7 +254,7 @@ func vergoInvoke(t *testing.T,x vergoInput)(o vergoOutput){
 			*dst = append(*dst, fmt.Sprintf("fmt.Sprint(%s(%s))", typ, name))
 		}
 	}
-	fmt.Fprintf(&b, `defer func(){
+	fmt.Fprintf(b, `defer func(){
  if v:=recover();v!=nil{
   o.Status=%d
   switch x:=v.(type){
@@ -250,8 +271,8 @@ func vergoInvoke(t *testing.T,x vergoInput)(o vergoOutput){
 }()
 `, core.Panicked, strings.Join(state, ","))
 	if len(lhs) > 0 {
-		fmt.Fprintf(&b, "%s:=", strings.Join(lhs, ","))
+		fmt.Fprintf(b, "%s:=", strings.Join(lhs, ","))
 	}
-	fmt.Fprintf(&b, "%s(%s)\no.Results=[]string{%s}\no.Status=%d\nreturn\n}\n", call, strings.Join(args, ","), strings.Join(results, ","), core.Returned)
-	return b.String(), nil
+	fmt.Fprintf(b, "%s(%s)\no.Results=[]string{%s}\no.Status=%d\nreturn\n}\n", call, strings.Join(args, ","), strings.Join(results, ","), core.Returned)
+	return nil
 }

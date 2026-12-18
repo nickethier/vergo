@@ -29,6 +29,15 @@ plan before decoding, then compare evidence before execution. A trace extension
 will need a distinct schema with an initial state and ordered event selectors.
 Independent v1 records never carry state across calls.
 
+## Select a workflow
+
+| Goal | Command in `testdata/module` |
+| --- | --- |
+| Compare Go and Lean on single calls | `vergo conform -target take` |
+| [Check both against an independent specification](conformance-specs.md) | `vergo conform -target take -oracle verify/TakeOracle.lean` |
+| [Enumerate a bounded domain](conformance-domains.md) | `vergo conform -target take -domain verify/TakeDomain.json` |
+| [Compare event sequences](conformance-traces.md) | `vergo conform -target events -traces 100 -depth 20` |
+
 ## Compare a manifest target
 
 From the repository root, use the pinned Lean toolchain and a supported Go
@@ -46,8 +55,9 @@ The command samples each declared platform separately. With no platform
 list, it uses the active Go platform. Each case starts with fresh arguments.
 Package globals persist within a batch. Use deterministic functions with
 the auto profile and supported scalar or local flat record arguments.
-Machine targets, ambiguous Option adapters and arbitrary heaps are outside
-this command's current scope. Fuel-step models get 10,000 visits.
+Use [stateful traces](conformance-traces.md) for machine targets.
+Ambiguous Option adapters and arbitrary heaps are outside single-call
+sampling. Fuel-step models get 10,000 visits.
 
 The generator starts with boundary values and then draws pseudorandom
 inputs. Counts refer to executions, which may repeat an input. This tests
