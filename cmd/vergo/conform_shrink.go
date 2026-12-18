@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/nickethier/vergo/internal/conform"
 	"github.com/nickethier/vergo/internal/core"
@@ -217,11 +218,20 @@ func (r *replayReport) runMachine(root string, pc plannedCheck, data []byte, all
 	if after != before {
 		return errors.New("build or contract changed during replay")
 	}
-	if !opts.enabled {
+	if !opts.enabled && r.witness == nil {
 		return nil
 	}
 	if r.Reproduced != len(a.Prefix) {
 		return errors.New("original trace did not reproduce")
+	}
+	if r.witness != nil {
+		for _, s := range a.Prefix {
+			// ValidateFailure checked each method and its pre-state against these roots.
+			i := slices.Index(pc.target.Machine, s.Action.Method)
+			c := conform.Case{Version: conform.Version, ID: s.Go.ID, Inputs: slices.Concat(s.Before, s.Action.Args)}
+			r.witness.add(a.Plans[i], roots[i], conform.Record{Case: c, Lean: s.Lean, Go: s.Go})
+		}
+		return nil
 	}
 	return r.minimize(root, pc, before, opts, x, key(a.Prefix[len(a.Prefix)-1]), a, run)
 }

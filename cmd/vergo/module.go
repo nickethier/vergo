@@ -29,6 +29,7 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo replay -target ID [-test NAME] FILE      replay a Quint MBT trace
   vergo shrink -target ID [-test NAME] FILE      minimize a reproducible MBT mismatch
   vergo plan [ID ...]                            inspect resolved verification settings
+  vergo export -expect go|lean -out TEST FILE    export a reviewed counterexample as a Go test
   vergo verify [ID ...]                          run fresh checks on declared platforms
   vergo status [ID ...]                          inspect receipts without rerunning proofs
 
@@ -47,6 +48,7 @@ var moduleHelp = map[string]string{
 	"plan":    "vergo plan [ID ...] [--json]\nShow resolved settings without executing tests or proofs.",
 	"shrink":  "vergo shrink -target ID [-test NAME] [-budget 32] FILE.itf.json [--json]\nReplay a trusted MBT test and search for a shorter execution with the same mismatch. Writes a new file under .vergo/failures.",
 	"replay":  "vergo replay -target ID [-test NAME] [-shrink [-budget 32]] FILE.itf.json [--json]\nRun the selected manifest test against one Quint trace. This does not issue verification receipts.\nvergo replay [-allow-drift | -shrink [-budget 32] [-admit FILE]] FILE [--json]\nReplay saved cases against a trusted manifest target. Require matching build, model and contract unless -allow-drift is set.",
+	"export":  "vergo export -expect go|lean -out PATH_test.go FILE [--json]\nReplay a trusted differential failure twice and create a new test in its target package.",
 	"verify":  "vergo verify [ID ...] [--json]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.",
 	"status":  "vergo status [ID ...] [--json]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
 }
@@ -68,7 +70,9 @@ type moduleResponse struct {
 }
 
 func runModule(cmd string, args []string, w io.Writer) error {
-	jsonFlag := func(s string) bool { return s == "--json" || (cmd == "conform" || cmd == "replay") && s == "-json" }
+	jsonFlag := func(s string) bool {
+		return s == "--json" || (cmd == "conform" || cmd == "replay" || cmd == "export") && s == "-json"
+	}
 	asJSON := slices.ContainsFunc(args, jsonFlag)
 	args = slices.DeleteFunc(slices.Clone(args), jsonFlag)
 	var result any
@@ -138,6 +142,8 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return planModule(root, args)
 	case "shrink":
 		return runReplay(root, args, true)
+	case "export":
+		return exportModule(root, args)
 	case "replay":
 		return replayModule(root, args)
 	case "verify", "status":
