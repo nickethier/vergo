@@ -75,5 +75,4 @@ record, method, arguments, both observations and differing field path.
 The reported file under `.vergo/conformance/` has kind `machine-trace` and
 version 1. It contains the plans, seed, build, contract and model digests,
 initial record and every step through the mismatch. Protect these concrete
-values as potentially sensitive. Trace replay and shrinking are tracked in
-[#113](https://github.com/nickethier/vergo/issues/113).
+values as potentially sensitive. See [replay and shrinking](native-conformance.md#minimize-a-differential-failure) for reproducing and reducing the saved prefix.
