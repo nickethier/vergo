@@ -53,7 +53,7 @@ func TestTakePlan(t *testing.T) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		t.Fatal(err)
 	}
-	a := Artifact{Version, plan, Evidence{"build", "model", "contract", 1, ^uint64(0)}, []Record{r}}
+	a := Artifact{Version: Version, Plan: plan, Evidence: Evidence{"build", "model", "contract", 1, ^uint64(0)}, Records: []Record{r}}
 	encode := func() []byte {
 		b, err := json.Marshal(a)
 		if err != nil {
