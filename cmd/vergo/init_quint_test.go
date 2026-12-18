@@ -1,0 +1,89 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInitQuint(t *testing.T) {
+	root := newMultiEngineModule(t)
+	mod := readModuleFile(t, root, "go.mod")
+	moduleJSON(t, "invalid_arguments", "init-quint", "extra")
+	moduleJSON(t, "", "init-quint", "--help")
+	var out struct {
+		Files []string
+		Next  string
+	}
+	if err := json.Unmarshal(moduleJSON(t, "", "init-quint"), &out); err != nil || len(out.Files) != 6 || out.Next == "" {
+		t.Fatal(err, out)
+	}
+	for _, path := range out.Files {
+		if readModuleFile(t, root, path) == "" {
+			t.Fatalf("empty file %s", path)
+		}
+	}
+	if readModuleFile(t, root, "go.mod") != mod {
+		t.Fatal("modified module dependencies")
+	}
+	moduleJSON(t, "", "plan")
+}
+
+func TestInitQuintRefusesCollisions(t *testing.T) {
+	for _, name := range []string{"vergo.yaml", "quintstarter", "symlink"} {
+		t.Run(name, func(t *testing.T) {
+			root := newMultiEngineModule(t)
+			other := "vergo.yaml"
+			path := "quintstarter/request.go"
+			switch name {
+			case "symlink":
+				if err := os.Symlink(t.TempDir(), "quintstarter"); err != nil {
+					t.Skip(err)
+				}
+			case "vergo.yaml":
+				path, other = "vergo.yaml", "quintstarter"
+			}
+			writeModuleFile(t, root, path, "existing")
+			moduleJSON(t, "already_initialized", "init-quint")
+			if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) || readModuleFile(t, root, path) != "existing" {
+				t.Fatalf("modified module on conflict: %v", err)
+			}
+		})
+	}
+}
+
+func TestInitQuintWalkthrough(t *testing.T) {
+	requireQuint(t)
+	root := newMultiEngineModule(t)
+	moduleJSON(t, "", "init-quint")
+	first := checkReport(t, moduleJSON(t, "verification_failed", "verify"))
+	if first.Passed != 1 || findCheck(t, first, "deadline-go").Status != "conformance_failed" {
+		t.Fatal(first)
+	}
+	const mismatch = "pending: want false, got true"
+	if _, msg, err := dispatchModule("explain", []string{"deadline-go"}); err != nil || !strings.Contains(msg, mismatch) {
+		t.Fatal(msg, err)
+	}
+	cases, err := filepath.Glob(".vergo/failures/mbt-*.itf.json")
+	if err != nil || len(cases) != 1 {
+		t.Fatal(cases, err)
+	}
+	replay := []string{"-target", "deadline-go", cases[0]}
+	if _, msg, err := dispatchModule("replay", replay); !errors.Is(err, errDivergence) || !strings.Contains(msg, mismatch) {
+		t.Fatal(msg, err)
+	}
+
+	const path = "quintstarter/request.go"
+	writeModuleFile(t, root, path, strings.Replace(readModuleFile(t, root, path), "r.Polls > 2", "r.Polls >= 2", 1))
+	moduleJSON(t, "", "replay", replay[0], replay[1], replay[2])
+	moduleJSON(t, "", "regress", "add", "-target", "deadline-go", "-expect", "itf", cases[0])
+	moduleJSON(t, "", "regress", "check", "-target", "deadline-go")
+	for _, cmd := range []string{"verify", "status"} {
+		if r := checkReport(t, moduleJSON(t, "", cmd)); r.Passed != 2 {
+			t.Fatalf("%s: %+v", cmd, r)
+		}
+	}
+}

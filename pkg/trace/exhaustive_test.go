@@ -20,11 +20,13 @@ func TestOrderSensitive(t *testing.T) {
 	if err != nil || r.Status != StatusRefuted || r.Exhausted || r.Orders != 2 || !slices.Equal(r.Witness, []EventRef{{"b", 1}}) {
 		t.Fatalf("violation: %+v, %v", r, err)
 	}
+	checkWitness(t, r, []EventRef{{"b", 1}})
 	cfg.MaxOrders = 1
 	r, err = ExecuteMonitor(t, events, cfg)
 	if err != nil || r.Status != StatusInconclusive || r.Orders != 1 || r.Exhausted {
 		t.Fatalf("budget: %+v, %v", r, err)
 	}
+	checkWitness(t, r, nil)
 	events[0].Send = "m"
 	events[1].Receive = "m"
 	dir := t.TempDir()
@@ -34,6 +36,7 @@ func TestOrderSensitive(t *testing.T) {
 	if err != nil || len(a) != 1 || !a[0].Exhausted || a[0].Orders != 1 || a[0].MaxOrders != 1 || len(a[0].CausalSHA256) != 64 || a[0].CausalSHA256 != r.CausalSHA256 || a[0].Method != MethodCausalExhaustive {
 		t.Fatalf("artifact %+v %v", a, err)
 	}
+	checkWitness(t, r, nil)
 	if r.Status != StatusPassed || r.Orders != 1 || !r.Exhausted {
 		t.Fatalf("forced order: %+v", r)
 	}

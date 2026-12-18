@@ -5,6 +5,61 @@ A Go test adapts those inputs to the service. Vergo compares the observed
 state at initialization and after every step. It can also check the model
 independently, or validate a history produced by the service.
 
+## Start in a fresh module
+
+With Go 1.26 or newer, a working race detector and Quint 0.35.0 installed,
+run these commands from a Vergo checkout. The first verification deliberately
+fails on the second busy poll.
+
+```sh
+export VERGO_SRC="$PWD"
+demo=$(mktemp -d)
+go build -o "$demo/vergo" ./cmd/vergo
+export PATH="$demo:$PATH"
+cd "$demo"
+go mod init example.org/deadline
+vergo init-quint
+go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
+go mod tidy
+vergo plan
+vergo verify
+```
+
+Run `vergo explain deadline-go` to inspect the mismatch. Follow the generated
+[walkthrough](../cmd/vergo/init_quint/README.md#inspect-the-expected-failure)
+to replay the failing ITF, fix the Go boundary condition, promote the
+case and recheck both targets. The starter counts scheduling steps in polls.
+It makes no promise about elapsed time or eventual scheduling.
+`init-quint` refuses an existing `vergo.yaml` or `quintstarter/`. It leaves
+dependency selection to the caller.
+
+## Read a verification result
+
+- `plan` reads the manifest. Its JSON lists assumptions and marks fields
+  supplied at runtime by Go tests. It cannot infer coverage gates from Go code.
+- `explain ID --json` for Quint and Go conformance returns `result.plan`,
+  `result.evidence` and `result.passed`. Inspection succeeds even when a
+  receipt is missing or stale. Use `status` for a CI gate. Only a current,
+  completed pass with passing linked targets carries a claim tier.
+- For a Quint target, inspect the actual seed, bounds, individual observation
+  results and spec closure digest. For Go, inspect
+  `result.evidence.report.artifacts`. Each coverage gate names its scope
+  (`generated`, `saved`, `unique` or `all`). The `saved_sources` keys match
+  `trace_files`. The latter hashes exact bytes. Each source records an
+  execution digest and its kind (`raw`, `annotated` or `promoted`). A promoted
+  case also records the reviewed source digest. Annotations cannot establish
+  reachability in the current model or authenticate the author.
+- A causal monitor refutation can include an ordered `witness` of node and
+  sequence pairs through the first unsafe prefix. An unsafe initial state
+  needs no events. Exhaustive reports include `orders`, `max_orders`,
+  `causal_limits` and `exhausted`. Hitting a cap with unexplored orders is
+  inconclusive. A canonical monitor checks just one order. Both rely on the
+  supplied log and causal dependencies.
+
+Use a matching Vergo library and CLI. Earlier libraries omit per-file
+provenance or exhaustive budgets. Upgrade the test dependency and rerun
+verification to refresh those receipts.
+
 ## Try a campaign
 
 From the repository root, use the Go toolchain in `go.mod`, Node with npm,
@@ -18,6 +73,7 @@ go build -o ./vergo ./cmd/vergo
 ./vergo plan outbox-protocol outbox-conformance
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox -run '^TestOutboxMBT$'
 ./vergo verify outbox-kernel outbox-protocol outbox-conformance
+./vergo explain outbox-conformance
 ./vergo status outbox-conformance --json
 ```
 

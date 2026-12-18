@@ -190,6 +190,10 @@ type CoverageResult struct {
 	Passed        bool
 }
 
+// SavedSource describes a saved execution and its optional replay annotation.
+// All three kinds (raw, annotated and promoted) count as historical.
+type SavedSource = conformance.SavedSource
+
 // Report aggregates trace outcomes and coverage for a campaign.
 type Report struct {
 	Status          string
@@ -207,6 +211,7 @@ type Report struct {
 	SpecSHA256      string
 	SavedTraceDirs  map[string][]string
 	SavedTraceFiles map[string]string
+	SavedSources    map[string]SavedSource // indexed by the same paths as SavedTraceFiles
 	QuintVersion    string
 	Seed            string
 	TracesRun       int
@@ -282,6 +287,7 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 			generatedSteps += result.Steps
 			report.GeneratedTraces++
 		} else {
+			report.SavedSources[tr.Path] = conformance.NewSavedSource(sum, saved)
 			report.SavedTraces++
 			if saved != nil {
 				report.AnnotatedTraces++
@@ -303,6 +309,7 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		}
 		if report.SavedTraceFiles == nil {
 			report.SavedTraceFiles = make(map[string]string)
+			report.SavedSources = make(map[string]SavedSource)
 		}
 		traces, err := itf.ReadDir(dir)
 		if err != nil {
@@ -531,6 +538,7 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 		SpecSHA256:      report.SpecSHA256,
 		TraceDirs:       report.SavedTraceDirs,
 		TraceFiles:      report.SavedTraceFiles,
+		Sources:         report.SavedSources,
 		QuintVersion:    report.QuintVersion,
 		Seed:            report.Seed,
 		TracesRun:       report.TracesRun,

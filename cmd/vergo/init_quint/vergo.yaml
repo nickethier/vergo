@@ -1,0 +1,17 @@
+version: 1
+targets:
+  - name: deadline-model
+    engine: quint
+    spec: quintstarter/deadline.qnt
+    module: deadline
+    invariant: timely
+    observations: [triggered, deferred, completedAtLimit]
+    mode: sim
+    samples: 20
+    max_steps: 9
+    seed: "42"
+  - name: deadline-go
+    engine: go-conformance
+    package: ./quintstarter
+    tests: [TestDeadlineMBT]
+    implements: [deadline-model]

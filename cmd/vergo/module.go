@@ -22,8 +22,9 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo doctor                                   inspect Go, Lean and the active module
   vergo scan [./...]                             discover candidates without Lean
   vergo init                                     create vergo.yaml
+  vergo init-quint                               scaffold a bounded Quint and Go test
   vergo add ./pkg:Func --name ID                 register and scaffold a target
-  vergo explain ID                               inspect signature and obligations
+  vergo explain ID                               inspect obligations or model and test evidence
   vergo conform -target ID                       compare compiled Go with the generated Lean model
   vergo replay [-allow-drift] FILE               rerun stored native conformance inputs
   vergo replay -target ID [-test NAME] FILE      replay a Quint MBT trace
@@ -41,14 +42,15 @@ Run vergo <command> --help for details.
 Low-level commands`
 
 var moduleHelp = map[string]string{
-	"temporal": "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental TLC diagnostic for finite models. No verification receipt.",
-	"regress":  "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
+	"init-quint": "vergo init-quint [--json]\nCreate a bounded Quint and Go MBT starter in a fresh Go module. Creates vergo.yaml and quintstarter/ without overwriting files.",
+	"temporal":   "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental TLC diagnostic for finite models. No verification receipt.",
+	"regress":    "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
 
 	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
-	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a target before writing proofs.",
+	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a Lean signature or a Quint or Go test plan and recorded evidence. No checks rerun. Use status for a pass/fail gate.",
 	"conform": "vergo conform -target ID [-samples 1000] [-seed 42] [-fuzz 30s] [-domain FILE] [-oracle FILE | -admit FILE] [--json]\nvergo conform -target ID -traces N [-depth 20] [-seed 42] [-oracle FILE] [--json]\nExecute trusted Go and Lean code on every declared platform. Exit 1 for divergence, 2 for incomplete runs.",
 	"plan":    "vergo plan [ID ...] [--json]\nShow resolved settings without executing tests or proofs.",
 	"shrink":  "vergo shrink -target ID [-test NAME] [-budget 32] FILE.itf.json [--json]\nReplay a trusted MBT test and search for a shorter execution with the same mismatch. Writes a new file under .vergo/failures.",
@@ -139,6 +141,8 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return scanModule(root, args)
 	case "add":
 		return addModule(root, args)
+	case "init-quint":
+		return initQuintModule(root, args)
 	case "explain":
 		return explainModule(root, args)
 	case "conform":

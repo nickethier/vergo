@@ -115,6 +115,10 @@ Keep the exit status and archive the report. Check that the expected targets and
 
 ## Quint testing
 
+In a fresh Go module, run [`vergo init-quint`](docs/quint-testing.md#start-in-a-fresh-module)
+to reproduce a missed deadline, repair it and save the reviewed execution.
+Use `vergo explain ID` to compare a model or test plan with its last run.
+
 [Start with a small Go test](docs/quint-testing.md) to model inputs, bind
 typed handlers, require coverage and replay a failing execution. Run
 `vergo plan --json` before verification to inspect the model bounds and

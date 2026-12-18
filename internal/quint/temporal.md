@@ -27,6 +27,29 @@ model's finiteness and the reachability of triggers separately. The backend
 turns off deadlock checking. A pass covers the translated finite model under
 its assumptions. It supplies no Go liveness guarantee or verification receipt.
 
+## Reading the result
+
+Both text and JSON include the effective selectors, timeout, scope, model
+digest and compiled formula when available. For the healthy scheduler, the
+formula reads `implies(weakFair(step, Tup(done, turn)), eventually(done))`.
+Check that the action in `weakFair` matches the intended fairness policy.
+The display uses Quint's prefix notation and keeps references to named
+helpers. Inspect their definitions in the model. Complex expressions such
+as lambdas fall back to the JSON representation from Quint.
+
+The diagnostic first runs `quint compile --target=json` and checks the
+generated initialization, step and single-property wrappers against those
+selectors. The selected definition must have the `temporal` qualifier.
+The subsequent `quint verify` uses the same selectors. This trusts Quint
+and its translator to check that formula. TLC refers to the combined
+property as `q_temporalProps` and cannot independently confirm its source.
+
+| Exit | JSON `result.status` | Meaning |
+| --- | --- | --- |
+| 0 | `no_violation` | TLC finished the temporal search without finding a violation. |
+| 1 | `refuted` | Read `witness` and `loop_to` to understand the repeating behavior. |
+| 2 | `incomplete` | No verdict. Review the error and captured output. Invalid arguments and missing tools can fail before a result exists. |
+
 ## Evidence and limits
 
 - The diagnostic records the model closure digest, selectors, tool banners
@@ -36,13 +59,15 @@ its assumptions. It supplies no Go liveness guarantee or verification receipt.
   with stuttering represented as a self-loop on the last concrete state.
   These witnesses have no Go driver picks.
 - Quint 0.35 suppresses the detailed TLC transcript with `--out`. The runner
-  instead requires a verbose transcript with one temporal search, consistent
-  positive state counts, an empty final queue, ordered completion markers and
-  a matching process exit and verdict. A violation also needs a recognizable
+  instead requires a verbose transcript with one temporal search, positive
+  branch and graph depth counts, consistent positive state counts, an empty
+  final queue, ordered completion markers and a matching exit and verdict.
+  A violation also needs a recognizable
   state sequence and loop. A changed transcript format may return `incomplete`
   even for a real violation. Check the raw output before adapting the parser.
 - Timeouts, unexpected prompts, contradictory verdicts, unrecognized search
-  results, model changes and output above 2 MiB per stream produce no verdict.
+  results, model changes and output above 2 MiB per stream in either
+  compilation or verification produce no verdict.
   The default timeout is two minutes. Unix cancellation targets the process
   group. Other platforms use direct process cancellation. This experimental
   launcher provides no independent JVM memory limit.

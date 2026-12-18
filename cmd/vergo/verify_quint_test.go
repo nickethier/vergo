@@ -149,11 +149,23 @@ targets:
 		t.Fatalf("status = %+v", st)
 	}
 
+	var x evidenceExplanation
+	if err := json.Unmarshal(moduleJSON(t, "", "explain", "sim-good"), &x); err != nil || !x.Passed || x.Evidence.ClaimTier != "simulated" || x.Plan.Quint.Samples != 20 {
+		t.Fatal(err, x)
+	}
+	_, text, err := explainModule(root, []string{"sim-good"})
+	if err != nil || !strings.Contains(text, "observation moved reached=true") || !strings.Contains(text, good.Inputs.SpecSHA256) {
+		t.Fatal(err, text)
+	}
 	// An imported module is part of the evidence.
 	writeModuleFile(t, root, "spec/base.qnt", strings.Replace(baseQnt, "1000", "1001", 1))
 	st = checkReport(t, moduleJSON(t, "evidence_incomplete", "status", "sim-good"))
 	if g := st.Checks[0]; g.Freshness != "stale" || g.ClaimTier != "" {
 		t.Fatalf("after imported edit = %+v", g)
+	}
+	var stale evidenceExplanation
+	if err := json.Unmarshal(moduleJSON(t, "", "explain", "sim-good"), &stale); err != nil || stale.Passed || stale.Evidence.ClaimTier != "" || stale.Evidence.Freshness != "stale" {
+		t.Fatal(err, stale)
 	}
 	writeModuleFile(t, root, "spec/base.qnt", baseQnt)
 	moduleJSON(t, "", "status", "sim-good")

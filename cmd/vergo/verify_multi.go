@@ -403,7 +403,7 @@ func quintTrustBoundary(mode string, rep *quintReport) string {
 func (p *plannedCheck) validQuintReport() bool {
 	c, t := p.check, p.quintPlan()
 	var rep quintReport
-	if c.Inputs == nil || !c.Completed || json.Unmarshal(c.Report, &rep) != nil ||
+	if c.Inputs == nil || !c.Completed || conformance.DecodeGenerated(c.Report, &rep) != nil ||
 		rep.Status != c.Status || rep.Mode != t.Mode || rep.Counterexample != nil || rep.Module != t.Module || rep.Invariant != t.Invariant ||
 		rep.QuintVersion != c.Inputs.QuintVersion || rep.SpecSHA256 == "" || rep.SpecSHA256 != c.Inputs.SpecSHA256 ||
 		rep.Domain != "quint_specification" || rep.TrustBoundary != quintTrustBoundary(rep.Mode, &rep) {
@@ -752,6 +752,8 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 				binding, err := conformance.CheckBinding(tr, conformance.ReplayResult{Target: t.Name, Test: a.Test, Module: a.Module, Invariant: a.Invariant, Observe: a.Observe, SpecSHA256: a.SpecSHA256})
 				if err != nil {
 					inputErr = errors.Join(inputErr, fmt.Errorf("saved trace %q: %w", tf, err))
+				} else if a.Sources[tf] != conformance.NewSavedSource(execution, binding) {
+					inputErr = errors.Join(inputErr, fmt.Errorf("saved trace %q: inconsistent provenance", tf))
 				} else if binding != nil {
 					annotated++
 				}
@@ -926,6 +928,16 @@ func consistentArtifact(a conformance.Artifact) bool {
 	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || (a.Spec == "") != (a.SpecSHA256 == "") {
 		return false
 	}
+	if len(a.Witness) != 0 || len(a.Sources) != a.SavedTraces {
+		return false
+	}
+	if a.Method == "causal_exhaustive" {
+		if a.CausalLimits == nil || *a.CausalLimits != conformance.ExhaustiveLimits() {
+			return false
+		}
+	} else if a.CausalLimits != nil {
+		return false
+	}
 	if a.AnnotatedTraces < 0 || a.AnnotatedTraces > a.SavedTraces {
 		return false
 	}
@@ -970,7 +982,8 @@ func consistentArtifact(a conformance.Artifact) bool {
 		members := 0
 		for dir, names := range a.TraceDirs {
 			for _, name := range names {
-				if a.TraceFiles[filepath.Join(dir, name)] == "" {
+				key := filepath.Join(dir, name)
+				if a.TraceFiles[key] == "" || !a.Sources[key].Valid() {
 					return false
 				}
 				members++
@@ -995,7 +1008,7 @@ func consistentArtifact(a conformance.Artifact) bool {
 func (p *plannedCheck) validConformanceReport(root string) bool {
 	c, t := p.check, p.target
 	var rep conformanceReport
-	if c.Inputs == nil || !c.Completed || json.Unmarshal(c.Report, &rep) != nil || rep.Status != c.Status ||
+	if c.Inputs == nil || !c.Completed || conformance.DecodeGenerated(c.Report, &rep) != nil || rep.Status != c.Status ||
 		rep.TrustBoundary != conformanceTrustBoundary || rep.Package != t.Package || !slices.Equal(rep.Tests, t.Tests) || rep.Race != t.RaceEnabled() ||
 		rep.QuintVersion != c.Inputs.QuintVersion || len(rep.Artifacts) == 0 {
 		return false
@@ -1150,6 +1163,9 @@ func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 	}
 	for _, a := range r.Artifacts {
 		fmt.Fprintf(out, "  %s %s", a.Test, a.Method)
+		if a.Status != "conformance_passed" {
+			fmt.Fprintf(out, " %s", a.Status)
+		}
 		switch a.Method {
 		case "mbt":
 			fmt.Fprintf(out, " generated=%d saved=%d unique=%d", a.GeneratedTraces, a.SavedTraces, a.UniqueTraces)
@@ -1169,10 +1185,24 @@ func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 			fmt.Fprintf(out, " operations=%d segments=%d max_overlap=%d", a.Ops, a.Segments, a.MaxOverlap)
 		case "causal_exhaustive":
 			fmt.Fprintf(out, " events=%d nodes=%d orders=%d limit=%d exhausted=%t", a.Ops, a.Nodes, a.Orders, a.MaxOrders, a.Exhausted)
+			if l := a.CausalLimits; l != nil {
+				fmt.Fprintf(out, " max_events=%d max_dependencies=%d max_event_bytes=%d max_source_bytes=%d batch=%d timeout_seconds=%d", l.MaxEvents, l.MaxDependencies, l.MaxEventBytes, l.MaxSourceBytes, l.BatchSize, l.TimeoutSeconds)
+			}
 		case "causal_monitor":
 			fmt.Fprintf(out, " events=%d nodes=%d (one causal order)", a.Ops, a.Nodes)
 		}
+		for i, event := range a.Witness {
+			if i == 0 {
+				out.WriteString("\n    unsafe prefix ")
+			} else {
+				out.WriteString(" -> ")
+			}
+			fmt.Fprintf(out, "%q#%d", event.Node, event.Seq)
+		}
 		out.WriteByte('\n')
+	}
+	if !c.passes() {
+		return
 	}
 	if len(c.Implements) > 0 {
 		fmt.Fprintf(out, "  implements %v (generated MBT model matched)\n", c.Implements)

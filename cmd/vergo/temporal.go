@@ -11,6 +11,14 @@ import (
 	"github.com/nickethier/vergo/internal/quint"
 )
 
+type temporalReport struct {
+	quint.TemporalResult
+	Scope   string `json:"scope"`
+	Timeout string `json:"timeout"`
+}
+
+const temporalScope = "Experimental TLC diagnostic for a finite model. Review fairness and trigger reachability. Deadlock checking is disabled. No Go liveness guarantee or verification receipt."
+
 func temporalModule(args []string) (any, string, error) {
 	f := flag.NewFlagSet("temporal", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -30,11 +38,19 @@ func temporalModule(args []string) (any, string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	r, err := runner.VerifyTemporal(ctx, opts)
-	if err != nil {
-		return r, "", err
+	result, err := runner.VerifyTemporal(ctx, opts)
+	r := temporalReport{result, temporalScope, timeout.String()}
+	msg := fmt.Sprintf("%s\n%s (%s) init=%s step=%s property=%s timeout=%s", r.Scope, r.Spec, r.Main, r.Init, r.Step, r.Temporal, r.Timeout)
+	if r.Formula != "" {
+		msg += "\n" + r.Temporal + " = " + r.Formula
 	}
-	msg := fmt.Sprintf("Experimental TLC diagnostic for %s, step %s, property %s. Finite model under its declared assumptions. No verification receipt.\n%s (%d distinct states)", opts.Spec, opts.Step, opts.Temporal, r.Status, r.DistinctStates)
+	if r.SpecSHA256 != "" {
+		msg += "\nspec_sha256=" + r.SpecSHA256
+	}
+	if err != nil {
+		return r, msg + "\nincomplete", err
+	}
+	msg += fmt.Sprintf("\n%s (%d distinct states)", r.Status, r.DistinctStates)
 	switch r.Status {
 	case "no_violation":
 		return r, msg, nil

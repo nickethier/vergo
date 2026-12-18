@@ -43,7 +43,7 @@ const (
 	defaultMaxOverlap = 12
 	checkModule       = "vergo_trace_check"
 	maxDiagnosedOps   = 12
-	quintTimeout      = 10 * time.Minute
+	quintTimeout      = conformance.TraceTimeoutSeconds * time.Second
 )
 
 // Config selects the protocol to validate a trace against.
@@ -575,6 +575,13 @@ func emitArtifact(t *testing.T, report Report, runErr error, files map[string]st
 		Segments:     report.Segments,
 		DurationMS:   report.Duration.Milliseconds(),
 		Error:        report.Diagnosis,
+	}
+	if report.Method == MethodCausalExhaustive {
+		limits := conformance.ExhaustiveLimits()
+		artifact.CausalLimits = &limits
+	}
+	for _, ref := range report.Witness {
+		artifact.Witness = append(artifact.Witness, conformance.EventRef(ref))
 	}
 	if runErr != nil {
 		artifact.Error = runErr.Error()

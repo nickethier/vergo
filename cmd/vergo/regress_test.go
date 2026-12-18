@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 func TestRegressWorkflow(t *testing.T) {
@@ -72,6 +73,10 @@ targets:
 	if _, msg, err := verifyModule(root, nil, false); err != nil || !strings.Contains(msg, "historical, 1 annotated") {
 		t.Fatal(msg, err)
 	}
+	x, text, err := explainModule(root, []string{"counter"})
+	if err != nil || !x.(evidenceExplanation).Passed || !strings.Contains(text, "promoted execution_sha256="+entry.Execution) || !strings.Contains(text, "source_sha256="+report.SourceSHA256) {
+		t.Fatal(err, text)
+	}
 	writeModuleFile(t, root, "node/counter.qnt", "module counter { val newDomain = true }")
 	if _, _, err := regressModule(root, []string{"check", "-target", "counter"}); err == nil || !strings.Contains(err.Error(), "differs") {
 		t.Fatalf("missed drift: %v", err)
@@ -101,11 +106,16 @@ func TestRegressSymlink(t *testing.T) {
 
 func TestExhaustiveEvidence(t *testing.T) {
 	a := conformance.Artifact{Version: 1, Kind: "trace", Method: "causal_exhaustive", Module: "credit", Spec: "credit.qnt", SpecSHA256: "sum", QuintVersion: "0.35.0", Nodes: 2, Ops: 2, Segments: 1, Orders: 2, MaxOrders: 2, Exhausted: true, CausalSHA256: digest([]byte("graph"))}
+	limits := conformance.ExhaustiveLimits()
+	a.CausalLimits = &limits
 	if !consistentArtifact(a) {
 		t.Fatal("rejected complete artifact")
 	}
 	for _, edit := range []func(*conformance.Artifact){
 		func(a *conformance.Artifact) { a.Exhausted = false },
+		func(a *conformance.Artifact) { a.CausalLimits = nil },
+		func(a *conformance.Artifact) { a.CausalLimits = &conformance.CausalLimits{} },
+		func(a *conformance.Artifact) { a.Witness = []conformance.EventRef{{Node: "a", Seq: 1}} },
 		func(a *conformance.Artifact) { a.MaxOrders = 1 },
 		func(a *conformance.Artifact) { a.Orders = 0 },
 		func(a *conformance.Artifact) { a.Nodes = 1 },
@@ -178,6 +188,11 @@ func TestSavedAnnotationAgainstLegacyArtifact(t *testing.T) {
 		t.Fatalf("unreported annotation: %s", got)
 	}
 	a.AnnotatedTraces = 1
+	tr, err := itf.Parse(bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Sources = map[string]conformance.SavedSource{"saved/x.itf.json": {Kind: "promoted", ExecutionSHA256: tr.ExecutionSHA256(), SourceSHA256: digest(raw)}}
 	if got := outcome(); got != "conformance_passed" {
 		t.Fatalf("matching metadata: %s", got)
 	}

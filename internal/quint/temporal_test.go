@@ -13,7 +13,7 @@ func TestTemporalScheduler(t *testing.T) {
 	r, ctx := integrationRunner(t)
 	for _, c := range []struct{ property, step, status string }{{"healthy", "", "no_violation"}, {"faulty", "mutant", "refuted"}} {
 		got, err := r.VerifyTemporal(ctx, TemporalOpts{Spec: "testdata/scheduler.qnt", Temporal: c.property, Step: c.step})
-		if err != nil || got.Status != c.status || got.DistinctStates != 4 || got.SpecSHA256 == "" || got.TLCVersion == "" || got.QuintVersion == "" {
+		if err != nil || got.Status != c.status || got.DistinctStates != 4 || got.SpecSHA256 == "" || got.TLCVersion == "" || got.QuintVersion == "" || got.Formula != "implies(weakFair("+got.Step+", Tup(done, turn)), eventually(done))" {
 			t.Fatalf("%v: %+v", err, got)
 		}
 		if c.step == "mutant" && (got.LoopTo != 1 || !strings.Contains(got.Witness, "Back to state 1: <pass")) {
@@ -27,6 +27,7 @@ func TestTemporalScheduler(t *testing.T) {
 const tlcStart = `[TLC] Running TLC model checker...
 TLC2 Version 123
 Semantic processing of module scheduler
+Implied-temporal checking--satisfiability problem has 1 branches.
 Checking temporal properties for the complete state space with 4 total distinct states at (now)
 `
 const tlcEnd = `7 states generated, 4 distinct states found, 0 states left on queue.
@@ -56,11 +57,14 @@ func TestTemporalVerdicts(t *testing.T) {
 		{"stutter", strings.Replace(tlcFail, "Back to state 1: <pass>", "State 3: Stuttering", 1), "", 1, "refuted", 2},
 		{"prompt", tlcPass, "Do you want to proceed with Apalache anyway? (y/N)", 0, "incomplete", 0},
 		{"error", tlcPass, "error: handling fairness is not supported", 0, "incomplete", 0},
+		{"no branches", strings.Replace(tlcPass, "1 branches", "0 branches", 1), "", 0, "incomplete", 0},
+		{"invalid depth", strings.Replace(tlcPass, "search is 3.", "search is unknown.", 1), "", 0, "incomplete", 0},
 		{"missing temporal check", strings.Replace(tlcPass, "complete state space", "partial state space", 1), "", 0, "incomplete", 0},
 		{"wrong module", strings.Replace(tlcPass, "scheduler", "other", 1), "", 0, "incomplete", 0},
 		{"vacuous", strings.ReplaceAll(tlcPass, "4 ", "0 "), "", 0, "incomplete", 0},
 		{"bad counts", strings.Replace(tlcPass, "4 total", "1 total", 1), "", 0, "incomplete", 0},
 		{"partial", strings.Replace(tlcPass, "0 states left", "3 states left", 1), "", 0, "incomplete", 0},
+		{"conflicting queue", strings.Replace(tlcPass, tlcEnd, "7 states generated, 4 distinct states found, 3 states left on queue.\n"+tlcEnd, 1), "", 0, "incomplete", 0},
 		{"truncation", strings.TrimSuffix(tlcPass, "."), "", 0, "incomplete", 0},
 		{"inconsistent", tlcFail, "", 0, "incomplete", 0},
 		{"failed process", tlcPass, "", 1, "incomplete", 0},
@@ -71,6 +75,9 @@ func TestTemporalVerdicts(t *testing.T) {
 		{"two runs", tlcPass + "\n" + tlcPass, "", 0, "incomplete", 0},
 		{"invalid loop", strings.Replace(tlcFail, "Back to state 1", "Back to state 3", 1), "", 1, "incomplete", 0},
 		{"gapped witness", strings.Replace(tlcFail, "State 2", "State 4", 1), "", 1, "incomplete", 0},
+		{"hidden loop", strings.Replace(tlcFail, "x = 1", "x = 1\nBack to state 2: <pass>", 1), "", 1, "incomplete", 0},
+		{"hidden state", strings.Replace(tlcFail, "x = 1", "x = 1\n  State 3: Stuttering", 1), "", 1, "incomplete", 0},
+		{"second initial", strings.Replace(tlcFail, "State 2: <pass>", "State 2: <Initial predicate>", 1), "", 1, "incomplete", 0},
 		{"missing loop", strings.Replace(tlcFail, "Back to state 1: <pass>", "", 1), "", 1, "incomplete", 0},
 		{"other violation", strings.Replace(tlcFail, "q_temporalProps", "unknown", 1), "", 1, "incomplete", 0},
 	} {
@@ -84,12 +91,49 @@ func TestTemporalVerdicts(t *testing.T) {
 	}
 }
 
+const tlcCompilation = `{"stage":"compiling","main":"scheduler","errors":[],"modules":[{"name":"scheduler","declarations":[
+{"kind":"def","name":"healthy","qualifier":"temporal","expr":{"kind":"app","opcode":"eventually","args":[{"kind":"name","name":"done"}]}},
+{"kind":"def","name":"q::init","qualifier":"action","expr":{"kind":"name","name":"init"}},
+{"kind":"def","name":"q::step","qualifier":"action","expr":{"kind":"name","name":"step"}},
+{"kind":"def","name":"q::temporalProps","qualifier":"temporal","expr":{"kind":"app","opcode":"and","args":[{"kind":"name","name":"healthy"}]}}
+]}]}`
+
+func TestTemporalSelectors(t *testing.T) {
+	opts := TemporalOpts{Main: "scheduler", Init: "init", Step: "step", Temporal: "healthy"}
+	for _, s := range []string{
+		"Do you want to proceed?",
+		strings.Replace(tlcCompilation, "healthy", "faulty", 1),
+		strings.ReplaceAll(tlcCompilation, "scheduler", "other"),
+		strings.Replace(tlcCompilation, `"step"`, `"mutant"`, 1),
+		strings.Replace(tlcCompilation, `"temporal"`, `"val"`, 1),
+		strings.Replace(tlcCompilation, `"and"`, `"not"`, 1),
+		strings.Replace(tlcCompilation, `"healthy"}]`, `"healthy"},{"kind":"name","name":"faulty"}]`, 1),
+		strings.Replace(tlcCompilation, `"errors":[]`, `"errors":["unsupported"]`, 1),
+	} {
+		if got, err := opts.compiledFormula(s); err == nil {
+			t.Fatalf("accepted %q as %s", s, got)
+		}
+	}
+}
+
 func TestTemporalExecution(t *testing.T) {
 	dir := t.TempDir()
 	spec := writeFile(t, filepath.Join(dir, "scheduler.qnt"), "module scheduler {}", 0600)
 	opts := TemporalOpts{Spec: spec, Temporal: "healthy"}
 	bin := writeFile(t, filepath.Join(dir, "quint"), `#!/bin/sh
 if [ "$1" = "--version" ]; then echo 0.35.0; exit 0; fi
+if [ "$1" = compile ]; then
+  [ "$*" = "compile --target=json --main=scheduler --init=init --step=step --temporal=healthy $MODEL" ] || exit 8
+  case "$MODE" in
+   compile-prompt) echo "Do you want to proceed? (y/n)" >&2 ;;
+   compile-error) echo "Error: compilation failed" >&2 ;;
+   compile-unsupported) echo "Unsupported fairness" >&2 ;;
+  esac
+  cat <<'IR'
+`+tlcCompilation+`
+IR
+  exit 0
+fi
 [ "$*" = "verify --backend=tlc --verbosity=3 --main=scheduler --init=init --step=step --temporal=healthy $MODEL" ] || exit 7
 case "$MODE" in
  slow) sleep 20 ;;
@@ -102,7 +146,7 @@ LOG
 `, 0700)
 	r := Runner{Bin: bin}
 	t.Setenv("MODEL", spec)
-	for _, mode := range []string{"ok", "slow", "drift", "large"} {
+	for _, mode := range []string{"ok", "slow", "drift", "large", "compile-prompt", "compile-error", "compile-unsupported"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("MODE", mode)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
