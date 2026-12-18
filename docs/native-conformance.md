@@ -143,6 +143,48 @@ The original file is preserved. A stable smaller failure appears under
 An unstable repeat exits 2. The search is deterministic for stable runners
 and makes no global minimality claim.
 
+## Export a reviewed counterexample
+
+A mismatch tells you where two implementations disagree. Decide which
+behavior the contract requires before you turn either observation into a test.
+
+1. Run `vergo replay -shrink "$failure" --json`. Exit 1 is expected for a
+   reproduced discrepancy. Review the inputs, every intermediate state and
+   both observations in `result.shrink.artifact`. If no reduction succeeded,
+   review the original failure instead. Verify the artifact's SHA-256.
+2. Set `reviewed` to that file. Use `-expect lean` to assert the model's
+   normal return and receiver state when correcting Go. Use `-expect go`
+   to preserve native behavior when correcting the model. Export before
+   changing either implementation so the recorded fingerprints still match.
+3. Inspect the generated assertions and compare the source and artifact
+   digest in the file header with your review. For a Go fix, check that the
+   test fails at the intended step, then passes after your change. For a
+   model fix, rerun conformance after the correction.
+
+For example, from the quota module root on the recorded platform:
+
+```sh
+vergo export -expect lean -out quota_regression_test.go "$reviewed"
+go test -count=1 -v -run '^TestVergoRegression_' .
+# After the fix, run the same test again and review the staged diff.
+git add quota_regression_test.go
+git diff --cached -- quota_regression_test.go
+```
+
+Export executes trusted Go and Lean code twice in fresh runners. Both runs
+must reproduce the same saved differential failure without drift. A single
+failed call or a machine prefix is supported. The selected side must return
+normally. Oracle violation files can admit multiple legal outcomes and are
+rejected. Export checks reproducibility, not global minimality.
+
+Use a new module-relative `_test.go` filename in the target package.
+Existing files are never replaced. The test targets the recorded OS and
+architecture and uses only Go's standard library. Check that the named test
+actually ran on that platform. A trace feeds the returned receiver into the
+next method and checks every step. Commit the reviewed test alongside the
+fix after checking the concrete values for sensitive data. The artifact,
+Lean toolchain and Vergo CLI are unnecessary to run the committed test.
+
 ## CI equality challenge
 
 The core job runs [the native gate](../cmd/vergo/native_gate_test.go) on both

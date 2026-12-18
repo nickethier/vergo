@@ -19,6 +19,7 @@ import (
 )
 
 type replayReport struct {
+	witness    *regressionWitness
 	Shrink     *shrinkReport        `json:"shrink,omitempty"`
 	Trace      *conform.TraceResult `json:"trace,omitempty"`
 	Target     string               `json:"target"`
@@ -61,17 +62,7 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	var header struct {
-		Kind   string
-		States json.RawMessage `json:"states"`
-		Meta   struct {
-			Vergo struct{ Test string } `json:"vergo"`
-		} `json:"#meta"`
-		Plans    []struct{ Target, Platform string }
-		Version  int
-		Plan     struct{ Target, Platform string }
-		Evidence struct{ Seed *string }
-	}
+	var header replayHeader
 	if err := json.Unmarshal(data, &header); err != nil {
 		return nil, "", err
 	}
@@ -94,21 +85,71 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 	if *target != "" || *test != "" {
 		return nil, "", errors.New("-target and -test require an MBT ITF trace")
 	}
+	pc, err := header.nativeTarget(root)
+	if err != nil {
+		return nil, "", err
+	}
+	r := replayReport{Target: pc.target.Name, Platform: pc.check.Platform, Status: "incomplete"}
+	var runErr error
+	if err := withVerificationPlatform(pc.check.Platform, func() { runErr = r.run(root, pc, data, *allow, opts) }); err != nil {
+		return nil, "", err
+	}
+	if runErr != nil {
+		return r, "", moduleError("incomplete", runErr)
+	}
+	r.Status = "passed"
+	if r.Current.Mismatched > 0 || (r.Trace != nil && r.Trace.First != nil) {
+		r.Status = "diverged"
+		runErr = errDivergence
+	}
+	human := fmt.Sprintf("%s %s: %s, %d/%d reproduced, Go mismatches against saved Lean %d, current Lean %d", r.Target, r.Platform, r.Status, r.Reproduced, r.Current.Compared, r.Historical.Mismatched, r.Current.Mismatched)
+	if r.Trace != nil {
+		human = fmt.Sprintf("%s %s: %s, %d matching historical steps of %d executed", r.Target, r.Platform, r.Status, r.Reproduced, r.Trace.Compared)
+		if s := r.Trace.First; s != nil {
+			human += fmt.Sprintf(", step %d %s differs at %s", s.Step, s.Action.Method, s.Path)
+		}
+	}
+	if r.Shrink != nil {
+		human += fmt.Sprintf(", %d reductions tried", r.Shrink.Attempts)
+		if r.Shrink.Artifact != "" {
+			human += ", minimized artifact " + r.Shrink.Artifact
+		}
+	}
+	if len(r.Drift) > 0 {
+		human += ", changed " + strings.Join(r.Drift, ", ")
+	}
+	return r, human, runErr
+}
+
+type replayHeader struct {
+	Kind   string
+	States json.RawMessage `json:"states"`
+	Meta   struct {
+		Vergo struct{ Test string } `json:"vergo"`
+	} `json:"#meta"`
+	Plans    []struct{ Target, Platform string }
+	Version  int
+	Plan     struct{ Target, Platform string }
+	Evidence struct{ Seed *string }
+}
+
+// Resolve both replay and export against the trusted manifest.
+func (header replayHeader) nativeTarget(root string) (plannedCheck, error) {
 	if header.Kind == "machine-trace" && len(header.Plans) > 0 {
 		header.Plan = header.Plans[0]
-	} else if header.Kind != "" {
-		return nil, "", errors.New("invalid replay kind")
+	} else if header.Kind != "" || len(header.States) > 0 {
+		return plannedCheck{}, errors.New("invalid replay kind")
 	}
 	if header.Version != conform.Version || header.Evidence.Seed == nil || header.Plan.Target == "" || header.Plan.Platform == "" {
-		return nil, "", errors.New("invalid replay header")
+		return plannedCheck{}, errors.New("invalid replay header")
 	}
 	file, err := manifest.Load(root)
 	if err != nil {
-		return nil, "", err
+		return plannedCheck{}, err
 	}
 	checks, err := verificationPlan(file, []string{header.Plan.Target})
 	if err != nil {
-		return nil, "", err
+		return plannedCheck{}, err
 	}
 	// The artifact indexes a trusted manifest entry. Only that entry supplies
 	// build selectors, environment values, paths, and code to the runners.
@@ -117,40 +158,11 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 			continue
 		}
 		if !isLeanEngine(pc.target.Engine) || pc.target.Profile != "auto" || (len(pc.target.Machine) > 0) != (header.Kind == "machine-trace") {
-			return nil, "", errors.New("replay requires a matching auto Lean target")
+			return plannedCheck{}, errors.New("replay requires a matching auto Lean target")
 		}
-		r := replayReport{Target: pc.target.Name, Platform: pc.check.Platform, Status: "incomplete"}
-		var runErr error
-		if err := withVerificationPlatform(pc.check.Platform, func() { runErr = r.run(root, pc, data, *allow, opts) }); err != nil {
-			return nil, "", err
-		}
-		if runErr != nil {
-			return r, "", moduleError("incomplete", runErr)
-		}
-		r.Status = "passed"
-		if r.Current.Mismatched > 0 || (r.Trace != nil && r.Trace.First != nil) {
-			r.Status = "diverged"
-			runErr = errDivergence
-		}
-		human := fmt.Sprintf("%s %s: %s, %d/%d reproduced, Go mismatches against saved Lean %d, current Lean %d", r.Target, r.Platform, r.Status, r.Reproduced, r.Current.Compared, r.Historical.Mismatched, r.Current.Mismatched)
-		if r.Trace != nil {
-			human = fmt.Sprintf("%s %s: %s, %d matching historical steps of %d executed", r.Target, r.Platform, r.Status, r.Reproduced, r.Trace.Compared)
-			if s := r.Trace.First; s != nil {
-				human += fmt.Sprintf(", step %d %s differs at %s", s.Step, s.Action.Method, s.Path)
-			}
-		}
-		if r.Shrink != nil {
-			human += fmt.Sprintf(", %d reductions tried", r.Shrink.Attempts)
-			if r.Shrink.Artifact != "" {
-				human += ", minimized artifact " + r.Shrink.Artifact
-			}
-		}
-		if len(r.Drift) > 0 {
-			human += ", changed " + strings.Join(r.Drift, ", ")
-		}
-		return r, human, runErr
+		return pc, nil
 	}
-	return nil, "", errors.New("replay platform is absent from the selected manifest target")
+	return plannedCheck{}, errors.New("replay platform is absent from the selected manifest target")
 }
 
 func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool, opts shrinkOptions) error {
@@ -233,6 +245,12 @@ func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool
 		if sameObservation(record.Go, native[i]) && sameObservation(record.Lean, lean[i]) {
 			r.Reproduced++
 		}
+	}
+	if r.witness != nil {
+		if len(a.Records) != 1 || r.Recorded.First == nil || r.Reproduced != 1 {
+			return errors.New("export requires one reproducible differential failure")
+		}
+		r.witness.add(plan, p, a.Records[0])
 	}
 	if opts.enabled {
 		if r.Reproduced != 1 {
