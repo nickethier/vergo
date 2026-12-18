@@ -14,8 +14,10 @@ Use the Go version in `go.mod`, Lean from `lean-toolchain`, Quint 0.35 and Java
 
 ```sh
 go install ./cmd/vergo
+vergo plan outbox-protocol outbox-conformance
 vergo verify
 vergo status
+vergo replay -target outbox-conformance -test TestOutboxMBT examples/distributed/outbox/verify/regressions/recovery.itf.json
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox
 ```
 
@@ -24,6 +26,11 @@ still checks the saved schedule and mutants. For a local measurement of one
 bubble per 11-step replay, run `go test -count=1 -v -run TestOutboxReplayTiming ./examples/distributed/outbox`.
 This includes node startup, comparisons and teardown. It excludes parsing
 and trace generation.
+
+See the [Quint testing guide](../../../docs/quint-testing.md) for typed
+action binding, generated and saved coverage gates, and failure reduction.
+The manifest uses `implements` to match the generated model and `uses_kernel`
+to check the package dependency. Review the call to Move separately.
 
 ## What the linked targets establish
 

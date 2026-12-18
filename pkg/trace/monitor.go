@@ -154,7 +154,7 @@ func ExecuteMonitor(t *testing.T, events []CausalEvent, cfg MonitorConfig) (Repo
 	t.Helper()
 	runner, err := quint.Resolve()
 	if err != nil {
-		return Report{Status: StatusError, Spec: cfg.Spec, FailingSegment: -1}, err
+		return newReport(MethodCausalMonitor, cfg.Spec, cfg.Module), err
 	}
 	return executeMonitor(t, runner, events, cfg)
 }
@@ -163,12 +163,18 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 	t.Helper()
 	start := time.Now()
 	defer func() { r.Duration = time.Since(start) }()
-	r = Report{Status: StatusError, Spec: cfg.Spec, Ops: len(events), FailingSegment: -1}
+	r = newReport(MethodCausalMonitor, cfg.Spec, cfg.Module)
+	r.Ops = len(events)
 	ordered, err := CausalOrder(events)
 	if err != nil {
 		return r, err
 	}
 	r.Segments = 1
+	for _, ev := range ordered {
+		if ev.Seq == 1 { // CausalOrder checked contiguous sequences starting at 1.
+			r.Nodes++
+		}
+	}
 	// Quint appends .qnt to the import. Hash exactly that file.
 	if !strings.HasSuffix(cfg.Spec, ".qnt") {
 		return r, errors.New("trace: monitor spec must name a .qnt file")
@@ -178,7 +184,7 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 		return r, fmt.Errorf("trace: hash monitor: %w", err)
 	}
 	dir := t.TempDir()
-	source, err := monitorSource(dir, cfg, ordered)
+	source, err := monitorSource(dir, r.Spec, r.Module, ordered)
 	if err != nil {
 		return r, err
 	}
@@ -201,7 +207,8 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 		r.Diagnosis = "monitor unsafe in initial state"
 		if count > 0 {
 			ev := ordered[count-1]
-			r.Diagnosis = fmt.Sprintf("monitor unsafe after event %d of %d: %s[%d] %s", count, len(events), ev.Node, ev.Seq, ev.Event.Tag)
+			rendered, _ := Q(ev.Event) // monitorSource already validated this payload.
+			r.Diagnosis = fmt.Sprintf("monitor %s unsafe after event %d of %d: %s[%d] %s", r.Module, count, len(events), ev.Node, ev.Seq, rendered)
 		}
 	} else {
 		r.Status = StatusPassed
@@ -212,14 +219,10 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 // Count safe prefixes, including the empty prefix. An unsafe prefix freezes
 // the fold, so later events cannot mask the first violation. Chunk literals
 // to limit Quint's typechecking cost for long traces.
-func monitorSource(dir string, cfg MonitorConfig, events []CausalEvent) (string, error) {
-	spec, err := filepath.Abs(cfg.Spec)
+func monitorSource(dir, specPath, module string, events []CausalEvent) (string, error) {
+	spec, err := filepath.Abs(specPath)
 	if err != nil {
 		return "", err
-	}
-	module := cfg.Module
-	if module == "" {
-		module = strings.TrimSuffix(filepath.Base(spec), ".qnt")
 	}
 	if !identRe.MatchString(module) {
 		return "", fmt.Errorf("trace: invalid Quint module name %q", module)

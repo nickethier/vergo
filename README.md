@@ -113,6 +113,13 @@ vergo verify --json > vergo-report.json
 
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 
+## Quint testing
+
+[Start with a small Go test](docs/quint-testing.md) to model inputs, bind
+typed handlers, require coverage and replay a failing execution. Run
+`vergo plan --json` before verification to inspect the model bounds and
+the relationships between targets.
+
 ## Distributed services
 
 The [durable outbox](examples/distributed/outbox/) runs a coordinator and a

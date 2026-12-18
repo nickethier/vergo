@@ -30,6 +30,13 @@ const (
 	StatusError   = "error"
 )
 
+// Trace evidence distinguishes a search over admissible orderings from
+// checking a single causal merge.
+const (
+	MethodLinearizability = "linearizability"
+	MethodCausalMonitor   = "causal_monitor"
+)
+
 const (
 	defaultMaxOverlap = 12
 	checkModule       = "vergo_trace_check"
@@ -61,6 +68,9 @@ type Config struct {
 // Report is the outcome of validating one trace.
 type Report struct {
 	Status             string
+	Method             string
+	Module             string
+	Nodes              int // distinct process identities observed by a causal monitor
 	Spec               string
 	SpecSHA256         string
 	QuintVersion       string
@@ -169,6 +179,13 @@ func checkOps(ops []Op) error {
 	return nil
 }
 
+func newReport(method, spec, module string) Report {
+	if module == "" {
+		module = strings.TrimSuffix(filepath.Base(spec), ".qnt")
+	}
+	return Report{Status: StatusError, Method: method, Spec: spec, Module: module, FailingSegment: -1}
+}
+
 // Execute validates the recorded trace against cfg.Spec using Quint. It never
 // fails or skips t; a refuted trace is reported as Status "refuted" with a nil
 // error, and anything that prevents a verdict returns Status "error" and an
@@ -177,7 +194,7 @@ func Execute(t *testing.T, rec *Recorder, cfg Config) (Report, error) {
 	t.Helper()
 	runner, err := quint.Resolve()
 	if err != nil {
-		return Report{Status: StatusError, Spec: cfg.Spec, FailingSegment: -1}, err
+		return newReport(MethodLinearizability, cfg.Spec, cfg.Module), err
 	}
 	return execute(t, runner, rec, cfg)
 }
@@ -185,7 +202,7 @@ func Execute(t *testing.T, rec *Recorder, cfg Config) (Report, error) {
 func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (report Report, err error) {
 	t.Helper()
 	start := time.Now()
-	report = Report{Status: StatusError, Spec: cfg.Spec, FailingSegment: -1}
+	report = newReport(MethodLinearizability, cfg.Spec, cfg.Module)
 	defer func() {
 		report.Duration = time.Since(start)
 		if err != nil {
@@ -196,12 +213,8 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 	if !strings.HasSuffix(cfg.Spec, ".qnt") {
 		return report, errors.New("trace: Config.Spec must name a .qnt file")
 	}
-	module := cfg.Module
-	if module == "" {
-		module = strings.TrimSuffix(filepath.Base(cfg.Spec), ".qnt")
-	}
-	if !identRe.MatchString(module) {
-		return report, fmt.Errorf("trace: invalid Quint module name %q", module)
+	if !identRe.MatchString(report.Module) {
+		return report, fmt.Errorf("trace: invalid Quint module name %q", report.Module)
 	}
 	maxOverlap := cfg.MaxOverlap
 	if maxOverlap <= 0 {
@@ -247,7 +260,7 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 		return report, err
 	}
 	dir := t.TempDir()
-	source, rendered, err := generateCheck(dir, specAbs, module, segments)
+	source, rendered, err := generateCheck(dir, specAbs, report.Module, segments)
 	if err != nil {
 		return report, err
 	}
@@ -259,6 +272,9 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 		return report, err
 	}
 	if sim.Status != "refuted" {
+		if err := checkCompletion(sim, report.Ops, report.Segments); err != nil {
+			return report, fmt.Errorf("trace: %s linearizability check incomplete: %w", report.Module, err)
+		}
 		report.Status = StatusPassed
 		return report, nil
 	}
@@ -362,11 +378,61 @@ func generateCheck(dir, specAbs, module string, segments [][]Op) (source string,
 	return b.String(), rendered, nil
 }
 
-// irNode is the part of Quint's IR JSON needed to read a counterexample.
+// irNode is the part of Quint's IR JSON needed to verify a trace verdict.
 type irNode struct {
-	Kind  string          `json:"kind"`
-	Value json.RawMessage `json:"value"`
-	Args  []irNode        `json:"args"`
+	Opcode string          `json:"opcode"`
+	Kind   string          `json:"kind"`
+	Value  json.RawMessage `json:"value"`
+	Args   []irNode        `json:"args"`
+}
+
+// A successful simulation can stop at a disabled action. Require the initial
+// state and one step per operation, with a surviving configuration after
+// collapsing the final segment. Decode only the final search frontier.
+func checkCompletion(sim *quint.SimResult, ops, segments int) error {
+	if sim.Status != "simulated" {
+		return fmt.Errorf("unexpected simulation status %q", sim.Status)
+	}
+	var res struct {
+		Trace []json.RawMessage `json:"trace"`
+	}
+	if err := json.Unmarshal(sim.RawJSON, &res); err != nil {
+		return err
+	}
+	if len(res.Trace) != ops+1 {
+		return fmt.Errorf("got %d states, expected an initial state and %d operation steps", len(res.Trace), ops)
+	}
+	var last irNode
+	if err := json.Unmarshal(res.Trace[ops], &last); err != nil {
+		return err
+	}
+	vars := stateVars(last)
+	if len(vars) != 3 {
+		return errors.New("missing or ambiguous final state")
+	}
+	segment, err := intVar(vars, "segment")
+	if err != nil {
+		return err
+	}
+	linearized, err := intVar(vars, "linearized")
+	if err != nil {
+		return err
+	}
+	if segment != segments || linearized != 0 {
+		return fmt.Errorf("finished %d of %d segments with %d partial steps", segment, segments, linearized)
+	}
+	configs := vars["configs"]
+	if configs.Kind != "app" || configs.Opcode != "Set" || len(configs.Args) == 0 {
+		return errors.New("missing or empty final configuration set")
+	}
+	for _, config := range configs.Args {
+		fields := stateVars(config)
+		done := fields["done"]
+		if len(fields) != 2 || fields["st"].Kind == "" || done.Kind != "app" || done.Opcode != "Set" || done.Args == nil || len(done.Args) != 0 {
+			return errors.New("malformed or uncollapsed final configuration")
+		}
+	}
+	return nil
 }
 
 // parseFailure reads the failing segment, the number of ops linearized in it
@@ -398,14 +464,21 @@ func parseFailure(raw []byte) (segment, linearized, frontier int, err error) {
 }
 
 // stateVars maps variable names to values in a Rec node whose args alternate
-// name, value.
+// name, value. Invalid records cannot supply evidence.
 func stateVars(state irNode) map[string]irNode {
+	if state.Kind != "app" || state.Opcode != "Rec" || len(state.Args)%2 != 0 {
+		return nil
+	}
 	vars := make(map[string]irNode)
-	for i := 0; i+1 < len(state.Args); i += 2 {
+	for i := 0; i < len(state.Args); i += 2 {
 		var name string
-		if json.Unmarshal(state.Args[i].Value, &name) == nil {
-			vars[name] = state.Args[i+1]
+		if state.Args[i].Kind != "str" || json.Unmarshal(state.Args[i].Value, &name) != nil {
+			return nil
 		}
+		if _, duplicate := vars[name]; duplicate {
+			return nil
+		}
+		vars[name] = state.Args[i+1]
 	}
 	return vars
 }
@@ -413,20 +486,20 @@ func stateVars(state irNode) map[string]irNode {
 func intVar(vars map[string]irNode, name string) (int, error) {
 	node, ok := vars[name]
 	if !ok || node.Kind != "int" {
-		return 0, fmt.Errorf("counterexample lacks int variable %s", name)
+		return 0, fmt.Errorf("Quint state lacks int variable %s", name)
 	}
 	n, err := strconv.Atoi(strings.Trim(string(node.Value), `"`))
 	if err != nil {
-		return 0, fmt.Errorf("counterexample variable %s: %w", name, err)
+		return 0, fmt.Errorf("Quint state variable %s: %w", name, err)
 	}
 	return n, nil
 }
 
 func diagnose(index, total int, seg []Op, rendered map[int]string, linearized, frontier int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "segment %d of %d has no linearization the protocol accepts: after linearizing %d of its %d ops, "+
-		"none of the %d surviving orderings could take any next op. Ops (id [invoke,return] event):",
-		index, total, linearized, len(seg), frontier)
+	fmt.Fprintf(&b, "segment %d of %d has no accepted linearization. After %d of %d operations, "+
+		"none of the %d surviving configurations could accept a next operation. Operations (id [invoke,return] event):",
+		index+1, total, linearized, len(seg), frontier)
 	for i, op := range seg {
 		if i == maxDiagnosedOps {
 			fmt.Fprintf(&b, "\n  ... and %d more", len(seg)-i)
@@ -477,6 +550,10 @@ func emitArtifact(t *testing.T, report Report, runErr error, files map[string]st
 	t.Helper()
 	artifact := conformance.Artifact{
 		Kind:         "trace",
+		Method:       report.Method,
+		Module:       report.Module,
+		Nodes:        report.Nodes,
+		MaxOverlap:   report.MaxObservedOverlap,
 		Test:         t.Name(),
 		Status:       report.Status,
 		Spec:         report.Spec,

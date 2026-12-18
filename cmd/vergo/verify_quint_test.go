@@ -269,7 +269,7 @@ targets:
     max_steps: 8
   - name: counter-conformance
     engine: go-conformance
-    package: ./conf
+    package: example.org/multi/conf
     tests: [TestCounterConformance]
     race: false
     links: [main-spec]
@@ -411,7 +411,7 @@ targets:
 	if err := os.Symlink(outside, filepath.Join(root, "conf", "testdata", "link.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conformanceTestFiles(root, "./conf"); err == nil {
+	if _, _, err := conformanceTestFiles(root, "./conf"); err == nil {
 		t.Fatal("conformanceTestFiles accepted symlink under testdata")
 	}
 }

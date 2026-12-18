@@ -18,6 +18,7 @@ const EnvArtifactDir = "VERGO_CONFORMANCE_ARTIFACT_DIR"
 
 // CoverageEntry records one scenario coverage gate outcome from an MBT run.
 type CoverageEntry struct {
+	Scope         string `json:"scope,omitempty"`
 	Name          string `json:"name"`
 	MinTraces     int    `json:"min_traces"`
 	ReachedTraces int    `json:"reached_traces"`
@@ -26,24 +27,36 @@ type CoverageEntry struct {
 
 // Artifact summarizes one MBT or trace-validation test execution.
 type Artifact struct {
-	Version      int             `json:"version"`
-	Kind         string          `json:"kind"` // "mbt" or "trace"
-	Test         string          `json:"test"`
-	Status       string          `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "refuted"
-	Spec         string              `json:"spec,omitempty"`
-	SpecSHA256   string              `json:"spec_sha256,omitempty"`
-	TraceDirs    map[string][]string `json:"trace_dirs,omitempty"`
-	TraceFiles   map[string]string   `json:"trace_files,omitempty"`
-	QuintVersion string              `json:"quint_version,omitempty"`
-	Seed         string          `json:"seed,omitempty"`
-	TracesRun    int             `json:"traces_run,omitempty"`
-	PassedTraces int             `json:"passed_traces,omitempty"`
-	FailedTraces int             `json:"failed_traces,omitempty"`
-	Ops          int             `json:"ops,omitempty"`
-	Segments     int             `json:"segments,omitempty"`
-	Coverage     []CoverageEntry `json:"coverage,omitempty"`
-	DurationMS   int64           `json:"duration_ms"`
-	Error        string          `json:"error,omitempty"`
+	Method          string              `json:"method,omitempty"`
+	Module          string              `json:"module,omitempty"`
+	Invariant       string              `json:"invariant,omitempty"`
+	Observe         []string            `json:"observe,omitempty"`
+	MaxSamples      int                 `json:"max_samples,omitempty"`
+	MaxSteps        int                 `json:"max_steps,omitempty"`
+	GeneratedTraces int                 `json:"generated_traces,omitempty"`
+	SavedTraces     int                 `json:"saved_traces,omitempty"`
+	UniqueTraces    int                 `json:"unique_traces,omitempty"`
+	Nodes           int                 `json:"nodes,omitempty"`
+	MaxOverlap      int                 `json:"max_overlap,omitempty"`
+	FailurePath     string              `json:"failure_path,omitempty"`
+	Version         int                 `json:"version"`
+	Kind            string              `json:"kind"` // "mbt" or "trace"
+	Test            string              `json:"test"`
+	Status          string              `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "refuted"
+	Spec            string              `json:"spec,omitempty"`
+	SpecSHA256      string              `json:"spec_sha256,omitempty"`
+	TraceDirs       map[string][]string `json:"trace_dirs,omitempty"`
+	TraceFiles      map[string]string   `json:"trace_files,omitempty"`
+	QuintVersion    string              `json:"quint_version,omitempty"`
+	Seed            string              `json:"seed,omitempty"`
+	TracesRun       int                 `json:"traces_run,omitempty"`
+	PassedTraces    int                 `json:"passed_traces,omitempty"`
+	FailedTraces    int                 `json:"failed_traces,omitempty"`
+	Ops             int                 `json:"ops,omitempty"`
+	Segments        int                 `json:"segments,omitempty"`
+	Coverage        []CoverageEntry     `json:"coverage,omitempty"`
+	DurationMS      int64               `json:"duration_ms"`
+	Error           string              `json:"error,omitempty"`
 }
 
 // Emit writes a into VERGO_CONFORMANCE_ARTIFACT_DIR when that environment

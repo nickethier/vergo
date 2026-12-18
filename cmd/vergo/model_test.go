@@ -94,8 +94,9 @@ func TestModelQuint(t *testing.T) {
 					Name    string
 					Reached bool
 				}
-				Unreached     []string `json:"unreached_observations"`
-				TrustBoundary string   `json:"trust_boundary"`
+				Unreached      []string `json:"unreached_observations"`
+				TrustBoundary  string   `json:"trust_boundary"`
+				Counterexample *quint.Counterexample
 			}
 			if decodeErr := json.Unmarshal(out.Bytes(), &got); decodeErr != nil {
 				t.Fatalf("invalid receipt: %v, output %q, run error %v", decodeErr, &out, err)
@@ -121,6 +122,25 @@ func TestModelQuint(t *testing.T) {
 				if got.Observations[i].Name != strings.Split(tc.observe, ",")[i] || got.Observations[i].Reached != want {
 					t.Fatalf("incorrect observation results: %s", &out)
 				}
+			}
+			if tc.status == "refuted" {
+				c := got.Counterexample
+				if c == nil || c.Step != 1 || !strings.Contains(string(c.State), "#bigint") || !strings.Contains(c.Rerun, "vergo model "+tc.command) || !strings.Contains(got.Error, c.Path) {
+					t.Fatalf("missing counterexample details: %s", &out)
+				}
+				data, err := os.ReadFile(c.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var saved struct {
+					Kind, Mode, Seed, Rerun string
+					ITF                     struct{ States []json.RawMessage }
+				}
+				if err := json.Unmarshal(data, &saved); err != nil || saved.Kind != "quint_model" || saved.Mode != tc.command || saved.Rerun != c.Rerun || (tc.command == "sim" && saved.Seed != "1") || len(saved.ITF.States) != 2 {
+					t.Fatalf("saved counterexample %s: %v", data, err)
+				}
+			} else if got.Counterexample != nil {
+				t.Fatalf("unexpected counterexample: %s", &out)
 			}
 			if _, err := os.Stat("_apalache-out"); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("expected no _apalache-out in the working directory, stat error: %v", err)
@@ -169,5 +189,39 @@ fi
 	}
 	if err := json.Unmarshal(buf.Bytes(), &receipt); err != nil || receipt.Domain.Seed != "18446744073709551615" || len(receipt.Observations) != 2 {
 		t.Fatalf("receipt: %s, %v", buf.String(), err)
+	}
+}
+
+func TestModelRefutationWithoutWitness(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	const script = `#!/bin/sh
+case "$1" in
+ --version) echo 0.35.0; exit 0;;
+ typecheck) exit 0;;
+esac
+for arg; do
+ case "$arg" in
+  --out=*) echo '{"status":"violation","seed":42}' > "${arg#--out=}";;
+ esac
+done
+exit 1
+`
+	bin := filepath.Join(dir, "quint")
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VERGO_QUINT_BIN", bin)
+	if err := os.WriteFile("tiny.qnt", []byte(modelTestSpec), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	err := runModel([]string{"sim", "-spec", "tiny.qnt", "-invariant", "bad"}, &out)
+	var got struct {
+		Status         string
+		Counterexample *quint.Counterexample
+	}
+	if err == nil || !strings.Contains(err.Error(), "could not save") || json.Unmarshal(out.Bytes(), &got) != nil || got.Status != "refuted" || got.Counterexample != nil {
+		t.Fatalf("missing witness should preserve refutation with explicit diagnostic: %s, %v", &out, err)
 	}
 }

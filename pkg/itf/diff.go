@@ -321,7 +321,7 @@ func DiffState(modelVars map[string]any, snapshot any, observe []string) ([]Fiel
 	}
 	var diffs []FieldDiff
 	diffMap(&diffs, "", want, got, fieldPath)
-	sort.Slice(diffs, func(i, j int) bool { return diffs[i].Path < diffs[j].Path })
+	sort.SliceStable(diffs, func(i, j int) bool { return diffs[i].Path < diffs[j].Path })
 	return diffs, nil
 }
 
@@ -375,6 +375,11 @@ func diffValue(diffs *[]FieldDiff, path string, want, got any) {
 			diffValue(diffs, path+".value", w.Value, g.Value)
 			return
 		}
+	case Set:
+		if g, ok := got.(Set); ok {
+			diffSet(diffs, path, w, g)
+			return
+		}
 	case Tuple:
 		if g, ok := got.(Tuple); ok {
 			diffSequence(diffs, path, w.Elements, g.Elements)
@@ -389,6 +394,26 @@ func diffValue(diffs *[]FieldDiff, path string, want, got any) {
 	w, g := formatValue(want), formatValue(got)
 	if w != g {
 		*diffs = append(*diffs, FieldDiff{path, "mismatch", w, g})
+	}
+}
+
+// Report the differing elements only. Preserve multiplicity so an accidental
+// duplicate in a Go snapshot cannot silently disappear during comparison.
+func diffSet(diffs *[]FieldDiff, path string, want, got Set) {
+	count := make(map[string]int)
+	for _, element := range want.Elements {
+		count[formatValue(element)]++
+	}
+	for _, element := range got.Elements {
+		count[formatValue(element)]--
+	}
+	for _, element := range sortedKeys(count) {
+		for range count[element] {
+			*diffs = append(*diffs, FieldDiff{path, "missing", element, ""})
+		}
+		for range -count[element] {
+			*diffs = append(*diffs, FieldDiff{path, "unexpected", "", element})
+		}
 	}
 }
 

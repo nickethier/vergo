@@ -52,3 +52,24 @@ relative to the Go test package. Treat the decoder as part of the trusted
 adapter. Reject malformed records and preserve exact integer payloads.
 `ExecuteMonitor` returns failures for negative controls without emitting a
 passing artifact.
+
+## Reading verification evidence
+
+Inspect the artifacts under the Go conformance target in `vergo status --json`.
+Both methods record the resolved Quint module and its source closure digest.
+The `method` field identifies what a pass establishes.
+
+| Method | Evidence | Counts |
+| --- | --- | --- |
+| `linearizability` | An admissible ordering explains every recorded operation. | `ops` counts events, `segments` counts quiescent groups and `max_overlap` is the observed peak number of simultaneous calls. |
+| `causal_monitor` | The chosen causal order passes every prefix check. | `ops` counts events and `nodes` counts distinct node identifiers present in the log. |
+
+For exact checks, join producers before calling `Validate`. The checker
+expects one simulation step per operation and a surviving configuration
+after the last segment. A shortened simulation is a validation error.
+`Config.MaxOverlap` limits the search. Lower the test's concurrency or
+introduce quiescent points if the recorded peak exceeds that budget.
+
+A violation identifies the first failing segment or the unsafe event with
+its node and local sequence number. Human-readable segment numbers start
+at one. The Go report's `FailingSegment` is a zero-based index.

@@ -88,6 +88,11 @@ func TestMonitor(t *testing.T) {
 		t.Fatalf("monitor artifact: %+v, %v", artifacts, err)
 	}
 
+	a := artifacts[0]
+	if a.Method != MethodCausalMonitor || a.Module != "credits" || a.Nodes != 48 || a.MaxOverlap != 0 || a.Segments != 1 {
+		t.Fatalf("causal monitor evidence: %+v", a)
+	}
+
 	// The fourth event restores balance. The unsafe third must still fail.
 	broken := []CausalEvent{
 		{Node: "a", Seq: 1, Receive: "m", Event: Event{Tag: "Redeem"}},

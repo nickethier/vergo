@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -55,6 +56,14 @@ type Target struct {
 	Race         *bool    `yaml:"race,omitempty" json:"race,omitempty"`
 	RequireQuint *bool    `yaml:"require_quint,omitempty" json:"require_quint,omitempty"`
 	Links        []string `yaml:"links,omitempty" json:"links,omitempty"`
+	Implements   []string `yaml:"implements,omitempty" json:"implements,omitempty"`
+	UsesKernel   []string `yaml:"uses_kernel,omitempty" json:"uses_kernel,omitempty"`
+}
+
+// LinkedTargets lists all checks that must be fresh. Implements and UsesKernel
+// impose additional correspondence checks beyond a plain freshness link.
+func (t Target) LinkedTargets() []string {
+	return slices.Concat(t.Links, t.Implements, t.UsesKernel)
 }
 
 func (t Target) RaceEnabled() bool        { return t.Race == nil || *t.Race }
@@ -100,13 +109,17 @@ func Validate(f *File) error {
 	}
 	for _, t := range f.Targets {
 		seen := map[string]bool{}
-		for _, link := range t.Links {
+		for _, link := range t.LinkedTargets() {
 			linked, ok := targetsByName[link]
 			switch {
 			case link == t.Name:
 				return fmt.Errorf("target %q: cannot link to itself", t.Name)
 			case !ok:
 				return fmt.Errorf("target %q: linked target %q does not exist", t.Name, link)
+			case slices.Contains(t.Implements, link) && linked.Engine != "quint":
+				return fmt.Errorf("target %q: implements requires a Quint target, got %q", t.Name, link)
+			case slices.Contains(t.UsesKernel, link) && !linked.IsPlatformSpecific():
+				return fmt.Errorf("target %q: uses_kernel requires a Lean target, got %q", t.Name, link)
 			case linked.Engine == "go-conformance":
 				return fmt.Errorf("target %q: cannot link to go-conformance target %q; link only to lean or quint targets", t.Name, link)
 			case seen[link]:
@@ -133,7 +146,7 @@ func (t Target) validateFields(has func(string) bool) error {
 		}
 	}
 	if t.Engine != "go-conformance" {
-		if err := reject("tests", "race", "require_quint", "links"); err != nil {
+		if err := reject("tests", "race", "require_quint", "links", "implements", "uses_kernel"); err != nil {
 			return err
 		}
 	}
@@ -146,8 +159,16 @@ func (t Target) validateFields(has func(string) bool) error {
 	if err := reject("package"); err != nil {
 		return err
 	}
+	for name, bound := range map[string]int{"samples": t.Samples, "max_steps": t.MaxSteps, "bmc_max_steps": t.BMCMaxSteps} {
+		if has(name) && bound <= 0 {
+			return fmt.Errorf("%s must be positive when supplied", name)
+		}
+	}
 	switch t.Mode {
 	case "bmc":
+		if has("max_steps") && has("bmc_max_steps") {
+			return errors.New("choose either max_steps or bmc_max_steps for mode bmc")
+		}
 		return reject("observations", "samples", "seed")
 	case "", "sim":
 		return reject("bmc_max_steps")
@@ -166,7 +187,7 @@ func (t Target) validate() error {
 		"module": t.Module != "", "invariant": t.Invariant != "", "observations": t.Observations != nil,
 		"mode": t.Mode != "", "samples": t.Samples != 0, "max_steps": t.MaxSteps != 0,
 		"bmc_max_steps": t.BMCMaxSteps != 0, "seed": t.Seed != "",
-		"tests": t.Tests != nil, "race": t.Race != nil, "require_quint": t.RequireQuint != nil, "links": t.Links != nil,
+		"tests": t.Tests != nil, "race": t.Race != nil, "require_quint": t.RequireQuint != nil, "links": t.Links != nil, "implements": t.Implements != nil, "uses_kernel": t.UsesKernel != nil,
 	}
 	if err := t.validateFields(func(field string) bool { return fields[field] }); err != nil {
 		return err
@@ -179,6 +200,9 @@ func (t Target) validate() error {
 		return fmt.Errorf("expected one package, got %q", t.Package)
 	}
 	if t.Engine == "go-conformance" {
+		if len(t.Implements) > 0 && !t.QuintRequired() {
+			return errors.New("implements requires Quint generation, remove require_quint: false")
+		}
 		if len(t.Tests) == 0 {
 			return errors.New("tests must name at least one Go test")
 		}
@@ -201,9 +225,6 @@ func (t Target) validateQuint() error {
 	case "", "sim", "bmc", "both":
 	default:
 		return fmt.Errorf("unknown Quint mode %q", t.Mode)
-	}
-	if t.Samples < 0 || t.MaxSteps < 0 || t.BMCMaxSteps < 0 {
-		return errors.New("samples, max_steps and bmc_max_steps must be non-negative")
 	}
 	return distinctIdentifiers(t.Observations, "Quint observation", quintIdentifier)
 }

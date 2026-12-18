@@ -51,17 +51,17 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 		t.Fatal(err)
 	}
 	files["events.log"], files["regs/x.itf.json"] = digest([]byte("event")), digest([]byte("trace"))
-	p := plannedCheck{
+	p := plannedCheck{testDir: root,
 		target: manifest.Target{Package: ".", Tests: []string{"TestMonitor", "TestMBT"}},
 		check:  verificationCheck{Completed: true, Status: "conformance_passed", Inputs: &verificationInputs{QuintVersion: "0.35.0", Files: files}},
 	}
 	report := conformanceReport{
 		Domain: "go_conformance", TrustBoundary: conformanceTrustBoundary, Package: ".", Race: true, Tests: p.target.Tests, Status: "conformance_passed", QuintVersion: "0.35.0",
 		Artifacts: []conformance.Artifact{
-			{Version: 1, Kind: "trace", Test: "TestMonitor", Status: "conformance_passed", Spec: "main.qnt", SpecSHA256: sum, QuintVersion: "0.35.0", Ops: 2, Segments: 1, TraceFiles: map[string]string{"events.log": files["events.log"]}},
-			{Version: 1, Kind: "mbt", Test: "TestMBT", Status: "conformance_passed", TracesRun: 1, PassedTraces: 1,
+			{Version: 1, Kind: "trace", Method: "causal_monitor", Module: "main", Nodes: 2, Test: "TestMonitor", Status: "conformance_passed", Spec: "main.qnt", SpecSHA256: sum, QuintVersion: "0.35.0", Ops: 2, Segments: 1, TraceFiles: map[string]string{"events.log": files["events.log"]}},
+			{Version: 1, Kind: "mbt", Method: "mbt", SavedTraces: 1, UniqueTraces: 1, Test: "TestMBT", Status: "conformance_passed", TracesRun: 1, PassedTraces: 1,
 				TraceDirs: map[string][]string{"regs": {"x.itf.json"}}, TraceFiles: map[string]string{"regs/x.itf.json": files["regs/x.itf.json"]},
-				Coverage: []conformance.CoverageEntry{{Name: "retry", MinTraces: 1, ReachedTraces: 1, Passed: true}}},
+				Coverage: []conformance.CoverageEntry{{Name: "retry", Scope: "saved", MinTraces: 1, ReachedTraces: 1, Passed: true}}},
 		},
 	}
 	p.check.Inputs.ArtifactsSHA256 = artifactDigest(report.Artifacts)
@@ -75,12 +75,17 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 	}
 	files["base.qnt"] = digest([]byte(baseQnt))
 	for name, edit := range map[string]func([]conformance.Artifact){
-		"log digest":     func(a []conformance.Artifact) { a[0].TraceFiles["events.log"] = "bad" },
-		"closure digest": func(a []conformance.Artifact) { a[0].SpecSHA256 = "" },
-		"missing trace":  func(a []conformance.Artifact) { a[1].TraceFiles = nil },
-		"deleted gate":   func(a []conformance.Artifact) { a[1].Coverage = nil },
-		"missed gate":    func(a []conformance.Artifact) { a[1].Coverage[0].ReachedTraces = 0 },
-		"failed run":     func(a []conformance.Artifact) { a[1].FailedTraces = 1 },
+		"log digest":           func(a []conformance.Artifact) { a[0].TraceFiles["events.log"] = "bad" },
+		"closure digest":       func(a []conformance.Artifact) { a[0].SpecSHA256 = "" },
+		"missing trace":        func(a []conformance.Artifact) { a[1].TraceFiles = nil },
+		"deleted gate":         func(a []conformance.Artifact) { a[1].Coverage = nil },
+		"missed gate":          func(a []conformance.Artifact) { a[1].Coverage[0].ReachedTraces = 0 },
+		"wrong trace method":   func(a []conformance.Artifact) { a[0].Method = "linearizability" },
+		"zero nodes":           func(a []conformance.Artifact) { a[0].Nodes = 0 },
+		"missing unique count": func(a []conformance.Artifact) { a[1].UniqueTraces = 0 },
+		"saved as generated":   func(a []conformance.Artifact) { a[1].Coverage[0].Scope = "generated" },
+		"unexpected failure":   func(a []conformance.Artifact) { a[0].FailurePath = "unexpected.itf.json" },
+		"failed run":           func(a []conformance.Artifact) { a[1].FailedTraces = 1 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			q := p

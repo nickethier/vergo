@@ -21,6 +21,17 @@ type Trace struct {
 	States []State
 }
 
+// ExecutionSHA256 identifies an execution within the same model by its
+// ordered actions, active picks and state variables. Indexes and trace
+// metadata are ignored. Use NamedTrace.SHA256 for byte-level freshness.
+func (t *Trace) ExecutionSHA256() string {
+	h := sha256.New()
+	for _, s := range t.States {
+		fmt.Fprintln(h, formatValue([]any{s.Action, s.Picks.values, s.Vars}))
+	}
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 type State struct {
 	Index  int
 	Action string
