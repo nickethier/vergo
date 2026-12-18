@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -236,18 +236,19 @@ func clip(s string, n int) string {
 // ---- Quint ----
 
 type quintReport struct {
-	Domain        string             `json:"domain"`
-	Status        string             `json:"status"`
-	Mode          string             `json:"mode"`
-	Module        string             `json:"module,omitempty"`
-	Invariant     string             `json:"invariant"`
-	Seed          string             `json:"seed,omitempty"`
-	QuintVersion  string             `json:"quint_version"`
-	SpecSHA256    string             `json:"spec_sha256"`
-	Simulation    *quintSimulation   `json:"simulation,omitempty"`
-	Observations  []quintObservation `json:"observations,omitempty"`
-	BMC           *quintBMC          `json:"bmc,omitempty"`
-	TrustBoundary string             `json:"trust_boundary"`
+	Counterexample *quint.Counterexample `json:"counterexample,omitempty"`
+	Domain         string                `json:"domain"`
+	Status         string                `json:"status"`
+	Mode           string                `json:"mode"`
+	Module         string                `json:"module,omitempty"`
+	Invariant      string                `json:"invariant"`
+	Seed           string                `json:"seed,omitempty"`
+	QuintVersion   string                `json:"quint_version"`
+	SpecSHA256     string                `json:"spec_sha256"`
+	Simulation     *quintSimulation      `json:"simulation,omitempty"`
+	Observations   []quintObservation    `json:"observations,omitempty"`
+	BMC            *quintBMC             `json:"bmc,omitempty"`
+	TrustBoundary  string                `json:"trust_boundary"`
 }
 
 type quintSimulation struct {
@@ -286,20 +287,6 @@ func (p *plannedCheck) collectQuint(root string) (*verificationInputs, *quint.Ru
 	return in, runner, "", nil
 }
 
-func (p *plannedCheck) quintMode() string {
-	if p.target.Mode == "" {
-		return "sim"
-	}
-	return p.target.Mode
-}
-
-func (p *plannedCheck) bmcSteps() int {
-	if p.quintMode() == "both" && p.target.BMCMaxSteps != 0 {
-		return p.target.BMCMaxSteps
-	}
-	return cmp.Or(p.target.MaxSteps, defaultBMCSteps)
-}
-
 func (p *plannedCheck) runQuint(root string) {
 	c := &p.check
 	in, runner, code, err := p.collectQuint(root)
@@ -310,16 +297,14 @@ func (p *plannedCheck) runQuint(root string) {
 	c.Inputs = in
 	ctx, cancel := context.WithTimeout(context.Background(), multiEngineTimeout)
 	defer cancel()
-	t := p.target
-	spec := filepath.Join(root, filepath.FromSlash(t.Spec))
-	mode := p.quintMode()
+	t := p.quintPlan()
 	rep := quintReport{
-		Domain: "quint_specification", Mode: mode, Module: t.Module, Invariant: t.Invariant,
+		Domain: "quint_specification", Mode: t.Mode, Module: t.Module, Invariant: t.Invariant,
 		QuintVersion: in.QuintVersion, SpecSHA256: in.SpecSHA256,
 	}
-	status, message := p.execQuint(ctx, runner, spec, mode, &rep)
+	status, message := p.execQuint(ctx, runner, root, t, &rep)
 	rep.Status = status
-	rep.TrustBoundary = quintTrustBoundary(mode, &rep)
+	rep.TrustBoundary = quintTrustBoundary(t.Mode, &rep)
 	if raw, err := json.Marshal(rep); err == nil {
 		c.Report = raw
 	}
@@ -334,8 +319,16 @@ func (p *plannedCheck) runQuint(root string) {
 
 // execQuint runs the configured Quint checks and returns the outcome status:
 // simulated, checked_bounded, refuted, vacuous_spec, quint_error or timeout.
-func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, spec, mode string, rep *quintReport) (string, string) {
-	t := p.target
+func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root string, t quintPlan, rep *quintReport) (string, string) {
+	spec := filepath.Join(root, filepath.FromSlash(t.Spec))
+	refuted := func(msg string, failure *quint.ModelFailure) (string, string) {
+		var err error
+		rep.Counterexample, err = quint.SaveCounterexample(root, t.Spec, t.Module, t.Invariant, rep.SpecSHA256, rep.QuintVersion, failure)
+		if err != nil {
+			return "refuted", msg + "\ncould not save counterexample: " + err.Error()
+		}
+		return "refuted", msg + "\n" + rep.Counterexample.String()
+	}
 	fail := func(err error) (string, string) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return "timeout", err.Error()
@@ -345,8 +338,8 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, spec, mod
 	if err := r.Typecheck(ctx, spec); err != nil {
 		return fail(err)
 	}
-	if mode == "sim" || mode == "both" {
-		samples, steps := cmp.Or(t.Samples, defaultSamples), cmp.Or(t.MaxSteps, defaultSimSteps)
+	if t.Samples > 0 {
+		samples, steps := t.Samples, t.MaxSteps
 		sim, err := r.Simulate(ctx, quint.SimOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, Samples: samples, MaxSteps: steps, Seed: t.Seed})
 		if err != nil {
 			return fail(err)
@@ -354,7 +347,7 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, spec, mod
 		rep.Simulation = &quintSimulation{sim.Status, samples, steps, sim.Seed, sim.Duration.Milliseconds()}
 		rep.Seed = sim.Seed
 		if sim.Status != "simulated" {
-			return "refuted", fmt.Sprintf("invariant %s violated in simulation (seed %s)", t.Invariant, sim.Seed)
+			return refuted(fmt.Sprintf("invariant %s violated in simulation (seed %s)", t.Invariant, sim.Seed), sim.Failure)
 		}
 		if len(t.Observations) > 0 {
 			seed := t.Seed
@@ -377,15 +370,15 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, spec, mod
 			}
 		}
 	}
-	if mode == "bmc" || mode == "both" {
-		steps := p.bmcSteps()
+	if t.BMCMaxSteps > 0 {
+		steps := t.BMCMaxSteps
 		bmc, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, MaxSteps: steps})
 		if err != nil {
 			return fail(err)
 		}
 		rep.BMC = &quintBMC{bmc.Status, steps, bmc.Duration.Milliseconds()}
 		if bmc.Status != "checked_bounded" {
-			return "refuted", fmt.Sprintf("invariant %s violated within %d steps", t.Invariant, steps)
+			return refuted(fmt.Sprintf("invariant %s violated within %d steps", t.Invariant, steps), bmc.Failure)
 		}
 		return "checked_bounded", ""
 	}
@@ -406,27 +399,27 @@ func quintTrustBoundary(mode string, rep *quintReport) string {
 // validQuintReport re-derives the pass decision from the stored report so an
 // edited receipt cannot claim more than the recorded checks established.
 func (p *plannedCheck) validQuintReport() bool {
-	c, t := p.check, p.target
+	c, t := p.check, p.quintPlan()
 	var rep quintReport
 	if c.Inputs == nil || !c.Completed || json.Unmarshal(c.Report, &rep) != nil ||
-		rep.Status != c.Status || rep.Mode != p.quintMode() || rep.Module != t.Module || rep.Invariant != t.Invariant ||
+		rep.Status != c.Status || rep.Mode != t.Mode || rep.Counterexample != nil || rep.Module != t.Module || rep.Invariant != t.Invariant ||
 		rep.QuintVersion != c.Inputs.QuintVersion || rep.SpecSHA256 == "" || rep.SpecSHA256 != c.Inputs.SpecSHA256 ||
 		rep.Domain != "quint_specification" || rep.TrustBoundary != quintTrustBoundary(rep.Mode, &rep) {
 		return false
 	}
-	wantSim, wantBMC := rep.Mode == "sim" || rep.Mode == "both", rep.Mode == "bmc" || rep.Mode == "both"
+	wantSim, wantBMC := t.Samples > 0, t.BMCMaxSteps > 0
 	if wantSim != (rep.Simulation != nil) || wantBMC != (rep.BMC != nil) {
 		return false
 	}
 	if sim := rep.Simulation; sim != nil {
-		if sim.Status != "simulated" || sim.Samples != cmp.Or(t.Samples, defaultSamples) ||
-			sim.MaxSteps != cmp.Or(t.MaxSteps, defaultSimSteps) || sim.Seed == "" ||
+		if sim.Status != "simulated" || sim.Samples != t.Samples ||
+			sim.MaxSteps != t.MaxSteps || sim.Seed == "" ||
 			sim.Seed != rep.Seed || (t.Seed != "" && sim.Seed != t.Seed) {
 			return false
 		}
 	}
 	if bmc := rep.BMC; bmc != nil && (bmc.Status != "checked_bounded" ||
-		bmc.MaxSteps != p.bmcSteps()) {
+		bmc.MaxSteps != t.BMCMaxSteps) {
 		return false
 	}
 	if len(rep.Observations) != len(t.Observations) {
@@ -455,10 +448,6 @@ type conformanceReport struct {
 	TrustBoundary string                 `json:"trust_boundary"`
 }
 
-func (p *plannedCheck) packageDir(root string) string {
-	return filepath.Join(root, filepath.FromSlash(strings.TrimPrefix(p.target.Package, "./")))
-}
-
 func (p *plannedCheck) collectConformance(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
 	t := p.target
 	if _, err := exec.LookPath("go"); err != nil {
@@ -484,7 +473,8 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 	defer moduleRoot.Close()
 	// evidence.Collect covers non-test sources. The conformance claim also
 	// depends on the tests and their data, so fingerprint those here.
-	tests, err := conformanceTestFiles(root, t.Package)
+	tests, dir, err := conformanceTestFiles(root, t.Package)
+	p.testDir = dir
 	if err != nil {
 		return nil, pkg, "build_error", err
 	}
@@ -530,31 +520,31 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 
 // conformanceTestFiles lists the package's test sources and testdata as
 // module-relative slash paths.
-func conformanceTestFiles(root, pattern string) ([]string, error) {
+func conformanceTestFiles(root, pattern string) ([]string, string, error) {
 	cmd := exec.Command("go", "list", "-json=Dir,TestGoFiles,XTestGoFiles,TestEmbedFiles,XTestEmbedFiles", pattern)
 	cmd.Dir = root
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("go list test files failed (%v)", err)
+		return nil, "", fmt.Errorf("go list test files failed (%v)", err)
 	}
 	var listed struct {
 		Dir                                                        string
 		TestGoFiles, XTestGoFiles, TestEmbedFiles, XTestEmbedFiles []string
 	}
 	if err := json.Unmarshal(out, &listed); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	dir, err := filepath.EvalSymlinks(listed.Dir)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	rel, err := filepath.Rel(realRoot, dir)
 	if err != nil || !filepath.IsLocal(rel) && rel != "." {
-		return nil, errors.New("conformance package is outside the module")
+		return nil, "", errors.New("conformance package is outside the module")
 	}
 	var names []string
 	for _, group := range [][]string{listed.TestGoFiles, listed.XTestGoFiles, listed.TestEmbedFiles, listed.XTestEmbedFiles} {
@@ -565,7 +555,7 @@ func conformanceTestFiles(root, pattern string) ([]string, error) {
 	testdata := filepath.Join(dir, "testdata")
 	if info, err := os.Lstat(testdata); err == nil {
 		if !info.IsDir() {
-			return nil, errors.New("testdata must be a regular directory, not a symlink")
+			return nil, "", errors.New("testdata must be a regular directory, not a symlink")
 		}
 		err = filepath.WalkDir(testdata, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -585,13 +575,13 @@ func conformanceTestFiles(root, pattern string) ([]string, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, "", err
 	}
 	slices.Sort(names)
-	return slices.Compact(names), nil
+	return slices.Compact(names), filepath.Join(root, rel), nil
 }
 
 func (p *plannedCheck) runConformance(root string) {
@@ -621,7 +611,9 @@ func (p *plannedCheck) runConformance(root string) {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir, cmd.WaitDelay = root, 5*time.Second
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, conformance.EnvArtifactDir+"=") || strings.HasPrefix(kv, "VERGO_REQUIRE_QUINT=")
+		return strings.HasPrefix(kv, conformance.EnvArtifactDir+"=") || strings.HasPrefix(kv, "VERGO_REQUIRE_QUINT=") ||
+			strings.HasPrefix(kv, conformance.ReplayEnv+"=") || strings.HasPrefix(kv, "VERGO_MBT_RESULT=") ||
+			strings.HasPrefix(kv, "VERGO_MBT_TEST=")
 	})
 	cmd.Env = append(cmd.Env, conformance.EnvArtifactDir+"="+artifactDir)
 	if t.QuintRequired() {
@@ -646,11 +638,28 @@ func (p *plannedCheck) runConformance(root string) {
 		c.Report = raw
 	}
 	if status != "conformance_passed" {
+		if readErr == nil {
+			message += replayHint(t, rep.Artifacts)
+		}
 		c.Completed = readErr == nil && status != "timeout" && status != "input_error" && status != "inputs_changed"
 		c.fail(status, relativeDiagnostic(root, clip(message, 4000)), "unknown")
 		return
 	}
 	c.Completed, c.Eligibility, c.Status = true, "eligible", status
+}
+
+var automaticFailure = regexp.MustCompile(`^\.vergo/failures/mbt-[a-zA-Z0-9]+\.itf\.json$`)
+
+// Only display a command for an auto-generated path and an exact manifest
+// test. Subtest names and user-supplied paths can contain shell operators.
+func replayHint(t manifest.Target, artifacts []conformance.Artifact) string {
+	for _, a := range artifacts {
+		name := filepath.ToSlash(a.FailurePath)
+		if a.Kind == "mbt" && a.Status != "conformance_passed" && automaticFailure.MatchString(name) && slices.Contains(t.Tests, a.Test) {
+			return fmt.Sprintf("\nReplay with vergo replay -target %s -test %s %s", t.Name, a.Test, name)
+		}
+	}
+	return ""
 }
 
 // Bind the complete emitted artifact set, including gate names and trace
@@ -778,6 +787,9 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 	if missing := uncoveredTests(t.Tests, rep.Artifacts); len(missing) > 0 {
 		return "missing_conformance", fmt.Sprintf("no passing conformance artifact from: %s", strings.Join(missing, ", "))
 	}
+	if err := p.checkRelationships(root, rep.Artifacts); err != nil {
+		return "relationship_mismatch", err.Error()
+	}
 	return "conformance_passed", ""
 }
 
@@ -820,7 +832,10 @@ func (p *plannedCheck) moduleRelativeSpec(root, spec string) (string, error) {
 	if filepath.IsAbs(spec) {
 		return "", errors.New("must be relative to the package directory")
 	}
-	rel, err := filepath.Rel(root, filepath.Join(p.packageDir(root), spec))
+	if p.testDir == "" {
+		return "", errors.New("unresolved conformance test directory")
+	}
+	rel, err := filepath.Rel(root, filepath.Join(p.testDir, spec))
 	if err != nil || !filepath.IsLocal(rel) {
 		return "", errors.New("is outside the Go module")
 	}
@@ -841,35 +856,58 @@ func uncoveredTests(tests []string, artifacts []conformance.Artifact) []string {
 }
 
 func consistentArtifact(a conformance.Artifact) bool {
-	if a.Version != 1 || a.Error != "" || (a.Spec == "") != (a.SpecSHA256 == "") {
+	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || (a.Spec == "") != (a.SpecSHA256 == "") {
 		return false
 	}
 	switch a.Kind {
 	case "trace":
-		// Exact validation can explicitly allow an empty history.
-		return a.Spec != "" && a.QuintVersion != "" && a.Ops >= 0 && a.Segments >= 0 &&
-			a.Segments <= a.Ops && (a.Ops == 0) == (a.Segments == 0)
+		if a.Spec == "" || a.Module == "" || a.QuintVersion == "" || a.TracesRun != 0 || a.GeneratedTraces != 0 ||
+			a.SavedTraces != 0 || a.UniqueTraces != 0 || a.PassedTraces != 0 || a.FailedTraces != 0 ||
+			len(a.Coverage) != 0 || len(a.TraceDirs) != 0 || a.MaxSteps != 0 || a.MaxSamples != 0 || a.Invariant != "" || len(a.Observe) != 0 || a.Seed != "" {
+			return false
+		}
+		switch a.Method {
+		case "linearizability":
+			// Exact validation can explicitly allow an empty history.
+			return a.Nodes == 0 && a.Ops >= 0 && a.Segments >= 0 && a.Segments <= a.Ops &&
+				a.MaxOverlap >= 0 && a.MaxOverlap <= a.Ops && (a.Ops == 0) == (a.Segments == 0) &&
+				(a.Ops == 0) == (a.MaxOverlap == 0)
+		case "causal_monitor":
+			return a.MaxOverlap == 0 && a.Segments == 1 && a.Nodes > 0 && a.Nodes <= a.Ops
+		}
 	case "mbt":
-		if a.TracesRun <= 0 || a.TracesRun != a.PassedTraces || a.FailedTraces != 0 {
+		if a.Method != "mbt" || a.Ops != 0 || a.Segments != 0 || a.Nodes != 0 || a.MaxOverlap != 0 ||
+			a.TracesRun <= 0 || a.TracesRun != a.PassedTraces || a.FailedTraces != 0 ||
+			a.SavedTraces != len(a.TraceFiles) || a.GeneratedTraces < 0 || a.GeneratedTraces != a.TracesRun-a.SavedTraces ||
+			a.UniqueTraces <= 0 || a.UniqueTraces < a.SavedTraces || a.UniqueTraces > a.TracesRun {
 			return false
 		}
-		if a.QuintVersion != "" && (a.Spec == "" || a.Seed == "") {
+		if a.GeneratedTraces > 0 {
+			if a.QuintVersion == "" || a.Spec == "" || a.Seed == "" || a.MaxSteps <= 0 || a.MaxSamples < a.GeneratedTraces {
+				return false
+			}
+		} else if a.QuintVersion != "" || a.Seed != "" || a.MaxSteps != 0 || a.MaxSamples != 0 {
 			return false
 		}
-		if a.QuintVersion == "" && len(a.TraceFiles) == 0 {
-			return false
-		}
+		members := 0
 		for dir, names := range a.TraceDirs {
 			for _, name := range names {
 				if a.TraceFiles[filepath.Join(dir, name)] == "" {
 					return false
 				}
+				members++
 			}
 		}
+		if members != a.SavedTraces {
+			return false
+		}
+		counts := map[string]int{"saved": a.SavedTraces, "generated": a.GeneratedTraces, "unique": a.UniqueTraces, "all": a.TracesRun}
+		seen := map[string]bool{}
 		for _, gate := range a.Coverage {
-			if !gate.Passed || gate.MinTraces < 0 || gate.ReachedTraces < gate.MinTraces || gate.ReachedTraces > a.TracesRun {
+			if !gate.Passed || gate.Name == "" || seen[gate.Name] || gate.MinTraces <= 0 || gate.ReachedTraces < gate.MinTraces || gate.ReachedTraces > counts[gate.Scope] {
 				return false
 			}
+			seen[gate.Name] = true
 		}
 		return true
 	}
@@ -908,13 +946,14 @@ func (p *plannedCheck) validConformanceReport(root string) bool {
 func applyLinks(root string, file *manifest.File, plan []plannedCheck, receipts *os.Root) {
 	for i := range plan {
 		p := &plan[i]
-		if p.target.Engine != engineConformance || len(p.target.Links) == 0 {
+		links := p.target.LinkedTargets()
+		if p.target.Engine != engineConformance || len(links) == 0 {
 			continue
 		}
 		c := &p.check
-		c.LinkStatuses = make(map[string]string, len(p.target.Links))
+		c.LinkStatuses = make(map[string]string, len(links))
 		var bad []string
-		for _, id := range p.target.Links {
+		for _, id := range links {
 			state := linkState(root, file, plan, receipts, id)
 			c.LinkStatuses[id] = state
 			if state != "fresh" {
@@ -922,7 +961,7 @@ func applyLinks(root string, file *manifest.File, plan []plannedCheck, receipts 
 			}
 		}
 		if len(bad) > 0 && (c.passes() || c.Freshness == "stale") {
-			c.fail("linked_target_unverified", "linked target(s) lack current passing evidence: "+strings.Join(bad, ", ")+"; run vergo verify "+strings.Join(p.target.Links, " "), c.Freshness)
+			c.fail("linked_target_unverified", "linked target(s) lack current passing evidence: "+strings.Join(bad, ", ")+"; run vergo verify "+strings.Join(links, " "), c.Freshness)
 		}
 	}
 }
@@ -962,4 +1001,100 @@ func linkState(root string, file *manifest.File, plan []plannedCheck, receipts *
 		}
 	}
 	return worst
+}
+
+// checkRelationships runs for both new and recorded evidence. Every model
+// needs a generated campaign, although the same Go test package may also
+// validate a separate monitor specification or replay saved executions.
+func (p *plannedCheck) checkRelationships(root string, artifacts []conformance.Artifact) error {
+	if len(p.relations) != len(p.target.Implements)+len(p.target.UsesKernel) {
+		return errors.New("unresolved conformance relationship")
+	}
+	for _, linked := range p.relations {
+		if linked.Engine == engineQuint {
+			// conformanceOutcome already compared each digest to the entire
+			// current spec closure. Require the exact module-relative path too.
+			if !slices.ContainsFunc(artifacts, func(a conformance.Artifact) bool {
+				rel, err := p.moduleRelativeSpec(root, a.Spec)
+				return err == nil && a.Kind == "mbt" && a.GeneratedTraces > 0 && rel == linked.Spec &&
+					a.Module == linked.Module && a.Invariant == linked.Invariant
+			}) {
+				return fmt.Errorf("implements %s requires generated MBT for %s with module %q and invariant %q", linked.Name, linked.Spec, linked.Module, linked.Invariant)
+			}
+			continue
+		}
+		if err := p.checkKernelPackage(root, linked); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Match the normal Go dependency graph, excluding imports found only in
+// *_test.go files. A package dependency cannot establish a function call.
+func (p *plannedCheck) checkKernelPackage(root string, kernel manifest.Target) error {
+	ctx, cancel := context.WithTimeout(context.Background(), multiEngineTimeout)
+	defer cancel()
+	list := func(pattern string, deps bool) ([]string, error) {
+		args := []string{"list"}
+		if deps {
+			args = append(args, "-deps")
+		}
+		if p.target.RaceEnabled() {
+			args = append(args, "-race")
+		}
+		cmd := exec.CommandContext(ctx, "go", append(args, pattern)...)
+		cmd.Dir = root
+		b, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("uses_kernel %s: go list %s failed: %w", kernel.Name, pattern, err)
+		}
+		return strings.Fields(string(b)), nil
+	}
+	pkg, err := list(kernel.Package, false)
+	if err != nil {
+		return err
+	}
+	deps, err := list(p.target.Package, true)
+	if err != nil {
+		return err
+	}
+	if len(pkg) != 1 || !slices.Contains(deps, pkg[0]) {
+		return fmt.Errorf("uses_kernel %s requires %s to include %s in its non-test dependency graph", kernel.Name, p.target.Package, kernel.Package)
+	}
+	return nil
+}
+
+func writeConformanceScope(out *strings.Builder, c verificationCheck) {
+	var r conformanceReport
+	if json.Unmarshal(c.Report, &r) != nil {
+		return
+	}
+	for _, a := range r.Artifacts {
+		fmt.Fprintf(out, "  %s %s", a.Test, a.Method)
+		switch a.Method {
+		case "mbt":
+			fmt.Fprintf(out, " generated=%d saved=%d unique=%d", a.GeneratedTraces, a.SavedTraces, a.UniqueTraces)
+			if a.GeneratedTraces > 0 {
+				fmt.Fprintf(out, " max_steps=%d max_samples=%d seed=%s", a.MaxSteps, a.MaxSamples, a.Seed)
+			}
+			if len(a.Observe) > 0 {
+				fmt.Fprintf(out, " observe=%v", a.Observe)
+			}
+			for _, gate := range a.Coverage {
+				fmt.Fprintf(out, "\n    %s (%s) reached=%d required=%d", gate.Name, gate.Scope, gate.ReachedTraces, gate.MinTraces)
+			}
+		case "linearizability":
+			fmt.Fprintf(out, " operations=%d segments=%d max_overlap=%d", a.Ops, a.Segments, a.MaxOverlap)
+		case "causal_monitor":
+			fmt.Fprintf(out, " events=%d nodes=%d (one causal order)", a.Ops, a.Nodes)
+		}
+		out.WriteByte('\n')
+	}
+	if len(c.Implements) > 0 {
+		fmt.Fprintf(out, "  implements %v (generated MBT model matched)\n", c.Implements)
+	}
+	if len(c.UsesKernel) > 0 {
+		fmt.Fprintf(out, "  uses_kernel %v (package dependency only, calls remain trusted)\n", c.UsesKernel)
+	}
 }

@@ -198,3 +198,19 @@ func TestStrictBMCObservationsAndConformanceLinks(t *testing.T) {
 		t.Fatal("accepted go-conformance target linking to another go-conformance target")
 	}
 }
+
+func TestQuintBoundsAndRelationships(t *testing.T) {
+	const model = "name: m, engine: quint, spec: model.qnt, invariant: safe"
+	const kernel = "name: k, package: ., func: Move, profile: move, proof: p.lean"
+	const conf = "name: g, engine: go-conformance, package: ., tests: [TestG]"
+	const others = "}\n  - {" + model + "}\n  - {" + kernel
+	if _, err := loadTargets(t, conf+", implements: [m], uses_kernel: [k]"+others); err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range []string{"mode: bmc, max_steps: 5, bmc_max_steps: 20", "mode: bmc, bmc_max_steps: 0", "max_steps: 0", "samples: 0", "implements: []", "uses_kernel: []"} {
+		assertInvalidTargets(t, model+", "+fields)
+	}
+	for _, fields := range []string{"uses_kernel: [m]", "implements: [k]", "links: [m], implements: [m]", "implements: [m], require_quint: false", "implements: [none]"} {
+		assertInvalidTargets(t, conf+", "+fields+others)
+	}
+}

@@ -20,6 +20,7 @@ type node struct {
 // Each incarnation owns a new inbox. A crash joins its goroutine before
 // rolling back volatile writes. In-flight packets stay with the network.
 type driver struct {
+	mbt.Dispatcher
 	defect Defect
 	nodes  map[string]node
 	router simnet.Router[Input]
@@ -33,6 +34,7 @@ func (d *driver) Reset(context.Context) error {
 	d.ledger.Write(Ledger{Pool: transfer.Pool{A: 3}})
 	d.ledger.Sync()
 	d.nodes = make(map[string]node)
+	d.Dispatcher = d.actions()
 	d.start("c")
 	d.start("w")
 	return nil
@@ -74,57 +76,45 @@ func (d *driver) dispatch(name string, in Input) error {
 	return nil // MBT waits for quiescence before reading the snapshot.
 }
 
-func (d *driver) Step(_ context.Context, action string, picks itf.Picks) error {
-	r := picks.Reader()
-	switch action {
-	case "submit":
-		return d.dispatch("c", Submit)
-	case "retry":
-		return d.dispatch("c", Retry)
-	case "deliver", "drop", "duplicate":
-		id := r.Int("id")
-		if r.Err() != nil {
-			return r.Err()
-		}
-		if action == "drop" {
-			return d.router.Drop(id)
-		}
-		if action == "duplicate" {
-			_, err := d.router.Duplicate(id)
-			return err
-		}
-		e, err := d.router.Deliver(id)
-		if err != nil {
-			return err
-		}
-		return d.dispatch(e.To, e.Body)
-	case "partition":
-		d.router.Partition("c", "w")
-	case "heal":
-		d.router.Heal("c", "w")
-	case "crash", "restart":
-		name := r.String("node")
-		if r.Err() != nil {
-			return r.Err()
-		}
-		_, up := d.nodes[name]
-		if (name != "c" && name != "w") || up != (action == "crash") {
-			return fmt.Errorf("invalid %s for node %q", action, name)
-		}
-		if action == "restart" {
-			d.start(name)
-		} else {
-			d.stop(name)
-			if name == "c" {
+func (d *driver) actions() mbt.Dispatcher {
+	type packet struct {
+		ID int `quint:"id"`
+	}
+	type endpoint struct{ Node string }
+	return mbt.Actions(
+		mbt.Bind("submit", func(context.Context, struct{}) error { return d.dispatch("c", Submit) }),
+		mbt.Bind("retry", func(context.Context, struct{}) error { return d.dispatch("c", Retry) }),
+		mbt.Bind("drop", func(_ context.Context, p packet) error { return d.router.Drop(p.ID) }),
+		mbt.Bind("duplicate", func(_ context.Context, p packet) error { _, err := d.router.Duplicate(p.ID); return err }),
+		mbt.Bind("deliver", func(_ context.Context, p packet) error {
+			e, err := d.router.Deliver(p.ID)
+			if err != nil {
+				return err
+			}
+			return d.dispatch(e.To, e.Body)
+		}),
+		mbt.Bind("partition", func(context.Context, struct{}) error { d.router.Partition("c", "w"); return nil }),
+		mbt.Bind("heal", func(context.Context, struct{}) error { d.router.Heal("c", "w"); return nil }),
+		mbt.Bind("crash", func(_ context.Context, a endpoint) error {
+			if _, up := d.nodes[a.Node]; !up {
+				return fmt.Errorf("invalid crash for %q", a.Node)
+			}
+			d.stop(a.Node)
+			if a.Node == "c" {
 				d.phase.Crash()
 			} else {
 				d.ledger.Crash()
 			}
-		}
-	default:
-		return fmt.Errorf("unknown action %q", action)
-	}
-	return nil
+			return nil
+		}),
+		mbt.Bind("restart", func(_ context.Context, a endpoint) error {
+			if _, up := d.nodes[a.Node]; up || (a.Node != "c" && a.Node != "w") {
+				return fmt.Errorf("invalid restart for %q", a.Node)
+			}
+			d.start(a.Node)
+			return nil
+		}),
+	)
 }
 
 type state struct {
@@ -162,36 +152,18 @@ func config(defect Defect) mbt.Config[state] {
 	}
 }
 
-// Require the actions in order, allowing other actions between them.
-func sequence(actions ...string) mbt.CoverageGate {
-	return mbt.CoverageGate{MinTraces: 5, Pred: func(tr *itf.Trace) bool {
-		i := 0
-		for _, s := range tr.States {
-			if s.Action == actions[i] {
-				i++
-				if i == len(actions) {
-					return true
-				}
-			}
-		}
-		return false
-	}}
-}
-
+// Saved regressions cannot satisfy the generation gates.
 func TestOutboxMBT(t *testing.T) {
-	final := func(pred func(map[string]any) bool) mbt.CoverageGate {
-		return mbt.CoverageGate{MinTraces: 5, Pred: func(tr *itf.Trace) bool {
-			return pred(tr.States[len(tr.States)-1].Vars)
-		}}
-	}
 	cfg := config(Clean)
 	cfg.Require = map[string]mbt.CoverageGate{
-		"completed with restart":         final(func(v map[string]any) bool { return v["phase"] == "done" && v["recovered"] == true }),
-		"request applied once on replay": final(func(v map[string]any) bool { return v["replayed"] == true && v["applied"] == true }),
-		"recovery":                       sequence("crash", "restart", "deliver"),
-		"loss and retry":                 sequence("drop", "retry"),
-		"after partition":                sequence("partition", "heal", "deliver"),
-		"duplication":                    sequence("duplicate", "deliver"),
+		"completed with restart":         mbt.Reaches(func(s itf.State) bool { return s.Vars["phase"] == "done" && s.Vars["recovered"] == true }).AtLeast(5).In(mbt.Generated),
+		"request applied once on replay": mbt.Reaches(func(s itf.State) bool { return s.Vars["replayed"] == true && s.Vars["applied"] == true }).AtLeast(5).In(mbt.Generated),
+		"restart same node":              mbt.SamePick("node", "crash", "restart").AtLeast(5).In(mbt.Generated),
+		"recovery":                       mbt.Sequence("crash", "restart", "deliver").AtLeast(5).In(mbt.Generated),
+		"loss and retry":                 mbt.Sequence("drop", "retry").AtLeast(5).In(mbt.Generated),
+		"after partition":                mbt.Sequence("partition", "heal", "deliver").AtLeast(5).In(mbt.Generated),
+		"duplication":                    mbt.Sequence("duplicate", "deliver").AtLeast(5).In(mbt.Generated),
+		"saved retry delivered":          mbt.Observation("replayed").AtLeast(1).In(mbt.Saved),
 	}
 	report := mbt.Run(t, cfg)
 	t.Logf("coverage: %+v", report.Coverage)

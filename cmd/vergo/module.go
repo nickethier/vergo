@@ -25,7 +25,10 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo add ./pkg:Func --name ID                 register and scaffold a target
   vergo explain ID                               inspect signature and obligations
   vergo conform -target ID                       compare compiled Go with the generated Lean model
-  vergo replay [-allow-drift] FILE               rerun stored conformance inputs
+  vergo replay [-allow-drift] FILE               rerun stored native conformance inputs
+  vergo replay -target ID [-test NAME] FILE      replay a Quint MBT trace
+  vergo shrink -target ID [-test NAME] FILE      minimize a reproducible MBT mismatch
+  vergo plan [ID ...]                            inspect resolved verification settings
   vergo verify [ID ...]                          run fresh checks on declared platforms
   vergo status [ID ...]                          inspect receipts without rerunning proofs
 
@@ -41,7 +44,9 @@ var moduleHelp = map[string]string{
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
 	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a target before writing proofs.",
 	"conform": "vergo conform -target ID [-samples 1000] [-seed 42] [-fuzz 30s] [-domain FILE] [-oracle FILE | -admit FILE] [--json]\nvergo conform -target ID -traces N [-depth 20] [-seed 42] [-oracle FILE] [--json]\nExecute trusted Go and Lean code on every declared platform. Exit 1 for divergence, 2 for incomplete runs.",
-	"replay":  "vergo replay [-allow-drift | -shrink [-budget 32] [-admit FILE]] FILE [--json]\nReplay saved cases against a trusted manifest target. Require matching build, model and contract unless -allow-drift is set.",
+	"plan":    "vergo plan [ID ...] [--json]\nShow resolved settings without executing tests or proofs.",
+	"shrink":  "vergo shrink -target ID [-test NAME] [-budget 32] FILE.itf.json [--json]\nReplay a trusted MBT test and search for a shorter execution with the same mismatch. Writes a new file under .vergo/failures.",
+	"replay":  "vergo replay -target ID [-test NAME] [-shrink [-budget 32]] FILE.itf.json [--json]\nRun the selected manifest test against one Quint trace. This does not issue verification receipts.\nvergo replay [-allow-drift | -shrink [-budget 32] [-admit FILE]] FILE [--json]\nReplay saved cases against a trusted manifest target. Require matching build, model and contract unless -allow-drift is set.",
 	"verify":  "vergo verify [ID ...] [--json]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.",
 	"status":  "vergo status [ID ...] [--json]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
 }
@@ -129,6 +134,10 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return explainModule(root, args)
 	case "conform":
 		return conformModule(root, args)
+	case "plan":
+		return planModule(root, args)
+	case "shrink":
+		return runReplay(root, args, true)
 	case "replay":
 		return replayModule(root, args)
 	case "verify", "status":

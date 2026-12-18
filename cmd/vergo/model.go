@@ -15,7 +15,8 @@ import (
 
 const modelUsage = `vergo model <sim|verify> -spec FILE -invariant INV
   sim    [-module M] -invariant INV [-observe a,b] [-samples N] [-max-steps K] [-seed S]
-  verify [-module M] -invariant INV [-max-steps K]`
+  verify [-module M] -invariant INV [-max-steps K]
+On refutation, inspect the model history in .vergo/failures/ and the rerun command in the report.`
 
 type modelObservation struct {
 	Name       string `json:"name"`
@@ -37,13 +38,13 @@ func runModel(args []string, w io.Writer) error {
 	spec := f.String("spec", "", "Quint specification file")
 	module := f.String("module", "", "Quint main module")
 	invariant := f.String("invariant", "", "Quint invariant name")
-	steps := 5
+	steps := defaultBMCSteps
 	var samples int
 	var seed string
 	var goals []string
 	if sim {
-		steps = 20
-		f.IntVar(&samples, "samples", 1000, "maximum number of samples")
+		steps = defaultSimSteps
+		f.IntVar(&samples, "samples", defaultSamples, "maximum number of samples")
 		f.StringVar(&seed, "seed", "", "Quint random seed")
 		f.Func("observe", "comma-separated Quint observation names (repeatable)", func(value string) error {
 			for _, part := range strings.Split(value, ",") {
@@ -77,7 +78,7 @@ func runModel(args []string, w io.Writer) error {
 	}
 
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), multiEngineTimeout)
 	defer cancel()
 	tier := "checked_bounded"
 	trust := "Bounded symbolic check up to max_steps; not an unbounded proof or a Go conformance check."
@@ -115,15 +116,22 @@ func runModel(args []string, w io.Writer) error {
 		}
 		status := "error"
 		var checkErr error
+		var failure *quint.ModelFailure
 		if sim {
 			opts := quint.SimOpts{Spec: *spec, Main: *module, Invariant: *invariant, Samples: samples, MaxSteps: steps, Seed: seed}
-			status, checkErr = simulateModel(ctx, runner, opts, goals, receipt, domain)
+			result, err := runner.Simulate(ctx, opts)
+			if err != nil {
+				checkErr = err
+			} else {
+				failure = result.Failure
+				status, checkErr = checkModelGoals(ctx, runner, opts, result, goals, receipt, domain)
+			}
 		} else {
 			result, err := runner.VerifyBMC(ctx, quint.BMCOpts{Spec: *spec, Main: *module, Invariant: *invariant, MaxSteps: steps})
 			if err != nil {
 				checkErr = err
 			} else {
-				status = result.Status
+				status, failure = result.Status, result.Failure
 			}
 		}
 		after, _, err := quint.SpecClosureSHA256(*spec)
@@ -135,7 +143,12 @@ func runModel(args []string, w io.Writer) error {
 		}
 		receipt["status"] = status
 		if status == "refuted" {
-			return errors.New("Quint found an invariant violation")
+			saved, err := quint.SaveCounterexample(".", *spec, *module, *invariant, before, ver, failure)
+			if err != nil {
+				return fmt.Errorf("Quint found an invariant violation but could not save the counterexample: %w", err)
+			}
+			receipt["counterexample"] = saved
+			return fmt.Errorf("Quint found an invariant violation: %s", saved)
 		}
 		return checkErr
 	}()
@@ -151,11 +164,7 @@ func runModel(args []string, w io.Writer) error {
 	return err
 }
 
-func simulateModel(ctx context.Context, runner *quint.Runner, opts quint.SimOpts, goals []string, receipt, domain map[string]any) (string, error) {
-	result, err := runner.Simulate(ctx, opts)
-	if err != nil {
-		return "error", err
-	}
+func checkModelGoals(ctx context.Context, runner *quint.Runner, opts quint.SimOpts, result *quint.SimResult, goals []string, receipt, domain map[string]any) (string, error) {
 	domain["seed"] = result.Seed
 	if result.Status == "refuted" || len(goals) == 0 {
 		return result.Status, nil

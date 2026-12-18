@@ -36,14 +36,24 @@ type replayReport struct {
 }
 
 func replayModule(root string, args []string) (any, string, error) {
+	return runReplay(root, args, false)
+}
+
+func runReplay(root string, args []string, shrink bool) (any, string, error) {
 	f := flag.NewFlagSet("replay", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	var opts shrinkOptions
-	f.BoolVar(&opts.enabled, "shrink", false, "minimize a reproducible failure")
+	f.BoolVar(&opts.enabled, "shrink", shrink, "minimize a reproducible failure")
 	f.IntVar(&opts.budget, "budget", 32, "candidate budget")
 	f.StringVar(&opts.admit, "admit", "", "trusted admission module")
+	target := f.String("target", "", "manifest go-conformance target for ITF")
+	test := f.String("test", "", "MBT test listed in the target")
 	allow := f.Bool("allow-drift", false, "accept changed inputs with a compatible plan")
-	if err := f.Parse(args); err != nil || f.NArg() != 1 || opts.budget < 1 || opts.enabled && *allow || !opts.enabled && opts.admit != "" {
+	// Also accept the common "replay FILE -target ID" spelling.
+	if len(args) > 1 && !strings.HasPrefix(args[0], "-") {
+		args = append(slices.Clone(args[1:]), args[0])
+	}
+	if err := f.Parse(args); err != nil || shrink && !opts.enabled || f.NArg() != 1 || opts.budget < 1 || opts.enabled && *allow || !opts.enabled && opts.admit != "" {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["replay"]))
 	}
 	// Take one snapshot so replacing the file cannot change the cases after validation.
@@ -52,7 +62,11 @@ func replayModule(root string, args []string) (any, string, error) {
 		return nil, "", err
 	}
 	var header struct {
-		Kind     string
+		Kind   string
+		States json.RawMessage `json:"states"`
+		Meta   struct {
+			Vergo struct{ Test string } `json:"vergo"`
+		} `json:"#meta"`
 		Plans    []struct{ Target, Platform string }
 		Version  int
 		Plan     struct{ Target, Platform string }
@@ -60,6 +74,25 @@ func replayModule(root string, args []string) (any, string, error) {
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
 		return nil, "", err
+	}
+	if header.Kind == "quint_model" {
+		return nil, "", errors.New("Quint model counterexample has no MBT driver picks. Inspect the itf and rerun fields in the file")
+	}
+	if header.Kind == "" && len(header.States) > 0 {
+		if *allow || opts.admit != "" {
+			return nil, "", errors.New("-allow-drift and -admit are native replay options")
+		}
+		if opts.enabled && opts.budget > 1024 {
+			return nil, "", errors.New("MBT shrink budget must be between 1 and 1024")
+		}
+		budget := 0
+		if opts.enabled {
+			budget = opts.budget
+		}
+		return replayMBT(root, *target, *test, header.Meta.Vergo.Test, data, budget)
+	}
+	if *target != "" || *test != "" {
+		return nil, "", errors.New("-target and -test require an MBT ITF trace")
 	}
 	if header.Kind == "machine-trace" && len(header.Plans) > 0 {
 		header.Plan = header.Plans[0]

@@ -49,6 +49,73 @@ jobs:
           go vet ./...
           go test -count=1 -timeout=15m ./...
 
+  quint:
+    name: Quint ${{ matrix.quint }} (go ${{ matrix.go }})
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26.12", "1.27.5"]
+        quint: [required]
+        include:
+          - go: "1.27.5"
+            quint: absent
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: true
+
+      - name: Confirm local Go ${{ matrix.go }}
+        run: sh .github/workflows/confirm-go.sh "${{ matrix.go }}"
+
+      - name: Enable linux/386 execution
+        if: matrix.quint == 'required'
+        run: sh .github/workflows/enable-386.sh
+
+      - name: Run the Quint integration suite with the race detector
+        if: matrix.quint == 'required'
+        env:
+          VERGO_REQUIRE_QUINT: "1"
+        run: |
+          set -eu
+          npm install --prefix "$RUNNER_TEMP/quint" @informalsystems/quint@0.35.0
+          export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$VERGO_JAVA_HOME/bin:$PATH"
+          quint --version
+          java -version
+          # Apalache uses a fixed localhost port. Serialize test binaries.
+          go test -p 1 -race -count=1 -timeout=30m \
+            ./cmd/vergo ./internal/quint ./internal/manifest ./internal/conformance \
+            ./pkg/... ./specs ./examples/concurrent/... ./examples/distributed/...
+
+      - name: Check saved replay and optional skips without Quint
+        if: matrix.quint == 'absent'
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset VERGO_REQUIRE_QUINT VERGO_QUINT_BIN
+          if command -v quint; then
+            echo "Expected a runner without Quint" >&2
+            exit 1
+          fi
+          log="$RUNNER_TEMP/quint-absent.log"
+          go test -count=1 -v -run '^(TestLeaseRegressionReplay|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor)$' \
+            ./examples/concurrent/lease ./examples/distributed/outbox | tee "$log"
+          grep -q '^--- PASS: TestLeaseRegressionReplay ' "$log"
+          grep -q '^--- PASS: TestOutboxRegression ' "$log"
+          grep -q '^--- SKIP: TestOutboxMBT ' "$log"
+          grep -q '^--- SKIP: TestOutboxMonitor ' "$log"
+
   core:
     name: core + conformance (go ${{ matrix.go }})
     strategy:
@@ -96,7 +163,6 @@ jobs:
           go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
           "$RUNNER_TEMP/vergo" verify
           "$RUNNER_TEMP/vergo" status
-          go test -race -count=1 ./pkg/simnet ./pkg/trace ./specs ./examples/distributed/outbox
 
       - name: Run core Lean tests and conformance suites
         run: go test -count=1 -timeout=45m ./...

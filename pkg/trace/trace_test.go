@@ -291,6 +291,9 @@ func TestCleanCounterIsLinearizable(t *testing.T) {
 		t.Fatalf("artifacts = %v, %v", arts, err)
 	}
 	a := arts[0]
+	if a.Method != MethodLinearizability || a.Module != "counter" || a.Nodes != 0 || a.MaxOverlap < 1 || a.MaxOverlap != report.MaxObservedOverlap {
+		t.Fatalf("linearizability evidence: %+v", a)
+	}
 	if a.Kind != "trace" || a.Status != StatusPassed || a.Ops != 48 || a.Segments != report.Segments || a.SpecSHA256 == "" || a.QuintVersion == "" {
 		t.Fatalf("artifact = %+v", a)
 	}
@@ -317,7 +320,7 @@ func TestLockGapLostUpdateIsRefuted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.Status != StatusRefuted || report.FailingSegment != 0 || report.Diagnosis == "" {
+	if report.Status != StatusRefuted || report.FailingSegment != 0 || !strings.Contains(report.Diagnosis, "segment 1 of 1") {
 		t.Fatalf("report = %+v, want refuted segment 0", report)
 	}
 	t.Log(report.Diagnosis)
@@ -364,5 +367,41 @@ func TestExecuteDetectsInconsistentTotals(t *testing.T) {
 	report, err := Execute(t, rec, Config{Spec: counterSpec, Module: "counter"})
 	if err != nil || report.Status != StatusRefuted || report.FailingSegment != 1 {
 		t.Fatalf("report = %+v, err = %v", report, err)
+	}
+}
+
+func TestLinearizabilityRequiresCompleteSearch(t *testing.T) {
+	const config = `{"kind":"app","opcode":"Rec","args":[
+		{"kind":"str","value":"st"},{"kind":"int","value":1},
+		{"kind":"str","value":"done"},{"kind":"app","opcode":"Set","args":[]}
+	]}`
+	const complete = `{"trace":[{},{"kind":"app","opcode":"Rec","args":[
+		{"kind":"str","value":"segment"},{"kind":"int","value":1},
+		{"kind":"str","value":"linearized"},{"kind":"int","value":0},
+		{"kind":"str","value":"configs"},{"kind":"app","opcode":"Set","args":[` + config + `]}
+	]}]}`
+	check := func(raw string) error {
+		return checkCompletion(&quint.SimResult{Status: "simulated", RawJSON: []byte(raw)}, 1, 1)
+	}
+	if err := check(complete); err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string]string{
+		"missing trace":    `{}`,
+		"short trace":      strings.Replace(complete, `{},`, "", 1),
+		"unfinished":       strings.Replace(complete, `"value":1`, `"value":0`, 1),
+		"partial":          strings.Replace(complete, `"value":0`, `"value":1`, 1),
+		"duplicate name":   strings.Replace(complete, "linearized", "segment", 1),
+		"empty frontier":   strings.Replace(complete, config, "", 1),
+		"malformed config": strings.Replace(complete, config, "null", 1),
+		"missing state":    strings.Replace(complete, `{"kind":"str","value":"st"},{"kind":"int","value":1}`, `{"kind":"str","value":"st"},null`, 1),
+		"missing set args": strings.Replace(complete, `,"args":[]`, "", 1),
+		"extra key":        strings.Replace(complete, `{"kind":"str","value":"done"}`, `{"kind":"str","value":"extra"},{},{"kind":"str","value":"done"}`, 1),
+		"uncollapsed":      strings.Replace(complete, "[]", "[{}]", 1),
+		"wrong frontier":   strings.Replace(complete, "Set", "List", 1),
+	} {
+		if err := check(raw); err == nil {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

@@ -58,6 +58,8 @@ type verificationCheck struct {
 	ClaimTier    string              `json:"claim_tier,omitempty"`
 	Tests        []string            `json:"tests,omitempty"`
 	Links        []string            `json:"links,omitempty"`
+	Implements   []string            `json:"implements,omitempty"`
+	UsesKernel   []string            `json:"uses_kernel,omitempty"`
 	LinkStatuses map[string]string   `json:"link_statuses,omitempty"`
 	Eligibility  string              `json:"eligibility"`
 	Translation  string              `json:"translation"`
@@ -96,8 +98,10 @@ type verificationReceipt struct {
 }
 
 type plannedCheck struct {
-	target manifest.Target
-	check  verificationCheck
+	testDir   string // actual package directory from go list, also for full import paths
+	target    manifest.Target
+	check     verificationCheck
+	relations []manifest.Target
 }
 
 func verifyModule(root string, args []string, statusOnly bool) (any, string, error) {
@@ -204,16 +208,24 @@ func verificationPlan(file *manifest.File, names []string) ([]plannedCheck, erro
 		if len(selected) > 0 && !selected[t.Name] {
 			continue
 		}
+		var relations []manifest.Target
+		if len(t.Implements)+len(t.UsesKernel) > 0 {
+			for _, other := range file.Targets {
+				if slices.Contains(t.Implements, other.Name) || slices.Contains(t.UsesKernel, other.Name) {
+					relations = append(relations, other)
+				}
+			}
+		}
 		for _, platform := range checkPlatforms(file, t) {
 			c := verificationCheck{
 				Target: t.Name, Platform: platform, Engine: t.Engine, Selector: t.Package,
 				Function: t.Func, Machine: t.Machine, Profile: t.Profile, Spec: t.Spec,
 				Contract: t.Contract, Proof: t.Proof, HelperProofs: t.HelperProofs,
 				Status: "unknown", Eligibility: "unknown", Translation: "unknown", Property: "unknown", Freshness: "unknown",
-				Tests: t.Tests, Links: t.Links,
+				Tests: t.Tests, Links: t.Links, Implements: t.Implements, UsesKernel: t.UsesKernel,
 				Rerun: "vergo verify " + t.Name, Receipt: receiptDirectory + "/" + digest([]byte(t.Name+"\x00"+platform)) + ".json",
 			}
-			plan = append(plan, plannedCheck{target: t, check: c})
+			plan = append(plan, plannedCheck{target: t, check: c, relations: relations})
 		}
 	}
 	if len(plan) == 0 {
@@ -827,6 +839,9 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			if json.Unmarshal(c.Report, &boundary) == nil && boundary.TrustBoundary != "" {
 				fmt.Fprintf(&b, "  %s\n", boundary.TrustBoundary)
 			}
+		}
+		if c.Engine == engineConformance && c.ClaimTier != "" {
+			writeConformanceScope(&b, c)
 		}
 		for _, id := range slices.Sorted(maps.Keys(c.LinkStatuses)) {
 			fmt.Fprintf(&b, "  linked target %s: %s\n", id, c.LinkStatuses[id])

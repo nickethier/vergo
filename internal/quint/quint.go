@@ -226,6 +226,10 @@ func (r *Runner) Version(ctx context.Context) (string, error) {
 	if version == "" {
 		return "", out.diagnostic("read version", errors.New("empty version"))
 	}
+	patch, ok := strings.CutPrefix(version, "0.35.")
+	if _, err := strconv.ParseUint(patch, 10, 64); !ok || err != nil {
+		return "", fmt.Errorf("unsupported Quint version %q (install @informalsystems/quint@0.35.0)", version)
+	}
 	return version, nil
 }
 
@@ -342,6 +346,7 @@ type SimOpts struct {
 }
 
 type SimResult struct {
+	Failure        *ModelFailure
 	Status         string
 	Seed           string
 	Duration       time.Duration
@@ -363,11 +368,13 @@ func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error)
 	} else if out.status == "ok" && strings.TrimSpace(out.seed) == "" {
 		return nil, errors.New("Quint simulation returned no seed")
 	}
+	var failure *ModelFailure
 	status, violations := "simulated", 0
 	if out.status == "violation" {
 		status, violations = "refuted", 1
+		failure = &ModelFailure{Mode: "sim", Seed: out.seed, Samples: opts.Samples, MaxSteps: opts.MaxSteps, ITF: out.itf, captureErr: out.captureErr}
 	}
-	return &SimResult{status, out.seed, out.duration, violations, out.raw, out.stdout, out.stderr}, nil
+	return &SimResult{failure, status, out.seed, out.duration, violations, out.raw, out.stdout, out.stderr}, nil
 }
 
 type ObservationOpts struct {
@@ -417,6 +424,7 @@ type BMCOpts struct {
 }
 
 type BMCResult struct {
+	Failure        *ModelFailure
 	Status         string
 	Duration       time.Duration
 	Stdout, Stderr string
@@ -428,11 +436,13 @@ func (r *Runner) VerifyBMC(ctx context.Context, opts BMCOpts) (*BMCResult, error
 	if err != nil {
 		return nil, err
 	}
+	var failure *ModelFailure
 	status := "checked_bounded"
 	if out.status == "violation" {
 		status = "refuted"
+		failure = &ModelFailure{Mode: "verify", MaxSteps: opts.MaxSteps, ITF: out.itf, captureErr: out.captureErr}
 	}
-	return &BMCResult{status, out.duration, out.stdout, out.stderr}, nil
+	return &BMCResult{failure, status, out.duration, out.stdout, out.stderr}, nil
 }
 
 func specPath(spec string) (string, error) {
@@ -509,6 +519,8 @@ func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOu
 }
 
 type jsonOutput struct {
+	itf        json.RawMessage
+	captureErr error
 	commandOutput
 	status, seed string
 	raw          []byte
@@ -529,6 +541,10 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 		return jsonOutput{}, err
 	}
 	outputPath := filepath.Join(tmp, "result.json")
+	itfPath := filepath.Join(tmp, "counterexample.itf.json")
+	if failure == "violation" {
+		args = append(args, "--out-itf="+itfPath)
+	}
 	dir := ""
 	if isolate {
 		dir = tmp
@@ -553,7 +569,11 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	if status != expected {
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("unexpected result status %q; want %q (process: %v)", status, expected, runErr))
 	}
-	return jsonOutput{out, status, seed, raw}, nil
+	result := jsonOutput{commandOutput: out, status: status, seed: seed, raw: raw}
+	if status == "violation" {
+		result.itf, result.captureErr = os.ReadFile(itfPath)
+	}
+	return result, nil
 }
 
 // Only the top-level status and seed are part of the runner's contract. Reject

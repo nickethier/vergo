@@ -3,8 +3,10 @@ package mbt
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -168,11 +170,15 @@ func panicError(p any) error {
 }
 
 func readTrace(path string) (itf.NamedTrace, error) {
-	tr, err := itf.ReadFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return itf.NamedTrace{}, err
 	}
-	return itf.NamedTrace{Name: strings.TrimSuffix(filepath.Base(path), ".itf.json"), Path: path, Trace: tr}, nil
+	tr, err := itf.Parse(data)
+	if err != nil {
+		return itf.NamedTrace{}, err
+	}
+	return itf.NamedTrace{Name: strings.TrimSuffix(filepath.Base(path), ".itf.json"), Path: path, SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Trace: tr}, nil
 }
 
 // ReplayFile reads and replays a saved trace. File errors are returned

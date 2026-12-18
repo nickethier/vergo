@@ -36,4 +36,5 @@ targets:
       engine: go-conformance
       package: ./examples/distributed/outbox
       tests: [TestOutboxMBT, TestOutboxMonitor]
-      links: [outbox-kernel, outbox-protocol]
+      implements: [outbox-protocol]
+      uses_kernel: [outbox-kernel]
