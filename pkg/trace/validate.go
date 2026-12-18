@@ -25,16 +25,18 @@ var engineSource string
 
 // Report statuses.
 const (
-	StatusPassed  = "conformance_passed"
-	StatusRefuted = "refuted"
-	StatusError   = "error"
+	StatusPassed       = "conformance_passed"
+	StatusRefuted      = "refuted"
+	StatusError        = "error"
+	StatusInconclusive = "inconclusive"
 )
 
 // Trace evidence distinguishes a search over admissible orderings from
 // checking a single causal merge.
 const (
-	MethodLinearizability = "linearizability"
-	MethodCausalMonitor   = "causal_monitor"
+	MethodLinearizability  = "linearizability"
+	MethodCausalMonitor    = "causal_monitor"
+	MethodCausalExhaustive = "causal_exhaustive"
 )
 
 const (
@@ -67,10 +69,15 @@ type Config struct {
 
 // Report is the outcome of validating one trace.
 type Report struct {
-	Status             string
-	Method             string
-	Module             string
-	Nodes              int // distinct process identities observed by a causal monitor
+	Status string
+	Method string
+	Module string
+	Nodes  int // distinct process identities observed by a causal monitor
+	// Orders counts complete orders checked, including a refuted order.
+	Orders, MaxOrders  int
+	Exhausted          bool       // every legal order checked, set only for universal success
+	CausalSHA256       string     // digest of declared graph, payloads and exploration mode
+	Witness            []EventRef // shortest unsafe prefix of the first failing order checked
 	Spec               string
 	SpecSHA256         string
 	QuintVersion       string
@@ -553,6 +560,10 @@ func emitArtifact(t *testing.T, report Report, runErr error, files map[string]st
 		Method:       report.Method,
 		Module:       report.Module,
 		Nodes:        report.Nodes,
+		Orders:       report.Orders,
+		MaxOrders:    report.MaxOrders,
+		Exhausted:    report.Exhausted,
+		CausalSHA256: report.CausalSHA256,
 		MaxOverlap:   report.MaxObservedOverlap,
 		Test:         t.Name(),
 		Status:       report.Status,

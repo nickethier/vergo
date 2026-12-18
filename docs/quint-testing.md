@@ -157,12 +157,49 @@ For example, this command from the Vergo checkout needs no Quint executable.
 ./vergo replay -target outbox-conformance -test TestOutboxMBT examples/distributed/outbox/verify/regressions/recovery.itf.json
 ```
 
-Replay trusts the selected test and uses the expected states in the file.
-Automatically annotated files carry the test, spec closure digest, module,
-invariant and observed fields. Replay checks that identity. Raw ITF has no such provenance.
-Review raw inputs before adding them. Use `RegressionsDir` in the campaign,
-copy the repaired case to that directory with an `.itf.json` extension, and
-rerun the entire campaign. Keep just one copy of each execution.
+### Promote a reviewed regression
+
+Review the entire failing execution, including the expected states after the
+first mismatch. Confirm that these states are the intended behavior. Repair
+the Go service and set `RegressionsDir: "regressions"` in the existing
+`mbt.Config`. For the tutorial above, run these commands from the module root.
+
+```sh
+vergo regress add -target counter-go -expect itf .vergo/failures/mbt-EXAMPLE.itf.json
+vergo regress list -target counter-go --json
+vergo regress check -target counter-go
+vergo verify
+vergo status
+```
+
+Use `-test NAME` if the target lists several tests. All three commands execute
+trusted test code to discover the campaign settings. The test must call
+`mbt.Run` directly. The explicit `-expect itf` chooses the recorded states
+as expectations. Promotion replays the annotated case twice in fresh test
+processes. Both must pass. The command creates a new file named by execution
+digest in the configured directory. Review the diff, check the reported
+source SHA-256, and commit the case with its test. Diagnostic commands issue
+no verification receipts. Native Go/Lean cases use [export](native-conformance.md)
+to generate standalone Go tests.
+
+List inspects both saved directories, checks metadata and reports each
+file's digest and annotation status. Check also replays every saved case
+and fails on empty input. Both work without Quint for ordinary MBT drivers.
+Keep the exact test name, projection, model module, invariant and spec
+closure in sync. Cases promoted by the CLI additionally bind the target,
+source digest and execution digest. A plain `go test` has no selected
+manifest target, so use `vergo verify` to check that binding. Vergo also
+rechecks saved bytes and metadata when it validates a passing receipt.
+
+A model edit can invalidate an annotated regression. Preserve the old case
+for review and generate a replacement under the new model. Never strip the
+annotation to bypass a mismatch. Raw ITF remains usable for historical
+replay, with no model identity guarantee. An annotation checks identity
+and can detect edits. It cannot prove that the current model admits the
+recorded transitions. Keep historical coverage separate from generated
+witnesses.
+
+### Shrinking and model counterexamples
 
 Shrinking checks that the mismatch reproduces, removes the unused suffix,
 and, with a spec and room to shorten further, searches fresh Quint-generated
@@ -194,8 +231,10 @@ For native Go/Lean cases see [native replay](native-conformance.md).
   includes actions, active picks and model state, ignoring metadata.
 - **Coverage.** Use `.AtLeast(n).In(mbt.Generated)` to prevent regressions
   masking generation failures. `Saved` selects both saved directories.
-  `Unique` counts distinct executions across all sources. The default
-  `All` counts each replay, including repeated generated schedules.
+  `Unique` counts distinct executions across all sources. Gates now default
+  to `Generated` whenever generation is configured and to `All` for saved-only
+  campaigns. Use explicit `All` to count each replay, including repeated
+  generated schedules. Both `All` and `Unique` can include historical cases.
   Thresholds must be positive. `Sequence` allows intervening steps,
   `Consecutive` requires adjacency, and `SamePick("node", "crash", "restart")`
   binds both actions to the same node. Use `Transition` and `Reaches` for
@@ -218,10 +257,34 @@ For native Go/Lean cases see [native replay](native-conformance.md).
   target in one relationship. Rebuild the verifier and refresh old receipts.
 - **Reverse checks.** The artifact method distinguishes exact local
   `linearizability` with observed overlap from `causal_monitor` with a
-  participant count. The latter checks one causal order. Review log
-  completeness and use order-independent predicates for concurrent events.
+  participant count. The latter checks one causal order. Use
+  `causal_exhaustive` to check every legal ordering of a declared graph.
+  Supply expected terminal sequences independently of the collected log.
+  Exceeding the order budget yields an inconclusive result unless a
+  violation was already found.
   See [trace](../pkg/trace/README.md), [simnet](../pkg/simnet/README.md)
   and the [Quint kit](../specs/README.md).
+
+## Check response deadlines and scheduling assumptions
+
+Use the [response helper](../specs/README.md) to count eligible decisions
+after a trigger. Require independent witnesses for startup, pending recovery
+and completion. A bounded deadline cannot force the scheduler to act.
+
+The [experimental TLC runner](../internal/quint/temporal.md) checks one
+named temporal property of a finite model. Run these controls in the
+Vergo checkout. The second command should exit 1 with a two-state loop.
+
+```sh
+vergo temporal -spec internal/quint/testdata/scheduler.qnt -property healthy
+vergo temporal -spec internal/quint/testdata/scheduler.qnt -property faulty -step mutant --json
+```
+
+Inspect the exact fairness formula and step action together. The scheduler
+can keep passing a request between workers while starving it. Assuming the
+service itself is fair would exclude that behavior. A diagnostic result
+applies only to the specified model and assumptions. It issues no receipt
+and establishes no Go liveness guarantee.
 
 ## Checklist for coding agents
 

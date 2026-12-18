@@ -11,7 +11,8 @@ import (
 	"github.com/nickethier/vergo/internal/quint"
 )
 
-func TestDistributedKit(t *testing.T) {
+func kitRunner(t *testing.T) *quint.Runner {
+	t.Helper()
 	runner, err := quint.Resolve()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_REQUIRE_QUINT") != "1" && os.Getenv("VERGO_QUINT_BIN") == "" {
@@ -19,6 +20,11 @@ func TestDistributedKit(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
+	return runner
+}
+
+func TestDistributedKit(t *testing.T) {
+	runner := kitRunner(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	const spec = "kit.qnt"

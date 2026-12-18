@@ -56,7 +56,10 @@ flight across crashes and partitions. This model excludes torn writes,
 failed storage operations, mid-handler crashes and malicious packets.
 
 The monitor collects a separate sequence for each node and uses matching
-send and receive IDs to merge the logs. The worker checks depend on local
+send and receive IDs to merge the logs. The clean test expects four coordinator
+events and five worker events. It checks every legal ordering with a budget
+of 128 orders. Missing participants, truncated logs and unfinished exploration
+cannot pass. The worker checks depend on local
 apply and send order, and completion depends on the coordinator's local
 acknowledgment and completion order. Concurrent unrelated events can change
 places without changing the verdict.

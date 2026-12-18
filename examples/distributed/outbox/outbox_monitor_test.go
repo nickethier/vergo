@@ -103,7 +103,11 @@ func history(t *testing.T, defect Defect) []trace.CausalEvent {
 var monitor = trace.MonitorConfig{Spec: "verify/monitor.qnt", Module: "monitor"}
 
 func TestOutboxMonitor(t *testing.T) {
-	trace.Monitor(t, history(t, Clean), monitor)
+	cfg := monitor
+	cfg.Exhaustive = true
+	cfg.MaxOrders = 128
+	cfg.FinalSeq = map[string]int{"c": 4, "w": 5}
+	trace.Monitor(t, history(t, Clean), cfg)
 }
 
 func TestOutboxMonitorNegativeControls(t *testing.T) {

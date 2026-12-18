@@ -24,14 +24,74 @@ The [sample monitor](testdata/credits.qnt) sees `Issue` before `Redeem`.
 `CausalOrder` sorts by node and local sequence, then uses a FIFO topological
 sort with edges for local order and message delivery. It rejects cycles,
 sequence gaps, ambiguous sends and receives without sends. Unreceived sends
-are allowed. Check expected participants and log completeness in the test.
-A missing suffix, a missing process or an uninstrumented dependency can be
-invisible. A new process incarnation that resets its sequence needs a new
-node name and an explicit recovery edge if its state depends on prior work.
+are allowed. Use a distinct node name for each process incarnation when a
+restart resets the sequence counter. In both monitor modes, declare a
+recovery dependency if the new process relies on a previous checkpoint.
+
+```go
+cfg.Dependencies = []trace.Dependency{{
+    Before: trace.EventRef{Node: "issuer-1", Seq: 8}, // durable checkpoint
+    After:  trace.EventRef{Node: "issuer-2", Seq: 1}, // recovered state
+}}
+```
+
+Unknown endpoints and cycles are errors. Each edge excludes schedules.
+Declare only observed dependencies. Never infer causality from wall clocks.
+
+## Checking every causal order
+
+For small logs where concurrent ordering matters, use the same monitor
+with an explicit budget and the expected terminal sequence of each process.
+For example, remove the send and receive identifiers in the credit example.
+
+```go
+events := []trace.CausalEvent{
+    {Node: "a", Seq: 1, Event: trace.Event{Tag: "Issue"}},
+    {Node: "b", Seq: 1, Event: trace.Event{Tag: "Redeem"}},
+}
+cfg := trace.MonitorConfig{
+    Spec: "testdata/credits.qnt",
+    Exhaustive: true, MaxOrders: 2,
+    FinalSeq: map[string]int{"a": 1, "b": 1},
+}
+r, err := trace.ExecuteMonitor(t, events, cfg)
+if err != nil || r.Status != trace.StatusRefuted {
+    t.Fatalf("expected unsafe prefix, got %+v, %v", r, err)
+}
+```
+
+The single-order check chooses `a` first and passes. Exhaustive checking
+also tries `b` first and reports `b[1]` in `r.Witness`. Lowering `MaxOrders`
+to one yields `StatusInconclusive`. Restoring an actual message dependency
+makes just one order legal and the one-order budget sufficient.
+
+Use `Monitor` or `MonitorFile` for a passing verification gate. These fail
+the test on either refutation or inconclusive search. `ExecuteMonitor`
+provides a diagnostic result with a nil error for either outcome. Always
+inspect its status. Only `StatusPassed` indicates success.
+
+Obtain `FinalSeq` independently of the events being checked, for example
+from a test harness that records shutdown acknowledgments. Each declared
+process must have at least one event. Missing or unexpected participants
+and truncated or extra events fail validation. The declaration is required
+for exhaustive mode and optional for the default mode. Supply declarations
+and dependencies in the Go test or derive them from the same hashed log
+used by `MonitorFile`. Incorrect declarations, uninstrumented dependencies
+and incomplete capture before logging remain trusted assumptions.
+
+The number of orders can grow factorially. The checker accepts budgets
+from 1 through 4,096 and reports incomplete search when more orders remain,
+unless it already found a violation. It caps exhaustive logs at 64 events
+and 4,096 additional edges. It evaluates batches of up to 128 orders with
+a fresh monitor state per order, at most 1 MiB of event literals and 2 MiB
+of generated Quint source per batch. Each batch returns a count of safe
+prefixes, including the initial state of each order. On failure this count
+locates the first unsafe prefix. No sampled fallback or independence
+assumptions are used.
 
 ## Scope of the result
 
-The generated Quint check folds one causal order into a deterministic state
+By default the generated Quint check folds one causal order into a deterministic state
 machine. It checks `safe` on the initial state and each successive prefix,
 freezing at the first violation. The Go merge takes O(n log n) time and O(n)
 space. Quint performs at most n updates, with costs dependent on your state
@@ -56,13 +116,19 @@ passing artifact.
 ## Reading verification evidence
 
 Inspect the artifacts under the Go conformance target in `vergo status --json`.
-Both methods record the resolved Quint module and its source closure digest.
+All methods record the resolved Quint module and its source closure digest.
 The `method` field identifies what a pass establishes.
 
 | Method | Evidence | Counts |
 | --- | --- | --- |
 | `linearizability` | An admissible ordering explains every recorded operation. | `ops` counts events, `segments` counts quiescent groups and `max_overlap` is the observed peak number of simultaneous calls. |
 | `causal_monitor` | The chosen causal order passes every prefix check. | `ops` counts events and `nodes` counts distinct node identifiers present in the log. |
+| `causal_exhaustive` | Every order of the declared graph passes every prefix check. | `orders` is the count checked within `max_orders`, and `exhausted` confirms completion. |
+
+`causal_sha256` binds event identities, rendered payloads, message IDs,
+declared dependencies, expected participants, terminal sequences and mode
+settings for exhaustive checks and single-order checks with declarations.
+For persisted logs the separate source digest still covers the raw bytes.
 
 For exact checks, join producers before calling `Validate`. The checker
 expects one simulation step per operation and a surviving configuration

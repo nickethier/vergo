@@ -27,6 +27,11 @@ type CoverageEntry struct {
 
 // Artifact summarizes one MBT or trace-validation test execution.
 type Artifact struct {
+	Orders          int                 `json:"orders,omitempty"`
+	MaxOrders       int                 `json:"max_orders,omitempty"`
+	Exhausted       bool                `json:"exhausted,omitempty"`
+	CausalSHA256    string              `json:"causal_sha256,omitempty"`
+	AnnotatedTraces int                 `json:"annotated_traces,omitempty"`
 	Method          string              `json:"method,omitempty"`
 	Module          string              `json:"module,omitempty"`
 	Invariant       string              `json:"invariant,omitempty"`

@@ -1,7 +1,6 @@
 package trace
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -33,89 +32,41 @@ type CausalEvent struct {
 	Event         Event
 }
 
-// CausalOrder merges complete local logs, preserving local order and placing
-// each send before every delivery. Input order and wall clocks are irrelevant.
-// Missing suffixes and omitted edges cannot be inferred from the logs.
-// Ordering n events costs O(n log n) time and O(n) space.
-func CausalOrder(events []CausalEvent) ([]CausalEvent, error) {
-	if len(events) == 0 {
-		return nil, errors.New("trace: empty causal log")
-	}
-	// Sort once to give Kahn's algorithm a reproducible FIFO tie-break.
-	log := slices.Clone(events)
-	slices.SortFunc(log, func(a, b CausalEvent) int {
-		return cmp.Or(strings.Compare(a.Node, b.Node), cmp.Compare(a.Seq, b.Seq))
-	})
-	sends := make(map[string]int)
-	in := make([]int, len(log))
-	next := make([][]int, len(log))
-	edge := func(from, to int) {
-		next[from] = append(next[from], to)
-		in[to]++
-	}
-	for i, ev := range log {
-		if ev.Node == "" {
-			return nil, errors.New("trace: missing node")
-		}
-		want := 1
-		if i > 0 && log[i-1].Node == ev.Node {
-			want = log[i-1].Seq + 1
-			edge(i-1, i)
-		}
-		if ev.Seq != want {
-			return nil, fmt.Errorf("trace: node %q sequence %d, expected %d", ev.Node, ev.Seq, want)
-		}
-		if ev.Send != "" {
-			if _, exists := sends[ev.Send]; exists {
-				return nil, fmt.Errorf("trace: duplicate send %q", ev.Send)
-			}
-			sends[ev.Send] = i
-		}
-	}
-	var ready []int
-	for i, ev := range log {
-		if ev.Receive != "" {
-			from, ok := sends[ev.Receive]
-			if !ok {
-				return nil, fmt.Errorf("trace: %s[%d] missing send %q", ev.Node, ev.Seq, ev.Receive)
-			}
-			edge(from, i)
-		}
-		if in[i] == 0 {
-			ready = append(ready, i)
-		}
-	}
-	ordered := make([]CausalEvent, 0, len(log))
-	for len(ready) > 0 {
-		i := ready[0]
-		ready = ready[1:]
-		ordered = append(ordered, log[i])
-		for _, j := range next[i] {
-			in[j]--
-			if in[j] == 0 {
-				ready = append(ready, j)
-			}
-		}
-	}
-	if len(ordered) != len(log) {
-		return nil, errors.New("trace: cycle in causal log")
-	}
-	return ordered, nil
-}
-
 // MonitorConfig specifies a pure, deterministic Quint module exposing State,
 // Event, initial: State, update(State, Event): State and safe(State): bool.
 // Module defaults to the file's base name without .qnt. The generated check
 // reserves batch_N, batches, Cursor, advance, prefixes, init, step and alive.
+// Exhaustive mode also reserves evs, schedule_N, schedules and checkOrder.
 type MonitorConfig struct {
 	Spec   string
 	Module string
+
+	// FinalSeq declares all expected process incarnations and their last
+	// sequence numbers. A nil map omits this check in single-order mode.
+	// Declare at least one event per expected process.
+	FinalSeq map[string]int
+	// Dependencies adds observed edges such as recovery dependencies.
+	Dependencies []Dependency
+	// Exhaustive checks every topological order. It requires FinalSeq and
+	// a positive MaxOrders. Exceeding a search cap yields StatusInconclusive.
+	Exhaustive bool
+	MaxOrders  int // 1..4096 in exhaustive mode, zero otherwise
 }
 
-// Monitor checks safe at initialization and after every event in a single
-// deterministic causal order. Use properties insensitive to the order of
-// concurrent events (e.g. at most one commit per ID). The verdict covers
-// this stream only. Use Validate for exact linearizability of local calls.
+func (cfg MonitorConfig) report() Report {
+	method := MethodCausalMonitor
+	if cfg.Exhaustive {
+		method = MethodCausalExhaustive
+	}
+	r := newReport(method, cfg.Spec, cfg.Module)
+	r.MaxOrders = cfg.MaxOrders
+	return r
+}
+
+// Monitor checks safe at initialization and after each event in one
+// deterministic causal order by default. Use Exhaustive for properties
+// sensitive to the order of concurrent events, and Validate for exact
+// linearizability of local calls.
 //
 // Like Validate, Monitor emits a trace artifact and fails t on violations or
 // errors, skipping if Quint is unavailable and optional. Call it after leaving
@@ -149,12 +100,14 @@ func MonitorFile(t *testing.T, path string, decode func([]byte) ([]CausalEvent, 
 }
 
 // ExecuteMonitor returns a verdict without emitting an artifact or failing or
-// skipping t. As with Execute, a safety violation returns StatusRefuted, nil.
+// skipping t. A violation returns StatusRefuted, nil. Exhaustive search
+// beyond the budget returns StatusInconclusive, nil. Only StatusPassed
+// constitutes success.
 func ExecuteMonitor(t *testing.T, events []CausalEvent, cfg MonitorConfig) (Report, error) {
 	t.Helper()
 	runner, err := quint.Resolve()
 	if err != nil {
-		return newReport(MethodCausalMonitor, cfg.Spec, cfg.Module), err
+		return cfg.report(), err
 	}
 	return executeMonitor(t, runner, events, cfg)
 }
@@ -163,16 +116,32 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 	t.Helper()
 	start := time.Now()
 	defer func() { r.Duration = time.Since(start) }()
-	r = newReport(MethodCausalMonitor, cfg.Spec, cfg.Module)
+	r = cfg.report()
 	r.Ops = len(events)
-	ordered, err := CausalOrder(events)
+	if cfg.Exhaustive {
+		if cfg.FinalSeq == nil || cfg.MaxOrders < 1 || cfg.MaxOrders > 4096 {
+			return r, errors.New("trace: exhaustive mode requires FinalSeq and MaxOrders between 1 and 4096")
+		}
+		if len(events) > 64 || len(cfg.Dependencies) > 4096 {
+			return r.incomplete("exhaustive mode allows at most 64 events and 4096 explicit dependencies"), nil
+		}
+	} else if cfg.MaxOrders != 0 {
+		return r, errors.New("trace: MaxOrders requires Exhaustive")
+	}
+	g, ordered, err := buildGraph(events, cfg.FinalSeq, cfg.Dependencies)
 	if err != nil {
 		return r, err
 	}
 	r.Segments = 1
-	for _, ev := range ordered {
-		if ev.Seq == 1 { // CausalOrder checked contiguous sequences starting at 1.
-			r.Nodes++
+	r.Nodes = g.nodes
+	var rendered []string
+	if cfg.Exhaustive || cfg.FinalSeq != nil || len(cfg.Dependencies) > 0 {
+		rendered, r.CausalSHA256, err = g.render(cfg)
+		if errors.Is(err, errEventBudget) {
+			return r.incomplete(err.Error()), nil
+		}
+		if err != nil {
+			return r, err
 		}
 	}
 	// Quint appends .qnt to the import. Hash exactly that file.
@@ -184,13 +153,16 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 		return r, fmt.Errorf("trace: hash monitor: %w", err)
 	}
 	dir := t.TempDir()
-	source, err := monitorSource(dir, r.Spec, r.Module, ordered)
-	if err != nil {
-		return r, err
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), quintTimeout)
 	defer cancel()
 	r.QuintVersion, err = runner.Version(ctx)
+	if err != nil {
+		return r, err
+	}
+	if cfg.Exhaustive {
+		return g.exhaustive(ctx, runner, dir, rendered, r)
+	}
+	source, err := monitorSource(dir, r.Spec, r.Module, ordered)
 	if err != nil {
 		return r, err
 	}
@@ -198,7 +170,7 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 	if err != nil {
 		return r, err
 	}
-	count, err := monitorCount(sim, len(events))
+	count, err := monitorCount(sim, len(events)+1)
 	if err != nil {
 		return r, err
 	}
@@ -220,20 +192,14 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 // the fold, so later events cannot mask the first violation. Chunk literals
 // to limit Quint's typechecking cost for long traces.
 func monitorSource(dir, specPath, module string, events []CausalEvent) (string, error) {
-	spec, err := filepath.Abs(specPath)
-	if err != nil {
-		return "", err
-	}
-	if !identRe.MatchString(module) {
-		return "", fmt.Errorf("trace: invalid Quint module name %q", module)
-	}
-	rel, err := filepath.Rel(dir, strings.TrimSuffix(spec, ".qnt"))
+	header, err := monitorHeader(dir, specPath, module)
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "module %s {\n  import %s.* from %q\n", checkModule, module, filepath.ToSlash(rel))
+	b.WriteString(header)
 	var names []string
+
 	for chunk := range slices.Chunk(events, 32) {
 		var items []string
 		for _, ev := range chunk {
@@ -272,15 +238,41 @@ func monitorCount(sim *quint.SimResult, n int) (int, error) {
 	if err := json.Unmarshal(sim.RawJSON, &result); err != nil {
 		return 0, err
 	}
-	if len(result.Trace) == 0 || len(result.Trace[0].Args) != 2 {
-		return 0, errors.New("trace: missing or ambiguous monitor verdict")
+	// Rust emits the initial state and one stuttering step on success,
+	// or just the unsafe initial verdict on refutation.
+	if sim.Status == "simulated" && len(result.Trace) == 2 {
+		for _, state := range result.Trace {
+			vars := stateVars(state)
+			count, err := intVar(vars, "prefixes")
+			if err != nil || len(vars) != 1 || count != n {
+				return 0, fmt.Errorf("trace: missing or inconsistent monitor verdict, expected %d safe prefixes", n)
+			}
+		}
+		return n, nil
 	}
-	count, err := intVar(stateVars(result.Trace[0]), "prefixes")
+	if sim.Status == "refuted" && len(result.Trace) == 1 {
+		vars := stateVars(result.Trace[0])
+		count, err := intVar(vars, "prefixes")
+		if err == nil && len(vars) == 1 && count >= 0 && count < n {
+			return count, nil
+		}
+	}
+	return 0, fmt.Errorf("trace: inconsistent monitor verdict %q for %d prefixes", sim.Status, n)
+}
+
+func monitorHeader(dir, specPath, module string) (string, error) {
+	spec, err := filepath.Abs(specPath)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
-	if (sim.Status == "simulated" && count == n+1) || (sim.Status == "refuted" && count >= 0 && count <= n) {
-		return count, nil
+	if !identRe.MatchString(module) {
+		return "", fmt.Errorf("trace: invalid Quint module name %q", module)
 	}
-	return 0, fmt.Errorf("trace: inconsistent monitor verdict %q with %d safe prefixes for %d events", sim.Status, count, n)
+	rel, err := filepath.Rel(dir, strings.TrimSuffix(spec, ".qnt"))
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "module %s {\n  import %s.* from %q\n", checkModule, module, filepath.ToSlash(rel))
+	return b.String(), nil
 }

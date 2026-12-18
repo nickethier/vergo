@@ -15,15 +15,12 @@ import (
 	"github.com/nickethier/vergo/pkg/itf"
 )
 
-// Keep provenance in ITF metadata so the file remains directly usable as a
-// regression. Never take executable paths or package selectors from a trace.
-type provenance struct {
-	Observe    []string `json:"observe,omitempty"`
-	Test       string   `json:"test"`
-	Seed       string   `json:"seed,omitempty"`
-	SpecSHA256 string   `json:"spec_sha256,omitempty"`
-	Module     string   `json:"module,omitempty"`
-	Invariant  string   `json:"invariant,omitempty"`
+func replayConfig[S any](cfg Config[S], target, test, digest string) conformance.ReplayResult {
+	return conformance.ReplayResult{
+		Target: target, Test: test, SpecSHA256: digest, Module: cfg.Module,
+		Invariant: cfg.Invariant, Observe: slices.Clone(cfg.Observe),
+		RegressionsDir: cfg.RegressionsDir, TracesDir: cfg.TracesDir,
+	}
 }
 
 func moduleRoot() (string, error) {
@@ -44,40 +41,16 @@ func moduleRoot() (string, error) {
 	}
 }
 
-// Keep raw ITF values intact, including arbitrary precision integers.
-func annotate(data []byte, p provenance, states int) ([]byte, error) {
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, err
-	}
-	meta := make(map[string]json.RawMessage)
-	if raw := doc["#meta"]; raw != nil {
-		if err := json.Unmarshal(raw, &meta); err != nil || meta == nil {
-			return nil, errors.New("invalid ITF metadata")
-		}
-	}
-	meta["vergo"], _ = json.Marshal(p)
-	doc["#meta"], _ = json.Marshal(meta)
-	if states > 0 {
-		var history []json.RawMessage
-		if err := json.Unmarshal(doc["states"], &history); err != nil || len(history) < states {
-			return nil, errors.New("invalid ITF prefix")
-		}
-		doc["states"], _ = json.Marshal(history[:states])
-	}
-	return json.MarshalIndent(doc, "", "  ")
-}
-
-func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, result TraceResult, path, sum string) error {
+func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, result TraceResult, tr itf.NamedTrace, generated bool) error {
 	t.Helper()
 	if !cfg.autoSave && cfg.SaveFailureDir == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(tr.Path)
 	if err != nil {
 		return err
 	}
-	if fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
+	if fmt.Sprintf("%x", sha256.Sum256(data)) != tr.SHA256 {
 		return errors.New("failing trace changed after replay")
 	}
 	if dir := cfg.SaveFailureDir; dir != "" {
@@ -100,9 +73,17 @@ func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, result T
 		if err != nil {
 			return err
 		}
-		data, err = annotate(data, provenance{Test: t.Name(), Seed: report.Seed, SpecSHA256: report.SpecSHA256, Module: cfg.Module, Invariant: cfg.Invariant, Observe: cfg.Observe}, 0)
-		if err != nil {
-			return err
+		// An existing annotation belongs to the original case. Never relabel it
+		// with the current campaign seed, target or model on a replay failure.
+		if _, annotated := tr.Trace.Meta["vergo"]; !annotated {
+			p := replayConfig(cfg, os.Getenv(conformance.EnvTarget), t.Name(), report.SpecSHA256).Identity()
+			if generated {
+				p.Seed = report.Seed
+			}
+			data, err = conformance.AnnotateTrace(data, p, 0)
+			if err != nil {
+				return err
+			}
 		}
 		name, err := quint.WriteFailure(root, "mbt", "itf.json", data)
 		if err != nil {
@@ -161,7 +142,18 @@ func replayOverride[S any](t *testing.T, cfg Config[S]) (Report, bool) {
 
 func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayRequest) (conformance.ReplayResult, error) {
 	t.Helper()
-	r := conformance.ReplayResult{Test: req.Test}
+	r := replayConfig(cfg, req.Target, t.Name(), "")
+	if cfg.Spec != "" {
+		digest, _, err := quint.SpecClosureSHA256(cfg.Spec)
+		if err != nil {
+			return r, err
+		}
+		r.SpecSHA256 = digest
+	}
+	if req.Inspect {
+		r.Status = "inspected"
+		return r, nil
+	}
 	tr, err := itf.Parse(req.Trace)
 	if err != nil {
 		return r, err
@@ -169,29 +161,17 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	if len(tr.States) < 2 && !cfg.AllowZeroSteps {
 		return r, errors.New("MBT replay requires at least one transition")
 	}
-	var header struct {
-		Meta struct {
-			Vergo *provenance `json:"vergo"`
-		} `json:"#meta"`
-	}
-	if err := json.Unmarshal(req.Trace, &header); err != nil {
+	saved, err := conformance.CheckBinding(tr, r)
+	if err != nil {
 		return r, err
 	}
-	p := provenance{Test: t.Name(), Module: cfg.Module, Invariant: cfg.Invariant, Observe: cfg.Observe}
-	if cfg.Spec != "" {
-		p.SpecSHA256, _, err = quint.SpecClosureSHA256(cfg.Spec)
-		if err != nil {
-			return r, err
-		}
-	}
-	if saved := header.Meta.Vergo; saved != nil {
-		if saved.Test != p.Test || saved.SpecSHA256 != p.SpecSHA256 || saved.Module != p.Module || saved.Invariant != p.Invariant || !slices.Equal(saved.Observe, p.Observe) {
-			return r, errors.New("saved MBT test, projection or model differs from current configuration")
-		}
+	p := r.Identity()
+	if saved != nil {
+		r.Annotated = true
 		p.Seed = saved.Seed
 	}
 	r.Steps = len(tr.States) - 1
-	res := ReplayTrace(t, "replay", "", 0, tr, cfg)
+	res := replayTrace(t, "replay", "", 0, tr, cfg)
 	r.Executed = res.Steps
 	if res.DriverErr != nil {
 		return r, errors.New(res.DriverErr.String())
@@ -221,7 +201,7 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	if err != nil {
 		return r, err
 	}
-	if got := ReplayTrace(t, "replay", "", 0, repeat, cfg); got.Steps != best || !reproduces(got) {
+	if got := replayTrace(t, "replay", "", 0, repeat, cfg); got.Steps != best || !reproduces(got) {
 		return r, errors.New("original mismatch did not reproduce")
 	}
 	if best > 1 && cfg.Spec != "" {
@@ -249,7 +229,7 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 				return r, err
 			}
 			r.Attempts++
-			got := ReplayTrace(t, "candidate", "", r.Attempts, candidate, cfg)
+			got := replayTrace(t, "candidate", "", r.Attempts, candidate, cfg)
 			if got.Steps < best && reproduces(got) {
 				best, raw, p.Seed = got.Steps, data, gen.Seed
 				if best <= 1 {
@@ -264,7 +244,7 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	}
 	if best < r.Steps && (best > 0 || cfg.AllowZeroSteps) {
 		r.ReducedSteps = best
-		r.Reduced, err = annotate(raw, p, best+1)
+		r.Reduced, err = conformance.AnnotateTrace(raw, p, best+1)
 		if err != nil {
 			return r, err
 		}
@@ -272,7 +252,7 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 		if err != nil {
 			return r, err
 		}
-		if got := ReplayTrace(t, "reduced", "", 0, final, cfg); !reproduces(got) || got.Steps != best {
+		if got := replayTrace(t, "reduced", "", 0, final, cfg); !reproduces(got) || got.Steps != best {
 			return r, errors.New("reduced mismatch did not reproduce")
 		}
 	}

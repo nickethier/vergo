@@ -27,6 +27,8 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo conform -target ID                       compare compiled Go with the generated Lean model
   vergo replay [-allow-drift] FILE               rerun stored native conformance inputs
   vergo replay -target ID [-test NAME] FILE      replay a Quint MBT trace
+  vergo regress <add|list|check> -target ID     manage historical MBT regressions
+  vergo temporal -spec FILE -property NAME      diagnose temporal properties using TLC
   vergo shrink -target ID [-test NAME] FILE      minimize a reproducible MBT mismatch
   vergo plan [ID ...]                            inspect resolved verification settings
   vergo export -expect go|lean -out TEST FILE    export a reviewed counterexample as a Go test
@@ -39,6 +41,9 @@ Run vergo <command> --help for details.
 Low-level commands`
 
 var moduleHelp = map[string]string{
+	"temporal": "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental TLC diagnostic for finite models. No verification receipt.",
+	"regress":  "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
+
 	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
@@ -138,6 +143,10 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return explainModule(root, args)
 	case "conform":
 		return conformModule(root, args)
+	case "regress":
+		return regressModule(root, args)
+	case "temporal":
+		return temporalModule(args)
 	case "plan":
 		return planModule(root, args)
 	case "shrink":

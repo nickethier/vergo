@@ -4,6 +4,7 @@ module kit {
   import network as net from "./network"
   import recovery as disk from "./recovery"
   import fencing as lease from "./fencing"
+  import response as rsp from "./response"
 
   pure val original = Set({ id: 1, body: "write" })
   var packets: Set[net::Packet[str]]
@@ -67,6 +68,21 @@ module kit {
     }
   }
 
+  pure val responseChecks = {
+    val openWindow = rsp::trigger(rsp::idle(2))
+    val lastChance = rsp::advance(openWindow, true, false)
+    val late = rsp::advance(lastChance, true, false)
+    and {
+      not(rsp::safe(rsp::idle(0))),
+      rsp::safe(lastChance),
+      rsp::trigger(lastChance) == lastChance,
+      rsp::advance(lastChance, false, false) == lastChance,
+      rsp::advance(lastChance, true, true) == rsp::idle(2),
+      not(rsp::safe(late)),
+      not(rsp::safe(rsp::advance(late, true, true))),
+    }
+  }
+
   val safe = net::unique(packets) and packets.forall(p => p.body == "write")
-    and networkChecks and recoveryChecks and leaseChecks
+    and networkChecks and recoveryChecks and leaseChecks and responseChecks
 }
