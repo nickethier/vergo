@@ -20,13 +20,15 @@ type CoverageScope string
 
 const (
 	All       CoverageScope = "all"       // All replays, including repeated generated executions.
-	Saved     CoverageScope = "saved"     // Both saved directories.
+	Saved     CoverageScope = "saved"     // Historical replays from both saved directories, including annotated traces.
 	Generated CoverageScope = "generated" // Only freshly generated traces.
 	Unique    CoverageScope = "unique"    // Distinct executions across both sources.
 )
 
 // CoverageGate requires a positive number of replayed traces matching Pred.
-// Scope defaults to All. Use Unique to count a given sequence of actions,
+// Scope defaults to Generated if the campaign generates, All otherwise.
+// Only Generated witnesses current-model coverage. Explicit All and Unique
+// include historical cases. Use Unique to count a given sequence of actions,
 // picks and model states only once, regardless of ITF metadata.
 type CoverageGate struct {
 	MinTraces int
@@ -151,6 +153,9 @@ func Plan[S any](cfg Config[S]) (CampaignPlan, error) {
 		}
 		if gate.Scope == "" {
 			gate.Scope = All
+			if generate {
+				gate.Scope = Generated
+			}
 		}
 		switch gate.Scope {
 		case All, Unique:
@@ -195,7 +200,8 @@ type Report struct {
 	MaxSteps        int
 	MaxSamples      int
 	GeneratedTraces int
-	SavedTraces     int
+	SavedTraces     int // historical replay, independent of model reachability
+	AnnotatedTraces int // subset of SavedTraces with a checked replay identity
 	UniqueTraces    int
 	FailurePath     string
 	SpecSHA256      string
@@ -251,11 +257,16 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		}
 	}
 
+	binding := replayConfig(cfg, os.Getenv(conformance.EnvTarget), t.Name(), report.SpecSHA256)
 	var replayed, unique []*itf.Trace
 	seen := make(map[string]string)
 	var totalSteps, generatedSteps int
 	var saveErr error
 	replayOne := func(tr itf.NamedTrace, fromSpec bool) error {
+		saved, err := conformance.CheckBinding(tr.Trace, binding)
+		if err != nil {
+			return fmt.Errorf("MBT trace %q: %w", tr.Path, err)
+		}
 		sum := tr.Trace.ExecutionSHA256()
 		if first, ok := seen[sum]; !ok {
 			seen[sum] = tr.Path
@@ -264,7 +275,7 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		} else if !fromSpec {
 			return fmt.Errorf("MBT duplicate saved execution in %q and %q", first, tr.Path)
 		}
-		result := ReplayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, cfg)
+		result := replayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, cfg)
 		replayed = append(replayed, tr.Trace)
 		totalSteps += result.Steps
 		if fromSpec {
@@ -272,10 +283,13 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 			report.GeneratedTraces++
 		} else {
 			report.SavedTraces++
+			if saved != nil {
+				report.AnnotatedTraces++
+			}
 		}
 		report.addResult(result, tr.Trace)
 		if !result.OK() && report.FailedTraces == 1 {
-			saveErr = persistFailure(t, cfg, &report, result, tr.Path, tr.SHA256)
+			saveErr = persistFailure(t, cfg, &report, result, tr, fromSpec)
 		}
 		return nil
 	}
@@ -506,6 +520,7 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 		Observe:         report.Observe,
 		GeneratedTraces: report.GeneratedTraces,
 		SavedTraces:     report.SavedTraces,
+		AnnotatedTraces: report.AnnotatedTraces,
 		UniqueTraces:    report.UniqueTraces,
 		MaxSteps:        report.MaxSteps,
 		MaxSamples:      report.MaxSamples,

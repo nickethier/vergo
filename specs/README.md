@@ -60,3 +60,46 @@ packet identity and payload, plus concrete partition, crash and fencing
 cases. Check it to depth three with
 `quint verify --backend=apalache --invariant=safe --max-steps=3 specs/kit.qnt`.
 These are bounded checks of the harness.
+
+## Bounded response
+
+Use [response.qnt](response.qnt) to check a deadline measured in eligible
+decisions. In [service.qnt](service.qnt) a submitted request must be served
+within its next two scheduling decisions. A server outage and recovery
+leave the remaining budget intact. A scheduler that defers the request
+spends one decision. An answer on the last decision succeeds.
+
+1. Import `response as rsp from "./response"` and keep a separate
+   `rsp::Window` per logical request. Initialize it with `rsp::idle(2)`.
+   The bound must be positive.
+2. On submission set `window' = rsp::trigger(window)`. A retry of the
+   same request cannot restart the deadline. If a retry also consumes a
+   decision, apply `advance` to that pending window.
+3. For subsequent transitions set
+   `window' = rsp::advance(window, eligible, answered)`. Derive both
+   arguments from the protocol. Include every eligible opportunity, even
+   a decision to process other work. Match an answer to its own request.
+4. Include `rsp::safe(window)` in the invariant. A late answer cannot
+   erase an expired deadline. Keep the monitor out of action guards so
+   a deadline violation remains reachable.
+
+The bound counts decisions after the trigger. It makes no promise about
+wall time or whether the server will run again. A trace ending before
+the deadline may still have pending work. Use independent observations
+for submission, recovery with a pending deadline and completion after
+recovery. Check corresponding Go coverage separately when adapting to MBT.
+
+Run `VERGO_REQUIRE_QUINT=1 go test -count=1 -run TestBoundedResponse ./specs`
+for seeded Rust simulations and those three observations. To explore all
+schedules through five steps with Apalache, run from the repository root
+
+```sh
+quint verify --backend=apalache --main=service --invariant=timely --max-steps=5 specs/service.qnt
+quint verify --backend=apalache --main=starved --invariant=atMostOnce --max-steps=5 specs/service.qnt
+quint verify --backend=apalache --main=starved --invariant=timely --max-steps=5 specs/service.qnt
+```
+
+The first two commands should pass. The third should report a violation
+after submission and two deferrals. The `starved` module removes the guard
+on repeated deferral, so the scheduler can keep ignoring the request
+while preserving at-most-once service.

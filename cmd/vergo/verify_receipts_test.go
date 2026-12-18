@@ -45,12 +45,13 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 	writeModuleFile(t, root, "base.qnt", baseQnt)
 	writeModuleFile(t, root, "main.qnt", mainQnt)
 	writeModuleFile(t, root, "events.log", "event")
-	writeModuleFile(t, root, "regs/x.itf.json", "trace")
+	const savedCase = `{"states":[{"n":1},{"n":2,"mbt::actionTaken":"inc"}]}`
+	writeModuleFile(t, root, "regs/x.itf.json", savedCase)
 	sum, files, err := specClosureFiles(root, "main.qnt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	files["events.log"], files["regs/x.itf.json"] = digest([]byte("event")), digest([]byte("trace"))
+	files["events.log"], files["regs/x.itf.json"] = digest([]byte("event")), digest([]byte(savedCase))
 	p := plannedCheck{testDir: root,
 		target: manifest.Target{Package: ".", Tests: []string{"TestMonitor", "TestMBT"}},
 		check:  verificationCheck{Completed: true, Status: "conformance_passed", Inputs: &verificationInputs{QuintVersion: "0.35.0", Files: files}},

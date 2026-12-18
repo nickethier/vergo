@@ -88,7 +88,7 @@ jobs:
           VERGO_REQUIRE_QUINT: "1"
         run: |
           set -eu
-          npm install --prefix "$RUNNER_TEMP/quint" @informalsystems/quint@0.35.0
+          sh .github/workflows/install-quint.sh
           export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$VERGO_JAVA_HOME/bin:$PATH"
           quint --version
@@ -156,7 +156,7 @@ jobs:
       - name: Run self-verification and distributed conformance
         run: |
           set -eu
-          npm install --prefix "$RUNNER_TEMP/quint" @informalsystems/quint@0.35.0
+          sh .github/workflows/install-quint.sh
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
           export VERGO_JAVA_HOME="$JAVA_HOME_21_X64"
           export VERGO_REQUIRE_QUINT=1

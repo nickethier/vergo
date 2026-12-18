@@ -13,6 +13,8 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 )
 
@@ -70,9 +72,40 @@ type TraceResult struct {
 
 func (r TraceResult) OK() bool { return r.Mismatch == nil && r.DriverErr == nil }
 
+// Unannotated historical traces remain replayable without a local model.
+func checkReplay[S any](t *testing.T, tr *itf.Trace, cfg Config[S]) error {
+	if tr == nil {
+		return nil
+	}
+	if _, ok := tr.Meta["vergo"]; !ok {
+		return nil
+	}
+	var digest string
+	if cfg.Spec != "" {
+		var err error
+		digest, _, err = quint.SpecClosureSHA256(cfg.Spec)
+		if err != nil {
+			return err
+		}
+	}
+	_, err := conformance.CheckBinding(tr, replayConfig(cfg, os.Getenv(conformance.EnvTarget), t.Name(), digest))
+	return err
+}
+
 // ReplayTrace replays one trace, using a fresh synctest bubble by default.
 // Failures are returned without marking the test failed.
 func ReplayTrace[S any](t *testing.T, name, path string, index int, tr *itf.Trace, cfg Config[S]) TraceResult {
+	t.Helper()
+	if err := checkReplay(t, tr, cfg); err != nil {
+		return TraceResult{Name: name, Path: path, Index: index, DriverErr: &DriverFailure{
+			TraceName: name, TraceIndex: index, Phase: "provenance", Err: err,
+		}}
+	}
+	return replayTrace(t, name, path, index, tr, cfg)
+}
+
+// Internal callers already checked saved provenance against a campaign binding.
+func replayTrace[S any](t *testing.T, name, path string, index int, tr *itf.Trace, cfg Config[S]) TraceResult {
 	t.Helper()
 	start := time.Now()
 	result := TraceResult{Name: name, Path: path, Index: index}
@@ -189,7 +222,10 @@ func ReplayFile[S any](t *testing.T, path string, cfg Config[S]) (TraceResult, e
 	if err != nil {
 		return TraceResult{}, err
 	}
-	return ReplayTrace(t, tr.Name, tr.Path, 0, tr.Trace, cfg), nil
+	if err := checkReplay(t, tr.Trace, cfg); err != nil {
+		return TraceResult{}, err
+	}
+	return replayTrace(t, tr.Name, tr.Path, 0, tr.Trace, cfg), nil
 }
 
 // AssertReplayFile fails the test if the file cannot be replayed successfully.

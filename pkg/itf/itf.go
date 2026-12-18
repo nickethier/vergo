@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 type Trace struct {
@@ -60,15 +61,87 @@ func (v Variant) IsUnit() bool {
 	return ok && len(t.Elements) == 0
 }
 
+// Read the envelope and metadata explicitly. The default encoding/json
+// behavior merges duplicate keys and case aliases, which can hide a stale
+// #meta.vergo binding behind a second header. Decode the state array once.
+func object(dec *json.Decoder, field func(string) error) error {
+	token, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if token != json.Delim('{') {
+		return fmt.Errorf("expected an object")
+	}
+	seen := make(map[string]bool)
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		name := key.(string)
+		if seen[name] {
+			return fmt.Errorf("duplicate key %q", name)
+		}
+		seen[name] = true
+		if err := field(name); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	_, err = dec.Token()
+	return err
+}
+
+func metadata(dec *json.Decoder, top bool) (map[string]any, error) {
+	fields := make(map[string]any)
+	err := object(dec, func(name string) error {
+		if top && strings.EqualFold(name, "vergo") {
+			if name != "vergo" {
+				return fmt.Errorf("expected lowercase vergo")
+			}
+			value, err := metadata(dec, false)
+			fields[name] = value
+			return err
+		}
+		var value any
+		if err := dec.Decode(&value); err != nil {
+			return err
+		}
+		fields[name] = value
+		return nil
+	})
+	return fields, err
+}
+
 func Parse(data []byte) (*Trace, error) {
+	if !utf8.Valid(data) {
+		return nil, fmt.Errorf("decode ITF: invalid UTF-8")
+	}
 	var raw struct {
-		Meta   map[string]any   `json:"#meta"`
-		Vars   []string         `json:"vars"`
-		States []map[string]any `json:"states"`
+		Meta   map[string]any
+		Vars   []string
+		States []map[string]any
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
-	if err := dec.Decode(&raw); err != nil {
+	err := object(dec, func(name string) error {
+		switch name {
+		case "#meta":
+			var err error
+			raw.Meta, err = metadata(dec, true)
+			return err
+		case "vars":
+			return dec.Decode(&raw.Vars)
+		case "states":
+			return dec.Decode(&raw.States)
+		default:
+			if strings.EqualFold(name, "#meta") || strings.EqualFold(name, "vars") || strings.EqualFold(name, "states") {
+				return fmt.Errorf("expected lowercase ITF field")
+			}
+			var ignored json.RawMessage
+			return dec.Decode(&ignored)
+		}
+	})
+	if err != nil {
 		return nil, fmt.Errorf("decode ITF: %w", err)
 	}
 	if _, err := dec.Token(); err != io.EOF {

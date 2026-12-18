@@ -118,7 +118,9 @@ Keep the exit status and archive the report. Check that the expected targets and
 [Start with a small Go test](docs/quint-testing.md) to model inputs, bind
 typed handlers, require coverage and replay a failing execution. Run
 `vergo plan --json` before verification to inspect the model bounds and
-the relationships between targets.
+the relationships between targets. Use [regress add](docs/quint-testing.md#promote-a-reviewed-regression)
+to keep reviewed ITF cases. [Temporal diagnostics](internal/quint/temporal.md)
+use TLC to investigate finite models and scheduling assumptions.
 
 ## Distributed services
 
@@ -127,7 +129,8 @@ ledger worker in one Go test. The [Quint helpers](specs/) model unreliable
 delivery, recovery and fencing. Use [simnet](pkg/simnet/) to schedule the
 same faults in Go. For collected logs, [trace.MonitorFile](pkg/trace/monitor.go)
 orders events by local sequence and message dependencies and checks a
-deterministic Quint monitor at every prefix.
+deterministic Quint monitor at every prefix. [Exhaustive mode](pkg/trace/README.md)
+checks all causal orders of a declared log within an explicit budget.
 
 The repository's root manifest includes this example. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI

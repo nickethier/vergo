@@ -22,7 +22,7 @@ import (
 )
 
 // Runner invokes Quint using trusted executable configuration. JavaHome
-// applies only to Apalache verification.
+// applies to Apalache and TLC verification.
 type Runner struct {
 	Bin      string
 	JavaHome string
@@ -481,9 +481,9 @@ func (o commandOutput) diagnostic(op string, err error) error {
 	return fmt.Errorf("quint %s: %w\nstdout: %s\nstderr: %s", op, err, strings.TrimSpace(o.stdout), strings.TrimSpace(o.stderr))
 }
 
-func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOutput, error) {
+func (r *Runner) command(ctx context.Context, dir string, args ...string) (*exec.Cmd, error) {
 	if err := ctx.Err(); err != nil {
-		return commandOutput{}, err
+		return nil, err
 	}
 	// Bin comes from trusted runner configuration, not from the spec or its options.
 	cmd := exec.CommandContext(ctx, r.Bin, args...)
@@ -492,7 +492,7 @@ func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOu
 		if cmd.Err == nil {
 			path, err := filepath.Abs(cmd.Path)
 			if err != nil {
-				return commandOutput{}, err
+				return nil, err
 			}
 			cmd.Path = path
 		}
@@ -502,16 +502,24 @@ func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOu
 		if r.JavaHome != "" {
 			home, err := filepath.Abs(r.JavaHome)
 			if err != nil {
-				return commandOutput{}, err
+				return nil, err
 			}
 			cmd.Env = append(cmd.Env, "JAVA_HOME="+home, "PATH="+filepath.Join(home, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 		}
+	}
+	return cmd, nil
+}
+
+func (r *Runner) run(ctx context.Context, dir string, args ...string) (commandOutput, error) {
+	cmd, err := r.command(ctx, dir, args...)
+	if err != nil {
+		return commandOutput{}, err
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
 	start := time.Now()
-	err := cmd.Run()
+	err = cmd.Run()
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}

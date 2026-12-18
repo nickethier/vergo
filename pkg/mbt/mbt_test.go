@@ -211,7 +211,7 @@ func TestRunQuintReplaysRegressionsBeforeGeneratedTraces(t *testing.T) {
 	cfg.MaxSteps, cfg.Seed, cfg.RegressionsDir = 5, "1", dir
 	gate := mbt.CoverageGate{MinTraces: 1, Pred: func(*itf.Trace) bool { return true }}
 	cfg.Require = map[string]mbt.CoverageGate{
-		"all":       gate,
+		"all":       gate.In(mbt.All),
 		"generated": gate.In(mbt.Generated),
 		"saved":     gate.In(mbt.Saved),
 		"unique":    gate.In(mbt.Unique),

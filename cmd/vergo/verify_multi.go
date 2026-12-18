@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -22,6 +23,7 @@ import (
 	"github.com/nickethier/vergo/internal/evidence"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 const (
@@ -611,11 +613,11 @@ func (p *plannedCheck) runConformance(root string) {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir, cmd.WaitDelay = root, 5*time.Second
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		return strings.HasPrefix(kv, conformance.EnvArtifactDir+"=") || strings.HasPrefix(kv, "VERGO_REQUIRE_QUINT=") ||
+		return strings.HasPrefix(kv, conformance.EnvTarget+"=") || strings.HasPrefix(kv, conformance.EnvArtifactDir+"=") || strings.HasPrefix(kv, "VERGO_REQUIRE_QUINT=") ||
 			strings.HasPrefix(kv, conformance.ReplayEnv+"=") || strings.HasPrefix(kv, "VERGO_MBT_RESULT=") ||
 			strings.HasPrefix(kv, "VERGO_MBT_TEST=")
 	})
-	cmd.Env = append(cmd.Env, conformance.EnvArtifactDir+"="+artifactDir)
+	cmd.Env = append(cmd.Env, conformance.EnvTarget+"="+t.Name, conformance.EnvArtifactDir+"="+artifactDir)
 	if t.QuintRequired() {
 		cmd.Env = append(cmd.Env, "VERGO_REQUIRE_QUINT=1")
 	}
@@ -710,13 +712,22 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 				changed = errors.Join(changed, fmt.Errorf("conformance trace dir %q membership changed during test run (replayed %v, now %v)", td, replayedSorted, currentMembers))
 			}
 		}
+		annotated := 0
+		saved := make(map[string]string)
 		for tf, replayedSHA := range a.TraceFiles {
 			rel, err := p.moduleRelativeSpec(root, tf)
 			if err != nil {
 				inputErr = errors.Join(inputErr, fmt.Errorf("conformance trace %q: %w", tf, err))
 				continue
 			}
-			sum, err := hashRootFile(moduleRoot, filepath.FromSlash(rel))
+			var sum string
+			var data []byte
+			if a.Kind == "mbt" {
+				data, err = readSavedCase(moduleRoot, filepath.FromSlash(rel))
+				sum = digest(data)
+			} else {
+				sum, err = hashRootFile(moduleRoot, filepath.FromSlash(rel))
+			}
 			if err != nil {
 				if errors.Is(err, os.ErrNotExist) {
 					changed = errors.Join(changed, fmt.Errorf("conformance trace %q vanished after replay", tf))
@@ -727,8 +738,28 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 			}
 			if replayedSHA == "" || sum != replayedSHA {
 				changed = errors.Join(changed, fmt.Errorf("conformance trace %q changed after replay", tf))
+			} else if a.Kind == "mbt" {
+				tr, err := itf.Parse(data)
+				if err != nil || len(tr.States) == 0 {
+					inputErr = errors.Join(inputErr, fmt.Errorf("invalid saved ITF %q", tf))
+					continue
+				}
+				execution := tr.ExecutionSHA256()
+				if first, exists := saved[execution]; exists {
+					inputErr = errors.Join(inputErr, fmt.Errorf("duplicate saved cases %q and %q", first, tf))
+				}
+				saved[execution] = tf
+				binding, err := conformance.CheckBinding(tr, conformance.ReplayResult{Target: t.Name, Test: a.Test, Module: a.Module, Invariant: a.Invariant, Observe: a.Observe, SpecSHA256: a.SpecSHA256})
+				if err != nil {
+					inputErr = errors.Join(inputErr, fmt.Errorf("saved trace %q: %w", tf, err))
+				} else if binding != nil {
+					annotated++
+				}
 			}
 			in.Files[rel] = sum
+		}
+		if a.Kind == "mbt" && changed == nil && annotated != a.AnnotatedTraces {
+			inputErr = errors.Join(inputErr, errors.New("inconsistent saved annotation count"))
 		}
 		if a.Spec == "" {
 			continue
@@ -855,8 +886,53 @@ func uncoveredTests(tests []string, artifacts []conformance.Artifact) []string {
 	return missing
 }
 
+// Use the same bytes for provenance validation and freshness, even when
+// the downstream module uses a previous version of the test library.
+func readSavedCase(root *os.Root, path string) ([]byte, error) {
+	info, err := root.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s must be a regular file", path)
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if actual, err := file.Stat(); err != nil || !os.SameFile(info, actual) {
+		return nil, fmt.Errorf("%s changed while opening", path)
+	}
+	return io.ReadAll(file)
+}
+
+// Local orders are fixed. Balanced chain lengths maximize the multinomial
+// count. Stop as soon as the upper bound reaches the reported order count.
+func possibleOrders(ops, nodes, orders int) bool {
+	total := 1
+	for i := 1; i <= ops; i++ {
+		total = total * i / ((i-1)/nodes + 1)
+		if total >= orders {
+			return true
+		}
+	}
+	return false
+}
+
+var causalHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func consistentArtifact(a conformance.Artifact) bool {
 	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || (a.Spec == "") != (a.SpecSHA256 == "") {
+		return false
+	}
+	if a.AnnotatedTraces < 0 || a.AnnotatedTraces > a.SavedTraces {
+		return false
+	}
+	if a.Method != "causal_exhaustive" && (a.Orders != 0 || a.MaxOrders != 0 || a.Exhausted) {
+		return false
+	}
+	if a.CausalSHA256 != "" && ((a.Method != "causal_monitor" && a.Method != "causal_exhaustive") || !causalHash.MatchString(a.CausalSHA256)) {
 		return false
 	}
 	switch a.Kind {
@@ -872,6 +948,8 @@ func consistentArtifact(a conformance.Artifact) bool {
 			return a.Nodes == 0 && a.Ops >= 0 && a.Segments >= 0 && a.Segments <= a.Ops &&
 				a.MaxOverlap >= 0 && a.MaxOverlap <= a.Ops && (a.Ops == 0) == (a.Segments == 0) &&
 				(a.Ops == 0) == (a.MaxOverlap == 0)
+		case "causal_exhaustive":
+			return a.MaxOverlap == 0 && a.Segments == 1 && a.Nodes > 0 && a.Nodes <= a.Ops && a.Ops <= 64 && a.Orders > 0 && a.Orders <= a.MaxOrders && a.MaxOrders <= 4096 && possibleOrders(a.Ops, a.Nodes, a.Orders) && a.Exhausted && a.CausalSHA256 != ""
 		case "causal_monitor":
 			return a.MaxOverlap == 0 && a.Segments == 1 && a.Nodes > 0 && a.Nodes <= a.Ops
 		}
@@ -1075,6 +1153,9 @@ func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 		switch a.Method {
 		case "mbt":
 			fmt.Fprintf(out, " generated=%d saved=%d unique=%d", a.GeneratedTraces, a.SavedTraces, a.UniqueTraces)
+			if a.SavedTraces > 0 {
+				fmt.Fprintf(out, " (historical, %d annotated)", a.AnnotatedTraces)
+			}
 			if a.GeneratedTraces > 0 {
 				fmt.Fprintf(out, " max_steps=%d max_samples=%d seed=%s", a.MaxSteps, a.MaxSamples, a.Seed)
 			}
@@ -1086,6 +1167,8 @@ func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 			}
 		case "linearizability":
 			fmt.Fprintf(out, " operations=%d segments=%d max_overlap=%d", a.Ops, a.Segments, a.MaxOverlap)
+		case "causal_exhaustive":
+			fmt.Fprintf(out, " events=%d nodes=%d orders=%d limit=%d exhausted=%t", a.Ops, a.Nodes, a.Orders, a.MaxOrders, a.Exhausted)
 		case "causal_monitor":
 			fmt.Fprintf(out, " events=%d nodes=%d (one causal order)", a.Ops, a.Nodes)
 		}
