@@ -19,25 +19,31 @@ import (
 )
 
 type replayReport struct {
-	Target     string             `json:"target"`
-	Platform   string             `json:"platform"`
-	Status     string             `json:"status"`
-	Saved      conform.Evidence   `json:"saved_evidence"`
-	Build      string             `json:"current_build"`
-	Contract   string             `json:"current_contract"`
-	Model      string             `json:"current_model"`
-	Drift      []string           `json:"drift,omitempty"`
-	Reproduced int                `json:"reproduced"`
-	Recorded   conform.Comparison `json:"recorded"`
-	Historical conform.Comparison `json:"against_saved_lean"`
-	Current    conform.Comparison `json:"against_current_lean"`
+	Shrink     *shrinkReport        `json:"shrink,omitempty"`
+	Trace      *conform.TraceResult `json:"trace,omitempty"`
+	Target     string               `json:"target"`
+	Platform   string               `json:"platform"`
+	Status     string               `json:"status"`
+	Saved      conform.Evidence     `json:"saved_evidence"`
+	Build      string               `json:"current_build"`
+	Contract   string               `json:"current_contract"`
+	Model      string               `json:"current_model"`
+	Drift      []string             `json:"drift,omitempty"`
+	Reproduced int                  `json:"reproduced"`
+	Recorded   conform.Comparison   `json:"recorded"`
+	Historical conform.Comparison   `json:"against_saved_lean"`
+	Current    conform.Comparison   `json:"against_current_lean"`
 }
 
 func replayModule(root string, args []string) (any, string, error) {
 	f := flag.NewFlagSet("replay", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	var opts shrinkOptions
+	f.BoolVar(&opts.enabled, "shrink", false, "minimize a reproducible failure")
+	f.IntVar(&opts.budget, "budget", 32, "candidate budget")
+	f.StringVar(&opts.admit, "admit", "", "trusted admission module")
 	allow := f.Bool("allow-drift", false, "accept changed inputs with a compatible plan")
-	if err := f.Parse(args); err != nil || f.NArg() != 1 {
+	if err := f.Parse(args); err != nil || f.NArg() != 1 || opts.budget < 1 || opts.enabled && *allow || !opts.enabled && opts.admit != "" {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["replay"]))
 	}
 	// Take one snapshot so replacing the file cannot change the cases after validation.
@@ -46,12 +52,19 @@ func replayModule(root string, args []string) (any, string, error) {
 		return nil, "", err
 	}
 	var header struct {
+		Kind     string
+		Plans    []struct{ Target, Platform string }
 		Version  int
 		Plan     struct{ Target, Platform string }
 		Evidence struct{ Seed *string }
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
 		return nil, "", err
+	}
+	if header.Kind == "machine-trace" && len(header.Plans) > 0 {
+		header.Plan = header.Plans[0]
+	} else if header.Kind != "" {
+		return nil, "", errors.New("invalid replay kind")
 	}
 	if header.Version != conform.Version || header.Evidence.Seed == nil || header.Plan.Target == "" || header.Plan.Platform == "" {
 		return nil, "", errors.New("invalid replay header")
@@ -70,23 +83,35 @@ func replayModule(root string, args []string) (any, string, error) {
 		if pc.check.Platform != header.Plan.Platform {
 			continue
 		}
-		if !isLeanEngine(pc.target.Engine) || pc.target.Profile != "auto" || len(pc.target.Machine) > 0 {
-			return nil, "", errors.New("replay requires a single auto Lean function")
+		if !isLeanEngine(pc.target.Engine) || pc.target.Profile != "auto" || (len(pc.target.Machine) > 0) != (header.Kind == "machine-trace") {
+			return nil, "", errors.New("replay requires a matching auto Lean target")
 		}
 		r := replayReport{Target: pc.target.Name, Platform: pc.check.Platform, Status: "incomplete"}
 		var runErr error
-		if err := withVerificationPlatform(pc.check.Platform, func() { runErr = r.run(root, pc, data, *allow) }); err != nil {
+		if err := withVerificationPlatform(pc.check.Platform, func() { runErr = r.run(root, pc, data, *allow, opts) }); err != nil {
 			return nil, "", err
 		}
 		if runErr != nil {
 			return r, "", moduleError("incomplete", runErr)
 		}
 		r.Status = "passed"
-		if r.Current.Mismatched > 0 {
+		if r.Current.Mismatched > 0 || (r.Trace != nil && r.Trace.First != nil) {
 			r.Status = "diverged"
 			runErr = errDivergence
 		}
 		human := fmt.Sprintf("%s %s: %s, %d/%d reproduced, Go mismatches against saved Lean %d, current Lean %d", r.Target, r.Platform, r.Status, r.Reproduced, r.Current.Compared, r.Historical.Mismatched, r.Current.Mismatched)
+		if r.Trace != nil {
+			human = fmt.Sprintf("%s %s: %s, %d matching historical steps of %d executed", r.Target, r.Platform, r.Status, r.Reproduced, r.Trace.Compared)
+			if s := r.Trace.First; s != nil {
+				human += fmt.Sprintf(", step %d %s differs at %s", s.Step, s.Action.Method, s.Path)
+			}
+		}
+		if r.Shrink != nil {
+			human += fmt.Sprintf(", %d reductions tried", r.Shrink.Attempts)
+			if r.Shrink.Artifact != "" {
+				human += ", minimized artifact " + r.Shrink.Artifact
+			}
+		}
 		if len(r.Drift) > 0 {
 			human += ", changed " + strings.Join(r.Drift, ", ")
 		}
@@ -95,12 +120,15 @@ func replayModule(root string, args []string) (any, string, error) {
 	return nil, "", errors.New("replay platform is absent from the selected manifest target")
 }
 
-func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool) error {
+func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool, opts shrinkOptions) error {
 	before, err := sampleEvidence(root, pc)
 	if err != nil {
 		return err
 	}
 	r.Build, r.Contract = before.Build, before.Contract
+	if len(pc.target.Machine) > 0 {
+		return r.runMachine(root, pc, data, allow, opts, before)
+	}
 	p, err := core.Load(root, pc.target.Package, pc.target.Func)
 	if err != nil {
 		return err
@@ -114,11 +142,6 @@ func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool
 		return err
 	}
 	r.Saved = a.Evidence
-	for _, v := range []string{a.Evidence.Build, a.Evidence.Model, a.Evidence.Contract} {
-		if b, err := hex.DecodeString(v); err != nil || len(b) != 32 {
-			return errors.New("invalid saved SHA-256 fingerprint")
-		}
-	}
 	// Generator identity and seed are provenance only. Replay never draws inputs.
 	cases := make([]conform.Case, len(a.Records))
 	saved := make([]conform.Observation, len(a.Records))
@@ -135,18 +158,14 @@ func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool
 	}
 	ctx := context.Background()
 	lean, _, err := conform.RunLeanChecked(ctx, plan, p, cases, sampleFuel, func(model string) error {
-		r.Model = model
-		if r.Build != a.Evidence.Build {
-			r.Drift = append(r.Drift, "build")
+		if err := r.checkModel(model, allow); err != nil {
+			return err
 		}
-		if r.Contract != a.Evidence.Contract {
-			r.Drift = append(r.Drift, "contract")
-		}
-		if r.Model != a.Evidence.Model {
-			r.Drift = append(r.Drift, "model")
-		}
-		if len(r.Drift) > 0 && !allow {
-			return fmt.Errorf("changed %s fingerprint(s), review the changes before replaying with -allow-drift", strings.Join(r.Drift, ", "))
+		if opts.enabled {
+			if len(cases) != 1 || r.Recorded.First == nil {
+				return errors.New("shrinking requires one differential failure")
+			}
+			return opts.prepare(root, &a)
 		}
 		return nil
 	})
@@ -181,6 +200,34 @@ func (r *replayReport) run(root string, pc plannedCheck, data []byte, allow bool
 		if sameObservation(record.Go, native[i]) && sameObservation(record.Lean, lean[i]) {
 			r.Reproduced++
 		}
+	}
+	if opts.enabled {
+		if r.Reproduced != 1 {
+			return errors.New("original failure did not reproduce")
+		}
+		return r.shrinkCall(root, pc, before, opts, p, a)
+	}
+	return nil
+}
+
+func (r *replayReport) checkModel(model string, allow bool) error {
+	for _, v := range []string{r.Saved.Build, r.Saved.Model, r.Saved.Contract} {
+		if b, err := hex.DecodeString(v); err != nil || len(b) != 32 {
+			return errors.New("invalid saved SHA-256 fingerprint")
+		}
+	}
+	r.Model = model
+	if r.Build != r.Saved.Build {
+		r.Drift = append(r.Drift, "build")
+	}
+	if r.Contract != r.Saved.Contract {
+		r.Drift = append(r.Drift, "contract")
+	}
+	if r.Model != r.Saved.Model {
+		r.Drift = append(r.Drift, "model")
+	}
+	if len(r.Drift) > 0 && !allow {
+		return fmt.Errorf("changed %s fingerprint(s), review the changes before replaying with -allow-drift", strings.Join(r.Drift, ", "))
 	}
 	return nil
 }

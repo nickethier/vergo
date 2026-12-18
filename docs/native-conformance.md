@@ -111,8 +111,37 @@ The exit code follows the current comparison. A reproduced discrepancy exits
 1. A corrected implementation that agrees with today's model exits 0, even
 if the old expectation differs. Inspect the historical comparison to decide
 whether a behavior change was intended. Incompatible inputs, disallowed
-drift and incomplete executions exit 2. Replay supports v1 single-call
-differential records only.
+drift and incomplete executions exit 2. The table describes single calls. For a
+v1 machine-trace artifact, inspect `trace` for the current step count and
+first discrepancy. The `reproduced` count refers to matching saved steps.
+
+## Minimize a differential failure
+
+```sh
+vergo replay -shrink -budget 32 "$failure" --json
+vergo replay -shrink -admit verify/Admission.lean "$failure" --json
+```
+
+Use a single failed call or a machine trace. Shrinking requires matching
+fingerprints and cannot be combined with `-allow-drift`. Vergo repeats the
+original failure before searching. It tries removing contiguous action
+ranges, then simplifies the initial state and scalar arguments. Every
+candidate consumes one attempt, including rejected inputs. The default
+budget is 32 attempts, plus the initial replay, repeat and final validation.
+Each admitted attempt starts both runners afresh. The method, observation
+path and pair of outcome classes must still match. The step number may change.
+
+For newly saved single calls, Vergo checks recorded bounds and requires
+the matching trusted `-admit` module when an admission digest is present.
+Supply the original oracle file for oracle-filtered inputs. Older files
+without this metadata can only enforce type checks and an explicitly
+supplied predicate. Machine replay uses the manifest's total actions.
+Custom external hooks and oracle-specific violation files are outside scope.
+
+The original file is preserved. A stable smaller failure appears under
+`shrink.artifact` and still exits 1. No smaller witness means no new file.
+An unstable repeat exits 2. The search is deterministic for stable runners
+and makes no global minimality claim.
 
 ## CI equality challenge
 

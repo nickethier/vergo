@@ -100,12 +100,7 @@ func runTraceTarget(root string, pc plannedCheck, opts conform.TraceOptions, r *
 		return errors.New("build or contract changed during traces")
 	}
 	if r.Failure != nil {
-		r.Artifact, err = saveMismatch(root, struct {
-			Kind     string           `json:"kind"`
-			Version  int              `json:"version"`
-			Evidence conform.Evidence `json:"evidence"`
-			*conform.TraceFailure
-		}{"machine-trace", 1, r.Evidence, r.Failure})
+		r.Artifact, err = saveMismatch(root, conform.TraceArtifact{Kind: "machine-trace", Version: 1, Evidence: r.Evidence, TraceFailure: r.Failure})
 	}
 	return err
 }
