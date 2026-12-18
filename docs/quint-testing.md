@@ -332,6 +332,12 @@ packet delivery. Compare actual wire data, counters and timer deadlines
 after quiescence. Close sockets, join workers and retire clocks on every
 exit. Native timers still use the shared bubble clock.
 
+The [fenced lease example](../examples/distributed/fenced/) combines
+datagrams with atomic storage, an issuer clock that survives process
+restarts and a causal monitor for delayed writes. Run
+`vergo explain fenced-conformance` after verification to inspect the
+coverage gates, saved cases and search budgets.
+
 ## Check response deadlines and scheduling assumptions
 
 Use the [response helper](../specs/README.md) to count eligible decisions

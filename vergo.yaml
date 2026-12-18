@@ -53,3 +53,44 @@ targets:
       package: ./examples/distributed/probe
       tests: [TestProbeMBT]
       implements: [probe-protocol]
+    - name: fenced-next
+      engine: lean
+      package: ./examples/distributed/fenced/kernel
+      func: Next
+      profile: auto
+      contract: examples/distributed/fenced/kernel/verify/next/Contract.lean
+      proof: examples/distributed/fenced/kernel/verify/next/Proof.lean
+    - name: fenced-accept
+      engine: lean
+      package: ./examples/distributed/fenced/kernel
+      func: Accept
+      profile: auto
+      contract: examples/distributed/fenced/kernel/verify/accept/Contract.lean
+      proof: examples/distributed/fenced/kernel/verify/accept/Proof.lean
+    - name: fenced-protocol
+      engine: quint
+      spec: examples/distributed/fenced/verify/fenced.qnt
+      module: fenced
+      invariant: safe
+      observations: [granted, renewedOnce, recoveredGrant, staleRejected, expiredAccepted, isolatedWrite, duplicateRenewal]
+      mode: both
+      samples: 100
+      max_steps: 64
+      bmc_max_steps: 5
+      seed: "42"
+    - name: fenced-conformance
+      engine: go-conformance
+      package: ./examples/distributed/fenced
+      tests: [TestFencedMBT, TestFencedMonitor]
+      implements: [fenced-protocol]
+      uses_kernel: [fenced-next, fenced-accept]
+    - name: fenced-progress
+      engine: quint
+      spec: examples/distributed/fenced/progress/contention.qnt
+      module: rotation
+      invariant: timely
+      observations: [waiting, contended, lastChance, handedOff]
+      mode: both
+      samples: 20
+      max_steps: 4
+      seed: "42"

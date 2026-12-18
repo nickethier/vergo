@@ -142,7 +142,12 @@ which happens first when a reply arrives at the exact read deadline.
 The [stream experiment](research/stream32c/) covers partial reads and
 blocked writers separately.
 
-The repository's root manifest includes both distributed examples. Full self-verification
+The [fenced lease](examples/distributed/fenced/) shows when an expired
+writer can still act. Follow the lease through issuer recovery, reorder
+datagrams and check every causal order of a delayed write. The example
+also compares two schedulers under the same fairness assumption.
+
+The repository's root manifest includes all three distributed examples. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
 with `npm install -g @informalsystems/quint@0.35.0`. Quint downloads its Rust
 evaluator and Apalache on first use. To run just the existing Lean targets,
