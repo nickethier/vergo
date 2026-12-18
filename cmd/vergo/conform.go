@@ -17,9 +17,10 @@ import (
 	"github.com/nickethier/vergo/internal/manifest"
 )
 
-var errDivergence = errors.New("native conformance mismatch")
+var errDivergence = errors.New("conformance check failed")
 
 type sampleReport struct {
+	Oracle    *oracleReport  `json:"oracle,omitempty"`
 	Target    string         `json:"target"`
 	Platform  string         `json:"platform"`
 	Status    string         `json:"status"`
@@ -40,6 +41,14 @@ func conformModule(root string, args []string) (any, string, error) {
 	f := flag.NewFlagSet("conform", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	target := f.String("target", "", "manifest target")
+	var oracle string
+	f.Func("oracle", "module-relative independent Lean oracle", func(path string) error {
+		if path == "" || oracle != "" {
+			return errors.New("expected one nonempty oracle path")
+		}
+		oracle = path
+		return nil
+	})
 	samples := f.Int("samples", 1000, "samples per platform")
 	seed := f.Uint64("seed", 42, "generator seed")
 	if err := f.Parse(args); err != nil {
@@ -71,6 +80,9 @@ func conformModule(root string, args []string) (any, string, error) {
 		c := pc.check
 		r := sampleReport{Target: c.Target, Platform: c.Platform, Requested: *samples, Status: "incomplete"}
 
+		if oracle != "" {
+			r.Oracle = &oracleReport{Path: oracle, ProofLink: "missing", Refinement: "unchecked", Status: "incomplete"}
+		}
 		var runErr error
 		if e := withVerificationPlatform(c.Platform, func() { runErr = sampleTarget(root, pc, opts, &r) }); e != nil {
 			runErr = e
@@ -94,11 +106,17 @@ func conformModule(root string, args []string) (any, string, error) {
 		case r.Mismatched > 0:
 			r.Status = "diverged"
 			diverged = true
+		case r.Oracle != nil && r.Oracle.Failed():
+			r.Status = "oracle_violation"
+			diverged = true
 		default:
 			r.Status = "passed"
 		}
 		reports = append(reports, r)
 		fmt.Fprintf(&human, "%s %s: %s, %d/%d compared, %d mismatches, seed %d, translation %s, proof %s (%s)\n", r.Target, r.Platform, r.Status, r.Compared, r.Requested, r.Mismatched, *seed, r.Translation, r.Property, r.Freshness)
+		if r.Oracle != nil {
+			r.Oracle.summary(&human)
+		}
 		if r.PanicStatusOnly > 0 {
 			fmt.Fprintf(&human, "  %d panic comparisons checked status only\n", r.PanicStatusOnly)
 		}
@@ -158,7 +176,15 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 	if err != nil {
 		return err
 	}
-	b, err := conform.Generate(plan, opts)
+	var b conform.Batch
+	if r.Oracle != nil {
+		if err := r.Oracle.load(root); err != nil {
+			return err
+		}
+		b, err = conform.GenerateAdmitted(context.Background(), plan, opts, r.Oracle.source)
+	} else {
+		b, err = conform.Generate(plan, opts)
+	}
 	r.Attempts, r.Discarded = b.Attempts, b.Discarded
 	if err != nil {
 		return err
@@ -180,7 +206,13 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 	if before != after {
 		return errors.New("build or contract changed while sampling")
 	}
-	return recordComparison(root, plan, b.Cases, lean, native, r)
+	if err := recordComparison(root, plan, b.Cases, lean, native, r); err != nil {
+		return err
+	}
+	if r.Oracle != nil {
+		return r.Oracle.check(ctx, plan, b.Cases, lean, native)
+	}
+	return nil
 }
 
 func recordComparison(root string, plan conform.Plan, cases []conform.Case, lean, native []conform.Observation, r *sampleReport) error {
