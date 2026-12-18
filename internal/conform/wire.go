@@ -93,10 +93,12 @@ type Record struct {
 }
 
 type Artifact struct {
-	Version  int      `json:"version"`
-	Plan     Plan     `json:"plan"`
-	Evidence Evidence `json:"evidence"`
-	Records  []Record `json:"records"`
+	Bounds          map[string]Bounds `json:"bounds,omitempty"`
+	AdmissionSHA256 string            `json:"admission_sha256,omitempty"`
+	Version         int               `json:"version"`
+	Plan            Plan              `json:"plan"`
+	Evidence        Evidence          `json:"evidence"`
+	Records         []Record          `json:"records"`
 }
 
 // Decode checks the saved schema against a freshly resolved plan. Comparing

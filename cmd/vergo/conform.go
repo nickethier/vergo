@@ -20,13 +20,15 @@ import (
 var errDivergence = errors.New("conformance check failed")
 
 type sampleReport struct {
-	Oracle    *oracleReport  `json:"oracle,omitempty"`
-	Target    string         `json:"target"`
-	Platform  string         `json:"platform"`
-	Status    string         `json:"status"`
-	Requested int            `json:"requested"`
-	Attempts  int            `json:"attempts"`
-	Discarded map[string]int `json:"discarded"`
+	bounds    map[string]conform.Bounds
+	Fuzz      *conform.FuzzReport `json:"fuzz,omitempty"`
+	Oracle    *oracleReport       `json:"oracle,omitempty"`
+	Target    string              `json:"target"`
+	Platform  string              `json:"platform"`
+	Status    string              `json:"status"`
+	Requested int                 `json:"requested"`
+	Attempts  int                 `json:"attempts"`
+	Discarded map[string]int      `json:"discarded"`
 	conform.Comparison
 	Domain   *conform.DomainReport `json:"domain,omitempty"`
 	Evidence conform.Evidence      `json:"evidence"`
@@ -77,6 +79,7 @@ func conformModule(root string, args []string) (any, string, error) {
 	seed := f.Uint64("seed", 42, "generator seed")
 	domain := fileFlag("domain", "bounded input domain JSON")
 	admit := fileFlag("admit", "trusted Lean admission module for -domain")
+	fuzz := f.Duration("fuzz", 0, "native coverage exploration time per platform")
 	traces := f.Int("traces", 0, "traces per platform")
 	depth := f.Int("depth", 20, "steps per trace")
 	if err := f.Parse(args); err != nil {
@@ -88,15 +91,20 @@ func conformModule(root string, args []string) (any, string, error) {
 	if *admit != "" && *oracle != "" {
 		return nil, "", moduleError("invalid_arguments", errors.New("-oracle already defines admission, omit -admit"))
 	}
-	var machine, single bool
+	var machine, single, explore bool
 	f.Visit(func(opt *flag.Flag) {
 		switch opt.Name {
+		case "fuzz":
+			single, explore = true, true
 		case "traces", "depth":
 			machine = true
 		case "samples", "domain", "admit", "oracle":
 			single = true
 		}
 	})
+	if explore && (*fuzz <= 0 || *fuzz > conform.MaxFuzzTime || *samples > conform.MaxFuzzAttempts) {
+		return nil, "", moduleError("invalid_arguments", fmt.Errorf("-fuzz requires positive duration up to %s and at most %d attempts", conform.MaxFuzzTime, conform.MaxFuzzAttempts))
+	}
 	if machine && (single || *traces < 1 || *depth < 1) {
 		return nil, "", moduleError("invalid_arguments", errors.New("machine sampling requires positive -traces and -depth and accepts only -target, -traces, -depth and -seed with optional --json"))
 	}
@@ -130,6 +138,9 @@ func conformModule(root string, args []string) (any, string, error) {
 		c := pc.check
 		r := sampleReport{Target: c.Target, Platform: c.Platform, Requested: *samples, Status: "incomplete"}
 
+		if explore {
+			r.Fuzz = &conform.FuzzReport{Budget: *fuzz}
+		}
 		if *oracle != "" {
 			r.Oracle = &oracleReport{Path: *oracle, ProofLink: "missing", Refinement: "unchecked", Status: "incomplete"}
 		}
@@ -158,6 +169,9 @@ func conformModule(root string, args []string) (any, string, error) {
 		fmt.Fprintf(&human, "%s %s: %s, %d/%d compared, %d mismatches, seed %d, translation %s, proof %s (%s)\n", r.Target, r.Platform, r.Status, r.Compared, r.Requested, r.Mismatched, *seed, r.Translation, r.Property, r.Freshness)
 		if r.Oracle != nil {
 			r.Oracle.summary(&human)
+		}
+		if f := r.Fuzz; f != nil {
+			fmt.Fprintf(&human, "  %s: %d blocks, %d seeds + %d new cases, %.1f executions/s, time limit reached=%t, corpus %s\n", f.Instrumentation, f.Blocks, f.SeedCorpus, f.Growth, f.PerSecond, f.TimedOut, f.Artifact)
 		}
 		if d := r.Domain; d != nil {
 			fmt.Fprintf(&human, "  bounded domain: %d/%s attempted, truncated=%t, subset=%t, %d admitted\n", r.Attempts, d.Size, d.Truncated, d.Subset, r.Requested)
@@ -231,7 +245,17 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 		}
 	}
 	var b conform.Batch
+	if opts.Domain != nil {
+		r.bounds = opts.Domain.Bounds
+	}
 	switch {
+	case r.Fuzz != nil:
+		var admission string
+		if r.Oracle != nil {
+			admission = r.Oracle.source
+		}
+		b, err = conform.Fuzz(ctx, root, plan, p, opts, admission, r.Fuzz)
+		r.Requested = len(b.Cases)
 	case opts.Domain != nil:
 		domain := *opts.Domain
 		if r.Oracle != nil {
@@ -278,14 +302,38 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 func recordComparison(root string, plan conform.Plan, cases []conform.Case, lean, native []conform.Observation, r *sampleReport) error {
 	var err error
 	r.Comparison, err = plan.Compare(cases, lean, native)
-	if err != nil || r.First == nil {
+	if err != nil {
 		return err
 	}
-	r.Artifact, err = saveMismatch(root, conform.Artifact{Version: conform.Version, Plan: plan, Evidence: r.Evidence, Records: []conform.Record{*r.First}})
+	a := conform.Artifact{Version: conform.Version, Plan: plan, Evidence: r.Evidence, Bounds: r.bounds}
+	if r.Domain != nil {
+		a.AdmissionSHA256 = r.Domain.AdmissionSHA256
+	}
+	if r.Oracle != nil {
+		a.AdmissionSHA256 = r.Oracle.SHA256
+	}
+	if r.Fuzz != nil {
+		a.AdmissionSHA256 = r.Fuzz.AdmissionSHA256
+		a.Records, err = plan.CorpusRecords(cases, lean, native, r.Fuzz.Corpus)
+		if err != nil {
+			return err
+		}
+		r.Fuzz.Artifact, err = saveArtifact(root, "corpus-", a)
+		if err != nil {
+			return err
+		}
+	}
+	if r.First == nil {
+		return nil
+	}
+	a.Records = []conform.Record{*r.First}
+	r.Artifact, err = saveMismatch(root, a)
 	return err
 }
 
-func saveMismatch(root string, a any) (string, error) {
+func saveMismatch(root string, a any) (string, error) { return saveArtifact(root, "failure-", a) }
+
+func saveArtifact(root, prefix string, a any) (string, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return "", err
@@ -299,7 +347,7 @@ func saveMismatch(root string, a any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	name := filepath.Join(folder, "failure-"+digest(data)+".json")
+	name := filepath.Join(folder, prefix+digest(data)+".json")
 	f, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		if sum, e := hashRootFile(dir, name); e == nil && sum == digest(data) {

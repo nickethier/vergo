@@ -74,7 +74,7 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 }
 
 // prepareNative builds an isolated test binary shared by batch and trace drivers.
-func prepareNative(ctx context.Context, dir, tmp string, plan Plan, importPath string, source func(string) (string, error)) (*exec.Cmd, error) {
+func prepareNative(ctx context.Context, dir, tmp string, plan Plan, importPath string, source func(string) (string, error), buildFlags ...string) (*exec.Cmd, error) {
 	goos, arch, ok := strings.Cut(plan.Platform, "/")
 	if !ok || !token.IsIdentifier(goos) {
 		return nil, fmt.Errorf("invalid platform %q", plan.Platform)
@@ -141,7 +141,9 @@ func prepareNative(ctx context.Context, dir, tmp string, plan Plan, importPath s
 		return nil, err
 	}
 	exe := filepath.Join(tmp, "native.test")
-	if _, err = run(dir, "go", "test", "-vet=off", "-c", "-overlay", filepath.Join(tmp, "overlay.json"), "-o", exe, "--", plan.Package); err != nil {
+	build := []string{"go", "test", "-vet=off", "-c", "-overlay", filepath.Join(tmp, "overlay.json"), "-o", exe}
+	build = append(build, buildFlags...)
+	if _, err = run(dir, append(build, "--", plan.Package)...); err != nil {
 		return nil, err
 	}
 	args := []string{exe, "-test.run=^TestVergoConformance$"}
