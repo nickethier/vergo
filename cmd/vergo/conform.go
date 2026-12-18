@@ -98,7 +98,7 @@ func conformModule(root string, args []string) (any, string, error) {
 			single, explore = true, true
 		case "traces", "depth":
 			machine = true
-		case "samples", "domain", "admit", "oracle":
+		case "samples", "domain", "admit":
 			single = true
 		}
 	})
@@ -106,7 +106,7 @@ func conformModule(root string, args []string) (any, string, error) {
 		return nil, "", moduleError("invalid_arguments", fmt.Errorf("-fuzz requires positive duration up to %s and at most %d attempts", conform.MaxFuzzTime, conform.MaxFuzzAttempts))
 	}
 	if machine && (single || *traces < 1 || *depth < 1) {
-		return nil, "", moduleError("invalid_arguments", errors.New("machine sampling requires positive -traces and -depth and accepts only -target, -traces, -depth and -seed with optional --json"))
+		return nil, "", moduleError("invalid_arguments", errors.New("machine sampling requires positive -traces and -depth and accepts only -target, -traces, -depth, -oracle and -seed with optional --json"))
 	}
 	file, err := manifest.Load(root)
 	if err != nil {
@@ -124,7 +124,7 @@ func conformModule(root string, args []string) (any, string, error) {
 		defer receipts.Close()
 	}
 	if machine {
-		return conformTraces(root, checks, receipts, conform.TraceOptions{Traces: *traces, Depth: *depth, Seed: *seed})
+		return conformTraces(root, checks, receipts, *oracle, conform.TraceOptions{Traces: *traces, Depth: *depth, Seed: *seed})
 	}
 	opts := conform.GenerateOptions{Samples: *samples, Seed: *seed}
 	opts.Domain, err = loadDomain(root, *domain, *admit)

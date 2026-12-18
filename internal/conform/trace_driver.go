@@ -102,7 +102,39 @@ func (l *traceLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func withStepRunner(cmd *exec.Cmd, lean bool, run func(stepRunner) error) (err error) {
+func withStepRunner(cmd *exec.Cmd, lean bool, run func(stepRunner) error) error {
+	return withTraceIO(cmd, lean, func(enc *json.Encoder, reader *bufio.Reader) error {
+		return run(func(p Plan, c Case) (Observation, error) {
+			var o Observation
+			if err := p.ValidateCase(c); err != nil {
+				return o, err
+			}
+			if err := enc.Encode(append([]string{c.ID, p.Function}, c.Inputs...)); err != nil {
+				return o, err
+			}
+			line, err := reader.ReadBytes('\n')
+			if err != nil {
+				return o, fmt.Errorf("reading trace response: %w", err)
+			}
+			if lean {
+				rows, err := decodeLean(p, []Case{c}, line)
+				if err != nil {
+					return o, fmt.Errorf("%w: %.500s", err, line)
+				}
+				return rows[0], nil
+			}
+			if err := json.Unmarshal(line, &o); err != nil {
+				return o, err
+			}
+			if o.ID != c.ID {
+				return o, fmt.Errorf("expected native ID %q, got %q", c.ID, o.ID)
+			}
+			return o, p.ValidateObservation(o)
+		})
+	})
+}
+
+func withTraceIO(cmd *exec.Cmd, lean bool, run func(*json.Encoder, *bufio.Reader) error) (err error) {
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -143,33 +175,7 @@ func withStepRunner(cmd *exec.Cmd, lean bool, run func(stepRunner) error) (err e
 			}
 		}
 	}
-	err = run(func(p Plan, c Case) (Observation, error) {
-		var o Observation
-		if err := p.ValidateCase(c); err != nil {
-			return o, err
-		}
-		if err := enc.Encode(append([]string{c.ID, p.Function}, c.Inputs...)); err != nil {
-			return o, err
-		}
-		line, err := reader.ReadBytes('\n')
-		if err != nil {
-			return o, fmt.Errorf("reading trace response: %w", err)
-		}
-		if lean {
-			rows, err := decodeLean(p, []Case{c}, line)
-			if err != nil {
-				return o, fmt.Errorf("%w: %.500s", err, line)
-			}
-			return rows[0], nil
-		}
-		if err := json.Unmarshal(line, &o); err != nil {
-			return o, err
-		}
-		if o.ID != c.ID {
-			return o, fmt.Errorf("expected native ID %q, got %q", c.ID, o.ID)
-		}
-		return o, p.ValidateObservation(o)
-	})
+	err = run(enc, reader)
 	if err != nil {
 		return err
 	}
@@ -204,7 +210,14 @@ func (m *Machine) Run(ctx context.Context, dir string, opts TraceOptions) (Trace
 	}
 	err = withStepRunner(lean, true, func(l stepRunner) error {
 		return withStepRunner(native, false, func(g stepRunner) error {
-			return m.drive(opts, l, g, &out)
+			if opts.Oracle == nil {
+				return m.drive(opts, l, g, &out)
+			}
+			out.Oracle = &TraceOracleResult{}
+			return withHistory(ctx, *opts.Oracle, func(check historyCheck) error {
+				opts.history = check
+				return m.drive(opts, l, g, &out)
+			})
 		})
 	})
 	if ctx.Err() != nil {
