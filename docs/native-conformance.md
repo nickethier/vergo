@@ -113,3 +113,53 @@ if the old expectation differs. Inspect the historical comparison to decide
 whether a behavior change was intended. Incompatible inputs, disallowed
 drift and incomplete executions exit 2. Replay supports v1 single-call
 differential records only.
+
+## CI equality challenge
+
+The core job runs [the native gate](../cmd/vergo/native_gate_test.go) on both
+supported Go toolchains. To reproduce it on Linux amd64 with the pinned Lean
+and either native 386 support or `go_linux_386_exec` on PATH, run
+
+```sh
+GITHUB_JOB=core go test -count=1 -v ./cmd/vergo -run '^TestNative(ConformanceGate|GateRejectsMaskedFailures)$'
+```
+
+Setting `GITHUB_JOB=core` makes missing Lean fatal even outside Actions.
+Use an isolated worker without secrets or persisted checkout credentials.
+The test copies the module and builds two CLI binaries. A temporary Go build
+overlay changes `>` to `>=` only while rendering the Lean model, including
+its quoted interpretation. This simulates a translation error that survives
+agreement. The native package and contract stay fixed.
+
+For each of linux/amd64 and linux/386, the baseline must agree on requests
+69, 70 and 71 against 70 remaining. Only the middle request may diverge in
+the mutant. Go returns (0, true) and Lean returns (70, false). A fresh
+mutant process must reproduce the exact saved mismatch with strict replay
+on each platform. An incomplete run, a missing runner or a missing artifact
+fails the gate. Temporary artifacts are deleted after the test. For real
+failures retain the reported `.vergo/conformance/failure-*.json` privately
+alongside the source revision and toolchain versions, subject to the input
+data's retention policy. Review concrete inputs and observations before
+sharing them.
+
+### Timing the gate and larger runs
+
+The verbose test logs CLI builds separately from batch and replay wall
+times. One warm-cache Linux amd64 run with Go 1.26.12 and Lean 4.22.0 took
+0.38 s and 0.89 s for the two CLI builds, 2.22 s and 2.26 s for both-width
+batches, and 1.12 s and 1.27 s for replays. Each invocation includes
+adapter compilation and process startup. Timings are diagnostic only.
+
+Keep larger runs outside the gate. With the prebuilt CLI in the fixture
+directory as above, estimate marginal throughput by varying batch size.
+
+```sh
+for n in 1 10001 1 10001 1 10001; do
+  time /tmp/vergo conform -target take -samples "$n" -seed 42
+done
+```
+
+On the same host, median wall times for linux/amd64 were 1.325 s and
+1.666 s. Subtracting the small run's fixed costs gives roughly 29,000
+additional comparisons per second including generation and serialization.
+This estimate is sensitive to host load and cache state.
