@@ -20,38 +20,9 @@ type Comparison struct {
 // discrepancy follows input order even when a runner reorders its responses.
 func (p Plan) Compare(cases []Case, lean, native []Observation) (Comparison, error) {
 	var c Comparison
-	if len(cases) == 0 {
-		return c, fmt.Errorf("no cases to compare")
-	}
-	if err := p.ValidateCases(cases); err != nil {
+	rows, err := p.join(cases, lean, native)
+	if err != nil {
 		return c, err
-	}
-	rows := make(map[string]*Record, len(cases))
-	for _, x := range cases {
-		rows[x.ID] = &Record{Case: x}
-	}
-	for i, batch := range [][]Observation{lean, native} {
-		name := [2]string{"Lean", "Go"}[i]
-		for _, o := range batch {
-			r := rows[o.ID]
-			if r == nil {
-				return c, fmt.Errorf("%s: unexpected ID %q", name, o.ID)
-			}
-			if err := p.ValidateObservation(o); err != nil {
-				return c, fmt.Errorf("%s %q: %w", name, o.ID, err)
-			}
-			dst := &r.Lean
-			if i == 1 {
-				dst = &r.Go
-			}
-			if dst.ID != "" {
-				return c, fmt.Errorf("%s: duplicate ID %q", name, o.ID)
-			}
-			*dst = o
-		}
-		if len(batch) != len(cases) {
-			return c, fmt.Errorf("%s: missing observations (%d of %d)", name, len(batch), len(cases))
-		}
 	}
 	for _, x := range cases {
 		r := rows[x.ID]
@@ -99,4 +70,41 @@ func firstDifference(fields []Field, a, b []string) string {
 		}
 	}
 	return ""
+}
+
+func (p Plan) join(cases []Case, lean, native []Observation) (map[string]*Record, error) {
+	if len(cases) == 0 {
+		return nil, fmt.Errorf("no cases to compare")
+	}
+	if err := p.ValidateCases(cases); err != nil {
+		return nil, err
+	}
+	rows := make(map[string]*Record, len(cases))
+	for _, x := range cases {
+		rows[x.ID] = &Record{Case: x}
+	}
+	for i, batch := range [][]Observation{lean, native} {
+		name := [2]string{"Lean", "Go"}[i]
+		for _, o := range batch {
+			r := rows[o.ID]
+			if r == nil {
+				return nil, fmt.Errorf("%s: unexpected ID %q", name, o.ID)
+			}
+			if err := p.ValidateObservation(o); err != nil {
+				return nil, fmt.Errorf("%s %q: %w", name, o.ID, err)
+			}
+			dst := &r.Lean
+			if i == 1 {
+				dst = &r.Go
+			}
+			if dst.ID != "" {
+				return nil, fmt.Errorf("%s: duplicate ID %q", name, o.ID)
+			}
+			*dst = o
+		}
+		if len(batch) != len(cases) {
+			return nil, fmt.Errorf("%s: missing observations (%d of %d)", name, len(batch), len(cases))
+		}
+	}
+	return rows, nil
 }
