@@ -28,34 +28,44 @@ type sampleReport struct {
 	Attempts  int            `json:"attempts"`
 	Discarded map[string]int `json:"discarded"`
 	conform.Comparison
-	Evidence    conform.Evidence `json:"evidence"`
-	Artifact    string           `json:"artifact,omitempty"`
-	Translation string           `json:"translation"`
-	Property    string           `json:"property"`
-	Freshness   string           `json:"freshness"`
-	Scope       string           `json:"proof_scope,omitempty"`
-	Error       string           `json:"error,omitempty"`
+	Domain      *conform.DomainReport `json:"domain,omitempty"`
+	Evidence    conform.Evidence      `json:"evidence"`
+	Artifact    string                `json:"artifact,omitempty"`
+	Translation string                `json:"translation"`
+	Property    string                `json:"property"`
+	Freshness   string                `json:"freshness"`
+	Scope       string                `json:"proof_scope,omitempty"`
+	Error       string                `json:"error,omitempty"`
 }
 
 func conformModule(root string, args []string) (any, string, error) {
 	f := flag.NewFlagSet("conform", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	target := f.String("target", "", "manifest target")
-	var oracle string
-	f.Func("oracle", "module-relative independent Lean oracle", func(path string) error {
-		if path == "" || oracle != "" {
-			return errors.New("expected one nonempty oracle path")
-		}
-		oracle = path
-		return nil
-	})
+	fileFlag := func(name, usage string) *string {
+		var value string
+		f.Func(name, usage, func(path string) error {
+			if path == "" || value != "" {
+				return fmt.Errorf("expected one nonempty %s path", name)
+			}
+			value = path
+			return nil
+		})
+		return &value
+	}
+	oracle := fileFlag("oracle", "module-relative independent Lean oracle")
 	samples := f.Int("samples", 1000, "samples per platform")
 	seed := f.Uint64("seed", 42, "generator seed")
+	domain := fileFlag("domain", "bounded input domain JSON")
+	admit := fileFlag("admit", "trusted Lean admission module for -domain")
 	if err := f.Parse(args); err != nil {
 		return nil, "", err
 	}
 	if f.NArg() != 0 || *target == "" || *samples < 1 {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["conform"]))
+	}
+	if *admit != "" && *oracle != "" {
+		return nil, "", moduleError("invalid_arguments", errors.New("-oracle already defines admission, omit -admit"))
 	}
 	file, err := manifest.Load(root)
 	if err != nil {
@@ -73,6 +83,10 @@ func conformModule(root string, args []string) (any, string, error) {
 		defer receipts.Close()
 	}
 	opts := conform.GenerateOptions{Samples: *samples, Seed: *seed}
+	opts.Domain, err = loadDomain(root, *domain, *admit)
+	if err != nil {
+		return nil, "", err
+	}
 	var reports []sampleReport
 	var human strings.Builder
 	var incomplete, diverged bool
@@ -80,8 +94,8 @@ func conformModule(root string, args []string) (any, string, error) {
 		c := pc.check
 		r := sampleReport{Target: c.Target, Platform: c.Platform, Requested: *samples, Status: "incomplete"}
 
-		if oracle != "" {
-			r.Oracle = &oracleReport{Path: oracle, ProofLink: "missing", Refinement: "unchecked", Status: "incomplete"}
+		if *oracle != "" {
+			r.Oracle = &oracleReport{Path: *oracle, ProofLink: "missing", Refinement: "unchecked", Status: "incomplete"}
 		}
 		var runErr error
 		if e := withVerificationPlatform(c.Platform, func() { runErr = sampleTarget(root, pc, opts, &r) }); e != nil {
@@ -116,6 +130,12 @@ func conformModule(root string, args []string) (any, string, error) {
 		fmt.Fprintf(&human, "%s %s: %s, %d/%d compared, %d mismatches, seed %d, translation %s, proof %s (%s)\n", r.Target, r.Platform, r.Status, r.Compared, r.Requested, r.Mismatched, *seed, r.Translation, r.Property, r.Freshness)
 		if r.Oracle != nil {
 			r.Oracle.summary(&human)
+		}
+		if d := r.Domain; d != nil {
+			fmt.Fprintf(&human, "  bounded domain: %d/%s attempted, truncated=%t, subset=%t, %d admitted\n", r.Attempts, d.Size, d.Truncated, d.Subset, r.Requested)
+			for _, h := range d.Guards {
+				fmt.Fprintf(&human, "  %s %s %s %s: true %d, false %d\n", h.Source, h.Left, h.Op, h.Right, h.True, h.False)
+			}
 		}
 		if r.PanicStatusOnly > 0 {
 			fmt.Fprintf(&human, "  %d panic comparisons checked status only\n", r.PanicStatusOnly)
@@ -176,20 +196,32 @@ func sampleTarget(root string, pc plannedCheck, opts conform.GenerateOptions, r 
 	if err != nil {
 		return err
 	}
-	var b conform.Batch
+	ctx := context.Background()
 	if r.Oracle != nil {
 		if err := r.Oracle.load(root); err != nil {
 			return err
 		}
-		b, err = conform.GenerateAdmitted(context.Background(), plan, opts, r.Oracle.source)
-	} else {
+	}
+	var b conform.Batch
+	switch {
+	case opts.Domain != nil:
+		domain := *opts.Domain
+		if r.Oracle != nil {
+			domain.Admission = r.Oracle.source
+		}
+		var report conform.DomainReport
+		b, report, err = conform.GenerateDomain(ctx, plan, p, domain, opts.Samples)
+		r.Domain = &report
+		r.Requested = len(b.Cases)
+	case r.Oracle != nil:
+		b, err = conform.GenerateAdmitted(ctx, plan, opts, r.Oracle.source)
+	default:
 		b, err = conform.Generate(plan, opts)
 	}
 	r.Attempts, r.Discarded = b.Attempts, b.Discarded
 	if err != nil {
 		return err
 	}
-	ctx := context.Background()
 	lean, model, err := conform.RunLean(ctx, plan, p, b.Cases, sampleFuel)
 	r.Evidence.Model = model
 	if err != nil {
