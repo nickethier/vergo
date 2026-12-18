@@ -28,14 +28,33 @@ type sampleReport struct {
 	Attempts  int            `json:"attempts"`
 	Discarded map[string]int `json:"discarded"`
 	conform.Comparison
-	Domain      *conform.DomainReport `json:"domain,omitempty"`
-	Evidence    conform.Evidence      `json:"evidence"`
-	Artifact    string                `json:"artifact,omitempty"`
-	Translation string                `json:"translation"`
-	Property    string                `json:"property"`
-	Freshness   string                `json:"freshness"`
-	Scope       string                `json:"proof_scope,omitempty"`
-	Error       string                `json:"error,omitempty"`
+	Domain   *conform.DomainReport `json:"domain,omitempty"`
+	Evidence conform.Evidence      `json:"evidence"`
+	Artifact string                `json:"artifact,omitempty"`
+	samplingProof
+	Error string `json:"error,omitempty"`
+}
+
+type samplingProof struct {
+	Translation string `json:"translation"`
+	Property    string `json:"property"`
+	Freshness   string `json:"freshness"`
+	Scope       string `json:"proof_scope,omitempty"`
+}
+
+// Both sampling modes bind proof claims to the build and contract they ran.
+func (pc plannedCheck) samplingStatus(root string, receipts *os.Root, e conform.Evidence) samplingProof {
+	pc.readStatus(root, receipts)
+	c := pc.check
+	r := samplingProof{Translation: c.Translation, Property: c.Property, Freshness: c.Freshness}
+	if c.Property == "model_proved" {
+		if c.Inputs == nil || c.Inputs.BuildSHA256 != e.Build || c.Inputs.Files[pc.target.Contract] != e.Contract {
+			r.Translation, r.Property, r.Freshness = "unknown", "unknown", "unknown"
+		} else {
+			r.Scope = modelScope
+		}
+	}
+	return r
 }
 
 func conformModule(root string, args []string) (any, string, error) {
@@ -58,14 +77,28 @@ func conformModule(root string, args []string) (any, string, error) {
 	seed := f.Uint64("seed", 42, "generator seed")
 	domain := fileFlag("domain", "bounded input domain JSON")
 	admit := fileFlag("admit", "trusted Lean admission module for -domain")
+	traces := f.Int("traces", 0, "traces per platform")
+	depth := f.Int("depth", 20, "steps per trace")
 	if err := f.Parse(args); err != nil {
-		return nil, "", err
+		return nil, "", moduleError("invalid_arguments", err)
 	}
 	if f.NArg() != 0 || *target == "" || *samples < 1 {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["conform"]))
 	}
 	if *admit != "" && *oracle != "" {
 		return nil, "", moduleError("invalid_arguments", errors.New("-oracle already defines admission, omit -admit"))
+	}
+	var machine, single bool
+	f.Visit(func(opt *flag.Flag) {
+		switch opt.Name {
+		case "traces", "depth":
+			machine = true
+		case "samples", "domain", "admit", "oracle":
+			single = true
+		}
+	})
+	if machine && (single || *traces < 1 || *depth < 1) {
+		return nil, "", moduleError("invalid_arguments", errors.New("machine sampling requires positive -traces and -depth and accepts only -target, -traces, -depth and -seed with optional --json"))
 	}
 	file, err := manifest.Load(root)
 	if err != nil {
@@ -81,6 +114,9 @@ func conformModule(root string, args []string) (any, string, error) {
 	}
 	if receipts != nil {
 		defer receipts.Close()
+	}
+	if machine {
+		return conformTraces(root, checks, receipts, conform.TraceOptions{Traces: *traces, Depth: *depth, Seed: *seed})
 	}
 	opts := conform.GenerateOptions{Samples: *samples, Seed: *seed}
 	opts.Domain, err = loadDomain(root, *domain, *admit)
@@ -101,15 +137,7 @@ func conformModule(root string, args []string) (any, string, error) {
 		if e := withVerificationPlatform(c.Platform, func() { runErr = sampleTarget(root, pc, opts, &r) }); e != nil {
 			runErr = e
 		}
-		pc.readStatus(root, receipts)
-		r.Translation, r.Property, r.Freshness = pc.check.Translation, pc.check.Property, pc.check.Freshness
-		if r.Property == "model_proved" {
-			if pc.check.Inputs.BuildSHA256 != r.Evidence.Build || pc.check.Inputs.Files[pc.target.Contract] != r.Evidence.Contract {
-				r.Translation, r.Property, r.Freshness = "unknown", "unknown", "unknown"
-			} else {
-				r.Scope = modelScope
-			}
-		}
+		r.samplingProof = pc.samplingStatus(root, receipts, r.Evidence)
 		switch {
 		case runErr != nil:
 			r.Error = relativeDiagnostic(root, runErr.Error())
@@ -257,7 +285,7 @@ func recordComparison(root string, plan conform.Plan, cases []conform.Case, lean
 	return err
 }
 
-func saveMismatch(root string, a conform.Artifact) (string, error) {
+func saveMismatch(root string, a any) (string, error) {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return "", err
