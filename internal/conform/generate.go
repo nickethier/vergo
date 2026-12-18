@@ -17,6 +17,7 @@ const GeneratorVersion = 1
 var ErrAttempts = errors.New("conformance admission budget exhausted")
 
 type GenerateOptions struct {
+	Domain      *Domain // Alternate generation through GenerateDomain using the loaded program.
 	Seed        uint64
 	Samples     int
 	MaxAttempts int // zero allows ten attempts per requested sample
@@ -37,6 +38,9 @@ type Batch struct {
 // IDs identify attempted cases so filtering never renumbers a replay.
 func Generate(p Plan, opts GenerateOptions) (Batch, error) {
 	b := Batch{Discarded: make(map[string]int)}
+	if opts.Domain != nil {
+		return b, errors.New("bounded inputs require GenerateDomain with the target program")
+	}
 	if opts.Samples <= 0 || opts.MaxAttempts < 0 {
 		return b, errors.New("expected positive samples and nonnegative attempt budget")
 	}
