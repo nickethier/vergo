@@ -1,0 +1,9 @@
+{
+  "bounds": {
+    "input[0].Remaining": {"min":"0","max":"7"},
+    "input[1]": {"min":"0","max":"7"}
+  },
+  "guards": [
+    {"left":"input[1]","op":"==","right":"4"}
+  ]
+}

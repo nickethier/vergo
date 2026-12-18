@@ -91,6 +91,8 @@ vergo verify take
 - In `verify/take/Contract.lean`, define the behavior reviewers expect. For example, should a request for exactly the remaining quota succeed? The [example contract](testdata/module/verify/Take.lean) says yes.
 - In `verify/take/Proof.lean`, show why the generated model meets that contract. A teammate or coding agent can work on the [proof](testdata/module/verify/TakeProof.lean) while reviewers keep the contract fixed.
 
+To compare the compiled Go method with the generated Lean model on concrete inputs, run `vergo conform -target take`. The [native conformance guide](docs/native-conformance.md) also covers independent specifications, bounded domains, stateful traces and replay.
+
 Rerun `vergo verify take`. If it fails, use `vergo verify take --json` for diagnostics. The [module guide](docs/modules.md) walks through both files. For more complex proofs, [inspect the steps that need justification](docs/obligations.md) alongside their Go source locations.
 
 ### 3. Review changes against the same contract

@@ -24,6 +24,8 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo init                                     create vergo.yaml
   vergo add ./pkg:Func --name ID                 register and scaffold a target
   vergo explain ID                               inspect signature and obligations
+  vergo conform -target ID                       compare compiled Go with the generated Lean model
+  vergo replay [-allow-drift] FILE               rerun stored conformance inputs
   vergo verify [ID ...]                          run fresh checks on declared platforms
   vergo status [ID ...]                          inspect receipts without rerunning proofs
 
@@ -38,6 +40,8 @@ var moduleHelp = map[string]string{
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
 	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a target before writing proofs.",
+	"conform": "vergo conform -target ID [-samples 1000] [-seed 42] [-fuzz 30s] [-domain FILE] [-oracle FILE | -admit FILE] [--json]\nvergo conform -target ID -traces N [-depth 20] [-seed 42] [--json]\nExecute trusted Go and Lean code on every declared platform. Exit 1 for divergence, 2 for incomplete runs.",
+	"replay":  "vergo replay [-allow-drift | -shrink [-budget 32] [-admit FILE]] FILE [--json]\nReplay saved cases against a trusted manifest target. Require matching build, model and contract unless -allow-drift is set.",
 	"verify":  "vergo verify [ID ...] [--json]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.",
 	"status":  "vergo status [ID ...] [--json]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
 }
@@ -59,8 +63,9 @@ type moduleResponse struct {
 }
 
 func runModule(cmd string, args []string, w io.Writer) error {
-	asJSON := slices.Contains(args, "--json")
-	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool { return s == "--json" })
+	jsonFlag := func(s string) bool { return s == "--json" || (cmd == "conform" || cmd == "replay") && s == "-json" }
+	asJSON := slices.ContainsFunc(args, jsonFlag)
+	args = slices.DeleteFunc(slices.Clone(args), jsonFlag)
 	var result any
 	var human string
 	var err error
@@ -122,6 +127,10 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return addModule(root, args)
 	case "explain":
 		return explainModule(root, args)
+	case "conform":
+		return conformModule(root, args)
+	case "replay":
+		return replayModule(root, args)
 	case "verify", "status":
 		return verifyModule(root, args, cmd == "status")
 	}
