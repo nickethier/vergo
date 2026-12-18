@@ -132,7 +132,13 @@ orders events by local sequence and message dependencies and checks a
 deterministic Quint monitor at every prefix. [Exhaustive mode](pkg/trace/README.md)
 checks all causal orders of a declared log within an explicit budget.
 
-The repository's root manifest includes this example. Full self-verification
+The [heartbeat example](examples/distributed/probe/) runs a binary protocol
+over `net.PacketConn`. Its [node clocks](pkg/simclock/) let Quint choose
+which happens first when a reply arrives at the exact read deadline.
+The [stream experiment](research/stream32c/) covers partial reads and
+blocked writers separately.
+
+The repository's root manifest includes both distributed examples. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
 with `npm install -g @informalsystems/quint@0.35.0`. Quint downloads its Rust
 evaluator and Apalache on first use. To run just the existing Lean targets,

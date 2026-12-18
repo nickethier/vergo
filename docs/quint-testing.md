@@ -265,6 +265,17 @@ For native Go/Lean cases see [native replay](native-conformance.md).
   See [trace](../pkg/trace/README.md), [simnet](../pkg/simnet/README.md)
   and the [Quint kit](../specs/README.md).
 
+## Driving networked Go services
+
+Use the [heartbeat driver](../examples/distributed/probe/) when adapting
+a service that accepts `net.PacketConn`. Create one [simclock](../pkg/simclock/)
+per node and pass its `Now` function into the service. Have the model advance
+each clock and choose explicitly between eligible timers and pending
+datagrams. Use [simnet.Network](../pkg/simnet/) for socket deadlines and
+packet delivery. Compare actual wire data, counters and timer deadlines
+after quiescence. Close sockets, join workers and retire clocks on every
+exit. Native timers still use the shared bubble clock.
+
 ## Check response deadlines and scheduling assumptions
 
 Use the [response helper](../specs/README.md) to count eligible decisions

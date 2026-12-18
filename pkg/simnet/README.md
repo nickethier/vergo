@@ -1,9 +1,12 @@
 # Driving a cluster inside one synctest bubble
 
-Start with the [outbox driver](../../examples/distributed/outbox/outbox_mbt_test.go).
-The transport seam is an injected send function and an inbox. It models
-discrete messages. It does not exercise socket behavior, encoding, stream
-framing or operating system scheduling.
+Choose the seam that matches the service. The [outbox driver](../../examples/distributed/outbox/outbox_mbt_test.go)
+injects a typed send function and inbox. Use `Network` when the service
+already accepts `net.PacketConn` and the test should exercise its actual
+encoder, decoder and deadline handling, as in the [heartbeat driver](../../examples/distributed/probe/probe_mbt_test.go). Either seam leaves delivery under
+the driver's control. Neither opens sockets or models kernel scheduling.
+
+## Typed messages
 
 1. In `Reset`, allocate one `Store` per node and start the services. Give
    each incarnation its own inbox, cancellation path and completion signal.
@@ -35,5 +38,75 @@ up to 2d. Use `time.NewTimer(clock.Until(localDeadline))` and sample
 `clock.Now()` on wakeup. A timer channel carries the shared bubble time.
 For example, with +30 ms skew, subtracting the local start from a raw
 one-second tick reports 970 ms. All nodes advance at the same rate.
-Model drift, independent clock jumps or paused nodes with explicit clock
-actions and a separate timer scheduler.
+For drift, independent clock jumps and pauses use [simclock](../simclock/).
+Its timers only fire when the driver selects them.
+
+## Datagram transport
+
+Create sockets and clocks **inside** the bubble. Inject each socket as a
+`net.PacketConn` and use the corresponding clock's `Now` for deadlines.
+For example, the following actions schedule an expiry before delivery.
+
+```go
+wire := simnet.NewNetwork()
+client := simclock.New(time.Now())
+server := simclock.New(time.Now())
+defer client.Close()
+defer server.Close()
+defer wire.Close()
+
+a, err := wire.ListenPacket("a", client)
+if err != nil { t.Fatal(err) }
+b, err := wire.ListenPacket("b", server)
+if err != nil { t.Fatal(err) }
+
+if err := b.SetReadDeadline(server.Now().Add(time.Second)); err != nil { t.Fatal(err) }
+if _, err := a.WriteTo([]byte("ping"), b.LocalAddr()); err != nil { t.Fatal(err) }
+if err := server.Advance(time.Second); err != nil { t.Fatal(err) }
+rd, _, err := wire.Deadlines("b")
+if err != nil { t.Fatal(err) }
+if err := server.Fire(rd); err != nil { t.Fatal(err) }
+if err := wire.Deliver(1); err != nil { t.Fatal(err) }
+
+buf := make([]byte, 4)
+if _, _, err := b.ReadFrom(buf); !errors.Is(err, os.ErrDeadlineExceeded) { t.Fatal(err) }
+if err := b.SetReadDeadline(time.Time{}); err != nil { t.Fatal(err) }
+if _, _, err := b.ReadFrom(buf); err != nil { t.Fatal(err) } // receives "ping"
+```
+
+### Model boundaries
+
+- Each successful `WriteTo` copies one complete packet into the wire, even
+  during a partition or while its destination is down. Use a nonempty
+  `simnet.Addr` such as `simnet.Addr("b")`. There is no backpressure,
+  MTU, fragmentation, retransmission, TCP stream or OS socket buffer model.
+  Bound pending traffic in the spec. `Pending` returns independent copies.
+- Choose a transmission ID for `Deliver`, `Drop` or `Duplicate` using the
+  same rules as the typed router. Delivering to an unbound name fails
+  without removing the packet. `ReadFrom` consumes one delivered datagram
+  in FIFO order, discarding any tail that does not fit the buffer.
+- `SetDeadline` arms a single shared timer. Replacing just the read or
+  write deadline leaves the other direction intact. A zero time clears
+  a deadline. A nonzero time at or before local Now expires immediately.
+  Future deadlines convert to elapsed delays at registration. Later wall
+  adjustments leave these delays unchanged. Advancing the clock only makes
+  expiry eligible. Fire the ID returned by `Deadlines` on the socket's clock.
+- A delivery commits to the oldest **blocked** reader, or queues the packet
+  locally if none is waiting. For a blocked reader, delivering before
+  firing wins even if expiry follows immediately. Firing first times out
+  every waiting reader. Later reads continue to time out until the deadline
+  is cleared or extended, including when data is queued. Writes check expiry
+  before enqueueing. Use `synctest.Wait` to establish a blocked read and
+  serialize competing service actions when their order matters.
+- Closing a socket discards its unread local queue, cancels deadlines and
+  unblocks pending reads with `net.ErrClosed`. Closing its clock also
+  retires the socket. Idle sockets are detached lazily on subsequent access.
+  Close the socket explicitly to release queued data and the listener entry
+  promptly. Neither operation retracts packets already sent or
+  assigned to readers. Stop and join the old service before binding a new
+  socket and clock under the same name. In-flight packets remain deliverable
+  to the new listener. Include incarnation IDs in the wire protocol if
+  stale packets must be rejected.
+- `Network.Close` closes all sockets and discards all remaining transmissions.
+  It leaves node clocks to the driver. Clean up on all paths, including
+  partial initialization and divergent MBT steps.
