@@ -22,6 +22,12 @@ import (
 // Both supported panic encodings erase the payload, so Fault stays empty.
 // Run only trusted code in an isolated job, as with proof checking.
 func RunLean(ctx context.Context, plan Plan, p *core.Program, cases []Case, fuel uint64) ([]Observation, string, error) {
+	return RunLeanChecked(ctx, plan, p, cases, fuel, nil)
+}
+
+// RunLeanChecked lets replay reject a different model before starting Lean.
+// The check sees the digest of the exact bytes passed to the driver.
+func RunLeanChecked(ctx context.Context, plan Plan, p *core.Program, cases []Case, fuel uint64, check func(string) error) ([]Observation, string, error) {
 	if err := plan.ValidateProgram(p); err != nil {
 		return nil, "", err
 	}
@@ -35,12 +41,18 @@ func RunLean(ctx context.Context, plan Plan, p *core.Program, cases []Case, fuel
 	if err != nil {
 		return nil, "", err
 	}
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(model)))
+	if check != nil {
+		if err := check(digest); err != nil {
+			return nil, digest, err
+		}
+	}
 	driver, err := leanDriver(abi, fuel)
 	if err != nil {
-		return nil, "", err
+		return nil, digest, err
 	}
 	out, err := executeLean(ctx, plan, model, driver, cases)
-	return out, fmt.Sprintf("%x", sha256.Sum256([]byte(model))), err
+	return out, digest, err
 }
 
 // Use typed binders and record projections from the renderer. Inputs travel

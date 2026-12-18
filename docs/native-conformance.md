@@ -69,3 +69,37 @@ For each affected platform the command saves the first mismatch under
 observation path. Preserve the named file for diagnosis. It contains concrete
 input values, both observations and fingerprints of the build, model and
 contract. Treat these files as potentially sensitive.
+
+## Replay saved inputs
+
+Use the failure file printed by `conform`. Paths are relative to the module
+root. Replay runs the concrete cases in file order, independently of the
+currently installed generator version. It leaves the original file untouched.
+
+```sh
+failure=.vergo/conformance/failure-REPLACE_WITH_DIGEST.json
+vergo replay "$failure" --json
+vergo replay -allow-drift "$failure" --json
+```
+
+The first command requires matching Go build, Lean model and contract
+fingerprints. Use the second after reviewing a change to one of these
+inputs. Both commands require a matching target, platform and field layout
+in the current module. Only the trusted manifest supplies executable targets
+and platform configuration. Artifact fingerprints are change detectors, not
+signatures. Review both the module and the concrete inputs before running.
+
+| Report field | What it compares |
+| --- | --- |
+| `recorded` | Saved Go against saved Lean |
+| `against_saved_lean` | Current Go against saved Lean |
+| `against_current_lean` | Current Go against current Lean |
+| `reproduced` | Count of cases where both observations repeat exactly |
+| `drift` | Which fingerprints changed, when applicable |
+
+The exit code follows the current comparison. A reproduced discrepancy exits
+1. A corrected implementation that agrees with today's model exits 0, even
+if the old expectation differs. Inspect the historical comparison to decide
+whether a behavior change was intended. Incompatible inputs, disallowed
+drift and incomplete executions exit 2. Replay supports v1 single-call
+differential records only.
