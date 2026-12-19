@@ -76,6 +76,7 @@ type Artifact struct {
 	UniqueTraces    int                    `json:"unique_traces,omitempty"`
 	Nodes           int                    `json:"nodes,omitempty"`
 	MaxOverlap      int                    `json:"max_overlap,omitempty"`
+	Timeline        []TimelineStep         `json:"timeline,omitempty"`
 	FailurePath     string                 `json:"failure_path,omitempty"`
 	Version         int                    `json:"version"`
 	Kind            string                 `json:"kind"` // "mbt" or "trace"

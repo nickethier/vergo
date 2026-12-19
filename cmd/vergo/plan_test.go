@@ -118,6 +118,14 @@ func TestReplayHintOnlyAutomaticMBTFiles(t *testing.T) {
 	}
 }
 
+func TestReplayTimelineWithoutCommand(t *testing.T) {
+	target := manifest.Target{Name: "counter", Tests: []string{"TestCounter"}}
+	a := conformance.Artifact{Kind: "mbt", Status: "mismatch", Test: "TestCounter/sub", FailurePath: "custom.itf.json", Timeline: []conformance.TimelineStep{{Action: "reset", Mismatch: true}}}
+	if hint := replayHint(target, []conformance.Artifact{a}); !strings.Contains(hint, "Replay timeline") || strings.Contains(hint, "vergo replay") {
+		t.Fatal(hint)
+	}
+}
+
 func TestArtifactScopes(t *testing.T) {
 	a := conformance.Artifact{Version: 1, Kind: "mbt", Method: "mbt", Test: "TestG", Spec: "m.qnt", SpecSHA256: "sum", QuintVersion: "0.35.0", MaxSteps: 5, MaxSamples: 3, GeneratedTraces: 3, UniqueTraces: 2, PassedTraces: 3, TracesRun: 3, Seed: "1", Coverage: []conformance.CoverageEntry{{Name: "gate", MinTraces: 2, ReachedTraces: 3, Passed: true, Scope: "generated"}}}
 	if !consistentArtifact(a) {
