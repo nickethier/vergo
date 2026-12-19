@@ -64,7 +64,8 @@ type planPolicy struct {
 }
 
 type renderPlan struct {
-	layout    view // Frozen after planning. Emission copies it into its own view.
+	support   renderSupport // Lean declarations required by this unit and every descendant.
+	layout    view          // Frozen after planning. Emission copies it into its own view.
 	children  []*renderPlan
 	tableDefs string
 	earlyStep bool
@@ -150,6 +151,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 			return nil, err
 		}
 		plan.children = append(plan.children, child)
+		plan.support |= child.support
 	}
 	v, err := planLayout(p, policy)
 	if err != nil {
@@ -157,6 +159,8 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 	}
 	v.planValues()
 	plan.abi = v.describe()
+	v.closedIntegers = v.usesIntegerInstructions()
+	plan.support |= v.requiredSupport()
 	for i, child := range plan.children {
 		ns := CalleeNamespace(i)
 		if path != "" {
@@ -350,10 +354,40 @@ func (v *view) describe() RenderInterface {
 	return abi
 }
 
-// A slice adapter can handle a helper panic by returning none. The helper
-// still needs the Outcome declarations even if the root returns Option.
-func (plan *renderPlan) needsPanicSupport() bool {
-	return plan.layout.encoding == panicResult || plan.layout.p.writerFault() || slices.ContainsFunc(plan.children, (*renderPlan).needsPanicSupport)
+// Support is a property of the emitted call graph. A partial callee can
+// require Outcome declarations even if its caller returns Option.
+type renderSupport uint8
+
+const (
+	supportRune renderSupport = 1 << iota
+	supportInteger
+	supportPanic
+	supportExecution
+	supportMemory
+	supportOption
+)
+
+func (v *view) requiredSupport() renderSupport {
+	var needs renderSupport
+	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == "decode-rune" || e.Op == "next-offset" }) {
+		needs |= supportRune
+	}
+	if v.closedIntegers {
+		needs |= supportInteger
+	}
+	if v.p.writerFault() {
+		needs |= supportPanic | supportExecution
+	}
+	switch v.encoding {
+	case panicResult:
+		needs |= supportPanic
+		if v.p.FailureState {
+			needs |= supportMemory
+		}
+	case optionalResult:
+		needs |= supportOption
+	}
+	return needs
 }
 
 func (v *view) planCall(id int, q *Program, edge callInterface) error {

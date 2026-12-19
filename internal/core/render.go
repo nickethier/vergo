@@ -101,21 +101,32 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
-	plan.layout.closedIntegers = plan.layout.integerPilot()
 	body, v, err := emitUnit(plan)
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
-	support := interpreterFor(p)
-	if v.closedIntegers {
+	return interpreterFor(plan) + "\n" + declarations + body, v.emitted, nil
+}
+
+// Emit each declaration once, before its first use in any namespace.
+func interpreterFor(plans ...*renderPlan) string {
+	var needs renderSupport
+	for _, plan := range plans {
+		needs |= plan.support
+	}
+	support := interpreter
+	if needs&supportRune != 0 {
+		support += "\n" + runeSupport
+	}
+	if needs&supportInteger != 0 {
 		support += "\n" + integerSupport
 	}
-	if plan.needsPanicSupport() {
+	if needs&supportPanic != 0 {
 		support += "\n" + panicSupport
-		if p.writerFault() || slices.ContainsFunc(p.Callees, (*Program).writerFault) {
+		if needs&supportExecution != 0 {
 			support += "\n" + executionLean
 		}
-		if p.FailureState && plan.layout.encoding == panicResult {
+		if needs&supportMemory != 0 {
 			support += `
 inductive Vergo.MemoryOutcome (α σ : Type) where
   | done (value : α)
@@ -133,7 +144,7 @@ theorem Vergo.Outcome.eval_bindOr (result : Vergo.Outcome β) (next : β → Ver
   cases result <;> rfl
 `
 		}
-		if plan.layout.encoding == optionalResult {
+		if needs&supportOption != 0 {
 			support += `
 def Vergo.Outcome.toOption (outcome : Vergo.Outcome α) : Option α :=
   match outcome with
@@ -142,18 +153,7 @@ def Vergo.Outcome.toOption (outcome : Vergo.Outcome α) : Option α :=
 `
 		}
 	}
-	return support + "\n" + declarations + body, v.emitted, nil
-}
-
-func interpreterFor(roots ...*Program) string {
-	if slices.ContainsFunc(roots, usesRune) {
-		return interpreter + "\n" + runeSupport
-	}
-	return interpreter
-}
-
-func usesRune(p *Program) bool {
-	return visitExpressions(p, func(e *Expr) bool { return e.Op == "decode-rune" || e.Op == "next-offset" }) || slices.ContainsFunc(p.Callees, usesRune)
+	return support
 }
 
 func emitUnit(plan *renderPlan) (string, *view, error) {
