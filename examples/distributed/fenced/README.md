@@ -47,9 +47,13 @@ cases without installing Quint, use
   The proofs cover translated functions. The links check package dependencies,
   leaving call sites and storage behavior to review and testing.
 - **Protocol safety.** [The Quint model](verify/fenced.qnt) allows four
-  packets in flight. It tracks the largest token ever presented separately
-  from the resource decision and bounds token knowledge, renewal and packet
-  identities. Apalache checks through five steps, enough to send a request,
+  packets in flight. A history observer records each grant's elapsed-time
+  deadline and extends it once per epoch for a valid renewal. This history
+  survives restart. The invariant checks the issuer against that history,
+  flags grants before the previous deadline and rejects acceptance below
+  the largest token ever presented, even if the fence stays high. It also
+  bounds token knowledge and packet identities. Apalache checks through five
+  steps, enough to send a request,
   deliver it, deliver its grant, send a write and deliver it. The longer
   stale-write schedules are exercised by simulation and replay. Seven
   independent observations gate 100 samples of up to 64 steps with seed 42.
@@ -75,6 +79,22 @@ cases without installing Quint, use
   Neither progress check establishes liveness of the lossy Go service.
 
 ## Negative controls
+
+[Model controls](model_test.go) constrain Quint's choices in temporary
+copies of the protocol. Run them with
+`VERGO_REQUIRE_QUINT=1 go test -run '^TestFencedModel$' ./examples/distributed/fenced`.
+Each clean simulation must reach its specified outcome. The mutant must
+refute `safe` at the final delivery with the expected ITF state. These
+deterministic examples cover longer schedules than the bounded check.
+
+| Model mutation | Counterexample |
+| --- | --- |
+| B bypasses the deadline after five idle ticks and issuer restart | A holds until tick 7 but B acquires at tick 5. |
+| Grant eligibility uses wall time | B acquires at elapsed tick 0 after a three-tick wall jump. |
+| A duplicate renewal extends the lease again after restart | At tick 2 the deadline moves to 6 while the observer retains 4. |
+| A stale write succeeds without lowering the fence | Both writes succeed even though token 1 arrives after token 2. |
+
+The following controls exercise the Go service, pure kernel and scheduler.
 
 | Defect | Evidence that exposes it |
 | --- | --- |

@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/scanner"
 	"time"
 )
 
@@ -115,42 +114,6 @@ func FileSHA256(path string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), nil
 }
 
-// Scan tokens so comments and line breaks between from and the path are
-// insignificant. Quint uses apostrophes for next-state variables, not runes.
-func localImports(data []byte) ([]string, error) {
-	var lex scanner.Scanner
-	lex.Init(bytes.NewReader(data))
-	lex.Mode = scanner.ScanIdents | scanner.ScanStrings | scanner.ScanComments | scanner.SkipComments
-	var scanErr error
-	lex.Error = func(s *scanner.Scanner, msg string) {
-		if scanErr == nil {
-			scanErr = fmt.Errorf("%s: %s", s.Pos(), msg)
-		}
-	}
-	var paths []string
-	for tok := lex.Scan(); tok != scanner.EOF; tok = lex.Scan() {
-		if tok != scanner.Ident || lex.TokenText() != "from" {
-			continue
-		}
-		if lex.Scan() != scanner.String {
-			return nil, fmt.Errorf("%s: expected quoted import path after from", lex.Pos())
-		}
-		// Quint 0.35 takes the literal text between quotes and appends
-		// .qnt even to a stem that already ends in .qnt. Never interpret
-		// Go escapes here or we could fingerprint a different dependency.
-		raw := lex.TokenText()
-		if len(raw) < 3 || raw[len(raw)-1] != '"' || strings.Contains(raw, "\\") {
-			return nil, fmt.Errorf("unsupported Quint import %s", raw)
-		}
-		target := raw[1 : len(raw)-1]
-		if filepath.IsAbs(target) {
-			return nil, fmt.Errorf("unsupported Quint import %s", raw)
-		}
-		paths = append(paths, target+".qnt")
-	}
-	return paths, scanErr
-}
-
 // SpecClosureSHA256 hashes specPath together with all transitively imported
 // local relative Quint modules (from "./..." or "../...").
 func SpecClosureSHA256(specPath string) (string, map[string]string, error) {
@@ -180,6 +143,13 @@ func SpecClosureSHA256(specPath string) (string, map[string]string, error) {
 		rel = filepath.ToSlash(rel)
 		files[rel] = fmt.Sprintf("%x", sha256.Sum256(data))
 
+		// Quint 0.35 reads the entry file verbatim. Its source resolver
+		// normalizes imported files to LF before parsing line comments.
+		// Keep hashing the exact bytes above.
+		if clean != absRoot && bytes.ContainsRune(data, '\r') {
+			data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+			data = bytes.ReplaceAll(data, []byte("\r"), []byte("\n"))
+		}
 		imports, err := localImports(data)
 		if err != nil {
 			return fmt.Errorf("scan imports in %s: %w", rel, err)

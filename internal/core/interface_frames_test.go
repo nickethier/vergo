@@ -65,3 +65,25 @@ func TestInterfaceFramesReject(t *testing.T) {
 		}
 	}
 }
+
+// A type parameter's underlying interface describes a constraint. Passing
+// the instantiated scalar through an ordinary helper must not box it.
+func TestConstraintBeforeInterfaceDispatch(t *testing.T) {
+	enterProbeModule(t, `package probe
+type Reader interface { Read() uint64 }
+type Value struct { N uint64 }
+func (v Value) Read() uint64 { return v.N }
+func read(r Reader) uint64 { return r.Read() }
+func inc[T ~uint64](x T) T { return x+1 }
+func forward[T ~uint64](x T) T { return inc(x) }
+func Observe(n uint64) uint64 { return read(Value{forward(n)}) }
+`)
+	p := evalLoad(t, ".", ".", "Observe")
+	restored, _ := replayModel(t, p)
+	for _, q := range []*core.Program{p, restored} {
+		got, err := core.Eval(q, []core.Value{{Word: 41}})
+		if err != nil || len(got) != 1 || got[0].Word != 42 {
+			t.Fatalf("generic call followed by interface dispatch: %v, %v", got, err)
+		}
+	}
+}

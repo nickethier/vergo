@@ -52,16 +52,18 @@ func (s forgetFence) Read() Resource { r := s.Store.Read(); r.High = 0; return r
 
 type driver struct {
 	mbt.Dispatcher
-	fault                       string
-	wire                        *simnet.Network
-	clock                       *simclock.Clock
-	issuer, resource            node
-	clients                     [2]node
-	a, b                        Client
-	lease                       simnet.Store[Lease]
-	data                        simnet.Store[Resource]
-	recovered, duplicateRenewal bool
-	expired, highest            uint64
+	fault                         string
+	wire                          *simnet.Network
+	clock                         *simclock.Clock
+	issuer, resource              node
+	clients                       [2]node
+	a, b                          Client
+	lease                         simnet.Store[Lease]
+	data                          simnet.Store[Resource]
+	recovered, duplicateRenewal   bool
+	expired, highest              uint64
+	protectedUntil, lastExtension uint64
+	badDecision                   bool
 }
 
 func (d *driver) now() uint64 { return uint64(d.clock.Elapsed() / time.Second) }
@@ -186,12 +188,24 @@ func (d *driver) deliver(id int) error {
 			return err
 		}
 		synctest.Wait()
+		// Observe actual grants and accepted writes, independent of the
+		// issuer's clock, durable record and resource's current fence.
+		const ttl = 2
+		if d.lease.Read().Epoch > l.Epoch {
+			d.badDecision = d.badDecision || d.now() < d.protectedUntil
+			d.protectedUntil = d.now() + ttl
+		} else if op == renew && l.Owner == p.From && t == l.Epoch && d.lastExtension < t && d.now() < d.protectedUntil {
+			d.protectedUntil += ttl
+			d.lastExtension = t
+		}
 		if op == renew && l.Owner == p.From && t == l.Epoch && t == l.Renewed && d.now() < l.Until {
 			d.duplicateRenewal = true
 		}
 		if op == write {
+			accepted := d.data.Read().Writes > before.Writes
+			d.badDecision = d.badDecision || (accepted && t < d.highest)
 			d.highest = max(d.highest, t)
-			if d.data.Read().Writes > before.Writes && (t < l.Epoch || d.now() >= l.Until) {
+			if accepted && (t < l.Epoch || d.now() >= l.Until) {
 				d.expired++
 			}
 		}
@@ -201,6 +215,8 @@ func (d *driver) deliver(id int) error {
 }
 
 type state struct {
+	ProtectedUntil, LastExtension                         uint64
+	BadDecision                                           bool
 	Now, Wall, Epoch, Until, Renewed                      uint64
 	A, B, High, Writes, Rejected                          uint64
 	ExpiredWrites, HighWater                              uint64
@@ -215,6 +231,7 @@ func (d *driver) Snapshot(context.Context) (state, error) {
 	s := state{Now: d.now(), Wall: uint64(d.clock.Now().Unix()), Epoch: l.Epoch, Owner: l.Owner, Until: l.Until, Renewed: l.Renewed,
 		A: d.a.token.Load(), B: d.b.token.Load(), High: r.High, Writes: r.Writes, Rejected: r.Rejected,
 		Down: d.issuer.conn == nil, Split: d.wire.Partitioned("a", "resource"), NextID: d.wire.NextID(),
+		ProtectedUntil: d.protectedUntil, LastExtension: d.lastExtension, BadDecision: d.badDecision,
 		RecoveredGrantSeen: d.recovered, DuplicateRenewalSeen: d.duplicateRenewal, ExpiredWrites: d.expired, HighWater: d.highest}
 	for _, p := range d.wire.Pending() {
 		op, t, ok := decode(p.Body)

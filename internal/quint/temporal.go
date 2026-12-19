@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,6 +99,7 @@ func (r *Runner) VerifyTemporal(ctx context.Context, opts TemporalOpts) (Tempora
 	}
 	res.Formula, err = opts.compiledFormula(compiled)
 	if err != nil {
+		res.Output = compiled + "\n" + diagnostics
 		return res, err
 	}
 	stdout, stderr, runErr := r.temporalCommand(ctx, dir, append([]string{"verify", "--backend=tlc", "--verbosity=3"}, selectors...)...)
@@ -138,7 +140,25 @@ func (r *Runner) temporalCommand(ctx context.Context, dir string, args ...string
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr tlcBuffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// Quint 0.35 can exit successfully before Node drains a large JSON
+	// write to a pipe. A regular file gives Node synchronous stdout writes.
+	var ir *os.File
+	if args[0] == "compile" {
+		ir, err = os.CreateTemp(dir, "selectors-*.json")
+		if err != nil {
+			return "", "", err
+		}
+		defer os.Remove(ir.Name())
+		defer ir.Close()
+		cmd.Stdout = ir
+	}
 	err = cmd.Run()
+	if ir != nil {
+		// One extra byte detects overflow even after a complete JSON value.
+		if _, readErr := io.Copy(&stdout, io.NewSectionReader(ir, 0, temporalOutputLimit+1)); readErr != nil && err == nil {
+			err = fmt.Errorf("read temporal compilation: %w", readErr)
+		}
+	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	} else if stdout.overflow || stderr.overflow {
@@ -146,6 +166,8 @@ func (r *Runner) temporalCommand(ctx context.Context, dir string, args ...string
 	}
 	return stdout.buf.String(), stderr.buf.String(), err
 }
+
+const temporalOutputLimit = 2 << 20
 
 // Keep reading to avoid blocking the child on a full pipe. Never classify a
 // prefix as a completed run.
@@ -155,10 +177,9 @@ type tlcBuffer struct {
 }
 
 func (b *tlcBuffer) Write(p []byte) (int, error) {
-	const limit = 2 << 20
 	n := len(p)
-	if n > limit-b.buf.Len() {
-		p = p[:limit-b.buf.Len()]
+	if n > temporalOutputLimit-b.buf.Len() {
+		p = p[:temporalOutputLimit-b.buf.Len()]
 		b.overflow = true
 	}
 	_, err := b.buf.Write(p)
