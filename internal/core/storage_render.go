@@ -18,6 +18,9 @@ func storageTerm(e *Expr) string {
 	case "slot":
 		return fmt.Sprintf("(slots[%d]!)", e.ID)
 	case "const":
+		if e.Type == "bool" {
+			return e.Value
+		}
 		return "(" + e.Value + " : Nat)"
 	}
 	op := map[string]string{"+": "(Storage.add storageLimit)", "<": "Storage.lt", ">": "Storage.gt", "==": "Storage.eq", "!=": "Storage.ne", "extend": "(Storage.extend grow)"}[e.Op]
@@ -44,6 +47,8 @@ func storageCheck(x *Expr) string {
 		a[i] = storageTerm(y)
 	}
 	switch x.Op {
+	case "read", "store":
+		return a[1] + " < Storage.len " + a[0]
 	case "head":
 		return "0 < Storage.len " + a[0]
 	case "window":

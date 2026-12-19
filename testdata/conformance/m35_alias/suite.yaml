@@ -1,11 +1,9 @@
 name: m35_alias
 packages:
   - path: example.org/vergo/conformance/m35
-    candidates: [Slide, Watch]
+    candidates: [Slide, Watch, Split]
     blockers:
       - selector: Borrow
-        code: unsupported_operation
-      - selector: Split
         code: unsupported_operation
 challenges:
   - name: count

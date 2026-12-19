@@ -34,7 +34,7 @@ func TestStorageOracle(t *testing.T) {
 }
 
 func TestStorageAliases(t *testing.T) {
-	storageOracle(t, aliasFixture, map[string]int{"Slide": 8, "Watch": 8})
+	storageOracle(t, aliasFixture, map[string]int{"Slide": 8, "Watch": 8, "Split": 8})
 }
 
 func storageOracle(t *testing.T, dir string, counts map[string]int) {

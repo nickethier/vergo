@@ -374,12 +374,11 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
-		index := args[1].Word
-		if index >= uint64(len(args[0].Slice)) {
-			return Value{}, ErrBounds
+		updated, err := sequence(args[0].Slice).store(args[1].Word, args[2].Word)
+		if err != nil {
+			return Value{}, err
 		}
-		v.Slice = slices.Clone(args[0].Slice)
-		v.Slice[index] = args[2].Word
+		v.Slice = updated.cells
 	default:
 		if e.Op == "const" && e.Type == "string" {
 			raw, _ := hex.DecodeString(e.Value)
@@ -506,10 +505,7 @@ func (f *frame) word(e operation) (uint64, error) {
 	signed := e.operand(0).signed
 	switch e.Op {
 	case "read":
-		if y >= uint64(len(a.Slice)) {
-			return 0, ErrBounds
-		}
-		return a.Slice[y], nil
+		return sequence(a.Slice).read(y)
 	case "+":
 		return x + y, nil
 	case "-":

@@ -36,20 +36,32 @@ func evalStorage(p *Program, args []Value, limit *int, site *FaultSite) ([]Value
 		var n uint64
 		switch x.Op {
 		case "arg":
-			return Value{Word: uint64(x.ID + 1), Slice: args[x.ID].Slice, Fields: []Value{{}}}, nil
+			return (sliceWindow{cells: args[x.ID].Slice, origin: uint64(x.ID + 1)}).value(), nil
 		case "slot":
 			return state[x.ID], nil
 		case "const":
-			n, _ = strconv.ParseUint(x.Value, 10, 64)
+			if x.Type == "bool" {
+				n = boolWord(x.Value == "true")
+			} else {
+				n, _ = strconv.ParseUint(x.Value, 10, 64)
+			}
 		case "len":
 			n = uint64(len(s))
 		case "cap":
 			n = uint64(cap(s))
-		case "head":
-			if len(s) == 0 {
-				return Value{}, ErrBounds
+		case "head", "read":
+			// The legacy head operation has an implicit zero index.
+			word, err := storageViewOf(a[0]).read(v)
+			if err != nil {
+				return Value{}, err
 			}
-			n = s[0]
+			n = word
+		case "store":
+			updated, err := storageViewOf(a[0]).store(v, a[2].Word)
+			if err != nil {
+				return Value{}, err
+			}
+			return updated.value(), nil
 		case "+":
 			n = narrow(u+v, x.Type, p.Bits)
 		case "==", "!=", "<", ">":
@@ -61,11 +73,11 @@ func evalStorage(p *Program, args []Value, limit *int, site *FaultSite) ([]Value
 				x.Op == "<" && order < 0 || x.Op == ">" && order > 0)
 		case "window":
 			// Negative ints are sign-extended words above every valid capacity.
-			h, m := a[2].Word, a[3].Word
-			if v > h || h > m || m > uint64(cap(s)) {
-				return Value{}, ErrBounds
+			view, err := storageViewOf(a[0]).sub(v, a[2].Word, a[3].Word)
+			if err != nil {
+				return Value{}, err
 			}
-			return Value{Word: u, Slice: s[v:h:m], Fields: []Value{{Word: a[0].Fields[0].Word + v}}}, nil
+			return view.value(), nil
 		case "alloc":
 			if u > v || v >= bound {
 				return Value{}, ErrBounds
@@ -73,48 +85,49 @@ func evalStorage(p *Program, args []Value, limit *int, site *FaultSite) ([]Value
 			if v > 1<<24 {
 				return Value{}, ErrInvalid
 			}
-			return Value{Slice: make([]uint64, u, v), Fields: []Value{{}}}, nil
+			return (sliceWindow{cells: make([]uint64, u, v)}).value(), nil
 		case "copied":
 			n = uint64(min(len(s), len(t)))
 		case "refresh":
-			off := int(a[1].Fields[0].Word)
-			if off > cap(s)-cap(t) {
+			old := storageViewOf(a[1])
+			view, err := storageViewOf(a[0]).sub(old.offset, old.offset+uint64(len(t)), old.offset+uint64(cap(t)))
+			if err != nil {
 				return Value{}, ErrInvalid
 			}
-			return Value{Slice: s[off : off+len(t) : off+cap(t)], Fields: a[1].Fields}, nil
-		case "extend", "copyAt", "observe", "clearSpare":
-			// Persistent updates keep SSA reads and overlapping copy sources stable.
-			z := make([]uint64, len(s), cap(s))
-			copy(z[:cap(z)], s[:cap(s)])
-			if x.Op == "clearSpare" {
-				clear(z[len(z) : len(z)+len(t)])
-				return Value{Slice: z, Fields: a[0].Fields}, nil
+			return view.value(), nil
+		case "clearSpare":
+			view := storageViewOf(a[0]).fork()
+			clear(view.cells[len(s) : len(s)+len(t)])
+			return view.value(), nil
+		case "extend":
+			if uint64(len(s))+uint64(len(t)) >= bound {
+				return Value{}, ErrRepresentation
 			}
-			if x.Op == "extend" {
-				if uint64(len(s))+uint64(len(t)) >= bound {
-					return Value{}, ErrRepresentation
-				}
-				if len(s)+len(t) > 1<<24 {
-					return Value{}, ErrInvalid
-				}
-				z = append(z, t...)
-				if len(z) <= cap(s) {
-					return Value{Slice: z, Fields: a[0].Fields}, nil
-				}
-			} else {
-				off := a[1].Fields[0].Word
-				if x.Op == "observe" {
-					if len(a[2].Slice) > cap(t) {
-						return a[0], nil
-					}
-					t = t[:cap(t)]
-				}
-				if off+uint64(len(t)) > uint64(cap(z)) {
-					return Value{}, ErrInvalid
-				}
-				copy(z[off:off+uint64(len(t))], a[2].Slice)
+			if len(s)+len(t) > 1<<24 {
+				return Value{}, ErrInvalid
 			}
-			return Value{Slice: z, Fields: []Value{{}}}, nil
+			view := storageViewOf(a[0]).fork()
+			view.cells = append(view.cells, t...)
+			if len(view.cells) > cap(s) {
+				view.offset = 0
+			}
+			return view.value(), nil
+		case "copyAt", "observe":
+			dst := storageViewOf(a[1])
+			if x.Op == "observe" {
+				if len(a[2].Slice) > cap(t) {
+					return a[0], nil
+				}
+				dst.cells = t[:cap(t)]
+			}
+			root := storageViewOf(a[0]).fork()
+			end := dst.offset + uint64(len(dst.cells))
+			view, err := root.sub(dst.offset, end, end)
+			if err != nil {
+				return Value{}, ErrInvalid
+			}
+			copy(view.cells, a[2].Slice)
+			return root.value(), nil
 		}
 		return Value{Word: n}, nil
 	}

@@ -16,6 +16,9 @@ func quoteStorageExpr(e *Expr) string {
 	case "slot":
 		return fmt.Sprintf("(Vergo.Expr.val (slots[%d]!))", e.ID)
 	case "const":
+		if e.Type == "bool" {
+			return "(Vergo.Expr.val " + e.Value + ")"
+		}
 		return "(Vergo.Expr.val (" + e.Value + " : Nat))"
 	case "head", "len", "cap":
 		return "(Vergo.Expr.unary Storage." + e.Op + " " + quoteStorageExpr(e.Args[0]) + ")"
@@ -37,7 +40,7 @@ func quoteStorageExpr(e *Expr) string {
 		fn = "Storage.ne"
 	case "extend":
 		fn = "(Storage.extend grow)"
-	case "window", "alloc", "copyAt", "refresh", "copied", "observe", "clearSpare":
+	case "read", "store", "window", "alloc", "copyAt", "refresh", "copied", "observe", "clearSpare":
 		fn = "Storage." + e.Op
 	default:
 		panic("unvalidated storage expression")
@@ -56,6 +59,8 @@ func quoteStorageCheck(e *Expr) string {
 	switch e.Op {
 	case "alloc":
 		return fmt.Sprintf("%[1]s ≤ %[2]s ∧ %[2]s < storageLimit", arg(0), arg(1))
+	case "read", "store":
+		return arg(1) + " < Storage.len " + arg(0)
 	case "head":
 		return "0 < Storage.len " + arg(0)
 	case "window":

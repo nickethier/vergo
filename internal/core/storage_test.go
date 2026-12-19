@@ -158,3 +158,52 @@ func TestStorageObserverValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestStorageIndexedSnapshots(t *testing.T) {
+	dir := t.TempDir()
+	for file, src := range map[string]string{"go.mod": testutil.GoMod("example.org/snapshot"), "snapshot.go": `package snapshot
+ func Saved(x []uint64) []uint64 {
+   y:=make([]uint64,3)
+   copy(y,x)
+   old:=y[1]
+   y[1]=17
+   y[0]=old
+   return y
+ }
+ func Borrow(x []uint64) []uint64 { x[1]=8; return x }
+ func PastEnd(x []uint64) []uint64 {
+   y:=make([]uint64,1,3)
+   y[1]=7
+   return y
+ }
+ `} {
+		if err := os.WriteFile(dir+"/"+file, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Load(dir, ".", "Borrow"); err == nil {
+		t.Fatal("accepted borrowed write")
+	}
+	p, err := Load(dir, ".", "PastEnd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Execute(p, []Value{{}})
+	if err != nil || out.Status != Panicked || !errors.Is(out.Cause, ErrBounds) {
+		t.Fatal(out, err)
+	}
+	p, err = Load(dir, ".", "Saved")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := []uint64{1, 2, 3}
+	got, err := Eval(p, []Value{{Slice: x}})
+	if err != nil || !slices.Equal(got[0].Slice, []uint64{2, 17, 3}) || !slices.Equal(x, []uint64{1, 2, 3}) {
+		t.Fatal(got, x, err)
+	}
+	// No checked update can be replayed as an unguarded read or write.
+	p.Entry.Checks = p.Entry.Checks[:len(p.Entry.Checks)-1]
+	if Validate(p) == nil {
+		t.Fatal("accepted unchecked indexed store")
+	}
+}

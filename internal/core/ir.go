@@ -18,8 +18,9 @@ type Program struct {
 	Records           map[string]Record `json:",omitempty"`
 	Package, Function string
 	InlinedStorage    string   `json:"inlined_storage,omitempty"`
-	InlinedLoop       string   `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
-	TypeArgs          []string `json:"type_args,omitempty"`    // ordered Go identities before representation lowering
+	StorageTypeArity  *int     `json:"storage_type_arity,omitempty"` // nil on historical storage helpers
+	InlinedLoop       string   `json:"inlined_loop,omitempty"`       // origin of a forwarded loop and its type arguments
+	TypeArgs          []string `json:"type_args,omitempty"`          // ordered Go identities before representation lowering
 	Bits              int
 	MapOrder          bool `json:",omitempty"` // final input selects the first Boolean key to try
 	FailureState      bool `json:",omitempty"` // panic exits carry all observable snapshots

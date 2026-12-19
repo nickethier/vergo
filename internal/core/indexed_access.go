@@ -6,11 +6,26 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Keep the historical head operation for existing storage contracts.
+func storageRead(base, index *Expr) *Expr {
+	if base == nil || index == nil {
+		return nil
+	}
+	if index.Op == "const" && index.Value == "0" {
+		return &Expr{Op: "head", Type: "uint64", Args: []*Expr{base}}
+	}
+	return indexedRead(base, index)
+}
+
 func indexedRead(base, index *Expr) *Expr {
 	if base == nil || index == nil || index.Type != "int" {
 		return nil
 	}
-	c, ok := collectionType(base.Type)
+	typ := base.Type
+	if typ == owned || typ == localView {
+		typ = borrowed
+	}
+	c, ok := collectionType(typ)
 	if !ok {
 		return nil
 	}

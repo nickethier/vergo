@@ -35,6 +35,49 @@ The [Lean projection](../internal/core/loop_call.go) handles a forwarding return
 
 The root agreement covers the projected driver. The audit also checks every separately emitted callee, including callbacks within the driver. Both Lean paths share frame projection, so agreement alone cannot catch an incorrect projection. The [frame oracle](../internal/core/call_frames_test.go) compares native Go with original and JSON-restored frames and both Lean paths at zero, short, exact and excess budgets. The Go observer additionally checks fault-site identity and call order.
 
+### Storage helpers and saved slice windows
+
+A storage helper uses the [same callable resolution](../internal/core/closure.go)
+as an ordinary call. The frontend checks each argument against the concrete
+signature and lowers the origin body with that substitution. A slice formal
+retains its caller's root and permissions. One static call in a single-block
+wrapper can transfer the final result directly or resume the caller at each
+normal return. Branches and calls consume no extra loop visits. Recursive
+storage calls and nested helper chains are outside this lowering.
+
+The [Go evaluator](../internal/core/slice_window.go) uses one view for typed
+collection reads, indexed writes and private storage. Ordinary sequences
+expose only their length. Storage additionally tracks the backing origin,
+absolute offset and accessible spare cells. A write creates a new snapshot
+and refreshes live views of that root. Earlier scalar loads and overlapping
+copy sources keep the old snapshot. A borrowed input never becomes writable
+as a consequence of passing it through a helper.
+
+When a later write depends on an append, the [lowering](../internal/core/storage_append.go)
+splits the continuation on the requested length and the destination capacity.
+Reuse updates the existing root at the destination offset. Growth creates a
+distinct root, with the capacity supplied by the growth policy. Each branch
+binds the returned view before subsequent accesses. An observer-only path
+can use the smaller `observe` expression. The split applies to writes in the
+remaining block or resumed caller. Unresolved observers expire on further
+writes. A loop can carry one owned accumulator and borrowed windows.
+
+[Storage.lean](../internal/core/Storage.lean) proves the capacity, spare and
+offset equations for both outcomes. A growth policy returns surplus cells.
+`ValidGrowth` requires the requested length plus that surplus to fit the
+target signed index range whenever growth is needed. Exact growth satisfies
+the policy. The proof of `extend_representable` assumes the old window and
+requested length fit too. It makes no claim about a particular allocator's
+rounding. Nilness is recoverable from the borrowed origin and the caller's
+nil flags via `Storage.isNil`. Empty private allocations are non-nil.
+
+The [helper fixtures](../internal/core/testdata/helperviews/) exercise both
+overlap directions, returned views, indexed stores, and a caller write after
+a helper returns from either of two exits. The oracle checks native Go on
+both Linux widths against loaded and restored IR and both Lean traversals.
+A separate mutation suppresses only the executable Lean store and proves a
+concrete disagreement with the interpreter.
+
 ### Historical IR and typed execution
 
 [Wire tags](../internal/core/capabilities.go) select the historical calling convention. For a validated program, the [signature](../internal/core/signature.go) distinguishes ordinary values from receiver and slice borrows, identity tokens, snapshots, unwind cells and control fields, storage views and map-order witnesses. This projection drives parameter permissions, call planning and the separation of returned values from observable writes. The [operation view](../internal/core/operation.go) resolves operands and results by IR identity and target width. Ordinary integer behavior follows that domain. Historical adapter restrictions remain separate.
