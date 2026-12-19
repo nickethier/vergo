@@ -44,7 +44,7 @@ func RenderMachineWithInterfaces(roots []*Program) (string, RenderInterface, []R
 			return "", RenderInterface{}, nil, fmt.Errorf("%s: machine methods must share a receiver and return it with an optional bool", p.Function)
 		}
 	}
-	table, decls := recordLayout(&Program{Bits: roots[0].Bits, Callees: roots}, "auto")
+	table, decls := recordLayout(&Program{Bits: roots[0].Bits, Callees: roots}, autoProjection)
 	plans := make([]*renderPlan, 0, len(roots))
 	for _, p := range roots {
 		plan, err := planUnit(p, "Machine."+TransitionNamespace(p)+".", planPolicy{records: table, machine: true})

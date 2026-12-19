@@ -111,7 +111,7 @@ func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
 				code = quoteChoice("0 ≤ "+v.quotedTerm(e.Args[1]), code, failure)
 			}
 		case "+", "-", "*", "/", "%":
-			if v.wrapInt() || e.Type != "int" || e.Op == "%" {
+			if v.indexBound(e) != signedRange {
 				if divisionCheck(e) {
 					code = quoteChoice(v.quotedTerm(e.Args[1])+" ≠ 0", code, failure)
 				}
@@ -119,7 +119,7 @@ func (v *view) quoteAcyclicChecks(es []*Expr, code string) string {
 			}
 			x := v.quotedTerm(e)
 			guard := fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", x)
-			if e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "0") {
+			if divisionCheck(e) {
 				guard = fmt.Sprintf("%s ≠ 0 ∧ %s", v.quotedTerm(e.Args[1]), guard)
 			}
 			code = quoteChoice(guard, code, failure)
@@ -287,58 +287,29 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 			if _, ok := smallBound(v.p, e.Args[1]); !ok && signedShiftCheck(e) {
 				guard = "0 ≤ " + v.quotedTerm(e.Args[1])
 			}
-		case "+":
-			if v.wrapInt() {
-				continue
-			}
-			if v.mixed {
-				if _, ok := smallBound(v.p, e); !ok {
-					guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
-				}
-				break
-			}
-			if v.machine {
-				continue
-			}
-			if wrapped[checkKey(e)] {
-				continue
-			}
-			rhs := e.Args[1]
-			guard = v.quotedTerm(e) + " < indexLimit"
-			if v.signed && (rhs.Op != "const" || strings.HasPrefix(rhs.Value, "-")) {
-				guard = fmt.Sprintf("-indexLimit ≤ %s ∧ %s", v.quotedTerm(e), guard)
-			}
-			if v.encoding == stepResult && !v.signed {
-				increments = append(increments, guard)
-				continue
-			}
-		case "*":
-			if v.machine || v.wrapInt() {
-				continue
-			}
-			// Only a checked index projection requires a product bound.
-			if !v.signed {
-				v.reject("unsupported int multiplication")
-			}
-			guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
-		case "-":
-			if v.machine || v.wrapInt() {
-				continue
-			}
-			x, y := e.Args[0], e.Args[1]
-			if !v.signed {
-				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(y), v.quotedTerm(x))
-			} else if y.Op != "const" || y.Value != "1" {
+		case "+", "-", "*":
+			switch bound := v.indexBound(e); bound {
+			case signedRange:
 				guard = fmt.Sprintf("-indexLimit ≤ %[1]s ∧ %[1]s < indexLimit", v.quotedTerm(e))
-			} else if x.Op != "len" {
+			case signedLower:
 				guard = "-indexLimit ≤ " + v.quotedTerm(e)
+			case naturalDifference:
+				guard = fmt.Sprintf("%s ≤ %s", v.quotedTerm(e.Args[1]), v.quotedTerm(e.Args[0]))
+			case indexUpper, scanIncrement:
+				if wrapped[checkKey(e)] {
+					continue
+				}
+				guard = v.quotedTerm(e) + " < indexLimit"
+				if bound == scanIncrement {
+					increments = append(increments, guard)
+					continue
+				}
 			}
 		case "/", "%":
-			denominator := e.Args[1]
-			if denominator.Op == "const" && denominator.Value != "0" {
+			if !divisionCheck(e) {
 				continue
 			}
-			value := v.quotedTerm(denominator)
+			value := v.quotedTerm(e.Args[1])
 			switch v.encoding {
 			case directResult:
 				v.reject("potential division by zero in a total value function")

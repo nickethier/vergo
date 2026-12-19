@@ -11,6 +11,70 @@ func (v *view) wrapInt() bool {
 	return !v.checkedIndices
 }
 
+// indexBound describes representability in a published proof domain.
+// It is separate from the Go operation and its runtime faults. The two
+// Lean backends recognize wrapped midpoints and emit predicates independently.
+type indexBound uint8
+
+const (
+	noIndexBound indexBound = iota
+	signedRange
+	signedLower
+	indexUpper
+	scanIncrement // the scan certificate orders increments before reads
+	naturalDifference
+)
+
+func (v *view) indexBound(e *Expr) indexBound {
+	if v.wrapInt() || v.machine || e.Type != "int" {
+		return noIndexBound
+	}
+	if v.acyclicCalls != nil {
+		// The signed slice adapter also projects quotients, even for
+		// nonzero constant divisors. Remainders already fit.
+		if e.Op == "%" {
+			return noIndexBound
+		}
+		return signedRange
+	}
+	x, y := e.Args[0], e.Args[1]
+	switch e.Op {
+	case "+":
+		if v.mixed {
+			if _, ok := smallBound(v.p, e); ok {
+				return noIndexBound
+			}
+			return signedRange
+		}
+		if v.signed && (y.Op != "const" || strings.HasPrefix(y.Value, "-")) {
+			return signedRange
+		}
+		if v.encoding == stepResult && !v.signed {
+			return scanIncrement
+		}
+		return indexUpper
+	case "-":
+		if !v.signed {
+			return naturalDifference
+		}
+		if y.Op != "const" || y.Value != "1" {
+			return signedRange
+		}
+		// Only the lower bound can fail when subtracting one. A length
+		// is nonnegative, so len(xs)-1 is always representable.
+		if x.Op == "len" {
+			return noIndexBound
+		}
+		return signedLower
+	case "*":
+		if !v.signed {
+			v.reject("unsupported int multiplication")
+		}
+		return signedRange
+	}
+	return noIndexBound
+}
+
 // Retain the established Lean primitives for operations already covered by
 // published proofs. Both translations below implement the remaining cases
 // independently, using the operand domains from the plan.
@@ -58,14 +122,6 @@ func (v *view) typedInteger(e *Expr) bool {
 			return true
 		}
 		if e.Type == "int" {
-			// A cast length is already an Int.ofNat. Keep the same kernel-safe
-			// addition in the BitVec and list-based loop interfaces.
-			if v.machine && e.Op == "+" && e.Args[0].Op == "len" && e.Args[1].Op == "const" {
-				return true
-			}
-			if v.machine && (e.Op == "+" || e.Op == "-" || e.Op == "*" || e.Op == "&") {
-				return false
-			}
 			// Even a checked index quotient may be MinInt / -1. This
 			// operation wraps in Go and is not an index projection.
 			if v.wrapInt() || v.signed && e.Op == "/" && (e.Args[1].Op != "const" || e.Args[1].Value == "-1") {

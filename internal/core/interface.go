@@ -6,28 +6,25 @@ import (
 	"strings"
 )
 
-// These published contracts use mathematical index projections. Their
-// proofs must discharge the generated range guards at every transition.
-// No custom contract or ordinary auto translation opts into this domain.
-func indexContract(kind string) bool {
-	switch kind {
-	case "sort", "pdqsort", "break-patterns", "choose-pivot", "partial-insertion",
-		"heap-sort", "sift-down", "partition", "partition-equal", "insertion",
-		"reverse", "reverse-range", "index", "contains", "equal", "min", "max",
-		"sorted", "lex", "lower-bound", "binary":
-		return true
-	}
-	return false
-}
+// A named contract selects an admissible projection of the validated
+// program. Keep the profile and its shape check together so a new proof
+// cannot accidentally opt into a different integer domain.
+type proofProjection uint8
 
-// A specification constrains which IR it can claim. It does not choose a
-// lowering or a helper name.
-func compatible(p *Program, spec string) bool {
+const (
+	autoProjection proofProjection = iota
+	plainProjection
+	scalarProjection
+	poolProjection
+	indexProjection
+)
+
+func contractProjection(p *Program, spec string) (proofProjection, bool) {
 	if spec == "auto" {
-		return true
+		return autoProjection, true
 	}
 	if p.HasUnwind() || p.hasMemory() || p.genericLoop() || typedCollectionGraph(p) {
-		return false
+		return 0, false
 	}
 	sig := func(in, out string) bool {
 		return strings.Join(p.Inputs, ",") == in && strings.Join(p.Results, ",") == out
@@ -37,63 +34,63 @@ func compatible(p *Program, spec string) bool {
 	search := slices.Equal(p.Slots, []string{"int", "int"})
 	switch spec {
 	case "sort":
-		return p.Writable && !loop && sig("[]uint64", "[]uint64")
+		return indexProjection, p.Writable && !loop && sig("[]uint64", "[]uint64")
 	case "pdqsort":
-		return p.Recursive && p.Writable && loop && sig("[]uint64,int,int,int", "[]uint64")
+		return indexProjection, p.Recursive && p.Writable && loop && sig("[]uint64,int,int,int", "[]uint64")
 	case "break-patterns":
-		return p.Writable && loop && sig("[]uint64,int,int", "[]uint64") && scalarStateLoop(p)
+		return indexProjection, p.Writable && loop && sig("[]uint64,int,int", "[]uint64") && scalarStateLoop(p)
 	case "choose-pivot":
-		return !p.Writable && !loop && sig("[]uint64,int,int", "int,int")
+		return indexProjection, !p.Writable && !loop && sig("[]uint64,int,int", "int,int")
 	case "partial-insertion":
-		return threeCursorLoop(p) && calls == 1 && sig("[]uint64,int,int", "bool,[]uint64")
+		return indexProjection, threeCursorLoop(p) && calls == 1 && sig("[]uint64,int,int", "bool,[]uint64")
 	case "heap-sort":
-		return nestedHeaders(p) && hasWritableCallees(p) && sig("[]uint64,int,int", "[]uint64")
+		return indexProjection, nestedHeaders(p) && hasWritableCallees(p) && sig("[]uint64,int,int", "[]uint64")
 	case "sift-down":
-		return p.Writable && p.Step != nil && calls == 1 && sig("[]uint64,int,int,int", "[]uint64")
+		return indexProjection, p.Writable && p.Step != nil && calls == 1 && sig("[]uint64,int,int,int", "[]uint64")
 	case "partition":
-		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,bool,[]uint64")
+		return indexProjection, nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,bool,[]uint64")
 	case "partition-equal":
-		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,[]uint64")
+		return indexProjection, nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,[]uint64")
 	case "insertion":
-		return nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int", "[]uint64")
+		return indexProjection, nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int", "[]uint64")
 	case "reverse", "reverse-range":
 		inputs := "[]uint64"
 		if spec == "reverse-range" {
 			inputs += ",int,int"
 		}
-		return p.Writable && loop && calls == 0 && sig(inputs, "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
+		return indexProjection, p.Writable && loop && calls == 0 && sig(inputs, "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
 	case "scalar":
-		return !loop && calls == 0 && len(p.Results) == 1 && !slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), func(t string) bool { return t != "bool" && t != "uint64" })
+		return scalarProjection, !loop && calls == 0 && len(p.Results) == 1 && !slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), func(t string) bool { return t != "bool" && t != "uint64" })
 	case "byte-loop":
-		return loop && calls == 0 && p.byteLoopLayout(p.Slots)
+		return plainProjection, loop && calls == 0 && p.byteLoopLayout(p.Slots)
 	case "move":
-		return !loop && calls == 0 && transferShape(p) && sig(p.Inputs[0]+",uint64", p.Inputs[0]+",bool")
+		return poolProjection, !loop && calls == 0 && transferShape(p) && sig(p.Inputs[0]+",uint64", p.Inputs[0]+",bool")
 	case "sequence":
-		return !loop && calls == 1 && transferShape(p) && sig(p.Inputs[0]+",uint64,uint64", p.Inputs[0]+",bool,bool")
+		return poolProjection, !loop && calls == 1 && transferShape(p) && sig(p.Inputs[0]+",uint64,uint64", p.Inputs[0]+",bool,bool")
 	case "less":
-		return !loop && sig("uint64,uint64", "bool")
+		return plainProjection, !loop && sig("uint64,uint64", "bool")
 	case "compare":
-		return !loop && sig("uint64,uint64", "int")
+		return plainProjection, !loop && sig("uint64,uint64", "int")
 	case "add64":
-		return !loop && calls == 0 && sig("uint64,uint64,uint64", "uint64,uint64")
+		return plainProjection, !loop && calls == 0 && sig("uint64,uint64,uint64", "uint64,uint64")
 	case "index":
-		return loop && scan && calls == 0 && sig("[]uint64,uint64", "int")
+		return indexProjection, loop && scan && calls == 0 && sig("[]uint64,uint64", "int")
 	case "contains":
-		return !loop && calls == 1 && sig("[]uint64,uint64", "bool")
+		return indexProjection, !loop && calls == 1 && sig("[]uint64,uint64", "bool")
 	case "equal":
-		return loop && scan && calls == 0 && sig("[]uint64,[]uint64", "bool")
+		return indexProjection, loop && scan && calls == 0 && sig("[]uint64,[]uint64", "bool")
 	case "min", "max":
-		return loop && scan && calls == 0 && sig("[]uint64", "uint64")
+		return indexProjection, loop && scan && calls == 0 && sig("[]uint64", "uint64")
 	case "sorted":
-		return loop && slices.Equal(p.Slots, []string{"int"}) && calls == 1 && sig("[]uint64", "bool")
+		return indexProjection, loop && slices.Equal(p.Slots, []string{"int"}) && calls == 1 && sig("[]uint64", "bool")
 	case "lex":
-		return loop && slices.Equal(p.Slots, []string{"int"}) && calls == 1 && sig("[]uint64,[]uint64", "int")
+		return indexProjection, loop && slices.Equal(p.Slots, []string{"int"}) && calls == 1 && sig("[]uint64,[]uint64", "int")
 	case "lower-bound":
-		return loop && search && calls <= 1 && sig("[]uint64,uint64", "int")
+		return indexProjection, loop && search && calls <= 1 && sig("[]uint64,uint64", "int")
 	case "binary":
-		return loop && search && calls <= 2 && sig("[]uint64,uint64", "int,bool")
+		return indexProjection, loop && search && calls <= 2 && sig("[]uint64,uint64", "int,bool")
 	}
-	return false
+	return 0, false
 }
 
 type resultEncoding uint8

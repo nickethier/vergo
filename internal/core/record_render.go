@@ -14,7 +14,7 @@ type leanRecord struct {
 	projections []string
 }
 
-func recordLayout(p *Program, kind string) (map[string]leanRecord, string) {
+func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord, string) {
 	schemas := map[string]Record{}
 	var collect func(*Program)
 	collect = func(q *Program) {
@@ -29,7 +29,7 @@ func recordLayout(p *Program, kind string) (map[string]leanRecord, string) {
 	}
 	table := make(map[string]leanRecord)
 	used := map[string]bool{}
-	legacy := kind == "move" || kind == "sequence"
+	legacy := projection == poolProjection
 	keys := slices.Sorted(maps.Keys(schemas))
 	for _, key := range keys {
 		r := schemas[key]
