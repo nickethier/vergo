@@ -21,7 +21,7 @@ func writerTarget(c *ssa.Call) *ssa.Function {
 func (l *lowering) composedCheck(env bindings, c *ssa.Call) (*Expr, bool, error) {
 	if l.beforeCheck != nil {
 		if f := writerTarget(c); f != nil {
-			before := l.pointerState(env)
+			before := l.projectRoots(env)
 			e, fault, err := l.writerCall(env, c, f)
 			if err == nil {
 				l.beforeCheck[e] = before
@@ -29,9 +29,9 @@ func (l *lowering) composedCheck(env bindings, c *ssa.Call) (*Expr, bool, error)
 			return e, fault, err
 		}
 	}
-	e, err := l.compositionCall(env, c, [2]*Expr{})
+	e, err := l.compositionCall(env, c)
 	if err == nil && l.beforeCheck != nil {
-		l.beforeCheck[e] = l.pointerState(env)
+		l.beforeCheck[e] = l.projectRoots(env)
 	}
 	return e, false, err
 }
@@ -74,7 +74,7 @@ func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr
 		Records: l.p.Records, FailureState: true,
 	}
 	r := lowering{graph: l.graph, p: q, f: f, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{},
-		store: newRecordStore(f, b.width, t), objects: make([]int, b.width)}
+		store: newSnapshotStore(f, b.width, t), objects: make([]int, b.width)}
 	r.initLocations()
 	roots := make([]int, b.width)
 	local := bindings{}
@@ -131,10 +131,6 @@ func (l *lowering) writerCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr
 		}
 	}
 	return e, fault, nil
-}
-
-func (l *lowering) pointerState(env bindings) []*Expr {
-	return l.projectRoots(func(i int) *Expr { return env[l.store.cells[i]] })
 }
 
 func (l *lowering) attachFailures(n *Node) {

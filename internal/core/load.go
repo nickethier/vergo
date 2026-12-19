@@ -149,7 +149,7 @@ type lowering struct {
 	borrow      *ssa.Parameter
 	readOnly    *ssa.Parameter
 	objects     []int
-	store       *recordStore
+	store       *snapshotStore
 	beforeCheck map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
@@ -336,7 +336,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		case root.storage:
 			return lowerStorage(f, g.bits)
 		case root.mapElem != "":
-			return l.lowerMaps(root.mapElem)
+			return l.lowerMaps(root.mapElem, root.mapRoots)
 		case root.unwind && f.Recover != nil:
 			return g.lowerUnwind(f)
 		case root.records.elem != nil:
@@ -1077,7 +1077,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		if kind != noCheck {
 			if l.beforeCheck != nil {
-				l.beforeCheck[e] = l.pointerState(env)
+				l.beforeCheck[e] = l.projectRoots(env)
 			}
 			l.p.locations.checks[e] = l.site(inst)
 			checks = append(checks, e)
@@ -1308,7 +1308,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				}
 				checks = append(checks, e)
 				if fault {
-					n := &Node{Kind: "propagate", Checks: checks, Values: l.pointerState(env)}
+					n := &Node{Kind: "propagate", Checks: checks, Values: l.projectRoots(env)}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
 				}
@@ -1408,7 +1408,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				n.Values = append(n.Values, e)
 			}
 			if l.store != nil {
-				n.Values = append(n.Values, l.pointerState(env)...)
+				n.Values = append(n.Values, l.projectRoots(env)...)
 			}
 			if l.p.WritableReceiver {
 				n.Values = append(n.Values, env[l.f.Params[0]])

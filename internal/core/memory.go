@@ -132,6 +132,45 @@ func (l *lowering) dispatchIdentities(width int, leaf func() (*Node, *Node, erro
 	return err
 }
 
+// The wire width can exceed the source root count: even a single map
+// has two historical snapshot slots. Give padding a private binding key
+// outside the source address index so it cannot shadow a scalar argument.
+func (l *lowering) snapshotBoundary(count, width int, elem string) error {
+	p, f := l.p, l.f
+	l.store = newSnapshotStore(f, count, elem)
+	for range width - count {
+		l.store.cells = append(l.store.cells, new(ssa.Parameter))
+	}
+	for range width {
+		p.Inputs = append(p.Inputs, "uintptr")
+	}
+	for range width {
+		p.Inputs = append(p.Inputs, elem)
+	}
+	for _, x := range f.Params[count:] {
+		p.Inputs = append(p.Inputs, l.typ(x.Type()))
+	}
+	for x := range f.Signature.Results().Variables() {
+		p.Results = append(p.Results, l.typ(x.Type()))
+	}
+	for range width {
+		p.Results = append(p.Results, elem)
+	}
+	return l.planMemoryLoop()
+}
+
+// Each identity partition starts entry and step from independent stores.
+func (l *lowering) walkSnapshots(count int, walk func(*ssa.BasicBlock, bindings) (*Node, error)) error {
+	return l.dispatchIdentities(l.p.MemoryWidth(), func() (*Node, *Node, error) {
+		entry, err := walk(l.f.Blocks[0], l.memoryBindings(count, false))
+		if err != nil || l.loops == nil {
+			return entry, nil, err
+		}
+		step, err := walk(l.header, l.memoryBindings(count, true))
+		return entry, step, err
+	})
+}
+
 func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program, error) {
 	t, width := boundary.elem, boundary.width
 	feature := recordSnapshots
@@ -153,23 +192,7 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 	l.initLocations()
 	id := l.typ(t)
 
-	l.store = newRecordStore(f, width, id)
-	for range width {
-		p.Inputs = append(p.Inputs, "uintptr")
-	}
-	for range width {
-		p.Inputs = append(p.Inputs, id)
-	}
-	for _, x := range f.Params[width:] {
-		p.Inputs = append(p.Inputs, l.typ(x.Type()))
-	}
-	for x := range f.Signature.Results().Variables() {
-		p.Results = append(p.Results, l.typ(x.Type()))
-	}
-	for range width {
-		p.Results = append(p.Results, id)
-	}
-	if err := l.planMemoryLoop(); err != nil {
+	if err := l.snapshotBoundary(width, width, id); err != nil {
 		return nil, err
 	}
 	ptr := f.Params[0].Type()
@@ -224,24 +247,8 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 	// Keep provisional failure state until every branch has run. A later
 	// partition may fault after a visible write even if the first did not.
 	l.beforeCheck = make(map[*Expr][]*Expr)
-	err := l.dispatchIdentities(width, func() (*Node, *Node, error) {
-		env := bindings{}
-		for i, x := range f.Params {
-			env[x] = &Expr{Op: "arg", Type: p.Inputs[i+width], ID: i + width}
-		}
-		entry, err := l.walk(nil, f.Blocks[0], env, nil)
-		if err != nil || l.loops == nil {
-			return entry, nil, err
-		}
-		env = bindings{}
-		for i, x := range f.Params[width:] {
-			env[x] = &Expr{Op: "arg", Type: p.Inputs[i+2*width], ID: i + 2*width}
-		}
-		for i, slot := range l.memorySlots(env) {
-			env[f.Params[i]] = slot
-		}
-		step, err := l.walk(nil, l.header, env, nil)
-		return entry, step, err
+	err := l.walkSnapshots(width, func(b *ssa.BasicBlock, env bindings) (*Node, error) {
+		return l.walk(nil, b, env, nil)
 	})
 	if err != nil {
 		return nil, err

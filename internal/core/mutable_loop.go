@@ -39,21 +39,28 @@ func (l *lowering) planMemoryLoop() error {
 	return nil
 }
 
-func (l *lowering) memorySlots(env bindings) []*Expr {
-	for i, v := range l.loops.phases[0].slots {
-		if v != nil {
-			env[v] = &Expr{Op: "slot", Type: l.p.Slots[i], ID: i}
-		}
-	}
+func (l *lowering) memoryBindings(count int, step bool) bindings {
+	env := bindings{}
 	w := len(l.objects)
-	states := make([]*Expr, w)
-	for i, obj := range l.objects {
-		states[i] = &Expr{Op: "arg", Type: l.p.Inputs[w], ID: i + w}
-		if obj != absent {
-			states[i] = &Expr{Op: "slot", Type: l.p.Inputs[w], ID: len(l.p.Slots) - w + obj}
+	for i, x := range l.f.Params[count:] {
+		id := i + 2*w
+		env[x] = &Expr{Op: "arg", Type: l.p.Inputs[id], ID: id}
+	}
+	if step {
+		for i, v := range l.loops.phases[0].slots {
+			if v != nil {
+				env[v] = &Expr{Op: "slot", Type: l.p.Slots[i], ID: i}
+			}
 		}
 	}
-	return states
+	for i, obj := range l.objects {
+		val := &Expr{Op: "arg", Type: l.store.elem, ID: i + w}
+		if step && obj != absent {
+			val = &Expr{Op: "slot", Type: l.store.elem, ID: len(l.p.Slots) - w + obj}
+		}
+		env[l.store.cells[i]] = val
+	}
+	return env
 }
 
 // A bounds check carries its own pre-access window. Validate the chain

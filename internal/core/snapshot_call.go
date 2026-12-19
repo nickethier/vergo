@@ -9,16 +9,18 @@ import (
 // A reader receives the snapshot live at the call site. It can neither
 // observe an address nor retain it. Aliases resolve before crossing the
 // call boundary, even when a prior store replaced the original argument.
-func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, states [2]*Expr) (*Expr, error) {
+func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function) (*Expr, error) {
 	a := c.Call.Args[0]
 	if f.Pkg == nil || f.Synthetic != "" || f.Signature.Variadic() || f.Signature.TypeParams().Len() != 0 {
 		return nil, l.fail(c, "expected a direct snapshot reader")
 	}
-	t := l.p.Inputs[l.p.MemoryWidth()]
+	t := l.store.elem
+	var obj int
 	var x *Expr
 	var elem string
 	if l.p.HasMaps() {
-		obj, ok := l.object(a)
+		var ok bool
+		obj, ok = l.object(a)
 		if !ok {
 			return nil, l.fail(c, "expected a direct map reader")
 		}
@@ -28,8 +30,6 @@ func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, stat
 		}
 		if obj == absent {
 			x = l.zeroRecord(t)
-		} else {
-			x = states[obj]
 		}
 	} else {
 		named, err := snapshotReceiver(a.Type())
@@ -37,7 +37,10 @@ func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, stat
 		if err != nil || l.typ(named) != t || ref == nil || ref.ID == absent {
 			return nil, l.fail(c, "expected a non-nil pointer reader argument")
 		}
-		x = liveCell(l.store.cells[ref.ID], t).load(env)
+		obj = ref.ID
+	}
+	if obj != absent {
+		x = liveCell(l.store.cells[obj], t).load(env)
 		if x == nil {
 			return nil, l.fail(c, "unbound snapshot reader cell")
 		}
@@ -73,7 +76,7 @@ func (l *lowering) lowerReader(c *ssa.Call, f *ssa.Function, t, elem, result str
 		return nil, l.fail(c, "missing or recursive snapshot reader")
 	}
 	q := &Program{Version: wireVersion(valueIR), Bits: l.bits, Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: l.p.Records, Inputs: []string{t}, Results: []string{result}}
-	r := lowering{graph: l.graph, f: f, p: q, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}, objects: []int{0, absent}}
+	r := lowering{graph: l.graph, f: f, p: q, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}}
 	r.initLocations()
 	root := f.Params[0]
 	arg := &Expr{Op: "arg", Type: t}
@@ -114,12 +117,14 @@ func (l *lowering) lowerReader(c *ssa.Call, f *ssa.Function, t, elem, result str
 		}
 	}
 	var err error
+	env[root] = arg
 	if elem == "" {
 		r.readOnly = root
-		env[root] = arg
 		q.Entry, err = r.walk(nil, f.Blocks[0], env, nil)
 	} else {
-		s := mapPath{env: env, elem: elem, states: [2]*Expr{arg}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}}
+		r.store = newSnapshotStore(f, 1, t)
+		r.objects = []int{0}
+		s := newMapPath(env, elem)
 		q.Entry, err = r.mapBlock(nil, f.Blocks[0], s, new(expansionWork))
 	}
 	return q, err

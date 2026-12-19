@@ -112,6 +112,7 @@ func (l *lowering) typeArguments(sig *types.Signature) []string {
 type entryBoundary struct {
 	storage   bool
 	mapElem   string
+	mapRoots  int        // source roots, excluding wire padding
 	mapResult *types.Var // unsupported result of an otherwise eligible map function
 	unwind    bool
 	records   recordBoundary

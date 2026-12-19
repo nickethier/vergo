@@ -11,47 +11,75 @@ import (
 // Store layout is shared by all paths. Contents live in the path's SSA
 // bindings, keyed by the canonical cell. A fork copies the bindings, not the
 // immutable values. Fresh allocations are disjoint from every incoming root.
-type recordStore struct {
+type snapshotStore struct {
 	elem  string
 	cells []ssa.Value
 	index map[ssa.Value]int
 }
 
-func newRecordStore(f *ssa.Function, width int, elem string) *recordStore {
-	m := &recordStore{elem: elem, index: make(map[ssa.Value]int)}
+func newSnapshotStore(f *ssa.Function, width int, elem string) *snapshotStore {
+	m := &snapshotStore{elem: elem, index: make(map[ssa.Value]int)}
 	for _, v := range f.Params[:width] {
 		m.add(v)
 	}
 	return m
 }
 
-func (m *recordStore) add(v ssa.Value) {
+func (m *snapshotStore) add(v ssa.Value) {
 	m.index[v] = len(m.cells)
 	m.cells = append(m.cells, v)
 }
 
 // Phi and link fields carry an immutable typed reference, never the cell's
 // current contents. References are transient and cannot enter the value IR.
-func (m *recordStore) ref(id int) *Expr { return &Expr{Op: "local-reference", Type: m.elem, ID: id} }
+func (m *snapshotStore) ref(id int) *Expr { return &Expr{Op: "local-reference", Type: m.elem, ID: id} }
+
+// The index names physical cells. The active partition maps each source
+// root to its canonical cell and leaves private allocations unaliased.
+func (l *lowering) object(v ssa.Value) (int, bool) {
+	if c, ok := v.(*ssa.Const); ok && c.IsNil() {
+		return absent, true
+	}
+	i, ok := l.store.index[v]
+	if ok && i < len(l.objects) {
+		i = l.objects[i]
+	}
+	return i, ok
+}
 
 func (l *lowering) reference(env bindings, v ssa.Value) *Expr {
 	m := l.store
 	if v == nil || !types.Identical(v.Type(), m.cells[0].Type()) {
 		return nil
 	}
-	if c, ok := v.(*ssa.Const); ok && c.IsNil() {
-		return m.ref(absent)
-	}
 	if e := env[v]; e != nil && e.Op == "local-reference" && e.Type == m.elem && e.ID >= absent && e.ID < len(m.cells) && (e.ID == absent || e.ID >= len(l.objects) || l.objects[e.ID] == e.ID) {
 		return e
 	}
-	if i, ok := m.index[v]; ok {
-		if i < len(l.objects) {
-			i = l.objects[i]
-		}
+	if i, ok := l.object(v); ok {
 		return m.ref(i)
 	}
 	return nil
+}
+
+// A nil access after a visible store must expose the last committed
+// snapshots. Private allocations do not count as caller-visible writes.
+func (l *lowering) writeSnapshot(env bindings, obj int, next *Expr) bool {
+	if !liveCell(l.store.cells[obj], l.store.elem).write(env, next) {
+		return false
+	}
+	if obj < len(l.objects) {
+		env[nil] = next
+	}
+	return true
+}
+
+func (l *lowering) snapshotPanic(n *Node, env bindings, inst ssa.Instruction) {
+	if env[nil] != nil {
+		l.p.FailureState = true
+	}
+	n.Kind = "panic"
+	n.Values = l.projectRoots(env)
+	l.p.locations.exits[n] = l.site(inst)
 }
 
 type recordAddress struct {
@@ -162,15 +190,11 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, bool
 		return nil, false, l.fail(inst, "unresolved memory address")
 	}
 	if a.cell == absent {
-		if env[nil] != nil {
-			l.p.FailureState = true
-		}
-		n := &Node{Kind: "panic", Values: l.pointerState(env)}
-		l.p.locations.exits[n] = l.site(inst)
+		n := &Node{}
+		l.snapshotPanic(n, env, inst)
 		return n, true, nil
 	}
-	slot := liveCell(m.cells[a.cell], m.elem)
-	snapshot := slot.load(env)
+	snapshot := liveCell(m.cells[a.cell], m.elem).load(env)
 	if snapshot == nil {
 		return nil, false, l.fail(inst, "unbound memory cell")
 	}
@@ -186,11 +210,8 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, bool
 			return nil, false, l.fail(v, "unsupported memory store")
 		}
 		next := l.updateRecord(snapshot, a.path, value)
-		if !slot.write(env, next) {
+		if !l.writeSnapshot(env, a.cell, next) {
 			return nil, false, l.fail(v, "invalid memory store")
-		}
-		if a.cell < len(l.objects) {
-			env[nil] = next
 		}
 	}
 	return nil, true, nil
