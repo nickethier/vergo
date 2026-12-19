@@ -3,6 +3,8 @@ package quint
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -116,6 +118,31 @@ func TestTemporalSelectors(t *testing.T) {
 	}
 }
 
+func TestTemporalLargeCompilation(t *testing.T) {
+	r, ctx := integrationRunner(t)
+	dir := t.TempDir()
+	model, err := os.ReadFile("testdata/scheduler.qnt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&extra, "pure val extra%d = %d + 1\n", i, i)
+	}
+	spec := writeFile(t, filepath.Join(dir, "scheduler.qnt"), strings.Replace(string(model), "temporal healthy", extra.String()+"temporal healthy", 1), 0600)
+	compiled, diagnostics, err := r.temporalCommand(ctx, dir, "compile", "--target=json", "--main=scheduler", "--init=init", "--step=step", "--temporal=healthy", spec)
+	if files, err := filepath.Glob(filepath.Join(dir, "selectors-*.json")); err != nil || len(files) != 0 {
+		t.Fatalf("temporary compilation files %v: %v", files, err)
+	}
+	if err != nil || len(compiled) <= 64<<10 {
+		t.Fatalf("compiled %d bytes: %v %s", len(compiled), err, diagnostics)
+	}
+	opts := TemporalOpts{Main: "scheduler", Init: "init", Step: "step", Temporal: "healthy"}
+	if got, err := opts.compiledFormula(compiled); err != nil || got != "implies(weakFair(step, Tup(done, turn)), eventually(done))" {
+		t.Fatalf("compiled formula %q: %v", got, err)
+	}
+}
+
 func TestTemporalExecution(t *testing.T) {
 	dir := t.TempDir()
 	spec := writeFile(t, filepath.Join(dir, "scheduler.qnt"), "module scheduler {}", 0600)
@@ -125,6 +152,9 @@ if [ "$1" = "--version" ]; then echo 0.35.0; exit 0; fi
 if [ "$1" = compile ]; then
   [ "$*" = "compile --target=json --main=scheduler --init=init --step=step --temporal=healthy $MODEL" ] || exit 8
   case "$MODE" in
+   compile-slow) sleep 20 ;;
+   compile-truncated) echo '{"stage":"compiling"'; exit 0 ;;
+   compile-large) [ -f /dev/stdout ] || exit 9; head -c 100000 /dev/zero | tr '\000' ' ' ;;
    compile-prompt) echo "Do you want to proceed? (y/n)" >&2 ;;
    compile-error) echo "Error: compilation failed" >&2 ;;
    compile-unsupported) echo "Unsupported fairness" >&2 ;;
@@ -132,6 +162,10 @@ if [ "$1" = compile ]; then
   cat <<'IR'
 `+tlcCompilation+`
 IR
+  case "$MODE" in
+   compile-overflow) head -c 2100000 /dev/zero | tr '\000' ' ' ;;
+   compile-stderr) head -c 2100000 /dev/zero >&2 ;;
+  esac
   exit 0
 fi
 [ "$*" = "verify --backend=tlc --verbosity=3 --main=scheduler --init=init --step=step --temporal=healthy $MODEL" ] || exit 7
@@ -146,22 +180,30 @@ LOG
 `, 0700)
 	r := Runner{Bin: bin}
 	t.Setenv("MODEL", spec)
-	for _, mode := range []string{"ok", "slow", "drift", "large", "compile-prompt", "compile-error", "compile-unsupported"} {
+	for _, mode := range []string{
+		"ok", "slow", "drift", "large",
+		"compile-large", "compile-truncated", "compile-slow", "compile-overflow",
+		"compile-stderr", "compile-prompt", "compile-error", "compile-unsupported",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			t.Setenv("MODE", mode)
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
-			if mode == "slow" {
+			slow := mode == "slow" || mode == "compile-slow"
+			if slow {
 				var stop context.CancelFunc
 				ctx, stop = context.WithTimeout(ctx, 100*time.Millisecond)
 				defer stop()
 			}
 			res, err := r.VerifyTemporal(ctx, opts)
-			if mode == "ok" {
+			if (mode == "compile-overflow" || mode == "compile-stderr") && (err == nil || !strings.Contains(err.Error(), "exceeded diagnostic limit")) {
+				t.Fatalf("missing overflow error: %v", err)
+			}
+			if mode == "ok" || mode == "compile-large" {
 				if err != nil || res.Status != "no_violation" {
-					t.Fatalf("%+v %v", res, err)
+					t.Fatalf("%s: %v", res.Status, err)
 				}
-			} else if err == nil || res.Status != "incomplete" || mode == "slow" && !errors.Is(err, context.DeadlineExceeded) {
+			} else if err == nil || res.Status != "incomplete" || slow && !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatalf("%s: %v", res.Status, err)
 			}
 		})

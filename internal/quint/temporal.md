@@ -67,7 +67,10 @@ property as `q_temporalProps` and cannot independently confirm its source.
   even for a real violation. Check the raw output before adapting the parser.
 - Timeouts, unexpected prompts, contradictory verdicts, unrecognized search
   results, model changes and output above 2 MiB per stream in either
-  compilation or verification produce no verdict.
+  compilation or verification produce no verdict. Quint 0.35 can truncate
+  large JSON output to a pipe even on success. The runner captures compiler
+  stdout in a private temporary file, checks the size limit on read and
+  removes the file. The limit does not cap temporary disk usage.
   The default timeout is two minutes. Unix cancellation targets the process
   group. Other platforms use direct process cancellation. This experimental
   launcher provides no independent JVM memory limit.
