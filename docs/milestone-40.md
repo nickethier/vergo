@@ -18,7 +18,19 @@ The [frontend](../internal/core/dispatch.go) resolves interface phis on each pre
 
 Method lookup uses the Go method set and requires a declared implementation with one result. A non-nil local pointer supplies the current record at the call site. The existing read-only receiver analysis and IR validator check the leaf method before its receiver becomes a value argument. This discharges the non-nil assumption locally. Local addresses may be boxed, initialized and accessed through direct fields. A direct scalar field guarantees that separate allocations have nonzero size.
 
-The [negative cases](../testdata/conformance/m40_interfaces/rejected.go) cover open interface parameters, invoking a typed nil pointer, single-result assertions, mutating methods, zero-size pointer identity and dereferencing an asserted pointer. Pointer assertion results support nil tests only. Pointer methods take no explicit arguments. The new record domain uses named records with scalar leaves. Existing named slice dispatch remains available, and comparing interfaces containing the same uncomparable slice type stays unsupported.
+The [negative cases](../testdata/conformance/m40_interfaces/rejected.go) cover open interface parameters, invoking a typed nil pointer, single-result assertions, mutating methods, zero-size pointer identity and dereferencing an asserted pointer. Pointer assertion results support nil tests and reboxing. A failed assertion yields the typed zero pointer, so reboxing it still creates a non-nil interface. Pointer methods take no explicit arguments. The new record domain uses named records with scalar leaves. Existing named slice dispatch remains available, and comparing interfaces containing the same uncomparable slice type stays unsupported.
+
+## Closed calls across frames
+
+A direct, same-package helper can take resolved interface values and scalar arguments and return one scalar or interface. The shared SSA walker specializes each invocation, resuming the caller separately at each normal return. A read-only helper can select among existing boxes, inspect them with equality or comma-ok assertions, and invoke their methods. Open entry points, nested helper calls, escaping stores, mutating methods and typed nil invocations remain unsupported.
+
+Each box carries a dynamic type and a [frame slot](../internal/core/frame_binding.go). A value slot freezes its operand at boxing. A pointer slot holds a canonical cell key. When a helper returns the pointer's box, the key survives and subsequent calls reload the caller's current cell. A typed nil carries a type with no live cell. A nil interface carries neither.
+
+The [frame probes](../internal/core/testdata/dispatchframes/dispatch.go) exercise three distinctions.
+
+- `Across` reads a selected receiver before and after writes. With input 7, a live pointer yields 39 and a frozen value yields 28. Removing the second read's update only in executable Lean yields 32 for the pointer and must break agreement.
+- `Identity` reboxes an asserted pointer and distinguishes separate equal-valued allocations.
+- `Kinds` passes a nil interface, typed nil, record and live pointer through selection and classification helpers.
 
 ## Replay
 
@@ -27,6 +39,7 @@ Replay passed under Go 1.26.12 and 1.27.5 with Lean 4.22.0. The [oracle](../inte
 The suite changes the store in Dispatch(7, true), taking the result from 8 to 1. Inverting the nil check in Switch(9, true, true) changes 2 to 3. Each source mutation must fail its original contract proof.
 
 ```sh
-go test -count=1 ./internal/core -run 'TestInterfaceValues|TestDispatchOracle|TestReadOnlyReceiver|TestReceiverBoundary|TestRecord'
-go test -count=1 ./cmd/vergo -run 'TestConformance/m40|TestConformance/m21/scan'
+go test -count=1 ./internal/core -run 'TestInterfaceFrames|TestInterfaceValues|TestDispatchOracle|TestReadOnlyReceiver|TestReceiverBoundary|TestRecord'
+go test -count=1 ./internal/core -run '^TestControlAgreementMutants$/^stale_interface_receiver$'
+go test -count=1 ./cmd/vergo -run '^TestConformance$/^m(21_dispatch|40_interfaces)$'
 ```

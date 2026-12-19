@@ -81,6 +81,9 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "if x0 = x1 then", after: "if x0 ≠ x1 then",
 			probe: "implementation 1 1 ⟨false,0,true,3⟩ ⟨false,0,true,9⟩ true", want: "(0,false,⟨false,0,false,0⟩,⟨false,0,false,0⟩)", mutant: "(9,true,⟨false,0,false,0⟩,⟨false,0,true,9⟩)",
 		}, {
+			name: "stale interface receiver", dir: interfaceFrames, pkg: ".", fn: "Across", kind: "auto",
+			before: "(x0 + 7)", after: "x0", probe: "implementation 7 true", want: "39", mutant: "32",
+		}, {
 			name: "wrong interface method", dir: dispatchFixture, pkg: ".", fn: "First", kind: "auto",
 			before: "Callee0.implementation x0 0 1", after: "Callee1.implementation x0 0 1",
 			probe: "implementation [2,1] true", want: ".done true", mutant: ".done false",
