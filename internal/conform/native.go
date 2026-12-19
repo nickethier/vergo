@@ -27,6 +27,24 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 	if err := plan.ValidateCases(cases); err != nil {
 		return nil, err
 	}
+	out, err := nativeBatch[Observation](ctx, dir, plan, p.Package, cases, func(pkg string) (string, error) { return nativeSource(pkg, plan, p) })
+	if err != nil {
+		return nil, err
+	}
+	for i, r := range out {
+		if r.ID != cases[i].ID {
+			return nil, fmt.Errorf("native case %d: unexpected ID %q", i, r.ID)
+		}
+		if err = plan.ValidateObservation(r); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// nativeBatch transports concrete inputs and outputs through private files.
+// Each adapter checks its corresponding observation IDs and value schema.
+func nativeBatch[O, C any](ctx context.Context, dir string, plan Plan, importPath string, cases []C, source func(string) (string, error)) ([]O, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	tmp, err := os.MkdirTemp("", "vergo-native-*")
@@ -34,7 +52,7 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 		return nil, err
 	}
 	defer os.RemoveAll(tmp)
-	cmd, err := prepareNative(ctx, dir, tmp, plan, p.Package, func(pkg string) (string, error) { return nativeSource(pkg, plan, p) })
+	cmd, err := prepareNative(ctx, dir, tmp, plan, importPath, source)
 	if err != nil {
 		return nil, err
 	}
@@ -55,20 +73,12 @@ func RunNative(ctx context.Context, dir string, plan Plan, p *core.Program, case
 	if err != nil {
 		return nil, err
 	}
-	var out []Observation
+	var out []O
 	if err = json.Unmarshal(data, &out); err != nil {
 		return nil, err
 	}
 	if len(out) != len(cases) {
 		return nil, fmt.Errorf("native returned %d rows for %d cases", len(out), len(cases))
-	}
-	for i, r := range out {
-		if r.ID != cases[i].ID {
-			return nil, fmt.Errorf("native case %d: unexpected ID %q", i, r.ID)
-		}
-		if err = plan.ValidateObservation(r); err != nil {
-			return nil, err
-		}
 	}
 	return out, nil
 }
@@ -174,15 +184,7 @@ func nativeRunner(goos, arch string) (string, error) {
 	return "", fmt.Errorf("native %s/%s requires %s: %w", goos, arch, tool, err)
 }
 
-// Emit a direct Go call. Only source identifiers and signature metadata enter
-// the adapter. Concrete values stay in a separate input file.
-func nativeSource(pkg string, plan Plan, p *core.Program) (string, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, `package %s
-import ("encoding/json"; "os"; "testing"; "fmt"; "strings"; "runtime")
-type vergoInput struct{ ID string; Inputs []string }
-type vergoOutput struct{ Version int; ID string; Status int; Results,PostState []string; Fault string }
-func TestVergoConformance(t *testing.T){
+const nativeBatchMain = `func TestVergoConformance(t *testing.T){
  data,err:=os.ReadFile("inputs.json");if err!=nil{t.Fatal(err)}
  var batch []vergoInput
  if err=json.Unmarshal(data,&batch);err!=nil{t.Fatal(err)}
@@ -191,7 +193,18 @@ func TestVergoConformance(t *testing.T){
  data,err=json.Marshal(rows);if err!=nil{t.Fatal(err)}
  if err=os.WriteFile("observations.json",data,0600);err!=nil{t.Fatal(err)}
 }
+`
+
+// Emit a direct Go call. Only source identifiers and signature metadata enter
+// the adapter. Concrete values stay in a separate input file.
+func nativeSource(pkg string, plan Plan, p *core.Program) (string, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, `package %s
+import ("encoding/json"; "os"; "testing"; "fmt"; "strings"; "runtime")
+type vergoInput struct{ ID string; Inputs []string }
+type vergoOutput struct{ Version int; ID string; Status int; Results,PostState []string; Fault string }
 `, pkg)
+	b.WriteString(nativeBatchMain)
 	if err := nativeInvoke(&b, "vergoInvoke", plan, p); err != nil {
 		return "", err
 	}

@@ -85,8 +85,8 @@ func leanDriver(abi core.RenderInterface, fuel uint64) (string, error) {
 	switch abi.Adapter {
 	case "direct":
 		fmt.Fprintf(&body, "  let %s := %s\n  %s\n", pattern, call, done)
-	case "panic-outcome":
-		fmt.Fprintf(&body, "  match %s with\n  | .done %s => %s\n  | .panic => return [\"panic\"]\n", call, pattern, done)
+	case "panic-outcome", core.MemoryOutcomeAdapter:
+		fmt.Fprintf(&body, "  match %s with\n  | .done %s => %s\n  | .panic .. => return [\"panic\"]\n", call, pattern, done)
 	case "fuel-step":
 		fmt.Fprintf(&body, `  match %s with
   | .done %s => %s
