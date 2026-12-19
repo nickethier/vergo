@@ -130,7 +130,7 @@ type lowering struct {
 	resume      frameContinuation[bindings, frameResult]
 	joins       map[*ssa.BasicBlock]*join
 	messages    map[ssa.Value]bool
-	factoryCode map[*ssa.Extract]*ssa.Function
+	factoryCode map[*ssa.Extract]*callable
 	tailRoot    *ssa.Function
 	callback    *callable
 	projection  map[*ssa.MakeMap]ssa.Value
@@ -434,12 +434,12 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	if callback != nil {
 		for _, x := range callback.captures {
-			p.Inputs = append(p.Inputs, x.Type)
+			p.Inputs = append(p.Inputs, x.valueType())
 		}
 	}
 	if literal != nil {
 		for i, v := range f.FreeVars {
-			t := literal.captures[i].Type
+			t := literal.captures[i].valueType()
 			l.locals[v] = t
 			env[v] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs)}
 			p.Inputs = append(p.Inputs, t)
@@ -1295,6 +1295,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Call:
+			if x, ok := v.Call.Value.(*ssa.Extract); ok && l.factoryCode[x] != nil {
+				return l.applyFactoryClosure(env, v, l.factoryCode[x], checks, stores, j)
+			}
 			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
 				return l.tailNext(v, env, checks)
 			}

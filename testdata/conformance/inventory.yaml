@@ -122,6 +122,7 @@ m38_search:
   method: {challenges: [include-threshold]}
   named: {gap: "The method and capture probes leave the named nonzero predicate unchallenged."}
 m39_closures:
+  adjust: {challenges: [adjust-boundary]}
   observe: {challenges: [lost-step, wrong-cell]}
 m40_interfaces:
   alias: {gap: "Pointer comparison needs distinct addresses with equal contents."}
