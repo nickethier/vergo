@@ -17,6 +17,14 @@ func TestMapOrderEvidence(t *testing.T) {
 	if err != nil || !abi.MapOrder {
 		t.Fatalf("order interface: %v", err)
 	}
+	if err := validateRecordedReceiverDomain(p, abi); err != nil {
+		t.Fatal(err)
+	}
+	stale := abi
+	stale.MapOrder = false
+	if validateRecordedReceiverDomain(p, stale) == nil {
+		t.Fatal("accepted missing order witness in recorded domain")
+	}
 	plan := renderedInterfaces{Functions: []core.RenderInterface{abi}}
 	rules := core.ModelAssumptions([]*core.Program{p})
 	if _, err := renderingDigest(plan, rules, "ir", "model"); err != nil {

@@ -106,3 +106,38 @@ func Plain(n int) bool { return true }
 		t.Fatal("accepted unknown operation")
 	}
 }
+
+func TestBoundaryAssumptionUnion(t *testing.T) {
+	roots := []core.RenderInterface{
+		{Adapter: core.UnwindAdapter}, {MapOrder: true}, {MemoryRoots: 4},
+		{MemoryPair: true}, {MemoryTriple: true}, {WritableReceiver: true},
+		{ReadOnlyReceiver: true}, {ReadOnlyReceiver: true},
+	}
+	record := map[string]string{
+		"unwind": core.UnwindAssumption, "map_order": core.MapOrderAssumption,
+		"memory_roots": core.MemoryRootsAssumption, "memory_pair": core.MemoryPairAssumption,
+		"memory_triple": core.MemoryTripleAssumption, "writable_receiver": core.WritableReceiverAssumption,
+		"read_only_receiver": core.ReadOnlyReceiverAssumption,
+		"qualified.effect":   "checked separately",
+	}
+	if err := core.CheckBoundaryAssumptions(roots, record); err != nil {
+		t.Fatal(err)
+	}
+	for key := range record {
+		if key == "qualified.effect" {
+			continue
+		}
+		bad := maps.Clone(record)
+		delete(bad, key)
+		if core.CheckBoundaryAssumptions(roots, bad) == nil {
+			t.Errorf("accepted missing %s", key)
+		}
+		bad[key] = "changed"
+		if core.CheckBoundaryAssumptions(roots, bad) == nil {
+			t.Errorf("accepted changed %s", key)
+		}
+		if core.CheckBoundaryAssumptions(nil, map[string]string{key: ""}) == nil {
+			t.Errorf("accepted surplus %s", key)
+		}
+	}
+}

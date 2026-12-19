@@ -2,6 +2,8 @@ package core
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -14,6 +16,79 @@ const (
 	ReadOnlyReceiverAssumptionKey = "read_only_receiver"
 	ReadOnlyReceiverAssumption    = "The read-only receiver must be non-nil, with stable contents for the duration of the call."
 )
+
+// BoundaryDomain preserves the public discovery flags. The IR and the
+// proof receipt project them independently so mismatches remain detectable.
+type BoundaryDomain struct {
+	Unwind           bool `json:"unwind,omitempty"`
+	MapOrder         bool `json:"map_order,omitempty"`
+	MemoryRoots      int  `json:"memory_roots,omitempty"`
+	MemoryTriple     bool `json:"memory_triple,omitempty"`
+	MemoryPair       bool `json:"memory_pair,omitempty"`
+	WritableReceiver bool `json:"writable_receiver,omitempty"`
+	ReadOnlyReceiver bool `json:"read_only_receiver,omitempty"`
+}
+
+func (p *Program) BoundaryDomain() BoundaryDomain {
+	return BoundaryDomain{
+		Unwind: p.HasUnwind(), MapOrder: p.MapOrder,
+		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
+		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
+	}
+}
+
+func (r RenderInterface) BoundaryDomain() BoundaryDomain {
+	return BoundaryDomain{
+		Unwind: r.Adapter == UnwindAdapter, MapOrder: r.MapOrder,
+		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
+		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
+	}
+}
+
+type boundaryRule struct {
+	key, text string
+	applies   bool
+}
+
+// Keep historical receipt keys and the display order used by scan and add.
+func (d BoundaryDomain) rules() []boundaryRule {
+	return []boundaryRule{
+		{UnwindKey, UnwindAssumption, d.Unwind},
+		{MapOrderKey, MapOrderAssumption, d.MapOrder},
+		{MemoryRootsAssumptionKey, MemoryRootsAssumption, d.MemoryRoots > 0},
+		{MemoryTripleAssumptionKey, MemoryTripleAssumption, d.MemoryTriple},
+		{MemoryPairAssumptionKey, MemoryPairAssumption, d.MemoryPair},
+		{WritableReceiverAssumptionKey, WritableReceiverAssumption, d.WritableReceiver},
+		{ReadOnlyReceiverAssumptionKey, ReadOnlyReceiverAssumption, d.ReadOnlyReceiver},
+	}
+}
+
+func (d BoundaryDomain) Assumptions() iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		for _, rule := range d.rules() {
+			if rule.applies && !yield(rule.key, rule.text) {
+				return
+			}
+		}
+	}
+}
+
+// CheckBoundaryAssumptions checks the union for multi-root receipts.
+// Missing, changed and surplus rules are all errors. Qualified assumptions
+// about calls and effects are checked separately.
+func CheckBoundaryAssumptions(roots []RenderInterface, recorded map[string]string) error {
+	expected := map[string]string{}
+	for _, r := range roots {
+		maps.Insert(expected, r.BoundaryDomain().Assumptions())
+	}
+	for _, rule := range (BoundaryDomain{}).rules() {
+		want, required := expected[rule.key]
+		if got, present := recorded[rule.key]; present != required || got != want {
+			return fmt.Errorf("inconsistent %s assumption", rule.key)
+		}
+	}
+	return nil
+}
 
 // String allocation can fail for lack of resources, outside modeled Go panics.
 func (p *Program) stringAllocation() bool {
@@ -88,29 +163,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			out["storage"] = "Borrowed inputs include capacity tails and remain stable. Origin zero means fresh storage. Growth surplus is implementation dependent. Allocation assumes sufficient resources. Absence denotes a failed check or exhausted loop fuel."
 			return
 		}
-		if p.MapOrder {
-			out[MapOrderKey] = MapOrderAssumption
-		}
+		maps.Insert(out, p.BoundaryDomain().Assumptions())
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
-		}
-		if p.HasUnwind() {
-			out[UnwindKey] = UnwindAssumption
-		}
-		if p.memoryRoots() > 0 {
-			out[MemoryRootsAssumptionKey] = MemoryRootsAssumption
-		}
-		if p.HasMemoryTriple() {
-			out[MemoryTripleAssumptionKey] = MemoryTripleAssumption
-		}
-		if p.HasMemoryPair() {
-			out[MemoryPairAssumptionKey] = MemoryPairAssumption
-		}
-		if p.WritableReceiver {
-			out[WritableReceiverAssumptionKey] = WritableReceiverAssumption
-		}
-		if p.ReadOnlyReceiver {
-			out[ReadOnlyReceiverAssumptionKey] = ReadOnlyReceiverAssumption
 		}
 		for _, r := range p.Records {
 			for _, f := range r.Fields {
