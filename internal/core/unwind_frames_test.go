@@ -107,3 +107,110 @@ func TestUnwindFrameContinuations(t *testing.T) {
 		}
 	}
 }
+
+func TestUnwindWriterChain(t *testing.T) {
+	const dir = "./testdata/unwindchain"
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOWORK", "off")
+	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			p := evalLoad(t, dir, ".", "Chain")
+			restored, model := replayModel(t, p)
+			var probes strings.Builder
+			rows := 0
+			for line := range strings.SplitSeq(string(runNativeFixture(t, dir, "TestNativeChain")), "\n") {
+				raw, ok := strings.CutPrefix(line, fmt.Sprintf("chain/%d ", bits))
+				if !ok {
+					continue
+				}
+				var before, code, r, after uint64
+				var stop, fault bool
+				if _, err := fmt.Sscan(raw, &before, &code, &stop, &fault, &r, &after); err != nil {
+					t.Fatal(err)
+				}
+				args := []core.Value{{Word: before}, {Word: code}, {}, {}}
+				if stop {
+					args[2].Word = 1
+				}
+				if fault {
+					args[3].Word = 1
+				}
+				want := core.Outcome{Status: core.Returned, Results: []core.Value{{Word: r}}, PostState: []core.Value{{Word: after}}}
+				for _, program := range []*core.Program{p, restored} {
+					if got, err := core.Execute(program, args); err != nil || !reflect.DeepEqual(got, want) {
+						t.Fatalf("%s: %+v %v", line, got, err)
+					}
+				}
+				oracleExample(&probes, fmt.Sprintf("%d %d %t %t", before, code, stop, fault), fmt.Sprintf("(false,0,%d,%d)", r, after))
+				rows++
+			}
+			if rows != 16 || p.Bits != bits {
+				t.Fatalf("rows=%d bits=%d", rows, p.Bits)
+			}
+			checkOracleLean(t, model, probes.String())
+		})
+	}
+}
+
+func TestUnwindWriterRejectsUnsupportedFrames(t *testing.T) {
+	enterProbeModule(t, `package probe
+ func indirect(){recover()}
+ func one(){defer func(){indirect()}();panic(uint64(0))}
+ func two(){defer func(){panic(uint64(2))}();panic(uint64(1))}
+ func loop(){loop()}
+ func Indirect(p *uint64) uint64 { defer func(){recover()}(); one(); return 0 }
+ func Nested(p *uint64) uint64 { defer func(){recover()}(); two(); return 0 }
+ func Recursive(p *uint64) uint64 { defer func(){recover()}(); loop(); return 0 }`)
+	for _, name := range []string{"Indirect", "Nested", "Recursive"} {
+		if _, err := core.Load(".", ".", name); err == nil {
+			t.Fatalf("accepted %s", name)
+		}
+	}
+}
+
+func TestUnwindDeferredBindings(t *testing.T) {
+	// Both invocations of the same closure share the address of cursor.
+	// Each freezes a distinct argument. The second registration redirects
+	// the earlier registration’s write to the named result.
+	enterProbeModule(t, `package probe
+ func run(p *uint64) (result uint64) {
+    cursor := p
+    finish := func(saved uint64) {
+       *cursor += saved
+       cursor = &result
+    }
+    defer finish(*p)
+    *p = 10
+    defer finish(*p)
+    *p = 100
+    return 1000
+ }`)
+	p := evalLoad(t, ".", ".", "run")
+	got, err := core.Eval(p, []core.Value{{Word: 1}})
+	want := []core.Value{{}, {}, {Word: 1001}, {Word: 110}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v: %v", got, want, err)
+	}
+}
+
+func TestUnwindFreshDeferredLocal(t *testing.T) {
+	enterProbeModule(t, `package probe
+ func run(p *uint64) (result uint64) {
+    cursor := p
+    finish := func(saved uint64) {
+       local := saved
+       result = result * 10 + *cursor
+       cursor = &local
+    }
+    defer finish(2)
+    defer finish(3)
+    return 0
+ }`)
+	p := evalLoad(t, ".", ".", "run")
+	got, err := core.Eval(p, []core.Value{{Word: 1}})
+	want := []core.Value{{}, {}, {Word: 13}, {Word: 1}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v: %v", got, want, err)
+	}
+}

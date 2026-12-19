@@ -15,15 +15,21 @@ On failure, control skips the caller's explicit return. Direct recovery adds 3 t
 
 ## Scope and trust
 
-The [lowering](../internal/core/unwind.go) specializes a direct same-package call inside the [M22](milestone-22.md) root. Each frame owns its SSA bindings, defer registrations and continuation. A callee borrows known cell addresses and shares the current store. As in [M28](milestone-28.md), aliasing and nilness are known at the call. A nil load or store starts unwinding at the faulting instruction. When the callee finishes its defers, an active panic transfers the current store and payload to the caller's defers. Local recovery instead resumes the caller immediately after the call.
+The [lowering](../internal/core/unwind.go) specializes acyclic chains of direct same-package writers inside the [M22](milestone-22.md) root. The root requires exclusive access to one non-nil uint64 cell. Writers accept bool, uint64 or *uint64 arguments and return no values. A writer can borrow known cells, including aliases, or a nil destination. Each invocation owns its SSA bindings, defer registrations and continuation.
 
-The root still requires exclusive access to one non-nil uint64 cell. Leaf functions take bool, uint64 or *uint64 arguments and return no values. A runtime fault compares unequal to nil and fails a uint64 type assertion. An explicit uint64 panic carrying zero succeeds at that assertion. Unrecovered runtime faults cannot use M22's numeric payload and fail extraction. Indirect recovery, nested panics, recursion, further calls from the leaf, generic helpers, loops and other implicit faults remain outside this rule.
+At registration, [typed frame slots](../internal/core/frame_binding.go) freeze value arguments and preserve the identity of captured cells. Each deferred closure gets a fresh frame when it runs. A local allocation gets a distinct identity on each invocation even when two registrations use the same closure. Only the addressed store crosses the return edge, together with the active panic and its source location.
+
+A nil load or store in a writer starts unwinding at the faulting instruction. After the writer's defers, an active panic skips the caller's normal continuation and transfers control to its defers. A frame with no defers propagates the panic to its caller. Local recovery resumes the caller immediately after the call. A runtime fault compares unequal to nil and fails a uint64 type assertion. An explicit uint64 panic carrying zero succeeds at that assertion.
+
+Only a directly invoked anonymous defer may recover. Unrecovered runtime faults cannot use M22's numeric payload and fail extraction. Calls from deferred bodies other than direct recovery, nested panics, nested defer registrations in a deferred body, recursion, generic helpers, loops and other implicit faults remain outside this rule.
 
 SSA construction, call specialization, address tracking and unwind order are trusted. The existing unwind IR records the resulting branches and four-component outcomes. Lean checks agreement of the executable and quoted IR separately from the algorithm proof.
 
 ## Replay
 
 The [oracle](../internal/core/unwind_frames_test.go) compares 24 native observations per architecture with fresh and JSON-restored evaluation and both Lean definitions. Changing the executable recovery increment from 7 to 8 breaks agreement with the fixed quotation. The two source challenges change the helper cleanup and the caller result separately. Both violate the 45 and 33 observation above. Additional tests cover a nil read, local recovery and explicit panic with zero.
+
+The [writer chain](../internal/core/testdata/unwindchain/chain.go) adds 16 native observations per architecture. It covers a normal return, a nil destination and explicit panics including zero. The innermost writer updates the shared cell before unwinding through a helper with no defers. The outermost defer combines its original argument with the current cell after recovery, exercising both capture timing and LIFO order.
 
 With Lean on PATH and linux/386 execution enabled, run
 
