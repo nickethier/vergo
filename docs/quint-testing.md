@@ -56,6 +56,12 @@ dependency selection to the caller.
   inconclusive. A canonical monitor checks just one order. Both rely on the
   supplied log and causal dependencies.
 
+Keep local imports inside the Go module. For example, an import of
+`wire as w from "../shared/wire"` tracks the bytes of `../shared/wire.qnt`
+relative to the importing file and follows its own imports recursively.
+A field like `packet.from` is safe to use. Edit a nested dependency and
+check that `vergo status` withdraws the claim before you reverify.
+
 Use a matching Vergo library and CLI. Earlier libraries omit per-file
 provenance or exhaustive budgets. Upgrade the test dependency and rerun
 verification to refresh those receipts.
@@ -337,6 +343,22 @@ datagrams with atomic storage, an issuer clock that survives process
 restarts and a causal monitor for delayed writes. Run
 `vergo explain fenced-conformance` after verification to inspect the
 coverage gates, saved cases and search budgets.
+
+### Test the invariant itself
+
+A witness shows a scenario happened. It cannot tell you whether the
+invariant would catch an incorrect outcome. In the [lease model tests](../examples/distributed/fenced/model_test.go),
+a delayed write arrives after the resource has accepted a higher token.
+The control must reach a rejection. The mutant accepts the stale write
+while preserving the higher token. Checking only the final token would miss
+the defect.
+
+For each control, constrain the schedule using enabled actions, check
+the invariant and require the intended observation. Then change the decision
+rule, rerun the same schedule and inspect the counterexample at the expected
+step. A disabled schedule, timeout or compiler error fails the test.
+These directed simulations complement the generated campaign and the
+separately bounded model check.
 
 ## Check response deadlines and scheduling assumptions
 

@@ -70,9 +70,16 @@ func (l *lowering) box(env bindings, v *ssa.MakeInterface) error {
 	return nil
 }
 
+// types.IsInterface also holds for a type parameter whose underlying
+// type is its constraint. Those arguments use ordinary specialization.
+func boxedInterfaceType(t types.Type) bool {
+	_, param := types.Unalias(t).(*types.TypeParam)
+	return !param && types.IsInterface(t) && !isError(t)
+}
+
 func nilInterface(v ssa.Value) bool {
 	c, ok := v.(*ssa.Const)
-	return ok && c.IsNil() && types.IsInterface(c.Type()) && !isError(c.Type())
+	return ok && c.IsNil() && boxedInterfaceType(c.Type())
 }
 
 func (l *lowering) interfaceValue(env bindings, v ssa.Value) (interfaceBox, bool) {
@@ -230,7 +237,7 @@ func closedInterfaceCall(c *ssa.Call) bool {
 		return false
 	}
 	for _, arg := range c.Call.Args {
-		if types.IsInterface(arg.Type()) && !isError(arg.Type()) {
+		if boxedInterfaceType(arg.Type()) {
 			return true
 		}
 	}
@@ -247,7 +254,7 @@ func (l *lowering) interfaceCall(env bindings, c *ssa.Call, b *ssa.BasicBlock, j
 		f.Signature.Recv() != nil || f.Signature.Variadic() || f.Signature.Results().Len() != 1 || l.graph.active[f] {
 		return nil, l.fail(c, "expected a direct closed interface helper")
 	}
-	if !scalarType(primitive(c.Type())) && (!types.IsInterface(c.Type()) || isError(c.Type())) {
+	if !scalarType(primitive(c.Type())) && !boxedInterfaceType(c.Type()) {
 		return nil, l.fail(c, "unsupported interface helper result")
 	}
 	// Restrict helper effects before walking any paths. In particular an

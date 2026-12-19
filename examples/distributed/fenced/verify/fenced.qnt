@@ -28,12 +28,18 @@ module fenced {
 
   // History for safety and coverage. highWater counts every token presented
   // to the resource, independently of its decision to accept or reject.
+  // The observer survives crashes. It times grants using elapsed ticks and
+  // recognizes the first valid renewal independently of the issuer's guard.
+  var protectedUntil: int
+  var lastExtension: int
+  var badDecision: bool
   var highWater: int
   var expiredWrites: int
   var recoveredGrantSeen: bool
   var duplicateRenewalSeen: bool
 
   action init = all {
+    protectedUntil' = 0, lastExtension' = 0, badDecision' = false,
     now' = 0, wall' = 0, down' = false, split' = false,
     epoch' = 0, owner' = "", until' = 0, renewed' = 0,
     a' = 0, b' = 0, packets' = Set(), nextID' = 1,
@@ -42,6 +48,7 @@ module fenced {
   }
 
   action keepIssuer = all {
+    protectedUntil' = protectedUntil, lastExtension' = lastExtension, badDecision' = badDecision,
     epoch' = epoch, owner' = owner, until' = until, renewed' = renewed,
     duplicateRenewalSeen' = duplicateRenewalSeen,
   }
@@ -123,11 +130,22 @@ module fenced {
     val extending = msg.kind == "renew" and lease::holds(current, msg.src, msg.token, now)
     val writing = msg.kind == "write"
     val accepted = writing and lease::accepts(high, msg.token)
+    val firstRenewal = and {
+      msg.kind == "renew", msg.src == owner, msg.token == epoch,
+      lastExtension < epoch, now < protectedUntil,
+    }
     val reply = { src: "issuer", to: msg.src, kind: "grant", token: epoch + 1 }
     all {
       keepWorld,
       packets' = if (granting) rest.union(Set({ id: nextID, body: reply })) else rest,
       nextID' = if (granting) nextID + 1 else nextID,
+      protectedUntil' = if (granting) now + ttl else if (firstRenewal) protectedUntil + ttl else protectedUntil,
+      lastExtension' = if (firstRenewal) epoch else lastExtension,
+      badDecision' = or {
+        badDecision,
+        granting and now < protectedUntil,
+        accepted and msg.token < highWater,
+      },
       owner' = if (granting) msg.src else owner,
       epoch' = if (granting) epoch + 1 else epoch,
       until' = if (granting) now + ttl else if (extending and renewed != epoch) until + ttl else until,
@@ -151,6 +169,7 @@ module fenced {
   }
 
   val safe = and {
+    not(badDecision), until == protectedUntil, renewed == lastExtension,
     high == highWater, high <= epoch, a <= epoch, b <= epoch,
     renewed <= epoch, until <= now + 2 * ttl,
     expiredWrites <= writes, packets.size() <= 4, net::unique(packets),
