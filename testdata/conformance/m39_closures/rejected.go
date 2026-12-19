@@ -25,3 +25,17 @@ func TwoCells(a uint64) uint64 {
 	first()
 	return second()
 }
+
+func looping(n uint64) (func(uint64) uint64, func() uint64) {
+	return func(limit uint64) uint64 {
+		for n < limit {
+			n++
+		}
+		return n
+	}, func() uint64 { return n }
+}
+
+func Cyclic(n uint64) uint64 {
+	raise, _ := looping(n)
+	return raise(5)
+}

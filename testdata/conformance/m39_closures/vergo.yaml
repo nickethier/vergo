@@ -6,3 +6,8 @@ targets:
     func: Observe
     contract: verify/Observe.lean
     proof: verify/ObserveProof.lean
+  - name: adjust
+    package: example.org/vergo/conformance/m39
+    func: Adjust
+    contract: verify/Adjust.lean
+    proof: verify/AdjustProof.lean

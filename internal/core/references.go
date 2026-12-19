@@ -169,9 +169,9 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, bool
 		l.p.locations.exits[n] = l.site(inst)
 		return n, true, nil
 	}
-	root := m.cells[a.cell]
-	snapshot := env[root]
-	if snapshot == nil || snapshot.Type != m.elem {
+	slot := liveCell(m.cells[a.cell], m.elem)
+	snapshot := slot.load(env)
+	if snapshot == nil {
 		return nil, false, l.fail(inst, "unbound memory cell")
 	}
 	switch v := inst.(type) {
@@ -186,10 +186,9 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, bool
 			return nil, false, l.fail(v, "unsupported memory store")
 		}
 		next := l.updateRecord(snapshot, a.path, value)
-		if next == nil {
+		if !slot.write(env, next) {
 			return nil, false, l.fail(v, "invalid memory store")
 		}
-		env[root] = next
 		if a.cell < len(l.objects) {
 			env[nil] = next
 		}

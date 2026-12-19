@@ -116,6 +116,7 @@ func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program
 }
 
 type graph struct {
+	frameDepth  int
 	bits        int
 	active      map[*ssa.Function]bool
 	work        expansionWork
@@ -126,9 +127,10 @@ type graph struct {
 type bindings map[ssa.Value]*Expr
 
 type lowering struct {
+	resume      frameContinuation[bindings, frameResult]
 	joins       map[*ssa.BasicBlock]*join
 	messages    map[ssa.Value]bool
-	factoryCode map[*ssa.Extract]*ssa.Function
+	factoryCode map[*ssa.Extract]*callable
 	tailRoot    *ssa.Function
 	callback    *callable
 	projection  map[*ssa.MakeMap]ssa.Value
@@ -432,12 +434,12 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	if callback != nil {
 		for _, x := range callback.captures {
-			p.Inputs = append(p.Inputs, x.Type)
+			p.Inputs = append(p.Inputs, x.valueType())
 		}
 	}
 	if literal != nil {
 		for i, v := range f.FreeVars {
-			t := literal.captures[i].Type
+			t := literal.captures[i].valueType()
 			l.locals[v] = t
 			env[v] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs)}
 			p.Inputs = append(p.Inputs, t)
@@ -895,16 +897,17 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return e, err
 	}
 	e := &Expr{Type: l.typ(c.Type())}
-	var borrowed ssa.Value
+	var borrowed frameSlot
 	for _, a := range c.Call.Args {
 		x := l.value(env, a)
 		if a == l.readOnly {
 			x = env[a]
 		} else if l.locals[a] != "" {
-			if borrowed != nil {
+			if borrowed.key != nil {
 				return nil, l.fail(c, "multiple borrowed addresses")
 			}
-			borrowed, x = a, env[a]
+			borrowed = liveCell(a, l.locals[a])
+			x = borrowed.load(env)
 		}
 		if x == nil {
 			return nil, l.fail(c, "unresolved argument")
@@ -949,7 +952,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
 	if borrowReceiver {
-		if len(c.Call.Args) == 0 || borrowed != c.Call.Args[0] || l.locals[borrowed] != "uint64" || f.Signature.Results().Len() != 1 {
+		if len(c.Call.Args) == 0 || borrowed.key != c.Call.Args[0] || borrowed.typ != "uint64" || f.Signature.Results().Len() != 1 {
 			return nil, l.fail(c, "expected a direct method on a non-escaping scalar local")
 		}
 	}
@@ -978,11 +981,13 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
 	results := callee.Results
-	if borrowed != nil {
+	if borrowed.key != nil {
 		if len(results) == 1 {
 			e.Type = results[0]
 		}
-		env[borrowed] = callResult(e, l.locals[borrowed], len(results)-1)
+		if len(results) == 0 || results[len(results)-1] != borrowed.typ || !borrowed.write(env, callResult(e, borrowed.typ, len(results)-1)) {
+			return nil, l.fail(c, "invalid borrowed cell result")
+		}
 		if n := f.Signature.Results().Len(); n == 1 {
 			env[c] = callResult(e, l.typ(c.Type()), 0)
 		}
@@ -1290,6 +1295,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Call:
+			if x, ok := v.Call.Value.(*ssa.Extract); ok && l.factoryCode[x] != nil {
+				return l.applyFactoryClosure(env, v, l.factoryCode[x], checks, stores, j)
+			}
 			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
 				return l.tailNext(v, env, checks)
 			}
@@ -1377,6 +1385,16 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		case *ssa.Jump:
 			return l.walkSegment(b, b.Succs[0], env, checks, stores)
 		case *ssa.Return:
+			if l.resume != nil {
+				if len(v.Results) != 1 || len(stores) != 0 {
+					return nil, l.fail(v, "expected a single frame result")
+				}
+				result := l.frameOperand(env, v.Results[0])
+				if result == nil {
+					return nil, l.fail(v, "unresolved frame result")
+				}
+				return l.resume(env, frameResult{value: result, checks: checks}, l.frameDepth)
+			}
 			n := &Node{Kind: "return", Checks: checks, ReceiverStores: stores}
 			l.p.locations.exits[n] = l.site(v)
 			for _, r := range v.Results {
@@ -1419,15 +1437,9 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 			return 0, l.fail(i, "missing predecessor")
 		}
 		edge := phi.Edges[pred]
-		e := l.value(prior, edge)
+		e := l.frameOperand(prior, edge)
 		if l.store != nil && types.Identical(phi.Type(), l.f.Params[0].Type()) {
 			e = l.reference(prior, edge)
-		}
-		if _, ok := l.interfaceValue(prior, edge); ok {
-			e = prior[edge]
-			if nilInterface(edge) {
-				e = &Expr{Op: "nil-interface"}
-			}
 		}
 		if e == nil {
 			return 0, l.fail(i, "unresolved phi")

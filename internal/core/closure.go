@@ -17,7 +17,17 @@ type callable struct {
 	// lowered under typeArgs fixed where the callable was bound.
 	instance, fn *ssa.Function
 	typeArgs     []types.Type
-	captures     []*Expr
+	captures     []frameSlot
+}
+
+// Resolve each capture on the calling path. Factory projections retain a
+// live cell, whereas a bound value receiver and immutable inputs are frozen.
+func (f callable) captureValues(env bindings) []*Expr {
+	values := make([]*Expr, len(f.captures))
+	for i, slot := range f.captures {
+		values[i] = slot.load(env)
+	}
+	return values
 }
 
 func (l *lowering) target(f *ssa.Function) callable {
@@ -119,7 +129,7 @@ func (l *lowering) resolveCallable(env bindings, v ssa.Value) (*callable, bool) 
 				!types.Identical(method.Signature.Recv().Type(), x.Bindings[0].Type()) {
 				return nil, false
 			}
-			return &callable{instance: method, fn: method, captures: []*Expr{recv}}, true
+			return &callable{instance: method, fn: method, captures: []frameSlot{frozenValue(recv)}}, true
 		}
 		if !ok || f.Parent() != l.f || len(f.FreeVars) != len(x.Bindings) {
 			return nil, false
@@ -135,7 +145,7 @@ func (l *lowering) resolveCallable(env bindings, v ssa.Value) (*callable, bool) 
 					return nil, false
 				}
 			}
-			b.captures = append(b.captures, env[a])
+			b.captures = append(b.captures, frozenValue(env[a]))
 		}
 	default:
 		return nil, false
@@ -188,7 +198,7 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 		literal = l.callback
 		target = *literal
 		for i, x := range literal.captures {
-			captures = append(captures, &Expr{Op: "arg", Type: x.Type, ID: len(l.f.Params) - 1 + i})
+			captures = append(captures, &Expr{Op: "arg", Type: x.valueType(), ID: len(l.f.Params) - 1 + i})
 		}
 	} else if _, ok := c.Call.Value.(*ssa.MakeClosure); ok || f != nil && f.Parent() != nil {
 		literal, ok = l.resolveCallable(env, c.Call.Value)
@@ -196,7 +206,7 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 			return nil, true, l.fail(c, "unsupported function literal")
 		}
 		target = *literal
-		captures = literal.captures
+		captures = literal.captureValues(env)
 	} else if f != nil && len(args) > 0 {
 		last := args[len(args)-1]
 		if _, ok := last.Type().Underlying().(*types.Signature); !ok {
@@ -224,7 +234,7 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 				return nil, true, l.fail(c, "callback must be called directly")
 			}
 		}
-		captures = callback.captures
+		captures = callback.captureValues(env)
 		args = args[:len(args)-1]
 	} else {
 		return nil, false, nil

@@ -1,12 +1,18 @@
 name: m39_closures
 packages:
   - path: example.org/vergo/conformance/m39
-    candidates: [Observe]
+    candidates: [Observe, Adjust]
     blockers:
       - selector: Escape
         code: unsupported_result
+      - selector: adjustable
+        code: unsupported_result
       - selector: counter
         code: unsupported_result
+      - selector: looping
+        code: unsupported_result
+      - selector: Cyclic
+        code: unsupported_operation
       - selector: unsafePair
         code: unsupported_result
       - selector: Partial
@@ -38,3 +44,11 @@ challenges:
     old: "separate := peek()"
     new: "_ = peek; separate := next()"
     witness: "_,y,_:=Observe(4,8,2);return y==11"
+  - name: adjust-boundary
+    package: example.org/vergo/conformance/m39
+    target: adjust
+    func: Adjust
+    file: probes.go
+    old: "if n < delta"
+    new: "if n <= delta"
+    witness: "_,_,z:=Adjust(4,8,4); return z==1"

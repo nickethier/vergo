@@ -113,7 +113,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 	// result to the same caller suffix, without charging a loop visit.
 	type continuation struct {
 		writes bool
-		resume func(storageEnv, *Expr, int) (*Node, error)
+		resume frameContinuation[storageEnv, *Expr]
 	}
 	var helper *ssa.Call
 	var work expansionWork
