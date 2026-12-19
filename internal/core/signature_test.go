@@ -23,11 +23,33 @@ func TestSplitResults(t *testing.T) {
 		{"mixed repeated", Program{Results: []string{"int", "bool", "int", "uint16"}}, []string{"int", "bool", "int", "uint16"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			values, state := tc.p.splitResults()
+			values, state := tc.p.ValueResults()
 			if !slices.Equal(values, tc.values) || state != tc.state {
 				t.Fatalf("got %v and %q, want %v and %q", values, state, tc.values, tc.state)
 			}
 		})
+	}
+}
+
+func TestSnapshotSignature(t *testing.T) {
+	const record = "record:example.org/store.Header"
+	p := Program{
+		Version: wireVersion(recordSnapshots),
+		Inputs:  []string{"uintptr", record, "uintptr", "bool"},
+		Results: []string{"uint16", "uintptr", record},
+	}
+	state, args, values := p.SnapshotSignature()
+	if state != record || !slices.Equal(args, []string{"uintptr", "bool"}) || !slices.Equal(values, []string{"uint16", "uintptr"}) {
+		t.Fatalf("snapshot %q, args %v, results %v", state, args, values)
+	}
+	if cap(values) != len(values) {
+		t.Fatal("appending to ordinary results could overwrite the snapshot")
+	}
+
+	// A state-only writer still has a snapshot, even with no Go values.
+	p.Inputs, p.Results = p.Inputs[:2], p.Results[2:]
+	if state, args, values := p.SnapshotSignature(); state != record || len(args) != 0 || len(values) != 0 {
+		t.Fatalf("snapshot %q, args %v, results %v", state, args, values)
 	}
 }
 

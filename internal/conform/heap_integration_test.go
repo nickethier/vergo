@@ -181,3 +181,23 @@ func TestHeapSpareIntegration(t *testing.T) {
 		{Window: &WindowRef{Object: 2}, Post: [][]string{{"7"}}},
 	})
 }
+
+func TestHeapTripleSignature(t *testing.T) {
+	dir := "../../testdata/conformance/m36_pointers"
+	plan, p := heapIntegrationFixture(t, dir, "Select")
+	data, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored core.Program
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatal(err)
+	}
+	// Replay a fresh plan against restored IR. The third root aliases
+	// the first, and both boolean arguments follow the snapshots.
+	checkHeapBatch(t, dir, plan, &restored, []HeapCase{
+		{ID: "shared", Objects: [][]string{{"3"}, {"9"}}, Roots: []int{1, 2, 1}, Args: []string{"false", "false"}},
+	}, []HeapObservation{
+		{Results: []string{"4"}, Post: [][]string{{"4"}, {"9"}, {"4"}}},
+	})
+}

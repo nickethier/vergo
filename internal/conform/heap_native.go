@@ -78,12 +78,12 @@ type vergoOutput struct{ID string; Results []string; Post [][]string; Window *ve
  for _,v:=range cells{o.Cells=append(o.Cells,fmt.Sprint(v))}
 `)
 	} else {
-		n := p.MemoryWidth()
-		if n == 0 || p.HasMaps() {
+		state, inputs, results := p.SnapshotSignature()
+		if state == "" || p.HasMaps() {
 			return "", fmt.Errorf("unsupported native heap ABI")
 		}
-		rec := p.Records[p.Inputs[n]]
-		if !token.IsIdentifier(rec.Name) || p.Inputs[n] != "record:"+p.Package+"."+rec.Name {
+		rec := p.Records[state]
+		if !token.IsIdentifier(rec.Name) || state != "record:"+p.Package+"."+rec.Name {
 			return "", fmt.Errorf("expected local record for heap roots")
 		}
 		fmt.Fprintf(&b, "objects:=make([]%s,len(c.Objects)+1)\nfor i,row:=range c.Objects{\n", rec.Name)
@@ -97,10 +97,10 @@ type vergoOutput struct{ID string; Results []string; Post [][]string; Window *ve
 		}
 		fmt.Fprintf(&b, "}\nroots:=make([]*%s,len(c.Roots))\nfor i,id:=range c.Roots{if id!=0{roots[i]=&objects[id]}}\n", rec.Name)
 		var args, lhs, values []string
-		for i := range n {
+		for i := range p.MemoryWidth() {
 			args = append(args, fmt.Sprintf("roots[%d]", i))
 		}
-		for i, typ := range p.Inputs[2*n:] {
+		for i, typ := range inputs {
 			if !heapScalarType(typ, p.Bits) {
 				return "", fmt.Errorf("unsupported heap argument %q", typ)
 			}
@@ -108,7 +108,7 @@ type vergoOutput struct{ID string; Results []string; Post [][]string; Window *ve
 			fmt.Fprintf(&b, "var %s %s\nif _,err:=fmt.Sscan(c.Args[%d],&%s);err!=nil{t.Fatal(err)}\n", name, typ, i, name)
 			args = append(args, name)
 		}
-		for i, typ := range p.Results[:len(p.Results)-n] {
+		for i, typ := range results {
 			if !heapScalarType(typ, p.Bits) {
 				return "", fmt.Errorf("unsupported heap result %q", typ)
 			}

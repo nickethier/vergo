@@ -122,7 +122,7 @@ func (p *Program) encodeReceiverStores() {
 // result arities and expression types, except for the stores themselves.
 func (b *bodyValidator) validateReceiverWrites() error {
 	p := b.p
-	values, id := p.splitResults()
+	values, id := p.ValueResults()
 	if len(p.Inputs) == 0 || id != p.Inputs[0] {
 		return fmt.Errorf("invalid writable receiver boundary")
 	}

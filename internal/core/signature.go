@@ -1,17 +1,5 @@
 package core
 
-// splitResults separates the ordinary result tuple from the post-state of
-// a validated slice writer or receiver method. The flat IR and Lean ABI
-// keep the latter last. An unmarked result stays a value even if its type
-// matches the first input (including legacy scalar helpers lowered by value).
-func (p *Program) splitResults() (values []string, postState string) {
-	if !p.Writable && !p.WritableReceiver {
-		return p.Results, ""
-	}
-	n := p.signature().end
-	return p.Results[:n:n], p.Results[n]
-}
-
 // A role describes the meaning of a position, independently of its type.
 // In particular a uintptr value is not necessarily an object identity, and
 // the same slice type can be a Go result or an observable write.
@@ -86,7 +74,7 @@ func (s signature) input(i int) binding {
 		if p.HasMaps() {
 			b.role = mapIdentity
 		}
-	case i < 2*s.objects:
+	case i < s.argumentStart():
 		b.role = objectSnapshot
 		if p.HasMaps() {
 			b.role = mapSnapshot
@@ -142,7 +130,40 @@ func (s signature) slot(i int) binding {
 	return b
 }
 
-// ValueResults separates ordinary results from synthetic receiver or
-// slice state on a validated value program. Callers must exclude special
-// memory and unwind ABIs before using this projection.
-func (p *Program) ValueResults() ([]string, string) { return p.splitResults() }
+// Values and post-state share a flat array. Cap the former at the boundary
+// so appending to the result tuple cannot overwrite a returned snapshot.
+func (s signature) values() []string    { return s.p.Results[s.first:s.end:s.end] }
+func (s signature) postState() []string { return s.p.Results[s.end:] }
+
+// Snapshot inputs are ordered as identities, initial snapshots, then
+// scalar arguments. The scalar arguments may themselves include uintptr.
+func (s signature) argumentStart() int { return 2 * s.objects }
+
+func (s signature) snapshots() []string {
+	end := s.argumentStart()
+	return s.p.Inputs[s.objects:end:end]
+}
+
+func (s signature) arguments() []string { return s.p.Inputs[s.argumentStart():] }
+
+// SnapshotSignature describes a validated memory program. Each root has
+// the same snapshot type. The remaining inputs and ordinary results exclude
+// identity words and state. Non-memory programs return an empty type.
+func (p *Program) SnapshotSignature() (snapshot string, args, results []string) {
+	s := p.signature()
+	if s.objects == 0 {
+		return "", nil, nil
+	}
+	return s.snapshots()[0], s.arguments(), s.values()
+}
+
+// ValueResults separates ordinary results from synthetic receiver or slice
+// state on a validated value program. Unmarked results stay values even if
+// their type matches the first input. Callers must exclude memory and unwind.
+func (p *Program) ValueResults() (values []string, postState string) {
+	if !p.Writable && !p.WritableReceiver {
+		return p.Results, ""
+	}
+	s := p.signature()
+	return s.values(), s.postState()[0]
+}

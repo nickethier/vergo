@@ -259,13 +259,15 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 }
 
 func (p *Program) validateMemory(details map[string]recordDetails) error {
-	w, n := p.MemoryWidth(), len(p.Results)
-	if !scalarTypes(p.Inputs[2*w:]) || !scalarTypes(p.Results[:n-w]) ||
-		!slices.Equal(p.Inputs[w:2*w], p.Results[n-w:]) || !details[p.Inputs[w]].snapshot || !p.hasData(p.Inputs[w]) {
+	sig := p.signature()
+	snapshots := sig.snapshots()
+	state := snapshots[0]
+	if !scalarTypes(sig.arguments()) || !scalarTypes(sig.values()) ||
+		!slices.Equal(snapshots, sig.postState()) || !details[state].snapshot || !p.hasData(state) {
 		return fmt.Errorf("invalid memory boundary")
 	}
-	for i := range w {
-		if p.Inputs[i] != "uintptr" || p.Inputs[i+w] != p.Inputs[w] {
+	for i, t := range snapshots {
+		if p.Inputs[i] != "uintptr" || t != state {
 			return fmt.Errorf("invalid memory object %d", i)
 		}
 	}
@@ -273,7 +275,7 @@ func (p *Program) validateMemory(details map[string]recordDetails) error {
 		valid := false
 		for _, elem := range []string{"uint16", "uint64"} {
 			key := mapRecordKey(elem)
-			if len(p.Inputs) >= 4 && p.Inputs[2] == key && reflect.DeepEqual(p.Records[key], mapLayout(elem)) {
+			if state == key && reflect.DeepEqual(p.Records[key], mapLayout(elem)) {
 				valid = true
 				break
 			}

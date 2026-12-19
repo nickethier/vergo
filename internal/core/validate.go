@@ -210,7 +210,7 @@ func (v *validation) program(p *Program) error {
 	}
 	if p.genericLoop() && p.hasMemory() {
 		n := len(p.Slots)
-		if !p.FailureState || n < w || !scalarTypes(p.Slots[:n-w]) || !slices.Equal(p.Slots[n-w:], p.Inputs[w:2*w]) {
+		if !p.FailureState || n < w || !scalarTypes(p.Slots[:n-w]) || !slices.Equal(p.Slots[n-w:], p.signature().snapshots()) {
 			return fmt.Errorf("invalid memory loop slots")
 		}
 	} else if p.genericLoop() && p.Writable {
@@ -242,8 +242,8 @@ func (v *validation) program(p *Program) error {
 	if p.Writable {
 		// A writable function returns its Go result (if any), then the
 		// final contents of the single borrowed slice.
-		n := len(p.Results)
-		stateResult := n > 0 && len(p.Inputs) > 0 && p.Results[n-1] == p.Inputs[0] && scalarTypes(p.Results[:n-1])
+		values, state := p.ValueResults()
+		stateResult := len(p.Inputs) > 0 && state == p.Inputs[0] && scalarTypes(values)
 		if p.Step != nil && !p.genericLoop() {
 			// Preserve the legacy loop layouts until loop state is generalized.
 			stateResult = stateResult && len(p.Inputs) > 0 && every(p.Inputs[1:], "int") &&
@@ -444,7 +444,7 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	}
 	for i, e := range n.Checks {
 		if b.p.FailureState {
-			if err := b.values(n.OnFailure[i], b.p.Results[b.p.signature().end:], d+1); err != nil {
+			if err := b.values(n.OnFailure[i], b.p.signature().postState(), d+1); err != nil {
 				return fmt.Errorf("failure snapshot %d: %w", i, err)
 			}
 		}
@@ -527,10 +527,10 @@ func (b *bodyValidator) node(n *Node, d int) error {
 			return fmt.Errorf("missing faulting writer")
 		}
 		// The partition determines which slots may share a projection.
-		return b.values(n.Values, b.p.Results[b.p.signature().end:], d+1)
+		return b.values(n.Values, b.p.signature().postState(), d+1)
 	case "panic":
 		if b.p.FailureState {
-			return b.values(n.Values, b.p.Results[b.p.signature().end:], d+1)
+			return b.values(n.Values, b.p.signature().postState(), d+1)
 		}
 		return b.values(n.Values, nil, d+1)
 	default:
