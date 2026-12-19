@@ -1337,6 +1337,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					return n, nil
 				}
 			}
+			if closedInterfaceCall(v) {
+				return l.interfaceCall(env, v, b, j, checks)
+			}
 			e, err := l.call(env, v)
 			if err != nil {
 				return nil, err
