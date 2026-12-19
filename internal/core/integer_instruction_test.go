@@ -192,21 +192,32 @@ func TestIntegerHelperCompatibility(t *testing.T) {
 				if strings.Count(model, integerSupport) != 1 || strings.Count(model, tc.instruction) != tc.count {
 					t.Fatalf("%s: missing or duplicated helper instructions or support", tc.name)
 				}
-				legacy := scalarTestPlan(t, p, "Legacy.")
-				var disable func(*renderPlan)
-				disable = func(plan *renderPlan) {
-					plan.layout.closedIntegers = false
-					for _, child := range plan.children {
-						disable(child)
-					}
-				}
-				disable(legacy)
-				old, v, err := emitUnit(legacy)
-				if err != nil || strings.Contains(old, "Vergo.Integer.") {
-					t.Fatalf("%s: invalid historical control: %v", tc.name, err)
-				}
-				args := strings.Join(v.names, " ")
-				claim := fmt.Sprintf(`
+				CheckLegacyHelper(t, p, model)
+			}
+		})
+	}
+}
+
+// CheckLegacyHelper reconstructs the pre-migration scalar helper model for
+// digest checks and proves agreement with its replacement on all inputs.
+func CheckLegacyHelper(t *testing.T, p *Program, model string) string {
+	t.Helper()
+	legacy := scalarTestPlan(t, p, "")
+	var disable func(*renderPlan)
+	disable = func(plan *renderPlan) {
+		plan.layout.closedIntegers = false
+		plan.support &^= supportInteger
+		for _, child := range plan.children {
+			disable(child)
+		}
+	}
+	disable(legacy)
+	old, v, err := emitUnit(legacy)
+	if err != nil || strings.Contains(old, "Vergo.Integer.") {
+		t.Fatalf("%s: invalid historical control: %v", p.Function, err)
+	}
+	args := strings.Join(v.names, " ")
+	claim := fmt.Sprintf(`
 namespace Legacy
 %s
 end Legacy
@@ -214,12 +225,10 @@ theorem checked%s : Legacy.interpreted %s = interpreted %s :=
  (Legacy.validated %s).symm.trans (validated %s)
 #print axioms checked
 `, old, v.bind, args, args, args, args)
-				if _, err := exec.LookPath("lean"); err == nil {
-					if _, out, err := check.Run(model + claim); err != nil {
-						t.Fatalf("%s: %v\n%.1800s", tc.name, err, out)
-					}
-				}
-			}
-		})
+	if _, err := exec.LookPath("lean"); err == nil {
+		if _, out, err := check.Run(model + claim); err != nil {
+			t.Fatalf("%s: %v\n%.1800s", p.Function, err, out)
+		}
 	}
+	return interpreterFor(legacy) + "\n" + old
 }
