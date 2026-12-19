@@ -152,6 +152,10 @@ also compares two schedulers under the same fairness assumption.
 model reaches stale rejection within nine steps and how to measure the
 cost of exhaustive causal ordering.
 
+The [external DNS pilot](research/dns33d/) uses an unchanged Go DNS server
+and an independent wire codec. Its separate module keeps the dependency
+and both verification targets out of the root module.
+
 The repository's root manifest includes all three distributed examples. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
 with `npm install -g @informalsystems/quint@0.35.0`. Quint downloads its Rust
