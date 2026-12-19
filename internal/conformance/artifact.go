@@ -3,6 +3,7 @@
 package conformance
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,43 +26,75 @@ type CoverageEntry struct {
 	Passed        bool   `json:"passed"`
 }
 
+// EventRef identifies an event within a process incarnation.
+type EventRef struct {
+	Node string `json:"node"`
+	Seq  int    `json:"seq"`
+}
+
+// CausalLimits records fixed exhaustive search budgets alongside the
+// test-selected MaxOrders. TimeoutSeconds covers the shared Quint context.
+type CausalLimits struct {
+	MaxEvents       int `json:"max_events"`
+	MaxDependencies int `json:"max_dependencies"`
+	MaxEventBytes   int `json:"max_event_bytes"`
+	MaxSourceBytes  int `json:"max_source_bytes"`
+	BatchSize       int `json:"batch_size"`
+	TimeoutSeconds  int `json:"timeout_seconds"`
+}
+
+// TraceTimeoutSeconds bounds the shared Quint context for each trace.
+const TraceTimeoutSeconds = 600
+
+// ExhaustiveLimits is shared by trace execution and receipt validation.
+func ExhaustiveLimits() CausalLimits {
+	return CausalLimits{
+		MaxEvents: 64, MaxDependencies: 4096,
+		MaxEventBytes: 1 << 20, MaxSourceBytes: 2 << 20,
+		BatchSize: 128, TimeoutSeconds: TraceTimeoutSeconds,
+	}
+}
+
 // Artifact summarizes one MBT or trace-validation test execution.
 type Artifact struct {
-	Orders          int                 `json:"orders,omitempty"`
-	MaxOrders       int                 `json:"max_orders,omitempty"`
-	Exhausted       bool                `json:"exhausted,omitempty"`
-	CausalSHA256    string              `json:"causal_sha256,omitempty"`
-	AnnotatedTraces int                 `json:"annotated_traces,omitempty"`
-	Method          string              `json:"method,omitempty"`
-	Module          string              `json:"module,omitempty"`
-	Invariant       string              `json:"invariant,omitempty"`
-	Observe         []string            `json:"observe,omitempty"`
-	MaxSamples      int                 `json:"max_samples,omitempty"`
-	MaxSteps        int                 `json:"max_steps,omitempty"`
-	GeneratedTraces int                 `json:"generated_traces,omitempty"`
-	SavedTraces     int                 `json:"saved_traces,omitempty"`
-	UniqueTraces    int                 `json:"unique_traces,omitempty"`
-	Nodes           int                 `json:"nodes,omitempty"`
-	MaxOverlap      int                 `json:"max_overlap,omitempty"`
-	FailurePath     string              `json:"failure_path,omitempty"`
-	Version         int                 `json:"version"`
-	Kind            string              `json:"kind"` // "mbt" or "trace"
-	Test            string              `json:"test"`
-	Status          string              `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "refuted"
-	Spec            string              `json:"spec,omitempty"`
-	SpecSHA256      string              `json:"spec_sha256,omitempty"`
-	TraceDirs       map[string][]string `json:"trace_dirs,omitempty"`
-	TraceFiles      map[string]string   `json:"trace_files,omitempty"`
-	QuintVersion    string              `json:"quint_version,omitempty"`
-	Seed            string              `json:"seed,omitempty"`
-	TracesRun       int                 `json:"traces_run,omitempty"`
-	PassedTraces    int                 `json:"passed_traces,omitempty"`
-	FailedTraces    int                 `json:"failed_traces,omitempty"`
-	Ops             int                 `json:"ops,omitempty"`
-	Segments        int                 `json:"segments,omitempty"`
-	Coverage        []CoverageEntry     `json:"coverage,omitempty"`
-	DurationMS      int64               `json:"duration_ms"`
-	Error           string              `json:"error,omitempty"`
+	Witness         []EventRef             `json:"witness,omitempty"`
+	CausalLimits    *CausalLimits          `json:"causal_limits,omitempty"`
+	Sources         map[string]SavedSource `json:"saved_sources,omitempty"`
+	Orders          int                    `json:"orders,omitempty"`
+	MaxOrders       int                    `json:"max_orders,omitempty"`
+	Exhausted       bool                   `json:"exhausted,omitempty"`
+	CausalSHA256    string                 `json:"causal_sha256,omitempty"`
+	AnnotatedTraces int                    `json:"annotated_traces,omitempty"`
+	Method          string                 `json:"method,omitempty"`
+	Module          string                 `json:"module,omitempty"`
+	Invariant       string                 `json:"invariant,omitempty"`
+	Observe         []string               `json:"observe,omitempty"`
+	MaxSamples      int                    `json:"max_samples,omitempty"`
+	MaxSteps        int                    `json:"max_steps,omitempty"`
+	GeneratedTraces int                    `json:"generated_traces,omitempty"`
+	SavedTraces     int                    `json:"saved_traces,omitempty"`
+	UniqueTraces    int                    `json:"unique_traces,omitempty"`
+	Nodes           int                    `json:"nodes,omitempty"`
+	MaxOverlap      int                    `json:"max_overlap,omitempty"`
+	FailurePath     string                 `json:"failure_path,omitempty"`
+	Version         int                    `json:"version"`
+	Kind            string                 `json:"kind"` // "mbt" or "trace"
+	Test            string                 `json:"test"`
+	Status          string                 `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "refuted"
+	Spec            string                 `json:"spec,omitempty"`
+	SpecSHA256      string                 `json:"spec_sha256,omitempty"`
+	TraceDirs       map[string][]string    `json:"trace_dirs,omitempty"`
+	TraceFiles      map[string]string      `json:"trace_files,omitempty"`
+	QuintVersion    string                 `json:"quint_version,omitempty"`
+	Seed            string                 `json:"seed,omitempty"`
+	TracesRun       int                    `json:"traces_run,omitempty"`
+	PassedTraces    int                    `json:"passed_traces,omitempty"`
+	FailedTraces    int                    `json:"failed_traces,omitempty"`
+	Ops             int                    `json:"ops,omitempty"`
+	Segments        int                    `json:"segments,omitempty"`
+	Coverage        []CoverageEntry        `json:"coverage,omitempty"`
+	DurationMS      int64                  `json:"duration_ms"`
+	Error           string                 `json:"error,omitempty"`
 }
 
 // Emit writes a into VERGO_CONFORMANCE_ARTIFACT_DIR when that environment
@@ -130,7 +163,7 @@ func ReadDir(dir string) ([]Artifact, error) {
 			return nil, err
 		}
 		var a Artifact
-		if err := json.Unmarshal(data, &a); err != nil {
+		if err := DecodeGenerated(data, &a); err != nil {
 			return nil, fmt.Errorf("conformance: decode %s: %w", name, err)
 		}
 		if a.Version != 1 || (a.Kind != "mbt" && a.Kind != "trace") || a.Status == "" {
@@ -155,4 +188,28 @@ func sanitizeName(name string) string {
 		return "test"
 	}
 	return b.String()
+}
+
+// DecodeGenerated requires the exact JSON representation emitted by Vergo,
+// allowing whitespace. A typed unmarshal alone silently merges duplicate and
+// case-aliased keys. A reader of the original JSON could then see a different
+// witness or verdict. Use this only for internal, machine-generated evidence.
+func DecodeGenerated[T any](raw []byte, dst *T) error {
+	var value T
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	want, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return err
+	}
+	if !bytes.Equal(compact.Bytes(), want) {
+		return errors.New("unexpected evidence encoding or schema, regenerate with matching Vergo versions")
+	}
+	*dst = value
+	return nil
 }

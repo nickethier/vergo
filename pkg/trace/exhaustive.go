@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/quint"
 )
 
@@ -32,7 +33,7 @@ func (g *causalGraph) render(cfg MonitorConfig) ([]string, string, error) {
 			return nil, "", fmt.Errorf("trace: %s[%d]: %w", ev.Node, ev.Seq, err)
 		}
 		total += len(item)
-		if cfg.Exhaustive && total > 1<<20 {
+		if cfg.Exhaustive && total > conformance.ExhaustiveLimits().MaxEventBytes {
 			return nil, "", errEventBudget
 		}
 		items[i] = item
@@ -94,9 +95,10 @@ func (g *causalGraph) exhaustive(ctx context.Context, runner *quint.Runner, dir 
 	}
 	orders, complete := g.orders(r.MaxOrders)
 	width := len(items) + 1 // empty prefix plus one per event
-	for batch := range slices.Chunk(orders, 128) {
+	limits := conformance.ExhaustiveLimits()
+	for batch := range slices.Chunk(orders, limits.BatchSize) {
 		src := exhaustiveSource(header, items, batch)
-		if len(src) > 2<<20 {
+		if len(src) > limits.MaxSourceBytes {
 			return r.incomplete("exhaustive monitor source exceeds 2 MiB"), nil
 		}
 		sim, err := runCheck(ctx, runner, dir, src, 1, r)
@@ -111,8 +113,12 @@ func (g *causalGraph) exhaustive(ctx context.Context, runner *quint.Runner, dir 
 			return r, err
 		}
 		if sim.Status == "refuted" {
-			r.Status, r.FailingSegment = StatusRefuted, 0
 			index, prefix := count/width, count%width
+			// Every order starts in the same deterministic state.
+			if prefix == 0 && r.Orders+index != 0 {
+				return r, errors.New("trace: inconsistent initial monitor verdict across orders")
+			}
+			r.Status, r.FailingSegment = StatusRefuted, 0
 			r.Orders += index + 1
 			r.Diagnosis = "monitor unsafe in initial state"
 			if prefix > 0 {

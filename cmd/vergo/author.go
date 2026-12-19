@@ -316,6 +316,9 @@ func explainModule(root string, args []string) (any, string, error) {
 			return nil, "", moduleError("target_not_found", fmt.Errorf("no target %q in %s. Use vergo explain PACKAGE:FUNCTION for an unregistered function", a.selector, manifest.Filename))
 		}
 		a.target = f.Targets[idx]
+		if !isLeanEngine(a.target.Engine) {
+			return inspectModule(root, []string{a.selector}, explainRecorded)
+		}
 	}
 	r, err := inspectAuthor(root, a.target, nil)
 	if err != nil && r != nil {

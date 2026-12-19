@@ -105,6 +105,22 @@ type plannedCheck struct {
 }
 
 func verifyModule(root string, args []string, statusOnly bool) (any, string, error) {
+	if statusOnly {
+		return inspectModule(root, args, readEvidence)
+	}
+	return inspectModule(root, args, runChecks)
+}
+
+type checkMode int
+
+const (
+	readEvidence checkMode = iota
+	explainRecorded
+	runChecks
+)
+
+func inspectModule(root string, args []string, mode checkMode) (any, string, error) {
+	statusOnly := mode != runChecks
 	manifestPath := filepath.Join(root, manifest.Filename)
 	manifestSHA, err := hashRegularFile(manifestPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -123,6 +139,9 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 	plan, err := verificationPlan(file, args)
 	if err != nil {
 		return nil, "", err
+	}
+	if mode == explainRecorded && (len(plan) != 1 || isLeanEngine(plan[0].target.Engine)) {
+		return nil, "", moduleError("inputs_changed", errors.New("expected one Quint or Go conformance target"))
 	}
 	result := verificationReport{
 		ManifestSHA256:     manifestSHA,
@@ -175,6 +194,9 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 		result.Checks = append(result.Checks, *c)
 	}
 	result.Failed = result.Required - result.Passed
+	if mode == explainRecorded {
+		return explainEvidence(plan, result)
+	}
 	var resultErr error
 	if !result.allPassed() {
 		code := "verification_failed"
@@ -840,7 +862,7 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 				fmt.Fprintf(&b, "  %s\n", boundary.TrustBoundary)
 			}
 		}
-		if c.Engine == engineConformance && c.ClaimTier != "" {
+		if c.Engine == engineConformance && c.Freshness == "fresh" {
 			writeConformanceScope(&b, c)
 		}
 		for _, id := range slices.Sorted(maps.Keys(c.LinkStatuses)) {

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/quint"
 )
 
@@ -122,7 +123,8 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 		if cfg.FinalSeq == nil || cfg.MaxOrders < 1 || cfg.MaxOrders > 4096 {
 			return r, errors.New("trace: exhaustive mode requires FinalSeq and MaxOrders between 1 and 4096")
 		}
-		if len(events) > 64 || len(cfg.Dependencies) > 4096 {
+		limits := conformance.ExhaustiveLimits()
+		if len(events) > limits.MaxEvents || len(cfg.Dependencies) > limits.MaxDependencies {
 			return r.incomplete("exhaustive mode allows at most 64 events and 4096 explicit dependencies"), nil
 		}
 	} else if cfg.MaxOrders != 0 {
@@ -178,6 +180,9 @@ func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cf
 		r.Status, r.FailingSegment = StatusRefuted, 0
 		r.Diagnosis = "monitor unsafe in initial state"
 		if count > 0 {
+			for _, ev := range ordered[:count] {
+				r.Witness = append(r.Witness, EventRef{ev.Node, ev.Seq})
+			}
 			ev := ordered[count-1]
 			rendered, _ := Q(ev.Event) // monitorSource already validated this payload.
 			r.Diagnosis = fmt.Sprintf("monitor %s unsafe after event %d of %d: %s[%d] %s", r.Module, count, len(events), ev.Node, ev.Seq, rendered)

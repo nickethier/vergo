@@ -89,7 +89,7 @@ func TestMonitor(t *testing.T) {
 	}
 
 	a := artifacts[0]
-	if a.Method != MethodCausalMonitor || a.Module != "credits" || a.Nodes != 48 || a.MaxOverlap != 0 || a.Segments != 1 {
+	if a.CausalLimits != nil || len(a.Witness) != 0 || a.Method != MethodCausalMonitor || a.Module != "credits" || a.Nodes != 48 || a.MaxOverlap != 0 || a.Segments != 1 {
 		t.Fatalf("causal monitor evidence: %+v", a)
 	}
 
@@ -103,6 +103,57 @@ func TestMonitor(t *testing.T) {
 	r, err = ExecuteMonitor(t, broken, cfg)
 	if err != nil || r.Status != StatusRefuted || !strings.Contains(r.Diagnosis, "a[2] Redeem") {
 		t.Fatalf("monitor failed to identify unsafe prefix: %+v, %v", r, err)
+	}
+	checkWitness(t, r, []EventRef{{"b", 1}, {"a", 1}, {"a", 2}})
+}
+
+// Exercise the same artifact path as Monitor without failing this test on
+// an intentional refutation.
+func checkWitness(t *testing.T, r Report, want []EventRef) {
+	t.Helper()
+	if !slices.Equal(r.Witness, want) {
+		t.Fatalf("got prefix %v, want %v", r.Witness, want)
+	}
+	dir := t.TempDir()
+	t.Setenv(conformance.EnvArtifactDir, dir)
+	emitArtifact(t, r, nil, nil)
+	a, err := conformance.ReadDir(dir)
+	if err != nil || len(a) != 1 || a[0].Status != r.Status || a[0].Orders != r.Orders ||
+		!slices.EqualFunc(a[0].Witness, want, func(got conformance.EventRef, ref EventRef) bool { return EventRef(got) == ref }) {
+		t.Fatalf("unexpected witness artifact: %+v, %v", a, err)
+	}
+	if r.Method == MethodCausalExhaustive {
+		if a[0].CausalLimits == nil || *a[0].CausalLimits != conformance.ExhaustiveLimits() {
+			t.Fatalf("missing exhaustive limits: %+v", a[0])
+		}
+	} else if a[0].CausalLimits != nil {
+		t.Fatal("unexpected exhaustive limits on single order")
+	}
+}
+
+func TestUnsafeInitialStateHasNoEventWitness(t *testing.T) {
+	requireRunner(t)
+	spec := filepath.Join(t.TempDir(), "unsafeInit.qnt")
+	const source = `module unsafeInit {
+		type State = int
+		type Event = | Issue | Redeem
+		pure val initial: State = -1
+		pure def update(s: State, ev: Event): State = s + 1
+		pure def safe(s: State): bool = s >= 0
+	}`
+	if err := os.WriteFile(spec, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	log := []CausalEvent{{Node: "a", Seq: 1, Event: Event{Tag: "Issue"}}}
+	for _, cfg := range []MonitorConfig{
+		{Spec: spec},
+		{Spec: spec, Exhaustive: true, FinalSeq: map[string]int{"a": 1}, MaxOrders: 1},
+	} {
+		r, err := ExecuteMonitor(t, log, cfg)
+		if err != nil || r.Status != StatusRefuted || !strings.Contains(r.Diagnosis, "initial state") {
+			t.Fatalf("initial state verdict: %+v, %v", r, err)
+		}
+		checkWitness(t, r, nil)
 	}
 }
 

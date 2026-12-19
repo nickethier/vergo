@@ -39,22 +39,24 @@ func (p *plannedCheck) quintPlan() quintPlan {
 }
 
 type planEntry struct {
-	Target       string     `json:"target"`
-	Engine       string     `json:"engine"`
-	Platform     string     `json:"platform"`
-	Package      string     `json:"package,omitempty"`
-	Func         string     `json:"func,omitempty"`
-	Machine      []string   `json:"machine,omitempty"`
-	Profile      string     `json:"profile,omitempty"`
-	Proof        string     `json:"proof,omitempty"`
-	Contract     string     `json:"contract,omitempty"`
-	Quint        *quintPlan `json:"quint,omitempty"`
-	Tests        []string   `json:"tests,omitempty"`
-	Race         *bool      `json:"race,omitempty"`
-	RequireQuint *bool      `json:"require_quint,omitempty"`
-	Links        []string   `json:"links,omitempty"`
-	Implements   []string   `json:"implements,omitempty"`
-	UsesKernel   []string   `json:"uses_kernel,omitempty"`
+	Assumptions     []string   `json:"assumptions,omitempty"`
+	RuntimeSettings []string   `json:"runtime_settings,omitempty"`
+	Target          string     `json:"target"`
+	Engine          string     `json:"engine"`
+	Platform        string     `json:"platform"`
+	Package         string     `json:"package,omitempty"`
+	Func            string     `json:"func,omitempty"`
+	Machine         []string   `json:"machine,omitempty"`
+	Profile         string     `json:"profile,omitempty"`
+	Proof           string     `json:"proof,omitempty"`
+	Contract        string     `json:"contract,omitempty"`
+	Quint           *quintPlan `json:"quint,omitempty"`
+	Tests           []string   `json:"tests,omitempty"`
+	Race            *bool      `json:"race,omitempty"`
+	RequireQuint    *bool      `json:"require_quint,omitempty"`
+	Links           []string   `json:"links,omitempty"`
+	Implements      []string   `json:"implements,omitempty"`
+	UsesKernel      []string   `json:"uses_kernel,omitempty"`
 }
 
 type planReport struct {
@@ -72,6 +74,11 @@ func planModule(root string, args []string) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	report, text := renderPlan(checks)
+	return report, text, nil
+}
+
+func renderPlan(checks []plannedCheck) (planReport, string) {
 	var result planReport
 	var out strings.Builder
 	for _, p := range checks {
@@ -82,6 +89,13 @@ func planModule(root string, args []string) (any, string, error) {
 		case engineQuint:
 			q := p.quintPlan()
 			entry.Quint = &q
+			entry.Assumptions = []string{"Safety applies to the Quint model under its declared initial states and transitions. Go behavior and liveness remain outside this check."}
+			if q.Samples > 0 {
+				entry.Assumptions = append(entry.Assumptions, "Simulation samples executions. Each configured observation must be reached independently.")
+			}
+			if q.BMCMaxSteps > 0 {
+				entry.Assumptions = append(entry.Assumptions, "Apalache checks the invariant only through the configured depth.")
+			}
 			fmt.Fprintf(&out, " %s module=%s invariant=%s mode=%s", q.Spec, cmp.Or(q.Module, "<default>"), q.Invariant, q.Mode)
 			if q.Samples > 0 {
 				fmt.Fprintf(&out, " samples=%d max_steps=%d seed=%s observations=%v", q.Samples, q.MaxSteps, cmp.Or(q.Seed, "<random>"), q.Observations)
@@ -90,9 +104,20 @@ func planModule(root string, args []string) (any, string, error) {
 				fmt.Fprintf(&out, " bmc_max_steps=%d", q.BMCMaxSteps)
 			}
 		case engineConformance:
+			entry.Assumptions = []string{
+				"The driver, observation projection and event instrumentation are trusted. Saved executions may be unreachable in the current model.",
+				"Coverage counts the source selected by each gate. Exhaustive monitoring requires all orders of the declared log within its limits.",
+			}
+			entry.RuntimeSettings = []string{"spec_sha256", "observe", "max_samples", "max_steps", "seed", "saved_sources", "coverage", "method", "max_orders", "causal_limits", "witness"}
 			race, required := t.RaceEnabled(), t.QuintRequired()
 			entry.Tests, entry.Race, entry.RequireQuint = t.Tests, &race, &required
 			entry.Links, entry.Implements, entry.UsesKernel = t.Links, t.Implements, t.UsesKernel
+			if len(t.UsesKernel) > 0 {
+				entry.Assumptions = append(entry.Assumptions, "Kernel links check package dependencies. Actual calls remain trusted.")
+			}
+			if len(t.Implements) > 0 {
+				entry.Assumptions = append(entry.Assumptions, "A generated campaign must match the linked model, module and invariant. Its bounds come from the Go test.")
+			}
 			fmt.Fprintf(&out, " %s tests=%v race=%t require_quint=%t", t.Package, t.Tests, race, required)
 			if len(t.Links) > 0 {
 				fmt.Fprintf(&out, " links=%v", t.Links)
@@ -107,8 +132,14 @@ func planModule(root string, args []string) (any, string, error) {
 			entry.Func, entry.Machine, entry.Profile, entry.Proof, entry.Contract = t.Func, t.Machine, t.Profile, t.Proof, t.Contract
 			fmt.Fprintf(&out, " %s %s profile=%s proof=%s", t.Package, cmp.Or(t.Func, strings.Join(t.Machine, ",")), t.Profile, t.Proof)
 		}
+		if len(entry.RuntimeSettings) > 0 {
+			fmt.Fprintf(&out, "\n  From test artifacts when applicable: %s", strings.Join(entry.RuntimeSettings, ", "))
+		}
+		for _, assumption := range entry.Assumptions {
+			fmt.Fprintf(&out, "\n  %s", assumption)
+		}
 		result.Checks = append(result.Checks, entry)
 		out.WriteByte('\n')
 	}
-	return result, strings.TrimSuffix(out.String(), "\n"), nil
+	return result, strings.TrimSuffix(out.String(), "\n")
 }

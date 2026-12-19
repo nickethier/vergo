@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 func TestQuintReceiptRequiresExactBounds(t *testing.T) {
@@ -65,10 +67,39 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 				Coverage: []conformance.CoverageEntry{{Name: "retry", Scope: "saved", MinTraces: 1, ReachedTraces: 1, Passed: true}}},
 		},
 	}
+	tr, err := itf.Parse([]byte(savedCase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.Artifacts[1].Sources = map[string]conformance.SavedSource{"regs/x.itf.json": conformance.NewSavedSource(tr.ExecutionSHA256(), nil)}
 	p.check.Inputs.ArtifactsSHA256 = artifactDigest(report.Artifacts)
 	p.check.Report, _ = json.Marshal(report)
 	if !p.validConformanceReport(root) {
 		t.Fatal("rejected original")
+	}
+	for _, hidden := range []string{
+		`"witness":[{"node":"a","seq":1}],"WITNESS":[],`,
+		`"witness":[{"node":"a","seq":1}],"witness":[],`,
+	} {
+		q := p
+		q.check.Report = bytes.Replace(p.check.Report, []byte(`"method":"causal_monitor"`), []byte(hidden+`"method":"causal_monitor"`), 1)
+		if q.validConformanceReport(root) {
+			t.Fatal("accepted contradictory witness", hidden)
+		}
+	}
+	// Even a recomputed artifact hash cannot change saved execution identity.
+	q := p
+	in := *p.check.Inputs
+	q.check.Inputs = &in
+	var forged conformanceReport
+	if err := json.Unmarshal(p.check.Report, &forged); err != nil {
+		t.Fatal(err)
+	}
+	forged.Artifacts[1].Sources["regs/x.itf.json"] = conformance.NewSavedSource(digest([]byte("different")), nil)
+	q.check.Report, _ = json.Marshal(forged)
+	in.ArtifactsSHA256 = artifactDigest(forged.Artifacts)
+	if q.validConformanceReport(root) {
+		t.Fatal("accepted recomputed provenance")
 	}
 	delete(files, "base.qnt")
 	if p.validConformanceReport(root) {
