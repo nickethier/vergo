@@ -19,6 +19,7 @@ import (
 )
 
 type replayReport struct {
+	HeapFirst  *conform.HeapRecord `json:"heap_first,omitempty"`
 	witness    *regressionWitness
 	Shrink     *shrinkReport        `json:"shrink,omitempty"`
 	Trace      *conform.TraceResult `json:"trace,omitempty"`
@@ -85,13 +86,33 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 	if *target != "" || *test != "" {
 		return nil, "", errors.New("-target and -test require an MBT ITF trace")
 	}
+	var heap *conform.HeapArtifact
+	if header.Kind == "heap" {
+		if f.NFlag() != 0 || shrink {
+			return nil, "", errors.New("heap replay accepts only FILE and --json")
+		}
+		a, err := conform.DecodeHeapArtifact(data)
+		if err != nil {
+			return nil, "", err
+		}
+		heap = &a
+		// Reuse manifest selection for single functions. Keep the separate
+		// export path closed to heap artifacts.
+		header.Kind = ""
+	}
 	pc, err := header.nativeTarget(root)
 	if err != nil {
 		return nil, "", err
 	}
 	r := replayReport{Target: pc.target.Name, Platform: pc.check.Platform, Status: "incomplete"}
 	var runErr error
-	if err := withVerificationPlatform(pc.check.Platform, func() { runErr = r.run(root, pc, data, *allow, opts) }); err != nil {
+	if err := withVerificationPlatform(pc.check.Platform, func() {
+		if heap != nil {
+			runErr = r.runHeap(root, pc, *heap)
+		} else {
+			runErr = r.run(root, pc, data, *allow, opts)
+		}
+	}); err != nil {
 		return nil, "", err
 	}
 	if runErr != nil {
@@ -103,6 +124,9 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 		runErr = errDivergence
 	}
 	human := fmt.Sprintf("%s %s: %s, %d/%d reproduced, Go mismatches against saved Lean %d, current Lean %d", r.Target, r.Platform, r.Status, r.Reproduced, r.Current.Compared, r.Historical.Mismatched, r.Current.Mismatched)
+	if r.HeapFirst != nil {
+		human += fmt.Sprintf(", heap case %q differs", r.HeapFirst.Case.ID)
+	}
 	if r.Trace != nil {
 		human = fmt.Sprintf("%s %s: %s, %d matching historical steps of %d executed", r.Target, r.Platform, r.Status, r.Reproduced, r.Trace.Compared)
 		if s := r.Trace.First; s != nil {

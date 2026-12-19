@@ -56,6 +56,8 @@ list, it uses the active Go platform. Each case starts with fresh arguments.
 Package globals persist within a batch. Use deterministic functions with
 the auto profile and supported scalar or local flat record arguments.
 Use [stateful traces](conformance-traces.md) for machine targets.
+Use [explicit heap cases](conformance-heaps.md) for shared record pointers
+and slice windows with observable backing identity.
 Ambiguous Option adapters and arbitrary heaps are outside single-call
 sampling. Fuel-step models get 10,000 visits.
 

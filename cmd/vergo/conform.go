@@ -20,6 +20,7 @@ import (
 var errDivergence = errors.New("conformance check failed")
 
 type sampleReport struct {
+	HeapFirst *conform.HeapRecord `json:"heap_first,omitempty"`
 	bounds    map[string]conform.Bounds
 	Fuzz      *conform.FuzzReport `json:"fuzz,omitempty"`
 	Oracle    *oracleReport       `json:"oracle,omitempty"`
@@ -74,6 +75,7 @@ func conformModule(root string, args []string) (any, string, error) {
 		})
 		return &value
 	}
+	heap := fileFlag("heap", "module-relative explicit heap cases")
 	oracle := fileFlag("oracle", "module-relative independent Lean oracle")
 	samples := f.Int("samples", 1000, "samples per platform")
 	seed := f.Uint64("seed", 42, "generator seed")
@@ -87,6 +89,9 @@ func conformModule(root string, args []string) (any, string, error) {
 	}
 	if f.NArg() != 0 || *target == "" || *samples < 1 {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["conform"]))
+	}
+	if *heap != "" && f.NFlag() != 2 {
+		return nil, "", moduleError("invalid_arguments", errors.New("-heap accepts only -target and --json"))
 	}
 	if *admit != "" && *oracle != "" {
 		return nil, "", moduleError("invalid_arguments", errors.New("-oracle already defines admission, omit -admit"))
@@ -126,6 +131,14 @@ func conformModule(root string, args []string) (any, string, error) {
 	if machine {
 		return conformTraces(root, checks, receipts, *oracle, conform.TraceOptions{Traces: *traces, Depth: *depth, Seed: *seed})
 	}
+	var cases []conform.HeapCase
+	if *heap != "" {
+		cases, err = loadHeapCases(root, *heap)
+		if err != nil {
+			return nil, "", moduleError("invalid_arguments", err)
+		}
+		*samples = len(cases)
+	}
 	opts := conform.GenerateOptions{Samples: *samples, Seed: *seed}
 	opts.Domain, err = loadDomain(root, *domain, *admit)
 	if err != nil {
@@ -145,7 +158,13 @@ func conformModule(root string, args []string) (any, string, error) {
 			r.Oracle = &oracleReport{Path: *oracle, ProofLink: "missing", Refinement: "unchecked", Status: "incomplete"}
 		}
 		var runErr error
-		if e := withVerificationPlatform(c.Platform, func() { runErr = sampleTarget(root, pc, opts, &r) }); e != nil {
+		if e := withVerificationPlatform(c.Platform, func() {
+			if *heap != "" {
+				runErr = sampleHeap(root, pc, cases, &r)
+			} else {
+				runErr = sampleTarget(root, pc, opts, &r)
+			}
+		}); e != nil {
 			runErr = e
 		}
 		r.samplingProof = pc.samplingStatus(root, receipts, r.Evidence)
@@ -166,7 +185,17 @@ func conformModule(root string, args []string) (any, string, error) {
 			r.Status = "passed"
 		}
 		reports = append(reports, r)
-		fmt.Fprintf(&human, "%s %s: %s, %d/%d compared, %d mismatches, seed %d, translation %s, proof %s (%s)\n", r.Target, r.Platform, r.Status, r.Compared, r.Requested, r.Mismatched, *seed, r.Translation, r.Property, r.Freshness)
+		fmt.Fprintf(&human, "%s %s: %s, %d/%d compared, %d mismatches", r.Target, r.Platform, r.Status, r.Compared, r.Requested, r.Mismatched)
+		if *heap == "" {
+			fmt.Fprintf(&human, ", seed %d", *seed)
+		}
+		fmt.Fprintf(&human, ", translation %s, proof %s (%s)\n", r.Translation, r.Property, r.Freshness)
+		if r.HeapFirst != nil {
+			fmt.Fprintf(&human, "  heap case %q differs\n", r.HeapFirst.Case.ID)
+		}
+		if *heap != "" && r.Artifact != "" {
+			fmt.Fprintf(&human, "  artifact %s\n", r.Artifact)
+		}
 		if r.Oracle != nil {
 			r.Oracle.summary(&human)
 		}

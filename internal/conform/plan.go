@@ -36,23 +36,14 @@ type Plan struct {
 // NewPlan consumes the same root loaded for verification. Receiver methods
 // take the receiver as input[0], including methods returning a value copy.
 func NewPlan(t manifest.Target, platform string, p *core.Program) (Plan, error) {
-	if p == nil || t.Name == "" || t.Package == "" || t.Func == "" || len(t.Machine) > 0 || t.Func != p.Function {
-		return Plan{}, fmt.Errorf("expected a matching single function target %q", t.Name)
-	}
-	if err := core.Validate(p); err != nil {
+	plan, err := basePlan(t, platform, p)
+	if err != nil {
 		return Plan{}, err
 	}
-	os, arch, ok := strings.Cut(platform, "/")
-	size := types.SizesFor("gc", arch)
-	if !ok || os == "" || size == nil || size.Sizeof(types.Typ[types.Int])*8 != int64(p.Bits) {
-		return Plan{}, fmt.Errorf("invalid platform %q for %d-bit program", platform, p.Bits)
-	}
-	if p.HasMemoryPair() || p.HasMemoryTriple() || p.HasStorage() || p.HasUnwind() || p.Writable || p.MapOrder || len(p.TypeArgs) > 0 {
+	if p.MemoryWidth() > 0 || p.HasStorage() || p.HasUnwind() || p.Writable || p.MapOrder || len(p.TypeArgs) > 0 {
 		return Plan{}, fmt.Errorf("unsupported conformance ABI for %s", t.Func)
 	}
-	plan := Plan{Target: t.Name, Platform: platform, Package: t.Package, Function: t.Func, Bits: p.Bits, Receiver: strings.Contains(t.Func, ".")}
 	results, state := p.ValueResults()
-	var err error
 	if plan.Inputs, err = fields(p, "input", p.Inputs); err != nil {
 		return Plan{}, err
 	}
@@ -124,4 +115,19 @@ func validateValues(fs []Field, vs []string) error {
 		return fmt.Errorf("%s: invalid %s value %q", f.Path, f.Type, v)
 	}
 	return nil
+}
+
+func basePlan(t manifest.Target, platform string, p *core.Program) (Plan, error) {
+	if p == nil || t.Name == "" || t.Package == "" || t.Func == "" || len(t.Machine) > 0 || t.Func != p.Function {
+		return Plan{}, fmt.Errorf("expected a matching single function target %q", t.Name)
+	}
+	if err := core.Validate(p); err != nil {
+		return Plan{}, err
+	}
+	os, arch, ok := strings.Cut(platform, "/")
+	size := types.SizesFor("gc", arch)
+	if !ok || os == "" || size == nil || size.Sizeof(types.Typ[types.Int])*8 != int64(p.Bits) {
+		return Plan{}, fmt.Errorf("invalid platform %q for %d-bit program", platform, p.Bits)
+	}
+	return Plan{Target: t.Name, Platform: platform, Package: t.Package, Function: t.Func, Bits: p.Bits, Receiver: strings.Contains(t.Func, ".")}, nil
 }
