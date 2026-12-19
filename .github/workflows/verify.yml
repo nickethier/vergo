@@ -94,6 +94,8 @@ jobs:
           quint --version
           java -version
           # Apalache uses a fixed localhost port. Serialize test binaries.
+          export VERGO_TLC_CLI="$RUNNER_TEMP/vergo"
+          go build -o "$VERGO_TLC_CLI" ./cmd/vergo
           go test -p 1 -race -count=1 -timeout=30m \
             ./cmd/vergo ./internal/quint ./internal/manifest ./internal/conformance \
             ./pkg/... ./specs ./examples/concurrent/... ./examples/distributed/...
@@ -109,14 +111,18 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestTemporalIncompleteNoReceipt|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor)$' \
-            ./cmd/vergo ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox | tee "$log"
+          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestTemporalIncompleteNoReceipt|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+            ./cmd/vergo ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
           grep -q '^--- PASS: TestInitQuint ' "$log"
           grep -q '^--- SKIP: TestInitQuintWalkthrough ' "$log"
           grep -q '^--- PASS: TestExplainBeforeFirstVerification ' "$log"
           grep -q '^--- PASS: TestTemporalIncompleteNoReceipt ' "$log"
           grep -q '^--- PASS: TestRegressWorkflow ' "$log"
           grep -q '^--- PASS: TestLeaseRegressionReplay ' "$log"
+          grep -q '^--- PASS: TestFencedRegression ' "$log"
+          grep -q '^--- SKIP: TestFencedMBT ' "$log"
+          grep -q '^--- SKIP: TestFencedMonitor ' "$log"
+          grep -q '^--- SKIP: TestLeaseContention ' "$log"
           grep -q '^--- PASS: TestProbeRegression ' "$log"
           grep -q '^--- SKIP: TestProbeMBT ' "$log"
           grep -q '^--- PASS: TestOutboxRegression ' "$log"

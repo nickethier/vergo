@@ -1,0 +1,108 @@
+# Fencing a delayed writer
+
+A serialized issuer leases a resource to clients A and B. The resource
+receives writes over a separate link. Its only authority check is the
+token on each write. **An expired token can still act until a newer
+token reaches the resource.** Issuing a new lease does not update the
+resource remotely.
+
+| Event | Issuer epoch | Resource fence | Result |
+| --- | ---: | ---: | --- |
+| A acquires, sends two copies of a write | 1 | 0 | Both packets wait |
+| A's lease expires and B acquires | 2 | 0 | B knows token 2 |
+| First copy from A arrives | 2 | 1 | Accepted |
+| B writes | 2 | 2 | Accepted |
+| Second copy from A arrives | 2 | 2 | Rejected |
+
+[The boundary test](lease_test.go) exercises this sequence with a renewal,
+crash and restart. Equal tokens allow multiple operations. Application
+writes that require exactly-once effects need their own request identity.
+
+## Reproduce
+
+Use Go 1.26+, a race-capable toolchain, Lean from the repository's
+`lean-toolchain`, Quint 0.35.0 and Java 21. Run from the repository root.
+
+```sh
+go build -o ./vergo ./cmd/vergo
+VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/fenced/...
+targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress"
+./vergo plan $targets
+./vergo verify $targets
+./vergo status $targets
+./vergo explain fenced-conformance
+```
+
+The [manifest](../../../vergo.yaml) runs seven checks for these five targets.
+Use the same binary for verification and status. To run just the saved
+cases without installing Quint, use
+`go test -run '^TestFencedRegression$' ./examples/distributed/fenced`.
+
+## What each check covers
+
+- **Pure decisions.** [Next and Accept](kernel/kernel.go) have Lean
+  contracts on linux/amd64 and linux/386. Next saturates at the maximum
+  uint64. The issuer refuses to grant when the successor equals the current
+  epoch. Accept requires a nonzero token at least as large as the fence.
+  The proofs cover translated functions. The links check package dependencies,
+  leaving call sites and storage behavior to review and testing.
+- **Protocol safety.** [The Quint model](verify/fenced.qnt) allows four
+  packets in flight. It tracks the largest token ever presented separately
+  from the resource decision and bounds token knowledge, renewal and packet
+  identities. Apalache checks through five steps, enough to send a request,
+  deliver it, deliver its grant, send a write and deliver it. The longer
+  stale-write schedules are exercised by simulation and replay. Seven
+  independent observations gate 100 samples of up to 64 steps with seed 42.
+- **Go execution.** [The driver](driver_test.go) runs four socket loops
+  inside one synctest bubble. The issuer consults elapsed ticks, including
+  downtime. Wall jumps change only its wall clock. The driver controls
+  drops, duplicates, arbitrary delivery order and isolation of A from the
+  resource. It decodes actual in-flight datagrams and compares every model
+  variable after quiescence. [Coverage gates](campaign_test.go) distinguish
+  generated schedules from historical regressions.
+- **Causal safety.** [The recovery test](monitor_test.go) holds A's write
+  behind a partition, restarts the issuer and delivers B's write first.
+  The [observer](audit/) records one grant and one write per client, with
+  local sequences, send and receive edges and an explicit recovery edge.
+  The monitor checks all 21 legal orders of this nine-event log, with a
+  cap of 64. Log completeness and the instrumentation are trusted. Reusing
+  a client and token pair for another transmission would need a new ID.
+- **Progress.** [The contention model](progress/) assumes both requests
+  are already queued. Rotation must serve B within two grant decisions.
+  A four-step bounded check and 20 sampled executions cover this model.
+  The separate TLC diagnostic compares rotation with a biased scheduler
+  under weak fairness of the scheduler. It issues no verification receipt.
+  Neither progress check establishes liveness of the lossy Go service.
+
+## Negative controls
+
+| Defect | Evidence that exposes it |
+| --- | --- |
+| Forget the resource fence | A write with token 2 after token 3 succeeds in the stale regression at step 45. The causal mutant also fails at resource event 2. |
+| Omit the issuer sync | Crash loses epoch 1 at step 6. |
+| Use wall time for expiry | A forward jump lets B reacquire before its lease expires at step 7. |
+| Forget the renewal record | The repeated renewal extends the deadline from 5 to 7 at step 14. |
+| Wrap the epoch | The Go boundary test and Lean successor proof fail. |
+| Allow A to bypass B repeatedly | The bounded scheduler fails at step 3. TLC finds a grant and expiry loop. |
+
+The four [saved prefixes](verify/regressions/) are raw Quint MBT histories.
+Each carries the generation seed, trace index and prefix length. Replay
+runs the clean service and mutates a clock or storage adapter in isolation.
+A driver error or an unrelated mismatch fails the test. Run
+`VERGO="$PWD/vergo" sh examples/distributed/fenced/kernel/check-mutants.sh`
+to run both pure mutants in a temporary module. Follow the
+[progress instructions](progress/README.md) for the live TLC pair.
+
+## Assumptions
+
+[The service](lease.go) trusts peer addresses and token authenticity.
+Only one issuer process runs at a time. Its monotonic clock survives a
+process restart. Storage sync is successful and atomic. The full lease
+record is persisted before publishing a grant. Only the issuer crashes.
+The resource persists its high watermark with the operation. No torn
+writes, disk errors, clock resets across host reboots, malicious nodes
+or consensus protocol are modeled. A lease lasts two ticks and permits
+one two-tick renewal. A retried acquisition arriving after expiry may
+begin another epoch. Quint uses mathematical integers. The Go service
+refuses lease and deadline overflow, and the diagnostic write counters
+are assumed to stay within uint64 over these finite executions.
