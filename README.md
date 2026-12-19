@@ -117,6 +117,8 @@ Keep the exit status and archive the report. Check that the expected targets and
 
 In a fresh Go module, run [`vergo init-quint`](docs/quint-testing.md#start-in-a-fresh-module)
 to reproduce a missed deadline, repair it and save the reviewed execution.
+In a trusted checkout, [`vergo inspect -target ID -test NAME`](docs/quint-testing.md#inspect-a-campaign-before-verification)
+runs the selected Go test to show MBT settings and linked model differences.
 Use `vergo explain ID` to compare a model or test plan with its last run.
 
 [Start with a small Go test](docs/quint-testing.md) to model inputs, bind

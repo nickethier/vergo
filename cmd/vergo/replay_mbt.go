@@ -21,15 +21,31 @@ import (
 
 // Only a trusted manifest selects code to execute. The file can identify a
 // test within the selected target, never a package, environment or command.
-func replayMBT(root, target, test, recordedTest string, data []byte, budget int) (any, string, error) {
+func replayMBT(root, target, test, recordedTest, path string, data []byte, budget int) (any, string, error) {
 	cfg, test, err := selectMBT(root, target, test, recordedTest)
 	if err != nil {
 		return nil, "", err
 	}
-	return replaySelected(root, cfg, test, data, budget)
+	return replaySelected(root, cfg, test, path, data, budget)
 }
 
-func replaySelected(root string, cfg manifest.Target, test string, data []byte, budget int) (any, string, error) {
+func replaySelected(root string, cfg manifest.Target, test, path string, data []byte, budget int) (any, string, error) {
+	result, human, err := diagnoseMBT(root, cfg, test, data, budget)
+	if !errors.Is(err, errDivergence) {
+		return result, human, err
+	}
+	r := result.(conformance.ReplayResult)
+	if r.Artifact != "" {
+		path = r.Artifact
+	}
+	r.ReplayCommand = replayCommand(cfg.Name, test, path)
+	if r.ReplayCommand != "" {
+		human += "\nReplay with " + r.ReplayCommand
+	}
+	return r, human, err
+}
+
+func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, budget int) (any, string, error) {
 	target := cfg.Name
 	tr, err := itf.Parse(data)
 	if err != nil {
@@ -51,7 +67,8 @@ func replaySelected(root string, cfg manifest.Target, test string, data []byte, 
 	if err != nil {
 		return nil, "", err
 	}
-	if r.Annotated != (binding != nil) || r.Steps != len(tr.States)-1 || r.Executed < 0 || r.Executed > r.Steps || r.Attempts < 0 || r.Attempts > budget || r.Artifact != "" {
+	if r.Annotated != (binding != nil) || r.Steps != len(tr.States)-1 || r.Executed < 0 || r.Executed > r.Steps || r.Attempts < 0 || r.Attempts > budget || r.Artifact != "" ||
+		r.Campaign != nil || r.Timeline != nil || r.ReplayCommand != "" {
 		return nil, "", errors.New("inconsistent MBT replay result")
 	}
 	human := fmt.Sprintf("%s %s: %s (%d/%d steps, diagnostic replay only)", target, test, r.Status, r.Executed, r.Steps)
@@ -61,7 +78,9 @@ func replaySelected(root string, cfg manifest.Target, test string, data []byte, 
 	if r.Status != "diverged" || r.Diagnosis == "" {
 		return nil, "", errors.New("invalid MBT replay verdict")
 	}
-	human += "\n" + r.Diagnosis
+	r.Timeline = conformance.MismatchTimeline(tr, r.Executed)
+	text := conformance.FormatTimeline(r.Timeline)
+	human += "\n" + r.Diagnosis + "\n" + text
 	if budget > 0 {
 		human += fmt.Sprintf("\nTried %d generated candidates.", r.Attempts)
 	}
@@ -79,7 +98,7 @@ func replaySelected(root string, cfg manifest.Target, test string, data []byte, 
 			return nil, "", err
 		}
 		r.Reduced = nil
-		human += fmt.Sprintf("\nReduced %d to %d steps. Replay with vergo replay -target %s %s", r.Steps, r.ReducedSteps, target, r.Artifact)
+		human += fmt.Sprintf("\nReduced %d to %d steps.", r.Steps, r.ReducedSteps)
 	} else if budget > 0 {
 		human += " No shorter reproducer found."
 	}
@@ -94,6 +113,10 @@ func selectMBT(root, target, test, recordedTest string) (manifest.Target, string
 	if err != nil {
 		return manifest.Target{}, "", err
 	}
+	return selectMBTTest(file, target, test, recordedTest)
+}
+
+func selectMBTTest(file *manifest.File, target, test, recordedTest string) (manifest.Target, string, error) {
 	idx := slices.IndexFunc(file.Targets, func(t manifest.Target) bool { return t.Name == target && t.Engine == engineConformance })
 	if idx < 0 {
 		return manifest.Target{}, "", fmt.Errorf("%q is not a go-conformance target", target)
@@ -139,19 +162,30 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 	cmd.Dir = root
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
+		return (req.Campaign && strings.HasPrefix(v, "VERGO_REQUIRE_QUINT=")) || strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
 	})
 	cmd.Env = append(cmd.Env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
+	operation := "replay"
+	if req.Campaign {
+		operation = "inspection"
+		if cfg.QuintRequired() {
+			cmd.Env = append(cmd.Env, "VERGO_REQUIRE_QUINT=1")
+		}
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return conformance.ReplayResult{}, fmt.Errorf("MBT replay failed (%w): %s", err, clip(string(out), 4000))
+		return conformance.ReplayResult{}, fmt.Errorf("MBT %s failed (%w): %s", operation, err, clip(string(out), 4000))
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "result.json"))
 	if err != nil {
-		return conformance.ReplayResult{}, fmt.Errorf("%s did not produce an MBT replay result. Select a test that calls mbt.Run directly", req.Test)
+		return conformance.ReplayResult{}, fmt.Errorf("%s did not produce an MBT %s result. Select a non-skipped test that calls mbt.Run directly", req.Test, operation)
 	}
 	var r conformance.ReplayResult
-	if err := json.Unmarshal(raw, &r); err != nil {
+	if req.Campaign {
+		if err := conformance.DecodeGenerated(raw, &r); err != nil {
+			return conformance.ReplayResult{}, fmt.Errorf("invalid MBT inspection response: %w", err)
+		}
+	} else if err := json.Unmarshal(raw, &r); err != nil {
 		return conformance.ReplayResult{}, err
 	}
 	if r.Test != req.Test || r.Target != cfg.Name {

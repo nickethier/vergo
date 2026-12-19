@@ -451,6 +451,21 @@ type conformanceReport struct {
 }
 
 func (p *plannedCheck) collectConformance(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
+	in, pkg, code, err := p.collectGoInputs(root, prior, priorReport)
+	if err != nil {
+		return nil, pkg, code, err
+	}
+	if p.target.QuintRequired() || (prior != nil && prior.QuintVersion != "") {
+		_, in.QuintVersion, code, err = resolveQuint()
+		if err != nil {
+			return nil, pkg, code, err
+		}
+	}
+	return in, pkg, "", nil
+}
+
+// collectGoInputs also supports diagnostic inspection without resolving Quint.
+func (p *plannedCheck) collectGoInputs(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
 	t := p.target
 	if _, err := exec.LookPath("go"); err != nil {
 		return nil, "", "tool_missing", errors.New("Go executable is unavailable; install the module's Go toolchain and rerun vergo doctor")
@@ -510,12 +525,6 @@ func (p *plannedCheck) collectConformance(root string, prior *verificationInputs
 		}
 		// A recorded input that vanished must still make the fingerprint differ.
 		in.Files[name] = sum
-	}
-	if t.QuintRequired() || (prior != nil && prior.QuintVersion != "") {
-		_, in.QuintVersion, code, err = resolveQuint()
-		if err != nil {
-			return nil, pkg, code, err
-		}
 	}
 	return in, pkg, "", nil
 }
@@ -655,13 +664,24 @@ var automaticFailure = regexp.MustCompile(`^\.vergo/failures/mbt-[a-zA-Z0-9]+\.i
 // Only display a command for an auto-generated path and an exact manifest
 // test. Subtest names and user-supplied paths can contain shell operators.
 func replayHint(t manifest.Target, artifacts []conformance.Artifact) string {
+	var fallback string
 	for _, a := range artifacts {
+		if a.Kind != "mbt" || a.Status == "conformance_passed" {
+			continue
+		}
+		hint := ""
+		if len(a.Timeline) > 0 {
+			hint = fmt.Sprintf("\n%q %s", a.Test, conformance.FormatTimeline(a.Timeline))
+			if fallback == "" {
+				fallback = hint
+			}
+		}
 		name := filepath.ToSlash(a.FailurePath)
-		if a.Kind == "mbt" && a.Status != "conformance_passed" && automaticFailure.MatchString(name) && slices.Contains(t.Tests, a.Test) {
-			return fmt.Sprintf("\nReplay with vergo replay -target %s -test %s %s", t.Name, a.Test, name)
+		if automaticFailure.MatchString(name) && slices.Contains(t.Tests, a.Test) {
+			return hint + "\nReplay with " + replayCommand(t.Name, a.Test, name)
 		}
 	}
-	return ""
+	return fallback
 }
 
 // Bind the complete emitted artifact set, including gate names and trace
@@ -925,7 +945,7 @@ func possibleOrders(ops, nodes, orders int) bool {
 var causalHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func consistentArtifact(a conformance.Artifact) bool {
-	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || (a.Spec == "") != (a.SpecSHA256 == "") {
+	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || a.Timeline != nil || (a.Spec == "") != (a.SpecSHA256 == "") {
 		return false
 	}
 	if len(a.Witness) != 0 || len(a.Sources) != a.SavedTraces {

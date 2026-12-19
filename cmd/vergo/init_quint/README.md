@@ -12,8 +12,13 @@ Use the same Vergo checkout as the CLI. Set VERGO_SRC to its absolute path.
 go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
 go mod tidy
 vergo plan
+vergo inspect -target deadline-go -test TestDeadlineMBT
 vergo verify
 ```
+
+Inspection runs trusted Go test code. It stops at `mbt.Run` and shows
+three generated-trace requirements, including “busy twice”. Verification
+then evaluates the campaign.
 
 The model allows one outstanding request and one deferral. It samples
 20 executions of up to nine steps with seed 42. The deadline counts polls.
@@ -29,7 +34,8 @@ vergo explain deadline-go
 vergo replay -target deadline-go "$CASE"
 ```
 
-Replay should diverge again. Review the ITF states and picks. Two busy
+Replay should diverge again. Look for two consecutive `poll` actions
+with `busy` set to true in the timeline. Two busy
 polls in a row must finish the request, but Go still has pending set.
 In quintstarter/request.go change `r.Polls > 2` to `r.Polls >= 2`.
 
