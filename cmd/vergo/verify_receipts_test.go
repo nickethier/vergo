@@ -116,6 +116,7 @@ func TestMonitorAndMBTReceiptConsistency(t *testing.T) {
 		"zero nodes":           func(a []conformance.Artifact) { a[0].Nodes = 0 },
 		"missing unique count": func(a []conformance.Artifact) { a[1].UniqueTraces = 0 },
 		"saved as generated":   func(a []conformance.Artifact) { a[1].Coverage[0].Scope = "generated" },
+		"unexpected timeline":  func(a []conformance.Artifact) { a[0].Timeline = []conformance.TimelineStep{{Action: "reset"}} },
 		"unexpected failure":   func(a []conformance.Artifact) { a[0].FailurePath = "unexpected.itf.json" },
 		"failed run":           func(a []conformance.Artifact) { a[1].FailedTraces = 1 },
 	} {

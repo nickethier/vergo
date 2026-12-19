@@ -194,6 +194,9 @@ type CoverageResult struct {
 // All three kinds (raw, annotated and promoted) count as historical.
 type SavedSource = conformance.SavedSource
 
+// TimelineStep summarizes one step leading to a saved mismatch.
+type TimelineStep = conformance.TimelineStep
+
 // Report aggregates trace outcomes and coverage for a campaign.
 type Report struct {
 	Status          string
@@ -207,6 +210,7 @@ type Report struct {
 	SavedTraces     int // historical replay, independent of model reachability
 	AnnotatedTraces int // subset of SavedTraces with a checked replay identity
 	UniqueTraces    int
+	Timeline        []TimelineStep // Up to five steps ending at the first persisted mismatch.
 	FailurePath     string
 	SpecSHA256      string
 	SavedTraceDirs  map[string][]string
@@ -532,6 +536,7 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 		MaxSteps:        report.MaxSteps,
 		MaxSamples:      report.MaxSamples,
 		FailurePath:     report.FailurePath,
+		Timeline:        report.Timeline,
 		Test:            testName,
 		Status:          status,
 		Spec:            report.Spec,

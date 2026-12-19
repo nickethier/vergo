@@ -81,8 +81,24 @@ targets:
 	if _, _, err := regressModule(root, []string{"check", "-target", "counter"}); err == nil || !strings.Contains(err.Error(), "differs") {
 		t.Fatalf("missed drift: %v", err)
 	}
-	if _, _, err := verifyModule(root, nil, true); err == nil {
-		t.Fatal("receipt still fresh")
+	// Inspection reports the current test even with a stale receipt and
+	// an incompatible saved trace. It cannot refresh either one.
+	stale := func() verificationCheck {
+		t.Helper()
+		check := findCheck(t, checkReport(t, moduleJSON(t, "evidence_incomplete", "status")), "counter")
+		if check.Freshness != "stale" || check.ClaimTier != "" {
+			t.Fatalf("expected stale receipt: %+v", check)
+		}
+		return check
+	}
+	path := stale().Receipt
+	before := readModuleFile(t, root, path)
+	current, _, err := inspectMBTModule(root, []string{"-target", "counter", "-test", "TestCounter"})
+	if err != nil || !current.(inspectionReport).SavedOnly || current.(inspectionReport).Campaign.RegressionsDir != "node/saved" {
+		t.Fatal(current, err)
+	}
+	if readModuleFile(t, root, stale().Receipt) != before {
+		t.Fatal("inspection changed the stale receipt")
 	}
 	if _, msg, err := verifyModule(root, nil, false); err == nil || !strings.Contains(msg, "differs") {
 		t.Fatal(msg, err)

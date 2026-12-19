@@ -80,7 +80,7 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 		if opts.enabled {
 			budget = opts.budget
 		}
-		return replayMBT(root, *target, *test, header.Meta.Vergo.Test, data, budget)
+		return replayMBT(root, *target, *test, header.Meta.Vergo.Test, f.Arg(0), data, budget)
 	}
 	if *target != "" || *test != "" {
 		return nil, "", errors.New("-target and -test require an MBT ITF trace")

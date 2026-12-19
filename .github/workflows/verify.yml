@@ -111,8 +111,11 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedModel|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
-            ./cmd/vergo ./internal/quint ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
+          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedModel|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+            ./cmd/vergo ./internal/quint ./pkg/mbt ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
+          grep -q '^--- PASS: TestInspectMBT ' "$log"
+          grep -q '^--- PASS: TestReplayTimeline ' "$log"
+          grep -q '^--- PASS: TestCampaignInspection ' "$log"
           grep -q '^--- PASS: TestLocalImports ' "$log"
           grep -q '^--- PASS: TestQuintTransitiveImportOutsideModule ' "$log"
           grep -q '^--- SKIP: TestQuintFromFieldReceipt ' "$log"

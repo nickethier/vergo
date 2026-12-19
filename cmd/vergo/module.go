@@ -31,6 +31,7 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo regress <add|list|check> -target ID     manage historical MBT regressions
   vergo temporal -spec FILE -property NAME      diagnose temporal properties using TLC
   vergo shrink -target ID [-test NAME] FILE      minimize a reproducible MBT mismatch
+  vergo inspect -target ID -test NAME            run a trusted MBT test to inspect its settings
   vergo plan [ID ...]                            inspect resolved verification settings
   vergo export -expect go|lean -out TEST FILE    export a reviewed counterexample as a Go test
   vergo verify [ID ...]                          run fresh checks on declared platforms
@@ -42,6 +43,7 @@ Run vergo <command> --help for details.
 Low-level commands`
 
 var moduleHelp = map[string]string{
+	"inspect":    "vergo inspect -target ID -test NAME [--json]\nRuns trusted Go code. Select one manifest test that calls mbt.Run directly. Stops that mbt.Run before replay or generation. Other test code still runs. Reports settings and linked Quint differences without issuing receipts. Use plan for static inspection.",
 	"init-quint": "vergo init-quint [--json]\nCreate a bounded Quint and Go MBT starter in a fresh Go module. Creates vergo.yaml and quintstarter/ without overwriting files.",
 	"temporal":   "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental TLC diagnostic for finite models. No verification receipt.",
 	"regress":    "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
@@ -151,6 +153,8 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return regressModule(root, args)
 	case "temporal":
 		return temporalModule(args)
+	case "inspect":
+		return inspectMBTModule(root, args)
 	case "plan":
 		return planModule(root, args)
 	case "shrink":

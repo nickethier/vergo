@@ -83,8 +83,8 @@ func regressModule(root string, args []string) (any, string, error) {
 	fmt.Fprintf(&human, "%s %s historical cases (diagnostic only)\n", *target, name)
 	// Each invocation uses the same trusted test and a fresh driver. Never load
 	// package selectors, output directories or commands from the input file.
-	replay := func(data []byte) error {
-		result, msg, err := replaySelected(root, cfg, name, data, 0)
+	replay := func(path string, data []byte) error {
+		result, msg, err := replaySelected(root, cfg, name, path, data, 0)
 		if err != nil {
 			return fmt.Errorf("%s: %w", msg, err)
 		}
@@ -147,7 +147,7 @@ func regressModule(root string, args []string) (any, string, error) {
 			}
 			status := "listed"
 			if op == "check" {
-				if err := replay(data); err != nil {
+				if err := replay(path, data); err != nil {
 					return nil, "", fmt.Errorf("%s: %w", path, err)
 				}
 				status = "passed"
@@ -174,7 +174,7 @@ func regressModule(root string, args []string) (any, string, error) {
 			return nil, "", err
 		}
 		for range 2 {
-			if err := replay(bound); err != nil {
+			if err := replay(f.Arg(0), bound); err != nil {
 				return nil, "", err
 			}
 		}
