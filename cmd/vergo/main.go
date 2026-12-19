@@ -43,7 +43,7 @@ func main() {
 	}
 	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		if (os.Args[1] == "conform" || os.Args[1] == "replay" || os.Args[1] == "shrink" || os.Args[1] == "temporal" || os.Args[1] == "regress") && !errors.Is(err, errDivergence) {
+		if (os.Args[1] == "conform" || os.Args[1] == "replay" || os.Args[1] == "shrink" || os.Args[1] == "temporal" || os.Args[1] == "regress" || os.Args[1] == "inspect") && !errors.Is(err, errDivergence) {
 			os.Exit(2)
 		}
 		os.Exit(1)

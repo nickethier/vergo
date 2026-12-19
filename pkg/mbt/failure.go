@@ -94,6 +94,12 @@ func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, result T
 			return err
 		}
 	}
+	if result.Mismatch != nil {
+		report.Timeline = conformance.MismatchTimeline(tr.Trace, result.Mismatch.Step)
+		if os.Getenv(conformance.EnvArtifactDir) == "" {
+			t.Log(conformance.FormatTimeline(report.Timeline))
+		}
+	}
 	t.Logf("saved failing MBT trace %s (step %d) to %s", result.Name, result.Steps, report.FailurePath)
 	return nil
 }
@@ -140,9 +146,33 @@ func replayOverride[S any](t *testing.T, cfg Config[S]) (Report, bool) {
 	return Report{}, true
 }
 
+func (p CampaignPlan) inspection() *conformance.CampaignPlan {
+	gates := make([]conformance.GatePlan, len(p.Gates))
+	for i, g := range p.Gates {
+		gates[i] = conformance.GatePlan{Name: g.Name, Scope: string(g.Scope), MinTraces: g.MinTraces}
+	}
+	return &conformance.CampaignPlan{
+		Spec: p.Spec, Module: p.Module, Invariant: p.Invariant,
+		RegressionsDir: p.RegressionsDir, TracesDir: p.TracesDir,
+		Traces: p.Traces, MaxSamples: p.MaxSamples, MaxSteps: p.MaxSteps, Seed: p.Seed,
+		Synctest: p.Synctest, AllowZeroSteps: p.AllowZeroSteps,
+		Observe: append([]string{}, p.Observe...), Gates: gates,
+	}
+}
+
 func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayRequest) (conformance.ReplayResult, error) {
 	t.Helper()
 	r := replayConfig(cfg, req.Target, t.Name(), "")
+	if req.Campaign && !req.Inspect || req.Inspect && (len(req.Trace) != 0 || req.Budget != 0) {
+		return r, errors.New("invalid MBT inspection request")
+	}
+	if req.Campaign {
+		plan, err := Plan(cfg)
+		if err != nil {
+			return r, err
+		}
+		r.Campaign = plan.inspection()
+	}
 	if cfg.Spec != "" {
 		digest, _, err := quint.SpecClosureSHA256(cfg.Spec)
 		if err != nil {

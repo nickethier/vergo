@@ -22,6 +22,7 @@ vergo init-quint
 go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
 go mod tidy
 vergo plan
+vergo inspect -target deadline-go -test TestDeadlineMBT
 vergo verify
 ```
 
@@ -32,6 +33,43 @@ case and recheck both targets. The starter counts scheduling steps in polls.
 It makes no promise about elapsed time or eventual scheduling.
 `init-quint` refuses an existing `vergo.yaml` or `quintstarter/`. It leaves
 dependency selection to the caller.
+
+## Inspect a campaign before verification
+
+Use `vergo plan` for a static view. If you trust the checkout, inspect one
+top-level test listed in a Go conformance target. For example, run this
+from the Vergo checkout.
+
+```sh
+vergo inspect -target fenced-conformance -test TestFencedMBT --json
+```
+
+**This runs Go code.** Package initialization, setup, deferred calls and
+cleanup still run. Select a test that calls `mbt.Run` directly. That call
+reports its configuration and skips the rest of the test before creating a
+driver, generating traces or reading saved cases. Other entry points such
+as `mbt.Execute` can still run a campaign. Missing, skipped, failed and
+incompatible tests yield an error. Use a matching Vergo library and CLI.
+
+- `result.campaign` contains the resolved generation limits, observation
+  projection, clock isolation (`synctest`), zero-step policy, saved paths
+  and each gate's scope and minimum. Paths are module-relative. Empty
+  `observe` compares all variables. An empty generation seed requests a
+  random seed when the campaign runs. `result.saved_only` means generation
+  is disabled.
+- `result.models` compares the selected test with each linked Quint plan.
+  Check `model_differences` for a different spec, module, invariant or
+  saved-only campaign. An `implements` relationship needs a matching
+  generated campaign among the target's tests. A plain `links` relationship
+  requires fresh evidence without requiring a model match.
+- `simulation_differences` compares the campaign's sample budget, steps
+  and seed with simulation settings. Different budgets can be intentional.
+  For example, fenced MBT requests 100 traces of up to 64 steps. The
+  separate Apalache bound is five steps.
+
+Inspection works without an existing receipt. It cannot establish that a
+gate was reached, a saved case still matches or any evidence is fresh.
+Use `vergo regress check` for saved cases and `vergo status` for freshness.
 
 ## Read a verification result
 
@@ -210,6 +248,16 @@ Replace the example filename with the printed path. Add `--json` for scripts.
 A reproducible mismatch exits 1 even when a shorter trace was saved. An
 incomplete replay exits 2. A passing diagnostic replay exits 0 and leaves
 the verification receipts alone. Use `vergo verify` for new evidence.
+
+For mismatches, read `result.timeline` from top to bottom. It ends at the
+first divergence and includes up to five states. Step zero represents reset.
+The network examples use the integer pick `id` for `deliver`, `drop` and
+`duplicate`, shown separately as `packet_id` (a decimal string up to 256
+bits). Long actions and picks are abbreviated. Use the ITF for exact data.
+The timeline describes the original input even after shrinking.
+`result.replay_command` uses the reduced file when available. It is a
+POSIX shell command for the module root and is omitted for nonprintable paths.
+Treat logs and reports containing picks as sensitive.
 
 The selected top-level test must call `mbt.Run` directly. For raw Quint
 MBT files, supply `-test` when the manifest lists more than one test.
