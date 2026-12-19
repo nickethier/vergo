@@ -37,7 +37,10 @@ func (l *lowering) snapshotCall(env bindings, c *ssa.Call, f *ssa.Function, stat
 		if err != nil || l.typ(named) != t || ref == nil || ref.ID == absent {
 			return nil, l.fail(c, "expected a non-nil pointer reader argument")
 		}
-		x = env[l.store.cells[ref.ID]]
+		x = liveCell(l.store.cells[ref.ID], t).load(env)
+		if x == nil {
+			return nil, l.fail(c, "unbound snapshot reader cell")
+		}
 	}
 	e := &Expr{Op: "call", Type: l.typ(c.Type()), Args: []*Expr{x}}
 	for _, a := range c.Call.Args[1:] {
