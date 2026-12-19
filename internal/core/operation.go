@@ -59,7 +59,7 @@ func operationCheck(e *Expr) checkKind {
 
 func storageCheckKind(e *Expr) checkKind {
 	switch kind := operationCheck(e); kind {
-	case checkAlloc, checkWindow, checkHead, checkExtend, checkInt:
+	case checkAlloc, checkWindow, checkHead, checkExtend, checkInt, checkRead, checkWrite:
 		return kind
 	}
 	return noCheck

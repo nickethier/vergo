@@ -51,6 +51,9 @@ func TestNativeStorage(t *testing.T) {
 	backing := []uint64{^uint64(0), 1 << 63, 3, 4}
 	for _, x := range [][]uint64{nil, {}, backing[:0], backing[:1], {7}, backing[:2], backing[:3], backing} {
 		before := slices.Clone(x[:cap(x)])
+		split := Split(x)
+		checkStorage(t, split, x)
+		emit("Split", observe(split, 0, 0), observe(x, 1, 0))
 		for name, fn := range map[string]func([]uint64) []uint64{"Slide": Slide, "Watch": Watch} {
 			out := fn(x)
 			if !slices.Equal(x[:cap(x)], before) {

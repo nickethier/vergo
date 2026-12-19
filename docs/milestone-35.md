@@ -22,7 +22,7 @@ The [version 5 lowering](../internal/core/storage.go) extends [milestone 17](mil
 
 Append retains the destination offset on reuse and starts at zero after growth. An observer references the checked append and its exact destination. When the result length fits the destination capacity the observer sees the result written back at the destination offset. Otherwise it sees the original root. Validation checks that each refreshed window came from the preceding root and that the append guard dominates the observation.
 
-Only one root can be writable. A whole-root append transfers write permission to its result. Prior windows become read-only and expire on the next write. Appending through a subwindow leaves both the result and earlier views read-only. Borrowed writes, carrying live subwindows across loop edges, arbitrary element stores and escaping addresses remain unsupported. Copy counts can feed expressions such as slice bounds. The ABI still returns one slice. The allocation, growth, fuel and resource assumptions of milestone 17 apply.
+The [storage continuation](consolidation.md#storage-helpers-and-saved-slice-windows) also handles indexed stores and writes after append. Split appends through a one-cell prefix of a four-cell root, then copies into the result. The saved root sees those writes for up to three appended cells. With four, the result has grown and the old root remains zero. Borrowed writes, carrying live subwindows across loop edges and escaping addresses remain unsupported.
 
 ## Replay
 
@@ -33,4 +33,4 @@ go test -count=1 ./internal/core -run 'TestStorage|TestControlAgreementMutants/l
 go test -count=1 ./cmd/vergo -run 'TestConformance/m35'
 ```
 
-The oracle compares 16 native observations per width against fresh and JSON-restored evaluation and both Lean traversals. Native checks compare contents through capacity and test disjointness from inputs by address. The private offset is supplied from the source bounds because the allocation base is local. Additional tests exercise nested repeated writes, shorter sources, missing guards and forged provenance. Source challenges change the count-based slice and widen the append capacity. An executable-only mutation hides the write from the observer and breaks agreement.
+The oracle compares 24 native observations per width against fresh and JSON-restored evaluation and both Lean traversals. Native checks compare contents through capacity and test disjointness from inputs by address. The private offset is supplied from the source bounds because the allocation base is local. Additional tests exercise nested repeated writes, shorter sources, missing guards and forged provenance. Source challenges change the count-based slice and widen the append capacity. An executable-only mutation hides the write from the observer and breaks agreement.

@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	borrowed  = "[]uint64"
-	owned     = "owned64"
-	localView = "window64"
+	borrowed    = "[]uint64"
+	owned       = "owned64"
+	localView   = "window64"
+	writtenView = "written64" // intermediate snapshot consumed only by copyAt
 )
 
 func storageSignature(s *types.Signature) bool {
@@ -35,8 +36,8 @@ func storageSignature(s *types.Signature) bool {
 	return s.Recv() != nil || s.Params().Len() > 0
 }
 
-// Local windows share one writable root. An append may split the allocation,
-// so previous aliases become read-only observers until the next write.
+// Local views share the current immutable expression for their backing
+// object. Only growth separates their subsequent write histories.
 type storageEnv map[ssa.Value]*Expr
 
 func storageRoot(x *Expr) *Expr {
@@ -53,7 +54,11 @@ func (env storageEnv) update(root, next *Expr) {
 		}
 		switch {
 		case storageRoot(e) != root:
-			delete(env, k)
+			// A proven growth split gives each side a distinct private
+			// root. An unresolved append observer cannot survive a write.
+			if storageRoot(e).Op == "observe" {
+				delete(env, k)
+			}
 		case e == root:
 			env[k] = next
 		default:
@@ -63,8 +68,11 @@ func (env storageEnv) update(root, next *Expr) {
 }
 
 func (env storageEnv) get(x ssa.Value) *Expr {
-	if c, ok := x.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.Int && primitive(c.Type()) == "int" {
-		return &Expr{Op: "const", Type: "int", Value: c.Value.ExactString()}
+	if c, ok := x.(*ssa.Const); ok && c.Value != nil {
+		typ := primitive(c.Type())
+		if typ == "bool" && c.Value.Kind() == constant.Bool || (typ == "uint64" || typ == "int") && c.Value.Kind() == constant.Int {
+			return &Expr{Op: "const", Type: typ, Value: c.Value.ExactString()}
+		}
 	}
 	return env[x]
 }
@@ -101,9 +109,16 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 			}
 		}
 	}
+	// One static helper site can have multiple normal exits. Bind each
+	// result to the same caller suffix, without charging a loop visit.
+	type continuation struct {
+		writes bool
+		resume func(storageEnv, *Expr, int) (*Node, error)
+	}
+	var helper *ssa.Call
 	var work expansionWork
-	var walk func(*lowering, *ssa.BasicBlock, *ssa.BasicBlock, storageEnv, int) (*Node, error)
-	walk = func(l *lowering, prev, b *ssa.BasicBlock, e storageEnv, depth int) (*Node, error) {
+	var walk func(*lowering, *ssa.BasicBlock, *ssa.BasicBlock, storageEnv, int, int, *continuation) (*Node, error)
+	walk = func(l *lowering, prev, b *ssa.BasicBlock, e storageEnv, depth, start int, ret *continuation) (*Node, error) {
 		if depth > maxIRDepth || !work.charge(len(b.Instrs), maxIRSize) {
 			return nil, fmt.Errorf("storage graph too large")
 		}
@@ -126,7 +141,8 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 			}
 			return n, nil
 		}
-		for index, i := range b.Instrs {
+		for index := start; index < len(b.Instrs); index++ {
+			i := b.Instrs[index]
 			var v *Expr
 			switch x := i.(type) {
 			case *ssa.Phi:
@@ -194,39 +210,67 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				}
 				v = &Expr{Op: "window", Type: typ, Args: []*Expr{a, lo, hi, m}}
 			case *ssa.IndexAddr:
-				c, ok := x.Index.(*ssa.Const)
-				if !ok || c.Value == nil || c.Value.ExactString() != "0" {
-					return nil, l.fail(i, "expected head index")
+				if !localAccesses(x, false) {
+					return nil, l.fail(i, "escaping storage address")
 				}
-				v = &Expr{Op: "head", Type: "uint64", Args: []*Expr{e.get(x.X)}}
+				v = storageRead(e.get(x.X), e.get(x.Index))
 			case *ssa.UnOp:
-				if x.Op.String() != "*" {
-					return nil, l.fail(i, "unsupported unary operation")
-				}
-				if _, ok := x.X.(*ssa.IndexAddr); !ok {
+				addr, ok := x.X.(*ssa.IndexAddr)
+				if x.Op != token.MUL || !ok || e[addr] == nil {
 					return nil, l.fail(i, "expected indexed load")
 				}
-				// Capture at load, rejecting an intervening write.
-				if e.get(x.X) == nil || e.get(x.X.(*ssa.IndexAddr).X) != e.get(x.X).Args[0] {
-					return nil, l.fail(i, "expired address")
+				// Dereference the latest snapshot of the checked address.
+				if e.get(addr.X) == e[addr].Args[0] {
+					e[x] = e[addr]
+					continue
 				}
-				v = e.get(x.X)
+				v = storageRead(e.get(addr.X), e.get(addr.Index))
+			case *ssa.Store:
+				addr, ok := x.Addr.(*ssa.IndexAddr)
+				if !ok || e[addr] == nil || e.get(addr.X) == nil {
+					return nil, l.fail(i, "expected checked storage address")
+				}
+				dst := e.get(addr.X)
+				root := storageRoot(dst)
+				value := e.get(x.Val)
+				if root.Type != owned || value == nil || value.Type != "uint64" {
+					return nil, l.fail(i, "indexed write needs live local storage")
+				}
+				write := &Expr{Op: "store", Type: writtenView, Args: []*Expr{dst, e.get(addr.Index), value}}
+				n.Checks = append(n.Checks, write)
+				p.locations.checks[write] = l.site(i)
+				e.update(root, &Expr{Op: "copyAt", Type: owned, Args: []*Expr{root, dst, write}})
+				continue
 			case *ssa.BinOp:
 				v = l.binary(x, e.get)
 			case *ssa.Call:
 				fn, ok := x.Call.Value.(*ssa.Builtin)
 				if !ok {
-					// A direct tail call transfers the private root. No caller
-					// alias can be read after the helper mutates it.
 					target := x.Call.StaticCallee()
-					if target == nil || b.Parent() != f || len(f.Blocks) != 1 || !returnsStorage(b, index, x) {
+					if target == nil || target == f || b.Parent() != f || len(f.Blocks) != 1 || helper != nil && helper != x {
 						return nil, l.fail(i, "unsupported callee")
 					}
 					inner, inputs, err := l.storageHelper(x, target, e)
 					if err != nil {
 						return nil, err
 					}
-					child, err := walk(inner, nil, inner.f.Blocks[0], inputs, depth+1)
+					helper = x
+					var next *continuation
+					if !returnsStorage(b, index, x) {
+						// Keep caller bindings in the same version map so a
+						// write through a formal refreshes caller aliases too.
+						maps.Copy(inputs, e)
+						next = &continuation{writes: storageWrites(b.Instrs[index+1:]), resume: func(after storageEnv, result *Expr, d int) (*Node, error) {
+							caller := storageEnv{x: result}
+							for key := range e {
+								if val := after[key]; val != nil {
+									caller[key] = val
+								}
+							}
+							return walk(l, prev, b, caller, d, index+1, nil)
+						}}
+					}
+					child, err := walk(inner, nil, inner.f.Blocks[0], inputs, depth+1, 0, next)
 					if err != nil {
 						return nil, err
 					}
@@ -248,7 +292,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 					// Only clear a prefix of spare capacity immediately
 					// before returning its base. No alias survives the write.
 					w, ok := args[0].(*ssa.Slice)
-					if !ok || a.Op != "window" || !returnsStorage(b, index, w.X) || e.get(w.X) != a.Args[0] ||
+					if ret != nil || !ok || a.Op != "window" || !returnsStorage(b, index, w.X) || e.get(w.X) != a.Args[0] ||
 						a.Args[0].Op != "extend" || a.Args[0].Type != localView || a.Args[1].Op != "len" || a.Args[1].Args[0] != a.Args[0] {
 						return nil, l.fail(i, "expected terminal spare clear")
 					}
@@ -262,6 +306,22 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 					src := e.get(args[1])
 					if fn.Name() == "append" {
 						v = &Expr{Op: "extend", Type: a.Type, Args: []*Expr{a, src}}
+						// When the continuation writes, resolve the backing split
+						// before binding the result. Both branches keep the same fuel.
+						if header == nil && (storageWrites(b.Instrs[index+1:]) || ret != nil && ret.writes) {
+							n.Checks = append(n.Checks, v)
+							p.locations.checks[v] = l.site(i)
+							return splitAppend(n, e, x, v, func(path storageEnv, guards ...*Expr) (*Node, error) {
+								for _, g := range guards {
+									p.locations.checks[g] = l.site(i)
+								}
+								child, err := walk(l, prev, b, path, depth+1, index+1, ret)
+								if err == nil {
+									child.Checks = append(guards, child.Checks...)
+								}
+								return child, err
+							})
+						}
 						e.update(root, &Expr{Op: "observe", Type: localView, Args: []*Expr{root, a, v}})
 					} else {
 						e.update(root, &Expr{Op: "copyAt", Type: owned, Args: []*Expr{root, a, src}})
@@ -271,12 +331,24 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 					return nil, l.fail(i, "unsupported storage builtin")
 				}
 			case *ssa.Return:
+				if ret != nil {
+					result := e.get(x.Results[0])
+					if result == nil {
+						return nil, l.fail(i, "expired helper result")
+					}
+					child, err := ret.resume(e, result, depth+1)
+					if err != nil {
+						return nil, err
+					}
+					child.Checks = append(n.Checks, child.Checks...)
+					return child, nil
+				}
 				n.Kind = "return"
 				n.Values = []*Expr{e.get(x.Results[0])}
 				l.p.locations.exits[n] = l.site(i)
 				return n, nil
 			case *ssa.Jump:
-				child, err := walk(l, b, b.Succs[0], e, depth+1)
+				child, err := walk(l, b, b.Succs[0], e, depth+1, 0, ret)
 				if err != nil {
 					return nil, err
 				}
@@ -284,7 +356,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				return child, nil
 			case *ssa.If:
 				return walkBranch(n, e.get(x.Cond), e, maps.Clone[storageEnv], func(path storageEnv, edge int) (*Node, error) {
-					return walk(l, b, b.Succs[edge], path, depth+1)
+					return walk(l, b, b.Succs[edge], path, depth+1, 0, ret)
 				})
 			default:
 				return nil, l.fail(i, "unsupported storage instruction")
@@ -293,8 +365,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 				return nil, l.fail(i, "unavailable storage operand")
 			}
 			e[i.(ssa.Value)] = v
-			switch i.(type) {
-			case *ssa.ChangeType, *ssa.UnOp:
+			if _, ok := i.(*ssa.ChangeType); ok {
 				continue
 			}
 			if storageCheckKind(v) != noCheck {
@@ -305,7 +376,7 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 		return nil, fmt.Errorf("missing storage terminator")
 	}
 	var err error
-	p.Entry, err = walk(&l, nil, f.Blocks[0], maps.Clone(env), 0)
+	p.Entry, err = walk(&l, nil, f.Blocks[0], maps.Clone(env), 0, 0, nil)
 	if err == nil && header != nil {
 		if len(phis) == 0 || len(p.Slots) != len(phis) {
 			return nil, fmt.Errorf("missing storage loop state")
@@ -313,43 +384,73 @@ func lowerStorage(f *ssa.Function, bits int) (*Program, error) {
 		for i, x := range phis {
 			env[x] = &Expr{Op: "slot", Type: p.Slots[i], ID: i}
 		}
-		p.Step, err = walk(&l, nil, header, env, 0)
+		p.Step, err = walk(&l, nil, header, env, 0, 0, nil)
 	}
 	return p, err
 }
 
-// storageHelper binds one concrete slice and two nonnegative int
-// expressions to the original SSA parameters of a generic helper.
+// storageHelper binds the concrete call signature to the origin SSA body.
+// Keep each actual expression intact: aliases must still share the same
+// storage root, and a borrowed argument cannot gain write permission.
 func (l *lowering) storageHelper(call *ssa.Call, target *ssa.Function, env storageEnv) (*lowering, storageEnv, error) {
-	callee, args := l.instance(target)
-	inner := &lowering{f: callee, p: l.p}
-	sig := callee.Signature
-	if callee.Pkg == nil || callee.Parent() != nil || sig.Recv() != nil || sig.Variadic() ||
-		len(args) == 0 || inner.specialize(sig, args...) != nil {
+	bound := l.target(target)
+	concrete := bound.signature()
+	if concrete == nil || concrete.Recv() != nil || bound.fn.Parent() != nil {
 		return nil, nil, l.fail(call, "unsupported callee")
 	}
-	concrete := inner.specialized
+	callee := bound.fn
+	inner := &lowering{f: callee, p: l.p}
+	// The concrete signature checks the call boundary. Specialize the
+	// origin body too, including types not visible in the signature.
+	if err := inner.specialize(callee.Signature, bound.typeArgs...); err != nil {
+		return nil, nil, l.fail(call, "unsupported storage specialization")
+	}
 	params := concrete.Params()
-	if params.Len() != 3 || primitive(params.At(0).Type()) != borrowed ||
-		primitive(params.At(1).Type()) != "int" || primitive(params.At(2).Type()) != "int" ||
-		concrete.Results().Len() != 1 || primitive(concrete.Results().At(0).Type()) != borrowed {
-		return nil, nil, l.fail(call, "unsupported callee")
+	if concrete.Results().Len() != 1 || primitive(concrete.Results().At(0).Type()) != borrowed || params.Len() != len(call.Call.Args) {
+		return nil, nil, l.fail(call, "unsupported storage helper signature")
 	}
 	callee.Pkg.Build()
-	if len(callee.Blocks) == 0 {
+	if len(callee.Blocks) == 0 || len(callee.Params) != params.Len() {
 		return nil, nil, l.fail(call, "missing storage helper body")
 	}
 	inputs := storageEnv{}
 	for j, param := range callee.Params {
 		arg := env.get(call.Call.Args[j])
-		if arg == nil || j == 0 && arg.Type != owned || j > 0 && arg.Type != "int" {
-			return nil, nil, l.fail(call, "expected private storage and two bounds")
+		if arg == nil {
+			return nil, nil, l.fail(call, "unavailable storage helper argument")
+		}
+		want := primitive(params.At(j).Type())
+		switch want {
+		case borrowed:
+			if arg.Type != owned && arg.Type != localView && arg.Type != borrowed {
+				return nil, nil, l.fail(call, "expected storage slice")
+			}
+		case "int", "uint64", "bool":
+			if arg.Type != want {
+				return nil, nil, l.fail(call, "storage helper argument type mismatch")
+			}
+		default:
+			return nil, nil, l.fail(call, "unsupported storage helper argument")
 		}
 		inputs[param] = arg
 	}
 	l.p.InlinedStorage = callee.Pkg.Pkg.Path() + "." + callee.Name()
-	l.p.TypeArgs = inner.typeArguments(sig)
+	l.p.TypeArgs = inner.typeArguments(callee.Signature)
+	arity := len(bound.typeArgs)
+	l.p.StorageTypeArity = &arity
 	return inner, inputs, nil
+}
+
+// A specialization can retain a named type's package-qualified identity.
+// Unqualified type parameters and opaque representations are not wire types.
+func storageTypeArgument(name string) bool {
+	switch name {
+	case borrowed, "uint64", "bool", "int":
+		return true
+	}
+	name = strings.TrimPrefix(name, "[]")
+	i := strings.LastIndexByte(name, '.')
+	return i > 0 && module.CheckImportPath(name[:i]) == nil && token.IsIdentifier(name[i+1:]) && name[i+1:] != "_"
 }
 
 func returnsStorage(b *ssa.BasicBlock, index int, v ssa.Value) bool {
@@ -373,15 +474,29 @@ func validateStorage(p *Program) error {
 		return bad
 	}
 	if p.InlinedStorage == "" {
-		if len(p.TypeArgs) != 0 {
+		if len(p.TypeArgs) != 0 || p.StorageTypeArity != nil {
 			return bad
 		}
 	} else {
 		sep := strings.LastIndexByte(p.InlinedStorage, '.')
 		if p.Step != nil || sep <= 0 || module.CheckImportPath(p.InlinedStorage[:sep]) != nil ||
-			!token.IsIdentifier(p.InlinedStorage[sep+1:]) || p.InlinedStorage[sep+1:] == "_" ||
-			!slices.Equal(p.TypeArgs, []string{borrowed, "uint64"}) {
+			!token.IsIdentifier(p.InlinedStorage[sep+1:]) || p.InlinedStorage[sep+1:] == "_" {
 			return bad
+		}
+		if p.StorageTypeArity == nil {
+			// Legacy storage helpers always specialized the slice and element.
+			if !slices.Equal(p.TypeArgs, []string{borrowed, "uint64"}) {
+				return bad
+			}
+		} else {
+			if *p.StorageTypeArity != len(p.TypeArgs) {
+				return bad
+			}
+			for _, arg := range p.TypeArgs {
+				if !storageTypeArgument(arg) {
+					return bad
+				}
+			}
 		}
 	}
 	if len(p.Records) != 0 || len(p.Inputs) == 0 || len(p.Inputs) > 128 || !slices.Equal(p.Results, []string{borrowed}) || (p.Step == nil) != (len(p.Slots) == 0) || len(p.Slots) > 128 {
@@ -423,6 +538,13 @@ func validateStorage(p *Program) error {
 		case "slot":
 			return step && x.ID < len(p.Slots) && match(p.Slots[x.ID])
 		case "const":
+			if match("bool") {
+				return x.Value == "true" || x.Value == "false"
+			}
+			if match("uint64") {
+				i, err := strconv.ParseUint(x.Value, 10, 64)
+				return err == nil && strconv.FormatUint(i, 10) == x.Value
+			}
 			i, err := strconv.ParseInt(x.Value, 10, p.Bits)
 			return err == nil && i >= 0 && strconv.FormatInt(i, 10) == x.Value && match("int")
 		case "+":
@@ -437,6 +559,14 @@ func validateStorage(p *Program) error {
 			case "len", "cap":
 				if match("int", t) {
 					return true
+				}
+			case "read":
+				if match("uint64", t, "int") {
+					return true
+				}
+			case "store":
+				if match(writtenView, t, "int", "uint64") {
+					return storageRoot(x.Args[0]).Type == owned
 				}
 			case "head":
 				if match("uint64", t) {
@@ -459,6 +589,9 @@ func validateStorage(p *Program) error {
 					return storageRoot(x.Args[0]).Type == owned
 				}
 			case "copyAt":
+				if match(owned, owned, t, writtenView) {
+					return checkKey(storageRoot(x.Args[1])) == checkKey(x.Args[0]) && checkKey(x.Args[2].Args[0]) == checkKey(x.Args[1])
+				}
 				if match(owned, owned, owned, t) || match(owned, owned, localView, t) {
 					return checkKey(storageRoot(x.Args[1])) == checkKey(x.Args[0])
 				}
