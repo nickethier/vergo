@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/quint"
 )
 
@@ -37,7 +36,7 @@ type CausalEvent struct {
 // Event, initial: State, update(State, Event): State and safe(State): bool.
 // Module defaults to the file's base name without .qnt. The generated check
 // reserves batch_N, batches, Cursor, advance, prefixes, init, step and alive.
-// Exhaustive mode also reserves evs, schedule_N, schedules and checkOrder.
+// Exhaustive mode also reserves evs, schedules and checkOrder.
 type MonitorConfig struct {
 	Spec   string
 	Module string
@@ -113,19 +112,18 @@ func ExecuteMonitor(t *testing.T, events []CausalEvent, cfg MonitorConfig) (Repo
 	return executeMonitor(t, runner, events, cfg)
 }
 
-func executeMonitor(t *testing.T, runner *quint.Runner, events []CausalEvent, cfg MonitorConfig) (r Report, err error) {
+func executeMonitor(t testing.TB, runner *quint.Runner, events []CausalEvent, cfg MonitorConfig) (r Report, err error) {
 	t.Helper()
 	start := time.Now()
 	defer func() { r.Duration = time.Since(start) }()
 	r = cfg.report()
 	r.Ops = len(events)
 	if cfg.Exhaustive {
-		if cfg.FinalSeq == nil || cfg.MaxOrders < 1 || cfg.MaxOrders > 4096 {
-			return r, errors.New("trace: exhaustive mode requires FinalSeq and MaxOrders between 1 and 4096")
-		}
-		limits := conformance.ExhaustiveLimits()
-		if len(events) > limits.MaxEvents || len(cfg.Dependencies) > limits.MaxDependencies {
-			return r.incomplete("exhaustive mode allows at most 64 events and 4096 explicit dependencies"), nil
+		if err := cfg.validateExhaustive(len(events)); err != nil {
+			if errors.Is(err, errGraphBudget) {
+				return r.incomplete(err.Error()), nil
+			}
+			return r, err
 		}
 	} else if cfg.MaxOrders != 0 {
 		return r, errors.New("trace: MaxOrders requires Exhaustive")

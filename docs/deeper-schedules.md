@@ -101,7 +101,10 @@ python3 research/fenced33c/measure.py ./vergo --timeout 180
 
 ## Choosing a causal order budget
 
-For a recorded history, first count the possible orderings. Two independent
+For a recorded history, use `trace.CountCausalOrders(ctx, events, cfg)`
+with the exhaustive monitor configuration. A successful result gives
+either an exact count or a lower bound one above the cap. Run the monitor
+separately to check prefix safety. Two independent
 chains of five events have 252 orders. Three have 756,756. At the current
 cap of 4,096, a clean prefix of the three-chain search is inconclusive.
 Conversely, twelve synchronized pairs have exactly 4,096 orders and

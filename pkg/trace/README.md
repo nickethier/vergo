@@ -91,35 +91,37 @@ assumptions are used.
 
 ### Measuring the order budget
 
-Run these commands from the module root. The first measures Go order
-enumeration on prebuilt graphs. The second exercises the Quint monitor
-and validates the reported witness and status.
-
-```sh
-go test ./pkg/trace -run '^TestCausalChains$' -bench '^BenchmarkCausalChains$' -benchmem -cpu=1 -count=5 -benchtime=500ms
-VERGO_REQUIRE_QUINT=1 go test ./pkg/trace -run '^TestCausalChainMonitor$' -count=1 -v
-```
+Use `trace.CountCausalOrders(ctx, events, cfg)` with the same exhaustive
+configuration as the monitor to estimate cost before launching Quint.
+It checks graph declarations and bounds, ignoring payloads and the spec.
+When `Exact` is false, `Orders` is a lower bound of `MaxOrders + 1`.
+Handle errors before using the result. Counting provides no safety evidence.
+An over-budget run can still find a violation.
 
 For `k` independent chains of length `n`, there are `(k*n)! / (n!)^k`
-legal orders. Dependencies can drastically change that number. In the
-paired case both participants must finish each round before either can
-advance. The two choices per round give exactly `2^12` orders.
+legal orders. In the paired case both participants must finish each round
+before either can advance. Two choices per round give exactly `2^12` orders.
 
-| Graph | Legal orders | Cap | Exhausted | Median µs/op | B/op |
-| --- | ---: | ---: | --- | ---: | ---: |
-| One chain of 64 | 1 | 1 | yes | 5.75 | 1,560 |
-| Two chains of 5 | 252 | 252 | yes | 56.7 | 36,040 |
-| Two chains of 5 | 252 | 251 | no | 65.2 | 35,960 |
-| Three chains of 5 | 756,756 | 4,096 | no | 668 | 878,824 |
-| Twelve paired rounds | 4,096 | 4,096 | yes | 1,236 | 1,141,096 |
-| Twelve paired rounds | 4,096 | 4,095 | no | 1,323 | 1,140,904 |
+| Graph | Legal orders | Cap | Count result | Count µs | Enumerate µs | Enumeration B/op |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| One chain of 64 | 1 | 1 | 1 | 56.6 | 7.46 | 1,560 |
+| Two chains of 5 | 252 | 252 | 252 | 15.5 | 34.5 | 13,600 |
+| Two chains of 5 | 252 | 251 | ≥252 | 15.3 | 38.1 | 13,600 |
+| Three chains of 5 | 756,756 | 4,096 | ≥4,097 | 30.5 | 548 | 19,840 |
+| Twelve paired rounds | 4,096 | 4,096 | 4,096 | 27.7 | 667 | 28,160 |
+| Twelve paired rounds | 4,096 | 4,095 | ≥4,096 | 28.9 | 625 | 28,160 |
 
-These are illustrative measurements on a shared Linux amd64 Xeon Platinum
-8573C with Go 1.26.12. Each operation materializes the bounded list of
-orders. B/op reports Go allocations for that search. Graph construction,
-Quint source rendering and monitor execution are excluded. Timing varies
-with host load, especially for near-identical caps. The tests enforce
-counts, legal sequences and exhaustion independently of timing.
+Medians of three runs on a shared Linux amd64 Xeon Platinum 8573C with Go
+1.26.12. Counting includes graph construction. Enumeration streams batches
+from a prebuilt graph. Both exclude Quint. The [end-to-end measurements](../../research/causal34d/)
+include the real monitor, source size, batch counts and process memory.
+Run from the module root. The full live benchmark can take several minutes.
+
+```sh
+go test ./pkg/trace -run '^TestCausalChains$' -bench '^Benchmark(CausalChains|CountCausalOrders)$' -benchmem -cpu=1 -count=3 -benchtime=200ms
+VERGO_REQUIRE_QUINT=1 go test ./pkg/trace -run '^TestCausalChainMonitor$' -count=1 -v
+VERGO_REQUIRE_QUINT=1 go test ./pkg/trace -run '^$' -bench '^BenchmarkCausalMonitor$' -benchtime=1x -timeout=90m
+```
 
 The monitor test places the only unsafe prefix in the last of 252 orders.
 Node `a` issues five credits. Node `b` issues two, then redeems three.

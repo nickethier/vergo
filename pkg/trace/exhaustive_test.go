@@ -1,7 +1,9 @@
 package trace
 
 import (
+	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -62,7 +64,7 @@ func TestAllSmallDAGs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := make(map[[4]int]bool)
+		var want [][4]int
 		for a := range 4 {
 			for b := range 4 {
 				for c := range 4 {
@@ -77,26 +79,38 @@ func TestAllSmallDAGs(t *testing.T) {
 							valid = valid && pos[edge.Before.Node] < pos[edge.After.Node]
 						}
 						if valid {
-							want[order] = true
+							want = append(want, order)
 						}
 					}
 				}
 			}
 		}
-		count := len(want)
-		orders, complete := g.orders(count)
-		if !complete || len(orders) != count {
-			t.Fatalf("mask %d count %d, got %d (complete %t)", mask, count, len(orders), complete)
-		}
-		for _, order := range orders {
-			if !want[[4]int(order)] {
-				t.Fatalf("mask %d unexpected or duplicate order %v", mask, order)
+		// Cross several batch boundaries, including limits exactly on a
+		// boundary. Decode each packed schedule as Quint would.
+		for limit := 1; limit <= len(want)+1; limit++ {
+			checked := 0
+			var exhausted bool
+			for batch, done := range g.orderBatches(limit, 3) {
+				if exhausted || len(batch) != min(3, min(limit, len(want))-checked) {
+					t.Fatalf("mask %d limit %d unexpected batch %v", mask, limit, batch)
+				}
+				for _, order := range batch {
+					code, err := strconv.Atoi(packOrder(order))
+					if err != nil || len(order) != 4 {
+						t.Fatalf("bad encoding %v: %v", order, err)
+					}
+					for _, id := range want[checked] {
+						if code%64 != id {
+							t.Fatalf("mask %d limit %d order %d: got %v want %v", mask, limit, checked, order, want[checked])
+						}
+						code /= 64
+					}
+					checked++
+				}
+				exhausted = done
 			}
-			delete(want, [4]int(order))
-		}
-		if count > 1 {
-			if partial, ok := g.orders(count - 1); ok || !slices.EqualFunc(partial, orders[:count-1], slices.Equal[[]int]) {
-				t.Fatalf("mask %d incomplete %v %v", mask, partial, ok)
+			if checked != min(limit, len(want)) || exhausted != (limit >= len(want)) {
+				t.Fatalf("mask %d limit %d got %d exhausted=%t, total %d", mask, limit, checked, exhausted, len(want))
 			}
 		}
 	}
@@ -211,5 +225,40 @@ func TestMonitorRejectsTruncatedOrContradictoryVerdict(t *testing.T) {
 		if _, err := monitorCount(&quint.SimResult{Status: "simulated", RawJSON: []byte(`{"trace":[` + states + `]}`)}, 2); err == nil {
 			t.Errorf("accepted %s", states)
 		}
+	}
+}
+
+func TestCanceledExploration(t *testing.T) {
+	c := chainCase{nodes: 3, length: 5, limit: 4096}
+	_, cfg := c.log()
+	g := c.graph(t)
+	items, _, err := g.render(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	r, err := g.exhaustive(ctx, nil, t.TempDir(), items, cfg.report())
+	if err != nil || r.Status != StatusInconclusive || r.Orders != 0 || r.Exhausted || r.Diagnosis != context.Canceled.Error() {
+		t.Fatalf("canceled: %+v, %v", r, err)
+	}
+}
+
+func TestCausalPackedSchedule(t *testing.T) {
+	runner := requireRunner(t)
+	// Verify every digit across the Go/Quint boundary, including index 63
+	// and a final index zero that has no representation in the integer.
+	events, cfg := (chainCase{nodes: 64, length: 1, limit: 1}).log()
+	cfg.Spec = "testdata/positions.qnt"
+	for i := range events {
+		events[i].Event = Event{Tag: "Position", Value: 63 - i}
+		if i > 0 {
+			events[i].Send = events[i].Node
+			events[i-1].Receive = events[i].Node
+		}
+	}
+	r, err := executeMonitor(t, runner, events, cfg)
+	if err != nil || r.Status != StatusPassed || r.Orders != 1 || !r.Exhausted {
+		t.Fatalf("packed schedule: %+v %v", r, err)
 	}
 }
