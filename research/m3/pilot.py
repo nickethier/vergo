@@ -15,7 +15,7 @@ ROOT = HERE.parent.parent
 WORK = Path(os.environ.get("VERGO_PILOT", "/tmp/vergo-pilot"))
 TASKS = {
     "K1": ("Fits", "scalar", "examples/scalars/Fits.json"),
-    "K3": ("Sum8", "byte-loop", "examples/sum/Sum8.json"),
+    "K3": ("Sum8", "byte-loop", "examples/sum/Sum8.lean"),
     "K4": ("LowerBound", "lower-bound", ""),
     "K8": ("Move", "move", ""),
 }

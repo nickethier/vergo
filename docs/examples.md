@@ -88,17 +88,17 @@ The repository includes a toolchain pin for elan. From the repository root run
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-./vergo validate -profile byte-loop -pkg ./examples/sum -func Sum8
-./vergo check -profile byte-loop -pkg ./examples/sum -func Sum8 \
-  -contract examples/sum/Sum8.json -proof examples/sum/Sum8.proof
+./vergo validate -profile auto -pkg ./examples/sum -func Sum8
+./vergo check -profile auto -pkg ./examples/sum -func Sum8 \
+  -contract examples/sum/Sum8.lean -proof examples/sum/Sum8Proof.lean
 ```
 
-The first result is `translation_validated`. The second is `model_proved`. [Sum8](../examples/sum/sum.go) adds the integers from zero through n−1. The [proof](../examples/sum/Sum8.proof) covers all 256 byte inputs and includes termination. At n=24, the mathematical sum is 276 and the byte result is 20.
+The [contract](../examples/sum/Sum8.lean) defines the mathematical prefix sum independently of the Go loop. It requires a successful return and checks the result modulo 256. The first result is `translation_validated`. The second is `model_proved`. [Sum8](../examples/sum/sum.go) adds the integers from zero through n−1. The [proof](../examples/sum/Sum8Proof.lean) covers all 256 byte inputs and includes termination. At n=24, the mathematical sum is 276 and the byte result is 20.
 
 To see the distinction, validate a deliberately incorrect loop. Its translation is faithful even though it drops the final addition.
 
 ```sh
-./vergo validate -profile byte-loop \
+./vergo validate -profile auto \
   -pkg ./internal/core/testdata/bytecases -func DropLast
 ```
 
@@ -226,7 +226,7 @@ Review the generated types and [domain restrictions](../docs/consolidation.md#se
 |---|---|---|---|
 | `scalar` (default) | Acyclic uint64 and bool functions | Lean module or [JSON](../examples/scalars) over the outcome | `witness` checks a supplied counterexample |
 | `auto` | Supported typed IR graphs | Custom Lean module over the generated interface | Use `emit` to inspect the signature |
-| `byte-loop` | Single loop with uint8 state and a 256-visit bound | Lean module or [JSON](../examples/sum) over a successful return | `validate` checks translation alone |
+| `byte-loop` | Single loop with uint8 state and a 256-visit bound | [Lean module](../examples/sum/Sum8.lean) or JSON over a successful return | `validate` checks translation alone |
 | `mutable` | One writable uint64 slice with signed indices | `-spec reverse`, `reverse-range`, `insertion`, `partial-insertion`, `partition-equal`, `partition`, `sift-down`, `heap-sort`, `break-patterns`, `pdqsort` or `sort` | [Bind the relevant helper proofs](../docs/mutation.md#sorting-replay) |
 | `scan` | Read-only uint64 slice loops and a direct index caller | `-spec equal\|index\|contains\|min\|max` | `validate` checks translation alone |
 | `slice-index` | Compatibility alias for the scan profile | First match or −1 | Implies `-spec index` for check and emit |
