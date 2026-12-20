@@ -1,10 +1,13 @@
 name: m35_alias
+# Go features the candidates exercise, from internal/core/features.go.
+features: [builtin.append_copy, expr.slice]
 packages:
   - path: example.org/vergo/conformance/m35
     candidates: [Slide, Watch, Split]
     blockers:
       - selector: Borrow
         code: unsupported_operation
+        feature: builtin.append_copy
 challenges:
   - name: count
     package: example.org/vergo/conformance/m35

@@ -1,9 +1,12 @@
 name: m42_recursion
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.recursion]
 packages:
   - path: example.org/vergo/conformance/m42
     candidates: [Search, Even, Odd]
     blockers:
       - selector: Pending
+        feature: func.recursion
 challenges:
   - name: skip-equal
     package: example.org/vergo/conformance/m42

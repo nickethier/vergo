@@ -1,4 +1,6 @@
 name: m15_strings
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, expr.slice]
 packages:
   - path: example.org/vergo/conformance/m15
     candidates: [Prefix, Window, At, Literal, Tail, Decode, Concat, Runes]

@@ -12,11 +12,14 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
 )
 
 type conformanceSuite struct {
-	Name       string                 `yaml:"name"`
+	Name string `yaml:"name"`
+	// Features lists the Go features the suite's candidates exercise.
+	Features   []core.Feature         `yaml:"features"`
 	Packages   []conformancePackage   `yaml:"packages"`
 	Challenges []conformanceChallenge `yaml:"challenges"`
 }
@@ -28,8 +31,9 @@ type conformancePackage struct {
 }
 
 type conformanceBlocker struct {
-	Selector string `yaml:"selector"`
-	Code     string `yaml:"code"`
+	Selector string       `yaml:"selector"`
+	Code     string       `yaml:"code"`
+	Feature  core.Feature `yaml:"feature"`
 }
 
 type conformanceChallenge struct {
@@ -186,8 +190,8 @@ func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {
 						t.Errorf("%s.%s: got %+v, want blocked", wantPkg.Path, blk.Selector, got)
 					} else if blk.Code != "" && got.code != blk.Code {
 						t.Errorf("%s.%s: blocker code=%q, want %q", wantPkg.Path, blk.Selector, got.code, blk.Code)
-					} else if got.feature == "" {
-						t.Errorf("%s.%s: blocker has no Go feature; classify it in internal/core/feature_classify.go", wantPkg.Path, blk.Selector)
+					} else if got.feature == "" || got.feature != string(blk.Feature) {
+						t.Errorf("%s.%s: blocker feature=%q, want %q", wantPkg.Path, blk.Selector, got.feature, blk.Feature)
 					}
 				}
 			}

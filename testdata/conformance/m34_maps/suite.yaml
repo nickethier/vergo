@@ -1,12 +1,16 @@
 name: m34_maps
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map]
 packages:
   - path: example.org/vergo/conformance/m34
     candidates: [Count, Words, Remove, Nil, Tags]
     blockers:
       - selector: First
         code: unsupported_operation
+        feature: stmt.range_map
       - selector: Cross
         code: unsupported_operation
+        feature: type.map
 challenges:
   - name: ignored-observation
     package: example.org/vergo/conformance/m34

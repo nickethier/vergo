@@ -107,7 +107,8 @@ func TestLanguageCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	doc := renderLanguageCoverage(spec, outcomes)
+	evidence := loadSuiteEvidence(t, core.Features())
+	doc := renderLanguageCoverage(spec, outcomes, evidence)
 	if *updateCoverage {
 		if err := os.WriteFile(languageCoverage, []byte(doc), 0o644); err != nil {
 			t.Fatal(err)
@@ -278,24 +279,90 @@ func scanSpec(t *testing.T, arch string) map[string]specOutcome {
 	return outcomes
 }
 
-// Status of a feature, from its probes alone.
-func specStatus(f specFeature) string {
+// suiteEvidence records which milestone conformance suites accept or
+// reject a feature. A suite accepts the features it declares and rejects
+// the blocker features of its listed blockers.
+type suiteEvidence struct {
+	Accepted, Rejected []string
+}
+
+func loadSuiteEvidence(t *testing.T, registry []core.FeatureInfo) map[core.Feature]*suiteEvidence {
+	t.Helper()
+	paths, err := filepath.Glob("../../testdata/conformance/*/suite.yaml")
+	if err != nil || len(paths) == 0 {
+		t.Fatalf("no conformance suites: %v", err)
+	}
+	var suites []conformanceSuite
+	for _, path := range paths {
+		var s conformanceSuite
+		readConformance(t, path, &s)
+		suites = append(suites, s)
+	}
+	evidence, err := collectSuiteEvidence(suites, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evidence
+}
+
+func collectSuiteEvidence(suites []conformanceSuite, registry []core.FeatureInfo) (map[core.Feature]*suiteEvidence, error) {
+	evidence := map[core.Feature]*suiteEvidence{}
+	for _, f := range registry {
+		evidence[f.ID] = &suiteEvidence{}
+	}
+	for _, s := range suites {
+		if len(s.Features) == 0 {
+			return nil, fmt.Errorf("%s: suite declares no features", s.Name)
+		}
+		for _, id := range s.Features {
+			e, ok := evidence[id]
+			if !ok || slices.Contains(e.Accepted, s.Name) {
+				return nil, fmt.Errorf("%s: unknown or repeated feature %q", s.Name, id)
+			}
+			e.Accepted = append(e.Accepted, s.Name)
+		}
+		for _, p := range s.Packages {
+			for _, b := range p.Blockers {
+				e, ok := evidence[b.Feature]
+				if !ok {
+					return nil, fmt.Errorf("%s: blocker %s has unknown feature %q", s.Name, b.Selector, b.Feature)
+				}
+				if !slices.Contains(e.Rejected, s.Name) {
+					e.Rejected = append(e.Rejected, s.Name)
+				}
+			}
+		}
+	}
+	return evidence, nil
+}
+
+// Status of a feature, from its spec probes and milestone suites.
+func specStatus(f specFeature, e *suiteEvidence) string {
+	accepted := len(f.Accepted)+len(e.Accepted) > 0
+	rejected := len(f.Rejected)+len(e.Rejected) > 0
 	switch {
-	case len(f.Rejected) == 0:
+	case !rejected:
 		return "✅ supported"
-	case len(f.Accepted) == 0:
+	case !accepted:
 		return "❌ rejected"
 	default:
 		return "🟡 partial"
 	}
 }
 
-func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutcome) string {
+func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutcome, evidence map[core.Feature]*suiteEvidence) string {
 	byID := map[core.Feature]specFeature{}
 	counts := map[string]int{}
 	for _, f := range spec.Features {
 		byID[f.ID] = f
-		counts[specStatus(f)]++
+		counts[specStatus(f, evidence[f.ID])]++
+	}
+	suiteLinks := func(names []string) string {
+		links := make([]string, len(names))
+		for i, n := range names {
+			links[i] = fmt.Sprintf("[%s](../testdata/conformance/%s/suite.yaml)", strings.SplitN(n, "_", 2)[0], n)
+		}
+		return strings.Join(links, " ")
 	}
 	link := func(probe string) string {
 		o := outcomes[probe]
@@ -312,9 +379,12 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 	b.WriteString("which means it was extracted and rendered. A rejected probe shows the scan stage and blocker code. ")
 	b.WriteString("Scan also reports the Go feature behind each blocker (the `feature` field of a blocker in `vergo scan --json`). ")
 	b.WriteString("The test checks it too, so a probe that is first blocked by a different feature says so.\n\n")
-	b.WriteString("- ✅ supported: every probe is accepted. Support is still shape-based, so this means the probed shapes work, not every use.\n")
-	b.WriteString("- 🟡 partial: some probes are accepted and some are rejected.\n")
-	b.WriteString("- ❌ rejected: no probe is accepted.\n\n")
+	b.WriteString("Milestone conformance suites in [testdata/conformance](../testdata/conformance) add evidence. ")
+	b.WriteString("Each `suite.yaml` declares the features its candidates exercise under `features:`, ")
+	b.WriteString("and each listed blocker records its blocker feature, which the conformance test checks against scan.\n\n")
+	b.WriteString("- ✅ supported: every probe and suite that covers the feature accepts it. Support is still shape-based, so this means the covered shapes work, not every use.\n")
+	b.WriteString("- 🟡 partial: some probes or suites accept the feature and some reject it.\n")
+	b.WriteString("- ❌ rejected: nothing accepts it.\n\n")
 	b.WriteString("Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). ")
 	b.WriteString("To change a row, add or move a probe and its expected outcome, then run:\n\n")
 	b.WriteString("```sh\ngo test ./cmd/vergo -run TestLanguageCoverage -update-coverage\n```\n\n")
@@ -323,8 +393,8 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 
 	for _, group := range core.FeatureGroups() {
 		fmt.Fprintf(&b, "\n## %s\n\n", group)
-		b.WriteString("| Feature | ID | Status | Accepted probes | Rejected probes | Notes |\n")
-		b.WriteString("|---|---|---|---|---|---|\n")
+		b.WriteString("| Feature | ID | Status | Accepted probes | Rejected probes | Milestone suites | Notes |\n")
+		b.WriteString("|---|---|---|---|---|---|---|\n")
 		for _, info := range core.Features() {
 			if info.Group != group {
 				continue
@@ -341,9 +411,18 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 					rejected[i] = fmt.Sprintf("%s (%s: `%s`, first blocked by `%s`)", link(r.Probe), r.Stage, r.Code, r.Feature)
 				}
 			}
-			fmt.Fprintf(&b, "| [%s](https://go.dev/ref/spec#%s) | `%s` | %s | %s | %s | %s |\n",
-				info.Title, info.Spec, info.ID, specStatus(f),
-				orDash(strings.Join(accepted, ", ")), orDash(strings.Join(rejected, ", ")), orDash(f.Note))
+			e := evidence[info.ID]
+			var suites []string
+			if len(e.Accepted) > 0 {
+				suites = append(suites, "accepts: "+suiteLinks(e.Accepted))
+			}
+			if len(e.Rejected) > 0 {
+				suites = append(suites, "rejects: "+suiteLinks(e.Rejected))
+			}
+			fmt.Fprintf(&b, "| [%s](https://go.dev/ref/spec#%s) | `%s` | %s | %s | %s | %s | %s |\n",
+				info.Title, info.Spec, info.ID, specStatus(f, e),
+				orDash(strings.Join(accepted, ", ")), orDash(strings.Join(rejected, ", ")),
+				orDash(strings.Join(suites, "<br>")), orDash(f.Note))
 		}
 	}
 	return b.String()
@@ -354,4 +433,31 @@ func orDash(s string) string {
 		return "—"
 	}
 	return s
+}
+
+func TestSuiteEvidence(t *testing.T) {
+	registry := []core.FeatureInfo{{ID: "type.bool"}, {ID: "type.float"}}
+	suite := func(features []core.Feature, blocker core.Feature) conformanceSuite {
+		return conformanceSuite{Name: "m1_x", Features: features, Packages: []conformancePackage{{Blockers: []conformanceBlocker{{Selector: "F", Feature: blocker}}}}}
+	}
+	e, err := collectSuiteEvidence([]conformanceSuite{suite([]core.Feature{"type.bool"}, "type.float")}, registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e["type.bool"].Accepted, []string{"m1_x"}) || !slices.Equal(e["type.float"].Rejected, []string{"m1_x"}) {
+		t.Fatalf("evidence %+v %+v", e["type.bool"], e["type.float"])
+	}
+	if got := specStatus(specFeature{Rejected: []specRejection{{}}}, e["type.bool"]); got != "🟡 partial" {
+		t.Fatalf("status %q", got)
+	}
+	for _, bad := range []conformanceSuite{
+		suite(nil, "type.float"),
+		suite([]core.Feature{"type.other"}, "type.float"),
+		suite([]core.Feature{"type.bool", "type.bool"}, "type.float"),
+		suite([]core.Feature{"type.bool"}, ""),
+	} {
+		if _, err := collectSuiteEvidence([]conformanceSuite{bad}, registry); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
 }

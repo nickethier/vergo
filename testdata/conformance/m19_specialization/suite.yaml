@@ -1,12 +1,16 @@
 name: m19_specialization
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.generic]
 packages:
   - path: example.org/vergo/conformance/m19
     candidates: [At, Mixed, SameWidth, Generic, Plain]
     blockers:
       - selector: Narrow
         code: unsupported_type_parameters
+        feature: func.generic
       - selector: Forward
         code: unsupported_type_parameters
+        feature: func.generic
 challenges:
   - name: offset
     package: example.org/vergo/conformance/m19

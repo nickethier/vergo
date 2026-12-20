@@ -1,18 +1,25 @@
 name: m32_collections
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice]
 packages:
   - path: example.org/vergo/conformance/m32
     candidates: [Replace, Share]
     blockers:
       - selector: Nested
         code: unsupported_argument
+        feature: type.slice
       - selector: Escape
         code: unsupported_operation
+        feature: expr.slice
       - selector: Cut
         code: unsupported_extraction
+        feature: stmt.panic
       - selector: Late
         code: unsupported_extraction
+        feature: stmt.panic
       - selector: Two
         code: unsupported_operation
+        feature: type.slice
 challenges:
   - name: original
     package: example.org/vergo/conformance/m32

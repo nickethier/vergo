@@ -27,8 +27,9 @@ func Grow(x []uint64) []uint64 {
 	copy(y, x)
 	return append(y, x...)
 }
-func Capacity(x []uint64) int          { return cap(x) }
-func AppendEscape(x []uint64) []uint64 { return append(x, x...) }
+func CapacitySpare(x []uint64) []uint64 { return x[len(x):cap(x)] }
+func Capacity(x []uint64) int           { return cap(x) }
+func AppendEscape(x []uint64) []uint64  { return append(x, x...) }
 
 // builtin.clear, builtin.delete
 

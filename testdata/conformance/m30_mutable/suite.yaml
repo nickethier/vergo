@@ -1,10 +1,14 @@
 name: m30_mutable
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.for, type.map, type.pointer]
 packages:
   - path: example.org/vergo/conformance/m30
     candidates: [Cycle, Advance, Bump]
     blockers:
       - selector: Nested
+        feature: stmt.for
       - selector: Escape
+        feature: type.map
 challenges:
   - name: wrong-key
     package: example.org/vergo/conformance/m30

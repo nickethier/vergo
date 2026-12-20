@@ -1,9 +1,12 @@
 name: m29_fuel
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.for]
 packages:
   - path: example.org/vergo/conformance/m29
     candidates: [Advance, Repeat]
     blockers:
       - selector: Twice
+        feature: func.call
 challenges:
   - name: helper-body
     package: example.org/vergo/conformance/m29

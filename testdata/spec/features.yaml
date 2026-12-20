@@ -86,6 +86,8 @@ features:
     rejected:
       - {probe: AppendEscape, stage: extraction, code: unsupported_operation}
   - id: builtin.cap
+    note: Only to reslice spare capacity, as in x[len(x):cap(x)].
+    accepted: [CapacitySpare]
     rejected:
       - {probe: Capacity, stage: extraction, code: unsupported_operation}
   - id: builtin.clear
