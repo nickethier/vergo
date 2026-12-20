@@ -27,4 +27,4 @@ python3 -B research/m7/challenge.py "$trial/vergo" --bbolt "$trial/bbolt" --evid
 
 The full manifest checks 20 targets per platform. The challenge limits proof replay to the original eight targets and four header getters. It tests a reordered implementation, two faulty implementations and unsupported receiver uses in disposable copies. It expects the bad edits to translate and fail their respective proofs. The negative fixtures must be rejected before model verification.
 
-See [results and limits](../../docs/milestone-7-results.md). For the independent two-layout translation tests run `go test -count=1 -run '^TestPageOracle$' ./internal/core` in Vergo.
+See [results and limits](../../docs/milestones/milestone-7-results.md). For the independent two-layout translation tests run `go test -count=1 -run '^TestPageOracle$' ./internal/core` in Vergo.

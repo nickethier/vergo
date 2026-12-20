@@ -2,7 +2,7 @@
 
 **Archived plan.** This is the roadmap as it stood on 2026-12-16, after Milestone 44 merged. It keeps the original acceptance targets for each milestone. For current status and open work, see the [roadmap](roadmap.md).
 
-**Milestones 1–23 implemented.** [Milestone 23 semantic consolidation](milestone-23.md) · [Milestone 22 panic, defer and recovery](milestone-22.md) · [Milestone 21 interfaces and dispatch](milestone-21.md) · [Milestone 20 function values and closures](milestone-20.md) · [Milestone 19 generic specialization](milestone-19.md) · [Milestone 18 maps](milestone-18.md) · [Milestone 17 slice backing storage](milestone-17.md) · [Milestone 16 memory identity](milestone-16.md) · [Milestone 15 strings and UTF-8](milestone-15.md) · [Milestone 14 typed collections](milestone-14.md) · [Milestone 13 general control flow](milestone-13.md) · [Milestone 12 conditional mutation](milestone-12.md) · [Milestone 11 plan](milestone-11.md) · [Milestone 10 plan](milestone-10.md) · [Milestone 9 results](milestone-9-results.md) · [Milestone 8 results](milestone-8-results.md) · [Milestone 7 results](milestone-7-results.md) · [Milestone 6 results](milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
+**Milestones 1–23 implemented.** [Milestone 23 semantic consolidation](milestones/milestone-23.md) · [Milestone 22 panic, defer and recovery](milestones/milestone-22.md) · [Milestone 21 interfaces and dispatch](milestones/milestone-21.md) · [Milestone 20 function values and closures](milestones/milestone-20.md) · [Milestone 19 generic specialization](milestones/milestone-19.md) · [Milestone 18 maps](milestones/milestone-18.md) · [Milestone 17 slice backing storage](milestones/milestone-17.md) · [Milestone 16 memory identity](milestones/milestone-16.md) · [Milestone 15 strings and UTF-8](milestones/milestone-15.md) · [Milestone 14 typed collections](milestones/milestone-14.md) · [Milestone 13 general control flow](milestones/milestone-13.md) · [Milestone 12 conditional mutation](milestones/milestone-12.md) · [Milestone 11 plan](milestones/milestone-11.md) · [Milestone 10 plan](milestones/milestone-10.md) · [Milestone 9 results](milestones/milestone-9-results.md) · [Milestone 8 results](milestones/milestone-8-results.md) · [Milestone 7 results](milestones/milestone-7-results.md) · [Milestone 6 results](milestones/milestone-6-results.md). The [read-only slice](scans.md), [ordered search](ordered.md) and [mutation](mutation.md) reports cover 23 standard-library functions on linux/386 and linux/amd64. The [Milestone 3 pilot](../research/m3/README.md) compared 24 fresh Sol sessions on frozen models and contracts. The separate [standard-library records milestone](stdlib-records.md) adds nineteen entry points in net/netip and image, including proofs of CIDR membership and overlap.
 
 The goal is for an agent to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change.
 
@@ -89,27 +89,27 @@ The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, u
 
 ## 5. Adopt Vergo in existing modules (complete)
 
-The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [quota experiment](milestone-5-results.md) exercises a method and a machine. Vergo now checks its own Boolean encoding and report acceptance decision.
+The [module workflow](modules.md) supports discovery, authoring, verification and evidence freshness. The [quota experiment](milestones/milestone-5-results.md) exercises a method and a machine. Vergo now checks its own Boolean encoding and report acceptance decision.
 
 ## 6. Generalize Lean rendering and signed predicates
 
-The [rendering plan](../internal/core/plan.go) supplies typed interfaces to model generation, authoring and evidence. The [Milestone 6 experiments](milestone-6-results.md) add `unicode/utf8.ValidRune` and `unicode/utf16.IsSurrogate`, bringing the standard-library total to 44. The [bbolt pilot](bbolt-pilot.md) identifies a next target in page classification using uint16 and read-only pointer receivers.
+The [rendering plan](../internal/core/plan.go) supplies typed interfaces to model generation, authoring and evidence. The [Milestone 6 experiments](milestones/milestone-6-results.md) add `unicode/utf8.ValidRune` and `unicode/utf16.IsSurrogate`, bringing the standard-library total to 44. The [bbolt pilot](bbolt-pilot.md) identifies a next target in page classification using uint16 and read-only pointer receivers.
 
 ## 7. Prove bbolt page classification
 
-The [Milestone 7 benchmark](milestone-7-results.md) covers all 20 renderable bbolt targets, including the original eight from the [plan](milestone-7.md). Read-only pointer methods and uint16 fields allow Vergo to prove that Page.IsValidPage accepts exactly four flags. [Replay the proofs and challenge cases](../research/m7/README.md).
+The [Milestone 7 benchmark](milestones/milestone-7-results.md) covers all 20 renderable bbolt targets, including the original eight from the [plan](milestones/milestone-7.md). Read-only pointer methods and uint16 fields allow Vergo to prove that Page.IsValidPage accepts exactly four flags. [Replay the proofs and challenge cases](../research/m7/README.md).
 
 ## 8. Prove bbolt header updates (complete)
 
-[Milestone 8](milestone-8-results.md) proves 13 setters and InBucket.IncSequence, including preservation of the other fields. All 34 bbolt targets pass on both widths. Three additional theorems check what getters and classifiers observe after updates. [Replay the benchmark](../research/m8/README.md).
+[Milestone 8](milestones/milestone-8-results.md) proves 13 setters and InBucket.IncSequence, including preservation of the other fields. All 34 bbolt targets pass on both widths. Three additional theorems check what getters and classifiers observe after updates. [Replay the benchmark](../research/m8/README.md).
 
 ## 9. Verify bbolt metadata updates (complete)
 
-[Milestone 9](milestone-9-results.md) adds 20 Meta methods, bringing bbolt coverage to 54 targets and 108 checks across both widths. Three new theorems cover the freelist sentinel, root replacement and transaction ID wraparound. [Replay the metadata benchmark](../research/m9/README.md).
+[Milestone 9](milestones/milestone-9-results.md) adds 20 Meta methods, bringing bbolt coverage to 54 targets and 108 checks across both widths. Three new theorems cover the freelist sentinel, root replacement and transaction ID wraparound. [Replay the metadata benchmark](../research/m9/README.md).
 
 ## 10. Named slices and ordered writes (complete)
 
-[Milestone 10](milestone-10.md) adds named uint64 slice receivers and straight-line writes. The [Vergo implementation](https://github.com/nickethier/vergo/tree/54d050ce60bcb0c6c5fb71bf5d21987d4177223c) and [bbolt benchmark](https://github.com/nickethier/bbolt/tree/114132b82d35d8eefcf733ddfb20cc4989bbbe95) passed the six Pgids checks and six composition checks across both widths. All 114 bbolt checks passed across both widths. The [Vergo regression workflow](https://github.com/nickethier/vergo/pull/7/checks) passed before merge. [Replay the targeted checks](../research/m10/README.md).
+[Milestone 10](milestones/milestone-10.md) adds named uint64 slice receivers and straight-line writes. The [Vergo implementation](https://github.com/nickethier/vergo/tree/54d050ce60bcb0c6c5fb71bf5d21987d4177223c) and [bbolt benchmark](https://github.com/nickethier/bbolt/tree/114132b82d35d8eefcf733ddfb20cc4989bbbe95) passed the six Pgids checks and six composition checks across both widths. All 114 bbolt checks passed across both widths. The [Vergo regression workflow](https://github.com/nickethier/vergo/pull/7/checks) passed before merge. [Replay the targeted checks](../research/m10/README.md).
 
 ## 11–22. Make supported Go features work together
 
@@ -117,28 +117,28 @@ A new operation should work wherever its operands, results and effects are alrea
 
 | Milestone | Capability | What should become verifiable |
 |---|---|---|
-| [11. Semantic composition](milestone-11.md) | Complete integer operations and derive function signatures from types and effects | Return an indexed value, compute a slice update and return the old value. Prove mixed-width arithmetic on both targets. |
-| [12. Conditional mutation](milestone-12.md) | Merge record states across branches and combine receiver updates with explicit results | Prove Stats.Accumulate updates counters on both paths and takes the signed maximum depth. Prove Counter.IncIf returns the prior value. |
-| [13. General control flow](milestone-13.md) | Derive loop state from control flow and live values | Handle independent and nested loops, early exits and multiple back edges. Separate termination from budget exhaustion. |
-| [14. Typed collections](milestone-14.md) | Parameterize element semantics and add fixed arrays and byte slices | Verify direct byte loads and endian assembly in selected encoding/binary methods. Preserve array value copies. |
-| [15. Strings and UTF-8](milestone-15.md) | Represent immutable bytes, indexing, slicing and decoding | Verify a string prefix check and UTF-8 decoding on malformed and truncated input. |
-| [16. Memory identity](milestone-16.md) | Model pointer arguments, nil, aliasing and multiple objects | Prove Meta.Copy for distinct objects and self-copy. Specify nil behavior separately. |
-| [17. Slice backing storage](milestone-17.md) | Model allocation, length, capacity, overlapping windows, copy and append | Prove Pgids.Merge, including ownership of returned storage and empty inputs. |
-| [18. Maps](milestone-18.md) | Model key equality, lookup, updates, deletion, nil and shared identity | Prove a frequency counter and distinguish absent keys from stored zero values. Handle unspecified iteration order explicitly. |
-| [19. Generic specialization](milestone-19.md) | Accept user-selected concrete instantiations, including several in one call graph | Reuse slices and maps algorithms across named types and widths with separate evidence per instantiation. |
-| [20. Function values and closures](milestone-20.md) | Track callable values, captures and their effects | Verify comparator-driven sorting with a captured ordering parameter. |
-| [21. Interfaces and dispatch](milestone-21.md) | Track dynamic types and values, initially over a closed set of implementations | Verify calls through sort.Interface and distinguish nil interfaces from typed nil values. |
-| [22. Panic, defer and recovery](milestone-22.md) | Carry observable memory and panic values through unwinding | Verify deferred cleanup, recovery and named return updates after partial writes. |
+| [11. Semantic composition](milestones/milestone-11.md) | Complete integer operations and derive function signatures from types and effects | Return an indexed value, compute a slice update and return the old value. Prove mixed-width arithmetic on both targets. |
+| [12. Conditional mutation](milestones/milestone-12.md) | Merge record states across branches and combine receiver updates with explicit results | Prove Stats.Accumulate updates counters on both paths and takes the signed maximum depth. Prove Counter.IncIf returns the prior value. |
+| [13. General control flow](milestones/milestone-13.md) | Derive loop state from control flow and live values | Handle independent and nested loops, early exits and multiple back edges. Separate termination from budget exhaustion. |
+| [14. Typed collections](milestones/milestone-14.md) | Parameterize element semantics and add fixed arrays and byte slices | Verify direct byte loads and endian assembly in selected encoding/binary methods. Preserve array value copies. |
+| [15. Strings and UTF-8](milestones/milestone-15.md) | Represent immutable bytes, indexing, slicing and decoding | Verify a string prefix check and UTF-8 decoding on malformed and truncated input. |
+| [16. Memory identity](milestones/milestone-16.md) | Model pointer arguments, nil, aliasing and multiple objects | Prove Meta.Copy for distinct objects and self-copy. Specify nil behavior separately. |
+| [17. Slice backing storage](milestones/milestone-17.md) | Model allocation, length, capacity, overlapping windows, copy and append | Prove Pgids.Merge, including ownership of returned storage and empty inputs. |
+| [18. Maps](milestones/milestone-18.md) | Model key equality, lookup, updates, deletion, nil and shared identity | Prove a frequency counter and distinguish absent keys from stored zero values. Handle unspecified iteration order explicitly. |
+| [19. Generic specialization](milestones/milestone-19.md) | Accept user-selected concrete instantiations, including several in one call graph | Reuse slices and maps algorithms across named types and widths with separate evidence per instantiation. |
+| [20. Function values and closures](milestones/milestone-20.md) | Track callable values, captures and their effects | Verify comparator-driven sorting with a captured ordering parameter. |
+| [21. Interfaces and dispatch](milestones/milestone-21.md) | Track dynamic types and values, initially over a closed set of implementations | Verify calls through sort.Interface and distinguish nil interfaces from typed nil values. |
+| [22. Panic, defer and recovery](milestones/milestone-22.md) | Carry observable memory and panic values through unwinding | Verify deferred cleanup, recovery and named return updates after partial writes. |
 
 **Dependencies.** Milestones 12 and 13 build on the result and effect rules from 11. Typed collections enable byte-oriented string work. Memory identity and typed collections meet in 17. Higher-order calls and interface dispatch depend on explicit call effects. Keep newly admitted writers safe on failure outside the explicit single-frame unwind model introduced in 22.
 
 ## 23. Semantic consolidation and compositional correctness
 
-[Seven incremental changes](milestone-23.md) address mismatches between discovery, extraction, validation, evaluation and proof generation. The first regression combines a string read with signed addition at the target width. Native Go and both Lean paths wrap, while the old evaluator treats an unused slice parameter as a reason to reject overflow. Exercise equivalent programs under signature changes, specialization, helper calls and serialization before widening language support.
+[Seven incremental changes](milestones/milestone-23.md) address mismatches between discovery, extraction, validation, evaluation and proof generation. The first regression combines a string read with signed addition at the target width. Native Go and both Lean paths wrap, while the old evaluator treats an unused slice parameter as a reason to reject overflow. Exercise equivalent programs under signature changes, specialization, helper calls and serialization before widening language support.
 
 ## 24. Compose memory, control flow and function calls
 
-[Milestone 24](milestone-24.md) carries one scalar helper across conditional map writes, aliased record updates and typed loops. Verify that a helper observes the right memory version, runs only on the selected branch and leaves loop fuel accounting unchanged. Preserve call edges and check the entire helper graph on extraction, IR replay and proof evidence review.
+[Milestone 24](milestones/milestone-24.md) carries one scalar helper across conditional map writes, aliased record updates and typed loops. Verify that a helper observes the right memory version, runs only on the selected branch and leaves loop fuel accounting unchanged. Preserve call edges and check the entire helper graph on extraction, IR replay and proof evidence review.
 
 The acceptance targets include nil and alias cases, wraparound, bounds panic and exact fuel, with source mutations on both widths. Keep map iteration, writable borrows across helper calls, fallible helpers after writes and calls into other loops outside this increment. Future extensions need an explicit account of which memory and fuel cross a call.
 
@@ -148,20 +148,20 @@ The acceptance targets include nil and alias cases, wraparound, bounds panic and
 
 A caller should retain its proof when an operation moves into a helper, when two names refer to the same memory or when a loop replaces repeated statements. The examples below specify proposed acceptance targets. An entry here does not claim that a feature is supported.
 
-**First wave.** [Function effects](milestone-25.md) now support [read-only helper arguments](milestone-27.md), [loop calls](milestone-29.md) and [string operations](milestone-33.md). [Nested records](milestone-31.md) and [composite specialization](milestone-37.md) extend the supported value types. Each report documents the restrictions that remain.
+**First wave.** [Function effects](milestones/milestone-25.md) now support [read-only helper arguments](milestones/milestone-27.md), [loop calls](milestones/milestone-29.md) and [string operations](milestones/milestone-33.md). [Nested records](milestones/milestone-31.md) and [composite specialization](milestones/milestone-37.md) extend the supported value types. Each report documents the restrictions that remain.
 
-**Second wave.** [Memory on failure](milestone-26.md) makes writes observable through [helper calls](milestone-28.md) and [mutable loops](milestone-30.md). The other three reports cover [typed collections](milestone-32.md), [local maps](milestone-34.md) and [callbacks](milestone-38.md).
+**Second wave.** [Memory on failure](milestones/milestone-26.md) makes writes observable through [helper calls](milestones/milestone-28.md) and [mutable loops](milestones/milestone-30.md). The other three reports cover [typed collections](milestones/milestone-32.md), [local maps](milestones/milestone-34.md) and [callbacks](milestones/milestone-38.md).
 
-**Third wave.** The [slice](milestone-35.md), [pointer](milestone-36.md) and [closure](milestone-39.md) reports describe which writes an observer can see. The other reports cover [interface values and typed nils](milestone-40.md), [recovery across calls](milestone-41.md) and [tail recursion with explicit fuel](milestone-42.md). Each documents the supported subset, native Go comparisons and negative tests.
+**Third wave.** The [slice](milestones/milestone-35.md), [pointer](milestones/milestone-36.md) and [closure](milestones/milestone-39.md) reports describe which writes an observer can see. The other reports cover [interface values and typed nils](milestones/milestone-40.md), [recovery across calls](milestones/milestone-41.md) and [tail recursion with explicit fuel](milestones/milestone-42.md). Each documents the supported subset, native Go comparisons and negative tests.
 
-**Fourth wave.** [Stable map iteration](milestone-43.md) covers both orders of a local Boolean-keyed map. The sum proof quantifies over the order argument. The first-key proof refutes a fixed answer. For the four library targets, replay used Go 1.26.12 and 1.27.5 on linux/386 and linux/amd64.
+**Fourth wave.** [Stable map iteration](milestones/milestone-43.md) covers both orders of a local Boolean-keyed map. The sum proof quantifies over the order argument. The first-key proof refutes a fixed answer. For the four library targets, replay used Go 1.26.12 and 1.27.5 on linux/386 and linux/amd64.
 
 | Installed target | Result and boundary |
 |---|---|
-| [slices.IndexFunc](milestone-44-indexfunc.md) | Replayed the first-match proofs for three predicates on byte slices. |
-| [slices.Delete](milestone-44-delete.md) | Proved the retained prefix and suffix, cleared spare cells and invalid-interval behavior on a private uint64 copy with nonnegative bounds. |
-| [strings.Compare](milestone-44-compare.md) | Blocked at an assembly call. Native comparisons against a separate Go implementation cover examples only. |
-| [maps.Clone](milestone-44-clone.md) | Blocked at the map result. The implementation delegates to a runtime helper without an SSA body, independently of map iteration. |
+| [slices.IndexFunc](milestones/milestone-44-indexfunc.md) | Replayed the first-match proofs for three predicates on byte slices. |
+| [slices.Delete](milestones/milestone-44-delete.md) | Proved the retained prefix and suffix, cleared spare cells and invalid-interval behavior on a private uint64 copy with nonnegative bounds. |
+| [strings.Compare](milestones/milestone-44-compare.md) | Blocked at an assembly call. Native comparisons against a separate Go implementation cover examples only. |
+| [maps.Clone](milestones/milestone-44-clone.md) | Blocked at the map result. The implementation delegates to a runtime helper without an SSA body, independently of map iteration. |
 
 ### A. Effects, memory and control flow
 
