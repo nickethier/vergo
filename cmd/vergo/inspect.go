@@ -64,6 +64,15 @@ func inspectMBTModule(root string, args []string) (any, string, error) {
 		return nil, "", err
 	}
 	p := &checks[0]
+	// Prefer current recorded method evidence to executing a monitor as an MBT driver.
+	receipts, readErr := openReceipts(root, false)
+	if readErr == nil && receipts != nil {
+		p.readStatus(root, receipts)
+		receipts.Close()
+		if err := monitorInspectionError(p.testEvidence(root, false), cfg.Name, name); err != nil {
+			return nil, "", err
+		}
+	}
 	inputs, _, _, err := p.collectGoInputs(root, nil, nil)
 	if err != nil {
 		return nil, "", err
@@ -103,6 +112,23 @@ func inspectMBTModule(root string, args []string) (any, string, error) {
 		out.Models = append(out.Models, compareCampaign(campaign, linked, relation))
 	}
 	return out, out.text(), nil
+}
+
+func monitorInspectionError(rows []testEvidence, target, name string) error {
+	var method string
+	for _, row := range rows {
+		if row.Test != name {
+			continue
+		}
+		if row.Method != "causal_exhaustive" && row.Method != "causal_monitor" {
+			return nil
+		}
+		method = row.Method
+	}
+	if method == "" {
+		return nil
+	}
+	return fmt.Errorf("%s uses %s and has no mbt.Run campaign settings. Use vergo explain %s for recorded evidence or vergo verify %s to rerun", name, method, target, target)
 }
 
 func inspectedCampaign(root, dir string, r conformance.ReplayResult) (conformance.CampaignPlan, error) {

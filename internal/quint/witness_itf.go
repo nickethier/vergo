@@ -7,32 +7,47 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/nickethier/vergo/pkg/itf"
 )
 
+// MaxWitnessBytes limits each witness document before decoding.
+const MaxWitnessBytes = 8 << 20
+
 // ValidateWitnessITF checks a Quint 0.35 Apalache observation witness and
 // returns its final step, counting the initial state as zero. Support only
-// nonempty, scalar Int, Bool and Str state vectors. During generation compare
+// typed state vectors in the bounded witness subset. During generation compare
 // every value to the same invocation's Quint IR trace. Offline callers may
 // omit trace only when independently checking the persisted byte digest.
 func ValidateWitnessITF(rawITF []byte, trace json.RawMessage, maxSteps int) (int, error) {
+	if len(rawITF) > MaxWitnessBytes || len(trace) > MaxWitnessBytes {
+		return 0, errors.New("witness exceeds 8 MiB")
+	}
 	doc, err := witnessJSON(rawITF)
 	if err != nil {
 		return 0, fmt.Errorf("witness ITF: %w", err)
+	}
+	obj, _ := doc.(map[string]any)
+	states, _ := obj["states"].([]any)
+	if len(states) == 0 || len(states)-1 > maxSteps {
+		return 0, errors.New("invalid Apalache witness length")
+	}
+	for i, state := range states {
+		if err := checkWitnessEncoding(state, "state"); err != nil {
+			return 0, fmt.Errorf("step %d: %w", i, err)
+		}
 	}
 	tr, err := itf.Parse(rawITF)
 	if err != nil {
 		return 0, err
 	}
 	step := len(tr.States) - 1
-	obj, _ := doc.(map[string]any)
-	states, _ := obj["states"].([]any)
 	types, _ := tr.Meta["varTypes"].(map[string]any)
 	if len(obj) != 3 || tr.Meta["format"] != "ITF" || len(tr.Vars) == 0 || len(types) != len(tr.Vars) ||
-		len(states) != len(tr.States) || step < 0 || step > maxSteps {
+		len(states) != len(tr.States) {
 		return 0, errors.New("invalid Apalache witness header or length")
 	}
 	for k := range tr.Meta {
@@ -46,12 +61,17 @@ func ValidateWitnessITF(rawITF []byte, trace json.RawMessage, maxSteps int) (int
 			return 0, fmt.Errorf("unexpected witness metadata %q", k)
 		}
 	}
-	seen := make(map[string]bool)
+	schema := make(map[string]*witnessType)
 	for _, name := range tr.Vars {
-		if name == "" || seen[name] || types[name] == nil {
+		if name == "" || schema[name] != nil || types[name] == nil {
 			return 0, fmt.Errorf("invalid witness variable %q", name)
 		}
-		seen[name] = true
+		decl, _ := types[name].(string)
+		typ, err := parseWitnessType(decl)
+		if err != nil {
+			return 0, fmt.Errorf("step 0 variable %s: unsupported witness type %q: %w", name, decl, err)
+		}
+		schema[name] = typ
 	}
 
 	var records []any
@@ -72,64 +92,250 @@ func ValidateWitnessITF(rawITF []byte, trace json.RawMessage, maxSteps int) (int
 			return 0, fmt.Errorf("invalid witness state %d or index", i)
 		}
 		for _, name := range tr.Vars {
-			if !witnessScalar(types[name], s.Vars[name]) {
-				return 0, fmt.Errorf("missing or unsupported witness variable %q at step %d", name, i)
+			if err := schema[name].check(s.Vars[name], name); err != nil {
+				return 0, fmt.Errorf("step %d: %w", i, err)
 			}
 		}
-		if trace != nil && !sameWitnessRecord(records[i], s.Vars) {
-			return 0, fmt.Errorf("witness IR does not match ITF at step %d", i)
+		if trace != nil {
+			snapshot, err := decodeWitnessIR(records[i], "state")
+			if err != nil {
+				return 0, fmt.Errorf("witness IR step %d: %w", i, err)
+			}
+			diffs, err := itf.DiffState(s.Vars, snapshot, nil)
+			if err != nil {
+				return 0, fmt.Errorf("witness IR step %d: %w", i, err)
+			}
+			if len(diffs) != 0 {
+				return 0, fmt.Errorf("witness IR does not match ITF at step %d: %s", i, diffs[0])
+			}
 		}
 	}
 	return step, nil
 }
 
-func witnessScalar(typ, value any) bool {
-	switch value.(type) {
-	case *big.Int:
-		return typ == "Int"
-	case bool:
-		return typ == "Bool"
-	case string:
-		return typ == "Str"
+// Check wrappers before the general ITF decoder can normalize string-keyed
+// maps to records. Bound integer conversion and collection sorting work.
+func checkWitnessEncoding(value any, path string) error {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, child := range v {
+			if len(key) > 4096 {
+				return fmt.Errorf("%s: oversized field name", path)
+			}
+			if strings.HasPrefix(key, "#") && key != "#bigint" && key != "#set" && !(path == "state" && key == "#meta") {
+				return fmt.Errorf("%s: unsupported witness tag %q", path, key)
+			}
+			if key == "#bigint" {
+				if digits, ok := child.(string); !ok || len(digits) > 4096 {
+					return fmt.Errorf("%s: invalid or oversized integer", path)
+				}
+			}
+			if err := checkWitnessEncoding(child, path+"."+key); err != nil {
+				return err
+			}
+		}
+	case []any:
+		if len(v) > 65536 {
+			return fmt.Errorf("%s: collection too large", path)
+		}
+		for i, child := range v {
+			if err := checkWitnessEncoding(child, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				return err
+			}
+		}
+	case json.Number:
+		if len(v) > 4096 {
+			return fmt.Errorf("%s: oversized integer", path)
+		}
 	}
-	return false
+	return nil
 }
 
-// Quint represents a state as Rec(name, value, ...). The field order is
-// immaterial. Reject duplicate names even when their values agree.
-func sameWitnessRecord(record any, vars map[string]any) bool {
-	obj, _ := record.(map[string]any)
-	args, _ := obj["args"].([]any)
-	if len(obj) != 4 || obj["id"] != json.Number("0") || obj["kind"] != "app" || obj["opcode"] != "Rec" || len(args) != 2*len(vars) {
-		return false
+// Parse declarations independently of values so even empty collections have
+// a closed, supported element type. Record field names are simple identifiers.
+type witnessType struct {
+	kind   string
+	elem   *witnessType
+	fields map[string]*witnessType
+}
+
+func parseWitnessType(decl string) (*witnessType, error) {
+	if len(decl) > 4096 {
+		return nil, errors.New("type too long")
 	}
-	seen := make(map[string]bool)
-	for i := 0; i < len(args); i += 2 {
-		key, _ := args[i].(map[string]any)
-		val, _ := args[i+1].(map[string]any)
-		name, _ := key["value"].(string)
-		if len(key) != 3 || key["id"] != json.Number("0") || key["kind"] != "str" || seen[name] ||
-			len(val) != 3 || val["id"] != json.Number("0") {
+	tokens := strings.Fields(strings.NewReplacer("(", " ( ", ")", " ) ", "{", " { ", "}", " } ", ":", " : ", ",", " , ").Replace(decl))
+	take := func(t string) bool {
+		if len(tokens) == 0 || tokens[0] != t {
 			return false
 		}
-		seen[name] = true
-		var kind string
-		want := vars[name]
-		switch v := want.(type) {
-		case *big.Int:
-			kind, want = "int", json.Number(v.String())
+		tokens = tokens[1:]
+		return true
+	}
+	var parse func(int) (*witnessType, error)
+	parse = func(depth int) (*witnessType, error) {
+		if depth > 16 || len(tokens) == 0 {
+			return nil, errors.New("missing or deeply nested type")
+		}
+		t := &witnessType{kind: tokens[0]}
+		tokens = tokens[1:]
+		switch t.kind {
+		case "Int", "Bool", "Str":
+			return t, nil
+		case "Seq", "Set":
+			if take("(") {
+				elem, err := parse(depth + 1)
+				if err != nil {
+					return nil, err
+				}
+				t.elem = elem
+				if take(")") {
+					return t, nil
+				}
+			}
+		case "{":
+			t.kind = "record"
+			t.fields = map[string]*witnessType{}
+			for len(tokens) > 0 {
+				name := tokens[0]
+				tokens = tokens[1:]
+				if !simpleSelector.MatchString(name) || t.fields[name] != nil || !take(":") {
+					return nil, fmt.Errorf("invalid or duplicate field %q", name)
+				}
+				field, err := parse(depth + 1)
+				if err != nil {
+					return nil, fmt.Errorf("field %s: %w", name, err)
+				}
+				t.fields[name] = field
+				if take("}") {
+					return t, nil
+				}
+				if !take(",") {
+					break
+				}
+			}
+		}
+		return nil, fmt.Errorf("invalid type %q", t.kind)
+	}
+	t, err := parse(0)
+	if err == nil && len(tokens) != 0 {
+		return nil, errors.New("trailing type tokens")
+	}
+	return t, err
+}
+
+func (t *witnessType) check(v any, path string) error {
+	switch x := v.(type) {
+	case *big.Int:
+		if t.kind == "Int" {
+			return nil
+		}
+	case string:
+		if t.kind == "Str" {
+			return nil
+		}
+	case bool:
+		if t.kind == "Bool" {
+			return nil
+		}
+	case map[string]any:
+		if t.kind == "record" && len(x) == len(t.fields) {
+			for name, field := range t.fields {
+				if err := field.check(x[name], path+"."+name); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	case itf.Set:
+		if t.kind == "Set" {
+			// Parse sorts sets recursively without removing duplicates.
+			for i, e := range x.Elements {
+				if i > 0 && reflect.DeepEqual(x.Elements[i-1], e) {
+					return fmt.Errorf("%s[%d]: duplicate set element", path, i)
+				}
+				if err := t.elem.check(e, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	case []any:
+		if t.kind == "Seq" {
+			for i, e := range x {
+				if err := t.elem.check(e, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: expected %s, got %T", path, t.kind, v)
+}
+
+// Accept only Quint 0.35 literal nodes. DiffState canonicalizes sets and
+// preserves multiplicity, so duplicate IR elements cannot match a valid ITF.
+func decodeWitnessIR(raw any, path string) (any, error) {
+	obj, _ := raw.(map[string]any)
+	if obj["id"] != json.Number("0") {
+		return nil, fmt.Errorf("%s: invalid IR id", path)
+	}
+	if len(obj) == 3 {
+		switch v := obj["value"].(type) {
 		case string:
-			kind = "str"
+			if obj["kind"] == "str" {
+				return v, nil
+			}
 		case bool:
-			kind = "bool"
-		default:
-			return false
-		}
-		if val["kind"] != kind || val["value"] != want {
-			return false
+			if obj["kind"] == "bool" {
+				return v, nil
+			}
+		case json.Number:
+			if len(v) > 4096 {
+				return nil, fmt.Errorf("%s: oversized IR integer", path)
+			}
+			if n, ok := new(big.Int).SetString(string(v), 10); ok && obj["kind"] == "int" && n.String() == string(v) {
+				return n, nil
+			}
 		}
 	}
-	return true
+	args, ok := obj["args"].([]any)
+	if len(obj) != 4 || obj["kind"] != "app" || !ok {
+		return nil, fmt.Errorf("%s: invalid IR literal", path)
+	}
+	switch obj["opcode"] {
+	case "Rec":
+		if len(args)%2 != 0 {
+			return nil, fmt.Errorf("%s: incomplete record", path)
+		}
+		fields := map[string]any{}
+		for i := 0; i < len(args); i += 2 {
+			key, _ := args[i].(map[string]any)
+			name, _ := key["value"].(string)
+			if len(key) != 3 || key["kind"] != "str" || key["id"] != json.Number("0") || name == "" || len(name) > 4096 || fields[name] != nil {
+				return nil, fmt.Errorf("%s: duplicate or invalid field %q", path, name)
+			}
+			v, err := decodeWitnessIR(args[i+1], path+"."+name)
+			if err != nil {
+				return nil, err
+			}
+			fields[name] = v
+		}
+		return fields, nil
+	case "Set", "List":
+		items := make([]any, len(args))
+		for i, a := range args {
+			v, err := decodeWitnessIR(a, fmt.Sprintf("%s[%d]", path, i))
+			if err != nil {
+				return nil, err
+			}
+			items[i] = v
+		}
+		if obj["opcode"] == "Set" {
+			return itf.Set{Elements: items}, nil
+		}
+		return items, nil
+	}
+	return nil, fmt.Errorf("%s: unsupported IR opcode %v", path, obj["opcode"])
 }
 
 // A map unmarshal silently replaces repeated keys. Reject ambiguity in
@@ -140,7 +346,8 @@ func witnessJSON(raw []byte) (any, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	v, err := witnessValue(dec)
+	budget := 1_000_000
+	v, err := witnessValue(dec, 0, &budget)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +357,11 @@ func witnessJSON(raw []byte) (any, error) {
 	return v, nil
 }
 
-func witnessValue(dec *json.Decoder) (any, error) {
+func witnessValue(dec *json.Decoder, depth int, budget *int) (any, error) {
+	*budget--
+	if depth > 128 || *budget < 0 {
+		return nil, errors.New("witness JSON exceeds depth or size limit")
+	}
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, err
@@ -159,7 +370,7 @@ func witnessValue(dec *json.Decoder) (any, error) {
 	case json.Delim('{'):
 		obj := make(map[string]any)
 		for dec.More() {
-			k, err := witnessValue(dec)
+			k, err := witnessValue(dec, depth+1, budget)
 			if err != nil {
 				return nil, err
 			}
@@ -167,7 +378,7 @@ func witnessValue(dec *json.Decoder) (any, error) {
 			if _, dup := obj[key]; !ok || dup {
 				return nil, fmt.Errorf("invalid or duplicate JSON key %q", key)
 			}
-			obj[key], err = witnessValue(dec)
+			obj[key], err = witnessValue(dec, depth+1, budget)
 			if err != nil {
 				return nil, err
 			}
@@ -177,7 +388,7 @@ func witnessValue(dec *json.Decoder) (any, error) {
 	case json.Delim('['):
 		items := []any{}
 		for dec.More() {
-			v, err := witnessValue(dec)
+			v, err := witnessValue(dec, depth+1, budget)
 			if err != nil {
 				return nil, err
 			}

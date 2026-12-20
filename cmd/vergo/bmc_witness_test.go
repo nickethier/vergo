@@ -84,6 +84,9 @@ targets:
 	}
 	for _, mode := range []checkMode{explainRecorded, readEvidence} {
 		_, text, err := inspectModule(root, []string{"counter"}, mode)
+		if strings.Contains(text, "Model witness moved, step 0 → 1 (no MBT replay)") != (mode == explainRecorded) {
+			t.Fatalf("unexpected witness comparison in %v: %s", mode, text)
+		}
 		if err != nil || !strings.Contains(text, "bounded observation moved max_steps=2 reached at step 1") || !strings.Contains(text, "simulation observation moved reached=true") {
 			t.Fatal(err, text)
 		}
@@ -126,4 +129,35 @@ targets:
 		t.Fatal(missed)
 	}
 	moduleJSON(t, "evidence_incomplete", "status")
+}
+
+func TestRecoveryWitnessDiff(t *testing.T) {
+	data, err := os.ReadFile("../../internal/quint/testdata/recovery.itf.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	path, sum, err := saveWitness(root, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := 8
+	rows := []boundedObservation{{Name: "staleAfterRestart", MaxSteps: 8, Step: &step, Reached: true, ITF: path, SHA256: sum}}
+	diffs, err := explainWitnesses(root, rows)
+	if err != nil || len(diffs) != 1 || len(diffs[0].Changes) != 6 {
+		t.Fatal(err, diffs)
+	}
+	if d := diffs[0].Changes[2]; d.Path != "decisions[2]" || d.Got != "false" {
+		t.Fatal(d)
+	}
+	writeModuleFile(t, root, path, strings.Replace(string(data), "[true,true,false]", "[true,false,true]", 1))
+	if _, err := explainWitnesses(root, rows); err == nil {
+		t.Fatal("displayed modified witness")
+	}
+	in := &verificationInputs{Files: map[string]string{}}
+	report, _ := json.Marshal(quintReport{BMCObservations: rows})
+	collectWitnesses(root, in, report)
+	if len(in.Files) != 0 {
+		t.Fatal("accepted modified witness")
+	}
 }

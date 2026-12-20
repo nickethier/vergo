@@ -37,9 +37,9 @@ solver tests because Apalache uses a fixed local port.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-./vergo verify fenced-protocol fenced-issuer
-./vergo status fenced-protocol fenced-issuer
-VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestIssuerSchedules|TestFencedModel)$' ./examples/distributed/fenced/...
+./vergo verify fenced-protocol fenced-issuer fenced-recovery
+./vergo status fenced-protocol fenced-issuer fenced-recovery
+VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestIssuerSchedules|TestRecoveryBMC|TestFencedModel)$' ./examples/distributed/fenced/...
 ```
 
 - The separate `fenced-issuer` receipt covers `safe` through nine steps.
@@ -59,6 +59,14 @@ VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestI
 - The control for two grants can omit the delay, reaching the second
   grant at step four. A stale rejection requires the delay and both
   resource decisions. These are different executions.
+- The separate [resource test](../examples/distributed/fenced/model_test.go)
+  checks safety through eight steps, a miss through seven and a hit at
+  eight. The final state has fence 2, an empty packet set and decisions
+  `[true, true, false]`. In one Linux amd64 run with Quint 0.35.0,
+  Apalache 0.62.4 and Java 21, the receipt recorded 14.071 seconds for
+  safety and another 14.051 seconds for the observation. These are two
+  independent searches within the shared 20-minute target timeout.
+  Timings vary with host load.
 - The Go campaign implements `fenced-protocol`, `fenced-recovery` and
   the 24-step `fenced-joint` schedule. The datagram model’s 64-step
   simulation, saved executions and five-step symbolic bound are unchanged.

@@ -559,6 +559,13 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	}
 	result := jsonOutput{commandOutput: out, status: status, seed: seed, raw: raw}
 	if status == "violation" || (verify && status == "observed") {
+		if status == "observed" {
+			info, err := os.Lstat(itfPath)
+			if err != nil || !info.Mode().IsRegular() || info.Size() > MaxWitnessBytes {
+				result.captureErr = errors.New("missing, invalid or oversized observation witness")
+				return result, nil
+			}
+		}
 		result.itf, result.captureErr = os.ReadFile(itfPath)
 	} else if verify {
 		if _, err := os.Lstat(itfPath); !errors.Is(err, os.ErrNotExist) {
