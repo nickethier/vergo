@@ -3,6 +3,8 @@ package trace
 import (
 	"slices"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/conformance"
 )
 
 // For k independent chains of length n, (k*n)! / (n!)^k schedules
@@ -117,14 +119,28 @@ func BenchmarkCausalChains(b *testing.B) {
 	for _, c := range chainCases {
 		b.Run(c.name, func(b *testing.B) {
 			g := c.graph(b)
+			size := conformance.ExhaustiveLimits().BatchSize
 			b.ReportAllocs()
 			for b.Loop() {
-				orders, exhausted := g.orders(c.limit)
-				if len(orders) != min(c.limit, c.total) || exhausted != (c.limit >= c.total) {
+				var checked int
+				var exhausted bool
+				for batch, done := range g.orderBatches(c.limit, size) {
+					checked += len(batch)
+					exhausted = done
+				}
+				if checked != min(c.limit, c.total) || exhausted != (c.limit >= c.total) {
 					b.Fatal("unexpected frontier")
 				}
 			}
 			b.ReportMetric(float64(min(c.total, c.limit)), "orders/op")
 		})
 	}
+}
+
+// Collect a bounded prefix for enumeration tests and size measurements.
+func (g *causalGraph) orders(limit int) ([][]int, bool) {
+	for batch, complete := range g.orderBatches(limit, limit) {
+		return batch, complete
+	}
+	panic("missing causal orders")
 }

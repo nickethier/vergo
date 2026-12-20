@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -123,42 +124,57 @@ func buildGraph(events []CausalEvent, final map[string]int, extra []Dependency) 
 	return g, ordered, nil
 }
 
-// orders enumerates topological orders of an already validated DAG. Retain
-// only the bounded prefix. Seeing one additional leaf distinguishes hitting
-// the budget exactly from leaving some orders unexplored.
-func (g *causalGraph) orders(limit int) ([][]int, bool) {
-	in := slices.Clone(g.in)
-	path := make([]int, 0, len(in))
-	var out [][]int
-	var visit func() bool
-	visit = func() bool {
-		if len(path) == len(in) {
-			if len(out) == limit {
-				return false
+// orderBatches visits a validated DAG in lexicographic order. A batch is
+// exhausted only if DFS ends without seeing another leaf. Looking ahead
+// one leaf distinguishes reaching limit exactly from leaving work undone.
+// The caller must consume each batch before advancing (storage is reused).
+func (g *causalGraph) orderBatches(limit, size int) iter.Seq2[[][]int, bool] {
+	size = min(size, limit)
+	return func(yield func([][]int, bool) bool) {
+		batch := make([][]int, 0, size)
+		data := make([]int, size*len(g.in))
+		seen := 0
+		in := slices.Clone(g.in)
+		path := make([]int, 0, len(in))
+
+		var visit func() bool
+		visit = func() bool {
+			if len(path) == len(in) {
+				if len(batch) == size || seen == limit {
+					if !yield(batch, false) || seen == limit {
+						return false
+					}
+					batch = batch[:0]
+				}
+				offset := len(batch) * len(in)
+				row := data[offset : offset+len(in) : offset+len(in)]
+				copy(row, path)
+				batch = append(batch, row)
+				seen++
+				return true
 			}
-			out = append(out, slices.Clone(path))
+			for i, degree := range in {
+				if degree != 0 {
+					continue
+				}
+				in[i] = -1
+				for _, j := range g.next[i] {
+					in[j]--
+				}
+				path = append(path, i)
+				if !visit() {
+					return false
+				}
+				path = path[:len(path)-1]
+				for _, j := range g.next[i] {
+					in[j]++
+				}
+				in[i] = 0
+			}
 			return true
 		}
-		for i, degree := range in {
-			if degree != 0 {
-				continue
-			}
-			in[i] = -1
-			for _, j := range g.next[i] {
-				in[j]--
-			}
-			path = append(path, i)
-			if !visit() {
-				return false
-			}
-			path = path[:len(path)-1]
-			for _, j := range g.next[i] {
-				in[j]++
-			}
-			in[i] = 0
+		if visit() {
+			yield(batch, true)
 		}
-		return true
 	}
-	exhausted := visit()
-	return out, exhausted
 }

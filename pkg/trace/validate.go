@@ -527,7 +527,7 @@ func Validate(t *testing.T, rec *Recorder, cfg Config) Report {
 	return finishValidation(t, report, err, nil)
 }
 
-func requireRunner(t *testing.T) *quint.Runner {
+func requireRunner(t testing.TB) *quint.Runner {
 	t.Helper()
 	runner, err := quint.Resolve()
 	if err != nil {
