@@ -168,12 +168,6 @@ func (v *view) term(e *Expr) string {
 	if v.machine && (e.Op == "<<" || e.Op == ">>") {
 		return v.machineShift(e, x, y)
 	}
-	if v.machine && e.Type == "int" && e.Op == "&" {
-		return fmt.Sprintf("((BitVec.ofInt %d %s) &&& (BitVec.ofInt %d %s)).toInt", v.p.Bits, x, v.p.Bits, y)
-	}
-	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
-		return fmt.Sprintf("((BitVec.ofInt %d (%s %s %s)).toInt)", v.p.Bits, x, e.Op, y)
-	}
 	if v.words && e.Type == "uint64" || v.machine && e.Type != "int" {
 		op := map[string]string{"+": "+", "-": "-", "*": "*", "&": "&&&", "|": "|||", "^": "^^^", "<<": "<<<", ">>": ">>>"}[e.Op]
 		if e.Op == "&^" {
@@ -204,9 +198,6 @@ func (v *view) term(e *Expr) string {
 	if e.Type == "int" {
 		if e.Op != "+" && e.Op != "-" && e.Op != "/" && !(v.signed && e.Op == "*") {
 			v.reject("unsupported int arithmetic")
-		}
-		if v.acyclicCalls != nil && e.Op == "/" {
-			return par("Int.tdiv " + x + " " + y)
 		}
 		if v.signed && e.Op == "/" {
 			return par("Int.tdiv " + x + " " + y)

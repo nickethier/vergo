@@ -280,12 +280,6 @@ func (v *view) expression(e *Expr) string {
 		}
 		return bin("(fun (a : "+t+") (n : Nat) => if n < "+width+" then "+shifted+" else 0)", x, y)
 	}
-	if v.machine && e.Type == "int" && e.Op == "&" {
-		return bin(fmt.Sprintf("(fun a b : Int => BitVec.toInt (BitVec.ofInt %d a &&& BitVec.ofInt %d b))", v.p.Bits, v.p.Bits), x, y)
-	}
-	if v.machine && e.Type == "int" && (e.Op == "+" || e.Op == "-" || e.Op == "*") {
-		return bin(fmt.Sprintf("(fun a b : Int => BitVec.toInt (BitVec.ofInt %d (a %s b)))", v.p.Bits, e.Op), x, y)
-	}
 	if v.machine && e.Op == "&^" {
 		return bin("(fun a b : "+t+" => a &&& (~~~b))", x, y)
 	}

@@ -122,3 +122,52 @@ func TestIndexContractGuards(t *testing.T) {
 		})
 	}
 }
+
+// A checked proof may exclude an overflowing operation. The same lifted
+// program must still wrap in the evaluator and both automatic translations.
+func TestIndexProjectionOverflow(t *testing.T) {
+	enterProbeModule(t, `package probe
+func Pair(xs []uint64, a,b int) (int,int) { return a-b, a/b }
+`)
+	t.Setenv("GOOS", "linux")
+	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			p := evalLoad(t, ".", ".", "Pair")
+			_, auto := replayModel(t, p)
+			checked, abi, err := core.RenderWithInterface(p, "choose-pivot")
+			if err != nil || !abi.MayReject {
+				t.Fatalf("checked projection %+v %v", abi, err)
+			}
+			if again, err := core.Render(p, "auto"); err != nil || again != auto {
+				t.Fatalf("checked projection changed automatic rendering: %v", err)
+			}
+			minInt := int64(-1) << (bits - 1)
+			maxInt := ^minInt
+			var ordinary, bounded strings.Builder
+			for _, tc := range []struct {
+				a, b, diff, quot int64
+				rejectIndex      bool
+			}{
+				{5, 2, 3, 2, false},
+				{maxInt, -1, minInt, -maxInt, true},
+				// MinInt / -1 wraps even inside a checked projection.
+				{minInt, -1, minInt + 1, minInt, false},
+			} {
+				input := fmt.Sprintf("[] (%d) (%d)", tc.a, tc.b)
+				got, err := core.Eval(p, []core.Value{{}, {Word: uint64(tc.a)}, {Word: uint64(tc.b)}})
+				if err != nil || len(got) != 2 || int64(got[0].Word) != tc.diff || int64(got[1].Word) != tc.quot {
+					t.Fatalf("%s: got %v %v", input, got, err)
+				}
+				want := fmt.Sprintf("some (%d, %d)", tc.diff, tc.quot)
+				oracleExample(&ordinary, input, want)
+				if tc.rejectIndex {
+					want = "none"
+				}
+				oracleExample(&bounded, input, want)
+			}
+			checkOracleLean(t, auto, ordinary.String())
+			checkOracleLean(t, checked, bounded.String())
+		})
+	}
+}

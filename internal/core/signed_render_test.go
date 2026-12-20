@@ -133,6 +133,7 @@ func TestMachineIntComposition(t *testing.T) {
 		"go.mod": testutil.GoMod("machine"),
 		"machine.go": `package machine
 func Next(x int) int { return x + 1 }
+func Mask(xs []byte, x int) int { return ((x+1)*3-1) & -2 }
 func Negative(x uint64) bool { return (int(x) + 1) < 0 }
 `,
 	} {
@@ -148,6 +149,7 @@ func Negative(x uint64) bool { return (int(x) + 1) < 0 }
 			t.Setenv("GOARCH", target.arch)
 			for _, tc := range []struct{ name, result, probe string }{
 				{"Next", "Int", " " + target.max + " = " + target.min},
+				{"Mask", "Int", " [] " + target.max + " = (" + target.max + " - 1)"},
 				{"Negative", "Bool", " 2147483647 = " + target.negative32},
 			} {
 				model, abi, err := core.RenderWithInterface(evalLoad(t, dir, ".", tc.name), "auto")

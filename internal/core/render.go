@@ -79,21 +79,22 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if p.HasStorage() {
 		return renderStorage(p, kind)
 	}
-	if !compatible(p, kind) {
+	projection, ok := contractProjection(p, kind)
+	if !ok {
 		return "", RenderInterface{}, fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
-	records, declarations := recordLayout(p, kind)
+	records, declarations := recordLayout(p, projection)
 	// Generic loops use machine integers even without records or typed slices.
 	// Select the representation before planning children so total helpers
 	// receive the same signed and BitVec domains as their caller.
-	machine := (p.genericLoop() || records != nil || typedCollectionGraph(p)) && kind == "auto"
+	machine := (p.genericLoop() || records != nil || typedCollectionGraph(p)) && projection == autoProjection
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		// Named contracts prove representability of intermediate indices.
 		// Propagate their proof surface through helper calls, never into
 		// auto rendering or the Go evaluator.
-		checkedIndices: indexContract(kind),
-		tagged:         kind == "scalar", records: records, machine: machine,
+		checkedIndices: projection == indexProjection,
+		tagged:         projection == scalarProjection, records: records, machine: machine,
 		mixed: mixed, words: wordGraph(p),
 		localWidths: needsSignedGraph(p, mixed, machine),
 	})

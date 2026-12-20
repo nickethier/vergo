@@ -11,7 +11,9 @@ theorem proved : Contract := by
   | zero => simp [run]
   | succ f ih =>
     intro i a bound
-    rw [run, step, Int.sub_add_cancel, BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega)]
+    rw [run, step]
+    simp only [Int.add_comm (1 : Int), Int.sub_add_cancel]
+    rw [BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega)]
     by_cases more : i < xs.length
     · have lt : (i : Int) < xs.length := by omega
       rw [if_pos lt, if_pos ⟨by omega, lt⟩, Int.toNat_natCast, List.getElem?_eq_getElem more,

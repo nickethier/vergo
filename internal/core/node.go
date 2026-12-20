@@ -117,7 +117,7 @@ func (v *view) acyclicChecks(es []*Expr, body string) string {
 				guard = "0 ≤ " + v.term(e.Args[1])
 			}
 		case "+", "-", "*", "/", "%":
-			if !v.wrapInt() && e.Type == "int" && e.Op != "%" {
+			if v.indexBound(e) == signedRange {
 				x := v.term(e)
 				guard = "-indexLimit ≤ " + x + " ∧ " + x + " < indexLimit"
 			}
@@ -233,61 +233,28 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 			if _, ok := smallBound(v.p, e.Args[1]); !ok && signedShiftCheck(e) {
 				guards = append(guards, "0 ≤ "+v.term(e.Args[1]))
 			}
-		case "+":
-			if v.wrapInt() {
-				continue
-			}
-			if v.mixed {
-				if _, ok := smallBound(v.p, e); !ok {
-					x := v.term(e)
-					guards = append(guards, "-indexLimit ≤ "+x+" ∧ "+x+" < indexLimit")
-				}
-				continue
-			}
-			if v.machine {
-				continue
-			}
-			if v.mid != nil {
-				if s, _, ok := wordSum(v.mid); ok && checkKey(s) == checkKey(e) {
+		case "+", "-", "*":
+			switch bound := v.indexBound(e); bound {
+			case signedRange:
+				x := v.term(e)
+				guards = append(guards, "-indexLimit ≤ "+x+" ∧ "+x+" < indexLimit")
+			case signedLower:
+				guards = append(guards, "-indexLimit ≤ "+v.term(e))
+			case naturalDifference:
+				guards = append(guards, v.term(e.Args[1])+" ≤ "+v.term(e.Args[0]))
+			case indexUpper, scanIncrement:
+				if v.wrapped != nil && checkKey(v.wrapped) == checkKey(e) {
 					continue
 				}
-			}
-			g := v.term(e) + " < indexLimit"
-			if v.signed && (e.Args[1].Op != "const" || strings.HasPrefix(e.Args[1].Value, "-")) {
-				g = "-indexLimit ≤ " + v.term(e) + " ∧ " + g
-			}
-			if v.encoding == stepResult && !v.signed {
-				guards = append([]string{g}, guards...)
-			} else {
-				guards = append(guards, g)
-			}
-		case "*":
-			if v.machine || v.wrapInt() {
-				continue
-			}
-			if !v.signed {
-				v.reject("unsupported int multiplication")
-			}
-			product := v.term(e)
-			guards = append(guards, "-indexLimit ≤ "+product+" ∧ "+product+" < indexLimit")
-		case "-":
-			if v.machine || v.wrapInt() {
-				continue
-			}
-			if v.signed {
-				// len(xs)-1 is always representable. An arbitrary signed
-				// loop slot may already be at the minimum machine int.
-				if e.Args[1].Op != "const" || e.Args[1].Value != "1" {
-					delta := v.term(e)
-					guards = append(guards, "-indexLimit ≤ "+delta+" ∧ "+delta+" < indexLimit")
-				} else if e.Args[0].Op != "len" {
-					guards = append(guards, "-indexLimit ≤ "+v.term(e))
+				g := v.term(e) + " < indexLimit"
+				if bound == scanIncrement {
+					guards = append([]string{g}, guards...)
+				} else {
+					guards = append(guards, g)
 				}
-			} else {
-				guards = append(guards, v.term(e.Args[1])+" ≤ "+v.term(e.Args[0]))
 			}
 		case "/", "%":
-			if e.Args[1].Op == "const" && e.Args[1].Value != "0" {
+			if !divisionCheck(e) {
 				continue
 			}
 			y := v.term(e.Args[1])
