@@ -50,12 +50,15 @@ cases without installing Quint, use
   packets in flight. A history observer records each grant's elapsed-time
   deadline and extends it once per epoch for a valid renewal. This history
   survives restart. The invariant checks the issuer against that history,
-  flags grants before the previous deadline and rejects acceptance below
-  the largest token ever presented, even if the fence stays high. It also
+  flags grants before the previous deadline and checks every write decision.
+  The resource must accept exactly the positive tokens at least as large as
+  the largest token presented **before** the delivery. Rejecting an equal
+  token and accepting an older token can both leave the fence unchanged.
+  The observer checks the decision independently of the service. It also
   bounds token knowledge and packet identities. Apalache checks through five
   steps, enough to send a request,
   deliver it, deliver its grant, send a write and deliver it. The longer
-  stale-write schedules are exercised by simulation and replay. Seven
+  equal-token and stale-write schedules run in simulation and replay. Eight
   independent observations gate 100 samples of up to 64 steps with seed 42.
 - **Issuer and resource.** The separate [issuer model](abstract/) combines
   issuance and receipt into one action. Its nine-step bound reaches two
@@ -77,7 +80,11 @@ cases without installing Quint, use
   drops, duplicates, arbitrary delivery order and isolation of A from the
   resource. It decodes actual in-flight datagrams and compares every model
   variable after quiescence. [Coverage gates](campaign_test.go) distinguish
-  generated schedules from historical regressions.
+  generated schedules from historical regressions. Both groups must show
+  an equal-token acceptance and a stale rejection. The gate looks up the
+  delivered packet by ID in the prior state and checks its token against
+  the prior fence, the change in write and rejection counts, and the
+  resulting fence. A rejection count alone cannot establish staleness.
 - **Causal safety.** [The recovery test](monitor_test.go) holds A's write
   behind a partition, restarts the issuer and delivers B's write first.
   The [observer](audit/) records one grant and one write per client, with
@@ -106,12 +113,16 @@ deterministic examples cover longer schedules than the bounded check.
 | B bypasses the deadline after five idle ticks and issuer restart | A holds until tick 7 but B acquires at tick 5. |
 | Grant eligibility uses wall time | B acquires at elapsed tick 0 after a three-tick wall jump. |
 | A duplicate renewal extends the lease again after restart | At tick 2 the deadline moves to 6 while the observer retains 4. |
+| Require a token strictly above the fence | The second write with token 1 is rejected at step 7. It cannot witness stale rejection. |
+| Check expiry at the resource | Token 1 is rejected at tick 2 before a higher fence arrives. |
+| Accept every write | The delayed token 1 lowers the fence from 2 to 1. |
 | A stale write succeeds without lowering the fence | Both writes succeed even though token 1 arrives after token 2. |
 
 The following controls exercise the Go service, pure kernel and scheduler.
 
 | Defect | Evidence that exposes it |
 | --- | --- |
+| Treat an unchanged fence as a duplicate operation | The [equal-token regression](verify/regressions/equal.itf.json) catches a false rejection at step 7. |
 | Forget the resource fence | A write with token 2 after token 3 succeeds in the stale regression at step 45. The causal mutant also fails at resource event 2. |
 | Lose the sync for token 2 at the resource | The [saved recovery case](verify/recovery/lost-sync.itf.json) restores fence 1 and accepts the delayed duplicate instead of rejecting it at step 8. |
 | Omit the issuer sync | Crash loses epoch 1 at step 6. |
@@ -120,8 +131,11 @@ The following controls exercise the Go service, pure kernel and scheduler.
 | Wrap the epoch | The Go boundary test and Lean successor proof fail. |
 | Allow A to bypass B repeatedly | The bounded scheduler fails at step 3. TLC finds a grant and expiry loop. |
 
-The four [saved prefixes](verify/regressions/) are raw Quint MBT histories.
-Each carries the generation seed, trace index and prefix length. Replay
+The [saved histories](verify/regressions/) include four raw Quint MBT
+prefixes and a seven-step witness generated with Quint 0.35.0 from this
+directory using `quint run --backend=rust --mbt --main=fenced --seed=42
+--max-steps=7 --max-samples=50000 --observation=equalAccepted
+--out-itf=equal.json verify/fenced.qnt`. Replay
 runs the clean service and mutates a clock or storage adapter in isolation.
 A driver error or an unrelated mismatch fails the test. Run
 `VERGO="$PWD/vergo" sh examples/distributed/fenced/kernel/check-mutants.sh`

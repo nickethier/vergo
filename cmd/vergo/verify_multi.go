@@ -1114,6 +1114,18 @@ func linkState(root string, file *manifest.File, plan []plannedCheck, receipts *
 	return worst
 }
 
+// matchesModel is shared by verification and per-test diagnostics. The
+// caller checks the spec closure separately. Only a declared test (or
+// one of its subtests) can supply a generated campaign for this target.
+func (p *plannedCheck) matchesModel(root string, a conformance.Artifact, linked manifest.Target) bool {
+	test, _, _ := strings.Cut(a.Test, "/")
+	if a.Kind != "mbt" || a.GeneratedTraces <= 0 || !slices.Contains(p.target.Tests, test) {
+		return false
+	}
+	rel, err := p.moduleRelativeSpec(root, a.Spec)
+	return err == nil && rel == linked.Spec && a.Module == linked.Module && a.Invariant == linked.Invariant
+}
+
 // checkRelationships runs for both new and recorded evidence. Every model
 // needs a generated campaign, although the same Go test package may also
 // validate a separate monitor specification or replay saved executions.
@@ -1126,9 +1138,7 @@ func (p *plannedCheck) checkRelationships(root string, artifacts []conformance.A
 			// conformanceOutcome already compared each digest to the entire
 			// current spec closure. Require the exact module-relative path too.
 			if !slices.ContainsFunc(artifacts, func(a conformance.Artifact) bool {
-				rel, err := p.moduleRelativeSpec(root, a.Spec)
-				return err == nil && a.Kind == "mbt" && a.GeneratedTraces > 0 && rel == linked.Spec &&
-					a.Module == linked.Module && a.Invariant == linked.Invariant
+				return p.matchesModel(root, a, linked)
 			}) {
 				return fmt.Errorf("implements %s requires generated MBT for %s with module %q and invariant %q", linked.Name, linked.Spec, linked.Module, linked.Invariant)
 			}

@@ -50,20 +50,33 @@ type forgetFence struct{ *simnet.Store[Resource] }
 
 func (s forgetFence) Read() Resource { r := s.Store.Read(); r.High = 0; return r }
 
+// rejectRepeat mistakes an unchanged fence for a duplicate operation.
+// Preserve the fence so the observer must check the decision itself.
+type rejectRepeat struct{ *simnet.Store[Resource] }
+
+func (s rejectRepeat) Write(next Resource) {
+	prev := s.Read()
+	if next.Writes > prev.Writes && next.High == prev.High {
+		next.Writes = prev.Writes
+		next.Rejected++
+	}
+	s.Store.Write(next)
+}
+
 type driver struct {
 	mbt.Dispatcher
-	fault                         string
-	wire                          *simnet.Network
-	clock                         *simclock.Clock
-	issuer, resource              node
-	clients                       [2]node
-	a, b                          Client
-	lease                         simnet.Store[Lease]
-	data                          simnet.Store[Resource]
-	recovered, duplicateRenewal   bool
-	expired, highest              uint64
-	protectedUntil, lastExtension uint64
-	badDecision                   bool
+	fault                                     string
+	wire                                      *simnet.Network
+	clock                                     *simclock.Clock
+	issuer, resource                          node
+	clients                                   [2]node
+	a, b                                      Client
+	lease                                     simnet.Store[Lease]
+	data                                      simnet.Store[Resource]
+	recovered, duplicateRenewal               bool
+	expired, highest                          uint64
+	protectedUntil, lastExtension             uint64
+	badDecision, equalAccepted, staleRejected bool
 }
 
 func (d *driver) now() uint64 { return uint64(d.clock.Elapsed() / time.Second) }
@@ -99,8 +112,11 @@ func (d *driver) Reset(context.Context) error {
 		return err
 	}
 	var store Store[Resource] = &d.data
-	if d.fault == "stale" {
+	switch d.fault {
+	case "stale":
 		store = forgetFence{&d.data}
+	case "equal":
+		store = rejectRepeat{&d.data}
 	}
 	d.resource.start(r, func() error { return Protect(r, store) })
 	for i, p := range []*Client{&d.a, &d.b} {
@@ -188,7 +204,7 @@ func (d *driver) deliver(id int) error {
 			return err
 		}
 		synctest.Wait()
-		// Observe actual grants and accepted writes, independent of the
+		// Observe actual grants and write decisions, independent of the
 		// issuer's clock, durable record and resource's current fence.
 		const ttl = 2
 		if d.lease.Read().Epoch > l.Epoch {
@@ -202,8 +218,13 @@ func (d *driver) deliver(id int) error {
 			d.duplicateRenewal = true
 		}
 		if op == write {
-			accepted := d.data.Read().Writes > before.Writes
-			d.badDecision = d.badDecision || (accepted && t < d.highest)
+			after := d.data.Read()
+			accepted := after.Writes > before.Writes
+			rejected := after.Rejected > before.Rejected
+			want := t > 0 && t >= d.highest
+			d.badDecision = d.badDecision || accepted != want || accepted == rejected
+			d.equalAccepted = d.equalAccepted || (accepted && t > 0 && t == d.highest)
+			d.staleRejected = d.staleRejected || (rejected && t > 0 && t < d.highest)
 			d.highest = max(d.highest, t)
 			if accepted && (t < l.Epoch || d.now() >= l.Until) {
 				d.expired++
@@ -216,7 +237,7 @@ func (d *driver) deliver(id int) error {
 
 type state struct {
 	ProtectedUntil, LastExtension                         uint64
-	BadDecision                                           bool
+	BadDecision, EqualAcceptedSeen, StaleRejectedSeen     bool
 	Now, Wall, Epoch, Until, Renewed                      uint64
 	A, B, High, Writes, Rejected                          uint64
 	ExpiredWrites, HighWater                              uint64
@@ -232,6 +253,7 @@ func (d *driver) Snapshot(context.Context) (state, error) {
 		A: d.a.token.Load(), B: d.b.token.Load(), High: r.High, Writes: r.Writes, Rejected: r.Rejected,
 		Down: d.issuer.conn == nil, Split: d.wire.Partitioned("a", "resource"), NextID: d.wire.NextID(),
 		ProtectedUntil: d.protectedUntil, LastExtension: d.lastExtension, BadDecision: d.badDecision,
+		EqualAcceptedSeen: d.equalAccepted, StaleRejectedSeen: d.staleRejected,
 		RecoveredGrantSeen: d.recovered, DuplicateRenewalSeen: d.duplicateRenewal, ExpiredWrites: d.expired, HighWater: d.highest}
 	for _, p := range d.wire.Pending() {
 		op, t, ok := decode(p.Body)

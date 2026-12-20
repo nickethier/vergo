@@ -11,12 +11,13 @@ import (
 // Keep the declared settings separate from the last run. Explaining a
 // missing or failed check succeeds as an inspection, never as verification.
 type evidenceExplanation struct {
-	Plan     planEntry         `json:"plan"`
-	Evidence verificationCheck `json:"evidence"`
-	Passed   bool              `json:"passed"`
+	Plan         planEntry         `json:"plan"`
+	Evidence     verificationCheck `json:"evidence"`
+	Passed       bool              `json:"passed"`
+	TestEvidence []testEvidence    `json:"test_evidence,omitempty"`
 }
 
-func explainEvidence(plan []plannedCheck, r verificationReport) (any, string, error) {
+func explainEvidence(root string, plan []plannedCheck, r verificationReport, localPassed bool) (any, string, error) {
 	resolved, text := renderPlan(plan)
 	c := r.Checks[0]
 	var out strings.Builder
@@ -66,5 +67,10 @@ func explainEvidence(plan []plannedCheck, r verificationReport) (any, string, er
 			}
 		}
 	}
-	return evidenceExplanation{resolved.Checks[0], c, c.passes()}, strings.TrimSpace(out.String()), nil
+	result := evidenceExplanation{Plan: resolved.Checks[0], Evidence: c, Passed: c.passes()}
+	if c.Engine == engineConformance {
+		result.TestEvidence = plan[0].testEvidence(root, localPassed)
+		writeTestEvidence(&out, result.TestEvidence)
+	}
+	return result, strings.TrimSpace(out.String()), nil
 }

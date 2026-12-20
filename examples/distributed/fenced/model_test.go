@@ -72,6 +72,9 @@ func TestFencedModel(t *testing.T) {
 	}
 	const grantA = "acquire:a deliver:1 deliver:2 "
 	const eligible = "lease::canGrant(current, msg.src, now, ttl)"
+	const accepts = "lease::accepts(high, msg.token)"
+	const stale = grantA + "write:a tick tick acquire:b deliver:4 deliver:5 write:b deliver:6 deliver:3"
+	const rejected = "high == 2 and rejected == 1 and writes == 1 and staleRejected and not(equalAccepted)"
 	for _, tc := range []struct {
 		name, schedule, witness, original, mutant string
 		want                                      map[string]int
@@ -95,9 +98,25 @@ func TestFencedModel(t *testing.T) {
 			map[string]int{"epoch": 1, "now": 2, "until": 6, "protectedUntil": 4, "lastExtension": 1},
 		},
 		{
-			"stale", grantA + "write:a tick tick acquire:b deliver:4 deliver:5 write:b deliver:6 deliver:3",
-			"high == 2 and rejected == 1 and writes == 1",
-			"lease::accepts(high, msg.token)", "msg.token > 0",
+			"equal", grantA + "write:a deliver:3 write:a deliver:4",
+			"high == 1 and writes == 2 and rejected == 0 and equalAccepted and not(staleRejected)",
+			accepts, "msg.token > high",
+			map[string]int{"high": 1, "highWater": 1, "writes": 1, "rejected": 1},
+		},
+		{
+			"expired", grantA + "write:a tick tick deliver:3",
+			"expiredAccepted and high == 1 and writes == 1 and not(equalAccepted) and not(staleRejected)",
+			accepts, "(" + accepts + " and now < until)",
+			map[string]int{"now": 2, "until": 2, "high": 0, "highWater": 1, "writes": 0, "rejected": 1},
+		},
+		{
+			"unconditional", stale, rejected,
+			accepts, "true",
+			map[string]int{"high": 1, "highWater": 2, "writes": 2, "rejected": 0, "expiredWrites": 1},
+		},
+		{
+			"stale", stale, rejected,
+			accepts, "msg.token > 0",
 			map[string]int{"high": 2, "highWater": 2, "writes": 2, "rejected": 0, "expiredWrites": 1},
 		},
 	} {
@@ -162,6 +181,16 @@ func TestFencedModel(t *testing.T) {
 			}
 			if (tc.name == "idle" || tc.name == "wall") && last.Vars["owner"] != "b" {
 				t.Errorf("expected a premature handoff to B: %v", last.Vars)
+			}
+			if last.Vars["equalAcceptedSeen"] != false || last.Vars["staleRejectedSeen"] != false {
+				t.Errorf("mutant incorrectly credited a write witness: %v", last.Vars)
+			}
+			if tc.name == "equal" {
+				// A rejection count alone cannot distinguish these two outcomes.
+				obs, err := r.CheckObservation(ctx, quint.ObservationOpts{Spec: spec, Main: "fenced", Observation: "staleRejected", Samples: 1, MaxSteps: len(steps), Seed: "42"})
+				if err != nil || obs.Reached {
+					t.Fatalf("equal-token rejection must not witness staleRejected: %v", err)
+				}
 			}
 			if last.Vars["badDecision"] != (tc.name != "renewal") {
 				t.Errorf("unexpected decision: %v", last.Vars)

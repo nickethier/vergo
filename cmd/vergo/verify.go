@@ -182,6 +182,10 @@ func inspectModule(root string, args []string, mode checkMode) (any, string, err
 			}
 		}
 	}
+	// Explain needs the validated local verdict before a missing or stale
+	// dependency can demote the whole target. Never infer it from a
+	// linked_target_unverified status in a stored failed receipt.
+	localPassed := mode == explainRecorded && plan[0].check.passes()
 	applyLinks(root, file, plan, receipts)
 	for i := range plan {
 		c := &plan[i].check
@@ -195,7 +199,7 @@ func inspectModule(root string, args []string, mode checkMode) (any, string, err
 	}
 	result.Failed = result.Required - result.Passed
 	if mode == explainRecorded {
-		return explainEvidence(plan, result)
+		return explainEvidence(root, plan, result, localPassed)
 	}
 	var resultErr error
 	if !result.allPassed() {

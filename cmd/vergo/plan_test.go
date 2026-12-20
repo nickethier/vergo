@@ -60,17 +60,18 @@ targets:
 func TestImplementsRequiresMatchingCampaign(t *testing.T) {
 	root := t.TempDir()
 	m := manifest.Target{Name: "m", Engine: "quint", Module: "model", Spec: "model.qnt", Invariant: "ok"}
-	p := plannedCheck{testDir: filepath.Join(root, "node"), target: manifest.Target{Package: "./node", Implements: []string{"m"}}, relations: []manifest.Target{m}}
+	p := plannedCheck{testDir: filepath.Join(root, "node"), target: manifest.Target{Package: "./node", Tests: []string{"TestMBT"}, Implements: []string{"m"}}, relations: []manifest.Target{m}}
 	for name, edit := range map[string]func(*conformance.Artifact){
 		"same":            nil,
 		"wrong path":      func(a *conformance.Artifact) { a.Spec = "model.qnt" },
 		"wrong module":    func(a *conformance.Artifact) { a.Module = "other" },
 		"wrong invariant": func(a *conformance.Artifact) { a.Invariant = "other" },
 		"saved only":      func(a *conformance.Artifact) { a.GeneratedTraces = 0 },
+		"unlisted test":   func(a *conformance.Artifact) { a.Test = "TestMBTExtra" },
 		"trace only":      func(a *conformance.Artifact) { a.Kind = "trace" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := conformance.Artifact{Kind: "mbt", Spec: "../model.qnt", Module: "model", Invariant: "ok", GeneratedTraces: 2}
+			a := conformance.Artifact{Test: "TestMBT/sub", Kind: "mbt", Spec: "../model.qnt", Module: "model", Invariant: "ok", GeneratedTraces: 2}
 			if edit != nil {
 				edit(&a)
 			}
