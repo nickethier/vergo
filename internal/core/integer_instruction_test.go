@@ -9,6 +9,16 @@ import (
 	"github.com/nickethier/vergo/internal/check"
 )
 
+func scalarTestPlan(t *testing.T, p *Program, path string) *renderPlan {
+	t.Helper()
+	mixed := mixedGraph(p)
+	plan, err := planUnit(p, path, planPolicy{mixed: mixed, words: wordGraph(p), localWidths: needsSignedGraph(p, mixed, false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
 // Generate the previous quotation with the same interface, and require
 // extensional agreement on all binders, including inputs outside the probes.
 // The executable program must be byte-identical in the two proofs.
@@ -18,14 +28,12 @@ func matrixCompatibility(t *testing.T, roots []*Program) {
 	batch.WriteString(interpreter + "\n" + integerSupport + "\n" + panicSupport + "\n")
 	var claims, proofs []string
 	for _, p := range roots {
-		mixed := mixedGraph(p)
-		plan, err := planUnit(p, "", planPolicy{mixed: mixed, words: wordGraph(p), localWidths: needsSignedGraph(p, mixed, false)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !plan.layout.integerPilot() {
+		plan := scalarTestPlan(t, p, "")
+		if !plan.layout.closedIntegers {
 			continue
 		}
+		// Switch off the planned instructions only for the historical witness.
+		plan.layout.closedIntegers = false
 		old, v, err := emitUnit(plan)
 		if err != nil {
 			t.Fatal(err)
@@ -148,4 +156,79 @@ func TestIntegerInstructionMutations(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Both helpers of Mixed sit two levels down. Divide needs a guard and
+// panic support. The old rendering used no instruction data under callers.
+// Compare those quotations for every input, including a zero divisor.
+func TestIntegerHelperCompatibility(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOOS", "linux")
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			for _, tc := range []struct {
+				dir, name, instruction string
+				count                  int
+			}{
+				{"./testdata/frames", "Mixed", "Vergo.Integer.arithmetic .add ", 2},
+				{"../../testdata/conformance/m20_closures", "Divide", "Vergo.Integer.divisor ", 1},
+				{"../../testdata/conformance/m20_closures", "Ascending3", "", 0},
+			} {
+				p, err := Load(tc.dir, ".", tc.name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				model, err := Render(p, "auto")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.count == 0 {
+					if strings.Contains(model, integerSupport) {
+						t.Fatalf("%s: unused integer support", tc.name)
+					}
+					continue
+				}
+				if strings.Count(model, integerSupport) != 1 || strings.Count(model, tc.instruction) != tc.count {
+					t.Fatalf("%s: missing or duplicated helper instructions or support", tc.name)
+				}
+				CheckLegacyHelper(t, p, model)
+			}
+		})
+	}
+}
+
+// CheckLegacyHelper reconstructs the pre-migration scalar helper model for
+// digest checks and proves agreement with its replacement on all inputs.
+func CheckLegacyHelper(t *testing.T, p *Program, model string) string {
+	t.Helper()
+	legacy := scalarTestPlan(t, p, "")
+	var disable func(*renderPlan)
+	disable = func(plan *renderPlan) {
+		plan.layout.closedIntegers = false
+		plan.support &^= supportInteger
+		for _, child := range plan.children {
+			disable(child)
+		}
+	}
+	disable(legacy)
+	old, v, err := emitUnit(legacy)
+	if err != nil || strings.Contains(old, "Vergo.Integer.") {
+		t.Fatalf("%s: invalid historical control: %v", p.Function, err)
+	}
+	args := strings.Join(v.names, " ")
+	claim := fmt.Sprintf(`
+namespace Legacy
+%s
+end Legacy
+theorem checked%s : Legacy.interpreted %s = interpreted %s :=
+ (Legacy.validated %s).symm.trans (validated %s)
+#print axioms checked
+`, old, v.bind, args, args, args, args)
+	if _, err := exec.LookPath("lean"); err == nil {
+		if _, out, err := check.Run(model + claim); err != nil {
+			t.Fatalf("%s: %v\n%.1800s", p.Function, err, out)
+		}
+	}
+	return interpreterFor(legacy) + "\n" + old
 }

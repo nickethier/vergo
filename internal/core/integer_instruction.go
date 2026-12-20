@@ -9,9 +9,9 @@ import (
 //go:embed Integer.lean
 var integerSupport string
 
-// Pilot the closed family at scalar leaves. Loops, calls, collections,
-// and historical proof adapters still use the original quotation.
-func (v *view) integerPilot() bool {
+// Every eligible scalar leaf uses the same instruction family, whether
+// rendered alone or under a caller. Keep the existing proof domains.
+func (v *view) usesIntegerInstructions() bool {
 	return !v.machine && !v.checkedIndices && v.summary.ScalarOnly && len(v.p.Callees) == 0 &&
 		(v.encoding == directResult || v.encoding == panicResult) && visitExpressions(v.p, integerInstruction)
 }

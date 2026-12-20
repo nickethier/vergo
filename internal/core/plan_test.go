@@ -29,14 +29,21 @@ func ExistingHomogeneous(n int) int {if signed(n) && u32(1) {return 2}; return 3
 			t.Fatal(err)
 		}
 	}
-	model, abi, err := core.RenderWithInterface(evalLoad(t, dir, ".", "ExistingHomogeneous"), "auto")
+	p := evalLoad(t, dir, ".", "ExistingHomogeneous")
+	model, abi, err := core.RenderWithInterface(p, "auto")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Baseline output captured before adding the signed predicate interface.
 	const baseline = "ed0977baf3f794a6033fc974f2f1c6bbf0264b4bd9fba399f0a3cd7f5ddf282a"
-	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(model))); digest != baseline {
+	legacy := core.CheckLegacyHelper(t, p, model)
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(legacy))); digest != baseline {
 		t.Fatalf("legacy model digest %s, want %s", digest, baseline)
+	}
+	// Nested uint32 conversion now uses the closed integer instruction.
+	const migrated = "49ff41029da8799b08071b6a988ef7a5a7c77ef0d3ddf6c60ca97d36009ab895"
+	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(model))); digest != migrated {
+		t.Fatalf("migrated model digest %s, want %s", digest, migrated)
 	}
 	if abi.Binders[0].Value.LeanType != "Int" || abi.Callees[1].Binders[0].Value.LeanType != "Nat" {
 		t.Fatalf("legacy mixed ABI: %+v", abi)
