@@ -8,13 +8,11 @@ private theorem first (xs : List (BitVec 8)) (t : BitVec 8)
   induction rest generalizing pre
   all_goals
     have hi : pre.length ≤ xs.length := by rw [h]; simp
-    have inc : ∀ w : Nat, 0 < w → indexLimit = 2 ^ (w - 1) →
-        (BitVec.ofInt w ((pre.length : Int) - 1 + 1)).toInt = pre.length := by
-      intro w hw big
-      rw [BitVec.toInt_ofInt_eq_self (by omega) (by omega) (by omega)]
-      omega
+    unfold indexLimit at bound
     unfold searchRun
-    rw [run, step, inc _ (by decide) (by decide)]
+    rw [run, step]
+    simp only [Int.add_comm (1 : Int), Int.sub_add_cancel]
+    rw [BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega)]
   case nil => simp [h]
   case cons x rest ih =>
     have lt : pre.length < xs.length := by rw [h]; simp

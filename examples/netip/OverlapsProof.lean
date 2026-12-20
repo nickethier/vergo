@@ -15,7 +15,7 @@ private def mask (n : Nat) : uint128 :=
 private theorem makeMask (n : Nat) (hn : n ≤ 128) :
     Callee3.Callee0.implementation n = .done (mask n) := by
   unfold Callee3.Callee0.implementation
-  rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+  rw [BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega)]
   simp only [Int.natCast_nonneg, show 0 ≤ 128 - (n : Int) by omega, ↓reduceIte,
     Int.toNat_natCast, show (128 - (n : Int)).toNat = 128 - n by omega, shiftLeftOrZero]
   rfl
@@ -23,7 +23,7 @@ private theorem makeMask (n : Nat) (hn : n ≤ 128) :
 private theorem bits (p : Prefix) (h : p.f_bitsPlusOne ≠ 0) :
     Callee2.implementation p = (length p : Int) := by
   unfold Callee2.implementation length
-  rw [uint8ToInt (by decide), BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+  rw [uint8ToInt (by decide), BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega)]
   have hp : p.f_bitsPlusOne.toNat ≠ 0 := fun he => h (BitVec.eq_of_toNat_eq he)
   omega
 
@@ -46,8 +46,8 @@ private theorem project (a : Addr) (n : Nat) (hz : a.f_z = 1 ∨ a.f_z = 2)
   rcases hz with h | h
   · simp [offset, h] at hn
     rw [if_neg (by omega), if_neg (by omega), if_pos h, if_neg (by omega),
-      BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega),
-      show (n : Int) + 96 = ((n+96 : Nat) : Int) by omega, makeMask _ (by omega)]
+      BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega),
+      show 96 + (n : Int) = ((n+96 : Nat) : Int) by omega, makeMask _ (by omega)]
     refine ⟨_, rfl, ?_⟩
     simp [Callee3.Callee2.implementation, Callee3.Callee2.Callee0.implementation,
       Callee3.Callee2.Callee1.implementation, Callee3.Callee2.Callee1.Callee0.implementation,
