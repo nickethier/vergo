@@ -155,8 +155,9 @@ reachability witnesses](docs/quint-testing.md#require-bounded-reachability)
 for both grants and stale rejection at its nine-step safety bound.
 
 The [external DNS pilot](research/dns33d/) uses an unchanged Go DNS server
-and an independent wire codec. Its separate module keeps the dependency
-and both verification targets out of the root module.
+and an independent wire codec. The [TURN pilot](research/turn34c/) races
+replies against client deadlines and checks that retries reuse existing
+allocations. Each pilot has its own Go module and verification manifest.
 
 The repository's root manifest includes all three distributed examples. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI

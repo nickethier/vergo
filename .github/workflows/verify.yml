@@ -111,7 +111,7 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
             ./cmd/vergo ./internal/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
           grep -q '^--- PASS: TestInspectMBT ' "$log"
           grep -q '^--- PASS: TestReplayTimeline ' "$log"
@@ -136,6 +136,8 @@ jobs:
           grep -q '^--- PASS: TestTemporalIncompleteNoReceipt ' "$log"
           grep -q '^--- PASS: TestRegressWorkflow ' "$log"
           grep -q '^--- PASS: TestLeaseRegressionReplay ' "$log"
+          grep -q '^--- PASS: TestJointRegression ' "$log"
+          grep -q '^--- SKIP: TestJointRecoveryMBT ' "$log"
           grep -q '^--- PASS: TestResourceRegression ' "$log"
           grep -q '^--- SKIP: TestResourceRecoveryMBT ' "$log"
           grep -q '^--- PASS: TestFencedWriteGates ' "$log"
@@ -149,27 +151,33 @@ jobs:
           grep -q '^--- SKIP: TestOutboxMBT ' "$log"
           grep -q '^--- SKIP: TestOutboxMonitor ' "$log"
 
-      - name: Check the isolated external DNS pilot
-        working-directory: research/dns33d
+      - name: Check the isolated external UDP pilots
         shell: bash
         run: |
           set -euo pipefail
-          go mod download
-          go mod verify
-          go vet ./...
-          if [ "${{ matrix.quint }}" = required ]; then
-            export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
-            export VERGO_REQUIRE_QUINT=1
-            go test -race -count=1 ./...
-            "$RUNNER_TEMP/vergo" verify
-            "$RUNNER_TEMP/vergo" status
-          else
-            log="$RUNNER_TEMP/dns-absent.log"
-            GOPROXY=off go test -race -v -count=1 ./... | tee "$log"
-            grep -q '^--- PASS: TestDNSWire ' "$log"
-            grep -q '^--- PASS: TestDNSReplay ' "$log"
-            grep -q '^--- SKIP: TestDNSMBT ' "$log"
-          fi
+          for pilot in dns33d turn34c; do
+            (
+              cd "research/$pilot"
+              go mod download
+              go mod verify
+              go vet ./...
+              if [ "${{ matrix.quint }}" = required ]; then
+                export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
+                export VERGO_REQUIRE_QUINT=1
+                go test -race -count=1 ./...
+                "$RUNNER_TEMP/vergo" verify
+                "$RUNNER_TEMP/vergo" status
+              else
+                log="$RUNNER_TEMP/$pilot-absent.log"
+                GOPROXY=off go test -race -v -count=1 ./... | tee "$log"
+                prefix=DNS
+                if [ "$pilot" = turn34c ]; then prefix=TURN; fi
+                grep -q "^--- PASS: Test${prefix}Wire " "$log"
+                grep -q "^--- PASS: Test${prefix}Replay " "$log"
+                grep -q "^--- SKIP: Test${prefix}MBT " "$log"
+              fi
+            )
+          done
 
   core:
     name: core + conformance (go ${{ matrix.go }})
