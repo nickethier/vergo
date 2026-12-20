@@ -111,7 +111,7 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
             ./cmd/vergo ./internal/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
           grep -q '^--- PASS: TestInspectMBT ' "$log"
           grep -q '^--- PASS: TestReplayTimeline ' "$log"
@@ -127,12 +127,14 @@ jobs:
           grep -q '^--- SKIP: TestFencedModel ' "$log"
           grep -q '^--- PASS: TestInitQuint ' "$log"
           grep -q '^--- SKIP: TestInitQuintWalkthrough ' "$log"
+          grep -q '^--- PASS: TestExplainModelAttribution ' "$log"
           grep -q '^--- PASS: TestExplainBeforeFirstVerification ' "$log"
           grep -q '^--- PASS: TestTemporalIncompleteNoReceipt ' "$log"
           grep -q '^--- PASS: TestRegressWorkflow ' "$log"
           grep -q '^--- PASS: TestLeaseRegressionReplay ' "$log"
           grep -q '^--- PASS: TestResourceRegression ' "$log"
           grep -q '^--- SKIP: TestResourceRecoveryMBT ' "$log"
+          grep -q '^--- PASS: TestFencedWriteGates ' "$log"
           grep -q '^--- PASS: TestFencedRegression ' "$log"
           grep -q '^--- SKIP: TestFencedMBT ' "$log"
           grep -q '^--- SKIP: TestFencedMonitor ' "$log"

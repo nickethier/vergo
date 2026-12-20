@@ -34,6 +34,8 @@ module fenced {
   var lastExtension: int
   var badDecision: bool
   var highWater: int
+  var equalAcceptedSeen: bool
+  var staleRejectedSeen: bool
   var expiredWrites: int
   var recoveredGrantSeen: bool
   var duplicateRenewalSeen: bool
@@ -44,6 +46,7 @@ module fenced {
     epoch' = 0, owner' = "", until' = 0, renewed' = 0,
     a' = 0, b' = 0, packets' = Set(), nextID' = 1,
     high' = 0, writes' = 0, rejected' = 0, highWater' = 0, expiredWrites' = 0,
+    equalAcceptedSeen' = false, staleRejectedSeen' = false,
     recoveredGrantSeen' = false, duplicateRenewalSeen' = false,
   }
 
@@ -54,6 +57,7 @@ module fenced {
   }
   action keepResource = all {
     high' = high, writes' = writes, rejected' = rejected,
+    equalAcceptedSeen' = equalAcceptedSeen, staleRejectedSeen' = staleRejectedSeen,
     expiredWrites' = expiredWrites, highWater' = highWater,
   }
   action keepClients = all { a' = a, b' = b }
@@ -144,7 +148,9 @@ module fenced {
       badDecision' = or {
         badDecision,
         granting and now < protectedUntil,
-        accepted and msg.token < highWater,
+        // Compare both outcomes to the pre-write watermark. The resource
+        // allows repeated operations even after expiry until a higher fence.
+        writing and (accepted != (msg.token > 0 and msg.token >= highWater)),
       },
       owner' = if (granting) msg.src else owner,
       epoch' = if (granting) epoch + 1 else epoch,
@@ -155,6 +161,9 @@ module fenced {
       b' = if (msg.kind == "grant" and msg.to == "b") larger(b, msg.token) else b,
       high' = if (accepted) msg.token else high,
       highWater' = if (writing) larger(highWater, msg.token) else highWater,
+      equalAcceptedSeen' = (equalAcceptedSeen or (accepted and msg.token > 0 and msg.token == highWater)),
+      staleRejectedSeen' = (staleRejectedSeen or
+        (writing and not(accepted) and msg.token > 0 and msg.token < highWater)),
       writes' = if (accepted) writes + 1 else writes,
       rejected' = if (writing and not(accepted)) rejected + 1 else rejected,
       expiredWrites' = if (accepted and (msg.token < epoch or now >= until)) expiredWrites + 1 else expiredWrites,
@@ -178,7 +187,8 @@ module fenced {
   observation granted = a > 0 or b > 0
   observation renewedOnce = renewed > 0
   observation recoveredGrant = recoveredGrantSeen
-  observation staleRejected = rejected > 0
+  observation equalAccepted = equalAcceptedSeen
+  observation staleRejected = staleRejectedSeen
   observation expiredAccepted = expiredWrites > 0
   observation isolatedWrite = split and packets.exists(p => p.body.src == "a" and p.body.kind == "write")
   observation duplicateRenewal = duplicateRenewalSeen

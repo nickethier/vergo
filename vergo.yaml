@@ -72,7 +72,7 @@ targets:
       spec: examples/distributed/fenced/verify/fenced.qnt
       module: fenced
       invariant: safe
-      observations: [granted, renewedOnce, recoveredGrant, staleRejected, expiredAccepted, isolatedWrite, duplicateRenewal]
+      observations: [granted, renewedOnce, recoveredGrant, equalAccepted, staleRejected, expiredAccepted, isolatedWrite, duplicateRenewal]
       mode: both
       samples: 100
       max_steps: 64

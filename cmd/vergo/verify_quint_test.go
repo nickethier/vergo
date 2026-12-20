@@ -332,6 +332,12 @@ targets:
 	if spec.Freshness != "stale" || c.Status != "linked_target_unverified" || c.ClaimTier != "" || c.LinkStatuses["main-spec"] != "stale" || !strings.Contains(c.Error, "main-spec") {
 		t.Fatalf("after spec edit spec = %+v conformance = %+v", spec, c)
 	}
+	var explained evidenceExplanation
+	if err := json.Unmarshal(moduleJSON(t, "", "explain", "counter-conformance"), &explained); err != nil || explained.Passed ||
+		len(explained.TestEvidence) != 1 || explained.TestEvidence[0].Status != "stale" || explained.TestEvidence[0].Method != "unknown" ||
+		explained.TestEvidence[0].Campaign != nil || explained.TestEvidence[0].Models != nil {
+		t.Fatal("retained attribution for stale evidence", err, explained.TestEvidence)
+	}
 	// Verifying only the conformance target consults the linked target's stored receipt.
 	r = checkReport(t, moduleJSON(t, "verification_failed", "verify", "counter-conformance"))
 	if c := r.Checks[0]; c.Status != "linked_target_unverified" || c.LinkStatuses["main-spec"] != "stale" {
@@ -412,6 +418,12 @@ targets:
 		t.Fatalf("after removing regression trace: %+v", st.Checks[0])
 	}
 
+	var explained evidenceExplanation
+	if err := json.Unmarshal(moduleJSON(t, "", "explain", "regs-only"), &explained); err != nil || explained.Passed ||
+		len(explained.TestEvidence) != 1 || explained.TestEvidence[0].Status != "stale" || explained.TestEvidence[0].Method != "unknown" ||
+		explained.TestEvidence[0].Campaign != nil || explained.TestEvidence[0].Models != nil {
+		t.Fatal("retained attribution for stale evidence", err, explained.TestEvidence)
+	}
 	// Symlinked files under testdata must fail closed.
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {

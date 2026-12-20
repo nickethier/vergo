@@ -94,6 +94,26 @@ Use `vergo regress check` for saved cases and `vergo status` for freshness.
   inconclusive. A canonical monitor checks just one order. Both rely on the
   supplied log and causal dependencies.
 
+### Which test covers each model?
+
+Run `vergo explain fenced-conformance` after verification. Under **Test
+evidence**, `TestFencedMBT` matches `fenced-protocol` and
+`TestResourceRecoveryMBT` matches `fenced-recovery`. Each campaign is
+unrelated to the other model. `TestFencedMonitor` checks causal orders
+and supplies neither generated campaign. Link freshness is a separate
+requirement. Use `result.passed` for the whole target.
+
+In JSON, `result.test_evidence` groups recorded invocations by declared
+test. Each row gives the method, status, model relationships and next
+command. Model matches apply only to `implements`. Plain `links` and
+`uses_kernel` stay at target level. A stale link blocks the target while
+other fresh model matches can still be inspected. MBT rows also include
+generated and saved counts and individual gate outcomes. Missing or stale evidence leaves the method unknown.
+Explaining a target runs no campaign. Only use the suggested inspection
+command if you trust the checkout and the test calls `mbt.Run` directly.
+
+### Keep evidence current
+
 Keep local imports inside the Go module. For example, an import of
 `wire as w from "../shared/wire"` tracks the bytes of `../shared/wire.qnt`
 relative to the importing file and follows its own imports recursively.
@@ -399,7 +419,10 @@ invariant would catch an incorrect outcome. In the [lease model tests](../exampl
 a delayed write arrives after the resource has accepted a higher token.
 The control must reach a rejection. The mutant accepts the stale write
 while preserving the higher token. Checking only the final token would miss
-the defect.
+the defect. The opposite error also matters. Rejecting a second write
+at the current fence leaves that fence unchanged. Require both decisions
+and check the selected packet against the pre-delivery state so a rejected
+current token cannot count toward a stale-write gate.
 
 For each control, constrain the schedule using enabled actions, check
 the invariant and require the intended observation. Then change the decision
