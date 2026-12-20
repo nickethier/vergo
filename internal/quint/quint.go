@@ -391,6 +391,7 @@ func (r *Runner) CheckObservations(ctx context.Context, spec, main string, obser
 type BMCOpts struct {
 	Spec, Main, Invariant string
 	MaxSteps              int
+	RequireSelectors      bool // require checked Quint IR selectors before pairing safety with witnesses
 }
 
 type BMCResult struct {
@@ -401,10 +402,18 @@ type BMCResult struct {
 }
 
 func (r *Runner) VerifyBMC(ctx context.Context, opts BMCOpts) (*BMCResult, error) {
+	if opts.RequireSelectors && (!validBMCSelectors(opts.Main, opts.Invariant) || opts.MaxSteps <= 0) {
+		return nil, errors.New("bounded safety requires a module, invariant identifier and positive bound")
+	}
 	args := append([]string{"verify", "--backend=apalache"}, runFlags(opts.Main, opts.Invariant, 0, opts.MaxSteps, "")...)
 	out, err := r.runJSON(ctx, opts.Spec, "Apalache BMC", args, "ok", "violation", true)
 	if err != nil {
 		return nil, err
+	}
+	if out.status == "ok" {
+		if _, err := checkBMCStage(out, opts, ""); err != nil {
+			return nil, fmt.Errorf("Apalache BMC: %w", err)
+		}
 	}
 	var failure *ModelFailure
 	status := "checked_bounded"
@@ -520,7 +529,8 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	}
 	outputPath := filepath.Join(tmp, "result.json")
 	itfPath := filepath.Join(tmp, "counterexample.itf.json")
-	if failure == "violation" {
+	verify := args[0] == "verify"
+	if verify || failure == "violation" {
 		args = append(args, "--out-itf="+itfPath)
 	}
 	dir := ""
@@ -548,8 +558,12 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("unexpected result status %q; want %q (process: %v)", status, expected, runErr))
 	}
 	result := jsonOutput{commandOutput: out, status: status, seed: seed, raw: raw}
-	if status == "violation" {
+	if status == "violation" || (verify && status == "observed") {
 		result.itf, result.captureErr = os.ReadFile(itfPath)
+	} else if verify {
+		if _, err := os.Lstat(itfPath); !errors.Is(err, os.ErrNotExist) {
+			return jsonOutput{}, fmt.Errorf("%s: unexpected ITF output for %q", op, status)
+		}
 	}
 	return result, nil
 }

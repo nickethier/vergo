@@ -346,13 +346,74 @@ actions and picks. Do not feed them directly to a Go driver. The standalone
 `vergo model` commands use the working directory for failure storage.
 For native Go/Lean cases see [native replay](native-conformance.md).
 
+## Require bounded reachability
+
+A successful safety check can leave an important case unexplored. Require
+a separate Apalache search for each named observation at the safety depth.
+For example, the root manifest uses this target.
+
+```yaml
+- name: fenced-issuer
+  engine: quint
+  spec: examples/distributed/fenced/abstract/issuer.qnt
+  module: issuer
+  invariant: safe
+  observations: [twoGrants, staleRejected]
+  bmc_observations: [twoGrants, staleRejected]
+  mode: both
+  samples: 1000
+  max_steps: 9
+  seed: "42"
+```
+
+`observations` gates simulation. `bmc_observations` is optional in
+`mode: bmc` or `both` and requires an explicit module with local definitions of
+`init`, `step` and the safety predicate. Supply distinct
+names of local Quint `observation` definitions. Expressions, ordinary
+values and handwritten negations cannot substitute for those names.
+Each goal inherits the resolved safety depth, including any
+`bmc_max_steps` override. The goals may be reached on different paths.
+
+Vergo checks safety first. Then it invokes Quint 0.35 with
+`verify --backend=apalache --no-invariant --observation=NAME` separately
+for each goal. It validates the selected module, `init`, `step` and
+Quint's generated negation against that name. An observation search
+cannot discharge the safety check. A missing goal at this bound fails
+verification. A timeout or invalid response is inconclusive. Budget one
+extra solver invocation per goal within the target timeout.
+
+```sh
+vergo plan fenced-issuer
+vergo verify fenced-issuer
+vergo explain fenced-issuer --json
+vergo status fenced-issuer
+```
+
+In `result.evidence.report`, compare `simulation.max_steps`,
+`bmc.max_steps` and `bmc_observations`. Each reached goal records its
+name, backend, search bound, reached step (zero means initial), elapsed
+milliseconds, ITF path and byte digest. The report also binds the Quint
+version and spec closure. The reached step need not be minimal. See the
+[issuer boundary tests](deeper-schedules.md#reproduce-the-evidence) for
+separate checks at neighboring depths.
+
+This first version supports nonempty state vectors of scalar integers,
+Booleans and strings. Vergo checks all ITF states against the same
+invocation's Quint trace. Unsupported encodings fail closed. These model
+witnesses have no Go driver contract. Keep the private
+`.vergo/witness-*.itf.json` files with the receipts. Editing or removing
+a referenced file invalidates freshness. Status checks the recorded
+bindings and bytes without replaying the solver. The solver, compiler and
+local receipt store remain trusted. A pass stays `checked_bounded` and
+does not establish liveness or Go implementation correctness.
+
 ## Design choices and migration
 
 - **Model bounds.** Simulation defaults to 1,000 samples and 20 steps.
   In `mode: bmc`, use either `bmc_max_steps` or `max_steps`. The default
   is five. In `both`, `max_steps` sets the shared bound and
   `bmc_max_steps` overrides it for the solver. Explicit bounds must be
-  positive. Use simulation or both for independent observation checks.
+  positive. Use `observations` for simulation and `bmc_observations` for Apalache.
 - **Campaign sources.** A spec now generates 50 traces by default even
   when regressions are present. The default depth is 25. Set
   `SavedOnly: true` to disable generation explicitly and omit generation

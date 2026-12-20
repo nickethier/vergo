@@ -12,15 +12,16 @@ import (
 // quintPlan is the resolved contract used by plan, execution and receipt
 // validation. MaxSteps applies to simulation and BMCMaxSteps to Apalache.
 type quintPlan struct {
-	Spec         string   `json:"spec"`
-	Module       string   `json:"module,omitempty"`
-	Invariant    string   `json:"invariant"`
-	Mode         string   `json:"mode"`
-	Observations []string `json:"observations,omitempty"`
-	Samples      int      `json:"samples,omitempty"`
-	MaxSteps     int      `json:"max_steps,omitempty"`
-	BMCMaxSteps  int      `json:"bmc_max_steps,omitempty"`
-	Seed         string   `json:"seed,omitempty"`
+	Spec            string   `json:"spec"`
+	Module          string   `json:"module,omitempty"`
+	Invariant       string   `json:"invariant"`
+	Mode            string   `json:"mode"`
+	Observations    []string `json:"observations,omitempty"`
+	Samples         int      `json:"samples,omitempty"`
+	MaxSteps        int      `json:"max_steps,omitempty"`
+	BMCMaxSteps     int      `json:"bmc_max_steps,omitempty"`
+	BMCObservations []string `json:"bmc_observations,omitempty"`
+	Seed            string   `json:"seed,omitempty"`
 }
 
 func (p *plannedCheck) quintPlan() quintPlan {
@@ -34,6 +35,7 @@ func (p *plannedCheck) quintPlan() quintPlan {
 		// Both modes accept a shared max_steps. In bmc mode the manifest
 		// rejects simultaneous bounds. In both mode the BMC override wins.
 		q.BMCMaxSteps = cmp.Or(t.BMCMaxSteps, t.MaxSteps, defaultBMCSteps)
+		q.BMCObservations = t.BMCObservations
 	}
 	return q
 }
@@ -102,6 +104,10 @@ func renderPlan(checks []plannedCheck) (planReport, string) {
 			}
 			if q.BMCMaxSteps > 0 {
 				fmt.Fprintf(&out, " bmc_max_steps=%d", q.BMCMaxSteps)
+				if len(q.BMCObservations) > 0 {
+					fmt.Fprintf(&out, " bmc_observations=%v", q.BMCObservations)
+					entry.Assumptions = append(entry.Assumptions, "Each BMC observation requires an independent reachability witness within the same safety bound.")
+				}
 			}
 		case engineConformance:
 			entry.Assumptions = []string{

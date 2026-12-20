@@ -41,7 +41,8 @@ func issuerOptions(t *testing.T) quint.SimOpts {
 		if target.Engine != "quint" || target.Spec != "examples/distributed/fenced/abstract/issuer.qnt" ||
 			target.Mode != "both" || target.Module != "issuer" || target.Invariant != "safe" ||
 			target.MaxSteps != 9 || target.BMCMaxSteps != 0 || target.Samples != 1000 || target.Seed != "42" ||
-			!slices.Equal(target.Observations, []string{"twoGrants", "staleRejected"}) {
+			!slices.Equal(target.Observations, []string{"twoGrants", "staleRejected"}) ||
+			!slices.Equal(target.BMCObservations, target.Observations) {
 			t.Fatalf("unexpected fenced-issuer contract: %+v", target)
 		}
 		return quint.SimOpts{Spec: "issuer.qnt", Main: target.Module, Invariant: target.Invariant, Samples: target.Samples, MaxSteps: target.MaxSteps, Seed: target.Seed}
@@ -50,8 +51,8 @@ func issuerOptions(t *testing.T) quint.SimOpts {
 	return quint.SimOpts{}
 }
 
-// TestIssuerBMC checks safety, then refutes the negation of each goal.
-// An exit code alone cannot establish that the intended event occurred.
+// The manifest requires safety and both witnesses through step nine.
+// Also check each goal just below and at its first reachable depth.
 func TestIssuerBMC(t *testing.T) {
 	r := issuerRunner(t)
 	opts := issuerOptions(t)
@@ -61,51 +62,71 @@ func TestIssuerBMC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, inv := range []string{opts.Invariant, "noTwoGrants", "noStaleRejection"} {
-		result, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, Invariant: inv, MaxSteps: opts.MaxSteps})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if inv == opts.Invariant {
-			if result.Status != "checked_bounded" || result.Failure != nil {
-				t.Fatalf("safety: %s", result.Status)
-			}
-			continue
-		}
-		if result.Status != "refuted" || result.Failure == nil {
-			t.Fatalf("%s: missing refutation (%s)", inv, result.Status)
-		}
-		tr, err := itf.Parse(result.Failure.ITF)
-		if err != nil {
-			t.Fatal(err)
-		}
-		last := len(tr.States) - 1
-		if last < 1 || last > opts.MaxSteps {
-			t.Fatalf("%s: invalid witness depth %d", inv, last)
-		}
-		var prev issuerSnapshot
-		for i, state := range tr.States {
-			s, err := itf.Decode[issuerSnapshot](state.Vars)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if i == 0 && s != (issuerSnapshot{}) || s.BadDecision || s.High != s.HighWater || s.Until != s.ProtectedUntil {
-				t.Fatalf("%s: inconsistent state %d: %+v", inv, i, s)
-			}
-			if i == last {
-				if inv == "noTwoGrants" {
-					if prev.Epoch != 1 || s.Epoch != 2 || prev.Now < prev.Until || s.Until != prev.Now+2 {
-						t.Fatalf("expected second grant: %+v -> %+v", prev, s)
-					}
-				} else if prev.Epoch < 2 || prev.Pending <= 0 || prev.Pending >= prev.High || prev.Rejected || !s.Rejected || s.Pending != 0 || s.High != prev.High {
-					t.Fatalf("expected stale delivery with fence preserved: %+v -> %+v", prev, s)
+	safety, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, Invariant: opts.Invariant, MaxSteps: opts.MaxSteps, RequireSelectors: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if safety.Status != "checked_bounded" || safety.Failure != nil {
+		t.Fatalf("safety: %s", safety.Status)
+	}
+	for _, goal := range []struct {
+		name  string
+		first int
+	}{
+		{"twoGrants", 4},
+		{"staleRejected", 7},
+	} {
+		t.Run(goal.name, func(t *testing.T) {
+			for _, depth := range []int{goal.first - 1, goal.first} {
+				result, err := r.CheckBMCObservation(ctx, quint.BMCOpts{Spec: opts.Spec, Main: opts.Main, MaxSteps: depth}, goal.name)
+				if err != nil {
+					t.Fatal(err)
 				}
+				if depth < goal.first {
+					if result.Reached || len(result.ITF) != 0 {
+						t.Fatalf("unexpected witness at depth %d", depth)
+					}
+					continue
+				}
+				if !result.Reached || result.Step != depth {
+					t.Fatalf("expected witness at step %d, reached=%t step=%d", depth, result.Reached, result.Step)
+				}
+				checkIssuerWitness(t, goal.name, depth, result.ITF)
 			}
-			prev = s
-		}
-		t.Logf("%s refuted at step %d of %d", inv, last, opts.MaxSteps)
+		})
 	}
 	if after, _, err := quint.SpecClosureSHA256(opts.Spec); err != nil || digest != after {
 		t.Fatalf("issuer model changed during BMC: %v", err)
+	}
+}
+
+func checkIssuerWitness(t *testing.T, name string, depth int, data []byte) {
+	t.Helper()
+	tr, err := itf.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.States) != depth+1 {
+		t.Fatalf("expected %d transitions, got %d states", depth, len(tr.States))
+	}
+	var prev issuerSnapshot
+	for i, state := range tr.States {
+		s, err := itf.Decode[issuerSnapshot](state.Vars)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && s != (issuerSnapshot{}) || s.BadDecision || s.High != s.HighWater || s.Until != s.ProtectedUntil {
+			t.Fatalf("inconsistent state %d: %+v", i, s)
+		}
+		if i == depth {
+			if name == "twoGrants" {
+				if prev.Epoch != 1 || s.Epoch != 2 || prev.Now < prev.Until || s.Until != prev.Now+2 {
+					t.Fatalf("expected second grant: %+v -> %+v", prev, s)
+				}
+			} else if prev.Epoch < 2 || prev.Pending <= 0 || prev.Pending >= prev.High || prev.Rejected || !s.Rejected || s.Pending != 0 || s.High != prev.High {
+				t.Fatalf("expected stale delivery with fence preserved: %+v -> %+v", prev, s)
+			}
+		}
+		prev = s
 	}
 }

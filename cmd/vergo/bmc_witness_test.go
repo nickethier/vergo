@@ -1,0 +1,129 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/manifest"
+)
+
+func TestBoundedWitnessReceipt(t *testing.T) {
+	root := t.TempDir()
+	const initial = `{"#meta":{"format":"ITF","varTypes":{"x":"Int"}},"vars":["x"],"states":[{"#meta":{"index":0},"x":{"#bigint":"0"}}]}`
+	path, sum, err := saveWitness(root, []byte(initial))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := &verificationInputs{QuintVersion: "0.35.0", SpecSHA256: "closure", Files: map[string]string{path: sum}}
+	p := plannedCheck{target: manifest.Target{Mode: "bmc", Module: "main", Invariant: "safe", BMCMaxSteps: 3, BMCObservations: []string{"start"}},
+		check: verificationCheck{Completed: true, Status: "checked_bounded", Inputs: in}}
+	for name, edit := range map[string]func(*boundedObservation){
+		"initial":        nil,
+		"wrong goal":     func(w *boundedObservation) { w.Name = "other" },
+		"not reached":    func(w *boundedObservation) { w.Reached = false },
+		"wrong backend":  func(w *boundedObservation) { w.Backend = "rust" },
+		"wrong bound":    func(w *boundedObservation) { w.MaxSteps++ },
+		"outside bound":  func(w *boundedObservation) { *w.Step = 4 },
+		"missing step":   func(w *boundedObservation) { w.Step = nil },
+		"wrong step":     func(w *boundedObservation) { *w.Step = 1 },
+		"unbound digest": func(w *boundedObservation) { w.SHA256 = digest([]byte("different")) },
+		"path escape":    func(w *boundedObservation) { w.ITF = "../other.json" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := boundedObservation{Name: "start", Backend: "apalache", MaxSteps: 3, Reached: true, Step: new(int), ITF: path, SHA256: sum}
+			if edit != nil {
+				edit(&w)
+			}
+			rep := quintReport{Domain: "quint_specification", Mode: "bmc", Module: "main", Invariant: "safe", Status: p.check.Status, QuintVersion: in.QuintVersion, SpecSHA256: in.SpecSHA256,
+				BMC: &quintBMC{Status: p.check.Status, MaxSteps: 3}, BMCObservations: []boundedObservation{w}}
+			rep.TrustBoundary = quintTrustBoundary(rep.Mode, &rep)
+			p.check.Report, _ = json.Marshal(rep)
+			// Even if the report digest is recomputed, independently check
+			// selectors, bounds and the reached step against the file.
+			current := &verificationInputs{Files: map[string]string{}}
+			collectWitnesses(root, current, p.check.Report)
+			in.ArtifactsSHA256 = current.ArtifactsSHA256
+			if got := p.validQuintReport() && current.Files[path] == sum; got != (edit == nil) {
+				t.Fatalf("accepted=%t", got)
+			}
+		})
+	}
+}
+
+func TestVerifyBoundedObservations(t *testing.T) {
+	requireQuint(t)
+	root := newMultiEngineModule(t)
+	writeModuleFile(t, root, "base.qnt", baseQnt)
+	writeModuleFile(t, root, "main.qnt", strings.ReplaceAll(mainQnt, "val moved", "observation moved"))
+	const config = `version: 1
+targets:
+  - name: counter
+    engine: quint
+    spec: main.qnt
+    module: main
+    mode: both
+    invariant: good
+    observations: [moved]
+    samples: 3
+    max_steps: 5
+    bmc_max_steps: 2
+    bmc_observations: [moved]
+`
+	writeModuleFile(t, root, "vergo.yaml", config)
+	c := checkReport(t, moduleJSON(t, "", "verify")).Checks[0]
+	var r quintReport
+	if err := json.Unmarshal(c.Report, &r); err != nil || c.ClaimTier != "checked_bounded" || len(r.BMCObservations) != 1 || len(r.Observations) != 1 {
+		t.Fatal(err, c.Error, string(c.Report))
+	}
+	w := r.BMCObservations[0]
+	if !w.Reached || w.Step == nil || *w.Step != 1 || w.MaxSteps != 2 || r.Simulation.MaxSteps != 5 || r.BMC.MaxSteps != 2 {
+		t.Fatal(w, r)
+	}
+	for _, mode := range []checkMode{explainRecorded, readEvidence} {
+		_, text, err := inspectModule(root, []string{"counter"}, mode)
+		if err != nil || !strings.Contains(text, "bounded observation moved max_steps=2 reached at step 1") || !strings.Contains(text, "simulation observation moved reached=true") {
+			t.Fatal(err, text)
+		}
+	}
+	stale := func() {
+		t.Helper()
+		got := checkReport(t, moduleJSON(t, "evidence_incomplete", "status")).Checks[0]
+		if got.Freshness != "stale" || got.ClaimTier != "" {
+			t.Fatalf("expected stale evidence, got %+v", got)
+		}
+	}
+	receipt := readModuleFile(t, root, c.Receipt)
+	edited := strings.Replace(receipt, `"step":1`, `"step":2`, 1)
+	if edited == receipt {
+		t.Fatal("missing witness step")
+	}
+	writeModuleFile(t, root, c.Receipt, edited)
+	stale()
+	writeModuleFile(t, root, c.Receipt, receipt)
+	data := readModuleFile(t, root, w.ITF)
+	if digest([]byte(data)) != w.SHA256 {
+		t.Fatal("wrong witness digest")
+	}
+	writeModuleFile(t, root, w.ITF, data+"\n")
+	stale()
+	if err := os.Remove(filepath.Join(root, w.ITF)); err != nil {
+		t.Fatal(err)
+	}
+	stale()
+	writeModuleFile(t, root, w.ITF, data)
+	writeModuleFile(t, root, "base.qnt", baseQnt+"\n")
+	stale()
+	writeModuleFile(t, root, "base.qnt", baseQnt)
+	moduleJSON(t, "", "status")
+	// The same simulation passes but the required symbolic goal is unreachable.
+	writeModuleFile(t, root, "main.qnt", strings.ReplaceAll(readModuleFile(t, root, "main.qnt"), "val never", "observation never"))
+	writeModuleFile(t, root, "vergo.yaml", strings.Replace(config, "bmc_observations: [moved]", "bmc_observations: [never]", 1))
+	missed := checkReport(t, moduleJSON(t, "verification_failed", "verify")).Checks[0]
+	if missed.Status != "vacuous_spec" || missed.ClaimTier != "" || !strings.Contains(missed.Error, "never") {
+		t.Fatal(missed)
+	}
+	moduleJSON(t, "evidence_incomplete", "status")
+}

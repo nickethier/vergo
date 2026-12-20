@@ -866,6 +866,9 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 				fmt.Fprintf(&b, "  %s\n", boundary.TrustBoundary)
 			}
 		}
+		if c.Engine == engineQuint {
+			writeWitnesses(&b, c)
+		}
 		if c.Engine == engineConformance && c.Freshness == "fresh" {
 			writeConformanceScope(&b, c)
 		}

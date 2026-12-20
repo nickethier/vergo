@@ -21,30 +21,41 @@ while retaining the highest token violates `safe`.
 At depth nine, search for both scenarios independently using the same
 `init` and `step` as the safety check. The initial state is step zero.
 
-| Observation | Predicate to refute | Example schedule |
+| Observation | First reachable step | Example schedule |
 | --- | --- | --- |
-| `twoGrants` | `noTwoGrants` | grant, tick, tick, grant |
-| `staleRejected` | `noStaleRejection` | grant, delay, tick, tick, grant, immediate, deliver |
+| `twoGrants` | 4 | grant, tick, tick, grant |
+| `staleRejected` | 7 | grant, delay, tick, tick, grant, immediate, deliver |
 
 The second schedule saves token 1 before the first deadline, accepts token
 2 at tick 2 and then rejects token 1. Delivering the saved write before the
-immediate one would still allow token 1. An unrefuted negation at a
-shallower depth gives no witness for the corresponding observation.
+immediate one would still allow token 1.
 
-From the module root, use Quint 0.35 and Java 21. The manifest target
-combines simulation observations with an Apalache check of `safe`.
-The Go test runs the simulation and mutation controls separately.
+The manifest requires both simulation observations and two independent
+Apalache searches through step nine using `bmc_observations`. A successful
+safety check alone cannot establish reachability. Each symbolic search
+selects the observation by name. The negated predicates `noTwoGrants`
+and `noStaleRejection` remain solely for reproducing the
+[historical measurements](../../../../research/fenced33c/measure.py).
+
+From the module root, use Quint 0.35 and Java 21.
 
 ```sh
 vergo verify fenced-issuer
 vergo status fenced-issuer
-VERGO_REQUIRE_QUINT=1 go test -count=1 -run '^TestIssuerSchedules$' ./examples/distributed/fenced/abstract
+vergo explain fenced-issuer
+VERGO_REQUIRE_QUINT=1 go test -count=1 -run '^TestIssuer(Schedules|BMC)$' ./examples/distributed/fenced/abstract
 ```
 
-The test uses 1,000 samples, nine transitions and seed 42. It checks the
+`TestIssuerSchedules` uses 1,000 samples, nine transitions and seed 42. It checks the
 two observations independently, then requires counterexamples showing a
 one-tick-early grant and stale acceptance with an unchanged fence. It
 checks the last two ITF states in each counterexample.
+
+`TestIssuerBMC` checks `safe` through step nine. Its extra boundary
+controls require no witness for two grants through step three or stale
+rejection through step six, then inspect the ITF transitions at steps
+four and seven respectively. These smaller searches test the model
+and runner separately from the receipt.
 
 ## Scope
 

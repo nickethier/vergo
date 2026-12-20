@@ -41,7 +41,7 @@ type TemporalResult struct {
 	Output          string `json:"output,omitempty"`
 }
 
-var temporalName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*$`)
+var simpleSelector = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]*$`)
 
 // VerifyTemporal runs the experimental Quint 0.35 TLC backend. --out suppresses
 // TLC's graph statistics and loop witness, so require the verbose protocol.
@@ -62,7 +62,7 @@ func (r *Runner) VerifyTemporal(ctx context.Context, opts TemporalOpts) (Tempora
 		return res, err
 	}
 	for _, name := range []string{opts.Main, opts.Init, opts.Step, opts.Temporal} {
-		if !temporalName.MatchString(name) {
+		if !simpleSelector.MatchString(name) {
 			return res, fmt.Errorf("TLC expects simple module, action and temporal identifiers, got %q", name)
 		}
 	}

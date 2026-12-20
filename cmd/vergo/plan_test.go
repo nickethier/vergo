@@ -142,3 +142,33 @@ func TestArtifactScopes(t *testing.T) {
 		t.Fatal("generated traces exceed sampling budget")
 	}
 }
+
+func TestPlanBMCObservations(t *testing.T) {
+	root := t.TempDir()
+	writeModuleFile(t, root, "vergo.yaml", `version: 1
+platforms: [linux/amd64]
+targets:
+  - {name: shared, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: bmc, max_steps: 7, bmc_observations: [second]}
+  - {name: split, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: both, max_steps: 64, observations: [first], bmc_max_steps: 9, bmc_observations: [first, second]}
+  - {name: legacy, engine: quint, spec: m.qnt, module: m, invariant: ok, mode: both, observations: [first]}
+`)
+	result, human, err := planModule(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(human, "bmc_max_steps=7 bmc_observations=[second]") ||
+		!strings.Contains(human, "observations=[first] bmc_max_steps=9 bmc_observations=[first second]") ||
+		strings.Count(human, "bmc_observations=") != 2 {
+		t.Fatal(human)
+	}
+	q := result.(planReport).Checks
+	if q[0].Quint.Samples != 0 || q[0].Quint.BMCMaxSteps != 7 || strings.Join(q[0].Quint.BMCObservations, ",") != "second" ||
+		q[1].Quint.MaxSteps != 64 || q[1].Quint.BMCMaxSteps != 9 || strings.Join(q[1].Quint.Observations, ",") != "first" ||
+		strings.Join(q[1].Quint.BMCObservations, ",") != "first,second" || q[2].Quint.BMCObservations != nil {
+		t.Fatal(human)
+	}
+	raw, err := json.Marshal(result)
+	if err != nil || strings.Count(string(raw), `"bmc_observations":`) != 2 {
+		t.Fatal(err, string(raw))
+	}
+}

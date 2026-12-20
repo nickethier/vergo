@@ -43,14 +43,15 @@ type Target struct {
 	Proof        string   `yaml:"proof,omitempty" json:"proof"`
 	HelperProofs []string `yaml:"helper_proofs,omitempty" json:"helper_proofs,omitempty"`
 
-	Module       string   `yaml:"module,omitempty" json:"module,omitempty"`
-	Invariant    string   `yaml:"invariant,omitempty" json:"invariant,omitempty"`
-	Observations []string `yaml:"observations,omitempty" json:"observations,omitempty"`
-	Mode         string   `yaml:"mode,omitempty" json:"mode,omitempty"`
-	Samples      int      `yaml:"samples,omitempty" json:"samples,omitempty"`
-	MaxSteps     int      `yaml:"max_steps,omitempty" json:"max_steps,omitempty"`
-	BMCMaxSteps  int      `yaml:"bmc_max_steps,omitempty" json:"bmc_max_steps,omitempty"`
-	Seed         string   `yaml:"seed,omitempty" json:"seed,omitempty"`
+	Module          string   `yaml:"module,omitempty" json:"module,omitempty"`
+	Invariant       string   `yaml:"invariant,omitempty" json:"invariant,omitempty"`
+	Observations    []string `yaml:"observations,omitempty" json:"observations,omitempty"`
+	Mode            string   `yaml:"mode,omitempty" json:"mode,omitempty"`
+	Samples         int      `yaml:"samples,omitempty" json:"samples,omitempty"`
+	MaxSteps        int      `yaml:"max_steps,omitempty" json:"max_steps,omitempty"`
+	BMCMaxSteps     int      `yaml:"bmc_max_steps,omitempty" json:"bmc_max_steps,omitempty"`
+	BMCObservations []string `yaml:"bmc_observations,omitempty" json:"bmc_observations,omitempty"`
+	Seed            string   `yaml:"seed,omitempty" json:"seed,omitempty"`
 
 	Tests        []string `yaml:"tests,omitempty" json:"tests,omitempty"`
 	Race         *bool    `yaml:"race,omitempty" json:"race,omitempty"`
@@ -154,7 +155,7 @@ func (t Target) validateFields(has func(string) bool) error {
 		if t.Engine == "go-conformance" && has("spec") {
 			return reject("spec")
 		}
-		return reject("module", "invariant", "observations", "mode", "samples", "max_steps", "bmc_max_steps", "seed")
+		return reject("module", "invariant", "observations", "mode", "samples", "max_steps", "bmc_max_steps", "bmc_observations", "seed")
 	}
 	if err := reject("package"); err != nil {
 		return err
@@ -164,6 +165,9 @@ func (t Target) validateFields(has func(string) bool) error {
 			return fmt.Errorf("%s must be positive when supplied", name)
 		}
 	}
+	if has("bmc_observations") && len(t.BMCObservations) == 0 {
+		return errors.New("bmc_observations cannot be empty")
+	}
 	switch t.Mode {
 	case "bmc":
 		if has("max_steps") && has("bmc_max_steps") {
@@ -171,7 +175,7 @@ func (t Target) validateFields(has func(string) bool) error {
 		}
 		return reject("observations", "samples", "seed")
 	case "", "sim":
-		return reject("bmc_max_steps")
+		return reject("bmc_max_steps", "bmc_observations")
 	}
 	return nil
 }
@@ -186,7 +190,7 @@ func (t Target) validate() error {
 		"proof": t.Proof != "", "helper_proofs": t.HelperProofs != nil,
 		"module": t.Module != "", "invariant": t.Invariant != "", "observations": t.Observations != nil,
 		"mode": t.Mode != "", "samples": t.Samples != 0, "max_steps": t.MaxSteps != 0,
-		"bmc_max_steps": t.BMCMaxSteps != 0, "seed": t.Seed != "",
+		"bmc_max_steps": t.BMCMaxSteps != 0, "bmc_observations": t.BMCObservations != nil, "seed": t.Seed != "",
 		"tests": t.Tests != nil, "race": t.Race != nil, "require_quint": t.RequireQuint != nil, "links": t.Links != nil, "implements": t.Implements != nil, "uses_kernel": t.UsesKernel != nil,
 	}
 	if err := t.validateFields(func(field string) bool { return fields[field] }); err != nil {
@@ -218,6 +222,9 @@ func (t Target) validateQuint() error {
 	if t.Module != "" && !quintIdentifier(t.Module) {
 		return fmt.Errorf("invalid Quint module %q", t.Module)
 	}
+	if len(t.BMCObservations) > 0 && t.Module == "" {
+		return errors.New("bmc_observations requires an explicit Quint module")
+	}
 	if !quintIdentifier(t.Invariant) {
 		return fmt.Errorf("invalid Quint invariant %q", t.Invariant)
 	}
@@ -226,7 +233,10 @@ func (t Target) validateQuint() error {
 	default:
 		return fmt.Errorf("unknown Quint mode %q", t.Mode)
 	}
-	return distinctIdentifiers(t.Observations, "Quint observation", quintIdentifier)
+	if err := distinctIdentifiers(t.Observations, "Quint observation", quintIdentifier); err != nil {
+		return err
+	}
+	return distinctIdentifiers(t.BMCObservations, "bmc_observations entry", quintIdentifier)
 }
 
 func quintIdentifier(name string) bool {
@@ -354,6 +364,16 @@ func Load(root string) (*File, error) {
 		return nil, fmt.Errorf("%s: %w", Filename, err)
 	}
 	for i, t := range f.Targets {
+		// YAML drops null entries when decoding a sequence into []string.
+		// Never silently discard a requested witness.
+		if goals, ok := fields.Targets[i]["bmc_observations"]; ok {
+			if goals.Kind == yaml.AliasNode {
+				goals = *goals.Alias
+			}
+			if len(goals.Content) != len(t.BMCObservations) {
+				return nil, fmt.Errorf("target %q: bmc_observations cannot contain null", t.Name)
+			}
+		}
 		if err := t.validateFields(func(field string) bool {
 			_, present := fields.Targets[i][field]
 			return present

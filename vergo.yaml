@@ -100,6 +100,7 @@ targets:
       module: issuer
       invariant: safe
       observations: [twoGrants, staleRejected]
+      bmc_observations: [twoGrants, staleRejected]
       mode: both
       samples: 1000
       max_steps: 9
