@@ -46,7 +46,7 @@ func mapBoundary(sig *types.Signature) entryBoundary {
 			return entryBoundary{}
 		}
 	}
-	return entryBoundary{mapElem: elem}
+	return entryBoundary{mapElem: elem, mapRoots: count}
 }
 
 const maxMapWork = 1024
@@ -56,16 +56,16 @@ type mapPath struct {
 	env      bindings
 	presence map[ssa.Value]*Expr
 	known    map[*Expr]bool
-	states   [2]*Expr
-	written  bool
 }
 
-func (s *mapPath) snapshot(i int) *Expr { return s.states[i] }
+func newMapPath(env bindings, elem string) mapPath {
+	return mapPath{env: env, elem: elem, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}}
+}
 
-func (l *lowering) lowerMaps(elem string) (*Program, error) {
+func (l *lowering) lowerMaps(elem string, count int) (*Program, error) {
 	f := l.f
 	mapRecord := mapRecordKey(elem)
-	p := &Program{Version: wireVersion(pairSnapshots | mapSnapshots), Bits: l.bits, TypeArgs: l.typeArguments(f.Signature), Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout(elem)}, Inputs: []string{"uintptr", "uintptr", mapRecord, mapRecord}}
+	p := &Program{Version: wireVersion(pairSnapshots | mapSnapshots), Bits: l.bits, TypeArgs: l.typeArguments(f.Signature), Package: f.Pkg.Pkg.Path(), Function: f.Name(), Records: map[string]Record{mapRecord: mapLayout(elem)}}
 	l.p = p
 	l.callees = make(map[*ssa.Function]int)
 	l.active = make(map[*ssa.BasicBlock]bool)
@@ -84,44 +84,12 @@ func (l *lowering) lowerMaps(elem string) (*Program, error) {
 			}
 		}
 	}
-	count := 0
-	for _, x := range f.Params {
-		if _, ok := l.resolve(x.Type()).Underlying().(*types.Map); ok {
-			count++
-			continue
-		}
-		p.Inputs = append(p.Inputs, l.typ(x.Type()))
-	}
-	for v := range f.Signature.Results().Variables() {
-		p.Results = append(p.Results, l.typ(v.Type()))
-	}
-	p.Results = append(p.Results, mapRecord, mapRecord)
-	if err := l.planMemoryLoop(); err != nil {
+	if err := l.snapshotBoundary(count, p.MemoryWidth(), mapRecord); err != nil {
 		return nil, err
 	}
 	var work expansionWork
-	err := l.dispatchIdentities(2, func() (*Node, *Node, error) {
-		var step *Node
-		s := mapPath{elem: elem, env: bindings{}, presence: map[ssa.Value]*Expr{}, known: map[*Expr]bool{}, states: [2]*Expr{{Op: "arg", Type: mapRecord, ID: 2}, {Op: "arg", Type: mapRecord, ID: 3}}}
-		for j, x := range f.Params[count:] {
-			s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
-		}
-		n, err := l.mapBlock(nil, f.Blocks[0], s, &work)
-		if err != nil {
-			return nil, nil, err
-		}
-		if l.loops != nil {
-			s.env = bindings{}
-			for j, x := range f.Params[count:] {
-				s.env[x] = &Expr{Op: "arg", Type: p.Inputs[j+4], ID: j + 4}
-			}
-			s.known = map[*Expr]bool{}
-			s.presence = map[ssa.Value]*Expr{}
-			s.states = [2]*Expr(l.memorySlots(s.env))
-			step, err = l.mapBlock(nil, l.header, s, &work)
-
-		}
-		return n, step, err
+	err := l.walkSnapshots(count, func(b *ssa.BasicBlock, env bindings) (*Node, error) {
+		return l.mapBlock(nil, b, newMapPath(env, elem), &work)
 	})
 	if err != nil {
 		return nil, err
@@ -149,11 +117,7 @@ func (s mapPath) truth(e *Expr) (bool, bool) {
 // inside the same block, without rebinding phis or replaying prior calls.
 func (l *lowering) mapBlock(from, b *ssa.BasicBlock, s mapPath, work *expansionWork) (*Node, error) {
 	if b == l.header && from != nil {
-		n, err := l.loopNext(from, &l.loops.phases[0], s.env, nil)
-		if err == nil {
-			n.Values = append(n.Values, l.projectRoots(s.snapshot)...)
-		}
-		return n, err
+		return l.loopNext(from, &l.loops.phases[0], s.env, nil)
 	}
 	if l.active[b] {
 		return nil, l.fail(b.Instrs[0], "unsupported map loop")
@@ -220,16 +184,16 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 		case *ssa.Call:
 			b, ok := v.Call.Value.(*ssa.Builtin)
 			if !ok {
-				e, err := l.compositionCall(s.env, v, s.states)
+				e, err := l.compositionCall(s.env, v)
 				if err != nil {
 					return nil, err
 				}
 				s.env[v] = e
-				if l.p.HasMemoryPair() {
+				if l.p.hasMemory() {
 					if summarizeEffects(l.p.callee(e.ID)).MayPanic {
 						l.p.FailureState = true
 					}
-					n.OnFailure = append(n.OnFailure, l.projectRoots(s.snapshot))
+					n.OnFailure = append(n.OnFailure, l.projectRoots(s.env))
 				}
 				n.Checks = append(n.Checks, e)
 				continue
@@ -293,8 +257,8 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 				}
 				n.Values = append(n.Values, e)
 			}
-			if l.p.HasMemoryPair() {
-				n.Values = append(n.Values, l.projectRoots(s.snapshot)...)
+			if l.p.hasMemory() {
+				n.Values = append(n.Values, l.projectRoots(s.env)...)
 			}
 			l.p.locations.exits[n] = l.site(inst)
 			return n, nil
@@ -315,12 +279,7 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 			if payload == nil {
 				continue
 			}
-			if s.written {
-				l.p.FailureState = true
-			}
-			n.Kind = "panic"
-			n.Values = l.projectRoots(s.snapshot)
-			l.p.locations.exits[n] = l.site(inst)
+			l.snapshotPanic(n, s.env, inst)
 			return n, nil
 		}
 		bit, known := s.truth(k)
@@ -331,7 +290,10 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 		if bit {
 			offset = 2
 		}
-		snapshot := s.states[obj]
+		snapshot := liveCell(l.store.cells[obj], l.store.elem).load(s.env)
+		if snapshot == nil {
+			return nil, l.fail(inst, "unbound map snapshot")
+		}
 		if v, ok := inst.(*ssa.Lookup); ok {
 			has := s.presence[v]
 			if has == nil {
@@ -354,8 +316,9 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 			payload = zero
 		}
 		updated.Args[offset+1] = payload
-		s.states[obj] = updated
-		s.written = true
+		if !l.writeSnapshot(s.env, obj, updated) {
+			return nil, l.fail(inst, "invalid map update")
+		}
 	}
 	return nil, l.fail(code[0], "missing map return")
 }
@@ -366,17 +329,6 @@ func (l *lowering) mapFields(snapshot *Expr) *Expr {
 		e.Args = append(e.Args, l.field(snapshot, i))
 	}
 	return e
-}
-func (l *lowering) object(v ssa.Value) (int, bool) {
-	for i, x := range l.f.Params[:min(2, len(l.f.Params))] {
-		if v == x {
-			return l.objects[i], true
-		}
-	}
-	if c, ok := v.(*ssa.Const); ok && c.IsNil() {
-		return absent, true
-	}
-	return 0, false
 }
 
 // identityTest evaluates equality inside the current alias partition. Only

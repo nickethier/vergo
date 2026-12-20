@@ -384,8 +384,8 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 		}
 		n.Values = append(n.Values, value)
 	}
-	if l.p.hasMemory() && !l.p.HasMaps() {
-		n.Values = append(n.Values, l.pointerState(env)...)
+	if l.p.hasMemory() {
+		n.Values = append(n.Values, l.projectRoots(env)...)
 	}
 	if l.p.Writable {
 		n.Values = append(n.Values, env[nil])

@@ -3,13 +3,13 @@ package core
 import "slices"
 
 // Preserve nil placeholders and canonicalize aliases on both exits.
-func (l *lowering) projectRoots(read func(int) *Expr) []*Expr {
+func (l *lowering) projectRoots(env bindings) []*Expr {
 	result := make([]*Expr, len(l.objects))
 	for i, j := range l.objects {
 		if j == absent {
 			j = i
 		}
-		result[i] = read(j)
+		result[i] = env[l.store.cells[j]]
 	}
 	return result
 }

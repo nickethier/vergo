@@ -15,7 +15,7 @@ func (s effectSummary) totalScalarHelper() bool {
 // Retain real call edges, specialization and source sites. Resolve the
 // optional leading snapshot here, before ordinary scalar lowering.
 // Validation checks the allowed effects after checking the child IR.
-func (l *lowering) compositionCall(env bindings, c *ssa.Call, states [2]*Expr) (*Expr, error) {
+func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {
 		f = l.callback.fn
@@ -47,7 +47,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call, states [2]*Expr) (
 	var e *Expr
 	var err error
 	if reader {
-		e, err = l.snapshotCall(env, c, f, states)
+		e, err = l.snapshotCall(env, c, f)
 	} else {
 		e, err = l.call(env, c)
 	}
