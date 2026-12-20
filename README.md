@@ -148,6 +148,9 @@ The [fenced lease](examples/distributed/fenced/) shows when an expired
 writer can still act. Follow the lease through issuer recovery, reorder
 datagrams and check every causal order of a delayed write. The example
 also compares two schedulers under the same fairness assumption.
+[Deeper schedules](docs/deeper-schedules.md) shows how a smaller issuer
+model reaches stale rejection within nine steps and how to measure the
+cost of exhaustive causal ordering.
 
 The repository's root manifest includes all three distributed examples. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
