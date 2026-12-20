@@ -64,10 +64,10 @@ func TestExplainModelAttribution(t *testing.T) {
 	// A subtest with identical selectors but saved cases only cannot
 	// supply generated evidence. Never put its name into a command.
 	rep := conformanceReport{Artifacts: []conformance.Artifact{
-		{Version: 1, Test: "TestMonitor", Spec: "monitor.qnt", Module: "history", Method: "causal_exhaustive", Kind: "trace", Status: "conformance_passed"},
+		{Version: 1, Test: "TestMonitor", Spec: "monitor.qnt", Module: "history", Method: "causal_exhaustive", Orders: 21, MaxOrders: 64, Exhausted: true, Kind: "trace", Status: "conformance_passed"},
 		{Version: 1, Test: "TestRecovery/saved;unsafe", Method: "mbt", Kind: "mbt", Status: "conformance_passed", SavedTraces: 1, Spec: "../recovery.qnt", Module: "recovery", Invariant: "safe"},
 		{Version: 1, Test: "TestRecovery/live", Method: "mbt", Kind: "mbt", Status: "conformance_passed", GeneratedTraces: 1, Spec: "../recovery.qnt", Module: "recovery", Invariant: "safe"},
-		{Version: 1, Test: "TestCampaign", Method: "mbt", Kind: "mbt", Status: "conformance_passed", GeneratedTraces: 10, SavedTraces: 2, Spec: "../protocol.qnt", Module: "protocol", Invariant: "safe",
+		{Version: 1, Test: "TestCampaign", Method: "mbt", Kind: "mbt", Status: "conformance_passed", GeneratedTraces: 10, SavedTraces: 2, UniqueTraces: 11, Spec: "../protocol.qnt", Module: "protocol", Invariant: "safe",
 			Coverage: []conformance.CoverageEntry{{Name: "retry", Scope: "generated", MinTraces: 1, ReachedTraces: 3, Passed: true}}},
 	}}
 	p.check.Report, _ = json.Marshal(rep)
@@ -85,14 +85,20 @@ func TestExplainModelAttribution(t *testing.T) {
 		rows[2].Models[1].Match != "unrelated" || rows[2].NextCommand != p.check.Rerun || rows[3].Models[1].Match != "matched" {
 		t.Fatal(rows)
 	}
+	if err := monitorInspectionError(rows, "c", "TestMonitor"); err == nil || !strings.Contains(err.Error(), "vergo explain c") || !strings.Contains(err.Error(), "causal_exhaustive") {
+		t.Fatal(err)
+	}
+	if err := monitorInspectionError(rows, "c", "TestCampaign"); err != nil {
+		t.Fatal(err)
+	}
 	var b strings.Builder
 	writeTestEvidence(&b, rows)
-	if !strings.Contains(b.String(), "gates_passed=1/1") || !strings.Contains(b.String(), "recovery matched (link fresh)") {
+	if !strings.Contains(b.String(), "generated=10 saved=2 unique=11 gates_passed=1/1") || !strings.Contains(b.String(), "recovery matched (link fresh)") {
 		t.Fatal(b.String())
 	}
 	b.Reset()
 	writeTestEvidence(&b, rows[1:2])
-	if strings.Contains(b.String(), "inspect") {
+	if !strings.Contains(b.String(), "orders=21 cap=64 exhausted=true") || strings.Contains(b.String(), "inspect") {
 		t.Fatal(b.String())
 	}
 	p.check.Status = "linked_target_unverified"
@@ -107,6 +113,9 @@ func TestExplainModelAttribution(t *testing.T) {
 		t.Fatal(row)
 	}
 	p.check.Freshness = "stale"
+	if err := monitorInspectionError(p.testEvidence(root, false), "c", "TestMonitor"); err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range p.testEvidence(root, false) {
 		if row.Method != "unknown" || row.Spec != "" || row.Status != "stale" || row.Campaign != nil || row.Models != nil || row.NextCommand != p.check.Rerun {
 			t.Fatal(row)

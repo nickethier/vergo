@@ -2,6 +2,7 @@ package quint
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -108,5 +109,91 @@ func TestWitnessRejectsInvalidIR(t *testing.T) {
 		if _, err := ValidateWitnessITF([]byte(witnessITF), []byte(ir), 1); err == nil {
 			t.Errorf("accepted IR replacing %s with %s", tt.from, tt.to)
 		}
+	}
+}
+
+// Quint 0.35.0 verify recovery.qnt --backend=apalache --main=recovery
+// --max-steps=8 --no-invariant --observation=staleAfterRestart. The IR
+// fixture is just the trace field from the same invocation's --out file.
+func TestRecoveryWitness(t *testing.T) {
+	read := func(name string) string {
+		data, err := os.ReadFile("testdata/recovery." + name + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	raw, ir := read("itf"), read("ir")
+	const a = `{"id":{"#bigint":"1"},"token":{"#bigint":"1"}}`
+	const b = `{"id":{"#bigint":"2"},"token":{"#bigint":"1"}}`
+	replace := func(s, from, to string) string {
+		if !strings.Contains(s, from) {
+			t.Fatalf("missing %s", from)
+		}
+		return strings.Replace(s, from, to, 1)
+	}
+	for _, input := range []string{raw, replace(raw, a+","+b, b+","+a), replace(raw, a, `{"token":{"#bigint":"1"},"id":{"#bigint":"1"}}`)} {
+		for _, trace := range []json.RawMessage{nil, []byte(ir)} {
+			if step, err := ValidateWitnessITF([]byte(input), trace, 8); err != nil || step != 8 {
+				t.Fatalf("step %d: %v", step, err)
+			}
+		}
+	}
+	if _, err := ValidateWitnessITF([]byte(raw), []byte(ir), 7); err == nil {
+		t.Fatal("accepted late witness")
+	}
+	for _, tc := range []struct {
+		from, to string
+		paired   bool
+	}{
+		{"Seq(Bool)", "Seq(Set(Unknown))", false},
+		{"Seq(Bool)", strings.Repeat("Seq(", 18) + "Bool" + strings.Repeat(")", 18), false},
+		{"id: Int, token: Int", "id: Int, id: Int", false},
+		{"token: Int", "token: Bool", false},
+		{a + "," + b, a + "," + a, false},
+		{a, `{"id":1,"token":1,"token":1}`, false},
+		{a, `{"#map":[["id",1],["token",1]]}`, false},
+		{a, `{"id":1,"token":false}`, false},
+		{`"#set":[]`, `"#tup":[]`, false},
+		{`"index":8`, `"index":7`, false},
+		{`[true,true,false]`, `[false,true,true]`, true},
+		{`[true,true,false]`, `[true,false]`, true},
+		{a, b, true},
+	} {
+		var trace json.RawMessage
+		if tc.paired {
+			trace = []byte(ir)
+		}
+		if _, err := ValidateWitnessITF([]byte(replace(raw, tc.from, tc.to)), trace, 8); err == nil {
+			t.Errorf("accepted %s", tc.to)
+		}
+	}
+	for _, tc := range [][2]string{{`"opcode":"Set"`, `"opcode":"List"`}, {`"value":"token"`, `"value":"id"`}, {`"opcode":"List"`, `"opcode":"Map"`}} {
+		if _, err := ValidateWitnessITF([]byte(raw), []byte(replace(ir, tc[0], tc[1])), 8); err == nil {
+			t.Errorf("accepted IR %s", tc[1])
+		}
+	}
+}
+
+func TestNestedWitnessLimits(t *testing.T) {
+	const raw = `{"#meta":{"format":"ITF","varTypes":{"rows":"Seq({ xs: Set(Seq(Int)) })"}},"vars":["rows"],"states":[{"#meta":{"index":0},"rows":[{"xs":{"#set":[[],[1,1],[1,2]]}}]}]}`
+	if _, err := ValidateWitnessITF([]byte(raw), nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ from, to, diagnosis string }{
+		{"[1,2]", "[1,1]", "duplicate set element"},
+		{"[1,2]", "[1,false]", "rows[0].xs["},
+		{"Seq(Int)", "Seq(Variant)", "unsupported witness type"},
+		{"[1,2]", strings.Repeat("[", 130) + strings.Repeat("]", 130), "depth"},
+		{"[1,2]", "[" + strings.Repeat("1,", 65536) + "1]", "collection too large"},
+		{"[1,2]", "[" + strings.Repeat("9", 4097) + "]", "oversized integer"},
+	} {
+		_, err := ValidateWitnessITF([]byte(strings.Replace(raw, tc.from, tc.to, 1)), nil, 0)
+		if err == nil || !strings.Contains(err.Error(), tc.diagnosis) {
+			t.Errorf("expected %q, got %v", tc.diagnosis, err)
+		}
+	}
+	if _, err := ValidateWitnessITF(make([]byte, MaxWitnessBytes+1), nil, 0); err == nil || !strings.Contains(err.Error(), "8 MiB") {
+		t.Fatal(err)
 	}
 }

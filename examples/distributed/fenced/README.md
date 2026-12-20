@@ -65,7 +65,10 @@ cases without installing Quint, use
   grants and a stale rejection. [Compare the schedules and costs](../../../docs/deeper-schedules.md)
   before interpreting either depth. The issuer abstraction has no Go link.
 - **Resource restart.** The [recovery model](verify/recovery.qnt) uses
-  a single eight-step schedule. The [resource driver](recovery_test.go)
+  a single eight-step schedule. A passing `fenced-recovery` receipt requires
+  safety through eight and a separate Apalache witness for
+  `staleAfterRestart` at that bound. `TestRecoveryBMC` also checks that
+  seven steps miss the goal. The [resource driver](recovery_test.go)
   starts with previously issued tokens 1 and 2. It exercises `Client.Write`
   and `Protect` through packet sockets, holding a duplicate of token 1 in
   flight while the resource accepts token 2. It closes and joins the

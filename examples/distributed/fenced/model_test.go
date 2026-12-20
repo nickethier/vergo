@@ -7,10 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/pkg/itf"
 )
@@ -62,7 +64,8 @@ func scriptedModel(t *testing.T, steps []string, witness string) string {
   val safe =%s`, before, strings.Join(dispatch, ""), len(steps), witness, after)
 }
 
-func TestFencedModel(t *testing.T) {
+func fencedRunner(t *testing.T) *quint.Runner {
+	t.Helper()
 	r, err := quint.Resolve()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) && os.Getenv("VERGO_REQUIRE_QUINT") != "1" && os.Getenv("VERGO_QUINT_BIN") == "" {
@@ -70,6 +73,63 @@ func TestFencedModel(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
+	return r
+}
+
+func TestRecoveryBMC(t *testing.T) {
+	f, err := manifest.Load("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(f.Targets, func(target manifest.Target) bool { return target.Name == "fenced-recovery" })
+	if i < 0 {
+		t.Fatal("missing recovery target")
+	}
+	target := f.Targets[i]
+	const goal = "staleAfterRestart"
+	if target.Engine != "quint" || target.Spec != "examples/distributed/fenced/verify/recovery.qnt" ||
+		target.Mode != "both" || target.Module != "recovery" || target.Invariant != "safe" ||
+		target.MaxSteps != 8 || target.BMCMaxSteps != 0 ||
+		!slices.Equal(target.BMCObservations, []string{goal}) || !slices.Equal(target.Observations, target.BMCObservations) {
+		t.Fatalf("unexpected recovery contract: %+v", target)
+	}
+	r := fencedRunner(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	opts := quint.BMCOpts{Spec: "verify/recovery.qnt", Main: target.Module, Invariant: target.Invariant, MaxSteps: 8, RequireSelectors: true}
+	safety, err := r.VerifyBMC(ctx, opts)
+	if err != nil || safety.Status != "checked_bounded" || safety.Failure != nil {
+		t.Fatalf("safety: %+v, %v", safety, err)
+	}
+	for _, depth := range []int{7, 8} {
+		opts.MaxSteps = depth
+		result, err := r.CheckBMCObservation(ctx, opts, goal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("depth %d observation took %v", depth, result.Duration)
+		if depth == 7 {
+			if result.Reached || len(result.ITF) != 0 {
+				t.Fatal("unexpected witness at seven")
+			}
+			continue
+		}
+		if !result.Reached || result.Step != 8 {
+			t.Fatal("missing witness at eight")
+		}
+		tr, err := itf.Parse(result.ITF)
+		if err != nil {
+			t.Fatal(err)
+		}
+		diffs, err := itf.DiffState(tr.States[8].Vars, map[string]any{"high": 2, "down": false, "restarted": true, "pending": itf.Set{}, "nextID": 4, "decisions": []bool{true, true, false}}, nil)
+		if err != nil || len(diffs) > 0 {
+			t.Fatal(err, diffs)
+		}
+	}
+}
+
+func TestFencedModel(t *testing.T) {
+	r := fencedRunner(t)
 	const grantA = "acquire:a deliver:1 deliver:2 "
 	const eligible = "lease::canGrant(current, msg.src, now, ttl)"
 	const accepts = "lease::accepts(high, msg.token)"

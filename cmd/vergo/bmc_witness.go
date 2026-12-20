@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/conformance"
 	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 // A witness is existential evidence at the safety bound. Step zero is a
@@ -66,7 +67,7 @@ func (p *plannedCheck) searchWitnesses(ctx context.Context, r *quint.Runner, roo
 		}
 		result, err := r.CheckBMCObservation(ctx, opts, name)
 		if err != nil {
-			return fmt.Errorf("bounded observation %s: %w", name, err)
+			return fmt.Errorf("target %s bounded observation %s: %w", p.target.Name, name, err)
 		}
 		w := boundedObservation{Name: name, Backend: "apalache", MaxSteps: opts.MaxSteps, Reached: result.Reached, DurationMS: result.Duration.Milliseconds()}
 		if result.Reached {
@@ -107,23 +108,65 @@ func collectWitnesses(root string, in *verificationInputs, report json.RawMessag
 	}
 	defer dir.Close()
 	for _, w := range rep.BMCObservations {
-		if !w.Reached || !sha256Pattern.MatchString(w.SHA256) || w.ITF != witnessPath(w.SHA256) {
-			continue
-		}
-		name := filepath.Base(w.ITF)
-		info, err := dir.Lstat(name)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		data, err := dir.ReadFile(name)
-		if err != nil || digest(data) != w.SHA256 {
-			continue
-		}
-		step, err := quint.ValidateWitnessITF(data, nil, w.MaxSteps)
-		if err == nil && w.Step != nil && step == *w.Step {
+		if _, err := readWitness(dir, w); err == nil {
 			in.Files[w.ITF] = w.SHA256
 		}
 	}
+}
+
+func readWitness(dir *os.Root, w boundedObservation) ([]byte, error) {
+	if !w.Reached || w.Step == nil || !sha256Pattern.MatchString(w.SHA256) || w.ITF != witnessPath(w.SHA256) {
+		return nil, errors.New("invalid witness reference")
+	}
+	name := filepath.Base(w.ITF)
+	info, err := dir.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > quint.MaxWitnessBytes {
+		return nil, errors.New("missing or invalid witness file")
+	}
+	data, err := dir.ReadFile(name)
+	if err != nil || digest(data) != w.SHA256 {
+		return nil, errors.New("witness digest mismatch")
+	}
+	step, err := quint.ValidateWitnessITF(data, nil, w.MaxSteps)
+	if err != nil {
+		return nil, err
+	}
+	if step != *w.Step {
+		return nil, errors.New("witness step mismatch")
+	}
+	return data, nil
+}
+
+type witnessDiff struct {
+	Goal    string          `json:"goal"`
+	Step    int             `json:"step"`
+	Changes []itf.FieldDiff `json:"changes"`
+}
+
+// Recheck the bytes being displayed, even after status validated the receipt.
+func explainWitnesses(root string, rows []boundedObservation) ([]witnessDiff, error) {
+	dir, err := openReceipts(root, false)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	var result []witnessDiff
+	for _, w := range rows {
+		data, err := readWitness(dir, w)
+		if err != nil {
+			return nil, err
+		}
+		tr, err := itf.Parse(data)
+		if err != nil {
+			return nil, err
+		}
+		changes, err := itf.DiffState(tr.States[0].Vars, tr.States[*w.Step].Vars, nil)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, witnessDiff{w.Name, *w.Step, changes})
+	}
+	return result, nil
 }
 
 func validWitnesses(t quintPlan, in *verificationInputs, rows []boundedObservation) bool {
