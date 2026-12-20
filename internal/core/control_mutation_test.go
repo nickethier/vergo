@@ -150,6 +150,14 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "Vergo.runeAt", after: "(fun (_ : List (BitVec 8)) (_ : Int) => (0 : Int))",
 			probe: "implementation [255] 65533 2", want: ".done 0", mutant: ".done (-1)",
 		}, {
+			name: "lost CutPrefix flag", pkg: "strings", fn: "CutPrefix", kind: "auto",
+			before: "(.done (bound0.1, bound0.2))", after: "(.done (bound0.1, false))",
+			probe: "implementation [97,98] [97]", want: ".done ([98],true)", mutant: ".done ([98],false)",
+		}, {
+			name: "lost CutSuffix flag", pkg: "strings", fn: "CutSuffix", kind: "auto",
+			before: "(.done (bound0.1, bound0.2))", after: "(.done (bound0.1, false))",
+			probe: "implementation [97,98] [98]", want: ".done ([97],true)", mutant: ".done ([97],false)",
+		}, {
 			name: "swapped string append", dir: stringOperationsFixture, pkg: ".", fn: "Copy", kind: "auto",
 			before: "(x0 ++ x1)", after: "(x1 ++ x0)",
 			probe: "implementation [255] [0]", want: "[255,0]", mutant: "[0,255]",

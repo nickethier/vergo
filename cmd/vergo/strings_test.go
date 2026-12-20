@@ -29,3 +29,22 @@ func TestStdlibStringPrefix(t *testing.T) {
 		})
 	}
 }
+
+func TestStdlibCuts(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean required")
+	}
+	t.Setenv("GOOS", "linux")
+	dir := "../../examples/strings/"
+	for _, arch := range []string{"386", "amd64"} {
+		t.Run(arch, func(t *testing.T) {
+			t.Setenv("GOARCH", arch)
+			for _, name := range []string{"CutPrefix", "CutSuffix"} {
+				r := replayCheck(t, "model_proved", "-profile", "auto", "-pkg", "strings", "-func", name, "-contract", dir+name+".lean", "-proof", dir+name+"Proof.lean")
+				if r.Translation != "ir_model_agreement" || len(r.Certificate) != 64 {
+					t.Fatal(name, r)
+				}
+			}
+		})
+	}
+}
