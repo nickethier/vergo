@@ -4,16 +4,40 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 // A Boolean key domain admits an exact finite representation. The payload
 // under an unset presence bit is ignored, including on noncanonical inputs.
-func mapRecordKey(elem string) string { return "record:map[bool]" + elem + ".BoolCounts" }
+func mapRecordKey(elem string) string {
+	if elem == "uintptr" {
+		elem = "*uint64"
+	}
+	return "record:map[bool]" + elem + ".BoolCounts"
+}
 
 func mapLayout(elem string) Record {
 	return Record{"BoolCounts", []Field{{"HasFalse", "bool"}, {"FalseCount", elem}, {"HasTrue", "bool"}, {"TrueCount", elem}}}
+}
+
+// A copied pointer is an opaque identity, never a numeric address.
+// Its pointee belongs to the caller. Dereference is outside this model.
+func mapElement(t types.Type) string {
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok && types.Identical(ptr.Elem(), types.Typ[types.Uint64]) {
+		return "uintptr"
+	}
+	switch e := primitive(t); e {
+	case "uint16", "uint64":
+		return e
+	}
+	return ""
+}
+
+func mapResultKey(elem string) string { return mapRecordKey(elem) + ".MapResult" }
+func mapResultLayout(elem string) Record {
+	return Record{"MapResult", []Field{{"Origin", "uint8"}, {"Contents", mapRecordKey(elem)}}}
 }
 
 func mapBoundary(sig *types.Signature) entryBoundary {
@@ -26,9 +50,9 @@ func mapBoundary(sig *types.Signature) entryBoundary {
 		v := sig.Params().At(i)
 		if m, ok := v.Type().Underlying().(*types.Map); ok {
 			if i == 0 {
-				elem = primitive(m.Elem())
+				elem = mapElement(m.Elem())
 			}
-			if i != count || count == 2 || primitive(m.Key()) != "bool" || primitive(m.Elem()) != elem || (elem != "uint16" && elem != "uint64") {
+			if i != count || count == 2 || primitive(m.Key()) != "bool" || elem == "" || mapElement(m.Elem()) != elem {
 				return entryBoundary{}
 			}
 			count++
@@ -40,6 +64,9 @@ func mapBoundary(sig *types.Signature) entryBoundary {
 		// A map result needs an identity of its own. Do not fall back
 		// to blaming a parameter that fits the snapshot model.
 		if _, ok := v.Type().Underlying().(*types.Map); ok && elem != "" {
+			if sig.Results().Len() == 1 && types.Identical(v.Type().Underlying(), sig.Params().At(0).Type().Underlying()) {
+				return entryBoundary{mapElem: elem, mapRoots: count}
+			}
 			return entryBoundary{mapResult: v}
 		}
 		if !scalarType(primitive(v.Type())) {
@@ -72,9 +99,15 @@ func (l *lowering) lowerMaps(elem string, count int) (*Program, error) {
 	l.graph.active[f] = true
 	defer delete(l.graph.active, f)
 	l.initLocations()
+	var allocations []*ssa.MakeMap
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			switch v := inst.(type) {
+			case *ssa.MakeMap:
+				if v.Reserve != nil || !types.Identical(v.Type().Underlying(), f.Params[0].Type().Underlying()) {
+					return nil, l.fail(v, "unsupported map allocation")
+				}
+				allocations = append(allocations, v)
 			case *ssa.Range:
 				return nil, l.fail(inst, "map iteration order is unspecified")
 			case *ssa.Phi:
@@ -86,6 +119,12 @@ func (l *lowering) lowerMaps(elem string, count int) (*Program, error) {
 	}
 	if err := l.snapshotBoundary(count, p.MemoryWidth(), mapRecord); err != nil {
 		return nil, err
+	}
+	for _, m := range allocations {
+		if l.loops != nil {
+			return nil, l.fail(m, "allocation in map loop")
+		}
+		l.store.add(m)
 	}
 	var work expansionWork
 	err := l.walkSnapshots(count, func(b *ssa.BasicBlock, env bindings) (*Node, error) {
@@ -174,6 +213,11 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 		var root, key ssa.Value
 		var payload *Expr
 		switch v := inst.(type) {
+		case *ssa.MakeMap:
+			s.env[v] = l.zeroRecord(l.store.elem)
+			continue
+		case *ssa.MakeInterface:
+			return nil, l.fail(v, "unsupported map interface conversion")
 		case *ssa.Lookup:
 			root, key = v.X, v.Index
 		case *ssa.MapUpdate:
@@ -251,6 +295,14 @@ func (l *lowering) mapWalk(code []ssa.Instruction, s mapPath, work *expansionWor
 		case *ssa.Return:
 			n.Kind = "return"
 			for _, r := range v.Results {
+				if l.p.HasMaps() && l.p.Results[0] == mapResultKey(elem) {
+					obj, ok := l.object(r)
+					if !ok {
+						return nil, l.fail(v, "unresolved returned map identity")
+					}
+					n.Values = append(n.Values, l.returnedMap(s, obj))
+					continue
+				}
 				e := value(r)
 				if e == nil {
 					return nil, l.fail(inst, "unsupported map result")
@@ -331,8 +383,7 @@ func (l *lowering) mapFields(snapshot *Expr) *Expr {
 	return e
 }
 
-// identityTest evaluates equality inside the current alias partition. Only
-// caller-owned roots and nil can carry an identity in a snapshot model.
+// identityTest compares nil, canonical caller roots and private cells.
 func (l *lowering) identityTest(v *ssa.BinOp) *Expr {
 	if v.Op != token.EQL && v.Op != token.NEQ {
 		return nil
@@ -343,4 +394,18 @@ func (l *lowering) identityTest(v *ssa.BinOp) *Expr {
 		return nil
 	}
 	return boolLiteral((x == y) == (v.Op == token.EQL))
+}
+
+// Relative origins cannot collide with caller tokens. Exactly one map
+// escapes, so all private cells share a single fresh-result tag.
+func (l *lowering) returnedMap(s mapPath, obj int) *Expr {
+	origin := 0
+	var contents *Expr
+	if obj == absent {
+		contents = l.zeroRecord(l.store.elem)
+	} else {
+		origin = min(obj+1, len(l.objects)+1)
+		contents = s.env[l.store.cells[obj]]
+	}
+	return &Expr{Op: "struct", Type: mapResultKey(s.elem), Args: []*Expr{{Op: "const", Type: "uint8", Value: strconv.Itoa(origin)}, contents}}
 }

@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -151,6 +152,15 @@ func (l *lowering) snapshotBoundary(count, width int, elem string) error {
 		p.Inputs = append(p.Inputs, l.typ(x.Type()))
 	}
 	for x := range f.Signature.Results().Variables() {
+		if p.HasMaps() {
+			if _, ok := l.resolve(x.Type()).Underlying().(*types.Map); ok {
+				payload := p.Records[elem].Fields[1].Type
+				key := mapResultKey(payload)
+				p.Records[key] = mapResultLayout(payload)
+				p.Results = append(p.Results, key)
+				continue
+			}
+		}
 		p.Results = append(p.Results, l.typ(x.Type()))
 	}
 	for range width {
@@ -269,7 +279,7 @@ func (p *Program) validateMemory(details map[string]recordDetails) error {
 	sig := p.signature()
 	snapshots := sig.snapshots()
 	state := snapshots[0]
-	if !scalarTypes(sig.arguments()) || !scalarTypes(sig.values()) ||
+	if !scalarTypes(sig.arguments()) || (!p.HasMaps() && !scalarTypes(sig.values())) ||
 		!slices.Equal(snapshots, sig.postState()) || !details[state].snapshot || !p.hasData(state) {
 		return fmt.Errorf("invalid memory boundary")
 	}
@@ -280,10 +290,11 @@ func (p *Program) validateMemory(details map[string]recordDetails) error {
 	}
 	if p.HasMaps() {
 		valid := false
-		for _, elem := range []string{"uint16", "uint64"} {
+		for _, elem := range []string{"uint16", "uint64", "uintptr"} {
 			key := mapRecordKey(elem)
 			if state == key && reflect.DeepEqual(p.Records[key], mapLayout(elem)) {
-				valid = true
+				key := mapResultKey(elem)
+				valid = scalarTypes(sig.values()) || slices.Equal(sig.values(), []string{key}) && reflect.DeepEqual(p.Records[key], mapResultLayout(elem))
 				break
 			}
 		}
@@ -388,6 +399,27 @@ func (p *Program) validPath(n *Node, part []int, step bool) bool {
 		return slices.Contains(part, absent) && (!p.FailureState || validState(n.Values))
 	}
 	k := len(n.Values) - width
+	if p.HasMaps() && n.Kind == "return" && k == 1 && !scalarType(p.Results[0]) {
+		result := n.Values[0]
+		if result.Op != "struct" || len(result.Args) != 2 || result.Args[0].Op != "const" {
+			return false
+		}
+		origin, err := strconv.Atoi(result.Args[0].Value)
+		if err != nil || origin < 0 || origin > width+1 {
+			return false
+		}
+		switch {
+		case origin == 0:
+			if !reflect.DeepEqual(result.Args[1], (&lowering{p: p}).zeroRecord(p.Inputs[width])) {
+				return false
+			}
+		case origin <= width:
+			i := origin - 1
+			if part[i] != i || !reflect.DeepEqual(result.Args[1], n.Values[k+i]) {
+				return false
+			}
+		}
+	}
 	for _, e := range n.Values[:k] {
 		if !valid(e) {
 			return false
