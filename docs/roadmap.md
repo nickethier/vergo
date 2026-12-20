@@ -154,7 +154,7 @@ A caller should retain its proof when an operation moves into a helper, when two
 
 **Third wave.** The [slice](milestone-35.md), [pointer](milestone-36.md) and [closure](milestone-39.md) reports describe which writes an observer can see. The other reports cover [interface values and typed nils](milestone-40.md), [recovery across calls](milestone-41.md) and [tail recursion with explicit fuel](milestone-42.md). Each documents the supported subset, native Go comparisons and negative tests.
 
-**Fourth wave.** [Stable map iteration](milestone-43.md) covers both orders of a local Boolean-keyed map. The sum proof quantifies over the order argument. The first-key proof refutes a fixed answer. For the four library targets, replay used Go 1.26.12 and 1.27.5 on linux/386 and linux/amd64.
+**Fourth wave.** [Stable map iteration](milestone-43.md) covers both orders of a local Boolean-keyed map. The sum proof quantifies over the order argument. The first-key proof refutes a fixed answer. [Independent orders](milestone-43.md#independent-orders) give each dynamic traversal its own witness and cover all six orders of a three-key map. For the four library targets, replay used Go 1.26.12 and 1.27.5 on linux/386 and linux/amd64.
 
 | Installed target | Result and boundary |
 |---|---|

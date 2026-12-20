@@ -22,10 +22,15 @@ type Program struct {
 	InlinedLoop       string   `json:"inlined_loop,omitempty"`       // origin of a forwarded loop and its type arguments
 	TypeArgs          []string `json:"type_args,omitempty"`          // ordered Go identities before representation lowering
 	Bits              int
-	MapOrder          bool `json:",omitempty"` // final input selects the first Boolean key to try
-	FailureState      bool `json:",omitempty"` // panic exits carry all observable snapshots
-	Writable          bool `json:",omitempty"` // synthetic slice state result
-	WritableReceiver  bool `json:"writable_receiver,omitempty"`
+	MapOrder          bool `json:",omitempty"` // trailing inputs are synthetic map order witnesses
+	// Without a traversal count, one final Boolean selects the first key of
+	// a map[bool]. Otherwise each dynamic traversal of a map with MapKeys
+	// constant keys has its own witness, in execution order.
+	MapTraversals    int  `json:"map_traversals,omitempty"`
+	MapKeys          int  `json:"map_keys,omitempty"`
+	FailureState     bool `json:",omitempty"` // panic exits carry all observable snapshots
+	Writable         bool `json:",omitempty"` // synthetic slice state result
+	WritableReceiver bool `json:"writable_receiver,omitempty"`
 	// ReadOnlyReceiver marks input zero as a snapshot of a non-nil,
 	// stable pointer receiver. Keep this distinction in serialized IR.
 	ReadOnlyReceiver       bool            `json:"read_only_receiver,omitempty"`

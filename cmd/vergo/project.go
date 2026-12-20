@@ -77,11 +77,12 @@ func validReceiverTree(root core.RenderInterface) bool {
 		(root.MemoryPair && root.MemoryTriple) || !root.ValidFailureState() {
 		return false
 	}
+	if _, ok := root.OrderWitnesses(); !ok {
+		return false
+	}
 	if root.MapOrder {
-		last := len(root.Binders) - 1
 		return root.MemoryWidth() == 0 && !root.ReadOnlyReceiver && !root.WritableReceiver &&
-			!root.Writable && root.Adapter == "direct" && len(root.Callees) == 0 && len(root.Results) == 1 &&
-			last >= 0 && !root.Binders[last].Padding && root.Binders[last].Value.GoType == "bool" && root.Binders[last].Value.LeanType == "Bool"
+			!root.Writable && root.Adapter == "direct" && len(root.Callees) == 0 && len(root.Results) == 1
 	}
 	if root.Adapter == core.UnwindAdapter {
 		if root.MemoryWidth() != 0 || root.ReadOnlyReceiver || root.Writable || root.WritableReceiver || len(root.Callees) != 0 || len(root.Binders) == 0 || root.Binders[0].Value.GoType != "uint64" || len(root.Results) != 4 || root.Results[0].GoType != "bool" {

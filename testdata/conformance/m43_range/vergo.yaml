@@ -11,3 +11,18 @@ targets:
     func: First
     contract: verify/First.lean
     proof: verify/FirstProof.lean
+  - name: sum3
+    package: example.org/vergo/conformance/m43
+    func: Sum3
+    contract: verify/Sum3.lean
+    proof: verify/Sum3Proof.lean
+  - name: order
+    package: example.org/vergo/conformance/m43
+    func: Order
+    contract: verify/Order.lean
+    proof: verify/OrderProof.lean
+  - name: twice
+    package: example.org/vergo/conformance/m43
+    func: Twice
+    contract: verify/Twice.lean
+    proof: verify/TwiceProof.lean
