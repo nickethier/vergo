@@ -46,12 +46,16 @@ VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestI
   Its simulation also requires independent observations of two grants
   and stale rejection within nine steps. With seed 42, 493 of 1,000
   samples reached two grants and 14 reached a stale rejection.
+- The receipt also requires two independent [bounded observations](quint-testing.md#require-bounded-reachability)
+  through step nine. Each search uses the same model, module, initial
+  action, transition and safety bound. Inspect the saved ITF paths with
+  `vergo explain fenced-issuer`. A missing witness, solver error or timeout
+  prevents a passing result.
 - [TestIssuerBMC](../examples/distributed/fenced/abstract/bounds_test.go)
-  runs the same bounded safety check and refutes each negated observation
-  separately, using the same model and depth. It inspects the ITF states
-  on both sides of the final transition. These symbolic witnesses are
-  extra CI checks outside the receipt. Missing ITF, a solver error or a
-  timeout fails the test.
+  separately checks the boundary of each search. Two grants are unreachable
+  through step three and reachable at four. A stale rejection is unreachable
+  through six and reachable at seven. The test inspects both sides of the
+  final ITF transition in each successful witness.
 - The control for two grants can omit the delay, reaching the second
   grant at step four. A stale rejection requires the delay and both
   resource decisions. These are different executions.
@@ -62,7 +66,8 @@ VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestI
 
 ## Cost of checking the two models
 
-Single runs on shared Linux amd64 with four CPUs available, 16 GiB of
+Historical runs using explicit negations for the two reachability controls
+on shared Linux amd64 with four CPUs available, 16 GiB of
 memory, Java 21 and Apalache 0.62.4. Each row includes CLI startup,
 typechecking and solver startup. Memory is the largest sampled sum of
 resident sizes across Vergo and its descendants at 100 ms intervals.

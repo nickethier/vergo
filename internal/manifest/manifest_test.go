@@ -214,3 +214,34 @@ func TestQuintBoundsAndRelationships(t *testing.T) {
 		assertInvalidTargets(t, conf+", "+fields+others)
 	}
 }
+
+func TestBMCObservations(t *testing.T) {
+	const model = "name: m, engine: quint, spec: m.qnt, module: m, invariant: safe"
+	assertInvalidTargets(t, "name: m, engine: quint, spec: m.qnt, invariant: safe, mode: bmc, bmc_observations: [goal]")
+	for _, fields := range []string{
+		"mode: bmc, bmc_observations: [twoGrants, staleRejected]",
+		"mode: both, observations: [other], bmc_observations: [twoGrants, staleRejected]",
+		"mode: both, observations: &goals [twoGrants, staleRejected], bmc_observations: *goals",
+	} {
+		f, err := loadTargets(t, model+", "+fields)
+		if err != nil {
+			t.Fatal(fields, err)
+		}
+		if got := strings.Join(f.Targets[0].BMCObservations, ","); got != "twoGrants,staleRejected" {
+			t.Errorf("%s: got %q", fields, got)
+		}
+	}
+	for _, target := range []string{
+		model, model + ", mode: sim",
+		"name: c, engine: go-conformance, package: ., tests: [TestG]",
+		"name: k, package: ., func: Move, profile: move, proof: p.lean",
+	} {
+		assertInvalidTargets(t, target+", bmc_observations: [goal]")
+	}
+	for _, bad := range []string{
+		"[]", "null", "[goal, null]", "['']", "[goal, goal]", "[ns::goal]",
+		"[foo.bar]", "[not(goal)]", "['a or b']", "[true]", "[_]", "[--main=x]",
+	} {
+		assertInvalidTargets(t, model+", mode: bmc, bmc_observations: "+bad)
+	}
+}

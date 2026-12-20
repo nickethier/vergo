@@ -1,0 +1,166 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/quint"
+)
+
+// A witness is existential evidence at the safety bound. Step zero is a
+// real result, distinct from a search that did not reach its goal.
+type boundedObservation struct {
+	Name       string `json:"name"`
+	Backend    string `json:"backend"`
+	MaxSteps   int    `json:"max_steps"`
+	Reached    bool   `json:"reached"`
+	Step       *int   `json:"step,omitempty"`
+	ITF        string `json:"itf,omitempty"`
+	SHA256     string `json:"itf_sha256,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+}
+
+func witnessPath(sum string) string {
+	return receiptDirectory + "/witness-" + sum + ".itf.json"
+}
+
+// Use only content-derived names. Publish a complete private file before
+// storing its reference. Concurrent successful checks can share identical ITF.
+func saveWitness(root string, data []byte) (string, string, error) {
+	dir, err := openReceipts(root, true)
+	if err != nil {
+		return "", "", err
+	}
+	defer dir.Close()
+	tmp := ".witness-" + rand.Text()
+	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return "", "", err
+	}
+	defer dir.Remove(tmp)
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return "", "", err
+	}
+	sum := digest(data)
+	name := witnessPath(sum)
+	return name, sum, dir.Rename(tmp, filepath.Base(name))
+}
+
+func (p *plannedCheck) searchWitnesses(ctx context.Context, r *quint.Runner, root string, opts quint.BMCOpts, goals []string, rep *quintReport) error {
+	for _, name := range goals {
+		// The matrix recheck also covers changes after the final search.
+		sum, _, err := specClosureFiles(root, p.target.Spec)
+		if err != nil {
+			return err
+		}
+		if sum != rep.SpecSHA256 {
+			return errors.New("Quint closure changed between safety and witness checks")
+		}
+		result, err := r.CheckBMCObservation(ctx, opts, name)
+		if err != nil {
+			return fmt.Errorf("bounded observation %s: %w", name, err)
+		}
+		w := boundedObservation{Name: name, Backend: "apalache", MaxSteps: opts.MaxSteps, Reached: result.Reached, DurationMS: result.Duration.Milliseconds()}
+		if result.Reached {
+			w.Step = &result.Step
+			w.ITF, w.SHA256, err = saveWitness(root, result.ITF)
+			if err != nil {
+				return fmt.Errorf("save bounded observation %s: %w", name, err)
+			}
+			p.check.Inputs.Files[w.ITF] = w.SHA256
+		}
+		rep.BMCObservations = append(rep.BMCObservations, w)
+	}
+	return nil
+}
+
+// Bind goal order, depths and selectors to the actual witness bytes. The
+// verifier binary, Quint version, target declaration and spec closure are
+// independently fingerprinted in the enclosing verification inputs.
+func witnessDigest(rows []boundedObservation) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	data, _ := json.Marshal(rows)
+	return digest(data)
+}
+
+// Re-read witness files without executing Quint or following receipt paths
+// supplied by a report. A missing or edited file changes the input set.
+func collectWitnesses(root string, in *verificationInputs, report json.RawMessage) {
+	var rep quintReport
+	if conformance.DecodeGenerated(report, &rep) != nil || len(rep.BMCObservations) == 0 {
+		return
+	}
+	in.ArtifactsSHA256 = witnessDigest(rep.BMCObservations)
+	dir, err := openReceipts(root, false)
+	if err != nil {
+		return
+	}
+	defer dir.Close()
+	for _, w := range rep.BMCObservations {
+		if !w.Reached || !sha256Pattern.MatchString(w.SHA256) || w.ITF != witnessPath(w.SHA256) {
+			continue
+		}
+		name := filepath.Base(w.ITF)
+		info, err := dir.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		data, err := dir.ReadFile(name)
+		if err != nil || digest(data) != w.SHA256 {
+			continue
+		}
+		step, err := quint.ValidateWitnessITF(data, nil, w.MaxSteps)
+		if err == nil && w.Step != nil && step == *w.Step {
+			in.Files[w.ITF] = w.SHA256
+		}
+	}
+}
+
+func validWitnesses(t quintPlan, in *verificationInputs, rows []boundedObservation) bool {
+	if len(rows) != len(t.BMCObservations) || witnessDigest(rows) != in.ArtifactsSHA256 {
+		return false
+	}
+	for i, w := range rows {
+		if w.Name != t.BMCObservations[i] || w.Backend != "apalache" || w.MaxSteps != t.BMCMaxSteps || !w.Reached ||
+			w.Step == nil || *w.Step < 0 || *w.Step > w.MaxSteps || w.DurationMS < 0 || !sha256Pattern.MatchString(w.SHA256) ||
+			w.ITF != witnessPath(w.SHA256) || in.Files[w.ITF] != w.SHA256 {
+			return false
+		}
+	}
+	return true
+}
+
+func writeWitnesses(out *strings.Builder, c verificationCheck) {
+	var rep quintReport
+	if c.Freshness != "fresh" || conformance.DecodeGenerated(c.Report, &rep) != nil || len(rep.BMCObservations) == 0 {
+		return
+	}
+	fmt.Fprintf(out, "  spec_sha256=%s\n", rep.SpecSHA256)
+	if sim := rep.Simulation; sim != nil {
+		fmt.Fprintf(out, "  simulation seed=%q samples=%d max_steps=%d\n", sim.Seed, sim.Samples, sim.MaxSteps)
+		for _, o := range rep.Observations {
+			fmt.Fprintf(out, "    simulation observation %s reached=%t\n", o.Name, o.Reached)
+		}
+	}
+	if rep.BMC != nil {
+		fmt.Fprintf(out, "  safety %s max_steps=%d\n", rep.BMC.Status, rep.BMC.MaxSteps)
+	}
+	for _, w := range rep.BMCObservations {
+		fmt.Fprintf(out, "  bounded observation %s max_steps=%d", w.Name, w.MaxSteps)
+		if w.Reached && w.Step != nil {
+			fmt.Fprintf(out, " reached at step %d (%s)\n", *w.Step, w.ITF)
+		} else {
+			out.WriteString(" not reached\n")
+		}
+	}
+}

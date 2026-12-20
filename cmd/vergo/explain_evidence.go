@@ -28,7 +28,7 @@ func explainEvidence(root string, plan []plannedCheck, r verificationReport, loc
 		}
 		if c.Engine == engineQuint {
 			var model quintReport
-			if json.Unmarshal(c.Report, &model) == nil {
+			if json.Unmarshal(c.Report, &model) == nil && len(model.BMCObservations) == 0 {
 				fmt.Fprintf(&out, "  spec_sha256=%s\n", c.Inputs.SpecSHA256)
 				if sim := model.Simulation; sim != nil {
 					fmt.Fprintf(&out, "  simulation seed=%q samples=%d max_steps=%d\n", sim.Seed, sim.Samples, sim.MaxSteps)

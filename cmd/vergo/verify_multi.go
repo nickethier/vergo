@@ -153,6 +153,9 @@ func (p *plannedCheck) statusMulti(root string, prior verificationCheck) {
 func (p *plannedCheck) collectMulti(root string, prior *verificationInputs, priorReport json.RawMessage) (*verificationInputs, string, string, error) {
 	if p.target.Engine == engineQuint {
 		in, _, code, err := p.collectQuint(root)
+		if err == nil && len(p.target.BMCObservations) > 0 {
+			collectWitnesses(root, in, priorReport)
+		}
 		return in, "", code, err
 	}
 	return p.collectConformance(root, prior, priorReport)
@@ -238,19 +241,20 @@ func clip(s string, n int) string {
 // ---- Quint ----
 
 type quintReport struct {
-	Counterexample *quint.Counterexample `json:"counterexample,omitempty"`
-	Domain         string                `json:"domain"`
-	Status         string                `json:"status"`
-	Mode           string                `json:"mode"`
-	Module         string                `json:"module,omitempty"`
-	Invariant      string                `json:"invariant"`
-	Seed           string                `json:"seed,omitempty"`
-	QuintVersion   string                `json:"quint_version"`
-	SpecSHA256     string                `json:"spec_sha256"`
-	Simulation     *quintSimulation      `json:"simulation,omitempty"`
-	Observations   []quintObservation    `json:"observations,omitempty"`
-	BMC            *quintBMC             `json:"bmc,omitempty"`
-	TrustBoundary  string                `json:"trust_boundary"`
+	Counterexample  *quint.Counterexample `json:"counterexample,omitempty"`
+	Domain          string                `json:"domain"`
+	Status          string                `json:"status"`
+	Mode            string                `json:"mode"`
+	Module          string                `json:"module,omitempty"`
+	Invariant       string                `json:"invariant"`
+	Seed            string                `json:"seed,omitempty"`
+	QuintVersion    string                `json:"quint_version"`
+	SpecSHA256      string                `json:"spec_sha256"`
+	Simulation      *quintSimulation      `json:"simulation,omitempty"`
+	Observations    []quintObservation    `json:"observations,omitempty"`
+	BMCObservations []boundedObservation  `json:"bmc_observations,omitempty"`
+	BMC             *quintBMC             `json:"bmc,omitempty"`
+	TrustBoundary   string                `json:"trust_boundary"`
 }
 
 type quintSimulation struct {
@@ -305,6 +309,7 @@ func (p *plannedCheck) runQuint(root string) {
 		QuintVersion: in.QuintVersion, SpecSHA256: in.SpecSHA256,
 	}
 	status, message := p.execQuint(ctx, runner, root, t, &rep)
+	in.ArtifactsSHA256 = witnessDigest(rep.BMCObservations)
 	rep.Status = status
 	rep.TrustBoundary = quintTrustBoundary(t.Mode, &rep)
 	if raw, err := json.Marshal(rep); err == nil {
@@ -374,13 +379,26 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 	}
 	if t.BMCMaxSteps > 0 {
 		steps := t.BMCMaxSteps
-		bmc, err := r.VerifyBMC(ctx, quint.BMCOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, MaxSteps: steps})
+		opts := quint.BMCOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, MaxSteps: steps, RequireSelectors: len(t.BMCObservations) > 0}
+		bmc, err := r.VerifyBMC(ctx, opts)
 		if err != nil {
 			return fail(err)
 		}
 		rep.BMC = &quintBMC{bmc.Status, steps, bmc.Duration.Milliseconds()}
 		if bmc.Status != "checked_bounded" {
 			return refuted(fmt.Sprintf("invariant %s violated within %d steps", t.Invariant, steps), bmc.Failure)
+		}
+		if err := p.searchWitnesses(ctx, r, root, opts, t.BMCObservations, rep); err != nil {
+			return fail(err)
+		}
+		var missed []string
+		for _, goal := range rep.BMCObservations {
+			if !goal.Reached {
+				missed = append(missed, goal.Name)
+			}
+		}
+		if len(missed) > 0 {
+			return "vacuous_spec", fmt.Sprintf("required bounded observation(s) not reached within %d steps: %s", steps, strings.Join(missed, ", "))
 		}
 		return "checked_bounded", ""
 	}
@@ -424,7 +442,7 @@ func (p *plannedCheck) validQuintReport() bool {
 		bmc.MaxSteps != t.BMCMaxSteps) {
 		return false
 	}
-	if len(rep.Observations) != len(t.Observations) {
+	if !validWitnesses(t, c.Inputs, rep.BMCObservations) || len(rep.Observations) != len(t.Observations) {
 		return false
 	}
 	for i, o := range rep.Observations {
@@ -942,7 +960,7 @@ func possibleOrders(ops, nodes, orders int) bool {
 	return false
 }
 
-var causalHash = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func consistentArtifact(a conformance.Artifact) bool {
 	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || a.Timeline != nil || (a.Spec == "") != (a.SpecSHA256 == "") {
@@ -964,7 +982,7 @@ func consistentArtifact(a conformance.Artifact) bool {
 	if a.Method != "causal_exhaustive" && (a.Orders != 0 || a.MaxOrders != 0 || a.Exhausted) {
 		return false
 	}
-	if a.CausalSHA256 != "" && ((a.Method != "causal_monitor" && a.Method != "causal_exhaustive") || !causalHash.MatchString(a.CausalSHA256)) {
+	if a.CausalSHA256 != "" && ((a.Method != "causal_monitor" && a.Method != "causal_exhaustive") || !sha256Pattern.MatchString(a.CausalSHA256)) {
 		return false
 	}
 	switch a.Kind {

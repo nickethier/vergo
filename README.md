@@ -150,7 +150,9 @@ datagrams and check every causal order of a delayed write. The example
 also compares two schedulers under the same fairness assumption.
 [Deeper schedules](docs/deeper-schedules.md) shows how a smaller issuer
 model reaches stale rejection within nine steps and how to measure the
-cost of exhaustive causal ordering.
+cost of exhaustive causal ordering. The issuer also requires [bounded
+reachability witnesses](docs/quint-testing.md#require-bounded-reachability)
+for both grants and stale rejection at its nine-step safety bound.
 
 The [external DNS pilot](research/dns33d/) uses an unchanged Go DNS server
 and an independent wire codec. Its separate module keeps the dependency

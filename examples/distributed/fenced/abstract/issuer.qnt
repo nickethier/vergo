@@ -62,10 +62,11 @@ module issuer {
     high <= epoch, pending <= epoch,
   }
 
-  // Refuting the two negations with the safety depth gives bounded
-  // reachability witnesses on the same transition system.
-  val noTwoGrants = epoch < 2
-  val noStaleRejection = not(rejected)
-  observation twoGrants = not(noTwoGrants)
-  observation staleRejected = not(noStaleRejection)
+  observation twoGrants = epoch >= 2
+  observation staleRejected = rejected
+
+  // Historical controls for research/fenced33c/measure.py only.
+  // The receipt checks the observations directly with --observation.
+  val noTwoGrants = not(twoGrants)
+  val noStaleRejection = not(staleRejected)
 }
