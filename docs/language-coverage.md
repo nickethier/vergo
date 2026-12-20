@@ -10,7 +10,11 @@ Milestone conformance suites in [testdata/conformance](../testdata/conformance) 
 - 🟡 partial: some probes or suites accept the feature and some reject it.
 - ❌ rejected: nothing accepts it.
 
-Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). To change a row, add or move a probe and its expected outcome, then run:
+Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). For blockers by feature in real code, see [Standard library coverage](stdlib-coverage.md#blockers-by-go-feature).
+
+## Keeping this page current
+
+CI fails when a probe's outcome changes, when a new conformance suite declares no features, or when this page is stale. A milestone that lifts a restriction therefore moves the affected probe from `rejected` to `accepted` in features.yaml, adds probes for any new shape it supports, lists the features its suite exercises, and regenerates this page, so the diff of this page shows exactly which rows moved. A new rejection that scan cannot attribute to a feature is classified in [internal/core/feature_classify.go](../internal/core/feature_classify.go). To regenerate the page, run:
 
 ```sh
 go test ./cmd/vergo -run TestLanguageCoverage -update-coverage

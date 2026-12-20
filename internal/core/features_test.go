@@ -61,6 +61,7 @@ func TestTypeFeature(t *testing.T) {
 		"potential runtime failure after a write":          FeaturePanic,
 		"unsupported argument *uint64":                     FeaturePointer,
 		"callee 0: incompatible scalar or snapshot helper": FeatureCall,
+		"unsupported generic loop input string":            FeatureFor,
 		"something else entirely":                          "",
 	} {
 		if got := messageFeature(msg); got != want {

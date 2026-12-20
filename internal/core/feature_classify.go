@@ -86,6 +86,14 @@ var builtinFeatures = map[string]Feature{
 	"imag":           FeatureComplexBuiltins,
 	"recover":        FeatureRecover,
 	"panic":          FeaturePanic,
+	"Sizeof":         FeatureUnsafePointer,
+	"Alignof":        FeatureUnsafePointer,
+	"Offsetof":       FeatureUnsafePointer,
+	"Add":            FeatureUnsafePointer,
+	"Slice":          FeatureUnsafePointer,
+	"SliceData":      FeatureUnsafePointer,
+	"String":         FeatureUnsafePointer,
+	"StringData":     FeatureUnsafePointer,
 	"ssa:wrapnilchk": FeaturePointer,
 }
 
@@ -285,6 +293,8 @@ func messageFeature(msg string) Feature {
 		return FeaturePointer
 	case strings.Contains(msg, "call"), strings.Contains(msg, "helper"):
 		return FeatureCall
+	case strings.Contains(msg, "loop"):
+		return FeatureFor
 	}
 	return ""
 }
