@@ -55,7 +55,8 @@ VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestI
 - The control for two grants can omit the delay, reaching the second
   grant at step four. A stale rejection requires the delay and both
   resource decisions. These are different executions.
-- Only `fenced-protocol` is linked to Go conformance. Its 64-step
+- The Go campaign implements `fenced-protocol` and the separate
+  `fenced-recovery` schedule. The datagram model’s 64-step
   simulation, saved executions and five-step symbolic bound are unchanged.
   No proof of refinement transfers the abstract result to datagrams or Go.
 

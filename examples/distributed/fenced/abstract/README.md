@@ -53,8 +53,9 @@ several steps. It also models clients, packet identities, loss, duplication,
 partitions, renewal, crash recovery and wall-clock jumps. This smaller
 model omits those behaviors and allows one delayed write at a time.
 It supplies separate bounded evidence about grant timing and fencing.
-No refinement proof connects the two models. Only the datagram campaign
-compares the service's Go implementation with its model.
+No refinement proof connects the two models. The datagram campaign and
+[resource restart](../verify/recovery.qnt) check Go against their respective
+models.
 
 See [deeper schedules](../../../../docs/deeper-schedules.md) for the
 same-depth Apalache witness checks and resource measurements.

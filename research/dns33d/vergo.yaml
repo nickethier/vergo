@@ -1,0 +1,16 @@
+version: 1
+targets:
+  - name: dns-model
+    engine: quint
+    spec: verify/dns.qnt
+    module: dns
+    invariant: safe
+    observations: [gotServfail, gotRefused]
+    samples: 50
+    max_steps: 24
+    seed: "42"
+  - name: dns-go
+    engine: go-conformance
+    package: .
+    tests: [TestDNSMBT]
+    implements: [dns-model]

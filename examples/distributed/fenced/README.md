@@ -26,17 +26,17 @@ Use Go 1.26+, a race-capable toolchain, Lean from the repository's
 ```sh
 go build -o ./vergo ./cmd/vergo
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/fenced/...
-targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer"
+targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer fenced-recovery"
 ./vergo plan $targets
 ./vergo verify $targets
 ./vergo status $targets
 ./vergo explain fenced-conformance
 ```
 
-The [manifest](../../../vergo.yaml) runs eight checks for these six targets.
+The [manifest](../../../vergo.yaml) runs nine checks for these seven targets.
 Use the same binary for verification and status. To run just the saved
 cases without installing Quint, use
-`go test -run '^TestFencedRegression$' ./examples/distributed/fenced`.
+`go test -run '^Test(Fenced|Resource)Regression$' ./examples/distributed/fenced`.
 
 ## What each check covers
 
@@ -60,7 +60,17 @@ cases without installing Quint, use
 - **Issuer and resource.** The separate [issuer model](abstract/) combines
   issuance and receipt into one action. Its nine-step bound reaches two
   grants and a stale rejection. [Compare the schedules and costs](../../../docs/deeper-schedules.md)
-  before interpreting either depth. Only the datagram model is linked to Go.
+  before interpreting either depth. The issuer abstraction has no Go link.
+- **Resource restart.** The [recovery model](verify/recovery.qnt) uses
+  a single eight-step schedule. The [resource driver](recovery_test.go)
+  starts with previously issued tokens 1 and 2. It exercises `Client.Write`
+  and `Protect` through packet sockets, holding a duplicate of token 1 in
+  flight while the resource accepts token 2. It closes and joins the
+  resource, rolls back unsynced state and rebinds the resource address.
+  The duplicate must be rejected. Generated and saved gates require this
+  outcome separately. The model observes the packet queue, lifecycle,
+  decision history and fence at the last completed write. It cannot
+  establish durability of other records or behavior on other schedules.
 - **Go execution.** [The driver](driver_test.go) runs four socket loops
   inside one synctest bubble. The issuer consults elapsed ticks, including
   downtime. Wall jumps change only its wall clock. The driver controls
@@ -103,6 +113,7 @@ The following controls exercise the Go service, pure kernel and scheduler.
 | Defect | Evidence that exposes it |
 | --- | --- |
 | Forget the resource fence | A write with token 2 after token 3 succeeds in the stale regression at step 45. The causal mutant also fails at resource event 2. |
+| Lose the sync for token 2 at the resource | The [saved recovery case](verify/recovery/lost-sync.itf.json) restores fence 1 and accepts the delayed duplicate instead of rejecting it at step 8. |
 | Omit the issuer sync | Crash loses epoch 1 at step 6. |
 | Use wall time for expiry | A forward jump lets B reacquire before its lease expires at step 7. |
 | Forget the renewal record | The repeated renewal extends the deadline from 5 to 7 at step 14. |
@@ -122,7 +133,9 @@ to run both pure mutants in a temporary module. Follow the
 [The service](lease.go) trusts peer addresses and token authenticity.
 Only one issuer process runs at a time. Its monotonic clock survives a
 process restart. Storage sync is successful and atomic. The full lease
-record is persisted before publishing a grant. Only the issuer crashes.
+record is persisted before publishing a grant. The full datagram model
+crashes only the issuer. The separate resource schedule crashes only the
+resource. Neither campaign explores a simultaneous failure of both.
 The resource persists its high watermark with the operation. No torn
 writes, disk errors, clock resets across host reboots, malicious nodes
 or consensus protocol are modeled. A lease lasts two ticks and permits
