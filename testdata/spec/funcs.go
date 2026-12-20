@@ -1,0 +1,76 @@
+package spec
+
+// func.call
+
+func helper(a, b uint64) (uint64, uint64) { return b, a }
+func DirectCall(a, b uint64) uint64 {
+	x, y := helper(a, b)
+	return x - y
+}
+
+// func.method
+
+type Counter struct{ N uint64 }
+
+func (c Counter) Value() uint64 { return c.N }
+func (c *Counter) Add(d uint64) { c.N += d }
+
+// func.closure
+
+func sortTwo(a, b uint64, less func(uint64, uint64) bool) (uint64, uint64) {
+	if less(b, a) {
+		return b, a
+	}
+	return a, b
+}
+func ClosureCapture(a, b uint64, desc bool) (uint64, uint64) {
+	return sortTwo(a, b, func(x, y uint64) bool {
+		if desc {
+			return x > y
+		}
+		return x < y
+	})
+}
+func ClosureUnknown(x uint64, f func(uint64) uint64) uint64 { return f(x) }
+func ClosureMutable(x uint64) uint64 {
+	f := func() uint64 { x++; return x }
+	return f()
+}
+
+// func.recursion
+
+func Even(n uint8) bool {
+	if n == 0 {
+		return true
+	}
+	return Odd(n - 1)
+}
+func Odd(n uint8) bool {
+	if n == 0 {
+		return false
+	}
+	return Even(n - 1)
+}
+func Fib(n uint8) uint64 {
+	if n < 2 {
+		return uint64(n)
+	}
+	return Fib(n-1) + Fib(n-2)
+}
+
+// func.variadic
+
+func Variadic(xs ...uint64) int { return len(xs) }
+
+// func.generic
+
+func Twin[T ~uint8 | ~uint16](x T) T { return x + x }
+
+type Octet uint8
+
+func GenericCall(x Octet) uint8 { return uint8(Twin(x)) }
+
+// func.no_body
+
+func compare(a, b string) int
+func NoBody(a, b string) int { return compare(a, b) }

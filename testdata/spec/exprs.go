@@ -1,0 +1,80 @@
+package spec
+
+// expr.int_arith
+
+func IntArith(a, b int64) int64 {
+	if b == 0 {
+		return 0
+	}
+	return (a+b)*(a-b)/b%7 ^ (a & b) | (a &^ b) ^ (a << 3) ^ (a >> 2)
+}
+
+// expr.conversion
+
+func IntConversion(x int16) uint8      { return uint8(x) }
+func StringConversion(b []byte) string { return string(b) }
+func IntToString(r rune) string        { return string(r) }
+
+// builtin.min_max, builtin.len
+
+func MinMax(a, b, c int) int { return min(a, b) + max(b, c) }
+func Len(s []uint64) int     { return len(s) }
+
+// builtin.append_copy, builtin.cap
+
+func Grow(x []uint64) []uint64 {
+	y := make([]uint64, len(x))
+	copy(y, x)
+	return append(y, x...)
+}
+func Capacity(x []uint64) int          { return cap(x) }
+func AppendEscape(x []uint64) []uint64 { return append(x, x...) }
+
+// builtin.clear, builtin.delete
+
+func ClearSlice(x []uint64)               { clear(x) }
+func DeleteKey(m map[bool]uint64, k bool) { delete(m, k) }
+
+// builtin.new
+
+func NewRecord(x uint64) uint64 {
+	p := new(Cell)
+	p.N = x
+	return p.N
+}
+func New(x uint64) uint64 {
+	p := new(uint64)
+	*p = x
+	return *p
+}
+
+// expr.slice
+
+func Slice3(x []uint64) []uint64  { return x[0:1:1] }
+func StringSlice(s string) string { return s[1:2] }
+
+// builtin.print, builtin.complex
+
+func Print(x int) { println(x) }
+func Real(x int64) int64 {
+	c := complex(float64(x), 0)
+	return int64(real(c))
+}
+
+// expr.composite_literal
+
+func Literal(x int64) int64 {
+	p := Point{X: x, Y: 1}
+	return p.X + p.Y
+}
+
+// decl.global, decl.const
+
+var counter uint64
+
+func GlobalRead() uint64   { return counter }
+func GlobalWrite(x uint64) { counter = x }
+
+const limit = 10
+
+func ConstRead(x uint64) uint64 { return x + limit }
