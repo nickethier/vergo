@@ -214,10 +214,7 @@ func (v *view) typedTerm(e *Expr) string {
 		}
 		return par(x + " " + e.Op + " " + y)
 	}
-	// Lean reduces Nat.add on the second argument. Under a length cast,
-	// a large literal there can exhaust the kernel stack during agreement.
-	// Commute only the pure addition, after evaluating both operands.
-	if t == "Int" && e.Op == "+" && e.Args[1].Op == "const" {
+	if t == "Int" && v.commuteLiteralAdd(e) {
 		x, y = y, x
 	}
 	raw := par(x + " " + e.Op + " " + y)
@@ -228,4 +225,13 @@ func (v *view) typedTerm(e *Expr) string {
 		return project(par(bits(x) + " - " + bits(y)))
 	}
 	return project(bits(raw))
+}
+
+// Lean reduces Nat.add on the second argument, so a large literal under
+// a length cast can exhaust the kernel stack. Machine proofs also rewrite
+// ordinary int increments in source order. Preserve both normal forms
+// after evaluating the operands in Go order.
+func (v *view) commuteLiteralAdd(e *Expr) bool {
+	return e.Op == "+" && e.Args[1].Op == "const" &&
+		(!v.machine || e.Type != "int" || e.Args[0].Op == "len")
 }

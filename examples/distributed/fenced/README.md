@@ -26,14 +26,14 @@ Use Go 1.26+, a race-capable toolchain, Lean from the repository's
 ```sh
 go build -o ./vergo ./cmd/vergo
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/fenced/...
-targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress"
+targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer"
 ./vergo plan $targets
 ./vergo verify $targets
 ./vergo status $targets
 ./vergo explain fenced-conformance
 ```
 
-The [manifest](../../../vergo.yaml) runs seven checks for these five targets.
+The [manifest](../../../vergo.yaml) runs eight checks for these six targets.
 Use the same binary for verification and status. To run just the saved
 cases without installing Quint, use
 `go test -run '^TestFencedRegression$' ./examples/distributed/fenced`.
@@ -57,6 +57,10 @@ cases without installing Quint, use
   deliver it, deliver its grant, send a write and deliver it. The longer
   stale-write schedules are exercised by simulation and replay. Seven
   independent observations gate 100 samples of up to 64 steps with seed 42.
+- **Issuer and resource.** The separate [issuer model](abstract/) combines
+  issuance and receipt into one action. Its nine-step bound reaches two
+  grants and a stale rejection. [Compare the schedules and costs](../../../docs/deeper-schedules.md)
+  before interpreting either depth. Only the datagram model is linked to Go.
 - **Go execution.** [The driver](driver_test.go) runs four socket loops
   inside one synctest bubble. The issuer consults elapsed ticks, including
   downtime. Wall jumps change only its wall clock. The driver controls
