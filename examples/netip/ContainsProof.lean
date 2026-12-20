@@ -76,7 +76,7 @@ private theorem signed_ipv4_shift {w : Nat} (hw : 16 â‰¤ w) {n : Nat} (hn : n â‰
 private theorem prefix_bits (p : Prefix) (h : 0 < p.f_bitsPlusOne.toNat) :
     Callee4.implementation p = (p.f_bitsPlusOne.toNat - 1 : Nat) := by
   unfold Callee4.implementation
-  rw [uint8ToInt (by decide), BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+  rw [uint8ToInt (by decide), BitVec.toInt_ofInt_eq_self (by decide) (by omega) (by omega)]
   omega
 
 private def maskWords (bits : Nat) : uint128 :=

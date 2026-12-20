@@ -81,7 +81,7 @@ func (v *view) typedExpression(e *Expr) string {
 		case "Int":
 			// Keep the quoted operands in source order, and choose the
 			// normal form only inside the pure primitive.
-			if v.commuteLiteralAdd(e) {
+			if commuteLiteralAdd(e) {
 				body = "b + a"
 			}
 			body = cast(word(par(body)))
