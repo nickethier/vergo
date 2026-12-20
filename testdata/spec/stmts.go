@@ -1,7 +1,5 @@
 package spec
 
-import "iter"
-
 // stmt.if, stmt.switch
 
 func IfElse(x int) int {
@@ -117,16 +115,16 @@ func RangeMapParam(m map[bool]uint64) uint64 {
 
 // stmt.range_func
 
-func RangeFunc(n int) int {
-	var seq iter.Seq[int] = func(yield func(int) bool) {
-		for i := 0; i < n; i++ {
-			if !yield(i) {
-				return
-			}
+func upTo3(yield func(int) bool) {
+	for i := 0; i < 3; i++ {
+		if !yield(i) {
+			return
 		}
 	}
+}
+func RangeFunc() int {
 	s := 0
-	for v := range seq {
+	for v := range upTo3 {
 		s += v
 	}
 	return s

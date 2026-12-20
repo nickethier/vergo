@@ -27,11 +27,14 @@ type DiscoveryReport struct {
 }
 
 type DiscoveryStats struct {
-	Packages       int            `json:"packages"`
-	LoadErrors     int            `json:"load_errors"`
-	Candidates     int            `json:"candidates"`
-	Blocked        int            `json:"blocked"`
-	BlockerCounts  map[string]int `json:"blocker_counts"`
+	Packages      int            `json:"packages"`
+	LoadErrors    int            `json:"load_errors"`
+	Candidates    int            `json:"candidates"`
+	Blocked       int            `json:"blocked"`
+	BlockerCounts map[string]int `json:"blocker_counts"`
+	// FeatureCounts counts blocked symbols by blocker feature. Blockers
+	// without a feature are counted under "untagged".
+	FeatureCounts  map[string]int `json:"feature_counts"`
 	Probes         int            `json:"probes"`
 	SSAPackages    int            `json:"ssa_packages"`
 	DiscoveryMS    float64        `json:"discovery_ms"`
@@ -66,7 +69,10 @@ type DiscoveredSymbol struct {
 }
 
 type DiscoveryIssue struct {
-	Code       string    `json:"code"`
+	Code string `json:"code"`
+	// Feature is the Go language feature behind a symbol blocker, from
+	// internal/core/features.go. It is empty when no feature fits.
+	Feature    Feature   `json:"feature,omitempty"`
 	Message    string    `json:"message"`
 	Location   *Location `json:"location,omitempty"`
 	NextAction string    `json:"next_action"`
@@ -98,7 +104,7 @@ func discover(dir, selected string, patterns ...string) (report DiscoveryReport,
 	report = DiscoveryReport{
 		Patterns: slices.Clone(patterns),
 		Packages: []DiscoveredPackage{},
-		Stats:    DiscoveryStats{BlockerCounts: map[string]int{}},
+		Stats:    DiscoveryStats{BlockerCounts: map[string]int{}, FeatureCounts: map[string]int{}},
 	}
 	start := time.Now()
 	var before runtime.MemStats
@@ -169,6 +175,7 @@ func discover(dir, selected string, patterns ...string) (report DiscoveryReport,
 			case discoveryBlocked:
 				report.Stats.Blocked++
 				report.Stats.BlockerCounts[s.Blocker.Code]++
+				report.Stats.FeatureCounts[cmp.Or(string(s.Blocker.Feature), "untagged")]++
 			}
 		}
 	}
@@ -315,16 +322,19 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		return
 	case sig.Variadic():
 		symbol.block("unsupported_signature", "variadic signatures are unsupported", &symbol.Location)
+		symbol.Blocker.Feature = FeatureVariadic
 		return
 	}
 	l := lowering{p: &Program{}}
 	if err := l.specialize(sig, args...); err != nil {
 		symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
+		symbol.Blocker.Feature = FeatureGeneric
 		return
 	}
 	root := l.entryBoundary(sig)
 	if v := root.mapResult; v != nil {
 		symbol.block("unsupported_result", fmt.Sprintf("unsupported map result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
+		symbol.Blocker.Feature = FeatureMap
 		return
 	}
 	if root == (entryBoundary{}) {
@@ -337,11 +347,13 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			}
 			if err != nil {
 				symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)
+				symbol.Blocker.Feature = FeatureMethod
 				return
 			}
 			typ := l.typ(receiverType)
 			if typ == "" {
 				symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
+				symbol.Blocker.Feature = cmp.Or(typeFeature(types.Unalias(recv.Type())), FeatureMethod)
 				return
 			}
 		}
@@ -349,12 +361,14 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			typ := l.typ(v.Type())
 			if typ == "" {
 				symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
+				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
 			}
 		}
 		for v := range sig.Results().Variables() {
 			if l.typ(v.Type()) == "" {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
+				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
 			}
 		}
@@ -362,6 +376,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	symbol.SignatureSupported = true
 	if decl.Body == nil {
 		symbol.block("missing_body", "the declaration has no Go body", &symbol.Location)
+		symbol.Blocker.Feature = FeatureNoBody
 	}
 }
 
@@ -413,6 +428,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				if e != nil {
 					s.FailedStage = "signature"
 					s.block("unsupported_type_parameters", e.Error(), &s.Location)
+					s.Blocker.Feature = FeatureGeneric
 					continue
 				}
 				args = resolved
@@ -428,11 +444,13 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				var op *instructionError
 				if errors.As(err, &op) {
 					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
+					s.Blocker.Feature = cmp.Or(op.feature, messageFeature(op.message))
 					if op.code == "unsupported_callee" {
 						s.Blocker.Message = err.Error()
 					}
 				} else {
 					s.block("unsupported_extraction", err.Error(), &s.Location)
+					s.Blocker.Feature = messageFeature(err.Error())
 				}
 				continue
 			}
@@ -442,8 +460,10 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				var op *instructionError
 				if errors.As(err, &op) {
 					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
+					s.Blocker.Feature = cmp.Or(op.feature, messageFeature(op.message))
 				} else {
 					s.block("unsupported_rendering", err.Error(), &s.Location)
+					s.Blocker.Feature = messageFeature(err.Error())
 				}
 				continue
 			}

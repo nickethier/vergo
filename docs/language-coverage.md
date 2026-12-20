@@ -2,7 +2,7 @@
 
 # Go language coverage
 
-This page lists which Go language features Vergo can translate to Lean. Each row is backed by small probe functions in [testdata/spec](../testdata/spec), and their expected outcomes are recorded in [features.yaml](../testdata/spec/features.yaml). A probe is accepted when `vergo scan` reports it as a candidate on linux/386 and linux/amd64, which means it was extracted and rendered. A rejected probe shows the scan stage and blocker code.
+This page lists which Go language features Vergo can translate to Lean. Each row is backed by small probe functions in [testdata/spec](../testdata/spec), and their expected outcomes are recorded in [features.yaml](../testdata/spec/features.yaml). A probe is accepted when `vergo scan` reports it as a candidate on linux/386 and linux/amd64, which means it was extracted and rendered. A rejected probe shows the scan stage and blocker code. Scan also reports the Go feature behind each blocker (the `feature` field of a blocker in `vergo scan --json`). The test checks it too, so a probe that is first blocked by a different feature says so.
 
 - ✅ supported: every probe is accepted. Support is still shape-based, so this means the probed shapes work, not every use.
 - 🟡 partial: some probes are accepted and some are rejected.
@@ -51,35 +51,35 @@ go test ./cmd/vergo -run TestLanguageCoverage -update-coverage
 | [delete](https://go.dev/ref/spec#Deletion_of_map_elements) | `builtin.delete` | ✅ supported | [DeleteKey](../testdata/spec/exprs.go#L36) | — | — |
 | [new](https://go.dev/ref/spec#Allocation) | `builtin.new` | ❌ rejected | — | [New](../testdata/spec/exprs.go#L45) (extraction: `unsupported_operation`), [NewRecord](../testdata/spec/exprs.go#L40) (extraction: `unsupported_operation`) | — |
 | [print and println](https://go.dev/ref/spec#Bootstrapping) | `builtin.print` | ❌ rejected | — | [Print](../testdata/spec/exprs.go#L58) (extraction: `unsupported_operation`) | — |
-| [complex, real and imag](https://go.dev/ref/spec#Manipulating_complex_numbers) | `builtin.complex` | ❌ rejected | — | [Real](../testdata/spec/exprs.go#L59) (extraction: `unsupported_conversion`) | — |
+| [complex, real and imag](https://go.dev/ref/spec#Manipulating_complex_numbers) | `builtin.complex` | ❌ rejected | — | [Real](../testdata/spec/exprs.go#L59) (extraction: `unsupported_conversion`, first blocked by `type.float`) | — |
 
 ## Statements and control flow
 
 | Feature | ID | Status | Accepted probes | Rejected probes | Notes |
 |---|---|---|---|---|---|
-| [if and else](https://go.dev/ref/spec#If_statements) | `stmt.if` | ✅ supported | [IfElse](../testdata/spec/stmts.go#L7) | — | — |
-| [Expression switches](https://go.dev/ref/spec#Switch_statements) | `stmt.switch` | ✅ supported | [Switch](../testdata/spec/stmts.go#L15) | — | — |
-| [for loops, break and continue](https://go.dev/ref/spec#For_statements) | `stmt.for` | ✅ supported | [ForNested](../testdata/spec/stmts.go#L28), [ForBreakContinue](../testdata/spec/stmts.go#L36) | — | — |
-| [goto and labels](https://go.dev/ref/spec#Goto_statements) | `stmt.goto` | 🟡 partial | [Goto](../testdata/spec/stmts.go#L51) | [Irreducible](../testdata/spec/stmts.go#L59) (extraction: `unsupported_operation`) | Reducible control flow only. |
-| [range over slices and arrays](https://go.dev/ref/spec#For_range) | `stmt.range_slice` | ✅ supported | [RangeSlice](../testdata/spec/stmts.go#L75) | — | — |
-| [range over strings](https://go.dev/ref/spec#For_range) | `stmt.range_string` | ✅ supported | [RangeString](../testdata/spec/stmts.go#L82) | — | — |
-| [range over integers](https://go.dev/ref/spec#For_range) | `stmt.range_int` | ✅ supported | [RangeInt](../testdata/spec/stmts.go#L92) | — | — |
-| [range over maps](https://go.dev/ref/spec#For_range) | `stmt.range_map` | 🟡 partial | [RangeMapBool](../testdata/spec/stmts.go#L102) | [RangeMapParam](../testdata/spec/stmts.go#L110) (extraction: `unsupported_operation`) | Local Boolean-keyed maps only, checked over both iteration orders. |
-| [range over functions (iterators)](https://go.dev/ref/spec#For_range) | `stmt.range_func` | ❌ rejected | — | [RangeFunc](../testdata/spec/stmts.go#L120) (extraction: `unsupported_operation`) | — |
-| [go statements](https://go.dev/ref/spec#Go_statements) | `stmt.go` | ❌ rejected | — | [Go](../testdata/spec/stmts.go#L137) (extraction: `unsupported_operation`) | — |
-| [Channel send and receive](https://go.dev/ref/spec#Send_statements) | `stmt.chan_ops` | ❌ rejected | — | [Send](../testdata/spec/stmts.go#L152) (extraction: `unsupported_operation`), [Receive](../testdata/spec/stmts.go#L156) (extraction: `unsupported_operation`) | — |
-| [select](https://go.dev/ref/spec#Select_statements) | `stmt.select` | ❌ rejected | — | [Select](../testdata/spec/stmts.go#L144) (extraction: `unsupported_operation`) | — |
-| [defer](https://go.dev/ref/spec#Defer_statements) | `stmt.defer` | 🟡 partial | [Defer](../testdata/spec/stmts.go#L164) | [DeferInLoop](../testdata/spec/stmts.go#L172) (extraction: `unsupported_operation`) | Acyclic defer chains in the unwind root shape only. |
-| [panic and run-time panics](https://go.dev/ref/spec#Handling_panics) | `stmt.panic` | ✅ supported | [Panic](../testdata/spec/stmts.go#L178) | — | — |
-| [recover](https://go.dev/ref/spec#Handling_panics) | `stmt.recover` | 🟡 partial | [Recover](../testdata/spec/stmts.go#L184) | [RecoverOutsideRoot](../testdata/spec/stmts.go#L196) (extraction: `unsupported_operation`) | A directly invoked deferred closure in the unwind root shape only. |
+| [if and else](https://go.dev/ref/spec#If_statements) | `stmt.if` | ✅ supported | [IfElse](../testdata/spec/stmts.go#L5) | — | — |
+| [Expression switches](https://go.dev/ref/spec#Switch_statements) | `stmt.switch` | ✅ supported | [Switch](../testdata/spec/stmts.go#L13) | — | — |
+| [for loops, break and continue](https://go.dev/ref/spec#For_statements) | `stmt.for` | ✅ supported | [ForNested](../testdata/spec/stmts.go#L26), [ForBreakContinue](../testdata/spec/stmts.go#L34) | — | — |
+| [goto and labels](https://go.dev/ref/spec#Goto_statements) | `stmt.goto` | 🟡 partial | [Goto](../testdata/spec/stmts.go#L49) | [Irreducible](../testdata/spec/stmts.go#L57) (extraction: `unsupported_operation`) | Reducible control flow only. |
+| [range over slices and arrays](https://go.dev/ref/spec#For_range) | `stmt.range_slice` | ✅ supported | [RangeSlice](../testdata/spec/stmts.go#L73) | — | — |
+| [range over strings](https://go.dev/ref/spec#For_range) | `stmt.range_string` | ✅ supported | [RangeString](../testdata/spec/stmts.go#L80) | — | — |
+| [range over integers](https://go.dev/ref/spec#For_range) | `stmt.range_int` | ✅ supported | [RangeInt](../testdata/spec/stmts.go#L90) | — | — |
+| [range over maps](https://go.dev/ref/spec#For_range) | `stmt.range_map` | 🟡 partial | [RangeMapBool](../testdata/spec/stmts.go#L100) | [RangeMapParam](../testdata/spec/stmts.go#L108) (extraction: `unsupported_operation`) | Local Boolean-keyed maps only, checked over both iteration orders. |
+| [range over functions (iterators)](https://go.dev/ref/spec#For_range) | `stmt.range_func` | ❌ rejected | — | [RangeFunc](../testdata/spec/stmts.go#L125) (extraction: `unsupported_operation`) | — |
+| [go statements](https://go.dev/ref/spec#Go_statements) | `stmt.go` | ❌ rejected | — | [Go](../testdata/spec/stmts.go#L135) (extraction: `unsupported_operation`) | — |
+| [Channel send and receive](https://go.dev/ref/spec#Send_statements) | `stmt.chan_ops` | ❌ rejected | — | [Send](../testdata/spec/stmts.go#L150) (extraction: `unsupported_operation`, first blocked by `type.chan`), [Receive](../testdata/spec/stmts.go#L154) (extraction: `unsupported_operation`, first blocked by `type.chan`) | — |
+| [select](https://go.dev/ref/spec#Select_statements) | `stmt.select` | ❌ rejected | — | [Select](../testdata/spec/stmts.go#L142) (extraction: `unsupported_operation`, first blocked by `type.chan`) | — |
+| [defer](https://go.dev/ref/spec#Defer_statements) | `stmt.defer` | 🟡 partial | [Defer](../testdata/spec/stmts.go#L162) | [DeferInLoop](../testdata/spec/stmts.go#L170) (extraction: `unsupported_operation`) | Acyclic defer chains in the unwind root shape only. |
+| [panic and run-time panics](https://go.dev/ref/spec#Handling_panics) | `stmt.panic` | ✅ supported | [Panic](../testdata/spec/stmts.go#L176) | — | — |
+| [recover](https://go.dev/ref/spec#Handling_panics) | `stmt.recover` | 🟡 partial | [Recover](../testdata/spec/stmts.go#L182) | [RecoverOutsideRoot](../testdata/spec/stmts.go#L194) (extraction: `unsupported_operation`, first blocked by `func.closure`) | A directly invoked deferred closure in the unwind root shape only. |
 
 ## Functions and calls
 
 | Feature | ID | Status | Accepted probes | Rejected probes | Notes |
 |---|---|---|---|---|---|
 | [Direct calls and multiple results](https://go.dev/ref/spec#Calls) | `func.call` | ✅ supported | [DirectCall](../testdata/spec/funcs.go#L6) | — | — |
-| [Methods with value and pointer receivers](https://go.dev/ref/spec#Method_declarations) | `func.method` | ✅ supported | [Counter.Value](../testdata/spec/funcs.go#L15), [Counter.Add](../testdata/spec/funcs.go#L16), [Rect.Area](../testdata/spec/types.go#L98), [Square.Area](../testdata/spec/types.go#L97) | — | — |
-| [Interface method calls](https://go.dev/ref/spec#Method_sets) | `func.interface_call` | 🟡 partial | [ClosedInterface](../testdata/spec/types.go#L100) | [OpenInterface](../testdata/spec/types.go#L113) (signature: `unsupported_argument`) | — |
+| [Methods with value and pointer receivers](https://go.dev/ref/spec#Method_declarations) | `func.method` | ✅ supported | [Counter.Value](../testdata/spec/funcs.go#L15), [Counter.Add](../testdata/spec/funcs.go#L16), [Rect.Area](../testdata/spec/types.go#L98), [Square.Area](../testdata/spec/types.go#L97), [Bit.Toggle](../testdata/spec/types.go#L140) | — | — |
+| [Interface method calls](https://go.dev/ref/spec#Method_sets) | `func.interface_call` | 🟡 partial | [ClosedInterface](../testdata/spec/types.go#L100) | [InterfaceMutate](../testdata/spec/types.go#L142) (extraction: `unsupported_operation`), [OpenInterface](../testdata/spec/types.go#L113) (signature: `unsupported_argument`, first blocked by `type.interface`) | Read-only methods on a closed set of implementations. |
 | [Function values and closures](https://go.dev/ref/spec#Function_literals) | `func.closure` | 🟡 partial | [ClosureCapture](../testdata/spec/funcs.go#L26) | [ClosureUnknown](../testdata/spec/funcs.go#L34) (signature: `unsupported_argument`), [ClosureMutable](../testdata/spec/funcs.go#L35) (extraction: `unsupported_operation`) | Known same-package callbacks and immutable captures. |
 | [Recursion](https://go.dev/ref/spec#Function_declarations) | `func.recursion` | 🟡 partial | [Even](../testdata/spec/funcs.go#L42), [Odd](../testdata/spec/funcs.go#L48) | [Fib](../testdata/spec/funcs.go#L54) (extraction: `unsupported_operation`) | Fuelled tail recursion and writable slice transformers only. |
 | [Variadic functions](https://go.dev/ref/spec#Passing_arguments_to_..._parameters) | `func.variadic` | ❌ rejected | — | [Variadic](../testdata/spec/funcs.go#L63) (signature: `unsupported_signature`) | — |

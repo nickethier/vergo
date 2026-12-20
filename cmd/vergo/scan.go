@@ -39,6 +39,9 @@ func scanModule(root string, args []string) (any, string, error) {
 			writeSelection(&out, p.Package, s.Selection)
 			if s.Blocker != nil {
 				fmt.Fprintln(&out, "    Failed stage", s.FailedStage)
+				if s.Blocker.Feature != "" {
+					fmt.Fprintln(&out, "    Go feature", s.Blocker.Feature)
+				}
 				writeScanIssue(&out, s.Blocker.Code, *s.Blocker)
 			} else {
 				for _, rule := range s.Assumptions() {

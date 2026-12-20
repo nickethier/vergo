@@ -57,6 +57,7 @@ type conformanceScanOutput struct {
 				Status   string `json:"status"`
 				Blocker  *struct {
 					Code    string `json:"code"`
+					Feature string `json:"feature"`
 					Message string `json:"message"`
 				} `json:"blocker"`
 			} `json:"symbols"`
@@ -151,18 +152,19 @@ func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {
 				t.Fatalf("scan status=%q load_errors=%d", out.Status, out.Result.Stats.LoadErrors)
 			}
 
-			gotPkgs := make(map[string]map[string]struct{ status, code string })
+			type scanned struct{ status, code, feature string }
+			gotPkgs := make(map[string]map[string]scanned)
 			for _, pkg := range out.Result.Packages {
 				if pkg.IntBits != widths[arch] {
 					t.Fatalf("%s: int_bits=%d, want %d", pkg.Package, pkg.IntBits, widths[arch])
 				}
-				syms := make(map[string]struct{ status, code string })
+				syms := make(map[string]scanned)
 				for _, sym := range pkg.Symbols {
-					code := ""
+					got := scanned{status: sym.Status}
 					if sym.Blocker != nil {
-						code = sym.Blocker.Code
+						got.code, got.feature = sym.Blocker.Code, sym.Blocker.Feature
 					}
-					syms[sym.Selector] = struct{ status, code string }{sym.Status, code}
+					syms[sym.Selector] = got
 				}
 				gotPkgs[pkg.Package] = syms
 			}
@@ -184,6 +186,8 @@ func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {
 						t.Errorf("%s.%s: got %+v, want blocked", wantPkg.Path, blk.Selector, got)
 					} else if blk.Code != "" && got.code != blk.Code {
 						t.Errorf("%s.%s: blocker code=%q, want %q", wantPkg.Path, blk.Selector, got.code, blk.Code)
+					} else if got.feature == "" {
+						t.Errorf("%s.%s: blocker has no Go feature; classify it in internal/core/feature_classify.go", wantPkg.Path, blk.Selector)
 					}
 				}
 			}

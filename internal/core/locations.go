@@ -85,7 +85,7 @@ func (l *lowering) renderSite(e *Expr, pos token.Pos) {
 func (p *Program) renderError(e *Expr, reason string) error {
 	msg := fmt.Sprintf("%s: %s", p.Function, reason)
 	if at, ok := p.locations.renderSites[e]; ok {
-		return &instructionError{position: at, code: "unsupported_rendering", message: msg}
+		return &instructionError{position: at, code: "unsupported_rendering", message: msg, feature: messageFeature(reason)}
 	}
 	return fmt.Errorf("%s", msg)
 }

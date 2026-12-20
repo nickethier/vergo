@@ -2,7 +2,9 @@
 # IDs in internal/core/features.go. TestLanguageCoverage checks these on
 # linux/386 and linux/amd64 and regenerates docs/language-coverage.md from
 # them. A probe listed under "accepted" must be a scan candidate. A probe under
-# "rejected" must be blocked at the given stage with the given code.
+# "rejected" must be blocked at the given stage with the given code, and scan
+# must name the row's feature as the blocker feature unless "feature" names a
+# different one.
 features:
   - id: type.bool
     accepted: [BoolNot]
@@ -100,7 +102,7 @@ features:
       - {probe: Print, stage: extraction, code: unsupported_operation}
   - id: builtin.complex
     rejected:
-      - {probe: Real, stage: extraction, code: unsupported_conversion}
+      - {probe: Real, stage: extraction, code: unsupported_conversion, feature: type.float}
 
   - id: stmt.if
     accepted: [IfElse]
@@ -132,11 +134,11 @@ features:
       - {probe: Go, stage: extraction, code: unsupported_operation}
   - id: stmt.chan_ops
     rejected:
-      - {probe: Send, stage: extraction, code: unsupported_operation}
-      - {probe: Receive, stage: extraction, code: unsupported_operation}
+      - {probe: Send, stage: extraction, code: unsupported_operation, feature: type.chan}
+      - {probe: Receive, stage: extraction, code: unsupported_operation, feature: type.chan}
   - id: stmt.select
     rejected:
-      - {probe: Select, stage: extraction, code: unsupported_operation}
+      - {probe: Select, stage: extraction, code: unsupported_operation, feature: type.chan}
   - id: stmt.defer
     note: Acyclic defer chains in the unwind root shape only.
     accepted: [Defer]
@@ -148,16 +150,18 @@ features:
     note: A directly invoked deferred closure in the unwind root shape only.
     accepted: [Recover]
     rejected:
-      - {probe: RecoverOutsideRoot, stage: extraction, code: unsupported_operation}
+      - {probe: RecoverOutsideRoot, stage: extraction, code: unsupported_operation, feature: func.closure}
 
   - id: func.call
     accepted: [DirectCall]
   - id: func.method
-    accepted: [Counter.Value, Counter.Add, Rect.Area, Square.Area]
+    accepted: [Counter.Value, Counter.Add, Rect.Area, Square.Area, Bit.Toggle]
   - id: func.interface_call
+    note: Read-only methods on a closed set of implementations.
     accepted: [ClosedInterface]
     rejected:
-      - {probe: OpenInterface, stage: signature, code: unsupported_argument}
+      - {probe: InterfaceMutate, stage: extraction, code: unsupported_operation}
+      - {probe: OpenInterface, stage: signature, code: unsupported_argument, feature: type.interface}
   - id: func.closure
     note: Known same-package callbacks and immutable captures.
     accepted: [ClosureCapture]

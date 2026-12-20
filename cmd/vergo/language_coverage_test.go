@@ -39,15 +39,27 @@ type specRejection struct {
 	Probe string `yaml:"probe"`
 	Stage string `yaml:"stage"`
 	Code  string `yaml:"code"`
+	// Feature is the blocker feature when it differs from the row, as when
+	// a channel probe is first rejected at make(chan).
+	Feature core.Feature `yaml:"feature"`
+}
+
+// blockerFeature is the feature scan must report for a rejected probe.
+func (r specRejection) blockerFeature(row core.Feature) core.Feature {
+	if r.Feature != "" {
+		return r.Feature
+	}
+	return row
 }
 
 // specOutcome is what scan reported for one probe.
 type specOutcome struct {
-	Status string
-	Stage  string
-	Code   string
-	File   string
-	Line   int
+	Status  string
+	Stage   string
+	Code    string
+	Feature core.Feature
+	File    string
+	Line    int
 }
 
 type specScanOutput struct {
@@ -66,7 +78,8 @@ type specScanOutput struct {
 					Line int    `json:"line"`
 				} `json:"location"`
 				Blocker *struct {
-					Code string `json:"code"`
+					Code    string       `json:"code"`
+					Feature core.Feature `json:"feature"`
 				} `json:"blocker"`
 			} `json:"symbols"`
 		} `json:"packages"`
@@ -126,6 +139,8 @@ func TestSpecManifestValidation(t *testing.T) {
 		"out of order":      func(s *specManifestFile) { s.Features[0], s.Features[1] = s.Features[1], s.Features[0] },
 		"no probes":         func(s *specManifestFile) { s.Features[0].Accepted = nil },
 		"no code":           func(s *specManifestFile) { s.Features[1].Rejected[0].Code = "" },
+		"same feature":      func(s *specManifestFile) { s.Features[1].Rejected[0].Feature = "type.float" },
+		"unknown blocker":   func(s *specManifestFile) { s.Features[1].Rejected[0].Feature = "type.other" },
 		"both lists": func(s *specManifestFile) {
 			s.Features[0].Rejected = []specRejection{{Probe: "B", Stage: "signature", Code: "x"}}
 		},
@@ -140,7 +155,7 @@ func TestSpecManifestValidation(t *testing.T) {
 
 	outcomes := map[string]specOutcome{
 		"B": {Status: "candidate"},
-		"F": {Status: "blocked", Stage: "signature", Code: "unsupported_argument"},
+		"F": {Status: "blocked", Stage: "signature", Code: "unsupported_argument", Feature: "type.float"},
 	}
 	if err := checkSpecOutcomes(good, outcomes); err != nil {
 		t.Fatal(err)
@@ -148,8 +163,9 @@ func TestSpecManifestValidation(t *testing.T) {
 	for name, out := range map[string]map[string]specOutcome{
 		"accepted probe blocked": {"B": outcomes["F"], "F": outcomes["F"]},
 		"rejected probe passes":  {"B": outcomes["B"], "F": outcomes["B"]},
-		"wrong code":             {"B": outcomes["B"], "F": {Status: "blocked", Stage: "signature", Code: "other"}},
-		"wrong stage":            {"B": outcomes["B"], "F": {Status: "blocked", Stage: "extraction", Code: "unsupported_argument"}},
+		"wrong code":             {"B": outcomes["B"], "F": {Status: "blocked", Stage: "signature", Code: "other", Feature: "type.float"}},
+		"wrong stage":            {"B": outcomes["B"], "F": {Status: "blocked", Stage: "extraction", Code: "unsupported_argument", Feature: "type.float"}},
+		"wrong feature":          {"B": outcomes["B"], "F": {Status: "blocked", Stage: "signature", Code: "unsupported_argument", Feature: "type.bool"}},
 		"missing probe":          {"B": outcomes["B"]},
 		"unlisted probe":         {"B": outcomes["B"], "F": outcomes["F"], "Extra": outcomes["B"]},
 	} {
@@ -174,6 +190,12 @@ func validateSpecManifest(spec specManifestFile, registry []core.FeatureInfo) er
 			if r.Probe == "" || r.Stage == "" || r.Code == "" {
 				return fmt.Errorf("%s: rejected probe needs probe, stage and code: %+v", f.ID, r)
 			}
+			if r.Feature == f.ID {
+				return fmt.Errorf("%s: %s repeats the row feature", f.ID, r.Probe)
+			}
+			if r.Feature != "" && !slices.ContainsFunc(registry, func(i core.FeatureInfo) bool { return i.ID == r.Feature }) {
+				return fmt.Errorf("%s: %s names unknown feature %q", f.ID, r.Probe, r.Feature)
+			}
 			if slices.Contains(f.Accepted, r.Probe) {
 				return fmt.Errorf("%s: %s is both accepted and rejected", f.ID, r.Probe)
 			}
@@ -196,8 +218,9 @@ func checkSpecOutcomes(spec specManifestFile, outcomes map[string]specOutcome) e
 		for _, r := range f.Rejected {
 			listed[r.Probe] = true
 			got, ok := outcomes[r.Probe]
-			if !ok || got.Status != "blocked" || got.Stage != r.Stage || got.Code != r.Code {
-				errs = append(errs, fmt.Sprintf("%s: %s got %+v, want blocked at %s with %s", f.ID, r.Probe, got, r.Stage, r.Code))
+			want := r.blockerFeature(f.ID)
+			if !ok || got.Status != "blocked" || got.Stage != r.Stage || got.Code != r.Code || got.Feature != want {
+				errs = append(errs, fmt.Sprintf("%s: %s got %+v, want blocked at %s with %s on %s", f.ID, r.Probe, got, r.Stage, r.Code, want))
 			}
 		}
 	}
@@ -248,7 +271,7 @@ func scanSpec(t *testing.T, arch string) map[string]specOutcome {
 	for _, sym := range out.Result.Packages[0].Symbols {
 		o := specOutcome{Status: sym.Status, Stage: sym.FailedStage, File: filepath.ToSlash(sym.Location.File), Line: sym.Location.Line}
 		if sym.Blocker != nil {
-			o.Code = sym.Blocker.Code
+			o.Code, o.Feature = sym.Blocker.Code, sym.Blocker.Feature
 		}
 		outcomes[sym.Selector] = o
 	}
@@ -286,7 +309,9 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 	b.WriteString("Each row is backed by small probe functions in [testdata/spec](../testdata/spec), ")
 	b.WriteString("and their expected outcomes are recorded in [features.yaml](../testdata/spec/features.yaml). ")
 	b.WriteString("A probe is accepted when `vergo scan` reports it as a candidate on linux/386 and linux/amd64, ")
-	b.WriteString("which means it was extracted and rendered. A rejected probe shows the scan stage and blocker code.\n\n")
+	b.WriteString("which means it was extracted and rendered. A rejected probe shows the scan stage and blocker code. ")
+	b.WriteString("Scan also reports the Go feature behind each blocker (the `feature` field of a blocker in `vergo scan --json`). ")
+	b.WriteString("The test checks it too, so a probe that is first blocked by a different feature says so.\n\n")
 	b.WriteString("- ✅ supported: every probe is accepted. Support is still shape-based, so this means the probed shapes work, not every use.\n")
 	b.WriteString("- 🟡 partial: some probes are accepted and some are rejected.\n")
 	b.WriteString("- ❌ rejected: no probe is accepted.\n\n")
@@ -312,6 +337,9 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 			rejected := make([]string, len(f.Rejected))
 			for i, r := range f.Rejected {
 				rejected[i] = fmt.Sprintf("%s (%s: `%s`)", link(r.Probe), r.Stage, r.Code)
+				if r.Feature != "" {
+					rejected[i] = fmt.Sprintf("%s (%s: `%s`, first blocked by `%s`)", link(r.Probe), r.Stage, r.Code, r.Feature)
+				}
 			}
 			fmt.Fprintf(&b, "| [%s](https://go.dev/ref/spec#%s) | `%s` | %s | %s | %s | %s |\n",
 				info.Title, info.Spec, info.ID, specStatus(f),

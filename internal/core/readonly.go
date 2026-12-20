@@ -46,6 +46,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 			position: f.Prog.Fset.PositionFor(f.Pos(), false),
 			code:     "unsupported_receiver",
 			message:  fmt.Sprintf("%s: %s", f, err),
+			feature:  FeatureMethod,
 		}
 	}
 	f.Pkg.Build()
@@ -125,5 +126,6 @@ func (l *lowering) readOnlyCallError(c *ssa.Call, callee *ssa.Function, err erro
 		position: detail.position,
 		code:     "unsupported_callee",
 		message:  fmt.Sprintf("read-only receiver call from %s to %s: %s", l.f, callee, detail.message),
+		feature:  detail.feature,
 	}
 }

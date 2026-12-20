@@ -132,4 +132,16 @@ func ChanMake(n int) int {
 
 // type.unsafe_pointer
 
-func UnsafePointer(p *uint64) uintptr { return uintptr(unsafe.Pointer(p)) }
+func UnsafePointer(p unsafe.Pointer) uintptr { return uintptr(p) }
+
+type Toggler interface{ Toggle() }
+type Bit struct{ On bool }
+
+func (b *Bit) Toggle() { b.On = !b.On }
+
+func InterfaceMutate(on bool) bool {
+	b := &Bit{on}
+	var t Toggler = b
+	t.Toggle()
+	return b.On
+}
