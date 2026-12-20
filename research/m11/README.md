@@ -1,6 +1,6 @@
 # Replay the composition baseline
 
-[Milestone 11](../../docs/milestone-11.md) starts with the [12 probes](../../testdata/composition/probes.go) from 86b5db5 and the Vergo compiler from 54d050c. On linux/386 and linux/amd64, Count and Zero render and ten declarations are blocked. [baseline.json](baseline.json) records the fixture digest, common first blockers and platform-specific Model and rendering evidence hashes. The latter bind the interface, assumptions, IR and Model. [Count](Count.lean) and [Zero](Zero.lean) supply the contracts required by the obligations command. This comparison measures discovery and rendering only. It never counts a proof.
+[Milestone 11](../../docs/milestones/milestone-11.md) starts with the [12 probes](../../testdata/composition/probes.go) from 86b5db5 and the Vergo compiler from 54d050c. On linux/386 and linux/amd64, Count and Zero render and ten declarations are blocked. [baseline.json](baseline.json) records the fixture digest, common first blockers and platform-specific Model and rendering evidence hashes. The latter bind the interface, assumptions, IR and Model. [Count](Count.lean) and [Zero](Zero.lean) supply the contracts required by the obligations command. This comparison measures discovery and rendering only. It never counts a proof.
 
 Run from the Vergo root with Go 1.26.12 and Python 3.9 or later. An archive keeps the historical compiler separate from the working tree containing the fixture.
 

@@ -15,7 +15,7 @@ python3 -B research/m10/challenge.py "$trial/vergo" "$bbolt"
 python3 -B research/m10/reuse.py "$trial/vergo" "$bbolt"
 ```
 
-Composition checks fresh receipts before proving that a swap preserves length, a second swap restores every element and comparison reverses. The reuse trial adds temporary targets for internal/freelist. The [release plan](../../docs/milestone-10.md) covers the separate full regression run.
+Composition checks fresh receipts before proving that a swap preserves length, a second swap restores every element and comparison reverses. The reuse trial adds temporary targets for internal/freelist. The [release plan](../../docs/milestones/milestone-10.md) covers the separate full regression run.
 
 ## Full benchmark
 

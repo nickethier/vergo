@@ -31,10 +31,10 @@ The [oracle](../internal/core/stdlib_cuts_test.go) compares target-native Go, fr
 | slices.Grow | cap(s) | — |
 | strings.Repeat | Live Builder at the loop header | — |
 | slices.Repeat | Live make S at the loop header | — |
-| slices.IndexFunc | Callback argument func(E) bool | [Three byte-slice wrappers](milestone-44-indexfunc.md) with known predicates |
-| slices.Delete | Three-index slice | [One private-copy wrapper](milestone-44-delete.md) with explicit bounds |
-| strings.Compare | Missing SSA body for abigen_runtime_cmpstring | [Independent cmp.Compare[string] reference](milestone-44-compare.md) |
-| maps.Clone | No default generic instance. At the baseline the explicit Boolean-key instance stops at the map result. | [Native checks and explicit probe](milestone-44-clone.md). The #75 branch advances to interface conversion. The runtime helper lacks a Go body. |
+| slices.IndexFunc | Callback argument func(E) bool | [Three byte-slice wrappers](milestones/milestone-44-indexfunc.md) with known predicates |
+| slices.Delete | Three-index slice | [One private-copy wrapper](milestones/milestone-44-delete.md) with explicit bounds |
+| strings.Compare | Missing SSA body for abigen_runtime_cmpstring | [Independent cmp.Compare[string] reference](milestones/milestone-44-compare.md) |
+| maps.Clone | No default generic instance. At the baseline the explicit Boolean-key instance stops at the map result. | [Native checks and explicit probe](milestones/milestone-44-clone.md). The #75 branch advances to interface conversion. The runtime helper lacks a Go body. |
 
 ## Replay
 

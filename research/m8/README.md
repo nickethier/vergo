@@ -1,6 +1,6 @@
 # Replaying the header updates
 
-Use the [Milestone 8 plan](../../docs/milestone-8.md) for the proof scope and release criteria. Use the [pinned bbolt checkout](https://github.com/nickethier/bbolt/tree/df21293a368e900f0b81c0774791535510561da8) next to this repository. The [Vergo implementation](https://github.com/nickethier/vergo/tree/d3c0e29d63907a4c45c7bc07bc8e02e7441e8ce5) is pinned for comparison. Run the commands below in the checkout containing these replay scripts. Start from the Vergo checkout with Go 1.26.12, Lean 4.22.0 and Python 3.9 or later. Both Linux widths must be executable.
+Use the [Milestone 8 plan](../../docs/milestones/milestone-8.md) for the proof scope and release criteria. Use the [pinned bbolt checkout](https://github.com/nickethier/bbolt/tree/df21293a368e900f0b81c0774791535510561da8) next to this repository. The [Vergo implementation](https://github.com/nickethier/vergo/tree/d3c0e29d63907a4c45c7bc07bc8e02e7441e8ce5) is pinned for comparison. Run the commands below in the checkout containing these replay scripts. Start from the Vergo checkout with Go 1.26.12, Lean 4.22.0 and Python 3.9 or later. Both Linux widths must be executable.
 
 ```sh
 set -eu

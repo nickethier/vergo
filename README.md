@@ -53,12 +53,12 @@ Start with a small decision where a mistake would be expensive and the rule is e
 | Can a sequence of operations lose capacity? | [Reservation state machine](examples/reservation) | Across every finite sequence of reserve, commit, release and cancel, the three buckets still sum to the original capacity. |
 | What happens with duplicate keys? | [Binary search](docs/ordered.md) | For sorted `uint64` inputs, search returns the earliest insertion point and reports membership correctly. |
 | Can a sort silently drop a duplicate? | [Slice sorting](docs/mutation.md#sorting-replay) | Under the documented size bound, the result is sorted and preserves the count of each value. |
-| Can a mixed flag pass as a valid page? | [bbolt page headers](docs/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
-| Can an increment corrupt another field? | [bbolt header updates](docs/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
-| Can replacing the root change the freelist decision? | [bbolt metadata](docs/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
+| Can a mixed flag pass as a valid page? | [bbolt page headers](docs/milestones/milestone-7-results.md) | For a stable, non-nil page, the classifier accepts exactly four values. It rejects combinations like `0x03`. |
+| Can an increment corrupt another field? | [bbolt header updates](docs/milestones/milestone-8-results.md) | The sequence wraps at 64 bits and the bucket root stays unchanged under exclusive access to a non-nil receiver. |
+| Can replacing the root change the freelist decision? | [bbolt metadata](docs/milestones/milestone-9-results.md) | Root replacement preserves the freelist ID. Only the all-ones ID makes the metadata predicate return false. |
 | Can the verifier report success on an incomplete run? | [Vergo’s own checks](docs/examples.md#check-vergo-itself) | The acceptance decision requires a positive check count, matching totals and zero failures. The counting logic has separate tests. |
 
-Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](docs/modules.md#read-only-pointer-methods) on [nested value records](docs/milestone-31.md) with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](docs/milestone-24.md). [Interface dispatch](docs/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](docs/examples.md#choose-a-profile).
+Vergo supports a subset of Go. Value methods, direct helper calls and small records are good starting points. Vergo also supports [read-only pointer methods](docs/modules.md#read-only-pointer-methods) on [nested value records](docs/milestones/milestone-31.md) with a stable, non-nil receiver. Direct scalar helpers can [compose with typed loops, conditional maps and pointer snapshots](docs/milestones/milestone-24.md). [Interface dispatch](docs/milestones/milestone-21.md) is limited to closed sets of supported types. Selected loops and slice algorithms have [specialized profiles](docs/examples.md#choose-a-profile).
 
 ## Adopt in a Go module
 
@@ -99,7 +99,7 @@ Rerun `vergo verify take`. If it fails, use `vergo verify take --json` for diagn
 
 For a refactor, rerun the existing proof first. If the proof depends on the old implementation, update it against the same rule. If the intended behavior changes, review the contract change explicitly.
 
-In the [quota experiment](docs/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
+In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` to `<=` broke both the method and machine proofs. Reversing the operands and the comparison together preserved both proofs.
 
 ## Run in CI
 
