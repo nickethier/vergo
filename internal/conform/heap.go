@@ -106,20 +106,20 @@ func NewHeapPlan(t manifest.Target, platform string, p *core.Program) (Plan, err
 	if plan.Receiver || p.HasMaps() || len(p.TypeArgs) > 0 || n > 16 || (n == 0 && !p.HasStorage()) {
 		return Plan{}, fmt.Errorf("unsupported heap boundary for %s", t.Func)
 	}
-	state := "uint64"
+	state, args, results := p.SnapshotSignature()
 	if p.HasStorage() {
+		state = "uint64"
 		if len(p.Inputs) > 16 {
 			return Plan{}, fmt.Errorf("too many storage roots")
 		}
 	} else {
-		state = p.Inputs[n]
 		if rec, ok := p.Records[state]; !ok || state != "record:"+p.Package+"."+rec.Name || len(rec.Fields) > 64 {
 			return Plan{}, fmt.Errorf("expected local record snapshots with at most 64 fields")
 		}
-		if plan.Inputs, err = fields(p, "input", p.Inputs[2*n:]); err != nil {
+		if plan.Inputs, err = fields(p, "input", args); err != nil {
 			return Plan{}, err
 		}
-		if plan.Results, err = fields(p, "result", p.Results[:len(p.Results)-n]); err != nil {
+		if plan.Results, err = fields(p, "result", results); err != nil {
 			return Plan{}, err
 		}
 	}
