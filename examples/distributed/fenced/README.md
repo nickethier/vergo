@@ -26,17 +26,17 @@ Use Go 1.26+, a race-capable toolchain, Lean from the repository's
 ```sh
 go build -o ./vergo ./cmd/vergo
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/fenced/...
-targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer fenced-recovery"
+targets="fenced-next fenced-accept fenced-protocol fenced-conformance fenced-progress fenced-issuer fenced-recovery fenced-joint"
 ./vergo plan $targets
 ./vergo verify $targets
 ./vergo status $targets
 ./vergo explain fenced-conformance
 ```
 
-The [manifest](../../../vergo.yaml) runs nine checks for these seven targets.
+The [manifest](../../../vergo.yaml) runs ten checks for these eight targets.
 Use the same binary for verification and status. To run just the saved
 cases without installing Quint, use
-`go test -run '^Test(Fenced|Resource)Regression$' ./examples/distributed/fenced`.
+`go test -run '^Test(Fenced|Resource|Joint)Regression$' ./examples/distributed/fenced`.
 
 ## What each check covers
 
@@ -74,6 +74,15 @@ cases without installing Quint, use
   outcome separately. The model observes the packet queue, lifecycle,
   decision history and fence at the last completed write. It cannot
   establish durability of other records or behavior on other schedules.
+- **Combined recovery.** The [joint model](verify/joint.qnt) starts with
+  empty stores. Its [driver](joint_test.go) runs both clients, the issuer
+  and the resource, simulating the [same 24-step history](verify/joint/restarts.itf.json)
+  from generated and saved traces. A renews through tick 4. A duplicate
+  of its write stays in flight across both restarts. After the issuer
+  restarts, B must wait at tick 2, then acquire at tick 4. B's write sets
+  fence 2. After the resource restarts it must reject A's duplicate.
+  Independent gates require this outcome from each source. Both exercise
+  one directed schedule, with no symbolic bound on the joint model.
 - **Go execution.** [The driver](driver_test.go) runs four socket loops
   inside one synctest bubble. The issuer consults elapsed ticks, including
   downtime. Wall jumps change only its wall clock. The driver controls
@@ -118,6 +127,18 @@ deterministic examples cover longer schedules than the bounded check.
 | Accept every write | The delayed token 1 lowers the fence from 2 to 1. |
 | A stale write succeeds without lowering the fence | Both writes succeed even though token 1 arrives after token 2. |
 
+The joint regression independently drops one sync at each process.
+Full comparison checks each durable record after every action. A second
+diagnostic replay excludes just those two records to identify the first
+affected decision. The driver observes grant replies on the queue and
+write outcomes from changes to the resource counters. No write response
+packet is assumed.
+
+| Missing sync | First durable mismatch | First affected decision |
+| --- | --- | --- |
+| Issuer renewal | Step 5 retains deadline 2 instead of 4 | Step 14 grants B at tick 2 |
+| Resource write with token 2 | Step 21 retains fence 1 instead of 2 | Step 24 accepts A's delayed token 1 |
+
 The following controls exercise the Go service, pure kernel and scheduler.
 
 | Defect | Evidence that exposes it |
@@ -149,7 +170,8 @@ Only one issuer process runs at a time. Its monotonic clock survives a
 process restart. Storage sync is successful and atomic. The full lease
 record is persisted before publishing a grant. The full datagram model
 crashes only the issuer. The separate resource schedule crashes only the
-resource. Neither campaign explores a simultaneous failure of both.
+resource. The joint schedule restarts the two services in succession.
+None of these campaigns explores a simultaneous failure of both.
 The resource persists its high watermark with the operation. No torn
 writes, disk errors, clock resets across host reboots, malicious nodes
 or consensus protocol are modeled. A lease lasts two ticks and permits

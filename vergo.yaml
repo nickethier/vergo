@@ -81,8 +81,8 @@ targets:
     - name: fenced-conformance
       engine: go-conformance
       package: ./examples/distributed/fenced
-      tests: [TestFencedMBT, TestFencedMonitor, TestResourceRecoveryMBT]
-      implements: [fenced-protocol, fenced-recovery]
+      tests: [TestFencedMBT, TestFencedMonitor, TestResourceRecoveryMBT, TestJointRecoveryMBT]
+      implements: [fenced-protocol, fenced-recovery, fenced-joint]
       uses_kernel: [fenced-next, fenced-accept]
     - name: fenced-progress
       engine: quint
@@ -114,4 +114,14 @@ targets:
       mode: both
       samples: 1
       max_steps: 8
+      seed: "42"
+    - name: fenced-joint
+      engine: quint
+      spec: examples/distributed/fenced/verify/joint.qnt
+      module: joint
+      invariant: safe
+      observations: [renewalProtected, staleAfterBothRestarts]
+      mode: sim
+      samples: 1
+      max_steps: 24
       seed: "42"

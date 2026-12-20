@@ -97,10 +97,11 @@ Use `vergo regress check` for saved cases and `vergo status` for freshness.
 ### Which test covers each model?
 
 Run `vergo explain fenced-conformance` after verification. Under **Test
-evidence**, `TestFencedMBT` matches `fenced-protocol` and
-`TestResourceRecoveryMBT` matches `fenced-recovery`. Each campaign is
-unrelated to the other model. `TestFencedMonitor` checks causal orders
-and supplies neither generated campaign. Link freshness is a separate
+evidence**, `TestFencedMBT` matches `fenced-protocol`,
+`TestResourceRecoveryMBT` matches `fenced-recovery` and
+`TestJointRecoveryMBT` matches `fenced-joint`. Each campaign is
+unrelated to the other two models. `TestFencedMonitor` checks causal orders
+and supplies no generated campaign. Link freshness is a separate
 requirement. Use `result.passed` for the whole target.
 
 In JSON, `result.test_evidence` groups recorded invocations by declared

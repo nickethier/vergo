@@ -66,6 +66,7 @@ func (s rejectRepeat) Write(next Resource) {
 type driver struct {
 	mbt.Dispatcher
 	fault                                     string
+	granted, decisions                        []bool
 	wire                                      *simnet.Network
 	clock                                     *simclock.Clock
 	issuer, resource                          node
@@ -89,6 +90,8 @@ func (d *driver) startIssuer() error {
 	var store Store[Lease] = &d.lease
 	ticks := d.now
 	switch d.fault {
+	case "lost-renewal":
+		store = loseRenewalSync{&d.lease}
 	case "unsynced":
 		store = unsynced{&d.lease}
 	case "clock":
@@ -107,18 +110,9 @@ func (d *driver) Reset(context.Context) error {
 	if err := d.startIssuer(); err != nil {
 		return err
 	}
-	r, err := d.wire.ListenPacket("resource", d.clock)
-	if err != nil {
+	if err := d.startResource(); err != nil {
 		return err
 	}
-	var store Store[Resource] = &d.data
-	switch d.fault {
-	case "stale":
-		store = forgetFence{&d.data}
-	case "equal":
-		store = rejectRepeat{&d.data}
-	}
-	d.resource.start(r, func() error { return Protect(r, store) })
 	for i, p := range []*Client{&d.a, &d.b} {
 		c, err := d.wire.ListenPacket([]string{"a", "b"}[i], d.clock)
 		if err != nil {
@@ -127,6 +121,24 @@ func (d *driver) Reset(context.Context) error {
 		p.Conn, p.Issuer, p.Resource = c, simnet.Addr("issuer"), simnet.Addr("resource")
 		d.clients[i].start(c, p.Listen)
 	}
+	return nil
+}
+
+func (d *driver) startResource() error {
+	r, err := d.wire.ListenPacket("resource", d.clock)
+	if err != nil {
+		return err
+	}
+	var store Store[Resource] = &d.data
+	switch d.fault {
+	case "lost-fence":
+		store = loseSecondSync{&d.data}
+	case "stale":
+		store = forgetFence{&d.data}
+	case "equal":
+		store = rejectRepeat{&d.data}
+	}
+	d.resource.start(r, func() error { return Protect(r, store) })
 	return nil
 }
 
@@ -200,6 +212,7 @@ func (d *driver) deliver(id int) error {
 			return errors.New("malformed datagram")
 		}
 		l, before := d.lease.Read(), d.data.Read()
+		nextID := d.wire.NextID()
 		if err := d.wire.Deliver(id); err != nil {
 			return err
 		}
@@ -217,10 +230,18 @@ func (d *driver) deliver(id int) error {
 		if op == renew && l.Owner == p.From && t == l.Epoch && t == l.Renewed && d.now() < l.Until {
 			d.duplicateRenewal = true
 		}
+		if op == get {
+			// An acquisition succeeds exactly when the issuer enqueues a reply.
+			d.granted = append(d.granted, d.wire.NextID() > nextID)
+		}
 		if op == write {
 			after := d.data.Read()
 			accepted := after.Writes > before.Writes
 			rejected := after.Rejected > before.Rejected
+			if after.Writes+after.Rejected != before.Writes+before.Rejected+1 {
+				return errors.New("expected one resource decision")
+			}
+			d.decisions = append(d.decisions, accepted)
 			want := t > 0 && t >= d.highest
 			d.badDecision = d.badDecision || accepted != want || accepted == rejected
 			d.equalAccepted = d.equalAccepted || (accepted && t > 0 && t == d.highest)

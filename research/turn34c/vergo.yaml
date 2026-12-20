@@ -1,0 +1,16 @@
+version: 1
+targets:
+  - name: turn-model
+    engine: quint
+    spec: verify/pilot.qnt
+    module: pilot
+    invariant: safe
+    observations: [replyFirst, timeoutFirst, bothSucceeded, failedAfterAllocation]
+    samples: 50
+    max_steps: 16
+    seed: "42"
+  - name: turn-go
+    engine: go-conformance
+    package: .
+    tests: [TestTURNMBT]
+    implements: [turn-model]
