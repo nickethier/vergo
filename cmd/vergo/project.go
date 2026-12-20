@@ -49,7 +49,7 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	if (p.FailureState && p.Step == nil) != (boundary.Adapter == core.MemoryOutcomeAdapter) {
 		return fmt.Errorf("%s: incorrect failure state convention", p.Function)
 	}
-	if p.HasUnwind() != (boundary.Adapter == core.UnwindAdapter) || p.MemoryWidth() != boundary.MemoryWidth() || p.HasMemoryTriple() != boundary.MemoryTriple || p.HasMemoryPair() != boundary.MemoryPair || p.WritableReceiver != boundary.WritableReceiver || p.ReadOnlyReceiver != boundary.ReadOnlyReceiver || len(p.RenderedCallees()) != len(boundary.Callees) {
+	if p.BoundaryDomain() != boundary.BoundaryDomain() || len(p.RenderedCallees()) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
 	if p.HasUnwind() || p.WritableReceiver || p.MemoryWidth() > 0 {
@@ -150,45 +150,16 @@ func validReceiverTree(root core.RenderInterface) bool {
 // renderingDigest binds the proof-facing plan and modeling assumptions to the
 // translated IR and Model module without reassigning existing evidence hashes.
 func renderingDigest(plan renderedInterfaces, assumptions map[string]string, ir, model string) (string, error) {
-	var reads, writes, pairs, triples, roots, unwind, order bool
 	for _, root := range plan.Functions {
 		if !validReceiverTree(root) {
 			return "", errors.New("inconsistent receiver domains in rendering evidence")
 		}
-		order = order || root.MapOrder
-		triples = triples || root.MemoryTriple
-		pairs = pairs || root.MemoryPair
-		roots = roots || root.MemoryRoots > 0
-		unwind = unwind || root.Adapter == core.UnwindAdapter
-		reads = reads || root.ReadOnlyReceiver
-		writes = writes || root.WritableReceiver
 	}
 	if d := plan.Dispatch; d != nil && (d.MapOrder || d.Adapter == core.UnwindAdapter || d.MemoryWidth() != 0 || d.ReadOnlyReceiver || d.WritableReceiver || !validReceiverTree(*d)) {
 		return "", errors.New("invalid receiver domain on dispatch")
 	}
-	if rule, ok := assumptions[core.MapOrderKey]; ok != order || ok && rule != core.MapOrderAssumption {
-		return "", errors.New("inconsistent map order domain")
-	}
-	if rule, ok := assumptions[core.UnwindKey]; ok != unwind || ok && rule != core.UnwindAssumption {
-		return "", errors.New("inconsistent unwind domain")
-	}
-	if rule, ok := assumptions[core.MemoryRootsAssumptionKey]; ok != roots || ok && rule != core.MemoryRootsAssumption {
-		return "", errors.New("inconsistent memory root domain")
-	}
-	if rule, ok := assumptions[core.MemoryTripleAssumptionKey]; ok != triples || ok && rule != core.MemoryTripleAssumption {
-		return "", errors.New("inconsistent memory triple domain")
-	}
-	if rule, ok := assumptions[core.MemoryPairAssumptionKey]; ok != pairs || ok && rule != core.MemoryPairAssumption {
-		return "", errors.New("rendering evidence lacks a matching memory pair domain")
-	}
-	rule, ok := assumptions[core.WritableReceiverAssumptionKey]
-	if ok != writes || ok && rule != core.WritableReceiverAssumption {
-		return "", errors.New("rendering evidence lacks a matching writable receiver domain")
-	}
-	receiverAssumption, recorded := assumptions[core.ReadOnlyReceiverAssumptionKey]
-	if recorded != reads ||
-		(recorded && receiverAssumption != core.ReadOnlyReceiverAssumption) {
-		return "", errors.New("rendering evidence lacks a matching read-only receiver domain")
+	if err := core.CheckBoundaryAssumptions(plan.Functions, assumptions); err != nil {
+		return "", err
 	}
 	data, err := json.Marshal(struct {
 		Interfaces  renderedInterfaces `json:"interfaces"`

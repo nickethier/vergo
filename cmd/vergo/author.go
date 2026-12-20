@@ -559,29 +559,11 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 	if note := guardScope(boundary); note != "" {
 		out = append(out, note)
 	}
-	if boundary.Adapter == core.UnwindAdapter {
-		out = append(out, core.UnwindAssumption)
+	for _, rule := range boundary.BoundaryDomain().Assumptions() {
+		out = append(out, rule)
 	}
-	if boundary.MapOrder {
-		out = append(out, core.MapOrderAssumption)
-	}
-	if boundary.MemoryRoots > 0 {
-		out = append(out, core.MemoryRootsAssumption)
-	}
-	if boundary.MemoryTriple {
-		out = append(out, core.MemoryTripleAssumption)
-	}
-	if boundary.MemoryPair {
-		out = append(out, core.MemoryPairAssumption)
-	}
-	if boundary.WritableReceiver {
-		out = append(out, core.WritableReceiverAssumption)
-		if len(boundary.Results) > 1 {
-			out = append(out, "The model returns the Go results in declaration order followed by the final receiver. The first input is the original receiver.")
-		}
-	}
-	if boundary.ReadOnlyReceiver {
-		out = append(out, core.ReadOnlyReceiverAssumption)
+	if boundary.WritableReceiver && len(boundary.Results) > 1 {
+		out = append(out, "The model returns the Go results in declaration order followed by the final receiver. The first input is the original receiver.")
 	}
 	for _, binder := range boundary.Binders {
 		value := binder.Value

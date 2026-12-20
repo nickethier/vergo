@@ -41,26 +41,8 @@ func scanModule(root string, args []string) (any, string, error) {
 				fmt.Fprintln(&out, "    Failed stage", s.FailedStage)
 				writeScanIssue(&out, s.Blocker.Code, *s.Blocker)
 			} else {
-				if s.Unwind {
-					fmt.Fprintf(&out, "    %s\n", core.UnwindAssumption)
-				}
-				if s.MapOrder {
-					fmt.Fprintf(&out, "    %s\n", core.MapOrderAssumption)
-				}
-				if s.MemoryRoots > 0 {
-					fmt.Fprintf(&out, "    %s\n", core.MemoryRootsAssumption)
-				}
-				if s.MemoryTriple {
-					fmt.Fprintf(&out, "    %s\n", core.MemoryTripleAssumption)
-				}
-				if s.MemoryPair {
-					fmt.Fprintf(&out, "    %s\n", core.MemoryPairAssumption)
-				}
-				if s.WritableReceiver {
-					fmt.Fprintf(&out, "    %s\n", core.WritableReceiverAssumption)
-				}
-				if s.ReadOnlyReceiver {
-					fmt.Fprintf(&out, "    %s\n", core.ReadOnlyReceiverAssumption)
+				for _, rule := range s.Assumptions() {
+					fmt.Fprintf(&out, "    %s\n", rule)
 				}
 				fmt.Fprintf(&out, "    %s\n", s.NextAction)
 			}

@@ -52,14 +52,8 @@ type DiscoveredPackage struct {
 
 type DiscoveredSymbol struct {
 	Selection
-	FailedStage        string          `json:"failed_stage,omitempty"`
-	Unwind             bool            `json:"unwind,omitempty"`
-	MapOrder           bool            `json:"map_order,omitempty"`
-	MemoryRoots        int             `json:"memory_roots,omitempty"`
-	MemoryTriple       bool            `json:"memory_triple,omitempty"`
-	MemoryPair         bool            `json:"memory_pair,omitempty"`
-	WritableReceiver   bool            `json:"writable_receiver,omitempty"`
-	ReadOnlyReceiver   bool            `json:"read_only_receiver,omitempty"`
+	FailedStage string `json:"failed_stage,omitempty"`
+	BoundaryDomain
 	Selector           string          `json:"selector"`
 	QualifiedName      string          `json:"qualified_name"`
 	Kind               string          `json:"kind"`
@@ -455,13 +449,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 			}
 			s.FailedStage = ""
 			s.Status = discoveryCandidate
-			s.Unwind = prog.HasUnwind()
-			s.MapOrder = prog.MapOrder
-			s.MemoryRoots = prog.memoryRoots()
-			s.MemoryTriple = prog.HasMemoryTriple()
-			s.MemoryPair = prog.HasMemoryPair()
-			s.ReadOnlyReceiver = prog.ReadOnlyReceiver
-			s.WritableReceiver = prog.WritableReceiver
+			s.BoundaryDomain = prog.BoundaryDomain()
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r
