@@ -8,18 +8,16 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Standard-library coverage and map results
 
+[Direct standard library coverage](stdlib-coverage.md) tracks the four-package scan of strings, slices, cmp and maps on both releases and widths. [#77](https://github.com/nickethier/vergo/issues/77) (direct coverage and the strings cuts proofs) and [#75](https://github.com/nickethier/vergo/issues/75) (returned map identity and pure Go shallow copies) are merged.
+
 | Issue | Goal | State |
 |---|---|---|
-| [#75](https://github.com/nickethier/vergo/issues/75) | Represent map results with object identity, presence and shallow sharing. Return the input map, a fresh copy and nil separately. | In review as [#160](https://github.com/nickethier/vergo/pull/160) |
-| [#76](https://github.com/nickethier/vergo/issues/76) | Quantify independent iteration orders for stable maps, beginning with all six orders of a three-key map. Extends [Milestone 43](milestone-43.md). | Open |
-| [#77](https://github.com/nickethier/vergo/issues/77) | Measure and expand direct verification of unmodified functions in strings, slices, cmp and maps on both releases and widths. | In review as [#159](https://github.com/nickethier/vergo/pull/159) |
-| [#78](https://github.com/nickethier/vergo/issues/78) | Establish checked external boundaries for [strings.Compare](milestone-44-compare.md) and [maps.Clone](milestone-44-clone.md). | Open. Split into [#88](https://github.com/nickethier/vergo/issues/88) (assembly and ABI) and [#89](https://github.com/nickethier/vergo/issues/89) (interface conversion and runtime.mapclone). |
+| [#76](https://github.com/nickethier/vergo/issues/76) | Quantify independent iteration orders for stable maps, beginning with all six orders of a three-key map. Extends [Milestone 43](milestones/milestone-43.md). | Open |
+| [#78](https://github.com/nickethier/vergo/issues/78) | Establish checked external boundaries for [strings.Compare](milestones/milestone-44-compare.md) and [maps.Clone](milestones/milestone-44-clone.md). | Open. Split into [#88](https://github.com/nickethier/vergo/issues/88) (assembly and ABI) and [#89](https://github.com/nickethier/vergo/issues/89) (interface conversion and runtime.mapclone). |
 
 ### Distributed services and Quint
 
-[Test a Go service against a Quint model](quint-testing.md) is the user guide. Phases 1–3.4 are merged. They cover the model runner, reverse trace validation, fault simulation with causal monitors, deterministic clocks and datagram deadlines, regression scaffolding, campaign inspection, a fenced lease, DNS and TURN pilots and bounded reachability witnesses at the safety depth. [How far does the fenced lease check reach?](deeper-schedules.md) records the current schedule depth limits.
-
-Phase 3.5a, which requires structured bounded witnesses for fenced resource recovery, is in review as [#158](https://github.com/nickethier/vergo/pull/158).
+[Test a Go service against a Quint model](quint-testing.md) is the user guide. Phases 1–3.5a are merged. They cover the model runner, reverse trace validation, fault simulation with causal monitors, deterministic clocks and datagram deadlines, regression scaffolding, campaign inspection, a fenced lease, DNS and TURN pilots and bounded reachability witnesses at the safety depth, and structured bounded witnesses for fenced resource recovery. [How far does the fenced lease check reach?](deeper-schedules.md) records the current schedule depth limits.
 
 ### Semantic consolidation
 
@@ -35,16 +33,16 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 |---|---|---|
 | Phases 1–2 | Acyclic scalar code, byte loops and the first `slices.Index` proof | [Phase 1](phase-1.md) · [Phase 2](phase-2.md) |
 | 1–4 | Read-only slices, ordered search, agent-maintained proofs and writable slices through `slices.Sort` | [Scans](scans.md) · [Ordered](ordered.md) · [Obligations](obligations.md) · [Mutation](mutation.md) · [Consolidation](consolidation.md) |
-| 5 | Module workflow: discovery, authoring, verification and evidence freshness | [Plan](milestone-5.md) · [Results](milestone-5-results.md) · [Modules](modules.md) |
-| 6 | Typed Lean rendering and signed predicates | [Plan](milestone-6.md) · [Results](milestone-6-results.md) |
-| 7–9 | bbolt page classification, header updates and metadata (54 targets on both widths) | [M7](milestone-7-results.md) · [M8](milestone-8-results.md) · [M9](milestone-9-results.md) · [Pilot](bbolt-pilot.md) |
-| 10 | Named slice receivers and ordered writes | [M10](milestone-10.md) |
-| 11–22 | Integer composition, conditional mutation, general control flow, typed collections, strings, memory identity, slice storage, maps, generics, closures, interfaces and panic recovery | [M11](milestone-11.md) · [M12](milestone-12.md) · [M13](milestone-13.md) · [M14](milestone-14.md) · [M15](milestone-15.md) · [M16](milestone-16.md) · [M17](milestone-17.md) · [M18](milestone-18.md) · [M19](milestone-19.md) · [M20](milestone-20.md) · [M21](milestone-21.md) · [M22](milestone-22.md) |
-| 23–24 | Semantic consolidation, then one helper across map writes, aliased records and typed loops | [M23](milestone-23.md) · [M24](milestone-24.md) |
-| 25–30 | Function effects, memory on failure, read-only and writable helper arguments, loops across calls and mutable loop state | [M25](milestone-25.md) · [M26](milestone-26.md) · [M27](milestone-27.md) · [M28](milestone-28.md) · [M29](milestone-29.md) · [M30](milestone-30.md) |
-| 31–36 | Nested records, typed arrays and slices, strings, local maps, slice aliasing and pointer identity | [M31](milestone-31.md) · [M32](milestone-32.md) · [M33](milestone-33.md) · [M34](milestone-34.md) · [M35](milestone-35.md) · [M36](milestone-36.md) |
-| 37–42 | Generic composition, function values, mutable closures, interface values, cross-frame unwinding and tail recursion | [M37](milestone-37.md) · [M38](milestone-38.md) · [M39](milestone-39.md) · [M40](milestone-40.md) · [M41](milestone-41.md) · [M42](milestone-42.md) |
-| 43 | Stable map iteration over both orders of a Boolean-keyed map | [M43](milestone-43.md) |
+| 5 | Module workflow: discovery, authoring, verification and evidence freshness | [Plan](milestones/milestone-5.md) · [Results](milestones/milestone-5-results.md) · [Modules](modules.md) |
+| 6 | Typed Lean rendering and signed predicates | [Plan](milestones/milestone-6.md) · [Results](milestones/milestone-6-results.md) |
+| 7–9 | bbolt page classification, header updates and metadata (54 targets on both widths) | [M7](milestones/milestone-7-results.md) · [M8](milestones/milestone-8-results.md) · [M9](milestones/milestone-9-results.md) · [Pilot](bbolt-pilot.md) |
+| 10 | Named slice receivers and ordered writes | [M10](milestones/milestone-10.md) |
+| 11–22 | Integer composition, conditional mutation, general control flow, typed collections, strings, memory identity, slice storage, maps, generics, closures, interfaces and panic recovery | [M11](milestones/milestone-11.md) · [M12](milestones/milestone-12.md) · [M13](milestones/milestone-13.md) · [M14](milestones/milestone-14.md) · [M15](milestones/milestone-15.md) · [M16](milestones/milestone-16.md) · [M17](milestones/milestone-17.md) · [M18](milestones/milestone-18.md) · [M19](milestones/milestone-19.md) · [M20](milestones/milestone-20.md) · [M21](milestones/milestone-21.md) · [M22](milestones/milestone-22.md) |
+| 23–24 | Semantic consolidation, then one helper across map writes, aliased records and typed loops | [M23](milestones/milestone-23.md) · [M24](milestones/milestone-24.md) |
+| 25–30 | Function effects, memory on failure, read-only and writable helper arguments, loops across calls and mutable loop state | [M25](milestones/milestone-25.md) · [M26](milestones/milestone-26.md) · [M27](milestones/milestone-27.md) · [M28](milestones/milestone-28.md) · [M29](milestones/milestone-29.md) · [M30](milestones/milestone-30.md) |
+| 31–36 | Nested records, typed arrays and slices, strings, local maps, slice aliasing and pointer identity | [M31](milestones/milestone-31.md) · [M32](milestones/milestone-32.md) · [M33](milestones/milestone-33.md) · [M34](milestones/milestone-34.md) · [M35](milestones/milestone-35.md) · [M36](milestones/milestone-36.md) |
+| 37–42 | Generic composition, function values, mutable closures, interface values, cross-frame unwinding and tail recursion | [M37](milestones/milestone-37.md) · [M38](milestones/milestone-38.md) · [M39](milestones/milestone-39.md) · [M40](milestones/milestone-40.md) · [M41](milestones/milestone-41.md) · [M42](milestones/milestone-42.md) |
+| 43 | Stable map iteration over both orders of a Boolean-keyed map | [M43](milestones/milestone-43.md) |
 | 44 | Standard-library integration | See below |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
@@ -55,10 +53,10 @@ Replay used Go 1.26.12 and 1.27.5 on linux/386 and linux/amd64.
 
 | Installed target | Result and boundary |
 |---|---|
-| [slices.IndexFunc](milestone-44-indexfunc.md) | Replayed the first-match proofs for three predicates on byte slices. |
-| [slices.Delete](milestone-44-delete.md) | Proved the retained prefix and suffix, cleared spare cells and invalid-interval behavior on a private uint64 copy with nonnegative bounds. |
-| [strings.Compare](milestone-44-compare.md) | Blocked at an assembly call. Tracked in [#88](https://github.com/nickethier/vergo/issues/88). |
-| [maps.Clone](milestone-44-clone.md) | Blocked at the map result and a bodyless runtime helper. Tracked in [#75](https://github.com/nickethier/vergo/issues/75) and [#89](https://github.com/nickethier/vergo/issues/89). |
+| [slices.IndexFunc](milestones/milestone-44-indexfunc.md) | Replayed the first-match proofs for three predicates on byte slices. |
+| [slices.Delete](milestones/milestone-44-delete.md) | Proved the retained prefix and suffix, cleared spare cells and invalid-interval behavior on a private uint64 copy with nonnegative bounds. |
+| [strings.Compare](milestones/milestone-44-compare.md) | Blocked at an assembly call. Tracked in [#88](https://github.com/nickethier/vergo/issues/88). |
+| [maps.Clone](milestones/milestone-44-clone.md) | Blocked at interface conversion before IR generation. Returned map identity ([#75](https://github.com/nickethier/vergo/issues/75)) is now modeled and a pure Go shallow copy is proved. The runtime path is tracked in [#89](https://github.com/nickethier/vergo/issues/89). |
 
 ## Review and delivery
 
