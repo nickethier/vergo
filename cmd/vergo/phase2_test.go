@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
@@ -31,19 +32,33 @@ func replayCheck(t *testing.T, status string, args ...string) report {
 	return got
 }
 
+func TestByteJSONContract(t *testing.T) {
+	spec, _ := jsonContract(check.Contract{Inputs: []string{"uint8"}, Post: "out < 256"}, "byte-loop", "", nil)
+	if strings.Contains(spec, "prefixSum") || !strings.Contains(spec, "∃ out, implementation x0 = some out ∧ (out < 256)") {
+		t.Fatalf("expected a successful byte result without example definitions: %s", spec)
+	}
+}
+
 func TestByteCLI(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
 	const sum = "../../examples/sum"
-	args := []string{"-profile", "byte-loop", "-contract", sum + "/Sum8.json", "-proof", sum + "/Sum8.proof"}
-	ok := replayCheck(t, "model_proved", append(args, "-pkg", sum, "-func", "Sum8")...)
-	if ok.Translation != "byte_ir_model_agreement" || len(ok.Certificate) != 64 {
-		t.Fatal("missing certificate", ok)
-	}
-	bad := replayCheck(t, "unknown", append(args, "-pkg", "../../internal/core/testdata/bytecases", "-func", "DropLast")...)
-	if bad.Translation != "" || bad.Certificate == ok.Certificate || !strings.Contains(bad.Diagnostics, "error:") {
-		t.Fatal("expected failed proof of mutant", bad)
+	for _, tc := range []struct{ profile, translation string }{
+		{"auto", "ir_model_agreement"},
+		{"byte-loop", "byte_ir_model_agreement"},
+	} {
+		t.Run(tc.profile, func(t *testing.T) {
+			args := []string{"-profile", tc.profile, "-contract", sum + "/Sum8.lean", "-proof", sum + "/Sum8Proof.lean"}
+			ok := replayCheck(t, "model_proved", append(args, "-pkg", sum, "-func", "Sum8")...)
+			if ok.Translation != tc.translation || len(ok.Certificate) != 64 {
+				t.Fatal("missing certificate", ok)
+			}
+			bad := replayCheck(t, "unknown", append(args, "-pkg", "../../internal/core/testdata/bytecases", "-func", "DropLast")...)
+			if bad.Translation != "" || bad.Certificate == ok.Certificate || !strings.Contains(bad.Diagnostics, "error:") {
+				t.Fatal("expected failed proof of mutant", bad)
+			}
+		})
 	}
 }
 

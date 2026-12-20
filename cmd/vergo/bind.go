@@ -468,17 +468,15 @@ func jsonContract(c check.Contract, kind, proof string, witness []uint64) (strin
 		args = append(args, x)
 		hyps = append(hyps, fmt.Sprintf("h%d", i))
 	}
-	defs := "import Model\n\n"
 	post := "let out := implementation" + call.String() + "; (" + c.Post + ")"
 	if kind == "byte-loop" {
-		defs += "def prefixSum : Nat → Nat\n  | 0 => 0\n  | i+1 => prefixSum i + i\n\n"
 		post = "∃ out, implementation" + call.String() + " = some out ∧ (" + c.Post + ")"
 	} else if witness != nil {
 		post = "¬ (" + post + ")"
 	} else if header, _ := splitImports(proof); header == "" && proof != "" && len(args) > 0 {
 		proof = "intro " + strings.Join(append(args, hyps...), " ") + "\n" + proof
 	}
-	return defs + "def Contract : Prop :=\n  " + bind.String() + pre.String() + post + "\n", proof
+	return "import Model\n\ndef Contract : Prop :=\n  " + bind.String() + pre.String() + post + "\n", proof
 }
 
 func evalWitness(p *core.Program, input string, r map[string]any) ([]uint64, error) {
