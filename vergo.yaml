@@ -94,3 +94,13 @@ targets:
       samples: 20
       max_steps: 4
       seed: "42"
+    - name: fenced-issuer
+      engine: quint
+      spec: examples/distributed/fenced/abstract/issuer.qnt
+      module: issuer
+      invariant: safe
+      observations: [twoGrants, staleRejected]
+      mode: both
+      samples: 1000
+      max_steps: 9
+      seed: "42"

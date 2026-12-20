@@ -89,6 +89,46 @@ prefixes, including the initial state of each order. On failure this count
 locates the first unsafe prefix. No sampled fallback or independence
 assumptions are used.
 
+### Measuring the order budget
+
+Run these commands from the module root. The first measures Go order
+enumeration on prebuilt graphs. The second exercises the Quint monitor
+and validates the reported witness and status.
+
+```sh
+go test ./pkg/trace -run '^TestCausalChains$' -bench '^BenchmarkCausalChains$' -benchmem -cpu=1 -count=5 -benchtime=500ms
+VERGO_REQUIRE_QUINT=1 go test ./pkg/trace -run '^TestCausalChainMonitor$' -count=1 -v
+```
+
+For `k` independent chains of length `n`, there are `(k*n)! / (n!)^k`
+legal orders. Dependencies can drastically change that number. In the
+paired case both participants must finish each round before either can
+advance. The two choices per round give exactly `2^12` orders.
+
+| Graph | Legal orders | Cap | Exhausted | Median µs/op | B/op |
+| --- | ---: | ---: | --- | ---: | ---: |
+| One chain of 64 | 1 | 1 | yes | 5.75 | 1,560 |
+| Two chains of 5 | 252 | 252 | yes | 56.7 | 36,040 |
+| Two chains of 5 | 252 | 251 | no | 65.2 | 35,960 |
+| Three chains of 5 | 756,756 | 4,096 | no | 668 | 878,824 |
+| Twelve paired rounds | 4,096 | 4,096 | yes | 1,236 | 1,141,096 |
+| Twelve paired rounds | 4,096 | 4,095 | no | 1,323 | 1,140,904 |
+
+These are illustrative measurements on a shared Linux amd64 Xeon Platinum
+8573C with Go 1.26.12. Each operation materializes the bounded list of
+orders. B/op reports Go allocations for that search. Graph construction,
+Quint source rendering and monitor execution are excluded. Timing varies
+with host load, especially for near-identical caps. The tests enforce
+counts, legal sequences and exhaustion independently of timing.
+
+The monitor test places the only unsafe prefix in the last of 252 orders.
+Node `a` issues five credits. Node `b` issues two, then redeems three.
+Only running all five `b` events before any `a` event overdraws the balance,
+and every final balance is positive. At cap 251 the result must be
+inconclusive. At 252 the second batch must refute safety with the exact
+prefix `b[1]` through `b[5]`. Changing the last redemption to an issue
+yields a pass that exhausts exactly 252 orders.
+
 ## Scope of the result
 
 By default the generated Quint check folds one causal order into a deterministic state

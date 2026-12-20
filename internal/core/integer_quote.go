@@ -79,9 +79,9 @@ func (v *view) typedExpression(e *Expr) string {
 		body = "a " + e.Op + " b"
 		switch out {
 		case "Int":
-			// Keep the quoted operands in source order, but place a
-			// literal first inside the pure primitive for kernel reduction.
-			if e.Op == "+" && b.Op == "const" {
+			// Keep the quoted operands in source order, and choose the
+			// normal form only inside the pure primitive.
+			if v.commuteLiteralAdd(e) {
 				body = "b + a"
 			}
 			body = cast(word(par(body)))
