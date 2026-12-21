@@ -124,7 +124,7 @@ features:
   - id: stmt.range_int
     accepted: [RangeInt]
   - id: stmt.range_map
-    note: Local Boolean-keyed maps only, checked over both iteration orders.
+    note: Fresh local maps with at most four constant bool or uint8 keys, checked over every order of each traversal. No writes once ranging starts.
     accepted: [RangeMapBool]
     rejected:
       - {probe: RangeMapParam, stage: extraction, code: unsupported_operation}

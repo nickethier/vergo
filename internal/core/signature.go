@@ -89,7 +89,7 @@ func (s signature) input(i int) binding {
 		b.role = writeSlice
 	case p.HasStorage():
 		b.role = storageBorrow
-	case p.MapOrder && i == len(p.Inputs)-1:
+	case i >= len(p.Inputs)-p.mapWitnesses():
 		b.role = orderWitness
 	case isSlice(b.id):
 		b.role = readSlice

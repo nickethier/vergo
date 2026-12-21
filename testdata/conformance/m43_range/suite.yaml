@@ -3,11 +3,14 @@ name: m43_range
 features: [stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m43
-    candidates: [Sum, First]
+    candidates: [Sum, First, Sum3, Order, Twice]
     blockers:
       - selector: Mutate
         code: unsupported_operation
         feature: builtin.delete
+      - selector: Rewrite
+        code: unsupported_operation
+        feature: stmt.range_map
 challenges:
   - name: repeated-payload
     package: example.org/vergo/conformance/m43
@@ -17,3 +20,11 @@ challenges:
     old: "true: b"
     new: "true: a"
     witness: 'return Sum(1,2)==3'
+  - name: third-payload
+    package: example.org/vergo/conformance/m43
+    target: sum3
+    func: Sum3
+    file: orders.go
+    old: "3: c"
+    new: "3: a"
+    witness: 'return Sum3(1,2,4)==7'

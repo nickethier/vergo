@@ -42,6 +42,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "if x then true else false", after: "if x then false else false",
 			probe: "implementation true", want: "true", mutant: "false",
 		}, {
+			name: "swapped order payload", dir: stableRangeFixture, pkg: ".", fn: "Order", kind: "auto",
+			before: "(0 * 4) % 256) + 1) % 256) * 4) % 256) + 2)", after: "(0 * 4) % 256) + 1) % 256) * 4) % 256) + 3)",
+			probe: "implementation 0", want: "27", mutant: "31",
+		}, {
 			name: "wrong recursive phase", dir: tailFixture, pkg: ".", fn: "Even", kind: "auto",
 			before: ".next (s0 - 1) true", after: ".next (s0 - 1) false",
 			probe: "implementation 1 2", want: ".done false", mutant: ".done true",

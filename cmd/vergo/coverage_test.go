@@ -29,6 +29,19 @@ func Sum(a,b uint8) uint8 {
  for _,v:=range m{s+=v}
  return s
 }
+func Sum3(a,b,c uint8) uint8 {
+ m:=map[uint8]uint8{1:a,2:b,3:c}
+ var s uint8
+ for _,v:=range m{s+=v}
+ return s
+}
+func Twice() bool {
+ m:=map[uint8]uint8{1:0,2:0,3:0}
+ var a,b uint8
+ for k:=range m{a=k;break}
+ for k:=range m{b=k;break}
+ return a==b
+}
 func Grow(x []uint64) []uint64 {
  y:=make([]uint64,len(x))
  copy(y,x)
@@ -49,6 +62,13 @@ def Post (a b r : Nat) : Prop := r = (a+b)%256`, `
   refine ⟨⟨0,0,by simp [Domain]⟩, ?_⟩
   intro a b _ order
   cases order <;> simp [Post, implementation] <;> omega`, false},
+		{"every order of three keys", "Sum3", `def Domain (_ _ _ : Nat) : Prop := True
+def Post (a b c r : Nat) : Prop := r = (a+b+c)%256`, `
+  refine ⟨⟨0,0,0,by simp [Domain]⟩, ?_⟩
+  intro a b c _ order
+  unfold Post implementation
+  repeat' split
+  all_goals omega`, false},
 		{"sufficient fuel", "Named", search + "1", `
   refine ⟨⟨[],by simp [Domain]⟩, ?_⟩
   rintro xs ⟨_,h⟩
@@ -82,6 +102,11 @@ def Domain : Prop := True
 def Post (r : Bool) : Prop := r = false`, `
   intro h
   have bad : true = false := h.2 h.1 true
+  contradiction`, true},
+		{"reused traversal choice", "Twice", `def Domain : Prop := True
+def Post (r : Bool) : Prop := r = true`, `
+  intro h
+  have bad : implementation 0 5 = true := h.2 trivial 0 5
   contradiction`, true},
 		{"fixed growth", "Grow", growth + "r.spare = []", `
   intro h

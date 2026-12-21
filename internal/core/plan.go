@@ -17,6 +17,8 @@ type RenderInterface struct {
 	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
 	TypeArgs         []string          `json:"type_args,omitempty"`
 	MapOrder         bool              `json:"map_order,omitempty"`
+	MapTraversals    int               `json:"map_traversals,omitempty"`
+	MapKeys          int               `json:"map_keys,omitempty"`
 	MemoryRoots      int               `json:"memory_roots,omitempty"`
 	MemoryTriple     bool              `json:"memory_triple,omitempty"`
 	MemoryPair       bool              `json:"memory_pair,omitempty"`
@@ -287,7 +289,7 @@ func valueDomainWithType(value RenderValue, leanType string, bits int) RenderVal
 
 func (v *view) describe() RenderInterface {
 	p := v.p
-	abi := RenderInterface{MapOrder: p.MapOrder, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
+	abi := RenderInterface{MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		Declaration: "def implementation" + v.bind + " : " + v.out,
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,

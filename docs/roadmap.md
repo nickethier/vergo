@@ -12,7 +12,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 | Issue | Goal | State |
 |---|---|---|
-| [#76](https://github.com/nickethier/vergo/issues/76) | Quantify independent iteration orders for stable maps, beginning with all six orders of a three-key map. Extends [Milestone 43](milestones/milestone-43.md). | Open |
+| [#76](https://github.com/nickethier/vergo/issues/76) | Quantify independent iteration orders for stable maps, beginning with all six orders of a three-key map. Extends [Milestone 43](milestones/milestone-43.md#independent-orders). | In review in [#163](https://github.com/nickethier/vergo/pull/163). Each dynamic traversal has its own witness. |
 | [#78](https://github.com/nickethier/vergo/issues/78) | Establish checked external boundaries for [strings.Compare](milestones/milestone-44-compare.md) and [maps.Clone](milestones/milestone-44-clone.md). | Open. Split into [#88](https://github.com/nickethier/vergo/issues/88) (assembly and ABI) and [#89](https://github.com/nickethier/vergo/issues/89) (interface conversion and runtime.mapclone). |
 
 ### Distributed services and Quint

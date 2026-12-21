@@ -11,6 +11,8 @@ import (
 const (
 	MapOrderKey                   = "map_order"
 	MapOrderAssumption            = "The final Boolean input is a synthetic witness selecting which map key to try first. Quantify over both orders for a guarantee about Go. Local allocation succeeds."
+	MapOrdersKey                  = "map_orders"
+	MapOrdersAssumption           = "The trailing inputs are synthetic witnesses, one per dynamic traversal of a stable local map, in execution order. The render interface records their number as map_traversals and the key count as map_keys. Each witness selects one of the orders of the keys, numbered lexicographically from 0. A Boolean witness selects the last order when true. A byte witness above the last order number selects the last order, so every witness value is admissible. Quantify over every witness for a guarantee about Go. Local allocation succeeds."
 	WritableReceiverAssumptionKey = "writable_receiver"
 	WritableReceiverAssumption    = "The writable receiver must be non-nil and exclusively accessible for the duration of the call. The result models its final contents."
 	ReadOnlyReceiverAssumptionKey = "read_only_receiver"
@@ -22,6 +24,8 @@ const (
 type BoundaryDomain struct {
 	Unwind           bool `json:"unwind,omitempty"`
 	MapOrder         bool `json:"map_order,omitempty"`
+	MapTraversals    int  `json:"map_traversals,omitempty"`
+	MapKeys          int  `json:"map_keys,omitempty"`
 	MemoryRoots      int  `json:"memory_roots,omitempty"`
 	MemoryTriple     bool `json:"memory_triple,omitempty"`
 	MemoryPair       bool `json:"memory_pair,omitempty"`
@@ -31,7 +35,7 @@ type BoundaryDomain struct {
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
 	return BoundaryDomain{
-		Unwind: p.HasUnwind(), MapOrder: p.MapOrder,
+		Unwind: p.HasUnwind(), MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys,
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
 	}
@@ -39,7 +43,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 
 func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 	return BoundaryDomain{
-		Unwind: r.Adapter == UnwindAdapter, MapOrder: r.MapOrder,
+		Unwind: r.Adapter == UnwindAdapter, MapOrder: r.MapOrder, MapTraversals: r.MapTraversals, MapKeys: r.MapKeys,
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
 	}
@@ -54,7 +58,8 @@ type boundaryRule struct {
 func (d BoundaryDomain) rules() []boundaryRule {
 	return []boundaryRule{
 		{UnwindKey, UnwindAssumption, d.Unwind},
-		{MapOrderKey, MapOrderAssumption, d.MapOrder},
+		{MapOrderKey, MapOrderAssumption, d.MapOrder && d.MapTraversals == 0},
+		{MapOrdersKey, MapOrdersAssumption, d.MapOrder && d.MapTraversals != 0},
 		{MemoryRootsAssumptionKey, MemoryRootsAssumption, d.MemoryRoots > 0},
 		{MemoryTripleAssumptionKey, MemoryTripleAssumption, d.MemoryTriple},
 		{MemoryPairAssumptionKey, MemoryPairAssumption, d.MemoryPair},

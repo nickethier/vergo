@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -35,12 +36,21 @@ func returnCoverage(abi core.RenderInterface, model string) (coverageGoal, error
 	}
 	var inputs, args, types string
 	var bounds []string
+	witnesses, ok := abi.OrderWitnesses()
+	if !ok {
+		return g, fmt.Errorf("coverage: inconsistent map order witnesses for %s", abi.Function)
+	}
 	order, grow, fuel := false, false, false
 	for i, b := range abi.Binders {
 		switch {
-		case abi.MapOrder && i == len(abi.Binders)-1 && !b.Padding && b.Value.LeanType == "Bool":
-			g.Choices = append(g.Choices, "(order : Bool)")
-			args += " order"
+		case abi.MapOrder && i >= witnesses:
+			// Every value of a witness type selects an admissible order.
+			name := "order"
+			if abi.MapTraversals != 0 {
+				name += strconv.Itoa(i - witnesses)
+			}
+			g.Choices = append(g.Choices, "("+name+" : "+b.Value.LeanType+")")
+			args += " " + name
 			order = true
 		case b.Padding && i == 0 && abi.Adapter == "storage" && b.Name == "grow" && b.Value.LeanType == "Storage.Grow":
 			g.Choices = append(g.Choices, "(grow : Storage.Grow)")
