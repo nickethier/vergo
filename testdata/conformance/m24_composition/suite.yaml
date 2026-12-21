@@ -1,4 +1,6 @@
 name: m24_composition
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.call]
 packages:
   - path: example.org/vergo/conformance/m24
     candidates: [Advance, Tick, Update, Repeat, Score, Risky, LateWrite, Cycle]

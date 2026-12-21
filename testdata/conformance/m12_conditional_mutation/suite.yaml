@@ -1,16 +1,22 @@
 name: m12_conditional_mutation
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method, stmt.if]
 packages:
   - path: example.org/vergo/conformance/m12
     candidates: [Counter.Alias, Counter.SecondWriter, Counter.Inc, Counter.IncIf, Counter.Adjust, Stats.Accumulate]
     blockers:
       - selector: Counter.Escape
         code: unsupported_operation
+        feature: type.struct
       - selector: Counter.Loop
         code: unsupported_operation
+        feature: stmt.for
       - selector: Counter.Divide
         code: unsupported_operation
+        feature: expr.int_arith
       - selector: Counter.Shift
         code: unsupported_operation
+        feature: expr.int_arith
   - path: example.org/vergo/conformance/m12/ledger
     candidates: [Ledger.Apply]
 challenges:

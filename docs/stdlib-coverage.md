@@ -16,6 +16,38 @@ A concrete selector can still fail signature checks. Extraction includes IR vali
 - **strings** uses CutPrefix, CutSuffix, HasPrefix, HasSuffix, LastIndexByte, TrimPrefix and TrimSuffix.
 - **maps** has no exported candidate in the default scan.
 
+## Blockers by Go feature
+
+Each blocked symbol's first blocker, grouped by the Go feature that `vergo scan` reports for it. The features and their test-backed status are listed in [Go language coverage](language-coverage.md). Counts are the same on 386 and amd64, and include private helpers.
+
+| Feature | Go 1.26.12 | Go 1.27.5 |
+|---|---:|---:|
+| [`func.closure`](language-coverage.md) | 49 | 49 |
+| [`func.method`](language-coverage.md) | 39 | 39 |
+| [`type.pointer`](language-coverage.md) | 19 | 18 |
+| [`func.call`](language-coverage.md) | 15 | 15 |
+| [`func.generic`](language-coverage.md) | 14 | 15 |
+| [`type.slice`](language-coverage.md) | 14 | 14 |
+| [`type.string`](language-coverage.md) | 7 | 7 |
+| [`func.variadic`](language-coverage.md) | 5 | 5 |
+| [`stmt.for`](language-coverage.md) | 4 | 4 |
+| [`expr.slice`](language-coverage.md) | 3 | 3 |
+| [`builtin.len`](language-coverage.md) | 2 | 2 |
+| [`type.interface`](language-coverage.md) | 2 | 2 |
+| [`builtin.cap`](language-coverage.md) | 1 | 1 |
+| [`expr.composite_literal`](language-coverage.md) | 1 | 1 |
+| [`expr.conversion`](language-coverage.md) | 1 | 1 |
+| [`type.struct`](language-coverage.md) | 1 | 1 |
+| [`type.unsafe_pointer`](language-coverage.md) | 1 | 1 |
+| [`type.array`](language-coverage.md) | 0 | 1 |
+| Total blocked | 178 | 179 |
+
+Closures (mostly callback parameters such as `func(E) bool`) and methods on pointer receivers with unsupported fields account for half of the blocked symbols. To refresh the counts, run this from a module outside the repository with the chosen Go toolchain:
+
+```sh
+GOTOOLCHAIN=go1.26.12 vergo scan --json strings slices cmp maps | jq .result.stats.feature_counts
+```
+
 ## Direct contracts
 
 [CutPrefix](../examples/strings/CutPrefix.lean) and [CutSuffix](../examples/strings/CutSuffix.lean) specify the remaining bytes and match flag, including misses and empty affixes. Suffix subtraction requires the input length to fit the target signed int. Both proofs load installed strings functions directly, including their internal Go callees.

@@ -1,12 +1,16 @@
 name: m44_delete
+# Go features the candidates exercise, from internal/core/features.go.
+features: [builtin.append_copy, builtin.clear, func.call]
 packages:
   - path: example.org/vergo/conformance/m44delete
     candidates: [Delete]
     blockers:
       - selector: Borrow
         code: unsupported_operation
+        feature: builtin.append_copy
       - selector: ClearData
         code: unsupported_operation
+        feature: builtin.clear
 challenges:
   - name: empty-interval
     package: example.org/vergo/conformance/m44delete

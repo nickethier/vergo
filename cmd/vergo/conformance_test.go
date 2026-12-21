@@ -12,11 +12,14 @@ import (
 	"testing"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
 )
 
 type conformanceSuite struct {
-	Name       string                 `yaml:"name"`
+	Name string `yaml:"name"`
+	// Features lists the Go features the suite's candidates exercise.
+	Features   []core.Feature         `yaml:"features"`
 	Packages   []conformancePackage   `yaml:"packages"`
 	Challenges []conformanceChallenge `yaml:"challenges"`
 }
@@ -28,8 +31,9 @@ type conformancePackage struct {
 }
 
 type conformanceBlocker struct {
-	Selector string `yaml:"selector"`
-	Code     string `yaml:"code"`
+	Selector string       `yaml:"selector"`
+	Code     string       `yaml:"code"`
+	Feature  core.Feature `yaml:"feature"`
 }
 
 type conformanceChallenge struct {
@@ -57,6 +61,7 @@ type conformanceScanOutput struct {
 				Status   string `json:"status"`
 				Blocker  *struct {
 					Code    string `json:"code"`
+					Feature string `json:"feature"`
 					Message string `json:"message"`
 				} `json:"blocker"`
 			} `json:"symbols"`
@@ -151,18 +156,19 @@ func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {
 				t.Fatalf("scan status=%q load_errors=%d", out.Status, out.Result.Stats.LoadErrors)
 			}
 
-			gotPkgs := make(map[string]map[string]struct{ status, code string })
+			type scanned struct{ status, code, feature string }
+			gotPkgs := make(map[string]map[string]scanned)
 			for _, pkg := range out.Result.Packages {
 				if pkg.IntBits != widths[arch] {
 					t.Fatalf("%s: int_bits=%d, want %d", pkg.Package, pkg.IntBits, widths[arch])
 				}
-				syms := make(map[string]struct{ status, code string })
+				syms := make(map[string]scanned)
 				for _, sym := range pkg.Symbols {
-					code := ""
+					got := scanned{status: sym.Status}
 					if sym.Blocker != nil {
-						code = sym.Blocker.Code
+						got.code, got.feature = sym.Blocker.Code, sym.Blocker.Feature
 					}
-					syms[sym.Selector] = struct{ status, code string }{sym.Status, code}
+					syms[sym.Selector] = got
 				}
 				gotPkgs[pkg.Package] = syms
 			}
@@ -184,6 +190,8 @@ func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {
 						t.Errorf("%s.%s: got %+v, want blocked", wantPkg.Path, blk.Selector, got)
 					} else if blk.Code != "" && got.code != blk.Code {
 						t.Errorf("%s.%s: blocker code=%q, want %q", wantPkg.Path, blk.Selector, got.code, blk.Code)
+					} else if got.feature == "" || got.feature != string(blk.Feature) {
+						t.Errorf("%s.%s: blocker feature=%q, want %q", wantPkg.Path, blk.Selector, got.feature, blk.Feature)
 					}
 				}
 			}

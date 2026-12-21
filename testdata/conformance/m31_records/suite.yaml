@@ -1,12 +1,16 @@
 name: m31_records
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.struct]
 packages:
   - path: example.org/vergo/conformance/m31
     candidates: [Meter.Read, Meter.Tick]
     blockers:
       - selector: Meter.Escape
         code: unsupported_receiver
+        feature: func.method
       - selector: Indirect.Read
         code: unsupported_receiver
+        feature: func.method
 challenges:
   - name: copy-after-store
     package: example.org/vergo/conformance/m31

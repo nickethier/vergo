@@ -1,32 +1,46 @@
 name: m39_closures
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.closure]
 packages:
   - path: example.org/vergo/conformance/m39
     candidates: [Observe, Adjust]
     blockers:
       - selector: Escape
         code: unsupported_result
+        feature: func.closure
       - selector: adjustable
         code: unsupported_result
+        feature: func.closure
       - selector: counter
         code: unsupported_result
+        feature: func.closure
       - selector: looping
         code: unsupported_result
+        feature: func.closure
       - selector: Cyclic
         code: unsupported_operation
+        feature: type.pointer
       - selector: unsafePair
         code: unsupported_result
+        feature: func.closure
       - selector: Partial
         code: unsupported_operation
+        feature: func.closure
       - selector: Forward
         code: unsupported_operation
+        feature: func.closure
       - selector: branch
         code: unsupported_operation
+        feature: func.closure
       - selector: use
         code: unsupported_argument
+        feature: func.closure
       - selector: split
         code: unsupported_result
+        feature: func.closure
       - selector: TwoCells
         code: unsupported_operation
+        feature: func.closure
 challenges:
   - name: lost-step
     package: example.org/vergo/conformance/m39

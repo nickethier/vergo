@@ -1,14 +1,19 @@
 name: m41_frames
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.defer, stmt.recover]
 packages:
   - path: example.org/vergo/conformance/m41
     candidates: [Across]
     blockers:
       - selector: Uncaught
         code: unsupported_operation
+        feature: stmt.defer
       - selector: Indirect
         code: unsupported_operation
+        feature: stmt.defer
       - selector: Recursive
         code: unsupported_operation
+        feature: stmt.defer
 challenges:
   - name: cleanup
     package: example.org/vergo/conformance/m41

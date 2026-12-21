@@ -1,16 +1,22 @@
 name: m20_closures
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.closure]
 packages:
   - path: example.org/vergo/conformance/m20
     candidates: [Sort3, Ascending3, Divide, Both]
     blockers:
       - selector: Nil
         code: unsupported_operation
+        feature: func.closure
       - selector: Mutable
         code: unsupported_operation
+        feature: func.closure
       - selector: Rebound
         code: unsupported_operation
+        feature: func.closure
       - selector: Unknown
         code: unsupported_argument
+        feature: func.closure
 challenges:
   - name: ordering
     package: example.org/vergo/conformance/m20

@@ -1,10 +1,13 @@
 name: m33_strings
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, stmt.range_string, expr.conversion]
 packages:
   - path: example.org/vergo/conformance/m33
     candidates: [Join, Before, Copy, Find, Count, Snapshot]
     blockers:
       - selector: Mutable
         code: unsupported_operation
+        feature: type.slice
 challenges:
   - name: reversed-concatenation
     package: example.org/vergo/conformance/m33

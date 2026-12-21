@@ -1,12 +1,18 @@
 name: m28_writers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer]
 packages:
   - path: example.org/vergo/conformance/m28
     candidates: [Transfer]
     blockers:
       - selector: Escape
+        feature: func.call
       - selector: Branch
+        feature: func.call
       - selector: Forward
+        feature: func.call
       - selector: Local
+        feature: func.call
 challenges:
   - name: wrong-debit
     package: example.org/vergo/conformance/m28
