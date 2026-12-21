@@ -1,0 +1,195 @@
+# Expected scan outcome of every probe in this module, grouped by the feature
+# IDs in internal/core/features.go. TestLanguageCoverage checks these on
+# linux/386 and linux/amd64 and regenerates docs/language-coverage.md from
+# them. A probe listed under "accepted" must be a scan candidate. A probe under
+# "rejected" must be blocked at the given stage with the given code, and scan
+# must name the row's feature as the blocker feature unless "feature" names a
+# different one.
+features:
+  - id: type.bool
+    accepted: [BoolNot]
+  - id: type.int
+    accepted: [IntWidths]
+  - id: type.float
+    rejected:
+      - {probe: FloatAdd, stage: signature, code: unsupported_argument}
+      - {probe: Float32Arg, stage: signature, code: unsupported_argument}
+  - id: type.complex
+    rejected:
+      - {probe: ComplexAdd, stage: signature, code: unsupported_argument}
+  - id: type.string
+    accepted: [StringIndex, StringConcat]
+    rejected:
+      - {probe: StringLoopCarried, stage: extraction, code: unsupported_operation}
+  - id: type.array
+    note: Arrays of integers only.
+    accepted: [ArrayIndex]
+    rejected:
+      - {probe: ArrayOfBool, stage: signature, code: unsupported_argument}
+  - id: type.slice
+    note: Slices of integers only.
+    accepted: [SliceIndex]
+    rejected:
+      - {probe: SliceOfString, stage: signature, code: unsupported_argument}
+      - {probe: SliceOfBool, stage: signature, code: unsupported_argument}
+  - id: type.struct
+    accepted: [StructField, StructSliceField]
+  - id: type.pointer
+    note: Fixed shapes only, such as nil-checked pointers to one record type.
+    accepted: [PointerFields]
+    rejected:
+      - {probe: PointerCell, stage: extraction, code: unsupported_extraction}
+      - {probe: PointerEscape, stage: signature, code: unsupported_argument}
+  - id: type.map
+    note: Boolean-keyed map parameters and local maps. Map results are rejected.
+    accepted: [MapBoolKeyed, MapLocal]
+    rejected:
+      - {probe: MapLookup, stage: signature, code: unsupported_argument}
+      - {probe: MapResult, stage: signature, code: unsupported_result}
+  - id: type.interface
+    note: Closed sets of implementations only. Open interface parameters are rejected.
+    accepted: [ClosedInterface, InterfaceEqual]
+    rejected:
+      - {probe: OpenInterface, stage: signature, code: unsupported_argument}
+  - id: type.error
+    note: An error result is extracted as a non-nil flag, but scan cannot render it.
+    rejected:
+      - {probe: ErrorResult, stage: rendering, code: unsupported_rendering}
+      - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
+      - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
+  - id: type.chan
+    rejected:
+      - {probe: ChanParam, stage: signature, code: unsupported_argument}
+      - {probe: ChanMake, stage: extraction, code: unsupported_operation}
+  - id: type.unsafe_pointer
+    rejected:
+      - {probe: UnsafePointer, stage: signature, code: unsupported_argument}
+
+  - id: expr.int_arith
+    accepted: [IntArith]
+  - id: expr.conversion
+    note: Integer conversions and string/byte-slice conversions.
+    accepted: [IntConversion, StringConversion]
+    rejected:
+      - {probe: IntToString, stage: extraction, code: unsupported_conversion}
+  - id: expr.composite_literal
+    accepted: [Literal]
+  - id: expr.slice
+    accepted: [Slice3, StringSlice]
+  - id: builtin.min_max
+    accepted: [MinMax]
+  - id: builtin.len
+    accepted: [Len]
+  - id: builtin.append_copy
+    note: Into fresh local storage only.
+    accepted: [Grow]
+    rejected:
+      - {probe: AppendEscape, stage: extraction, code: unsupported_operation}
+  - id: builtin.cap
+    note: Only to reslice spare capacity, as in x[len(x):cap(x)].
+    accepted: [CapacitySpare]
+    rejected:
+      - {probe: Capacity, stage: extraction, code: unsupported_operation}
+  - id: builtin.clear
+    rejected:
+      - {probe: ClearSlice, stage: extraction, code: unsupported_operation}
+  - id: builtin.delete
+    accepted: [DeleteKey]
+  - id: builtin.new
+    rejected:
+      - {probe: New, stage: extraction, code: unsupported_operation}
+      - {probe: NewRecord, stage: extraction, code: unsupported_operation}
+  - id: builtin.print
+    rejected:
+      - {probe: Print, stage: extraction, code: unsupported_operation}
+  - id: builtin.complex
+    rejected:
+      - {probe: Real, stage: extraction, code: unsupported_conversion, feature: type.float}
+
+  - id: stmt.if
+    accepted: [IfElse]
+  - id: stmt.switch
+    accepted: [Switch]
+  - id: stmt.for
+    accepted: [ForNested, ForBreakContinue]
+  - id: stmt.goto
+    note: Reducible control flow only.
+    accepted: [Goto]
+    rejected:
+      - {probe: Irreducible, stage: extraction, code: unsupported_operation}
+  - id: stmt.range_slice
+    accepted: [RangeSlice]
+  - id: stmt.range_string
+    accepted: [RangeString]
+  - id: stmt.range_int
+    accepted: [RangeInt]
+  - id: stmt.range_map
+    note: Fresh local maps with at most four constant bool or uint8 keys, checked over every order of each traversal. No writes once ranging starts.
+    accepted: [RangeMapBool]
+    rejected:
+      - {probe: RangeMapParam, stage: extraction, code: unsupported_operation}
+  - id: stmt.range_func
+    rejected:
+      - {probe: RangeFunc, stage: extraction, code: unsupported_operation}
+  - id: stmt.go
+    rejected:
+      - {probe: Go, stage: extraction, code: unsupported_operation}
+  - id: stmt.chan_ops
+    rejected:
+      - {probe: Send, stage: extraction, code: unsupported_operation, feature: type.chan}
+      - {probe: Receive, stage: extraction, code: unsupported_operation, feature: type.chan}
+  - id: stmt.select
+    rejected:
+      - {probe: Select, stage: extraction, code: unsupported_operation, feature: type.chan}
+  - id: stmt.defer
+    note: Acyclic defer chains in the unwind root shape only.
+    accepted: [Defer]
+    rejected:
+      - {probe: DeferInLoop, stage: extraction, code: unsupported_operation}
+  - id: stmt.panic
+    accepted: [Panic]
+  - id: stmt.recover
+    note: A directly invoked deferred closure in the unwind root shape only.
+    accepted: [Recover]
+    rejected:
+      - {probe: RecoverOutsideRoot, stage: extraction, code: unsupported_operation, feature: func.closure}
+
+  - id: func.call
+    accepted: [DirectCall]
+  - id: func.method
+    accepted: [Counter.Value, Counter.Add, Rect.Area, Square.Area, Bit.Toggle]
+  - id: func.interface_call
+    note: Read-only methods on a closed set of implementations.
+    accepted: [ClosedInterface]
+    rejected:
+      - {probe: InterfaceMutate, stage: extraction, code: unsupported_operation}
+      - {probe: OpenInterface, stage: signature, code: unsupported_argument, feature: type.interface}
+  - id: func.closure
+    note: Known same-package callbacks and immutable captures.
+    accepted: [ClosureCapture]
+    rejected:
+      - {probe: ClosureUnknown, stage: signature, code: unsupported_argument}
+      - {probe: ClosureMutable, stage: extraction, code: unsupported_operation}
+  - id: func.recursion
+    note: Fuelled tail recursion and writable slice transformers only.
+    accepted: [Even, Odd]
+    rejected:
+      - {probe: Fib, stage: extraction, code: unsupported_operation}
+  - id: func.variadic
+    rejected:
+      - {probe: Variadic, stage: signature, code: unsupported_signature}
+  - id: func.generic
+    note: Concrete instantiations only. Scan cannot pick a type argument for a generic function itself.
+    accepted: [GenericCall]
+    rejected:
+      - {probe: Twin, stage: signature, code: unsupported_type_parameters}
+  - id: func.no_body
+    rejected:
+      - {probe: NoBody, stage: extraction, code: unsupported_callee}
+
+  - id: decl.const
+    accepted: [ConstRead]
+  - id: decl.global
+    rejected:
+      - {probe: GlobalRead, stage: extraction, code: unsupported_operation}
+      - {probe: GlobalWrite, stage: extraction, code: unsupported_operation}

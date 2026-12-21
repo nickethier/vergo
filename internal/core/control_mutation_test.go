@@ -34,6 +34,10 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "(1 + x1)", after: "(0 + x1)",
 			probe: "implementation [9] (indexLimit - 1)", want: "some [2^64 - indexLimit.toNat]", mutant: "some [indexLimit.toNat - 1]",
 		}, {
+			name: "incorrect map nil test", dir: "testdata/mapresult", pkg: ".", fn: "Copy", kind: "auto",
+			before: "if x0 = 0 then", after: "if x0 = 1 then",
+			probe: "(implementation 1 0 ⟨false,0,false,0⟩ ⟨false,0,false,0⟩).1.f_Origin", want: "3", mutant: "0",
+		}, {
 			name: "fixed map order", dir: stableRangeFixture, pkg: ".", fn: "First", kind: "auto",
 			before: "if x then true else false", after: "if x then false else false",
 			probe: "implementation true", want: "true", mutant: "false",
@@ -153,6 +157,14 @@ func TestControlAgreementMutants(t *testing.T) {
 			name: "wrong rune decoder", dir: stringOperationsFixture, pkg: ".", fn: "Find", kind: "auto",
 			before: "Vergo.runeAt", after: "(fun (_ : List (BitVec 8)) (_ : Int) => (0 : Int))",
 			probe: "implementation [255] 65533 2", want: ".done 0", mutant: ".done (-1)",
+		}, {
+			name: "lost CutPrefix flag", pkg: "strings", fn: "CutPrefix", kind: "auto",
+			before: "(.done (bound0.1, bound0.2))", after: "(.done (bound0.1, false))",
+			probe: "implementation [97,98] [97]", want: ".done ([98],true)", mutant: ".done ([98],false)",
+		}, {
+			name: "lost CutSuffix flag", pkg: "strings", fn: "CutSuffix", kind: "auto",
+			before: "(.done (bound0.1, bound0.2))", after: "(.done (bound0.1, false))",
+			probe: "implementation [97,98] [98]", want: ".done ([97],true)", mutant: ".done ([97],false)",
 		}, {
 			name: "swapped string append", dir: stringOperationsFixture, pkg: ".", fn: "Copy", kind: "auto",
 			before: "(x0 ++ x1)", after: "(x1 ++ x0)",

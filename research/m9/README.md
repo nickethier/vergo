@@ -30,7 +30,7 @@ The [matrix](matrix.py) compares candidate sets, proofs and receipts. The [M8 pi
 
 The [composition replay](composition.lean) uses eight generated models and their checked proofs. It shares byte-identical nested declarations in dependency order. The [challenge](challenge.py) copies the benchmark, keeps contracts and proofs fixed and checks a negated equality, an incorrect sentinel, a double increment and a root update that clears the checksum. It checks native witnesses, stale evidence, independent translation agreement and failure of the original properties.
 
-For the pre-implementation native baseline alone, run `sh research/m9/baseline.sh ../bbolt`. See the [plan](../../docs/milestone-9.md) for the additional release checks.
+For the pre-implementation native baseline alone, run `sh research/m9/baseline.sh ../bbolt`. See the [plan](../../docs/milestones/milestone-9.md) for the additional release checks.
 
 The [schema check](schema_challenge.py) compares the declarations emitted for a standalone constructor and a nested replacement. It swaps the two 64-bit fields in one declaration and requires rejection. The [getter challenge](getter_challenge.py) changes Freelist in a disposable copy and reruns the dependent theorem after deliberately accepting the incorrect getter in its individual contract.
 

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -39,6 +42,9 @@ func scanModule(root string, args []string) (any, string, error) {
 			writeSelection(&out, p.Package, s.Selection)
 			if s.Blocker != nil {
 				fmt.Fprintln(&out, "    Failed stage", s.FailedStage)
+				if s.Blocker.Feature != "" {
+					fmt.Fprintln(&out, "    Go feature", s.Blocker.Feature)
+				}
 				writeScanIssue(&out, s.Blocker.Code, *s.Blocker)
 			} else {
 				for _, rule := range s.Assumptions() {
@@ -53,6 +59,9 @@ func scanModule(root string, args []string) (any, string, error) {
 	}
 	stats := report.Stats
 	fmt.Fprintf(&out, "\n%d packages, %d load errors, %d candidates, %d blocked\n", stats.Packages, stats.LoadErrors, stats.Candidates, stats.Blocked)
+	if line := featureSummary(stats.FeatureCounts); line != "" {
+		fmt.Fprintf(&out, "Blocked by Go feature: %s\n", line)
+	}
 	fmt.Fprintf(&out, "%.1f ms elapsed, %d bytes allocated, %d bytes on the heap at completion\n", stats.ElapsedMS, stats.AllocatedBytes, stats.HeapAllocBytes)
 	if err != nil {
 		if len(report.Packages) == 1 && report.Packages[0].FailedStage == "declaration" {
@@ -63,6 +72,19 @@ func scanModule(root string, args []string) (any, string, error) {
 		}
 	}
 	return report, out.String(), err
+}
+
+// featureSummary lists blocker features by count, most frequent first.
+func featureSummary(counts map[string]int) string {
+	features := slices.Collect(maps.Keys(counts))
+	slices.SortFunc(features, func(a, b string) int {
+		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
+	})
+	parts := make([]string, len(features))
+	for i, f := range features {
+		parts[i] = fmt.Sprintf("%s %d", f, counts[f])
+	}
+	return strings.Join(parts, ", ")
 }
 
 func writeScanIssue(out *strings.Builder, label string, issue core.DiscoveryIssue) {

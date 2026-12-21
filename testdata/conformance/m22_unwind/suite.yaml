@@ -1,12 +1,16 @@
 name: m22_unwind
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.defer, stmt.panic, stmt.recover]
 packages:
   - path: example.org/vergo/conformance/m22
     candidates: [Cleanup, Recover]
     blockers:
       - selector: Nested
         code: unsupported_operation
+        feature: stmt.defer
       - selector: Other
         code: unsupported_operation
+        feature: stmt.defer
 challenges:
   - name: cleanup
     package: example.org/vergo/conformance/m22

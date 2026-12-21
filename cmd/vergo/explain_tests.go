@@ -16,12 +16,20 @@ type testEvidence struct {
 	Spec        string             `json:"spec,omitempty"`
 	Module      string             `json:"module,omitempty"`
 	Invariant   string             `json:"invariant,omitempty"`
+	Monitor     *monitorCounts     `json:"monitor,omitempty"`
 	Campaign    *campaignCounts    `json:"campaign,omitempty"`
 	Models      []modelAttribution `json:"models,omitempty"`
 	NextCommand string             `json:"next_command"`
 }
 
+type monitorCounts struct {
+	Orders    int  `json:"orders"`
+	MaxOrders int  `json:"max_orders"`
+	Exhausted bool `json:"exhausted"`
+}
+
 type campaignCounts struct {
+	Unique    int                         `json:"unique_traces"`
 	Generated int                         `json:"generated_traces"`
 	Saved     int                         `json:"saved_traces"`
 	Coverage  []conformance.CoverageEntry `json:"coverage,omitempty"`
@@ -74,15 +82,19 @@ func (p *plannedCheck) testEvidence(root string, localPassed bool) []testEvidenc
 				Test: a.Test, Method: a.Method, Status: a.Status, NextCommand: next,
 				Spec: a.Spec, Module: a.Module, Invariant: a.Invariant,
 			}
-			if row.Method == "" {
-				row.Method = "unknown"
-			}
-			if a.Kind == "mbt" && a.Method == "mbt" {
-				row.Campaign = &campaignCounts{a.GeneratedTraces, a.SavedTraces, a.Coverage}
+			switch {
+			case a.Kind == "trace" && (a.Method == "linearizability" || a.Method == "causal_monitor"):
+			// These methods do not enumerate causal orders.
+			case a.Kind == "trace" && a.Method == "causal_exhaustive":
+				row.Monitor = &monitorCounts{a.Orders, a.MaxOrders, a.Exhausted}
+			case a.Kind == "mbt" && a.Method == "mbt":
+				row.Campaign = &campaignCounts{a.UniqueTraces, a.GeneratedTraces, a.SavedTraces, a.Coverage}
 				// Only manifest selectors are safe for command suggestions.
 				if a.Test == name && c.Status != "linked_target_unverified" {
 					row.NextCommand = fmt.Sprintf("vergo inspect -target %s -test %s", p.target.Name, name)
 				}
+			default:
+				row.Method = "unknown"
 			}
 			// A matching generated campaign and fresh linked evidence are
 			// separate requirements. Never attribute model coverage to a
@@ -119,7 +131,10 @@ func writeTestEvidence(out *strings.Builder, rows []testEvidence) {
 					passed++
 				}
 			}
-			fmt.Fprintf(out, " generated=%d saved=%d gates_passed=%d/%d", campaign.Generated, campaign.Saved, passed, len(campaign.Coverage))
+			fmt.Fprintf(out, " generated=%d saved=%d unique=%d gates_passed=%d/%d", campaign.Generated, campaign.Saved, campaign.Unique, passed, len(campaign.Coverage))
+		}
+		if m := row.Monitor; m != nil {
+			fmt.Fprintf(out, " orders=%d cap=%d exhausted=%t", m.Orders, m.MaxOrders, m.Exhausted)
 		}
 		for _, m := range row.Models {
 			fmt.Fprintf(out, "\n    %s %s (link %s)", m.Target, m.Match, m.Status)

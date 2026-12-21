@@ -169,6 +169,14 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			return
 		}
 		maps.Insert(out, p.BoundaryDomain().Assumptions())
+		if p.HasMaps() {
+			if values := p.signature().values(); len(values) == 1 && !scalarType(values[0]) {
+				out["map_result"] = "Origin 0 is nil, 1 and 2 name canonical input slots, and 3 is fresh. Absent payloads are ignored. Allocation succeeds."
+			}
+			if p.Inputs[p.MemoryWidth()] == mapRecordKey("uintptr") {
+				out["map_pointer"] = "Pointer payloads are opaque identities. Zero means nil and equal tokens denote the same pointee. Pointee memory stays outside the map snapshot."
+			}
+		}
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}

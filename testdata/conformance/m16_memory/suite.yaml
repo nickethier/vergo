@@ -1,12 +1,16 @@
 name: m16_memory
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer]
 packages:
   - path: example.org/vergo/conformance/m16
     candidates: [Meta.Copy, Update, Same, Cell.CopyField, Choose, Late]
     blockers:
       - selector: Escape
         code: unsupported_operation
+        feature: decl.global
       - selector: Zero
         code: unsupported_extraction
+        feature: type.pointer
 challenges:
   - name: reverse
     package: example.org/vergo/conformance/m16

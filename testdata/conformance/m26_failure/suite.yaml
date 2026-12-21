@@ -1,11 +1,12 @@
 name: m26_failure
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.panic]
 packages:
   - path: example.org/vergo/conformance/m26
-    candidates: [Risky, LateWrite]
+    candidates: [Risky, LateWrite, Escape]
     blockers:
-      - selector: Escape
-        code: unsupported_result
       - selector: Iterate
+        feature: stmt.range_map
 challenges:
   - name: different-committed-value
     package: example.org/vergo/conformance/m26

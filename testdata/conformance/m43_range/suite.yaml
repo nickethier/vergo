@@ -1,12 +1,16 @@
 name: m43_range
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m43
     candidates: [Sum, First, Sum3, Order, Twice]
     blockers:
       - selector: Mutate
         code: unsupported_operation
+        feature: builtin.delete
       - selector: Rewrite
         code: unsupported_operation
+        feature: stmt.range_map
 challenges:
   - name: repeated-payload
     package: example.org/vergo/conformance/m43

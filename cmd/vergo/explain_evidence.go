@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,12 +15,14 @@ type evidenceExplanation struct {
 	Plan         planEntry         `json:"plan"`
 	Evidence     verificationCheck `json:"evidence"`
 	Passed       bool              `json:"passed"`
+	WitnessDiffs []witnessDiff     `json:"model_witness_diffs,omitempty"`
 	TestEvidence []testEvidence    `json:"test_evidence,omitempty"`
 }
 
 func explainEvidence(root string, plan []plannedCheck, r verificationReport, localPassed bool) (any, string, error) {
 	resolved, text := renderPlan(plan)
 	c := r.Checks[0]
+	result := evidenceExplanation{Plan: resolved.Checks[0], Evidence: c, Passed: c.passes()}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Declared plan\n%s\n\nRecorded evidence\n%s\n", text, verificationSummary(r, true))
 	if c.Freshness == "fresh" && c.Inputs != nil {
@@ -38,6 +41,19 @@ func explainEvidence(root string, plan []plannedCheck, r verificationReport, loc
 				}
 				if model.BMC != nil {
 					fmt.Fprintf(&out, "  BMC %s max_steps=%d\n", model.BMC.Status, model.BMC.MaxSteps)
+				}
+			}
+			if result.Passed && len(model.BMCObservations) > 0 {
+				diffs, err := explainWitnesses(root, model.BMCObservations)
+				if err != nil {
+					return nil, "", fmt.Errorf("read model witnesses: %w", err)
+				}
+				result.WitnessDiffs = diffs
+				for _, d := range diffs {
+					fmt.Fprintf(&out, "  Model witness %s, step 0 → %d (no MBT replay)\n", d.Goal, d.Step)
+					for _, change := range d.Changes {
+						fmt.Fprintf(&out, "    %s: %s → %s\n", change.Path, cmp.Or(change.Want, "∅"), cmp.Or(change.Got, "∅"))
+					}
 				}
 			}
 		} else {
@@ -67,7 +83,6 @@ func explainEvidence(root string, plan []plannedCheck, r verificationReport, loc
 			}
 		}
 	}
-	result := evidenceExplanation{Plan: resolved.Checks[0], Evidence: c, Passed: c.passes()}
 	if c.Engine == engineConformance {
 		result.TestEvidence = plan[0].testEvidence(root, localPassed)
 		writeTestEvidence(&out, result.TestEvidence)

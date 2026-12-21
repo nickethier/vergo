@@ -111,6 +111,7 @@ targets:
       module: recovery
       invariant: safe
       observations: [staleAfterRestart]
+      bmc_observations: [staleAfterRestart]
       mode: both
       samples: 1
       max_steps: 8

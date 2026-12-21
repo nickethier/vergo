@@ -1,12 +1,16 @@
 name: m17_storage
+# Go features the candidates exercise, from internal/core/features.go.
+features: [builtin.append_copy, builtin.cap, expr.slice]
 packages:
   - path: example.org/vergo/conformance/m17
     candidates: [Pgids.Merge, Shift, Grow, Spare]
     blockers:
       - selector: Escape
         code: unsupported_operation
+        feature: builtin.append_copy
       - selector: Write
         code: unsupported_operation
+        feature: builtin.append_copy
 challenges:
   - name: order
     package: example.org/vergo/conformance/m17

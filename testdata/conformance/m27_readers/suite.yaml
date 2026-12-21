@@ -1,12 +1,18 @@
 name: m27_readers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, func.method]
 packages:
   - path: example.org/vergo/conformance/m27
     candidates: [Observe, Inspect, Sized]
     blockers:
       - selector: Unsafe
+        feature: func.call
       - selector: Mutate
+        feature: type.struct
       - selector: Remove
+        feature: builtin.delete
       - selector: Fault
+        feature: func.call
 challenges:
   - name: wrong-pointer
     package: example.org/vergo/conformance/m27

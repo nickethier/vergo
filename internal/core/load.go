@@ -280,6 +280,7 @@ func collectionName(prefix string, elem types.Type) string {
 type instructionError struct {
 	position      token.Position
 	message, code string
+	feature       Feature
 }
 
 func (e *instructionError) Error() string {
@@ -300,7 +301,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 	if msg == "unsupported callee" {
 		code = "unsupported_callee"
 	}
-	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: fmt.Sprintf("%s: %s", msg, i)}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: fmt.Sprintf("%s: %s", msg, i), feature: instructionFeature(i, msg)}
 }
 
 func valueReceiver(recv types.Type) (*types.Named, error) {

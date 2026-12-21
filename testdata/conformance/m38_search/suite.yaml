@@ -1,26 +1,37 @@
 name: m38_search
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.closure, func.method]
 packages:
   - path: example.org/vergo/conformance/m38
     candidates: [Named, Method, Capture, nonzero]
     blockers:
       - selector: Threshold.Below
         code: unsupported_receiver
+        feature: func.method
       - selector: slicesIndex
         code: unsupported_argument
+        feature: func.closure
       - selector: Threshold.pointer
         code: unsupported_receiver
+        feature: func.method
       - selector: After
         code: unsupported_extraction
+        feature: func.call
       - selector: Borrow
         code: unsupported_operation
+        feature: func.closure
       - selector: Mutable
         code: unsupported_operation
+        feature: func.closure
       - selector: Nil
         code: unsupported_operation
+        feature: func.closure
       - selector: Partial
         code: unsupported_extraction
+        feature: func.call
       - selector: Unknown
         code: unsupported_argument
+        feature: func.closure
 challenges:
   - name: include-threshold
     package: example.org/vergo/conformance/m38

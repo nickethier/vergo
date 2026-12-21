@@ -1,12 +1,16 @@
 name: m21_dispatch
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.interface, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m21
     candidates: [First, Size, Invoke]
     blockers:
       - selector: Write
         code: unsupported_operation
+        feature: func.interface_call
       - selector: Equal
         code: unsupported_operation
+        feature: type.interface
 challenges:
   - name: wrong_method
     package: example.org/vergo/conformance/m21

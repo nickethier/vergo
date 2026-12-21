@@ -1,0 +1,147 @@
+// Package spec holds one small probe per Go language feature. The probes are
+// scanned by TestLanguageCoverage, which checks each expected outcome and
+// regenerates docs/language-coverage.md.
+package spec
+
+import (
+	"errors"
+	"unsafe"
+)
+
+// type.bool, type.int
+
+func BoolNot(b bool) bool                          { return !b }
+func IntWidths(a int8, b uint32, c uintptr) uint64 { return uint64(a) + uint64(b) + uint64(c) }
+
+// type.float, type.complex
+
+func FloatAdd(a, b float64) float64         { return a + b }
+func Float32Arg(a float32) bool             { return a > 0 }
+func ComplexAdd(a, b complex128) complex128 { return a + b }
+
+// type.string
+
+func StringIndex(s string, i int) byte { return s[i] }
+func StringConcat(a, b string) string  { return a + b }
+func StringLoopCarried(s string) string {
+	out := ""
+	for i := 0; i < len(s); i++ {
+		out += s[i : i+1]
+	}
+	return out
+}
+
+// type.array
+
+func ArrayIndex(a [4]uint64, i int) uint64 { return a[i] }
+func ArrayOfBool(a [4]bool, i int) bool    { return a[i] }
+
+// type.slice
+
+func SliceIndex(s []uint64, i int) uint64    { return s[i] }
+func SliceOfString(s []string, i int) string { return s[i] }
+func SliceOfBool(s []bool, i int) bool       { return s[i] }
+
+// type.struct
+
+type Point struct{ X, Y int64 }
+
+func StructField(p Point) int64 { return p.X + p.Y }
+
+type Holder struct{ S []uint64 }
+
+func StructSliceField(h Holder) int { return len(h.S) }
+
+// type.pointer
+
+type Cell struct{ N uint64 }
+
+func PointerFields(a, b *Cell) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	a.N++
+	return a == b
+}
+
+func PointerCell(p *uint64) uint64 { return *p }
+
+var sink *uint64
+
+func PointerEscape(p *uint64) { sink = p }
+
+// type.map
+
+func MapBoolKeyed(m map[bool]uint64, k bool) (uint64, bool) {
+	n, ok := m[k]
+	return n, ok
+}
+
+func MapLookup(m map[int]bool, k int) bool {
+	_, ok := m[k]
+	return ok
+}
+func MapLocal(k int) int {
+	m := map[int]int{}
+	m[k] = 1
+	return m[k]
+}
+func MapResult() map[int]int { return map[int]int{1: 2} }
+
+// type.interface, func.interface_call, type.error
+
+type Shape interface{ Area() int64 }
+type Square struct{ S int64 }
+type Rect struct{ W, H int64 }
+
+func (s Square) Area() int64 { return s.S * s.S }
+func (r Rect) Area() int64   { return r.W * r.H }
+
+func ClosedInterface(n int64, square bool) int64 {
+	var s Shape = Rect{n, 2}
+	if square {
+		s = Square{n}
+	}
+	return s.Area()
+}
+
+func InterfaceEqual(n int64) bool {
+	var s Shape = Square{n}
+	return s == s
+}
+
+func OpenInterface(s Shape) int64 { return s.Area() }
+
+func ErrorResult(x uint64) (uint64, error) {
+	if x == 0 {
+		return 0, errors.New("zero")
+	}
+	return x, nil
+}
+
+func ErrorFlag(err error) bool      { return err != nil }
+func ErrorMessage(err error) string { return err.Error() }
+
+// type.chan
+
+func ChanParam(c chan int) int { return len(c) }
+func ChanMake(n int) int {
+	c := make(chan int, n)
+	return cap(c)
+}
+
+// type.unsafe_pointer
+
+func UnsafePointer(p unsafe.Pointer) uintptr { return uintptr(p) }
+
+type Toggler interface{ Toggle() }
+type Bit struct{ On bool }
+
+func (b *Bit) Toggle() { b.On = !b.On }
+
+func InterfaceMutate(on bool) bool {
+	b := &Bit{on}
+	var t Toggler = b
+	t.Toggle()
+	return b.On
+}

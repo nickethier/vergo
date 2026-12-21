@@ -1,4 +1,6 @@
 name: m11_composition
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.int, type.bool, type.slice, func.call, func.method, expr.int_arith, expr.conversion]
 packages:
   - path: example.org/vergo/conformance/m11
     candidates:
@@ -17,8 +19,10 @@ packages:
     blockers:
       - selector: LateFault
         code: unsupported_extraction
+        feature: stmt.panic
       - selector: FloatAdd
         code: unsupported_argument
+        feature: type.float
   - path: example.org/vergo/conformance/m11/ledger
     candidates: [Balances.Credit, Deposit]
   - path: example.org/vergo/conformance/m11/ledger/arithmetic

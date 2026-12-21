@@ -1,10 +1,13 @@
 name: m18_maps
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map, builtin.delete]
 packages:
   - path: example.org/vergo/conformance/m18
     candidates: [Increment, Observe, Remove, Late]
     blockers:
       - selector: First
         code: unsupported_operation
+        feature: stmt.range_map
 challenges:
   - name: count
     package: example.org/vergo/conformance/m18

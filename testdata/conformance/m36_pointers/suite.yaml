@@ -1,10 +1,14 @@
 name: m36_pointers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer]
 packages:
   - path: example.org/vergo/conformance/m36
     candidates: [Select, Fault]
     blockers:
       - selector: Escape
+        feature: decl.global
       - selector: Leak
+        feature: type.pointer
 challenges:
   - name: wrong-root
     package: example.org/vergo/conformance/m36

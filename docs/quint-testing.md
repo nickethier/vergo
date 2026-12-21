@@ -398,10 +398,20 @@ version and spec closure. The reached step need not be minimal. See the
 [issuer boundary tests](deeper-schedules.md#reproduce-the-evidence) for
 separate checks at neighboring depths.
 
-This first version supports nonempty state vectors of scalar integers,
-Booleans and strings. Vergo checks all ITF states against the same
-invocation's Quint trace. Unsupported encodings fail closed. These model
-witnesses have no Go driver contract. Keep the private
+Witnesses can contain integers, Booleans, strings, sequences, finite sets
+and nonempty records with simple field names. Vergo parses the declared
+types even for empty collections. It checks every state against the same
+invocation's Quint trace. Sequence order and repetition matter. Set and
+record order are immaterial. Duplicate set members, duplicate fields,
+maps, tuples and variants fail validation. Each ITF and IR trace is
+limited to 8 MiB, with at most 16 levels of type nesting.
+
+Run `vergo explain fenced-recovery` to compare the initial and final
+states of a fresh validated witness. The JSON field
+`result.model_witness_diffs` reports the initial value as `Want` and
+the final value as `Got`. This read-only comparison omits intermediate
+steps and executes no Go campaign. Model witnesses have no Go driver
+contract. Keep the private
 `.vergo/witness-*.itf.json` files with the receipts. Editing or removing
 a referenced file invalidates freshness. Status checks the recorded
 bindings and bytes without replaying the solver. The solver, compiler and
