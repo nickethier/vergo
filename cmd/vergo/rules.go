@@ -18,28 +18,42 @@ A rule is a Go function in a _test.go file that is true for every input:
   	return refunded > paid || !CanRefund(paid, refunded, req) || req <= paid-refunded
   }`
 
-func rulesModule(root string, args []string) (any, string, error) {
-	var run *regexp.Regexp
-	f := flag.NewFlagSet("rules", flag.ContinueOnError)
+var errInvalidRule = errors.New("functions named RuleXxx in test files must be rules")
+
+func noRules(run *regexp.Regexp) string {
+	if run != nil {
+		return fmt.Sprintf("No rules match -run %s", run)
+	}
+	return noRulesHelp
+}
+
+// parseRuleArgs adds -run to f and accepts flags before or after the package
+// patterns, as go test does.
+func parseRuleArgs(f *flag.FlagSet, args []string) (run *regexp.Regexp, patterns []string, err error) {
 	f.SetOutput(io.Discard)
-	f.Func("run", "list only rules whose name matches the regular expression", func(s string) (err error) {
+	f.Func("run", "select rules whose name matches the regular expression", func(s string) (err error) {
 		run, err = regexp.Compile(s)
 		return err
 	})
-	// Accept -run before or after the package patterns, as go test does.
-	var patterns []string
 	for rest := args; ; {
 		if err := f.Parse(rest); err != nil {
-			return nil, "", moduleError("invalid_arguments", err)
+			return nil, nil, moduleError("invalid_arguments", err)
 		}
 		if f.NArg() == 0 {
-			break
+			return run, patterns, nil
 		}
 		pattern := f.Arg(0)
 		if pattern == "" || strings.HasPrefix(pattern, "-") || strings.ContainsAny(pattern, "=:") || strings.HasSuffix(pattern, ".go") {
-			return nil, "", moduleError("invalid_arguments", fmt.Errorf("expected a Go package pattern, got %q", pattern))
+			return nil, nil, moduleError("invalid_arguments", fmt.Errorf("expected a Go package pattern, got %q", pattern))
 		}
 		patterns, rest = append(patterns, pattern), f.Args()[1:]
+	}
+}
+
+func rulesModule(root string, args []string) (any, string, error) {
+	run, patterns, err := parseRuleArgs(flag.NewFlagSet("rules", flag.ContinueOnError), args)
+	if err != nil {
+		return nil, "", err
 	}
 	report, err := core.Rules(root, run, patterns...)
 	var out strings.Builder
@@ -63,14 +77,11 @@ func rulesModule(root string, args []string) (any, string, error) {
 		return report, out.String(), moduleError("package_load_error", err)
 	}
 	if len(report.Rules) == 0 {
-		if run != nil {
-			return report, fmt.Sprintf("No rules match -run %s", run), nil
-		}
-		return report, noRulesHelp, nil
+		return report, noRules(run), nil
 	}
 	fmt.Fprintf(&out, "\n%d ready, %d blocked, %d invalid\n", counts[core.RuleReady], counts[core.RuleBlocked], counts[core.RuleInvalid])
 	if n := counts[core.RuleInvalid]; n != 0 {
-		return report, out.String(), moduleError("invalid_rule", errors.New("functions named RuleXxx in test files must be rules"))
+		return report, out.String(), moduleError("invalid_rule", errInvalidRule)
 	}
 	return report, out.String(), nil
 }

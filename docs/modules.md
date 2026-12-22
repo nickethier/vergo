@@ -18,7 +18,7 @@ vergo verify take
 
 Build Vergo with the same Go release as the module or a newer one. An older build can fail to load newer standard library sources. `vergo doctor` shows the release Vergo was built with and prints a rebuild command when it is too old. In JSON, look for `vergo_go_version` and `warning`.
 
-You can also write rules as ordinary Go functions and list them with `vergo rules`. See [Go rules](rules.md).
+You can also write rules as ordinary Go functions and list them with `vergo rules`, or look for inputs that break them with `vergo try`. See [Go rules](rules.md).
 
 Substitute a selector from scan. Scan works without Lean and lists candidates for the default profile alongside the first known blocker. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
 

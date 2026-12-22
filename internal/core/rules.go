@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/types"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,6 +35,13 @@ type Rule struct {
 	// (the function does not have the form of a rule).
 	Status string          `json:"status"`
 	Issue  *DiscoveryIssue `json:"issue,omitempty"`
+
+	// Inputs names the parameters, with "_" for one that has no name.
+	Inputs []string `json:"-"`
+	// Tested is the import path of the package under test and PackageName is
+	// the package clause of the rule's file.
+	Tested      string `json:"-"`
+	PackageName string `json:"-"`
 }
 
 const (
@@ -45,10 +54,23 @@ const (
 // one can be modeled in the active Go build context. A nil run selects all
 // rules. Rules does not run Lean or any package code.
 func Rules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, error) {
+	report, _, err := findRules(dir, run, true, patterns)
+	return report, err
+}
+
+// FindRules finds the rules without checking that they can be modeled, so a
+// well-formed rule has an empty status. It also returns the constants that
+// appear in each package under test, keyed by import path.
+func FindRules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, map[string]*Constants, error) {
+	return findRules(dir, run, false, patterns)
+}
+
+func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (RuleReport, map[string]*Constants, error) {
 	report := RuleReport{Rules: []Rule{}}
-	fail := func(err error) (RuleReport, error) {
+	constants := map[string]*Constants{}
+	fail := func(err error) (RuleReport, map[string]*Constants, error) {
 		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
-		return report, err
+		return report, nil, err
 	}
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
@@ -83,14 +105,21 @@ func Rules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, erro
 			report.addErrors(issues)
 			continue
 		}
-		for _, rule := range packageRules(dir, p, run) {
+		rules := packageRules(dir, p, run)
+		if len(rules) != 0 && !model {
+			if constants[p.ForTest] == nil {
+				constants[p.ForTest] = &Constants{}
+			}
+			constants[p.ForTest].collect(p)
+		}
+		for _, rule := range rules {
 			report.Rules = append(report.Rules, rule)
 			if rule.Status == "" && !slices.Contains(probe, p.ForTest) {
 				probe = append(probe, p.ForTest)
 			}
 		}
 	}
-	if len(probe) != 0 {
+	if model && len(probe) != 0 {
 		if err := report.probe(cfg, probe); err != nil {
 			return fail(err)
 		}
@@ -99,9 +128,50 @@ func Rules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, erro
 		return cmp.Or(cmp.Compare(a.Package, b.Package), compareLocations(a.Location, b.Location))
 	})
 	if len(report.Errors) != 0 {
-		return report, errors.New("failed to load Go packages")
+		return report, constants, errors.New("failed to load Go packages")
 	}
-	return report, nil
+	return report, constants, nil
+}
+
+// Constants are literal and named constant values from source, which often
+// mark the boundaries of a decision.
+type Constants struct {
+	Ints    []uint64 // two's complement for negative values
+	Strings []string
+}
+
+const maxConstants = 256
+
+func (c *Constants) collect(p *packages.Package) {
+	ints, texts := map[uint64]bool{}, map[string]bool{}
+	for _, v := range c.Ints {
+		ints[v] = true
+	}
+	for _, v := range c.Strings {
+		texts[v] = true
+	}
+	for _, v := range p.TypesInfo.Types {
+		if v.Value == nil {
+			continue
+		}
+		switch v.Value.Kind() {
+		case constant.Int:
+			if x, ok := constant.Uint64Val(v.Value); ok {
+				ints[x] = true
+			} else if x, ok := constant.Int64Val(v.Value); ok {
+				ints[uint64(x)] = true
+			}
+		case constant.String:
+			if x := constant.StringVal(v.Value); len(x) <= 64 {
+				texts[x] = true
+			}
+		}
+	}
+	// Sort before truncating so that the same source always gives the same set.
+	c.Ints = slices.Sorted(maps.Keys(ints))
+	c.Strings = slices.Sorted(maps.Keys(texts))
+	c.Ints = c.Ints[:min(len(c.Ints), maxConstants)]
+	c.Strings = c.Strings[:min(len(c.Strings), maxConstants)]
 }
 
 // addErrors skips issues already reported by another variant of the package.
@@ -146,6 +216,10 @@ func packageRules(dir string, p *packages.Package, run *regexp.Regexp) []Rule {
 				Package: p.PkgPath, Name: obj.Name(),
 				Signature: strings.TrimPrefix(types.TypeString(sig, types.RelativeTo(p.Types)), "func"),
 				Location:  *discoveryLocation(dir, p.Fset.PositionFor(decl.Name.Pos(), false), "declaration"),
+				Tested:    p.ForTest, PackageName: p.Name,
+			}
+			for v := range sig.Params().Variables() {
+				rule.Inputs = append(rule.Inputs, cmp.Or(v.Name(), "_"))
 			}
 			if problem := ruleProblem(sig); problem != "" {
 				rule.Status = RuleInvalid

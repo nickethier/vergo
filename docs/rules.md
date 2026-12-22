@@ -35,6 +35,37 @@ vergo rules -run Refund     # names matching a regular expression
 
 Listing does not need Lean and does not run your code. The status describes the active Go platform. Pass `--json` for the same report as data.
 
+## Try to break a rule
+
+`vergo try` calls each rule with thousands of inputs and looks for one that makes it return `false`, panic, or never finish. It then simplifies that input and prints it as Go.
+
+```console
+$ vergo try -run CanRefund
+example.com/pay
+  broken   RuleCanRefund
+
+    RuleCanRefund(paid=1, refunded=1, req=18446744073709551615)
+    = false
+
+    req is the largest uint64
+    pay_test.go:5:6
+    Save it as a Go test with vergo try -run '^RuleCanRefund$' -save
+
+0 passed, 1 broken, 0 not tried
+```
+
+Here `refunded+req` wrapped around to 0, so the code accepted a refund that is far too large.
+
+- **`passed` is not a proof.** It means Vergo did not find a failing input. It cannot tell you that none exists.
+- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
+- **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
+- **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
+- **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with loops, slices, strings and floating-point numbers.
+
+Inputs can be booleans, numbers, strings, slices, arrays and structs of these. Vergo cannot make pointers, maps, interfaces, functions, channels, or structs from another package with unexported fields. A rule with such an input is reported as `skipped`. Floating-point inputs are always finite, so NaN and infinities are not tried.
+
+The command exits 1 if a rule is broken, skipped or invalid.
+
 ## Watch for overflow inside a rule
 
 A rule uses Go arithmetic, so it can wrap around in the same way as the code it checks. If the code tests `used+n > limit`, a rule that compares `used+n` with `limit` agrees with it even when the sum has wrapped. Write the rule without the overflow, as in `n <= limit-used` when `used <= limit`.
