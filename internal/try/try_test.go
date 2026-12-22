@@ -1,0 +1,247 @@
+package try
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nickethier/vergo/internal/core"
+)
+
+// The module declares an old Go version on purpose, since the generated
+// driver uses newer features.
+var files = map[string]string{
+	"go.mod":          "module example.org/pay\n\ngo 1.20\n",
+	"ids/ids.go":      "package ids\n\ntype ID uint32\n\ntype Range struct{ Lo, Hi ID }\n",
+	"ids/ids_test.go": "package ids\n\nfunc RuleSmall(x ID) bool { return x < 10 }\n",
+	"pay.go": `package pay
+
+type Quota struct{ limit, used uint64 }
+
+func (q Quota) CanTake(n uint64) bool { return q.used+n <= q.limit }
+
+func Max(p []int) int {
+	m := 0
+	for _, x := range p {
+		if x > m {
+			m = x
+		}
+	}
+	return m
+}
+
+func Special(x int) bool { return x == 48211 }
+`,
+	"pay_test.go": `package pay
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+var calls int
+
+func TestMain(m *testing.M) { os.Exit(9) }
+
+func RuleHolds(q Quota, n uint64) bool {
+	return q.used > q.limit || q.CanTake(n) || n > q.limit-q.used
+}
+func RuleOverflow(q Quota, n uint64) bool {
+	return q.used > q.limit || !q.CanTake(n) || n <= q.limit-q.used
+}
+func RuleLoop(p []int) bool {
+	for _, x := range p {
+		if x == Max(p) {
+			return true
+		}
+	}
+	return len(p) == 0
+}
+func RuleMutates(p []int) bool {
+	for i := range p {
+		p[i] = 0
+	}
+	return len(p) < 3
+}
+func RuleConstant(x int) bool          { return !Special(x) }
+func RuleText(s string) bool           { return len(s) < 3 || s[0] != 'z' }
+func RulePanics(p []string, i int) bool { return i < 0 || p[i] == p[i] }
+func RuleNegative(x int8) bool         { return x > -100 }
+func RuleFloat(x float64) bool         { return x < 1000 }
+func RuleArray(p [3]bool) bool         { return !p[1] }
+func RulePointer(q *Quota) bool        { return true }
+func RuleForeign(t time.Time) bool     { return true }
+func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
+`,
+	"external_test.go": `package pay_test
+
+import "example.org/pay/ids"
+
+func RuleRange(r ids.Range) bool { return r.Lo <= r.Hi }
+`,
+}
+
+func setup(t *testing.T, extra map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("GOWORK", "off")
+	for _, set := range []map[string]string{files, extra} {
+		for name, source := range set {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return dir
+}
+
+func tryAll(t *testing.T, dir, pkg string) map[string]*Result {
+	t.Helper()
+	report, constants, err := core.FindRules(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules []core.Rule
+	for _, r := range report.Rules {
+		if r.Package == pkg {
+			rules = append(rules, r)
+		}
+	}
+	results, err := Run(t.Context(), dir, rules, constants[rules[0].Tested], Options{Tries: 5000, Seed: 1, Budget: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]*Result{}
+	for i := range results {
+		byName[results[i].Name] = &results[i]
+	}
+	return byName
+}
+
+func TestRun(t *testing.T) {
+	dir := setup(t, nil)
+	results := tryAll(t, dir, "example.org/pay")
+	for name, want := range map[string]string{
+		"RuleHolds": Passed, "RulePointer": Unsupported, "RuleForeign": Unsupported, "RuleOverflow": Broken,
+	} {
+		if r := results[name]; r.Status != want {
+			t.Errorf("%s: %+v, want %s", name, r, want)
+		}
+	}
+	// Simplified failures are small and written as Go.
+	for name, want := range map[string]string{
+		"RuleOverflow": "RuleOverflow(q=Quota{limit: 1, used: 1}, n=18446744073709551615)",
+		"RuleLoop":     "RuleLoop(p=[]int{-1})",
+		"RuleMutates":  "RuleMutates(p=[]int{0, 0, 0})",
+		"RuleConstant": "RuleConstant(x=48211)",
+		"RuleText":     `RuleText(s="zaa")`,
+		"RulePanics":   "RulePanics(p=nil, i=0)",
+		"RuleNegative": "RuleNegative(x=-100)",
+		"RuleArray":    "RuleArray(p=[3]bool{false, true, false})",
+	} {
+		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
+			t.Errorf("%s: %+v %+v, want %s", name, r, r.Failure, want)
+		}
+	}
+	if r := results["RulePanics"]; !strings.Contains(r.Failure.Panic, "index out of range") {
+		t.Errorf("panic: %+v", r.Failure)
+	}
+	if r := results["RuleFloat"]; r.Status != Broken {
+		t.Errorf("float: %+v", r)
+	}
+	if r := results["RuleUnrepeatable"]; r.Status != Broken || !r.Failure.Unrepeatable {
+		t.Errorf("unrepeatable: %+v", r)
+	}
+	if r := tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]; r.Status != Broken || r.Call() != "RuleSmall(x=10)" {
+		t.Errorf("package in a subdirectory: %+v", r)
+	}
+	if again := tryAll(t, dir, "example.org/pay"); again["RuleOverflow"].Call() != results["RuleOverflow"].Call() {
+		t.Errorf("same seed gave %s and %s", results["RuleOverflow"].Call(), again["RuleOverflow"].Call())
+	}
+}
+
+func TestSave(t *testing.T) {
+	dir := setup(t, nil)
+	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	for _, r := range saved {
+		if err := r.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+		first := r.Saved
+		if err := r.Save(dir); err != nil || r.Saved != first {
+			t.Fatalf("saving twice: %q %v", r.Saved, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, saved[0].Saved), []byte("package pay\n// edited\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := saved[0].Save(dir); err == nil {
+		t.Fatal("overwrote an edited file")
+	}
+	if err := os.Remove(filepath.Join(dir, saved[0].Saved)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saved[0].Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The saved tests must compile and fail until the code is fixed.
+	source := strings.Replace(files["pay_test.go"], "func TestMain(m *testing.M) { os.Exit(9) }", "var _ = os.Exit\nvar _ testing.TB", 1)
+	if err := os.WriteFile(filepath.Join(dir, "pay_test.go"), []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "test", "./...")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("saved tests passed: %s", out)
+	}
+	for _, r := range saved {
+		if !strings.Contains(string(out), "FAIL: Test"+r.Name+"_") {
+			t.Errorf("no failure for %s: %s", r.Name, out)
+		}
+	}
+}
+
+func TestCrash(t *testing.T) {
+	dir := setup(t, map[string]string{"pay_test.go": `package pay
+
+import "os"
+
+func RuleFirst(x int) bool { return true }
+func RuleExits(x int) bool { os.Exit(4); return true }
+func RuleLater(x int) bool { return true }
+`})
+	results := tryAll(t, dir, "example.org/pay")
+	var got []string
+	for _, name := range []string{"RuleFirst", "RuleExits", "RuleLater"} {
+		got = append(got, results[name].Status)
+	}
+	if !reflect.DeepEqual(got, []string{Passed, Crashed, Crashed}) || !strings.Contains(results["RuleExits"].Message, "exit status 4") {
+		t.Fatalf("%v %+v", got, results["RuleExits"])
+	}
+}
+
+func TestHang(t *testing.T) {
+	dir := setup(t, map[string]string{"pay_test.go": `package pay
+
+func RuleHangs(x int) bool { for x == 7 {}; return true }
+func RuleLater(x int) bool { return true }
+`})
+	results := tryAll(t, dir, "example.org/pay")
+	if r := results["RuleHangs"]; r.Status != Broken || !r.Failure.Hung || r.Call() != "RuleHangs(x=7)" {
+		t.Fatalf("%+v %+v", r, r.Failure)
+	}
+	if results["RuleLater"].Status != Passed {
+		t.Fatalf("%+v", results["RuleLater"])
+	}
+}

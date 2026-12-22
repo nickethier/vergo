@@ -1,0 +1,259 @@
+// Package try searches for inputs that break Go rules. It compiles the rules
+// with the package under test and calls them natively, so it needs neither
+// Lean nor a model of the code.
+package try
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"go/format"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"text/template"
+	"time"
+
+	"github.com/nickethier/vergo/internal/core"
+)
+
+//go:embed driver.go.tmpl
+var driverSource string
+
+var driverTemplate = template.Must(template.New("driver").Parse(driverSource))
+
+// callLimit bounds one call to a rule before it is reported as not finishing.
+const callLimit = 5 * time.Second
+
+type Options struct {
+	Tries  int
+	Seed   uint64
+	Budget time.Duration // search time per rule
+}
+
+// Statuses of a tried rule. Passed means only that no failure was found.
+const (
+	Passed      = "passed"
+	Broken      = "broken"
+	Unsupported = "unsupported"
+	Crashed     = "crashed"
+)
+
+type Result struct {
+	Package  string        `json:"package"`
+	Name     string        `json:"name"`
+	Location core.Location `json:"location"`
+	Status   string        `json:"status"`
+	Message  string        `json:"message,omitempty"`
+	Tried    int           `json:"tried"`
+	Failure  *Failure      `json:"failure,omitempty"`
+	Saved    string        `json:"saved,omitempty"`
+}
+
+type Failure struct {
+	Inputs []Input `json:"inputs"`
+	// Panic describes how the rule ended when it did not return.
+	Panic string `json:"panic,omitempty"`
+	Hung  bool   `json:"hung,omitempty"`
+	// Unrepeatable reports that calling the rule again gave another answer.
+	Unrepeatable bool              `json:"unrepeatable,omitempty"`
+	imports      map[string]string // import path to package name
+	pkg          string
+}
+
+type Input struct {
+	Name  string `json:"name"`
+	Value string `json:"value"` // Go source
+}
+
+// Run tries the given valid rules, which must share one package path.
+func Run(ctx context.Context, root string, rules []core.Rule, constants *core.Constants, opts Options) ([]Result, error) {
+	tmp, err := os.MkdirTemp("", "vergo-try-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	exe, err := build(ctx, root, tmp, rules)
+	if err != nil {
+		return nil, err
+	}
+	results := make([]Result, len(rules))
+	for i, r := range rules {
+		results[i] = Result{Package: r.Package, Name: r.Name, Location: r.Location}
+	}
+	config := map[string]any{
+		"Package": rules[0].Package, "Tries": opts.Tries, "Seed": opts.Seed, "Budget": opts.Budget, "CallLimit": callLimit,
+		"Ints": constants.Ints, "Strings": constants.Strings, "Out": filepath.Join(tmp, "results.json"),
+	}
+	data, err := json.Marshal(config)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "config.json"), data, 0600); err != nil {
+		return nil, err
+	}
+	// Searching and simplifying each get the budget once.
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(len(rules))*(2*opts.Budget+2*callLimit)+time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Dir = filepath.Join(root, filepath.Dir(filepath.FromSlash(rules[0].Location.File)))
+	cmd.Env = append(os.Environ(), "VERGO_TRY_CONFIG="+filepath.Join(tmp, "config.json"))
+	cmd.WaitDelay = time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	runErr := cmd.Run()
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("rules in %s did not finish: %w", rules[0].Package, ctx.Err())
+	}
+	last, err := read(filepath.Join(tmp, "results.json"), rules, results)
+	if err != nil {
+		return nil, errors.Join(err, runErr)
+	}
+	for i := range results {
+		if results[i].Status != "" {
+			continue
+		}
+		results[i].Status = Crashed
+		if i == last {
+			results[i].Message = "the rule ended the process: " + firstLine(stderr.String(), runErr)
+		} else {
+			results[i].Message = "not tried because the process ended early"
+		}
+	}
+	return results, nil
+}
+
+func firstLine(s string, err error) string {
+	for line := range strings.Lines(s) {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return fmt.Sprint(err)
+}
+
+// read fills results and returns the index of the last rule that started.
+func read(path string, rules []core.Rule, results []Result) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, fmt.Errorf("the rules did not start: %w", err)
+	}
+	defer f.Close()
+	last := -1
+	dec := json.NewDecoder(bufio.NewReader(f))
+	for dec.More() {
+		var row struct {
+			Name, Status, Message, Panic string
+			Tried                        int
+			Inputs                       []string
+			Imports                      map[string]string
+			Unrepeatable, Hung           bool
+		}
+		if err := dec.Decode(&row); err != nil {
+			return 0, err
+		}
+		i := slices.IndexFunc(rules, func(r core.Rule) bool { return r.Name == row.Name })
+		if i < 0 {
+			return 0, fmt.Errorf("unexpected rule %q", row.Name)
+		}
+		if row.Status == "running" {
+			last = i
+			continue
+		}
+		r := &results[i]
+		r.Status, r.Message, r.Tried = row.Status, row.Message, row.Tried
+		if row.Status == Broken {
+			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, imports: row.Imports, pkg: rules[i].PackageName}
+			for j, value := range row.Inputs {
+				r.Failure.Inputs = append(r.Failure.Inputs, Input{rules[i].Inputs[j], value})
+			}
+		}
+	}
+	return last, nil
+}
+
+func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, error) {
+	var src bytes.Buffer
+	names := make([]string, len(rules))
+	for i, r := range rules {
+		names[i] = r.Name
+	}
+	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": names}); err != nil {
+		return "", err
+	}
+	file := filepath.Join(tmp, "driver.go")
+	if err := os.WriteFile(file, src.Bytes(), 0600); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(root, filepath.Dir(filepath.FromSlash(rules[0].Location.File)))
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "zz_vergo_try_test.go"): file}})
+	if err != nil {
+		return "", err
+	}
+	overlayFile := filepath.Join(tmp, "overlay.json")
+	if err := os.WriteFile(overlayFile, overlay, 0600); err != nil {
+		return "", err
+	}
+	exe := filepath.Join(tmp, "rules.test.exe")
+	cmd := exec.CommandContext(ctx, "go", "test", "-c", "-vet=off", "-overlay", overlayFile, "-o", exe, rules[0].Tested)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build the tests of %s: %w\n%.2000s", rules[0].Tested, err, out)
+	}
+	return exe, nil
+}
+
+// Call writes the failing call with input names, for people to read.
+func (r Result) Call() string {
+	parts := make([]string, len(r.Failure.Inputs))
+	for i, in := range r.Failure.Inputs {
+		parts[i] = in.Name + "=" + in.Value
+	}
+	return r.Name + "(" + strings.Join(parts, ", ") + ")"
+}
+
+// Save writes the failure as an ordinary Go test next to the rule and returns
+// its path relative to root. Saving the same failure again is not an error.
+func (r *Result) Save(root string) error {
+	values := make([]string, len(r.Failure.Inputs))
+	for i, in := range r.Failure.Inputs {
+		values[i] = in.Value
+	}
+	args := strings.Join(values, ", ")
+	id := fmt.Sprintf("%x", sha256.Sum256([]byte(r.Name+"("+args+")")))[:8]
+	var b strings.Builder
+	fmt.Fprintf(&b, "package %s\n\nimport (\n\"testing\"\n", r.Failure.pkg)
+	for path, name := range r.Failure.imports {
+		fmt.Fprintf(&b, "%s %q\n", name, path)
+	}
+	fmt.Fprintf(&b, ")\n\n// Found by vergo try.\nfunc Test%s_%s(t *testing.T) {\nif !%s(%s) {\nt.Error(\"%s is false for this input\")\n}\n}\n", r.Name, id, r.Name, args, r.Name)
+	src, err := format.Source([]byte(b.String()))
+	if err != nil {
+		return fmt.Errorf("write a test for %s: %w", r.Name, err)
+	}
+	name := filepath.Join(filepath.Dir(filepath.FromSlash(r.Location.File)), strings.ToLower(r.Name)+"_"+id+"_test.go")
+	path := filepath.Join(root, name)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if errors.Is(err, os.ErrExist) {
+		if old, e := os.ReadFile(path); e == nil && bytes.Equal(old, src) {
+			r.Saved = filepath.ToSlash(name)
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(src)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	r.Saved = filepath.ToSlash(name)
+	return nil
+}
