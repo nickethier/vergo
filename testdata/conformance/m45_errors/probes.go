@@ -34,6 +34,9 @@ func Percent(n int) (int, error) {
 	return 100 - n, nil
 }
 
+// Allowed uses a comparison with nil as a value rather than a branch.
+func Allowed(n int) bool { return inRange(n) == nil }
+
 // Validate has a single error result on a record receiver.
 func (w Window) Validate() error {
 	if w.Low > w.High {

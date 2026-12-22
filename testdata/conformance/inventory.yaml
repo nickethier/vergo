@@ -144,6 +144,7 @@ m43_range:
 m44_delete:
   delete: {challenges: [empty-interval]}
 m45_errors:
+  allowed: {challenges: [inverted-nil]}
   divide: {challenges: [lost-error]}
   drain: {challenges: [lost-exit-error]}
   first: {challenges: [spurious-error]}

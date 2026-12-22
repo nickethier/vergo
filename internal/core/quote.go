@@ -194,7 +194,7 @@ func (v *view) expression(e *Expr) string {
 	switch {
 	case v.machine || e.Args[0].Type == "uint16":
 		t = v.leanType(e.Args[0].Type)
-	case e.Args[0].Type == "bool":
+	case e.Args[0].Type == "bool", e.Args[0].Type == errorFlag:
 		t = "Bool"
 	case v.words && e.Args[0].Type == "uint64":
 		t = "BitVec 64"
