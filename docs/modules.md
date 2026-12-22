@@ -36,6 +36,8 @@ def Contract : Prop := ∀ (q : GoRecords.Quota) (n : BitVec 64),
   else implementation q n = (⟨q.f_Remaining - n⟩, true)
 ```
 
+The generated Lean uses your Go parameter names, so goals and errors read like the function. A trailing underscore marks a name that Lean already uses, such as `end_`. Blank parameters and built-in specifications keep the names Vergo chooses. Lean applies arguments by position, so renaming a Go parameter does not break a proof unless it names the argument, as in `implementation (n := 1)`.
+
 Check input domains against explain. For example, a byte represented by Nat needs a premise `x < 256`. Check the output encoding too. Use `decide` to turn a decidable proposition into a Bool when appropriate. Freeze the contract before assigning proof work. Edit `verify/take/Proof.lean` and rerun `vergo verify take`.
 
 ```lean
@@ -47,7 +49,7 @@ theorem proved : Contract := by
   split <;> simp_all
 ```
 
-Use normal helper lemmas. Inspect failures with `vergo verify take --json`. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
+Use normal helper lemmas. `vergo verify take` shows the first error at its position in your file, with the goal Lean still needs. Add `--json` for the same facts in a form that tools can read. A failed tactic alone provides no counterexample. To share a contract, pass an existing module-relative file to `--contract` on the next add, leaving each target its own proof. Use `--proof` for an existing proof. Add refuses duplicate IDs and preserves edits.
 
 ## Read-only pointer methods
 
@@ -128,7 +130,7 @@ Commit vergo.yaml, contracts, proofs and any helpers. Ignore `.vergo/`. In a cle
 
 ```sh
 vergo doctor
-vergo verify --json > vergo-report.json
+vergo verify --json --full > vergo-report.json
 ```
 
 Lean source can execute code. Use a disposable environment without secrets or write credentials for untrusted contributions. Preserve the command exit status when collecting artifacts. All module commands accept --json and return one document with version, command, status, result and optional error with code and message. A projected success example omitting individual checks is
@@ -139,9 +141,23 @@ Lean source can execute code. Use a disposable environment without secrets or wr
 
 Review result.checks for the selector, platform, contract, proof, fingerprints, translation and property status. Require the full expected matrix. An edited manifest can remove a target. Review the manifest and propositions independently. A model_proved result covers the stated Lean proposition on the generated model. Translation agreement shares infrastructure with the generator. See [trust boundaries](consolidation.md). Other Go behavior, callers, package-wide correctness and compiler correctness remain outside that claim.
 
-Use `vergo status` for local receipt freshness. For a recorded success whose inputs still match, status reloads the selected Go sources, regenerates the IR, interfaces, assumptions and Lean modules, and compares the generated evidence including helper and Audit hashes. This requires the build environment but skips proof execution. Stale or inconsistent records cannot count as current proofs. Inspect the recorded report under `checks[].report` and rerun `vergo verify` to refresh older records.
+Use `vergo status` for local receipt freshness. For a recorded success whose inputs still match, status reloads the selected Go sources, regenerates the IR, interfaces, assumptions and Lean modules, and compares the generated evidence including helper and Audit hashes. This requires the build environment but skips proof execution. Stale or inconsistent records cannot count as current proofs. Inspect the recorded report under `checks[].report` with `--json --full` and rerun `vergo verify` to refresh older records.
 
 The field `checks[].recorded` is true for results read from local receipts. A matching report shows consistency with the current source. It cannot authenticate an earlier Lean run or prove that the frontend preserved Go behavior. Receipts remain editable. Always use fresh verification in CI.
+
+### What verify and status report
+
+The text output has one entry per target, or one per platform when platforms disagree. `--json` is meant for scripts and agents. For each check it has the outcome in `status` and `error_code`, the command to run next in `rerun`, and the receipt's path in `receipt`. These fields appear when they apply.
+
+| Field | Content |
+| --- | --- |
+| `diagnostics` | Up to three Lean errors with `file`, `line` from 1, `column` from 0, `message` and `goals`. Positions refer to your contract or proof. `generated` marks a position in a generated module instead. |
+| `warnings` | A `code` and a `message`. Warnings never change the result. |
+| `assumptions` | Conditions on the model, such as stable slice contents or a partial model. |
+
+`--json --full` adds `inputs` and `report`, which hold the fingerprints, interfaces, obligations and complete Lean output. The receipt records the same evidence under `check.inputs` and `check.report`. Use the full form to archive or audit a run.
+
+After a proof passes, Vergo checks whether the rule says anything about the code. `rule_ignores_code` means the rule never mentions the function. `rule_always_true` means Lean proved the same rule for an arbitrary function in place of yours. The search is short, so no warning does not mean that a rule is strong enough. Built-in specifications are not checked.
 
 ## Named slice methods
 

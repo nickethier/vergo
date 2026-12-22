@@ -65,7 +65,7 @@ func writeVerifyFixture(t *testing.T, path, text string) {
 func runVerificationJSON(t *testing.T, command string, args ...string) (verificationReport, error) {
 	t.Helper()
 	var output bytes.Buffer
-	err := run(append([]string{command, "--json"}, args...), &output)
+	err := run(append([]string{command, "--json", "--full"}, args...), &output)
 	var response struct {
 		Version int
 		Command string

@@ -72,12 +72,12 @@ theorem checked : Agreement := validated
 				t.Fatal("missing agreement")
 			}
 			end += start
-			before := "(x : Int)"
+			before := "(r : Int)"
 			implementation := model[start:end]
 			if !strings.Contains(implementation, before) {
 				t.Fatalf("missing widening:\n%s", implementation)
 			}
-			altered := model[:start] + strings.Replace(implementation, before, "(x % 4294967296 : Int)", 1)
+			altered := model[:start] + strings.Replace(implementation, before, "(r % 4294967296 : Int)", 1)
 			const checkTrue = "\ntheorem checked : True := trivial\n#print axioms checked\n"
 			if _, output, err := check.Run(altered + checkTrue); err != nil {
 				t.Fatalf("ill-typed mutation: %v\n%s", err, output)

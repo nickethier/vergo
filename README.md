@@ -93,7 +93,7 @@ vergo verify take
 
 To compare the compiled Go method with the generated Lean model on concrete inputs, run `vergo conform -target take`. The [native conformance guide](docs/native-conformance.md) also covers independent specifications, bounded domains, stateful traces, replay and [exporting reviewed failures as Go tests](docs/native-conformance.md#export-a-reviewed-counterexample).
 
-Rerun `vergo verify take`. If it fails, use `vergo verify take --json` for diagnostics. The [module guide](docs/modules.md) walks through both files. For more complex proofs, [inspect the steps that need justification](docs/obligations.md) alongside their Go source locations.
+Rerun `vergo verify take`. If it fails, the output shows where the proof stopped and what Lean still needs. Agents can use `vergo verify take --json` for the same facts. A failed proof does not show that the code is wrong. A warning that the rule is always true means the pass says nothing about your code. The [module guide](docs/modules.md) walks through both files. For more complex proofs, [inspect the steps that need justification](docs/obligations.md) alongside their Go source locations.
 
 ### 3. Review changes against the same contract
 
@@ -108,7 +108,7 @@ Commit `vergo.yaml`, contracts, proofs and helpers. Ignore `.vergo/`. Pin the to
 ```sh
 set -e
 vergo doctor
-vergo verify --json > vergo-report.json
+vergo verify --json --full > vergo-report.json
 ```
 
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.

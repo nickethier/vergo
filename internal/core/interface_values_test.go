@@ -78,7 +78,7 @@ func TestInterfaceValues(t *testing.T) {
 						}
 					}
 					if checkOracleLean(t, model, probes.String()) && name == "Dispatch" {
-						bad := strings.Replace(model, "x0.«f_N» + 1", "x0.«f_N» + 2", 1)
+						bad := mutatePositional(t, p, "x0.«f_N» + 1", "x0.«f_N» + 2")
 						if _, out, err := check.Run(bad + pageOracleAudit); err == nil || !strings.Contains(out, "tactic 'rfl' failed") {
 							t.Fatalf("pointer renderer mutation: %v %.1000s", err, out)
 						}

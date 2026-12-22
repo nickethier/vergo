@@ -54,6 +54,7 @@ func Walk(x int, d int8, b bool) (int, int8, bool) {
 			if err := json.Unmarshal(data, &decoded); err != nil {
 				t.Fatal(err)
 			}
+			core.RestoreInputNames(&decoded, p)
 			if replay, err := core.Render(&decoded, "auto"); err != nil || replay != model {
 				t.Fatalf("loop changed across IR round trip: %v", err)
 			}

@@ -46,8 +46,14 @@ func RenderMachineWithInterfaces(roots []*Program) (string, RenderInterface, []R
 	}
 	table, decls := recordLayout(&Program{Bits: roots[0].Bits, Callees: roots}, autoProjection)
 	plans := make([]*renderPlan, 0, len(roots))
+	// Event payloads share a scope with these names in the dispatcher.
+	scope := []string{"s", "e", "r", "h", "I", "State", "Event", "Word", "dispatch", "quoted"}
 	for _, p := range roots {
-		plan, err := planUnit(p, "Machine."+TransitionNamespace(p)+".", planPolicy{records: table, machine: true})
+		_, method, _ := strings.Cut(p.Function, ".")
+		scope = append(scope, TransitionNamespace(p), "on_"+method, "h_"+method)
+	}
+	for _, p := range roots {
+		plan, err := planUnit(p, "Machine."+TransitionNamespace(p)+".", planPolicy{records: table, machine: true, goNames: true, scope: scope})
 		if err != nil {
 			return "", RenderInterface{}, nil, err
 		}

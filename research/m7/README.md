@@ -19,7 +19,7 @@ git -C "$trial/bbolt" apply --index "$root/research/m7/bbolt.patch"
     GOOS=linux GOARCH="$arch" go test -count=1 ./internal/common
   done
   "$trial/vergo" explain page-valid
-  "$trial/vergo" verify --json > "$trial/verify.json"
+  "$trial/vergo" verify --json --full > "$trial/verify.json"
   "$trial/vergo" status
 )
 python3 -B research/m7/challenge.py "$trial/vergo" --bbolt "$trial/bbolt" --evidence-dir "$trial/evidence"

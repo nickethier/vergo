@@ -108,7 +108,7 @@ def audit(source, directory, theorems=THEOREMS):
 
 
 def replay(binary, module, targets=TARGETS, theorems=THEOREMS, composition=HERE / "composition.lean"):
-    raw = subprocess.check_output([binary, "status", "--json", *targets], cwd=module)
+    raw = subprocess.check_output([binary, "status", "--json", "--full", *targets], cwd=module)
     rows = json.loads(raw)["result"]["checks"]
     checks = {(c["target"], c["platform"]): c for c in rows}
     require(len(checks) == len(rows) == 2 * len(targets), "incomplete evidence matrix")

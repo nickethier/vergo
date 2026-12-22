@@ -13,8 +13,8 @@ trap 'rm -rf "$trial"' EXIT
     GOOS=linux GOARCH="$arch" go test -count=1 ./internal/common
   done
   go vet ./internal/common
-  "$vergo" verify --json > "$trial/verify.json"
-  "$vergo" status --json > "$trial/status.json"
+  "$vergo" verify --json --full > "$trial/verify.json"
+  "$vergo" status --json --full > "$trial/status.json"
 )
 python3 -B research/m10/matrix.py "$trial"
 python3 -B research/m10/compose.py "$vergo" "$bbolt"

@@ -29,7 +29,7 @@ func ExistingHomogeneous(n int) int {if signed(n) && u32(1) {return 2}; return 3
 			t.Fatal(err)
 		}
 	}
-	p := evalLoad(t, dir, ".", "ExistingHomogeneous")
+	p := core.ClearInputNames(evalLoad(t, dir, ".", "ExistingHomogeneous"))
 	model, abi, err := core.RenderWithInterface(p, "auto")
 	if err != nil {
 		t.Fatal(err)

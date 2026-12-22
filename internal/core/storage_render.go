@@ -11,10 +11,10 @@ import (
 //go:embed Storage.lean
 var storageLean string
 
-func storageTerm(e *Expr) string {
+func storageTerm(names []string, e *Expr) string {
 	switch e.Op {
 	case "arg":
-		return fmt.Sprintf("(Storage.borrow x%d %d)", e.ID, e.ID+1)
+		return fmt.Sprintf("(Storage.borrow %s %d)", names[e.ID], e.ID+1)
 	case "slot":
 		return fmt.Sprintf("(slots[%d]!)", e.ID)
 	case "const":
@@ -36,15 +36,15 @@ func storageTerm(e *Expr) string {
 	}
 	args := make([]string, len(e.Args))
 	for i, a := range e.Args {
-		args[i] = storageTerm(a)
+		args[i] = storageTerm(names, a)
 	}
 	return par(app(op, args))
 }
 
-func storageCheck(x *Expr) string {
+func storageCheck(names []string, x *Expr) string {
 	a := make([]string, len(x.Args))
 	for i, y := range x.Args {
-		a[i] = storageTerm(y)
+		a[i] = storageTerm(names, y)
 	}
 	switch x.Op {
 	case "read", "store":
@@ -61,17 +61,17 @@ func storageCheck(x *Expr) string {
 	panic("unvalidated storage check")
 }
 
-func (abi *RenderInterface) storageNode(n *Node) string {
+func (abi *RenderInterface) storageNode(names []string, n *Node) string {
 	var s string
 	switch n.Kind {
 	case "branch":
-		s = branch(storageTerm(n.Cond)+" = true", abi.storageNode(n.Yes), abi.storageNode(n.No))
+		s = branch(storageTerm(names, n.Cond)+" = true", abi.storageNode(names, n.Yes), abi.storageNode(names, n.No))
 	case "return":
-		s = "(some (.inl " + storageTerm(n.Values[0]) + "))"
+		s = "(some (.inl " + storageTerm(names, n.Values[0]) + "))"
 	case "next":
 		var args []string
 		for _, v := range n.Values {
-			args = append(args, storageTerm(v))
+			args = append(args, storageTerm(names, v))
 		}
 		s = "(some (.inr [" + strings.Join(args, ", ") + "]))"
 	}
@@ -80,18 +80,21 @@ func (abi *RenderInterface) storageNode(n *Node) string {
 		if storageCheckKind(e) == checkInt {
 			continue
 		}
-		guard := storageCheck(e)
+		guard := storageCheck(names, e)
 		abi.Guards = append(abi.Guards, guard)
 		s = branch(guard, s, "(none)")
 	}
 	return s
 }
 
+// Names that a storage model can mention besides its inputs.
+var storageNames = map[string]bool{"storageLimit": true, "implementationStep": true, "interpretedStep": true, "Window": true, "List": true, "Nat": true, "Option": true}
+
 func renderStorage(p *Program, kind string) (string, RenderInterface, error) {
 	if kind != "auto" {
 		return "", RenderInterface{}, fmt.Errorf("storage requires automatic rendering")
 	}
-	names := numbered("x", len(p.Inputs))
+	names := chooseNames(p.goInputs(), numbered("x", len(p.Inputs)), storageNames)
 	bind := " (grow : Storage.Grow)" + binder(names, "Window")
 	args := " grow " + strings.Join(names, " ")
 	fuel := "1"
@@ -117,10 +120,10 @@ func renderStorage(p *Program, kind string) (string, RenderInterface, error) {
 		}
 		step := "none"
 		if p.Step != nil {
-			step = node(p.Step)
+			step = node(names, p.Step)
 		}
 		src += define(name+"Step", bind+" (slots : List Window)", "Storage.Edge", step)
-		src += define(name, bind, "Option Window", "Storage.run ("+name+"Step"+args+") ("+fuel+") ("+node(p.Entry)+")")
+		src += define(name, bind, "Option Window", "Storage.run ("+name+"Step"+args+") ("+fuel+") ("+node(names, p.Entry)+")")
 	}
 	return src + "\ndef Agreement : Prop := " + forall(bind, "implementation"+args+" = interpreted"+args) + "\ntheorem validated : Agreement := by unfold Agreement; intros; rfl\n", abi, nil
 }

@@ -80,7 +80,7 @@ func TestSearchCallbackOracle(t *testing.T) {
 						}
 					}
 					if checkOracleLean(t, model, probes.String()) && name == "Method" {
-						bad := strings.Replace(model, "decide (x1 < x0)", "decide (x0 < x1)", 1)
+						bad := mutatePositional(t, p, "decide (x1 < x0)", "decide (x0 < x1)")
 						if _, out, err := check.Run(bad + pageOracleAudit); err == nil || !strings.Contains(out, "tactic 'rfl' failed") {
 							t.Fatalf("method receiver swap: %v %.900s", err, out)
 						}

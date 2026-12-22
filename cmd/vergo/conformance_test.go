@@ -217,7 +217,7 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 				missing[key{target.Name, platform}] = true
 			}
 		}
-		out := runConformanceJSON(t, base, []string{cmd, "--json"}, true)
+		out := runConformanceJSON(t, base, []string{cmd, "--json", "--full"}, true)
 		if out.Status != "ok" || len(out.Result.Checks) == 0 {
 			t.Fatalf("%s: unexpected status=%q checks=%d", cmd, out.Status, len(out.Result.Checks))
 		}
@@ -289,7 +289,7 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 			}
 
 			// status must mark the mutated target's receipts stale on both widths.
-			statusOut := runConformanceJSON(t, work, []string{"status", "--json", ch.Target}, false)
+			statusOut := runConformanceJSON(t, work, []string{"status", "--json", "--full", ch.Target}, false)
 			for _, row := range challengeRows(t, ch, statusOut) {
 				if row.Freshness != "stale" {
 					t.Errorf("%s [%s]: expected stale status after mutation, got %q", ch.Name, row.Platform, row.Freshness)
@@ -309,7 +309,7 @@ func runConformanceVerifyAndChallenges(t *testing.T, suiteDir string, suite conf
 			t.Setenv("GOARCH", "amd64")
 
 			// verify must reject the frozen contract on both widths.
-			verifyOut := runConformanceJSON(t, work, []string{"verify", "--json", ch.Target}, false)
+			verifyOut := runConformanceJSON(t, work, []string{"verify", "--json", "--full", ch.Target}, false)
 			if verifyOut.Status == "ok" {
 				t.Fatalf("%s: expected mutated verify to fail", ch.Name)
 			}

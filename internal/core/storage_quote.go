@@ -8,11 +8,11 @@ import (
 
 // Traverse the validated operands independently of the executable emitter.
 // The two paths share Lean's storage primitives, including the growth policy.
-func quoteStorageExpr(e *Expr) string {
+func quoteStorageExpr(names []string, e *Expr) string {
 	var fn string
 	switch e.Op {
 	case "arg":
-		return fmt.Sprintf("(Vergo.Expr.val (Storage.borrow x%d %d))", e.ID, e.ID+1)
+		return fmt.Sprintf("(Vergo.Expr.val (Storage.borrow %s %d))", names[e.ID], e.ID+1)
 	case "slot":
 		return fmt.Sprintf("(Vergo.Expr.val (slots[%d]!))", e.ID)
 	case "const":
@@ -21,7 +21,7 @@ func quoteStorageExpr(e *Expr) string {
 		}
 		return "(Vergo.Expr.val (" + e.Value + " : Nat))"
 	case "head", "len", "cap":
-		return "(Vergo.Expr.unary Storage." + e.Op + " " + quoteStorageExpr(e.Args[0]) + ")"
+		return "(Vergo.Expr.unary Storage." + e.Op + " " + quoteStorageExpr(names, e.Args[0]) + ")"
 	case "+":
 		fn = "(Storage.add storageLimit)"
 	case "<":
@@ -45,17 +45,19 @@ func quoteStorageExpr(e *Expr) string {
 	default:
 		panic("unvalidated storage expression")
 	}
-	out := "(Vergo.Expr.binary " + fn + " " + quoteStorageExpr(e.Args[0]) + " " + quoteStorageExpr(e.Args[1]) + ")"
+	out := "(Vergo.Expr.binary " + fn + " " + quoteStorageExpr(names, e.Args[0]) + " " + quoteStorageExpr(names, e.Args[1]) + ")"
 	for _, x := range e.Args[2:] {
-		out = "(Vergo.Expr.binary (fun f x => f x) " + out + " " + quoteStorageExpr(x) + ")"
+		out = "(Vergo.Expr.binary (fun f x => f x) " + out + " " + quoteStorageExpr(names, x) + ")"
 	}
 	return out
 }
 
-func storageValue(e *Expr) string { return par("Vergo.value " + quoteStorageExpr(e)) }
+func storageValue(names []string, e *Expr) string {
+	return par("Vergo.value " + quoteStorageExpr(names, e))
+}
 
-func quoteStorageCheck(e *Expr) string {
-	arg := func(i int) string { return storageValue(e.Args[i]) }
+func quoteStorageCheck(names []string, e *Expr) string {
+	arg := func(i int) string { return storageValue(names, e.Args[i]) }
 	switch e.Op {
 	case "alloc":
 		return fmt.Sprintf("%[1]s ≤ %[2]s ∧ %[2]s < storageLimit", arg(0), arg(1))
@@ -72,29 +74,29 @@ func quoteStorageCheck(e *Expr) string {
 	}
 }
 
-func quoteStorageNode(n *Node) string {
+func quoteStorageNode(names []string, n *Node) string {
 	var code string
 	switch n.Kind {
 	case "return":
-		code = quoteYield("(some (.inl " + storageValue(n.Values[0]) + "))")
+		code = quoteYield("(some (.inl " + storageValue(names, n.Values[0]) + "))")
 	case "next":
 		values := make([]string, len(n.Values))
 		for i, x := range n.Values {
-			values[i] = storageValue(x)
+			values[i] = storageValue(names, x)
 		}
 		code = quoteYield("(some (.inr [" + strings.Join(values, ", ") + "]))")
 	case "branch":
-		code = quoteChoice(storageValue(n.Cond)+" = true", quoteStorageNode(n.Yes), quoteStorageNode(n.No))
+		code = quoteChoice(storageValue(names, n.Cond)+" = true", quoteStorageNode(names, n.Yes), quoteStorageNode(names, n.No))
 	}
 	for _, x := range slices.Backward(n.Checks) {
 		if storageCheckKind(x) == checkInt {
 			continue
 		}
-		code = quoteChoice(quoteStorageCheck(x), code, quoteYield("none"))
+		code = quoteChoice(quoteStorageCheck(names, x), code, quoteYield("none"))
 	}
 	return code
 }
 
-func interpretStorage(n *Node) string {
-	return "Vergo.eval (α := Storage.Edge) " + quoteStorageNode(n)
+func interpretStorage(names []string, n *Node) string {
+	return "Vergo.eval (α := Storage.Edge) " + quoteStorageNode(names, n)
 }

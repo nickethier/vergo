@@ -112,6 +112,7 @@ func TestReceiverRenderRoundTrip(t *testing.T) {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		t.Fatal(err)
 	}
+	RestoreInputNames(&decoded, p)
 	again, boundary, err := RenderWithInterface(&decoded, "auto")
 	if err != nil {
 		t.Fatal(err)

@@ -50,8 +50,8 @@ func TestTripleOracle(t *testing.T) {
 				t.Fatalf("%d native results", count)
 			}
 			if checkOracleLean(t, model, probes.String()) {
-				bad := strings.Replace(model, "x5.«f_N» + 1", "x5.«f_N» + 2", 1)
-				if _, out, err := check.Run(bad + pageOracleAudit); bad == model || err == nil || (!strings.Contains(out, "tactic 'rfl' failed") && !strings.Contains(out, "unsolved goals")) {
+				bad := mutatePositional(t, p, "x5.«f_N» + 1", "x5.«f_N» + 2")
+				if _, out, err := check.Run(bad + pageOracleAudit); err == nil || (!strings.Contains(out, "tactic 'rfl' failed") && !strings.Contains(out, "unsolved goals")) {
 					t.Fatalf("mutant: %v %.1200s", err, out)
 				}
 			}

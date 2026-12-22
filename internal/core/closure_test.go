@@ -58,7 +58,7 @@ func TestClosureOracle(t *testing.T) {
 			if count != 18 {
 				t.Fatal(count)
 			}
-			model, err := core.Render(p, "auto")
+			model, err := core.Render(core.ClearInputNames(p), "auto")
 			if err != nil {
 				t.Fatal(err)
 			}

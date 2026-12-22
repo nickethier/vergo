@@ -57,10 +57,7 @@ func checkFactory(t *testing.T, raw []byte, name string, bits int) {
 		t.Fatal(count)
 	}
 	if checkOracleLean(t, model, probes.String()) {
-		bad := strings.Replace(model, "x + c", "y + c", 1)
-		if bad == model {
-			t.Fatal("missing executable cell read")
-		}
+		bad := mutatePositional(t, p, "x + c", "y + c")
 		if _, out, err := check.Run(bad + pageOracleAudit); err == nil || !strings.Contains(out, "tactic 'rfl' failed") {
 			t.Fatalf("cell substitution: %v %.900s", err, out)
 		}

@@ -47,18 +47,23 @@ func modulePath(name string) (string, error) {
 // Like Run, this isolates imports and build products, not executable code.
 // All Lean sources must be trusted to run with the caller's permissions.
 func RunModules(ms []Module) (version, output string, err error) {
+	version, output, _, err = runModules(ms, false)
+	return version, output, err
+}
+
+func runModules(ms []Module, inspectRule bool) (version, output string, rule RuleVerdict, err error) {
 	if len(ms) == 0 || ms[len(ms)-1].Name != "Audit" {
-		return "", "", errors.New("expected a final Audit module")
+		return "", "", "", errors.New("expected a final Audit module")
 	}
 	paths := make([]string, len(ms))
 	seen := make(map[string]bool, len(ms))
 	for i, m := range ms {
 		paths[i], err = modulePath(m.Name)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		if seen[m.Name] {
-			return "", "", fmt.Errorf("duplicate module %q", m.Name)
+			return "", "", "", fmt.Errorf("duplicate module %q", m.Name)
 		}
 		seen[m.Name] = true
 	}
@@ -69,7 +74,7 @@ func RunModules(ms []Module) (version, output string, err error) {
 	defer cancel()
 	dir, err := os.MkdirTemp("", "vergo-modules-*")
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer os.RemoveAll(dir)
 
@@ -93,20 +98,20 @@ func RunModules(ms []Module) (version, output string, err error) {
 	}
 	version, err = run("--version")
 	if err != nil {
-		return version, "", err
+		return version, "", "", err
 	}
 	if !strings.Contains(version, "version 4.22.0,") {
-		return version, "", fmt.Errorf("expected Lean 4.22.0, got %s", version)
+		return version, "", "", fmt.Errorf("expected Lean 4.22.0, got %s", version)
 	}
 
 	for i, m := range ms {
 		path := paths[i]
 		src := path + ".lean"
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(path)), 0700); err != nil {
-			return version, "", err
+			return version, "", "", err
 		}
 		if err := os.WriteFile(filepath.Join(dir, src), []byte(m.Source), 0600); err != nil {
-			return version, "", err
+			return version, "", "", err
 		}
 		args := []string{"-DwarningAsError=true"}
 		if i < len(ms)-1 {
@@ -114,8 +119,20 @@ func RunModules(ms []Module) (version, output string, err error) {
 		}
 		output, err = run(append(args, src)...)
 		if err != nil {
-			return version, output, fmt.Errorf("Lean module %s failed: %w", m.Name, err)
+			return version, output, "", fmt.Errorf("Lean module %s failed: %w", m.Name, err)
 		}
 	}
-	return version, output, audit(output)
+	if err := audit(output); err != nil {
+		return version, output, "", err
+	}
+	if inspectRule {
+		rule = RuleUnknown
+		const src = "VergoRuleCheck.lean"
+		if os.WriteFile(filepath.Join(dir, src), []byte(ruleCheck), 0600) == nil {
+			if out, e := run(src); e == nil {
+				rule = ruleVerdict(out)
+			}
+		}
+	}
+	return version, output, rule, nil
 }

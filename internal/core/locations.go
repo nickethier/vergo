@@ -26,6 +26,7 @@ type sourceMap struct {
 	checks         map[*Expr]Location
 	renderSites    map[*Expr]token.Position
 	exits          map[*Node]Location
+	params         []string // Go parameter names in source order
 }
 
 func (l *lowering) position(pos token.Pos, origin string) Location {
@@ -39,6 +40,13 @@ func (l *lowering) initLocations() {
 	m.loop = m.function
 	m.checks = make(map[*Expr]Location)
 	m.exits = make(map[*Node]Location)
+	m.params = nil
+	for i, x := range l.f.Params {
+		if l.callback != nil && i == len(l.f.Params)-1 {
+			break // Specialized away. Its captures follow as inputs.
+		}
+		m.params = append(m.params, x.Name())
+	}
 	if l.header == nil || l.f.Syntax() == nil {
 		return
 	}

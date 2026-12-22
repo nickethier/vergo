@@ -25,6 +25,9 @@ func TestMachineHistories(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			for _, p := range roots {
+				core.ClearInputNames(p)
+			}
 			model, err := core.RenderMachine(roots)
 			if err != nil {
 				t.Fatal(err)
