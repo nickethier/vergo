@@ -21,9 +21,6 @@ type blockedFunction struct {
 	name   string
 	first  core.Feature
 	fixes  map[core.Fix]bool
-	// confirmed means the compiler accepted the function with its only
-	// blocker lifted.
-	confirmed bool
 	// extracted means the signature passed, so the compiler reached the body.
 	extracted bool
 	// hidden means the compiler rejected the body and the audit found nothing.
@@ -41,7 +38,6 @@ func summarize(m module, report core.DiscoveryReport) moduleResult {
 			f.hidden = f.extracted
 			for _, b := range s.Blockers {
 				f.fixes[b.Fix] = true
-				f.confirmed = f.confirmed || b.Confirmed
 				if b.Source != "compiler" {
 					f.hidden = false
 				}
@@ -60,15 +56,14 @@ type bundle struct {
 
 var (
 	errorBundle    = bundle{"Errors: results of type `error`, and building one with `fmt.Errorf`", []core.Fix{core.Fix(core.FeatureError), core.FixErrorConstructor}}
-	untouched      = bundle{"Receivers: skip unsupported fields the method never touches", []core.Fix{core.FixUntouchedFields}}
-	receiverBundle = bundle{"Receivers: also string, array and slice fields, and pointer methods of any shape",
-		[]core.Fix{core.FixUntouchedFields, core.FixRecordField, core.FixReceiverShape}}
+	receiverBundle = bundle{"Receivers: string, array and slice fields, and pointer methods of any shape",
+		[]core.Fix{core.FixRecordField, core.FixReceiverShape}}
 	scalarBundle   = bundle{"Receivers: methods on named scalars", []core.Fix{core.FixScalarReceiver}}
 	genericBundle  = bundle{"Generic receivers, types and calls", []core.Fix{core.FixGenericType, core.Fix(core.FeatureGeneric)}}
 	callbackParams = bundle{"Callback parameters", []core.Fix{core.FixCallback}}
 	closureBundle  = bundle{"Callback parameters and all other function values", []core.Fix{core.FixCallback, core.Fix(core.FeatureClosure)}}
 	pointerBundle  = bundle{"Pointers", []core.Fix{core.Fix(core.FeaturePointer)}}
-	bundles        = []bundle{errorBundle, untouched, receiverBundle, scalarBundle, genericBundle, callbackParams, closureBundle, pointerBundle}
+	bundles        = []bundle{errorBundle, receiverBundle, scalarBundle, genericBundle, callbackParams, closureBundle, pointerBundle}
 )
 
 // unlocked counts the functions whose every blocker is in the fixed set.
@@ -181,15 +176,12 @@ func render(results []moduleResult, goVersion string) string {
 	sizes := make([]int, 0, len(functions))
 	errorSet := set(errorBundle.fixes...)
 	errorTotal := unlocked(functions, errorSet)
-	confirmed, hidden, clean := 0, 0, accepted
+	hidden, clean := 0, accepted
 	for _, f := range functions {
 		if f.fixes[core.FixUnselectable] {
 			continue
 		}
 		sizes = append(sizes, len(f.fixes))
-		if f.confirmed {
-			confirmed++
-		}
 		if f.hidden {
 			hidden++
 			clean++
@@ -283,7 +275,6 @@ func render(results []moduleResult, goVersion string) string {
 
 	line("## How far to trust these numbers\n")
 	line("- **Accepted** counts come from the compiler. An accepted function was extracted and rendered. It has no proof.")
-	line("- **Untouched receiver fields** are measured. For each of the %d functions blocked by nothing else, the compiler was run with a scalar in place of those fields and accepted the function. That does not settle when skipping a field is sound.", confirmed)
 	line("- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts %d of %d functions (%s). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.", clean-hidden, clean, percent(clean-hidden, clean))
 	line("- **The sample is hand-picked** and large modules weigh more. Check how many modules a count comes from before relying on it. The gain from function values is mostly generic helpers in one module.")
 	line("- %d of the functions are `init` functions or blank declarations, which can never be selected.", unselectable)

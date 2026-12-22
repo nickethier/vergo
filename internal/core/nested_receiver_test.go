@@ -32,8 +32,11 @@ type Hidden struct { Ptr *uint64 }
 type Bad struct { Safe Inner; Hidden Hidden; ID uint64 }
 func (m *Bad) Value() uint64 {return m.ID}
 func (m *Bad) Change(v Inner){m.Safe=v}
+func (m *Bad) Follow() uint64 {return *m.Hidden.Ptr}
+func (m *Bad) Replace(v Hidden){m.Hidden=v}
 type Anonymous struct { Inner struct { ID uint64 }; OK bool }
 func (m *Anonymous) Valid() bool {return m.OK}
+func (m *Anonymous) Read() uint64 {return m.Inner.ID}
 `
 	if err := os.WriteFile(filepath.Join(dir, "outer.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
@@ -78,9 +81,15 @@ func TestNestedReceiver(t *testing.T) {
 
 func TestNestedReceiverBoundary(t *testing.T) {
 	dir := nestedReceiverFixture(t)
-	for _, name := range []string{"Outer.Indirect", "Outer.Escape", "Outer.EscapeNested", "Outer.Compare", "Bad.Value", "Bad.Change", "Anonymous.Valid"} {
+	for _, name := range []string{"Outer.Indirect", "Outer.Escape", "Outer.EscapeNested", "Outer.Compare", "Bad.Follow", "Bad.Replace", "Anonymous.Read"} {
 		if _, err := core.Load(dir, ".", name); err == nil {
 			t.Errorf("accepted %s", name)
+		}
+	}
+	// The same structs are fine while their unsupported fields stay unused.
+	for _, name := range []string{"Bad.Value", "Bad.Change", "Anonymous.Valid"} {
+		if _, err := core.Load(dir, ".", name); err != nil {
+			t.Error(err)
 		}
 	}
 	p, err := core.Load(dir, ".", "Outer.Set")

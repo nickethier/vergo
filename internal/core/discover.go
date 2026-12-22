@@ -67,8 +67,11 @@ type DiscoveredSymbol struct {
 	Blocker            *DiscoveryIssue `json:"blocker,omitempty"`
 	// Blockers lists every known blocker of a blocked symbol. Only
 	// DiscoverBlockers fills it.
-	Blockers   []Blocker `json:"blockers,omitempty"`
-	NextAction string    `json:"next_action"`
+	Blockers []Blocker `json:"blockers,omitempty"`
+	// SkippedFields states, for each struct of a candidate method, which Go
+	// fields have no model and what that means for a proof.
+	SkippedFields []string `json:"skipped_fields,omitempty"`
+	NextAction    string   `json:"next_action"`
 }
 
 type DiscoveryIssue struct {
@@ -348,6 +351,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	}
 	if root == (entryBoundary{}) {
 		if recv := sig.Recv(); recv != nil {
+			l.graph = &graph{skips: newSkipSet(recv.Type())}
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
 			if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
@@ -375,7 +379,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			}
 		}
 		for v := range sig.Results().Variables() {
-			if l.typ(v.Type()) == "" {
+			if l.typ(v.Type()) == "" || l.graph != nil && l.skips.hidden(v.Type()) {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
@@ -482,6 +486,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			s.FailedStage = ""
 			s.Status = discoveryCandidate
 			s.BoundaryDomain = prog.BoundaryDomain()
+			s.SkippedFields = prog.skippedAssumptions()
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r

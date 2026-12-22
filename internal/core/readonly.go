@@ -13,7 +13,7 @@ func readOnlyMethodSignature(sig *types.Signature) (*types.Named, error) {
 	if sig.Recv() == nil {
 		return nil, fmt.Errorf("expected a pointer receiver")
 	}
-	named, err := snapshotReceiver(sig.Recv().Type())
+	named, err := pointerReceiver(sig.Recv().Type())
 	if err != nil {
 		return nil, err
 	}
@@ -26,6 +26,7 @@ func readOnlyMethodSignature(sig *types.Signature) (*types.Named, error) {
 // Keep analysis of the receiver separate from mutable local addresses. Every
 // instruction in the static call graph must preserve the receiver snapshot.
 type readOnlyAnalysis struct {
+	skips     *skipSet
 	completed map[*ssa.Function]*types.Named
 	active    map[*ssa.Function]bool
 }
@@ -60,6 +61,9 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 	a.active[f] = true
 	defer delete(a.active, f)
 	l := lowering{f: f}
+	if err := a.skips.check(&l); err != nil {
+		return nil, err
+	}
 	recv := f.Params[0]
 	for _, block := range f.Blocks {
 		for _, succ := range block.Succs {

@@ -19,24 +19,33 @@ func (l *lowering) record(t types.Type) string {
 	if !ok {
 		return ""
 	}
-	key := "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() })
+	key := recordKey(t)
 	if _, ok := l.p.Records[key]; ok {
 		return key
 	}
-	r := Record{Fields: make([]Field, st.NumFields())}
+	var r Record
+	var skips *skipSet
+	if l.graph != nil && l.skips.covers(t) {
+		skips = l.skips
+	}
 	if named, ok := t.(*types.Named); ok {
 		if !packageType(named) {
 			return ""
 		}
 		r.Name = named.Obj().Name()
 	}
-	for i := range r.Fields {
+	r.Fields = make([]Field, 0, st.NumFields())
+	for i := range st.NumFields() {
 		f := st.Field(i)
+		if skips != nil && !modeledField(f.Type(), skips.pointer) {
+			r.Skipped = append(r.Skipped, SkippedField{i, f.Name(), types.TypeString(f.Type(), (*types.Package).Path)})
+			continue
+		}
 		typ := l.typ(f.Type())
 		if typ == "" {
 			return ""
 		}
-		r.Fields[i] = Field{f.Name(), typ}
+		r.Fields = append(r.Fields, Field{f.Name(), typ})
 	}
 	if l.p.Records == nil {
 		l.p.Records = make(map[string]Record)
@@ -129,6 +138,16 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 	return &Expr{Op: "field", Type: l.p.Records[p.Type].Fields[i].Type, ID: i, Args: []*Expr{p}}
 }
 
+// goField selects a field by its index in the Go struct. It returns nil for a
+// field without a model.
+func (l *lowering) goField(p *Expr, i int) *Expr {
+	path, ok := l.modelPath(p.Type, []int{i})
+	if !ok {
+		return nil
+	}
+	return l.field(p, path[0])
+}
+
 // An address describes a path into the current root value. Loads snapshot the
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
@@ -141,7 +160,7 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 		return env[a]
 	case *ssa.FieldAddr:
 		if p := l.localLoad(env, a.X); p != nil {
-			return l.field(p, a.Field)
+			return l.goField(p, a.Field)
 		}
 	}
 	return nil
@@ -188,6 +207,10 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 	if env[root] == nil {
 		return false
 	}
+	path, ok := l.modelPath(env[root].Type, path)
+	if !ok {
+		return false
+	}
 	next := l.updateRecord(env[root], path, val)
 	if next == nil {
 		return false
@@ -200,7 +223,10 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverStore) error {
 	var path []int
 	if l.p.WritableReceiver {
-		path = receiverPath(v.Addr, l.f.Params[0])
+		var ok bool
+		if path, ok = l.modelPath(l.p.Inputs[0], receiverPath(v.Addr, l.f.Params[0])); !ok {
+			return l.fail(v, "store to a field that is not modeled")
+		}
 		t := l.p.Inputs[0]
 		for _, i := range path {
 			fields := l.p.Records[t].Fields
@@ -235,18 +261,19 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))
 		return env[v] != nil
 	case *ssa.FieldAddr:
-		return l.localLoad(env, v.X) != nil
+		// The address of a whole nested record is also a valid load.
+		return l.localLoad(env, v) != nil
 	case *ssa.UnOp:
 		env[v] = l.localLoad(env, v.X)
 		return env[v] != nil
 	case *ssa.Field:
 		p := l.value(env, v.X)
-		if p == nil || v.Field >= len(l.p.Records[p.Type].Fields) {
+		if p == nil {
 			return false
 		}
-		env[v] = l.field(p, v.Field)
+		env[v] = l.goField(p, v.Field)
+		return env[v] != nil
 	default:
 		return false
 	}
-	return true
 }

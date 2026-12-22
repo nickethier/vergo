@@ -50,7 +50,7 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 		for i, f := range r.Fields {
 			label := "«f_" + f.Name + "»"
 			if f.Name == "_" {
-				label = fmt.Sprintf("blank%d", i)
+				label = fmt.Sprintf("blank%d", r.goIndex(i))
 			}
 			if pool {
 				label = strings.ToLower(f.Name)
@@ -77,6 +77,13 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 			}
 		}
 		spec := table[key]
+		if len(r.Skipped) != 0 {
+			names := make([]string, len(r.Skipped))
+			for i, f := range r.Skipped {
+				names[i] = f.Name
+			}
+			fmt.Fprintf(&b, "/-- Go fields that are not modeled: %s. -/\n", strings.Join(names, ", "))
+		}
 		fmt.Fprintf(&b, "structure %s where\n", spec.name)
 		for i, f := range r.Fields {
 			fmt.Fprintf(&b, "  %s : %s\n", spec.projections[i], v.leanType(f.Type))

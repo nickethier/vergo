@@ -65,9 +65,17 @@ vergo verify page-valid
 
 The model takes a snapshot of the record. **The caller must provide a non-nil receiver and keep its contents stable throughout the call.** The proof does not cover nil dereferences or concurrent changes. Review this assumption at call sites. Vergo shows it in the generated scaffold and verification report. The JSON report records `read_only_receiver` on the interface and the corresponding rule in `model_assumptions`. Changing from a pointer method to a value method invalidates evidence even when the field projections look identical.
 
-The supported subset consists of non-generic named structs whose fields are supported scalars or other named value records, no explicit method parameters, a single scalar result and acyclic control flow. Methods may read fields and directly call supported methods on the same receiver. The analyzer follows those calls even when the return value is discarded. It rejects writes, escaping addresses, pointer comparisons, nil checks, dynamic dispatch, unsafe operations and synthetic method wrappers. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+The supported subset consists of non-generic named structs whose used fields are supported scalars or other named value records ([other fields are skipped](#fields-without-a-model)), no explicit method parameters, a single scalar result and acyclic control flow. Methods may read fields and directly call supported methods on the same receiver. The analyzer follows those calls even when the return value is discarded. It rejects writes, escaping addresses, pointer comparisons, nil checks, dynamic dispatch, unsafe operations and synthetic method wrappers. A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
 A Go `uint16` field, including a named type with that representation, uses Lean `BitVec 16`. Equality and inequality preserve the entire 0 through 65535 range. The initial support excludes ordering, conversions, arithmetic and masks at that width.
+
+## Fields without a model
+
+A struct often holds something Vergo cannot model, such as a pointer, a map, a string or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value.
+
+The skipped fields are absent from the generated Lean structure. `vergo scan`, `vergo explain`, the contract scaffold and the verification report list them under `skipped_fields` with their Go types. Read that list before relying on a proof: it says nothing about what those fields hold. A contract such as `{ h with f_count := h.f_count + 1 }` covers the modeled fields only.
+
+Vergo rejects a method that reads, writes or takes the address of a skipped field. It also rejects comparing, returning, converting or storing a whole struct that has one, because each of those uses every field. The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound.
 
 ## Writable pointer methods
 
@@ -85,7 +93,7 @@ Here the sequence is a 64-bit word. Incrementing its maximum gives zero. The upd
 
 **The caller must provide a non-nil receiver with exclusive access throughout the call.** Vergo records this domain under `writable_receiver`. Check the caller separately. The model cannot establish exclusivity, mapped-memory safety or the effects of a transaction.
 
-Start with a named, non-generic record, zero or one value argument and no Go results. Every leaf of a nested record must be a supported scalar, even if the method never reads it. The method may [branch and return explicit results](milestones/milestone-12.md). A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents. Calls, escapes, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check the operations and types used by a particular method.
+Start with a named, non-generic record, zero or one value argument and no Go results. Fields that are not supported scalars or named records of them are [skipped](#fields-without-a-model), and the method must not use them. The method may [branch and return explicit results](milestones/milestone-12.md). A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents. Calls, escapes, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check the operations and types used by a particular method.
 
 A setter can replace a whole field with a record argument of the same named type. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
 
@@ -95,7 +103,7 @@ def Contract : Prop :=
     implementation h v = { h with f_root := v }
 ```
 
-Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Embedded pointers and escaped addresses remain unsupported.
+Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported.
 
 ## Error results
 

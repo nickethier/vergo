@@ -122,6 +122,7 @@ type graph struct {
 	work        expansionWork
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
+	skips       *skipSet
 }
 
 type bindings map[ssa.Value]*Expr
@@ -345,6 +346,13 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		case root.mapResult != nil:
 			return nil, fmt.Errorf("%s: unsupported map result %s", f, root.mapResult.Type())
 		}
+	}
+	if recv := sig.Recv(); recv != nil && len(g.active) == 0 {
+		g.skips = newSkipSet(recv.Type())
+		g.readOnly.skips = g.skips
+	}
+	if err := g.skips.check(&l); err != nil {
+		return nil, err
 	}
 	name := f.Name()
 	var snapshot *types.Named
@@ -1235,7 +1243,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = x
 				continue
 			}
-			if r, ok := l.p.Records[dest]; ok && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) {
+			if r, ok := l.p.Records[dest]; ok && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) && slices.Equal(r.Skipped, l.p.Records[x.Type].Skipped) {
 				args := make([]*Expr, len(r.Fields))
 				for i := range args {
 					args[i] = l.field(x, i)

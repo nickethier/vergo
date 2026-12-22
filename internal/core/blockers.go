@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"go/token"
 	"go/types"
@@ -19,7 +18,6 @@ import (
 type Fix string
 
 const (
-	FixUntouchedFields  Fix = "receiver.untouched_fields"
 	FixRecordField      Fix = "type.struct_field"
 	FixUnselectable     Fix = "decl.unselectable"
 	FixUntagged         Fix = "untagged"
@@ -32,7 +30,6 @@ const (
 )
 
 var fixTitles = map[Fix]string{
-	FixUntouchedFields:  "Struct receivers with unsupported fields the method never touches",
 	FixRecordField:      "Strings, arrays and most slices as struct fields",
 	FixUnselectable:     "init functions and blank declarations, which nothing can call",
 	FixUntagged:         "Other compiler limits",
@@ -68,9 +65,6 @@ type Blocker struct {
 	// Source is "compiler" for a blocker that only the compiler reported,
 	// "audit" for one that only the audit below found, and "both".
 	Source string `json:"source"`
-	// Confirmed is set when the compiler accepted the function with this
-	// blocker lifted. That can be tested only for FixUntouchedFields.
-	Confirmed bool `json:"confirmed,omitempty"`
 }
 
 const (
@@ -107,13 +101,12 @@ type auditCall struct {
 	pos    *Location
 }
 
-// newAuditor builds every SSA body up front, so that nothing is built while
-// withoutUntouchedFields has changed a type.
+// newAuditor builds every SSA body up front, because the audit follows calls
+// into other packages.
 func newAuditor(dir string, prog *ssa.Program, ps []*packages.Package) *auditor {
 	for _, p := range prog.AllPackages() {
 		buildPackage(p)
 	}
-
 	a := &auditor{dir: dir, local: map[*types.Package]bool{}, own: map[*ssa.Function]*functionAudit{}, clean: map[*ssa.Function]bool{}}
 	for _, p := range ps {
 		a.local[p.Types] = true
@@ -149,9 +142,6 @@ func (a *auditor) symbol(f *ssa.Function, s *DiscoveredSymbol) []Blocker {
 		return []Blocker{first}
 	}
 	list := a.reachable(f)
-	if list, ok := a.withoutUntouchedFields(f, list); ok {
-		return list
-	}
 	if s.FailedStage != "signature" || len(list) == 0 {
 		return withCompiler(list, first)
 	}
@@ -177,6 +167,8 @@ func withCompiler(list []Blocker, b Blocker) []Blocker {
 			return x.Via != "" || x.Fix == FixExternalCall || strings.HasPrefix(string(x.Fix), "receiver.")
 		case Fix(FeatureClosure):
 			return x.Fix == FixCallback
+		case Fix(FeatureStruct):
+			return x.Fix == FixRecordField
 		case FixUntagged:
 			return x.Fix == FixRecordField || strings.HasPrefix(string(x.Fix), "receiver.")
 		}
@@ -489,9 +481,7 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 	}
 	switch named.Underlying().(type) {
 	case *types.Struct:
-		if fields := b.unsupportedFields(named); len(fields) != 0 {
-			b.add(FixUntouchedFields, recv.Pos(), "receiver %s has unsupported fields %s", recv.Type(), strings.Join(fields, ", "))
-		}
+		// Unsupported fields matter only to the instructions that use them.
 	case *types.Basic:
 		if fixes := b.typeFixes(named); len(fixes) != 0 {
 			b.addType(named, recv.Pos(), "receiver of type %s", recv.Type())
@@ -507,30 +497,6 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a non-struct", recv.Type())
 		}
 	}
-}
-
-// unsupportedFields lists the receiver fields that need support and are not
-// otherwise reported, because no instruction touches them.
-func (b *bodyAudit) unsupportedFields(named *types.Named) []string {
-	touched := map[*types.Var]bool{}
-	for _, block := range b.f.Blocks {
-		for _, i := range block.Instrs {
-			if field := touchedField(i); field != nil {
-				touched[field] = true
-			}
-		}
-	}
-	pointer := false
-	if b.recv != nil {
-		_, pointer = types.Unalias(b.recv.Type()).(*types.Pointer)
-	}
-	var names []string
-	for field := range named.Underlying().(*types.Struct).Fields() {
-		if !touched[field] && !b.l.fieldSupported(field.Type(), pointer) {
-			names = append(names, field.Name())
-		}
-	}
-	return names
 }
 
 // fieldSupported reports whether a record can have a field of type t. A record
@@ -705,7 +671,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			b.add(Fix(FeatureGlobal), v.Pos(), "read of package variable %s", g.Name())
 		}
 		if v.Op == token.MUL && v.X == b.recv && b.recv != nil {
-			return // The receiver's own fields are already reported.
+			return // Instructions report the receiver's fields when they use them.
 		}
 	case *ssa.BinOp:
 		b.binary(v)
@@ -768,7 +734,7 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 			b.add(Fix(FeaturePointer), v.Pos(), "address of %s outlives the statement", cmp.Or(v.Comment, "a variable"))
 		}
 	}
-	// A copy of the receiver has the receiver's fields, reported already.
+	// Unsupported fields of a receiver's copy are skipped too.
 	if b.recv != nil && types.Identical(elem, derefType(b.recv.Type())) {
 		return
 	}
@@ -953,96 +919,4 @@ func (b *bodyAudit) receiverShape() {
 			}
 		}
 	}
-}
-
-// withoutUntouchedFields asks the compiler for the blocker behind untouched
-// receiver fields. It lowers the method with a scalar in place of each such
-// field and adds the next rejection to the list. No instruction touches these
-// fields, so the rest of the method keeps its meaning. If the compiler accepts
-// the result, the fields were the only blocker. It reports false when the
-// substitution does not apply.
-func (a *auditor) withoutUntouchedFields(f *ssa.Function, list []Blocker) ([]Blocker, bool) {
-	fields := slices.IndexFunc(list, func(b Blocker) bool { return b.Fix == FixUntouchedFields && b.Via == "" })
-	if fields < 0 || slices.ContainsFunc(list, func(b Blocker) bool { return b.Fix != FixUntouchedFields && b.Fix != FixReceiverShape }) {
-		return nil, false // Something other than the receiver would stop it first.
-	}
-	named, ok := types.Unalias(derefType(f.Signature.Recv().Type())).(*types.Named)
-	if !ok || named.TypeArgs().Len() > 0 {
-		return nil, false
-	}
-	_, pointer := types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
-	restore, ok := substituteFields(named, pointer)
-	defer restore()
-	if !ok {
-		return nil, false
-	}
-	prog, err := lowerRoot(f, a.sizes)
-	if err == nil {
-		_, err = Render(prog, "auto")
-	}
-	if err == nil {
-		confirmed := list[fields]
-		confirmed.Confirmed = true
-		return []Blocker{confirmed}, true
-	}
-	next := Blocker{Fix: Fix(messageFeature(err.Error())), Message: err.Error(), Source: sourceCompiler}
-	var op *instructionError
-	if errors.As(err, &op) {
-		next.Fix = Fix(cmp.Or(op.feature, messageFeature(op.message)))
-		next.Message, next.Location = op.message, discoveryLocation(a.dir, op.position, "instruction")
-	}
-	next.Fix = cmp.Or(next.Fix, FixUntagged)
-	return withCompiler(list, next), true
-}
-
-// substituteFields replaces the unsupported fields of a struct, and of the
-// structs it contains by value, with uint64 until restore runs. Field indices
-// do not change. It fails on a generic struct, whose layout go/types shares.
-func substituteFields(named *types.Named, pointer bool) (restore func(), ok bool) {
-	original := map[*types.Named]types.Type{}
-	restore = func() {
-		for n, t := range original {
-			n.SetUnderlying(t)
-		}
-	}
-	l := lowering{p: &Program{}}
-	ok = true
-	var substitute func(*types.Struct) *types.Struct
-	substitute = func(st *types.Struct) *types.Struct {
-		fields := make([]*types.Var, st.NumFields())
-		tags := make([]string, len(fields))
-		for i := range fields {
-			field := st.Field(i)
-			tags[i] = st.Tag(i)
-			fields[i] = field
-			t := types.Unalias(field.Type())
-			if l.fieldSupported(t, pointer) {
-				continue
-			}
-			replacement := types.Type(types.Typ[types.Uint64])
-			if inner, isStruct := t.Underlying().(*types.Struct); isStruct {
-				n, isNamed := t.(*types.Named)
-				switch {
-				case !isNamed:
-					if inner.NumFields() > 0 {
-						replacement = substitute(inner)
-					}
-				case n.TypeArgs().Len() > 0:
-					ok = false
-				case original[n] == nil:
-					original[n] = inner
-					n.SetUnderlying(substitute(inner))
-					continue
-				default:
-					continue
-				}
-			}
-			fields[i] = types.NewField(field.Pos(), field.Pkg(), field.Name(), replacement, false)
-		}
-		return types.NewStruct(fields, tags)
-	}
-	inner := named.Underlying().(*types.Struct)
-	original[named] = inner
-	named.SetUnderlying(substitute(inner))
-	return restore, ok
 }

@@ -19,7 +19,7 @@ func mapRecordKey(elem string) string {
 }
 
 func mapLayout(elem string) Record {
-	return Record{"BoolCounts", []Field{{"HasFalse", "bool"}, {"FalseCount", elem}, {"HasTrue", "bool"}, {"TrueCount", elem}}}
+	return Record{Name: "BoolCounts", Fields: []Field{{"HasFalse", "bool"}, {"FalseCount", elem}, {"HasTrue", "bool"}, {"TrueCount", elem}}}
 }
 
 // A copied pointer is an opaque identity, never a numeric address.
@@ -37,7 +37,7 @@ func mapElement(t types.Type) string {
 
 func mapResultKey(elem string) string { return mapRecordKey(elem) + ".MapResult" }
 func mapResultLayout(elem string) Record {
-	return Record{"MapResult", []Field{{"Origin", "uint8"}, {"Contents", mapRecordKey(elem)}}}
+	return Record{Name: "MapResult", Fields: []Field{{"Origin", "uint8"}, {"Contents", mapRecordKey(elem)}}}
 }
 
 func mapBoundary(sig *types.Signature) entryBoundary {

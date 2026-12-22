@@ -150,3 +150,8 @@ m45_errors:
   nonzero: {challenges: [wrong-element]}
   percent: {challenges: [lost-propagation]}
   validate: {challenges: [accepts-equal]}
+m46_receivers:
+  full: {challenges: [ignores-overuse]}
+  newer: {challenges: [skips-major]}
+  remaining: {challenges: [reads-used]}
+  take: {challenges: [loses-hit]}

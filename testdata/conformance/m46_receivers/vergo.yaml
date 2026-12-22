@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: remaining
+    package: example.org/vergo/conformance/m46
+    func: Cache.Remaining
+    contract: verify/Remaining.lean
+    proof: verify/RemainingProof.lean
+  - name: full
+    package: example.org/vergo/conformance/m46
+    func: Cache.Full
+    contract: verify/Full.lean
+    proof: verify/FullProof.lean
+  - name: take
+    package: example.org/vergo/conformance/m46
+    func: Cache.Take
+    contract: verify/Take.lean
+    proof: verify/TakeProof.lean
+  - name: newer
+    package: example.org/vergo/conformance/m46
+    func: Version.Newer
+    contract: verify/Newer.lean
+    proof: verify/NewerProof.lean

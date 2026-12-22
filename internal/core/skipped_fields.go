@@ -1,0 +1,317 @@
+package core
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"iter"
+	"maps"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// SkippedField is a Go struct field that has no model. It is not one of the
+// record's Fields, so no expression can refer to it.
+type SkippedField struct {
+	Index int    `json:"index"` // position in the Go struct
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+}
+
+const skippedFieldsKey = "skipped_fields."
+
+// Skipping is sound because every use of such a field is rejected, here and
+// for a second time in Validate. Two receivers that agree on the modeled
+// fields then produce the same results and the same writes, whatever the
+// skipped fields hold or point to.
+func skippedAssumption(record string, skipped []SkippedField) (key, text string) {
+	name := strings.TrimPrefix(record, "record:")
+	fields := make([]string, len(skipped))
+	for i, f := range skipped {
+		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
+	}
+	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads or writes them, so the result does not depend on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
+}
+
+// skippedAssumptions lists the rules of p and its callees by struct name.
+func (p *Program) skippedAssumptions() []string {
+	rules := map[string]string{}
+	for key, text := range ModelAssumptions([]*Program{p}) {
+		if strings.HasPrefix(key, skippedFieldsKey) {
+			rules[key] = text
+		}
+	}
+	var out []string
+	for _, key := range slices.Sorted(maps.Keys(rules)) {
+		out = append(out, rules[key])
+	}
+	return out
+}
+
+func (v RenderValue) skippedAssumptions(yield func(string, string) bool) bool {
+	if len(v.Skipped) != 0 && !yield(skippedAssumption(v.GoType, v.Skipped)) {
+		return false
+	}
+	for _, f := range v.Fields {
+		if !f.Value.skippedAssumptions(yield) {
+			return false
+		}
+	}
+	return true
+}
+
+// skippedAssumptions projects the rule from the rendered interface, so that a
+// receipt cannot lose it independently of the IR.
+func (r RenderInterface) skippedAssumptions() iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		r.yieldSkipped(yield)
+	}
+}
+
+func (r RenderInterface) yieldSkipped(yield func(string, string) bool) bool {
+	for _, b := range r.Binders {
+		if !b.Value.skippedAssumptions(yield) {
+			return false
+		}
+	}
+	for _, v := range r.Results {
+		if !v.skippedAssumptions(yield) {
+			return false
+		}
+	}
+	for _, q := range r.Callees {
+		if !q.yieldSkipped(yield) {
+			return false
+		}
+	}
+	return true
+}
+
+// goIndex returns the position in the Go struct of modeled field i.
+func (r Record) goIndex(i int) int {
+	for _, f := range r.Skipped {
+		if f.Index <= i {
+			i++
+		}
+	}
+	return i
+}
+
+// modelIndex is the inverse of goIndex. It returns -1 for a skipped field.
+func (r Record) modelIndex(i int) int {
+	n := i
+	for _, f := range r.Skipped {
+		if f.Index == i {
+			return -1
+		}
+		if f.Index < i {
+			n--
+		}
+	}
+	return n
+}
+
+// modelPath translates the field indices of a chain of Go selectors.
+func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
+	out := make([]int, len(path))
+	for i, index := range path {
+		r := l.p.Records[t]
+		out[i] = r.modelIndex(index)
+		if out[i] < 0 || out[i] >= len(r.Fields) {
+			return nil, false
+		}
+		t = r.Fields[out[i]].Type
+	}
+	return out, true
+}
+
+// skipSet holds the structs of one call graph whose unsupported fields are
+// skipped: the type of the root's receiver and the structs it contains by
+// value. The type alone decides which fields are skipped, so every function in
+// the graph shares one schema.
+type skipSet struct {
+	pointer bool            // the receiver is a pointer
+	partial map[string]bool // whether each struct has a skipped field at any depth
+}
+
+func recordKey(t types.Type) string {
+	return "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() })
+}
+
+// modeledField reports whether a record can have a field of type t.
+func modeledField(t types.Type, pointer bool) bool {
+	t = types.Unalias(t)
+	if _, ok := t.Underlying().(*types.Struct); ok && !zoneHandle(t) {
+		named, ok := t.(*types.Named)
+		return ok && packageType(named) || !ok && !pointer
+	}
+	if isError(t) {
+		return false
+	}
+	switch p := primitive(t); p {
+	case "[]uint64", zoneType:
+		return !pointer
+	default:
+		return p == "bool" || number(p)
+	}
+}
+
+// newSkipSet returns nil when every field has a model.
+func newSkipSet(recv types.Type) *skipSet {
+	t := types.Unalias(recv)
+	ptr, pointer := t.(*types.Pointer)
+	if pointer {
+		t = types.Unalias(ptr.Elem())
+	}
+	if _, ok := t.Underlying().(*types.Struct); !ok || !modeledField(t, false) {
+		return nil
+	}
+	s := &skipSet{pointer: pointer, partial: map[string]bool{}}
+	var visit func(types.Type) bool
+	visit = func(t types.Type) bool {
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok || zoneHandle(t) {
+			return false
+		}
+		key := recordKey(t)
+		if partial, ok := s.partial[key]; ok {
+			return partial
+		}
+		partial := false
+		for f := range st.Fields() {
+			if !modeledField(f.Type(), pointer) || visit(types.Unalias(f.Type())) {
+				partial = true
+			}
+		}
+		s.partial[key] = partial
+		return partial
+	}
+	if !visit(t) {
+		return nil
+	}
+	return s
+}
+
+// covers reports whether t is one of the structs with a shared schema.
+func (s *skipSet) covers(t types.Type) bool {
+	if s == nil {
+		return false
+	}
+	if _, ok := t.Underlying().(*types.Struct); !ok {
+		return false
+	}
+	_, ok := s.partial[recordKey(types.Unalias(t))]
+	return ok
+}
+
+// hidden reports whether a value of type t has a skipped field at any depth.
+func (s *skipSet) hidden(t types.Type) bool {
+	return s.covers(t) && s.partial[recordKey(types.Unalias(t))]
+}
+
+// check rejects every instruction that could observe a skipped field or let
+// one out of the function inside a struct. Lowering and Validate fail closed
+// without it. It runs first to name the field.
+func (s *skipSet) check(l *lowering) error {
+	if s == nil {
+		return nil
+	}
+	fail := func(i ssa.Instruction, feature Feature, format string, args ...any) error {
+		e := l.fail(i, fmt.Sprintf(format, args...))
+		e.feature = feature
+		return e
+	}
+	whole := func(i ssa.Instruction, use string, t types.Type) error {
+		return fail(i, FeatureStruct, "%s %s, which has fields that are not modeled", use, t)
+	}
+	for _, b := range l.f.Blocks {
+		for _, inst := range b.Instrs {
+			var holder types.Type
+			var index int
+			switch v := inst.(type) {
+			case *ssa.Field:
+				holder, index = v.X.Type(), v.Field
+			case *ssa.FieldAddr:
+				holder, index = v.X.Type().Underlying().(*types.Pointer).Elem(), v.Field
+			case *ssa.BinOp:
+				if s.hidden(v.X.Type()) {
+					return whole(v, "comparison of", v.X.Type())
+				}
+			case *ssa.ChangeType:
+				if s.hidden(v.X.Type()) && !types.Identical(v.X.Type(), v.Type()) {
+					return whole(v, "conversion of", v.X.Type())
+				}
+			case *ssa.MakeInterface:
+				t := types.Unalias(v.X.Type())
+				if ptr, ok := t.(*types.Pointer); ok {
+					t = ptr.Elem()
+				}
+				if s.hidden(t) {
+					return whole(v, "conversion to an interface of", v.X.Type())
+				}
+			case *ssa.Store:
+				// A copy in a local variable is subject to these same rules.
+				if _, local := v.Addr.(*ssa.Alloc); !local && s.hidden(v.Val.Type()) {
+					return whole(v, "assignment of", v.Val.Type())
+				}
+			case *ssa.Return:
+				for _, r := range v.Results {
+					if s.hidden(r.Type()) {
+						return whole(v, "result of type", r.Type())
+					}
+				}
+			}
+			if holder == nil || !s.covers(holder) {
+				continue
+			}
+			if f := holder.Underlying().(*types.Struct).Field(index); !modeledField(f.Type(), s.pointer) {
+				feature := typeFeature(f.Type())
+				if primitive(types.Unalias(f.Type())) != "" {
+					feature = FeatureStruct // The type has a model outside a struct.
+				}
+				return fail(inst, feature, "field %s of type %s is not modeled", f.Name(), f.Type())
+			}
+		}
+	}
+	return nil
+}
+
+// Results leave the function, so a contract could mistake a struct that lost
+// its skipped fields for one that kept them.
+func (p *Program) validateSkipped(details map[string]recordDetails, root bool) error {
+	for id, r := range p.Records {
+		names := map[string]bool{}
+		for _, f := range r.Fields {
+			names[f.Name] = f.Name != "_"
+		}
+		previous := -1
+		for _, f := range r.Skipped {
+			if f.Index <= previous || f.Index >= len(r.Fields)+len(r.Skipped) || !token.IsIdentifier(f.Name) || names[f.Name] || f.Type == "" {
+				return fmt.Errorf("invalid skipped field %q in %q", f.Name, id)
+			}
+			previous = f.Index
+			names[f.Name] = f.Name != "_"
+		}
+	}
+	partial := func(t string) bool { return details[t].partial }
+	results := p.Results
+	if p.WritableReceiver && len(results) != 0 {
+		results = results[:len(results)-1]
+	}
+	if slices.ContainsFunc(results, partial) || slices.ContainsFunc(p.Slots, partial) {
+		return fmt.Errorf("a result has fields that are not modeled")
+	}
+	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
+		return fmt.Errorf("pointer arguments with fields that are not modeled")
+	}
+	if root && (len(p.Inputs) == 0 || !partial(p.Inputs[0]) || !strings.Contains(p.Function, ".")) {
+		for id := range p.Records {
+			if partial(id) {
+				return fmt.Errorf("only a receiver can have fields that are not modeled")
+			}
+		}
+	}
+	return nil
+}

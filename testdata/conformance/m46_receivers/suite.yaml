@@ -1,0 +1,94 @@
+name: m46_receivers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method]
+packages:
+  - path: example.org/vergo/conformance/m46
+    candidates: [Cache.Remaining, Cache.Full, Cache.Take, Cache.Reset, Version.Newer, Version.minor]
+    blockers:
+      - selector: Cache.Last
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Cache.Logged
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Cache.Nested
+        code: unsupported_callee
+        feature: type.pointer
+      - selector: Cache.Unlink
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Cache.Watch
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Cache.Evict
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Cache.Unlock
+        code: unsupported_operation
+        feature: type.chan
+      - selector: Cache.Clear
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Cache.ClearStats
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Cache.Snapshot
+        code: unsupported_receiver
+        feature: func.method
+      - selector: Cache.Addr
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Version.Pre
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Version.Bump
+        code: unsupported_result
+        feature: type.struct
+      - selector: Version.Same
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Version.Boxed
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Version.Indirect
+        code: unsupported_callee
+        feature: func.call
+      - selector: Version.Converted
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Free
+        code: unsupported_argument
+        feature: type.struct
+challenges:
+  - name: ignores-overuse
+    package: example.org/vergo/conformance/m46
+    target: full
+    func: Cache.Full
+    file: probes.go
+    old: "return c.Remaining() == 0"
+    new: "return c.Remaining() == 0 && c.Used == c.Limit"
+    witness: "return (&Cache{Used: 2, Limit: 1}).Full()"
+  - name: loses-hit
+    package: example.org/vergo/conformance/m46
+    target: take
+    func: Cache.Take
+    file: probes.go
+    old: "\tc.Stats.Hits++\n"
+    new: ""
+    witness: "c := Cache{Limit: 1}; c.Take(1); return c.Stats.Hits == 1"
+  - name: reads-used
+    package: example.org/vergo/conformance/m46
+    target: remaining
+    func: Cache.Remaining
+    file: probes.go
+    old: "return c.Limit - c.Used"
+    new: "return c.Limit"
+    witness: "return (&Cache{Used: 1, Limit: 3}).Remaining() == 2"
+  - name: skips-major
+    package: example.org/vergo/conformance/m46
+    target: newer
+    func: Version.Newer
+    file: probes.go
+    old: "v.Major == w.Major && v.minor()"
+    new: "v.minor()"
+    witness: "return !(Version{Major: 1, Minor: 2}).Newer(Version{Major: 2, Minor: 1})"
