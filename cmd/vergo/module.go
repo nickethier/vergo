@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,6 +93,7 @@ func runModule(cmd string, args []string, w io.Writer) error {
 		result = map[string]string{"help": human}
 	} else {
 		result, human, err = dispatchModule(cmd, args)
+		err = explainLoadFailure(err)
 	}
 	if asJSON {
 		response := moduleResponse{Version: 1, Command: cmd, Status: "ok", Result: result}
@@ -194,6 +196,12 @@ func doctorModule(root string) (any, string, error) {
 	if info["GOMOD"] != filepath.Join(root, "go.mod") {
 		return info, "", moduleError("module_inactive", errors.New("go env GOMOD does not select this module; check workspace and GO111MODULE"))
 	}
+	info["vergo_go_version"] = runtime.Version()
+	vergoLine := "built with " + info["vergo_go_version"]
+	if advice := staleBuildAdvice(info["vergo_go_version"], info["GOVERSION"]); advice != "" {
+		info["warning"] = advice
+		vergoLine += "\nWarning  " + advice
+	}
 	var e error
 	info["lean"], info["lean_sha256"], e = leanIdentity()
 	if e != nil {
@@ -207,7 +215,7 @@ func doctorModule(root string) (any, string, error) {
 	}
 	// Quint is optional: report readiness but never fail doctor for it.
 	inspectQuint(info)
-	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nWorkspace %s\nLean     %s\nQuint    %s\nApalache Java 21 %s", info["GOMOD"], info["GOVERSION"], info["GOOS"], info["GOARCH"], info["GOWORK"], info["lean"], info["quint"], info["apalache_java21"]), err
+	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nQuint    %s\nApalache Java 21 %s", info["GOMOD"], info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], info["lean"], info["quint"], info["apalache_java21"]), err
 }
 
 // inspectQuint records optional Quint and Apalache readiness in info.
