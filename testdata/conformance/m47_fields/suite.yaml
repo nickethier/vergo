@@ -1,0 +1,84 @@
+name: m47_fields
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.struct, type.string, type.array, type.slice, func.method]
+packages:
+  - path: example.org/vergo/conformance/m47
+    candidates: [Buffer.Widen, Label.Write, Lexer.Mark, Lexer.Next, Lexer.Reset, Lexer.Top, Lexer.empty, Buffer.Copied, Label.Retag, Label.Same]
+    blockers:
+      - selector: Buffer.Attach
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Buffer.Clear
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Buffer.IsNil
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Buffer.Poke
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Buffer.Push
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Buffer.Put
+        code: unsupported_operation
+        feature: type.array
+      - selector: Buffer.PutTail
+        code: unsupported_operation
+        feature: type.array
+      - selector: Buffer.Room
+        code: unsupported_operation
+        feature: builtin.cap
+      - selector: Buffer.SetPart
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Buffer.Trim
+        code: unsupported_operation
+        feature: expr.slice
+      - selector: Label.Fill
+        code: unsupported_operation
+        feature: type.array
+      - selector: Buffer.Overlap
+        code: unsupported_operation
+        feature: type.pointer
+challenges:
+  - name: compares-copy
+    package: example.org/vergo/conformance/m47
+    target: same
+    func: Label.Same
+    file: probes.go
+    old: "return a == b"
+    new: "return a.name == b.name"
+    witness: "return !(Label{tag: [2]byte{1}}).Same(Label{})"
+  - name: counts-twice
+    package: example.org/vergo/conformance/m47
+    target: mark
+    func: Lexer.Mark
+    file: probes.go
+    old: "l.seen[kind]++"
+    new: "l.seen[kind] += 2"
+    witness: "l := Lexer{}; l.Mark(2); return l.seen[2] == 1"
+  - name: first-entry
+    package: example.org/vergo/conformance/m47
+    target: retag
+    func: Label.Retag
+    file: probes.go
+    old: "a.tag[i] = x"
+    new: "a.tag[i] = 0"
+    witness: "return (Label{}).Retag(1, 7).tag[1] == 7"
+  - name: reads-bottom
+    package: example.org/vergo/conformance/m47
+    target: top
+    func: Lexer.Top
+    file: probes.go
+    old: "l.stack[len(l.stack)-1]"
+    new: "l.stack[0]"
+    witness: "return (&Lexer{stack: []byte{1, 2}}).Top() == 2"
+  - name: skips-byte
+    package: example.org/vergo/conformance/m47
+    target: next
+    func: Lexer.Next
+    file: probes.go
+    old: "l.pos++"
+    new: "l.pos += 2"
+    witness: "l := Lexer{input: \"ab\"}; l.Next(); return l.Next() == 98"

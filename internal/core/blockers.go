@@ -18,7 +18,6 @@ import (
 type Fix string
 
 const (
-	FixRecordField      Fix = "type.struct_field"
 	FixUnselectable     Fix = "decl.unselectable"
 	FixUntagged         Fix = "untagged"
 	FixScalarReceiver   Fix = "receiver.scalar"
@@ -30,7 +29,6 @@ const (
 )
 
 var fixTitles = map[Fix]string{
-	FixRecordField:      "Strings, arrays and most slices as struct fields",
 	FixUnselectable:     "init functions and blank declarations, which nothing can call",
 	FixUntagged:         "Other compiler limits",
 	FixScalarReceiver:   "Methods on named scalars",
@@ -167,10 +165,8 @@ func withCompiler(list []Blocker, b Blocker) []Blocker {
 			return x.Via != "" || x.Fix == FixExternalCall || strings.HasPrefix(string(x.Fix), "receiver.")
 		case Fix(FeatureClosure):
 			return x.Fix == FixCallback
-		case Fix(FeatureStruct):
-			return x.Fix == FixRecordField
 		case FixUntagged:
-			return x.Fix == FixRecordField || strings.HasPrefix(string(x.Fix), "receiver.")
+			return strings.HasPrefix(string(x.Fix), "receiver.")
 		}
 		return false
 	}
@@ -399,15 +395,10 @@ func (b *bodyAudit) typeFixes(t types.Type) []Fix {
 			return
 		}
 		if b.l.typ(t) != "" {
-			// The compiler rejects some fields only after lowering.
+			// The compiler rejects an error field only after lowering.
 			if st, ok := t.Underlying().(*types.Struct); ok {
 				for field := range st.Fields() {
 					visit(field.Type())
-					if !b.l.fieldSupported(field.Type(), false) && b.l.typ(field.Type()) != "" && !isError(field.Type()) {
-						if _, ok := field.Type().Underlying().(*types.Struct); !ok {
-							add(FixRecordField)
-						}
-					}
 				}
 			}
 			return
@@ -508,50 +499,17 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 	}
 }
 
-// fieldSupported reports whether a record can have a field of type t. A record
-// behind a pointer receiver can hold only scalars and other records.
-func (l *lowering) fieldSupported(t types.Type, pointer bool) bool {
-	t = l.resolve(t)
-	typ := l.typ(t)
-	if typ == "" || isError(t) {
-		return false
-	}
-	if st, ok := t.Underlying().(*types.Struct); ok && typ != zoneType {
-		if _, named := t.(*types.Named); pointer && !named {
-			return false
-		}
-		for field := range st.Fields() {
-			if !l.fieldSupported(field.Type(), pointer) {
-				return false
-			}
-		}
-		return true
-	}
-	return supportedValueType(l.p, typ) && !(pointer && (isSlice(typ) || typ == zoneType))
-}
-
 // addField reports what an instruction needs before it can touch a field.
 func (b *bodyAudit) addField(field *types.Var, pos token.Pos) {
-	const format = "field %s of type %s"
-	if fixes := b.typeFixes(field.Type()); len(fixes) != 0 {
-		b.addType(field.Type(), pos, format, field.Name(), field.Type())
-		return
-	}
-	pointer := false
-	if b.recv != nil {
-		_, pointer = types.Unalias(b.recv.Type()).(*types.Pointer)
-	}
-	if !b.l.fieldSupported(field.Type(), pointer) {
-		b.add(FixRecordField, pos, format, field.Name(), field.Type())
-	}
+	b.addType(field.Type(), pos, "field %s of type %s", field.Name(), field.Type())
 }
 
 // snapshotField reports whether a pointer method can have t in its signature.
 func snapshotField(t types.Type) bool {
-	if isReceiverScalar(t) {
+	if isReceiverScalar(t) || receiverValue(primitive(t)) {
 		return true
 	}
-	_, err := snapshotReceiver(types.NewPointer(t))
+	_, err := namedSnapshot(types.NewPointer(t), snapshotOperand)
 	return err == nil
 }
 
@@ -934,6 +892,9 @@ func (b *bodyAudit) receiverShape() {
 		for _, i := range block.Instrs {
 			c, ok := i.(*ssa.Call)
 			if !ok {
+				continue
+			}
+			if pureBuiltin(c) {
 				continue
 			}
 			if writes || len(c.Call.Args) != 1 || c.Call.Args[0] != b.recv {

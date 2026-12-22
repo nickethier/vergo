@@ -40,7 +40,7 @@ packages:
         feature: type.pointer
       - selector: Version.Pre
         code: unsupported_operation
-        feature: type.struct
+        feature: type.array
       - selector: Version.Bump
         code: unsupported_result
         feature: type.struct

@@ -34,13 +34,15 @@ The extractor records fields in declaration order, including unexported fields. 
 | uint64 | BitVec 64 |
 | uint | BitVec 32 or BitVec 64 according to GOARCH |
 | int | Int with target-width wrapping for addition, subtraction and multiplication |
+| string | List (BitVec 8) |
+| [N]uint8 | Vector (BitVec 8) N |
 | []uint64 | List (BitVec 64) |
 
 When writing a contract over Go inputs, restrict signed inputs to the target's signed range, list lengths to the maximum Go int and blank fields to their zero values. Lean permits additional values. Defined scalar types use their underlying representation. The list model forgets nil versus empty and backing storage identity.
 
 ## Nested records and partial calls
 
-A nested field is another generated structure. Lean declarations follow dependency order. Assigning `s.Inner.N` rebuilds each enclosing record while preserving all other fields. Struct equality descends into comparable fields. A slice anywhere in a record rules out equality, and a conversion that changes nested struct tags remains unsupported.
+A nested field is another generated structure. Lean declarations follow dependency order. Assigning `s.Inner.N` rebuilds each enclosing record while preserving all other fields. Struct equality descends into comparable fields. Strings and arrays are compared by content. A slice anywhere in a record rules out equality, and a conversion that changes nested struct tags remains unsupported.
 
 Unsigned complement and variable shifts are available in auto record graphs. A possibly negative shift count introduces a `Vergo.Outcome` result in the function and its callers. Match `.done` or `.panic` explicitly in the contract. The [standard-library examples](stdlib-records.md) also document the narrow zone-identity and error abstractions.
 
@@ -52,7 +54,7 @@ This section describes value methods. See [read-only pointer methods](modules.md
 
 - Named and anonymous structs, including nested value structs, can have zero or more fields of the supported types. Literals, zero values, projections, local field assignments, swaps, comparable struct equality, direct calls and tuple returns use the same IR. Each assignment builds a fresh value, so earlier copies and other branches retain their old fields.
 - Use concrete, non-generic struct value receivers and acyclic control flow. Pointer receivers, escaping addresses, dynamic method dispatch, bound method values, recursion and loops are outside this interface.
-- A slice field can be passed through, replaced or measured with `len`. Indexed access and mutation of its backing array are outside the direct result interface. Existing operator restrictions still apply.
+- Arrays and slices can hold any integer type. A slice field can be passed through, replaced, indexed or measured with `len`. Writes through it, comparison with nil and `cap` are rejected. An element of an array field can be read and written, which changes only the copy. Existing operator restrictions still apply.
 - The historical `move` and `sequence` contracts retain their two-field `Pool` interface and natural-number bounds. Use `auto` for new records. The two historical Move IR hashes changed with the schema format. The [replay](../research/m3/README.md#method-and-limits) checks those hashes and the Milestone 4 Model digests separately while preserving the original pilot freeze.
 
 ## Mutable record references

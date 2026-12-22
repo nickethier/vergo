@@ -4,7 +4,7 @@
 
 This page shows how much of ordinary Go code `vergo scan` accepts, and estimates what each compiler improvement would add. It scans 32 popular modules, pinned in [modules.yaml](../testdata/modules/modules.yaml), on linux/amd64 with go1.27.5 and cgo off.
 
-**Scan accepts 238 of 5476 functions (4.3%).** Half of the rejected functions have at least 5 different kinds of blocker, and 519 have only one, so few functions are one fix away.
+**Scan accepts 277 of 5476 functions (5.1%).** Half of the rejected functions have at least 5 different kinds of blocker, and 561 have only one, so few functions are one fix away.
 
 ## What each piece of work would unlock
 
@@ -12,13 +12,13 @@ A function counts as unlocked when the work covers every blocker found in it and
 
 | Work | Functions unlocked | Modules | Most from one module | On top of errors |
 |---|---:|---:|---:|---:|
-| Errors: `error` parameters and fields, custom error types, and `fmt.Errorf` | 6 | 4 | 2 | — |
-| Receivers: string, array and slice fields, and pointer methods of any shape | 148 | 20 | 27 | 164 |
+| Errors: `error` parameters and fields, custom error types, and `fmt.Errorf` | 7 | 5 | 2 | — |
+| Receivers: pointer methods of any shape | 94 | 19 | 26 | 109 |
 | Receivers: methods on named scalars | 17 | 6 | 9 | 17 |
 | Generic receivers, types and calls | 19 | 3 | 15 | 19 |
 | Callback parameters | 37 | 1 | 37 | 39 |
 | Callback parameters and all other function values | 181 | 12 | 120 | 183 |
-| Pointers | 72 | 12 | 27 | 73 |
+| Pointers | 84 | 14 | 28 | 85 |
 
 ## A good order
 
@@ -26,18 +26,18 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 
 | Step | Add | New functions | Accepted in total |
 |---:|---|---:|---:|
-| 1 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 181 | 419 (7.7%) |
-| 2 | Pointer receiver methods with arguments, loops, calls or non-scalar results (`receiver.shape`); Pointers (`type.pointer`) | 187 | 606 (11.1%) |
-| 3 | Calls into other modules or the standard library (`call.external`); Strings, arrays and most slices as struct fields (`type.struct_field`) | 299 | 905 (16.5%) |
-| 4 | Interfaces (`type.interface`); Slices (`type.slice`) | 376 | 1281 (23.4%) |
-| 5 | Package-level variables (`decl.global`) | 136 | 1417 (25.9%) |
-| 6 | append and copy (`builtin.append_copy`); Arrays (`type.array`) | 329 | 1746 (31.9%) |
-| 7 | Slice expressions, including s[a:b:c] (`expr.slice`) | 203 | 1949 (35.6%) |
-| 8 | Interface method calls (`func.interface_call`) | 196 | 2145 (39.2%) |
-| 9 | panic and run-time panics (`stmt.panic`); Maps (`type.map`) | 414 | 2559 (46.7%) |
-| 10 | float32 and float64 (`type.float`) | 200 | 2759 (50.4%) |
-| 11 | Composite literals (`expr.composite_literal`) | 185 | 2944 (53.8%) |
-| 12 | Building errors with fmt.Errorf (`call.error_constructor`); error (`type.error`) | 375 | 3319 (60.6%) |
+| 1 | Pointer receiver methods with arguments, loops, calls or non-scalar results (`receiver.shape`); Pointers (`type.pointer`) | 229 | 506 (9.2%) |
+| 2 | Calls into other modules or the standard library (`call.external`); Slices (`type.slice`) | 276 | 782 (14.3%) |
+| 3 | Function values and closures (`func.closure`); Interfaces (`type.interface`) | 305 | 1087 (19.9%) |
+| 4 | Callback parameters (`func.callback`) | 177 | 1264 (23.1%) |
+| 5 | Package-level variables (`decl.global`) | 136 | 1400 (25.6%) |
+| 6 | append and copy (`builtin.append_copy`); Arrays (`type.array`) | 326 | 1726 (31.5%) |
+| 7 | Slice expressions, including s[a:b:c] (`expr.slice`) | 202 | 1928 (35.2%) |
+| 8 | Interface method calls (`func.interface_call`) | 196 | 2124 (38.8%) |
+| 9 | panic and run-time panics (`stmt.panic`); Maps (`type.map`) | 414 | 2538 (46.3%) |
+| 10 | float32 and float64 (`type.float`) | 200 | 2738 (50.0%) |
+| 11 | Composite literals (`expr.composite_literal`) | 185 | 2923 (53.4%) |
+| 12 | Building errors with fmt.Errorf (`call.error_constructor`); error (`type.error`) | 375 | 3298 (60.2%) |
 
 ## Every blocker
 
@@ -45,26 +45,25 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 
 | Blocker | ID | Functions | Only blocker | Modules | Only blocker besides errors |
 |---|---|---:|---:|---:|---:|
-| Pointers | `type.pointer` | 3331 | 72 | 12 | 73 |
+| Pointer receiver methods with arguments, loops, calls or non-scalar results | `receiver.shape` | 2419 | 94 | 19 | 109 |
+| Pointers | `type.pointer` | 3347 | 84 | 14 | 85 |
 | Function values and closures | `func.closure` | 1985 | 61 | 9 | 61 |
-| Calls into other modules or the standard library | `call.external` | 3071 | 48 | 17 | 50 |
-| Strings, arrays and most slices as struct fields | `type.struct_field` | 2220 | 47 | 10 | 48 |
-| Pointer receiver methods with arguments, loops, calls or non-scalar results | `receiver.shape` | 2429 | 45 | 11 | 59 |
+| Calls into other modules or the standard library | `call.external` | 3066 | 50 | 17 | 52 |
 | Callback parameters | `func.callback` | 898 | 37 | 1 | 39 |
-| Interfaces | `type.interface` | 2554 | 24 | 6 | 25 |
-| Slices | `type.slice` | 2572 | 22 | 10 | 23 |
-| Direct calls and multiple results | `func.call` | 25 | 18 | 4 | 19 |
+| Direct calls and multiple results | `func.call` | 35 | 29 | 4 | 30 |
+| Interfaces | `type.interface` | 2556 | 28 | 7 | 29 |
+| Slices | `type.slice` | 2572 | 27 | 13 | 29 |
+| Maps | `type.map` | 1379 | 17 | 6 | 17 |
 | Methods on named scalars | `receiver.scalar` | 221 | 17 | 6 | 17 |
-| for loops, break and continue | `stmt.for` | 18 | 16 | 7 | 16 |
-| Maps | `type.map` | 1379 | 15 | 5 | 15 |
-| Other compiler limits | `untagged` | 16 | 15 | 4 | 15 |
+| Other compiler limits | `untagged` | 18 | 17 | 5 | 17 |
+| for loops, break and continue | `stmt.for` | 19 | 16 | 7 | 16 |
 | Generic receivers and types | `type.generic` | 456 | 13 | 3 | 13 |
 | append and copy | `builtin.append_copy` | 1743 | 11 | 2 | 11 |
 | Package-level variables | `decl.global` | 1799 | 8 | 4 | 8 |
-| float32 and float64 | `type.float` | 492 | 7 | 3 | 7 |
+| float32 and float64 | `type.float` | 492 | 8 | 3 | 8 |
 | Arrays | `type.array` | 1986 | 6 | 4 | 6 |
+| error | `type.error` | 659 | 6 | 5 | — |
 | Generic functions | `func.generic` | 341 | 6 | 1 | 6 |
-| error | `type.error` | 659 | 5 | 4 | — |
 | Recursion | `func.recursion` | 379 | 5 | 1 | 5 |
 | Slice expressions, including s[a:b:c] | `expr.slice` | 993 | 4 | 1 | 4 |
 | Variadic functions | `func.variadic` | 597 | 3 | 2 | 3 |
@@ -74,12 +73,12 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | Channels | `type.chan` | 210 | 2 | 1 | 2 |
 | Conversions | `expr.conversion` | 64 | 2 | 1 | 2 |
 | Building errors with fmt.Errorf | `call.error_constructor` | 539 | 1 | 1 | — |
-| Functions without a Go body (assembly) | `func.no_body` | 23 | 1 | 1 | 1 |
+| Functions without a Go body (assembly) | `func.no_body` | 27 | 1 | 1 | 1 |
 | Interface method calls | `func.interface_call` | 1188 | 0 | 0 | 0 |
 | panic and run-time panics | `stmt.panic` | 803 | 0 | 0 | 0 |
 | Composite literals | `expr.composite_literal` | 610 | 0 | 0 | 0 |
 | defer | `stmt.defer` | 466 | 0 | 0 | 0 |
-| Structs | `type.struct` | 319 | 0 | 0 | 0 |
+| Structs | `type.struct` | 324 | 0 | 0 | 0 |
 | range over maps | `stmt.range_map` | 255 | 0 | 0 | 0 |
 | Channel send and receive | `stmt.chan_ops` | 113 | 0 | 0 | 0 |
 | cap | `builtin.cap` | 106 | 0 | 0 | 0 |
@@ -96,7 +95,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | Module | Version | Purpose | Functions | Accepted | |
 |---|---|---|---:|---:|---:|
 | [golang.org/x/time](https://pkg.go.dev/golang.org/x/time@v0.16.0) | v0.16.0 | rate limiter | 27 | 1 | 3.7% |
-| [github.com/Masterminds/semver/v3](https://pkg.go.dev/github.com/Masterminds/semver/v3@v3.5.0) | v3.5.0 | version parsing and ranges | 61 | 5 | 8.2% |
+| [github.com/Masterminds/semver/v3](https://pkg.go.dev/github.com/Masterminds/semver/v3@v3.5.0) | v3.5.0 | version parsing and ranges | 61 | 8 | 13.1% |
 | [github.com/hashicorp/go-version](https://pkg.go.dev/github.com/hashicorp/go-version@v1.9.0) | v1.9.0 | version parsing and constraints | 55 | 1 | 1.8% |
 | [github.com/google/uuid](https://pkg.go.dev/github.com/google/uuid@v1.6.0) | v1.6.0 | UUIDs | 71 | 3 | 4.2% |
 | [github.com/robfig/cron/v3](https://pkg.go.dev/github.com/robfig/cron/v3@v3.0.1) | v3.0.1 | schedules | 52 | 3 | 5.8% |
@@ -106,32 +105,32 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | [github.com/hashicorp/golang-lru/v2](https://pkg.go.dev/github.com/hashicorp/golang-lru/v2@v2.0.7) | v2.0.7 | generic caches | 77 | 0 | 0.0% |
 | [github.com/julienschmidt/httprouter](https://pkg.go.dev/github.com/julienschmidt/httprouter@v1.3.0) | v1.3.0 | HTTP routing | 29 | 3 | 10.3% |
 | [github.com/dustin/go-humanize](https://pkg.go.dev/github.com/dustin/go-humanize@v1.1.0) | v1.1.0 | formatting | 41 | 1 | 2.4% |
-| [github.com/spf13/pflag](https://pkg.go.dev/github.com/spf13/pflag@v1.1.0) | v1.1.0 | command-line flags | 689 | 6 | 0.9% |
-| [github.com/spf13/cobra](https://pkg.go.dev/github.com/spf13/cobra@v1.10.2) | v1.10.2 | command-line apps | 268 | 2 | 0.7% |
+| [github.com/spf13/pflag](https://pkg.go.dev/github.com/spf13/pflag@v1.1.0) | v1.1.0 | command-line flags | 689 | 7 | 1.0% |
+| [github.com/spf13/cobra](https://pkg.go.dev/github.com/spf13/cobra@v1.10.2) | v1.10.2 | command-line apps | 268 | 4 | 1.5% |
 | [github.com/gorilla/mux](https://pkg.go.dev/github.com/gorilla/mux@v1.8.1) | v1.8.1 | HTTP routing | 95 | 1 | 1.1% |
-| [github.com/go-chi/chi/v5](https://pkg.go.dev/github.com/go-chi/chi/v5@v5.5.0) | v5.5.0 | HTTP routing and middleware | 189 | 3 | 1.6% |
+| [github.com/go-chi/chi/v5](https://pkg.go.dev/github.com/go-chi/chi/v5@v5.5.0) | v5.5.0 | HTTP routing and middleware | 189 | 4 | 2.1% |
 | [github.com/google/btree](https://pkg.go.dev/github.com/google/btree@v1.1.3) | v1.1.3 | ordered trees | 74 | 0 | 0.0% |
 | [github.com/samber/lo](https://pkg.go.dev/github.com/samber/lo@v1.53.0) | v1.53.0 | generic helpers | 674 | 12 | 1.8% |
 | [github.com/cespare/xxhash/v2](https://pkg.go.dev/github.com/cespare/xxhash/v2@v2.3.0) | v2.3.0 | hashing | 32 | 3 | 9.4% |
 | [github.com/pkg/errors](https://pkg.go.dev/github.com/pkg/errors@v0.9.1) | v0.9.1 | error wrapping | 32 | 0 | 0.0% |
-| [github.com/BurntSushi/toml](https://pkg.go.dev/github.com/BurntSushi/toml@v1.6.0) | v1.6.0 | TOML | 271 | 27 | 10.0% |
+| [github.com/BurntSushi/toml](https://pkg.go.dev/github.com/BurntSushi/toml@v1.6.0) | v1.6.0 | TOML | 271 | 30 | 11.1% |
 | [github.com/sirupsen/logrus](https://pkg.go.dev/github.com/sirupsen/logrus@v1.10.2) | v1.10.2 | logging | 243 | 7 | 2.9% |
-| [github.com/golang-jwt/jwt/v5](https://pkg.go.dev/github.com/golang-jwt/jwt/v5@v5.4.0) | v5.4.0 | tokens | 124 | 0 | 0.0% |
-| [github.com/google/go-cmp](https://pkg.go.dev/github.com/google/go-cmp@v0.7.0) | v0.7.0 | comparison | 339 | 52 | 15.3% |
+| [github.com/golang-jwt/jwt/v5](https://pkg.go.dev/github.com/golang-jwt/jwt/v5@v5.4.0) | v5.4.0 | tokens | 124 | 2 | 1.6% |
+| [github.com/google/go-cmp](https://pkg.go.dev/github.com/google/go-cmp@v0.7.0) | v0.7.0 | comparison | 339 | 66 | 19.5% |
 | [github.com/rs/zerolog](https://pkg.go.dev/github.com/rs/zerolog@v1.35.1) | v1.35.1 | logging | 521 | 11 | 2.1% |
 | [github.com/mattn/go-runewidth](https://pkg.go.dev/github.com/mattn/go-runewidth@v0.0.33) | v0.0.33 | text width | 54 | 3 | 5.6% |
 | [github.com/bits-and-blooms/bitset](https://pkg.go.dev/github.com/bits-and-blooms/bitset@v1.30.1) | v1.30.1 | bit sets | 103 | 12 | 11.7% |
-| [github.com/tidwall/gjson](https://pkg.go.dev/github.com/tidwall/gjson@v1.22.0) | v1.22.0 | JSON queries | 115 | 12 | 10.4% |
-| [github.com/prometheus/common](https://pkg.go.dev/github.com/prometheus/common@v0.74.0) | v0.74.0 | metrics formats | 463 | 29 | 6.3% |
-| [github.com/gorilla/websocket](https://pkg.go.dev/github.com/gorilla/websocket@v1.5.3) | v1.5.3 | WebSocket protocol | 149 | 7 | 4.7% |
-| [golang.org/x/mod](https://pkg.go.dev/golang.org/x/mod@v0.44.0) | v0.44.0 | module versions and files | 359 | 17 | 4.7% |
+| [github.com/tidwall/gjson](https://pkg.go.dev/github.com/tidwall/gjson@v1.22.0) | v1.22.0 | JSON queries | 115 | 15 | 13.0% |
+| [github.com/prometheus/common](https://pkg.go.dev/github.com/prometheus/common@v0.74.0) | v0.74.0 | metrics formats | 463 | 31 | 6.7% |
+| [github.com/gorilla/websocket](https://pkg.go.dev/github.com/gorilla/websocket@v1.5.3) | v1.5.3 | WebSocket protocol | 149 | 8 | 5.4% |
+| [golang.org/x/mod](https://pkg.go.dev/golang.org/x/mod@v0.44.0) | v0.44.0 | module versions and files | 359 | 24 | 6.7% |
 | [go.uber.org/multierr](https://pkg.go.dev/go.uber.org/multierr@v1.11.0) | v1.11.0 | error lists | 19 | 0 | 0.0% |
 | [github.com/agext/levenshtein](https://pkg.go.dev/github.com/agext/levenshtein@v1.2.3) | v1.2.3 | edit distance | 14 | 0 | 0.0% |
 
 ## How far to trust these numbers
 
 - **Accepted** counts come from the compiler. An accepted function was extracted and rendered. It has no proof.
-- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts 238 of 304 functions (78.3%). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.
+- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts 277 of 357 functions (77.6%). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.
 - **The sample is hand-picked** and large modules weigh more. Check how many modules a count comes from before relying on it. The gain from function values is mostly generic helpers in one module.
 - 26 of the functions are `init` functions or blank declarations, which can never be selected.
 

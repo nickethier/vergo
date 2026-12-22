@@ -97,7 +97,7 @@ func (l *lowering) lowerReader(c *ssa.Call, f *ssa.Function, t, elem, result str
 				if addr, ok := v.X.(*ssa.FieldAddr); ok && addr.X == root && scalarType(r.typ(v.Type())) {
 					continue
 				}
-				if scalarOperands(inst) {
+				if operandTypes(inst, isReceiverScalar) {
 					continue
 				}
 			case *ssa.Lookup:
@@ -109,7 +109,7 @@ func (l *lowering) lowerReader(c *ssa.Call, f *ssa.Function, t, elem, result str
 					continue
 				}
 			case *ssa.BinOp, *ssa.Phi, *ssa.If, *ssa.Return, *ssa.Jump, *ssa.Convert, *ssa.ChangeType:
-				if scalarOperands(inst) {
+				if operandTypes(inst, isReceiverScalar) {
 					continue
 				}
 			}

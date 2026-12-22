@@ -33,7 +33,10 @@ features:
       - {probe: SliceOfString, stage: signature, code: unsupported_argument}
       - {probe: SliceOfBool, stage: signature, code: unsupported_argument}
   - id: type.struct
-    accepted: [StructField, StructSliceField]
+    note: Fields can be integers, booleans, strings, structs, and arrays and slices of integers. A method cannot write an array beside a slice that may share its memory.
+    accepted: [StructField, StructSliceField, StructStringField, StructArrayField]
+    rejected:
+      - {probe: Ring.SharedArray, stage: extraction, code: unsupported_operation, feature: type.array}
   - id: type.pointer
     note: Fixed shapes only, such as nil-checked pointers to one record type.
     accepted: [PointerFields]

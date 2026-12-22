@@ -77,15 +77,23 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 				if len(receiverPath(v, recv)) == 0 {
 					return nil, l.fail(v, "expected a direct read-only receiver field address")
 				}
+			case *ssa.IndexAddr:
+				// The base is an array field or a slice loaded from one.
+				if _, field := v.X.(*ssa.FieldAddr); !field && !snapshotOperand(v.X.Type()) || !localAccesses(v, false) {
+					return nil, l.fail(v, "expected a direct read-only element access")
+				}
 			case *ssa.UnOp:
 				if v.Op == token.MUL {
-					if len(receiverPath(v.X, recv)) == 0 {
+					if _, element := v.X.(*ssa.IndexAddr); !element && len(receiverPath(v.X, recv)) == 0 {
 						return nil, l.fail(v, "expected a direct read-only receiver field load")
 					}
-				} else if !scalarOperands(v) {
-					return nil, l.fail(v, "unsupported non-scalar use in read-only receiver method")
+				} else if !operandTypes(v, snapshotOperand) {
+					return nil, l.fail(v, "unsupported operand in read-only receiver method")
 				}
 			case *ssa.Call:
+				if pureBuiltin(v) && operandTypes(v, snapshotOperand) {
+					continue
+				}
 				callee := v.Call.StaticCallee()
 				if callee == nil || len(v.Call.Args) != 1 || v.Call.Args[0] != recv {
 					return nil, l.fail(v, "expected a static read-only method call on the same receiver")
@@ -95,9 +103,9 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 				}
 			case *ssa.Store:
 				return nil, l.fail(v, "store in read-only receiver method")
-			case *ssa.BinOp, *ssa.Phi, *ssa.ChangeType, *ssa.Convert, *ssa.If, *ssa.Return, *ssa.Jump:
-				if !scalarOperands(inst) {
-					return nil, l.fail(inst, "unsupported non-scalar use in read-only receiver method")
+			case *ssa.BinOp, *ssa.Phi, *ssa.ChangeType, *ssa.Convert, *ssa.If, *ssa.Return, *ssa.Jump, *ssa.Index, *ssa.Slice:
+				if !operandTypes(inst, snapshotOperand) {
+					return nil, l.fail(inst, "unsupported operand in read-only receiver method")
 				}
 			default:
 				return nil, l.fail(inst, "unsupported instruction in read-only receiver method")
@@ -108,13 +116,25 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 	return named, nil
 }
 
-func scalarOperands(inst ssa.Instruction) bool {
-	if v, ok := inst.(ssa.Value); ok && !isReceiverScalar(v.Type()) {
+// pureBuiltin accepts the builtins that lowering turns into expressions.
+func pureBuiltin(c *ssa.Call) bool {
+	b, ok := c.Call.Value.(*ssa.Builtin)
+	return ok && (b.Name() == "len" || b.Name() == "min" || b.Name() == "max")
+}
+
+// snapshotOperand accepts immutable values: scalars, strings, arrays and the
+// contents of slices. Lowering rejects writes through a slice.
+func snapshotOperand(t types.Type) bool {
+	return isReceiverScalar(t) || isCollection(primitive(types.Unalias(t)))
+}
+
+func operandTypes(inst ssa.Instruction, accept func(types.Type) bool) bool {
+	if v, ok := inst.(ssa.Value); ok && !accept(v.Type()) {
 		return false
 	}
 	var operands [4]*ssa.Value
 	for _, v := range inst.Operands(operands[:0]) {
-		if *v != nil && !isReceiverScalar((*v).Type()) {
+		if _, builtin := (*v).(*ssa.Builtin); *v != nil && !builtin && !accept((*v).Type()) {
 			return false
 		}
 	}

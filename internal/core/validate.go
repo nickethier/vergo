@@ -69,13 +69,14 @@ func number(t string) bool {
 
 func supportedValueType(p *Program, t string) bool {
 	_, record := p.Records[t]
-	return number(t) || t == "bool" || t == "[]uint64" || t == zoneType || record
+	return number(t) || t == "bool" || isCollection(t) || t == zoneType || record
 }
 
 type recordDetails struct {
 	depth, size int
 	comparable  bool
 	snapshot    bool // Named records with only scalar leaves.
+	receiver    bool // Named records with only scalar and collection leaves.
 	partial     bool // Some Go field at any depth has no model.
 }
 
@@ -97,9 +98,10 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: r.Name != "" && strings.HasSuffix(id, "."+r.Name)}
+		named := r.Name != "" && strings.HasSuffix(id, "."+r.Name)
+		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: f.Type != "[]uint64", snapshot: f.Type == "bool" || number(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSlice(f.Type), snapshot: scalarType(f.Type), receiver: receiverLeaf(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -111,6 +113,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 			d.depth = max(d.depth, member.depth+1)
 			d.comparable = d.comparable && member.comparable
 			d.snapshot = d.snapshot && member.snapshot
+			d.receiver = d.receiver && member.receiver
 			d.partial = d.partial || member.partial
 			if d.size > maxIRSize || d.depth > maxIRDepth {
 				return recordDetails{}, fmt.Errorf("record schema %q exceeds depth or expanded size limit", id)
@@ -363,7 +366,7 @@ func (v *validation) program(p *Program) error {
 		}
 	}
 	if p.Step == nil && p.typedCollections() {
-		if p.WritableReceiver || p.ReadOnlyReceiver || !p.Writable && slices.ContainsFunc(p.Results, isSlice) {
+		if !p.Writable && slices.ContainsFunc(p.Results, isSlice) {
 			return fmt.Errorf("typed collections require a value boundary and non-slice results")
 		}
 		if p.Writable && (!b.directStore || len(v.stack) > 1) {

@@ -191,6 +191,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}
+		if slices.ContainsFunc(p.Inputs, func(t string) bool { return !isSlice(t) && p.holds(t, isSlice) }) {
+			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
+		}
+		if p.WritableReceiver && summarizeEffects(p).MayPanic {
+			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."
+		}
 		for id, r := range p.Records {
 			if len(r.Skipped) != 0 {
 				key, text := skippedAssumption(id, r.Skipped)

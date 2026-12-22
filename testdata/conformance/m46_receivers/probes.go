@@ -42,7 +42,7 @@ func (c *Cache) Reset() { c.Used = 0 }
 
 type Version struct {
 	Major, Minor uint64
-	pre          string
+	pre          [1]string
 	original     *string
 }
 
@@ -66,12 +66,12 @@ func (c *Cache) Clear()               { *c = Cache{Limit: c.Limit} }
 func (c *Cache) ClearStats()          { c.Stats = Stats{} }
 func (c *Cache) Snapshot() Stats      { c.Used++; return c.Stats }
 func (c *Cache) Addr() bool           { p := &c.watch; return p != nil }
-func (v Version) Pre() bool           { return v.pre == "" }
+func (v Version) Pre() bool           { return v.pre[0] == "" }
 func (v Version) Bump() Version       { v.Minor++; return v }
 func (v Version) Same(w Version) bool { return v == w }
 func (v Version) Boxed() bool         { return any(v) == any(v) }
 func (v Version) Indirect() bool      { return prerelease(v) }
-func prerelease(v Version) bool       { return v.pre != "" }
+func prerelease(v Version) bool       { return v.pre[0] != "" }
 
 type release Version
 

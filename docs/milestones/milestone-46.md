@@ -9,7 +9,7 @@ A method no longer needs a model for every field of its receiver, only for the o
 * **Cache.Remaining** returns the unused capacity, and zero when the cache is over its limit.
 * **Cache.Full** calls Remaining. It is true exactly when the used amount has reached the limit.
 * **Cache.Take** accepts exactly the amounts that fit without overflow. It updates the used amount and a counter in a nested struct, and keeps every other modeled field.
-* **Version.Newer** orders two values by major and minor version. Both values have a string and a pointer that it ignores.
+* **Version.Newer** orders two values by major and minor version. Both values have an array of strings and a pointer that it ignores.
 
 ## Why skipping is sound
 
@@ -36,7 +36,7 @@ Only the receiver of the selected method, and structs it contains by value, can 
 
 * functions without a receiver, such as `Free(v Version)`
 * methods with a second pointer to the receiver's type
-* strings, arrays and slices as fields that a method uses. Behind a pointer receiver this includes `[]uint64`.
+* strings, arrays and slices as fields that a method uses. [Milestone 47](milestone-47.md) adds them.
 
 The list appears in `scan`, `explain`, the contract scaffold, the verification report and a comment in the generated Lean structure. A receipt holds it in both the rendered interface and the assumptions, and the two must match.
 

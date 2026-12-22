@@ -126,10 +126,10 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Header.Deep":              "read-only receiver call from (*probe.Header).Deep to (*probe.Header).Hidden",
 		"Header.Address":           "one scalar result",
 		"Header.PassAddress":       "static read-only method call on the same receiver",
-		"Header.Nil":               "unsupported non-scalar use",
-		"Header.Identity":          "unsupported non-scalar use",
-		"Header.PointerPhi":        "unsupported non-scalar use",
-		"Header.Raw":               "unsupported non-scalar use",
+		"Header.Nil":               "unsupported operand",
+		"Header.Identity":          "unsupported operand",
+		"Header.PointerPhi":        "unsupported operand",
+		"Header.Raw":               "unsupported operand",
 		"Header.Indirect":          "unsupported instruction in read-only receiver method",
 		"Header.Interface":         "unsupported instruction in read-only receiver method",
 		"Header.WithArg":           "no explicit arguments",
@@ -139,7 +139,6 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Header.DifferentReceiver": "static read-only method call on the same receiver",
 		"Header.Loop":              "acyclic control",
 		"Header.CycleStart":        "recursive or excessively deep read-only receiver call",
-		"Slice.Read":               "field Items of type []uint64 is not modeled",
 		"Generic.Read":             "non-generic named struct",
 	} {
 		t.Run(method, func(t *testing.T) {
@@ -159,6 +158,9 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 	}
 	if s := symbols["Header.Twice"]; s.Status != "candidate" || !s.ReadOnlyReceiver {
 		t.Fatalf("composed method: %+v", s)
+	}
+	if s := symbols["Slice.Read"]; s.Status != "candidate" || !s.ReadOnlyReceiver {
+		t.Fatalf("method that reads a slice field: %+v", s)
 	}
 	line := strings.Count(receiverSource[:strings.Index(receiverSource, "h.Tag = 3")], "\n") + 1
 	if s := symbols["Header.Mutate"]; s.Status != "candidate" || !s.WritableReceiver || s.ReadOnlyReceiver {
