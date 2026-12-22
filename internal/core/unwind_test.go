@@ -70,7 +70,7 @@ func TestUnwindOracle(t *testing.T) {
 				t.Fatalf("%s: %v %.1000s", name, err, out)
 			}
 			if name == "Cleanup" {
-				mutant := strings.Replace(model, "(true, y, 0,", "(true, 0, 0,", 1)
+				mutant := mutatePositional(t, p, "(true, y, 0,", "(true, 0, 0,")
 				if _, out, err := check.Run(mutant + pageOracleAudit); err == nil || !strings.Contains(out, "tactic 'rfl' failed") {
 					t.Fatalf("renderer corruption: %v %.1000s", err, out)
 				}

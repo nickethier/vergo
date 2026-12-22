@@ -12,7 +12,7 @@ and [node clocks](../../../pkg/simclock/). Neither service imports Vergo.
 go build -o ./vergo ./cmd/vergo
 ./vergo plan probe-protocol probe-conformance
 ./vergo verify probe-protocol probe-conformance
-./vergo status probe-protocol probe-conformance --json
+./vergo status probe-protocol probe-conformance --json --full
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 ./examples/distributed/probe
 ```
 

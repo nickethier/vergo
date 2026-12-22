@@ -27,6 +27,8 @@ type view struct {
 	encoding                                        resultEncoding
 	signed, words, mixed, checkedIndices            bool
 	names, arguments, slots, slotTypes, resultTypes []string
+	nameTypes                                       []string // Lean types of names, including padding
+	goNamed                                         bool     // inputs carry their Go names
 	bind, slotBind, out, timeout, budget            string
 	calls                                           []callInterface
 	tables                                          map[string]string
@@ -97,6 +99,8 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 		tagged:         projection == scalarProjection, records: records, machine: machine,
 		mixed: mixed, words: wordGraph(p),
 		localWidths: needsSignedGraph(p, mixed, machine),
+		// Named contracts keep the binders their published proofs expect.
+		goNames: projection == autoProjection,
 	})
 	if err != nil {
 		return "", RenderInterface{}, err
@@ -184,6 +188,11 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	}
 	fmt.Fprintf(&b, "def indexLimit : %s := %d\n", limit, uint64(1)<<(p.Bits-1))
 	b.WriteString(plan.tableDefs)
+	if plan.goNames {
+		if err := v.useGoNames(plan.earlyStep, plan.scope); err != nil {
+			return "", nil, err
+		}
+	}
 	body := v.render(plan.earlyStep)
 	// The executable lowering identifies the legacy wrapped midpoint. Check
 	// that the same sum is not also observed as an ordinary signed value.

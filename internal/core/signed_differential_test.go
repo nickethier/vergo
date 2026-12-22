@@ -148,7 +148,7 @@ func TestSignedTranslationMutations(t *testing.T) {
 				{"sign-extension", "WidenValues", "((x : Int),", "((x % 4294967296), ", "(-1) (-1) (-1)", "(-1, -1, -1, -1)", "(4294967295, -1, -1, -1)"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					model, err := core.Render(evalLoad(t, signedFixture, ".", tc.fn), "auto")
+					model, err := core.Render(core.ClearInputNames(evalLoad(t, signedFixture, ".", tc.fn)), "auto")
 					if err != nil {
 						t.Fatal(err)
 					}

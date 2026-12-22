@@ -60,6 +60,8 @@ type RenderValue struct {
 }
 
 type planPolicy struct {
+	goNames                                          bool     // name inputs after the Go parameters
+	scope                                            []string // names in scope where a machine applies the root
 	tagged, words, mixed, machine                    bool
 	localWidths, signed, indexHelper, checkedIndices bool
 	records                                          map[string]leanRecord
@@ -71,6 +73,8 @@ type renderPlan struct {
 	children  []*renderPlan
 	tableDefs string
 	earlyStep bool
+	goNames   bool
+	scope     []string
 	abi       RenderInterface
 }
 
@@ -136,7 +140,8 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		(policy.signed && hasIntBoundary(p) ||
 			slices.Contains(p.Inputs, "int") ||
 			slices.ContainsFunc(p.Callees, hasDirectIntBoundary))
-	plan := &renderPlan{earlyStep: path != "" && len(p.Callees) != 0}
+	plan := &renderPlan{earlyStep: path != "" && len(p.Callees) != 0, goNames: policy.goNames, scope: policy.scope}
+	policy.scope = nil
 	for i, q := range p.Callees {
 		childPolicy := policy
 		childPolicy.tagged = false
@@ -291,7 +296,7 @@ func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
-		Declaration: "def implementation" + v.bind + " : " + v.out,
+		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
 	switch v.encoding {
@@ -341,7 +346,6 @@ func (v *view) describe() RenderInterface {
 	if p.genericLoop() {
 		abi.Adapter = "fuel-step"
 		abi.Binders = append(abi.Binders, RenderBinder{Name: "fuel", Value: RenderValue{LeanType: "Nat"}, Padding: true})
-		abi.Declaration = "def implementation" + v.bind + " (fuel : Nat) : " + v.out
 	}
 	if !v.machine && !v.wrapInt() {
 		// acyclicChecks also guards the signed quotient, even when the

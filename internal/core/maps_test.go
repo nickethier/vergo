@@ -150,10 +150,7 @@ func compareFailure(t *testing.T, p *core.Program, rows []mapRow) {
 	}
 	if checkOracleLean(t, model, probes.String()) && p.Function == "Risky" {
 		// Erase a committed store only in the executable failure continuation.
-		bad := strings.Replace(model, "(.panic ((GoRecords.«BoolCounts».mk x2.«f_HasFalse» x2.«f_FalseCount» true 1), x3))", "(.panic (x2, x3))", 1)
-		if bad == model {
-			t.Fatal("missing failure continuation")
-		}
+		bad := mutatePositional(t, p, "(.panic ((GoRecords.«BoolCounts».mk x2.«f_HasFalse» x2.«f_FalseCount» true 1), x3))", "(.panic (x2, x3))")
 		if _, out, err := check.Run(bad + pageOracleAudit); err == nil || !strings.Contains(out, "tactic 'rfl' failed") && !strings.Contains(out, "unsolved goals") {
 			t.Fatalf("lost update must fail agreement: %v %.800s", err, out)
 		}

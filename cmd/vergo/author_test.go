@@ -63,7 +63,7 @@ func TestAuthorSharedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := inspected.(*authorReport)
-	if r.Package != "example.test/author/lex" || r.LeanSignature != "def implementation (x : Nat) : Bool" ||
+	if r.Package != "example.test/author/lex" || r.LeanSignature != "def implementation (b : Nat) : Bool" ||
 		!strings.Contains(human, "func isLetter(b byte) bool") || !strings.Contains(human, "0 through 255") ||
 		len(r.Obligations) == 0 || r.Obligations[0].Location.File != "lex/letters.go" {
 		t.Fatalf("unexpected inspection %+v\n%s", r, human)

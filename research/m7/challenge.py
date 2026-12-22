@@ -107,7 +107,7 @@ class Replay:
         return json.loads(self.run(module, label, [self.binary, *args], arch=arch, success=success))
 
     def module_checks(self, module, label, command, *targets, success=True):
-        result = self.json(module, label, command, "--json", *targets, success=success)
+        result = self.json(module, label, command, "--json", "--full", *targets, success=success)
         require(result["status"] == ("ok" if success else "error"), f"{label}: bad status")
         report = result["result"]
         require(report["manifest_sha256"] == file_digest(module / "vergo.yaml"),

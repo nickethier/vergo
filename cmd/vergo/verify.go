@@ -73,6 +73,9 @@ type verificationCheck struct {
 	Recorded     bool                `json:"recorded,omitempty"`
 	CheckedAt    *time.Time          `json:"checked_at,omitempty"`
 	AgeSeconds   *int64              `json:"age_seconds,omitempty"`
+	Warnings     []checkWarning      `json:"warnings,omitempty"`
+	Diagnostics  []proofDiagnostic   `json:"diagnostics,omitempty"`
+	Assumptions  []string            `json:"assumptions,omitempty"`
 	Inputs       *verificationInputs `json:"inputs,omitempty"`
 	Report       json.RawMessage     `json:"report,omitempty"`
 }
@@ -105,10 +108,18 @@ type plannedCheck struct {
 }
 
 func verifyModule(root string, args []string, statusOnly bool) (any, string, error) {
+	isFull := func(s string) bool { return s == "--full" }
+	full := slices.ContainsFunc(args, isFull)
+	args = slices.DeleteFunc(slices.Clone(args), isFull)
+	mode := runChecks
 	if statusOnly {
-		return inspectModule(root, args, readEvidence)
+		mode = readEvidence
 	}
-	return inspectModule(root, args, runChecks)
+	result, text, err := inspectModule(root, args, mode)
+	if r, ok := result.(verificationReport); ok && !full {
+		return r.brief(), verificationText(r, statusOnly), err
+	}
+	return result, text, err
 }
 
 type checkMode int
@@ -195,6 +206,7 @@ func inspectModule(root string, args []string, mode checkMode) (any, string, err
 		if c.passes() {
 			result.Passed++
 		}
+		c.annotate()
 		result.Checks = append(result.Checks, *c)
 	}
 	result.Failed = result.Required - result.Passed
@@ -350,6 +362,7 @@ type engineResult struct {
 	InterfacesSHA256                                                    string              `json:"render_interfaces_sha256"`
 	ModelAssumptions                                                    map[string]string   `json:"model_assumptions"`
 	Diagnostics                                                         []check.Diagnostic  `json:"lean_diagnostics"`
+	RuleCheck                                                           check.RuleVerdict   `json:"rule_check"`
 }
 
 func (c verificationCheck) hasProof() bool {
@@ -667,7 +680,7 @@ func (p plannedCheck) replayReport() error {
 		return err
 	}
 	// hasProof separately checks the recorded result and Lean version.
-	for _, key := range []string{"status", "lean", "diagnostics"} {
+	for _, key := range []string{"status", "lean", "diagnostics", "rule_check"} {
 		delete(recorded, key)
 	}
 	return a.execute(io.Discard, func(generated map[string]any) error {
@@ -814,6 +827,7 @@ func relativeDiagnostic(root, text string) string {
 	return strings.ReplaceAll(text, root+string(filepath.Separator), "")
 }
 
+// verificationSummary is the detailed text of explain and --full.
 func verificationSummary(r verificationReport, statusOnly bool) string {
 	var b strings.Builder
 	leanOnly := !slices.ContainsFunc(r.Checks, func(c verificationCheck) bool { return !isLeanEngine(c.Engine) })
@@ -879,7 +893,9 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			fmt.Fprintf(&b, "  %s\n", c.Error)
 			if !statusOnly && len(engine.Diagnostics) > 0 {
 				d := engine.Diagnostics[0]
-				if d.Module == "Proof" {
+				if d.Source != nil {
+					d.File, d.Line, d.Column = d.Source.File, d.Source.Line, d.Source.Column
+				} else if d.Module == "Proof" {
 					fmt.Fprintf(&b, "  Proof file %s\n", c.Proof)
 				}
 				fmt.Fprintf(&b, "  %s:%d:%d %s\n", d.File, d.Line, d.Column, d.Message)

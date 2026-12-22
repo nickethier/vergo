@@ -15,8 +15,8 @@ go test -count=1 -run 'Receiver|TestMetadataOracle' ./internal/core ./cmd/vergo
     GOOS=linux GOARCH="$arch" go test -count=1 ./internal/common
   done
   go vet ./internal/common
-  "$trial/vergo" verify --json > "$trial/verify.json"
-  "$trial/vergo" status --json > "$trial/status.json"
+  "$trial/vergo" verify --json --full > "$trial/verify.json"
+  "$trial/vergo" status --json --full > "$trial/status.json"
 )
 python3 -B research/m9/matrix.py "$trial"
 python3 -B research/m8/compose.py "$trial/vergo" "$bbolt"
@@ -26,7 +26,7 @@ python3 -B research/m9/schema_challenge.py "$trial/vergo" "$bbolt"
 python3 -B research/m9/getter_challenge.py "$trial/vergo" "$bbolt"
 ```
 
-The [matrix](matrix.py) compares candidate sets, proofs and receipts. The [M8 pins](m8-models.json) come from the 68 successful Model module checks at Vergo 00c29f8 and bbolt df21293. Keep the same binary and environment throughout the replay.
+The [matrix](matrix.py) compares candidate sets, proofs and receipts. The [M8 pins](m8-models.json) come from the 68 successful Model module checks at Vergo 00c29f8 and bbolt df21293. The digests were recorded again when generated Lean took the Go parameter names. A build of that change with the names turned off reproduced every earlier digest, so only binder names differ. Keep the same binary and environment throughout the replay.
 
 The [composition replay](composition.lean) uses eight generated models and their checked proofs. It shares byte-identical nested declarations in dependency order. The [challenge](challenge.py) copies the benchmark, keeps contracts and proofs fixed and checks a negated equality, an incorrect sentinel, a double increment and a root update that clears the checksum. It checks native witnesses, stale evidence, independent translation agreement and failure of the original properties.
 
@@ -50,8 +50,8 @@ mkdir "$trial/m8"
     GOOS=linux GOARCH="$arch" go test -count=1 ./internal/common
   done
   go vet ./internal/common
-  "$trial/vergo" verify --json > "$trial/m8/verify.json"
-  "$trial/vergo" status --json > "$trial/m8/status.json"
+  "$trial/vergo" verify --json --full > "$trial/m8/verify.json"
+  "$trial/vergo" status --json --full > "$trial/m8/status.json"
 )
 python3 -B research/m8/matrix.py "$trial/m8"
 python3 -B research/m8/compose.py "$trial/vergo" "$old"

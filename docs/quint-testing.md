@@ -139,7 +139,7 @@ go build -o ./vergo ./cmd/vergo
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox -run '^TestOutboxMBT$'
 ./vergo verify outbox-kernel outbox-protocol outbox-conformance
 ./vergo explain outbox-conformance
-./vergo status outbox-conformance --json
+./vergo status outbox-conformance --json --full
 ```
 
 The static plan reports effective model bounds, selected Go tests and

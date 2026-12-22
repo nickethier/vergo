@@ -54,24 +54,24 @@ func TestSignedMatrixModule(t *testing.T) {
 				return fmt.Sprintf("%s is a Go %s represented as Int. Its modeled range is %s ≤ %s ≤ %s.", name, goType, lo, name, hi)
 			}
 			for _, target := range []struct {
-				name, result string
-				domains      []string
+				name, signature string
+				domains         []string
 			}{
-				{"matrix-free", "Bool", []string{
-					binderDomain("x", "int", tc.lo, tc.hi),
-					binderDomain("y", "int", tc.lo, tc.hi),
-					binderDomain("c", "int", tc.lo, tc.hi),
+				{"matrix-free", "(required completed passed : Int) : Bool", []string{
+					binderDomain("required", "int", tc.lo, tc.hi),
+					binderDomain("completed", "int", tc.lo, tc.hi),
+					binderDomain("passed", "int", tc.lo, tc.hi),
 				}},
-				{".:Widen", "Bool × Bool × Bool", []string{
-					binderDomain("x", "int32", "-2147483648", "2147483647"),
-					binderDomain("y", "int", tc.lo, tc.hi),
-					binderDomain("c", "int64", "-9223372036854775808", "9223372036854775807"),
+				{".:Widen", "(r i l : Int) : Bool × Bool × Bool", []string{
+					binderDomain("r", "int32", "-2147483648", "2147483647"),
+					binderDomain("i", "int", tc.lo, tc.hi),
+					binderDomain("l", "int64", "-9223372036854775808", "9223372036854775807"),
 				}},
 			} {
 				var got authorReport
 				raw := moduleJSON(t, "", "explain", target.name)
 				if err := json.Unmarshal(raw, &got); err != nil || got.IntBits != tc.bits ||
-					got.LeanSignature != "def implementation (x y c : Int) : "+target.result ||
+					got.LeanSignature != "def implementation "+target.signature ||
 					!slices.Equal(got.DomainAssumptions, target.domains) {
 					t.Fatalf("explain %s expected %v: %v %s", target.name, target.domains, err, raw)
 				}

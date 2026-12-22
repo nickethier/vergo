@@ -176,7 +176,7 @@ func TestControlAgreementMutants(t *testing.T) {
 			if dir == "" {
 				dir = "."
 			}
-			model, err := core.Render(evalLoad(t, dir, tc.pkg, tc.fn), tc.kind)
+			model, err := core.Render(core.ClearInputNames(evalLoad(t, dir, tc.pkg, tc.fn)), tc.kind)
 			if err != nil {
 				t.Fatal(err)
 			}

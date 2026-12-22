@@ -157,7 +157,7 @@ passing artifact.
 
 ## Reading verification evidence
 
-Inspect the artifacts under the Go conformance target in `vergo status --json`.
+Inspect the artifacts under the Go conformance target in `vergo status --json --full`.
 All methods record the resolved Quint module and its source closure digest.
 The `method` field identifies what a pass establishes.
 
@@ -167,7 +167,7 @@ The `method` field identifies what a pass establishes.
 | `causal_monitor` | The chosen causal order passes every prefix check. | `ops` counts events and `nodes` counts distinct node identifiers present in the log. |
 | `causal_exhaustive` | Every order of the declared graph passes every prefix check. | `orders` is the count checked within `max_orders`, and `exhausted` confirms completion. |
 
-Inspect `vergo verify --json` for a refutation. Both causal methods report
+Inspect `vergo verify --json --full` for a refutation. Both causal methods report
 the first unsafe prefix in `witness`, in checked order. For example,
 `[{"node":"b","seq":1},{"node":"a","seq":1}]` identifies two events to
 look up in the original local logs. The final event made the state unsafe.

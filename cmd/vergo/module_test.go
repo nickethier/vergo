@@ -13,7 +13,11 @@ import (
 func moduleJSON(t *testing.T, code string, args ...string) json.RawMessage {
 	t.Helper()
 	var b bytes.Buffer
-	err := run(append(args, "--json"), &b)
+	args = append(args, "--json")
+	if args[0] == "verify" || args[0] == "status" {
+		args = append(args, "--full")
+	}
+	err := run(args, &b)
 	var r struct {
 		Version         int
 		Command, Status string

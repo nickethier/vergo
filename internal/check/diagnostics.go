@@ -16,6 +16,15 @@ type Diagnostic struct {
 	Severity string     `json:"severity"`
 	Message  string     `json:"message"`
 	Goals    []LeanGoal `json:"goals,omitempty"`
+	// Source is the same position in the authored file, when it is known.
+	Source *Position `json:"source,omitempty"`
+}
+
+// Position is a line from 1 and a column from 0, as Lean counts them.
+type Position struct {
+	File   string `json:"file"`
+	Line   int    `json:"line"`
+	Column int    `json:"column"`
 }
 
 // LeanGoal keeps each printed context with its own target. Lean can group

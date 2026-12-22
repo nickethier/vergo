@@ -157,7 +157,7 @@ def runRec : Nat → %s → %s
   | 0%s => none
   | d+1, %s => invoke (runRec d) %s
 `, strings.Join(v.types(v.p.Inputs), " → "), v.out, strings.Repeat(", _", len(v.names)), strings.Join(v.names, ", "), args) +
-		define("implementation", v.bind, v.out, "runRec (xs.length + 1) "+args)
+		define("implementation", v.bind, v.out, "runRec ("+v.names[0]+".length + 1) "+args)
 }
 
 func (v *view) renderRecursionAgreement() string {
@@ -165,7 +165,7 @@ func (v *view) renderRecursionAgreement() string {
 	types := strings.Join(v.types(v.p.Inputs), " → ")
 	zero := strings.TrimSpace(strings.Repeat("_ ", len(v.names)))
 	return define("interpretRec", "", "Nat → "+types+" → "+v.out, "Vergo.driveRec (fun "+zero+" => none) interpretInvocation") +
-		define("interpreted", v.bind, v.out, "interpretRec (xs.length + 1) "+args) + fmt.Sprintf(`
+		define("interpreted", v.bind, v.out, "interpretRec ("+v.names[0]+".length + 1) "+args) + fmt.Sprintf(`
 theorem recursion_valid (depth : Nat)%[1]s :
     runRec depth %[2]s = interpretRec depth %[2]s := by
   induction depth generalizing %[2]s with
@@ -195,11 +195,11 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	state := par(strings.Join(ts, " × "))
 	vars := numbered("a", n)
 	vs := strings.Join(vars, " ")
-	unpack := "s"
+	unpack := v.loopState()
 	if n > 1 {
-		unpack = "let " + tuple(vars) + " := s; " + app("code", names) + " " + vs
+		unpack = "let " + tuple(vars) + " := " + v.loopState() + "; " + app("code", names) + " " + vs
 	} else {
-		unpack = app("code", names) + " s"
+		unpack = app("code", names) + " " + v.loopState()
 	}
 	stepCall := app("step", names)
 	run := app("run", names)
@@ -231,9 +231,9 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	b.WriteString(define("code", bind+v.slotBind, "Vergo.Code Step", quoted))
 	b.WriteString(define("start", bind, "Vergo.Code Step", pre))
 	b.WriteString("def edge : Step → Sum " + state + " " + par(v.out) + "\n  | .next " + vs + " => .inl " + tuple(vars) + "\n  " + edgeFinish + "\n")
-	driver := "Vergo.drive (fun s : " + state + " => " + unpack + ") edge " + v.timeout
+	driver := "Vergo.drive (fun " + v.loopState() + " : " + state + " => " + unpack + ") edge " + v.timeout
 	b.WriteString(define("drive", bind, "Nat → "+state+" → "+v.out, driver))
-	b.WriteString(define(evalName, boundary, v.out, "match edge (Vergo.eval ("+app("start", names)+")) with\n  | .inl s => "+app("drive", names)+" "+v.budget+" s\n  | .inr r => r"))
+	b.WriteString(define(evalName, boundary, v.out, "match edge (Vergo.eval ("+app("start", names)+")) with\n  | .inl "+v.loopState()+" => "+app("drive", names)+" "+v.budget+" "+v.loopState()+"\n  | .inr r => r"))
 	slots := strings.Join(v.slots, " ")
 	stepProof := "rfl"
 	if v.binding != "" {

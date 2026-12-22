@@ -45,6 +45,7 @@ func LeftRight(a,b int, flag bool) int { if flag {return a/b}; return a/b }
 			if err = json.Unmarshal(data, &q); err != nil {
 				t.Fatal(err)
 			}
+			core.RestoreInputNames(&q, p)
 			restored, boundary, err := core.RenderWithInterface(&q, "auto")
 			if err != nil {
 				t.Fatal(err)

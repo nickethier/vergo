@@ -15,8 +15,8 @@ go test -count=1 -run 'TestWritableReceiver|TestUpdateOracle' ./internal/core ./
     GOOS=linux GOARCH="$arch" go test -count=1 ./internal/common
   done
   go vet ./internal/common
-  "$trial/vergo" verify --json > "$trial/verify.json"
-  "$trial/vergo" status --json > "$trial/status.json"
+  "$trial/vergo" verify --json --full > "$trial/verify.json"
+  "$trial/vergo" status --json --full > "$trial/status.json"
 )
 python3 -B research/m8/matrix.py "$trial"
 python3 -B research/m8/compose.py "$trial/vergo" "$bbolt"
@@ -24,7 +24,7 @@ python3 -B research/m8/getter_challenge.py "$trial/vergo" "$bbolt"
 python3 -B research/m8/challenge.py "$trial/vergo" "$bbolt"
 ```
 
-[Matrix checks](matrix.py) compare the two scan results, the manifest checks and current receipts by package, selector and platform. [M7 model pins](m7-models.json) record the Model module SHA-256 values from the 40 successful Milestone 7 checks at Vergo a287736 and bbolt 4a91bbc.
+[Matrix checks](matrix.py) compare the two scan results, the manifest checks and current receipts by package, selector and platform. [M7 model pins](m7-models.json) record the Model module SHA-256 values from the 40 successful Milestone 7 checks at Vergo a287736 and bbolt 4a91bbc. The digests were recorded again when generated Lean took the Go parameter names. A build of that change with the names turned off reproduced every earlier digest, so only binder names differ.
 
 [Composition](compose.py) requires current receipts for all nine participating functions. Keep the same binary, Go configuration and Lean toolchain throughout. The script re-extracts each model and checks the IR, interface, module, contract and proof hashes. It shares identical record declarations and interpreter definitions, isolates the methods in namespaces, then compiles [three corollaries](composition.lean) and checks their axioms in a separate process. Only run reviewed Lean inputs.
 

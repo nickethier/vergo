@@ -42,7 +42,12 @@ func main() {
 		return
 	}
 	if err := run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		var f *moduleFailure
+		// The text of verify and status already ends with this count.
+		counted := errors.As(err, &f) && (f.Code == "verification_failed" || f.Code == "evidence_incomplete")
+		if !counted || slices.Contains(os.Args, "--json") {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		if (os.Args[1] == "conform" || os.Args[1] == "replay" || os.Args[1] == "shrink" || os.Args[1] == "temporal" || os.Args[1] == "regress" || os.Args[1] == "inspect") && !errors.Is(err, errDivergence) {
 			os.Exit(2)
 		}
@@ -353,10 +358,30 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 		hashes[audit.Name] = digest([]byte(audit.Source))
 		r["modules"] = modules
 	} else if replay == nil {
-		version, out, err := check.RunModules(ms)
+		// Only an authored contract can be empty by mistake. Built-in
+		// specifications and legacy JSON contracts always name the code.
+		runLean := func(ms []check.Module) (string, string, check.RuleVerdict, error) {
+			version, out, err := check.RunModules(ms)
+			return version, out, "", err
+		}
+		if a.action == "check" && strings.HasSuffix(a.contract, ".lean") && !a.coverage {
+			runLean = check.RunAndInspectRule
+		}
+		version, out, rule, err := runLean(ms)
+		if rule != "" {
+			r["rule_check"] = rule
+		}
 		r["lean"], r["diagnostics"] = version, out
 		if err != nil {
-			r["lean_diagnostics"] = check.Diagnostics(out)
+			found := check.Diagnostics(out)
+			authored := map[string]string{"Proof": a.proof, "Contract": a.contract}
+			if paths, e := helperProofPaths(a.helpers, children); e == nil {
+				for i, path := range paths {
+					authored[helperModuleName(i)] = path
+				}
+			}
+			locate(found, ms, authored)
+			r["lean_diagnostics"] = found
 			return fail(err)
 		}
 	}

@@ -23,6 +23,7 @@ func replayModel(t *testing.T, p *core.Program) (*core.Program, string) {
 	if err := json.Unmarshal(data, &restored); err != nil {
 		t.Fatal(err)
 	}
+	core.RestoreInputNames(&restored, p)
 	model, err := core.Render(&restored, "auto")
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +32,20 @@ func replayModel(t *testing.T, p *core.Program) (*core.Program, string) {
 		t.Fatalf("render changed after JSON replay: %v", err)
 	}
 	return &restored, model
+}
+
+// mutatePositional edits a model rendered with positional input names, so
+// the mutation site does not depend on what the Go source calls its inputs.
+func mutatePositional(t *testing.T, p *core.Program, before, after string) string {
+	t.Helper()
+	model, err := core.Render(core.ClearInputNames(p), "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(model, before) {
+		t.Fatalf("missing mutation site %q", before)
+	}
+	return strings.Replace(model, before, after, 1)
 }
 
 func oracleExample(probes *strings.Builder, input, output string) {

@@ -317,7 +317,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	case tagged:
 		v.signed = visitExpressions(p, func(e *Expr) bool { return e.Type == "int" })
 		v.encoding = scalarResult
-		v.bind = binder(v.names, "Nat")
+		v.nameTypes = slices.Repeat([]string{"Nat"}, len(v.names))
 		v.out = "Outcome"
 	case p.Step != nil && p.byteLoopLayout(p.Slots):
 		v.signed = visitExpressions(p, func(e *Expr) bool { return e.Type == "int" })
@@ -355,7 +355,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 			v.names = append(v.names, "key")
 			v.slots = append(v.slots, "acc")
 		}
-		v.bind = binder(v.names[:2], "List Nat") + binder(v.names[2:], "Nat")
+		v.nameTypes = []string{"List Nat", "List Nat", "Nat"}[:len(v.names)]
 		v.out = "Step"
 	case p.Step != nil:
 		return invalid()
@@ -385,9 +385,10 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 		v.encoding = directResult
 		v.out = "Vergo.Failure " + par(strings.Join(v.types(p.Results), " × "))
 	}
-	if v.bind == "" {
-		v.bind = bindTypes(v.names, v.types(p.Inputs))
+	if v.nameTypes == nil {
+		v.nameTypes = v.types(p.Inputs)
 	}
+	v.bind = bindTypes(v.names, v.nameTypes)
 	v.slotTypes = v.types(p.Slots)
 	for len(v.slotTypes) < len(v.slots) {
 		v.slotTypes = append(v.slotTypes, "Nat")

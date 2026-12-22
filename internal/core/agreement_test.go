@@ -27,7 +27,7 @@ func TestAgreementMutants(t *testing.T) {
 		{"dot-product", compositeFixture, ".", "Dot[[2]uint16,uint16]", "auto", ") * (", ") + ("},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			src, err := core.Render(evalLoad(t, tc.dir, tc.pkg, tc.fn), tc.kind)
+			src, err := core.Render(core.ClearInputNames(evalLoad(t, tc.dir, tc.pkg, tc.fn)), tc.kind)
 			if err != nil {
 				t.Fatal(err)
 			}
