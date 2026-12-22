@@ -26,6 +26,8 @@ To check a particular specialization, run `vergo scan './pkg:Identity[uint16]'` 
 
 In JSON, look for `concrete_selector` and `provenance` on each scan symbol or explain declaration. The optional `inlined_loop` and `inlined_storage` fields identify forwarded code recorded by the IR. The selected declaration remains the proof target. On failure, `failed_stage` identifies the first blocker on the package or symbol in scan and on the result in explain. A failed default leaves other instantiations untested.
 
+Scan stops at the first blocker of each function. To see what else stands in the way, run `vergo scan --all-blockers ./...`. It adds a `blockers` list to each blocked symbol in JSON and leaves the rest of the report unchanged. Each entry names the compiler change that would lift it (`fix`), and `via` when the blocker is in a function it calls. A `source` of `compiler` or `both` means that the compiler reported it. An entry with only `audit` comes from checking each part of the function on its own. The list is an estimate, so a function can still be blocked after everything on it is fixed. [Real module coverage](module-coverage.md) uses it to rank blockers across popular Go modules.
+
 The initial verification should fail. Replace the scaffold in `verify/take/Contract.lean` with the independently reviewed property. This example specifies rejection without mutation and the precise successful debit.
 
 ```lean

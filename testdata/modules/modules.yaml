@@ -1,0 +1,37 @@
+# Go modules scanned by `go run ./internal/modbench`. Each sum is the h1 hash
+# that go.sum records for the module, so a moved tag fails the benchmark
+# instead of changing its numbers. To add a module or update a version, run
+# `go mod download -json PATH@VERSION` and copy Version and Sum.
+modules:
+  - {path: golang.org/x/time, version: v0.16.0, sum: "h1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=", about: rate limiter}
+  - {path: github.com/Masterminds/semver/v3, version: v3.5.0, sum: "h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=", about: version parsing and ranges}
+  - {path: github.com/hashicorp/go-version, version: v1.9.0, sum: "h1:CeOIz6k+LoN3qX9Z0tyQrPtiB1DFYRPfCIBtaXPSCnA=", about: version parsing and constraints}
+  - {path: github.com/google/uuid, version: v1.6.0, sum: "h1:NIvaJDMOsjHA8n1jAhLSgzrAzy1Hgr+hNrb57e+94F0=", about: UUIDs}
+  - {path: github.com/robfig/cron/v3, version: v3.0.1, sum: "h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=", about: schedules}
+  - {path: github.com/shopspring/decimal, version: v1.6.0, sum: "h1:DcTwjCj4tJPLuGZYsR9W0hyX9pQwMIkdo26Ig1T9xX4=", about: decimal arithmetic}
+  - {path: github.com/cenkalti/backoff/v5, version: v5.0.3, sum: "h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1xcsSM=", about: retry policies}
+  - {path: github.com/sony/gobreaker/v2, version: v2.4.0, sum: "h1:g2KJRW1Ubty3+ZOcSEUN7K+REQJdN6yo6XvaML+jptg=", about: circuit breaker}
+  - {path: github.com/hashicorp/golang-lru/v2, version: v2.0.7, sum: "h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs4luLUK2k=", about: generic caches}
+  - {path: github.com/julienschmidt/httprouter, version: v1.3.0, sum: "h1:U0609e9tgbseu3rBINet9P48AI/D3oJs4dN7jwJOQ1U=", about: HTTP routing}
+  - {path: github.com/dustin/go-humanize, version: v1.1.0, sum: "h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=", about: formatting}
+  - {path: github.com/spf13/pflag, version: v1.1.0, sum: "h1:6W6MbVUrnMb8PEhjkqwsVLY7ryuzRfFHF4mQd7L94ag=", about: command-line flags}
+  - {path: github.com/spf13/cobra, version: v1.10.2, sum: "h1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=", about: command-line apps}
+  - {path: github.com/gorilla/mux, version: v1.8.1, sum: "h1:TuBL49tXwgrFYWhqrNgrUNEY92u81SPhu7sTdzQEiWY=", about: HTTP routing}
+  - {path: github.com/go-chi/chi/v5, version: v5.5.0, sum: "h1:xdKQ1dJmVJsmgahrXSKhUx8NyVPzpwdlyrrQFpMPJgg=", about: HTTP routing and middleware}
+  - {path: github.com/google/btree, version: v1.1.3, sum: "h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=", about: ordered trees}
+  - {path: github.com/samber/lo, version: v1.53.0, sum: "h1:t975lj2py4kJPQ6haz1QMgtId2gtmfktACxIXArw3HM=", about: generic helpers}
+  - {path: github.com/cespare/xxhash/v2, version: v2.3.0, sum: "h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=", about: hashing}
+  - {path: github.com/pkg/errors, version: v0.9.1, sum: "h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=", about: error wrapping}
+  - {path: github.com/BurntSushi/toml, version: v1.6.0, sum: "h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=", about: TOML}
+  - {path: github.com/sirupsen/logrus, version: v1.10.2, sum: "h1:G2SED73/qrAu6YwbdxOD6peLkCBI3z7L+ykJFTXJBBo=", about: logging}
+  - {path: github.com/golang-jwt/jwt/v5, version: v5.4.0, sum: "h1:jJN4zDEjOuLrf58D7fEGYMrWDiGczMt+IavHmCc8lvM=", about: tokens}
+  - {path: github.com/google/go-cmp, version: v0.7.0, sum: "h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=", about: comparison}
+  - {path: github.com/rs/zerolog, version: v1.35.1, sum: "h1:m7xQeoiLIiV0BCEY4Hs+j2NG4Gp2o2KPKmhnnLiazKI=", about: logging}
+  - {path: github.com/mattn/go-runewidth, version: v0.0.33, sum: "h1:BoxdQzNnvDw9D2HeR+cOAY/d+SsyN7kVARRr/D40ftM=", about: text width}
+  - {path: github.com/bits-and-blooms/bitset, version: v1.30.1, sum: "h1:j8e6+BNhuBmK3P8ZCuxfanOP5jq+HDWBsSJcrbqUBt4=", about: bit sets}
+  - {path: github.com/tidwall/gjson, version: v1.22.0, sum: "h1:6rMsw7zZ7eROdeuz1bu+TZHozEk0Vxqj9fSNzQ+bbB4=", about: JSON queries}
+  - {path: github.com/prometheus/common, version: v0.74.0, sum: "h1:6iYW8MsYvmEnXFD9zLGgF0qmReaRhs3OMONu1c/nrLI=", about: metrics formats}
+  - {path: github.com/gorilla/websocket, version: v1.5.3, sum: "h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=", about: WebSocket protocol}
+  - {path: golang.org/x/mod, version: v0.44.0, sum: "h1:hg0fDBZ88WVX4qybWUskhnZCKlW/QT+FsC6RL0a8DhQ=", about: module versions and files}
+  - {path: go.uber.org/multierr, version: v1.11.0, sum: "h1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=", about: error lists}
+  - {path: github.com/agext/levenshtein, version: v1.2.3, sum: "h1:YB2fHEn0UJagG8T1rrWknE3ZQzWM06O8AMAatNn7lmo=", about: edit distance}

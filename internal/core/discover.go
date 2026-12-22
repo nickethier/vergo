@@ -65,7 +65,10 @@ type DiscoveredSymbol struct {
 	Status             string          `json:"status"`
 	Location           Location        `json:"location"`
 	Blocker            *DiscoveryIssue `json:"blocker,omitempty"`
-	NextAction         string          `json:"next_action"`
+	// Blockers lists every known blocker of a blocked symbol. Only
+	// DiscoverBlockers fills it.
+	Blockers   []Blocker `json:"blockers,omitempty"`
+	NextAction string    `json:"next_action"`
 }
 
 type DiscoveryIssue struct {
@@ -88,16 +91,22 @@ const (
 // Discover inventories Go declarations and checks extraction and auto rendering
 // in the active Go build context. It neither runs Lean nor verifies a property.
 func Discover(dir string, patterns ...string) (DiscoveryReport, error) {
-	return discover(dir, "", patterns...)
+	return discover(dir, "", false, patterns...)
+}
+
+// DiscoverBlockers is Discover, or DiscoverSelector when selected is not
+// empty, with every known blocker listed for each blocked symbol.
+func DiscoverBlockers(dir, selected string, patterns ...string) (DiscoveryReport, error) {
+	return discover(dir, selected, true, patterns...)
 }
 
 // DiscoverSelector probes one requested instantiation in the same two package
 // loads as discovery. Never reuse go/types arguments across package loads.
 func DiscoverSelector(dir, pkg, selected string) (DiscoveryReport, error) {
-	return discover(dir, selected, pkg)
+	return discover(dir, selected, false, pkg)
 }
 
-func discover(dir, selected string, patterns ...string) (report DiscoveryReport, err error) {
+func discover(dir, selected string, audit bool, patterns ...string) (report DiscoveryReport, err error) {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
@@ -151,7 +160,7 @@ func discover(dir, selected string, patterns ...string) (report DiscoveryReport,
 				pkg.Status, pkg.FailedStage = discoveryLoadError, "declaration"
 				pkg.Errors = []DiscoveryIssue{{Code: "symbol_not_found", Message: fmt.Sprintf("missing declaration %q", selected), NextAction: "Scan the package without a selector."}}
 			}
-			if slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+			if audit && len(pkg.Symbols) != 0 || slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
 				probePatterns = append(probePatterns, p.PkgPath)
 			}
 		}
@@ -160,7 +169,7 @@ func discover(dir, selected string, patterns ...string) (report DiscoveryReport,
 	report.Stats.DiscoveryMS = milliseconds(time.Since(start))
 	if len(probePatterns) != 0 {
 		probeStart := time.Now()
-		report.probe(cfg, probePatterns)
+		report.probe(cfg, probePatterns, audit)
 		report.Stats.ProbeMS = milliseconds(time.Since(probeStart))
 	}
 	report.Stats.Packages = len(report.Packages)
@@ -380,18 +389,21 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	}
 }
 
-func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
+func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bool) {
 	dir := cfg.Dir
 	cfg.Mode = packages.LoadAllSyntax
+	if audit {
+		cfg.Mode |= packages.NeedModule
+	}
 	ps, err := packages.Load(&cfg, patterns...)
 	byPath := make(map[string]int, len(ps))
 	for i, p := range ps {
 		byPath[relativePath(dir, p.PkgPath)] = i
 	}
-	_, src := ssautil.AllPackages(ps, 0)
+	prog, src := ssautil.AllPackages(ps, 0)
 	for i := range r.Packages {
 		p := &r.Packages[i]
-		if !slices.ContainsFunc(p.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+		if (!audit || len(p.Symbols) == 0) && !slices.ContainsFunc(p.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
 			continue
 		}
 		index, ok := byPath[p.Package]
@@ -483,6 +495,23 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string) {
 				target = s.Selector
 			}
 			s.NextAction = fmt.Sprintf("Scaffold a property with `vergo add %s --name %s`.", shellWord(p.Package+":"+target), strings.Trim(name, "-"))
+		}
+	}
+	if !audit || err != nil {
+		return
+	}
+	// Audit after every probe. Building more SSA bodies can change how the
+	// compiler describes a callee that it rejects.
+	auditor := newAuditor(dir, prog, ps)
+	for i := range r.Packages {
+		p := &r.Packages[i]
+		if p.Status == discoveryLoadError {
+			continue
+		}
+		for j := range p.Symbols {
+			if s := &p.Symbols[j]; s.Status == discoveryBlocked {
+				s.Blockers = auditor.symbol(entryFunction(src[byPath[p.Package]], s.Selector), s)
+			}
 		}
 	}
 }
