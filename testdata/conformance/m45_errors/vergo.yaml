@@ -31,3 +31,8 @@ targets:
     func: Nonzero
     contract: verify/Nonzero.lean
     proof: verify/NonzeroProof.lean
+  - name: allowed
+    package: example.org/vergo/conformance/m45
+    func: Allowed
+    contract: verify/Allowed.lean
+    proof: verify/AllowedProof.lean

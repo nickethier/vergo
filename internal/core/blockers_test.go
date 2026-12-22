@@ -52,6 +52,26 @@ func Check(x uint64) error {
 	return nil
 }
 
+func Handles(x uint64) bool        { return Check(x) != nil }
+func Accepts(err error) bool       { return err == nil }
+func small(x uint64) error {
+	if x < 3 {
+		return errors.New("small")
+	}
+	return nil
+}
+func Same(x, y uint64) bool { return small(x) == small(y) }
+func Carried(n uint64) error {
+	var err error
+	for n != 0 {
+		if n == 7 {
+			err = errors.New("seven")
+		}
+		n--
+	}
+	return err
+}
+
 func helper(x float64) bool { return x > 0 }
 func Caller(x uint64, m map[string]bool, done chan int) bool {
 	return helper(float64(x)) && m["a"]
@@ -109,7 +129,12 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Level.High", []Fix{FixScalarReceiver}},
 		{"Box.Get", []Fix{FixGenericType}},
 		{"Apply", []Fix{FixCallback}},
-		{"Check", []Fix{Fix(FeatureGlobal), Fix(FeatureError)}},
+		{"Check", []Fix{Fix(FeatureGlobal)}},
+		{"Handles", []Fix{Fix(FeatureGlobal)}},
+		{"Accepts", []Fix{Fix(FeatureError)}},
+		{"small", nil},
+		{"Same", []Fix{Fix(FeatureError)}},
+		{"Carried", []Fix{Fix(FeatureError)}},
 		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloat), Fix(FeatureMap)}},
 		{"Plain", nil},
 	} {

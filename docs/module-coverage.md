@@ -4,7 +4,7 @@
 
 This page shows how much of ordinary Go code `vergo scan` accepts, and estimates what each compiler improvement would add. It scans 32 popular modules, pinned in [modules.yaml](../testdata/modules/modules.yaml), on linux/amd64 with go1.27.5 and cgo off.
 
-**Scan accepts 238 of 5476 functions (4.3%).** Half of the rejected functions have at least 5 different kinds of blocker, and 481 have only one, so few functions are one fix away.
+**Scan accepts 238 of 5476 functions (4.3%).** Half of the rejected functions have at least 5 different kinds of blocker, and 519 have only one, so few functions are one fix away.
 
 ## What each piece of work would unlock
 
@@ -12,13 +12,13 @@ A function counts as unlocked when the work covers every blocker found in it and
 
 | Work | Functions unlocked | Modules | Most from one module | On top of errors |
 |---|---:|---:|---:|---:|
-| Errors: results of type `error`, and building one with `fmt.Errorf` | 6 | 4 | 2 | — |
-| Receivers: string, array and slice fields, and pointer methods of any shape | 138 | 20 | 27 | 164 |
+| Errors: `error` parameters and fields, custom error types, and `fmt.Errorf` | 6 | 4 | 2 | — |
+| Receivers: string, array and slice fields, and pointer methods of any shape | 148 | 20 | 27 | 164 |
 | Receivers: methods on named scalars | 17 | 6 | 9 | 17 |
 | Generic receivers, types and calls | 19 | 3 | 15 | 19 |
-| Callback parameters | 26 | 1 | 26 | 39 |
-| Callback parameters and all other function values | 166 | 11 | 109 | 183 |
-| Pointers | 69 | 11 | 27 | 73 |
+| Callback parameters | 37 | 1 | 37 | 39 |
+| Callback parameters and all other function values | 181 | 12 | 120 | 183 |
+| Pointers | 72 | 12 | 27 | 73 |
 
 ## A good order
 
@@ -26,18 +26,18 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 
 | Step | Add | New functions | Accepted in total |
 |---:|---|---:|---:|
-| 1 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 166 | 404 (7.4%) |
-| 2 | Pointer receiver methods with arguments, loops, calls or non-scalar results (`receiver.shape`); Pointers (`type.pointer`) | 174 | 578 (10.6%) |
-| 3 | Calls into other modules or the standard library (`call.external`); Strings, arrays and most slices as struct fields (`type.struct_field`) | 263 | 841 (15.4%) |
-| 4 | Interfaces (`type.interface`); Slices (`type.slice`) | 297 | 1138 (20.8%) |
-| 5 | error (`type.error`) | 192 | 1330 (24.3%) |
-| 6 | Package-level variables (`decl.global`) | 142 | 1472 (26.9%) |
-| 7 | append and copy (`builtin.append_copy`); Arrays (`type.array`) | 348 | 1820 (33.2%) |
-| 8 | Slice expressions, including s[a:b:c] (`expr.slice`); Interface method calls (`func.interface_call`) | 423 | 2243 (41.0%) |
-| 9 | panic and run-time panics (`stmt.panic`); Maps (`type.map`) | 450 | 2693 (49.2%) |
-| 10 | float32 and float64 (`type.float`) | 202 | 2895 (52.9%) |
-| 11 | Building errors with fmt.Errorf or errors.New (`call.error_constructor`); Composite literals (`expr.composite_literal`) | 424 | 3319 (60.6%) |
-| 12 | Variadic functions (`func.variadic`) | 209 | 3528 (64.4%) |
+| 1 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 181 | 419 (7.7%) |
+| 2 | Pointer receiver methods with arguments, loops, calls or non-scalar results (`receiver.shape`); Pointers (`type.pointer`) | 187 | 606 (11.1%) |
+| 3 | Calls into other modules or the standard library (`call.external`); Strings, arrays and most slices as struct fields (`type.struct_field`) | 299 | 905 (16.5%) |
+| 4 | Interfaces (`type.interface`); Slices (`type.slice`) | 376 | 1281 (23.4%) |
+| 5 | Package-level variables (`decl.global`) | 136 | 1417 (25.9%) |
+| 6 | append and copy (`builtin.append_copy`); Arrays (`type.array`) | 329 | 1746 (31.9%) |
+| 7 | Slice expressions, including s[a:b:c] (`expr.slice`) | 203 | 1949 (35.6%) |
+| 8 | Interface method calls (`func.interface_call`) | 196 | 2145 (39.2%) |
+| 9 | panic and run-time panics (`stmt.panic`); Maps (`type.map`) | 414 | 2559 (46.7%) |
+| 10 | float32 and float64 (`type.float`) | 200 | 2759 (50.4%) |
+| 11 | Composite literals (`expr.composite_literal`) | 185 | 2944 (53.8%) |
+| 12 | Building errors with fmt.Errorf (`call.error_constructor`); error (`type.error`) | 375 | 3319 (60.6%) |
 
 ## Every blocker
 
@@ -45,14 +45,14 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 
 | Blocker | ID | Functions | Only blocker | Modules | Only blocker besides errors |
 |---|---|---:|---:|---:|---:|
-| Pointers | `type.pointer` | 3331 | 69 | 11 | 73 |
-| Function values and closures | `func.closure` | 1985 | 60 | 9 | 61 |
-| Strings, arrays and most slices as struct fields | `type.struct_field` | 2220 | 45 | 9 | 48 |
-| Pointer receiver methods with arguments, loops, calls or non-scalar results | `receiver.shape` | 2429 | 39 | 10 | 59 |
-| Calls into other modules or the standard library | `call.external` | 3071 | 38 | 14 | 50 |
-| Callback parameters | `func.callback` | 898 | 26 | 1 | 39 |
-| Slices | `type.slice` | 2572 | 21 | 9 | 23 |
-| Interfaces | `type.interface` | 2554 | 21 | 6 | 25 |
+| Pointers | `type.pointer` | 3331 | 72 | 12 | 73 |
+| Function values and closures | `func.closure` | 1985 | 61 | 9 | 61 |
+| Calls into other modules or the standard library | `call.external` | 3071 | 48 | 17 | 50 |
+| Strings, arrays and most slices as struct fields | `type.struct_field` | 2220 | 47 | 10 | 48 |
+| Pointer receiver methods with arguments, loops, calls or non-scalar results | `receiver.shape` | 2429 | 45 | 11 | 59 |
+| Callback parameters | `func.callback` | 898 | 37 | 1 | 39 |
+| Interfaces | `type.interface` | 2554 | 24 | 6 | 25 |
+| Slices | `type.slice` | 2572 | 22 | 10 | 23 |
 | Direct calls and multiple results | `func.call` | 25 | 18 | 4 | 19 |
 | Methods on named scalars | `receiver.scalar` | 221 | 17 | 6 | 17 |
 | for loops, break and continue | `stmt.for` | 18 | 16 | 7 | 16 |
@@ -64,7 +64,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | float32 and float64 | `type.float` | 492 | 7 | 3 | 7 |
 | Arrays | `type.array` | 1986 | 6 | 4 | 6 |
 | Generic functions | `func.generic` | 341 | 6 | 1 | 6 |
-| error | `type.error` | 2168 | 5 | 4 | — |
+| error | `type.error` | 659 | 5 | 4 | — |
 | Recursion | `func.recursion` | 379 | 5 | 1 | 5 |
 | Slice expressions, including s[a:b:c] | `expr.slice` | 993 | 4 | 1 | 4 |
 | Variadic functions | `func.variadic` | 597 | 3 | 2 | 3 |
@@ -73,11 +73,11 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | unsafe.Pointer | `type.unsafe_pointer` | 368 | 2 | 1 | 2 |
 | Channels | `type.chan` | 210 | 2 | 1 | 2 |
 | Conversions | `expr.conversion` | 64 | 2 | 1 | 2 |
+| Building errors with fmt.Errorf | `call.error_constructor` | 539 | 1 | 1 | — |
 | Functions without a Go body (assembly) | `func.no_body` | 23 | 1 | 1 | 1 |
 | Interface method calls | `func.interface_call` | 1188 | 0 | 0 | 0 |
 | panic and run-time panics | `stmt.panic` | 803 | 0 | 0 | 0 |
 | Composite literals | `expr.composite_literal` | 610 | 0 | 0 | 0 |
-| Building errors with fmt.Errorf or errors.New | `call.error_constructor` | 578 | 0 | 0 | — |
 | defer | `stmt.defer` | 466 | 0 | 0 | 0 |
 | Structs | `type.struct` | 319 | 0 | 0 | 0 |
 | range over maps | `stmt.range_map` | 255 | 0 | 0 | 0 |

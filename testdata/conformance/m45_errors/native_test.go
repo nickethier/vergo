@@ -13,7 +13,7 @@ type row struct {
 	Args   []int64
 	Slice  []uint64
 	Value  int64
-	Failed bool
+	Failed bool // The Boolean result for Allowed.
 }
 
 // TestNativeErrors prints compiled Go observations for the differential
@@ -34,6 +34,7 @@ func TestNativeErrors(t *testing.T) {
 	}
 	for _, n := range []int{math.MinInt, -1, 0, 1, 99, 100, 101, math.MaxInt} {
 		p, err := Percent(n)
+		show(row{Name: "Allowed", Args: []int64{int64(n)}, Failed: Allowed(n)})
 		show(row{Name: "Percent", Args: []int64{int64(n)}, Value: int64(p), Failed: err != nil})
 	}
 	for _, xs := range [][]uint64{nil, {}, {0}, {3}, {0, 1}, {1, 0}, {1, 2, 3}, {1, 2, 0}} {
