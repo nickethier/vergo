@@ -389,7 +389,11 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 	roots, stage, err := core.InspectRoots(root, t.Package, names)
 	r.FailedStage = stage
 	if err != nil {
-		return r, moduleError("unsupported_target", authorSourceError(root, r.GoDeclarations, err))
+		code := "unsupported_target"
+		if stage == "load" {
+			code = "package_load_error"
+		}
+		return r, moduleError(code, authorSourceError(root, r.GoDeclarations, err))
 	}
 	for i, root := range roots {
 		r.GoDeclarations[i].RecordOrigins(root)
