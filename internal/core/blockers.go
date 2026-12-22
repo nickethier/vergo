@@ -41,7 +41,7 @@ var fixTitles = map[Fix]string{
 	FixGenericType:      "Generic receivers and types",
 	FixCallback:         "Callback parameters",
 	FixExternalCall:     "Calls into other modules or the standard library",
-	FixErrorConstructor: "Building errors with fmt.Errorf or errors.New",
+	FixErrorConstructor: "Building errors with fmt.Errorf",
 }
 
 // FixTitle describes a fix for reports.
@@ -269,7 +269,7 @@ func (a *auditor) externalClean(f *ssa.Function) bool {
 }
 
 func errorConstructor(f *ssa.Function) bool {
-	return f.Pkg != nil && (f.Pkg.Pkg.Path() == "fmt" && f.Name() == "Errorf" || f.Pkg.Pkg.Path() == "errors" && f.Name() == "New")
+	return f.Pkg != nil && f.Pkg.Pkg.Path() == "fmt" && f.Name() == "Errorf"
 }
 
 type bodyAudit struct {
@@ -375,6 +375,15 @@ func (b *bodyAudit) addType(t types.Type, pos token.Pos, format string, args ...
 	}
 }
 
+// addValue reports the type of a result or a computed value. Those can be
+// errors, which the model reduces to whether they are nil. Parameters, fields
+// and collection elements cannot.
+func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ...any) {
+	if !isError(b.l.resolve(t)) {
+		b.addType(t, pos, format, args...)
+	}
+}
+
 // typeFixes names what is missing before a value of type t can be modeled. A
 // struct needs its fields and a collection its elements, but a pointer needs
 // only pointer support, because the pointee may be used in part.
@@ -470,7 +479,7 @@ func (b *bodyAudit) signature() {
 		b.addType(v.Type(), v.Pos(), "argument of type %s", v.Type())
 	}
 	for v := range sig.Results().Variables() {
-		b.addType(v.Type(), v.Pos(), "result of type %s", v.Type())
+		b.addValue(v.Type(), v.Pos(), "result of type %s", v.Type())
 	}
 }
 
@@ -707,6 +716,11 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if v.Op == token.MUL && v.X == b.recv && b.recv != nil {
 			return // The receiver's own fields are already reported.
 		}
+	case *ssa.Phi:
+		loop := slices.ContainsFunc(v.Block().Preds, v.Block().Dominates)
+		if loop && isError(b.l.resolve(v.Type())) {
+			b.add(Fix(FeatureError), v.Pos(), "error kept across loop iterations")
+		}
 	case *ssa.BinOp:
 		b.binary(v)
 	case *ssa.Convert:
@@ -725,11 +739,11 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 	if v, ok := i.(ssa.Value); ok && !special {
 		if tuple, ok := v.Type().(*types.Tuple); ok {
 			for t := range tuple.Variables() {
-				b.addType(t.Type(), i.Pos(), "value of type %s", t.Type())
+				b.addValue(t.Type(), i.Pos(), "value of type %s", t.Type())
 			}
 			return
 		}
-		b.addType(v.Type(), i.Pos(), "value of type %s", v.Type())
+		b.addValue(v.Type(), i.Pos(), "value of type %s", v.Type())
 	}
 }
 
@@ -827,7 +841,9 @@ func variadicPlumbing(v *ssa.MakeInterface) bool {
 func (b *bodyAudit) binary(v *ssa.BinOp) {
 	x := b.l.resolve(v.X.Type())
 	if isError(x) {
-		b.add(Fix(FeatureError), v.Pos(), "comparison of error values")
+		if !nilConstant(v.X) && !nilConstant(v.Y) {
+			b.add(Fix(FeatureError), v.Pos(), "comparison of two errors")
+		}
 		return
 	}
 	switch f := typeFeature(x); f {
@@ -889,7 +905,8 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		}
 		b.add(Fix(FeaturePointer), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())
 	}
-	if (standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa")) && constantMessage(c.Args[0]) {
+	// The message operand is audited where it is computed.
+	if standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa") && (b.l.messageOnly(v) || constantMessage(c.Args[0])) {
 		return
 	}
 	origin, args := b.l.instance(callee)
@@ -899,6 +916,11 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		}
 	}
 	b.calls = append(b.calls, auditCall{origin, discoveryLocation(b.dir, b.f.Prog.Fset.PositionFor(v.Pos(), false), "instruction")})
+}
+
+func nilConstant(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.IsNil()
 }
 
 func constantMessage(v ssa.Value) bool {
