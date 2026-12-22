@@ -1,0 +1,200 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/core"
+)
+
+const ruleSource = `package pay
+
+type Quota struct{ Limit, Used uint64 }
+
+func (q Quota) Take(n uint64) (Quota, bool) {
+	if q.Used > q.Limit || n > q.Limit-q.Used {
+		return q, false
+	}
+	q.Used += n
+	return q, true
+}
+
+func Clamp(x, lo, hi int) int { return min(max(x, lo), hi) }
+
+func Percent(cents uint32, percent uint8) uint64 { return uint64(cents) * uint64(percent) / 100 }
+
+func Page(n, size int) int {
+	if size <= 0 {
+		return 0
+	}
+	return n / size
+}
+
+func At(p []int, i int) (int, bool) {
+	if i < 0 || i >= len(p) {
+		return 0, false
+	}
+	return p[i], true
+}
+
+func Sum(p []int) (n int) {
+	for _, x := range p {
+		n += x
+	}
+	return n
+}
+`
+
+const ruleTests = `package pay
+
+func RuleTake(q Quota, n uint64) bool {
+	_, ok := q.Take(n)
+	return q.Used > q.Limit || ok == (n <= q.Limit-q.Used)
+}
+func RuleTaken(q Quota, n uint64) bool { r, ok := q.Take(n); return !ok || r.Used == q.Used+n }
+func RuleClamp(x, lo, hi int) bool {
+	r := Clamp(x, lo, hi)
+	return lo > hi || lo <= r && r <= hi
+}
+func RulePercent(c uint32, p uint8) bool { return p > 100 || Percent(c, p) <= uint64(c) }
+func RulePage(n, size int) bool          { return n < 0 || Page(n, size) >= 0 && Page(n, size) <= n }
+func RuleAt(p []int, i int) bool         { v, ok := At(p, i); return !ok || v == p[i] }
+func RuleSum(p []int) bool               { return len(p) != 0 || Sum(p) == 0 }
+func RuleSelf(x, y uint64) bool          { return x&y <= x }
+func RuleEmpty(q Quota, n uint64) bool   { _, ok := q.Take(n); return ok || !ok }
+
+// These are false for one input each, at the edge of the type.
+func RuleFalse(q Quota) bool   { r, _ := q.Take(1); return r.Limit != 1<<64-1 }
+func RuleFalseInt(x int) bool  { return Clamp(x, x, x) != -1<<63 }
+func RuleFalseByte(x int8) bool { return Percent(100, uint8(x)) != 127 }
+func RulePanics(p []int, i int) bool { return i < 0 || p[i] == p[i] }
+`
+
+func ruleModule(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": ruleSource, "pay_test.go": ruleTests,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestVerifyRules(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	ruleModule(t)
+	var report provedReport
+	if err := json.Unmarshal(moduleJSON(t, "rule_broken", "verify", "./..."), &report); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"RuleTake": "proved", "RuleTaken": "proved rule_can_wrap", "RuleClamp": "proved", "RulePercent": "proved",
+		"RulePage": "proved", "RuleAt": "proved", "RuleSum": "not_proved unsupported_rule",
+		"RuleSelf": "proved rule_ignores_code", "RuleEmpty": "proved rule_always_true",
+		"RuleFalse": "broken", "RuleFalseInt": "broken", "RuleFalseByte": "broken", "RulePanics": "broken",
+	}
+	if len(report.Rules) != len(want) {
+		t.Errorf("%d rules, want %d", len(report.Rules), len(want))
+	}
+	for _, r := range report.Rules {
+		got := r.Status
+		if r.Reason != nil {
+			got += " " + r.Reason.Code
+		}
+		for _, w := range r.Warnings {
+			got += " " + w.Code
+		}
+		if got != want[r.Name] {
+			t.Errorf("%s: %s, want %s (%+v)", r.Name, got, want[r.Name], r.Reason)
+		}
+	}
+	moduleJSON(t, "", "verify", "-run", "^RuleTake$")
+	moduleJSON(t, "rule_not_proved", "verify", "-run", "^RuleSum$")
+}
+
+// The search for a failing input normally runs first. Without it, Lean must
+// reject the false rules by itself, and for want of a proof rather than
+// because of an error in the generated modules.
+func TestFalseRulesAreNotProved(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	ruleModule(t)
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, rule := range found.Rules {
+		if !strings.HasPrefix(rule.Name, "RuleFalse") && rule.Name != "RulePanics" {
+			continue
+		}
+		n++
+		var r provedRule
+		r.prove(rule)
+		if r.Status != ruleUnproved || r.Reason.Code != "no_automatic_proof" {
+			t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+		}
+	}
+	if n != 4 {
+		t.Fatalf("checked %d rules", n)
+	}
+}
+
+func TestVerifyRulesWithoutLean(t *testing.T) {
+	ruleModule(t)
+	goTool, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(goTool, bin+"/go"); err != nil {
+		t.Skip(err)
+	}
+	t.Setenv("PATH", bin)
+	moduleJSON(t, "lean_unavailable", "verify", "./...")
+	moduleJSON(t, "invalid_arguments", "status", "./...")
+	moduleJSON(t, "manifest_missing", "verify")
+}
+
+func TestRuleContract(t *testing.T) {
+	ruleModule(t)
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contracts := map[string]string{}
+	for _, rule := range found.Rules {
+		if rule.Status != core.RuleReady {
+			continue
+		}
+		_, in, err := renderInterfaces([]*core.Program{rule.Program}, "auto", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		contracts[rule.Name], _ = ruleContract(in.Functions[0])
+	}
+	for name, parts := range map[string][]string{
+		"RuleTake":      {"∀ (q : GoRecords.«Quota») (n : BitVec 64),\n  implementation q n = true"},
+		"RulePercent":   {"(0 ≤ c ∧ c ≤ 4294967295) →", "(0 ≤ p ∧ p ≤ 255) →"},
+		"RuleFalseByte": {"(-128 ≤ x ∧ x ≤ 127) →"},
+		"RuleAt":        {"(p.length : Int) ≤ 9223372036854775807", "∀ vergo_x0 ∈ p, -9223372036854775808 ≤ vergo_x0", "= .done true"},
+	} {
+		for _, part := range parts {
+			if !strings.Contains(contracts[name], part) {
+				t.Errorf("%s: missing %q in\n%s", name, part, contracts[name])
+			}
+		}
+	}
+	if contracts["RuleSum"] != "" {
+		t.Errorf("a loop has a contract: %s", contracts["RuleSum"])
+	}
+}

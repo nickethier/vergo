@@ -36,46 +36,30 @@ func tryModule(root string, args []string) (any, string, error) {
 	report := tryReport{Seed: *seed, Rules: []try.Result{}}
 	found, constants, err := core.FindRules(root, run, patterns...)
 	report.Errors = found.Errors
-	var out strings.Builder
-	if err != nil {
-		for _, issue := range found.Errors {
-			writeScanIssue(&out, "load_error", issue)
-		}
-		return report, out.String(), moduleError("package_load_error", err)
+	if text, err := checkRules(found, err); err != nil {
+		return report, text, err
 	}
 	if len(found.Rules) == 0 {
 		return report, noRules(run), nil
 	}
-	for _, rule := range found.Rules {
-		if rule.Status == core.RuleInvalid {
-			fmt.Fprintf(&out, "%s: %s: %s\n  %s\n", scanLocation(rule.Location), rule.Name, rule.Issue.Message, rule.Issue.NextAction)
-		}
+	report.Rules, err = tryRules(root, found.Rules, constants, try.Options{Tries: *tries, Seed: *seed, Budget: *budget})
+	if err != nil {
+		return report, "", err
 	}
-	if out.Len() != 0 {
-		return report, out.String(), moduleError("invalid_rule", errInvalidRule)
-	}
-	// Rules are sorted by package, and each package is one test binary.
-	for rest := found.Rules; len(rest) != 0; {
-		n := slices.IndexFunc(rest, func(r core.Rule) bool { return r.Package != rest[0].Package })
-		if n < 0 {
-			n = len(rest)
-		}
-		group := rest[:n]
-		rest = rest[n:]
-		results, err := try.Run(context.Background(), root, group, constants[group[0].Tested], try.Options{Tries: *tries, Seed: *seed, Budget: *budget})
-		if err != nil {
-			return report, out.String(), moduleError("try_failed", err)
-		}
-		fmt.Fprintln(&out, group[0].Package)
-		for _, r := range results {
-			if *save && r.Failure != nil && !r.Failure.Hung && !r.Failure.Unrepeatable {
-				if err := r.Save(root); err != nil {
-					return report, out.String(), moduleError("save_failed", err)
-				}
+	var out strings.Builder
+	pkg := ""
+	for i := range report.Rules {
+		r := &report.Rules[i]
+		if *save && r.Failure != nil && !r.Failure.Hung && !r.Failure.Unrepeatable {
+			if err := r.Save(root); err != nil {
+				return report, out.String(), moduleError("save_failed", err)
 			}
-			report.Rules = append(report.Rules, r)
-			writeTried(&out, r)
 		}
+		if r.Package != pkg {
+			pkg = r.Package
+			fmt.Fprintln(&out, pkg)
+		}
+		writeTried(&out, *r)
 	}
 	counts := map[string]int{}
 	for _, r := range report.Rules {
@@ -94,6 +78,24 @@ func tryModule(root string, args []string) (any, string, error) {
 		return report, out.String(), moduleError("rule_not_tried", errors.New("some rules were not tried"))
 	}
 	return report, out.String(), nil
+}
+
+// tryRules runs every rule. Rules are sorted by package, and each package is
+// one test binary.
+func tryRules(root string, rules []core.Rule, constants map[string]*core.Constants, opts try.Options) ([]try.Result, error) {
+	results := make([]try.Result, 0, len(rules))
+	for len(rules) != 0 {
+		n := slices.IndexFunc(rules, func(r core.Rule) bool { return r.Package != rules[0].Package })
+		if n < 0 {
+			n = len(rules)
+		}
+		group, err := try.Run(context.Background(), root, rules[:n], constants[rules[0].Tested], opts)
+		if err != nil {
+			return results, moduleError("try_failed", err)
+		}
+		results, rules = append(results, group...), rules[n:]
+	}
+	return results, nil
 }
 
 func writeTried(out *strings.Builder, r try.Result) {

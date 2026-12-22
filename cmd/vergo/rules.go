@@ -20,6 +20,27 @@ A rule is a Go function in a _test.go file that is true for every input:
 
 var errInvalidRule = errors.New("functions named RuleXxx in test files must be rules")
 
+// checkRules rejects a search that failed or found a function that is not a
+// rule, and describes the problem.
+func checkRules(found core.RuleReport, err error) (string, error) {
+	var out strings.Builder
+	if err != nil {
+		for _, issue := range found.Errors {
+			writeScanIssue(&out, "load_error", issue)
+		}
+		return out.String(), moduleError("package_load_error", err)
+	}
+	for _, rule := range found.Rules {
+		if rule.Status == core.RuleInvalid {
+			fmt.Fprintf(&out, "%s: %s: %s\n  %s\n", scanLocation(rule.Location), rule.Name, rule.Issue.Message, rule.Issue.NextAction)
+		}
+	}
+	if out.Len() != 0 {
+		return out.String(), moduleError("invalid_rule", errInvalidRule)
+	}
+	return "", nil
+}
+
 func noRules(run *regexp.Regexp) string {
 	if run != nil {
 		return fmt.Sprintf("No rules match -run %s", run)

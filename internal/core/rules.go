@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"maps"
 	"regexp"
@@ -42,6 +43,13 @@ type Rule struct {
 	// the package clause of the rule's file.
 	Tested      string `json:"-"`
 	PackageName string `json:"-"`
+	// CallsCode says whether the rule calls a function at all. Wraps is the
+	// first addition, multiplication or left shift of integers written in the
+	// rule itself, where a result can wrap around.
+	CallsCode bool      `json:"-"`
+	Wraps     *Location `json:"-"`
+	// Program is the model source of a ready rule.
+	Program *Program `json:"-"`
 }
 
 const (
@@ -63,6 +71,11 @@ func Rules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, erro
 // appear in each package under test, keyed by import path.
 func FindRules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, map[string]*Constants, error) {
 	return findRules(dir, run, false, patterns)
+}
+
+// LoadRules is Rules with the constants that FindRules returns.
+func LoadRules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, map[string]*Constants, error) {
+	return findRules(dir, run, true, patterns)
 }
 
 func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (RuleReport, map[string]*Constants, error) {
@@ -106,7 +119,7 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 			continue
 		}
 		rules := packageRules(dir, p, run)
-		if len(rules) != 0 && !model {
+		if len(rules) != 0 {
 			if constants[p.ForTest] == nil {
 				constants[p.ForTest] = &Constants{}
 			}
@@ -221,6 +234,7 @@ func packageRules(dir string, p *packages.Package, run *regexp.Regexp) []Rule {
 			for v := range sig.Params().Variables() {
 				rule.Inputs = append(rule.Inputs, cmp.Or(v.Name(), "_"))
 			}
+			rule.inspect(dir, p, decl.Body)
 			if problem := ruleProblem(sig); problem != "" {
 				rule.Status = RuleInvalid
 				rule.Issue = &DiscoveryIssue{
@@ -232,6 +246,41 @@ func packageRules(dir string, p *packages.Package, run *regexp.Regexp) []Rule {
 		}
 	}
 	return rules
+}
+
+// inspect records what the body of a rule does, for warnings about its meaning.
+func (r *Rule) inspect(dir string, p *packages.Package, body ast.Node) {
+	wrap := func(pos token.Pos, op token.Token, x ast.Expr) {
+		switch op {
+		case token.ADD, token.MUL, token.SHL, token.ADD_ASSIGN, token.MUL_ASSIGN, token.SHL_ASSIGN, token.INC:
+		default:
+			return
+		}
+		v := p.TypesInfo.Types[x]
+		if v.Type == nil || r.Wraps != nil {
+			return
+		}
+		if b, ok := v.Type.Underlying().(*types.Basic); ok && b.Info()&types.IsInteger != 0 {
+			r.Wraps = discoveryLocation(dir, p.Fset.PositionFor(pos, false), "expression")
+		}
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			if _, ok := p.TypesInfo.Uses[n].(*types.Func); ok {
+				r.CallsCode = true
+			}
+		case *ast.BinaryExpr:
+			if p.TypesInfo.Types[n].Value == nil {
+				wrap(n.OpPos, n.Op, n)
+			}
+		case *ast.AssignStmt:
+			wrap(n.TokPos, n.Tok, n.Lhs[0])
+		case *ast.IncDecStmt:
+			wrap(n.TokPos, n.Tok, n.X)
+		}
+		return true
+	})
 }
 
 func ruleProblem(sig *types.Signature) string {
@@ -283,7 +332,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 				rule.Status, rule.Issue = RuleBlocked, ruleBlocker(cfg.Dir, err, &rule.Location)
 				continue
 			}
-			rule.Status = RuleReady
+			rule.Status, rule.Program = RuleReady, prog
 		}
 	}
 	for _, rule := range r.Rules {

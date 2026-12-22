@@ -23,11 +23,20 @@ def isCode (env : Environment) (n : Name) : Bool :=
     | some (.opaqueInfo _) | some (.thmInfo _) => true
     | _ => false
 
-/-- Unfold the rule's own definitions but none from the Model. -/
+/-- Set for a rule written in Go, whose body is the root of the Model. -/
+def ruleInGo : Bool := false
+
+/-- The definitions that belong to the rule. -/
+def isRule (env : Environment) (n : Name) : Bool :=
+  moduleOf env n == `Contract ||
+    ruleInGo && moduleOf env n == `Model && n.getPrefix.isAnonymous &&
+      (n == `implementation || n.toString.startsWith "block")
+
+/-- Unfold the rule's own definitions but none of the code it checks. -/
 def inline (env : Environment) (e : Expr) : MetaM Expr :=
   Meta.transform e (pre := fun e => do
     let .const n _ := e.getAppFn | return .continue
-    if moduleOf env n != `Contract then return .continue
+    if !isRule env n then return .continue
     match ← unfoldDefinition? e with
     | some e => return .visit e.headBeta
     | none => return .continue)
@@ -37,7 +46,7 @@ def verdict : TermElabM String := do
   let rule ← inline env (mkConst `Contract.Contract)
   let used := rule.getUsedConstants
   -- A recursive definition can hide a reference to the code.
-  if used.any fun n => moduleOf env n == `Contract && (env.find? n matches some (.defnInfo _) | some (.opaqueInfo _) | some (.thmInfo _)) then
+  if used.any fun n => isRule env n && (env.find? n matches some (.defnInfo _) | some (.opaqueInfo _) | some (.thmInfo _)) then
     return "unknown"
   let code := used.filter (isCode env)
   if code.isEmpty then return "ignores_code"

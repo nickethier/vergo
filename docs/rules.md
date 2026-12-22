@@ -66,10 +66,40 @@ Inputs can be booleans, numbers, strings, slices, arrays and structs of these. V
 
 The command exits 1 if a rule is broken, skipped or invalid.
 
+## Prove a rule
+
+`vergo verify` with a package pattern proves rules for every input. It needs [Lean 4.22.0](modules.md).
+
+```console
+$ vergo verify ./...
+example.com/pay
+  proved   RuleCanRefund
+
+1 proved, 0 broken, 0 not proved yet (linux/amd64)
+Proved means the rule holds for every input, according to Vergo's model of the code.
+```
+
+| Result | Meaning |
+|---|---|
+| `proved` | The rule holds for every value of its input types. Lean checked the proof. |
+| `broken` | Vergo found a failing input, the same way as `vergo try`. |
+| `unproved` | There is no failing input so far, and no proof either. The reason is shown. |
+
+You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, division, and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
+
+- **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
+- **In CI**, the command exits 1 unless every selected rule is proved.
+- **It runs your code**, because it looks for a failing input before it tries a proof.
+- **One platform.** Results are for the active Go platform. The size of `int` can change them.
+
+A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
+
 ## Watch for overflow inside a rule
 
 A rule uses Go arithmetic, so it can wrap around in the same way as the code it checks. If the code tests `used+n > limit`, a rule that compares `used+n` with `limit` agrees with it even when the sum has wrapped. Write the rule without the overflow, as in `n <= limit-used` when `used <= limit`.
 
 ## Current limits
 
-Vergo can list rules in test files but cannot prove them there yet. To prove one today, put it in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
+- A rule that contains a loop, or calls a function that Vergo cannot model, stays `unproved`. `vergo try` still tests it.
+- Bit tricks and products of two unknown numbers often need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
+- Results are not stored, so `vergo status` does not show them.

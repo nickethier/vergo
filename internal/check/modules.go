@@ -47,11 +47,11 @@ func modulePath(name string) (string, error) {
 // Like Run, this isolates imports and build products, not executable code.
 // All Lean sources must be trusted to run with the caller's permissions.
 func RunModules(ms []Module) (version, output string, err error) {
-	version, output, _, err = runModules(ms, false)
+	version, output, _, err = runModules(ms, "")
 	return version, output, err
 }
 
-func runModules(ms []Module, inspectRule bool) (version, output string, rule RuleVerdict, err error) {
+func runModules(ms []Module, ruleCheck string) (version, output string, rule RuleVerdict, err error) {
 	if len(ms) == 0 || ms[len(ms)-1].Name != "Audit" {
 		return "", "", "", errors.New("expected a final Audit module")
 	}
@@ -125,7 +125,7 @@ func runModules(ms []Module, inspectRule bool) (version, output string, rule Rul
 	if err := audit(output); err != nil {
 		return version, output, "", err
 	}
-	if inspectRule {
+	if ruleCheck != "" {
 		rule = RuleUnknown
 		const src = "VergoRuleCheck.lean"
 		if os.WriteFile(filepath.Join(dir, src), []byte(ruleCheck), 0600) == nil {

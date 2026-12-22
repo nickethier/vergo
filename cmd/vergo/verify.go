@@ -111,6 +111,12 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 	isFull := func(s string) bool { return s == "--full" }
 	full := slices.ContainsFunc(args, isFull)
 	args = slices.DeleteFunc(slices.Clone(args), isFull)
+	if namesPackages(args) {
+		if statusOnly {
+			return nil, "", moduleError("invalid_arguments", errors.New("rule results are not stored; run vergo verify with the same arguments"))
+		}
+		return verifyRules(root, args)
+	}
 	mode := runChecks
 	if statusOnly {
 		mode = readEvidence
@@ -135,7 +141,7 @@ func inspectModule(root string, args []string, mode checkMode) (any, string, err
 	manifestPath := filepath.Join(root, manifest.Filename)
 	manifestSHA, err := hashRegularFile(manifestPath)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, "", moduleError("manifest_missing", fmt.Errorf("%s is missing; run vergo init", manifest.Filename))
+		return nil, "", moduleError("manifest_missing", fmt.Errorf("%s is missing; run vergo init, or vergo verify ./... to prove Go rules", manifest.Filename))
 	}
 	if err != nil {
 		return nil, "", moduleError("invalid_manifest", errors.New(relativeDiagnostic(root, err.Error())))
