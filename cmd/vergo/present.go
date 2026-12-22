@@ -126,7 +126,10 @@ func (r verificationReport) brief() verificationReport {
 			// The diagnostics repeat the Lean output that follows this line.
 			c.Error, _, _ = strings.Cut(c.Error, "\n")
 		}
-		c.Error = shorten(c.Error)
+		if isLeanEngine(c.Engine) {
+			// Failed tests end with their timeline and replay command.
+			c.Error = shorten(c.Error)
+		}
 	}
 	return r
 }
@@ -242,16 +245,16 @@ func (c verificationCheck) failText() (string, []string) {
 			headline = "failed (" + c.Status + ")"
 		}
 	}
-	return headline, append(errorLines(c.Error, c.Receipt), next)
+	return headline, append(c.errorLines(), next)
 }
 
-func errorLines(text, receipt string) []string {
-	if text == "" {
+func (c verificationCheck) errorLines() []string {
+	if c.Error == "" {
 		return nil
 	}
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	if len(lines) > maxErrorLines {
-		lines = append(lines[:maxErrorLines], "… (full output in "+receipt+")")
+	lines := strings.Split(strings.TrimSpace(c.Error), "\n")
+	if isLeanEngine(c.Engine) && len(lines) > maxErrorLines {
+		lines = append(lines[:maxErrorLines], "… (full output in "+c.Receipt+")")
 	}
 	return lines
 }
