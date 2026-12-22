@@ -89,6 +89,18 @@ def Contract : Prop :=
 
 Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Embedded pointers and escaped addresses remain unsupported.
 
+## Error results
+
+A Go `error` result becomes a Lean `Bool` that is `true` when the error is non-nil and `false` when it is nil. The message, the dynamic type and the identity of the error are not modeled. State both cases in the contract, as in this one for `Divide(x, y uint64) (uint64, error)`.
+
+```lean
+def Contract : Prop :=
+  ∀ x y, ∃ quotient failed, implementation x y = .done (quotient, failed) ∧
+    (failed = true ↔ y = 0) ∧ (failed = false → quotient = x / y)
+```
+
+Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. `fmt.Errorf`, package-level error variables, custom error types and `errors.Is` are not supported yet. [Milestone 45](milestones/milestone-45.md) lists the supported uses and the remaining blockers.
+
 ## Signed inputs and rendering evidence
 
 Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).

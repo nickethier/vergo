@@ -176,7 +176,7 @@ func (v *view) resolveLeanType(t string) string {
 		return "Nat"
 	case "uint8", "uint32", "uint", "uintptr":
 		return "Nat"
-	case "bool":
+	case "bool", errorFlag:
 		return "Bool"
 	case "[]uint64":
 		return "List Nat"
@@ -219,7 +219,7 @@ func indexedSliceRead(p *Program) bool {
 			return false
 		}
 	}
-	return windows == 1 && !slices.ContainsFunc(p.Results, func(t string) bool { return !scalarType(t) })
+	return windows == 1 && !slices.ContainsFunc(p.Results, func(t string) bool { return !observable(t) })
 }
 
 func acyclicSignedSlice(p *Program) bool {

@@ -158,6 +158,14 @@ func TestControlAgreementMutants(t *testing.T) {
 			before: "Vergo.runeAt", after: "(fun (_ : List (BitVec 8)) (_ : Int) => (0 : Int))",
 			probe: "implementation [255] 65533 2", want: ".done 0", mutant: ".done (-1)",
 		}, {
+			name: "lost error flag", dir: errorFixture, pkg: ".", fn: "Percent", kind: "auto",
+			before: "then (0, (Callee0.implementation x))", after: "then (0, false)",
+			probe: "implementation 101", want: "(0,true)", mutant: "(0,false)",
+		}, {
+			name: "lost loop error", dir: errorFixture, pkg: ".", fn: "Drain", kind: "auto",
+			before: "(.done s0 true)", after: "(.done s0 false)",
+			probe: "implementation 5 5 1", want: ".done 5 true", mutant: ".done 5 false",
+		}, {
 			name: "lost CutPrefix flag", pkg: "strings", fn: "CutPrefix", kind: "auto",
 			before: "(.done (bound0.1, bound0.2))", after: "(.done (bound0.1, false))",
 			probe: "implementation [97,98] [97]", want: ".done ([98],true)", mutant: ".done ([98],false)",

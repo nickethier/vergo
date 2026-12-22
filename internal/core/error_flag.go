@@ -22,6 +22,9 @@ const (
 // between errors, or conversion to a concrete Go error is supported.
 const errorFlag = "error.nonNil"
 
+// IsErrorFlag reports whether a result type records only a non-nil error.
+func IsErrorFlag(t string) bool { return t == errorFlag }
+
 func isError(t types.Type) bool {
 	return types.Identical(t, types.Universe.Lookup("error").Type())
 }
@@ -69,6 +72,25 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 	l.messages[v] = true
 	return true
 }
+
+// eraseErrorCall removes a total call that only builds an error message, or
+// replaces errors.New by its non-nil flag. The assumption is recorded first.
+func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
+	switch {
+	case standardCall(c, "strconv", "Itoa") && l.value(env, c.Call.Args[0]) != nil && l.messageOnly(c):
+		l.p.Erased |= erasedItoa
+	case standardCall(c, "errors", "New") && l.messageInput(env, c.Call.Args[0]):
+		l.p.Erased |= erasedNew
+		env[c] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+	default:
+		return false
+	}
+	return true
+}
+
+// observable reports whether a result type is a scalar or an error flag.
+// Error flags are results only. They never enter through an input or slot.
+func observable(t string) bool { return scalarType(t) || t == errorFlag }
 
 func standardCall(c *ssa.Call, pkg, name string) bool {
 	f := c.Call.StaticCallee()
