@@ -12,6 +12,9 @@ import (
 )
 
 func scanModule(root string, args []string) (any, string, error) {
+	const allFlag = "--all-blockers"
+	allBlockers := slices.Contains(args, allFlag)
+	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool { return s == allFlag })
 	for _, pattern := range args {
 		if pattern == "" || strings.HasPrefix(pattern, "-") || strings.Contains(pattern, "=") || strings.HasSuffix(pattern, ".go") {
 			return nil, "", moduleError("invalid_arguments", fmt.Errorf("expected a Go package pattern, got %q", pattern))
@@ -24,7 +27,13 @@ func scanModule(root string, args []string) (any, string, error) {
 		if e := a.parseSelector(); e != nil {
 			return nil, "", moduleError("invalid_arguments", e)
 		}
-		report, err = core.DiscoverSelector(root, a.target.Package, a.target.Func)
+		if allBlockers {
+			report, err = core.DiscoverBlockers(root, a.target.Func, a.target.Package)
+		} else {
+			report, err = core.DiscoverSelector(root, a.target.Package, a.target.Func)
+		}
+	} else if allBlockers {
+		report, err = core.DiscoverBlockers(root, "", args...)
 	} else {
 		report, err = core.Discover(root, args...)
 	}
@@ -46,6 +55,7 @@ func scanModule(root string, args []string) (any, string, error) {
 					fmt.Fprintln(&out, "    Go feature", s.Blocker.Feature)
 				}
 				writeScanIssue(&out, s.Blocker.Code, *s.Blocker)
+				writeBlockers(&out, s.Blockers)
 			} else {
 				for _, rule := range s.Assumptions() {
 					fmt.Fprintf(&out, "    %s\n", rule)
@@ -93,6 +103,23 @@ func writeScanIssue(out *strings.Builder, label string, issue core.DiscoveryIssu
 		location = " (" + scanLocation(*issue.Location) + ")"
 	}
 	fmt.Fprintf(out, "    %s%s: %s\n    %s\n", label, location, issue.Message, issue.NextAction)
+}
+
+func writeBlockers(out *strings.Builder, blockers []core.Blocker) {
+	if len(blockers) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "    All known blockers")
+	for _, b := range blockers {
+		fmt.Fprintf(out, "      %s: %s", b.Fix, b.Message)
+		if b.Location != nil {
+			fmt.Fprintf(out, " (%s)", scanLocation(*b.Location))
+		}
+		if b.Via != "" {
+			fmt.Fprintf(out, " via %s", b.Via)
+		}
+		fmt.Fprintln(out)
+	}
 }
 
 func scanLocation(loc core.Location) string {
