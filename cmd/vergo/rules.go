@@ -1,0 +1,76 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/core"
+)
+
+const noRulesHelp = `No rules found.
+A rule is a Go function in a _test.go file that is true for every input:
+
+  func RuleCanRefund(paid, refunded, req uint64) bool {
+  	return refunded > paid || !CanRefund(paid, refunded, req) || req <= paid-refunded
+  }`
+
+func rulesModule(root string, args []string) (any, string, error) {
+	var run *regexp.Regexp
+	f := flag.NewFlagSet("rules", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.Func("run", "list only rules whose name matches the regular expression", func(s string) (err error) {
+		run, err = regexp.Compile(s)
+		return err
+	})
+	// Accept -run before or after the package patterns, as go test does.
+	var patterns []string
+	for rest := args; ; {
+		if err := f.Parse(rest); err != nil {
+			return nil, "", moduleError("invalid_arguments", err)
+		}
+		if f.NArg() == 0 {
+			break
+		}
+		pattern := f.Arg(0)
+		if pattern == "" || strings.HasPrefix(pattern, "-") || strings.ContainsAny(pattern, "=:") || strings.HasSuffix(pattern, ".go") {
+			return nil, "", moduleError("invalid_arguments", fmt.Errorf("expected a Go package pattern, got %q", pattern))
+		}
+		patterns, rest = append(patterns, pattern), f.Args()[1:]
+	}
+	report, err := core.Rules(root, run, patterns...)
+	var out strings.Builder
+	counts := map[string]int{}
+	pkg := ""
+	for _, rule := range report.Rules {
+		if rule.Package != pkg {
+			pkg = rule.Package
+			fmt.Fprintln(&out, pkg)
+		}
+		counts[rule.Status]++
+		fmt.Fprintf(&out, "  %-8s %s%s\n", rule.Status, rule.Name, rule.Signature)
+		if rule.Issue != nil {
+			fmt.Fprintf(&out, "           %s: %s\n           %s\n", scanLocation(*rule.Issue.Location), rule.Issue.Message, rule.Issue.NextAction)
+		}
+	}
+	for _, issue := range report.Errors {
+		writeScanIssue(&out, "load_error", issue)
+	}
+	if err != nil {
+		return report, out.String(), moduleError("package_load_error", err)
+	}
+	if len(report.Rules) == 0 {
+		if run != nil {
+			return report, fmt.Sprintf("No rules match -run %s", run), nil
+		}
+		return report, noRulesHelp, nil
+	}
+	fmt.Fprintf(&out, "\n%d ready, %d blocked, %d invalid\n", counts[core.RuleReady], counts[core.RuleBlocked], counts[core.RuleInvalid])
+	if n := counts[core.RuleInvalid]; n != 0 {
+		return report, out.String(), moduleError("invalid_rule", errors.New("functions named RuleXxx in test files must be rules"))
+	}
+	return report, out.String(), nil
+}

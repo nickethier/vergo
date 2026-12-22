@@ -22,6 +22,7 @@ import (
 const moduleUsage = `Vergo module commands (all accept --json)
   vergo doctor                                   inspect Go, Lean and the active module
   vergo scan [./...]                             discover candidates without Lean
+  vergo rules [-run REGEXP] [./...]              list the Go rules in _test.go files
   vergo init                                     create vergo.yaml
   vergo init-quint                               scaffold a bounded Quint and Go test
   vergo add ./pkg:Func --name ID                 register and scaffold a target
@@ -52,6 +53,7 @@ var moduleHelp = map[string]string{
 	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.",
+	"rules":   "vergo rules [-run REGEXP] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything. Exits 1 if a RuleXxx function has another signature.",
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
 	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a Lean signature or a Quint or Go test plan and recorded evidence. No checks rerun. Use status for a pass/fail gate.",
 	"conform": "vergo conform -target ID -heap FILE [--json]\nvergo conform -target ID [-samples 1000] [-seed 42] [-fuzz 30s] [-domain FILE] [-oracle FILE | -admit FILE] [--json]\nvergo conform -target ID -traces N [-depth 20] [-seed 42] [-oracle FILE] [--json]\nExecute trusted Go and Lean code on every declared platform. Exit 1 for divergence, 2 for incomplete runs.",
@@ -143,6 +145,8 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 	switch cmd {
 	case "scan":
 		return scanModule(root, args)
+	case "rules":
+		return rulesModule(root, args)
 	case "add":
 		return addModule(root, args)
 	case "init-quint":
