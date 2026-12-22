@@ -40,11 +40,11 @@ func TestErrorResults(t *testing.T) {
 					rows[r.Name] = append(rows[r.Name], r)
 				}
 			}
-			for name, count := range map[string]int{"Divide": 6, "Window.Validate": 6, "Percent": 8, "First": 8, "Nonzero": 8, "Drain": 6} {
+			for name, count := range map[string]int{"Divide": 6, "Window.Validate": 6, "Percent": 8, "Allowed": 8, "First": 8, "Nonzero": 8, "Drain": 6} {
 				t.Run(name, func(t *testing.T) {
 					p := evalLoad(t, errorFixture, ".", name)
 					q, model := replayModel(t, p)
-					if p.Bits != bits || len(rows[name]) != count || !core.IsErrorFlag(p.Results[len(p.Results)-1]) {
+					if p.Bits != bits || len(rows[name]) != count || core.IsErrorFlag(p.Results[len(p.Results)-1]) == (name == "Allowed") {
 						t.Fatalf("bits=%d results=%v observations=%d", p.Bits, p.Results, len(rows[name]))
 					}
 					if core.ModelAssumptions([]*core.Program{q})["error.nonNil"] == "" {
@@ -83,6 +83,8 @@ func (r errorRow) compare(t *testing.T, probes *strings.Builder, programs ...*co
 	switch r.Name {
 	case "Divide":
 		output = ".done " + output
+	case "Allowed":
+		want, output = want[1:], fmt.Sprint(r.Failed)
 	case "Window.Validate":
 		args = []core.Value{fields(words...)}
 		input = fmt.Sprintf(" ⟨%d,%d⟩", r.Args[0], r.Args[1])

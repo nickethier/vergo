@@ -151,6 +151,7 @@ func ErrorSentinel(x uint64) error {
 }
 
 func ErrorFormat(x uint64) error    { return fmt.Errorf("bad value %d", x) }
+func ErrorNil(x uint64) bool        { return ErrorOnly(x) == nil }
 func ErrorEqual(x, y uint64) bool   { return ErrorOnly(x) == ErrorOnly(y) }
 func ErrorFlag(err error) bool      { return err != nil }
 func ErrorMessage(err error) string { return err.Error() }
