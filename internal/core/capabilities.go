@@ -147,7 +147,7 @@ func (p *Program) checkCapabilities(root bool) error {
 		return nil
 	case valueIR, valueIR | loopControl, valueIR | sliceWriter, valueIR | loopControl | sliceWriter, valueIR | receiverReader:
 		return nil
-	case explicitFuel | loopControl:
+	case explicitFuel | loopControl, explicitFuel | loopControl | receiverReader, explicitFuel | loopControl | receiverWriter:
 		// The caller checks the shared edge and its continuation.
 		return nil
 	case explicitFuel | loopControl | sliceWriter,
@@ -157,7 +157,10 @@ func (p *Program) checkCapabilities(root bool) error {
 			return fmt.Errorf("typed loops and memory roots require a root function")
 		}
 		return nil
-	case valueIR | receiverWriter, branchStores | receiverWriter, backingStorage, backingStorage | loopControl, unwindOutcome:
+	case valueIR | receiverWriter, branchStores | receiverWriter:
+		// Validate restricts the caller of a writing method.
+		return nil
+	case backingStorage, backingStorage | loopControl, unwindOutcome:
 		if !root || len(p.Callees) != 0 {
 			return fmt.Errorf("selected capabilities require a standalone root")
 		}

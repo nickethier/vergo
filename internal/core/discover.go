@@ -356,7 +356,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			receiverType, err := valueReceiver(recv.Type())
 			if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
 				// Only SSA can distinguish a getter from a writer returning a value.
-				receiverType, err = snapshotMethodSignature(sig)
+				receiverType, err = methodReceiver(sig)
 			}
 			if err != nil {
 				symbol.block("unsupported_receiver", fmt.Sprintf("receiver %s: %s", recv.Type(), err), location)

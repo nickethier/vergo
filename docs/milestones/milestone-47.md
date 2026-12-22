@@ -42,7 +42,7 @@ Slice elements must stay unchanged during the call, and the model cannot tell a 
 
 A writing method can now panic, for example on an index out of range. The model then says only that it panicked, not which fields it had already written. The report states this under `receiver_panic`.
 
-These stay outside: elements that are not integers, `cap`, `append`, slicing a slice, and arrays above the size limit of the model. Read-only pointer methods still return one scalar.
+These stay outside: elements that are not integers, `cap`, `append`, slicing a slice, and arrays above the size limit of the model. At this milestone read-only pointer methods still returned one scalar. [Milestone 48](milestone-48.md) lifts that limit.
 
 On the [32-module benchmark](../module-coverage.md), accepted functions rise from 238 to 277 of 5,476.
 

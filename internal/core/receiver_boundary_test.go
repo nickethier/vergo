@@ -49,11 +49,10 @@ func TestReceiverBoundary(t *testing.T) {
 		name, reason string
 		change       func(*Program)
 	}{
-		{"marker dropped", "incompatible read-only receiver", func(p *Program) { p.Callees[0].ReadOnlyReceiver = false }},
 		{"value parent", "incompatible read-only receiver", func(p *Program) { p.ReadOnlyReceiver = false }},
 		{"other type", "invalid read-only receiver identity", func(p *Program) { p.Function = "Other.Valid" }},
 		{"other package", "invalid read-only receiver identity", func(p *Program) { p.Package = "other" }},
-		{"extra argument", "single scalar result", func(p *Program) { p.Inputs = append(p.Inputs, "int") }},
+		{"written slice", "unsupported combination", func(p *Program) { p.Writable = true; p.Results = append(p.Results, id) }},
 		{"reference field", "scalar or collection leaves", func(p *Program) {
 			r := p.Records[id]
 			r.Fields[0].Type = zoneType

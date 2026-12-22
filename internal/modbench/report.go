@@ -56,7 +56,7 @@ type bundle struct {
 
 var (
 	errorBundle    = bundle{"Errors: `error` parameters and fields, custom error types, and `fmt.Errorf`", []core.Fix{core.Fix(core.FeatureError), core.FixErrorConstructor}}
-	receiverBundle = bundle{"Receivers: pointer methods of any shape", []core.Fix{core.FixReceiverShape}}
+	receiverBundle = bundle{"Receivers: a pointer receiver passed to another function", []core.Fix{core.FixReceiverShape}}
 	scalarBundle   = bundle{"Receivers: methods on named scalars", []core.Fix{core.FixScalarReceiver}}
 	genericBundle  = bundle{"Generic receivers, types and calls", []core.Fix{core.FixGenericType, core.Fix(core.FeatureGeneric)}}
 	callbackParams = bundle{"Callback parameters", []core.Fix{core.FixCallback}}

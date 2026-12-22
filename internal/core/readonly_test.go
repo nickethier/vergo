@@ -31,8 +31,10 @@ func (h *Header) Mutate() bool {
 	h.Tag = 3
 	return false
 }
-func (h *Header) Hidden() bool { h.Mutate(); return true }
+func (h *Header) Hidden() bool { return h.PassAddress() }
 func (h *Header) Deep() bool { return h.Hidden() }
+func (h *Header) Shared() bool { return h.Same(h) }
+func (h *Header) Same(x *Header) bool { return h.Ready == x.Ready }
 func (h *Header) Address() *Code { return &h.Key }
 func (h *Header) PassAddress() bool { return readAddress(&h.Key) }
 func readAddress(p *Code) bool { return *p == 0 }
@@ -122,22 +124,20 @@ func TestReadOnlyReceiverComposition(t *testing.T) {
 func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 	dir := receiverFixture(t)
 	for method, want := range map[string]string{
-		"Header.Hidden":            "read-only receiver call from (*probe.Header).Hidden to (*probe.Header).Mutate",
+		"Header.Hidden":            "read-only receiver call from (*probe.Header).Hidden to (*probe.Header).PassAddress",
 		"Header.Deep":              "read-only receiver call from (*probe.Header).Deep to (*probe.Header).Hidden",
-		"Header.Address":           "one scalar result",
-		"Header.PassAddress":       "static read-only method call on the same receiver",
-		"Header.Nil":               "unsupported operand",
-		"Header.Identity":          "unsupported operand",
-		"Header.PointerPhi":        "unsupported operand",
-		"Header.Raw":               "unsupported operand",
-		"Header.Indirect":          "unsupported instruction in read-only receiver method",
-		"Header.Interface":         "unsupported instruction in read-only receiver method",
-		"Header.WithArg":           "no explicit arguments",
-		"Header.WithPointer":       "no explicit arguments",
-		"Header.WholeRecord":       "direct read-only receiver field load",
-		"Header.Global":            "direct read-only receiver field address",
-		"Header.DifferentReceiver": "static read-only method call on the same receiver",
-		"Header.Loop":              "acyclic control",
+		"Header.Shared":            "something other than its own method",
+		"Header.Address":           "field address escapes or aliases",
+		"Header.PassAddress":       "field address escapes or aliases",
+		"Header.Nil":               "unsupported receiver use",
+		"Header.Identity":          "field address escapes or aliases",
+		"Header.PointerPhi":        "unsupported receiver use",
+		"Header.Raw":               "unsupported receiver use",
+		"Header.Indirect":          "unsupported receiver use",
+		"Header.Interface":         "unsupported receiver use",
+		"Header.WithPointer":       "unsupported argument *uint32",
+		"Header.Global":            "unsupported local storage or address use",
+		"Header.DifferentReceiver": "unresolved argument",
 		"Header.CycleStart":        "recursive or excessively deep read-only receiver call",
 		"Generic.Read":             "non-generic named struct",
 	} {
@@ -162,7 +162,7 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 	if s := symbols["Slice.Read"]; s.Status != "candidate" || !s.ReadOnlyReceiver {
 		t.Fatalf("method that reads a slice field: %+v", s)
 	}
-	line := strings.Count(receiverSource[:strings.Index(receiverSource, "h.Tag = 3")], "\n") + 1
+	line := strings.Count(receiverSource[:strings.Index(receiverSource, "readAddress(&h.Key)")], "\n") + 1
 	if s := symbols["Header.Mutate"]; s.Status != "candidate" || !s.WritableReceiver || s.ReadOnlyReceiver {
 		t.Fatalf("writer returning a bool: %+v", s)
 	}
@@ -170,13 +170,13 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		s := symbols[method]
 		if s.Status != "blocked" || s.Blocker == nil || s.Blocker.Location == nil ||
 			s.Blocker.Location.File != "header.go" || s.Blocker.Location.Line != line ||
-			!strings.Contains(s.Blocker.Message, "store in read-only receiver method") {
+			!strings.Contains(s.Blocker.Message, "field address escapes or aliases") {
 			t.Fatalf("%s: expected a diagnostic at header.go:%d, got %+v", method, line, s.Blocker)
 		}
 	}
 	if _, err := core.Load(dir, ".", "Header.Deep"); err == nil ||
 		!strings.Contains(err.Error(), fmt.Sprintf("header.go:%d:", line)) ||
-		!strings.Contains(err.Error(), "from (*probe.Header).Hidden to (*probe.Header).Mutate") {
+		!strings.Contains(err.Error(), "from (*probe.Header).Hidden to (*probe.Header).PassAddress") {
 		t.Fatalf("missing transitive effect site: %v", err)
 	}
 }

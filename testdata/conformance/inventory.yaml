@@ -162,3 +162,9 @@ m47_fields:
   retag: {challenges: [first-entry]}
   same: {challenges: [compares-copy]}
   top: {challenges: [reads-bottom]}
+m48_methods:
+  add-twice: {challenges: [loses-total]}
+  has: {challenges: [any-bit]}
+  rename: {challenges: [writes-first]}
+  reset: {challenges: [leaves-hits]}
+  sum: {challenges: [joins-bits]}

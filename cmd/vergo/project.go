@@ -70,6 +70,12 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	return nil
 }
 
+// sameReceiver reports whether a method called by root can have root's
+// receiver, the first argument of both. Only a writing method calls another.
+func sameReceiver(root, child core.RenderInterface) bool {
+	return (root.WritableReceiver || root.ReadOnlyReceiver && !child.WritableReceiver) && len(root.Binders) > 0 && len(child.Binders) > 0 && reflect.DeepEqual(root.Binders[0].Value, child.Binders[0].Value)
+}
+
 // A receipt can be read without its source IR. Check the receiver shape
 // before trusting the assumptions attached to the root functions.
 func validReceiverTree(root core.RenderInterface) bool {
@@ -135,13 +141,16 @@ func validReceiverTree(root core.RenderInterface) bool {
 	if root.WritableReceiver {
 		// The final slot has the full receiver domain, including named
 		// record identity and each field's target-dependent width.
-		return !root.ReadOnlyReceiver && !root.Writable && len(root.Callees) == 0 &&
-			len(root.Binders) > 0 && !root.Binders[0].Padding && len(root.Results) > 0 &&
-			strings.HasPrefix(root.Binders[0].Value.GoType, "record:") &&
-			reflect.DeepEqual(root.Binders[0].Value, root.Results[len(root.Results)-1])
+		if root.ReadOnlyReceiver || root.Writable ||
+			len(root.Binders) == 0 || root.Binders[0].Padding || len(root.Results) == 0 ||
+			!strings.HasPrefix(root.Binders[0].Value.GoType, "record:") ||
+			!reflect.DeepEqual(root.Binders[0].Value, root.Results[len(root.Results)-1]) ||
+			len(root.Slots) > 0 && !reflect.DeepEqual(root.Binders[0].Value, root.Slots[len(root.Slots)-1]) {
+			return false
+		}
 	}
 	for _, child := range root.Callees {
-		if child.MapOrder || child.Adapter == core.UnwindAdapter || child.MemoryWidth() != 0 || child.WritableReceiver || child.ReadOnlyReceiver != root.ReadOnlyReceiver || !validReceiverTree(child) {
+		if child.MapOrder || child.Adapter == core.UnwindAdapter || child.MemoryWidth() != 0 || (child.WritableReceiver || child.ReadOnlyReceiver) && !sameReceiver(root, child) || !validReceiverTree(child) {
 			return false
 		}
 	}

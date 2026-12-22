@@ -225,7 +225,7 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 		case "read", "store":
 			i, x := v.term(e.Args[1]), v.term(e.Args[0])
 			if v.signed {
-				guards = append(guards, "0 ≤ "+i+" ∧ "+i+" < ("+x+".length : Int)")
+				guards = append(guards, "0 ≤ "+i+" ∧ "+i+" < ("+lengthOf(e.Args[0], x)+" : Int)")
 			} else {
 				guards = append(guards, i+" < "+x+".length")
 			}

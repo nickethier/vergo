@@ -156,7 +156,7 @@ func (s mapPath) truth(e *Expr) (bool, bool) {
 // inside the same block, without rebinding phis or replaying prior calls.
 func (l *lowering) mapBlock(from, b *ssa.BasicBlock, s mapPath, work *expansionWork) (*Node, error) {
 	if b == l.header && from != nil {
-		return l.loopNext(from, &l.loops.phases[0], s.env, nil)
+		return l.loopNext(from, &l.loops.phases[0], s.env, nil, nil)
 	}
 	if l.active[b] {
 		return nil, l.fail(b.Instrs[0], "unsupported map loop")

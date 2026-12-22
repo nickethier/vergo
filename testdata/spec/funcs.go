@@ -15,6 +15,14 @@ type Counter struct{ N uint64 }
 func (c Counter) Value() uint64 { return c.N }
 func (c *Counter) Add(d uint64) { c.N += d }
 
+func (c *Counter) AddAll(n int) {
+	for i := 0; i < n; i++ {
+		c.Add(uint64(i))
+	}
+}
+func (c *Counter) Shape(d uint64) (uint64, bool) { return c.N + d, c.N == 0 }
+func (c *Counter) Same() *Counter                { return c }
+
 type Session struct {
 	Count uint64
 	next  *Session
