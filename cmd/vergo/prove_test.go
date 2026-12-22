@@ -12,6 +12,15 @@ import (
 
 const ruleSource = `package pay
 
+import "errors"
+
+func Withdraw(balance, n uint64) (uint64, error) {
+	if n > balance {
+		return balance, errors.New("insufficient funds")
+	}
+	return balance - n, nil
+}
+
 type Quota struct{ Limit, Used uint64 }
 
 func (q Quota) Take(n uint64) (Quota, bool) {
@@ -60,6 +69,7 @@ func RuleClamp(x, lo, hi int) bool {
 	return lo > hi || lo <= r && r <= hi
 }
 func RulePercent(c uint32, p uint8) bool { return p > 100 || Percent(c, p) <= uint64(c) }
+func RuleRefuse(b, n uint64) bool        { _, err := Withdraw(b, n); return (err != nil) == (n > b) }
 func RulePage(n, size int) bool          { return n < 0 || Page(n, size) >= 0 && Page(n, size) <= n }
 func RuleAt(p []int, i int) bool         { v, ok := At(p, i); return !ok || v == p[i] }
 func RuleSum(p []int) bool               { return len(p) != 0 || Sum(p) == 0 }
@@ -97,7 +107,7 @@ func TestVerifyRules(t *testing.T) {
 	}
 	want := map[string]string{
 		"RuleTake": "proved", "RuleTaken": "proved rule_can_wrap", "RuleClamp": "proved", "RulePercent": "proved",
-		"RulePage": "proved", "RuleAt": "proved", "RuleSum": "not_proved unsupported_rule",
+		"RulePage": "proved", "RuleRefuse": "proved", "RuleAt": "proved", "RuleSum": "not_proved unsupported_rule",
 		"RuleSelf": "proved rule_ignores_code", "RuleEmpty": "proved rule_always_true",
 		"RuleFalse": "broken", "RuleFalseInt": "broken", "RuleFalseByte": "broken", "RulePanics": "broken",
 	}
