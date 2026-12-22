@@ -14,7 +14,6 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -174,10 +173,7 @@ func (p *plannedCheck) baseInputs() (*verificationInputs, string, error) {
 	if err != nil {
 		return nil, "target_error", err
 	}
-	in := &verificationInputs{TargetSHA256: digest(data), Files: make(map[string]string), Verifier: "(devel)"}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		in.Verifier = info.Main.Version
-	}
+	in := &verificationInputs{TargetSHA256: digest(data), Files: make(map[string]string), Verifier: verifierVersion()}
 	verifier, err := os.Executable()
 	if err == nil {
 		in.VerifierSHA256, err = hashRegularFile(verifier)

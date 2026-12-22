@@ -187,6 +187,9 @@ func run(args []string, w io.Writer) error {
 	if len(args) > 0 && args[0] == "model" {
 		return runModel(args[1:], w)
 	}
+	if len(args) > 0 && args[0] == "--version" {
+		return runModule("version", args[1:], w)
+	}
 	if len(args) > 0 && moduleHelp[args[0]] != "" {
 		return runModule(args[0], args[1:], w)
 	}

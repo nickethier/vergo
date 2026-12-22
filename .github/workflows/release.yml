@@ -1,0 +1,115 @@
+name: Vergo Release
+
+# Pushing a version tag publishes a GitHub release. Pull requests that touch the
+# release tooling build the same archives without publishing them.
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/build-release.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build archives (go 1.27.5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag and its CI result
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          printf '%s\n' "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || {
+            echo "tag $GITHUB_REF_NAME is not a semantic version such as v0.1.0" >&2
+            exit 1
+          }
+          commit=$(git rev-parse HEAD)
+          git merge-base --is-ancestor "$commit" origin/main || {
+            echo "$commit is not on main" >&2
+            exit 1
+          }
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?head_sha=$commit&branch=main&event=push&status=success" --jq .total_count)
+          test "$passed" -gt 0 || {
+            echo "Vergo CI has not passed on main for $commit. Rerun this workflow once it has." >&2
+            exit 1
+          }
+
+      # Use the newest supported Go. A binary built with an older release may
+      # fail to load code for a newer one.
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Confirm local Go 1.27.5
+        run: sh .github/workflows/confirm-go.sh "1.27.5"
+
+      - name: Build archives
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: sh scripts/build-release.sh "$RUNNER_TEMP/dist" "$TAG"
+
+      - name: Upload archives
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+
+  publish:
+    name: publish release
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download archives
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release
+          path: ${{ runner.temp }}/dist
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          set -- "$GITHUB_REF_NAME" --verify-tag --title "Vergo $GITHUB_REF_NAME"
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          if [ -f "$notes" ]; then
+            set -- "$@" --notes-file "$notes"
+          else
+            set -- "$@" --generate-notes
+          fi
+          case "$GITHUB_REF_NAME" in *-*) set -- "$@" --prerelease ;; esac
+          gh release create "$@" "$RUNNER_TEMP"/dist/*

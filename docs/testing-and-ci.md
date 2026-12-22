@@ -9,7 +9,7 @@ Vergo supports the **two latest major Go releases** (`N-1` and `N`), currently *
 - `go.mod` targets `N-1` (`go 1.26.0`).
 - Test fixtures generate their `go.mod` files through `internal/testutil.GoMod` rather than hardcoding Go versions across test files.
 - `internal/core/zone.go` verifies `net/netip` sentinel handles (`z0`, `z4`, `z6noz`) structurally from SSA rather than pinning a single stdlib file hash.
-- When a new Go major release ships, bump `internal/testutil.MinGoVersion`, `go.mod`, and the CI matrix together.
+- When a new Go major release ships, bump `internal/testutil.MinGoVersion`, `go.mod`, the CI matrix and the [release workflow](releasing.md#versions-and-go-releases) together.
 
 ## Test Tiers
 
