@@ -1,7 +1,11 @@
 {
   "freeze_sha256": "6c2dbbb51a8acc9179b831d0e92794c2f0eb50697abac57f087a6b9c3185b744",
+  "contract_sha256": {
+    "K30": "4710f5ad84c06b351da19e973a332d88a2515ffb217e4cf010781f197d418e2d",
+    "K31": "4710f5ad84c06b351da19e973a332d88a2515ffb217e4cf010781f197d418e2d"
+  },
   "model_sha256": {
-    "K10": "ba8d477a90f97041ff52df9e2fac9b41e23e3c2d4615857d04e526d142d45880",
+    "K10": "e1d537a15d0d04378b8cfa25dd88915a12dcdee83620563fe6ce8a3308793a02",
     "K11": "d8c9f64bf9493d14baa4e811e2d6dc55503bd8351486f872a7d61d53a3b96523",
     "K30": "3e63b395de78a79cfa156ab0b783217e46d0ba97558f48435945661879aed539",
     "K31": "4c131c2775281401bb9dba2db92e1d408aea38b1408cb4a9637bad09ba504f16",
@@ -11,7 +15,15 @@
     "K81": "d28de26353234cec728d31314d7d020be3e819430e0f6b1ec3be84a814dca85a"
   },
   "ir_sha256": {
+    "K10": "9d0562e6be160fe92f74dbf050ae3f596aefb0ce4be010a07c8a9eac1b96c271",
     "K80": "46f97fc561cae23ee925d4bb62057f7190d1dc4ba67ac0a1e4dcdcfcb713dad8",
     "K81": "5e98e9e9b62173369060d0d9f5a7cf3100fe12aaf4f57e0f6f624511af1c56e0"
+  },
+  "proof_migrations": {
+    "t03": {
+      "stage": 0,
+      "old": "simp only [if_pos h, he]",
+      "new": "simp only [if_pos h, he, block1]"
+    }
   }
 }

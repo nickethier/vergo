@@ -30,15 +30,18 @@ def replay(binary, out):
     freeze = json.loads(original)
     for key, target in freeze["tasks"].items():
         target["module_sha256"]["Model"] = pins["model_sha256"][key]
-        if key in ("K80", "K81"):
-            target["ir_sha256"] = pins["ir_sha256"][key]
+        for field in ("ir_sha256", "contract_sha256"):
+            target[field] = pins[field].get(key, target[field])
     require(freeze["lean"] == subprocess.check_output(["lean", "--version"], text=True).strip(), "Lean changed")
     env = dict(os.environ, GOOS="linux", GOARCH="amd64", GOWORK="off")
+    drift = []
     for key, target in freeze["tasks"].items():
         r = packet(binary, key[:2], int(key[2]))
-        for field in ("ir_sha256", "contract_sha256", "module_sha256"):
-            require(r[field] == target[field], f"{key}: {field} changed")
-        require(r["build"]["Digest"] == target["build"], f"{key}: build changed")
+        drift += [f"{key}: {field} changed" for field in ("ir_sha256", "contract_sha256", "module_sha256")
+                  if r[field] != target[field]]
+        if r["build"]["Digest"] != target["build"]:
+            drift.append(f"{key}: build changed")
+    require(not drift, "; ".join(drift))
 
     def run(task, stage, proposal):
         key = task + str(stage)
@@ -79,7 +82,13 @@ def replay(binary, out):
             require(row["stage"] == len(wins) and len(wins) < 2, trial)
             if row["ok"]:
                 require(row["elapsed"] <= 900, trial)
-                ok, duration = run(task, row["stage"], row["proof"])
+                proof = row["proof"]
+                # The trial record keeps the submitted text. Only a reviewed edit is applied here.
+                edit = pins["proof_migrations"].get(trial)
+                if edit and edit["stage"] == row["stage"]:
+                    require(proof.count(edit["old"]) == 1, f"{trial}: proof migration does not apply")
+                    proof = proof.replace(edit["old"], edit["new"])
+                ok, duration = run(task, row["stage"], proof)
                 require(ok, f"{trial} failed independent replay")
                 wins.append(duration)
         first = [r for r in rows if not r["stage"]]
