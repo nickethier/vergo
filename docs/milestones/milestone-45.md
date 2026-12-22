@@ -8,6 +8,7 @@ A function that returns an `error` is now a scan candidate when the rest of its 
 
 * **Divide** returns a non-nil error exactly for a zero divisor, never panics, and otherwise returns the quotient.
 * **Percent** returns the error of its helper `inRange`. A nil error implies the input was between 0 and 100. A non-nil error comes with zero.
+* **Allowed** returns `inRange(n) == nil` as a value, and is true exactly for inputs between 0 and 100.
 * **Window.Validate** has an error as its only result. It is nil exactly when Low is at most High.
 * **First** guards `xs[0]`. It never panics, and its error is non-nil exactly for an empty slice.
 * **Drain** returns an error from inside a loop, exactly when the countdown meets a nonzero stop value. Every budget above the initial count is sufficient.
@@ -39,9 +40,9 @@ This does not yet unlock code in the standard library. A scan of the non-interna
 
 ## Checks
 
-The [oracle](../../internal/core/error_result_test.go) runs all six functions natively on linux/386 and linux/amd64. It compares `err != nil` with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Loops are also checked one visit short. Each function is observed with both a nil and a non-nil error. A forged IR with an error input, an error loop slot or a comparison between two errors is rejected.
+The [oracle](../../internal/core/error_result_test.go) runs all seven functions natively on linux/386 and linux/amd64. It compares `err != nil` with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Loops are also checked one visit short. Each function is observed with both outcomes. A forged IR with an error input, an error loop slot or a comparison between two errors is rejected.
 
-Each target has a source challenge. Four of them drop or add an error, and the frozen contract rejects each one. Two [executable-only mutations](../../internal/core/control_mutation_test.go) clear the flag in the rendered model of Percent and Drain and must break agreement. `vergo conform` also compares error results with compiled Go.
+Each target has a source challenge. Four of them drop or add an error, and the frozen contract rejects each one. Allowed inverts its nil check. Two [executable-only mutations](../../internal/core/control_mutation_test.go) clear the flag in the rendered model of Percent and Drain and must break agreement. `vergo conform` also compares error results with compiled Go.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 

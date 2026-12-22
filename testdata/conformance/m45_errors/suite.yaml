@@ -3,7 +3,7 @@ name: m45_errors
 features: [type.error]
 packages:
   - path: example.org/vergo/conformance/m45
-    candidates: [Divide, Percent, Window.Validate, First, Drain, Nonzero]
+    candidates: [Allowed, Divide, Percent, Window.Validate, First, Drain, Nonzero]
     blockers:
       - selector: Formatted
         code: unsupported_operation
@@ -75,3 +75,11 @@ challenges:
     old: "if x == 0 {"
     new: "if x == 1 {"
     witness: "return Nonzero([]uint64{0}) != nil"
+  - name: inverted-nil
+    package: example.org/vergo/conformance/m45
+    target: allowed
+    func: Allowed
+    file: probes.go
+    old: "inRange(n) == nil }"
+    new: "inRange(n) != nil }"
+    witness: "return Allowed(40)"
