@@ -219,7 +219,7 @@ func (v *validation) program(p *Program) error {
 		}
 	} else if p.genericLoop() {
 		if len(p.Records) != 0 ||
-			!scalarTypes(p.Slots) || !scalarTypes(p.Results) {
+			!scalarTypes(p.Slots) || slices.ContainsFunc(p.Results, func(t string) bool { return !observable(t) }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 		window := false

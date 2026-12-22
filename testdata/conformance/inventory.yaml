@@ -143,3 +143,10 @@ m43_range:
   twice: {gap: "Independent traversals may agree or differ natively. The Lean proof refutes a reused choice instead."}
 m44_delete:
   delete: {challenges: [empty-interval]}
+m45_errors:
+  divide: {challenges: [lost-error]}
+  drain: {challenges: [lost-exit-error]}
+  first: {challenges: [spurious-error]}
+  nonzero: {challenges: [wrong-element]}
+  percent: {challenges: [lost-propagation]}
+  validate: {challenges: [accepts-equal]}

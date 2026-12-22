@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: divide
+    package: example.org/vergo/conformance/m45
+    func: Divide
+    contract: verify/Divide.lean
+    proof: verify/DivideProof.lean
+  - name: percent
+    package: example.org/vergo/conformance/m45
+    func: Percent
+    contract: verify/Percent.lean
+    proof: verify/PercentProof.lean
+  - name: validate
+    package: example.org/vergo/conformance/m45
+    func: Window.Validate
+    contract: verify/Validate.lean
+    proof: verify/ValidateProof.lean
+  - name: first
+    package: example.org/vergo/conformance/m45
+    func: First
+    contract: verify/First.lean
+    proof: verify/FirstProof.lean
+  - name: drain
+    package: example.org/vergo/conformance/m45
+    func: Drain
+    contract: verify/Drain.lean
+    proof: verify/DrainProof.lean
+  - name: nonzero
+    package: example.org/vergo/conformance/m45
+    func: Nonzero
+    contract: verify/Nonzero.lean
+    proof: verify/NonzeroProof.lean

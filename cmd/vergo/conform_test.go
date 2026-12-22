@@ -53,6 +53,35 @@ func TestConformCLI(t *testing.T) {
 	sample("--json", "stale", "unknown")
 }
 
+// Compiled Go reports err != nil and the Lean model reports its flag.
+func TestConformErrorResults(t *testing.T) {
+	requireLeanForVerify(t)
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS("../../testdata/conformance/m45_errors")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Setenv("GOWORK", "off")
+	for _, target := range []string{"percent", "drain"} {
+		var buf bytes.Buffer
+		if err := run([]string{"conform", "-target", target, "-seed", "42", "-samples", "40", "--json"}, &buf); err != nil {
+			t.Fatal(err, buf.String())
+		}
+		var out struct {
+			Status string
+			Result []sampleReport
+		}
+		if err := json.Unmarshal(buf.Bytes(), &out); err != nil || len(out.Result) != 2 || out.Status != "ok" {
+			t.Fatal(err, buf.String())
+		}
+		for _, r := range out.Result {
+			if r.Status != "passed" || r.Compared != 40 || r.Mismatched != 0 {
+				t.Fatal(buf.String())
+			}
+		}
+	}
+}
+
 func TestConformIncomplete(t *testing.T) {
 	root := verifyFixture(t)
 	var out bytes.Buffer

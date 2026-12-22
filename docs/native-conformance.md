@@ -17,6 +17,7 @@ are distinct even when the types match.
 See the [equal quota fixture](../internal/conform/testdata/take.json).
 Only the case member goes to a runner. Each numeric leaf uses canonical
 base-ten text at its declared width. Booleans are the strings true and false.
+An error result is the string true when it is non-nil and false when it is nil.
 No result occupies zero positions. Observation status uses core.ExecutionStatus
 (1 returned, 2 panicked, 3 exhausted, 4 rejected). A missing panic detail
 makes no claim about payload equality. Rejection and exhaustion are incomplete.

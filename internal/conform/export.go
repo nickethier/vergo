@@ -153,6 +153,8 @@ func writeRegressionStep(b *strings.Builder, step int, advance bool, p *core.Pro
 				}
 				check(vars[i] + "." + f.Name)
 			}
+		} else if core.IsErrorFlag(typ) {
+			check("(" + vars[i] + " != nil)")
 		} else {
 			check(vars[i])
 		}

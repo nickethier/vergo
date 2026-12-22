@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-20.** Milestones 1–44 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-22.** Milestones 1–45 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -12,7 +12,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 | Issue | Goal | State |
 |---|---|---|
-| [#76](https://github.com/nickethier/vergo/issues/76) | Quantify independent iteration orders for stable maps, beginning with all six orders of a three-key map. Extends [Milestone 43](milestones/milestone-43.md#independent-orders). | In review in [#163](https://github.com/nickethier/vergo/pull/163). Each dynamic traversal has its own witness. |
+| [#76](https://github.com/nickethier/vergo/issues/76) | Quantify independent iteration orders for stable maps, beginning with all six orders of a three-key map. Extends [Milestone 43](milestones/milestone-43.md#independent-orders). | Merged in [#163](https://github.com/nickethier/vergo/pull/163). Each dynamic traversal has its own witness. |
 | [#78](https://github.com/nickethier/vergo/issues/78) | Establish checked external boundaries for [strings.Compare](milestones/milestone-44-compare.md) and [maps.Clone](milestones/milestone-44-clone.md). | Open. Split into [#88](https://github.com/nickethier/vergo/issues/88) (assembly and ABI) and [#89](https://github.com/nickethier/vergo/issues/89) (interface conversion and runtime.mapclone). |
 
 ### Real module coverage
@@ -48,6 +48,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 37–42 | Generic composition, function values, mutable closures, interface values, cross-frame unwinding and tail recursion | [M37](milestones/milestone-37.md) · [M38](milestones/milestone-38.md) · [M39](milestones/milestone-39.md) · [M40](milestones/milestone-40.md) · [M41](milestones/milestone-41.md) · [M42](milestones/milestone-42.md) |
 | 43 | Stable map iteration over both orders of a Boolean-keyed map | [M43](milestones/milestone-43.md) |
 | 44 | Standard-library integration | See below |
+| 45 | Error results as a nil or non-nil flag | [M45](milestones/milestone-45.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

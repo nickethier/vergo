@@ -52,9 +52,12 @@ features:
     rejected:
       - {probe: OpenInterface, stage: signature, code: unsupported_argument}
   - id: type.error
-    note: An error result is extracted as a non-nil flag, but scan cannot render it.
+    note: Error results only. The model records whether the error is nil, not its message or identity. Errors come from nil, `errors.New` or a helper's result.
+    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop]
     rejected:
-      - {probe: ErrorResult, stage: rendering, code: unsupported_rendering}
+      - {probe: ErrorSentinel, stage: extraction, code: unsupported_operation, feature: decl.global}
+      - {probe: ErrorFormat, stage: extraction, code: unsupported_operation, feature: type.pointer}
+      - {probe: ErrorEqual, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
   - id: type.chan

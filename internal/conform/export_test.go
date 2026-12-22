@@ -99,3 +99,57 @@ func TestRegressionReceiverPostState(t *testing.T) {
 		}
 	}
 }
+
+func TestRegressionErrorResult(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOOS", runtime.GOOS)
+	t.Setenv("GOARCH", runtime.GOARCH)
+	t.Setenv("GOWORK", "off")
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.org/half\n\ngo 1.26.0\n")
+	const body = `package half
+
+import "errors"
+
+func Half(n uint64) (uint64, error) {
+	if n%2 != 0 {
+		return 0, errors.New("odd")
+	}
+	return n / 2, nil
+}
+`
+	write("half.go", body)
+	plan, p := nativeFixture(t, dir, "Half")
+	if len(plan.Results) != 2 || !core.IsErrorFlag(plan.Results[1].Type) || plan.Results[1].Bits != 1 {
+		t.Fatal(plan.Results)
+	}
+	if _, err := fields(p, "input", p.Results); err == nil {
+		t.Fatal("accepted an error input")
+	}
+	record := Record{Case: Case{Version, "a", []string{"3"}}, Go: Observation{Version: Version, ID: "a", Status: core.Returned, Results: []string{"0", "true"}}}
+	src, err := RegressionTest("half", "go", strings.Repeat("01", 32), []Plan{plan}, []*core.Program{p}, []Record{record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("half_test.go", string(src))
+	for _, bad := range []bool{false, true} {
+		if bad {
+			write("half.go", strings.Replace(body, `return 0, errors.New("odd")`, "_ = errors.New; return 0, nil", 1))
+		}
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", ".")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if (!bad && err != nil) || (bad && (err == nil || !bytes.Contains(out, []byte("(step1Result1 != nil) = false, want true")))) {
+			t.Fatalf("bad=%t: %v\n%s\n%s", bad, err, out, src)
+		}
+	}
+	record.Go.Results[1] = "nil"
+	if _, err := RegressionTest("half", "go", strings.Repeat("01", 32), []Plan{plan}, []*core.Program{p}, []Record{record}); err == nil {
+		t.Fatal("accepted a noncanonical error flag")
+	}
+}

@@ -1,0 +1,77 @@
+name: m45_errors
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.error]
+packages:
+  - path: example.org/vergo/conformance/m45
+    candidates: [Divide, Percent, Window.Validate, First, Drain, Nonzero]
+    blockers:
+      - selector: Formatted
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Sentinel
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Same
+        code: unsupported_extraction
+        feature: type.error
+      - selector: Text
+        code: unsupported_operation
+        feature: type.error
+      - selector: Accepts
+        code: unsupported_extraction
+        feature: type.error
+      - selector: Carried
+        code: unsupported_operation
+        feature: type.error
+      - selector: Each
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: accepts-equal
+    package: example.org/vergo/conformance/m45
+    target: validate
+    func: Window.Validate
+    file: probes.go
+    old: "w.Low > w.High"
+    new: "w.Low >= w.High"
+    witness: "return (Window{1, 1}).Validate() == nil"
+  - name: lost-error
+    package: example.org/vergo/conformance/m45
+    target: divide
+    func: Divide
+    file: probes.go
+    old: "return 0, errors.New(\"division by zero\")"
+    new: "return 0, nil"
+    witness: "_, err := Divide(1, 0); return err != nil"
+  - name: lost-exit-error
+    package: example.org/vergo/conformance/m45
+    target: drain
+    func: Drain
+    file: probes.go
+    old: "return n, errors.New(\"stopped at \" + strconv.Itoa(int(n)))"
+    new: "return n, nil"
+    witness: "_, err := Drain(5, 5); return err != nil"
+  - name: lost-propagation
+    package: example.org/vergo/conformance/m45
+    target: percent
+    func: Percent
+    file: probes.go
+    old: "return 0, err\n"
+    new: "return 0, nil\n"
+    witness: "_, err := Percent(101); return err != nil"
+  - name: spurious-error
+    package: example.org/vergo/conformance/m45
+    target: first
+    func: First
+    file: probes.go
+    old: "return xs[0], nil"
+    new: "return xs[0], errors.New(\"extra\")"
+    witness: "_, err := First([]uint64{1}); return err == nil"
+  - name: wrong-element
+    package: example.org/vergo/conformance/m45
+    target: nonzero
+    func: Nonzero
+    file: probes.go
+    old: "if x == 0 {"
+    new: "if x == 1 {"
+    witness: "return Nonzero([]uint64{0}) != nil"

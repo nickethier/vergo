@@ -265,6 +265,8 @@ func nativeInvoke(b *strings.Builder, name string, plan Plan, p *core.Program) e
 			for _, f := range rec.Fields {
 				*dst = append(*dst, fmt.Sprintf("fmt.Sprint(%s(%s.%s))", f.Type, name, f.Name))
 			}
+		} else if core.IsErrorFlag(typ) {
+			*dst = append(*dst, fmt.Sprintf("fmt.Sprint(%s != nil)", name))
 		} else {
 			*dst = append(*dst, fmt.Sprintf("fmt.Sprint(%s(%s))", typ, name))
 		}

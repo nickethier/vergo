@@ -62,7 +62,8 @@ func fields(p *core.Program, role string, ts []string) ([]Field, error) {
 	var out []Field
 	add := func(path, t string) error {
 		bits, signed := core.IntegerLayout(t, p.Bits)
-		if t == "bool" {
+		// An error is observed as err != nil, and only as a result.
+		if t == "bool" || role == "result" && core.IsErrorFlag(t) {
 			bits = 1
 		}
 		if bits == 0 {
@@ -99,7 +100,7 @@ func validateValues(fs []Field, vs []string) error {
 	for i, f := range fs {
 		v := vs[i]
 		switch {
-		case f.Type == "bool":
+		case f.Type == "bool", core.IsErrorFlag(f.Type):
 			if v == "true" || v == "false" {
 				continue
 			}

@@ -1302,6 +1302,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.tailRoot != nil && v.Call.StaticCallee() != nil {
 				return l.tailNext(v, env, checks)
 			}
+			// Error construction has no residual call, so a loop body may build
+			// one on an exit path without a scalar helper.
+			if l.p.genericLoop() && l.eraseErrorCall(env, v) {
+				continue
+			}
 			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
@@ -1319,13 +1324,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.p.WritableReceiver {
 				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
 			}
-			if standardCall(v, "strconv", "Itoa") && l.value(env, v.Call.Args[0]) != nil && l.messageOnly(v) {
-				l.p.Erased |= erasedItoa
-				continue
-			}
-			if standardCall(v, "errors", "New") && l.messageInput(env, v.Call.Args[0]) {
-				l.p.Erased |= erasedNew
-				env[v] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+			if l.eraseErrorCall(env, v) {
 				continue
 			}
 			if builtin, ok := v.Call.Value.(*ssa.Builtin); ok && (builtin.Name() == "delete" || builtin.Name() == "clear") {

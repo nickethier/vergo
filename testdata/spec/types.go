@@ -5,6 +5,7 @@ package spec
 
 import (
 	"errors"
+	"fmt"
 	"unsafe"
 )
 
@@ -119,6 +120,38 @@ func ErrorResult(x uint64) (uint64, error) {
 	return x, nil
 }
 
+func ErrorOnly(x uint64) error {
+	_, err := ErrorResult(x)
+	return err
+}
+
+func ErrorSlice(xs []uint64) (uint64, error) {
+	if len(xs) == 0 {
+		return 0, errors.New("empty")
+	}
+	return xs[0], nil
+}
+
+func ErrorLoop(xs []uint64) error {
+	for _, x := range xs {
+		if x == 0 {
+			return errors.New("zero")
+		}
+	}
+	return nil
+}
+
+var errZero = errors.New("zero")
+
+func ErrorSentinel(x uint64) error {
+	if x == 0 {
+		return errZero
+	}
+	return nil
+}
+
+func ErrorFormat(x uint64) error    { return fmt.Errorf("bad value %d", x) }
+func ErrorEqual(x, y uint64) bool   { return ErrorOnly(x) == ErrorOnly(y) }
 func ErrorFlag(err error) bool      { return err != nil }
 func ErrorMessage(err error) string { return err.Error() }
 
