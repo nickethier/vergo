@@ -1,0 +1,26 @@
+# Rules measured by `go run ./internal/rulebench`, in report order. Topic is
+# what the rule needs from Vergo. False explains why a rule does not hold for
+# every input: the benchmark fails if Vergo proves one of these, or finds a
+# failing input for any other rule.
+rules:
+  - {name: RuleTakeNeverNegative, topic: pointer methods}
+  - {name: RuleTakeLiteralPtr, topic: pointer methods}
+  - {name: RuleTakeParam, topic: pointer methods}
+  - {name: RuleTakeViaPointer, topic: pointer methods}
+  - {name: RuleWithdrawNeverNegative, topic: pointer methods}
+  - {name: RuleAllowKeepsLimit, topic: pointer methods}
+  - {name: RuleRemaining, topic: pointer methods}
+  - {name: RuleUserLocal, topic: struct values}
+  - {name: RuleOtherOrgCannotView, topic: struct values}
+  - {name: RuleCancelledIsFinal, topic: named strings and numbers}
+  - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
+  - {name: RuleClosedNotEditable, topic: named strings and numbers}
+  - {name: RuleDiscountInRange, topic: arithmetic}
+  - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
+  - {name: RuleValidPort, topic: errors}
+  - {name: RuleParsePort, topic: errors}
+  - {name: RuleSumEmpty, topic: slices and loops}
+  - {name: RuleContainsFirst, topic: slices and loops}
+  - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
+  - {name: RuleBackoffCapped, topic: slices and loops}
+  - {name: RuleExpiredAtDeadline, topic: standard library types}

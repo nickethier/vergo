@@ -54,6 +54,17 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
   - Local full replay: `sh scripts/verify.sh` (passes `-tags=stdlib`).
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks), **historical M3/M6 replays**, and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
 
+## Benchmarks run on demand
+
+Two generated pages measure Vergo on ordinary code. Refresh them when a compiler change widens what they cover.
+
+| Page | Command | Needs |
+|---|---|---|
+| [Real module coverage](module-coverage.md) | `go run ./internal/modbench -write` | Network |
+| [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench -write` | Lean |
+
+CI does not run either benchmark. The Go-only tier does check that the rule page agrees with `vergo rules` on which rules are blocked.
+
 ## Adding a Capability Conformance Suite (Milestones 12–22)
 
 Each milestone should add a self-contained directory under `testdata/conformance/<milestone>_<capability>/`:
