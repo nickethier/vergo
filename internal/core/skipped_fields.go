@@ -151,10 +151,10 @@ func modeledField(t types.Type, pointer bool) bool {
 		return false
 	}
 	switch p := primitive(t); p {
-	case "[]uint64", zoneType:
+	case zoneType:
 		return !pointer
 	default:
-		return p == "bool" || number(p)
+		return receiverLeaf(p)
 	}
 }
 

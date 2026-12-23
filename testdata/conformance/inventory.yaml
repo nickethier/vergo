@@ -156,3 +156,9 @@ m46_receivers:
   newer: {challenges: [skips-major]}
   remaining: {challenges: [reads-used]}
   take: {challenges: [loses-hit]}
+m47_fields:
+  mark: {challenges: [counts-twice]}
+  next: {challenges: [skips-byte]}
+  retag: {challenges: [first-entry]}
+  same: {challenges: [compares-copy]}
+  top: {challenges: [reads-bottom]}

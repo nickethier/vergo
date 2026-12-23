@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: next
+    package: example.org/vergo/conformance/m47
+    func: Lexer.Next
+    contract: verify/Next.lean
+    proof: verify/NextProof.lean
+  - name: top
+    package: example.org/vergo/conformance/m47
+    func: Lexer.Top
+    contract: verify/Top.lean
+    proof: verify/TopProof.lean
+  - name: mark
+    package: example.org/vergo/conformance/m47
+    func: Lexer.Mark
+    contract: verify/Mark.lean
+    proof: verify/MarkProof.lean
+  - name: same
+    package: example.org/vergo/conformance/m47
+    func: Label.Same
+    contract: verify/Same.lean
+    proof: verify/SameProof.lean
+  - name: retag
+    package: example.org/vergo/conformance/m47
+    func: Label.Retag
+    contract: verify/Retag.lean
+    proof: verify/RetagProof.lean

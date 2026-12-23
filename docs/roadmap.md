@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-22.** Milestones 1–46 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-22.** Milestones 1–47 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -50,6 +50,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 44 | Standard-library integration | See below |
 | 45 | Error results as a nil or non-nil flag | [M45](milestones/milestone-45.md) |
 | 46 | Methods on structs with fields that have no model | [M46](milestones/milestone-46.md) |
+| 47 | Strings, arrays and slices as struct fields | [M47](milestones/milestone-47.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

@@ -2,6 +2,7 @@ package core
 
 import (
 	"go/token"
+	"reflect"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -35,12 +36,15 @@ func indexedRead(base, index *Expr) *Expr {
 // Address formation checks bounds in SSA order. A later dereference uses
 // the current version of the same local array or borrowed slice. Retain
 // the checked index even when a parallel assignment replaces the owner.
-func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction) (*Expr, bool, error) {
+func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]ReceiverStore) (*Expr, bool, error) {
 	var address *ssa.IndexAddr
 	var load *ssa.UnOp
 	switch v := inst.(type) {
 	case *ssa.IndexAddr:
 		base := l.value(env, v.X)
+		if _, field := v.X.(*ssa.FieldAddr); field {
+			base = l.localLoad(env, v.X) // An array inside a local copy or the receiver.
+		}
 		if l.p.Writable {
 			if !l.firstSlice(v.X) {
 				return nil, true, l.fail(v, "expected the borrowed slice")
@@ -85,15 +89,21 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction) (*Expr, boo
 			env[load] = checked
 			return nil, true, nil
 		}
-		if _, ok := address.X.(*ssa.Alloc); !ok {
+		switch address.X.(type) {
+		case *ssa.Alloc, *ssa.FieldAddr:
+		default:
 			return nil, true, l.fail(inst, "expected a nonescaping local array")
 		}
 		owner = address.X
 	}
 	current := env[owner]
+	_, field := owner.(*ssa.FieldAddr)
+	if field {
+		current = l.localLoad(env, owner)
+	}
 	index := checked.Args[1]
 	if load != nil {
-		if current == checked.Args[0] {
+		if current == checked.Args[0] || field && reflect.DeepEqual(current, checked.Args[0]) {
 			env[load] = checked
 			return nil, true, nil
 		}
@@ -105,6 +115,13 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction) (*Expr, boo
 		return nil, true, l.fail(inst, "invalid collection store value")
 	}
 	update := &Expr{Op: "store", Type: current.Type, Args: []*Expr{current, index, value}}
-	env[owner] = update
+	if field {
+		// The store replaces the whole array, which is one field of its owner.
+		if err := l.storeField(env, inst, owner, update, stores); err != nil {
+			return nil, true, err
+		}
+	} else {
+		env[owner] = update
+	}
 	return update, true, nil
 }

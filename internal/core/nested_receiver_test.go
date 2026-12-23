@@ -102,7 +102,7 @@ func TestNestedReceiverBoundary(t *testing.T) {
 	}
 	inner := p.Inputs[1]
 	for name, change := range map[string]func(*core.Program){
-		"reference in child":   func(q *core.Program) { q.Records[inner].Fields[0].Type = "[]uint64" },
+		"reference in child":   func(q *core.Program) { q.Records[inner].Fields[0].Type = "error" },
 		"anonymous child":      func(q *core.Program) { v := q.Records[inner]; v.Name = ""; q.Records[inner] = v },
 		"wrong child identity": func(q *core.Program) { v := q.Records[inner]; v.Name = "Other"; q.Records[inner] = v },
 		"same layout different argument": func(q *core.Program) {

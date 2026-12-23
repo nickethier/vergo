@@ -53,6 +53,16 @@ type Holder struct{ S []uint64 }
 
 func StructSliceField(h Holder) int { return len(h.S) }
 
+type Ring struct {
+	Name  string
+	Cells [4]int32
+	View  []int32
+}
+
+func StructStringField(r Ring) bool        { return r.Name == "" }
+func StructArrayField(r Ring, i int) int32 { return r.Cells[i] }
+func (r *Ring) SharedArray(x int32)        { r.Cells[0] = x }
+
 // type.pointer
 
 type Cell struct{ N uint64 }

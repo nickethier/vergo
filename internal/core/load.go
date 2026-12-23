@@ -1116,7 +1116,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if handled {
 			continue
 		}
-		if check, handled, err := l.indexedAccess(env, inst); err != nil {
+		if check, handled, err := l.indexedAccess(env, inst, &stores); err != nil {
 			return nil, err
 		} else if handled {
 			if check != nil {
@@ -1195,6 +1195,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			// Normalized range increments are already bound to slots.
 			if env[v] != nil {
 				continue
+			}
+			if _, slice := v.X.Type().Underlying().(*types.Slice); slice {
+				return nil, l.fail(v, "comparison of a slice with nil, which the model cannot tell from an empty slice")
 			}
 			if localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
@@ -1329,7 +1332,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = e
 				continue
 			}
-			if l.p.WritableReceiver {
+			if l.p.WritableReceiver && !pureBuiltin(v) {
 				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
 			}
 			if l.eraseErrorCall(env, v) {

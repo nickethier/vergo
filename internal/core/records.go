@@ -84,6 +84,8 @@ func zeroLiteral(t string) *Expr {
 	switch {
 	case t == "bool":
 		z = "false"
+	case t == "string":
+		z = ""
 	case isSlice(t):
 		z = "[]"
 	}
@@ -221,10 +223,14 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 
 // Capture a store to any receiver field, but never a store to a local copy.
 func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverStore) error {
+	return l.storeField(env, v, v.Addr, l.value(env, v.Val), stores)
+}
+
+func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, val *Expr, stores *[]ReceiverStore) error {
 	var path []int
 	if l.p.WritableReceiver {
 		var ok bool
-		if path, ok = l.modelPath(l.p.Inputs[0], receiverPath(v.Addr, l.f.Params[0])); !ok {
+		if path, ok = l.modelPath(l.p.Inputs[0], receiverPath(addr, l.f.Params[0])); !ok {
 			return l.fail(v, "store to a field that is not modeled")
 		}
 		t := l.p.Inputs[0]
@@ -236,8 +242,10 @@ func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverSto
 			t = fields[i].Type
 		}
 	}
-	val := l.value(env, v.Val)
-	if val == nil || !l.localStore(env, v.Addr, val) {
+	if val != nil && len(path) > 0 && l.p.sharedArray(val.Type) {
+		return l.fail(v, "store to an array that a slice in the receiver may share")
+	}
+	if val == nil || !l.localStore(env, addr, val) {
 		return l.fail(v, "unsupported local storage or address use")
 	}
 	if len(path) > 0 {

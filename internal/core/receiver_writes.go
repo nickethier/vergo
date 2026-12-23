@@ -28,9 +28,9 @@ func snapshotMethodSignature(sig *types.Signature) (*types.Named, error) {
 	}
 	for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
 		for v := range tuple.Variables() {
-			if !isReceiverScalar(v.Type()) {
-				if _, err := snapshotReceiver(types.NewPointer(v.Type())); err != nil {
-					return nil, fmt.Errorf("expected scalar or named snapshot value, got %s", v.Type())
+			if t := primitive(types.Default(types.Unalias(v.Type()))); !receiverValue(t) {
+				if _, err := namedSnapshot(types.NewPointer(v.Type()), snapshotOperand); err != nil {
+					return nil, fmt.Errorf("expected a scalar, string, array or named snapshot value, got %s", v.Type())
 				}
 			}
 		}
@@ -63,10 +63,23 @@ func receiverPath(addr, recv ssa.Value) []int {
 	return path
 }
 
+// writesReceiver also recognizes stores to an element of an array or slice
+// field. Lowering accepts only the array.
 func writesReceiver(f *ssa.Function) bool {
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
-			if v, ok := inst.(*ssa.Store); ok && len(receiverPath(v.Addr, f.Params[0])) != 0 {
+			v, ok := inst.(*ssa.Store)
+			if !ok {
+				continue
+			}
+			addr := v.Addr
+			if element, ok := addr.(*ssa.IndexAddr); ok {
+				addr = element.X
+				if load, ok := addr.(*ssa.UnOp); ok && load.Op == token.MUL {
+					addr = load.X
+				}
+			}
+			if len(receiverPath(addr, f.Params[0])) != 0 {
 				return true
 			}
 		}
@@ -98,7 +111,7 @@ func (l *lowering) checkReceiverWrites() error {
 // non-scalar parameter in that encoding must replace a field directly.
 func (p *Program) encodeReceiverStores() {
 	n := p.Entry
-	if n.Kind == "return" && len(n.Checks) == 0 && len(p.Results) == 1 && len(p.Inputs) <= 2 {
+	if n.Kind == "return" && len(n.Checks) == 0 && len(p.Results) == 1 && (len(p.Inputs) == 1 || len(p.Inputs) == 2 && !isCollection(p.Inputs[1])) {
 		legacy := len(p.Inputs) == 1 || scalarType(p.Inputs[1])
 		for _, store := range n.ReceiverStores {
 			if _, record := p.Records[store.Value.Type]; record && store.Value.Op != "arg" {
@@ -131,7 +144,7 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	}
 	for _, types := range [][]string{p.Inputs[1:], values} {
 		for _, t := range types {
-			if !scalarType(t) && !b.details[t].snapshot {
+			if !receiverValue(t) && !b.details[t].receiver {
 				return fmt.Errorf("invalid writable receiver value type %q", t)
 			}
 		}
@@ -150,6 +163,39 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	return nil
 }
 
+// A failed bounds check makes the whole result a panic, so the model never
+// shows a caller the writes that came before it.
+func receiverCheck(e *Expr) bool {
+	switch operationCheck(e) {
+	case checkRead, checkSubstring:
+		return true
+	case checkWrite:
+		return isArray(e.Type)
+	}
+	return checkedArithmetic(e) && !divisionCheck(e)
+}
+
+// sharedArray reports whether a store of type t could change what one of the
+// slices in an input contains. A slice can share memory with an array in the
+// same receiver, as after s.buf = s.arr[:], but the snapshot copies both.
+// Element types have the same name whenever Go allows such a slice.
+func (p *Program) sharedArray(t string) bool {
+	return p.holds(t, func(array string) bool {
+		c, _ := collectionType(array)
+		return c.length > 0 && slices.ContainsFunc(p.Inputs, func(input string) bool {
+			return p.holds(input, func(slice string) bool { return slice == "[]"+c.elem })
+		})
+	})
+}
+
+// holds reports whether t or a field of t at any depth satisfies match.
+func (p *Program) holds(t string, match func(string) bool) bool {
+	if r, ok := p.Records[t]; ok {
+		return slices.ContainsFunc(r.Fields, func(f Field) bool { return p.holds(f.Type, match) })
+	}
+	return match(t)
+}
+
 type receiverReplay struct {
 	*bodyValidator
 	fields []Field
@@ -159,8 +205,8 @@ type receiverReplay struct {
 
 func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 	for _, e := range n.Checks {
-		if !checkedArithmetic(e) || divisionCheck(e) || !r.available(e.Args[0]) || !r.available(e.Args[1]) {
-			return fmt.Errorf("invalid receiver arithmetic check")
+		if !receiverCheck(e) || slices.ContainsFunc(e.Args, func(x *Expr) bool { return !r.available(x) }) {
+			return fmt.Errorf("invalid receiver check")
 		}
 		defer r.record(e)()
 	}
@@ -247,6 +293,9 @@ func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, depth int) (
 		}
 		if !r.available(store.Value) {
 			return nil, fmt.Errorf("unchecked receiver store %d", i)
+		}
+		if r.p.sharedArray(store.Value.Type) {
+			return nil, fmt.Errorf("receiver store %d changes an array that a slice may share", i)
 		}
 		if r.details[store.Value.Type].partial {
 			return nil, fmt.Errorf("receiver store %d has fields that are not modeled", i)

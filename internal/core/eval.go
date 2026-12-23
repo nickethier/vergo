@@ -77,7 +77,7 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 			return false
 		}
 		for i, f := range r.Fields {
-			if !p.validArgument(p.resolveType(f.Type), a.Fields[i]) || f.Name == "_" && !zeroValue(a.Fields[i]) {
+			if !p.validArgument(p.resolveType(f.Type), a.Fields[i]) || f.Name == "_" && !p.zeroValue(f.Type, a.Fields[i]) {
 				return false
 			}
 		}
@@ -101,31 +101,33 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 	return a.Slice == nil && a.Fields == nil && t.narrow(a.Word) == a.Word && (t.id != "bool" || a.Word <= 1)
 }
 
-func zeroValue(v Value) bool {
-	if v.Word != 0 || len(v.Slice) != 0 {
+// zeroValue expects a valid argument of type t.
+func (p *Program) zeroValue(t string, v Value) bool {
+	if v.Word != 0 || !isArray(t) && len(v.Slice) != 0 || slices.ContainsFunc(v.Slice, func(x uint64) bool { return x != 0 }) {
 		return false
 	}
-	for _, f := range v.Fields {
-		if !zeroValue(f) {
+	for i, f := range v.Fields {
+		if !p.zeroValue(p.Records[t].Fields[i].Type, f) {
 			return false
 		}
 	}
 	return true
 }
 
-// Comparable values contain only words and records of comparable values.
 // Snapshots describe Go values. Keep their host-side field arrays independent
 // even when two views denote the same object or a copy retained nested fields.
 func cloneSnapshot(v Value) Value {
 	v.Fields = slices.Clone(v.Fields)
 	for i, x := range v.Fields {
 		v.Fields[i] = cloneSnapshot(x)
+		v.Fields[i].Slice = slices.Clone(x.Slice)
 	}
 	return v
 }
 
+// Comparable values contain only words, arrays, strings and records of them.
 func equalValue(x, y Value) bool {
-	return x.Word == y.Word && slices.EqualFunc(x.Fields, y.Fields, equalValue)
+	return x.Word == y.Word && slices.Equal(x.Slice, y.Slice) && slices.EqualFunc(x.Fields, y.Fields, equalValue)
 }
 
 type frame struct {

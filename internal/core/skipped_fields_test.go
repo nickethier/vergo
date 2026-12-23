@@ -54,7 +54,7 @@ func TestSkippedFields(t *testing.T) {
 					}
 					rule, listed := cacheRule, "lock (chan struct{}), next (*example.org/vergo/conformance/m46.Cache), onEvict (func(uint64)), watch (*uint64), entries (map[string]uint64)."
 					if name == "Version.Newer" {
-						rule, listed = versionRule, "pre (string), original (*string)."
+						rule, listed = versionRule, "pre ([1]string), original (*string)."
 					}
 					if got := core.ModelAssumptions([]*core.Program{q})[rule]; !strings.Contains(got, listed) {
 						t.Fatalf("assumption %q does not list %q", got, listed)
@@ -111,11 +111,11 @@ func TestSkippedFieldUses(t *testing.T) {
 		"Cache.Addr":        "field watch of type *uint64",
 		"Cache.Clear":       "assignment of",
 		"Cache.ClearStats":  "assignment of",
-		"Version.Pre":       "field pre of type string",
+		"Version.Pre":       "field pre of type [1]string",
 		"Version.Bump":      "result of type",
 		"Version.Same":      "comparison of",
 		"Version.Boxed":     "conversion to an interface of",
-		"Version.Indirect":  "field pre of type string",
+		"Version.Indirect":  "field pre of type [1]string",
 		"Version.Converted": "conversion of",
 	} {
 		if _, err := core.Load(skippedFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

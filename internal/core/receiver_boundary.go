@@ -7,6 +7,13 @@ import (
 	"strings"
 )
 
+// receiverLeaf reports whether a field of type t fits in a receiver snapshot.
+// A slice is a copy of its elements, so a method that changes them is rejected.
+func receiverLeaf(t string) bool { return scalarType(t) || isCollection(t) }
+
+// receiverValue reports whether a writable method can take or return t.
+func receiverValue(t string) bool { return scalarType(t) || t == "string" || isArray(t) }
+
 func isReceiverScalar(t types.Type) bool {
 	if _, ok := t.Underlying().(*types.Basic); !ok {
 		return false
@@ -36,6 +43,10 @@ func pointerReceiver(recv types.Type) (*types.Named, error) {
 // uses observe every field. A hidden reference would make the snapshot depend
 // on memory outside the struct.
 func snapshotReceiver(recv types.Type) (*types.Named, error) {
+	return namedSnapshot(recv, isReceiverScalar)
+}
+
+func namedSnapshot(recv types.Type, leaf func(types.Type) bool) (*types.Named, error) {
 	named, err := pointerReceiver(recv)
 	if err != nil {
 		return nil, err
@@ -51,7 +62,7 @@ func snapshotReceiver(recv types.Type) (*types.Named, error) {
 		}
 		seen[n] = true
 		for field := range n.Underlying().(*types.Struct).Fields() {
-			if isReceiverScalar(field.Type()) {
+			if leaf(field.Type()) {
 				continue
 			}
 			child, ok := types.Unalias(field.Type()).(*types.Named)
@@ -90,8 +101,8 @@ func validateSnapshot(p *Program, details map[string]recordDetails, kind string)
 	if !ok || !found || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || id != "record:"+p.Package+"."+name {
 		return fmt.Errorf("invalid %s receiver identity", kind)
 	}
-	if !details[id].snapshot {
-		return fmt.Errorf("receiver requires named records with scalar leaves, got %q", id)
+	if !details[id].receiver {
+		return fmt.Errorf("receiver requires named records with scalar or collection leaves, got %q", id)
 	}
 	return nil
 }

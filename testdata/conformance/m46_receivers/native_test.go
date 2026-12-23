@@ -86,7 +86,7 @@ func TestNativeReceivers(t *testing.T) {
 	for _, in := range [][]uint64{{0, 0, 0, 0}, {1, 2, 1, 1}, {1, 2, 1, 2}, {2, 0, 1, top}, {1, top, 2, 0}, {top, top, top, 0}} {
 		v, w := Version{Major: in[0], Minor: in[1]}, Version{Major: in[2], Minor: in[3]}
 		out := v.Newer(w)
-		v.pre, w.original = "rc1", &text
+		v.pre[0], w.original = "rc1", &text
 		if v.Newer(w) != out {
 			t.Fatalf("Newer(%v) depends on skipped fields", in)
 		}
