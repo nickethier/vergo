@@ -311,10 +311,14 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 func valueReceiver(recv types.Type) (*types.Named, error) {
 	t, ok := types.Unalias(recv).(*types.Named)
 	if !ok || t.TypeParams().Len() != 0 {
-		return nil, fmt.Errorf("expected a declared value receiver on a struct")
+		return nil, fmt.Errorf("expected a declared value receiver")
 	}
-	if _, ok := t.Underlying().(*types.Struct); !ok && !(packageType(t) && isCollection(primitive(t))) {
-		return nil, fmt.Errorf("expected struct, slice or array receiver")
+	if _, ok := t.Underlying().(*types.Struct); ok {
+		return t, nil
+	}
+	// A call copies a number or Boolean like any other argument.
+	if typ := primitive(t); !packageType(t) || !scalarType(typ) && !isCollection(typ) {
+		return nil, fmt.Errorf("expected struct, number, bool, string, slice or array receiver")
 	}
 	return t, nil
 }
@@ -378,14 +382,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			}
 			snapshot = t
 		} else {
-			if literal != nil && captureScalar(primitive(recv.Type())) {
-				t, _ = types.Unalias(recv.Type()).(*types.Named)
-				if t == nil {
-					return nil, fmt.Errorf("expected a named scalar receiver")
-				}
-			} else {
-				t, err = valueReceiver(recv.Type())
-			}
+			t, err = valueReceiver(recv.Type())
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", f, err)
 			}

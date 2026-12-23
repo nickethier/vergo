@@ -221,6 +221,18 @@ The text output has one entry per target, or one per platform when platforms dis
 
 After a proof passes, Vergo checks whether the rule says anything about the code. `rule_ignores_code` means the rule never mentions the function. `rule_always_true` means Lean proved the same rule for an arbitrary function in place of yours. The search is short, so no warning does not mean that a rule is strong enough. Built-in specifications are not checked.
 
+## Methods on named numbers
+
+A type such as `type State int` can have methods, and Vergo models a value receiver of any integer or `bool` type as the first argument. A rule or another function can call such a method directly, through a struct that embeds the type, or in a loop.
+
+```go
+type State int
+
+func (s State) CanEdit() bool { return s == Draft || s == Open }
+```
+
+The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Pointer receivers such as `func (s *State) Close()`, generic receivers and method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+
 ## Named slice methods
 
 A value receiver on a slice copies the header. Writing an element still changes the caller's backing array. Methods such as these use the same model as free functions taking the slice first.

@@ -57,12 +57,11 @@ type bundle struct {
 var (
 	errorBundle    = bundle{"Errors: `error` parameters and fields, custom error types, and `fmt.Errorf`", []core.Fix{core.Fix(core.FeatureError), core.FixErrorConstructor}}
 	receiverBundle = bundle{"Receivers: a pointer receiver passed to another function", []core.Fix{core.FixReceiverShape}}
-	scalarBundle   = bundle{"Receivers: methods on named scalars", []core.Fix{core.FixScalarReceiver}}
 	genericBundle  = bundle{"Generic receivers, types and calls", []core.Fix{core.FixGenericType, core.Fix(core.FeatureGeneric)}}
 	callbackParams = bundle{"Callback parameters", []core.Fix{core.FixCallback}}
 	closureBundle  = bundle{"Callback parameters and all other function values", []core.Fix{core.FixCallback, core.Fix(core.FeatureClosure)}}
 	pointerBundle  = bundle{"Pointers", []core.Fix{core.Fix(core.FeaturePointer)}}
-	bundles        = []bundle{errorBundle, receiverBundle, scalarBundle, genericBundle, callbackParams, closureBundle, pointerBundle}
+	bundles        = []bundle{errorBundle, receiverBundle, genericBundle, callbackParams, closureBundle, pointerBundle}
 )
 
 // unlocked counts the functions whose every blocker is in the fixed set.

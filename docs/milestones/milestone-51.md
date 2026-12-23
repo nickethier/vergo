@@ -33,7 +33,7 @@ These stay outside:
 * a method that takes a second struct type with skipped fields, as in `Limiter.Room`
 * a local struct with skipped fields inside a function that the rule calls, unless the rule also uses that type
 
-The [rules benchmark](../rule-coverage.md) rises from 9 to 12 settled rules of 21. One of the three is about `time.Time`, whose time zone pointer is now skipped. `Before`, `After` and `Equal` never read it. On the [32-module benchmark](../module-coverage.md), accepted functions rise from 371 to 373 of 5,476. Lean accepts the generated agreement proof for both.
+The [rules benchmark](../rule-coverage.md) rises from 10 to 13 settled rules of 21. One of the three is about `time.Time`, whose time zone pointer is now skipped. `Before`, `After` and `Equal` never read it. On the [32-module benchmark](../module-coverage.md), accepted functions rise from 390 to 392 of 5,476. Lean accepts the generated agreement proof for both.
 
 ## Checks
 

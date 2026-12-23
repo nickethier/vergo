@@ -116,9 +116,12 @@ func writeRegressionStep(b *strings.Builder, step int, advance bool, p *core.Pro
 	}
 	call := plan.Function
 	if plan.Receiver {
-		_, method, _ := strings.Cut(call, ".")
-		if !token.IsIdentifier(method) || len(args) == 0 {
+		typ, method, _ := strings.Cut(call, ".")
+		if !token.IsIdentifier(typ) || !token.IsIdentifier(method) || len(args) == 0 {
 			return fmt.Errorf("unsupported receiver")
+		}
+		if _, ok := p.Records[p.Inputs[0]]; !ok {
+			args[0] = typ + "(" + args[0] + ")" // Only the named type has the method.
 		}
 		if step == 1 {
 			fmt.Fprintf(b, "receiver := %s\n", args[0])
