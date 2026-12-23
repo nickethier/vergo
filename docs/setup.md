@@ -1,5 +1,7 @@
 # Set up Vergo
 
+> **Not released yet.** `vergo setup` is newer than the latest release, v0.1.0. Until the next release, get it with `go install github.com/nickethier/vergo/cmd/vergo@main`.
+
 `vergo setup` prepares a Go module, and your machine, for proving rules. Run it inside the module.
 
 ```sh
