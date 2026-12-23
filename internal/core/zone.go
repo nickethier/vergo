@@ -189,6 +189,11 @@ func packageFunctions(pkg *ssa.Package) []*ssa.Function {
 		case *ssa.Function:
 			visit(m)
 		case *ssa.Type:
+			if named, ok := types.Unalias(m.Type()).(*types.Named); ok {
+				for method := range named.Methods() {
+					visit(pkg.Prog.FuncValue(method)) // The method sets leave out generic types.
+				}
+			}
 			for _, t := range []types.Type{m.Type(), types.NewPointer(m.Type())} {
 				mset := pkg.Prog.MethodSets.MethodSet(t)
 				for i := range mset.Len() {

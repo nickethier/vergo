@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 21 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 10 of 21 rules: 9 proved and 1 broken.** It models 1 more without finding a proof, and cannot model 10.
+**Vergo settles 11 of 21 rules: 10 proved and 1 broken.** It models 2 more without finding a proof, and cannot model 8.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -15,14 +15,14 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
-| pointer methods | 3 | 0 | 0 | 4 | 7 |
+| pointer methods | 4 | 0 | 0 | 3 | 7 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 0 | 1 | 1 | 0 | 2 |
-| errors | 1 | 0 | 0 | 1 | 2 |
+| errors | 1 | 0 | 1 | 0 | 2 |
 | slices and loops | 0 | 0 | 0 | 4 | 4 |
 | standard library types | 0 | 0 | 0 | 1 | 1 |
-| **All** | 9 | 1 | 1 | 10 | 21 |
+| **All** | 10 | 1 | 2 | 8 | 21 |
 
 ## Every rule
 
@@ -34,7 +34,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleTakeLiteralPtr` | pointer methods | proved |  |
 | `RuleTakeParam` | pointer methods | proved |  |
 | `RuleTakeViaPointer` | pointer methods | blocked | `expected a direct scalar helper: (*Account).Take(a, n)` |
-| `RuleWithdrawNeverNegative` | pointer methods | blocked | `unsupported callee: (*Account).Withdraw(t0, n)` |
+| `RuleWithdrawNeverNegative` | pointer methods | proved |  |
 | `RuleAllowKeepsLimit` | pointer methods | blocked | `unsupported local storage or address use: new Limiter (l)` |
 | `RuleRemaining` | pointer methods | blocked | `example.com/shop.RuleRemaining: unsupported argument example.com/shop.Limiter` |
 | `RuleUserLocal` | struct values | proved |  |
@@ -45,7 +45,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleDiscountInRange` | arithmetic | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
 | `RulePageInBounds` | arithmetic | broken | page*size can wrap around |
 | `RuleValidPort` | errors | proved |  |
-| `RuleParsePort` | errors | blocked | `unsupported callee: ParsePort(p)` |
+| `RuleParsePort` | errors | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
 | `RuleSumEmpty` | slices and loops | blocked | `RuleSumEmpty: unsupported Lean interface ([[]uint64]) [bool] with slots []` |
 | `RuleContainsFirst` | slices and loops | blocked | `example.com/shop.RuleContainsFirst: unsupported argument []string` |
 | `RuleTotalNonNegative` | slices and loops | blocked | `example.com/shop.RuleTotalNonNegative: unsupported argument []example.com/shop.Item` |

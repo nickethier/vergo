@@ -16,6 +16,8 @@ const (
 	erasedItoa erasedOperations = 1 << iota
 	erasedNew
 	erasedConcat
+	erasedErrorf
+	erasedVariable
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
@@ -58,7 +60,11 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 	for _, use := range *refs {
 		switch x := use.(type) {
 		case *ssa.Call:
-			if !standardCall(x, "errors", "New") {
+			if !standardCall(x, "errors", "New") && (!errorConstructor(x.Call.StaticCallee()) || x.Call.Args[0] != v) {
+				return false
+			}
+		case *ssa.MakeInterface:
+			if l.errorf == nil || !l.errorf.parts[x] {
 				return false
 			}
 		case *ssa.BinOp:
@@ -81,6 +87,10 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 		l.p.Erased |= erasedItoa
 	case standardCall(c, "errors", "New") && l.messageInput(env, c.Call.Args[0]):
 		l.p.Erased |= erasedNew
+		env[c] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+	case errorConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]):
+		// errorfPart has already accepted the other arguments.
+		l.p.Erased |= erasedErrorf
 		env[c] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
 	default:
 		return false

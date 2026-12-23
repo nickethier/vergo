@@ -58,6 +58,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 48 | Pointer methods with arguments, loops, calls and any results | [M48](milestones/milestone-48.md) |
 | 49 | Pointer methods on local structs and struct inputs | [M49](milestones/milestone-49.md) |
 | 50 | Methods on named numbers and Booleans | [M50](milestones/milestone-50.md) |
+| 52 | Errors from fmt.Errorf and package variables | [M52](milestones/milestone-52.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

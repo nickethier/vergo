@@ -167,6 +167,12 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedConcat != 0 {
 		out["erased."+path+".concat"] = path + " assumes discarded message concatenation is total."
 	}
+	if p.Erased&erasedErrorf != 0 {
+		out["erased."+path+".fmt.Errorf"] = path + " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	}
+	if p.Erased&erasedVariable != 0 {
+		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
+	}
 }
 
 // ModelAssumptions identifies abstractions outside the Lean agreement theorem.

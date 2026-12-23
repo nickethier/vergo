@@ -180,3 +180,10 @@ m50_scalars:
   raise: {challenges: [wraps-around]}
   retry: {challenges: [extra-try]}
   share: {challenges: [rejects-one]}
+m52_wrapping:
+  audit: {challenges: [accepts-debt]}
+  drain: {challenges: [lost-stop]}
+  parse-port: {challenges: [swallows-error]}
+  share: {challenges: [moves-divisor]}
+  withdraw: {challenges: [pays-anyway]}
+  wrap: {challenges: [keeps-nil]}

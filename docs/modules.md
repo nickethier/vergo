@@ -155,7 +155,12 @@ def Contract : Prop :=
     (failed = true ↔ y = 0) ∧ (failed = false → quotient = x / y)
 ```
 
-Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. `fmt.Errorf`, package-level error variables, custom error types and `errors.Is` are not supported yet. [Milestone 45](milestones/milestone-45.md) lists the supported uses and the remaining blockers.
+Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from two other places:
+
+- **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. Arguments that hold pointers, maps, interfaces, functions or channels are rejected, except for an error that Vergo already models.
+- **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. The report states the assumption that no other package changes it.
+
+Custom error types, error parameters, `errors.Is` and comparing two errors are not supported yet. [Milestone 45](milestones/milestone-45.md) and [Milestone 52](milestones/milestone-52.md) list the supported uses and the remaining blockers.
 
 ## Signed inputs and rendering evidence
 

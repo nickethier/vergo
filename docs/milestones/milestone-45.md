@@ -26,15 +26,13 @@ A flag stays a result. Validation rejects it as an input, a loop slot or a recor
 
 | Probe | Use | Feature reported by scan |
 |---|---|---|
-| Formatted | `fmt.Errorf`, whose variadic arguments are stored in a local array | `type.pointer` |
-| Sentinel | A package variable such as `var errSmall = errors.New(...)` | `decl.global` |
 | Same | Equality between two errors | `type.error` |
 | Text | A call to `Error()` | `type.error` |
 | Accepts | An error parameter | `type.error` |
 | Carried | An error that stays live across loop iterations | `type.error` |
 | Each | A helper with an error result called inside a loop | `func.call` |
 
-Custom error types are also rejected.
+Custom error types are also rejected. This milestone also rejected `fmt.Errorf` and package variables such as `var errSmall = errors.New(...)`. [Milestone 52](milestone-52.md) accepts them.
 
 This does not yet unlock code in the standard library. A scan of the non-internal packages of Go 1.27.5 on linux/amd64 reports 725 candidates before and after the change. Fifteen of them return an error and were already accepted through other models. Functions with a trailing error result and a supported signature are most often blocked next by an unsupported callee (201), then a package variable such as an error sentinel (55) and local storage such as the arguments of `fmt.Errorf` (47). These are first blockers, not unlock counts.
 
