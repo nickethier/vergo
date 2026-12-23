@@ -343,7 +343,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 
 // modelRule decides whether a rule is ready.
 func modelRule(f *ssa.Function, sizes types.Sizes) (*Program, error) {
-	prog, err := lowerRoot(f, sizes)
+	prog, err := (&graph{rule: true}).root(f, sizes)
 	if err == nil {
 		_, err = Render(prog, "auto")
 	}

@@ -104,7 +104,11 @@ func entryFunction(p *ssa.Package, selector string) *ssa.Function {
 }
 
 func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
-	g := graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
+	return new(graph).root(f, sizes, args...)
+}
+
+func (g *graph) root(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
+	g.bits, g.active = int(8*sizes.Sizeof(types.Typ[types.Int])), map[*ssa.Function]bool{}
 	p, err := g.lower(f, false, args...)
 	if err != nil {
 		return nil, err
@@ -123,6 +127,7 @@ type graph struct {
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	rule        bool // The root is a Go rule, so no published proof depends on its layout.
 }
 
 type bindings map[ssa.Value]*Expr
@@ -625,6 +630,9 @@ func intLiteral(v ssa.Value, n int64) bool {
 // Preserve the published byte and read-only scan layouts. All other
 // scalar loops use the same live-value planner as multi-header control.
 func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
+	if l.graph.rule {
+		return false
+	}
 	var slots []string
 	for _, inst := range h.Instrs {
 		phi, ok := inst.(*ssa.Phi)

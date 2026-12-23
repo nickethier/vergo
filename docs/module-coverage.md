@@ -50,11 +50,11 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | Interfaces | `type.interface` | 2556 | 49 | 13 | 50 |
 | Slices | `type.slice` | 2579 | 41 | 16 | 43 |
 | Callback parameters | `func.callback` | 898 | 37 | 1 | 39 |
-| Direct calls and multiple results | `func.call` | 34 | 30 | 5 | 31 |
+| Direct calls and multiple results | `func.call` | 33 | 29 | 4 | 30 |
 | Maps | `type.map` | 1379 | 20 | 7 | 20 |
 | error | `type.error` | 659 | 20 | 9 | — |
 | Other compiler limits | `untagged` | 19 | 18 | 6 | 18 |
-| for loops, break and continue | `stmt.for` | 18 | 16 | 7 | 16 |
+| for loops, break and continue | `stmt.for` | 19 | 17 | 7 | 17 |
 | Generic receivers and types | `type.generic` | 456 | 15 | 4 | 15 |
 | Package-level variables | `decl.global` | 1799 | 12 | 6 | 12 |
 | append and copy | `builtin.append_copy` | 1743 | 11 | 2 | 11 |

@@ -75,16 +75,127 @@ func (f loopFrame) body(n *Node) *Node {
 	return &m
 }
 
-// A wrapper can transform its one checked call result with pure operations.
-// Reject discarded calls and expressions that need another ordered check.
-func usesFrameResult(e, call *Expr) bool {
-	if e.Op == "call" {
-		return checkKey(e) == checkKey(call)
+// callContinuation splits an acyclic caller at its loop call. before runs on the
+// way to the call and rest runs once it returns. The checks in seen come before
+// the call on that path.
+type callContinuation struct {
+	edge   **Node
+	call   *Expr
+	before []*Expr
+	rest   *Node
+	seen   []*Expr
+}
+
+// splitEntry copies the caller's entry and finds its only call.
+func (p *Program) splitEntry(entry **Node) (callContinuation, bool) {
+	var c callContinuation
+	sites := 0
+	var scan func(**Node, []*Expr)
+	scan = func(edge **Node, seen []*Expr) {
+		n := *edge
+		for i, e := range n.Checks {
+			if isFrameCall(e) {
+				if sites++; sites == 1 {
+					rest := *n
+					rest.Checks = n.Checks[i+1:]
+					c = callContinuation{edge, e, n.Checks[:i], &rest, slices.Concat(seen, n.Checks[:i])}
+				}
+			}
+		}
+		if n.Kind == "branch" {
+			seen = slices.Concat(seen, n.Checks)
+			scan(&n.Yes, seen)
+			scan(&n.No, seen)
+		}
 	}
-	if requiresCheck(e) {
-		return false
+	scan(entry, nil)
+	return c, sites == 1 && usesResult(c.rest, c.call)
+}
+
+// The caller has to use the result, and only the result of this call.
+func usesResult(n *Node, call *Expr) bool {
+	used, only := false, true
+	walkNode(n, func(e *Expr) {
+		if e.Op == "call" {
+			used = true
+			only = only && checkKey(e) == checkKey(call)
+		}
+	})
+	return used && only
+}
+
+// walkNode visits every expression below n, with its operands first.
+func walkNode(n *Node, visit func(*Expr)) {
+	var expr func(*Expr)
+	expr = func(e *Expr) {
+		for _, a := range e.Args {
+			expr(a)
+		}
+		visit(e)
 	}
-	return slices.ContainsFunc(e.Args, func(a *Expr) bool { return usesFrameResult(a, call) })
+	for ; n != nil; n = n.No {
+		for _, e := range slices.Concat(n.Checks, n.Values) {
+			expr(e)
+		}
+		if n.Cond != nil {
+			expr(n.Cond)
+		}
+		walkNode(n.Yes, visit)
+	}
+}
+
+// resume continues the caller wherever the callee returns.
+func (c callContinuation) resume(p *Program, bodies ...**Node) error {
+	size := 1
+	walkNode(c.rest, func(*Expr) { size++ })
+	var work expansionWork
+	var scan func(**Node) error
+	scan = func(edge **Node) error {
+		n := *edge
+		switch n.Kind {
+		case "branch":
+			if err := scan(&n.Yes); err != nil {
+				return err
+			}
+			return scan(&n.No)
+		case "return":
+			if !work.charge(size, maxIRSize) {
+				return fmt.Errorf("%s: excessive loop call expansion", p.Function)
+			}
+			rest := loopFrame{result: n.Values[0]}.body(c.rest)
+			rest.Checks = slices.Concat(n.Checks, rest.Checks)
+			*edge = rest
+		}
+		return nil
+	}
+	for _, b := range bodies {
+		if err := scan(b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recheck repeats the checks before the call that a pass relies on, such as
+// the bounds of an element passed as an argument. A check holds for one pass
+// only, but these are about inputs, which cannot change, so they never fail.
+func (c callContinuation) recheck(step *Node) []*Expr {
+	needed := make(map[string]bool)
+	mark := func(e *Expr) {
+		if requiresCheck(e) && !isFrameCall(e) {
+			needed[checkKey(e)] = true
+		}
+	}
+	walkNode(step, mark)
+	var again []*Expr
+	for _, e := range slices.Backward(c.seen) {
+		if needed[checkKey(e)] {
+			again = append(again, e)
+			walkNode(&Node{Checks: []*Expr{e}}, mark)
+		}
+	}
+	slices.Reverse(again)
+	return again
 }
 
 // Project a validated call into the existing Lean driver. Execution uses
@@ -95,26 +206,23 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 	out.Callees = q.Callees
 	out.Erased |= q.Erased
 	if p.Step == nil {
-		n := p.Entry
-		at := len(n.Checks) - 1
-		if n.Kind != "return" || at < 0 || n.Checks[at].Op != "call" || len(n.Values) != 1 ||
-			len(q.Results) != 1 || !usesFrameResult(n.Values[0], n.Checks[at]) || slices.ContainsFunc(n.Checks[:at], isFrameCall) {
-			return nil, fmt.Errorf("%s: expected a single forwarded call result", p.Function)
+		entry := loopFrame{}.body(p.Entry)
+		site, ok := p.splitEntry(&entry)
+		if !ok || len(q.Results) != 1 {
+			return nil, fmt.Errorf("%s: expected one loop call whose result is used", p.Function)
 		}
-		entry := loopFrame{args: n.Checks[at].Args}
+		inner := loopFrame{args: site.call.Args}
+		start, step := inner.body(q.Entry), inner.body(q.Step)
+		// Returning through the caller adds no visit and cannot intercept
+		// failure or exhaustion.
+		if err := site.resume(p, &start, &step); err != nil {
+			return nil, err
+		}
+		start.Checks = slices.Concat(site.before, start.Checks)
+		step.Checks = slices.Concat(site.recheck(step), step.Checks)
+		*site.edge = start
 		out.Version, out.Slots = q.Version, q.Slots
-		out.Entry, out.Step = entry.body(q.Entry), entry.body(q.Step)
-		// Bind the result only on normal exit. Returning through a pure
-		// expression adds no visit and cannot intercept failure or exhaustion.
-		if n.Values[0].Op != "call" {
-			exit := loopExit(&out.Step)
-			if out.Entry.Kind != "next" || exit == nil {
-				return nil, fmt.Errorf("%s: expected one loop exit for result continuation", p.Function)
-			}
-			resume := loopFrame{result: (*exit).Values[0]}
-			(*exit).Values = resume.values(n.Values)
-		}
-		out.Entry.Checks = slices.Concat(n.Checks[:at], out.Entry.Checks)
+		out.Entry, out.Step = entry, step
 		return &out, nil
 	}
 	// A suspended caller can be read while the callee runs. Only
