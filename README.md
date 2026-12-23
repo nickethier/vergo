@@ -151,6 +151,6 @@ Vergo reads the selected Go function and its supported dependencies, translates 
 
 The guarantee applies to the model under the contract’s assumptions. You still rely on Vergo’s Go extraction, translation and interpretation of Go behavior. A proof about a reservation method leaves concurrency, persistence, callers and the compiled binary outside its scope.
 
-[Trust boundary](docs/consolidation.md#what-lean-checks) · [CLI examples](docs/examples.md) · [Go language coverage](docs/language-coverage.md) · [Standard library coverage](docs/roadmap.md) · [Research findings](research/findings.md)
+[Trust boundary](docs/consolidation.md#what-lean-checks) · [Commands](docs/commands.md) · [CLI examples](docs/examples.md) · [Go language coverage](docs/language-coverage.md) · [Standard library coverage](docs/roadmap.md) · [Research findings](research/findings.md)
 
 The Scholar pays homage to the Go gopher designed by Renée French.
