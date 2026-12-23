@@ -48,6 +48,8 @@ To prove rules, and to let coding agents work with them, run this once in your m
 vergo setup
 ```
 
+> **Not released yet.** `vergo setup` is newer than the latest release, v0.1.0. Until the next release, get it with `go install github.com/nickethier/vergo/cmd/vergo@main`.
+
 It installs the version of Lean that Vergo needs (a 394 MB download on Linux) and writes a [guide for coding agents](docs/setup.md#the-guide-for-coding-agents). It shows you the plan and asks first. You can skip it for now, because `vergo rules` and `vergo try` need only Go.
 
 Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
