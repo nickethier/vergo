@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"go/token"
-	"go/types"
 	"reflect"
 	"slices"
 
@@ -16,26 +15,7 @@ type ReceiverStore struct {
 	Field int
 	Path  []int `json:",omitempty"` // Further field indices, in declaration order from the root.
 	Value *Expr
-}
-
-func snapshotMethodSignature(sig *types.Signature) (*types.Named, error) {
-	if sig.Recv() == nil {
-		return nil, fmt.Errorf("expected a pointer receiver")
-	}
-	named, err := pointerReceiver(sig.Recv().Type())
-	if err != nil {
-		return nil, err
-	}
-	for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
-		for v := range tuple.Variables() {
-			if t := primitive(types.Default(types.Unalias(v.Type()))); !receiverValue(t) {
-				if _, err := namedSnapshot(types.NewPointer(v.Type()), snapshotOperand); err != nil {
-					return nil, fmt.Errorf("expected a scalar, string, array or named snapshot value, got %s", v.Type())
-				}
-			}
-		}
-	}
-	return named, nil
+	Call  bool `json:",omitempty"` // Value replaces the whole receiver: a writing method called on it left this state.
 }
 
 // A chain of FieldAddr instructions contains the compiler-resolved indices,
@@ -63,11 +43,29 @@ func receiverPath(addr, recv ssa.Value) []int {
 	return path
 }
 
-// writesReceiver also recognizes stores to an element of an array or slice
-// field. Lowering accepts only the array.
 func writesReceiver(f *ssa.Function) bool {
+	return len(receiverWrites(f, map[*ssa.Function]bool{})) != 0
+}
+
+// receiverWrites returns the path of each receiver field that f, or a method it
+// calls on the same receiver, stores to. It also recognizes stores to an element
+// of an array or slice field. Lowering accepts only the array.
+func receiverWrites(f *ssa.Function, seen map[*ssa.Function]bool) [][]int {
+	if seen[f] || len(f.Params) == 0 {
+		return nil // Lowering rejects recursion.
+	}
+	seen[f] = true
+	if f.Pkg != nil {
+		f.Pkg.Build()
+	}
+	var paths [][]int
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
+			if c, ok := inst.(*ssa.Call); ok {
+				if callee, ok := receiverCall(c, f.Params[0]); ok {
+					paths = append(paths, receiverWrites(callee, seen)...)
+				}
+			}
 			v, ok := inst.(*ssa.Store)
 			if !ok {
 				continue
@@ -79,17 +77,18 @@ func writesReceiver(f *ssa.Function) bool {
 					addr = load.X
 				}
 			}
-			if len(receiverPath(addr, f.Params[0])) != 0 {
-				return true
+			if path := receiverPath(addr, f.Params[0]); len(path) != 0 {
+				paths = append(paths, path)
 			}
 		}
 	}
-	return false
+	return paths
 }
 
 // Check every use of each intermediate address before erasing pointers.
 func (l *lowering) checkReceiverWrites() error {
 	recv := l.f.Params[0]
+	l.receiverStores = receiverWrites(l.f, map[*ssa.Function]bool{})
 	for _, ref := range *recv.Referrers() {
 		switch v := ref.(type) {
 		case *ssa.FieldAddr:
@@ -100,9 +99,21 @@ func (l *lowering) checkReceiverWrites() error {
 			if v.Op != token.MUL {
 				return l.fail(v, "unsupported writable receiver use")
 			}
+		case *ssa.Call:
+			if _, ok := receiverCall(v, recv); !ok {
+				return l.fail(v, "receiver passed to something other than its own method")
+			}
 		default:
 			return l.fail(ref, "unsupported writable receiver use")
 		}
+	}
+	if c := unorderedWrite(l.f, recv, func(c *ssa.Call) [][]int {
+		if callee, ok := receiverCall(c, recv); ok {
+			return receiverWrites(callee, map[*ssa.Function]bool{})
+		}
+		return nil
+	}); c != nil {
+		return l.fail(c, "Go does not order a field read against a call that changes the field in the same statement")
 	}
 	return nil
 }
@@ -110,6 +121,9 @@ func (l *lowering) checkReceiverWrites() error {
 // Keep the historical one-segment encoding for existing setters. A
 // non-scalar parameter in that encoding must replace a field directly.
 func (p *Program) encodeReceiverStores() {
+	if p.genericLoop() {
+		return
+	}
 	n := p.Entry
 	if n.Kind == "return" && len(n.Checks) == 0 && len(p.Results) == 1 && (len(p.Inputs) == 1 || len(p.Inputs) == 2 && !isCollection(p.Inputs[1])) {
 		legacy := len(p.Inputs) == 1 || scalarType(p.Inputs[1])
@@ -142,9 +156,9 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	if err := validateSnapshot(p, b.details, "writable"); err != nil {
 		return err
 	}
-	for _, types := range [][]string{p.Inputs[1:], values} {
+	for i, types := range [][]string{p.Inputs[1:], values} {
 		for _, t := range types {
-			if !receiverValue(t) && !b.details[t].receiver {
+			if !receiverLeaf(t) && !b.details[t].receiver && (i == 0 || t != errorFlag) {
 				return fmt.Errorf("invalid writable receiver value type %q", t)
 			}
 		}
@@ -154,8 +168,17 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	}
 
 	r := receiverReplay{bodyValidator: b, fields: p.Records[id].Fields, checkedExpressions: make(checkedExpressions)}
+	b.inStep = false
 	if err := r.walk(p.Entry, &Expr{Op: "arg", Type: id}, 0); err != nil {
 		return err
+	}
+	if p.Step != nil {
+		// Each visit starts from the state that the previous one left.
+		b.inStep = true
+		r.checkedExpressions = make(checkedExpressions)
+		if err := r.walk(p.Step, &Expr{Op: "slot", Type: id, ID: len(p.Slots) - 1}, 0); err != nil {
+			return fmt.Errorf("step: %w", err)
+		}
 	}
 	if !r.stored {
 		return fmt.Errorf("missing receiver stores")
@@ -167,7 +190,7 @@ func (b *bodyValidator) validateReceiverWrites() error {
 // shows a caller the writes that came before it.
 func receiverCheck(e *Expr) bool {
 	switch operationCheck(e) {
-	case checkRead, checkSubstring:
+	case checkRead, checkSubstring, checkCall:
 		return true
 	case checkWrite:
 		return isArray(e.Type)
@@ -215,13 +238,9 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 	if r.p.programStores() {
 		stores = r.p.ReceiverStores
 	}
-	if len(stores) > 0 {
-		var err error
-		state, err = r.apply(state, stores, depth)
-		if err != nil {
-			return err
-		}
-		r.stored = true
+	state, err := r.apply(state, stores, r.receiverCalls(n), depth)
+	if err != nil {
+		return err
 	}
 	switch n.Kind {
 	case "branch":
@@ -232,7 +251,7 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 			return err
 		}
 		return r.walk(n.No, state, depth+1)
-	case "return":
+	case "return", "next":
 		last := len(n.Values) - 1
 		for _, e := range n.Values[:last] {
 			if !r.available(e) {
@@ -262,15 +281,48 @@ func replayFields(state *Expr, fields []Field) *Expr {
 	return next
 }
 
+// receiverCalls lists the calls in n of methods on the receiver, in order.
+func (r *receiverReplay) receiverCalls(n *Node) []*Expr {
+	var calls []*Expr
+	for _, e := range n.Checks {
+		if e.Op == "call" && (r.p.callee(e.ID).ReadOnlyReceiver || r.p.callee(e.ID).WritableReceiver) {
+			calls = append(calls, e)
+		}
+	}
+	return calls
+}
+
 // Allocate a new vector only for segments with writes. Siblings may safely
 // reuse the incoming snapshot, including argument zero on a no-write path.
-func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, depth int) (*Expr, error) {
+//
+// Every method called on the receiver must get the state at its place among
+// the stores. The state a writing method leaves must be the next store.
+func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, calls []*Expr, depth int) (*Expr, error) {
 	if err := r.charge(len(r.fields)+len(stores), depth); err != nil {
 		return nil, err
 	}
-	next := replayFields(state, r.fields)
+	skipReads := func() {
+		for len(calls) > 0 && r.p.callee(calls[0].ID).ReadOnlyReceiver && reflect.DeepEqual(calls[0].Args[0], state) {
+			calls = calls[1:]
+		}
+	}
+	skipReads()
+	var next *Expr
 	needsReplacement := r.p.programStores() && len(r.p.Inputs) == 2 && !scalarType(r.p.Inputs[1])
 	for i, store := range stores {
+		r.stored = true
+		if store.Call {
+			if len(calls) == 0 || store.Field != 0 || len(store.Path) != 0 || !r.callState(calls[0], state, store.Value) {
+				return nil, fmt.Errorf("receiver store %d is not the state left by a call", i)
+			}
+			state, next, calls = store.Value, nil, calls[1:]
+			skipReads()
+			continue
+		}
+		if next == nil {
+			next = replayFields(state, r.fields)
+			state = next
+		}
 		if store.Field < 0 || store.Field >= len(r.fields) || r.fields[store.Field].Name == "_" {
 			return nil, fmt.Errorf("invalid receiver store %d", i)
 		}
@@ -307,9 +359,40 @@ func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, depth int) (
 			needsReplacement = false
 		}
 		*dest = store.Value
+		skipReads()
+	}
+	if len(calls) != 0 {
+		return nil, fmt.Errorf("method called with another receiver state, or its writes were lost")
 	}
 	if needsReplacement {
 		return nil, fmt.Errorf("missing receiver replacement")
 	}
-	return next, nil
+	return state, nil
+}
+
+// callState reports whether result is the receiver left by the call e of a
+// writing method on state. No array it writes may share memory with a slice.
+func (r *receiverReplay) callState(e, state, result *Expr) bool {
+	q := r.p.callee(e.ID)
+	if !q.WritableReceiver || !reflect.DeepEqual(e.Args[0], state) || r.p.sharesStores(q) {
+		return false
+	}
+	last := len(q.Results) - 1
+	if last == 0 {
+		return reflect.DeepEqual(result, e)
+	}
+	return result != nil && result.Op == "extract" && result.ID == last && result.Type == q.Results[last] && len(result.Args) == 1 && reflect.DeepEqual(result.Args[0], e)
+}
+
+// sharesStores reports whether q, or a method it calls, stores an array that a
+// slice in the inputs of p may share.
+func (p *Program) sharesStores(q *Program) bool {
+	shares := func(stores []ReceiverStore) bool {
+		return slices.ContainsFunc(stores, func(s ReceiverStore) bool { return !s.Call && p.sharedArray(s.Value.Type) })
+	}
+	var visit func(*Node) bool
+	visit = func(n *Node) bool {
+		return n != nil && (shares(n.ReceiverStores) || visit(n.Yes) || visit(n.No))
+	}
+	return shares(q.ReceiverStores) || visit(q.Entry) || visit(q.Step) || slices.ContainsFunc(q.Callees, p.sharesStores)
 }

@@ -135,6 +135,10 @@ func (p *Program) allowsHelper(q *Program) bool {
 	if s.totalScalarHelper() || p.FailureState && !p.genericLoop() && s.SingleScalar {
 		return true
 	}
+	if q.ReadOnlyReceiver || q.WritableReceiver {
+		// Validate checks that the caller has the same receiver.
+		return p.genericLoop() && !s.MayPanic && !s.MayExhaust
+	}
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
 	}
@@ -150,7 +154,13 @@ func (p *Program) allowsHelper(q *Program) bool {
 	if p.hasMemory() {
 		return t == p.Inputs[p.MemoryWidth()]
 	}
-	return p.genericLoop() && s.Parameters[0] == stableBorrow && slices.Contains(p.Inputs, t)
+	return p.genericLoop() && s.Parameters[0] == stableBorrow && p.lends(t)
+}
+
+// lends reports whether a loop can pass a value of type t to a helper: an
+// input, or a slice inside the receiver.
+func (p *Program) lends(t string) bool {
+	return slices.Contains(p.Inputs, t) || (p.ReadOnlyReceiver || p.WritableReceiver) && p.holds(p.Inputs[0], func(leaf string) bool { return leaf == t })
 }
 
 func (p *Program) snapshotResult() bool {

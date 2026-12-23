@@ -149,9 +149,11 @@ type lowering struct {
 	carried     []ssa.Value
 	borrow      *ssa.Parameter
 	readOnly    *ssa.Parameter
-	objects     []int
-	store       *snapshotStore
-	beforeCheck map[*Expr][]*Expr
+	// receiverStores holds the fields that a writing method can change.
+	receiverStores [][]int
+	objects        []int
+	store          *snapshotStore
+	beforeCheck    map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
 	increment    map[*ssa.Phi]*ssa.BinOp
@@ -366,7 +368,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
 			writable = writesReceiver(f)
 			if writable {
-				t, err = snapshotMethodSignature(f.Signature)
+				t, err = methodReceiver(f.Signature)
 			} else {
 				t, err = g.readOnly.method(f)
 			}
@@ -675,9 +677,6 @@ func (l *lowering) findLoop() error {
 	for _, b := range l.f.Blocks {
 		for _, s := range b.Succs {
 			if s.Dominates(b) && !slices.Contains(headers, s) {
-				if l.p.WritableReceiver {
-					return l.fail(b.Instrs[len(b.Instrs)-1], "writable receiver requires acyclic control")
-				}
 				headers = append(headers, s)
 				if l.p.Writable && len(headers) > 4 {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
@@ -778,6 +777,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 			return nil
 		}
 		return e
+	}
+	if addr := l.receiverRead(v); addr != nil {
+		return l.localLoad(env, addr)
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
 		typ := l.typ(c.Type())
@@ -957,7 +959,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	target := l.target(f)
 	f = target.fn
 	borrowReceiver := false
-	if f.Signature.Recv() != nil && l.readOnly == nil && !c.Call.IsInvoke() {
+	if f.Signature.Recv() != nil && !c.Call.IsInvoke() && !l.onReceiver(c) {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
 	if borrowReceiver {
@@ -990,6 +992,22 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
 	results := callee.Results
+	if callee.WritableReceiver {
+		if !l.p.WritableReceiver || !l.onReceiver(c) {
+			return nil, l.fail(c, "writing method called on another struct")
+		}
+		if l.p.sharesStores(callee) {
+			return nil, l.fail(c, "call stores an array that a slice may share")
+		}
+		last := len(results) - 1
+		if last == 0 {
+			e.Type = results[0]
+		}
+		env[l.f.Params[0]] = callResult(e, results[last], last)
+		if last == 1 {
+			env[c] = callResult(e, results[0], 0)
+		}
+	}
 	if borrowed.key != nil {
 		if len(results) == 1 {
 			e.Type = results[0]
@@ -1048,7 +1066,7 @@ func (l *lowering) walkSegment(from, b *ssa.BasicBlock, env bindings, checks []*
 	if l.loops != nil {
 		phase = l.loops.at(b)
 		if phase != nil && from != nil {
-			return l.loopNext(from, phase, env, checks)
+			return l.loopNext(from, phase, env, checks, stores)
 		}
 	}
 	if b == l.header && from != nil {
@@ -1318,7 +1336,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.p.genericLoop() && l.eraseErrorCall(env, v) {
 				continue
 			}
-			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) {
+			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) && !l.onReceiver(v) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
 					return nil, err
@@ -1332,11 +1350,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = e
 				continue
 			}
-			if l.p.WritableReceiver && !pureBuiltin(v) {
-				return nil, l.fail(v, "calls in writable receiver methods are unsupported")
-			}
 			if l.eraseErrorCall(env, v) {
 				continue
+			}
+			if l.p.WritableReceiver && !pureBuiltin(v) && v.Call.StaticCallee() == nil {
+				return nil, l.fail(v, "dynamic call in a writing method")
 			}
 			if builtin, ok := v.Call.Value.(*ssa.Builtin); ok && (builtin.Name() == "delete" || builtin.Name() == "clear") {
 				return l.localMap(b, j, env, checks)
@@ -1357,6 +1375,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if env[v] == nil {
 				env[v] = e
+			}
+			if e.Op == "call" && l.p.callee(e.ID).WritableReceiver {
+				stores = append(stores, ReceiverStore{Value: env[l.f.Params[0]], Call: true})
 			}
 			// Unary min/max return their evaluated argument. It may be a
 			// prior call, whose check and source location are already recorded.

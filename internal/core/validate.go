@@ -223,12 +223,20 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("invalid mutable window loop")
 		}
 	} else if p.genericLoop() {
-		if len(p.Records) != 0 ||
-			!scalarTypes(p.Slots) || slices.ContainsFunc(p.Results, func(t string) bool { return !observable(t) }) {
+		inputs, results, slots := p.Inputs, p.Results, p.Slots
+		if p.ReadOnlyReceiver && len(inputs) != 0 {
+			inputs = inputs[1:] // Every visit reads the same receiver snapshot.
+		} else if p.WritableReceiver && len(inputs) != 0 && len(results) != 0 && len(slots) != 0 && slots[len(slots)-1] == inputs[0] {
+			// The last slot carries the receiver from one visit to the next.
+			inputs, results, slots = inputs[1:], results[:len(results)-1], slots[:len(slots)-1]
+		} else if len(p.Records) != 0 {
+			return fmt.Errorf("invalid generic loop boundary")
+		}
+		if !scalarTypes(slots) || slices.ContainsFunc(results, func(t string) bool { return !observable(t) }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 		window := false
-		for _, t := range p.Inputs {
+		for _, t := range inputs {
 			if scalarType(t) {
 				continue
 			}
@@ -333,17 +341,17 @@ func (v *validation) program(p *Program) error {
 		if q.writerFault() && (!p.hasMemory() || !p.FailureState) {
 			return fmt.Errorf("unhandled writer failure")
 		}
-		if q.WritableReceiver {
-			return fmt.Errorf("writable receiver calls are unsupported")
+		if q.WritableReceiver && !p.WritableReceiver {
+			return fmt.Errorf("callee %d: only a writing method can call another", i)
 		}
-		if q.ReadOnlyReceiver != p.ReadOnlyReceiver || p.ReadOnlyReceiver && (q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
+		if (q.ReadOnlyReceiver || q.WritableReceiver) && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {
 			return fmt.Errorf("callee %d: unsupported legacy loop budget", i)
 		}
 		if q.genericLoop() {
-			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities() != valueIR && p.capabilities() != explicitFuel|loopControl) {
+			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities()&^receiverReader != valueIR && p.capabilities()&^receiverReader != explicitFuel|loopControl) {
 				return fmt.Errorf("callee %d: incompatible shared budget", i)
 			}
 		} else if (p.genericLoop() || p.hasMemory()) && !p.allowsHelper(q) {
@@ -383,11 +391,6 @@ func (v *validation) program(p *Program) error {
 			return err
 		}
 	}
-	if p.WritableReceiver {
-		if err := b.validateReceiverWrites(); err != nil {
-			return err
-		}
-	}
 	if p.Step != nil {
 		if !b.enters {
 			return fmt.Errorf("loop has no entry edge")
@@ -406,6 +409,11 @@ func (v *validation) program(p *Program) error {
 		}
 		if err := make(checkedExpressions).path(p.Step, requiresCheck); err != nil {
 			return fmt.Errorf("step: %w", err)
+		}
+	}
+	if p.WritableReceiver {
+		if err := b.validateReceiverWrites(); err != nil {
+			return err
 		}
 	}
 	if slices.Contains(b.used, false) {
@@ -444,7 +452,7 @@ func (b *bodyValidator) node(n *Node, d int) error {
 	if b.p.HasUnwind() && (n.Kind == "panic" || len(n.Checks) != 0) {
 		return fmt.Errorf("unwind outcomes must carry memory")
 	}
-	if len(n.ReceiverStores) != 0 && !b.p.capabilities().has(branchStores) {
+	if len(n.ReceiverStores) != 0 && !b.p.capabilities().has(branchStores) && !b.p.capabilities().has(explicitFuel|receiverWriter) {
 		return fmt.Errorf("node receiver stores require branch-local logging")
 	}
 	if (!b.p.FailureState && len(n.OnFailure) != 0) || (b.p.FailureState && (len(n.OnFailure) != len(n.Checks) || len(b.p.Results) < b.p.MemoryWidth())) {
@@ -664,7 +672,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid callee %d", e.ID)
 		}
 		q := b.p.callee(e.ID)
-		if q.ReadOnlyReceiver && (len(e.Args) != 1 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
+		if q.ReadOnlyReceiver && !b.p.WritableReceiver && (len(e.Args) == 0 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
 			return fmt.Errorf("read-only callee must use the original receiver")
 		}
 		if q.Writable && (len(e.Args) == 0 || !b.borrowedSlice(e.Args[0])) {
@@ -748,7 +756,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		container := e.Args[0].Type
 		c, ok := collectionType(container)
-		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0) {
+		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && (e.Op == "store" || !b.p.receiverPart(e.Args[0]))) {
 			return fmt.Errorf("invalid collection operand %.32q", container)
 		}
 		switch e.Op {

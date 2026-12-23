@@ -300,7 +300,11 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.WritableReceiver && len(results) != 0 {
 		results = results[:len(results)-1]
 	}
-	if slices.ContainsFunc(results, partial) || slices.ContainsFunc(p.Slots, partial) {
+	slots := p.Slots
+	if p.WritableReceiver && len(slots) != 0 {
+		slots = slots[:len(slots)-1]
+	}
+	if slices.ContainsFunc(results, partial) || slices.ContainsFunc(slots, partial) {
 		return fmt.Errorf("a result has fields that are not modeled")
 	}
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {

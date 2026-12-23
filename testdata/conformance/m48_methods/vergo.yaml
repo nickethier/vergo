@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: has
+    package: example.org/vergo/conformance/m48
+    func: Set.Has
+    contract: verify/Has.lean
+    proof: verify/HasProof.lean
+  - name: sum
+    package: example.org/vergo/conformance/m48
+    func: Set.Sum
+    contract: verify/Sum.lean
+    proof: verify/SumProof.lean
+  - name: add-twice
+    package: example.org/vergo/conformance/m48
+    func: Counter.AddTwice
+    contract: verify/AddTwice.lean
+    proof: verify/AddTwiceProof.lean
+  - name: rename
+    package: example.org/vergo/conformance/m48
+    func: Counter.Rename
+    contract: verify/Rename.lean
+    proof: verify/RenameProof.lean
+  - name: reset
+    package: example.org/vergo/conformance/m48
+    func: Counter.Reset
+    contract: verify/Reset.lean
+    proof: verify/ResetProof.lean

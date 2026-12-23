@@ -122,7 +122,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		fixes    []Fix
 	}{
 		{"Limiter.Limit", nil},
-		{"Limiter.Over", []Fix{FixReceiverShape}},
+		{"Limiter.Over", nil},
 		{"Limiter.Last", []Fix{Fix(FeaturePointer)}},
 		{"Version.Major", nil},
 		{"Version.Pre", nil},

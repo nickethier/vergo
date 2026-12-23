@@ -6,8 +6,8 @@ packages:
     candidates: [Meter.Read, Meter.Tick]
     blockers:
       - selector: Meter.Escape
-        code: unsupported_receiver
-        feature: func.method
+        code: unsupported_result
+        feature: type.pointer
       - selector: Indirect.Read
         code: unsupported_operation
         feature: type.pointer
