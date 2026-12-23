@@ -2,6 +2,8 @@
 
 A rule is a Go function that says what must be true of your code for every input. Vergo finds rules the way `go test` finds tests, by name and signature.
 
+To see the whole flow on a small bug first, run `vergo demo`.
+
 ```go
 // pay_test.go
 package pay

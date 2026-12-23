@@ -1,51 +1,62 @@
 # ![Vergo — Go beyond tests.](docs/assets/vergo.jpg)
 
-**Vergo checks whether a rule holds for every input covered by a Go function’s contract.** It builds an executable model from your Go code and uses Lean 4 to check a proof against that model. Commit the contract and proof alongside your code, then rerun the check whenever the implementation changes.
+**Your tests try some inputs. Vergo checks all of them.** Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.
 
-[Try it](#try-it) · [Adopt in a Go module](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [Examples and CLI reference](docs/examples.md) · [What a pass means](#what-a-pass-means)
-
-## Can this check admit more work than we have capacity for?
-
-```go
-func FitsWrap(capacity, used, requested uint64) bool {
-    return used+requested <= capacity
-}
-```
-
-With 90 units in use and a capacity of 100, a request for 10 fits and a request for 11 fails. Both tests pass. Now request the largest possible `uint64`. The sum wraps to **89**, and the check admits the request.
-
-The rule we want is simple. A request should succeed exactly when the **actual total**, before any wraparound, fits. Write that rule once as a [contract](examples/scalars/Fits.json) and use it to check a [different implementation](examples/scalars/scalars.go).
-
-```go
-func Fits(capacity, used, requested uint64) bool {
-    return used <= capacity && requested <= capacity-used
-}
-```
-
-The first comparison makes subtraction safe. The second compares the request with the space left. The [proof](examples/scalars/Fits.proof) covers every combination of the three `uint64` inputs, including cases where usage already exceeds capacity.
+[Try it](#try-it) · [Write your first rule](#write-your-first-rule) · [Where Vergo fits](#where-vergo-fits) · [Properties beyond Go rules](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means)
 
 ## Try it
 
-With Go 1.26.12 and Lean 4.22.0 on your `PATH`, run these commands from the Vergo checkout. If you use elan, install the [pinned toolchain](lean-toolchain) with `elan toolchain install leanprover/lean4:v4.22.0`.
+You need Go 1.26 or newer.
 
 ```sh
-go build -o ./vergo ./cmd/vergo
-
-./vergo witness -pkg ./examples/scalars -func FitsWrap \
-  -contract examples/scalars/Fits.json -input 100,90,18446744073709551615
-
-./vergo check -pkg ./examples/scalars -func Fits \
-  -contract examples/scalars/Fits.json -proof examples/scalars/Fits.proof
+go install github.com/nickethier/vergo/cmd/vergo@latest
+vergo demo
 ```
 
-- **`model_refuted`** means Lean confirmed that the input you supplied violates the contract. A successful `witness` exits zero.
-- **`model_proved`** means Lean checked the proof for the corrected model across the contract’s entire input range.
+The demo takes this function, whose tests pass.
 
-A failed proof leaves the question open. The code might be wrong, the contract might omit an assumption, or the proof might need work.
+```go
+func CanRefund(paid, refunded, amount uint64) bool {
+    return refunded+amount <= paid
+}
+```
+
+It checks one rule: a refund never exceeds what is left of the payment.
+
+```go
+func RuleCanRefund(paid, refunded, amount uint64) bool {
+    if refunded > paid {
+        return true // not a state we allow
+    }
+    return !CanRefund(paid, refunded, amount) || amount <= paid-refunded
+}
+```
+
+Vergo finds an input that breaks it.
+
+```text
+RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)
+```
+
+`refunded+amount` is too big for a `uint64` and wraps around to 0, so the function allows an enormous refund. The fix is to compare without adding: `refunded <= paid && amount <= paid-refunded`. With [Lean 4.22.0](docs/modules.md) installed, the demo then proves that the fixed function follows the rule for every combination of the three inputs.
+
+## Write your first rule
+
+Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
+
+| Command | What it does | Needs Lean |
+| --- | --- | --- |
+| `vergo rules` | Lists your rules, and says which ones Vergo can model. | No |
+| `vergo try` | Looks for inputs that break them. Add `-save` to keep a failure as a Go test. | No |
+| `vergo verify ./...` | Tries to prove them for every input. You write no Lean. | Yes |
+
+Each rule ends up `proved`, `broken` with a failing input, or `unproved`, which means Vergo could not settle it. Rules with loops and rules that call code Vergo cannot model stay `unproved`, but `vergo try` still tests them. The [guide to Go rules](docs/rules.md) covers all three commands and how to avoid a rule that says too little.
 
 ## Where Vergo fits
 
-Start with a small decision where a mistake would be expensive and the rule is easy to state independently of the code. Keep tests and fuzzing for callers, integration behavior and cases you haven't thought to specify.
+Vergo fits best where the rule is easy to state independently of the code. Keep tests and fuzzing for callers, integration behavior and cases you haven't thought to specify.
+
+These examples use contracts and proofs written in Lean.
 
 | Engineering question | Example | What the proof covers |
 | --- | --- | --- |
@@ -62,7 +73,9 @@ Vergo supports a subset of Go. Value methods, direct helper calls and small reco
 
 ## Adopt in a Go module
 
-Install the CLI with `go install github.com/nickethier/vergo/cmd/vergo@latest` and put the Go bin directory on your `PATH`. Your module needs no Vergo dependency. To replay a complete example first, run `(cd testdata/module && vergo verify)` from a Vergo checkout.
+Go rules need no setup. This section is for properties that a Go rule cannot express or that Vergo does not prove by itself, such as a rule about every sequence of calls. You write the contract in Lean, and you or a coding agent write the proof.
+
+Your module needs no Vergo dependency. To replay a complete example first, run `(cd testdata/module && vergo verify)` from a Vergo checkout.
 
 ### 1. Find a candidate
 
@@ -103,67 +116,22 @@ In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` 
 
 ## Run in CI
 
-Commit `vergo.yaml`, contracts, proofs and helpers. Ignore `.vergo/`. Pin the toolchains and use a trusted Vergo binary in a clean job. Lean files can execute code, so isolate untrusted contributions from secrets and write credentials.
+Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have them. Ignore `.vergo/`. Pin the toolchains and use a trusted Vergo binary in a clean job. Lean files can execute code, so isolate untrusted contributions from secrets and write credentials.
 
 ```sh
 set -e
 vergo doctor
+vergo verify ./...
 vergo verify --json --full > vergo-report.json
 ```
 
+The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`. Keep only the one you use.
+
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 
-## Quint testing
+## Test distributed services
 
-In a fresh Go module, run [`vergo init-quint`](docs/quint-testing.md#start-in-a-fresh-module)
-to reproduce a missed deadline, repair it and save the reviewed execution.
-In a trusted checkout, [`vergo inspect -target ID -test NAME`](docs/quint-testing.md#inspect-a-campaign-before-verification)
-runs the selected Go test to show MBT settings and linked model differences.
-Use `vergo explain ID` to compare a model or test plan with its last run.
-
-[Start with a small Go test](docs/quint-testing.md) to model inputs, bind
-typed handlers, require coverage and replay a failing execution. Run
-`vergo plan --json` before verification to inspect the model bounds and
-the relationships between targets. Use [regress add](docs/quint-testing.md#promote-a-reviewed-regression)
-to keep reviewed ITF cases. [Temporal diagnostics](internal/quint/temporal.md)
-use TLC to investigate finite models and scheduling assumptions.
-
-## Distributed services
-
-The [durable outbox](examples/distributed/outbox/) runs a coordinator and a
-ledger worker in one Go test. The [Quint helpers](specs/) model unreliable
-delivery, recovery and fencing. Use [simnet](pkg/simnet/) to schedule the
-same faults in Go. For collected logs, [trace.MonitorFile](pkg/trace/monitor.go)
-orders events by local sequence and message dependencies and checks a
-deterministic Quint monitor at every prefix. [Exhaustive mode](pkg/trace/README.md)
-checks all causal orders of a declared log within an explicit budget.
-
-The [heartbeat example](examples/distributed/probe/) runs a binary protocol
-over `net.PacketConn`. Its [node clocks](pkg/simclock/) let Quint choose
-which happens first when a reply arrives at the exact read deadline.
-The [stream experiment](research/stream32c/) covers partial reads and
-blocked writers separately.
-
-The [fenced lease](examples/distributed/fenced/) shows when an expired
-writer can still act. Follow the lease through issuer recovery, reorder
-datagrams and check every causal order of a delayed write. The example
-also compares two schedulers under the same fairness assumption.
-[Deeper schedules](docs/deeper-schedules.md) shows how a smaller issuer
-model reaches stale rejection within nine steps and how to measure the
-cost of exhaustive causal ordering. The issuer also requires [bounded
-reachability witnesses](docs/quint-testing.md#require-bounded-reachability)
-for both grants and stale rejection at its nine-step safety bound.
-
-The [external DNS pilot](research/dns33d/) uses an unchanged Go DNS server
-and an independent wire codec. The [TURN pilot](research/turn34c/) races
-replies against client deadlines and checks that retries reuse existing
-allocations. Each pilot has its own Go module and verification manifest.
-
-The repository's root manifest includes all three distributed examples. Full self-verification
-requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
-with `npm install -g @informalsystems/quint@0.35.0`. Quint downloads its Rust
-evaluator and Apalache on first use. To run just the existing Lean targets,
-use `vergo verify evaluator-bool matrix`.
+Vergo can also drive tests of a Go service from a [Quint](https://quint-lang.org) model, with message loss, crashes and clock changes. It answers a different question and needs more tools, so it has [its own page](docs/distributed.md).
 
 ## What a pass means
 
