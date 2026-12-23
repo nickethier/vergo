@@ -20,6 +20,7 @@ import (
 )
 
 const moduleUsage = `Vergo module commands (all accept --json)
+  vergo demo                                     watch Vergo find a bug in a small example
   vergo doctor                                   inspect Go, Lean and the active module
   vergo scan [./...]                             discover candidates without Lean
   vergo rules [-run REGEXP] [./...]              list the Go rules in _test.go files
@@ -57,6 +58,7 @@ var moduleHelp = map[string]string{
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all-blockers] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.\nWith --all-blockers, list every known blocker of each blocked function, not only the first.",
 	"rules":   "vergo rules [-run REGEXP] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything. Exits 1 if a RuleXxx function has another signature.",
+	"demo":    "vergo demo [-dir DIR] [--json]\nRun vergo try on a small example whose tests pass, show the input that breaks its rule, then fix it. Proves the fix if Lean 4.22.0 is installed. Works outside a Go module. -dir creates the example in a new directory and keeps it.",
 	"try":     "vergo try [-run REGEXP] [-n 10000] [-time 5s] [-seed 42] [-save] [./...] [--json]\nCall each Go rule with edge cases and random inputs, up to -n inputs or -time per rule. Prints a simplified failing input. -save writes it as a Go test next to the rule. Runs trusted Go code, but no tests and no TestMain. Needs no Lean. Exits 1 if a rule is broken or could not be tried.",
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
 	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a Lean signature or a Quint or Go test plan and recorded evidence. No checks rerun. Use status for a pass/fail gate.",
@@ -100,6 +102,8 @@ func runModule(cmd string, args []string, w io.Writer) error {
 		result = map[string]string{"help": human}
 	} else if cmd == "version" {
 		result, human, err = versionModule(args)
+	} else if cmd == "demo" {
+		result, human, err = demoModuleCommand(args)
 	} else {
 		result, human, err = dispatchModule(cmd, args)
 		err = explainLoadFailure(err)

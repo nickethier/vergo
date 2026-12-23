@@ -6,6 +6,41 @@ For a project of your own, start with the [module guide](modules.md).
 
 [Profiles](#choose-a-profile) · [Value methods](#verify-a-value-method) · [State machines](#verify-a-multi-method-state-machine) · [Loops](#verify-a-loop) · [Slices](#verify-standard-library-slices) · [Sorting](#verify-public-slicessort) · [Search](#verify-standard-library-binary-search)
 
+## Check one function against a contract
+
+```go
+func FitsWrap(capacity, used, requested uint64) bool {
+    return used+requested <= capacity
+}
+```
+
+With 90 units in use and a capacity of 100, a request for 10 fits and a request for 11 fails. Both tests pass. Now request the largest possible `uint64`. The sum wraps to **89**, and the check admits the request.
+
+The rule we want is simple. A request should succeed exactly when the **actual total**, before any wraparound, fits. Write that rule once as a [contract](../examples/scalars/Fits.json) and use it to check a [different implementation](../examples/scalars/scalars.go).
+
+```go
+func Fits(capacity, used, requested uint64) bool {
+    return used <= capacity && requested <= capacity-used
+}
+```
+
+The first comparison makes subtraction safe. The second compares the request with the space left. The [proof](../examples/scalars/Fits.proof) covers every combination of the three `uint64` inputs, including cases where usage already exceeds capacity.
+
+Run these commands from the repository root.
+
+```sh
+./vergo witness -pkg ./examples/scalars -func FitsWrap \
+  -contract examples/scalars/Fits.json -input 100,90,18446744073709551615
+
+./vergo check -pkg ./examples/scalars -func Fits \
+  -contract examples/scalars/Fits.json -proof examples/scalars/Fits.proof
+```
+
+- **`model_refuted`** means Lean confirmed that the input you supplied violates the contract. A successful `witness` exits zero.
+- **`model_proved`** means Lean checked the proof for the corrected model across the contract’s entire input range.
+
+A failed proof leaves the question open. The code might be wrong, the contract might omit an assumption, or the proof might need work.
+
 ## Verify a read-only pointer method
 
 The [bbolt benchmark](../research/m7/README.md) checks that `Page.IsValidPage` accepts exactly four flag values. Its proof covers every combination of header fields for a non-nil receiver whose contents stay stable during the call. Try `vergo explain page-valid` and `vergo verify page-valid` in the [benchmark checkout](https://github.com/nickethier/bbolt/tree/vergo/page-headers). See the [supported method subset](modules.md#read-only-pointer-methods) and [experiment results](milestones/milestone-7-results.md).
