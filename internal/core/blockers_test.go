@@ -36,6 +36,7 @@ func (v Version) Pre() string   { return v.pre }
 type Level uint8
 
 func (l Level) High() bool { return l > 3 }
+func (l *Level) Lower()    { *l-- }
 
 type Box[T any] struct{ value T }
 
@@ -126,7 +127,8 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Limiter.Last", []Fix{Fix(FeaturePointer)}},
 		{"Version.Major", nil},
 		{"Version.Pre", nil},
-		{"Level.High", []Fix{FixScalarReceiver}},
+		{"Level.High", nil},
+		{"Level.Lower", []Fix{Fix(FeaturePointer)}},
 		{"Box.Get", []Fix{FixGenericType}},
 		{"Apply", []Fix{FixCallback}},
 		{"Check", []Fix{Fix(FeatureGlobal)}},

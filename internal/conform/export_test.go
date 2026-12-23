@@ -100,6 +100,43 @@ func TestRegressionReceiverPostState(t *testing.T) {
 	}
 }
 
+func TestRegressionScalarReceiver(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GOOS", runtime.GOOS)
+	t.Setenv("GOARCH", runtime.GOARCH)
+	t.Setenv("GOWORK", "off")
+	write := func(name, src string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.org/level\n\ngo 1.26.0\n")
+	const body = `package level
+ type Level int8
+ func (l Level) Up(n int8) Level { return l + Level(n) }
+ `
+	write("level.go", body)
+	plan, p := nativeFixture(t, dir, "Level.Up")
+	record := Record{Case: Case{Version, "a", []string{"-3", "5"}}, Go: Observation{Version: Version, ID: "a", Status: core.Returned, Results: []string{"2"}}}
+	src, err := RegressionTest("level", "go", strings.Repeat("01", 32), []Plan{plan}, []*core.Program{p}, []Record{record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("level_test.go", string(src))
+	for _, bad := range []bool{false, true} {
+		if bad {
+			write("level.go", strings.Replace(body, "l + ", "l - ", 1))
+		}
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-count=1", ".")
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if bad != (err != nil) || bad && !bytes.Contains(out, []byte("= -8, want 2")) {
+			t.Fatalf("bad=%t: %v\n%s\n%s", bad, err, out, src)
+		}
+	}
+}
+
 func TestRegressionErrorResult(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GOOS", runtime.GOOS)

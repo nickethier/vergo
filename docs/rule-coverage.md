@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 21 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 9 of 21 rules: 8 proved and 1 broken.** It models 1 more without finding a proof, and cannot model 11.
+**Vergo settles 10 of 21 rules: 9 proved and 1 broken.** It models 1 more without finding a proof, and cannot model 10.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -17,12 +17,12 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 |---|---:|---:|---:|---:|---:|
 | pointer methods | 3 | 0 | 0 | 4 | 7 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
-| named strings and numbers | 2 | 0 | 0 | 1 | 3 |
+| named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 0 | 1 | 1 | 0 | 2 |
 | errors | 1 | 0 | 0 | 1 | 2 |
 | slices and loops | 0 | 0 | 0 | 4 | 4 |
 | standard library types | 0 | 0 | 0 | 1 | 1 |
-| **All** | 8 | 1 | 1 | 11 | 21 |
+| **All** | 9 | 1 | 1 | 10 | 21 |
 
 ## Every rule
 
@@ -41,7 +41,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleOtherOrgCannotView` | struct values | proved |  |
 | `RuleCancelledIsFinal` | named strings and numbers | proved |  |
 | `RuleShippedOnlyFromPaid` | named strings and numbers | proved |  |
-| `RuleClosedNotEditable` | named strings and numbers | blocked | `unsupported callee: (State).CanEdit(s)` |
+| `RuleClosedNotEditable` | named strings and numbers | proved |  |
 | `RuleDiscountInRange` | arithmetic | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
 | `RulePageInBounds` | arithmetic | broken | page*size can wrap around |
 | `RuleValidPort` | errors | proved |  |

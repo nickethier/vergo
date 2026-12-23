@@ -20,7 +20,6 @@ type Fix string
 const (
 	FixUnselectable     Fix = "decl.unselectable"
 	FixUntagged         Fix = "untagged"
-	FixScalarReceiver   Fix = "receiver.scalar"
 	FixReceiverShape    Fix = "receiver.shape"
 	FixGenericType      Fix = "type.generic"
 	FixCallback         Fix = "func.callback"
@@ -31,7 +30,6 @@ const (
 var fixTitles = map[Fix]string{
 	FixUnselectable:     "init functions and blank declarations, which nothing can call",
 	FixUntagged:         "Other compiler limits",
-	FixScalarReceiver:   "Methods on named scalars",
 	FixReceiverShape:    "Pointer receivers passed to other functions",
 	FixGenericType:      "Generic receivers and types",
 	FixCallback:         "Callback parameters",
@@ -482,15 +480,6 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 	switch named.Underlying().(type) {
 	case *types.Struct:
 		// Unsupported fields matter only to the instructions that use them.
-	case *types.Basic:
-		if fixes := b.typeFixes(named); len(fixes) != 0 {
-			b.addType(named, recv.Pos(), "receiver of type %s", recv.Type())
-		} else {
-			b.add(FixScalarReceiver, recv.Pos(), "receiver %s is a named scalar", recv.Type())
-		}
-		if pointer {
-			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a non-struct", recv.Type())
-		}
 	default:
 		b.addType(named, recv.Pos(), "receiver of type %s", recv.Type())
 		if pointer {
