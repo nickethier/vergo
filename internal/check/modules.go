@@ -19,6 +19,12 @@ type Module struct {
 	Name, Source string
 }
 
+// Compiled is a module that many projects can import without building it again.
+type Compiled struct {
+	path  string
+	olean []byte
+}
+
 // modulePath keeps the generated filenames inside the temporary project.
 // Limit the generated import names, never the syntax of the proof itself.
 func modulePath(name string) (string, error) {
@@ -41,6 +47,102 @@ func modulePath(name string) (string, error) {
 	return path, nil
 }
 
+// Fallback replaces a module whose compilation prints After, usually because
+// a quick proof did not succeed. It can import Library, which is only asked
+// for when it is needed.
+type Fallback struct {
+	After   string
+	Module  Module
+	Library func() (Compiled, error)
+}
+
+// Compile builds a module that imports only Lean's own library.
+func Compile(m Module) (Compiled, error) {
+	path, err := modulePath(m.Name)
+	if err != nil {
+		return Compiled{}, err
+	}
+	p, err := newProject()
+	if err != nil {
+		return Compiled{}, err
+	}
+	defer p.close()
+	if _, err := p.version(); err != nil {
+		return Compiled{}, err
+	}
+	if output, err := p.build(path, m, true); err != nil {
+		return Compiled{}, fmt.Errorf("Lean module %s failed: %w\n%s", m.Name, err, output)
+	}
+	olean, err := os.ReadFile(filepath.Join(p.dir, path+".olean"))
+	return Compiled{path, olean}, err
+}
+
+// project is a temporary directory of modules that can import one another. It
+// has a bounded total budget as well as a per-process limit, because it can
+// include independently compiled helper proofs and support modules.
+type project struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	dir    string
+	env    []string
+}
+
+func newProject() (*project, error) {
+	dir, err := os.MkdirTemp("", "vergo-modules-*")
+	if err != nil {
+		return nil, err
+	}
+	p := &project{dir: dir, env: []string{"ELAN_TOOLCHAIN=leanprover/lean4:v4.22.0", "LEAN_PATH=."}}
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "LEAN") && !strings.HasPrefix(v, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(v, "PWD=") {
+			p.env = append(p.env, v)
+		}
+	}
+	p.ctx, p.cancel = context.WithTimeout(context.Background(), 10*time.Minute)
+	return p, nil
+}
+
+func (p *project) close() {
+	p.cancel()
+	os.RemoveAll(p.dir)
+}
+
+func (p *project) run(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(p.ctx, 4*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, lean.Command(), args...)
+	cmd.Dir = p.dir
+	cmd.Env = p.env
+	b, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return strings.TrimSpace(string(b)), err
+}
+
+func (p *project) version() (string, error) {
+	version, err := p.run("--version")
+	if err == nil && !strings.Contains(version, "version 4.22.0,") {
+		err = fmt.Errorf("expected Lean 4.22.0, got %s", version)
+	}
+	return version, err
+}
+
+// build checks a module. Other modules can import it only if keep is set.
+func (p *project) build(path string, m Module, keep bool) (string, error) {
+	if err := os.MkdirAll(filepath.Join(p.dir, filepath.Dir(path)), 0700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(p.dir, path+".lean"), []byte(m.Source), 0600); err != nil {
+		return "", err
+	}
+	args := []string{"-DwarningAsError=true"}
+	if keep {
+		args = append(args, "-o", path+".olean")
+	}
+	return p.run(append(args, path+".lean")...)
+}
+
 // RunModules builds modules in dependency order. The caller supplies a final
 // trusted Audit module that checks the proof against the original goal and
 // prints the transitive axioms of checked. Only that process can report
@@ -49,11 +151,11 @@ func modulePath(name string) (string, error) {
 // Like Run, this isolates imports and build products, not executable code.
 // All Lean sources must be trusted to run with the caller's permissions.
 func RunModules(ms []Module) (version, output string, err error) {
-	version, output, _, err = runModules(ms, "")
+	version, output, _, err = runModules(ms, "", nil)
 	return version, output, err
 }
 
-func runModules(ms []Module, ruleCheck string) (version, output string, rule RuleVerdict, err error) {
+func runModules(ms []Module, ruleCheck string, fallback *Fallback) (version, output string, rule RuleVerdict, err error) {
 	if len(ms) == 0 || ms[len(ms)-1].Name != "Audit" {
 		return "", "", "", errors.New("expected a final Audit module")
 	}
@@ -70,56 +172,27 @@ func runModules(ms []Module, ruleCheck string) (version, output string, rule Rul
 		seen[m.Name] = true
 	}
 
-	// A project can include independently compiled helper proofs and support
-	// modules. Give it a bounded total budget as well as a per-process limit.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	dir, err := os.MkdirTemp("", "vergo-modules-*")
+	p, err := newProject()
 	if err != nil {
 		return "", "", "", err
 	}
-	defer os.RemoveAll(dir)
-
-	env := []string{"ELAN_TOOLCHAIN=leanprover/lean4:v4.22.0", "LEAN_PATH=."}
-	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "LEAN") && !strings.HasPrefix(v, "ELAN_TOOLCHAIN=") && !strings.HasPrefix(v, "PWD=") {
-			env = append(env, v)
-		}
-	}
-	run := func(args ...string) (string, error) {
-		moduleCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(moduleCtx, lean.Command(), args...)
-		cmd.Dir = dir
-		cmd.Env = env
-		b, e := cmd.CombinedOutput()
-		if moduleCtx.Err() != nil {
-			e = moduleCtx.Err()
-		}
-		return strings.TrimSpace(string(b)), e
-	}
-	version, err = run("--version")
+	defer p.close()
+	version, err = p.version()
 	if err != nil {
 		return version, "", "", err
 	}
-	if !strings.Contains(version, "version 4.22.0,") {
-		return version, "", "", fmt.Errorf("expected Lean 4.22.0, got %s", version)
-	}
-
 	for i, m := range ms {
-		path := paths[i]
-		src := path + ".lean"
-		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(path)), 0700); err != nil {
-			return version, "", "", err
+		output, err = p.build(paths[i], m, i < len(ms)-1)
+		if err != nil && fallback != nil && fallback.Module.Name == m.Name && strings.Contains(output, fallback.After) {
+			library, e := fallback.Library()
+			if e == nil {
+				e = os.WriteFile(filepath.Join(p.dir, library.path+".olean"), library.olean, 0600)
+			}
+			if e != nil {
+				return version, "", "", e
+			}
+			output, err = p.build(paths[i], fallback.Module, i < len(ms)-1)
 		}
-		if err := os.WriteFile(filepath.Join(dir, src), []byte(m.Source), 0600); err != nil {
-			return version, "", "", err
-		}
-		args := []string{"-DwarningAsError=true"}
-		if i < len(ms)-1 {
-			args = append(args, "-o", path+".olean")
-		}
-		output, err = run(append(args, src)...)
 		if err != nil {
 			return version, output, "", fmt.Errorf("Lean module %s failed: %w", m.Name, err)
 		}
@@ -130,8 +203,8 @@ func runModules(ms []Module, ruleCheck string) (version, output string, rule Rul
 	if ruleCheck != "" {
 		rule = RuleUnknown
 		const src = "VergoRuleCheck.lean"
-		if os.WriteFile(filepath.Join(dir, src), []byte(ruleCheck), 0600) == nil {
-			if out, e := run(src); e == nil {
+		if os.WriteFile(filepath.Join(p.dir, src), []byte(ruleCheck), 0600) == nil {
+			if out, e := p.run(src); e == nil {
 				rule = ruleVerdict(out)
 			}
 		}

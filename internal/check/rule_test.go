@@ -2,6 +2,7 @@ package check
 
 import (
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -49,5 +50,50 @@ func TestInspectRule(t *testing.T) {
 				t.Fatalf("got %s, want %s: %v\n%s", got, tc.want, err, out)
 			}
 		})
+	}
+}
+
+func TestFallback(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean 4.22.0 required")
+	}
+	run := func(proof, library, fallback string) (asked bool, output string, err error) {
+		_, output, _, err = RunAndInspectGoRule([]Module{
+			{"Contract", "def implementation (n : Nat) : Bool := decide (n ≤ n + 1)\ndef Contract.Contract : Prop := ∀ n, implementation n = true\n"},
+			{"Proof", "import Contract\ntheorem proved : Contract.Contract := by " + proof},
+			{"Audit", "import Proof\ntheorem checked : Contract.Contract := proved\n#print axioms checked\n"},
+		}, &Fallback{
+			After:  "no quick proof",
+			Module: Module{"Proof", "import Contract\nimport Library\ntheorem proved : Contract.Contract := " + fallback},
+			Library: func() (Compiled, error) {
+				asked = true
+				return Compile(Module{"Library", library})
+			},
+		})
+		return asked, output, err
+	}
+	const good = "intro n; simp [implementation]"
+	const lemma = "theorem le_next (n : Nat) : n ≤ n + 1 := by omega\n"
+	const use = "fun n => by simp only [implementation, le_next, decide_true]"
+	for name, tc := range map[string]struct {
+		proof, library, fallback string
+		asked                    bool
+		problem                  string
+	}{
+		"not needed":           {good, lemma, use, false, ""},
+		"used":                 {"fail \"no quick proof\"", lemma, use, true, ""},
+		"other error":          {"exact nonsense", lemma, use, false, "nonsense"},
+		"fallback fails":       {"fail \"no quick proof\"", lemma, "fun n => rfl", true, "error"},
+		"axiom in the library": {"fail \"no quick proof\"", "axiom le_next (n : Nat) : n ≤ n + 1\n", use, true, "le_next"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked, output, err := run(tc.proof, tc.library, tc.fallback)
+			if asked != tc.asked || (err != nil) != (tc.problem != "") || err != nil && !strings.Contains(err.Error()+output, tc.problem) {
+				t.Fatalf("asked for the library: %v, %v\n%s", asked, err, output)
+			}
+		})
+	}
+	if _, err := Compile(Module{"Library", "theorem wrong : 1 = 2 := rfl\n"}); err == nil {
+		t.Error("compiled a wrong library")
 	}
 }

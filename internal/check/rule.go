@@ -28,13 +28,14 @@ const (
 // RunAndInspectRule is RunModules followed, on success, by a look at the
 // module named Contract.
 func RunAndInspectRule(ms []Module) (version, output string, rule RuleVerdict, err error) {
-	return runModules(ms, ruleCheck)
+	return runModules(ms, ruleCheck, nil)
 }
 
 // RunAndInspectGoRule is RunAndInspectRule for a rule that is itself the
-// modeled Go function. The code it checks is then what the function calls.
-func RunAndInspectGoRule(ms []Module) (version, output string, rule RuleVerdict, err error) {
-	return runModules(ms, strings.Replace(ruleCheck, "def ruleInGo : Bool := false", "def ruleInGo : Bool := true", 1))
+// modeled Go function. The code it checks is then what the function calls. It
+// tries the fallback, if there is one, when its module fails.
+func RunAndInspectGoRule(ms []Module, fallback *Fallback) (version, output string, rule RuleVerdict, err error) {
+	return runModules(ms, strings.Replace(ruleCheck, "def ruleInGo : Bool := false", "def ruleInGo : Bool := true", 1), fallback)
 }
 
 func ruleVerdict(out string) RuleVerdict {
