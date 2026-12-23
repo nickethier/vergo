@@ -34,7 +34,7 @@ A copy in a local variable or a value argument is allowed, because the same rule
 
 Only the receiver of the selected method, and structs it contains by value, can have skipped fields. The same type is accepted as a value argument of that method. The following stay outside:
 
-* functions without a receiver, such as `Free(v Version)`
+* functions without a receiver, such as `Free(v Version)`, until [Milestone 51](milestone-51.md)
 * methods with a second pointer to the receiver's type
 * strings, arrays and slices as fields that a method uses. [Milestone 47](milestone-47.md) adds them.
 
