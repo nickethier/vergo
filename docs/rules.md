@@ -21,6 +21,31 @@ func RuleCanRefund(paid, refunded, req uint64) bool {
 - **Signature.** At least one input, no type parameters, not variadic, and a single `bool` result. Return `true` for inputs the rule does not cover.
 - **Location.** A `_test.go` file, in the package or in its external `_test` package. Rules stay out of your binary and need no Vergo import. `go test` ignores them.
 
+## Find a place to start
+
+`vergo scan` picks up to three functions in your module that are most worth a rule and writes a first rule for each.
+
+```console
+$ vergo scan
+Start with 1 function. Each rule below is a guess at what your code should do.
+
+1. Discount (shop.go:53)
+
+   // If no input is negative, neither is the result.
+   func RuleDiscountNotNegative(cents, percent int64) bool {
+       if cents < 0 || percent < 0 {
+           return true // not covered by this rule
+       }
+       return Discount(cents, percent) >= 0
+   }
+```
+
+- **A suggestion is a guess.** Vergo looks at the types, the name and the body of the function, not at what you meant. Some suggested rules are false for correct code. Run `vergo try`, look at the input it finds, and change the rule to say what you mean.
+- **Every suggested rule is `ready`.** Vergo checks that it can model the rule before it shows it. Lean may still not prove it.
+- **What comes first.** Functions with more decisions, integer arithmetic that can overflow, and exported functions rank higher. Getters, setters, generated code and functions that a rule already calls are left out.
+
+Use `vergo scan --all` to see every function and what blocks the others, or `vergo scan ./pay:CanRefund` for one function.
+
 ## List the rules
 
 ```sh
@@ -102,6 +127,9 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 ## Current limits
 
+[Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
+
+- A rule cannot yet build a struct and call a pointer method on it, such as `a := Account{bal}; a.Take(n)`. It stays `unproved`.
 - A rule that contains a loop, or calls a function that Vergo cannot model, stays `unproved`. `vergo try` still tests it.
 - Bit tricks and products of two unknown numbers often need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.

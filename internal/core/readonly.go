@@ -5,26 +5,14 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-func readOnlyMethodSignature(sig *types.Signature) (*types.Named, error) {
-	if sig.Recv() == nil {
-		return nil, fmt.Errorf("expected a pointer receiver")
-	}
-	named, err := pointerReceiver(sig.Recv().Type())
-	if err != nil {
-		return nil, err
-	}
-	if sig.Params().Len() != 0 || sig.Results().Len() != 1 || !isReceiverScalar(sig.Results().At(0).Type()) {
-		return nil, fmt.Errorf("read-only pointer method requires no explicit arguments and one scalar result")
-	}
-	return named, nil
-}
-
-// Keep analysis of the receiver separate from mutable local addresses. Every
-// instruction in the static call graph must preserve the receiver snapshot.
+// readOnlyAnalysis proves that a method and everything it calls treat the
+// receiver as an immutable snapshot. It checks each use of the receiver's
+// address. Ordinary lowering checks every other instruction.
 type readOnlyAnalysis struct {
 	skips     *skipSet
 	completed map[*ssa.Function]*types.Named
@@ -41,7 +29,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 	if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" {
 		return nil, fmt.Errorf("%s: expected a declared read-only pointer method", f)
 	}
-	named, err := readOnlyMethodSignature(f.Signature)
+	named, err := methodReceiver(f.Signature)
 	if err != nil {
 		return nil, &instructionError{
 			position: f.Prog.Fset.PositionFor(f.Pos(), false),
@@ -60,60 +48,96 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 	}
 	a.active[f] = true
 	defer delete(a.active, f)
+	if writesReceiver(f) {
+		return nil, fmt.Errorf("%s: expected a method that does not change its receiver", f)
+	}
 	l := lowering{f: f}
 	if err := a.skips.check(&l); err != nil {
 		return nil, err
 	}
 	recv := f.Params[0]
-	for _, block := range f.Blocks {
-		for _, succ := range block.Succs {
-			if succ.Dominates(block) {
-				return nil, l.fail(block.Instrs[len(block.Instrs)-1], "read-only receiver method requires acyclic control")
+	for _, ref := range *recv.Referrers() {
+		switch v := ref.(type) {
+		case *ssa.FieldAddr:
+			// writesReceiver is false, so no use is a store.
+			if !localAccesses(v, true) {
+				return nil, l.fail(v, "receiver field address escapes or aliases")
 			}
-		}
-		for _, inst := range block.Instrs {
-			switch v := inst.(type) {
-			case *ssa.FieldAddr:
-				if len(receiverPath(v, recv)) == 0 {
-					return nil, l.fail(v, "expected a direct read-only receiver field address")
-				}
-			case *ssa.IndexAddr:
-				// The base is an array field or a slice loaded from one.
-				if _, field := v.X.(*ssa.FieldAddr); !field && !snapshotOperand(v.X.Type()) || !localAccesses(v, false) {
-					return nil, l.fail(v, "expected a direct read-only element access")
-				}
-			case *ssa.UnOp:
-				if v.Op == token.MUL {
-					if _, element := v.X.(*ssa.IndexAddr); !element && len(receiverPath(v.X, recv)) == 0 {
-						return nil, l.fail(v, "expected a direct read-only receiver field load")
-					}
-				} else if !operandTypes(v, snapshotOperand) {
-					return nil, l.fail(v, "unsupported operand in read-only receiver method")
-				}
-			case *ssa.Call:
-				if pureBuiltin(v) && operandTypes(v, snapshotOperand) {
-					continue
-				}
-				callee := v.Call.StaticCallee()
-				if callee == nil || len(v.Call.Args) != 1 || v.Call.Args[0] != recv {
-					return nil, l.fail(v, "expected a static read-only method call on the same receiver")
-				}
-				if _, err := a.method(callee); err != nil {
-					return nil, l.readOnlyCallError(v, callee, err)
-				}
-			case *ssa.Store:
-				return nil, l.fail(v, "store in read-only receiver method")
-			case *ssa.BinOp, *ssa.Phi, *ssa.ChangeType, *ssa.Convert, *ssa.If, *ssa.Return, *ssa.Jump, *ssa.Index, *ssa.Slice:
-				if !operandTypes(inst, snapshotOperand) {
-					return nil, l.fail(inst, "unsupported operand in read-only receiver method")
-				}
-			default:
-				return nil, l.fail(inst, "unsupported instruction in read-only receiver method")
+		case *ssa.UnOp:
+			if v.Op != token.MUL {
+				return nil, l.fail(v, "unsupported receiver use")
 			}
+		case *ssa.Call:
+			callee, ok := receiverCall(v, recv)
+			if !ok {
+				return nil, l.fail(v, "receiver passed to something other than its own method")
+			}
+			if _, err := a.method(callee); err != nil {
+				return nil, l.readOnlyCallError(v, callee, err)
+			}
+		default:
+			return nil, l.fail(ref, "unsupported receiver use")
 		}
 	}
 	a.completed[f] = named
 	return named, nil
+}
+
+func methodReceiver(sig *types.Signature) (*types.Named, error) {
+	if sig.Recv() == nil {
+		return nil, fmt.Errorf("expected a pointer receiver")
+	}
+	return pointerReceiver(sig.Recv().Type())
+}
+
+// receiverCall resolves a call of a pointer method on recv itself. The receiver
+// may not also be an argument, because the callee would then hold two names
+// for the same struct.
+func receiverCall(c *ssa.Call, recv ssa.Value) (*ssa.Function, bool) {
+	f := c.Call.StaticCallee()
+	if f == nil || f.Signature.Recv() == nil || c.Call.Args[0] != recv || slices.Contains(c.Call.Args[1:], recv) {
+		return nil, false
+	}
+	return f, true
+}
+
+// onReceiver reports whether c calls a pointer method on the receiver of the
+// method being lowered.
+func (l *lowering) onReceiver(c *ssa.Call) bool {
+	if l.readOnly == nil && !l.p.WritableReceiver {
+		return false
+	}
+	_, ok := receiverCall(c, l.f.Params[0])
+	return ok
+}
+
+// receiverStable reports whether v is the address of a field of the receiver,
+// or a value that receiverRead can read again.
+func (l *lowering) receiverStable(v ssa.Value) bool {
+	if l.readOnly == nil && !l.p.WritableReceiver {
+		return false
+	}
+	return l.receiverRead(v) != nil || len(receiverPath(v, l.f.Params[0])) != 0
+}
+
+// receiverRead returns the address from which v reads a part of the receiver
+// that the method never changes. Reading it again gives the same value.
+func (l *lowering) receiverRead(v ssa.Value) ssa.Value {
+	load, ok := v.(*ssa.UnOp)
+	if !ok || load.Op != token.MUL {
+		return nil
+	}
+	if l.readOnly != nil && load.X == l.readOnly {
+		return load.X
+	}
+	if l.readOnly == nil && !l.p.WritableReceiver {
+		return nil
+	}
+	path := receiverPath(load.X, l.f.Params[0])
+	if len(path) == 0 || slices.ContainsFunc(l.receiverStores, func(store []int) bool { return overlaps(path, store) }) {
+		return nil
+	}
+	return load.X
 }
 
 // pureBuiltin accepts the builtins that lowering turns into expressions.

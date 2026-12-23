@@ -20,6 +20,15 @@ func (v *view) callBinding(e *Expr) string {
 	return name
 }
 
+// lengthOf renders the length of xs, the rendered form of e. An array has its
+// length in its type.
+func lengthOf(e *Expr, xs string) string {
+	if c, ok := collectionType(e.Type); ok && c.length >= 0 {
+		return fmt.Sprint(c.length)
+	}
+	return xs + ".length"
+}
+
 func (v *view) machineChecks(n *Node, body string) string {
 	for i, e := range slices.Backward(n.Checks) {
 		switch e.Op {
@@ -28,10 +37,7 @@ func (v *view) machineChecks(n *Node, body string) string {
 			body = branch("0 ≤ "+lo+" ∧ "+lo+" ≤ "+hi+" ∧ "+hi+" ≤ ("+v.term(e.Args[0])+".length : Int)", body, ".panic")
 		case "read", "store":
 			i := v.term(e.Args[1])
-			length := v.term(e.Args[0]) + ".length"
-			if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
-				length = fmt.Sprint(c.length)
-			}
+			length := lengthOf(e.Args[0], v.term(e.Args[0]))
 			body = branch("0 ≤ "+i+" ∧ "+i+" < ("+length+" : Int)", body, ".panic")
 		case "+", "-", "*": // Machine integer arithmetic wraps.
 		case "<<", ">>":
@@ -75,10 +81,7 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", v.quotedTerm(e.Args[1]), v.quotedTerm(e.Args[2]), v.quotedTerm(e.Args[0])), code, quoteYield(".panic"))
 		case "read", "store":
 			i := v.quotedTerm(e.Args[1])
-			length := v.quotedTerm(e.Args[0]) + ".length"
-			if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
-				length = fmt.Sprint(c.length)
-			}
+			length := lengthOf(e.Args[0], v.quotedTerm(e.Args[0]))
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, length), code, quoteYield(".panic"))
 		case "+", "-", "*": // Machine integer arithmetic wraps.
 		case "<<", ">>":

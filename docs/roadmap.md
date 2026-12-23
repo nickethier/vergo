@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-22.** Milestones 1–47 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-22.** Milestones 1–48 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -18,6 +18,10 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 ### Real module coverage
 
 [Real module coverage](module-coverage.md) scans a pinned set of popular Go modules and estimates how many functions each compiler improvement would unlock. Use it to choose the next language work, and refresh it with `go run ./internal/modbench -write` when a change widens what scan accepts.
+
+### Go rules about structs
+
+[Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. The next goal is to let a rule build a struct, or take one as input, call its pointer methods and check the result. That blocks seven of the 21 rules.
 
 ### Distributed services and Quint
 
@@ -51,6 +55,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 45 | Error results as a nil or non-nil flag | [M45](milestones/milestone-45.md) |
 | 46 | Methods on structs with fields that have no model | [M46](milestones/milestone-46.md) |
 | 47 | Strings, arrays and slices as struct fields | [M47](milestones/milestone-47.md) |
+| 48 | Pointer methods with arguments, loops, calls and any results | [M48](milestones/milestone-48.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

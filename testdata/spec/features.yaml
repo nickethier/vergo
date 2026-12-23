@@ -163,10 +163,11 @@ features:
   - id: func.call
     accepted: [DirectCall]
   - id: func.method
-    note: A receiver may have fields of unsupported types while no reachable code uses them.
-    accepted: [Counter.Value, Counter.Add, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
+    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver cannot leave its own methods.
+    accepted: [Counter.Value, Counter.Add, Counter.AddAll, Counter.Shape, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
     rejected:
       - {probe: Session.Last, stage: extraction, code: unsupported_operation, feature: type.pointer}
+      - {probe: Counter.Same, stage: signature, code: unsupported_result, feature: type.pointer}
   - id: func.interface_call
     note: Read-only methods on a closed set of implementations.
     accepted: [ClosedInterface]

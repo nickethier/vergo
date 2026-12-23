@@ -32,7 +32,7 @@ var fixTitles = map[Fix]string{
 	FixUnselectable:     "init functions and blank declarations, which nothing can call",
 	FixUntagged:         "Other compiler limits",
 	FixScalarReceiver:   "Methods on named scalars",
-	FixReceiverShape:    "Pointer receiver methods with arguments, loops, calls or non-scalar results",
+	FixReceiverShape:    "Pointer receivers passed to other functions",
 	FixGenericType:      "Generic receivers and types",
 	FixCallback:         "Callback parameters",
 	FixExternalCall:     "Calls into other modules or the standard library",
@@ -504,20 +504,6 @@ func (b *bodyAudit) addField(field *types.Var, pos token.Pos) {
 	b.addType(field.Type(), pos, "field %s of type %s", field.Name(), field.Type())
 }
 
-// snapshotField reports whether a pointer method can have t in its signature.
-func snapshotField(t types.Type) bool {
-	if isReceiverScalar(t) || receiverValue(primitive(t)) {
-		return true
-	}
-	_, err := namedSnapshot(types.NewPointer(t), snapshotOperand)
-	return err == nil
-}
-
-// snapshotScalar reports whether a read-only pointer method can return t.
-func snapshotScalar(t types.Type) bool {
-	return isReceiverScalar(t) && primitive(types.Default(t)) != "string"
-}
-
 // touchedField returns the struct field an instruction reads, writes or takes
 // the address of. Selecting a nested field touches only the innermost one.
 func touchedField(i ssa.Instruction) *types.Var {
@@ -852,8 +838,7 @@ func constantMessage(v ssa.Value) bool {
 	return ok
 }
 
-// receiverShape reports the extra limits on pointer receiver methods, which
-// the read-only and writable receiver analyses enforce.
+// receiverShape reports a struct receiver that leaves its own methods.
 func (b *bodyAudit) receiverShape() {
 	if b.recv == nil {
 		return
@@ -865,40 +850,14 @@ func (b *bodyAudit) receiverShape() {
 	if _, ok := ptr.Elem().Underlying().(*types.Struct); !ok {
 		return
 	}
-	sig := b.f.Signature
-	writes := writesReceiver(b.f)
-	if !writes {
-		if sig.Params().Len() != 0 {
-			b.add(FixReceiverShape, b.f.Pos(), "read-only pointer method takes arguments")
-		}
-		if sig.Results().Len() != 1 || !snapshotScalar(b.l.resolve(sig.Results().At(0).Type())) {
-			b.add(FixReceiverShape, b.f.Pos(), "read-only pointer method does not return one scalar")
-		}
-	} else {
-		for _, tuple := range []*types.Tuple{sig.Params(), sig.Results()} {
-			for v := range tuple.Variables() {
-				if !snapshotField(b.l.resolve(v.Type())) {
-					b.add(FixReceiverShape, v.Pos(), "writing pointer method uses %s in its signature", v.Type())
-				}
-			}
-		}
-	}
 	for _, block := range b.f.Blocks {
-		for _, succ := range block.Succs {
-			if succ.Dominates(block) {
-				b.add(FixReceiverShape, block.Instrs[len(block.Instrs)-1].Pos(), "loop in a pointer method")
-			}
-		}
 		for _, i := range block.Instrs {
 			c, ok := i.(*ssa.Call)
-			if !ok {
+			if !ok || !slices.Contains(c.Call.Args, ssa.Value(b.recv)) {
 				continue
 			}
-			if pureBuiltin(c) {
-				continue
-			}
-			if writes || len(c.Call.Args) != 1 || c.Call.Args[0] != b.recv {
-				b.add(FixReceiverShape, c.Pos(), "call in a pointer method other than a read-only method on the same receiver")
+			if _, ok := receiverCall(c, b.recv); !ok {
+				b.add(FixReceiverShape, c.Pos(), "receiver passed to something other than its own method")
 			}
 		}
 	}

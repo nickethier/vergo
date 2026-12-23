@@ -151,6 +151,10 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 		l.p.Slots = append(l.p.Slots, "bool")
 	}
 	l.p.Slots = append(l.p.Slots, p.registers...)
+	if l.p.WritableReceiver {
+		l.p.Slots = append(l.p.Slots, l.p.Inputs[0])
+		return nil
+	}
 	if l.p.Writable {
 		l.p.Slots = append(l.p.Slots, "[]uint64")
 	} else if len(l.p.Slots) == 0 {
@@ -163,12 +167,14 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 }
 
 // The liveness at a block starts after its phis, whose operands are read
-// on predecessor edges. Arguments and constants need no state slots.
+// on predecessor edges. Arguments, constants and the parts of a receiver that
+// the method never changes need no state slots, because every visit computes
+// the same value.
 func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok {
+		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) {
 			set[v] = true
 		}
 	}
@@ -315,6 +321,9 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 	if l.p.Writable {
 		args[nil] = &Expr{Op: "slot", Type: "[]uint64", ID: len(l.p.Slots) - 1}
 	}
+	if l.p.WritableReceiver {
+		args[l.f.Params[0]] = &Expr{Op: "slot", Type: l.p.Inputs[0], ID: len(l.p.Slots) - 1}
+	}
 	trees := make([]*Node, len(l.loops.phases))
 	for i := range l.loops.phases {
 		loop := &l.loops.phases[i]
@@ -352,7 +361,7 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 	return selectTag(trees, 0), nil
 }
 
-func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings, checks []*Expr) (*Node, error) {
+func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	pred := slices.Index(loop.header.Preds, from)
 	if pred < 0 {
 		return nil, l.fail(loop.header.Instrs[0], "missing predecessor")
@@ -386,6 +395,10 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 	}
 	if l.p.hasMemory() {
 		n.Values = append(n.Values, l.projectRoots(env)...)
+	}
+	if l.p.WritableReceiver {
+		n.Values = append(n.Values, env[l.f.Params[0]])
+		n.ReceiverStores = stores
 	}
 	if l.p.Writable {
 		n.Values = append(n.Values, env[nil])

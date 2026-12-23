@@ -11,9 +11,6 @@ import (
 // A slice is a copy of its elements, so a method that changes them is rejected.
 func receiverLeaf(t string) bool { return scalarType(t) || isCollection(t) }
 
-// receiverValue reports whether a writable method can take or return t.
-func receiverValue(t string) bool { return scalarType(t) || t == "string" || isArray(t) }
-
 func isReceiverScalar(t types.Type) bool {
 	if _, ok := t.Underlying().(*types.Basic); !ok {
 		return false
@@ -87,10 +84,18 @@ func namedSnapshot(recv types.Type, leaf func(types.Type) bool) (*types.Named, e
 // The SSA pass checks aliasing and non-escape before erasing addresses.
 // Validate the invariants still observable in a serialized snapshot.
 func validateReadOnlyReceiver(p *Program, details map[string]recordDetails) error {
-	if p.Step != nil || p.Writable || p.Recursive || len(p.Inputs) != 1 || len(p.Results) != 1 || p.Results[0] != "bool" && !number(p.Results[0]) {
-		return fmt.Errorf("expected an acyclic read-only method with a single scalar result")
+	if p.Step != nil && !p.genericLoop() || p.Writable || p.Recursive || len(p.Inputs) == 0 {
+		return fmt.Errorf("invalid read-only method boundary")
 	}
 	return validateSnapshot(p, details, "read-only")
+}
+
+// receiverPart reports whether e selects a field of a read-only receiver.
+func (p *Program) receiverPart(e *Expr) bool {
+	for e != nil && e.Op == "field" && len(e.Args) == 1 {
+		e = e.Args[0]
+	}
+	return p.ReadOnlyReceiver && e != nil && e.Op == "arg" && e.ID == 0
 }
 
 // Both method shapes have already checked that input zero exists.

@@ -1,0 +1,81 @@
+package shop
+
+import "time"
+
+func RuleCancelledIsFinal(to Status) bool { return !CanTransition(Cancelled, to) }
+func RuleShippedOnlyFromPaid(from Status) bool {
+	return !CanTransition(from, Shipped) || from == Paid
+}
+func RuleClosedNotEditable(s State) bool { return !s.CanEdit() || s == Open }
+func RuleOtherOrgCannotView(u User, d Doc) bool {
+	return u.OrgID == d.OrgID || d.Public || !CanView(u, d)
+}
+func RuleDiscountInRange(cents int32, percent int64) bool {
+	if cents < 0 {
+		return true
+	}
+	d := Discount(int64(cents), percent)
+	return d >= 0 && d <= int64(cents)
+}
+func RuleWithdrawNeverNegative(bal, n int64) bool {
+	a := Account{bal}
+	_ = a.Withdraw(n)
+	return bal < 0 || a.Balance >= 0
+}
+func RuleTakeNeverNegative(bal, n int64) bool {
+	a := Account{bal}
+	a.Take(n)
+	return bal < 0 || a.Balance >= 0
+}
+func RuleTotalNonNegative(items []Item) bool {
+	for _, i := range items {
+		if i.Cents < 0 || i.Qty < 0 || i.Cents > 1000 || i.Qty > 1000 {
+			return true
+		}
+	}
+	return Total(items) >= 0
+}
+func RuleSumEmpty(xs []uint64) bool { return len(xs) != 0 || Sum(xs) == 0 }
+func RuleContainsFirst(xs []string) bool {
+	return len(xs) == 0 || Contains(xs, xs[0])
+}
+func RuleBackoffCapped(attempt int) bool { return Backoff(attempt) <= 30*time.Second }
+func RulePageInBounds(total, size, page int) bool {
+	if total < 0 {
+		return true
+	}
+	s, e := Page(total, size, page)
+	return 0 <= s && s <= e && e <= total
+}
+func RuleExpiredAtDeadline(t time.Time) bool { return Expired(t, t) }
+func RuleValidPort(p int) bool               { return (ValidatePort(p) == nil) == (p >= 1 && p <= 65535) }
+func RuleParsePort(p int) bool {
+	v, err := ParsePort(p)
+	return err != nil || int(v) == p
+}
+func RuleAllowKeepsLimit(max, used, n int) bool {
+	if used < 0 || max < used {
+		return true
+	}
+	l := Limiter{Max: max, Used: used}
+	l.Allow(n)
+	return l.Used <= l.Max && l.Used >= used
+}
+
+func RuleTakeViaPointer(a *Account, n int64) bool {
+	return a == nil || a.Balance < 0 || !a.Take(n) || a.Balance >= 0
+}
+func RuleTakeLiteralPtr(bal, n int64) bool {
+	a := &Account{Balance: bal}
+	ok := a.Take(n)
+	return !ok || a.Balance == bal-n
+}
+func RuleTakeParam(a Account, n int64) bool {
+	before := a.Balance
+	return !a.Take(n) || a.Balance == before-n
+}
+func RuleRemaining(l Limiter) bool { return l.Remaining() == l.Max-l.Used }
+func RuleUserLocal(id string, admin bool) bool {
+	u := User{ID: id, Admin: admin}
+	return CanView(u, Doc{Owner: id})
+}

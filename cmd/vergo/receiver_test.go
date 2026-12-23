@@ -46,7 +46,7 @@ func (h *Header) Store() Mark { h.Mark = 32768; return h.Mark }
 		t.Fatalf("unexpected receiver symbols: %+v, %+v, %+v", pointer, value, store)
 	}
 	var human bytes.Buffer
-	if err := run([]string{"scan", "."}, &human); err != nil || strings.Count(human.String(), core.ReadOnlyReceiverAssumption) != 1 {
+	if err := run([]string{"scan", "--all", "."}, &human); err != nil || strings.Count(human.String(), core.ReadOnlyReceiverAssumption) != 1 {
 		t.Fatalf("missing scan domain: %v\n%s", err, &human)
 	}
 	if err := manifest.Init(root); err != nil {
@@ -223,6 +223,10 @@ func TestRenderingRejectsInconsistentReceiverTrees(t *testing.T) {
 	type boundary = core.RenderInterface
 	read := boundary{ReadOnlyReceiver: true}
 	write := boundary{WritableReceiver: true}
+	record := func(name string) core.RenderValue { return core.RenderValue{GoType: "record:" + name} }
+	self := []core.RenderBinder{{Value: record("p.T")}}
+	other := []core.RenderBinder{{Value: record("p.U")}}
+	state := []core.RenderValue{record("p.T")}
 	for _, tc := range []struct {
 		name          string
 		root          boundary
@@ -231,8 +235,10 @@ func TestRenderingRejectsInconsistentReceiverTrees(t *testing.T) {
 		{"both domains", boundary{ReadOnlyReceiver: true, WritableReceiver: true}, true, true},
 		{"nested write", boundary{Callees: []boundary{write}}, false, false},
 		{"caller missing marker", boundary{Callees: []boundary{read}}, true, false},
-		{"callee missing marker", boundary{ReadOnlyReceiver: true, Callees: []boundary{{}}}, true, false},
-		{"setter with call", boundary{WritableReceiver: true, Callees: []boundary{{}}}, false, true},
+		{"reader calls writer", boundary{ReadOnlyReceiver: true, Binders: self, Callees: []boundary{{WritableReceiver: true, Binders: self, Results: state}}}, true, true},
+		{"reader calls method of another type", boundary{ReadOnlyReceiver: true, Binders: self, Callees: []boundary{{ReadOnlyReceiver: true, Binders: other}}}, true, false},
+		{"writer calls method of another type", boundary{WritableReceiver: true, Binders: self, Results: state, Callees: []boundary{{ReadOnlyReceiver: true, Binders: other}}}, true, true},
+		{"writer without its state", boundary{WritableReceiver: true, Binders: self, Callees: []boundary{{}}}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assumptions := map[string]string{}
@@ -243,8 +249,8 @@ func TestRenderingRejectsInconsistentReceiverTrees(t *testing.T) {
 				assumptions[core.WritableReceiverAssumptionKey] = core.WritableReceiverAssumption
 			}
 			plan := renderedInterfaces{Functions: []boundary{tc.root}}
-			if _, err := renderingDigest(plan, assumptions, "ir", "model"); err == nil {
-				t.Fatal("accepted inconsistent receiver domains")
+			if _, err := renderingDigest(plan, assumptions, "ir", "model"); err == nil || !strings.Contains(err.Error(), "inconsistent receiver domains") {
+				t.Fatalf("accepted inconsistent receiver domains: %v", err)
 			}
 		})
 	}
@@ -289,7 +295,7 @@ func TestMemoryPairEvidence(t *testing.T) {
 func (h *Header) Copy(dst *Header){ *dst=*h }
 `)
 	var human bytes.Buffer
-	if err := run([]string{"scan", "."}, &human); err != nil || !strings.Contains(human.String(), core.MemoryPairAssumption) {
+	if err := run([]string{"scan", "--all", "."}, &human); err != nil || !strings.Contains(human.String(), core.MemoryPairAssumption) {
 		t.Fatalf("missing memory assumptions: %s %v", human.String(), err)
 	}
 	if err := manifest.Init(root); err != nil {

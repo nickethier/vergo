@@ -8,7 +8,7 @@ Run these commands in the consuming module. Paths and package patterns are relat
 
 ```sh
 vergo doctor
-vergo scan ./...
+vergo scan --all ./...
 vergo explain .:Quota.Take
 vergo init
 vergo add .:Quota.Take --name take
@@ -20,7 +20,7 @@ Build Vergo with the same Go release as the module or a newer one. An older buil
 
 You can also write rules as ordinary Go functions and list them with `vergo rules`, look for inputs that break them with `vergo try`, and prove them with `vergo verify ./...`. See [Go rules](rules.md).
 
-Substitute a selector from scan. Scan works without Lean and lists candidates for the default profile alongside the first known blocker. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
+Substitute a selector from scan. Scan works without Lean. With `--all` it lists candidates for the default profile alongside the first known blocker. Without `--all` it [suggests a few Go rules](rules.md#find-a-place-to-start) and summarizes the rest. `--json` always reports every function and leaves the suggestions out. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
 
 To check a particular specialization, run `vergo scan './pkg:Identity[uint16]'` and `vergo explain './pkg:Identity[uint16]'`. Both commands show the concrete selector and its provenance. A bare generic name probes only the built-in default (`uint64` or `[]uint64,uint64`), when available. An explicit selector resolves types in the package. Follow the suggested command if a package shadows a built-in name.
 
@@ -65,7 +65,11 @@ vergo verify page-valid
 
 The model takes a snapshot of the record. **The caller must provide a non-nil receiver and keep its contents stable throughout the call.** The proof does not cover nil dereferences or concurrent changes. Review this assumption at call sites. Vergo shows it in the generated scaffold and verification report. The JSON report records `read_only_receiver` on the interface and the corresponding rule in `model_assumptions`. Changing from a pointer method to a value method invalidates evidence even when the field projections look identical.
 
-The supported subset consists of non-generic named structs whose used fields are supported scalars, [strings, arrays or slices](#strings-arrays-and-slices-in-a-struct), or other named value records ([other fields are skipped](#fields-without-a-model)), no explicit method parameters, a single scalar result and acyclic control flow. Methods may read fields and directly call supported methods on the same receiver. The analyzer follows those calls even when the return value is discarded. It rejects writes, escaping addresses, pointer comparisons, nil checks, dynamic dispatch, unsafe operations and synthetic method wrappers. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named and non-generic, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
+
+Vergo rejects a method that lets its receiver out of sight: passing it or the address of a field to another function, returning it, comparing it with nil or another pointer, capturing it in a closure or converting it to an interface. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+
+A method with a loop takes a `fuel` argument in Lean, one unit for each visit to a loop header, and its result is a `Step`. The contract states how much fuel is enough, as in [Set.Sum](../testdata/conformance/m48_methods/verify/Sum.lean).
 
 A Go `uint16` field, including a named type with that representation, uses Lean `BitVec 16`. Equality and inequality preserve the entire 0 through 65535 range. The initial support excludes ordering, conversions, arithmetic and masks at that width.
 
@@ -83,7 +87,7 @@ A method can use fields that are strings, or arrays and slices of integers. In L
 
 - A slice is a copy of its elements. The caller must keep them unchanged during the call, and the model cannot tell nil from empty. Reports state this under `slice_fields`.
 - A method can replace a slice field or write an array element. It cannot write through a slice, because other code may hold the same memory.
-- A slice may share memory with an array in the same struct, as after `b.data = b.small[:]`. Vergo therefore rejects a pointer method that writes an array when the struct, or a struct argument, also has a slice of that element type.
+- A slice may share memory with an array in the same struct, as after `b.data = b.small[:]`. Vergo therefore rejects a pointer method that writes an array when the struct or an argument also has a slice of that element type.
 - If a writing method panics, the model does not describe the fields it had already written. Reports state this under `receiver_panic`.
 
 [Milestone 47](milestones/milestone-47.md) has examples and proofs.
@@ -104,7 +108,11 @@ Here the sequence is a 64-bit word. Incrementing its maximum gives zero. The upd
 
 **The caller must provide a non-nil receiver with exclusive access throughout the call.** Vergo records this domain under `writable_receiver`. Check the caller separately. The model cannot establish exclusivity, mapped-memory safety or the effects of a transaction.
 
-Start with a named, non-generic record, zero or one value argument and no Go results. The argument and any result can be a scalar, a string, an array or a named record. Fields that are not scalars, [strings, arrays, slices](#strings-arrays-and-slices-in-a-struct) or named records of them are [skipped](#fields-without-a-model), and the method must not use them. The method may [branch and return explicit results](milestones/milestone-12.md). A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents. Calls, escapes, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check the operations and types used by a particular method.
+The arguments and results can be scalars, strings, arrays, slices or named records, and a result can also be an [error](#error-results). In Lean the Go results come first, in order, and the final receiver comes last. Fields that are not scalars, [strings, arrays, slices](#strings-arrays-and-slices-in-a-struct) or named records of them are [skipped](#fields-without-a-model), and the method must not use them.
+
+The method can [branch](milestones/milestone-12.md), loop, and call value functions and other methods on its own receiver, including ones that write. Each call gets the receiver as it is at that point, and the state that a writing method leaves is what the next statement sees. A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents.
+
+A loop, here or in a read-only method, can only call functions that cannot panic. A writing method cannot call a function that loops. Recursion, `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
 
 A setter can replace a whole field with a record argument of the same named type. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
 

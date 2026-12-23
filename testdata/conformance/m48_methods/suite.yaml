@@ -1,0 +1,120 @@
+name: m48_methods
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method, func.call, stmt.for, type.error]
+packages:
+  - path: example.org/vergo/conformance/m48
+    candidates: [Counter.AddTwice, Counter.FillTo, Counter.Order, Counter.Rename, Counter.Reset, Counter.add, Counter.limit, Counter.raise, Counter.step, Counter.value, Set.Has, Set.Load, Set.Matches, Set.Name, Set.Shape, Set.Sum, Set.Words, Set.check, word]
+    blockers:
+      - selector: Counter.Alias
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Clear
+        code: unsupported_operation
+        feature: func.call
+      - selector: Counter.Copied
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Defer
+        code: unsupported_operation
+        feature: stmt.defer
+      - selector: Counter.Down
+        code: unsupported_operation
+        feature: func.recursion
+      - selector: Counter.Grow
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Later
+        code: unsupported_operation
+        feature: stmt.go
+      - selector: Counter.Mix
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Nested
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Other
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Counter.Pair
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Plus
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Replace
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Set.Address
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Set.Bound
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Set.Boxed
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Set.CountIn
+        code: unsupported_extraction
+        feature: func.call
+      - selector: Set.Equal
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Set.Nil
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Set.PokeAny
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Set.Self
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Set.Twin
+        code: unsupported_operation
+        feature: func.call
+      - selector: readable
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: same
+        code: unsupported_argument
+        feature: type.pointer
+challenges:
+  - name: any-bit
+    package: example.org/vergo/conformance/m48
+    target: has
+    func: Set.Has
+    file: probes.go
+    old: ">>(uint(i)&63)&1 == 1"
+    new: " != 0"
+    witness: "return !(&Set{words: []uint64{1}, size: 64}).Has(1)"
+  - name: joins-bits
+    package: example.org/vergo/conformance/m48
+    target: sum
+    func: Set.Sum
+    file: probes.go
+    old: "total += w"
+    new: "total |= w"
+    witness: "return (&Set{words: []uint64{1, 1}}).Sum() == 2"
+  - name: loses-total
+    package: example.org/vergo/conformance/m48
+    target: add-twice
+    func: Counter.AddTwice
+    file: probes.go
+    old: "c.total += 10"
+    new: "c.total = 10"
+    witness: "c := Counter{total: 1}; c.AddTwice(0, 1); return c.total == 13"
+  - name: writes-first
+    package: example.org/vergo/conformance/m48
+    target: rename
+    func: Counter.Rename
+    file: probes.go
+    old: "if label == \"\" {"
+    new: "if c.label = label; label == \"\" {"
+    witness: "c := Counter{label: \"a\"}; return c.Rename(\"\") != nil && c.label == \"a\""
+  - name: leaves-hits
+    package: example.org/vergo/conformance/m48
+    target: reset
+    func: Counter.Reset
+    file: probes.go
+    old: "c.hits[i] = 0"
+    new: "c.hits[i] = uint16(i)"
+    witness: "c := Counter{}; c.Reset(); return c.hits[3] == 0"
