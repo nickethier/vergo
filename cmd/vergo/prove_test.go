@@ -286,13 +286,20 @@ func RuleFalsePack(hi, lo uint32) bool    { return uint32(Pack(hi, lo)) == hi }
 `
 
 func TestArithmeticRules(t *testing.T) {
+	proveRules(t, arithmeticSource, arithmeticTests, 17)
+}
+
+// proveRules checks that Lean proves every rule except those whose names start
+// with RuleFalse. It skips the search for a failing input, so that Lean has to
+// reject the false rules by itself.
+func proveRules(t *testing.T, source, tests string, n int) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean is not installed")
 	}
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")
 	for name, source := range map[string]string{
-		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": arithmeticSource, "pay_test.go": arithmeticTests,
+		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": source, "pay_test.go": tests,
 	} {
 		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
 			t.Fatal(err)
@@ -302,11 +309,9 @@ func TestArithmeticRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found.Rules) != 17 {
+	if len(found.Rules) != n {
 		t.Fatalf("%d rules", len(found.Rules))
 	}
-	// Skip the search for a failing input, so that Lean has to reject the
-	// false rules by itself.
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, min(4, max(1, runtime.NumCPU()-1)))
 	for _, rule := range found.Rules {

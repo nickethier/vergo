@@ -19,8 +19,13 @@ type Module struct {
 	Name, Source string
 }
 
-// Compiled is a module that many projects can import without building it again.
+// Compiled is a module, with the ones it imports, that many projects can import
+// without building it again.
 type Compiled struct {
+	files []compiledFile
+}
+
+type compiledFile struct {
 	path  string
 	olean []byte
 }
@@ -48,16 +53,16 @@ func modulePath(name string) (string, error) {
 }
 
 // Fallback replaces a module whose compilation prints After, usually because
-// a quick proof did not succeed. It can import Library, which is only asked
-// for when it is needed.
+// a quick proof did not succeed. Without After it replaces the module at once.
+// It can import Library, which is only asked for when it is needed.
 type Fallback struct {
 	After   string
 	Module  Module
 	Library func() (Compiled, error)
 }
 
-// Compile builds a module that imports only Lean's own library.
-func Compile(m Module) (Compiled, error) {
+// Compile builds a module that imports only Lean's own library and imports.
+func Compile(m Module, imports ...Compiled) (Compiled, error) {
 	path, err := modulePath(m.Name)
 	if err != nil {
 		return Compiled{}, err
@@ -70,11 +75,19 @@ func Compile(m Module) (Compiled, error) {
 	if _, err := p.version(); err != nil {
 		return Compiled{}, err
 	}
+	var c Compiled
+	for _, i := range imports {
+		if err := p.add(i); err != nil {
+			return Compiled{}, err
+		}
+		c.files = append(c.files, i.files...)
+	}
 	if output, err := p.build(path, m, true); err != nil {
 		return Compiled{}, fmt.Errorf("Lean module %s failed: %w\n%s", m.Name, err, output)
 	}
 	olean, err := os.ReadFile(filepath.Join(p.dir, path+".olean"))
-	return Compiled{path, olean}, err
+	c.files = append(c.files, compiledFile{path, olean})
+	return c, err
 }
 
 // project is a temporary directory of modules that can import one another. It
@@ -105,6 +118,20 @@ func newProject() (*project, error) {
 func (p *project) close() {
 	p.cancel()
 	os.RemoveAll(p.dir)
+}
+
+// add makes a compiled module available to the modules built after it.
+func (p *project) add(c Compiled) error {
+	for _, f := range c.files {
+		path := filepath.Join(p.dir, f.path+".olean")
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, f.olean, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p *project) run(args ...string) (string, error) {
@@ -182,11 +209,15 @@ func runModules(ms []Module, ruleCheck string, fallback *Fallback) (version, out
 		return version, "", "", err
 	}
 	for i, m := range ms {
-		output, err = p.build(paths[i], m, i < len(ms)-1)
-		if err != nil && fallback != nil && fallback.Module.Name == m.Name && strings.Contains(output, fallback.After) {
+		replaces := fallback != nil && fallback.Module.Name == m.Name
+		if !replaces || fallback.After != "" {
+			output, err = p.build(paths[i], m, i < len(ms)-1)
+			replaces = replaces && err != nil && strings.Contains(output, fallback.After)
+		}
+		if replaces {
 			library, e := fallback.Library()
 			if e == nil {
-				e = os.WriteFile(filepath.Join(p.dir, library.path+".olean"), library.olean, 0600)
+				e = p.add(library)
 			}
 			if e != nil {
 				return version, "", "", e
