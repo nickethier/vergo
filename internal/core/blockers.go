@@ -783,6 +783,13 @@ func (b *bodyAudit) convert(v *ssa.Convert) {
 	}
 }
 
+// recordMethod reports whether v calls a pointer method on the struct type that
+// the function's pointer inputs point to.
+func (b *bodyAudit) recordMethod(v *ssa.Call) bool {
+	t := b.root.records.elem
+	return t != nil && pointerMethod(v, types.NewPointer(t)) != nil
+}
+
 func (b *bodyAudit) call(v *ssa.Call) {
 	c := &v.Call
 	if builtin, ok := c.Value.(*ssa.Builtin); ok {
@@ -817,7 +824,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		return // The function literal is reported where it is created.
 	}
 	for i, arg := range c.Args {
-		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && (arg == b.recv || callsOwnMethod(arg)) && callee.Signature.Recv() != nil {
+		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && (arg == b.recv || callsOwnMethod(arg) || b.recordMethod(v)) && callee.Signature.Recv() != nil {
 			continue
 		}
 		b.add(Fix(FeaturePointer), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())

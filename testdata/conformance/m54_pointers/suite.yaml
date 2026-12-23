@@ -1,0 +1,59 @@
+name: m54_pointers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m54
+    candidates: [Account.Drain, Account.Give, Account.Limit, Account.Merge, Account.Open, Account.Put, Account.Share, Account.Take, Account.Total, Checked, Fresh, Hand, Late, Limits.Width, Move, Ratio, Three, Undo, Value, owns, reset, taken]
+    blockers:
+      - selector: Account.Cut
+        code: unsupported_operation
+        feature: expr.int_arith
+      - selector: Divided
+        code: unsupported_callee
+        feature: func.method
+      - selector: Drained
+        code: unsupported_operation
+        feature: func.method
+      - selector: Merged
+        code: unsupported_operation
+        feature: func.method
+      - selector: Mixed
+        code: unsupported_operation
+        feature: func.call
+      - selector: Part
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Repeated
+        code: unsupported_operation
+        feature: func.method
+      - selector: Unchecked
+        code: unsupported_operation
+        feature: func.method
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.method
+challenges:
+  - name: never-empty
+    package: example.org/vergo/conformance/m54
+    target: checked
+    func: Checked
+    file: probes.go
+    old: "!a.Take(n) || a.balance >= 0"
+    new: "!a.Take(n) || a.balance > 0"
+    witness: "return Checked(&Account{balance: 1}, 1)"
+  - name: pays-twice
+    package: example.org/vergo/conformance/m54
+    target: move
+    func: Move
+    file: probes.go
+    old: "to.Put(n)"
+    new: "to.Put(n + n)"
+    witness: "a, b := &Account{balance: 5}, &Account{}; Move(a, b, 2); return b.balance == 2"
+  - name: gives-second
+    package: example.org/vergo/conformance/m54
+    target: hand
+    func: Hand
+    file: probes.go
+    old: "a.Give(owner)"
+    new: "b.Give(owner)"
+    witness: 'a, b := &Account{}, &Account{}; x, y := Hand(a, b, "z"); return x && !y'

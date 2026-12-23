@@ -45,6 +45,9 @@ type vergoResult struct {
 	Message      string
 	Tried        int
 	Inputs       []string
+	// Same gives the 1-based number of the earlier input that holds the same
+	// pointer, or 0.
+	Same         []int
 	Imports      map[string]string
 	Zeroed       []string
 	Panic        string
@@ -121,7 +124,11 @@ func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	typ := s.fn.Type()
 	seen := map[vergo_reflect.Type]string{}
 	for i := range typ.NumIn() {
-		if why := s.unsupported(typ.In(i), seen, &res.Zeroed); why != "" {
+		t := typ.In(i)
+		if t.Kind() == vergo_reflect.Pointer && t.Elem().Kind() == vergo_reflect.Struct {
+			t = t.Elem()
+		}
+		if why := s.unsupported(t, seen, &res.Zeroed); why != "" {
 			res.Status, res.Message = "unsupported", vergo_fmt.Sprintf("input %d: %s", i+1, why)
 			return res
 		}
@@ -162,7 +169,7 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 		for j := range args {
 			args[j] = vergo_reflect.New(typ.In(j)).Elem()
 			if i != 0 { // The first try is all zero values.
-				s.fill(args[j], i, 0)
+				s.input(args[:j+1], i)
 			}
 		}
 		res.Tried++
@@ -186,10 +193,7 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 // fails reports whether the rule returns false or panics. The rule gets its
 // own copy because it may change slices.
 func (s *vergoSearch) fails(args []vergo_reflect.Value) (bad bool, why string) {
-	in := make([]vergo_reflect.Value, len(args))
-	for i, a := range args {
-		in[i] = vergoCopy(a)
-	}
+	in := vergoCopy(args)
 	s.current.Store(&vergoCall{args, vergo_time.Now()})
 	defer s.current.Store(nil)
 	defer func() {
@@ -202,9 +206,9 @@ func (s *vergoSearch) fails(args []vergo_reflect.Value) (bad bool, why string) {
 
 func (s *vergoSearch) describe(res *vergoResult, args []vergo_reflect.Value) {
 	res.Imports = map[string]string{}
-	res.Inputs = make([]string, len(args))
+	res.Inputs, res.Same = make([]string, len(args)), make([]int, len(args))
 	for i, a := range args {
-		res.Inputs[i] = s.literal(a, res.Imports)
+		res.Inputs[i], res.Same[i] = s.literal(a, res.Imports), vergoSame(args[:i+1])+1
 	}
 }
 
@@ -255,6 +259,41 @@ func vergoSettable(v vergo_reflect.Value) vergo_reflect.Value {
 		return v
 	}
 	return vergo_reflect.NewAt(v.Type(), vergo_unsafe.Pointer(v.UnsafeAddr())).Elem()
+}
+
+// input fills the last of args. A pointer is sometimes nil, and sometimes the
+// same as an earlier one.
+func (s *vergoSearch) input(args []vergo_reflect.Value, try int) {
+	v := args[len(args)-1]
+	if v.Kind() != vergo_reflect.Pointer {
+		s.fill(v, try, 0)
+		return
+	}
+	for _, earlier := range args[:len(args)-1] {
+		if earlier.Type() == v.Type() && s.rand.IntN(4) == 0 {
+			v.Set(earlier)
+			return
+		}
+	}
+	if s.rand.IntN(8) != 0 {
+		v.Set(vergo_reflect.New(v.Type().Elem()))
+		s.fill(v.Elem(), try, 0)
+	}
+}
+
+// vergoSame returns the index of the first input that holds the same pointer as
+// the last one, or -1. Pointers to an empty struct can be equal by chance, so
+// types must match too.
+func vergoSame(args []vergo_reflect.Value) int {
+	v := args[len(args)-1]
+	if v.Kind() == vergo_reflect.Pointer && !v.IsNil() {
+		for i, earlier := range args[:len(args)-1] {
+			if earlier.Type() == v.Type() && earlier.Pointer() == v.Pointer() {
+				return i
+			}
+		}
+	}
+	return -1
 }
 
 func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
@@ -400,11 +439,26 @@ func (s *vergoSearch) str() string {
 	return b.String()
 }
 
-func vergoCopy(v vergo_reflect.Value) vergo_reflect.Value {
-	c := vergo_reflect.New(v.Type()).Elem()
-	c.Set(v)
-	vergoDetach(c)
-	return c
+// vergoCopy copies the inputs. Equal pointers stay equal.
+func vergoCopy(args []vergo_reflect.Value) []vergo_reflect.Value {
+	out := make([]vergo_reflect.Value, len(args))
+	for i, v := range args {
+		c := vergo_reflect.New(v.Type()).Elem()
+		out[i] = c
+		if same := vergoSame(args[:i+1]); same >= 0 {
+			c.Set(out[same])
+			continue
+		}
+		c.Set(v)
+		if v.Kind() == vergo_reflect.Pointer && !v.IsNil() {
+			c.Set(vergo_reflect.New(v.Type().Elem()))
+			c.Elem().Set(v.Elem())
+			vergoDetach(c.Elem())
+		} else {
+			vergoDetach(c)
+		}
+	}
+	return out
 }
 
 // vergoDetach replaces every slice inside v with a copy.
@@ -442,10 +496,7 @@ func (s *vergoSearch) shrink(args []vergo_reflect.Value) []vergo_reflect.Value {
 			if calls >= 20000 || vergo_time.Now().After(deadline) {
 				return false
 			}
-			next := make([]vergo_reflect.Value, len(args))
-			for i, a := range args {
-				next[i] = vergoCopy(a)
-			}
+			next := vergoCopy(args)
 			if !edit(next) {
 				return false
 			}
@@ -455,6 +506,19 @@ func (s *vergoSearch) shrink(args []vergo_reflect.Value) []vergo_reflect.Value {
 			}
 			args, changed = next, true
 			return true
+		}
+		// Two structs are simpler to understand than two pointers to one.
+		for i := range args {
+			attempt(func(next []vergo_reflect.Value) bool {
+				if vergoSame(next[:i+1]) < 0 {
+					return false
+				}
+				own := vergo_reflect.New(next[i].Type().Elem())
+				own.Elem().Set(next[i].Elem())
+				vergoDetach(own.Elem())
+				next[i].Set(own)
+				return true
+			})
 		}
 		for i := 0; i < len(s.leaves(args)); i++ {
 			for n := 0; ; {
@@ -493,7 +557,7 @@ func (s *vergoSearch) shrink(args []vergo_reflect.Value) []vergo_reflect.Value {
 	return args
 }
 
-// vergoLeaves lists the values that can be simplified, containers first.
+// leaves lists the values that can be simplified, containers first.
 func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 	var leaves []vergo_reflect.Value
 	var walk func(vergo_reflect.Value)
@@ -517,8 +581,15 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 			leaves = append(leaves, v)
 		}
 	}
-	for _, a := range args {
-		walk(a)
+	for i, a := range args {
+		if a.Kind() != vergo_reflect.Pointer {
+			walk(a)
+			continue
+		}
+		leaves = append(leaves, a)
+		if !a.IsNil() && vergoSame(args[:i+1]) < 0 {
+			walk(a.Elem())
+		}
 	}
 	return leaves
 }
@@ -609,6 +680,11 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 		} else {
 			v.SetString(x[:n] + "a" + x[n+1:])
 		}
+	case vergo_reflect.Pointer:
+		if n > 0 || v.IsNil() {
+			return false
+		}
+		v.SetZero()
 	case vergo_reflect.Slice:
 		size := v.Len()
 		if v.IsNil() || n > size {
@@ -679,6 +755,11 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 			parts[i] = s.literal(v.Index(i), imports)
 		}
 		return s.typeName(v.Type(), imports) + "{" + vergo_strings.Join(parts, ", ") + "}"
+	case vergo_reflect.Pointer:
+		if v.IsNil() {
+			return "nil"
+		}
+		return "&" + s.literal(v.Elem(), imports)
 	case vergo_reflect.Struct:
 		var parts []string
 		for i := range v.NumField() {

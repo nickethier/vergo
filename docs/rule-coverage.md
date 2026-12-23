@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 21 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 18 of 21 rules: 17 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 3.
+**Vergo settles 19 of 21 rules: 18 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 2.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -15,14 +15,14 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
-| pointer methods | 6 | 0 | 0 | 1 | 7 |
+| pointer methods | 7 | 0 | 0 | 0 | 7 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 2 | 0 | 0 | 0 | 2 |
 | slices and loops | 2 | 0 | 0 | 2 | 4 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
-| **All** | 17 | 1 | 0 | 3 | 21 |
+| **All** | 18 | 1 | 0 | 2 | 21 |
 
 ## Every rule
 
@@ -33,7 +33,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleTakeNeverNegative` | pointer methods | proved |  |
 | `RuleTakeLiteralPtr` | pointer methods | proved |  |
 | `RuleTakeParam` | pointer methods | proved |  |
-| `RuleTakeViaPointer` | pointer methods | blocked | `expected a direct scalar helper: (*Account).Take(a, n)` |
+| `RuleTakeViaPointer` | pointer methods | proved |  |
 | `RuleWithdrawNeverNegative` | pointer methods | proved |  |
 | `RuleAllowKeepsLimit` | pointer methods | proved |  |
 | `RuleRemaining` | pointer methods | proved |  |

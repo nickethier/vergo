@@ -83,7 +83,26 @@ func RulePanics(p []string, i int) bool { return i < 0 || p[i] == p[i] }
 func RuleNegative(x int8) bool         { return x > -100 }
 func RuleFloat(x float64) bool         { return x < 1000 }
 func RuleArray(p [3]bool) bool         { return !p[1] }
-func RulePointer(q *Quota) bool        { return true }
+func RulePointer(q *Quota) bool        { return q == nil || q.used < 5 || q.CanTake(0) }
+func RuleNil(n int, q *Quota) bool     { return q.used < 7 || n != n }
+func RuleShared(a, b *Quota, n uint64) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	before := b.used
+	a.used += n
+	return b.used == before
+}
+func RuleApart(a, b, c *Quota) bool {
+	return a == nil || b == nil || c == nil || a.used+b.used+c.used < 3
+}
+func RuleKept(q *Quota) bool {
+	if q != nil {
+		q.used, q.limit = 0, q.used
+	}
+	return q == nil || q.limit < 3
+}
+func RuleInner(p **int) bool           { return true }
 func RuleForeign(t time.Time) bool     { return true }
 func RulePartial(s Store) bool         { return s.names == nil && s.next == nil && s.at.IsZero() && s.n < 50 }
 func RulePointers(s []*int) bool       { return true }
@@ -142,7 +161,7 @@ func TestRun(t *testing.T) {
 	dir := setup(t, nil)
 	results := tryAll(t, dir, "example.org/pay")
 	for name, want := range map[string]string{
-		"RuleHolds": Passed, "RulePointer": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleOverflow": Broken,
+		"RuleHolds": Passed, "RuleInner": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleOverflow": Broken,
 	} {
 		if r := results[name]; r.Status != want {
 			t.Errorf("%s: %+v, want %s", name, r, want)
@@ -158,6 +177,11 @@ func TestRun(t *testing.T) {
 		"RulePanics":   "RulePanics(p=nil, i=0)",
 		"RuleNegative": "RuleNegative(x=-100)",
 		"RulePartial":  "RulePartial(s=Store{n: 50})",
+		"RulePointer":  "RulePointer(q=&Quota{used: 5})",
+		"RuleNil":      "RuleNil(n=0, q=nil)",
+		"RuleShared":   "RuleShared(a=&Quota{}, b=a, n=1)",
+		"RuleApart":    "RuleApart(a=&Quota{}, b=&Quota{}, c=&Quota{used: 3})",
+		"RuleKept":     "RuleKept(q=&Quota{used: 3})",
 		"RuleArray":    "RuleArray(p=[3]bool{false, true, false})",
 	} {
 		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
@@ -187,7 +211,7 @@ func TestRun(t *testing.T) {
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)

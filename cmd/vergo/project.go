@@ -140,6 +140,11 @@ func validReceiverTree(root core.RenderInterface) bool {
 				return false
 			}
 		}
+		for _, child := range root.Callees {
+			if (child.WritableReceiver || child.ReadOnlyReceiver) && !validReceiverTree(child) {
+				return false
+			}
+		}
 		return true
 	}
 	if root.WritableReceiver {

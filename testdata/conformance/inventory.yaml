@@ -191,3 +191,7 @@ m52_wrapping:
   share: {challenges: [moves-divisor]}
   withdraw: {challenges: [pays-anyway]}
   wrap: {challenges: [keeps-nil]}
+m54_pointers:
+  checked: {challenges: [never-empty]}
+  hand: {challenges: [gives-second]}
+  move: {challenges: [pays-twice]}
