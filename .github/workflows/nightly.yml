@@ -129,12 +129,17 @@ jobs:
       - name: Install elan and Lean toolchain
         run: sh .github/workflows/install-lean.sh
 
-      - name: Replay frozen M3 pilot trials and M6 model digests
-        run: |
-          set -eu
-          go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
-          python3 -B research/m6/compare.py "$RUNNER_TEMP/vergo"
-          python3 -B research/m3/replay.py
+      - name: Build vergo
+        id: build
+        run: go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
+
+      - name: Compare frozen M6 model digests
+        run: python3 -B research/m6/compare.py "$RUNNER_TEMP/vergo"
+
+      # Changed digests must not hide a proof that no longer passes.
+      - name: Replay frozen M3 pilot trials
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 -B research/m3/replay.py
 
   fuzz:
     name: fuzzing (go 1.27.5)
