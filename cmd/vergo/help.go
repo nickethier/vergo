@@ -22,7 +22,7 @@ Rules written in Go
 
 Your setup and code
   vergo doctor                     check your Go, Lean and module setup
-  vergo scan ./...                 list the functions Vergo can model
+  vergo scan ./...                 find functions worth a rule and suggest one for each
   vergo version                    show the installed version
 
 Rules written in Lean, for what a Go rule cannot say

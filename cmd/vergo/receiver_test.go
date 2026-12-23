@@ -46,7 +46,7 @@ func (h *Header) Store() Mark { h.Mark = 32768; return h.Mark }
 		t.Fatalf("unexpected receiver symbols: %+v, %+v, %+v", pointer, value, store)
 	}
 	var human bytes.Buffer
-	if err := run([]string{"scan", "."}, &human); err != nil || strings.Count(human.String(), core.ReadOnlyReceiverAssumption) != 1 {
+	if err := run([]string{"scan", "--all", "."}, &human); err != nil || strings.Count(human.String(), core.ReadOnlyReceiverAssumption) != 1 {
 		t.Fatalf("missing scan domain: %v\n%s", err, &human)
 	}
 	if err := manifest.Init(root); err != nil {
@@ -295,7 +295,7 @@ func TestMemoryPairEvidence(t *testing.T) {
 func (h *Header) Copy(dst *Header){ *dst=*h }
 `)
 	var human bytes.Buffer
-	if err := run([]string{"scan", "."}, &human); err != nil || !strings.Contains(human.String(), core.MemoryPairAssumption) {
+	if err := run([]string{"scan", "--all", "."}, &human); err != nil || !strings.Contains(human.String(), core.MemoryPairAssumption) {
 		t.Fatalf("missing memory assumptions: %s %v", human.String(), err)
 	}
 	if err := manifest.Init(root); err != nil {

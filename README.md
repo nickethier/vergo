@@ -42,15 +42,16 @@ RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)
 
 ## Write your first rule
 
-Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
+Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
 
 | Command | What it does | Needs Lean |
 | --- | --- | --- |
+| `vergo scan` | [Suggests functions and rules](docs/rules.md#find-a-place-to-start) to start with. | No |
 | `vergo rules` | Lists your rules, and says which ones Vergo can model. | No |
 | `vergo try` | Looks for inputs that break them. Add `-save` to keep a failure as a Go test. | No |
 | `vergo verify ./...` | Tries to prove them for every input. You write no Lean. | Yes |
 
-Each rule ends up `proved`, `broken` with a failing input, or `unproved`, which means Vergo could not settle it. Rules with loops and rules that call code Vergo cannot model stay `unproved`, but `vergo try` still tests them. The [guide to Go rules](docs/rules.md) covers all three commands and how to avoid a rule that says too little.
+Each rule ends up `proved`, `broken` with a failing input, or `unproved`, which means Vergo could not settle it. Rules with loops and rules that call code Vergo cannot model stay `unproved`, but `vergo try` still tests them. The [guide to Go rules](docs/rules.md) covers these commands and how to avoid a rule that says too little.
 
 ## Where Vergo fits
 
@@ -79,15 +80,15 @@ Your module needs no Vergo dependency. To replay a complete example first, run `
 
 ### 1. Find a candidate
 
-In your own module, run the following. Replace `.:Quota.Take` with a selector from the scan.
+In your own module, run the following. Replace `.:Quota.Take` with a function from `vergo scan --all`.
 
 ```sh
 vergo doctor
-vergo scan ./...
+vergo scan --all ./...
 vergo explain .:Quota.Take
 ```
 
-`scan` works without Lean. It lists functions Vergo can model for this build and reports the first blocker for unsupported code. Use `explain` to review how inputs and results are represented before deciding what to prove.
+`scan` works without Lean. With `--all` it lists every function Vergo can model for this build and reports the first blocker for unsupported code. Without it, `scan` [suggests a few Go rules](docs/rules.md#find-a-place-to-start) to begin with. Use `explain` to review how inputs and results are represented before deciding what to prove.
 
 ### 2. Agree on the rule
 
