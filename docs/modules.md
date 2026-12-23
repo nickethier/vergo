@@ -1,6 +1,6 @@
 # Verify code in your Go module
 
-Install Go 1.26.12 and Lean 4.22.0 on PATH. With elan, use `elan toolchain install leanprover/lean4:v4.22.0`. From the Vergo checkout run `go install ./cmd/vergo` and add the Go bin directory to PATH. Distribute the resulting binary separately. The consuming Go module needs no Vergo dependency. For a working example, run `vergo verify` from [testdata/module](../testdata/module).
+Install Go 1.26.12 and Lean 4.22.0 on PATH. With elan, use `elan toolchain install leanprover/lean4:v4.22.0`. Run `go install github.com/nickethier/vergo/cmd/vergo@latest` and add the Go bin directory to PATH. `vergo version` shows what you installed and the Go release that built it. The consuming Go module needs no Vergo dependency. For a working example, run `vergo verify` from [testdata/module](../testdata/module).
 
 ## First property
 

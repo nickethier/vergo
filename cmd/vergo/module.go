@@ -40,6 +40,7 @@ const moduleUsage = `Vergo module commands (all accept --json)
   vergo verify [ID ...]                          run fresh checks on declared platforms
   vergo verify [-run REGEXP] ./...               prove the Go rules in _test.go files
   vergo status [ID ...]                          inspect receipts without rerunning proofs
+  vergo version                                  show the Vergo version and the Go version that built it
 
 Package and file paths are relative to the nearest go.mod.
 Run vergo <command> --help for details.
@@ -66,6 +67,7 @@ var moduleHelp = map[string]string{
 	"export":  "vergo export -expect go|lean -out PATH_test.go FILE [--json]\nReplay a trusted differential failure twice and create a new test in its target package.",
 	"verify":  "vergo verify [ID ...] [--json [--full]]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.\n--json reports each outcome, its first errors and the command to rerun. --full adds the inputs and report that the receipt records.\n\nvergo verify [-run REGEXP] ./... [--json]\nWith a package pattern or -run, prove the functions named RuleXxx in _test.go files instead. Each rule is proved, broken (a failing input is shown) or not proved yet. Exits 1 unless every selected rule is proved. Uses the active Go platform and stores no receipts.",
 	"status":  "vergo status [ID ...] [--json [--full]]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
+	"version": "vergo version [--json]\nShow the Vergo version, the Go version that built it and the platform. A binary built with an older Go release may fail to load code for a newer one.",
 }
 
 type moduleFailure struct {
@@ -96,6 +98,8 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		human = moduleHelp[cmd]
 		result = map[string]string{"help": human}
+	} else if cmd == "version" {
+		result, human, err = versionModule(args)
 	} else {
 		result, human, err = dispatchModule(cmd, args)
 		err = explainLoadFailure(err)

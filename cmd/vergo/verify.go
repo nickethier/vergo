@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -475,10 +474,7 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	}
 	in := &verificationInputs{
 		TargetSHA256: digest(data), BuildSHA256: build.Digest, GoVersion: build.GoVersion,
-		Files: make(map[string]string), Verifier: "(devel)",
-	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		in.Verifier = info.Main.Version
+		Files: make(map[string]string), Verifier: verifierVersion(),
 	}
 	files := []string{p.target.Contract, p.target.Proof}
 	for _, helper := range p.target.HelperProofs {

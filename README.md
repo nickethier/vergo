@@ -62,7 +62,7 @@ Vergo supports a subset of Go. Value methods, direct helper calls and small reco
 
 ## Adopt in a Go module
 
-Install the CLI with `go install ./cmd/vergo` from this checkout and put the Go bin directory on your `PATH`. Your module needs no Vergo dependency. To replay a complete example first, run `(cd testdata/module && vergo verify)`.
+Install the CLI with `go install github.com/nickethier/vergo/cmd/vergo@latest` and put the Go bin directory on your `PATH`. Your module needs no Vergo dependency. To replay a complete example first, run `(cd testdata/module && vergo verify)` from a Vergo checkout.
 
 ### 1. Find a candidate
 

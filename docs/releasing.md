@@ -1,0 +1,31 @@
+# Release Vergo
+
+Pushing a version tag publishes a release. The [release workflow](../.github/workflows/release.yml) checks the tag, builds the archives and creates the GitHub release.
+
+1. Write the release notes in `docs/releases/vX.Y.Z.md` and merge them to main. Without that file, GitHub generates notes from the merged pull requests.
+2. Wait for Vergo CI to pass on the main commit you want to release. The workflow refuses a commit that is not on main or has no passing CI run on main.
+3. Tag that commit and push the tag.
+
+   ```sh
+   git fetch origin
+   git tag -a v0.1.0 -m "Vergo v0.1.0" origin/main
+   git push origin v0.1.0
+   ```
+
+4. When the workflow finishes, check the install with `go install github.com/nickethier/vergo/cmd/vergo@v0.1.0` and `vergo version`.
+
+A tag with a suffix, such as `v0.2.0-rc.1`, becomes a prerelease. Treat a pushed tag as permanent. The Go module proxy keeps the first copy it sees, so fix a bad release with a new version instead of moving the tag.
+
+## Versions and Go releases
+
+The Go command stamps the version into the binary from the tag, for both `go install` and the archives. There is no version constant to update.
+
+The archives are built with the newest Go release in the [CI matrix](testing-and-ci.md#supported-go-releases). A Vergo binary may fail to load code for a Go release newer than the one that built it, so publish a new version when a new Go release joins the matrix, and update the Go version in the release workflow in the same pull request.
+
+## Try the build locally
+
+```sh
+sh scripts/build-release.sh /tmp/vergo-dist
+```
+
+The output directory must be empty and outside the checkout. Pull requests that change the workflow or this script run the same build without publishing.
