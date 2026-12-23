@@ -70,7 +70,7 @@ The command exits 1 if a rule is broken, skipped or invalid.
 
 ## Prove a rule
 
-`vergo verify` with a package pattern proves rules for every input. It needs [Lean 4.22.0](modules.md).
+`vergo verify` with a package pattern proves rules for every input. It needs Lean 4.22.0, which [`vergo setup`](setup.md) installs.
 
 ```console
 $ vergo verify ./...

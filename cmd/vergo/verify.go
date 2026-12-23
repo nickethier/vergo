@@ -22,6 +22,7 @@ import (
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/contracts"
 	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/lean"
 	"github.com/nickethier/vergo/internal/manifest"
 )
 
@@ -520,12 +521,21 @@ func (p *plannedCheck) collect(root string) (*verificationInputs, string, string
 	return in, pkg, "", nil
 }
 
+// leanMissing is an exec.ErrNotFound that says how to install Lean.
+type leanMissing string
+
+func (e leanMissing) Error() string        { return string(e) }
+func (e leanMissing) Is(target error) bool { return target == exec.ErrNotFound }
+
 // Use the same pinned Lean selection and isolated cwd as the checker. These
 // invocations query tool metadata and do not load a contract or proof.
 func leanIdentity() (string, string, error) {
-	path, err := exec.LookPath("lean")
+	path, err := exec.LookPath(lean.Command())
 	if err != nil {
-		return "", "", fmt.Errorf("Lean executable is unavailable; install Lean 4.22.0 and rerun vergo doctor: %w", err)
+		return "", "", leanMissing("Lean 4.22.0 is not installed. Run vergo setup to install it, and vergo doctor to check your tools")
+	}
+	if lean.ElanWouldDownload(path) {
+		return "", "", leanMissing("elan does not have Lean 4.22.0. Run vergo setup, or elan toolchain install " + lean.Toolchain + ", to install it")
 	}
 	launcher, err := hashRegularFile(path)
 	if err != nil {
@@ -553,7 +563,7 @@ func leanIdentity() (string, string, error) {
 		return "", "", fmt.Errorf("cannot query Lean 4.22.0; run vergo doctor: %w", err)
 	}
 	if !strings.Contains(version, "version 4.22.0,") {
-		return "", "", fmt.Errorf("expected Lean 4.22.0, got %s; run vergo doctor", version)
+		return "", "", fmt.Errorf("expected Lean 4.22.0, got %s; run vergo setup to install it next to yours", version)
 	}
 	prefix, err := query("--print-prefix")
 	if err != nil {

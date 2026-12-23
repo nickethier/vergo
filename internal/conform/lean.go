@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/core"
+	"github.com/nickethier/vergo/internal/lean"
 )
 
 // RunLean executes one batch against the same auto model as a custom Lean
@@ -166,7 +167,7 @@ func prepareLean(ctx context.Context, dir, model, driver string) (*exec.Cmd, err
 		}
 	}
 	command := func(args ...string) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, "lean", args...)
+		cmd := exec.CommandContext(ctx, lean.Command(), args...)
 		cmd.Dir = dir
 		cmd.WaitDelay = time.Second
 		cmd.Env = []string{"LEAN_PATH=.", "ELAN_TOOLCHAIN=leanprover/lean4:v4.22.0"}
