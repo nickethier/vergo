@@ -232,17 +232,20 @@ jobs:
 
   # Every test runs once on each Go release, split across runners by
   # internal/citest. The newest release also replays the stdlib proofs.
-  # When changing the number of shards, change every "i/n" in the matrix.
+  # When changing the number of shards, change every "i/n" for that release.
   core:
     name: core tests ${{ matrix.shard }} (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
-        go: ["1.26.12", "1.27.5"]
-        shard: ["1/3", "2/3", "3/3"]
         include:
-          - go: "1.27.5"
-            tags: stdlib
+          - {go: "1.26.12", shard: "1/3"}
+          - {go: "1.26.12", shard: "2/3"}
+          - {go: "1.26.12", shard: "3/3"}
+          - {go: "1.27.5", shard: "1/4", tags: stdlib}
+          - {go: "1.27.5", shard: "2/4", tags: stdlib}
+          - {go: "1.27.5", shard: "3/4", tags: stdlib}
+          - {go: "1.27.5", shard: "4/4", tags: stdlib}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
