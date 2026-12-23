@@ -27,7 +27,7 @@ var moduleHelp = map[string]string{
 
 	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
-	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all-blockers] [--json]\nDiscover supported functions and explain blockers. Does not invoke Lean.\nWith --all-blockers, list every known blocker of each blocked function, not only the first.",
+	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all] [--all-blockers] [--json]\nFind the functions most worth a rule and suggest a Go rule for each. Summarizes what blocks the others. Needs no Lean and does not run your code.\nWith --all, also list every function with its first blocker. With --all-blockers, list every known blocker of each one. --json always reports every function, without suggestions.",
 	"rules":   "vergo rules [-run REGEXP] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything. Exits 1 if a RuleXxx function has another signature.",
 	"demo":    "vergo demo [-dir DIR] [--json]\nRun vergo try on a small example whose tests pass, show the input that breaks its rule, then fix it. Proves the fix if Lean 4.22.0 is installed. Works outside a Go module. -dir creates the example in a new directory and keeps it.",
 	"try":     "vergo try [-run REGEXP] [-n 10000] [-time 5s] [-seed 42] [-save] [./...] [--json]\nCall each Go rule with edge cases and random inputs, up to -n inputs or -time per rule. Prints a simplified failing input. -save writes it as a Go test next to the rule. Runs trusted Go code, but no tests and no TestMain. Needs no Lean. Exits 1 if a rule is broken or could not be tried.",
@@ -76,6 +76,9 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	} else if cmd == "demo" {
 		result, human, err = demoModuleCommand(args)
 	} else {
+		if cmd == "scan" && asJSON {
+			args = append(args, "--json") // it has text that is slow to prepare
+		}
 		result, human, err = dispatchModule(cmd, args)
 		err = explainLoadFailure(err)
 	}

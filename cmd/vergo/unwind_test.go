@@ -19,7 +19,7 @@ func Cleanup(p *uint64, code uint64) uint64 {
 }
 `)
 	var human bytes.Buffer
-	if err := run([]string{"scan", "."}, &human); err != nil || !strings.Contains(human.String(), core.UnwindAssumption) {
+	if err := run([]string{"scan", "--all", "."}, &human); err != nil || !strings.Contains(human.String(), core.UnwindAssumption) {
 		t.Fatalf("scan: %s %v", human.String(), err)
 	}
 	if err := manifest.Init(root); err != nil {

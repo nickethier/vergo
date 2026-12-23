@@ -8,7 +8,7 @@ Run these commands in the consuming module. Paths and package patterns are relat
 
 ```sh
 vergo doctor
-vergo scan ./...
+vergo scan --all ./...
 vergo explain .:Quota.Take
 vergo init
 vergo add .:Quota.Take --name take
@@ -20,7 +20,7 @@ Build Vergo with the same Go release as the module or a newer one. An older buil
 
 You can also write rules as ordinary Go functions and list them with `vergo rules`, look for inputs that break them with `vergo try`, and prove them with `vergo verify ./...`. See [Go rules](rules.md).
 
-Substitute a selector from scan. Scan works without Lean and lists candidates for the default profile alongside the first known blocker. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
+Substitute a selector from scan. Scan works without Lean. With `--all` it lists candidates for the default profile alongside the first known blocker. Without `--all` it [suggests a few Go rules](rules.md#find-a-place-to-start) and summarizes the rest. `--json` always reports every function and leaves the suggestions out. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
 
 To check a particular specialization, run `vergo scan './pkg:Identity[uint16]'` and `vergo explain './pkg:Identity[uint16]'`. Both commands show the concrete selector and its provenance. A bare generic name probes only the built-in default (`uint64` or `[]uint64,uint64`), when available. An explicit selector resolves types in the package. Follow the suggested command if a package shadows a built-in name.
 

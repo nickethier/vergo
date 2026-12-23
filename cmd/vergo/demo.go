@@ -170,7 +170,7 @@ func demoModuleCommand(args []string) (result any, human string, err error) {
 		say("   $ vergo try\n   passed  RuleCanRefund (%d inputs)\n", fixed.Tried)
 		say("   With Lean 4.22.0 installed, vergo verify can prove it for every input.")
 	}
-	say("\nIn your own module, write a RuleXxx function in a _test.go file and run vergo try.")
+	say("\nIn your own module, run vergo scan to get a first rule to try.")
 	if *dir == "" {
 		say("To keep this example and change it, run vergo demo -dir DIR.")
 	} else {

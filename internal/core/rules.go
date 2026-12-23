@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
@@ -324,10 +325,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 			if f == nil {
 				return fmt.Errorf("%s: no SSA function for %s", p.PkgPath, rule.Name)
 			}
-			prog, err := lowerRoot(f, p.TypesSizes)
-			if err == nil {
-				_, err = Render(prog, "auto")
-			}
+			prog, err := modelRule(f, p.TypesSizes)
 			if err != nil {
 				rule.Status, rule.Issue = RuleBlocked, ruleBlocker(cfg.Dir, err, &rule.Location)
 				continue
@@ -341,6 +339,15 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 		}
 	}
 	return nil
+}
+
+// modelRule decides whether a rule is ready.
+func modelRule(f *ssa.Function, sizes types.Sizes) (*Program, error) {
+	prog, err := lowerRoot(f, sizes)
+	if err == nil {
+		_, err = Render(prog, "auto")
+	}
+	return prog, err
 }
 
 func ruleBlocker(dir string, err error, declaration *Location) *DiscoveryIssue {

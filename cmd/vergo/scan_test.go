@@ -126,7 +126,7 @@ func (s *State) reset() { s.Value = 0 }
 		}
 	}
 	var human bytes.Buffer
-	if err := run([]string{"scan", "./good"}, &human); err != nil || !strings.Contains(human.String(), "unsupported_conversion (good/classify.go:4:") || !strings.Contains(human.String(), "4 candidates, 1 blocked") {
+	if err := run([]string{"scan", "--all", "./good"}, &human); err != nil || !strings.Contains(human.String(), "unsupported_conversion (good/classify.go:4:") || !strings.Contains(human.String(), "can model 4 of 5 functions in 1 package.") {
 		t.Fatalf("unexpected human report: %v\n%s", err, &human)
 	}
 	for _, file := range []string{"go.sum", "vergo.yaml", ".vergo"} {
@@ -328,5 +328,65 @@ func checkDiscoverySelection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestScanSuggestsRules(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	root := t.TempDir()
+	writeDiscoveryFixture(t, root, map[string]string{
+		"go.mod": testutil.GoMod("example.org/shop"),
+		"pay/pay.go": `package pay
+func Discount(cents, percent int64) int64 { return cents - cents*percent/100 }
+func isDigit(r rune) bool { return r >= '0' && r <= '9' }
+func Total(items []string) int { return len(items) }
+type Account struct{ Balance int64 }
+func (a *Account) Take(n int64) bool {
+	if n > a.Balance { return false }
+	a.Balance -= n
+	return true
+}
+`,
+	})
+	t.Chdir(root)
+	text := func(args ...string) string {
+		t.Helper()
+		var b bytes.Buffer
+		if err := run(append([]string{"scan"}, args...), &b); err != nil {
+			t.Fatal(err, b.String())
+		}
+		return b.String()
+	}
+	out := text()
+	for _, want := range []string{
+		"Start with 1 function.", "1. Discount (pay/pay.go:2)", "func RuleDiscountNotNegative(cents, percent int64) bool {",
+		"vergo try ./pay ", "write rules about isDigit (pay/pay.go:3)", "can model 3 of 4 functions in 1 package.", "Slices (1)", "vergo scan --all",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "vergo add") || strings.Contains(out, "unsupported_argument") {
+		t.Errorf("too much detail:\n%s", out)
+	}
+	all := text("--all")
+	for _, want := range []string{"Start with 1 function.", "blocked example.org/shop/pay.Total", "unsupported_argument (pay/pay.go:4:", "vergo add ./pkg:Func"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in\n%s", want, all)
+		}
+	}
+	if one := text("./pay:Discount"); !strings.Contains(one, "RuleDiscountNotNegative") || strings.Contains(one, "vergo add") {
+		t.Error(one)
+	}
+	if one := text("./pay:Account.Take"); !strings.Contains(one, "vergo add") {
+		t.Error(one)
+	}
+	report, _, err := scanJSON(t, "--all")
+	if err != nil || report.Stats.Candidates != 3 {
+		t.Fatal(err, report.Stats)
+	}
+	writeDiscoveryFixture(t, root, map[string]string{"pay/pay_test.go": "package pay\nfunc RuleAll(c int64, r rune) bool { return Discount(c, 0) == c || isDigit(r) }\n"})
+	if out := text(); !strings.Contains(out, "Your rules already call 2 functions") {
+		t.Error(out)
 	}
 }
