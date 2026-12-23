@@ -22,7 +22,7 @@ func snapshotMethodSignature(sig *types.Signature) (*types.Named, error) {
 	if sig.Recv() == nil {
 		return nil, fmt.Errorf("expected a pointer receiver")
 	}
-	named, err := snapshotReceiver(sig.Recv().Type())
+	named, err := pointerReceiver(sig.Recv().Type())
 	if err != nil {
 		return nil, err
 	}
@@ -247,6 +247,9 @@ func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, depth int) (
 		}
 		if !r.available(store.Value) {
 			return nil, fmt.Errorf("unchecked receiver store %d", i)
+		}
+		if r.details[store.Value.Type].partial {
+			return nil, fmt.Errorf("receiver store %d has fields that are not modeled", i)
 		}
 		if _, nested := r.p.Records[store.Value.Type]; nested && r.p.programStores() {
 			if store.Value.Op != "arg" || store.Value.ID == 0 {

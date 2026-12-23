@@ -46,6 +46,8 @@ Unsigned complement and variable shifts are available in auto record graphs. A p
 
 ## Supported boundary
 
+A method's receiver may have fields of unsupported types while no reachable code uses them. They are [left out of the structure and reported](modules.md#fields-without-a-model). Every other struct needs a model for all of its fields.
+
 This section describes value methods. See [read-only pointer methods](modules.md#read-only-pointer-methods) for the separate snapshot model.
 
 - Named and anonymous structs, including nested value structs, can have zero or more fields of the supported types. Literals, zero values, projections, local field assignments, swaps, comparable struct equality, direct calls and tuple returns use the same IR. Each assignment builds a fresh value, so earlier copies and other branches retain their old fields.

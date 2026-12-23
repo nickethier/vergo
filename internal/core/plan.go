@@ -57,6 +57,7 @@ type RenderValue struct {
 	Max      string         `json:"max,omitempty"`
 	Element  *RenderValue   `json:"element,omitempty"`
 	Fields   []RenderBinder `json:"fields,omitempty"`
+	Skipped  []SkippedField `json:"skipped,omitempty"` // Go fields without a model
 }
 
 type planPolicy struct {
@@ -216,6 +217,7 @@ func (v *view) planValues() {
 			return value
 		}
 		value := valueDomain(t, v.resolveLeanType(t), v.p.Bits)
+		value.Skipped = v.p.Records[t].Skipped
 		for i, f := range v.p.Records[t].Fields {
 			value.Fields = append(value.Fields, RenderBinder{
 				Name: v.records[t].projections[i], Value: resolve(f.Type),

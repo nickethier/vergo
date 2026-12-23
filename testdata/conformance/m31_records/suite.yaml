@@ -9,8 +9,8 @@ packages:
         code: unsupported_receiver
         feature: func.method
       - selector: Indirect.Read
-        code: unsupported_receiver
-        feature: func.method
+        code: unsupported_operation
+        feature: type.pointer
 challenges:
   - name: copy-after-store
     package: example.org/vergo/conformance/m31

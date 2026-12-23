@@ -56,7 +56,7 @@ func (h *Header) CycleEnd() bool { return h.CycleStart() }
 type Nested struct { Inner Header }
 func (h *Nested) Read() bool { return h.Inner.Ready }
 type Slice struct { Items []uint64 }
-func (h *Slice) Read() bool { return true }
+func (h *Slice) Read() bool { return len(h.Items) == 0 }
 type Generic[T ~uint64] struct { Key T }
 func (h *Generic[T]) Read() bool { return true }
 `
@@ -139,7 +139,7 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Header.DifferentReceiver": "static read-only method call on the same receiver",
 		"Header.Loop":              "acyclic control",
 		"Header.CycleStart":        "recursive or excessively deep read-only receiver call",
-		"Slice.Read":               "unsupported scalar type",
+		"Slice.Read":               "field Items of type []uint64 is not modeled",
 		"Generic.Read":             "non-generic named struct",
 	} {
 		t.Run(method, func(t *testing.T) {

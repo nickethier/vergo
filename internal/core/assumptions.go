@@ -82,9 +82,20 @@ func (d BoundaryDomain) Assumptions() iter.Seq2[string, string] {
 // Missing, changed and surplus rules are all errors. Qualified assumptions
 // about calls and effects are checked separately.
 func CheckBoundaryAssumptions(roots []RenderInterface, recorded map[string]string) error {
-	expected := map[string]string{}
+	expected, skipped := map[string]string{}, map[string]string{}
 	for _, r := range roots {
 		maps.Insert(expected, r.BoundaryDomain().Assumptions())
+		maps.Insert(skipped, r.skippedAssumptions())
+	}
+	for key, text := range recorded {
+		if strings.HasPrefix(key, skippedFieldsKey) && skipped[key] != text {
+			return fmt.Errorf("inconsistent %s assumption", key)
+		}
+	}
+	for key := range skipped {
+		if _, present := recorded[key]; !present {
+			return fmt.Errorf("missing %s assumption", key)
+		}
 	}
 	for _, rule := range (BoundaryDomain{}).rules() {
 		want, required := expected[rule.key]
@@ -180,7 +191,11 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}
-		for _, r := range p.Records {
+		for id, r := range p.Records {
+			if len(r.Skipped) != 0 {
+				key, text := skippedAssumption(id, r.Skipped)
+				out[key] = text
+			}
 			for _, f := range r.Fields {
 				if f.Type == zoneType {
 					out[zoneType] = "unique.Handle equality is token equality. The immutable net/netip sentinels z0, z4, z6noz are 0, 1, 2. Other zones have distinct tokens above 2."

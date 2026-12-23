@@ -76,6 +76,7 @@ type recordDetails struct {
 	depth, size int
 	comparable  bool
 	snapshot    bool // Named records with only scalar leaves.
+	partial     bool // Some Go field at any depth has no model.
 }
 
 // Walk the schema DAG before checking expressions or traversing native values.
@@ -96,7 +97,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		d := recordDetails{size: 1, comparable: true, snapshot: r.Name != "" && strings.HasSuffix(id, "."+r.Name)}
+		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: r.Name != "" && strings.HasSuffix(id, "."+r.Name)}
 		for _, f := range r.Fields {
 			member := recordDetails{size: 1, comparable: f.Type != "[]uint64", snapshot: f.Type == "bool" || number(f.Type)}
 			if _, ok := records[f.Type]; ok {
@@ -110,6 +111,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 			d.depth = max(d.depth, member.depth+1)
 			d.comparable = d.comparable && member.comparable
 			d.snapshot = d.snapshot && member.snapshot
+			d.partial = d.partial || member.partial
 			if d.size > maxIRSize || d.depth > maxIRDepth {
 				return recordDetails{}, fmt.Errorf("record schema %q exceeds depth or expanded size limit", id)
 			}
@@ -285,13 +287,16 @@ func (v *validation) program(p *Program) error {
 			}
 			seen[f.Name] = true
 		}
-		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || !slices.Equal(prev.Fields, r.Fields)) {
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
 			return fmt.Errorf("inconsistent record schema %q", id)
 		}
 		v.records[id] = r
 	}
 	details, err := inspectRecords(p.Records)
 	if err != nil {
+		return err
+	}
+	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
 		return err
 	}
 	for i, sig := range [][]string{p.Inputs, p.Results, p.Slots} {

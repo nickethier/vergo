@@ -3,8 +3,9 @@ package core
 
 // Records are keyed by Go type identity. Fields retain declaration order.
 type Record struct {
-	Name   string
-	Fields []Field
+	Name    string
+	Fields  []Field
+	Skipped []SkippedField `json:",omitempty"` // Go fields without a model, absent from Fields
 }
 type Field struct{ Name, Type string }
 

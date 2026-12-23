@@ -15,6 +15,14 @@ type Counter struct{ N uint64 }
 func (c Counter) Value() uint64 { return c.N }
 func (c *Counter) Add(d uint64) { c.N += d }
 
+type Session struct {
+	Count uint64
+	next  *Session
+}
+
+func (s *Session) Open() bool { return s.Count > 0 }
+func (s *Session) Last() bool { return s.next == nil }
+
 // func.closure
 
 func sortTwo(a, b uint64, less func(uint64, uint64) bool) (uint64, uint64) {

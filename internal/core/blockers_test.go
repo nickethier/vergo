@@ -118,27 +118,25 @@ func fixtureBlockers(t *testing.T) (DiscoveryReport, map[string]DiscoveredSymbol
 func TestDiscoverBlockers(t *testing.T) {
 	_, symbols := fixtureBlockers(t)
 	for _, tc := range []struct {
-		selector  string
-		confirmed bool
-		fixes     []Fix
+		selector string
+		fixes    []Fix
 	}{
-		{"Limiter.Limit", true, []Fix{FixUntouchedFields}},
-		// The compiler reports the shape once the fields are out of the way.
-		{"Limiter.Over", false, []Fix{FixReceiverShape, FixUntouchedFields}},
-		{"Limiter.Last", false, []Fix{FixUntouchedFields, Fix(FeaturePointer)}},
-		{"Version.Major", true, []Fix{FixUntouchedFields}},
-		{"Version.Pre", false, []Fix{FixRecordField}},
-		{"Level.High", false, []Fix{FixScalarReceiver}},
-		{"Box.Get", false, []Fix{FixGenericType}},
-		{"Apply", false, []Fix{FixCallback}},
-		{"Check", false, []Fix{Fix(FeatureGlobal)}},
-		{"Handles", false, []Fix{Fix(FeatureGlobal)}},
-		{"Accepts", false, []Fix{Fix(FeatureError)}},
-		{"small", false, nil},
-		{"Same", false, []Fix{Fix(FeatureError)}},
-		{"Carried", false, []Fix{Fix(FeatureError)}},
-		{"Caller", false, []Fix{Fix(FeatureChan), Fix(FeatureFloat), Fix(FeatureMap)}},
-		{"Plain", false, nil},
+		{"Limiter.Limit", nil},
+		{"Limiter.Over", []Fix{FixReceiverShape}},
+		{"Limiter.Last", []Fix{Fix(FeaturePointer)}},
+		{"Version.Major", nil},
+		{"Version.Pre", []Fix{FixRecordField}},
+		{"Level.High", []Fix{FixScalarReceiver}},
+		{"Box.Get", []Fix{FixGenericType}},
+		{"Apply", []Fix{FixCallback}},
+		{"Check", []Fix{Fix(FeatureGlobal)}},
+		{"Handles", []Fix{Fix(FeatureGlobal)}},
+		{"Accepts", []Fix{Fix(FeatureError)}},
+		{"small", nil},
+		{"Same", []Fix{Fix(FeatureError)}},
+		{"Carried", []Fix{Fix(FeatureError)}},
+		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloat), Fix(FeatureMap)}},
+		{"Plain", nil},
 	} {
 		s, ok := symbols[tc.selector]
 		if !ok {
@@ -146,10 +144,8 @@ func TestDiscoverBlockers(t *testing.T) {
 			continue
 		}
 		var fixes []Fix
-		confirmed := false
 		for _, b := range s.Blockers {
 			fixes = append(fixes, b.Fix)
-			confirmed = confirmed || b.Confirmed
 			if b.Message == "" || b.Source == "" {
 				t.Errorf("%s: incomplete blocker %+v", tc.selector, b)
 			}
@@ -157,8 +153,8 @@ func TestDiscoverBlockers(t *testing.T) {
 		slices.Sort(fixes)
 		fixes = slices.Compact(fixes)
 		want := slices.Sorted(slices.Values(tc.fixes))
-		if !slices.Equal(fixes, want) || confirmed != tc.confirmed {
-			t.Errorf("%s: got %v (confirmed %v), want %v (confirmed %v)\n%+v", tc.selector, fixes, confirmed, want, tc.confirmed, s.Blockers)
+		if !slices.Equal(fixes, want) {
+			t.Errorf("%s: got %v, want %v\n%+v", tc.selector, fixes, want, s.Blockers)
 		}
 	}
 	via := slices.ContainsFunc(symbols["Caller"].Blockers, func(b Blocker) bool { return strings.HasSuffix(b.Via, ".helper") })

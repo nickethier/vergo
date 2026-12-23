@@ -14,7 +14,9 @@ func isReceiverScalar(t types.Type) bool {
 	return primitive(types.Default(types.Unalias(t))) != ""
 }
 
-func snapshotReceiver(recv types.Type) (*types.Named, error) {
+// pointerReceiver checks only the shape of a method's receiver. A skipSet
+// decides what happens to its fields.
+func pointerReceiver(recv types.Type) (*types.Named, error) {
 	ptr, ok := types.Unalias(recv).(*types.Pointer)
 	if !ok {
 		return nil, fmt.Errorf("expected a declared pointer receiver on a named struct")
@@ -26,8 +28,18 @@ func snapshotReceiver(recv types.Type) (*types.Named, error) {
 	if _, ok := named.Underlying().(*types.Struct); !ok {
 		return nil, fmt.Errorf("expected a struct receiver")
 	}
-	// Walk even fields the method never reads. A hidden reference would make
-	// the snapshot depend on memory outside the receiver.
+	return named, nil
+}
+
+// snapshotReceiver accepts a pointer to a struct whose fields all have a
+// model. Values that can be compared, boxed or stored need it, because those
+// uses observe every field. A hidden reference would make the snapshot depend
+// on memory outside the struct.
+func snapshotReceiver(recv types.Type) (*types.Named, error) {
+	named, err := pointerReceiver(recv)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[*types.Named]bool{}
 	var visit func(*types.Named, int) error
 	visit = func(n *types.Named, depth int) error {

@@ -60,6 +60,9 @@ func scanModule(root string, args []string) (any, string, error) {
 				for _, rule := range s.Assumptions() {
 					fmt.Fprintf(&out, "    %s\n", rule)
 				}
+				for _, rule := range s.SkippedFields {
+					fmt.Fprintf(&out, "    %s\n", rule)
+				}
 				fmt.Fprintf(&out, "    %s\n", s.NextAction)
 			}
 		}
