@@ -50,7 +50,7 @@ Unsigned complement and variable shifts are available in auto record graphs. A p
 
 A method's receiver may have fields of unsupported types while no reachable code uses them. They are [left out of the structure and reported](modules.md#fields-without-a-model). Every other struct needs a model for all of its fields.
 
-This section describes value methods. See [read-only](modules.md#read-only-pointer-methods) and [writable](modules.md#writable-pointer-methods) pointer methods for the separate snapshot model, which allows loops.
+This section describes value methods. See [read-only](modules.md#read-only-pointer-methods) and [writable](modules.md#writable-pointer-methods) pointer methods for the separate snapshot model, which allows loops. A function can also [call pointer methods on a struct in its own variable](modules.md#pointer-methods-on-a-local-struct).
 
 - Named and anonymous structs, including nested value structs, can have zero or more fields of the supported types. Literals, zero values, projections, local field assignments, swaps, comparable struct equality, direct calls and tuple returns use the same IR. Each assignment builds a fresh value, so earlier copies and other branches retain their old fields.
 - Use concrete, non-generic struct value receivers and acyclic control flow. Pointer receivers, escaping addresses, dynamic method dispatch, bound method values, recursion and loops are outside this interface.

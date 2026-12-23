@@ -123,9 +123,12 @@ func assumptionName(p *Program) string {
 
 // Keep the aggregate slice keys for existing readers. Failure visibility
 // belongs to the individual window, never to all writers in a batch.
-func (p *Program) accessAssumptions(out map[string]string, path string) {
+func (p *Program) accessAssumptions(out map[string]string, path string, lent bool) {
 	sig := p.signature()
 	for i := range p.Inputs {
+		if lent && i == 0 {
+			continue
+		}
 		r := sig.input(i).role
 		var rule string
 		switch r.access() {
@@ -171,15 +174,19 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 // or compare a zone sentinel even when its caller returns only a Boolean.
 func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
-	var visit func(*Program, string)
-	visit = func(p *Program, path string) {
-		p.accessAssumptions(out, path)
+	var visit func(p *Program, path string, lent bool)
+	// A lent receiver is a local struct of a caller, which has checked that it
+	// is non-nil and that nothing else can reach it.
+	visit = func(p *Program, path string, lent bool) {
+		p.accessAssumptions(out, path, lent)
 		p.erasedAssumptions(out, path)
 		if p.HasStorage() {
 			out["storage"] = "Borrowed inputs include capacity tails and remain stable. Origin zero means fresh storage. Growth surplus is implementation dependent. Allocation assumes sufficient resources. Absence denotes a failed check or exhausted loop fuel."
 			return
 		}
-		maps.Insert(out, p.BoundaryDomain().Assumptions())
+		if !lent {
+			maps.Insert(out, p.BoundaryDomain().Assumptions())
+		}
 		if p.HasMaps() {
 			if values := p.signature().values(); len(values) == 1 && !scalarType(values[0]) {
 				out["map_result"] = "Origin 0 is nil, 1 and 2 name canonical input slots, and 3 is fresh. Absent payloads are ignored. Allocation succeeds."
@@ -194,7 +201,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if slices.ContainsFunc(p.Inputs, func(t string) bool { return !isSlice(t) && p.holds(t, isSlice) }) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}
-		if p.WritableReceiver && summarizeEffects(p).MayPanic {
+		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {
 			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."
 		}
 		for id, r := range p.Records {
@@ -212,11 +219,11 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			out[errorFlag] = "An error result is a Bool that is true when the Go error is non-nil and false when it is nil. Its message, type and identity are not modeled. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."
 		}
 		for i, child := range p.Callees {
-			visit(child, fmt.Sprintf("%s/%s/%s", path, CalleeNamespace(i), assumptionName(child)))
+			visit(child, fmt.Sprintf("%s/%s/%s", path, CalleeNamespace(i), assumptionName(child)), p.lent(child) || lent && child.receiverMethod())
 		}
 	}
 	for _, p := range roots {
-		visit(p, assumptionName(p))
+		visit(p, assumptionName(p), false)
 	}
 	return out
 }

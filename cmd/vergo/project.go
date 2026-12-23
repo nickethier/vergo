@@ -72,7 +72,11 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 
 // sameReceiver reports whether a method called by root can have root's
 // receiver, the first argument of both. Only a writing method calls another.
+// A root that is not a pointer method calls them on structs of its own.
 func sameReceiver(root, child core.RenderInterface) bool {
+	if !root.WritableReceiver && !root.ReadOnlyReceiver && !root.Writable {
+		return len(child.Binders) > 0 && strings.HasPrefix(child.Binders[0].Value.GoType, "record:")
+	}
 	return (root.WritableReceiver || root.ReadOnlyReceiver && !child.WritableReceiver) && len(root.Binders) > 0 && len(child.Binders) > 0 && reflect.DeepEqual(root.Binders[0].Value, child.Binders[0].Value)
 }
 

@@ -254,6 +254,9 @@ func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, v
 			store.Path = path[1:]
 		}
 		*stores = append(*stores, store)
+	} else if root, path := addressPath(addr); l.structs[root] != 0 {
+		path, _ = l.modelPath(env[root].Type, path) // localStore checked it.
+		*stores = append(*stores, ReceiverStore{Local: l.structs[root], Path: path, Value: val})
 	}
 	return nil
 }
@@ -263,7 +266,7 @@ func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, v
 func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	switch v := inst.(type) {
 	case *ssa.Alloc:
-		if l.header != nil || (v.Heap || !localAccesses(v, true)) && !boxedLocal(v) {
+		if l.header != nil || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !boxedLocal(v) {
 			return false
 		}
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))

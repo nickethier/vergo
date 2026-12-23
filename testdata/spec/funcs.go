@@ -23,6 +23,20 @@ func (c *Counter) AddAll(n int) {
 func (c *Counter) Shape(d uint64) (uint64, bool) { return c.N + d, c.N == 0 }
 func (c *Counter) Same() *Counter                { return c }
 
+func (c *Counter) Inc() uint64 {
+	c.N++
+	return c.N
+}
+
+func LocalMethod(start uint64) uint64 {
+	c := Counter{N: start}
+	c.Add(2)
+	return c.N
+}
+
+// Go does not say whether c.N is read before or after the call.
+func LocalUnordered(c Counter) uint64 { return c.N + c.Inc() }
+
 type Session struct {
 	Count uint64
 	next  *Session

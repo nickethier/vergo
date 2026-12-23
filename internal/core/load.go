@@ -151,6 +151,7 @@ type lowering struct {
 	readOnly    *ssa.Parameter
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
+	structs        map[ssa.Value]int // local structs whose pointer methods are called
 	objects        []int
 	store          *snapshotStore
 	beforeCheck    map[*Expr][]*Expr
@@ -512,6 +513,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	if l.borrow != nil && !borrowReceiver && (l.header != nil || l.loops != nil || p.Writable) {
 		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
+	}
+	if err := l.findLocalStructs(); err != nil {
+		return nil, err
 	}
 	l.initLocations()
 	if callback == nil && !p.Writable && l.header == nil && l.loops == nil &&
@@ -959,7 +963,8 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	target := l.target(f)
 	f = target.fn
 	borrowReceiver := false
-	if f.Signature.Recv() != nil && !c.Call.IsInvoke() && !l.onReceiver(c) {
+	local := l.callsStruct(c)
+	if f.Signature.Recv() != nil && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
 	if borrowReceiver {
@@ -992,18 +997,27 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
 	results := callee.Results
+	if local != nil && callee.Step != nil {
+		return nil, l.fail(c, "method with a loop called on a local struct")
+	}
 	if callee.WritableReceiver {
-		if !l.p.WritableReceiver || !l.onReceiver(c) {
-			return nil, l.fail(c, "writing method called on another struct")
-		}
-		if l.p.sharesStores(callee) {
-			return nil, l.fail(c, "call stores an array that a slice may share")
+		root := local
+		if local == nil {
+			if !l.p.WritableReceiver || !l.onReceiver(c) {
+				return nil, l.fail(c, "writing method called on another struct")
+			}
+			// No slice can share an array in a local struct, because the
+			// address of the array never leaves the function.
+			if l.p.sharesStores(callee) {
+				return nil, l.fail(c, "call stores an array that a slice may share")
+			}
+			root = l.f.Params[0]
 		}
 		last := len(results) - 1
 		if last == 0 {
 			e.Type = results[0]
 		}
-		env[l.f.Params[0]] = callResult(e, results[last], last)
+		env[root] = callResult(e, results[last], last)
 		if last == 1 {
 			env[c] = callResult(e, results[0], 0)
 		}
@@ -1206,6 +1220,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return nil, l.fail(inst, "local storage in writable function")
 			}
 			if l.localRecord(env, inst) {
+				if id := l.structs[inst.(ssa.Value)]; id != 0 {
+					stores = append(stores, ReceiverStore{Local: id, Value: env[inst.(ssa.Value)]})
+				}
 				continue
 			}
 			return nil, l.fail(inst, "unsupported local storage or address use")
@@ -1361,7 +1378,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if v.Call.IsInvoke() {
 				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.hasMemory() {
-					n := &Node{Kind: "panic", Checks: checks}
+					n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
 					l.p.locations.exits[n] = l.site(v)
 					return n, nil
 				}
@@ -1376,7 +1393,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if env[v] == nil {
 				env[v] = e
 			}
-			if e.Op == "call" && l.p.callee(e.ID).WritableReceiver {
+			if local := l.callsStruct(v); local != nil {
+				stores = append(stores, ReceiverStore{Local: l.structs[local], Value: env[local], Call: true})
+			} else if e.Op == "call" && l.p.callee(e.ID).WritableReceiver {
 				stores = append(stores, ReceiverStore{Value: env[l.f.Params[0]], Call: true})
 			}
 			// Unary min/max return their evaluated argument. It may be a
@@ -1394,7 +1413,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			c, ok := v.X.(*ssa.Const)
 			p, isPanic := b.Instrs[j+1].(*ssa.Panic)
 			if ok && c.Value != nil && c.Value.Kind() == constant.String && isPanic && p.X == v {
-				n := &Node{Kind: "panic", Checks: checks}
+				n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
 				l.p.locations.exits[n] = l.site(p)
 				return n, nil
 			}

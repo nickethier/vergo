@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: spend
+    package: example.org/vergo/conformance/m49
+    func: Spend
+    contract: verify/Spend.lean
+    proof: verify/SpendProof.lean
+  - name: move
+    package: example.org/vergo/conformance/m49
+    func: Move
+    contract: verify/Move.lean
+    proof: verify/MoveProof.lean
+  - name: slot
+    package: example.org/vergo/conformance/m49
+    func: Slot
+    contract: verify/Slot.lean
+    proof: verify/SlotProof.lean
+  - name: ordered
+    package: example.org/vergo/conformance/m49
+    func: Ordered
+    contract: verify/Ordered.lean
+    proof: verify/OrderedProof.lean

@@ -86,6 +86,11 @@ func (v *view) expression(e *Expr) string {
 	case "extract":
 		source := e.Args[0]
 		r := v.expression(source)
+		if strings.HasPrefix(r, "(.binary (fun f x => f x) ") && (e.Type == "bool" || e.Type == errorFlag) {
+			// A branch expects a Prop. State the type of an applied call's tuple,
+			// or Lean takes Prop for the Bool in it before it reaches the function.
+			r = par(r + " : Vergo.Expr (" + strings.Join(v.types(v.p.Callees[source.ID].Results), " × ") + ")")
+		}
 		for i := 0; i < e.ID; i++ {
 			r = un("Prod.snd", r)
 		}

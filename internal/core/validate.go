@@ -341,10 +341,10 @@ func (v *validation) program(p *Program) error {
 		if q.writerFault() && (!p.hasMemory() || !p.FailureState) {
 			return fmt.Errorf("unhandled writer failure")
 		}
-		if q.WritableReceiver && !p.WritableReceiver {
+		if q.WritableReceiver && !p.WritableReceiver && !p.localStructs() {
 			return fmt.Errorf("callee %d: only a writing method can call another", i)
 		}
-		if (q.ReadOnlyReceiver || q.WritableReceiver) && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
+		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {
@@ -413,6 +413,11 @@ func (v *validation) program(p *Program) error {
 	}
 	if p.WritableReceiver {
 		if err := b.validateReceiverWrites(); err != nil {
+			return err
+		}
+	}
+	if p.localStructs() {
+		if err := b.validateLocalStructs(); err != nil {
 			return err
 		}
 	}
@@ -672,7 +677,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid callee %d", e.ID)
 		}
 		q := b.p.callee(e.ID)
-		if q.ReadOnlyReceiver && !b.p.WritableReceiver && (len(e.Args) == 0 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
+		if q.ReadOnlyReceiver && !b.p.WritableReceiver && !b.p.localStructs() && (len(e.Args) == 0 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
 			return fmt.Errorf("read-only callee must use the original receiver")
 		}
 		if q.Writable && (len(e.Args) == 0 || !b.borrowedSlice(e.Args[0])) {

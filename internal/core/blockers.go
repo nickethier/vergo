@@ -681,7 +681,7 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 	if b.root != (entryBoundary{}) {
 		return
 	}
-	if v.Heap && !boxedLocal(v) {
+	if v.Heap && !boxedLocal(v) && !callsOwnMethod(v) {
 		captured := false
 		for _, ref := range *v.Referrers() {
 			if _, ok := ref.(*ssa.MakeClosure); ok {
@@ -697,6 +697,13 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 		return
 	}
 	b.addType(elem, v.Pos(), "variable of type %s", elem)
+}
+
+// callsOwnMethod reports whether v is a local struct with a pointer method that
+// is called on it. Other uses of its address are reported where they occur.
+func callsOwnMethod(v ssa.Value) bool {
+	a, ok := v.(*ssa.Alloc)
+	return ok && slices.ContainsFunc(*a.Referrers(), func(ref ssa.Instruction) bool { return structCall(ref, a) != nil })
 }
 
 func (b *bodyAudit) fieldAddr(v *ssa.FieldAddr) {
@@ -810,7 +817,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		return // The function literal is reported where it is created.
 	}
 	for i, arg := range c.Args {
-		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && arg == b.recv && callee.Signature.Recv() != nil {
+		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && (arg == b.recv || callsOwnMethod(arg)) && callee.Signature.Recv() != nil {
 			continue
 		}
 		b.add(Fix(FeaturePointer), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())

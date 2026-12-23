@@ -168,3 +168,8 @@ m48_methods:
   rename: {challenges: [writes-first]}
   reset: {challenges: [leaves-hits]}
   sum: {challenges: [joins-bits]}
+m49_locals:
+  move: {challenges: [loses-balance]}
+  ordered: {challenges: [wrong-boundary]}
+  slot: {challenges: [one-write]}
+  spend: {challenges: [same-amount]}
