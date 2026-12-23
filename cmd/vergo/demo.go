@@ -137,7 +137,7 @@ func demoModuleCommand(args []string) (result any, human string, err error) {
 	say("3. Vergo looks for an input that breaks the rule. It needs only Go for this.\n")
 	say("   $ vergo try\n   broken  %s", report.Broken)
 	for _, in := range broken.Failure.Inputs {
-		if name := extremeValue(in.Value); name != "" {
+		if name := in.Note(); name != "" {
 			say("           %s is %s", in.Name, name)
 		}
 	}

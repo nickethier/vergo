@@ -128,6 +128,17 @@ func TestVerifyRules(t *testing.T) {
 	}
 	moduleJSON(t, "", "verify", "-run", "^RuleTake$")
 	moduleJSON(t, "rule_not_proved", "verify", "-run", "^RuleSum$")
+
+	if err := os.WriteFile("bad_test.go", []byte("package pay\n\nfunc RuleBad() bool { return true }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	report = provedReport{}
+	if err := json.Unmarshal(moduleJSON(t, "invalid_rule", "verify", "./..."), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Errors) != 1 || !strings.HasPrefix(report.Errors[0].Message, "RuleBad: ") || report.Errors[0].Location == nil {
+		t.Errorf("the invalid rule is not named: %+v", report.Errors)
+	}
 }
 
 // The search for a failing input normally runs first. Without it, Lean must

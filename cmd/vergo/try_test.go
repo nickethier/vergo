@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/nickethier/vergo/internal/try"
 )
 
 func TestTryCommand(t *testing.T) {
@@ -59,8 +61,8 @@ func TestExtremeValue(t *testing.T) {
 		"-9223372036854775808": "the smallest int64", "2147483648": "the largest int32 plus 1",
 		"7": "", "-1": "", "Quota{}": "",
 	} {
-		if got := extremeValue(in); got != want {
-			t.Errorf("extremeValue(%s) = %q, want %q", in, got, want)
+		if got := (try.Input{Value: in}).Note(); got != want {
+			t.Errorf("note for %s = %q, want %q", in, got, want)
 		}
 	}
 }

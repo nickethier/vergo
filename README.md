@@ -125,7 +125,15 @@ In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` 
 
 ## Run in CI
 
-Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have them. Ignore `.vergo/`. Pin the toolchains and use a trusted Vergo binary in a clean job. Lean files can execute code, so isolate untrusted contributions from secrets and write credentials.
+On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed.
+
+```yaml
+      - uses: nickethier/vergo@main # not in a release yet
+```
+
+The [guide](docs/github-action.md) has the whole workflow. It needs no secrets and only read access, so it is safe on pull requests from forks.
+
+On another CI service, or to check the targets in `vergo.yaml`, run the commands yourself in a clean job. Checking rules runs your code, and Lean files can execute code too, so keep secrets and write credentials away from contributions you do not trust.
 
 ```sh
 set -e
@@ -137,7 +145,7 @@ vergo verify --json --full > vergo-report.json
 
 `setup` installs Lean in `~/.vergo`, which you can cache between runs. The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`. Keep only the one you use.
 
-Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
+Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have them. Ignore `.vergo/`. Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 
 ## Test distributed services
 

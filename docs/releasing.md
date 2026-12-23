@@ -16,6 +16,8 @@ Pushing a version tag publishes a release. The [release workflow](../.github/wor
 
 A tag with a suffix, such as `v0.2.0-rc.1`, becomes a prerelease. Treat a pushed tag as permanent. The Go module proxy keeps the first copy it sees, so fix a bad release with a new version instead of moving the tag.
 
+The tag is also the version of the [GitHub Action](github-action.md), which builds Vergo from the source at its own ref. Update the version in that guide and in the README in the release notes pull request. Listing the action in the GitHub Marketplace is a separate choice on the release page.
+
 ## Versions and Go releases
 
 The Go command stamps the version into the binary from the tag, for both `go install` and the archives. There is no version constant to update.

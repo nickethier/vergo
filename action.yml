@@ -1,0 +1,137 @@
+name: Vergo
+description: Prove the Go rules in your module and say which hold, which broke and which changed
+
+# This action runs the pull request's own code. It uses no secret and no
+# token, and refuses events that would give that code more than a pull request
+# from a fork gets. See docs/github-action.md.
+inputs:
+  working-directory:
+    description: Directory of the Go module, relative to the repository
+    default: "."
+  packages:
+    description: Go package patterns to check, separated by spaces
+    default: "./..."
+  allow-unproved:
+    description: Set to true to pass when rules are not proved yet. A broken rule always fails
+    default: "false"
+
+outputs:
+  summary:
+    description: The job summary as Markdown, for nickethier/vergo/comment
+    value: ${{ steps.report.outputs.summary }}
+  report:
+    description: Path of the JSON result of vergo verify
+    value: ${{ steps.verify.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check the event
+      id: check
+      shell: bash
+      env:
+        ALLOW_UNPROVED: ${{ inputs.allow-unproved }}
+        DIRECTORY: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        case "$GITHUB_EVENT_NAME" in
+          pull_request_target | workflow_run | issue_comment)
+            echo "::error title=Vergo::Vergo runs the code it checks, and $GITHUB_EVENT_NAME gives that code access to your repository. Use the pull_request event."
+            exit 1 ;;
+        esac
+        case "$ALLOW_UNPROVED" in
+          true | false) ;;
+          *) echo "::error title=Vergo::allow-unproved must be true or false"; exit 1 ;;
+        esac
+        if ! command -v go > /dev/null; then
+          echo "::error title=Vergo::Go is not installed. Add actions/setup-go before Vergo."
+          exit 1
+        fi
+        cd "$GITHUB_WORKSPACE/$DIRECTORY"
+        # Vergo must be built with a Go release at least as new as the one
+        # that loads the module, which can be a toolchain from its go.mod.
+        version=$(go env GOVERSION)
+        lean=$(cut -d: -f2 "$GITHUB_ACTION_PATH/lean-toolchain")
+        {
+          echo "go=${version%% *}"
+          echo "lean=${lean#v}"
+          echo "lean-dir=${VERGO_HOME:-$HOME/.vergo}/lean-${lean#v}"
+          echo "bin=$RUNNER_TEMP/vergo-bin"
+        } >> "$GITHUB_OUTPUT"
+
+    # The action is pinned by its own ref, so Vergo comes from the same source.
+    - name: Build Vergo
+      shell: bash
+      env:
+        GO_VERSION: ${{ steps.check.outputs.go }}
+        BIN: ${{ steps.check.outputs.bin }}
+      run: |
+        set -euo pipefail
+        case "$GO_VERSION" in
+          go[0-9]*) export GOTOOLCHAIN="$GO_VERSION+auto" ;;
+          *) export GOTOOLCHAIN=auto ;;
+        esac
+        export GOWORK=off GOFLAGS=
+        mkdir -p "$BIN"
+        cd "$GITHUB_ACTION_PATH"
+        go build -buildvcs=false -o "$BIN/" ./cmd/vergo ./internal/action
+        "$BIN/vergo" version
+
+    - name: Restore Lean
+      id: lean
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.check.outputs.lean-dir }}
+        key: vergo-lean-${{ steps.check.outputs.lean }}-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Install Lean
+      id: install
+      shell: bash
+      env:
+        VERGO: ${{ steps.check.outputs.bin }}/vergo
+        LEAN: ${{ steps.check.outputs.lean-dir }}
+      run: |
+        set -euo pipefail
+        "$VERGO" setup -yes -guide=false
+        # Setup installs nothing when Lean is already on PATH.
+        if [ -d "$LEAN" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+
+    # Save before the pull request's code runs, so that it cannot change what
+    # is saved.
+    - name: Save Lean
+      if: steps.lean.outputs.cache-hit != 'true' && steps.install.outputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.check.outputs.lean-dir }}
+        key: vergo-lean-${{ steps.check.outputs.lean }}-${{ runner.os }}-${{ runner.arch }}
+
+    - name: Check the rules
+      id: verify
+      shell: bash
+      env:
+        BIN: ${{ steps.check.outputs.bin }}
+        DIRECTORY: ${{ inputs.working-directory }}
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        set -euo pipefail
+        report=$(mktemp "$RUNNER_TEMP/vergo-report.XXXXXX")
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        cd "$GITHUB_WORKSPACE/$DIRECTORY"
+        read -r -a packages <<< "$PACKAGES"
+        if [ "${#packages[@]}" = 0 ]; then packages=(./...); fi
+        # The next step decides whether the result is a failure.
+        "$BIN/vergo" verify --json "${packages[@]}" > "$report" || true
+
+    - name: Report
+      id: report
+      shell: bash
+      env:
+        BIN: ${{ steps.check.outputs.bin }}
+        DIRECTORY: ${{ inputs.working-directory }}
+        ALLOW_UNPROVED: ${{ inputs.allow-unproved }}
+        REPORT: ${{ steps.verify.outputs.report }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE/$DIRECTORY"
+        "$BIN/action" -report "$REPORT" -allow-unproved="$ALLOW_UNPROVED"

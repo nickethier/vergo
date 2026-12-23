@@ -1,0 +1,99 @@
+# Run Vergo on pull requests
+
+The Vergo action checks your [Go rules](rules.md) on every pull request and explains the result on the run's summary page. Add `.github/workflows/vergo.yml` to your repository:
+
+```yaml
+name: Vergo
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # to see which rules the pull request changes
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: nickethier/vergo@main # not in a release yet
+```
+
+The action is not in a release yet. Until it is, `@main` gives you the latest version. To pin it, use the full SHA of a commit on main.
+
+The `push` trigger lets pull requests reuse the Lean download. GitHub shares a cache with every pull request only if it was saved on the default branch.
+
+## What it tells you
+
+| Section | Meaning |
+| --- | --- |
+| **This pull request changes ... rules** | Rules that were added, changed or removed. A rule also counts as changed when test code it uses changes, such as a helper that decides which inputs it covers. Comments and layout do not count. |
+| **Broken** | The rule is false for a real input, which is shown. |
+| **Not proved yet** | There is no failing input so far and no proof either. The reason is shown. |
+| **Proved, but may say too little** | The rule holds, but it calls none of your code, is always true, or can wrap around. |
+| **Proved** | The rule holds for every input, according to Vergo's model of the code. |
+
+The comment above each rule is shown with its result, so write it for the people who review the pull request. Broken and unproved rules are also marked in the changed files.
+
+**The check fails** when a rule is broken or not proved, or when Vergo cannot check the rules. A changed or removed rule never fails it, because only you can say whether the change is right. A module without rules passes with a note.
+
+## Options
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `working-directory` | `.` | Directory of the Go module |
+| `packages` | `./...` | Package patterns to check, separated by spaces |
+| `allow-unproved` | `false` | `true` passes when rules are not proved yet. A broken rule still fails |
+
+The outputs are `summary`, the summary as Markdown, and `report`, the path of the JSON result.
+
+The action needs Go 1.26 or newer and a Linux or macOS runner. It is tested on Linux only. It checks Go rules, not the targets in `vergo.yaml`. For those, see [Run in CI](../README.md#run-in-ci).
+
+## Pull requests from forks
+
+Vergo runs the code it checks, so a pull request from a stranger runs their code on your runner. The workflow above keeps that harmless:
+
+- **Use `pull_request`.** For a fork, GitHub then gives the job a read-only token and no secrets. The action refuses to run on `pull_request_target`, `workflow_run` and `issue_comment`, where the same code could get write access and secrets.
+- **Pass no secrets to this job**, and keep `permissions` at `contents: read`. The action itself uses no token.
+- **Use GitHub's own runners.** Code from a fork can leave something behind on a runner that you host.
+
+Lean is saved to the cache before any code from the pull request runs, and Vergo checks the Lean download against a fixed SHA-256.
+
+As with any test, the code under test could fake its own result. Read the changes, not only the check.
+
+## Add a comment to the pull request
+
+The summary needs no write access. If you also want the result as a comment, add a second job. It updates one comment instead of adding a new one each time.
+
+```yaml
+  rules:
+    # ... as above, plus:
+    outputs:
+      summary: ${{ steps.vergo.outputs.summary }}
+    steps:
+      # ...
+      - uses: nickethier/vergo@main
+        id: vergo
+
+  comment:
+    needs: rules
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: nickethier/vergo/comment@main
+        with:
+          summary: ${{ needs.rules.outputs.summary }}
+```
+
+Keep it a separate job. Only this job can write, and it never runs code from the pull request. A pull request from a fork gets no comment, because GitHub gives it no write access. Its result is still in the job summary.

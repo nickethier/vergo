@@ -1,0 +1,296 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func write(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		name = filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+const before = `package pay
+
+const base = 5
+
+const (
+	low = iota + base
+	high
+)
+
+type limit struct{ max int }
+
+func (l limit) covers(x int) bool { return x < l.max }
+
+func small(x int) bool { return x < high }
+
+// Kept has a comment.
+func RuleKept(x int) bool { return x == x }
+func RuleBody(x int) bool { return Clamp(x) >= 0 }
+func RuleHelper(x int) bool { return !small(x) || Clamp(x) == x }
+func RuleMethod(x int) bool { return !(limit{9}).covers(x) || Clamp(x) == x }
+func RuleGone(x int) bool { return true }
+func Rules(x int) bool { return true }
+`
+
+// The same rules, moved and laid out in another way, with changes in one
+// rule, a constant two steps away and a method.
+const after = `package pay
+
+import "testing"
+
+func TestRuleKept(t *testing.T) {}
+
+const base = 4
+
+const (
+	low = iota + base
+	high
+)
+
+type limit struct{ max int }
+
+func (l limit) covers(x int) bool { return x <= l.max }
+
+func small(x int) bool { return x < high }
+
+func RuleNew(x int) bool { return true }
+func RuleBody(x int) bool { return x < 0 || Clamp(x) >= 0 }
+func RuleHelper(x int) bool { return !small(x) || Clamp(x) == x }
+func RuleMethod(x int) bool { return !(limit{9}).covers(x) || Clamp(x) == x }
+func Rules(x int) bool { return false }
+`
+
+func TestCompareRules(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q", "-b", "main")
+	other := "package other\n\nfunc RuleOther(x int) bool { return true }\n"
+	write(t, dir, map[string]string{
+		"svc/go.mod": "module example.com/svc\n", "svc/pay/pay_test.go": before, "svc/pay/pay.go": "package pay\n",
+		"svc/testdata/a_test.go": other, "svc/nested/go.mod": "module nested\n", "svc/nested/a_test.go": other, "other_test.go": other,
+	})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "base")
+	git(t, dir, "checkout", "-qb", "change")
+	changed := strings.ReplaceAll(other, "true", "false")
+	write(t, dir, map[string]string{
+		"svc/pay/pay_test.go": after, "svc/testdata/a_test.go": changed, "svc/nested/a_test.go": changed, "other_test.go": changed,
+		"svc/pay/more_test.go": "package pay\n\n// Another comment.\nfunc RuleKept(\n\tx int, // the input\n) bool {\n\treturn x == x\n}\n",
+	})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "change")
+	head := git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "checkout", "-q", "main")
+	// The base branch moves on. Its new rule is not part of the pull request.
+	write(t, dir, map[string]string{"svc/late/late_test.go": "package late\n\nfunc RuleLate(x int) bool { return true }\n"})
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-qm", "later")
+	tip := git(t, dir, "rev-parse", "HEAD")
+	git(t, dir, "merge", "-q", "--no-ff", "-m", "merge", "change")
+	merge := git(t, dir, "rev-parse", "HEAD")
+
+	repo := repository{filepath.Join(dir, "svc")}
+	want := "removed RuleGone, changed RuleBody, helper RuleHelper base, helper RuleMethod covers, added RuleNew"
+	for _, checkout := range []string{merge, head} {
+		git(t, dir, "checkout", "-q", checkout)
+		rev, err := repo.base(merge, tip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was, err := repo.rules(rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now, err := repo.rules("HEAD")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range compareRules(was, now) {
+			got = append(got, strings.Join(append([]string{c.Kind, c.Key.Name}, c.Helpers...), " "))
+		}
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("at %s: %s\nwant %s", checkout, s, want)
+		}
+	}
+
+	shallow := t.TempDir()
+	git(t, shallow, "clone", "-q", "--depth", "1", "file://"+dir, "copy")
+	if _, err := (repository{filepath.Join(shallow, "copy", "svc")}).base(merge, tip); err == nil {
+		t.Error("a checkout without the base branch was compared")
+	}
+}
+
+func parse(t *testing.T, report string) *summary {
+	t.Helper()
+	var s summary
+	if err := json.Unmarshal([]byte(report), &s.response); err != nil {
+		t.Fatal(err)
+	}
+	return &s
+}
+
+func TestResult(t *testing.T) {
+	rule := func(status string) string {
+		return fmt.Sprintf(`{"package":"p","name":"RuleX","location":{"file":"x_test.go","line":3},"status":%q}`, status)
+	}
+	for _, tt := range []struct {
+		name, report           string
+		strict, allow          bool
+		headline, inAnnotation string
+	}{
+		{"proved", `{"result":{"rules":[` + rule(proved) + `]}}`, true, true, "Vergo: 1 rule holds for every input", ""},
+		{"unproved", `{"result":{"rules":[` + rule(unproved) + `]},"error":{"code":"rule_not_proved"}}`, false, true, "Vergo: no rule is broken, 1 is not proved yet", "::warning file=x_test.go,line=3,"},
+		{"broken", `{"result":{"rules":[` + rule(broken) + `,` + rule(unproved) + `]},"error":{"code":"rule_broken"}}`, false, false, "Vergo: 1 rule is broken", "::error file=x_test.go,line=3,"},
+		{"none", `{"result":{"rules":[]}}`, true, true, "Vergo found no rules", ""},
+		{"error", `{"result":{"rules":[],"errors":[{"message":"bad","location":{"file":"a.go","line":1}}]},"error":{"code":"package_load_error","message":"failed"}}`, false, false, "Vergo could not check the rules", "::error file=a.go,line=1,"},
+		{"no result", `{"result":null,"error":{"code":"try_failed","message":"timed out"}}`, false, false, "Vergo could not check the rules", "timed out"},
+	} {
+		for _, allow := range []bool{false, true} {
+			s := parse(t, tt.report)
+			s.allowUnproved = allow
+			want := tt.strict
+			if allow {
+				want = tt.allow
+			}
+			if s.passed() != want {
+				t.Errorf("%s, allow-unproved %v: passed %v", tt.name, allow, s.passed())
+			}
+			if s.headline() != tt.headline || !strings.Contains(s.markdown(), tt.headline) {
+				t.Errorf("%s: %q", tt.name, s.headline())
+			}
+			if got := s.annotations(); !strings.Contains(got, tt.inAnnotation) {
+				t.Errorf("%s: %s", tt.name, got)
+			}
+		}
+	}
+	s := summary{crashed: true, allowUnproved: true}
+	if s.passed() || !strings.Contains(s.markdown(), "ended without a result") {
+		t.Error("a crash passed")
+	}
+}
+
+// A pull request can put any text in its inputs, comments and errors.
+func TestHostileText(t *testing.T) {
+	evil := "```\n</details> @nickethier [x](https://evil.example) <img src=x> ::error::x\n::error::y"
+	quoted, _ := json.Marshal(evil)
+	s := parse(t, fmt.Sprintf(`{"result":{"rules":[
+		{"package":"p","name":"RuleA","location":{"file":"x_test.go","line":3},"status":"broken","failure":{"inputs":[{"name":"s","value":%[1]s}]}},
+		{"package":"p","name":"RuleB","location":{"file":"x_test.go","line":4},"status":"not_proved","reason":{"message":%[1]s}}
+	]},"error":{"code":"rule_broken"}}`, quoted))
+	s.sources = map[ruleKey]ruleSource{{".", false, "RuleB"}: {Doc: evil}}
+	text := s.markdown()
+	outside := false
+	for i, part := range strings.Split(text, "````") { // the longer fence around the input
+		if i%2 == 1 {
+			continue
+		}
+		outside = true
+		for _, bad := range []string{"</details> ", "@nick", "[x](", "<img", "https://evil", "```"} {
+			if strings.Contains(part, bad) {
+				t.Errorf("%q is live in\n%s", bad, part)
+			}
+		}
+	}
+	if !outside || !strings.Contains(text, "````go\n") {
+		t.Errorf("no longer fence in\n%s", text)
+	}
+	for line := range strings.Lines(s.annotations()) {
+		if !strings.HasPrefix(line, "::error file=") && !strings.HasPrefix(line, "::warning file=") {
+			t.Errorf("a stranger's command: %q", line)
+		}
+	}
+}
+
+func TestSummaryFits(t *testing.T) {
+	var rules []string
+	for i := range 2000 {
+		rules = append(rules, fmt.Sprintf(`{"package":"p","name":"Rule%d","location":{"file":"x_test.go","line":3},"status":%q,"failure":{"inputs":[{"name":"s","value":%q}]}}`,
+			i, []string{broken, unproved, proved}[i%3], strings.Repeat("é", 2000)))
+	}
+	s := parse(t, `{"result":{"rules":[`+strings.Join(rules, ",")+`]},"error":{"code":"rule_broken"}}`)
+	text := s.markdown()
+	if len(text) > 65000 {
+		t.Errorf("%d bytes", len(text))
+	}
+	if strings.Count(text, "There is no room for") != 3 || !strings.HasSuffix(text, "</details>\n") {
+		t.Errorf("unfinished summary: %s", text[len(text)-500:])
+	}
+	if n := strings.Count(s.annotations(), "\n"); n != 2*maxAnnotations {
+		t.Errorf("%d annotations", n)
+	}
+}
+
+func TestComment(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not installed")
+	}
+	dir := t.TempDir()
+	// A gh that records its calls, lists $EXISTING and fails with $BROKEN.
+	fake := `#!/bin/sh
+echo "$*" >> "$CALLS"
+if [ -n "$BROKEN" ]; then exit 1; fi
+case "$*" in
+  *--paginate*) printf "$EXISTING" ;;
+  *) cat >> "$CALLS" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(fake), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		env  []string
+		// want is text in the calls to gh, or "" for no call.
+		want, output string
+	}{
+		{"new", nil, "api -X POST repos/o/r/issues/7/comments -F body=@- --silent\n<!-- vergo-action -->\n## Result\n", ""},
+		{"update", []string{`EXISTING=11\n12\n`}, "api -X PATCH repos/o/r/issues/comments/11 -F body=@- --silent\n", ""},
+		{"fork", []string{"FROM=stranger/r"}, "", "::notice"},
+		{"deleted fork", []string{"FROM="}, "", "::notice"},
+		{"push", []string{"GITHUB_EVENT_NAME=push"}, "", "not a pull request"},
+		{"no summary", []string{"SUMMARY="}, "", "nothing to post"},
+		{"no permission", []string{"BROKEN=1"}, "--paginate", "::warning"},
+	} {
+		calls := filepath.Join(dir, "calls "+tt.name)
+		cmd := exec.Command(bash, "../../comment/comment.sh")
+		cmd.Env = append(os.Environ(), append([]string{
+			"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"), "CALLS=" + calls, "EXISTING=", "BROKEN=",
+			"GITHUB_EVENT_NAME=pull_request", "GITHUB_REPOSITORY=o/r", "FROM=o/r", "NUMBER=7", "SUMMARY=## Result",
+		}, tt.env...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("%s: %v\n%s", tt.name, err, out)
+		}
+		got, _ := os.ReadFile(calls)
+		if tt.want == "" && len(got) != 0 || !strings.Contains(string(got), tt.want) || !strings.Contains(string(out), tt.output) {
+			t.Errorf("%s: called gh with\n%s\nand printed\n%s", tt.name, got, out)
+		}
+	}
+}
