@@ -19,35 +19,6 @@ import (
 	"github.com/nickethier/vergo/internal/quint"
 )
 
-const moduleUsage = `Vergo module commands (all accept --json)
-  vergo demo                                     watch Vergo find a bug in a small example
-  vergo doctor                                   inspect Go, Lean and the active module
-  vergo scan [./...]                             discover candidates without Lean
-  vergo rules [-run REGEXP] [./...]              list the Go rules in _test.go files
-  vergo try [-run REGEXP] [./...]                look for inputs that break Go rules, without Lean
-  vergo init                                     create vergo.yaml
-  vergo init-quint                               scaffold a bounded Quint and Go test
-  vergo add ./pkg:Func --name ID                 register and scaffold a target
-  vergo explain ID                               inspect obligations or model and test evidence
-  vergo conform -target ID                       compare compiled Go with the generated Lean model
-  vergo replay [-allow-drift] FILE               rerun stored native conformance inputs
-  vergo replay -target ID [-test NAME] FILE      replay a Quint MBT trace
-  vergo regress <add|list|check> -target ID     manage historical MBT regressions
-  vergo temporal -spec FILE -property NAME      diagnose temporal properties using TLC
-  vergo shrink -target ID [-test NAME] FILE      minimize a reproducible MBT mismatch
-  vergo inspect -target ID -test NAME            run a trusted MBT test to inspect its settings
-  vergo plan [ID ...]                            inspect resolved verification settings
-  vergo export -expect go|lean -out TEST FILE    export a reviewed counterexample as a Go test
-  vergo verify [ID ...]                          run fresh checks on declared platforms
-  vergo verify [-run REGEXP] ./...               prove the Go rules in _test.go files
-  vergo status [ID ...]                          inspect receipts without rerunning proofs
-  vergo version                                  show the Vergo version and the Go version that built it
-
-Package and file paths are relative to the nearest go.mod.
-Run vergo <command> --help for details.
-
-Low-level commands`
-
 var moduleHelp = map[string]string{
 	"inspect":    "vergo inspect -target ID -test NAME [--json]\nRuns trusted Go code. Select one manifest test that calls mbt.Run directly. Stops that mbt.Run before replay or generation. Other test code still runs. Reports settings and linked Quint differences without issuing receipts. Use plan for static inspection.",
 	"init-quint": "vergo init-quint [--json]\nCreate a bounded Quint and Go MBT starter in a fresh Go module. Creates vergo.yaml and quintstarter/ without overwriting files.",
@@ -97,7 +68,7 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	var result any
 	var human string
 	var err error
-	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
+	if slices.ContainsFunc(args, asksForHelp) {
 		human = moduleHelp[cmd]
 		result = map[string]string{"help": human}
 	} else if cmd == "version" {

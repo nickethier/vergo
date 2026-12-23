@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ type modelObservation struct {
 }
 
 func runModel(args []string, w io.Writer) error {
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+	if slices.ContainsFunc(args, asksForHelp) {
 		_, err := fmt.Fprintln(w, modelUsage)
 		return err
 	}

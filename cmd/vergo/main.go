@@ -31,14 +31,12 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-
   obligations  export generated modules and source-linked proof guidance
   validate  prove model agreement with the quoted IR
   check     check a contract using -proof FILE with Lean
-  witness   check a refutation with -contract FILE -input 100,90,18446744073709551615
-
-vergo model <sim|verify> -spec FILE   sample or check a Quint specification`
+  witness   check a refutation with -contract FILE -input 100,90,18446744073709551615`
 
 func digest(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func main() {
-	if len(os.Args) == 1 || os.Args[1] == "-h" || os.Args[1] == "--help" {
-		fmt.Println(moduleUsage + "\n" + usage)
+	if len(os.Args) == 1 {
+		fmt.Println(everydayHelp)
 		return
 	}
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -68,12 +66,12 @@ func (a *request) parse(args []string) error {
 		return errors.New(usage)
 	}
 	a.action = args[0]
-	switch a.action {
-	case "extract", "emit", "obligations", "validate", "check", "witness":
-	default:
+	if !slices.Contains(engineCommands, a.action) {
 		return errors.New(usage)
 	}
+	seeHelp := fmt.Sprintf("Run vergo help %s for its options.", a.action)
 	f := flag.NewFlagSet(a.action, flag.ContinueOnError)
+	f.SetOutput(io.Discard)
 	f.StringVar(&a.profile, "profile", "scalar", "scalar, auto, byte-loop, scan, slice-index, lower-bound, ordered, move, sequence or mutable")
 	f.BoolVar(&a.coverage, "coverage", false, "generate a return-coverage goal")
 	f.StringVar(&a.pkg, "pkg", ".", "one package")
@@ -91,7 +89,7 @@ func (a *request) parse(args []string) error {
 	})
 	f.StringVar(&a.input, "input", "", "witness input vector")
 	if err := f.Parse(args[1:]); err != nil {
-		return err
+		return fmt.Errorf("%w. %s", err, seeHelp)
 	}
 	supplied := map[string]bool{}
 	f.Visit(func(fl *flag.Flag) { supplied[fl.Name] = true })
@@ -109,8 +107,13 @@ func (a *request) parse(args []string) error {
 			seen[method] = true
 		}
 	}
-	if a.pkg == "" || strings.HasPrefix(a.pkg, "-") || strings.Contains(a.pkg, "=") || (a.fn == "" && a.machine == "") || f.NArg() != 0 {
-		return errors.New(usage)
+	switch {
+	case f.NArg() != 0:
+		return fmt.Errorf("unexpected argument %q. %s", f.Arg(0), seeHelp)
+	case a.pkg == "" || strings.HasPrefix(a.pkg, "-") || strings.Contains(a.pkg, "="):
+		return fmt.Errorf("-pkg needs one package, got %q. %s", a.pkg, seeHelp)
+	case a.fn == "" && a.machine == "":
+		return fmt.Errorf("%s needs -func NAME or -machine METHODS. %s", a.action, seeHelp)
 	}
 	if a.coverage && ((a.action != "check" && a.action != "obligations") || a.profile != "auto" || a.machine != "" || a.contract == "") {
 		return errors.New("-coverage requires check or obligations with -profile auto -func and -contract")
@@ -174,7 +177,7 @@ func (a *request) parse(args []string) error {
 		}
 	case "lower-bound", "move", "sequence":
 	default:
-		return errors.New(usage)
+		return fmt.Errorf("unknown -profile %q. %s", a.profile, seeHelp)
 	}
 	return nil
 }
@@ -184,14 +187,26 @@ func (a *request) parse(args []string) error {
 const modelScope = "model"
 
 func run(args []string, w io.Writer) error {
-	if len(args) > 0 && args[0] == "model" {
+	if len(args) == 0 {
+		return runHelp(nil, w)
+	}
+	switch args[0] {
+	case "help", "-h", "-help", "--help":
+		return runHelp(args[1:], w)
+	case "model":
 		return runModel(args[1:], w)
 	}
-	if len(args) > 0 && args[0] == "--version" {
+	if args[0] == "--version" {
 		return runModule("version", args[1:], w)
 	}
-	if len(args) > 0 && moduleHelp[args[0]] != "" {
+	if moduleHelp[args[0]] != "" {
 		return runModule(args[0], args[1:], w)
+	}
+	if !slices.Contains(engineCommands, args[0]) {
+		return unknownCommand(args, w)
+	}
+	if slices.ContainsFunc(args[1:], asksForHelp) {
+		return runHelp(args[:1], w)
 	}
 	var a request
 	if err := a.parse(args); err != nil {

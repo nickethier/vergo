@@ -1,0 +1,67 @@
+# Vergo commands
+
+Most people need `rules`, `try` and `verify`. `vergo help` lists the everyday commands, `vergo help expert` lists the rest, and `vergo help COMMAND` explains one.
+
+## Everyday commands
+
+| Command | What it does | Read more |
+| --- | --- | --- |
+| `vergo demo` | Watch Vergo find a bug in a small example | [README](../README.md) |
+| `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
+| `vergo try` | Look for inputs that break them, without Lean | [Rules in Go](rules.md) |
+| `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
+| `vergo doctor` | Check your Go, Lean and module setup | |
+| `vergo scan ./...` | List the functions Vergo can model | |
+| `vergo version` | Show the installed version | |
+
+## Rules written in Lean
+
+Use these for a rule that Go cannot say. The [module guide](modules.md) walks through them.
+
+| Command | What it does |
+| --- | --- |
+| `vergo init` | Create `vergo.yaml` |
+| `vergo add ./pkg:Func --name ID` | Start a rule and a proof for a function |
+| `vergo explain ID` | Show what has to be proved |
+| `vergo verify [ID ...]` | Check the proofs |
+| `vergo status [ID ...]` | Show whether earlier results are still current |
+
+## Expert commands
+
+### Compare the compiled Go code with its Lean model
+
+The [native conformance guide](native-conformance.md) covers these.
+
+| Command | What it does |
+| --- | --- |
+| `vergo conform` | Run the Go code and the model on many inputs |
+| `vergo replay FILE` | Rerun saved inputs |
+| `vergo export` | Save a reviewed difference as a Go test |
+
+### Test a Go service against a Quint model
+
+Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) has the details.
+
+| Command | What it does |
+| --- | --- |
+| `vergo init-quint` | Create a small example |
+| `vergo model` | Sample or check a model on its own |
+| `vergo plan` | Show the settings `verify` would use |
+| `vergo inspect` | Show the settings a test really uses |
+| `vergo replay -target ID FILE` | Replay a trace against the Go code |
+| `vergo shrink` | Shorten a failing trace |
+| `vergo regress` | Keep reviewed traces as regression tests |
+| `vergo temporal` | Look into temporal properties with TLC |
+
+### Work on one function without vergo.yaml
+
+These print JSON or Lean source. The [examples](examples.md) show them in use, and `vergo help check` lists their options.
+
+| Command | What it does |
+| --- | --- |
+| `vergo extract` | Write the intermediate form as JSON |
+| `vergo emit` | Write the Lean model |
+| `vergo validate` | Check the translation, without a rule |
+| `vergo obligations` | Export [what has to be proved](obligations.md) |
+| `vergo check` | Check a proof |
+| `vergo witness` | Check that one input breaks a rule |
