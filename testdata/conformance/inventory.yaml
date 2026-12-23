@@ -173,3 +173,7 @@ m49_locals:
   ordered: {challenges: [wrong-boundary]}
   slot: {challenges: [one-write]}
   spend: {challenges: [same-amount]}
+m51_partial:
+  keeps: {challenges: [strict]}
+  share: {challenges: [same-limiter]}
+  twice: {challenges: [other-copy]}

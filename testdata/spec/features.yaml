@@ -163,7 +163,7 @@ features:
   - id: func.call
     accepted: [DirectCall]
   - id: func.method
-    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver cannot leave its own methods. A function can call pointer methods on a struct in its own variable when every field has a model.
+    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver cannot leave its own methods. A function can call pointer methods on a struct in its own variable. The structs in a function follow the same rule about unsupported fields.
     accepted: [LocalMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
     rejected:
       - {probe: Session.Last, stage: extraction, code: unsupported_operation, feature: type.pointer}

@@ -75,11 +75,11 @@ A Go `uint16` field, including a named type with that representation, uses Lean 
 
 ## Fields without a model
 
-A struct often holds something Vergo cannot model, such as a pointer, a map or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value.
+A struct often holds something Vergo cannot model, such as a pointer, a map or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value. It also works in a function or a [Go rule](rules.md), for each struct that it takes by value or keeps in a variable.
 
 The skipped fields are absent from the generated Lean structure. `vergo scan`, `vergo explain`, the contract scaffold and the verification report list them under `skipped_fields` with their Go types. Read that list before relying on a proof: it says nothing about what those fields hold. A contract such as `{ h with f_count := h.f_count + 1 }` covers the modeled fields only.
 
-Vergo rejects a method that reads, writes or takes the address of a skipped field. It also rejects comparing, returning, converting or storing a whole struct that has one, because each of those uses every field. The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound.
+Vergo rejects code that reads, writes or takes the address of a skipped field. It also rejects comparing, returning, converting or storing a whole struct that has one, because each of those uses every field. The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) extends it to functions.
 
 ## Strings, arrays and slices in a struct
 
@@ -138,7 +138,7 @@ func RuleTakeNeverNegative(balance, n int64) bool {
 
 Each call takes the current value and gives back the new one, so the statements after it see the change. The contract needs no assumption about exclusive access, because Vergo checks that the address stays inside the function. A pointer such as `a := &Account{}` or `b := &a` works in the same way.
 
-- Every field of the struct needs a model. [Skipping fields](#fields-without-a-model) is not available here yet.
+- The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
 - The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, returning it, storing it or capturing it.
 - The function that owns the struct cannot loop, and it cannot call a method that loops.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.

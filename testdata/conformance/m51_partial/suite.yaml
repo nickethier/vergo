@@ -1,0 +1,77 @@
+name: m51_partial
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method, func.call, type.struct]
+packages:
+  - path: example.org/vergo/conformance/m51
+    candidates: [Keeps, Limiter.Allow, Limiter.Free, Share, Spare, Twice, Zero]
+    blockers:
+      - selector: Boxed
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Converted
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Full
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Give
+        code: unsupported_result
+        feature: type.struct
+      - selector: Indirect
+        code: unsupported_callee
+        feature: func.call
+      - selector: Last
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Limiter.Note
+        code: unsupported_operation
+        feature: type.map
+      - selector: Limiter.Room
+        code: unsupported_argument
+        feature: type.struct
+      - selector: Made
+        code: unsupported_callee
+        feature: func.call
+      - selector: Make
+        code: unsupported_result
+        feature: type.struct
+      - selector: Named
+        code: unsupported_operation
+        feature: type.map
+      - selector: Names
+        code: unsupported_operation
+        feature: type.map
+      - selector: Notes
+        code: unsupported_callee
+        feature: func.method
+      - selector: Saved
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Waits
+        code: unsupported_operation
+        feature: type.chan
+challenges:
+  - name: strict
+    package: example.org/vergo/conformance/m51
+    target: keeps
+    func: Keeps
+    file: probes.go
+    old: "ok == (n <= max-used)"
+    new: "ok == (n < max-used)"
+    witness: "return Keeps(5, 0, 5)"
+  - name: other-copy
+    package: example.org/vergo/conformance/m51
+    target: twice
+    func: Twice
+    file: probes.go
+    old: "ok := l.Allow(n)\n\treturn l.used - before.used, ok"
+    new: "ok := before.Allow(n)\n\treturn l.used, ok"
+    witness: "taken, ok := Twice(Limiter{max: 10}, 3); return taken == 6 && ok"
+  - name: same-limiter
+    package: example.org/vergo/conformance/m51
+    target: share
+    func: Share
+    file: probes.go
+    old: "l = p.spare"
+    new: "l = p.main"
+    witness: "return Share(Pool{spare: Limiter{max: 5}}, 2) == 3"

@@ -462,7 +462,8 @@ func (d *drafter) generated(t types.Type, seen []types.Type) bool {
 			return false
 		}
 		for f := range u.Fields() {
-			if !f.Exported() && f.Pkg() != d.pkg.Types || !d.generated(f.Type(), seen) {
+			// It leaves a field at zero when it cannot make one.
+			if !f.Exported() && f.Pkg() != d.pkg.Types {
 				return false
 			}
 		}

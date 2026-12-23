@@ -53,8 +53,11 @@ type Result struct {
 	Status   string        `json:"status"`
 	Message  string        `json:"message,omitempty"`
 	Tried    int           `json:"tried"`
-	Failure  *Failure      `json:"failure,omitempty"`
-	Saved    string        `json:"saved,omitempty"`
+	// Zeroed names struct fields of a type that cannot be made. Every input
+	// had their zero value.
+	Zeroed  []string `json:"zeroed,omitempty"`
+	Failure *Failure `json:"failure,omitempty"`
+	Saved   string   `json:"saved,omitempty"`
 }
 
 type Failure struct {
@@ -152,7 +155,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 		var row struct {
 			Name, Status, Message, Panic string
 			Tried                        int
-			Inputs                       []string
+			Inputs, Zeroed               []string
 			Imports                      map[string]string
 			Unrepeatable, Hung           bool
 		}
@@ -168,7 +171,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			continue
 		}
 		r := &results[i]
-		r.Status, r.Message, r.Tried = row.Status, row.Message, row.Tried
+		r.Status, r.Message, r.Tried, r.Zeroed = row.Status, row.Message, row.Tried, row.Zeroed
 		if row.Status == Broken {
 			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, imports: row.Imports, pkg: rules[i].PackageName}
 			for j, value := range row.Inputs {
