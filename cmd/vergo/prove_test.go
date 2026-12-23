@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -168,6 +170,161 @@ func TestFalseRulesAreNotProved(t *testing.T) {
 	if n != 4 {
 		t.Fatalf("checked %d rules", n)
 	}
+}
+
+// Rules whose proofs need facts about products, quotients, wrapping and bit
+// masks. Each false rule is a true one with the code or the bound changed.
+const arithmeticSource = `package pay
+
+func Discount(cents, percent int64) int64 {
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	return cents - cents*percent/100
+}
+
+func DiscountTo101(cents, percent int64) int64 {
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 101 {
+		percent = 101
+	}
+	return cents - cents*percent/100
+}
+
+func Share(total, part, whole uint32) uint32 {
+	if whole == 0 || part > whole {
+		return 0
+	}
+	return uint32(uint64(total) * uint64(part) / uint64(whole))
+}
+
+func ShareUnchecked(total, part, whole uint32) uint32 {
+	if whole == 0 {
+		return 0
+	}
+	return uint32(uint64(total) * uint64(part) / uint64(whole))
+}
+
+func Slot(i, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	r := i % n
+	if r < 0 {
+		r += n
+	}
+	return r
+}
+
+func SlotNegative(i, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	return i % n
+}
+
+func Chunks(n, size uint64) uint64 {
+	if size == 0 {
+		return 0
+	}
+	c := n / size
+	if n%size != 0 {
+		c++
+	}
+	return c
+}
+
+func AlignUp(n uint64) uint64 { return (n + 7) &^ 7 }
+
+func Pack(hi, lo uint32) uint64 { return uint64(hi)<<32 | uint64(lo) }
+`
+
+const arithmeticTests = `package pay
+
+func RuleDiscount(cents int32, percent int64) bool {
+	d := Discount(int64(cents), percent)
+	return cents < 0 || d >= 0 && d <= int64(cents)
+}
+func RuleDiscountOrder(cents int32, p, q uint8) bool {
+	return cents < 0 || p > q || Discount(int64(cents), int64(p)) >= Discount(int64(cents), int64(q))
+}
+func RuleShare(total, part, whole uint32) bool { return Share(total, part, whole) <= total }
+func RuleSlot(i, n int) bool                   { return n <= 0 || Slot(i, n) >= 0 && Slot(i, n) < n }
+func RuleChunks(n, size uint32) bool {
+	return size == 0 || Chunks(uint64(n), uint64(size))*uint64(size) >= uint64(n)
+}
+func RuleAlignUp(n uint32) bool   { return AlignUp(uint64(n)) >= uint64(n) && AlignUp(uint64(n))%8 == 0 }
+func RulePack(hi, lo uint32) bool { return uint32(Pack(hi, lo)>>32) == hi && uint32(Pack(hi, lo)) == lo }
+
+func RuleFalseDiscountWraps(cents, percent int64) bool {
+	return cents < 0 || Discount(cents, percent) >= 0
+}
+func RuleFalseDiscountTo101(cents int32, percent int64) bool {
+	return cents < 0 || DiscountTo101(int64(cents), percent) >= 0
+}
+func RuleFalseDiscountOrder(cents int32, p, q uint8) bool {
+	return cents < 0 || p >= q || Discount(int64(cents), int64(p)) > Discount(int64(cents), int64(q))
+}
+func RuleFalseShareUnchecked(total, part, whole uint32) bool {
+	return ShareUnchecked(total, part, whole) <= total
+}
+func RuleFalseShareLess(total, part, whole uint32) bool {
+	return total == 0 || Share(total, part, whole) < total
+}
+func RuleFalseSlotNegative(i, n int) bool { return n <= 0 || SlotNegative(i, n) >= 0 }
+func RuleFalseChunksExact(n, size uint32) bool {
+	return size == 0 || Chunks(uint64(n), uint64(size))*uint64(size) == uint64(n)
+}
+func RuleFalseAlignUpWraps(n uint64) bool { return AlignUp(n) >= n }
+func RuleFalseAlignUp16(n uint32) bool    { return AlignUp(uint64(n))%16 == 0 }
+func RuleFalsePack(hi, lo uint32) bool    { return uint32(Pack(hi, lo)) == hi }
+`
+
+func TestArithmeticRules(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": arithmeticSource, "pay_test.go": arithmeticTests,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Rules) != 17 {
+		t.Fatalf("%d rules", len(found.Rules))
+	}
+	// Skip the search for a failing input, so that Lean has to reject the
+	// false rules by itself.
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, min(4, max(1, runtime.NumCPU()-1)))
+	for _, rule := range found.Rules {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			var r provedRule
+			r.prove(rule)
+			if !strings.HasPrefix(rule.Name, "RuleFalse") {
+				if r.Status != ruleProved {
+					t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+				}
+			} else if r.Status != ruleUnproved || r.Reason.Code != "no_automatic_proof" {
+				t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestVerifyRulesWithoutLean(t *testing.T) {
