@@ -3,12 +3,12 @@
 Pushing a version tag publishes a release. The [release workflow](../.github/workflows/release.yml) checks the tag, builds the archives and creates the GitHub release.
 
 1. Write the release notes in `docs/releases/vX.Y.Z.md` and merge them to main. Without that file, GitHub generates notes from the merged pull requests.
-2. Wait for Vergo CI to pass on the main commit you want to release. The workflow refuses a commit that is not on main or has no passing CI run on main.
+2. Wait for Vergo CI to pass on the main commit you want to release. The workflow refuses a commit that is not on main or has no passing CI run on main. Later merges do not cancel that run.
 3. Tag that commit and push the tag.
 
    ```sh
    git fetch origin
-   git tag -a v0.1.0 -m "Vergo v0.1.0" origin/main
+   git tag -a v0.1.0 -m "Vergo v0.1.0" COMMIT
    git push origin v0.1.0
    ```
 
