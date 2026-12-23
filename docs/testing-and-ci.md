@@ -66,6 +66,17 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
 - **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](../research/m3/README.md).
 
+## Benchmarks run on demand
+
+Two generated pages measure Vergo on ordinary code. Refresh them when a compiler change widens what they cover.
+
+| Page | Command | Needs |
+|---|---|---|
+| [Real module coverage](module-coverage.md) | `go run ./internal/modbench -write` | Network |
+| [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench -write` | Lean |
+
+CI does not run either benchmark. The Go-only tier does check that the rule page agrees with `vergo rules` on which rules are blocked.
+
 ## Adding a Capability Conformance Suite (Milestones 12–22)
 
 Each milestone should add a self-contained directory under `testdata/conformance/<milestone>_<capability>/`:

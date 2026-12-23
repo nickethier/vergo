@@ -1,8 +1,8 @@
-# Vergo examples and CLI reference
+# Vergo examples
 
 Run these examples from the repository root with Go 1.26.12 and Lean 4.22.0 on PATH.
 Build the local CLI first with `go build -o ./vergo ./cmd/vergo`.
-For a project of your own, start with the [module guide](modules.md).
+For a project of your own, start with the [module guide](modules.md). The [command list](commands.md) covers the whole CLI.
 
 [Profiles](#choose-a-profile) · [Value methods](#verify-a-value-method) · [State machines](#verify-a-multi-method-state-machine) · [Loops](#verify-a-loop) · [Slices](#verify-standard-library-slices) · [Sorting](#verify-public-slicessort) · [Search](#verify-standard-library-binary-search)
 

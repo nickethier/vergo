@@ -19,6 +19,10 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 [Real module coverage](module-coverage.md) scans a pinned set of popular Go modules and estimates how many functions each compiler improvement would unlock. Use it to choose the next language work, and refresh it with `go run ./internal/modbench -write` when a change widens what scan accepts.
 
+### Go rules about structs
+
+[Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. The next goal is to let a rule build a struct, or take one as input, call its pointer methods and check the result. That blocks seven of the 21 rules.
+
 ### Distributed services and Quint
 
 [Test a Go service against a Quint model](quint-testing.md) is the user guide. Phases 1–3.5a are merged. They cover the model runner, reverse trace validation, fault simulation with causal monitors, deterministic clocks and datagram deadlines, regression scaffolding, campaign inspection, a fenced lease, DNS and TURN pilots and bounded reachability witnesses at the safety depth, and structured bounded witnesses for fenced resource recovery. [How far does the fenced lease check reach?](deeper-schedules.md) records the current schedule depth limits.

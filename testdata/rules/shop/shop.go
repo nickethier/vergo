@@ -1,0 +1,172 @@
+// Package shop is a small service whose rules measure what vergo verify can
+// prove. It is written the way people write such code, not to suit Vergo, and
+// Page has a real overflow bug. Change it only to add a rule.
+package shop
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Status string
+
+const (
+	Pending   Status = "pending"
+	Paid      Status = "paid"
+	Shipped   Status = "shipped"
+	Cancelled Status = "cancelled"
+)
+
+func CanTransition(from, to Status) bool {
+	switch from {
+	case Pending:
+		return to == Paid || to == Cancelled
+	case Paid:
+		return to == Shipped || to == Cancelled
+	}
+	return false
+}
+
+type State int
+
+const (
+	Open State = iota
+	Closed
+	Archived
+)
+
+func (s State) CanEdit() bool { return s == Open }
+
+type User struct {
+	ID    string
+	Admin bool
+	OrgID string
+}
+type Doc struct {
+	Owner  string
+	OrgID  string
+	Public bool
+}
+
+func CanView(u User, d Doc) bool {
+	return d.Public || (u.OrgID == d.OrgID && (u.Admin || u.ID == d.Owner))
+}
+
+func Discount(cents, percent int64) int64 {
+	if percent < 0 {
+		percent = 0
+	}
+	if percent > 100 {
+		percent = 100
+	}
+	return cents - cents*percent/100
+}
+
+var ErrInsufficient = errors.New("insufficient funds")
+
+type Account struct{ Balance int64 }
+
+func (a *Account) Withdraw(n int64) error {
+	if n <= 0 {
+		return fmt.Errorf("bad amount %d", n)
+	}
+	if n > a.Balance {
+		return ErrInsufficient
+	}
+	a.Balance -= n
+	return nil
+}
+
+func (a *Account) Take(n int64) bool {
+	if n <= 0 || n > a.Balance {
+		return false
+	}
+	a.Balance -= n
+	return true
+}
+
+type Item struct {
+	Cents int64
+	Qty   int64
+}
+
+func Total(items []Item) int64 {
+	var t int64
+	for _, i := range items {
+		t += i.Cents * i.Qty
+	}
+	return t
+}
+
+func Sum(xs []uint64) uint64 {
+	var t uint64
+	for _, x := range xs {
+		t += x
+	}
+	return t
+}
+
+func Contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func Backoff(attempt int) time.Duration {
+	d := 100 * time.Millisecond
+	for i := 0; i < attempt; i++ {
+		d *= 2
+		if d > 30*time.Second {
+			return 30 * time.Second
+		}
+	}
+	return d
+}
+
+func Page(total, size, page int) (start, end int) {
+	if size <= 0 || page < 0 {
+		return 0, 0
+	}
+	start = page * size
+	if start > total {
+		start = total
+	}
+	end = start + size
+	if end > total {
+		end = total
+	}
+	return
+}
+
+func Expired(now, exp time.Time) bool { return !now.Before(exp) }
+
+func ValidatePort(p int) error {
+	if p < 1 || p > 65535 {
+		return errors.New("port out of range")
+	}
+	return nil
+}
+func ParsePort(p int) (uint16, error) {
+	if err := ValidatePort(p); err != nil {
+		return 0, fmt.Errorf("parse: %w", err)
+	}
+	return uint16(p), nil
+}
+
+type Limiter struct {
+	Max, Used int
+	names     map[string]int
+}
+
+func (l *Limiter) Allow(n int) bool {
+	if n < 0 || n > l.Max-l.Used {
+		return false
+	}
+	l.Used += n
+	return true
+}
+func (l *Limiter) Remaining() int { return l.Max - l.Used }
