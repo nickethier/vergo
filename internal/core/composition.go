@@ -19,7 +19,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {
 		f = l.callback.fn
-	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil {
+	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	if f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type())) {

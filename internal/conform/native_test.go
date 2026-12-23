@@ -46,6 +46,8 @@ func TestNativeBinaries(t *testing.T) {
  func Add(i int) int{return i+1}
  type Counter struct { N uint64 }
  func (c *Counter) Add(n uint64) bool {c.N+=n;return c.N>0}
+ type Level int8
+ func (l Level) Up(n int8) Level {return l+Level(n)}
  `)
 	for _, x := range []struct{ arch, max, min string }{{"amd64", "9223372036854775807", "-9223372036854775808"}, {"386", "2147483647", "-2147483648"}} {
 		t.Setenv("GOARCH", x.arch)
@@ -53,6 +55,11 @@ func TestNativeBinaries(t *testing.T) {
 		got, err := RunNative(t.Context(), dir, plan, p, []Case{{Version, "wrap", []string{x.max}}})
 		if err != nil || !slices.Equal(got[0].Results, []string{x.min}) {
 			t.Fatalf("Add/%s: %+v, %v", x.arch, got, err)
+		}
+		plan, p = nativeFixture(t, dir, "Level.Up")
+		got, err = RunNative(t.Context(), dir, plan, p, []Case{{Version, "named", []string{"127", "1"}}})
+		if err != nil || !slices.Equal(got[0].Results, []string{"-128"}) {
+			t.Fatalf("Level.Up/%s: %+v, %v", x.arch, got, err)
 		}
 		const quota = "../../testdata/module"
 		plan, p = nativeFixture(t, quota, "Quota.Take")
