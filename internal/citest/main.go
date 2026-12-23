@@ -1,0 +1,338 @@
+// Command citest runs one shard of the test suite, several tests at a time.
+//
+//	go run ./internal/citest -shard 1/3 -record ran.txt   # run the first of three shards
+//	go run ./internal/citest -check ran-1.txt ran-2.txt   # require every test exactly once
+//
+// Each test runs in its own process, because many tests change the working
+// directory or environment and cannot use t.Parallel. Shards are computed from
+// the compiled test binaries, so a new test joins a shard without any setup.
+package main
+
+import (
+	_ "embed"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// conformanceTest dominates the suite, so each of its suites runs separately.
+// The test itself requires the directories to match its reviewed inventory.
+const (
+	conformanceTest   = "TestConformance"
+	conformanceSuites = "testdata/conformance/*/suite.yaml"
+)
+
+// seconds.txt only balances the shards. A stale or missing entry cannot drop a test.
+//
+//go:embed seconds.txt
+var secondsFile string
+
+// unit is one test, or one conformance suite, run in its own process.
+type unit struct{ pkg, test string }
+
+func (u unit) String() string { return u.pkg + " " + u.test }
+
+// pattern matches only this unit.
+func (u unit) pattern() string {
+	parts := strings.Split(u.test, "/")
+	for i, part := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
+	}
+	return strings.Join(parts, "/")
+}
+
+// binary is a compiled test package.
+type binary struct{ path, dir string }
+
+func main() {
+	shard := flag.String("shard", "1/1", "shard to run, as index/count")
+	tags := flag.String("tags", "", "build tags")
+	jobs := flag.Int("j", runtime.NumCPU(), "tests to run at once")
+	timeout := flag.Duration("timeout", 30*time.Minute, "limit for each test")
+	record := flag.String("record", "", "write the tests that ran to this file")
+	check := flag.Bool("check", false, "require the record files in the arguments to cover every test exactly once")
+	flag.Parse()
+	err := func() error {
+		if *check {
+			return checkRecords(*tags, flag.Args())
+		}
+		if flag.NArg() != 0 {
+			return fmt.Errorf("unexpected arguments %q", flag.Args())
+		}
+		index, count, err := parseShard(*shard)
+		if err != nil {
+			return err
+		}
+		return runShard(*tags, index, count, max(1, *jobs), *timeout, *record)
+	}()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "citest:", err)
+		os.Exit(1)
+	}
+}
+
+func parseShard(s string) (index, count int, err error) {
+	a, b, ok := strings.Cut(s, "/")
+	index, errA := strconv.Atoi(a)
+	count, errB := strconv.Atoi(b)
+	if !ok || errA != nil || errB != nil || index < 1 || index > count {
+		return 0, 0, fmt.Errorf("invalid shard %q, want index/count such as 1/3", s)
+	}
+	return index, count, nil
+}
+
+func runShard(tags string, index, count, jobs int, timeout time.Duration, record string) error {
+	units, binaries, cleanup, err := discover(tags)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	seconds, err := parseSeconds(secondsFile)
+	if err != nil {
+		return err
+	}
+	mine := split(units, seconds, count)[index-1]
+	fmt.Printf("shard %d/%d: %d of %d tests, %d at a time\n", index, count, len(mine), len(units), jobs)
+
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		ran    []string
+		failed []string
+		queue  = make(chan unit)
+	)
+	for range jobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for u := range queue {
+				start := time.Now()
+				status, out := runUnit(u, binaries[u.pkg], timeout)
+				mu.Lock()
+				fmt.Printf("%-7s %7.1fs  %s\n", status, time.Since(start).Seconds(), u)
+				if status == "PASS" || status == "SKIP" {
+					ran = append(ran, u.String())
+				} else {
+					failed = append(failed, u.String())
+					fmt.Printf("%s\n", out)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	for _, u := range mine {
+		queue <- u
+	}
+	close(queue)
+	wg.Wait()
+
+	if record != "" {
+		slices.Sort(ran)
+		if err := os.WriteFile(record, []byte(strings.Join(ran, "\n")+"\n"), 0o644); err != nil {
+			return err
+		}
+	}
+	if len(failed) != 0 {
+		slices.Sort(failed)
+		return fmt.Errorf("%d of %d tests failed:\n  %s", len(failed), len(mine), strings.Join(failed, "\n  "))
+	}
+	return nil
+}
+
+func runUnit(u unit, b binary, timeout time.Duration) (status string, out []byte) {
+	cmd := exec.Command(b.path, "-test.run="+u.pattern(), "-test.v", "-test.paniconexit0", "-test.timeout="+timeout.String())
+	cmd.Dir = b.dir
+	out, err := cmd.CombinedOutput()
+	status = result(u.test, string(out))
+	if err != nil {
+		return "FAIL", append(out, err.Error()...)
+	}
+	return status, out
+}
+
+// result reads the outcome of one test from verbose output. A pattern that
+// matches nothing exits successfully, so a missing result is a failure.
+func result(test, out string) string {
+	line := regexp.MustCompile(`(?m)^\s*--- (PASS|FAIL|SKIP): ` + regexp.QuoteMeta(test) + ` \(`)
+	if m := line.FindStringSubmatch(out); m != nil {
+		return m[1]
+	}
+	return "MISSING"
+}
+
+// discover compiles every test package and lists its tests.
+func discover(tags string) (units []unit, binaries map[string]binary, cleanup func(), err error) {
+	tmp, err := os.MkdirTemp("", "citest")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	cleanup = func() { os.RemoveAll(tmp) }
+	defer func() {
+		if err != nil {
+			cleanup()
+		}
+	}()
+	// go test vets what it compiles, but go test -c does not.
+	if _, err := command("go", "vet", "-tags="+tags, "./..."); err != nil {
+		return nil, nil, nil, err
+	}
+	list, err := command("go", "list", "-tags="+tags, "-f",
+		"{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}\t{{.Dir}}{{end}}", "./...")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	binaries = make(map[string]binary)
+	for i, line := range strings.Split(strings.TrimSpace(list), "\n") {
+		pkg, dir, ok := strings.Cut(line, "\t")
+		if !ok {
+			return nil, nil, nil, fmt.Errorf("unexpected go list output %q", line)
+		}
+		b := binary{filepath.Join(tmp, strconv.Itoa(i)+".test"), dir}
+		if _, err := command("go", "test", "-c", "-tags="+tags, "-o", b.path, pkg); err != nil {
+			return nil, nil, nil, err
+		}
+		cmd := exec.Command(b.path, "-test.list=.")
+		cmd.Dir = dir
+		names, err := cmd.CombinedOutput()
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("list tests in %s: %w\n%s", pkg, err, names)
+		}
+		binaries[pkg] = b
+		found, err := unitsIn(pkg, string(names))
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		units = append(units, found...)
+	}
+	return units, binaries, cleanup, nil
+}
+
+// unitsIn turns -test.list output into units.
+func unitsIn(pkg, names string) ([]unit, error) {
+	var units []unit
+	for _, name := range strings.Fields(names) {
+		switch {
+		case name == conformanceTest && strings.HasSuffix(pkg, "/cmd/vergo"):
+			suites, err := filepath.Glob(conformanceSuites)
+			if err != nil {
+				return nil, err
+			}
+			if len(suites) == 0 {
+				return nil, fmt.Errorf("no conformance suites match %s, run citest from the repository root", conformanceSuites)
+			}
+			for _, suite := range suites {
+				units = append(units, unit{pkg, name + "/" + filepath.Base(filepath.Dir(suite))})
+			}
+		case strings.HasPrefix(name, "Test"), strings.HasPrefix(name, "Example"), strings.HasPrefix(name, "Fuzz"):
+			units = append(units, unit{pkg, name})
+		}
+	}
+	return units, nil
+}
+
+// split assigns every unit to one shard, the longest first and each to the
+// shard with the least work. The result depends only on its arguments, so
+// separate runners agree on it.
+func split(units []unit, seconds map[string]int, count int) [][]unit {
+	weight := func(u unit) int { return max(1, seconds[path.Base(u.pkg)+" "+u.test]) }
+	order := slices.Clone(units)
+	slices.SortFunc(order, func(a, b unit) int {
+		if d := weight(b) - weight(a); d != 0 {
+			return d
+		}
+		return strings.Compare(a.String(), b.String())
+	})
+	shards := make([][]unit, count)
+	load := make([]int, count)
+	for _, u := range order {
+		least := 0
+		for i := range load {
+			if load[i] < load[least] {
+				least = i
+			}
+		}
+		shards[least] = append(shards[least], u)
+		load[least] += weight(u)
+	}
+	return shards
+}
+
+// parseSeconds reads "seconds package test" lines.
+func parseSeconds(text string) (map[string]int, error) {
+	seconds := make(map[string]int)
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		n, name, _ := strings.Cut(line, " ")
+		value, err := strconv.Atoi(n)
+		if err != nil || len(strings.Fields(name)) != 2 {
+			return nil, fmt.Errorf("seconds.txt: invalid line %q", line)
+		}
+		seconds[name] = value
+	}
+	return seconds, nil
+}
+
+func checkRecords(tags string, files []string) error {
+	units, _, cleanup, err := discover(tags)
+	if err != nil {
+		return err
+	}
+	cleanup()
+	var ran []string
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		ran = append(ran, strings.Split(strings.TrimSpace(string(data)), "\n")...)
+	}
+	if err := compare(units, ran); err != nil {
+		return err
+	}
+	fmt.Printf("%d tests each ran once across %d shards\n", len(units), len(files))
+	return nil
+}
+
+// compare requires ran to name every unit exactly once and nothing else.
+func compare(units []unit, ran []string) error {
+	times := make(map[string]int)
+	for _, name := range ran {
+		times[name]++
+	}
+	var problems []error
+	for _, u := range units {
+		if n := times[u.String()]; n != 1 {
+			problems = append(problems, fmt.Errorf("%s ran %d times", u, n))
+		}
+		delete(times, u.String())
+	}
+	for name := range times {
+		problems = append(problems, fmt.Errorf("%q ran but is not in the test suite", name))
+	}
+	return errors.Join(problems...)
+}
+
+func command(name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s: %w\n%s%s", strings.Join(cmd.Args, " "), err, out, stderr.String())
+	}
+	return string(out), nil
+}

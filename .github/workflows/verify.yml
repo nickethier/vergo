@@ -182,14 +182,14 @@ jobs:
             )
           done
 
-  core:
-    name: core + conformance (go ${{ matrix.go }})
+  self-verify:
+    name: self-verification (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
         go: ["1.26.12", "1.27.5"]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
     steps:
@@ -230,14 +230,21 @@ jobs:
           "$RUNNER_TEMP/vergo" verify
           "$RUNNER_TEMP/vergo" status
 
-      - name: Run core Lean tests and conformance suites
-        # cmd/vergo takes 29 to 45 minutes here, depending on the runner.
-        run: go test -count=1 -timeout=75m ./...
-
-  stdlib:
-    name: stdlib proofs (go 1.27.5)
+  # Every test runs once on each Go release, split across runners by
+  # internal/citest. The newest release also replays the stdlib proofs.
+  # When changing the number of shards, change every "i/n" in the matrix.
+  core:
+    name: core tests ${{ matrix.shard }} (go ${{ matrix.go }})
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26.12", "1.27.5"]
+        shard: ["1/3", "2/3", "3/3"]
+        include:
+          - go: "1.27.5"
+            tags: stdlib
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 45
     env:
       GOTOOLCHAIN: local
     steps:
@@ -249,11 +256,11 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.5"
+          go-version: ${{ matrix.go }}
           cache: true
 
-      - name: Confirm local Go 1.27.5
-        run: sh .github/workflows/confirm-go.sh "1.27.5"
+      - name: Confirm local Go ${{ matrix.go }}
+        run: sh .github/workflows/confirm-go.sh "${{ matrix.go }}"
 
       - name: Cache elan and Lean toolchain
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -267,5 +274,105 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
-      - name: Replay full stdlib proof suite on both Linux widths
-        run: go test -tags=stdlib -count=1 -timeout=120m ./cmd/vergo
+      - name: Run this shard of the Lean, conformance and stdlib tests
+        id: tests
+        env:
+          SHARD: ${{ matrix.shard }}
+          TAGS: ${{ matrix.tags }}
+        run: |
+          set -eu
+          echo "artifact=tests-${{ matrix.go }}-${SHARD%/*}" >> "$GITHUB_OUTPUT"
+          go run ./internal/citest -shard "$SHARD" -tags "$TAGS" -record "$RUNNER_TEMP/ran.txt"
+
+      - name: Save the list of tests that ran
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.tests.outputs.artifact }}
+          path: ${{ runner.temp }}/ran.txt
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+
+  # Fail if the shards together skipped or repeated a test.
+  core-complete:
+    name: every core test ran (go ${{ matrix.go }})
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26.12", "1.27.5"]
+        include:
+          - go: "1.27.5"
+            tags: stdlib
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: true
+
+      - name: Confirm local Go ${{ matrix.go }}
+        run: sh .github/workflows/confirm-go.sh "${{ matrix.go }}"
+
+      - name: Download the lists of tests that ran
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: tests-${{ matrix.go }}-*
+          path: ${{ runner.temp }}/ran
+
+      - name: Require every test exactly once
+        env:
+          TAGS: ${{ matrix.tags }}
+        run: go run ./internal/citest -tags "$TAGS" -check "$RUNNER_TEMP"/ran/*/ran.txt
+
+  # Changes to emitted Lean must review the frozen digests in the same PR.
+  frozen-models:
+    name: frozen M3 and M6 models (go 1.26.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: true
+
+      - name: Confirm local Go 1.26.12
+        run: sh .github/workflows/confirm-go.sh "1.26.12"
+
+      - name: Cache elan and Lean toolchain
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.elan
+          key: ${{ runner.os }}-elan-${{ hashFiles('lean-toolchain') }}
+
+      - name: Install elan and Lean toolchain
+        run: sh .github/workflows/install-lean.sh
+
+      - name: Build vergo
+        id: build
+        run: go build -o "$RUNNER_TEMP/vergo" ./cmd/vergo
+
+      - name: Compare frozen M6 model digests
+        run: python3 -B research/m6/compare.py "$RUNNER_TEMP/vergo"
+
+      # Changed digests must not hide a proof that no longer passes.
+      - name: Replay frozen M3 pilot trials
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 -B research/m3/replay.py

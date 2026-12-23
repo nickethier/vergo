@@ -1,6 +1,6 @@
 # Frozen standard-library models
 
-[models.sha256](models.sha256) pins the Lean text that `vergo emit` produces for 42 standard-library entry points on linux/386 and linux/amd64. The nightly run emits all 64 models again with Go 1.26.12 and compares them with [compare.py](compare.py).
+[models.sha256](models.sha256) pins the Lean text that `vergo emit` produces for 42 standard-library entry points on linux/386 and linux/amd64. Every pull request and the nightly run emit all 64 models again with Go 1.26.12 and compare them with [compare.py](compare.py).
 
 ```sh
 go build -o /tmp/vergo ./cmd/vergo

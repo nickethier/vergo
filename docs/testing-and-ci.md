@@ -27,12 +27,23 @@ Covers SSA lowering, validation, effect classification, render-plan derivation, 
 
 ### Tier 2 — Core Lean Verification & Capability Conformance
 
-Runs on **both** `1.26.12` and `1.27.5` on every PR (`core` job in `.github/workflows/verify.yml`):
+Runs on **both** `1.26.12` and `1.27.5` on every PR (`self-verify` and `core` jobs in `.github/workflows/verify.yml`):
 
 ```sh
 go run ./cmd/vergo verify
 go test -count=1 ./...   # with lean in PATH
 ```
+
+CI splits the tests across runners with `internal/citest`, which runs each test in its own process, several at a time. It works locally too, and is faster than `go test` on a machine with several cores:
+
+```sh
+go run ./internal/citest                 # every test, one per CPU at a time
+go run ./internal/citest -shard 1/3      # what the first of three runners does
+```
+
+Run it without `quint` in PATH, as the `core` job does. The Quint tests share Apalache's fixed local port, so they must run one at a time (`quint` job).
+
+A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others.
 
 Includes Vergo self-verification, core Lean agreement tests, and the **Capability Conformance Suite** (`TestConformance` in `cmd/vergo/conformance_test.go`).
 
@@ -49,10 +60,11 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 ### Tier 4 — Live Stdlib Proofs & Real-World Corpus
 
 - **Live stdlib proofs** (`slices`, `cmp`, `math/bits`, `net/netip`, `image`, `unicode`, `encoding/binary`, `internal/stringslite`) are tagged `//go:build stdlib` in `cmd/vergo/`.
-  - PR-blocking on **latest Go (`1.27.5`)** in `.github/workflows/verify.yml` (`stdlib` job).
+  - PR-blocking on **latest Go (`1.27.5`)** in `.github/workflows/verify.yml` (the `core` shards for that release pass `-tags stdlib`).
   - Nightly on **Go `1.26.12`** in `.github/workflows/nightly.yml` (`stdlib-n-minus-1` job).
   - Local full replay: `sh scripts/verify.sh` (passes `-tags=stdlib`).
-- **Frozen `bbolt` benchmark** (57 targets / 114 checks), **historical M3/M6 replays**, and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
+- **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
+- **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](../research/m3/README.md).
 
 ## Adding a Capability Conformance Suite (Milestones 12–22)
 
