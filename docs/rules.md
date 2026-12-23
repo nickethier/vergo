@@ -112,7 +112,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 | `broken` | Vergo found a failing input, the same way as `vergo try`. |
 | `unproved` | There is no failing input so far, and no proof either. The reason is shown. |
 
-You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, division, and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
+You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
@@ -131,5 +131,5 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 - A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It stays `unproved` when the struct has a field that Vergo cannot model, or when the method has a loop. A pointer input, as in `func RuleTake(a *Account, n int64) bool`, also stays `unproved`.
 - A rule that contains a loop, or calls a function that Vergo cannot model, stays `unproved`. `vergo try` still tests it.
-- Bit tricks and products of two unknown numbers often need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
+- Some rules with several products or quotients of unknown numbers, and most bit tricks beyond masks and shifts, need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.
