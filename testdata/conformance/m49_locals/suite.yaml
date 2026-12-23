@@ -1,0 +1,82 @@
+name: m49_locals
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method, func.call, type.struct]
+packages:
+  - path: example.org/vergo/conformance/m49
+    candidates: [Account.Balance, Account.Clear, Account.Mark, Account.Pay, Account.Take, Copy, Move, Ordered, Settle, Slot, Spend, Through]
+    blockers:
+      - selector: Account.Merge
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Captured
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Cleared
+        code: unsupported_operation
+        feature: func.method
+      - selector: Deferred
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Either
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Field
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Kept
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Looped
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Mapped
+        code: unsupported_operation
+        feature: type.map
+      - selector: Returned
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Second
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Self
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.method
+      - selector: helper
+        code: unsupported_argument
+        feature: type.pointer
+challenges:
+  - name: same-amount
+    package: example.org/vergo/conformance/m49
+    target: spend
+    func: Spend
+    file: probes.go
+    old: "ok := a.Take(m)"
+    new: "ok := a.Take(n)"
+    witness: "left, ok := Spend(10, 3, 4); return left == 3 && ok"
+  - name: loses-balance
+    package: example.org/vergo/conformance/m49
+    target: move
+    func: Move
+    file: probes.go
+    old: "to.balance += n"
+    new: "to.balance = n"
+    witness: "left, got := Move(Account{balance: 5}, Account{balance: 7}, 2); return left == 3 && got == 10"
+  - name: one-write
+    package: example.org/vergo/conformance/m49
+    target: slot
+    func: Slot
+    file: probes.go
+    old: "b.used[1] += 2"
+    new: "b.used[1] = 2"
+    witness: "return Slot(Account{used: [2]uint16{0, 9}}, 1) == 13"
+  - name: wrong-boundary
+    package: example.org/vergo/conformance/m49
+    target: ordered
+    func: Ordered
+    file: probes.go
+    old: "(before > n)"
+    new: "(before >= n)"
+    witness: "return Ordered(5, 5)"

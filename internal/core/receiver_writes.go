@@ -16,6 +16,10 @@ type ReceiverStore struct {
 	Path  []int `json:",omitempty"` // Further field indices, in declaration order from the root.
 	Value *Expr
 	Call  bool `json:",omitempty"` // Value replaces the whole receiver: a writing method called on it left this state.
+	// Local numbers the variable whose struct changes, from 1. Path is then the
+	// whole path. The first entry for a variable is its zero value, and calls of
+	// methods that only read are logged too. Zero means the receiver.
+	Local int `json:"local,omitempty"`
 }
 
 // A chain of FieldAddr instructions contains the compiler-resolved indices,
@@ -113,7 +117,7 @@ func (l *lowering) checkReceiverWrites() error {
 		}
 		return nil
 	}); c != nil {
-		return l.fail(c, "Go does not order a field read against a call that changes the field in the same statement")
+		return l.fail(c, unorderedRead)
 	}
 	return nil
 }

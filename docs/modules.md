@@ -124,6 +124,27 @@ def Contract : Prop :=
 
 Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported.
 
+## Pointer methods on a local struct
+
+A function can also keep a struct in its own variable, or take one by value, and call pointer methods on it. This is how a [Go rule](rules.md) checks a method that changes its receiver:
+
+```go
+func RuleTakeNeverNegative(balance, n int64) bool {
+	a := Account{balance: balance}
+	a.Take(n)
+	return balance < 0 || a.balance >= 0
+}
+```
+
+Each call takes the current value and gives back the new one, so the statements after it see the change. The contract needs no assumption about exclusive access, because Vergo checks that the address stays inside the function. A pointer such as `a := &Account{}` or `b := &a` works in the same way.
+
+- Every field of the struct needs a model. [Skipping fields](#fields-without-a-model) is not available here yet.
+- The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, returning it, storing it or capturing it.
+- The function that owns the struct cannot loop, and it cannot call a method that loops.
+- Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
+
+[Milestone 49](milestones/milestone-49.md) has examples and proofs.
+
 ## Error results
 
 A Go `error` result becomes a Lean `Bool` that is `true` when the error is non-nil and `false` when it is nil. The message, the dynamic type and the identity of the error are not modeled. State both cases in the contract, as in this one for `Divide(x, y uint64) (uint64, error)`.

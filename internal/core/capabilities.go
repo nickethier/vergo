@@ -157,6 +157,8 @@ func (p *Program) checkCapabilities(root bool) error {
 			return fmt.Errorf("typed loops and memory roots require a root function")
 		}
 		return nil
+	case branchStores: // Validate replays the calls on local structs.
+		return nil
 	case valueIR | receiverWriter, branchStores | receiverWriter:
 		// Validate restricts the caller of a writing method.
 		return nil

@@ -151,7 +151,7 @@ func TestUnsupportedCapabilities(t *testing.T) {
 		}
 	}
 	for _, p := range []*Program{
-		{Version: 2}, {Version: 3}, {Version: 4, Writable: true},
+		{Version: 2, ReadOnlyReceiver: true}, {Version: 3}, {Version: 4, Writable: true},
 		{Version: 5, Recursive: true}, {Version: 6, ReadOnlyReceiver: true},
 		{Version: 10, Step: &Node{}}, {Version: 1, Writable: true, WritableReceiver: true},
 	} {

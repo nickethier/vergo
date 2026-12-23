@@ -346,6 +346,8 @@ func (a *Account) Take(n int64) bool {
 	a.Balance -= n
 	return true
 }
+type Log struct{ size int; next *Log }
+func (l *Log) Grow() { l.size++ }
 `,
 	})
 	t.Chdir(root)
@@ -360,7 +362,7 @@ func (a *Account) Take(n int64) bool {
 	out := text()
 	for _, want := range []string{
 		"Start with 1 function.", "1. Discount (pay/pay.go:2)", "func RuleDiscountNotNegative(cents, percent int64) bool {",
-		"vergo try ./pay ", "write rules about isDigit (pay/pay.go:3)", "can model 3 of 4 functions in 1 package.", "Slices (1)", "vergo scan --all",
+		"vergo try ./pay ", "write rules about Account.Take (pay/pay.go:6), isDigit (pay/pay.go:3)", "can model 4 of 5 functions in 1 package.", "Slices (1)", "vergo scan --all",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in\n%s", want, out)
@@ -378,15 +380,18 @@ func (a *Account) Take(n int64) bool {
 	if one := text("./pay:Discount"); !strings.Contains(one, "RuleDiscountNotNegative") || strings.Contains(one, "vergo add") {
 		t.Error(one)
 	}
-	if one := text("./pay:Account.Take"); !strings.Contains(one, "vergo add") {
+	if one := text("./pay:Account.Take"); !strings.Contains(one, "A Go rule can call this function.") || strings.Contains(one, "vergo add") {
+		t.Error(one)
+	}
+	if one := text("./pay:Log.Grow"); !strings.Contains(one, "vergo add") {
 		t.Error(one)
 	}
 	report, _, err := scanJSON(t, "--all")
-	if err != nil || report.Stats.Candidates != 3 {
+	if err != nil || report.Stats.Candidates != 4 {
 		t.Fatal(err, report.Stats)
 	}
-	writeDiscoveryFixture(t, root, map[string]string{"pay/pay_test.go": "package pay\nfunc RuleAll(c int64, r rune) bool { return Discount(c, 0) == c || isDigit(r) }\n"})
-	if out := text(); !strings.Contains(out, "Your rules already call 2 functions") {
+	writeDiscoveryFixture(t, root, map[string]string{"pay/pay_test.go": "package pay\nfunc RuleAll(c int64, r rune) bool { a := Account{c}; return Discount(c, 0) == c || isDigit(r) || a.Take(1) }\n"})
+	if out := text(); !strings.Contains(out, "Your rules already call 3 functions") {
 		t.Error(out)
 	}
 }

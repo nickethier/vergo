@@ -129,7 +129,7 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
 
-- A rule cannot yet build a struct and call a pointer method on it, such as `a := Account{bal}; a.Take(n)`. It stays `unproved`.
+- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It stays `unproved` when the struct has a field that Vergo cannot model, or when the method has a loop. A pointer input, as in `func RuleTake(a *Account, n int64) bool`, also stays `unproved`.
 - A rule that contains a loop, or calls a function that Vergo cannot model, stays `unproved`. `vergo try` still tests it.
 - Bit tricks and products of two unknown numbers often need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.
