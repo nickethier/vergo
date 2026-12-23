@@ -1,0 +1,413 @@
+import Lean
+
+/- Proof steps for the integer arithmetic in Go rules. Linear arithmetic (omega)
+   settles sums and comparisons. This module tells it about the operations that
+   it does not know: products and quotients of two unknown numbers, results that
+   might wrap around, and bit masks. Every fact is an ordinary theorem, so
+   nothing here has to be trusted.
+   vergo verify compiles this module once for a run and imports it only into
+   proofs that the quick attempt in rule_proof.lean does not settle. -/
+namespace RuleArithmetic
+
+/-! ### Results that might wrap around -/
+
+theorem toInt_wrap (w : Nat) (x : Int) (hw : 0 < w) (lo : -2 ^ (w - 1) ≤ x)
+    (hi : x < 2 ^ (w - 1)) :
+    (BitVec.ofInt w x).toInt = x := BitVec.toInt_ofInt_eq_self hw lo hi
+
+theorem toInt_wraps (w : Nat) (x m : Int) (hm : ((2 ^ w : Nat) : Int) = m) :
+    ∃ k : Int, (BitVec.ofInt w x).toInt = x - m * k ∧
+      -m ≤ 2 * (BitVec.ofInt w x).toInt ∧ 2 * (BitVec.ofInt w x).toInt < m := by
+  subst hm
+  refine ⟨(x - (BitVec.ofInt w x).toInt) / (2 ^ w : Nat), ?_, ?_, ?_⟩
+  · have h : ((2 ^ w : Nat) : Int) ∣ x - (BitVec.ofInt w x).toInt := by
+      rw [BitVec.toInt_ofInt]; exact Int.dvd_self_sub_bmod
+    rw [Int.mul_ediv_cancel' h]; omega
+  · have := BitVec.le_two_mul_toInt (x := BitVec.ofInt w x); simpa using this
+  · have := BitVec.two_mul_toInt_lt (x := BitVec.ofInt w x); simpa using this
+
+theorem toInt_nat (w n : Nat) : (BitVec.ofNat w n).toInt = (BitVec.ofInt w (n : Int)).toInt := by
+  rw [BitVec.ofInt_natCast]
+
+/-! ### Products -/
+
+theorem mul_low {x y a c : Int} (hx : a ≤ x) (hy : c ≤ y) : a * y + x * c ≤ x * y + a * c := by
+  have := Int.mul_nonneg (Int.sub_nonneg.2 hx) (Int.sub_nonneg.2 hy)
+  rw [Int.sub_mul, Int.mul_sub, Int.mul_sub] at this; omega
+
+theorem mul_high {x y b c : Int} (hx : x ≤ b) (hy : c ≤ y) : x * y + b * c ≤ b * y + x * c := by
+  have := Int.mul_nonneg (Int.sub_nonneg.2 hx) (Int.sub_nonneg.2 hy)
+  rw [Int.sub_mul, Int.mul_sub, Int.mul_sub] at this; omega
+
+theorem mul_top {x y b d : Int} (hx : x ≤ b) (hy : y ≤ d) : b * y + x * d ≤ x * y + b * d := by
+  have := Int.mul_nonneg (Int.sub_nonneg.2 hx) (Int.sub_nonneg.2 hy)
+  rw [Int.sub_mul, Int.mul_sub, Int.mul_sub] at this; omega
+
+theorem mul_step {x y z : Int} (hx : 0 ≤ x) (h : y < z) : x * y + x ≤ x * z := by
+  have := Int.mul_le_mul_of_nonneg_left (show y + 1 ≤ z by omega) hx
+  rwa [Int.mul_add, Int.mul_one] at this
+
+theorem mul_mono {x y z : Int} (hx : 0 ≤ x) (h : y ≤ z) : x * y ≤ x * z :=
+  Int.mul_le_mul_of_nonneg_left h hx
+
+theorem mul_order {x y z : Int} (hx : 0 ≤ x) :
+    x * y + x ≤ x * z ∨ (y = z ∧ x * y = x * z) ∨ x * z + x ≤ x * y := by
+  rcases Int.lt_trichotomy y z with h | h | h
+  · exact .inl (mul_step hx h)
+  · exact .inr (.inl ⟨h, h ▸ rfl⟩)
+  · exact .inr (.inr (mul_step hx h))
+
+/-! ### Quotients. Go rounds toward zero, as Int.tdiv does. -/
+
+theorem tdiv_pos {x y : Int} (hx : 0 ≤ x) (hy : 0 < y) :
+    y * x.tdiv y ≤ x ∧ x < y * x.tdiv y + y ∧ 0 ≤ x.tdiv y ∧ x.tdiv y ≤ x := by
+  have := Int.tdiv_add_tmod x y
+  have := Int.tmod_nonneg y hx
+  have := Int.tmod_lt_of_pos x hy
+  exact ⟨by omega, by omega, Int.tdiv_nonneg hx (by omega), Int.tdiv_le_self _ hx⟩
+
+theorem tdiv_neg {x y : Int} (hx : x ≤ 0) (hy : 0 < y) :
+    x ≤ y * x.tdiv y ∧ y * x.tdiv y < x + y ∧ x.tdiv y ≤ 0 ∧ x ≤ x.tdiv y := by
+  have := tdiv_pos (x := -x) (y := y) (by omega) hy
+  rw [Int.neg_tdiv, Int.mul_neg] at this; omega
+
+theorem tdiv_any {x y : Int} (hy : 0 < y) :
+    (0 ≤ x ∧ y * x.tdiv y ≤ x ∧ x < y * x.tdiv y + y ∧ 0 ≤ x.tdiv y ∧ x.tdiv y ≤ x) ∨
+    (x ≤ 0 ∧ x ≤ y * x.tdiv y ∧ y * x.tdiv y < x + y ∧ x.tdiv y ≤ 0 ∧ x ≤ x.tdiv y) := by
+  by_cases hx : 0 ≤ x
+  · exact .inl ⟨hx, tdiv_pos hx hy⟩
+  · exact .inr ⟨by omega, tdiv_neg (by omega) hy⟩
+
+theorem tdiv_scale {a b w : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) (h : b ≤ w) : (a * b).tdiv w ≤ a := by
+  by_cases hw : w = 0
+  · simp [hw, ha]
+  · rw [Int.tdiv_eq_ediv_of_nonneg (Int.mul_nonneg ha hb)]
+    refine Int.ediv_le_of_le_mul (by omega) (Int.mul_le_mul_of_nonneg_left h ha)
+
+theorem tdiv_scale' {a b w : Int} (hb : 0 ≤ b) (ha : 0 ≤ a) (h : a ≤ w) : (a * b).tdiv w ≤ b := by
+  rw [Int.mul_comm]; exact tdiv_scale hb ha h
+
+theorem div_nat (x : Nat) {y : Nat} (hy : 0 < y) : y * (x / y) ≤ x ∧ x < y * (x / y) + y ∧ x / y ≤ x :=
+  ⟨Nat.mul_div_le x y, by have := Nat.lt_mul_div_succ x hy; rwa [Nat.mul_succ] at this, Nat.div_le_self x y⟩
+
+theorem mod_nat (x : Nat) {y : Nat} (hy : 0 < y) :
+    y * (x / y) + x % y = x ∧ x % y < y ∧ x / y ≤ x :=
+  ⟨Nat.div_add_mod x y, Nat.mod_lt x hy, Nat.div_le_self x y⟩
+
+theorem div_scale {a b w : Nat} (h : b ≤ w) : a * b / w ≤ a := by
+  by_cases hw : w = 0
+  · simp [hw]
+  · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm w]; exact Nat.mul_le_mul_left a h)
+
+theorem div_scale' {a b w : Nat} (h : a ≤ w) : a * b / w ≤ b := by
+  rw [Nat.mul_comm]; exact div_scale h
+
+theorem div_exact' {a w : Nat} (b : Nat) (h : 0 < w) (e : a = w) : a * b / w = b := by
+  subst e; exact Nat.mul_div_cancel_left b h
+
+theorem div_exact (a : Nat) {b w : Nat} (h : 0 < w) (e : b = w) : a * b / w = a := by
+  subst e; exact Nat.mul_div_cancel a h
+
+/-! ### Bit masks -/
+
+theorem and_low (x n k : Nat) (hn : n = 2 ^ k - 1) : x &&& n = x % 2 ^ k :=
+  hn ▸ Nat.and_two_pow_sub_one_eq_mod x k
+
+theorem and_high (x n w k : Nat) (h : x < 2 ^ w) (hn : n = 2 ^ w - 2 ^ k) (hk : k ≤ w) :
+    x &&& n = x - x % 2 ^ k := by
+  subst hn
+  have hm : 2 ^ w - 2 ^ k = 2 ^ k * (2 ^ (w - k) - 1) := by
+    rw [Nat.mul_sub, ← Nat.pow_add, Nat.add_sub_cancel' hk, Nat.mul_one]
+  have hx : x - x % 2 ^ k = 2 ^ k * (x / 2 ^ k) := by
+    have := Nat.div_add_mod x (2 ^ k); omega
+  rw [hm, hx]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_and, Nat.testBit_two_pow_mul, Nat.testBit_two_pow_mul, Nat.testBit_two_pow_sub_one,
+    Nat.testBit_div_two_pow]
+  by_cases hi : k ≤ i
+  · by_cases hw : i < w
+    · have : i - k < w - k := by omega
+      simp [hi, this]
+    · have : x.testBit i = false := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by omega) (by omega)))
+      simp [hi, this]
+  · simp [hi]
+
+theorem and_any (x y : Nat) : x &&& y ≤ x ∧ x &&& y ≤ y := ⟨Nat.and_le_left, Nat.and_le_right⟩
+
+theorem or_apart (x y k : Nat) (hy : y < 2 ^ k) (hx : x % 2 ^ k = 0) : x ||| y = x + y := by
+  have e : x = x / 2 ^ k * 2 ^ k := by have := Nat.div_add_mod x (2 ^ k); rw [Nat.mul_comm]; omega
+  rw [e, ← Nat.shiftLeft_eq, Nat.shiftLeft_add_eq_or_of_lt hy]
+
+/-! ### Search -/
+
+open Lean Meta Elab Tactic
+
+/-- The closed subterms of `e`, each after the terms it is built from. -/
+partial def argsFirst (e : Expr) (out : Array Expr) : Array Expr :=
+  if !e.hasLooseBVars && out.contains e then out else
+  let out := match e with
+    | .app f a => argsFirst a (argsFirst f out)
+    | .lam _ t b _ | .forallE _ t b _ => argsFirst b (argsFirst t out)
+    | .mdata _ b | .proj _ _ b => argsFirst b out
+    | _ => out
+  if e.isApp && !e.hasLooseBVars then out.push e else out
+
+/-- The subterms of every hypothesis, newest first, and of the goal. -/
+def allTerms : TacticM (Array Expr) := withMainContext do
+  let mut out := #[]
+  for d in (← getLCtx).decls.toArray.reverse.reduceOption do
+    unless d.isImplementationDetail do
+      let t ← instantiateMVars d.type
+      if ← isProp t then out := argsFirst t out
+  return argsFirst (← instantiateMVars (← getMainTarget)) out
+
+def number? (e : Expr) : Option Int := e.int? <|> (e.nat?.map Int.ofNat)
+
+/-- A proof of `p` by linear arithmetic from the hypotheses, if it finds one
+quickly. The time for omega can grow exponentially with the hypotheses. -/
+def linear? (p : Expr) : TacticM (Option Expr) := withMainContext do
+  let saved ← saveState
+  let search : TacticM (Option Expr) := do
+    let m ← mkFreshExprSyntheticOpaqueMVar p
+    let rest ← Tactic.run m.mvarId! (evalTactic (← `(tactic| omega)))
+    unless rest.isEmpty do throwError "open goals"
+    return some (← instantiateMVars m)
+  tryCatchRuntimeEx
+    (withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := 2000 * 1000 }) search)
+    (fun _ => do saved.restore; return none)
+
+/-- Add what the proof `build` makes proves to the hypotheses. -/
+def learn (build : MetaM Expr) : TacticM Unit := withMainContext do
+  let proof ← build
+  let type ← instantiateMVars (← inferType proof)
+  let (_, g) ← (← (← getMainGoal).assert (← mkFreshUserName `fact) type proof).intro1P
+  replaceMainGoal [g]
+
+/-- Replace `x` by `y` everywhere, given a way to build a proof of `x = y`. -/
+def replaceBy (build : MetaM Expr) : TacticM Unit := do
+  let proof ← withMainContext build
+  let some (_, x, _) := (← withMainContext do instantiateMVars (← inferType proof)).eq? | return
+  learn (pure proof)
+  let known ← getMainGoal
+  let some eq := (← known.getDecl).lctx.lastDecl | return
+  let mut g := known
+  for d in (← known.getDecl).lctx do
+    unless d.isImplementationDetail || d.fvarId == eq.fvarId do
+      let type ← instantiateMVars d.type
+      if (type.find? (· == x)).isSome then
+        let r ← g.withContext (g.rewrite type eq.toExpr)
+        let proof ← g.withContext (mkEqMP r.eqProof d.toExpr)
+        let (_, h) ← (← g.assert d.userName r.eNew proof).intro1P
+        g ← h.tryClear d.fvarId
+  let target ← instantiateMVars (← g.getType)
+  if (target.find? (· == x)).isSome then
+    let r ← g.withContext (g.rewrite target eq.toExpr)
+    g ← g.replaceTargetEq r.eNew r.eqProof
+  replaceMainGoal [← g.tryClear eq.fvarId]
+
+def toInteger (e : Expr) : MetaM Expr := do
+  if (← whnfR (← inferType e)).isConstOf ``Nat then mkAppOptM ``Nat.cast #[mkConst ``Int, none, e] else return e
+
+/-- The proof for the number closest to `x` among the sorted `ns` that is
+provably an upper bound of `x`, or a lower bound. -/
+def bound? (upper : Bool) (x : Expr) (ns : Array Int) : TacticM (Option Expr) := do
+  let mut (lo, hi) := (0, ns.size)
+  let mut best := none
+  while lo < hi do
+    let mid := (lo + hi) / 2
+    let n := toExpr ns[mid]!
+    let proof ← linear? (← withMainContext <| mkAppM ``LE.le (if upper then #[x, n] else #[n, x]))
+    if proof.isSome then best := proof
+    if proof.isSome == upper then hi := mid else lo := mid + 1
+  return best
+
+def twoPow (k : Nat) : MetaM Expr := mkAppM ``HPow.hPow #[toExpr 2, toExpr k]
+
+/-- Whether `e` is an operation that linear arithmetic does not know. -/
+def needsFacts (e : Expr) : Bool :=
+  match e.getAppFnArgs with
+  | (``HMul.hMul, #[.const t _, _, _, _, x, y]) =>
+    (t == ``Nat || t == ``Int) && (number? x).isNone && (number? y).isNone
+  | (``HDiv.hDiv, #[.const ``Nat _, _, _, _, _, y]) => (number? y).isNone
+  | (``Int.tdiv, #[_, _]) | (``Int.tmod, #[_, _]) | (``BitVec.toInt, #[_, _]) => true
+  | (``HMod.hMod, #[.const ``Nat _, _, _, _, _, _]) | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, _, _])
+  | (``HOr.hOr, #[.const ``Nat _, _, _, _, _, _]) => true
+  | _ => false
+
+/-- Say what linear arithmetic needs to know about `e`, whose arguments have
+been dealt with. Numbers in `ns` are candidate bounds. -/
+def addFacts (e : Expr) (ns : Array Int) : TacticM Unit := withMainContext do
+  let zero := toExpr (0 : Int)
+  let nonneg (x : Expr) := do linear? (← mkAppM ``LE.le #[zero, x])
+  match e.getAppFnArgs with
+  | (``HMul.hMul, #[t, _, _, _, x, y]) =>
+    let nat := t.isConstOf ``Nat
+    match x.getAppFnArgs, nat with
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]), true => learn (mkAppM ``Nat.add_mul #[a, b, y])
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]), false => learn (mkAppM ``Int.add_mul #[a, b, y])
+    | (``HSub.hSub, #[_, _, _, _, a, b]), false => learn (mkAppM ``Int.sub_mul #[a, b, y])
+    | _, _ => pure ()
+    match y.getAppFnArgs, nat with
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]), true => learn (mkAppM ``Nat.mul_add #[x, a, b])
+    | (``HAdd.hAdd, #[_, _, _, _, a, b]), false => learn (mkAppM ``Int.mul_add #[x, a, b])
+    | (``HSub.hSub, #[_, _, _, _, a, b]), false => learn (mkAppM ``Int.mul_sub #[x, a, b])
+    | _, _ => pure ()
+    let (x, y) := (← toInteger x, ← toInteger y)
+    learn (mkAppM ``Int.mul_comm #[y, x])
+    let (xl, xu, yl, yu) := (← bound? false x ns, ← bound? true x ns, ← bound? false y ns, ← bound? true y ns)
+    if let (some p, some q) := (xl, yl) then learn (mkAppM ``mul_low #[p, q])
+    if let (some p, some q) := (xu, yl) then learn (mkAppM ``mul_high #[p, q])
+    if let (some p, some q) := (yu, xl) then learn (mkAppM ``mul_high #[p, q])
+    if let (some p, some q) := (xu, yu) then learn (mkAppM ``mul_top #[p, q])
+  | (``Int.tmod, #[x, y]) => replaceBy (mkAppM ``Int.tmod_def #[x, y])
+  | (``Int.tdiv, #[x, y]) =>
+    let some hy ← linear? (← mkAppM ``LT.lt #[zero, y]) | return
+    if let some hx ← nonneg x then learn (mkAppM ``tdiv_pos #[hx, hy])
+    else if let some hx ← linear? (← mkAppM ``LE.le #[x, zero]) then learn (mkAppM ``tdiv_neg #[hx, hy])
+    else learn (mkAppOptM ``tdiv_any #[x, y, hy])
+    if let (``HMul.hMul, #[_, _, _, _, a, b]) := x.getAppFnArgs then
+      if (number? y).isNone then
+        for (lemm, a, b) in [(``tdiv_scale, a, b), (``tdiv_scale', b, a)] do
+          if let (some ha, some hb, some h) := (← nonneg a, ← nonneg b, ← linear? (← mkAppM ``LE.le #[b, y])) then
+            learn (mkAppM lemm #[ha, hb, h])
+  | (``HDiv.hDiv, #[.const ``Nat _, _, _, _, x, y]) =>
+    let some hy ← linear? (← mkAppM ``LT.lt #[toExpr 0, y]) | return
+    learn (mkAppM ``div_nat #[x, hy])
+    if let (``HMul.hMul, #[_, _, _, _, a, b]) := x.getAppFnArgs then
+      for (small, equal, a, b) in [(``div_scale, ``div_exact, a, b), (``div_scale', ``div_exact', b, a)] do
+        if let some h ← linear? (← mkEq b y) then learn (mkAppM equal #[a, hy, h])
+        else if let some h ← linear? (← mkAppM ``LE.le #[b, y]) then
+          learn (mkAppOptM small (if small == ``div_scale then #[a, b, y, h] else #[b, a, y, h]))
+  | (``HMod.hMod, #[.const ``Nat _, _, _, _, x, y]) =>
+    if (number? y).isSome then
+      if let some h ← linear? (← mkAppM ``LT.lt #[x, y]) then replaceBy (mkAppM ``Nat.mod_eq_of_lt #[h])
+    else if let some hy ← linear? (← mkAppM ``LT.lt #[toExpr 0, y]) then learn (mkAppM ``mod_nat #[x, hy])
+  | (``BitVec.toInt, #[_, b]) =>
+    if let (``BitVec.ofNat, #[w, x]) := b.getAppFnArgs then
+      return ← replaceBy (mkAppM ``toInt_nat #[w, x])
+    let (``BitVec.ofInt, #[w, x]) := b.getAppFnArgs | return
+    let some width := w.nat? | return
+    if width == 0 then return
+    let top : Int := 2 ^ (width - 1)
+    match ← linear? (← mkAppM ``LE.le #[toExpr (-top), x]), ← linear? (← mkAppM ``LT.lt #[x, toExpr top]) with
+    | some lo, some hi => replaceBy (do mkAppOptM ``toInt_wrap #[w, x, ← mkDecideProof (← mkAppM ``LT.lt #[toExpr 0, w]), lo, hi])
+    | _, _ =>
+      let m := toExpr (2 ^ width : Int)
+      let hm ← mkDecideProof (← mkEq (← toInteger (← twoPow width)) m)
+      let h ← mkAppM ``toInt_wraps #[w, x, m, hm]
+      let g ← (← getMainGoal).assert (← mkFreshUserName `wraps) (← inferType h) h
+      let (h, g) ← g.intro1P
+      let #[s] ← g.cases h | return
+      replaceMainGoal [s.mvarId]
+  | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, x, y]) =>
+    learn (mkAppM ``and_any #[x, y])
+    let some n ← (evalNat y).run | return
+    let low := (n + 1).log2
+    if n + 1 == 2 ^ low then
+      let h ← mkDecideProof (← mkEq y (← mkAppM ``HSub.hSub #[← twoPow low, toExpr 1]))
+      learn (mkAppM ``and_low #[x, y, toExpr low, h])
+      return
+    let w := n.log2 + 1
+    let k := (2 ^ w - n).log2
+    unless 2 ^ w - n == 2 ^ k do return
+    if let some h ← linear? (← mkAppM ``LT.lt #[x, ← twoPow w]) then
+      let mask ← mkDecideProof (← mkEq y (← mkAppM ``HSub.hSub #[← twoPow w, ← twoPow k]))
+      let order ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr w])
+      learn (mkAppM ``and_high #[x, y, toExpr w, toExpr k, h, mask, order])
+  | (``HOr.hOr, #[.const ``Nat _, _, _, _, x, y]) =>
+    for (x, y, flip) in [(x, y, false), (y, x, true)] do
+      -- Find the lowest bit that y leaves alone, then check that x starts there.
+      let mut (lo, hi) := (0, 64)
+      let mut small := none
+      while lo < hi do
+        let k := (lo + hi) / 2
+        match ← linear? (← mkAppM ``LT.lt #[y, ← twoPow k]) with
+        | some h => small := some (k, h); hi := k
+        | none => lo := k + 1
+      let some (k, hy) := small | continue
+      if let some hx ← linear? (← mkEq (← mkAppM ``HMod.hMod #[x, ← twoPow k]) (toExpr 0)) then
+        let sum ← mkAppM ``or_apart #[x, y, toExpr k, hy, hx]
+        replaceBy (if flip then do mkAppM ``Eq.trans #[← mkAppM ``Nat.or_comm #[y, x], sum] else pure sum)
+        return
+  | _ => return
+
+/-- For products with a common factor, say which one is larger. -/
+def compareProducts (products : Array (Expr × Expr)) : TacticM Unit := do
+  let mut unknown := 0
+  for i in [:products.size] do
+    for j in [:i] do
+      let ((x, y), (x', z)) := (products[i]!, products[j]!)
+      unless x == x' do continue
+      let some hx ← linear? (← withMainContext <| mkAppM ``LE.le #[toExpr (0 : Int), x]) | continue
+      let mut found := false
+      for (y, z) in [(y, z), (z, y)] do
+        if found then continue
+        for (lemm, order) in [(``mul_step, ``LT.lt), (``mul_mono, ``LE.le)] do
+          if let some h ← linear? (← withMainContext <| mkAppM order #[y, z]) then
+            learn (mkAppM lemm #[hx, h])
+            found := true
+            break
+      unless found || unknown == 3 do
+        unknown := unknown + 1
+        learn (mkAppOptM ``mul_order #[x, y, z, hx])
+
+/-- Linear arithmetic treats products, quotients and wrapped results as unknown
+numbers. Work from the inside out: replace a result that cannot wrap by its
+exact value, and state bounds for the rest. -/
+elab "add_facts" : tactic => do
+  let mut seen : Std.HashSet Expr := {}
+  let mut products : Array (Expr × Expr) := #[]
+  for _ in [0:80] do
+    let terms ← allTerms
+    let some e := terms.find? (fun e => !seen.contains e && needsFacts e) | break
+    seen := seen.insert e
+    let mut ns : Array Int := #[0, 255, 65535, 2147483647, 4294967295, 9223372036854775807, 18446744073709551615]
+    for t in terms do
+      if let some n := number? t then
+        for n in [n, -n] do unless ns.contains n do ns := ns.push n
+    addFacts e (ns.qsort (· < ·))
+    if e.isAppOf ``HMul.hMul then
+      let (x, y, casted, swapped) ← withMainContext do
+        let (x, y) := (← toInteger e.appFn!.appArg!, ← toInteger e.appArg!)
+        return (x, y, ← mkAppM ``HMul.hMul #[x, y], ← mkAppM ``HMul.hMul #[y, x])
+      seen := (seen.insert casted).insert swapped
+      products := (products.push (x, y)).push (y, x)
+  if products.size ≤ 12 then compareProducts products
+
+/-- Split on a condition of an `if` that contains no other `if`. -/
+elab "split_if" : tactic => do
+  let terms ← allTerms
+  let some e := terms.find? (fun e => e.isAppOfArity ``ite 5) | throwError "no if"
+  let c ← withMainContext <| Term.exprToSyntax (e.getArg! 1)
+  evalTactic (← `(tactic| by_cases h : $c))
+  let [yes, no] ← getGoals | throwError "no cases"
+  let mut left := []
+  for (g, pos) in [(yes, true), (no, false)] do
+    setGoals [g]
+    let h ← g.withContext do
+      let some d := (← getLCtx).lastDecl | throwError "no case"
+      Term.exprToSyntax d.toExpr
+    if pos then evalTactic (← `(tactic| simp only [if_pos $h] at *))
+    else evalTactic (← `(tactic| simp only [if_neg $h] at *))
+    -- Drop a case that cannot happen before it splits further.
+    evalTactic (← `(tactic| (try simp only [ne_eq, reduceCtorEq, not_false_eq_true, not_true_eq_false] at $h:term)))
+    evalTactic (← `(tactic| all_goals try (exfalso; omega)))
+    left := left ++ (← getGoals)
+  setGoals left
+
+/-- Prove what is left after every `if` has been split. -/
+macro "settle" : tactic => `(tactic| (
+  (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
+    BitVec.toNat_and, BitVec.toNat_or, BitVec.toNat_not,
+    BitVec.toNat_ofNat, BitVec.ofNat_eq_ofNat, gt_iff_lt, ge_iff_le, ne_eq, Classical.not_not, Nat.reduceMod,
+    BitVec.toNat_ofInt, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq,
+    decide_eq_false_iff_not, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Int.shiftRight_eq_div_pow,
+    Nat.reducePow, Int.reducePow] at *) <;>
+  (try simp only [Nat.reduceSub, Nat.reduceAdd, Nat.reducePow] at *) <;>
+  first
+  | omega
+  | (add_facts; omega)
+  | grind))
+
+end RuleArithmetic

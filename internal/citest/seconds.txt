@@ -53,6 +53,8 @@
 69 core TestBreakPatternsNativeReplay
 65 vergo TestConformance/m26_failure
 65 vergo TestVerifyRules
+60 vergo TestArithmeticRules
+30 check TestFallback
 62 vergo TestOrderedChecks
 61 vergo TestConformance/m28_writers
 60 core TestIntegerInstructionMutations

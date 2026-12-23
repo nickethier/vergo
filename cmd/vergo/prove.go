@@ -22,6 +22,15 @@ import (
 //go:embed rule_proof.lean
 var ruleProof string
 
+//go:embed rule_arithmetic.lean
+var ruleArithmetic string
+
+// arithmeticModule is compiled once for a run, because Lean takes longer to
+// compile it than to prove most rules.
+var arithmeticModule = sync.OnceValues(func() (check.Compiled, error) {
+	return check.Compile(check.Module{Name: "RuleArithmetic", Source: ruleArithmetic})
+})
+
 const (
 	ruleProved   = "proved"
 	ruleBroken   = "broken"
@@ -204,19 +213,22 @@ func (r *provedRule) prove(rule core.Rule) {
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
 	}
-	proof := proveRule(model)
-	ms, err := project(p.Bits, model, contract, proof, nil, false, agreementPaths(p)...)
+	ms, err := project(p.Bits, model, contract, quickProof(model), nil, false, agreementPaths(p)...)
 	if err != nil {
 		r.fail("check_error", err.Error(), nil)
 		return
 	}
-	_, output, verdict, err := check.RunAndInspectGoRule(ms)
+	_, output, verdict, err := check.RunAndInspectGoRule(ms, &check.Fallback{
+		After:   noProof,
+		Module:  check.Module{Name: "Proof", Source: proofSource(arithmeticProof(model), "")},
+		Library: arithmeticModule,
+	})
 	if errors.Is(err, context.DeadlineExceeded) {
 		r.fail("timeout", "Lean ran out of time on this rule. It may still be true.", nil)
 		return
 	}
 	if err != nil {
-		if strings.Contains(output, "vergo: no automatic proof") {
+		if strings.Contains(output, noProof) {
 			r.fail("no_automatic_proof", "Vergo's automatic proofs do not settle this rule. It may still be true.", nil)
 			return
 		}
@@ -324,10 +336,34 @@ theorem bind_ite {c : Prop} [Decidable c] (a b : Vergo.Outcome α) (f : α → V
     (if c then a else b).bind f = if c then a.bind f else b.bind f := by split <;> rfl
 `
 
-func proveRule(model string) string {
+// noProof is how a proof says that it found no error but did not succeed.
+const noProof = "vergo: no automatic proof"
+
+// quickProof settles most rules. It needs no other module.
+func quickProof(model string) string {
+	return ruleProofWith(model, "", "  | attempt (grind; done)\n")
+}
+
+// arithmeticProof splits a rule into its cases and uses the facts about
+// products, quotients and bit masks in rule_arithmetic.lean.
+func arithmeticProof(model string) string {
+	result := "decide_eq_true_eq"
+	if strings.Contains(model, "inductive Outcome") {
+		result = "Vergo.Outcome.done.injEq"
+	}
+	return ruleProofWith(model, "import RuleArithmetic\n", `  | attempt (
+      (try simp only [Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT,
+        Nat.reducePow, ↓reduceIte] at *)
+      (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
+  | attempt (simp_all <;> grind; done)
+`)
+}
+
+func ruleProofWith(model, imports, attempts string) string {
 	names, lemmas := modelDefinitions(model), ""
 	if strings.Contains(model, "def Outcome.bind") {
 		names, lemmas = append(names, "bind_done", "bind_panic", "bind_ite"), outcomeLemmas
 	}
-	return strings.NewReplacer("DEFINITIONS", strings.Join(names, ", "), "OUTCOME\n", lemmas).Replace(ruleProof)
+	return strings.NewReplacer("DEFINITIONS", strings.Join(names, ", "), "OUTCOME\n", lemmas,
+		"IMPORTS", imports, "ATTEMPTS", "  first\n"+attempts).Replace(ruleProof)
 }

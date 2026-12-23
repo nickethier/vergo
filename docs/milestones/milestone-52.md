@@ -63,7 +63,7 @@ A generic function that calls `fmt.Errorf` is also rejected.
 
 On the [32-module benchmark](../module-coverage.md), accepted functions rise only from 390 to 393 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all three. Building an error now blocks 194 functions instead of 539, but nearly all the others have another blocker too.
 
-In the [rules benchmark](../rule-coverage.md), `RuleWithdrawNeverNegative` goes from blocked to proved, which settles 11 of 21 rules. `RuleParsePort` goes from blocked to unproved. Vergo now models it. The automatic proofs do not settle that a port keeps its value when it is converted to `uint16` and back, and they fail the same way without any error in the rule.
+In the [rules benchmark](../rule-coverage.md), `RuleWithdrawNeverNegative` and `RuleParsePort` go from blocked to proved. Vergo now settles 13 of 21 rules.
 
 ## Checks
 
