@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: next
+    package: example.org/vergo/conformance/m50
+    func: State.Next
+    contract: verify/Next.lean
+    proof: verify/NextProof.lean
+  - name: raise
+    package: example.org/vergo/conformance/m50
+    func: Level.Raise
+    contract: verify/Raise.lean
+    proof: verify/RaiseProof.lean
+  - name: climb
+    package: example.org/vergo/conformance/m50
+    func: Climb
+    contract: verify/Climb.lean
+    proof: verify/ClimbProof.lean
+  - name: share
+    package: example.org/vergo/conformance/m50
+    func: Cents.Share
+    contract: verify/Share.lean
+    proof: verify/ShareProof.lean
+  - name: retry
+    package: example.org/vergo/conformance/m50
+    func: Job.Retry
+    contract: verify/Retry.lean
+    proof: verify/RetryProof.lean
+  - name: advance
+    package: example.org/vergo/conformance/m50
+    func: Job.Advance
+    contract: verify/Advance.lean
+    proof: verify/AdvanceProof.lean

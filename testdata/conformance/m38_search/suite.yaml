@@ -3,11 +3,8 @@ name: m38_search
 features: [func.closure, func.method]
 packages:
   - path: example.org/vergo/conformance/m38
-    candidates: [Named, Method, Capture, nonzero]
+    candidates: [Named, Method, Capture, nonzero, Threshold.Below]
     blockers:
-      - selector: Threshold.Below
-        code: unsupported_receiver
-        feature: func.method
       - selector: slicesIndex
         code: unsupported_argument
         feature: func.closure

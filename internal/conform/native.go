@@ -240,11 +240,15 @@ func nativeInvoke(b *strings.Builder, name string, plan Plan, p *core.Program) e
 	}
 	call := plan.Function
 	if plan.Receiver {
-		_, method, _ := strings.Cut(call, ".")
-		if len(args) == 0 || !token.IsIdentifier(method) {
+		typ, method, _ := strings.Cut(call, ".")
+		if len(args) == 0 || !token.IsIdentifier(typ) || !token.IsIdentifier(method) {
 			return errors.New("invalid native receiver")
 		}
-		call = args[0] + "." + method
+		recv := args[0]
+		if _, ok := p.Records[p.Inputs[0]]; !ok {
+			recv = typ + "(" + recv + ")" // Only the named type has the method.
+		}
+		call = recv + "." + method
 		args = args[1:]
 	} else if !token.IsIdentifier(call) {
 		return fmt.Errorf("unsupported native function %q", call)

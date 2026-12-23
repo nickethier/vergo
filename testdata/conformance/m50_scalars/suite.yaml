@@ -1,0 +1,74 @@
+name: m50_scalars
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method]
+packages:
+  - path: example.org/vergo/conformance/m50
+    candidates: [State.CanEdit, State.Next, Level.Raise, Climb, Cents.Share, Cents.Per, Access.Or, Job.Retry, Job.Advance]
+    blockers:
+      - selector: State.Close
+        code: unsupported_receiver
+        feature: func.method
+      - selector: Level.Down
+        code: unsupported_operation
+        feature: func.recursion
+      - selector: Expression
+        code: unsupported_callee
+        feature: func.call
+      - selector: Shown
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Ratio.Half
+        code: unsupported_receiver
+        feature: func.method
+      - selector: ID.Valid
+        code: unsupported_receiver
+        feature: func.method
+challenges:
+  - name: skips-open
+    package: example.org/vergo/conformance/m50
+    target: next
+    func: State.Next
+    file: probes.go
+    old: "s == Draft || s == Open"
+    new: "s == Draft"
+    witness: "return State(1).Next() == 2"
+  - name: wraps-around
+    package: example.org/vergo/conformance/m50
+    target: raise
+    func: Level.Raise
+    file: probes.go
+    old: "by >= maxLevel-l"
+    new: "l+by >= maxLevel"
+    witness: "return Level(1).Raise(255) == 10"
+  - name: climbs-twice
+    package: example.org/vergo/conformance/m50
+    target: climb
+    func: Climb
+    file: probes.go
+    old: "l.Raise(1)"
+    new: "l.Raise(2)"
+    witness: "return Climb(0, 1) == 1"
+  - name: rejects-one
+    package: example.org/vergo/conformance/m50
+    target: share
+    func: Cents.Share
+    file: probes.go
+    old: "n <= 0"
+    new: "n <= 1"
+    witness: "_, err := Cents(1).Share(1); return err == nil"
+  - name: extra-try
+    package: example.org/vergo/conformance/m50
+    target: retry
+    func: Job.Retry
+    file: probes.go
+    old: "j.CanEdit() && j.Tries < 3"
+    new: "j.CanEdit() && j.Tries <= 3"
+    witness: "return !(Job{Tries: 3}).Retry()"
+  - name: advances-twice
+    package: example.org/vergo/conformance/m50
+    target: advance
+    func: Job.Advance
+    file: probes.go
+    old: "j.State = j.State.Next()"
+    new: "j.State = j.State.Next().Next()"
+    witness: "j := Job{}; j.Advance(); return j.State == 1"

@@ -45,6 +45,11 @@ type Session struct {
 func (s *Session) Open() bool { return s.Count > 0 }
 func (s *Session) Last() bool { return s.next == nil }
 
+type Level uint8
+
+func (l Level) High() bool { return l > 3 }
+func (l *Level) Lower()    { *l-- }
+
 // func.closure
 
 func sortTwo(a, b uint64, less func(uint64, uint64) bool) (uint64, uint64) {
