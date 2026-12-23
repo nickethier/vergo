@@ -38,9 +38,17 @@ Vergo finds an input that breaks it.
 RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)
 ```
 
-`refunded+amount` is too big for a `uint64` and wraps around to 0, so the function allows an enormous refund. The fix is to compare without adding: `refunded <= paid && amount <= paid-refunded`. With [Lean 4.22.0](docs/modules.md) installed, the demo then proves that the fixed function follows the rule for every combination of the three inputs.
+`refunded+amount` is too big for a `uint64` and wraps around to 0, so the function allows an enormous refund. The fix is to compare without adding: `refunded <= paid && amount <= paid-refunded`. With Lean 4.22.0, which [`vergo setup`](docs/setup.md) installs for you, the demo then proves that the fixed function follows the rule for every combination of the three inputs.
 
 ## Write your first rule
+
+To prove rules, and to let coding agents work with them, run this once in your module.
+
+```sh
+vergo setup
+```
+
+It installs the version of Lean that Vergo needs (a 394 MB download on Linux) and writes a [guide for coding agents](docs/setup.md#the-guide-for-coding-agents). It shows you the plan and asks first. You can skip it for now, because `vergo rules` and `vergo try` need only Go.
 
 Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
 
@@ -74,7 +82,7 @@ Vergo supports a subset of Go. Value methods, direct helper calls and small reco
 
 ## Adopt in a Go module
 
-Go rules need no setup. This section is for properties that a Go rule cannot express or that Vergo does not prove by itself, such as a rule about every sequence of calls. You write the contract in Lean, and you or a coding agent write the proof.
+Go rules need nothing from this section. It is for properties that a Go rule cannot express or that Vergo does not prove by itself, such as a rule about every sequence of calls. You write the contract in Lean, and you or a coding agent write the proof.
 
 Your module needs no Vergo dependency. To replay a complete example first, run `(cd testdata/module && vergo verify)` from a Vergo checkout.
 
@@ -121,12 +129,13 @@ Commit your rules, and `vergo.yaml`, contracts, proofs and helpers if you have t
 
 ```sh
 set -e
+vergo setup -yes -guide=false
 vergo doctor
 vergo verify ./...
 vergo verify --json --full > vergo-report.json
 ```
 
-The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`. Keep only the one you use.
+`setup` installs Lean in `~/.vergo`, which you can cache between runs. The first `verify` proves your Go rules and exits 1 unless every rule is proved. The second checks the targets in `vergo.yaml`. Keep only the one you use.
 
 Keep the exit status and archive the report. Check that the expected targets and platforms are present. Removing a target from the manifest can leave the remaining checks green. Locally, `vergo status` reports whether previous results are current. CI should always run a fresh `verify`.
 

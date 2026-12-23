@@ -1,0 +1,55 @@
+# Set up Vergo
+
+`vergo setup` prepares a Go module, and your machine, for proving rules. Run it inside the module.
+
+```sh
+vergo setup
+```
+
+It does two things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
+
+1. **Installs Lean 4.22.0**, the version Vergo uses to prove rules. `vergo demo`, `vergo scan`, `vergo rules` and `vergo try` work without it.
+2. **Writes a guide for coding agents** into the module.
+
+| Option | Effect |
+| --- | --- |
+| `-yes` | Does not ask. Without it, setup changes nothing when it cannot ask, for example in CI or with `--json`. |
+| `-guide=false` | Installs Lean only. Use this in CI. |
+| `-lean=false` | Writes the guide only. |
+
+Running it again is safe. It does only what is still missing.
+
+## The Lean install
+
+| Platform | Download | On disk |
+| --- | --- | --- |
+| Linux amd64 | 394 MB | 2.0 GB |
+| Linux arm64 | 393 MB | 2.0 GB |
+| macOS amd64 | 387 MB | 1.9 GB |
+| macOS arm64 | 381 MB | 1.9 GB |
+
+- **Location.** Lean goes to `.vergo/lean-4.22.0` in your home directory. Set `VERGO_HOME` to an absolute path to use another directory, and keep it set when you run Vergo. To uninstall, delete the directory. The install needs room for the download as well while it runs.
+- **Your own Lean stays as it is.** Setup does not touch elan, its toolchains or your `PATH`. Only Vergo uses the new Lean, and it prefers that one to a `lean` on `PATH`. If Lean 4.22.0 already works, through elan or otherwise, setup uses it and downloads nothing.
+- **Integrity.** The archive comes from the [official Lean release](https://github.com/leanprover/lean4/releases/tag/v4.22.0). Its size and SHA-256 are fixed in [Vergo's source](../internal/lean/install.go), and Vergo refuses anything else before unpacking it. A failed or cancelled install leaves nothing behind.
+
+On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
+
+## The guide for coding agents
+
+Setup creates `VERGO.md` in the module root. It tells an agent which commands to run, what each result means, and who owns what: **you own the rules, the agent owns the proof, and a rule is never weakened to make it pass.** Commit it with your code.
+
+Agents find it through the instruction files they already read:
+
+- If you have an `AGENTS.md`, a `CLAUDE.md` or a `.claude/CLAUDE.md`, setup adds a short section to the end of it. It never changes or removes your text, and adds nothing to a file that already mentions `VERGO.md`.
+- If you have none of these, it creates a short `AGENTS.md`.
+- If you have changed `VERGO.md`, setup leaves it alone. To get the guide for a newer Vergo, delete the file and run setup again.
+
+The guide is an instruction, not a lock. Review changes to rules in a pull request as you would review changes to tests.
+
+## For maintainers: changing the Lean version
+
+Update the version, sizes and digests in [`internal/lean`](../internal/lean). GitHub publishes its own digest for each archive. Compare them with the ones in the source:
+
+```sh
+gh api repos/leanprover/lean4/releases/tags/v4.22.0 --jq '.assets[] | [.name, .size, .digest] | @tsv'
+```

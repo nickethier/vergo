@@ -168,7 +168,7 @@ func demoModuleCommand(args []string) (result any, human string, err error) {
 		}
 		report.Fixed = fixed.Status
 		say("   $ vergo try\n   passed  RuleCanRefund (%d inputs)\n", fixed.Tried)
-		say("   With Lean 4.22.0 installed, vergo verify can prove it for every input.")
+		say("   With Lean 4.22.0, vergo verify can prove it for every input. To install Lean,\n   run vergo setup.")
 	}
 	say("\nIn your own module, run vergo scan to get a first rule to try.")
 	if *dir == "" {

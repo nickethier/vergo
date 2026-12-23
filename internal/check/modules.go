@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nickethier/vergo/internal/lean"
 )
 
 // Module is a complete Lean source unit. Name is an import name such as
@@ -87,7 +89,7 @@ func runModules(ms []Module, ruleCheck string) (version, output string, rule Rul
 	run := func(args ...string) (string, error) {
 		moduleCtx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(moduleCtx, "lean", args...)
+		cmd := exec.CommandContext(moduleCtx, lean.Command(), args...)
 		cmd.Dir = dir
 		cmd.Env = env
 		b, e := cmd.CombinedOutput()

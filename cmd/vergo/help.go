@@ -21,6 +21,7 @@ Rules written in Go
                                    select rules by name with -run REGEXP
 
 Your setup and code
+  vergo setup                      install Lean and write a guide for coding agents
   vergo doctor                     check your Go, Lean and module setup
   vergo scan ./...                 find functions worth a rule and suggest one for each
   vergo version                    show the installed version
@@ -125,6 +126,8 @@ func closestCommand(name string) string {
 		return "try"
 	case "prove", "proof":
 		return "verify"
+	case "install":
+		return "setup"
 	case "list", "ls":
 		return "rules"
 	}

@@ -26,6 +26,7 @@ var moduleHelp = map[string]string{
 	"regress":    "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
 
 	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root.",
+	"setup":   "vergo setup [-yes] [-lean=false] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write VERGO.md, a guide for coding agents, into the module. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\n-lean=false or -guide=false leaves out that part.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all] [--all-blockers] [--json]\nFind the functions most worth a rule and suggest a Go rule for each. Summarizes what blocks the others. Needs no Lean and does not run your code.\nWith --all, also list every function with its first blocker. With --all-blockers, list every known blocker of each one. --json always reports every function, without suggestions.",
 	"rules":   "vergo rules [-run REGEXP] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything. Exits 1 if a RuleXxx function has another signature.",
@@ -73,6 +74,8 @@ func runModule(cmd string, args []string, w io.Writer) error {
 		result = map[string]string{"help": human}
 	} else if cmd == "version" {
 		result, human, err = versionModule(args)
+	} else if cmd == "setup" {
+		result, human, err = setupModule(args, asJSON)
 	} else if cmd == "demo" {
 		result, human, err = demoModuleCommand(args)
 	} else {
@@ -101,25 +104,32 @@ func runModule(cmd string, args []string, w io.Writer) error {
 	return err
 }
 
+// findModule returns the nearest directory with a go.mod, from dir upwards.
+func findModule(dir string) (string, error) {
+	for {
+		st, err := os.Stat(filepath.Join(dir, "go.mod"))
+		if err == nil && st.Mode().IsRegular() {
+			return dir, nil
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		next := filepath.Dir(dir)
+		if next == dir {
+			return "", moduleError("no_module", errors.New("no go.mod found; run from inside a Go module"))
+		}
+		dir = next
+	}
+}
+
 func dispatchModule(cmd string, args []string) (result any, human string, err error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, "", err
 	}
-	root := cwd
-	for {
-		st, e := os.Stat(filepath.Join(root, "go.mod"))
-		if e == nil && st.Mode().IsRegular() {
-			break
-		}
-		if e != nil && !os.IsNotExist(e) {
-			return nil, "", e
-		}
-		next := filepath.Dir(root)
-		if next == root {
-			return nil, "", moduleError("no_module", errors.New("no go.mod found; run from inside a Go module"))
-		}
-		root = next
+	root, err := findModule(cwd)
+	if err != nil {
+		return nil, "", err
 	}
 	// Existing low-level check paths are relative to the working directory.
 	// Each process runs one module command, with platform checks serialized.
@@ -196,7 +206,7 @@ func doctorModule(root string) (any, string, error) {
 	var e error
 	info["lean"], info["lean_sha256"], e = leanIdentity()
 	if e != nil {
-		err = moduleError("lean_unavailable", fmt.Errorf("%w. With elan run elan toolchain install leanprover/lean4:v4.22.0. Scan works without Lean", e))
+		err = moduleError("lean_unavailable", fmt.Errorf("%w. Only proofs need Lean", e))
 	}
 	if info["lean"] == "" {
 		info["lean"] = "unavailable"

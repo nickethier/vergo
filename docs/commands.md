@@ -10,6 +10,7 @@ Most people need `rules`, `try` and `verify`. `vergo help` lists the everyday co
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
 | `vergo try` | Look for inputs that break them, without Lean | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
+| `vergo setup` | Install Lean and write a guide for coding agents | [Setup](setup.md) |
 | `vergo doctor` | Check your Go, Lean and module setup | |
 | `vergo scan ./...` | [Suggest functions and Go rules](rules.md#find-a-place-to-start) to start with. `--all` lists every function | |
 | `vergo version` | Show the installed version | |
