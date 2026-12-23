@@ -1,0 +1,24 @@
+name: Vergo comment
+description: Post the summary of the Vergo action as one pull request comment
+
+# Run this in its own job. It needs pull-requests: write, and that job must not
+# check out or run the pull request's code.
+inputs:
+  summary:
+    description: The summary output of nickethier/vergo
+    required: true
+  token:
+    description: Token that can write pull request comments
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Comment on the pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        SUMMARY: ${{ inputs.summary }}
+        NUMBER: ${{ github.event.pull_request.number }}
+        FROM: ${{ github.event.pull_request.head.repo.full_name }}
+      run: bash "$GITHUB_ACTION_PATH/comment.sh"

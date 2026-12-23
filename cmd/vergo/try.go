@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -109,7 +108,7 @@ func writeTried(out *strings.Builder, r try.Result) {
 		}
 		fmt.Fprintf(out, "  broken   %s\n\n    %s\n    = %s\n\n", r.Name, r.Call(), result)
 		for _, in := range r.Failure.Inputs {
-			if name := extremeValue(in.Value); name != "" {
+			if name := in.Note(); name != "" {
 				fmt.Fprintf(out, "    %s is %s\n", in.Name, name)
 			}
 		}
@@ -128,36 +127,4 @@ func writeTried(out *strings.Builder, r try.Result) {
 	default:
 		fmt.Fprintf(out, "  %-8s %s\n           %s\n", map[string]string{try.Unsupported: "skipped", try.Crashed: "crashed"}[r.Status], r.Name, r.Message)
 	}
-}
-
-// extremeValue describes the integers next to a type limit, which people
-// rarely recognize on sight.
-func extremeValue(s string) string {
-	x, ok := new(big.Int).SetString(s, 10)
-	if !ok {
-		return ""
-	}
-	for _, bits := range []uint{64, 32} {
-		one := big.NewInt(1)
-		for _, limit := range []struct {
-			name  string
-			value *big.Int
-		}{
-			{fmt.Sprintf("the largest uint%d", bits), new(big.Int).Sub(new(big.Int).Lsh(one, bits), one)},
-			{fmt.Sprintf("the largest int%d", bits), new(big.Int).Sub(new(big.Int).Lsh(one, bits-1), one)},
-			{fmt.Sprintf("the smallest int%d", bits), new(big.Int).Neg(new(big.Int).Lsh(one, bits-1))},
-		} {
-			distance := new(big.Int).Sub(x, limit.value)
-			switch {
-			case distance.Sign() == 0:
-				return limit.name
-			case new(big.Int).Abs(distance).Cmp(big.NewInt(1000)) > 0:
-			case distance.Sign() < 0:
-				return fmt.Sprintf("%s minus %d", limit.name, new(big.Int).Neg(distance))
-			default:
-				return fmt.Sprintf("%s plus %d", limit.name, distance)
-			}
-		}
-	}
-	return ""
 }

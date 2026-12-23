@@ -1,0 +1,81 @@
+name: Vergo Action
+
+# Run the action from this checkout, the way another repository would.
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - comment/**
+      - internal/action/**
+      - internal/lean/**
+      - internal/try/**
+      - cmd/vergo/prove.go
+      - cmd/vergo/setup.go
+      - testdata/action/**
+      - lean-toolchain
+      - go.mod
+      - .github/workflows/action.yml
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  action:
+    name: run the action (go 1.26.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.12"
+          cache: true
+
+      - name: Check a module whose rules hold
+        id: good
+        uses: ./
+        with:
+          working-directory: testdata/action/good
+
+      - name: Check a module with a broken rule
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: testdata/action/bad
+          allow-unproved: true
+
+      - name: Compare the results
+        env:
+          GOOD: ${{ steps.good.outputs.summary }}
+          BAD: ${{ steps.bad.outputs.summary }}
+          OUTCOME: ${{ steps.bad.outcome }}
+        run: |
+          set -eu
+          expect() {
+            case "$1" in
+              *"$2"*) ;;
+              *) echo "The summary does not say: $2" >&2; printf '%s\n' "$1" >&2; exit 1 ;;
+            esac
+          }
+          expect "$GOOD" "1 rule holds for every input"
+          test "$OUTCOME" = failure
+          expect "$BAD" "**1 broken, 1 not proved yet, 1 proved**"
+          expect "$BAD" "RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)"
+          expect "$BAD" "A refund never exceeds what is left of the payment."
+          for summary in "$GOOD" "$BAD"; do
+            case "$summary" in *"Changed rules are not shown"*) echo "no comparison with the base branch" >&2; exit 1 ;; esac
+          done

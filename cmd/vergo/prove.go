@@ -83,6 +83,13 @@ func verifyRules(root string, args []string) (any, string, error) {
 	found, constants, err := core.LoadRules(root, run, patterns...)
 	report := provedReport{Rules: []provedRule{}, Errors: found.Errors}
 	if text, err := checkRules(found, err); err != nil {
+		for _, rule := range found.Rules {
+			if rule.Status == core.RuleInvalid {
+				issue := *rule.Issue
+				issue.Message = rule.Name + ": " + issue.Message
+				report.Errors = append(report.Errors, issue)
+			}
+		}
 		return report, text, err
 	}
 	if len(found.Rules) == 0 {

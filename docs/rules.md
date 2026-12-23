@@ -115,7 +115,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, division, and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
-- **In CI**, the command exits 1 unless every selected rule is proved.
+- **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
 - **It runs your code**, because it looks for a failing input before it tries a proof.
 - **One platform.** Results are for the active Go platform. The size of `int` can change them.
 
