@@ -168,8 +168,9 @@ type lowering struct {
 	readOnly    *ssa.Parameter
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
-	structs        map[ssa.Value]int // local structs whose pointer methods are called
-	facts          []errorFact       // what the path says about errors
+	structs        map[ssa.Value]int        // local structs whose pointer methods are called
+	facts          []errorFact              // what the path says about errors
+	initializers   map[ssa.Instruction]bool // set skipped fields only
 	objects        []int
 	store          *snapshotStore
 	beforeCheck    map[*Expr][]*Expr
@@ -1173,6 +1174,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		inst := b.Instrs[j]
 		if err := l.checkNilUse(env, inst); err != nil {
 			return nil, err
+		}
+		if l.initializers[inst] {
+			continue
 		}
 		if skip, err := l.errorfPart(env, inst); err != nil {
 			return nil, err

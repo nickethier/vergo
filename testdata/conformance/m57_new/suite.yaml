@@ -3,7 +3,7 @@ name: m57_new
 features: [type.pointer, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m57
-    candidates: [Account.Mark, Account.Take, Account.With, Apart, Copied, First, Forward, New, Open, Spend, Split, Wrap]
+    candidates: [Account.Mark, Account.Take, Account.With, Apart, Copied, First, Forward, New, Open, Spend, Split, Tagged, Wrap]
     blockers:
       - selector: Account.Clone
         code: unsupported_result
@@ -62,9 +62,6 @@ packages:
       - selector: Second
         code: unsupported_operation
         feature: func.method
-      - selector: Tagged
-        code: unsupported_result
-        feature: type.pointer
       - selector: Tested
         code: unsupported_operation
         feature: type.pointer

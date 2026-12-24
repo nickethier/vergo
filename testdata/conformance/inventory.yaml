@@ -216,3 +216,8 @@ m59_open:
   spend: {challenges: [forgets-debt]}
   must: {challenges: [keeps-owner]}
   pay: {challenges: [pays-twice]}
+m61_cache:
+  new: {challenges: [spare-room]}
+  open: {challenges: [allows-empty]}
+  fits: {challenges: [ignores-use]}
+  reset: {challenges: [loses-use]}
