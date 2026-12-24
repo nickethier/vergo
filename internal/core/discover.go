@@ -494,7 +494,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			s.Status = discoveryCandidate
 			s.BoundaryDomain = prog.BoundaryDomain()
 			s.SkippedFields = prog.skippedAssumptions()
-			s.RuleLimit = ruleLimit(prog, f.Signature)
+			s.RuleLimit = ruleLimit(prog)
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r
@@ -544,24 +544,17 @@ func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
 	s.Blocker.Feature = issue.Feature
 }
 
-// ruleLimit says how a loop limits the rules about a function. Scan accepts a
-// function on its own, but the natural rule about it may need more.
-func ruleLimit(p *Program, sig *types.Signature) string {
-	if p.Step != nil {
-		return "It has a loop, so a rule can call it only once and cannot have a loop of its own."
+// ruleLimit says when a rule with a loop of its own cannot call a function
+// that scan accepts, because the natural rule about it often has a loop. It
+// follows what compositionCall and allowsHelper let an ordinary loop call.
+func ruleLimit(p *Program) string {
+	value := func(t string) bool { return scalarType(t) || t == "string" || p.plainValue(t) }
+	allowed := !p.hasMemory() && !p.ReadOnlyReceiver && !p.WritableReceiver && !slices.ContainsFunc(p.Results, func(t string) bool { return !value(t) })
+	mayPanic := p.Step == nil && summarizeEffects(p).MayPanic
+	for _, t := range p.Inputs {
+		allowed = allowed && (value(t) || isList(t) || isSlice(t) && !mayPanic)
 	}
-	// A loop can call a function only if the call is a plain value.
-	plain := sig.Results().Len() == 1 && scalarType(primitive(types.Unalias(sig.Results().At(0).Type()))) && !summarizeEffects(p).MayPanic
-	vars := slices.Collect(sig.Params().Variables())
-	if recv := sig.Recv(); recv != nil {
-		vars = append(vars, recv)
-	}
-	for _, v := range vars {
-		t := derefType(v.Type())
-		_, record := t.Underlying().(*types.Struct)
-		plain = plain && !record
-	}
-	if plain {
+	if allowed {
 		return ""
 	}
 	return "A rule that has a loop of its own cannot call it yet."

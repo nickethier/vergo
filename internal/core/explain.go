@@ -20,17 +20,17 @@ var plainReasons = []struct{ term, plain string }{
 	{"expected a direct scalar helper", "a function with a loop cannot make this call yet"},
 	{"expected a direct collection access with int index", "an element can only be read or written directly, at an int index"},
 	{"unsupported use of the address of a local struct", "unsupported use of a pointer to a local struct"},
-	{"unsupported loop call boundary", "a function with a loop cannot also call a function that loops over a slice, string or struct yet"},
+	{"unsupported loop call boundary", loopsAndCalls},
 	{"unsupported SSA instruction", "unsupported operation"},
-	{"incompatible scalar or snapshot helper effects", "a function with a loop can only call functions that cannot panic and that return one number or Boolean"},
+	{"incompatible scalar or snapshot helper effects", "a function with a loop makes a call that is not supported there yet, for example because the called function can panic"},
 	{"expected scalar helper arguments after an optional read-only input", "a function with a loop cannot make this call yet"},
-	{"expected one helper exit", oneLoopCall},
-	{"expected one loop call in step", oneLoopCall},
-	{"expected one loop call whose result is used", oneLoopCall},
-	{"incompatible shared budget", oneLoopCall},
+	{"expected one helper exit", loopsAndCalls},
+	{"expected one loop call in step", loopsAndCalls},
+	{"expected one loop call whose result is used", loopsAndCalls},
+	{"incompatible shared budget", loopsAndCalls},
 }
 
-const oneLoopCall = "a function can only make one call of a function with a loop, must use its result, and cannot have a loop of its own yet"
+const loopsAndCalls = "Vergo cannot follow this combination of loops and calls yet"
 
 // calleeNumber is the position of a function in the model's list.
 var calleeNumber = regexp.MustCompile(`callee \d+: `)
@@ -76,13 +76,18 @@ func explainBlocker(dir, name string, err error, code string, declaration *Locat
 	if len(calls) == 0 {
 		return issue
 	}
-	last := calls[len(calls)-1]
-	reason, at := cause.Error(), last.position
+	reason, at := cause.Error(), calls[len(calls)-1].position
 	if errors.As(cause, &op) {
 		reason, at = op.message, op.position
 	} else if function, rest, ok := strings.Cut(reason, ": "); ok && !strings.Contains(function, " ") {
 		reason = rest // the last call already names the function
 	}
+	// Below the last call in the module itself, the names mean little to its
+	// author.
+	for len(calls) > 1 && !inside(dir, calls[len(calls)-1].position) {
+		calls = calls[:len(calls)-1]
+	}
+	last := calls[len(calls)-1]
 	switch len(calls) {
 	case 1:
 	case 2:
@@ -93,12 +98,17 @@ func explainBlocker(dir, name string, err error, code string, declaration *Locat
 	issue.Message += ": " + plainReason(reason)
 	if at.Filename != "" && at != calls[0].position {
 		file := relativePath(dir, at.Filename)
-		if strings.HasPrefix(file, "../") {
+		if !inside(dir, at) {
 			file = filepath.Base(at.Filename)
 		}
 		issue.Message += fmt.Sprintf(" (%s:%d)", file, at.Line)
 	}
 	return issue
+}
+
+func inside(dir string, at token.Position) bool {
+	rel, err := filepath.Rel(dir, at.Filename)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // calleeError splits an error about a call into the call and the reason that

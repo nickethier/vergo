@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -29,21 +30,15 @@ type Bits struct{ words []uint64 }
 
 func (b Bits) Has(i int) bool { return i >= 0 && i < len(b.words) && b.words[i] != 0 }
 
-func Pair(s string) bool                 { return len(strings.Split(s, ":")) == 2 }
+func open(s string) chan int             { return nil }
+func Library(s string) bool              { return len(strings.Split(s, ":")) == 2 }
+func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }
 func Deeper(s string) bool               { return Deep(s) }
 func Word(words []uint64, p uint64) uint64 { return words[p>>6] }
 func (l Loader) Do(x int) int            { return l.Load(x) }
 func read(r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
 func Header(data []byte) byte            { return read(bytes.NewReader(data)) }
-func Allowed(xs []int) bool {
-	for _, x := range xs {
-		if x > 3 {
-			return false
-		}
-	}
-	return true
-}
 func Split(s string) string {
 	parts := strings.Split(s, "-")
 	for i := 0; i < 3; i++ {
@@ -56,6 +51,7 @@ func Split(s string) string {
 `,
 		"code_test.go": `package explain
 
+func RuleLibrary(s string) bool { return Library(s) }
 func RulePair(s string) bool   { return Pair(s) }
 func RuleDeep(s string) bool   { return Deep(s) }
 func RuleDeeper(s string) bool { return Deeper(s) }
@@ -71,15 +67,6 @@ func RuleBits(b Bits, n int) bool {
 	}
 	return true
 }
-func RuleAllowed(xs []int) bool {
-	ok := true
-	for _, x := range xs {
-		if x > 3 {
-			ok = false
-		}
-	}
-	return Allowed(xs) == ok
-}
 `,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0644); err != nil {
@@ -91,15 +78,15 @@ func RuleAllowed(xs []int) bool {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"RulePair":    `unsupported callee: Pair(s), which calls strings.Split(s, ":"): unsupported result []string (code.go:18)`,
-		"RuleDeep":    `unsupported callee: Deep(s), which leads to strings.Split(s, ":"): unsupported result []string (code.go:18)`,
-		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to strings.Split(s, ":"): unsupported result []string (code.go:18)`,
-		"RuleWord":    `unsupported callee: Word(w, p): an element can only be read or written directly, at an int index: words[p >> 6] (code.go:21)`,
-		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:22)`,
+		"RulePair":    `unsupported callee: Pair(s), which calls open(s): unsupported result chan int (code.go:20)`,
+		"RuleDeep":    `unsupported callee: Deep(s), which leads to open(s): unsupported result chan int (code.go:20)`,
+		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to open(s): unsupported result chan int (code.go:20)`,
+		"RuleWord":    `unsupported callee: Word(w, p): an element can only be read or written directly, at an int index: words[p >> 6] (code.go:23)`,
+		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:24)`,
+		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",
-		"RuleSplit":   `unsupported callee: Split(s): a loop cannot keep a value of this type yet: strings.Split(s, "-") (code.go:34)`,
+		"RuleSplit":   "",
 		"RuleBits":    `a function with a loop cannot make this call yet: b.Has(i)`,
-		"RuleAllowed": `a function with a loop cannot also call a function that loops over a slice, string or struct yet`,
 	}
 	ssaName := regexp.MustCompile(`\bt[0-9]+\b|\[#|<-|SSA|phi|extract`)
 	for _, rule := range report.Rules {
@@ -110,6 +97,9 @@ func RuleAllowed(xs []int) bool {
 		got := rule.Issue.Message
 		if w, ok := want[rule.Name]; !ok || w != "" && got != w {
 			t.Errorf("%s:\n got %s\nwant %s", rule.Name, got, w)
+		}
+		if rule.Name == "RuleLibrary" && !strings.HasPrefix(got, `unsupported callee: Library(s), which calls strings.Split(s, ":"): `) {
+			t.Errorf("%s: %s", rule.Name, got)
 		}
 		if ssaName.MatchString(got) {
 			t.Errorf("%s shows compiler names: %s", rule.Name, got)

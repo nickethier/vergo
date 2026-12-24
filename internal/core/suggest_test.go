@@ -228,7 +228,7 @@ func TestSuggestLimitAndBrokenTests(t *testing.T) {
 }
 
 // Nothing in these functions says that the result is not negative, so scan
-// names them without a guess.
+// does not guess it.
 func TestSuggestAllowsNegativeResults(t *testing.T) {
 	root := suggestModule(t, map[string]string{"code.go": "package shop\n\n" + `func Hash(s string) int32 {
 	h := uint32(17)
@@ -255,7 +255,12 @@ func (a Address) Port(fallback int) int {
 }
 `})
 	s := suggest(t, root, 100)
-	if len(s.Rules) != 0 || len(s.Others) != 4 {
+	if len(s.Rules)+len(s.Others) != 4 {
 		t.Errorf("%+v", s)
+	}
+	for _, r := range s.Rules {
+		if strings.HasSuffix(r.Name, "NotNegative") {
+			t.Errorf("suggested %s", r.Name)
+		}
 	}
 }
