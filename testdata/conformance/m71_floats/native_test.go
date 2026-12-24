@@ -74,6 +74,16 @@ func TestNativeFloats(t *testing.T) {
 			show("Above", []uint64{a, c, b}, above...)
 		}
 	}
+	for i := range 8 {
+		show("Step", []uint64{uint64(i)}, uint64(math.Float32bits(Step(uint8(i)))))
+	}
+	for _, name := range []string{"standard", "reduced", "zero", "", "other", "reduce"} {
+		var in []uint64
+		for _, b := range []byte(name) {
+			in = append(in, uint64(b))
+		}
+		show("Rate", in, bits(Rate(name)))
+	}
 	show("Largest", nil, bits(Largest(nil)))
 	for i, a := range edges32 {
 		x := math.Float32frombits(a)

@@ -155,3 +155,12 @@ func Above(xs []float64, limit float64) []float64 {
 	}
 	return out
 }
+
+var rates = map[string]float64{"standard": 0.2, "reduced": 0.055, "zero": 0}
+
+// Rate reads a package variable.
+func Rate(name string) float64 { return rates[name] }
+
+var steps = [...]float32{0.1, 1 << 24, 16777217, 1e-46}
+
+func Step(i uint8) float32 { return steps[i&3] }

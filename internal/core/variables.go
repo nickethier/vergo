@@ -32,7 +32,7 @@ func zeroData(t types.Type) *data {
 	d := &data{typ: t}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		d.opaque = u.Info()&(types.IsInteger|types.IsBoolean|types.IsString) == 0
+		d.opaque = u.Info()&(types.IsInteger|types.IsBoolean|types.IsString|types.IsFloat) == 0
 	case *types.Array:
 		d.length = u.Len()
 	case *types.Struct, *types.Slice, *types.Map:
@@ -165,6 +165,10 @@ func filled(local *ssa.Alloc, end ssa.Instruction) *data {
 
 func unmodeled(t types.Type) bool { return zeroData(t).opaque }
 
+// floatKey reports whether t is a floating-point type. As keys, 0 and -0 are
+// equal and NaN is not equal to itself, unlike their bits.
+func floatKey(t types.Type) bool { return float(primitive(t)) }
+
 func filledMap(m *ssa.MakeMap) *data {
 	d := &data{typ: m.Type(), set: true, parts: map[int]*data{}}
 	var end ssa.Instruction
@@ -174,7 +178,7 @@ func filledMap(m *ssa.MakeMap) *data {
 		case *ssa.DebugRef:
 		case *ssa.MapUpdate:
 			key, ok := x.Key.(*ssa.Const)
-			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
+			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || floatKey(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
 				return nil
 			}
 			last = max(last, slices.Index(x.Block().Instrs, ssa.Instruction(x)))

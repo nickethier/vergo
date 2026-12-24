@@ -20,7 +20,7 @@ CI fails when a probe's outcome changes, when a new conformance suite declares n
 go test ./cmd/vergo -run TestLanguageCoverage -update-coverage
 ```
 
-**Summary:** 53 features: 10 supported, 30 partial, 13 rejected.
+**Summary:** 53 features: 11 supported, 29 partial, 13 rejected.
 
 ## Types
 
@@ -28,7 +28,7 @@ go test ./cmd/vergo -run TestLanguageCoverage -update-coverage
 |---|---|---|---|---|---|---|
 | [bool](https://go.dev/ref/spec#Boolean_types) | `type.bool` | ✅ supported | [BoolNot](../testdata/spec/types.go#L15) | — | accepts: [m11](../testdata/conformance/m11_composition/suite.yaml) | — |
 | [Sized integers, int, uint and uintptr](https://go.dev/ref/spec#Numeric_types) | `type.int` | ✅ supported | [IntWidths](../testdata/spec/types.go#L16) | — | accepts: [m11](../testdata/conformance/m11_composition/suite.yaml) | — |
-| [float32 and float64](https://go.dev/ref/spec#Numeric_types) | `type.float` | 🟡 partial | [Float32Arg](../testdata/spec/types.go#L21), [FloatConst](../testdata/spec/types.go#L22), [FloatBits](../testdata/spec/types.go#L28) | — | accepts: [m71](../testdata/conformance/m71_floats/suite.yaml)<br>rejects: [m64](../testdata/conformance/m64_variables/suite.yaml) | Values, constants, comparisons, sign changes and the bit casts in package math. |
+| [float32 and float64](https://go.dev/ref/spec#Numeric_types) | `type.float` | ✅ supported | [Float32Arg](../testdata/spec/types.go#L21), [FloatConst](../testdata/spec/types.go#L22), [FloatBits](../testdata/spec/types.go#L28) | — | accepts: [m71](../testdata/conformance/m71_floats/suite.yaml) | Values, constants, comparisons, sign changes and the bit casts in package math. |
 | [complex64 and complex128](https://go.dev/ref/spec#Numeric_types) | `type.complex` | ❌ rejected | — | [ComplexAdd](../testdata/spec/types.go#L30) (signature: `unsupported_argument`) | — | — |
 | [string](https://go.dev/ref/spec#String_types) | `type.string` | ✅ supported | [StringIndex](../testdata/spec/types.go#L34), [StringConcat](../testdata/spec/types.go#L35), [StringLoopCarried](../testdata/spec/types.go#L36) | — | accepts: [m15](../testdata/conformance/m15_strings/suite.yaml) [m33](../testdata/conformance/m33_strings/suite.yaml) [m47](../testdata/conformance/m47_fields/suite.yaml) [m58](../testdata/conformance/m58_scanning/suite.yaml) [m60](../testdata/conformance/m60_searches/suite.yaml) | — |
 | [Arrays](https://go.dev/ref/spec#Array_types) | `type.array` | 🟡 partial | [ArrayIndex](../testdata/spec/types.go#L46) | [ArrayOfBool](../testdata/spec/types.go#L47) (signature: `unsupported_argument`) | accepts: [m14](../testdata/conformance/m14_typed_collections/suite.yaml) [m37](../testdata/conformance/m37_composites/suite.yaml) [m47](../testdata/conformance/m47_fields/suite.yaml) [m56](../testdata/conformance/m56_tables/suite.yaml)<br>rejects: [m46](../testdata/conformance/m46_receivers/suite.yaml) [m47](../testdata/conformance/m47_fields/suite.yaml) [m64](../testdata/conformance/m64_variables/suite.yaml) | Arrays of integers only. |

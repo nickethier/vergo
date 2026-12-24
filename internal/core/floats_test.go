@@ -26,7 +26,7 @@ func TestFloatOracle(t *testing.T) {
 		In, Out []uint64
 	}
 	counts := map[string]int{
-		"Clamp": 58, "Order": 289, "Order32": 133, "Range.Raise": 58, "Largest": 59, "Above": 58,
+		"Clamp": 58, "Order": 289, "Order32": 133, "Range.Raise": 58, "Largest": 59, "Above": 58, "Rate": 6, "Step": 8,
 		"Finite": 17, "Magnitude": 17, "Opposite": 17,
 		"Ratio.Valid": 20, "Grade": 20, "Opposite32": 20, "Next": 20,
 	}
@@ -72,6 +72,9 @@ func TestFloatOracle(t *testing.T) {
 							want = []core.Value{want[0], {Fields: want[1:]}}
 							input = "⟨" + strings.Join(in[:3], ",") + "⟩ " + in[3]
 							output = fmt.Sprintf("(%t,⟨%s⟩)", r.Out[0] == 1, strings.Join(out[1:], ","))
+						case "Rate":
+							args = []core.Value{{Slice: r.In}}
+							input = "[" + strings.Join(in, ",") + "]"
 						case "Above":
 							fuel = 3
 							args = []core.Value{{Fields: args[:2]}, args[2]}

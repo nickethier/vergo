@@ -55,7 +55,7 @@ Reports name every variable that a proof depends on, with one assumption: nothin
 | ReadComputed | A lookup could reach a computed value |
 | ReadLong | More than 128 elements |
 | ReadGrid | Two computed indexes |
-| ReadRatio | Floating-point numbers |
+| ReadRatio | Floating-point keys |
 | Every | A loop over a map |
 
 The native test changes these variables and shows that the reads differ.
