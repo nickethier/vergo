@@ -384,6 +384,11 @@ def lastName (n : Name) : String := match n with | .str _ s => s | _ => ""
 def loops (n : Name) : MetaM Bool := do
   return lastName n == "implementation" && (← getEnv).contains (n.getPrefix ++ `run)
 
+/-- Whether this compares or negates floating-point numbers. The definitions
+turn that into statements about their bits as numbers. -/
+def floats (n : Name) : Bool :=
+  [`Vergo.Float, `Vergo.Float32, `Vergo.Float64].contains n.getPrefix && ["isNaN", "lt", "le", "eq", "neg", "rank"].contains (lastName n)
+
 /-- Whether to replace a definition by what it stands for. -/
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
@@ -396,10 +401,10 @@ def matches_ (n : Name) : Bool :=
   n == `Vergo.Run.bind || n == `Vergo.Outcome.bind || n == `Vergo.Outcome.bindOr || s.startsWith "ran"
 
 /-- Replace all such definitions, also those that depend on a call's result. -/
-partial def openAll (e : Expr) : MetaM Expr :=
+partial def openAll (e : Expr) (which : Name → MetaM Bool := fun n => return floats n || (← opens n)) : MetaM Expr :=
   Meta.transform e (pre := fun e => do
     let .const n _ := e.getAppFn | return .continue
-    unless ← opens n do return .continue
+    unless ← which n do return .continue
     match ← delta? e with
     | some e => return .visit e.headBeta
     | none => return .continue)
@@ -416,7 +421,7 @@ partial def reduce (e : Expr) : MetaM (Expr × Option Expr) := do
   if ← isCtor e then return (e, none)
   let .const n _ := e.getAppFn | return (e, none)
   if (← opens n) || matches_ n || lastName n == "implementation" then
-    if let some e' ← delta? e then return ← reduce e'
+    if let some e' ← delta? e then return ← reduce (← openAll e' (return floats ·))
   if lastName n == "run" then return (e, some e)
   if let some m ← matchMatcherApp? e then
     if m.discrs.size == 1 then

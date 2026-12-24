@@ -653,6 +653,36 @@ func RuleFalseCountEach(xs []int) bool {
 }
 `
 
+func TestFloatLoopRules(t *testing.T) {
+	proveRules(t, `package pay
+
+func Over(xs []float64, limit float64) (n int) {
+	for _, x := range xs {
+		if x > limit {
+			n++
+		}
+	}
+	return n
+}
+
+func AnyNegative(xs []float64) bool {
+	for _, x := range xs {
+		if x < 0 {
+			return true
+		}
+	}
+	return false
+}
+`, `package pay
+
+func RuleOverBounded(xs []float64, limit float64) bool { return Over(xs, limit) <= len(xs) }
+
+func RuleAnyNegativeAt(xs []float64, i int) bool {
+	return i < 0 || i >= len(xs) || AnyNegative(xs) || !(xs[i] < 0)
+}
+`, 2)
+}
+
 func TestCallForEachElementRules(t *testing.T) {
 	proveRules(t, eachSource, eachTests, 8)
 }

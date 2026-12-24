@@ -27,9 +27,13 @@ var loopModule = sync.OnceValues(func() (check.Compiled, error) {
 func loopProof(model string, passes int) string {
 	attempt := ""
 	if passes != 0 {
+		names := append(modelDefinitions(model), "entry")
+		if usesFloats(model) {
+			names = append(names, floatDefinitions...)
+		}
 		attempt = strings.NewReplacer(
 			"PASSES", fmt.Sprint(passes),
-			"UNFOLD", strings.Join(append(modelDefinitions(model), "entry"), ", "),
+			"UNFOLD", strings.Join(names, ", "),
 		).Replace(unrollProof)
 	}
 	return `import Contract
