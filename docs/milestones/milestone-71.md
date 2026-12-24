@@ -42,7 +42,7 @@ The Go specification does not say that a copy or a change of sign keeps the bits
 
 Arrays of floating-point numbers, slices of them that the function writes, and `vergo conform` for these functions are also outside.
 
-MODULES
+The [32-module benchmark](../module-coverage.md) rises from 460 to 466 accepted functions of 5,476. In the [rules benchmark](../rule-coverage.md), one new rule about a clamp is proved, and one that forgets NaN is shown to be false. A third needs arithmetic and stays blocked, as do 291 functions in the module benchmark, nine of them for this reason alone.
 
 ## Checks
 
