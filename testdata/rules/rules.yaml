@@ -13,6 +13,9 @@ rules:
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleNewLimiterIsFree, topic: constructors}
+  - {name: RuleNilPlanHasNoSeats, topic: pointers that may be nil}
+  - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
+  - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RuleUserLocal, topic: struct values}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}

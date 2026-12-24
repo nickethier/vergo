@@ -112,6 +112,9 @@ func (l *lowering) checkReceiverWrites() error {
 				return l.resultError(l.f.Signature.Results().At(slices.Index(v.Results, ssa.Value(recv))), "which may not be the receiver on every path, or has another result beside it")
 			}
 		default:
+			if nilTest(ref, recv) && !l.nilable {
+				continue
+			}
 			return l.fail(ref, "unsupported writable receiver use")
 		}
 	}

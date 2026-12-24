@@ -202,7 +202,7 @@ func TestPointerMethodUses(t *testing.T) {
 		"Set.PokeAny":     "store to read-only slice",
 		"Set.Twin":        own,
 	} {
-		if _, err := core.Load(methodsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(methodsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

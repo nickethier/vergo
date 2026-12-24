@@ -37,7 +37,7 @@ func (l *lowering) record(t types.Type) string {
 	r.Fields = make([]Field, 0, st.NumFields())
 	for i := range st.NumFields() {
 		f := st.Field(i)
-		if skips != nil && !modeledField(f.Type(), skips.pointer) {
+		if skips != nil && !skips.models(t, f.Type()) {
 			r.Skipped = append(r.Skipped, SkippedField{i, f.Name(), types.TypeString(f.Type(), (*types.Package).Path)})
 			continue
 		}
@@ -153,6 +153,12 @@ func (l *lowering) goField(p *Expr, i int) *Expr {
 // An address describes a path into the current root value. Loads snapshot the
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
+	if l.pointers && structPointer(addr.Type()) != nil && !isAddress(addr) {
+		if p := l.value(env, addr); p != nil {
+			return l.field(p, pointerValue)
+		}
+		return nil
+	}
 	switch a := addr.(type) {
 	case *ssa.Parameter:
 		if a == l.readOnly || l.p.WritableReceiver && a == l.f.Params[0] {
@@ -279,8 +285,8 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	case *ssa.Alloc:
 		// A local declared inside a loop starts at zero on every pass. One that
 		// keeps its value between passes has no slot, so planning rejects it.
-		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && !v.Heap && localAccesses(v, true)
-		if l.header != nil && !perPass || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !boxedLocal(v) {
+		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && (!v.Heap && localAccesses(v, true) || l.shared[v])
+		if l.header != nil && !perPass || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
 			return false
 		}
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))

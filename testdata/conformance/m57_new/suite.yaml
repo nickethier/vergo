@@ -3,20 +3,14 @@ name: m57_new
 features: [type.pointer, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m57
-    candidates: [Account.Mark, Account.Take, Account.With, Apart, Copied, First, Forward, New, Open, Spend, Split, Tagged, Wrap]
+    candidates: [Account.Clone, Account.Mark, Account.Take, Account.With, Apart, Beside, Copied, Either, First, Forward, Given, Maybe, New, Open, Spend, Split, Tagged, Tested, Twice, Wrap]
     blockers:
-      - selector: Account.Clone
-        code: unsupported_result
-        feature: type.pointer
       - selector: Account.Merge
-        code: unsupported_argument
-        feature: type.pointer
+        code: unsupported_operation
+        feature: type.struct
       - selector: Applied
         code: unsupported_operation
         feature: func.closure
-      - selector: Beside
-        code: unsupported_argument
-        feature: type.pointer
       - selector: Boxed
         code: unsupported_result
         feature: type.interface
@@ -24,50 +18,35 @@ packages:
         code: unsupported_argument
         feature: func.closure
       - selector: Captured
-        code: unsupported_result
-        feature: type.pointer
+        code: unsupported_operation
+        feature: func.closure
       - selector: Compared
         code: unsupported_operation
         feature: type.pointer
       - selector: Deferred
-        code: unsupported_result
-        feature: type.pointer
+        code: unsupported_operation
+        feature: func.closure
       - selector: Dispatched
         code: unsupported_operation
         feature: type.interface
-      - selector: Either
-        code: unsupported_result
-        feature: type.pointer
       - selector: Filled
         code: unsupported_operation
         feature: func.call
-      - selector: Given
-        code: unsupported_argument
-        feature: type.pointer
       - selector: Global
-        code: unsupported_result
-        feature: type.pointer
+        code: unsupported_operation
+        feature: decl.global
       - selector: Kept
         code: unsupported_operation
         feature: decl.global
       - selector: Looped
         code: unsupported_operation
         feature: func.call
-      - selector: Maybe
-        code: unsupported_result
-        feature: type.pointer
       - selector: Part
         code: unsupported_result
         feature: type.pointer
       - selector: Second
         code: unsupported_operation
         feature: func.method
-      - selector: Tested
-        code: unsupported_operation
-        feature: type.pointer
-      - selector: Twice
-        code: unsupported_operation
-        feature: func.call
       - selector: Unordered
         code: unsupported_operation
         feature: func.method

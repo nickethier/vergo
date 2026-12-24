@@ -3,51 +3,12 @@ name: m59_open
 features: [type.pointer, type.error, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m59
-    candidates: [Account.Take, Forward, Late, Limit, Must, Open, Pay, Reserve, Spend, Swapped, Works]
+    candidates: [Account.Take, Alone, Compared, Copied, Dropped, Early, First, Forward, Late, Limit, Lost, Maybe, Mixed, Must, NilNil, Open, Other, Pay, Reserve, Spend, Swapped, Unchecked, Works, Wrong]
     blockers:
-      - selector: Alone
-        code: unsupported_result
-        feature: type.pointer
-      - selector: Compared
-        code: unsupported_operation
-        feature: type.pointer
-      - selector: Copied
-        code: unsupported_operation
-        feature: type.pointer
-      - selector: Dropped
-        code: unsupported_operation
-        feature: func.call
-      - selector: Early
-        code: unsupported_operation
-        feature: type.struct
-      - selector: First
-        code: unsupported_result
-        feature: type.pointer
-      - selector: Lost
-        code: unsupported_operation
-        feature: func.call
-      - selector: Maybe
-        code: unsupported_operation
-        feature: func.call
-      - selector: Mixed
-        code: unsupported_operation
-        feature: func.call
-      - selector: NilNil
-        code: unsupported_operation
-        feature: func.call
-      - selector: Other
-        code: unsupported_operation
-        feature: type.struct
       - selector: Taken
         code: unsupported_operation
         feature: func.method
-      - selector: Unchecked
-        code: unsupported_operation
-        feature: type.struct
       - selector: Written
-        code: unsupported_operation
-        feature: type.struct
-      - selector: Wrong
         code: unsupported_operation
         feature: type.struct
 challenges:

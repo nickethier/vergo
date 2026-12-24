@@ -246,6 +246,10 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 		return ""
 	case vergo_reflect.Slice, vergo_reflect.Array:
 		return s.unsupported(t.Elem(), seen, zeroed)
+	case vergo_reflect.Pointer:
+		if t.Name() == "" && t.Elem().Kind() == vergo_reflect.Struct {
+			return s.unsupported(t.Elem(), seen, zeroed)
+		}
 	case vergo_reflect.Struct:
 		if t.Name() == "" {
 			return "cannot generate a struct type without a name yet"
@@ -336,6 +340,14 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 		for i := range v.Len() {
 			s.fill(v.Index(i), try, depth+1)
 		}
+	case vergo_reflect.Pointer:
+		// Deeper pointers are more often nil, so that a list or tree ends.
+		if s.rand.IntN(4) <= depth {
+			v.SetZero()
+			return
+		}
+		v.Set(vergo_reflect.New(v.Type().Elem()))
+		s.fill(v.Elem(), try, depth+1)
 	case vergo_reflect.Struct:
 		for i := range v.NumField() {
 			if v.Type().Field(i).Name != "_" && !s.zero[vergoField{v.Type(), i}] {
@@ -478,7 +490,7 @@ func vergoCopy(args []vergo_reflect.Value) []vergo_reflect.Value {
 	return out
 }
 
-// vergoDetach replaces every slice inside v with a copy.
+// vergoDetach replaces every slice and pointer inside v with a copy.
 func vergoDetach(v vergo_reflect.Value) {
 	v = vergoSettable(v)
 	switch v.Kind() {
@@ -494,6 +506,14 @@ func vergoDetach(v vergo_reflect.Value) {
 		for i := range v.Len() {
 			vergoDetach(v.Index(i))
 		}
+	case vergo_reflect.Pointer:
+		if v.IsNil() || v.Type().Elem().Kind() != vergo_reflect.Struct {
+			return
+		}
+		c := vergo_reflect.New(v.Type().Elem())
+		c.Elem().Set(v.Elem())
+		vergoDetach(c.Elem())
+		v.Set(c)
 	case vergo_reflect.Struct:
 		for i := range v.NumField() {
 			vergoDetach(v.Field(i))
@@ -593,6 +613,11 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 		case vergo_reflect.Array:
 			for i := range v.Len() {
 				walk(v.Index(i))
+			}
+		case vergo_reflect.Pointer:
+			leaves = append(leaves, v)
+			if !v.IsNil() {
+				walk(v.Elem())
 			}
 		default:
 			leaves = append(leaves, v)
@@ -747,6 +772,8 @@ func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) 
 		return t.String()
 	case t.Name() != "":
 		return t.Name()
+	case t.Kind() == vergo_reflect.Pointer:
+		return "*" + s.typeName(t.Elem(), imports)
 	case t.Kind() == vergo_reflect.Slice:
 		return "[]" + s.typeName(t.Elem(), imports)
 	default:
