@@ -49,8 +49,18 @@ type Rule struct {
 	// rule itself, where a result can wrap around.
 	CallsCode bool      `json:"-"`
 	Wraps     *Location `json:"-"`
+	// EarlyReturns are the places where the rule returns true without reaching
+	// its end, usually because it does not cover the input.
+	EarlyReturns []EarlyReturn `json:"-"`
 	// Program is the model source of a ready rule.
 	Program *Program `json:"-"`
+}
+
+// EarlyReturn is a "return true" before the end of a rule. Offset is the byte
+// offset of its true in the file.
+type EarlyReturn struct {
+	Location Location
+	Offset   int
 }
 
 const (
@@ -95,6 +105,7 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 		return fail(err)
 	}
 	defer cleanup()
+	patterns = workspacePatterns(cfg, patterns)
 	cfg.Tests = true
 	cfg.Mode = packages.LoadSyntax | packages.NeedForTest
 	ps, err := packages.Load(&cfg, patterns...)
@@ -236,6 +247,7 @@ func packageRules(dir string, p *packages.Package, run *regexp.Regexp) []Rule {
 				rule.Inputs = append(rule.Inputs, cmp.Or(v.Name(), "_"))
 			}
 			rule.inspect(dir, p, decl.Body)
+			rule.findEarlyReturns(dir, p, decl.Body)
 			if problem := ruleProblem(sig); problem != "" {
 				rule.Status = RuleInvalid
 				rule.Issue = &DiscoveryIssue{
@@ -282,6 +294,37 @@ func (r *Rule) inspect(dir string, p *packages.Package, body ast.Node) {
 		}
 		return true
 	})
+}
+
+// findEarlyReturns looks only at the branches before the last statement. A
+// return inside a loop often means that the rule found what it wanted, and so
+// does any return true in a rule that otherwise ends in return false.
+func (r *Rule) findEarlyReturns(dir string, p *packages.Package, body *ast.BlockStmt) {
+	returns := func(s ast.Stmt, value string) *ast.Ident {
+		if ret, ok := s.(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
+			if id, ok := ret.Results[0].(*ast.Ident); ok && p.TypesInfo.Uses[id] == types.Universe.Lookup(value) {
+				return id
+			}
+		}
+		return nil
+	}
+	if len(body.List) == 0 || returns(body.List[len(body.List)-1], "false") != nil {
+		return
+	}
+	for _, s := range body.List[:len(body.List)-1] {
+		ast.Inspect(s, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				if id := returns(n, "true"); id != nil {
+					at := p.Fset.PositionFor(id.Pos(), false)
+					r.EarlyReturns = append(r.EarlyReturns, EarlyReturn{*discoveryLocation(dir, at, "statement"), at.Offset})
+				}
+			}
+			return true
+		})
+	}
 }
 
 func ruleProblem(sig *types.Signature) string {

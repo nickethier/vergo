@@ -33,7 +33,7 @@ These stay outside:
 * a method that can return nil or another struct, or that has another result beside the receiver
 * a method that compares its receiver with nil
 
-The [32-module benchmark](../module-coverage.md) rises from 460 to 469 accepted functions of 5,476. All nine are setters, five in `levenshtein` and four in `mux`. The [rules benchmark](../rule-coverage.md) has no rule with such a chain and stays at 23 of 24.
+The [32-module benchmark](../module-coverage.md) rises from 486 to 495 accepted functions of 5,476. All nine are setters, five in `levenshtein` and four in `mux`. The [rules benchmark](../rule-coverage.md) has no rule with such a chain and stays at 27 of 30.
 
 ## Checks
 

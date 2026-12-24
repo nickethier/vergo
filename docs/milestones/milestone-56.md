@@ -40,6 +40,8 @@ Lean's kernel could not check some functions that Vergo already accepted. A 64-b
 
 ## Remaining rejections
 
+[Milestone 64](milestone-64.md) later added variables of other types.
+
 | Probe | Table |
 |---|---|
 | ReadWritten, ReadReplaced, ReadField | A function writes an element, the whole table or a field |
@@ -47,10 +49,9 @@ Lean's kernel could not check some functions that Vergo already accepted. A 64-b
 | ReadGeneric, ReadCaptured | A generic method or a function literal writes it |
 | ReadPointed, ReadSliced | Its address is taken, or it is sliced |
 | ReadComputed | An element is not a constant |
-| ReadWide | The elements are uint16 |
 | ReadLong | It has more than 256 elements |
 
-`unicode.IsUpper` and similar functions stay blocked, because they read tables through pointers. `strings.Index` and `strings.Contains` stay blocked, because their search is written in assembly.
+`unicode.IsUpper` and similar functions stay blocked, because they read tables through pointers. `strings.Index` and `strings.Contains` stayed blocked, because their search is written in assembly. [Milestone 60](milestone-60.md) accepts them for one byte.
 
 Go rules can call functions that read tables, but `vergo verify ./...` does not prove such rules on its own yet. It still looks for failing inputs. A proof in Lean works, as the contracts above show.
 

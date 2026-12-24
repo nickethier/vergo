@@ -53,6 +53,7 @@ macro "loop_facts" : tactic => `(tactic| (
     BitVec.toNat_ofNat, BitVec.ofNat_eq_ofNat, gt_iff_lt, ge_iff_le, ne_eq, Classical.not_not, Nat.reduceMod,
     BitVec.toNat_ofInt, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq,
     decide_eq_false_iff_not, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Int.shiftRight_eq_div_pow,
+    List.length_append, List.length_cons, List.length_nil, List.length_replicate,
     Bool.true_eq_false, Bool.false_eq_true, forall_const, false_implies, not_true_eq_false, not_false_eq_true,
     Nat.reducePow, Int.reducePow] at *) <;>
   (try simp only [Nat.reduceSub, Nat.reduceAdd, Nat.reducePow] at *) <;>
@@ -70,6 +71,11 @@ def limited (thousands : Nat) (search : TacticM α) (otherwise : α) : TacticM �
     (withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := thousands * 1000 })
       (Term.withoutErrToSorry search))
     (fun _ => do saved.restore; return otherwise)
+
+/-- Run a tactic as `limited` does. Failing or taking too long is an ordinary
+failure, so that the next attempt can start. -/
+elab "within " thousands:num " => " t:tacticSeq : tactic => do
+  unless ← limited thousands.getNat (do evalTactic t; return true) false do throwError "attempt failed"
 
 def closes (goal : Expr) (tactic : Syntax) (thousands : Nat) : TacticM Bool :=
   limited thousands (otherwise := false) do
@@ -195,12 +201,14 @@ def asInt (e : Expr) : MetaM Expr := do
   let t ← whnfR (← inferType e)
   if t.isAppOf ``BitVec then toInteger (← mkAppM ``BitVec.toNat #[e]) else toInteger e
 
+/-- A number, or the length of a list. -/
+def size? (x : Expr) : MetaM (Option Expr) := do
+  if ← isNumber x then return some x
+  if (← whnfR (← inferType x)).isAppOf ``List then return some (← toInteger (← mkAppM ``List.length #[x]))
+  return none
+
 /-- The numbers among the inputs and the lengths of the others. -/
-def sizes (inputs : Array Expr) : MetaM (Array Expr) :=
-  inputs.filterMapM fun x => do
-    if ← isNumber x then return some x
-    if (← whnfR (← inferType x)).isAppOf ``List then return some (← toInteger (← mkAppM ``List.length #[x]))
-    return none
+def sizes (inputs : Array Expr) : MetaM (Array Expr) := inputs.filterMapM (size? ·)
 
 /-- Facts that may hold before every pass, whatever the rule says. -/
 def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Array Expr) := do
@@ -211,8 +219,8 @@ def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Arra
     -- Most loops keep something, such as the length of a slice they range over.
     if next.all fun p => (l.after p)[i]! == states[i]! then
       out := out.push (← mkEq states[i]! l.init[i]!)
-    else if ← isNumber states[i]! then
-      moving := moving.push (states[i]!, l.init[i]!)
+    else if let some s ← size? states[i]! then
+      moving := moving.push (s, (← size? l.init[i]!).getD l.init[i]!)
   let mut others ← sizes l.inputs
   for e in l.init ++ (ps.map fun p => p.conds.push p.outcome).flatten do
     for c in argsFirst e #[] do

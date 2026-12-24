@@ -167,14 +167,14 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 }
 
 // The liveness at a block starts after its phis, whose operands are read
-// on predecessor edges. Arguments, constants and the parts of a receiver that
-// the method never changes need no state slots, because every visit computes
-// the same value.
+// on predecessor edges. Arguments, constants, fixed package variables and the
+// parts of a receiver that the method never changes need no state slots,
+// because every visit computes the same value.
 func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) {
+		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.fixed(v) {
 			set[v] = true
 		}
 	}
@@ -262,14 +262,14 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	assigned := make(map[ssa.Value]int, len(values))
 	for _, v := range values {
 		inst := v.(ssa.Instruction)
-		t := l.typ(v.Type())
+		t := l.argument(v.Type())
 		if m, ok := v.(*ssa.MakeMap); ok && l.projection[m] != nil {
 			t = l.typ(m.Type().Underlying().(*types.Map).Elem())
 		}
 		if it, ok := v.(*ssa.Range); ok && l.typ(it.X.Type()) == "string" && l.p.genericLoop() {
 			t = "int" // hidden byte offset carried by the string iterator
 		}
-		if !carried(t) || t == "string" && !l.p.genericLoop() || l.p.Writable && t != "int" {
+		if !keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
 			return l.fail(inst, "unsupported live value at loop header")
 		}
 		occupied := make([]bool, len(loops.registers))

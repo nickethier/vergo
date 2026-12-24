@@ -183,8 +183,15 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}
+	if p.Erased&erasedSearch != 0 {
+		out["erased."+path+".search"] = searchAssumption(path)
+	}
 	if p.Erased&erasedTable != 0 {
-		out["erased."+path+".table"] = path + " reads a package table of constants. The Go code of its package sets it only where it is declared. Vergo assumes that nothing else changes it and that initialization has finished."
+		names := "a package table"
+		if len(p.Variables) != 0 {
+			names = strings.Join(p.Variables, ", ")
+		}
+		out["erased."+path+".table"] = path + " reads package variables as constants: " + names + ". The Go code of their package sets them only where they are declared. Vergo assumes that nothing else changes them, such as another package or a linker flag, and that initialization has finished."
 	}
 }
 
@@ -221,6 +228,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
+		}
+		if p.buildsSlices() || p.readsLists() && slices.ContainsFunc(p.Results, isSequence) {
+			out[BuiltSlicesAssumptionKey] = BuiltSlicesAssumption
 		}
 		if slices.ContainsFunc(p.Inputs, func(t string) bool {
 			if elem, ok := listElem(t); ok {

@@ -29,6 +29,21 @@ theorem finishes INPUTS (I : TYPES → Prop) (m : TYPES → Nat)
 
 end VergoLoop
 
+set_option hygiene false in
+/-- Follow a loop that a constant ends after fewer than `passes` passes, such as
+one over a fixed package variable. It needs no facts about the loop. -/
+macro "unroll " passes:num : tactic => `(tactic| (
+  refine ⟨$passes, ?_⟩
+  iterate $passes all_goals (try (
+    rw [run]
+    simp only [step]
+    simp (config := { decide := true }) only [Int.reduceAdd, Int.reduceNeg, BitVec.toInt_ofInt, Int.reduceBmod,
+      Nat.reducePow, ↓reduceIte]
+    repeat' split_if
+    all_goals try simp only []))
+  all_goals try subst_vars
+  all_goals first | rfl | (settle; done) | (simp_all; done) | (grind; done)))
+
 -- Each part of the search has a smaller limit of its own.
 set_option maxHeartbeats 4000000
 
@@ -40,6 +55,6 @@ theorem proved : Contract := by
   all_goals first
     | (refine ⟨0, ?_⟩; settle; done)
     | (exfalso; omega)
-    | loop_rule SLOTS DEFINITIONS
+UNROLL    | loop_rule SLOTS DEFINITIONS
     | loop_rule hard SLOTS DEFINITIONS
     | fail "vergo: no automatic proof"

@@ -53,10 +53,6 @@ var computed = [4]uint8{1, seed(), 3, 4}
 
 func ReadComputed(i int) uint8 { return computed[i&3] }
 
-var wide = [4]uint16{1, 2, 3, 4}
-
-func ReadWide(i int) uint16 { return wide[i&3] }
-
 var long = [257]uint8{256: 1}
 
 func ReadLong(i int) uint8 { return long[i&255] }
