@@ -1,0 +1,239 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+const loopSource = `package pay
+
+func Min(xs []int, start int) int {
+	m := start
+	for _, x := range xs {
+		if x < m {
+			m = x
+		}
+	}
+	return m
+}
+
+func Even(x uint32) bool { return x%2 == 0 }
+`
+
+// Each rule needs another kind of fact about its loop. Each false rule fails
+// in another way: the result, a panic, wrapping around, or never ending.
+const loopTests = `package pay
+
+func RuleBackoff(attempt int) bool {
+	d := 100
+	for i := 0; i < attempt; i++ {
+		d *= 2
+		if d > 30000 {
+			return true
+		}
+	}
+	return d >= 100 && d <= 30000
+}
+
+func RuleMax(xs []int, i int) bool {
+	m := 0
+	for _, x := range xs {
+		if x > m {
+			m = x
+		}
+	}
+	return i < 0 || i >= len(xs) || xs[i] <= m
+}
+
+func RuleContains(xs []int, i int) bool {
+	if i < 0 || i >= len(xs) {
+		return true
+	}
+	for _, x := range xs {
+		if x == xs[i] {
+			return true
+		}
+	}
+	return false
+}
+
+func RuleSorted(xs []int, j int) bool {
+	for i := 1; i < len(xs); i++ {
+		if xs[i] < xs[i-1] {
+			return true
+		}
+	}
+	return j < 1 || j >= len(xs) || xs[j-1] <= xs[j]
+}
+
+func RuleSpaces(s string) bool {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == ' ' {
+			n++
+		}
+	}
+	return n >= 0 && n <= len(s)
+}
+
+func RuleGCD(a, b uint64) bool {
+	if a == 0 || b == 0 {
+		return true
+	}
+	x, y := a, b
+	for y != 0 {
+		x, y = y, x%y
+	}
+	return x <= b
+}
+
+func RuleSearch(xs []int, want int) bool {
+	lo, hi := 0, len(xs)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if xs[mid] < want {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo >= 0 && lo <= len(xs)
+}
+
+func RuleLastSeven(xs []int) bool {
+	seen, at := false, -1
+	for i, x := range xs {
+		if x == 7 {
+			seen, at = true, i
+		}
+	}
+	return !seen || at >= 0 && at < len(xs)
+}
+
+func RuleMin(xs []int, start int) bool { return Min(xs, start) <= start }
+
+func RuleDoubles(n uint8) bool {
+	for i := uint32(0); i < uint32(n); i++ {
+		if !Even(2 * i) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleFalseMax(xs []int) bool {
+	m := 0
+	for _, x := range xs {
+		if x > m {
+			m = x
+		}
+	}
+	return m > 0
+}
+
+func RuleFalseLast(xs []int, i int) bool {
+	m := 0
+	for j := 0; j < len(xs)-1; j++ {
+		if xs[j] > m {
+			m = xs[j]
+		}
+	}
+	return i < 0 || i >= len(xs) || xs[i] <= m
+}
+
+func RuleFalseIndex(xs []int) bool {
+	for i := 0; i <= len(xs); i++ {
+		if xs[i] == 5 {
+			return true
+		}
+	}
+	return true
+}
+
+func RuleFalseSum(xs []int) bool {
+	n := 0
+	for _, x := range xs {
+		if x > 0 {
+			n += x
+		}
+	}
+	return n >= 0
+}
+
+// The counter wraps around before it can pass 255.
+func RuleFalseCount(n uint8) bool {
+	last := uint8(0)
+	for i := uint8(0); i <= n; i++ {
+		last = i
+	}
+	return last <= n
+}
+
+func RuleFalseForever(n uint8) bool {
+	for i := 0; i < 300; i++ {
+		if n == 200 {
+			for {
+			}
+		}
+	}
+	return true
+}
+`
+
+func TestLoopRules(t *testing.T) {
+	proveRules(t, loopSource, loopTests, 16)
+}
+
+// A rule that only takes long is not broken, but one that never ends is.
+func TestSlowLoopRules(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/slow\n\ngo 1.26\n", "slow.go": "package slow\n",
+		"slow_test.go": `package slow
+
+func RuleSlow(n int) bool {
+	for n > 0 {
+		n--
+	}
+	return n <= 0
+}
+
+func RuleStuck(n int) bool {
+	for n > 0 {
+	}
+	return n <= 0
+}
+`,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, _, err := verifyRules(dir, []string{"./..."})
+	if err == nil {
+		t.Fatal("a loop that never ends passed")
+	}
+	rules := report.(provedReport).Rules
+	if len(rules) != 2 {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		switch r.Name {
+		case "RuleSlow":
+			if r.Status != ruleProved || !strings.Contains(r.Warnings[len(r.Warnings)-1].Message, "did not finish within 5s") {
+				t.Errorf("%+v", r)
+			}
+		case "RuleStuck":
+			if r.Status != ruleBroken || !r.Failure.Hung || r.Reason != nil {
+				t.Errorf("%+v", r)
+			}
+		}
+	}
+}

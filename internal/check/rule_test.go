@@ -57,23 +57,28 @@ func TestFallback(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean 4.22.0 required")
 	}
+	after := "no quick proof"
 	run := func(proof, library, fallback string) (asked bool, output string, err error) {
 		_, output, _, err = RunAndInspectGoRule([]Module{
 			{"Contract", "def implementation (n : Nat) : Bool := decide (n ≤ n + 1)\ndef Contract.Contract : Prop := ∀ n, implementation n = true\n"},
 			{"Proof", "import Contract\ntheorem proved : Contract.Contract := by " + proof},
 			{"Audit", "import Proof\ntheorem checked : Contract.Contract := proved\n#print axioms checked\n"},
 		}, &Fallback{
-			After:  "no quick proof",
+			After:  after,
 			Module: Module{"Proof", "import Contract\nimport Library\ntheorem proved : Contract.Contract := " + fallback},
 			Library: func() (Compiled, error) {
 				asked = true
-				return Compile(Module{"Library", library})
+				base, err := Compile(Module{"Base", "theorem base (n : Nat) : n ≤ n + 1 := by omega\n"})
+				if err != nil {
+					return base, err
+				}
+				return Compile(Module{"Library", library}, base)
 			},
 		})
 		return asked, output, err
 	}
 	const good = "intro n; simp [implementation]"
-	const lemma = "theorem le_next (n : Nat) : n ≤ n + 1 := by omega\n"
+	const lemma = "import Base\ntheorem le_next (n : Nat) : n ≤ n + 1 := base n\n"
 	const use = "fun n => by simp only [implementation, le_next, decide_true]"
 	for name, tc := range map[string]struct {
 		proof, library, fallback string
@@ -92,6 +97,10 @@ func TestFallback(t *testing.T) {
 				t.Fatalf("asked for the library: %v, %v\n%s", asked, err, output)
 			}
 		})
+	}
+	after = ""
+	if asked, output, err := run("exact nonsense", lemma, use); !asked || err != nil {
+		t.Errorf("did not replace the proof at once: %v, %v\n%s", asked, err, output)
 	}
 	if _, err := Compile(Module{"Library", "theorem wrong : 1 = 2 := rfl\n"}); err == nil {
 		t.Error("compiled a wrong library")

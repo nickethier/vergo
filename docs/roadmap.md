@@ -23,7 +23,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 [Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). Next are pointer inputs to a rule, which block one more rule.
 
-The standard proofs cover sums, products, quotients, wrapping and bit masks. Rules that contain or call a loop still need compiler work, and a design for them comes first.
+The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or compares the result of a function with a loop once. Next, a rule should be able to use such a result in any way, then use slices of strings and structs. Both need compiler work.
 
 ### Distributed services and Quint
 
