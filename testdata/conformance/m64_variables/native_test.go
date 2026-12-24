@@ -59,6 +59,7 @@ func TestNativeVariables(t *testing.T) {
 		show("Seats", 0, func() []any { n, err := Seats(s); return []any{n, err} }, s)
 		show("Aliases", 0, func() []any { n, missing := Aliases(s); return []any{n, missing} }, s)
 	}
+	show("Unset", 0, func() []any { name, none, n, ok := Unset("a"); return []any{name, none, n, ok} }, "a")
 	for _, l := range []Level{-128, -2, -1, 0, 1, 2, 127} {
 		show("Level.String", 0, func() []any { return []any{l.String()} }, l)
 		for _, by := range []Level{0, 1, -1, 127, -128} {

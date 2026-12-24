@@ -688,6 +688,9 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			}
 			return
 		}
+		if shares(v.Type()) && b.graph.choice(v) != nil {
+			return // Reads of a fixed package variable need no value for its slices and maps.
+		}
 		b.addValue(v.Type(), i.Pos(), "value of type %s", v.Type())
 	}
 }

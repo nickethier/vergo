@@ -34,7 +34,7 @@ func TestVariables(t *testing.T) {
 		"Find": {9, false}, "Seats": {9, false}, "Aliases": {9, false},
 		"Level.String": {7, false}, "Level.Shift": {35, false},
 		"Weekday": {10, true}, "Weekdays": {5, true}, "Fee": {10, true},
-		"Settings": {5, false}, "Known": {6, true}, "Capacity": {9, true}, "Remote": {7, false},
+		"Settings": {5, false}, "Known": {6, true}, "Capacity": {9, true}, "Unset": {1, false}, "Remote": {7, false},
 	}
 	// observed turns one observation into an evaluator value and a Lean term.
 	var observed func(x any) (core.Value, string)
@@ -210,7 +210,9 @@ func TestVariableValidation(t *testing.T) {
 		"computed key":   func(_ *core.Program, e *core.Expr) { e.Args[1] = e.Args[0] },
 		"computed value": func(_ *core.Program, e *core.Expr) { e.Args[2] = e.Args[0] },
 		"key type":       func(_ *core.Program, e *core.Expr) { e.Args[3] = text() },
-		"other type":     func(_ *core.Program, e *core.Expr) { e.Args[len(e.Args)-1] = &core.Expr{Op: "const", Type: "bool", Value: "true"} },
+		"other type": func(_ *core.Program, e *core.Expr) {
+			e.Args[len(e.Args)-1] = &core.Expr{Op: "const", Type: "bool", Value: "true"}
+		},
 		"result type":    func(_ *core.Program, e *core.Expr) { e.Type = "bool" },
 		"list result":    func(_ *core.Program, e *core.Expr) { e.Type = "[]string" },
 		"no assumption":  func(p *core.Program, _ *core.Expr) { p.Erased = 0 },

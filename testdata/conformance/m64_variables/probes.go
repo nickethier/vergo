@@ -106,5 +106,14 @@ func Capacity(least int) int {
 	return total
 }
 
+var defaults Plan
+var overrides map[string]int
+
+// Unset reads variables that nothing ever sets.
+func Unset(name string) (string, bool, int, bool) {
+	n, ok := overrides[name]
+	return defaults.Name, overrides == nil, n, ok
+}
+
 // Remote reads a map through a function of another package.
 func Remote(code int) string { return remote.Text(code) }

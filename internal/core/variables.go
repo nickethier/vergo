@@ -230,11 +230,14 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 		switch {
 		case x.stored != nil:
 			x.value = declared(x.stored)
-		case plainZero(t):
-			x.value = zeroData(t)
-		default:
+		case settable(t):
 			x.problem = "its declaration does not set it, but a linker flag or an embed directive could"
 			return nil, x.problem
+		case isError(t):
+			x.problem = "its declaration does not set it"
+			return nil, x.problem
+		default:
+			x.value = zeroData(t)
 		}
 		if x.value.opaque {
 			x.problem = "its declaration does not give it a constant"
@@ -246,21 +249,16 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 	return x.value, ""
 }
 
-// plainZero reports whether a variable of type t that is never set is surely
-// zero.
-func plainZero(t types.Type) bool {
+// settable reports whether the Go tools can set a variable of type t that its
+// declaration leaves alone. The linker sets only strings, and the embed
+// directive also slices of bytes and file systems, which have no model.
+func settable(t types.Type) bool {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return u.Info()&(types.IsInteger|types.IsBoolean) != 0
-	case *types.Array:
-		return plainZero(u.Elem())
-	case *types.Struct:
-		for f := range u.Fields() {
-			if !plainZero(f.Type()) {
-				return false
-			}
-		}
-		return true
+		return u.Info()&types.IsString != 0
+	case *types.Slice:
+		b, ok := u.Elem().Underlying().(*types.Basic)
+		return ok && b.Kind() == types.Uint8
 	}
 	return false
 }

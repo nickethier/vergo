@@ -3,7 +3,7 @@ name: m64_variables
 features: [decl.global, type.map]
 packages:
   - path: example.org/vergo/conformance/m64
-    candidates: [Find, Seats, Level.String, Level.Shift, Weekday, Weekdays, Fee, Settings, Aliases, Known, Capacity, Remote]
+    candidates: [Find, Seats, Level.String, Level.Shift, Weekday, Weekdays, Fee, Settings, Aliases, Known, Capacity, Unset, Remote]
     blockers:
       - selector: Write
         code: unsupported_operation
