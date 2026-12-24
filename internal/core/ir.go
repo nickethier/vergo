@@ -38,9 +38,12 @@ type Program struct {
 	ReceiverStores         []ReceiverStore `json:"receiver_stores,omitempty"`
 	Recursive              bool            `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
-	Blocks                 []Block    `json:",omitempty"`
-	Entry, Step            *Node      // Step absent for acyclic code
-	Callees                []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
+	// NewResults lists the results that are pointers to new structs in Go. The
+	// model has their contents.
+	NewResults  []int      `json:"new_results,omitempty"`
+	Blocks      []Block    `json:",omitempty"`
+	Entry, Step *Node      // Step absent for acyclic code
+	Callees     []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
 }
 
 const selfCallee = -1

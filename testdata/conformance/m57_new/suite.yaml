@@ -1,0 +1,109 @@
+name: m57_new
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m57
+    candidates: [Account.Mark, Account.Take, Account.With, Apart, Copied, First, Forward, New, Open, Spend, Split, Wrap]
+    blockers:
+      - selector: Account.Clone
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Account.Merge
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Applied
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Beside
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Boxed
+        code: unsupported_result
+        feature: type.interface
+      - selector: Called
+        code: unsupported_argument
+        feature: func.closure
+      - selector: Captured
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Compared
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Deferred
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Dispatched
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Either
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Filled
+        code: unsupported_operation
+        feature: func.call
+      - selector: Given
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Global
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Kept
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Looped
+        code: unsupported_operation
+        feature: func.call
+      - selector: Maybe
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Part
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Second
+        code: unsupported_operation
+        feature: func.method
+      - selector: Tagged
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Tested
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Twice
+        code: unsupported_operation
+        feature: func.call
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.method
+challenges:
+  - name: allows-debt
+    package: example.org/vergo/conformance/m57
+    target: spend
+    func: Spend
+    file: probes.go
+    old: "if balance < 0 {"
+    new: "if balance < -1 {"
+    witness: "return Spend(-1, 0)"
+  - name: one-write
+    package: example.org/vergo/conformance/m57
+    target: open
+    func: Open
+    file: probes.go
+    old: "a.used[1] += 2"
+    new: "a.used[1] = 2"
+    witness: "return Open(5, 1).used[1] == 3"
+  - name: other-account
+    package: example.org/vergo/conformance/m57
+    target: apart
+    func: Apart
+    file: probes.go
+    old: "b.balance = 7"
+    new: "a.balance = 7"
+    witness: "a, b := Apart(10, 3); return a == 7 && b == 5"
+  - name: other-slot
+    package: example.org/vergo/conformance/m57
+    target: copied
+    func: Copied
+    file: probes.go
+    old: "b.Mark(0)"
+    new: "b.Mark(1)"
+    witness: "a, b := Copied(5, 3); return a == 5 && b == 2"

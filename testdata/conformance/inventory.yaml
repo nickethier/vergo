@@ -195,3 +195,8 @@ m54_pointers:
   checked: {challenges: [never-empty]}
   hand: {challenges: [gives-second]}
   move: {challenges: [pays-twice]}
+m57_new:
+  spend: {challenges: [allows-debt]}
+  open: {challenges: [one-write]}
+  apart: {challenges: [other-account]}
+  copied: {challenges: [other-slot]}

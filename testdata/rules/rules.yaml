@@ -10,6 +10,9 @@ rules:
   - {name: RuleWithdrawNeverNegative, topic: pointer methods}
   - {name: RuleAllowKeepsLimit, topic: pointer methods}
   - {name: RuleRemaining, topic: pointer methods}
+  - {name: RuleNewAccountInCredit, topic: constructors}
+  - {name: RuleOpenAccountInCredit, topic: constructors}
+  - {name: RuleNewLimiterIsFree, topic: constructors}
   - {name: RuleUserLocal, topic: struct values}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}

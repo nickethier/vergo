@@ -160,6 +160,10 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 		}
 	case *ssa.Alloc:
 		return env[a]
+	case *ssa.Call, *ssa.Extract:
+		if l.structs[a] != 0 {
+			return env[a]
+		}
 	case *ssa.FieldAddr:
 		if p := l.localLoad(env, a.X); p != nil {
 			return l.goField(p, a.Field)
@@ -204,7 +208,9 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 		}
 	case *ssa.Alloc:
 	default:
-		return false
+		if l.structs[root] == 0 {
+			return false
+		}
 	}
 	if env[root] == nil {
 		return false

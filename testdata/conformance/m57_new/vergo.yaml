@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: spend
+    package: example.org/vergo/conformance/m57
+    func: Spend
+    contract: verify/Spend.lean
+    proof: verify/SpendProof.lean
+  - name: open
+    package: example.org/vergo/conformance/m57
+    func: Open
+    contract: verify/Open.lean
+    proof: verify/OpenProof.lean
+  - name: apart
+    package: example.org/vergo/conformance/m57
+    func: Apart
+    contract: verify/Apart.lean
+    proof: verify/ApartProof.lean
+  - name: copied
+    package: example.org/vergo/conformance/m57
+    func: Copied
+    contract: verify/Copied.lean
+    proof: verify/CopiedProof.lean

@@ -471,9 +471,18 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			p.Inputs = append(p.Inputs, t)
 		}
 	}
-	for v := range sig.Results().Variables() {
+	for i := range sig.Results().Len() {
+		v := sig.Results().At(i)
 		t := l.typ(v.Type())
+		if t == "" && callback == nil && literal == nil && !borrowReceiver {
+			if t = l.newResult(i); t != "" {
+				p.NewResults = append(p.NewResults, i)
+			}
+		}
 		if t == "" {
+			if structPointer(v.Type()) != nil && !hasPointerReceiver(sig) {
+				return nil, &instructionError{position: f.Prog.Fset.PositionFor(v.Pos(), false), code: "unsupported_result", message: fmt.Sprintf("unsupported result %s, which may not point to a new struct", v.Type()), feature: FeaturePointer}
+			}
 			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
 		}
 		p.Results = append(p.Results, t)
@@ -1013,6 +1022,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
+	if err := l.newStructCall(c, e, callee); err != nil {
+		return nil, err
+	}
 	results := callee.Results
 	if local != nil && callee.Step != nil {
 		return nil, l.fail(c, "method with a loop called on a local struct")
@@ -1231,6 +1243,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				break
 			}
 			env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
+			if id := l.structs[v]; id != 0 {
+				env[v].Type = l.p.callee(tuple.ID).Results[v.Index]
+				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
+			}
 			continue
 		case *ssa.Store:
 			if err := l.recordStore(env, v, &stores); err != nil {
@@ -1431,6 +1447,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if env[v] == nil {
 				env[v] = e
+			}
+			if id := l.structs[v]; id != 0 {
+				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
 			}
 			if local := l.callsStruct(v); local != nil {
 				stores = append(stores, ReceiverStore{Local: l.structs[local], Value: env[local], Call: true})

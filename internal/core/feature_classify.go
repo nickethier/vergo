@@ -289,7 +289,7 @@ func messageFeature(msg string) Feature {
 		return FeatureRecursion
 	case strings.Contains(msg, "potential runtime failure"), strings.Contains(msg, "unchecked slice index"):
 		return FeaturePanic
-	case strings.Contains(msg, "unsupported argument *"), strings.Contains(msg, "memory boundary"):
+	case strings.Contains(msg, "unsupported argument *"), strings.Contains(msg, "unsupported result *"), strings.Contains(msg, "memory boundary"):
 		return FeaturePointer
 	case strings.Contains(msg, "call"), strings.Contains(msg, "helper"):
 		return FeatureCall

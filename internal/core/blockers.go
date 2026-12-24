@@ -464,7 +464,12 @@ func (b *bodyAudit) signature() {
 		}
 		b.addType(v.Type(), v.Pos(), "argument of type %s", v.Type())
 	}
-	for v := range sig.Results().Variables() {
+	for i := range sig.Results().Len() {
+		v := sig.Results().At(i)
+		if returnsNew(b.f, i) {
+			b.addType(structPointer(v.Type()), v.Pos(), "result of type %s", v.Type())
+			continue
+		}
 		b.addValue(v.Type(), v.Pos(), "result of type %s", v.Type())
 	}
 }
@@ -647,8 +652,16 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		b.functionValues(i, nil)
 	}
 	if v, ok := i.(ssa.Value); ok && !special {
+		if newStruct(v) {
+			b.addType(structPointer(v.Type()), i.Pos(), "value of type %s", v.Type())
+			return
+		}
 		if tuple, ok := v.Type().(*types.Tuple); ok {
-			for t := range tuple.Variables() {
+			for j := range tuple.Len() {
+				t := tuple.At(j)
+				if c, ok := v.(*ssa.Call); ok && c.Call.StaticCallee() != nil && returnsNew(c.Call.StaticCallee(), j) {
+					continue // Extracting it reports the struct.
+				}
 				b.addValue(t.Type(), i.Pos(), "value of type %s", t.Type())
 			}
 			return
@@ -681,7 +694,7 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 	if b.root != (entryBoundary{}) {
 		return
 	}
-	if v.Heap && !boxedLocal(v) && !callsOwnMethod(v) {
+	if v.Heap && !boxedLocal(v) && !callsOwnMethod(v) && !(returned(v) && !hasPointerReceiver(b.f.Signature)) {
 		captured := false
 		for _, ref := range *v.Referrers() {
 			if _, ok := ref.(*ssa.MakeClosure); ok {
@@ -718,7 +731,7 @@ func (b *bodyAudit) fieldAddr(v *ssa.FieldAddr) {
 		}
 	case *ssa.IndexAddr:
 	default:
-		if b.root == (entryBoundary{}) {
+		if b.root == (entryBoundary{}) && !newStruct(root) {
 			b.add(Fix(FeaturePointer), v.Pos(), "field access through pointer %s", root.Type())
 		}
 	}
@@ -824,7 +837,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		return // The function literal is reported where it is created.
 	}
 	for i, arg := range c.Args {
-		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && (arg == b.recv || callsOwnMethod(arg) || b.recordMethod(v)) && callee.Signature.Recv() != nil {
+		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && (arg == b.recv || callsOwnMethod(arg) || newStruct(arg) || b.recordMethod(v)) && callee.Signature.Recv() != nil {
 			continue
 		}
 		b.add(Fix(FeaturePointer), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())
