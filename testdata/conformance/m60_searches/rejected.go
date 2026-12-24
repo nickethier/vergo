@@ -2,9 +2,6 @@ package searches
 
 import "strings"
 
-// Longer needs the search for a string of two bytes, which has loops of its own.
-func Longer(s string) bool { return strings.Contains(s, "ab") }
-
 // Unknown can get a separator of any length.
 func Unknown(s, sep string) bool { return strings.Contains(s, sep) }
 

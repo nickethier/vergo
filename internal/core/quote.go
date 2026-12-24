@@ -68,6 +68,8 @@ func (v *view) expression(e *Expr) string {
 		return un("(id : List (BitVec 8) → List (BitVec 8))", v.expression(e.Args[0]))
 	case "index-byte", "count-byte":
 		return bin(byteSearchDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case textSearch:
+		return bin("Vergo.indexText", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "decode-rune":
 		return bin("Vergo.runeAt", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "next-offset":

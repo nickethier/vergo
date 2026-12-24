@@ -198,7 +198,7 @@ features:
     rejected:
       - {probe: Twin, stage: signature, code: unsupported_type_parameters}
   - id: func.no_body
-    note: Go's searches for one byte in a string are the exception. Vergo assumes their results and reports say so.
+    note: Go's searches in a string are the exception. Vergo assumes their results and reports say so.
     rejected:
       - {probe: NoBody, stage: extraction, code: unsupported_callee}
 

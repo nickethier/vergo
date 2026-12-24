@@ -21,6 +21,7 @@ const (
 	erasedTable
 	erasedSearch
 	erasedNumError
+	erasedTextSearch
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

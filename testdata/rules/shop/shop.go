@@ -288,3 +288,11 @@ func Limit(plan string) int { return limits[plan] }
 var maxRetries = 5
 
 func CanRetry(n int) bool { return n < maxRetries }
+
+// LinkScheme is what comes before "://" in a link, or "https" without one.
+func LinkScheme(link string) string {
+	if scheme, _, ok := strings.Cut(link, "://"); ok {
+		return scheme
+	}
+	return "https"
+}

@@ -242,13 +242,15 @@ Reading an error, as with its `Error` method, a type assertion or `errors.Is`, i
 
 ## Package variables and calls into other packages
 
-A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, with one exception.
+A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, except for searches in a string.
 
-### Search a string for one byte
+### Search a string
 
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
-With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. [Milestone 60](milestones/milestone-60.md) has the details.
+
+`strings.Contains`, `Index`, `Cut` and `Count` also work for a longer constant, as in `strings.Contains(url, "://")`. For these, Vergo assumes that `strings.Index` returns the first position of the text, or -1. Reports state this as a separate assumption, and tests compare it with real Go. A text that is an input is rejected. [Milestone 90](milestones/milestone-90.md) has examples and proofs.
 
 ### Parse a number
 

@@ -254,3 +254,6 @@ m81_tables:
 m82_parsing:
   admit: {challenges: [forgets-a-full-room]}
   port: {challenges: [accepts-65536]}
+m90_texts:
+  absolute: {challenges: [one-slash]}
+  scheme: {challenges: [two-slashes]}

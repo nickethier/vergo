@@ -389,6 +389,7 @@ const (
 	supportOption
 	supportStepwise
 	supportSearch
+	supportTextSearch
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -398,6 +399,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return byteSearch(e.Op) }) {
 		needs |= supportSearch
+	}
+	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == textSearch }) {
+		needs |= supportTextSearch
 	}
 	if v.p.stepwise() {
 		needs |= supportStepwise

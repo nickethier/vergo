@@ -26,17 +26,17 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 | Step | Add | New functions | Accepted in total |
 |---:|---|---:|---:|
 | 1 | Pointers (`type.pointer`) | 166 | 722 (13.2%) |
-| 2 | Calls into other modules or the standard library (`call.external`); Interfaces (`type.interface`) | 329 | 1051 (19.2%) |
-| 3 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 386 | 1437 (26.2%) |
-| 4 | Slices (`type.slice`) | 199 | 1636 (29.9%) |
-| 5 | append and copy (`builtin.append_copy`); Package-level variables (`decl.global`) | 318 | 1954 (35.7%) |
-| 6 | Slice expressions, including s[a:b:c] (`expr.slice`); Interface method calls (`func.interface_call`) | 392 | 2346 (42.8%) |
-| 7 | float32 and float64 (`type.float`); Maps (`type.map`) | 403 | 2749 (50.2%) |
-| 8 | Pointer receivers passed to other functions (`receiver.shape`); panic and run-time panics (`stmt.panic`) | 347 | 3096 (56.5%) |
-| 9 | error (`type.error`) | 230 | 3326 (60.7%) |
-| 10 | Variadic functions (`func.variadic`) | 172 | 3498 (63.9%) |
-| 11 | Generic receivers and types (`type.generic`) | 153 | 3651 (66.7%) |
-| 12 | defer (`stmt.defer`); Structs (`type.struct`) | 282 | 3933 (71.8%) |
+| 2 | Calls into other modules or the standard library (`call.external`); Interfaces (`type.interface`) | 327 | 1049 (19.2%) |
+| 3 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 386 | 1435 (26.2%) |
+| 4 | Slices (`type.slice`) | 199 | 1634 (29.8%) |
+| 5 | append and copy (`builtin.append_copy`); Package-level variables (`decl.global`) | 318 | 1952 (35.6%) |
+| 6 | Slice expressions, including s[a:b:c] (`expr.slice`); Interface method calls (`func.interface_call`) | 392 | 2344 (42.8%) |
+| 7 | float32 and float64 (`type.float`); Maps (`type.map`) | 403 | 2747 (50.2%) |
+| 8 | Pointer receivers passed to other functions (`receiver.shape`); panic and run-time panics (`stmt.panic`) | 347 | 3094 (56.5%) |
+| 9 | error (`type.error`) | 230 | 3324 (60.7%) |
+| 10 | Variadic functions (`func.variadic`) | 172 | 3496 (63.8%) |
+| 11 | Generic receivers and types (`type.generic`) | 153 | 3649 (66.6%) |
+| 12 | defer (`stmt.defer`); Structs (`type.struct`) | 282 | 3931 (71.8%) |
 
 ## Every blocker
 
@@ -50,8 +50,8 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | append and copy | `builtin.append_copy` | 1368 | 69 | 6 | 69 |
 | Interfaces | `type.interface` | 2463 | 66 | 14 | 69 |
 | Slices | `type.slice` | 2069 | 46 | 14 | 48 |
-| Calls into other modules or the standard library | `call.external` | 2687 | 36 | 14 | 38 |
-| Direct calls and multiple results | `func.call` | 36 | 30 | 7 | 30 |
+| Calls into other modules or the standard library | `call.external` | 2685 | 34 | 14 | 36 |
+| Direct calls and multiple results | `func.call` | 38 | 32 | 8 | 32 |
 | Maps | `type.map` | 1349 | 27 | 9 | 28 |
 | float32 and float64 | `type.float` | 481 | 25 | 8 | 25 |
 | error | `type.error` | 666 | 20 | 9 | — |
@@ -129,7 +129,7 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 ## How far to trust these numbers
 
 - **Accepted** counts come from the compiler. An accepted function was extracted and rendered. It has no proof.
-- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts 556 of 619 functions (89.8%). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.
+- **Everything else is an estimate and probably high.** The compiler stops at its first blocker, so the rest come from an audit in [blockers.go](../internal/core/blockers.go) that checks each part of a function on its own. Vergo accepts many constructs only in certain combinations, which the audit cannot see. Where the compiler gets as far as the body and the audit finds nothing wrong, the compiler accepts 556 of 621 functions (89.5%). Expect no more than that share of the estimates to hold, and less for functions that need several fixes.
 - **The sample is hand-picked** and large modules weigh more. Check how many modules a count comes from before relying on it. The gain from function values is mostly generic helpers in one module.
 - 26 of the functions are `init` functions or blank declarations, which can never be selected.
 

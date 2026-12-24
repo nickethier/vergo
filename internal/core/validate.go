@@ -190,7 +190,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -792,6 +792,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{t, t}
 	case "index-byte", "count-byte":
 		t, args = "int", []string{"string", "uint8"}
+	case textSearch:
+		if len(e.Args) != 2 || !longerText(e.Args[1]) {
+			return fmt.Errorf("search for a text that is not a constant of two or more bytes")
+		}
+		t, args = "int", []string{"string", "string"}
 	case "concat":
 		t, args = "string", []string{"string", "string"}
 	case "byte-copy":

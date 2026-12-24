@@ -1,6 +1,9 @@
 package shop
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 func RuleCancelledIsFinal(to Status) bool { return !CanTransition(Cancelled, to) }
 func RuleShippedOnlyFromPaid(from Status) bool {
@@ -123,3 +126,4 @@ func RuleParseQuantity(text string) bool {
 	n, err := ParseQuantity(text)
 	return err != nil || n >= 1 && n <= 99
 }
+func RuleLinkSchemeClean(link string) bool { return !strings.Contains(LinkScheme(link), "://") }
