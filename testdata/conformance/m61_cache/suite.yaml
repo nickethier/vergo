@@ -1,0 +1,100 @@
+name: m61_cache
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.struct, type.pointer, type.error, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m61
+    candidates: [Apart, Cache.Add, Fits, Local, New, Open, Reset, fixed.size, ignore]
+    blockers:
+      - selector: Cache.Clear
+        code: unsupported_operation
+        feature: type.map
+      - selector: Address
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Captured
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Cleared
+        code: unsupported_callee
+        feature: func.method
+      - selector: Compared
+        code: unsupported_operation
+        feature: type.map
+      - selector: Copy
+        code: unsupported_result
+        feature: type.struct
+      - selector: Early
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Emptied
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Filled
+        code: unsupported_operation
+        feature: type.map
+      - selector: Given
+        code: unsupported_argument
+        feature: type.map
+      - selector: Huge
+        code: unsupported_operation
+        feature: type.chan
+      - selector: Kept
+        code: unsupported_operation
+        feature: type.map
+      - selector: Made
+        code: unsupported_operation
+        feature: type.map
+      - selector: Moved
+        code: unsupported_operation
+        feature: type.map
+      - selector: Read
+        code: unsupported_operation
+        feature: type.map
+      - selector: Reserved
+        code: unsupported_operation
+        feature: type.map
+      - selector: Shared
+        code: unsupported_operation
+        feature: type.map
+      - selector: Sized
+        code: unsupported_operation
+        feature: type.chan
+      - selector: Value
+        code: unsupported_result
+        feature: type.struct
+      - selector: items
+        code: unsupported_result
+        feature: type.map
+challenges:
+  - name: spare-room
+    package: example.org/vergo/conformance/m61
+    target: new
+    func: New
+    file: probes.go
+    old: "max:     max,"
+    new: "max:     max + 1,"
+    witness: "return New(3).max == 3"
+  - name: allows-empty
+    package: example.org/vergo/conformance/m61
+    target: open
+    func: Open
+    file: probes.go
+    old: "if max <= 0 {"
+    new: "if max < 0 {"
+    witness: "c, err := Open(0); return c == nil && err != nil"
+  - name: ignores-use
+    package: example.org/vergo/conformance/m61
+    target: fits
+    func: Fits
+    file: probes.go
+    old: "n > c.max-c.used"
+    new: "n > c.max"
+    witness: "return Fits(5, 4, 4)"
+  - name: loses-use
+    package: example.org/vergo/conformance/m61
+    target: reset
+    func: Reset
+    file: probes.go
+    old: "c.onEvict = nil"
+    new: "c.used = 0"
+    witness: "n, ok := Reset(5, 2); return n == 2 && ok"

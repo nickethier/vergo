@@ -32,7 +32,7 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 	for i, f := range skipped {
 		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
 	}
-	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads or writes them, so the result does not depend on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
+	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them, and sets them only in a struct that it made. So nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
 }
 
 // exchanges reports whether a value of record id goes into or out of p. Only
@@ -216,6 +216,119 @@ func rootSkips(f *ssa.Function) *skipSet {
 	return signatureSkips(f.Signature, locals...)
 }
 
+// resultStructs returns the structs that a function with this signature may
+// return a pointer to. Only SSA can tell whether they are new.
+func resultStructs(sig *types.Signature) (structs []types.Type) {
+	if hasPointerReceiver(sig) {
+		return nil
+	}
+	for v := range sig.Results().Variables() {
+		if named := structPointer(v.Type()); named != nil {
+			structs = append(structs, named)
+		}
+	}
+	return structs
+}
+
+// inLocal reports whether addr is in one of the function's own variables, or in
+// a new struct that a call returned.
+func inLocal(addr ssa.Value) bool {
+	root, _ := addressPath(addr)
+	_, local := root.(*ssa.Alloc)
+	return local || newStruct(root)
+}
+
+// findInitializers returns the instructions that only set skipped fields of
+// structs in f's own variables, as a constructor does with a map or a lock. They
+// have no effect that the model could describe, because nothing reads such a
+// field, and they cannot panic.
+func (s *skipSet) findInitializers(f *ssa.Function) map[ssa.Instruction]bool {
+	out := map[ssa.Instruction]bool{}
+	for _, b := range f.Blocks {
+		for _, inst := range b.Instrs {
+			addr, ok := inst.(*ssa.FieldAddr)
+			if !ok {
+				continue
+			}
+			holder := addr.X.Type().Underlying().(*types.Pointer).Elem()
+			if !s.covers(holder) || modeledField(holder.Underlying().(*types.Struct).Field(addr.Field).Type(), s.pointer) {
+				continue
+			}
+			if !inLocal(addr) {
+				continue
+			}
+			parts := []ssa.Instruction{addr}
+			for _, ref := range *addr.Referrers() {
+				store, ok := ref.(*ssa.Store)
+				if !ok || store.Addr != addr {
+					parts = nil
+					break
+				}
+				made, ok := initialValue(store.Val, store)
+				if !ok {
+					parts = nil
+					break
+				}
+				parts = append(append(parts, store), made...)
+			}
+			for _, part := range parts {
+				out[part] = true
+			}
+		}
+	}
+	return out
+}
+
+// maxInitialSize bounds the memory that an initializer asks for, so that the
+// allocation cannot panic for its size.
+const maxInitialSize = 1 << 16
+
+// initialValue reports whether v is a constant, a function or a new object that
+// only user holds, and returns the instructions that make it.
+func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
+	var parts []ssa.Instruction
+	var of ssa.Value // what v is made from
+	small := func(size ssa.Value) bool {
+		if size == nil {
+			return true
+		}
+		c, ok := size.(*ssa.Const)
+		return ok && c.Value != nil && c.Int64() >= 0 && c.Int64() <= maxInitialSize
+	}
+	switch v := v.(type) {
+	case *ssa.Const, *ssa.Function:
+		return nil, true
+	case *ssa.Alloc:
+	case *ssa.MakeMap:
+		if !small(v.Reserve) {
+			return nil, false
+		}
+	case *ssa.MakeChan:
+		if !small(v.Size) {
+			return nil, false
+		}
+	case *ssa.ChangeType:
+		of = v.X
+	case *ssa.ChangeInterface:
+		of = v.X
+	case *ssa.MakeInterface:
+		of = v.X
+	default:
+		return nil, false
+	}
+	made := v.(ssa.Instruction)
+	if refs := *v.Referrers(); len(refs) != 1 || refs[0] != user {
+		return nil, false
+	}
+	if of != nil {
+		var ok bool
+		if parts, ok = initialValue(of, made); !ok {
+			return nil, false
+		}
+	}
+	return append(parts, made), true
+}
+
 // newSkipSet returns nil when every field of every struct has a model.
 func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 	s := &skipSet{pointer: pointer, partial: map[string]bool{}}
@@ -283,8 +396,12 @@ func (s *skipSet) check(l *lowering) error {
 	whole := func(i ssa.Instruction, use string, t types.Type) error {
 		return fail(i, FeatureStruct, "%s %s, which has fields that are not modeled", use, t)
 	}
+	l.initializers = s.findInitializers(l.f)
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
+			if l.initializers[inst] {
+				continue
+			}
 			var holder types.Type
 			var index int
 			switch v := inst.(type) {
@@ -310,13 +427,16 @@ func (s *skipSet) check(l *lowering) error {
 				}
 			case *ssa.Store:
 				// A copy in a local variable is subject to these same rules.
-				if _, local := v.Addr.(*ssa.Alloc); !local && s.hidden(v.Val.Type()) {
+				if s.hidden(v.Val.Type()) && !inLocal(v.Addr) {
 					return whole(v, "assignment of", v.Val.Type())
 				}
 			case *ssa.Return:
-				for _, r := range v.Results {
+				for i, r := range v.Results {
 					t := types.Unalias(r.Type())
 					if ptr, ok := t.(*types.Pointer); ok {
+						if ok, _ := returnsNew(l.f, i); ok {
+							continue // The caller follows the same rules.
+						}
 						t = ptr.Elem()
 					}
 					if s.hidden(t) {
@@ -340,7 +460,8 @@ func (s *skipSet) check(l *lowering) error {
 }
 
 // Results leave the function, so a contract could mistake a struct that lost
-// its skipped fields for one that kept them.
+// its skipped fields for one that kept them. Only a new struct behind a pointer
+// can have them, and the report then lists them.
 func (p *Program) validateSkipped(details map[string]recordDetails, root bool) error {
 	for id, r := range p.Records {
 		names := map[string]bool{}
@@ -361,12 +482,18 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.WritableReceiver && len(results) != 0 {
 		results = results[:len(results)-1]
 	}
+	complete := func(i int) bool { return !partial(results[i]) || slices.Contains(p.NewResults, i) }
+	for i := range results {
+		if !complete(i) {
+			return fmt.Errorf("a result has fields that are not modeled")
+		}
+	}
 	slots := p.Slots
 	if p.WritableReceiver && len(slots) != 0 {
 		slots = slots[:len(slots)-1]
 	}
-	if slices.ContainsFunc(results, partial) || slices.ContainsFunc(slots, partial) {
-		return fmt.Errorf("a result has fields that are not modeled")
+	if slices.ContainsFunc(slots, partial) {
+		return fmt.Errorf("a loop variable has fields that are not modeled")
 	}
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")
