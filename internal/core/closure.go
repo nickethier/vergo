@@ -191,6 +191,9 @@ func (l *lowering) callsCallback(c *ssa.Call) bool {
 func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) {
 	args := c.Call.Args
 	f := c.Call.StaticCallee()
+	if l.functions[c.Call.Value] != nil || l.passesFunction(c) {
+		return nil, false, nil
+	}
 	var callback, literal *callable
 	var target callable
 	var captures []*Expr

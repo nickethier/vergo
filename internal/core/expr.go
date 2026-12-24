@@ -10,6 +10,10 @@ import (
 // Literal bytes cross JSON as hexadecimal so malformed UTF-8 survives unchanged.
 func byteLiteral(s string) string {
 	raw, _ := hex.DecodeString(s)
+	if len(raw) > 256 && !slices.ContainsFunc(raw, func(b byte) bool { return b != 0 }) {
+		// Only the length matters, for the bounds check of a long table.
+		return fmt.Sprintf("(List.replicate %d 0 : List (BitVec 8))", len(raw))
+	}
 	xs := make([]string, len(raw))
 	for i, x := range raw {
 		xs[i] = fmt.Sprint(x)
@@ -151,7 +155,7 @@ func (v *view) term(e *Expr) string {
 			x := v.term(src)
 			cast := fmt.Sprintf("BitVec.ofInt %d %s", v.width(e.Type), x)
 			if src.Type != "int" {
-				cast = fmt.Sprintf("BitVec.ofNat %d %s.toNat", v.width(e.Type), x)
+				cast = fmt.Sprintf("BitVec.ofNat %d %s.toNat", v.width(e.Type), v.typedLiteral(x, src.Type))
 			}
 			if e.Type == "int" {
 				return par(cast) + ".toInt"
@@ -160,6 +164,9 @@ func (v *view) term(e *Expr) string {
 		}
 		return v.shift(e)
 	case "lookup":
+		if name := v.lookups[longLookup(e)]; name != "" {
+			return par(name + " " + v.term(e.Args[0]))
+		}
 		// Name a computed key once instead of repeating it in every test.
 		key, computed := v.term(e.Args[0]), !slices.Contains([]string{"arg", "slot", "param"}, e.Args[0].Op)
 		x := key

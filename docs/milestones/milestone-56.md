@@ -49,7 +49,7 @@ Lean's kernel could not check some functions that Vergo already accepted. A 64-b
 | ReadGeneric, ReadCaptured | A generic method or a function literal writes it |
 | ReadPointed, ReadSliced | Its address is taken, or it is sliced |
 | ReadComputed | An element is not a constant |
-| ReadLong | It has more than 256 elements |
+| ReadLong | It has more than 1,024 elements |
 
 `unicode.IsUpper` and similar functions stay blocked, because they read tables through pointers. `strings.Index` and `strings.Contains` stayed blocked, because their search is written in assembly. [Milestone 60](milestone-60.md) accepts them for one byte.
 

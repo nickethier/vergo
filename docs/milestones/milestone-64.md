@@ -19,7 +19,7 @@ Vergo reads a variable from its declaration when all of this holds:
 
 * The declaration gives it numbers, Booleans, strings or errors, or arrays, structs, slices and maps of them.
 * Every other use in its package only reads it. Vergo looks at all functions of the package, including methods of generic types, function literals and `init`.
-* A slice or a map from the variable goes nowhere that could write to it. Returning one, passing it to a function or appending to it disqualifies the variable, because the caller could change the shared memory.
+* A slice or a map from the variable goes nowhere that could write to it. Returning one, passing it to a function that could write to it or appending to it disqualifies the variable, because the caller could change the shared memory.
 
 A variable without an initial value is zero, so `var debug bool` works. A string or a slice of bytes is the exception. The linker flag `-X main.version=1.2` and the `//go:embed` directive set them without a trace in the Go code, so Vergo rejects one without an initial value.
 
@@ -29,7 +29,7 @@ A part that the declaration computes, as in `{"a": len(name)}`, has no value in 
 
 A read with a constant index or key is a constant. A computed one becomes a new IR operation, `lookup`, that compares the key with each constant key in turn and ends with the value for all others. For a map, that is the zero value. An index keeps its bounds check, which leaves only the last element for the end. The validator requires constant entries of the right types.
 
-This makes a term as long as the map, so Vergo accepts up to 128 elements or keys. Tables of bytes and Booleans keep their compact form and can have 256.
+This makes a term as long as the map, so Vergo accepts up to 128 keys. Tables of bytes and Booleans keep their compact form. [Milestone 81](milestone-81.md) added slices and arrays of up to 1,024 elements, as a list.
 
 A loop does not carry the variable as state. It reads the same constants on each visit.
 
@@ -53,7 +53,7 @@ Reports name every variable that a proof depends on, with one assumption: nothin
 | ReadBacking, ReadShared | Two variables share memory |
 | ReadVersion, ReadLicense | A string without an initial value |
 | ReadComputed | A lookup could reach a computed value |
-| ReadLong | More than 128 elements |
+| ReadLong | More than 1,024 elements |
 | ReadGrid | Two computed indexes |
 | ReadRatio | Floating-point numbers |
 | Every | A loop over a map |

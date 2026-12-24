@@ -131,6 +131,9 @@ func filled(local *ssa.Alloc, end ssa.Instruction) *data {
 			return visit(d.parts[i], addr)
 		}
 		for _, ref := range *addr.Referrers() {
+			if ref == end {
+				continue
+			}
 			switch x := ref.(type) {
 			case *ssa.DebugRef:
 			case *ssa.IndexAddr:
@@ -149,9 +152,7 @@ func filled(local *ssa.Alloc, end ssa.Instruction) *data {
 				*d = *declared(x.Val)
 				d.set = true
 			default:
-				if ref != end {
-					return false
-				}
+				return false
 			}
 		}
 		return true
@@ -209,6 +210,7 @@ type packageVariable struct {
 	stored  ssa.Value // by the declaration
 	value   *data
 	problem string
+	shared  bool // The problem is only that its value, a slice, goes elsewhere.
 }
 
 // variable returns the fixed value of v, or the reason why it has none.
@@ -225,11 +227,22 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 	if x == nil {
 		return nil, "its package could not be read"
 	}
+	if x.shared {
+		if s, ok := derefType(v.Type()).Underlying().(*types.Slice); ok && structPointer(types.NewPointer(s.Elem())) != nil {
+			x.problem = structWriter(v.Pkg, s.Elem())
+		}
+	}
+	x.shared = false
 	if x.problem == "" && x.value == nil {
 		t := derefType(v.Type())
 		switch {
 		case x.stored != nil:
-			x.value = declared(x.stored)
+			if x.value, x.problem = g.pointerVariable(v, x.stored); x.problem != "" {
+				return nil, x.problem
+			}
+			if x.value == nil {
+				x.value = declared(x.stored)
+			}
 		case settable(t):
 			x.problem = "its declaration does not set it, but a linker flag or an embed directive could"
 			return nil, x.problem
@@ -290,10 +303,15 @@ func packageVariables(pkg *ssa.Package) map[*ssa.Global]*packageVariable {
 				}
 				for _, op := range inst.Operands(nil) {
 					v, ok := (*op).(*ssa.Global)
-					if !ok || all[v] == nil || all[v].problem != "" || readsVariable(inst, v) {
+					if !ok || all[v] == nil || all[v].problem != "" && !all[v].shared || readsVariable(inst, v) {
 						continue
 					}
-					all[v].problem = changer(f, start) + " can change it"
+					load, ok := inst.(*ssa.UnOp)
+					shared := ok && load.Op == token.MUL
+					if all[v].problem == "" || !shared {
+						all[v].problem = changer(f, start) + " can change it"
+					}
+					all[v].shared = shared
 				}
 			}
 		}
@@ -391,7 +409,9 @@ func shares(t types.Type) bool {
 
 // onlyReads reports whether nothing can write a variable through a value that
 // was read from it.
-func onlyReads(v ssa.Value) bool {
+func onlyReads(v ssa.Value) bool { return onlyReadsTo(v, 0) }
+
+func onlyReadsTo(v ssa.Value, depth int) bool {
 	if !shares(v.Type()) {
 		return true
 	}
@@ -415,7 +435,7 @@ func onlyReads(v ssa.Value) bool {
 			ok = isMap && !shares(m.Elem())
 		case *ssa.Call:
 			b, builtin := x.Call.Value.(*ssa.Builtin)
-			ok = builtin && (b.Name() == "len" || b.Name() == "cap")
+			ok = builtin && (b.Name() == "len" || b.Name() == "cap") || !builtin && readsParameter(x, v, depth)
 		}
 		if !ok {
 			return false
@@ -443,8 +463,12 @@ func (c *choice) each(part func(*data) *data) *choice {
 	return out
 }
 
-// maxChoice bounds the number of comparisons that one read becomes.
-const maxChoice = 128
+// maxChoice bounds the number of comparisons that one read becomes. A slice can
+// have maxElements, since a longer one becomes a list in the model.
+const (
+	maxChoice   = 128
+	maxElements = 1024
+)
 
 // choice follows v to the package variables that it reads. It returns nil for a
 // value from elsewhere, and for one that depends on two computed keys. Since it
@@ -455,9 +479,22 @@ func (g *graph) choice(v ssa.Value) *choice {
 		if d, _ := g.variable(x); d != nil {
 			return &choice{other: d}
 		}
+	case *ssa.Parameter:
+		if s := g.statics[x]; s != nil {
+			return &choice{other: s.value}
+		}
+		if r := g.refs[x]; r != nil {
+			return r.choice(x)
+		}
+	case *ssa.Slice:
+		return g.sliceChoice(x)
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
-			return g.choice(x.X)
+			if c := g.choice(x.X); c == nil || !types.Identical(c.other.typ, x.X.Type()) {
+				return c
+			} else {
+				return c.each((*data).target)
+			}
 		}
 	case *ssa.ChangeType:
 		if c := g.choice(x.X); c != nil {
@@ -509,6 +546,9 @@ func (g *graph) choice(v ssa.Value) *choice {
 			}
 		}
 	case *ssa.Call:
+		if r := g.refs[x]; r != nil {
+			return r.choice(x)
+		}
 		if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "len" {
 			if c := g.choice(x.Call.Args[0]); c != nil && shares(x.Call.Args[0].Type()) {
 				return c.each(func(d *data) *data {
@@ -528,6 +568,9 @@ func (g *graph) fieldChoice(from ssa.Value, field int) *choice {
 	if c == nil {
 		return nil
 	}
+	if _, ok := c.other.typ.Underlying().(*types.Pointer); ok {
+		c = c.each((*data).target)
+	}
 	if _, ok := c.other.typ.Underlying().(*types.Struct); !ok {
 		return nil
 	}
@@ -544,25 +587,32 @@ func (g *graph) elementChoice(from, index ssa.Value) *choice {
 	default:
 		return nil
 	}
-	if c.other.opaque || c.key != nil {
+	if c.key != nil {
+		// An array has the same length in every case, unlike a slice.
+		if a, ok := c.other.typ.Underlying().(*types.Array); ok {
+			if n := g.staticConstant(index); n != nil && n.Kind() == constant.Int {
+				if i, ok := constant.Int64Val(n); ok && i >= 0 && i < a.Len() {
+					return c.each(func(d *data) *data { return d.part(int(i)) })
+				}
+			}
+		}
+		return nil
+	}
+	if c.other.opaque {
 		return nil
 	}
 	if i, ok := constantIndex(index); ok && i < c.other.length {
 		return &choice{other: c.other.part(int(i))}
 	}
-	if c.other.length > maxChoice {
+	if n := g.staticConstant(index); n != nil && n.Kind() == constant.Int {
+		if i, ok := constant.Int64Val(n); ok && i >= 0 && i < c.other.length {
+			return &choice{other: c.other.part(int(i))}
+		}
+	}
+	if c.other.length > maxElements {
 		return nil
 	}
-	out := &choice{key: index, index: true, other: c.other.part(int(c.other.length))}
-	for i := range int(c.other.length) {
-		out.keys = append(out.keys, constant.MakeInt64(int64(i)))
-		out.cases = append(out.cases, c.other.part(i))
-	}
-	if n := len(out.cases); n > 0 {
-		// The bounds check leaves only the last element.
-		out.keys, out.cases, out.other = out.keys[:n-1], out.cases[:n-1], out.cases[n-1]
-	}
-	return out
+	return elements(c.other, index)
 }
 
 // lookupChoice returns the value that a map lookup finds and whether it does.
@@ -639,6 +689,9 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 		return e
 	}
 	key := l.value(env, c.key)
+	if l.refs[c.key] != nil {
+		key = env[c.key]
+	}
 	if key == nil {
 		return nil
 	}
@@ -721,8 +774,8 @@ func (l *lowering) fixed(v ssa.Value) bool {
 // check, if any, is the bounds check of an index.
 func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled bool, check *Expr, err error) {
 	v, ok := inst.(ssa.Value)
-	if !ok {
-		return false, nil, nil
+	if !ok || l.refs[v] != nil {
+		return false, nil, nil // A call that returns a pointer comes first.
 	}
 	if handled, check := l.tableRead(env, inst); handled {
 		return true, check, nil
@@ -762,6 +815,9 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 		if g, ok := (*op).(*ssa.Global); ok {
 			l.readsConstants(g)
 		}
+	}
+	if at := l.refCheck(env, inst); at != nil {
+		check = at
 	}
 	switch v.(type) {
 	case *ssa.IndexAddr, *ssa.FieldAddr:

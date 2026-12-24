@@ -147,6 +147,16 @@ func (v *view) typedInteger(e *Expr) bool {
 	return false
 }
 
+// typedLiteral adds the type to x if x is only digits, so that a method can
+// follow. A constant from a package table can be converted, unlike one in Go
+// source, which the compiler converts itself.
+func (v *view) typedLiteral(x, typ string) string {
+	if strings.Trim(x, "0123456789") != "" {
+		return x
+	}
+	return par(x + " : " + v.leanType(typ))
+}
+
 func (v *view) typedTerm(e *Expr) string {
 	d := goInteger(e.Type, v.p.Bits)
 	x := v.term(e.Args[0])
@@ -176,7 +186,7 @@ func (v *view) typedTerm(e *Expr) string {
 			return project(fmt.Sprintf("(BitVec.ofInt %d %s)", d.width, x))
 		case "Nat":
 		default:
-			x += ".toNat"
+			x = v.typedLiteral(x, e.Args[0].Type) + ".toNat"
 		}
 		return project(fmt.Sprintf("(BitVec.ofNat %d %s)", d.width, x))
 	case "complement":

@@ -135,7 +135,11 @@ type graph struct {
 	bits        int
 	program     *ssa.Program
 	errors      *errorSources
-	fixed       map[*ssa.Function][]*Expr // constant arguments of the function being entered
+	fixed       map[*ssa.Function][]*Expr               // constant arguments of the function being entered
+	functions   map[*ssa.Function]map[int]*ssa.Function // its arguments that are known functions
+	refs        map[ssa.Value]*staticRef                // pointers into fixed slices, modeled as positions
+	refResults  map[*Program]*staticRef                 // functions that return such a pointer
+	statics     map[ssa.Value]*staticArg                // parameters that lead to fixed memory
 	active      map[*ssa.Function]bool
 	work        expansionWork
 	readOnly    readOnlyAnalysis
@@ -167,6 +171,7 @@ type lowering struct {
 	// fixedCallees the units made for the constant arguments of its calls.
 	fold         *folding
 	fixedCallees map[string]int
+	functions    map[ssa.Value]*ssa.Function // parameters that are known functions
 	header       *ssa.BasicBlock
 	phis         []*ssa.Phi
 	loops        *loopPlan
@@ -417,7 +422,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	name := f.Name()
 	var snapshot *types.Named
 	var writable bool
-	if recv := f.Signature.Recv(); recv != nil && !borrowReceiver {
+	if recv := f.Signature.Recv(); recv != nil && !borrowReceiver && len(f.Params) != 0 && g.statics[f.Params[0]] != nil {
+		name = types.TypeString(derefType(recv.Type()), func(*types.Package) string { return "" }) + "." + name
+	} else if recv != nil && !borrowReceiver {
 		if f.Synthetic != "" {
 			return nil, fmt.Errorf("%s: expected a declared value receiver on a struct", f)
 		}
@@ -466,17 +473,36 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	env := bindings{}
 	fixed := g.fixed[f]
 	if fixed != nil {
-		l.fold = foldFunction(f, fixed)
+		l.fold = foldFunction(f, fixed, g.staticConstant)
 	}
 	for i, x := range f.Params {
 		if fixed != nil && fixed[i] != nil {
 			env[x] = fixed[i]
 			continue
 		}
+		if fn := g.functions[f][i]; fn != nil {
+			if l.functions == nil {
+				l.functions = map[ssa.Value]*ssa.Function{}
+			}
+			l.functions[x] = fn
+			continue
+		}
+		if s := g.statics[x]; s != nil {
+			for _, v := range s.from {
+				l.readsConstants(v)
+			}
+			continue
+		}
 		if callback != nil && i == len(f.Params)-1 {
 			break
 		}
 		t := l.argument(x.Type())
+		if r := g.refs[x]; r != nil {
+			t = "int"
+			for _, v := range r.from {
+				l.readsConstants(v)
+			}
+		}
 		if snapshot != nil && i == 0 {
 			t = l.typ(snapshot)
 			if !writable {
@@ -522,6 +548,13 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		v := sig.Results().At(i)
 		t := l.argument(v.Type())
+		if ref := l.refResult(); ref != nil && callback == nil && literal == nil && !borrowReceiver {
+			t = "int"
+			if g.refResults == nil {
+				g.refResults = map[*Program]*staticRef{}
+			}
+			g.refResults[p] = ref
+		}
 		if t == "" && callback == nil && literal == nil && !borrowReceiver {
 			t = l.newResult(i)
 		}
@@ -849,8 +882,8 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
 		return nil
 	}
-	if _, address := v.(*ssa.IndexAddr); address {
-		return nil
+	if _, address := v.(*ssa.IndexAddr); address || l.refs[v] != nil {
+		return nil // A position is not a value, because it does not name its table.
 	}
 	if e := env[v]; e != nil {
 		if e.Op == "asserted-pointer" || e.Op == "map-history" || e.Op == "box" || e.Op == "nil-interface" {
@@ -993,6 +1026,14 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	e := &Expr{Type: l.argument(c.Type())}
 	var borrowed frameSlot
 	for _, a := range c.Call.Args {
+		if l.knownFunction(a) != nil || l.staticArgument(a) != nil {
+			e.Args = append(e.Args, nil) // specializedCall removes it.
+			continue
+		}
+		if ref, at := l.refArgument(env, a); ref != nil && at != nil {
+			e.Args = append(e.Args, at)
+			continue
+		}
 		x := l.value(env, a)
 		if a == l.readOnly {
 			x = env[a]
@@ -1037,13 +1078,16 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		e.Args = append([]*Expr{x}, e.Args...)
 	}
 	if f == nil {
+		f = l.functions[c.Call.Value]
+	}
+	if f == nil {
 		return nil, l.fail(c, "indirect call")
 	}
 	target := l.target(f)
 	f = target.fn
 	borrowReceiver := false
 	local := l.callsStruct(c)
-	if f.Signature.Recv() != nil && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil {
+	if f.Signature.Recv() != nil && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil && l.staticArgument(c.Call.Args[0]) == nil {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
 	if borrowReceiver {
@@ -1063,11 +1107,14 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	} else {
 		var err error
 		var handled bool
-		if f.Signature.Recv() == nil && len(target.typeArgs) == 0 {
+		if (f.Signature.Recv() == nil || !c.Call.IsInvoke() && l.staticArgument(c.Call.Args[0]) != nil) && len(target.typeArgs) == 0 {
 			var rest []*Expr
-			if id, rest, handled, err = l.fixedCall(f, e.Args); handled {
+			if id, rest, handled, err = l.fixedCall(f, c, e.Args); handled {
 				e.Args = rest
 			}
+		}
+		if !handled && slices.Contains(e.Args, nil) {
+			return nil, l.fail(c, "unresolved argument")
 		}
 		if !handled {
 			id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
@@ -1083,6 +1130,12 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	callee := l.p.callee(id)
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
 		return nil, l.fail(c, "interface method must be read-only")
+	}
+	if ref := l.refResults[callee]; ref != nil {
+		if l.refs == nil {
+			l.refs = map[ssa.Value]*staticRef{}
+		}
+		l.refs[c], e.Type = ref, "int"
 	}
 	if err := l.newStructCall(c, e, callee); err != nil {
 		return nil, err
@@ -1380,6 +1433,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				l.p.Erased |= erasedConcat
 				continue
 			}
+			if e := l.refTest(env, v); e != nil {
+				env[v] = e
+				continue
+			}
+			if l.refs[v.X] != nil || l.refs[v.Y] != nil {
+				// The same position in two tables is not the same address.
+				return nil, l.fail(v, "comparison of a pointer into a package table with another pointer")
+			}
 			e := l.binary(v, l.operands(env))
 			if e == nil {
 				break
@@ -1463,6 +1524,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			x, t := l.value(env, v.X), l.typ(v.Type())
 			if x == nil || t == "" {
 				break
+			}
+			if x.Type == "string" && l.readsBytes(v) {
+				env[v] = x
+				continue
 			}
 			if x.Type == "string" && t == "[]uint8" || x.Type == "[]uint8" && t == "string" {
 				env[v] = &Expr{Op: "byte-copy", Type: t, Args: []*Expr{x}}
@@ -1617,6 +1682,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					break
 				}
 				e := l.value(env, r)
+				if l.refResults[l.p] != nil {
+					e = l.returnedRef(env, r)
+				}
 				if _, null := r.(*ssa.Const); null && slices.Contains(l.p.NilResults, i) {
 					e = l.zeroRecord(l.p.Results[i])
 				}

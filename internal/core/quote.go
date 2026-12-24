@@ -142,6 +142,9 @@ func (v *view) expression(e *Expr) string {
 		}
 		return bin(fn, v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "lookup":
+		if name := v.lookups[longLookup(e)]; name != "" {
+			return un(name, v.expression(e.Args[0]))
+		}
 		var tests strings.Builder
 		for pair := e.Args[1:]; len(pair) > 1; pair = pair[2:] {
 			fmt.Fprintf(&tests, "if a = %s then %s else ", v.quotedTerm(pair[0]), v.quotedTerm(pair[1]))

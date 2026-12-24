@@ -24,6 +24,7 @@ type view struct {
 	p                                               *Program
 	records                                         map[string]leanRecord
 	machine                                         bool
+	derivesLater                                    bool // see deriveCapturedLater
 	encoding                                        resultEncoding
 	signed, words, mixed, checkedIndices            bool
 	names, arguments, slots, slotTypes, resultTypes []string
@@ -32,6 +33,7 @@ type view struct {
 	bind, slotBind, out, timeout, budget            string
 	calls                                           []callInterface
 	tables                                          map[string]string
+	lookups                                         map[string]string // definitions for long lookups, by content
 	values                                          map[string]RenderValue
 	self                                            callInterface
 	acyclicCalls, orderedCalls                      map[int]string
@@ -105,11 +107,12 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
+	later := plan.deriveCapturedLater()
 	body, v, err := emitUnit(plan)
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
-	return interpreterFor(plan) + "\n" + declarations + body, v.emitted, nil
+	return interpreterFor(plan) + "\n" + declarations + body + later, v.emitted, nil
 }
 
 // Emit each declaration once, before its first use in any namespace.

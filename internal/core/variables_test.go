@@ -158,7 +158,7 @@ func TestVariableRejections(t *testing.T) {
 		"ReadLicense":  "license" + fixed + "its declaration does not set it",
 		"ReadComputed": "a package variable holds a value here that Vergo cannot read from its declaration",
 		"ReadRatio":    "unsupported SSA instruction",
-		"ReadLong":     "at most 128 elements",
+		"ReadLong":     "at most 1024 elements",
 		"ReadGrid":     "expected a direct collection access",
 		"Every":        "unsupported live value at loop header",
 	} {

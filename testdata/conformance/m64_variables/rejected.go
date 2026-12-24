@@ -102,7 +102,7 @@ var ratios = map[string]float64{"a": 0.5}
 
 func ReadRatio(s string) bool { return ratios[s] > 0 }
 
-var long = [129]int{128: 1}
+var long = [1025]int{1024: 1}
 
 func ReadLong(i int) int { return long[i] }
 

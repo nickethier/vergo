@@ -72,6 +72,7 @@ func searchBytes(op string, s []uint64, b uint64) uint64 {
 // finds the constants and the blocks that this leaves.
 type folding struct {
 	values    map[ssa.Value]constant.Value
+	static    func(ssa.Value) constant.Value // finds constants in package variables, if set
 	reachable map[*ssa.BasicBlock]bool
 }
 
@@ -82,8 +83,8 @@ func (f *folding) value(v ssa.Value) constant.Value {
 	return f.values[v]
 }
 
-func foldFunction(f *ssa.Function, fixed []*Expr) *folding {
-	fold := &folding{values: map[ssa.Value]constant.Value{}}
+func foldFunction(f *ssa.Function, fixed []*Expr, static func(ssa.Value) constant.Value) *folding {
+	fold := &folding{values: map[ssa.Value]constant.Value{}, static: static}
 	for i, e := range fixed {
 		if e != nil {
 			fold.values[f.Params[i]] = constantValue(e)
@@ -117,7 +118,7 @@ func constantValue(e *Expr) constant.Value {
 }
 
 func (f *folding) pass(fn *ssa.Function) {
-	fold := &folding{f.values, map[*ssa.BasicBlock]bool{}}
+	fold := &folding{f.values, f.static, map[*ssa.BasicBlock]bool{}}
 	// A definition dominates its uses, so every path to a use has visited it.
 	pending := []*ssa.BasicBlock{fn.Blocks[0]}
 	for len(pending) > 0 {
@@ -129,7 +130,11 @@ func (f *folding) pass(fn *ssa.Function) {
 		fold.reachable[b] = true
 		for _, inst := range b.Instrs {
 			if v, ok := inst.(ssa.Value); ok {
-				if c := f.instruction(inst); c != nil {
+				c := f.instruction(inst)
+				if c == nil && f.static != nil {
+					c = f.static(v)
+				}
+				if c != nil {
 					fold.values[v] = c
 				}
 			}
@@ -241,7 +246,7 @@ func foldsLoops(f *ssa.Function, fixed []*Expr, depth int) bool {
 	if len(f.Blocks) == 0 || len(fixed) != len(f.Params) {
 		return false
 	}
-	fold := foldFunction(f, fixed)
+	fold := foldFunction(f, fixed, nil)
 	if headers := loopHeaders(f); len(headers) != 0 {
 		return !slices.ContainsFunc(headers, func(b *ssa.BasicBlock) bool { return fold.reachable[b] })
 	}
@@ -291,25 +296,72 @@ func (f *folding) constants(c *ssa.CallCommon) []*Expr {
 
 // fixedCall lowers f for the constants among args. The result has no
 // parameter for them, since its body holds only for those values.
-func (l *lowering) fixedCall(f *ssa.Function, args []*Expr) (id int, rest []*Expr, ok bool, err error) {
+func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int, rest []*Expr, ok bool, err error) {
 	fixed := make([]*Expr, len(args))
 	key := f.String()
+	functions, statics, refs := map[int]*ssa.Function{}, map[int]*staticArg{}, map[int]*staticRef{}
 	for i, a := range args {
-		if constantValue(a) != nil {
+		if a == nil {
+			if g := l.knownFunction(c.Call.Args[i]); g != nil {
+				functions[i] = g
+				key += fmt.Sprintf(" %d:%s", i, g)
+			} else {
+				statics[i] = l.staticArgument(c.Call.Args[i])
+				key += fmt.Sprintf(" %d:%s", i, statics[i].value.key())
+			}
+		} else if ref, _ := l.refArgument(nil, c.Call.Args[i]); ref != nil {
+			refs[i] = ref
+			key += fmt.Sprintf(" %d:%s", i, ref.table.key())
+			rest = append(rest, a)
+		} else if constantValue(a) != nil {
 			fixed[i] = a
 			key += fmt.Sprintf(" %d:%s:%s", i, a.Type, a.Value)
 		} else {
 			rest = append(rest, a)
 		}
 	}
-	if len(rest) == len(args) || !foldsLoops(f, fixed, 0) {
+	special := len(functions)+len(statics)+len(refs) != 0
+	for i, a := range fixed {
+		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
+	}
+	if !special && (len(rest) == len(args) || !foldsLoops(f, fixed, 0)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {
 		return id, rest, true, nil
 	}
 	if l.graph.active[f] {
+		if special {
+			return 0, nil, true, fmt.Errorf("%s: recursive call with a function or a package variable as argument", f)
+		}
 		return 0, nil, false, nil
+	}
+	if len(functions) != 0 {
+		if l.graph.functions == nil {
+			l.graph.functions = map[*ssa.Function]map[int]*ssa.Function{}
+		}
+		l.graph.functions[f] = functions
+		defer delete(l.graph.functions, f)
+	}
+	if len(statics) != 0 {
+		buildPackage(f.Pkg)
+		if l.graph.statics == nil {
+			l.graph.statics = map[ssa.Value]*staticArg{}
+		}
+		for i, s := range statics {
+			l.graph.statics[f.Params[i]] = s
+			defer delete(l.graph.statics, f.Params[i])
+		}
+	}
+	if len(refs) != 0 {
+		buildPackage(f.Pkg)
+		if l.graph.refs == nil {
+			l.graph.refs = map[ssa.Value]*staticRef{}
+		}
+		for i, r := range refs {
+			l.graph.refs[f.Params[i]] = r
+			defer delete(l.graph.refs, f.Params[i])
+		}
 	}
 	if l.graph.fixed == nil {
 		l.graph.fixed = map[*ssa.Function][]*Expr{}

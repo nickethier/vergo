@@ -20,7 +20,10 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {
 		f = l.callback.fn
-	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
+	} else if f == nil {
+		f = l.functions[c.Call.Value]
+	}
+	if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	// An ordinary loop can use every result that is a value.
@@ -28,7 +31,8 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	for r := range f.Signature.Results().Variables() {
 		values = values && l.p.plainValue(l.typ(r.Type()))
 	}
-	if !values && (f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type()))) {
+	element := l.p.genericLoop() && !l.p.hasMemory() && returnsElement(f)
+	if !values && !element && (f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type()))) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	reader := false
@@ -39,6 +43,12 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 			if _, ok := arg.Type().Underlying().(*types.Signature); ok {
 				continue
 			}
+		}
+		if l.knownFunction(arg) != nil || l.staticArgument(arg) != nil {
+			continue
+		}
+		if ref, _ := l.refArgument(env, arg); ref != nil {
+			continue
 		}
 		t := l.argument(arg.Type())
 		switch {
@@ -64,6 +74,9 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	if slices.ContainsFunc(c.Call.Args, l.copiedArgument) && !l.p.callee(e.ID).copyHelper() {
 		return nil, l.fail(c, "function that takes a copied struct or string, and can panic or calls something without a single scalar result")
+	}
+	if element && l.refs[c] == nil {
+		return nil, l.fail(c, "function that returns a pointer to something else than a fixed slice")
 	}
 	l.renderSite(e, c.Pos())
 	l.p.locations.checks[e] = l.site(c)

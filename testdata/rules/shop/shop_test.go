@@ -114,5 +114,6 @@ func RuleCartAdd(s string) bool {
 }
 func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
 
-func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
-func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }
+func RuleLimitNotNegative(plan string) bool    { return Limit(plan) >= 0 }
+func RuleRetryStops(n int) bool                { return !CanRetry(n) || n < 5 }
+func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }

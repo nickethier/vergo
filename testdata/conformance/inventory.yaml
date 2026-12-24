@@ -248,3 +248,6 @@ m62_steps:
 m70_versions:
   letters: {challenges: [counts-spaces]}
   release: {challenges: [ignores-the-rest]}
+m81_tables:
+  parcel: {challenges: [charges-the-free-band]}
+  space: {challenges: [trims-underscores]}

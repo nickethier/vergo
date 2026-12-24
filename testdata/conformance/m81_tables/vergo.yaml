@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: space
+    package: example.org/vergo/conformance/m81
+    func: Space
+    contract: verify/Space.lean
+    proof: verify/SpaceProof.lean
+  - name: parcel
+    package: example.org/vergo/conformance/m81
+    func: Parcel
+    contract: verify/Parcel.lean
+    proof: verify/ParcelProof.lean

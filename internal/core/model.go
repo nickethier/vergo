@@ -57,7 +57,11 @@ func (v *view) stepDeclaration() string {
 		}
 		fault += binder(names, v.leanType(v.p.Inputs[w]))
 	}
-	return "inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | " + fault + " | exhausted\n  deriving DecidableEq, Repr\n"
+	deriving := "  deriving DecidableEq, Repr\n"
+	if v.derivesLater {
+		deriving = ""
+	}
+	return "inductive Step where\n  | next" + v.slotBind + "\n  | done" + done + "\n  | invalid | " + fault + " | exhausted\n" + deriving
 }
 
 func (v *view) render(stepDeclared bool) string {
