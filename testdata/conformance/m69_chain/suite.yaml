@@ -1,0 +1,87 @@
+name: m69_chain
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.struct, type.pointer, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m69
+    candidates: [Alias, Build, Chosen, Field, New, Query.Both, Query.Clear, Query.End, Query.Limit, Query.Name, Query.Page, Query.Skip, Total]
+    blockers:
+      - selector: Before
+        code: unsupported_operation
+        feature: func.method
+      - selector: Inside
+        code: unsupported_operation
+        feature: func.method
+      - selector: Kept
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Query.Again
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Clone
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Last
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Maybe
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Next
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Pair
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Same
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Query.Saved
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Reads
+        code: unsupported_operation
+        feature: type.map
+      - selector: Twice
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: keeps-limit
+    package: example.org/vergo/conformance/m69
+    target: limit
+    func: Query.Limit
+    file: probes.go
+    old: "q.bad = true"
+    new: "q.limit = 0"
+    witness: "q := &Query{}; return q.Limit(-1) == q && q.bad"
+  - name: from-one
+    package: example.org/vergo/conformance/m69
+    target: page
+    func: Query.Page
+    file: probes.go
+    old: "page * size"
+    new: "(page + 1) * size"
+    witness: "q := &Query{}; return q.Page(1, 5).skip == 5"
+  - name: other-name
+    package: example.org/vergo/conformance/m69
+    target: build
+    func: Build
+    file: probes.go
+    old: "Name(\"all\")"
+    new: "Name(\"any\")"
+    witness: "return Build(1).name == \"all\""
+  - name: skips-more
+    package: example.org/vergo/conformance/m69
+    target: alias
+    func: Alias
+    file: probes.go
+    old: "q.skip = n; return q }"
+    new: "q.skip = n + 1; return q }"
+    witness: "return Alias(3)"
+  - name: drops-skip
+    package: example.org/vergo/conformance/m69
+    target: total
+    func: Total
+    file: probes.go
+    old: "return q.skip + q.limit"
+    new: "return q.skip"
+    witness: "return Total(0, 7) == 7"

@@ -60,7 +60,7 @@ func receiverWrites(f *ssa.Function, seen map[*ssa.Function]bool) [][]int {
 	}
 	seen[f] = true
 	if f.Pkg != nil {
-		f.Pkg.Build()
+		buildBody(f)
 	}
 	var paths [][]int
 	for _, b := range f.Blocks {
@@ -106,6 +106,10 @@ func (l *lowering) checkReceiverWrites() error {
 		case *ssa.Call:
 			if _, ok := receiverCall(v, recv); !ok {
 				return l.fail(v, "receiver passed to something other than its own method")
+			}
+		case *ssa.Return:
+			if !l.p.ReturnsReceiver {
+				return l.resultError(l.f.Signature.Results().At(slices.Index(v.Results, ssa.Value(recv))), "which may not be the receiver on every path, or has another result beside it")
 			}
 		default:
 			return l.fail(ref, "unsupported writable receiver use")

@@ -221,3 +221,9 @@ m61_cache:
   open: {challenges: [allows-empty]}
   fits: {challenges: [ignores-use]}
   reset: {challenges: [loses-use]}
+m69_chain:
+  limit: {challenges: [keeps-limit]}
+  page: {challenges: [from-one]}
+  build: {challenges: [other-name]}
+  alias: {challenges: [skips-more]}
+  total: {challenges: [drops-skip]}

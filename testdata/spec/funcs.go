@@ -22,6 +22,7 @@ func (c *Counter) AddAll(n int) {
 }
 func (c *Counter) Shape(d uint64) (uint64, bool) { return c.N + d, c.N == 0 }
 func (c *Counter) Same() *Counter                { return c }
+func (c *Counter) Reset() *Counter               { c.N = 0; return c }
 
 func (c *Counter) Inc() uint64 {
 	c.N++
