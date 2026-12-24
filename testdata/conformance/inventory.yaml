@@ -201,6 +201,11 @@ m56_tables:
   lowest: {challenges: [highest-bit]}
   marked: {challenges: [other-group]}
   mix: {challenges: [other-distance]}
+m57_new:
+  spend: {challenges: [allows-debt]}
+  open: {challenges: [one-write]}
+  apart: {challenges: [other-account]}
+  copied: {challenges: [other-slot]}
 m58_scanning:
   ascending: {challenges: [any-length]}
   chunks: {challenges: [skips-negative]}

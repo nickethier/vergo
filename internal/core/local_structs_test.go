@@ -117,7 +117,6 @@ func TestLocalStructUses(t *testing.T) {
 		"Kept":      "address of a local struct is stored",
 		"Looped":    "loop header",
 		"Mapped":    "unsupported local map context",
-		"Returned":  "unsupported result",
 		"Second":    "unsupported local storage",
 		"Self":      "unsupported local storage",
 		"Unordered": "Go does not order a field read",

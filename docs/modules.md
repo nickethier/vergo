@@ -139,11 +139,37 @@ func RuleTakeNeverNegative(balance, n int64) bool {
 Each call takes the current value and gives back the new one, so the statements after it see the change. The contract needs no assumption about exclusive access, because Vergo checks that the address stays inside the function. A pointer such as `a := &Account{}` or `b := &a` works in the same way.
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
-- The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, returning it, storing it or capturing it.
+- The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, storing it or capturing it. A function can [return it](#constructors).
 - The function that owns the struct cannot loop, and it cannot call a method that loops.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
+
+## Constructors
+
+A function can return a pointer to a struct that it made, and its callers can use the result like a struct of their own:
+
+```go
+func NewAccount(balance int64) *Account {
+	return &Account{balance: max(balance, 0)}
+}
+
+func RuleNewAccountInCredit(balance, n int64) bool {
+	a := NewAccount(balance)
+	a.Take(n)
+	return a.balance >= 0
+}
+```
+
+The model of `NewAccount` returns the struct, not an address. A contract can therefore compare the result with a struct value. Vergo checks that the pointer is never nil and that nothing else holds the address when the function returns.
+
+- Every `return` must name a struct made in the function, or the result of another constructor. Vergo rejects a function that returns nil, one of its inputs, or a variable that can hold different structs.
+- The function can return several structs, and other results beside them. It cannot return one struct twice.
+- The constructor and its caller cannot loop, and they cannot take pointers.
+- A method with a pointer receiver cannot be a constructor.
+- Every field of the struct needs a model. The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
+
+[Milestone 57](milestones/milestone-57.md) has examples and proofs.
 
 ## Pointer inputs
 

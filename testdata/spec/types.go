@@ -86,6 +86,15 @@ func PointerMethod(c *Counter) uint64 {
 	return c.Inc()
 }
 
+func PointerNew(n uint64) *Cell { return &Cell{N: n} }
+
+func PointerNil(n uint64) *Cell {
+	if n == 0 {
+		return nil
+	}
+	return &Cell{N: n}
+}
+
 func PointerCell(p *uint64) uint64 { return *p }
 
 var sink *uint64

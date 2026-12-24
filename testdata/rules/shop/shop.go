@@ -67,6 +67,20 @@ var ErrInsufficient = errors.New("insufficient funds")
 
 type Account struct{ Balance int64 }
 
+func NewAccount(opening int64) *Account {
+	if opening < 0 {
+		opening = 0
+	}
+	return &Account{Balance: opening}
+}
+
+func OpenAccount(opening int64) (*Account, error) {
+	if opening < 0 {
+		return nil, fmt.Errorf("bad opening balance %d", opening)
+	}
+	return &Account{Balance: opening}, nil
+}
+
 func (a *Account) Withdraw(n int64) error {
 	if n <= 0 {
 		return fmt.Errorf("bad amount %d", n)
@@ -160,6 +174,10 @@ func ParsePort(p int) (uint16, error) {
 type Limiter struct {
 	Max, Used int
 	names     map[string]int
+}
+
+func NewLimiter(max int) *Limiter {
+	return &Limiter{Max: max, names: map[string]int{}}
 }
 
 func (l *Limiter) Allow(n int) bool {
