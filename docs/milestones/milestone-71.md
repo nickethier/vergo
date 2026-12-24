@@ -12,6 +12,7 @@ Vergo rejected every function or rule with a `float32` or `float64` in it, even 
 * **Grade** compares with the `float32` nearest to 0.1 and with the smallest one above zero. 0 and -0 are the same case.
 * **Range.Raise** changes the limit only for a larger number, so never for a NaN.
 * **Largest** returns an element that no other element exceeds, or the starting value. It skips NaNs.
+* **Above** builds and returns a slice of the numbers above a limit, with their signs changed.
 
 The contracts cover linux/386 and linux/amd64.
 
@@ -40,13 +41,13 @@ The Go specification does not say that a copy or a change of sign keeps the bits
 | Lookup | Floating-point map keys |
 | Boxed | A floating-point value in an interface |
 
-Arrays of floating-point numbers, slices of them that the function writes, and `vergo conform` for these functions are also outside.
+Arrays of floating-point numbers, writes to a slice of them that is an argument, package variables that hold them, and `vergo conform` for these functions are also outside.
 
-The [32-module benchmark](../module-coverage.md) rises from 460 to 466 accepted functions of 5,476. In the [rules benchmark](../rule-coverage.md), one new rule about a clamp is proved, and one that forgets NaN is shown to be false. A third needs arithmetic and stays blocked, as do 291 functions in the module benchmark, nine of them for this reason alone.
+The [32-module benchmark](../module-coverage.md) rises from 495 to 503 accepted functions of 5,476. In the [rules benchmark](../rule-coverage.md), one new rule about a clamp is proved, and one that forgets NaN is shown to be false. A third needs arithmetic and stays blocked, as do 282 functions in the module benchmark, 12 of them for this reason alone.
 
 ## Checks
 
-The oracle compares 728 compiled Go observations per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. They include every pair of 17 `float64` values: both zeros, the smallest and largest numbers, both infinities, and signaling and quiet NaNs. Six changes to the Lean definitions or to one of the two forms are rejected, and so is IR that adds two floating-point numbers, mixes widths or treats bits as a number without a cast. Each target has a source challenge that the frozen contract rejects.
+The oracle compares 786 compiled Go observations per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. They include every pair of 17 `float64` values: both zeros, the smallest and largest numbers, both infinities, and signaling and quiet NaNs. Six changes to the Lean definitions or to one of the two forms are rejected, and so is IR that adds two floating-point numbers, mixes widths or treats bits as a number without a cast. Each target has a source challenge that the frozen contract rejects.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 

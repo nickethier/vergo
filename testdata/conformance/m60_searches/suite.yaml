@@ -1,0 +1,46 @@
+name: m60_searches
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, func.call]
+packages:
+  - path: example.org/vergo/conformance/m60
+    candidates: [Multiline, Setting, Lines, Position, Base, Dotted, Listed, Both, Everywhere, First, Fields]
+    blockers:
+      - selector: field
+        code: unsupported_callee
+        feature: func.call
+      - selector: Longer
+        code: unsupported_callee
+        feature: func.call
+      - selector: Unknown
+        code: unsupported_callee
+        feature: func.call
+      - selector: Wide
+        code: unsupported_callee
+        feature: func.call
+      - selector: Final
+        feature: func.call
+challenges:
+  - name: other-character
+    package: example.org/vergo/conformance/m60
+    target: multiline
+    func: Multiline
+    file: probes.go
+    old: 'strings.Contains(s, "\n")'
+    new: 'strings.Contains(s, "\r")'
+    witness: 'return Multiline("a\n")'
+  - name: other-separator
+    package: example.org/vergo/conformance/m60
+    target: setting
+    func: Setting
+    file: probes.go
+    old: 'strings.Cut(s, "=")'
+    new: 'strings.Cut(s, ":")'
+    witness: 'key, _, _ := Setting("a=b"); return key == "a"'
+  - name: counts-last-line
+    package: example.org/vergo/conformance/m60
+    target: lines
+    func: Lines
+    file: probes.go
+    old: 'return strings.Count(s, "\n")'
+    new: 'return strings.Count(s, "\n") + 1'
+    witness: 'return Lines("") == 0'

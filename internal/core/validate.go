@@ -190,8 +190,11 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch) != 0 {
 		return fmt.Errorf("unknown erased operation")
+	}
+	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
+		return fmt.Errorf("inconsistent package variables")
 	}
 	if p.Bits != 32 && p.Bits != 64 {
 		return fmt.Errorf("invalid target width")
@@ -238,14 +241,15 @@ func (v *validation) program(p *Program) error {
 		}
 	} else if p.genericLoop() {
 		// Every visit reads the same inputs, so any value can be one. The slots
-		// that change between visits are scalars or strings.
+		// that change between visits are scalars, strings or slices that the loop
+		// builds.
 		results, slots := p.Results, p.Slots
 		if p.WritableReceiver && len(p.Inputs) != 0 && len(results) != 0 && len(slots) != 0 && slots[len(slots)-1] == p.Inputs[0] {
 			// The last slot carries the receiver from one visit to the next.
 			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
-		if slices.ContainsFunc(slots, func(t string) bool { return !carried(t) }) ||
-			slices.ContainsFunc(results, func(t string) bool { return !carried(t) && t != errorFlag }) {
+		if slices.ContainsFunc(slots, func(t string) bool { return !keptInLoop(t) }) ||
+			slices.ContainsFunc(results, func(t string) bool { return !keptInLoop(t) && t != errorFlag }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 	}
@@ -313,6 +317,9 @@ func (v *validation) program(p *Program) error {
 	if err := p.validateNewResults(); err != nil {
 		return err
 	}
+	if p.ReturnsReceiver && (!p.WritableReceiver || len(p.Results) != 1) {
+		return fmt.Errorf("invalid method that returns its receiver")
+	}
 	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
 		return err
 	}
@@ -325,13 +332,13 @@ func (v *validation) program(p *Program) error {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if elem, ok := listElem(t); ok {
-				if _, record := p.Records[elem]; i != 0 || !p.readsLists() || !record && elem != "string" && elem != "bool" && !float(elem) {
+				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" && !float(elem) {
 					return fmt.Errorf("unsupported slice boundary %.32q", t)
 				}
 				continue
 			}
 			if isCollection(t) && t != "[]uint64" {
-				if i == 2 && !(t == "string" && p.genericLoop()) || i == 1 && isSlice(t) && !p.Writable || p.Step != nil && !p.genericLoop() {
+				if i == 2 && (isArray(t) || !p.genericLoop()) || i == 1 && isSlice(t) && !p.Writable && !p.readsLists() || p.Step != nil && !p.genericLoop() {
 					return fmt.Errorf("unsupported collection boundary %s", t)
 				}
 				continue
@@ -386,9 +393,6 @@ func (v *validation) program(p *Program) error {
 		}
 	}
 	if p.Step == nil && p.typedCollections() {
-		if !p.Writable && slices.ContainsFunc(p.Results, isSlice) {
-			return fmt.Errorf("typed collections require a value boundary and non-slice results")
-		}
 		if p.Writable && (!b.directStore || len(v.stack) > 1) {
 			return fmt.Errorf("typed slice writers require direct stores in a root function")
 		}
@@ -441,6 +445,9 @@ func (v *validation) program(p *Program) error {
 	// The representations that these share with older proofs have no floats.
 	if (p.Writable || p.HasUnwind() || p.HasMaps() || p.MapOrder) && p.usesFloats() {
 		return fmt.Errorf("unsupported floating-point number beside slice writes, maps or recover")
+	}
+	if err := p.checkOwnedSlices(); err != nil {
+		return err
 	}
 	if slices.Contains(b.used, false) {
 		return fmt.Errorf("unreachable block")
@@ -628,7 +635,7 @@ func literalOK(t, s string, bits int) bool {
 		n, err := strconv.ParseInt(s, 10, width)
 		return err == nil && strconv.FormatInt(n, 10) == s
 	}
-	if isSlice(t) {
+	if isSequence(t) {
 		return s == "[]"
 	}
 	switch t {
@@ -709,7 +716,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			t = "tuple"
 		} else {
 			t = q.Results[0]
-			if t == "[]uint64" && (!b.p.Writable || !sliceTransformer(q)) {
+			if t == "[]uint64" && (b.p.Writable || q.Writable) && !(b.p.Writable && sliceTransformer(q)) {
 				return fmt.Errorf("unsupported slice result")
 			}
 		}
@@ -764,6 +771,23 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			t = "int"
 		}
 		args = []string{"string", "int"}
+	case "make":
+		if !isSequence(t) {
+			return fmt.Errorf("make of %.32q", t)
+		}
+		args = []string{"int", "int"}
+	case "list":
+		if !isSequence(t) || len(e.Args) == 0 {
+			return fmt.Errorf("invalid slice literal")
+		}
+		args = slices.Repeat([]string{sequenceElem(t)}, len(e.Args))
+	case "append":
+		if !isSequence(t) {
+			return fmt.Errorf("append to %.32q", t)
+		}
+		args = []string{t, t}
+	case "index-byte", "count-byte":
+		t, args = "int", []string{"string", "uint8"}
 	case "concat":
 		t, args = "string", []string{"string", "string"}
 	case "byte-copy":
@@ -786,7 +810,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		container := e.Args[0].Type
 		if elem, ok := listElem(container); ok {
-			// The boundary check admits these slices only as stable inputs.
+			// The boundary check admits these slices only as stable inputs, and
+			// checkOwnedSlices checks those that the function makes.
 			switch e.Op {
 			case "len":
 				t, args = "int", []string{container}
@@ -836,6 +861,27 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid floating-point bit cast")
 		}
 		args = []string{e.Args[0].Type}
+	case "lookup":
+		// A key, the pairs that it is compared with in order, and the result
+		// for any other key. Everything except the key is constant.
+		if len(e.Args) < 4 || len(e.Args)%2 != 0 || e.Args[0] == nil {
+			return fmt.Errorf("invalid lookup")
+		}
+		key := e.Args[0].Type
+		if !scalarType(key) && key != "string" || float(key) || !observable(t) && t != "string" {
+			return fmt.Errorf("invalid lookup type %.32q to %.32q", key, t)
+		}
+		args = append(args, key)
+		for i, x := range e.Args[1:] {
+			if x == nil || x.Op != "const" {
+				return fmt.Errorf("lookup needs constant keys and values")
+			}
+			if i%2 == 0 && i+2 < len(e.Args) {
+				args = append(args, key)
+			} else {
+				args = append(args, t)
+			}
+		}
 	case "complement":
 		if !number(t) {
 			return fmt.Errorf("expected integer complement")

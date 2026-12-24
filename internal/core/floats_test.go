@@ -26,7 +26,7 @@ func TestFloatOracle(t *testing.T) {
 		In, Out []uint64
 	}
 	counts := map[string]int{
-		"Clamp": 58, "Order": 289, "Order32": 133, "Range.Raise": 58, "Largest": 59,
+		"Clamp": 58, "Order": 289, "Order32": 133, "Range.Raise": 58, "Largest": 59, "Above": 58,
 		"Finite": 17, "Magnitude": 17, "Opposite": 17,
 		"Ratio.Valid": 20, "Grade": 20, "Opposite32": 20, "Next": 20,
 	}
@@ -62,7 +62,7 @@ func TestFloatOracle(t *testing.T) {
 					for _, r := range rows[name] {
 						args, in := words(r.In)
 						want, out := words(r.Out)
-						input, output := strings.Join(in, " "), out[0]
+						input, output := strings.Join(in, " "), strings.Join(out, ",")
 						fuel := 0
 						switch name {
 						case "Finite", "Ratio.Valid":
@@ -72,6 +72,12 @@ func TestFloatOracle(t *testing.T) {
 							want = []core.Value{want[0], {Fields: want[1:]}}
 							input = "⟨" + strings.Join(in[:3], ",") + "⟩ " + in[3]
 							output = fmt.Sprintf("(%t,⟨%s⟩)", r.Out[0] == 1, strings.Join(out[1:], ","))
+						case "Above":
+							fuel = 3
+							args = []core.Value{{Fields: args[:2]}, args[2]}
+							want = []core.Value{{Fields: want}}
+							input = fmt.Sprintf("[%s] %s %d", strings.Join(in[:2], ","), in[2], fuel)
+							output = "(.done [" + output + "])"
 						case "Largest":
 							fuel = len(args) + 1
 							args = []core.Value{{Fields: slices.Clone(args)}}

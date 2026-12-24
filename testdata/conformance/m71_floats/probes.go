@@ -144,3 +144,14 @@ func Boxed(x, y float64) bool {
 	var a, b any = x, y
 	return a == b
 }
+
+// Above builds a slice of numbers.
+func Above(xs []float64, limit float64) []float64 {
+	var out []float64
+	for _, x := range xs {
+		if x > limit {
+			out = append(out, -x)
+		}
+	}
+	return out
+}

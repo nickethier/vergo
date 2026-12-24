@@ -300,6 +300,9 @@ func (a *auditor) accepts(f *ssa.Function) bool {
 
 // inspect audits the parts of f one by one.
 func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
+	if f.Pkg != nil {
+		buildBody(f)
+	}
 	b := bodyAudit{auditor: a, functionAudit: out, l: lowering{p: &Program{}, f: f}, f: f}
 	b.defaults(f.Signature.TypeParams())
 	b.defaults(f.Signature.RecvTypeParams())
@@ -373,11 +376,11 @@ func (b *bodyAudit) addType(t types.Type, pos token.Pos, format string, args ...
 // and collection elements cannot.
 func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ...any) {
 	if !isError(b.l.resolve(t)) {
-		b.addType(t, pos, format, args...)
+		b.addType(b.inputType(t), pos, format, args...)
 	}
 }
 
-// inputType looks through a slice that only an input can have, because its
+// inputType looks through a slice that no struct field can have, because its
 // elements then decide what is missing.
 func (b *bodyAudit) inputType(t types.Type) types.Type {
 	if s, ok := t.Underlying().(*types.Slice); ok && isList(b.l.argument(t)) {
@@ -480,6 +483,9 @@ func (b *bodyAudit) signature() {
 	}
 	for i := range sig.Results().Len() {
 		v := sig.Results().At(i)
+		if returnsReceiver(b.f) && writesReceiver(b.f) {
+			continue
+		}
 		if ok, _ := returnsNew(b.f, i); ok {
 			b.addType(structPointer(v.Type()), v.Pos(), "result of type %s", v.Type())
 			continue
@@ -579,12 +585,17 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		return
 	case *ssa.IndexAddr:
 		if g, ok := v.X.(*ssa.Global); ok {
-			if b.graph.fixedTable(g) == nil {
+			if d, _ := b.graph.variable(g); d == nil {
 				b.add(Fix(FeatureGlobal), v.Pos(), "use of package variable %s", g.Name())
 			}
 			return
 		}
-		b.addType(b.inputType(derefType(v.X.Type())), v.Pos(), "element of %s", derefType(v.X.Type()))
+		t := derefType(v.X.Type())
+		elems := b.inputType(t)
+		if a, ok := v.X.(*ssa.Alloc); ok && literalArray(a) != nil {
+			elems = t.Underlying().(*types.Array).Elem() // The array becomes a slice.
+		}
+		b.addType(elems, v.Pos(), "element of %s", t)
 		return
 	case *ssa.Store:
 		if g, ok := v.Addr.(*ssa.Global); ok {
@@ -605,14 +616,14 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		}
 		return
 	case *ssa.Slice:
-		if a, ok := v.X.(*ssa.Alloc); ok && (a.Comment == "varargs" || a.Comment == "slicelit") {
+		if a, ok := v.X.(*ssa.Alloc); ok && (a.Comment == "varargs" || a.Comment == "slicelit" || a.Comment == "makeslice" && !b.writes()) {
 			return
 		}
 		if b.l.typ(v.X.Type()) != "string" && !special {
 			b.add(Fix(FeatureSliceExpr), v.Pos(), "slice expression on %s", v.X.Type())
 		}
 	case *ssa.MakeSlice:
-		if !special {
+		if !special && b.writes() {
 			b.add(Fix(FeatureSlice), v.Pos(), "make of %s", v.Type())
 		}
 	case *ssa.MakeMap:
@@ -642,8 +653,10 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if v.Op == token.ARROW {
 			b.add(Fix(FeatureChanOps), v.Pos(), "channel receive")
 		}
-		if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && b.l.zoneRead(v) == nil && !b.graph.fixedError(g) {
-			b.add(Fix(FeatureGlobal), v.Pos(), "read of package variable %s", g.Name())
+		if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && b.l.zoneRead(v) == nil {
+			if d, _ := b.graph.variable(g); d == nil {
+				b.add(Fix(FeatureGlobal), v.Pos(), "read of package variable %s", g.Name())
+			}
 		}
 		if v.Op == token.MUL && v.X == b.recv && b.recv != nil {
 			return // Instructions report the receiver's fields when they use them.
@@ -688,6 +701,9 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			}
 			return
 		}
+		if shares(v.Type()) && b.graph.choice(v) != nil {
+			return // Reads of a fixed package variable need no value for its slices and maps.
+		}
 		b.addValue(v.Type(), i.Pos(), "value of type %s", v.Type())
 	}
 }
@@ -706,10 +722,12 @@ func (b *bodyAudit) functionValues(i ssa.Instruction, call *ssa.CallCommon) {
 func (b *bodyAudit) alloc(v *ssa.Alloc) {
 	elem := v.Type().(*types.Pointer).Elem()
 	switch v.Comment {
-	case "varargs":
+	case "varargs", "makeslice":
 		return
 	case "slicelit":
-		b.add(Fix(FeatureCompositeLiteral), v.Pos(), "slice literal")
+		if b.writes() || b.root != (entryBoundary{}) {
+			b.add(Fix(FeatureCompositeLiteral), v.Pos(), "slice literal")
+		}
 		b.addType(elem.Underlying().(*types.Array).Elem(), v.Pos(), "elements of %s", elem)
 		return
 	}
@@ -746,6 +764,9 @@ func (b *bodyAudit) fieldAddr(v *ssa.FieldAddr) {
 	switch r := root.(type) {
 	case *ssa.Alloc:
 	case *ssa.Global:
+		if d, _ := b.graph.variable(r); d != nil {
+			return
+		}
 		b.add(Fix(FeatureGlobal), v.Pos(), "use of package variable %s", r.Name())
 	case *ssa.Parameter:
 		if r != b.recv && b.root.records.elem == nil {
@@ -833,6 +854,36 @@ func (b *bodyAudit) recordMethod(v *ssa.Call) bool {
 	return t != nil && pointerMethod(v, types.NewPointer(t)) != nil
 }
 
+// writes reports whether the function writes its receiver or a slice, where the
+// compiler does not let it build one.
+func (b *bodyAudit) writes() bool {
+	return b.recv != nil && hasPointerReceiver(b.f.Signature) && writesReceiver(b.f) || b.l.storesToSlice()
+}
+
+// madeHere reports whether v is a slice that the function made, also with
+// append or by calling another function.
+func madeHere(v ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[v] {
+		return true
+	}
+	seen[v] = true
+	switch v := v.(type) {
+	case *ssa.Const, *ssa.MakeSlice, *ssa.Convert, *ssa.Extract:
+		return true
+	case *ssa.Slice:
+		_, ok := v.X.(*ssa.Alloc)
+		return ok
+	case *ssa.ChangeType:
+		return madeHere(v.X, seen)
+	case *ssa.Phi:
+		return !slices.ContainsFunc(v.Edges, func(e ssa.Value) bool { return !madeHere(e, seen) })
+	case *ssa.Call:
+		b, ok := v.Call.Value.(*ssa.Builtin)
+		return !ok || b.Name() == "append" && madeHere(v.Call.Args[0], seen)
+	}
+	return false
+}
+
 func (b *bodyAudit) call(v *ssa.Call) {
 	c := &v.Call
 	if builtin, ok := c.Value.(*ssa.Builtin); ok {
@@ -843,7 +894,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 				b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", name, v.Type())
 			}
 		case "append", "copy", "cap", "clear", "delete":
-			if b.root == (entryBoundary{}) {
+			if b.root == (entryBoundary{}) && !(name == "append" && !b.writes() && madeHere(c.Args[0], map[ssa.Value]bool{})) {
 				b.add(Fix(builtinFeatures[name]), v.Pos(), "%s on %s", name, c.Args[0].Type())
 			}
 		default:
@@ -887,6 +938,9 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		if problem := b.l.errorf.refused[v]; problem != "" {
 			b.add(FixErrorConstructor, v.Pos(), "%s", problem)
 		}
+		return
+	}
+	if byteSearchCall(callee) != "" || foldsLoops(callee, new(folding).constants(c), 0) {
 		return
 	}
 	origin, args := b.l.instance(callee)

@@ -16,6 +16,7 @@ type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
+	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted
 	Records           map[string]Record `json:",omitempty"`
 	Package, Function string
 	InlinedStorage    string   `json:"inlined_storage,omitempty"`
@@ -43,10 +44,13 @@ type Program struct {
 	NewResults []int `json:"new_results,omitempty"`
 	// NilResults lists those that can be nil. The last result is then a non-nil
 	// error, and the model has a zero struct.
-	NilResults  []int      `json:"nil_results,omitempty"`
-	Blocks      []Block    `json:",omitempty"`
-	Entry, Step *Node      // Step absent for acyclic code
-	Callees     []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
+	NilResults []int `json:"nil_results,omitempty"`
+	// ReturnsReceiver says that the Go result is the receiver pointer itself. The
+	// model leaves it out, because the final receiver already describes it.
+	ReturnsReceiver bool       `json:"returns_receiver,omitempty"`
+	Blocks          []Block    `json:",omitempty"`
+	Entry, Step     *Node      // Step absent for acyclic code
+	Callees         []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
 }
 
 const selfCallee = -1
@@ -78,5 +82,5 @@ type Expr struct {
 	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, float-bits, float-negate, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
 	Value    string  `json:",omitempty"` // decimal (the bits of a floating-point number) or true/false
-	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc
+	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), lookup(key,key1,value1,...,other), etc
 }

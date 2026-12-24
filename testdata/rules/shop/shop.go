@@ -189,6 +189,51 @@ func (l *Limiter) Allow(n int) bool {
 }
 func (l *Limiter) Remaining() int { return l.Max - l.Used }
 
+// Dedupe drops the repeats from a sorted slice.
+func Dedupe(xs []int) []int {
+	var out []int
+	for i, x := range xs {
+		if i == 0 || xs[i-1] != x {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func Evens(xs []int) []int {
+	out := make([]int, 0, len(xs))
+	for _, x := range xs {
+		if x%2 == 0 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+type Cart struct{ Items []string }
+
+func (c *Cart) Add(s string) { c.Items = append(c.Items, s) }
+func (c *Cart) Count() int   { return len(c.Items) }
+
+type Roles []string
+
+func (r Roles) Has(x string) bool {
+	for _, v := range r {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}
+
+var limits = map[string]int{"free": 10, "pro": 100}
+
+func Limit(plan string) int { return limits[plan] }
+
+var maxRetries = 5
+
+func CanRetry(n int) bool { return n < maxRetries }
+
 // Clamp and HalfOff work on floating-point numbers.
 func Clamp(x, low, high float64) float64 {
 	if x < low {

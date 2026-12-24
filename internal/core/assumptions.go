@@ -33,6 +33,7 @@ type BoundaryDomain struct {
 	ReadOnlyReceiver bool `json:"read_only_receiver,omitempty"`
 	NewStructs       bool `json:"new_structs,omitempty"`
 	NilResults       bool `json:"nil_results,omitempty"`
+	ReturnsReceiver  bool `json:"returns_receiver,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -41,6 +42,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
+		ReturnsReceiver: p.ReturnsReceiver,
 	}
 }
 
@@ -50,6 +52,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
+		ReturnsReceiver: r.ReturnsReceiver,
 	}
 }
 
@@ -71,6 +74,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{ReadOnlyReceiverAssumptionKey, ReadOnlyReceiverAssumption, d.ReadOnlyReceiver},
 		{NewStructsAssumptionKey, NewStructsAssumption, d.NewStructs},
 		{NilResultsAssumptionKey, NilResultsAssumption, d.NilResults},
+		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
 	}
 }
 
@@ -179,8 +183,15 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}
+	if p.Erased&erasedSearch != 0 {
+		out["erased."+path+".search"] = searchAssumption(path)
+	}
 	if p.Erased&erasedTable != 0 {
-		out["erased."+path+".table"] = path + " reads a package table of constants. The Go code of its package sets it only where it is declared. Vergo assumes that nothing else changes it and that initialization has finished."
+		names := "a package table"
+		if len(p.Variables) != 0 {
+			names = strings.Join(p.Variables, ", ")
+		}
+		out["erased."+path+".table"] = path + " reads package variables as constants: " + names + ". The Go code of their package sets them only where they are declared. Vergo assumes that nothing else changes them, such as another package or a linker flag, and that initialization has finished."
 	}
 }
 
@@ -204,6 +215,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			d := p.BoundaryDomain()
 			// A caller of p has checked how it uses a new struct.
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
+			d.ReturnsReceiver = d.ReturnsReceiver && root
 			maps.Insert(out, d.Assumptions())
 		}
 		if p.HasMaps() {
@@ -216,6 +228,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
+		}
+		if p.buildsSlices() || p.readsLists() && slices.ContainsFunc(p.Results, isSequence) {
+			out[BuiltSlicesAssumptionKey] = BuiltSlicesAssumption
 		}
 		if slices.ContainsFunc(p.Inputs, func(t string) bool {
 			if elem, ok := listElem(t); ok {

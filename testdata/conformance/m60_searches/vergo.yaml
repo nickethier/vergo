@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: multiline
+    package: example.org/vergo/conformance/m60
+    func: Multiline
+    contract: verify/Multiline.lean
+    proof: verify/MultilineProof.lean
+  - name: setting
+    package: example.org/vergo/conformance/m60
+    func: Setting
+    contract: verify/Setting.lean
+    proof: verify/SettingProof.lean
+  - name: lines
+    package: example.org/vergo/conformance/m60
+    func: Lines
+    contract: verify/Lines.lean
+    proof: verify/LinesProof.lean

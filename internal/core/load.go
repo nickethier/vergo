@@ -133,11 +133,13 @@ type graph struct {
 	bits        int
 	program     *ssa.Program
 	errors      *errorSources
+	fixed       map[*ssa.Function][]*Expr // constant arguments of the function being entered
 	active      map[*ssa.Function]bool
 	work        expansionWork
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	values      bool // Model slices of uint64 as values, without their storage.
 	rule        bool // The root is a Go rule, so no published proof depends on its layout.
 }
 
@@ -159,13 +161,17 @@ type lowering struct {
 	types       map[types.Type]types.Type
 	specialized *types.Signature
 	callees     map[*ssa.Function]int
-	header      *ssa.BasicBlock
-	phis        []*ssa.Phi
-	loops       *loopPlan
-	locals      map[ssa.Value]string
-	carried     []ssa.Value
-	borrow      *ssa.Parameter
-	readOnly    *ssa.Parameter
+	// fold holds what the constant arguments of this unit leave of its body, and
+	// fixedCallees the units made for the constant arguments of its calls.
+	fold         *folding
+	fixedCallees map[string]int
+	header       *ssa.BasicBlock
+	phis         []*ssa.Phi
+	loops        *loopPlan
+	locals       map[ssa.Value]string
+	carried      []ssa.Value
+	borrow       *ssa.Parameter
+	readOnly     *ssa.Parameter
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
 	structs        map[ssa.Value]int        // local structs whose pointer methods are called
@@ -265,8 +271,8 @@ func (l *lowering) typ(t types.Type) string {
 	return l.record(actual)
 }
 
-// argument also names slices of strings, Booleans, floating-point numbers and structs, which only an
-// input can have. It is empty for a type without a model.
+// argument also names slices of strings, Booleans, floating-point numbers and
+// structs, which a struct field cannot have. It is empty for a type without a model.
 func (l *lowering) argument(t types.Type) string {
 	if typ := l.typ(t); typ != "" {
 		return typ
@@ -367,7 +373,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if f.Pkg == nil || f.Parent() != nil && literal == nil || f.Signature.Variadic() {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
-	f.Pkg.Build()
+	buildBody(f)
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
@@ -378,8 +384,17 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
 		switch root := l.entryBoundary(sig); {
-		case root.storage:
-			return lowerStorage(f, g.bits)
+		case root.storage && !g.values:
+			p, err := lowerStorage(f, g.bits)
+			if err != nil {
+				// A slice that the function builds may not need its capacity.
+				other := g.fresh()
+				other.values = true
+				if q, valueErr := other.root(f, typeArgs...); valueErr == nil {
+					return q, nil
+				}
+			}
+			return p, err
 		case root.mapElem != "":
 			return l.lowerMaps(root.mapElem, root.mapRoots)
 		case root.unwind && f.Recover != nil:
@@ -433,6 +448,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	g.active[f] = true
 	defer delete(g.active, f)
 	p := &Program{Version: wireVersion(valueIR), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
+	p.ReturnsReceiver = writable && returnsReceiver(f)
 	l.callback = callback
 	l.p = p
 	l.callees = map[*ssa.Function]int{}
@@ -446,7 +462,15 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	p.TypeArgs = l.typeArguments(sig)
 	env := bindings{}
+	fixed := g.fixed[f]
+	if fixed != nil {
+		l.fold = foldFunction(f, fixed)
+	}
 	for i, x := range f.Params {
+		if fixed != nil && fixed[i] != nil {
+			env[x] = fixed[i]
+			continue
+		}
 		if callback != nil && i == len(f.Params)-1 {
 			break
 		}
@@ -475,7 +499,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			l.locals[x] = t
 		}
 		p.Inputs = append(p.Inputs, t)
-		env[x] = &Expr{Op: "arg", Type: t, ID: i}
+		env[x] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs) - 1}
 	}
 	if callback != nil {
 		for _, x := range callback.captures {
@@ -491,14 +515,20 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	for i := range sig.Results().Len() {
+		if p.ReturnsReceiver {
+			break // The final receiver follows.
+		}
 		v := sig.Results().At(i)
-		t := l.typ(v.Type())
+		t := l.argument(v.Type())
 		if t == "" && callback == nil && literal == nil && !borrowReceiver {
 			t = l.newResult(i)
 		}
 		if t == "" {
-			if structPointer(v.Type()) != nil && !hasPointerReceiver(sig) {
-				return nil, &instructionError{position: f.Prog.Fset.PositionFor(v.Pos(), false), code: "unsupported_result", message: fmt.Sprintf("unsupported result %s, which may not point to a new struct", v.Type()), feature: FeaturePointer}
+			switch {
+			case structPointer(v.Type()) != nil && !hasPointerReceiver(sig):
+				return nil, l.resultError(v, "which may not point to a new struct")
+			case returnsReceiverType(sig):
+				return nil, l.resultError(v, "which may not be the receiver")
 			}
 			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
 		}
@@ -593,7 +623,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return nil, err
 		}
 	}
-	if len(l.seen) != len(f.Blocks) {
+	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
 	if q := p.sharedCallee(); q != nil && p.Step == nil {
@@ -723,7 +753,7 @@ func (l *lowering) findLoop() error {
 	var headers []*ssa.BasicBlock
 	for _, b := range l.f.Blocks {
 		for _, s := range b.Succs {
-			if s.Dominates(b) && !slices.Contains(headers, s) {
+			if s.Dominates(b) && !slices.Contains(headers, s) && (l.fold == nil || l.fold.reachable[s]) {
 				headers = append(headers, s)
 				if l.p.Writable && len(headers) > 4 {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
@@ -828,12 +858,15 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if addr := l.receiverRead(v); addr != nil {
 		return l.localLoad(env, addr)
 	}
+	if e := l.fixedValue(v); e != nil {
+		return e
+	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
-		typ := l.typ(c.Type())
+		typ := l.argument(c.Type())
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
 		}
-		if isSlice(typ) {
+		if isSequence(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
 		return l.zeroRecord(typ)
@@ -957,7 +990,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if e, handled, err := l.callableCall(env, c); handled {
 		return e, err
 	}
-	e := &Expr{Type: l.typ(c.Type())}
+	e := &Expr{Type: l.argument(c.Type())}
 	var borrowed frameSlot
 	for _, a := range c.Call.Args {
 		x := l.value(env, a)
@@ -1029,7 +1062,16 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		l.p.Recursive = true
 	} else {
 		var err error
-		id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
+		var handled bool
+		if f.Signature.Recv() == nil && len(target.typeArgs) == 0 {
+			var rest []*Expr
+			if id, rest, handled, err = l.fixedCall(f, e.Args); handled {
+				e.Args = rest
+			}
+		}
+		if !handled {
+			id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
+		}
 		if err != nil {
 			if l.readOnly != nil {
 				return nil, l.readOnlyCallError(c, f, err)
@@ -1186,6 +1228,18 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if skip {
 			continue
 		}
+		if e, handled, err := l.buildSlice(env, inst); err != nil {
+			return nil, err
+		} else if handled {
+			if e != nil {
+				env[inst.(ssa.Value)] = e
+				if requiresCheck(e) {
+					l.p.locations.checks[e] = l.site(inst)
+					checks = append(checks, e)
+				}
+			}
+			continue
+		}
 		if l.store != nil {
 			n, handled, err := l.memoryAccess(env, inst, &stores)
 			if n != nil || err != nil {
@@ -1198,7 +1252,21 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 		}
-		if handled, check := l.tableRead(env, inst); handled {
+		if v, ok := inst.(ssa.Value); ok {
+			if e := l.folded(v); e != nil {
+				env[v] = e
+				continue
+			}
+		}
+		if c, ok := inst.(*ssa.Call); ok {
+			if e := l.searchCall(env, c); e != nil {
+				env[c] = e
+				continue
+			}
+		}
+		if handled, check, err := l.variableRead(env, inst); err != nil {
+			return nil, err
+		} else if handled {
 			if check != nil {
 				l.p.locations.checks[check] = l.site(inst)
 				checks = append(checks, check)
@@ -1275,7 +1343,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if tuple == nil || tuple.Op != "call" || tuple.Type != "tuple" {
 				break
 			}
-			env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
+			env[v] = &Expr{Op: "extract", Type: l.argument(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
 			if id := l.structs[v]; id != 0 {
 				env[v].Type = l.p.callee(tuple.ID).Results[v.Index]
 				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
@@ -1334,10 +1402,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					env[v] = z
 					continue
 				}
-				if e := l.errorVariable(v); e != nil {
-					env[v] = e
-					continue
-				}
 			}
 			if v.Op == token.MUL && l.localRecord(env, v) {
 				continue
@@ -1355,7 +1419,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if x == nil || dest == "" {
 				break
 			}
-			if dest == x.Type && (!isSlice(dest) || !l.p.Writable || l.firstSlice(v.X)) {
+			if dest == x.Type && (!isSequence(dest) || !l.p.Writable || l.firstSlice(v.X)) {
 				env[v] = x
 				continue
 			}
@@ -1524,7 +1588,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if l.store != nil && cond.Op == "const" {
+			if (l.store != nil || l.fold != nil) && cond.Op == "const" {
 				i := 0
 				if cond.Value == "false" {
 					i = 1
@@ -1556,6 +1620,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return nil, err
 			}
 			for i, r := range v.Results {
+				if l.p.ReturnsReceiver {
+					break
+				}
 				e := l.value(env, r)
 				if _, null := r.(*ssa.Const); null && slices.Contains(l.p.NilResults, i) {
 					e = l.zeroRecord(l.p.Results[i])

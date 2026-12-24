@@ -295,6 +295,8 @@ func callFeature(c *ssa.CallCommon) Feature {
 // single instruction, from the Go type their message names.
 func messageFeature(msg string) Feature {
 	switch {
+	case strings.Contains(msg, "append to a slice"), strings.Contains(msg, "two appends"):
+		return FeatureAppendCopy
 	case strings.Contains(msg, errorFlag):
 		return FeatureError
 	case strings.Contains(msg, "missing SSA body"):
@@ -303,7 +305,7 @@ func messageFeature(msg string) Feature {
 		return FeatureRecursion
 	case strings.Contains(msg, "potential runtime failure"), strings.Contains(msg, "unchecked slice index"):
 		return FeaturePanic
-	case strings.Contains(msg, "requires a leading integer slice"):
+	case strings.Contains(msg, "requires a leading integer slice"), strings.Contains(msg, "slice made in an unsupported context"):
 		return FeatureSlice
 	case strings.Contains(msg, "unsupported argument *"), strings.Contains(msg, "unsupported result *"), strings.Contains(msg, "memory boundary"):
 		return FeaturePointer

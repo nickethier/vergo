@@ -28,8 +28,9 @@ type RenderInterface struct {
 	Declaration      string            `json:"declaration"`
 	Binders          []RenderBinder    `json:"binders"`
 	Results          []RenderValue     `json:"results"`
-	NewResults       []int             `json:"new_results,omitempty"` // results that are pointers to new structs
-	NilResults       []int             `json:"nil_results,omitempty"` // those that can be nil with an error
+	NewResults       []int             `json:"new_results,omitempty"`      // results that are pointers to new structs
+	NilResults       []int             `json:"nil_results,omitempty"`      // those that can be nil with an error
+	ReturnsReceiver  bool              `json:"returns_receiver,omitempty"` // the Go result is the receiver, so Results leaves it out
 	Slots            []RenderValue     `json:"slots,omitempty"`
 	LeanResult       string            `json:"lean_result"`
 	Adapter          string            `json:"adapter"`
@@ -305,10 +306,11 @@ func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
-		NewResults:  slices.Clone(p.NewResults),
-		NilResults:  slices.Clone(p.NilResults),
-		Declaration: v.declaration(),
-		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
+		NewResults:      slices.Clone(p.NewResults),
+		NilResults:      slices.Clone(p.NilResults),
+		ReturnsReceiver: p.ReturnsReceiver,
+		Declaration:     v.declaration(),
+		LeanResult:      v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
 	switch v.encoding {
 	case scalarResult:
@@ -373,7 +375,7 @@ func (v *view) describe() RenderInterface {
 
 // Support is a property of the emitted call graph. A partial callee can
 // require Outcome declarations even if its caller returns Option.
-type renderSupport uint8
+type renderSupport uint16
 
 const (
 	supportRune renderSupport = 1 << iota
@@ -384,6 +386,7 @@ const (
 	supportOption
 	supportStepwise
 	supportFloat
+	supportSearch
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -393,6 +396,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if v.p.usesFloats() {
 		needs |= supportFloat
+	}
+	if visitExpressions(v.p, func(e *Expr) bool { return byteSearch(e.Op) }) {
+		needs |= supportSearch
 	}
 	if v.p.stepwise() {
 		needs |= supportStepwise
@@ -434,7 +440,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		edge.boundary.MemoryRoots != q.memoryRoots() || edge.boundary.MemoryPair != q.HasMemoryPair() || edge.boundary.MemoryTriple != q.HasMemoryTriple() {
 		return fail("argument roles differ from callee")
 	}
-	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver {
+	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver || edge.boundary.ReturnsReceiver != q.ReturnsReceiver {
 		return fail("post-state effect differs from callee")
 	}
 	if !slices.Equal(edge.boundary.NewResults, q.NewResults) || !slices.Equal(edge.boundary.NilResults, q.NilResults) {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -56,10 +57,20 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "const", "slot", "arg", "param":
 		return val(v.quotedTerm(e))
-	case "concat":
+	case "make":
+		return un(fmt.Sprintf("(fun n : Int => (List.replicate n.toNat %s : %s))", v.zeroTerm(sequenceElem(e.Type)), v.leanType(e.Type)), v.expression(e.Args[0]))
+	case "list":
+		r := val("([] : " + v.leanType(e.Type) + ")")
+		for _, x := range slices.Backward(e.Args) {
+			r = bin("List.cons", v.expression(x), r)
+		}
+		return r
+	case "concat", "append":
 		return bin("List.append", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "byte-copy":
 		return un("(id : List (BitVec 8) → List (BitVec 8))", v.expression(e.Args[0]))
+	case "index-byte", "count-byte":
+		return bin(byteSearchDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "decode-rune":
 		return bin("Vergo.runeAt", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "next-offset":
@@ -133,6 +144,13 @@ func (v *view) expression(e *Expr) string {
 			return un(fn, v.expression(e.Args[0]))
 		}
 		return bin(fn, v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case "lookup":
+		var tests strings.Builder
+		for pair := e.Args[1:]; len(pair) > 1; pair = pair[2:] {
+			fmt.Fprintf(&tests, "if a = %s then %s else ", v.quotedTerm(pair[0]), v.quotedTerm(pair[1]))
+		}
+		tests.WriteString(v.quotedTerm(e.Args[len(e.Args)-1]))
+		return un(fmt.Sprintf("(fun a : %s => (%s : %s))", v.leanType(e.Args[0].Type), &tests, v.leanType(e.Type)), v.expression(e.Args[0]))
 	case "byte-table":
 		if v.machine {
 			return un("(BitVec.ofNat 8)", bin("Vergo.read", val(v.tables[e.Value]), un("BitVec.toNat", v.expression(e.Args[0]))))

@@ -32,9 +32,6 @@ packages:
       - selector: ReadComputed
         code: unsupported_operation
         feature: decl.global
-      - selector: ReadWide
-        code: unsupported_operation
-        feature: decl.global
       - selector: ReadLong
         code: unsupported_operation
         feature: decl.global

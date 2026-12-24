@@ -137,6 +137,7 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 		return report, err
 	}
 	defer cleanup()
+	patterns = workspacePatterns(cfg, patterns)
 	cfg.Mode = packages.LoadSyntax
 	ps, err := packages.Load(&cfg, patterns...)
 	if err != nil {
@@ -380,6 +381,9 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		}
 		for v := range sig.Results().Variables() {
 			t := v.Type()
+			if returnsReceiverType(sig) {
+				break // Only SSA can tell whether it returns the receiver.
+			}
 			named := structPointer(t)
 			if hasPointerReceiver(sig) {
 				named = nil
@@ -387,7 +391,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			if named != nil {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.typ(t) == "" || named == nil && l.skips.hidden(t) {
+			if l.argument(t) == "" || named == nil && l.skips.hidden(t) {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return

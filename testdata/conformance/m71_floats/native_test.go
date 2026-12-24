@@ -67,6 +67,11 @@ func TestNativeFloats(t *testing.T) {
 			c := edges[(i+3*j)%len(edges)]
 			show("Clamp", []uint64{a, b, c}, bits(Clamp(x, y, math.Float64frombits(c))))
 			show("Largest", []uint64{a, b, c}, bits(Largest([]float64{x, y, math.Float64frombits(c)})))
+			var above []uint64
+			for _, x := range Above([]float64{x, math.Float64frombits(c)}, y) {
+				above = append(above, bits(x))
+			}
+			show("Above", []uint64{a, c, b}, above...)
 		}
 	}
 	show("Largest", nil, bits(Largest(nil)))

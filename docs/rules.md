@@ -84,6 +84,7 @@ example.com/pay
 Here `refunded+req` wrapped around to 0, so the code accepted a refund that is far too large.
 
 - **`passed` is not a proof.** It means Vergo did not find a failing input. It cannot tell you that none exists.
+- **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
 - **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
@@ -112,7 +113,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 | `broken` | Vergo found a failing input, the same way as `vergo try`. |
 | `unproved` | There is no failing input so far, and no proof either. The reason is shown. |
 
-You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
+You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, [searches for one byte in a string](modules.md#search-a-string-for-one-byte), and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
@@ -152,8 +153,8 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
 
-- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. The rule stays `unproved` when the method has a loop. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`.
-- A rule and your code can read slices of numbers, strings, Booleans and structs. Only a slice of numbers can be changed. The rule stays `unproved` when the code takes part of a slice, as in `xs[1:]`, appends to it, or uses a slice of slices or of pointers.
+- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. The rule stays `unproved` when the method has a loop. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`.
+- A rule and your code can read slices of numbers, strings, Booleans and structs. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). Only a slice of numbers that is an argument can have its elements changed. The rule stays `unproved` when the code takes part of a slice, as in `xs[1:]`, appends to an argument or a field, or uses a slice of slices or of pointers.
 - A rule can [contain one loop](#rules-with-loops), or call one function with a loop and use its result in any way, as in `len(xs) != 0 || Sum(xs) == 0`. It stays `unproved` when it makes two such calls, when it has a loop of its own and also calls one, when loops are nested, and when the proof needs a fact about the loop that Vergo does not guess.
 - A rule can [compare floating-point numbers](milestones/milestone-71.md). It stays `unproved` when it or your code adds, multiplies, rounds or converts them.
 - A rule that calls a function that Vergo cannot model stays `unproved`. `vergo try` still tests it.

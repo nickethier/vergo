@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -31,6 +32,7 @@ func (p *Program) RenderedCallees() []*Program {
 type loopFrame struct {
 	args   []*Expr
 	offset int
+	sites  int // added to the sites of a callee, so that they differ from its caller's
 	result *Expr
 }
 
@@ -39,6 +41,9 @@ func (f loopFrame) expr(e *Expr) *Expr {
 		return nil
 	}
 	x := *e
+	if e.needsSite() {
+		x.Site += f.sites
+	}
 	switch e.Op {
 	case "call":
 		if f.result != nil {
@@ -205,13 +210,14 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 	out := *p
 	out.Callees = q.Callees
 	out.Erased |= q.Erased
+	out.Variables = slices.Compact(slices.Sorted(slices.Values(slices.Concat(out.Variables, q.Variables))))
 	if p.Step == nil {
 		entry := loopFrame{}.body(p.Entry)
 		site, ok := p.splitEntry(&entry)
 		if !ok || len(q.Results) != 1 {
 			return nil, fmt.Errorf("%s: expected one loop call whose result is used", p.Function)
 		}
-		inner := loopFrame{args: site.call.Args}
+		inner := loopFrame{args: site.call.Args, sites: maxIRSize}
 		start, step := inner.body(q.Entry), inner.body(q.Step)
 		// Returning through the caller adds no visit and cannot intercept
 		// failure or exhaustion.
@@ -223,6 +229,7 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 		*site.edge = start
 		out.Version, out.Slots = q.Version, q.Slots
 		out.Entry, out.Step = entry, step
+		out.renumberSites()
 		return &out, nil
 	}
 	// A suspended caller can be read while the callee runs. Only
@@ -238,7 +245,7 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	inner := loopFrame{args: site.call.Args, offset: len(p.Slots)}
+	inner := loopFrame{args: site.call.Args, offset: len(p.Slots), sites: maxIRSize}
 	child := *q
 	child.Entry, child.Step = inner.body(q.Entry), inner.body(q.Step)
 	if err := extendLoopFrames(&out, &child); err != nil {
@@ -258,7 +265,51 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 	*site.edge = child.Entry
 	out.Slots = slices.Concat(p.Slots, q.Slots, []string{"bool"})
 	out.Step = &Node{Kind: "branch", Cond: &Expr{Op: "slot", ID: len(out.Slots) - 1, Type: "bool"}, Yes: child.Step, No: out.Step}
+	out.renumberSites()
 	return &out, nil
+}
+
+// renumberSites restores source order after a projection. A site can occur on
+// several paths, which then get different numbers. The nodes must be p's own,
+// but they can share expressions.
+func (p *Program) renumberSites() {
+	next := 0
+	var walk func(*Node, map[int]int)
+	walk = func(n *Node, sites map[int]int) {
+		if n == nil {
+			return
+		}
+		sites = maps.Clone(sites)
+		var rename func(*Expr) *Expr
+		rename = func(e *Expr) *Expr {
+			x := *e
+			if x.needsSite() {
+				x.Site = sites[x.Site]
+			}
+			x.Args = make([]*Expr, len(e.Args))
+			for i, a := range e.Args {
+				x.Args[i] = rename(a)
+			}
+			return &x
+		}
+		for i, e := range n.Checks {
+			if e.needsSite() {
+				sites[e.Site] = next
+				next++
+			}
+			n.Checks[i] = rename(e)
+		}
+		for i, e := range n.Values {
+			n.Values[i] = rename(e)
+		}
+		if n.Cond != nil {
+			n.Cond = rename(n.Cond)
+		}
+		walk(n.Yes, sites)
+		walk(n.No, sites)
+	}
+	walk(p.Entry, map[int]int{})
+	walk(p.Step, map[int]int{})
 }
 
 type continuationSite struct {

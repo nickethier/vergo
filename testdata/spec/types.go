@@ -55,6 +55,13 @@ func SliceOfStruct(s []Point, i int) int64    { return s[i].X }
 func SliceOfSlice(s [][]uint64, i int) int    { return len(s[i]) }
 func SliceOfStringStore(s []string)           { s[0] = "" }
 func SliceOfStringResult(s []string) []string { return s }
+func SliceMake(n int) []string                { return make([]string, n) }
+func SliceLiteral(a, b string) []string       { return []string{a, b} }
+func SliceMakeStore(n int) []int {
+	s := make([]int, 1)
+	s[0] = n
+	return s
+}
 
 // type.struct
 

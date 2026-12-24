@@ -20,12 +20,22 @@ import (
 )
 
 type vergoRule struct {
-	name string
-	fn   any
+	name  string
+	fn    any
+	early int // number of early returns
 }
 
 var vergoRules = []vergoRule{ {{- range .Rules}}
-	{"{{.}}", {{.}}},{{end}}
+	{"{{.Name}}", {{.Name}}, {{len .EarlyReturns}}},{{end}}
+}
+
+// vergoSite is 1 plus the number of the last early return, or 0.
+var vergoSite vergo_atomic.Int64
+
+// vergoEarly takes the place of true in the early returns of a rule.
+func vergoEarly(site int) bool {
+	vergoSite.Store(int64(site) + 1)
+	return true
 }
 
 type vergoConfig struct {
@@ -44,6 +54,7 @@ type vergoResult struct {
 	Status       string
 	Message      string
 	Tried        int
+	Early        []int
 	Inputs       []string
 	// Same gives the 1-based number of the earlier input that holds the same
 	// pointer, or 0.
@@ -113,7 +124,7 @@ type vergoCall struct {
 }
 
 func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
-	res := vergoResult{Name: rule.name, Status: "passed"}
+	res := vergoResult{Name: rule.name, Status: "passed", Early: make([]int, rule.early)}
 	s := &vergoSearch{cfg: cfg, fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}}
 	// Seed by name so that a rule sees the same inputs whichever others run.
 	hash := uint64(14695981039346656037)
@@ -173,8 +184,13 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 			}
 		}
 		res.Tried++
+		vergoSite.Store(0)
 		bad, why := s.fails(args)
 		if !bad {
+			// Another rule that this one calls may have more early returns.
+			if site := vergoSite.Load(); site != 0 && site <= int64(len(res.Early)) {
+				res.Early[site-1]++
+			}
 			continue
 		}
 		res.Status, res.Panic = "broken", why

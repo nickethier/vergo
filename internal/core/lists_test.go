@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,6 +56,13 @@ func encodeValue(v reflect.Value) (core.Value, string) {
 	return word(v.Uint(), fmt.Sprint(v.Uint()))
 }
 
+// sameValues compares results, where nil and empty slices are the same.
+func sameValues(a, b []core.Value) bool {
+	return slices.EqualFunc(a, b, func(x, y core.Value) bool {
+		return x.Word == y.Word && slices.Equal(x.Slice, y.Slice) && sameValues(x.Fields, y.Fields)
+	})
+}
+
 // Compare compiled Go, the evaluator and both Lean definitions for functions
 // that read slices of strings, Booleans and structs.
 func TestListOracle(t *testing.T) {
@@ -72,7 +80,7 @@ func TestListOracle(t *testing.T) {
 		"Contains": lists.Contains, "First": lists.First, "ByteAt": lists.ByteAt, "AnySet": lists.AnySet, "Total": lists.Total, "Area": lists.Area,
 		"Tag": lists.Tag, "Note": lists.Note, "Named": lists.Named, "Fresh": lists.Fresh, "Shared": lists.Shared, "FirstNamed": lists.FirstNamed,
 	}
-	choices := func(typ reflect.Type) (out []reflect.Value) {
+	compareFunctions(t, "./testdata/lists", functions, func(typ reflect.Type) any {
 		var all any
 		switch typ.Kind() {
 		case reflect.Int:
@@ -89,8 +97,17 @@ func TestListOracle(t *testing.T) {
 				all = items
 			}
 		}
-		for i := range reflect.ValueOf(all).Len() {
-			out = append(out, reflect.ValueOf(all).Index(i).Convert(typ))
+		return all
+	})
+}
+
+// compareFunctions runs each compiled function with every combination of the
+// inputs that samples lists for its parameter types.
+func compareFunctions(t *testing.T, dir string, functions map[string]any, samples func(reflect.Type) any) {
+	choices := func(typ reflect.Type) (out []reflect.Value) {
+		all := reflect.ValueOf(samples(typ))
+		for i := range all.Len() {
+			out = append(out, all.Index(i).Convert(typ))
 		}
 		return out
 	}
@@ -98,12 +115,14 @@ func TestListOracle(t *testing.T) {
 		for name, fn := range functions {
 			t.Run(arch+"/"+name, func(t *testing.T) {
 				t.Setenv("GOARCH", arch)
-				p := evalLoad(t, "./testdata/lists", ".", name)
+				p := evalLoad(t, dir, ".", name)
 				if p.Bits != bits {
 					t.Fatalf("unexpected width %d", p.Bits)
 				}
 				restored, model := replayModel(t, p)
 				f := reflect.ValueOf(fn)
+				acyclic := p.Step == nil && len(p.Callees) == 0
+				total := acyclic && !strings.Contains(model, "Vergo.Outcome")
 				inputs := [][]reflect.Value{nil}
 				for i := range f.Type().NumIn() {
 					var next [][]reflect.Value
@@ -122,12 +141,24 @@ func TestListOracle(t *testing.T) {
 						v, text := encodeValue(x)
 						args, lean = append(args, v), lean+" "+text
 					}
-					var want, result string
-					var word core.Value
-					if _, panics := native(func() uint64 { word, want = encodeValue(f.Call(in)[0]); return 0 }); panics {
+					var want []core.Value
+					var texts []string
+					_, panics := native(func() uint64 {
+						for _, x := range f.Call(in) {
+							v, text := encodeValue(x)
+							want, texts = append(want, v), append(texts, text)
+						}
+						return 0
+					})
+					result := strings.Join(texts, " ")
+					if acyclic {
+						result = "(" + strings.Join(texts, ", ") + ")"
+					}
+					if !total {
+						result = ".done " + result
+					}
+					if panics {
 						result = ".panic"
-					} else {
-						result = ".done " + want
 					}
 					fuel := 0
 					for _, q := range []*core.Program{p, restored} {
@@ -138,11 +169,11 @@ func TestListOracle(t *testing.T) {
 								break
 							}
 						}
-						if want == "" && !errors.Is(err, core.ErrInvalid) || want != "" && (err != nil || !reflect.DeepEqual(got, []core.Value{word})) {
+						if panics && !errors.Is(err, core.ErrInvalid) || !panics && (err != nil || !sameValues(got, want)) {
 							t.Fatalf("%s%s: got %v, %v, want %s", name, lean, got, err, result)
 						}
 					}
-					if p.Step == nil && len(p.Callees) == 0 {
+					if acyclic {
 						oracleExample(&probes, lean, result)
 						continue
 					}
@@ -208,12 +239,12 @@ func besideNames(p *plain, xs []string) int { if p == nil { return 0 }; p.inc();
 func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 `)
 	// A pointer can be written, but not beside a slice that may hold its target.
-	for _, name := range []string{"item.sum", "through"} {
+	for _, name := range []string{"item.sum", "through", "result"} {
 		if _, err := core.Load(".", ".", name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "result", "grow", "part", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
+	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "grow", "part", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {

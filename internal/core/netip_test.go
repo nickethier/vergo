@@ -85,6 +85,7 @@ import ("errors"; "net/netip"; "unique")
 type State struct{ N uint32 }
 type Detail struct{ z unique.Handle[bool] }
 var global netip.Addr
+func Set(a netip.Addr) {global=a}
 func (s State) Unknown() netip.Addr {return global}
 func (s State) Eq() bool {return errors.New("a")==errors.New("a")}
 func (s State) Text() string {return errors.New("bad").Error()}

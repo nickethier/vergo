@@ -59,7 +59,7 @@ func returnsNewIn(f *ssa.Function, i, depth int) (ok, mayBeNil bool) {
 	if hasPointerReceiver(sig) {
 		return false, false // Its log is about the receiver.
 	}
-	f.Pkg.Build()
+	buildBody(f)
 	withError := isError(sig.Results().At(sig.Results().Len() - 1).Type())
 	for _, b := range f.Blocks {
 		if len(b.Instrs) == 0 {

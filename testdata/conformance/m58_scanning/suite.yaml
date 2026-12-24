@@ -16,7 +16,7 @@ packages:
         feature: func.call
       - selector: Bytes
         code: unsupported_operation
-        feature: type.slice
+        feature: expr.slice
 challenges:
   - name: trims-commas
     package: example.org/vergo/conformance/m58

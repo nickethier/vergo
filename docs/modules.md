@@ -6,6 +6,8 @@ Install Go 1.26.12. Run `go install github.com/nickethier/vergo/cmd/vergo@latest
 
 Run these commands in the consuming module. Paths and package patterns are relative to the nearest go.mod, even when invoked in a subdirectory.
 
+In a [Go workspace](https://go.dev/ref/mod#workspaces), `scan`, `rules`, `try`, `doctor` and `verify ./...` also work beside the modules, for example in the directory of `go.work`. There `./...` covers every module of the workspace, and paths are relative to `go.work`. The other commands work on one module, so run them inside it. Loading packages never changes `go.work.sum`, but `try` and `verify` also build your tests, which can add checksums to it as `go test` does.
+
 ```sh
 vergo doctor
 vergo scan --all ./...
@@ -186,6 +188,21 @@ The model returns a zero struct for the nil, so a contract should say what the s
 
 [Milestone 57](milestones/milestone-57.md) and [Milestone 59](milestones/milestone-59.md) have examples and proofs.
 
+## Chained calls
+
+A method with a pointer receiver can return that receiver, so that calls can be chained:
+
+```go
+func (q *Query) Limit(n int64) *Query {
+	q.limit = n
+	return q
+}
+
+func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
+```
+
+The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
+
 ## Pointer inputs
 
 A function or a [Go rule](rules.md) can take pointers to one struct type and call its pointer methods:
@@ -222,11 +239,23 @@ Errors can come from `nil`, `errors.New` or the error result of a helper, includ
 
 Custom error types, error parameters, `errors.Is` and comparing two errors are not supported yet. [Milestone 45](milestones/milestone-45.md) and [Milestone 52](milestones/milestone-52.md) list the supported uses and the remaining blockers.
 
-## Package tables and calls into other packages
+## Package variables and calls into other packages
 
-A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly, such as `strings.Index`, is rejected.
+A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, with one exception.
 
-A function can read a package variable that is a small table of constants, such as `var daysIn = [12]uint8{31, 28, ...}`. The table can hold up to 256 bytes or Booleans, or structs of them. Its declaration must set it, and nothing else in its package can write it or take its address. An index outside the table panics in the model as in Go. The report states the assumption that nothing outside the Go code of its package changes the table. [Milestone 56](milestones/milestone-56.md) has examples and proofs.
+### Search a string for one byte
+
+Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
+
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+
+### Read a table
+
+A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 128 elements or keys. A missing key gives the zero value, and an index outside a slice panics, as in Go.
+
+Nothing else in the package can write the variable, take its address, or return or pass on a slice or map from it. If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
+
+The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
 
 ## Signed inputs and rendering evidence
 

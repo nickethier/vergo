@@ -142,10 +142,17 @@ func TestTables(t *testing.T) {
 
 // A table that could change, or that holds other values, stays unsupported.
 func TestTableRejections(t *testing.T) {
-	const want = "expected a package table of at most 256 byte or bool constants that only its declaration sets"
-	for _, name := range []string{
-		"ReadWritten", "ReadReplaced", "ReadStarted", "ReadPointed", "ReadSliced", "ReadGeneric",
-		"ReadCaptured", "ReadField", "ReadComputed", "ReadWide", "ReadLong",
+	for name, want := range map[string]string{
+		"ReadWritten":  "written is not a known constant: Write can change it",
+		"ReadReplaced": "replaced is not a known constant: Replace can change it",
+		"ReadStarted":  "started is not a known constant: an init function can change it",
+		"ReadPointed":  "pointed is not a known constant: element can change it",
+		"ReadSliced":   "sliced is not a known constant: whole can change it",
+		"ReadGeneric":  "generic is not a known constant: the method set can change it",
+		"ReadCaptured": "captured is not a known constant: a function literal can change it",
+		"ReadField":    "field is not a known constant: SetField can change it",
+		"ReadComputed": "a package variable holds a value here that Vergo cannot read from its declaration",
+		"ReadLong":     "expected a package variable with at most 128 elements, or 256 bytes or Booleans",
 	} {
 		if _, err := core.Load(tablesFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

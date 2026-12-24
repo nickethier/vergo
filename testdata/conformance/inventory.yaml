@@ -216,6 +216,32 @@ m59_open:
   spend: {challenges: [forgets-debt]}
   must: {challenges: [keeps-owner]}
   pay: {challenges: [pays-twice]}
+m60_searches:
+  lines: {challenges: [counts-last-line]}
+  multiline: {challenges: [other-character]}
+  setting: {challenges: [other-separator]}
+m61_cache:
+  new: {challenges: [spare-room]}
+  open: {challenges: [allows-empty]}
+  fits: {challenges: [ignores-use]}
+  reset: {challenges: [loses-use]}
+m63_built:
+  evens: {challenges: [keeps-odd]}
+  flags: {challenges: [starts-empty]}
+  keep: {challenges: [drops-equal]}
+  split: {challenges: [keeps-separator]}
+m64_variables:
+  find: {challenges: [more-seats]}
+  weekday: {challenges: [other-day]}
+  shift: {challenges: [other-key]}
+  known: {challenges: [other-code]}
+  capacity: {challenges: [larger-tier]}
+m69_chain:
+  limit: {challenges: [keeps-limit]}
+  page: {challenges: [from-one]}
+  build: {challenges: [other-name]}
+  alias: {challenges: [skips-more]}
+  total: {challenges: [drops-skip]}
 m71_floats:
   clamp: {challenges: [forgets-nan]}
   finite: {challenges: [allows-infinity]}
@@ -223,8 +249,3 @@ m71_floats:
   largest: {challenges: [starts-at-zero]}
   magnitude: {challenges: [keeps-minus-zero]}
   raise: {challenges: [raises-for-nan]}
-m61_cache:
-  new: {challenges: [spare-room]}
-  open: {challenges: [allows-empty]}
-  fits: {challenges: [ignores-use]}
-  reset: {challenges: [loses-use]}

@@ -131,6 +131,9 @@ func interpreterFor(plans ...*renderPlan) string {
 	if needs&supportFloat != 0 {
 		support += "\n" + floatSupport
 	}
+	if needs&supportSearch != 0 {
+		support += "\n" + searchSupport
+	}
 	if needs&supportInteger != 0 {
 		support += "\n" + integerSupport
 	}
