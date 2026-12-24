@@ -376,6 +376,18 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			return Value{}, ErrBounds
 		}
 		v.Slice = args[0].Slice[lo:hi]
+	case "lookup":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		v = args[len(args)-1]
+		for i := 1; i+1 < len(args); i += 2 {
+			if equalValue(args[0], args[i]) {
+				v = args[i+1]
+				break
+			}
+		}
 	case "zero-array":
 		c, _ := collectionType(e.Type)
 		v.Slice = make([]uint64, c.length)

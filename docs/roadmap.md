@@ -21,7 +21,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Go rules about structs
 
-[Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). It can also take pointers ([Milestone 54](milestones/milestone-54.md)) and call a constructor that returns a new struct ([Milestone 57](milestones/milestone-57.md)), or nil with an error ([Milestone 59](milestones/milestone-59.md)). The constructor can also set fields that Vergo cannot model, such as a map ([Milestone 61](milestones/milestone-61.md)). Next are methods that return their receiver.
+[Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). It can also take pointers ([Milestone 54](milestones/milestone-54.md)) and call a constructor that returns a new struct ([Milestone 57](milestones/milestone-57.md)), or nil with an error ([Milestone 59](milestones/milestone-59.md)). The constructor can also set fields that Vergo cannot model, such as a map ([Milestone 61](milestones/milestone-61.md)). A rule can depend on package variables, including lookup tables ([Milestone 64](milestones/milestone-64.md)). Next are map arguments and methods that return their receiver.
 
 The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or calls one function with a loop and uses its result ([Milestone 53](milestones/milestone-53.md)). The inputs can be slices of strings, Booleans and structs ([Milestone 55](milestones/milestone-55.md)). Two loops in one rule are deferred: the only benchmark rule that needs them, `RuleTotalNonNegative`, is false for huge slices, and Vergo is not expected to prove many rules that compare two loops.
 
@@ -71,6 +71,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 59 | Constructors that return nil with an error | [M59](milestones/milestone-59.md) |
 | 60 | Searches for one byte in a string | [M60](milestones/milestone-60.md) |
 | 61 | Constructors of structs with maps, locks and callbacks | [M61](milestones/milestone-61.md) |
+| 64 | Package variables that only their declarations set | [M64](milestones/milestone-64.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

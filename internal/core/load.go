@@ -841,6 +841,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if addr := l.receiverRead(v); addr != nil {
 		return l.localLoad(env, addr)
 	}
+	if e := l.fixedValue(v); e != nil {
+		return e
+	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
 		typ := l.typ(c.Type())
 		if typ == errorFlag {
@@ -1229,7 +1232,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 		}
-		if handled, check := l.tableRead(env, inst); handled {
+		if handled, check, err := l.variableRead(env, inst); err != nil {
+			return nil, err
+		} else if handled {
 			if check != nil {
 				l.p.locations.checks[check] = l.site(inst)
 				checks = append(checks, check)
@@ -1360,10 +1365,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if v.Op == token.MUL {
 				if z := l.zoneRead(v); z != nil {
 					env[v] = z
-					continue
-				}
-				if e := l.errorVariable(v); e != nil {
-					env[v] = e
 					continue
 				}
 			}

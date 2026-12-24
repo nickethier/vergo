@@ -183,7 +183,11 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 		out["erased."+path+".search"] = searchAssumption(path)
 	}
 	if p.Erased&erasedTable != 0 {
-		out["erased."+path+".table"] = path + " reads a package table of constants. The Go code of its package sets it only where it is declared. Vergo assumes that nothing else changes it and that initialization has finished."
+		names := "a package table"
+		if len(p.Variables) != 0 {
+			names = strings.Join(p.Variables, ", ")
+		}
+		out["erased."+path+".table"] = path + " reads package variables as constants: " + names + ". The Go code of their package sets them only where they are declared. Vergo assumes that nothing else changes them, such as another package or a linker flag, and that initialization has finished."
 	}
 }
 

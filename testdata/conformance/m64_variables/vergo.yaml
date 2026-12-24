@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: find
+    package: example.org/vergo/conformance/m64
+    func: Find
+    contract: verify/Find.lean
+    proof: verify/FindProof.lean
+  - name: weekday
+    package: example.org/vergo/conformance/m64
+    func: Weekday
+    contract: verify/Weekday.lean
+    proof: verify/WeekdayProof.lean
+  - name: shift
+    package: example.org/vergo/conformance/m64
+    func: Level.Shift
+    contract: verify/Shift.lean
+    proof: verify/ShiftProof.lean
+  - name: known
+    package: example.org/vergo/conformance/m64
+    func: Known
+    contract: verify/Known.lean
+    proof: verify/KnownProof.lean
+  - name: capacity
+    package: example.org/vergo/conformance/m64
+    func: Capacity
+    contract: verify/Capacity.lean
+    proof: verify/CapacityProof.lean

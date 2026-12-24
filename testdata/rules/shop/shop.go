@@ -188,3 +188,11 @@ func (l *Limiter) Allow(n int) bool {
 	return true
 }
 func (l *Limiter) Remaining() int { return l.Max - l.Used }
+
+var limits = map[string]int{"free": 10, "pro": 100}
+
+func Limit(plan string) int { return limits[plan] }
+
+var maxRetries = 5
+
+func CanRetry(n int) bool { return n < maxRetries }

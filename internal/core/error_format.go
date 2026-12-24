@@ -2,23 +2,22 @@ package core
 
 import (
 	"fmt"
-	"go/ast"
-	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-// errorSources caches what a graph knows about code that only builds errors.
+// errorSources caches what a graph knows about code that only builds errors, and
+// about package variables.
 type errorSources struct {
 	calls     map[*ssa.Function]*errorfCalls
 	methods   map[*ssa.Function]string
-	variables map[*ssa.Package]map[*ssa.Global]bool
-	tables    map[*ssa.Package]map[*ssa.Global]*fixedTable
+	variables map[*ssa.Package]map[*ssa.Global]*packageVariable
+	tables    map[*ssa.Global]*fixedTable
 }
 
 func newErrorSources() *errorSources {
-	return &errorSources{map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Package]map[*ssa.Global]bool{}, map[*ssa.Package]map[*ssa.Global]*fixedTable{}}
+	return &errorSources{map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{}}
 }
 
 // errorfCalls describes the calls of fmt.Errorf in one function. Go builds an
@@ -237,65 +236,6 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 		}
 	}
 	return true, nil
-}
-
-// errorVariable reads a package variable whose value is always a non-nil
-// error, such as var ErrFull = errors.New("full").
-func (l *lowering) errorVariable(v *ssa.UnOp) *Expr {
-	if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && l.fixedError(g) {
-		l.p.Erased |= erasedVariable
-		return &Expr{Op: "const", Type: errorFlag, Value: "true"}
-	}
-	return nil
-}
-
-func (g *graph) fixedError(v *ssa.Global) bool {
-	if v.Pkg == nil || !isError(derefType(v.Type())) {
-		return false
-	}
-	fixed, ok := g.errors.variables[v.Pkg]
-	if !ok {
-		fixed = fixedErrors(v.Pkg)
-		g.errors.variables[v.Pkg] = fixed
-	}
-	return fixed[v]
-}
-
-// fixedErrors finds the error variables of a package that only their own
-// declaration sets, to the result of errors.New or fmt.Errorf. Any other use
-// than a read disqualifies a variable, since it could lead to a write.
-func fixedErrors(pkg *ssa.Package) map[*ssa.Global]bool {
-	buildPackage(pkg)
-	fixed := map[*ssa.Global]bool{}
-	other := map[*ssa.Global]bool{}
-	start := pkg.Func("init")
-	for _, f := range packageFunctions(pkg) {
-		if decl, ok := f.Syntax().(*ast.FuncDecl); ok && decl.Body != nil && len(f.Blocks) == 0 {
-			return nil // The SSA builder failed, so a write could go unseen.
-		}
-		for _, b := range f.Blocks {
-			for _, inst := range b.Instrs {
-				if store, ok := inst.(*ssa.Store); ok && f == start {
-					if v, ok := store.Addr.(*ssa.Global); ok && !fixed[v] && makesError(store.Val) {
-						fixed[v] = true
-						continue
-					}
-				}
-				if load, ok := inst.(*ssa.UnOp); ok && load.Op == token.MUL {
-					continue
-				}
-				for _, op := range inst.Operands(nil) {
-					if v, ok := (*op).(*ssa.Global); ok {
-						other[v] = true
-					}
-				}
-			}
-		}
-	}
-	for v := range other {
-		delete(fixed, v)
-	}
-	return fixed
 }
 
 func makesError(v ssa.Value) bool {

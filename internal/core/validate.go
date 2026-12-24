@@ -193,6 +193,9 @@ func (v *validation) program(p *Program) error {
 	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
+	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
+		return fmt.Errorf("inconsistent package variables")
+	}
 	if p.Bits != 32 && p.Bits != 64 {
 		return fmt.Errorf("invalid target width")
 	}
@@ -824,6 +827,27 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return err
 		}
 		t, args = "uint8", []string{"uint8"}
+	case "lookup":
+		// A key, the pairs that it is compared with in order, and the result
+		// for any other key. Everything except the key is constant.
+		if len(e.Args) < 4 || len(e.Args)%2 != 0 || e.Args[0] == nil {
+			return fmt.Errorf("invalid lookup")
+		}
+		key := e.Args[0].Type
+		if !scalarType(key) && key != "string" || !observable(t) && t != "string" {
+			return fmt.Errorf("invalid lookup type %.32q to %.32q", key, t)
+		}
+		args = append(args, key)
+		for i, x := range e.Args[1:] {
+			if x == nil || x.Op != "const" {
+				return fmt.Errorf("lookup needs constant keys and values")
+			}
+			if i%2 == 0 && i+2 < len(e.Args) {
+				args = append(args, key)
+			} else {
+				args = append(args, t)
+			}
+		}
 	case "complement":
 		if !number(t) {
 			return fmt.Errorf("expected integer complement")

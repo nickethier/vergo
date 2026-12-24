@@ -224,7 +224,7 @@ Errors can come from `nil`, `errors.New` or the error result of a helper, includ
 
 Custom error types, error parameters, `errors.Is` and comparing two errors are not supported yet. [Milestone 45](milestones/milestone-45.md) and [Milestone 52](milestones/milestone-52.md) list the supported uses and the remaining blockers.
 
-## Package tables and calls into other packages
+## Package variables and calls into other packages
 
 A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, with one exception.
 
@@ -236,7 +236,11 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Read a table
 
-A function can read a package variable that is a small table of constants, such as `var daysIn = [12]uint8{31, 28, ...}`. The table can hold up to 256 bytes or Booleans, or structs of them. Its declaration must set it, and nothing else in its package can write it or take its address. An index outside the table panics in the model as in Go. The report states the assumption that nothing outside the Go code of its package changes the table. [Milestone 56](milestones/milestone-56.md) has examples and proofs.
+A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 128 elements or keys. A missing key gives the zero value, and an index outside a slice panics, as in Go.
+
+Nothing else in the package can write the variable, take its address, or return or pass on a slice or map from it. If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
+
+The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
 
 ## Signed inputs and rendering evidence
 

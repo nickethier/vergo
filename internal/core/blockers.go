@@ -579,7 +579,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		return
 	case *ssa.IndexAddr:
 		if g, ok := v.X.(*ssa.Global); ok {
-			if b.graph.fixedTable(g) == nil {
+			if d, _ := b.graph.variable(g); d == nil {
 				b.add(Fix(FeatureGlobal), v.Pos(), "use of package variable %s", g.Name())
 			}
 			return
@@ -642,8 +642,10 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if v.Op == token.ARROW {
 			b.add(Fix(FeatureChanOps), v.Pos(), "channel receive")
 		}
-		if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && b.l.zoneRead(v) == nil && !b.graph.fixedError(g) {
-			b.add(Fix(FeatureGlobal), v.Pos(), "read of package variable %s", g.Name())
+		if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && b.l.zoneRead(v) == nil {
+			if d, _ := b.graph.variable(g); d == nil {
+				b.add(Fix(FeatureGlobal), v.Pos(), "read of package variable %s", g.Name())
+			}
 		}
 		if v.Op == token.MUL && v.X == b.recv && b.recv != nil {
 			return // Instructions report the receiver's fields when they use them.
@@ -687,6 +689,9 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 				b.addValue(t.Type(), i.Pos(), "value of type %s", t.Type())
 			}
 			return
+		}
+		if shares(v.Type()) && b.graph.choice(v) != nil {
+			return // Reads of a fixed package variable need no value for its slices and maps.
 		}
 		b.addValue(v.Type(), i.Pos(), "value of type %s", v.Type())
 	}
@@ -746,6 +751,9 @@ func (b *bodyAudit) fieldAddr(v *ssa.FieldAddr) {
 	switch r := root.(type) {
 	case *ssa.Alloc:
 	case *ssa.Global:
+		if d, _ := b.graph.variable(r); d != nil {
+			return
+		}
 		b.add(Fix(FeatureGlobal), v.Pos(), "use of package variable %s", r.Name())
 	case *ssa.Parameter:
 		if r != b.recv && b.root.records.elem == nil {

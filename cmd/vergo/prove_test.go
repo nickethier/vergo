@@ -540,6 +540,123 @@ func TestVerifyNewStructRules(t *testing.T) {
 	}
 }
 
+const variableSource = `package shop
+
+import (
+	"errors"
+	"slices"
+)
+
+type plan struct{ seats, price int }
+
+var (
+	plans      = map[string]plan{"free": {1, 0}, "team": {25, 90}}
+	maxRetries = 5
+	errUnknown = errors.New("unknown plan")
+	currencies = []string{"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "SEK", "NOK", "DKK", "PLN", "CZK"}
+	rates      = map[string]int64{"USD": 100, "EUR": 108}
+	tiers      = []plan{{1, 5}, {10, 40}, {100, 300}}
+	names      = []string{"b", "a"}
+)
+
+func canRetry(n int) bool { return n < maxRetries }
+
+func price(name string) (int, error) {
+	p, ok := plans[name]
+	if !ok {
+		return 0, errUnknown
+	}
+	return p.price, nil
+}
+
+func known(code string) bool {
+	for _, c := range currencies {
+		if c == code {
+			return true
+		}
+	}
+	return false
+}
+
+func convert(amount int64, from string) (int64, bool) {
+	rate, ok := rates[from]
+	if !ok || amount < 0 || amount > 1000000 {
+		return 0, false
+	}
+	return amount * rate / 100, true
+}
+
+func seats(budget int) int {
+	total := 0
+	for _, t := range tiers {
+		if t.price <= budget {
+			total += t.seats
+		}
+	}
+	return total
+}
+
+func arrange()          { slices.Sort(names) }
+func name(i int) string { return names[i&1] }
+`
+
+const variableRules = `package shop
+
+func RuleRetry(n int) bool                    { return !canRetry(n) || n < 5 }
+func RulePrice(s string) bool                 { p, err := price(s); return err != nil || p <= 90 }
+func RuleKnown(s string) bool                 { return !known(s) || len(s) == 3 }
+func RuleConvert(n int64, from string) bool   { v, ok := convert(n, from); return !ok || v >= n }
+func RuleSeats(budget int) bool               { return seats(budget) <= 111 }
+func RuleFalseKnown(s string) bool            { return !known(s) || s != "CZK" }
+func RuleFalsePrice(s string) bool            { p, _ := price(s); return p != 90 }
+func RuleNoName(i int) bool                   { return name(i) != "" }
+`
+
+func TestVerifyVariableRules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/shop\n\ngo 1.26\n", "shop.go": variableSource, "shop_test.go": variableRules,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Rules) != 8 {
+		t.Fatalf("%d rules", len(found.Rules))
+	}
+	_, missing := exec.LookPath("lean")
+	for _, rule := range found.Rules {
+		if ready := rule.Status == core.RuleReady; ready == (rule.Name == "RuleNoName") {
+			t.Fatalf("%s: %s %+v", rule.Name, rule.Status, rule.Issue)
+		} else if !ready || missing != nil {
+			continue
+		}
+		var r provedRule
+		r.prove(rule)
+		if wrong := strings.HasPrefix(rule.Name, "RuleFalse"); wrong != (r.Status == ruleUnproved) || wrong && r.Reason.Code != "no_automatic_proof" {
+			t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+		}
+	}
+	if missing != nil {
+		return
+	}
+	moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	root, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, text, err := verifyRules(root, []string{"-run", "^RulePrice$"})
+	const want = "These package variables keep the values from their declarations: example.org/shop.errUnknown, example.org/shop.plans."
+	if err != nil || !strings.Contains(text, want) {
+		t.Errorf("got %v %s", err, text)
+	}
+}
+
 func TestVerifyPointerRules(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")
