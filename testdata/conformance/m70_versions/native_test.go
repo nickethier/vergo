@@ -81,4 +81,13 @@ func TestNativeVersions(t *testing.T) {
 	for _, path := range []string{"", "/", "a", "a/", "a/b/c", "a//\xff"} {
 		show("Folder", func() any { return Folder(path) }, path)
 	}
+	lists := [][]int{nil, {0}, {-1, 2}, {2, -1}, {2, -1, 2}}
+	for _, a := range lists {
+		for _, b := range lists {
+			show("Same", func() any { return Same(a, b) }, a, b)
+			show("Within", func() any { return Within(a, b) }, a, b)
+			show("Mutual", func() any { return Mutual(a, b) }, a, b)
+			show("Level", func() any { return Level(a, b) }, a, b)
+		}
+	}
 }

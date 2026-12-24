@@ -47,6 +47,18 @@ func checkTexts(t *testing.T, fixture, label, test string, counts map[string]int
 			}
 			return v, "[" + strings.Join(items, ",") + "]"
 		}
+		if text, ok := strings.CutPrefix(s, "["); ok {
+			v, items := core.Value{Slice: []uint64{}}, []string{}
+			for _, item := range strings.Fields(strings.TrimSuffix(text, "]")) {
+				n, err := strconv.Atoi(item)
+				if err != nil {
+					t.Fatal(err)
+				}
+				v.Slice = append(v.Slice, uint64(n))
+				items = append(items, item)
+			}
+			return v, "[" + strings.Join(items, ",") + "]"
+		}
 		if s == "true" || s == "false" {
 			return core.Value{Word: bitWord(s == "true")}, s
 		}

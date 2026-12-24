@@ -128,3 +128,41 @@ func (l *limits) Over(s string) int {
 func Folder(path string) string {
 	return path[:strings.LastIndex(path, "/")+1]
 }
+
+// Same reads two slices in one loop.
+func Same(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func has(x int, xs []int) bool {
+	for _, y := range xs {
+		if x == y {
+			return true
+		}
+	}
+	return false
+}
+
+// Within passes its second slice to a loop on every pass.
+func Within(xs, ys []int) bool {
+	for _, x := range xs {
+		if !has(x, ys) {
+			return false
+		}
+	}
+	return true
+}
+
+// Mutual passes two slices to the same loop in both orders.
+func Mutual(a, b []int) bool { return Within(a, b) && Within(b, a) }
+
+// Level calls a function with two slices once.
+func Level(a, b []int) bool { return Same(b, a) || len(a) > len(b) }

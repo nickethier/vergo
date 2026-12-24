@@ -26,17 +26,17 @@ A function that Vergo already accepted keeps its old model, where one call share
 | Fills | Calls to a loop that writes a slice |
 | Added | A method that writes its receiver and calls several loops |
 
-The caller and the functions it calls must return numbers, Booleans, strings, errors or structs of these. They can read slices. The caller can be a method that only reads its receiver. The theorem `implementation_stable`, which says that more fuel gives the same result, is generated only for functions that do not make such calls.
+The caller and the functions it calls must return numbers, Booleans, strings, errors or structs of these. They can read any number of slices, such as `Same(a, b)`, because none of these functions can write one. The caller can be a method that only reads its receiver. The theorem `implementation_stable`, which says that more fuel gives the same result, is generated only for functions that do not make such calls.
 
 `vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that needs the results of several loops. Such a rule is `unproved` instead of `blocked`, and `vergo try` tests it.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 486 to 520 of 5,476 with [milestone 62](milestone-62.md), which came in the same change. They include all of golang.org/x/mod/semver except its sorting. Lean confirmed that the generated model agrees with the extracted code for all 34, on both platforms. The [rules benchmark](../rule-coverage.md) settles as many rules as before.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 486 to 520 of 5,476 with [milestone 62](milestone-62.md), which came in the same change. They include all of golang.org/x/mod/semver except its sorting. Lean confirmed that the generated model agrees with the extracted code for all 34, on both platforms. In the [rules benchmark](../rule-coverage.md), a rule about a helper that compares two slices is now proved.
 
 ## Checks
 
-The oracle compares 201 compiled Go observations per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Each function also runs with one unit of fuel too few. Each target has a source challenge that the frozen contract rejects.
+The oracle compares 301 compiled Go observations per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Each function also runs with one unit of fuel too few. Each target has a source challenge that the frozen contract rejects.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 

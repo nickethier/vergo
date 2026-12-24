@@ -48,7 +48,11 @@ func RuleSumEmpty(xs []uint64) bool { return len(xs) != 0 || Sum(xs) == 0 }
 func RuleContainsFirst(xs []string) bool {
 	return len(xs) == 0 || Contains(xs, xs[0])
 }
-func RuleBackoffCapped(attempt int) bool { return Backoff(attempt) <= 30*time.Second }
+func RuleSameLinesLength(a, b []string) bool {
+	return !SameLines(a, b) || len(a) == len(b)
+}
+func RuleSameLinesSymmetric(a, b []string) bool { return SameLines(a, b) == SameLines(b, a) }
+func RuleBackoffCapped(attempt int) bool        { return Backoff(attempt) <= 30*time.Second }
 func RulePageInBounds(total, size, page int) bool {
 	if total < 0 {
 		return true

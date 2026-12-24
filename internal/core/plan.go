@@ -649,7 +649,9 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 		adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
 	}
 	return c.Adapter == adapter && c.LeanResult == out &&
-		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool { return !root.computes(q, c.MayPanic) || q.Adapter == "fuel-step" && !loops })
+		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool {
+			return !root.computes(q, c.MayPanic) || q.Adapter == "fuel-step" && !loops
+		})
 }
 
 // validPointerMethod checks a method that root calls through a pointer input. It
