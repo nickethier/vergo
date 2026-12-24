@@ -4,7 +4,7 @@
 
 This page shows how much of ordinary Go code `vergo scan` accepts, and estimates what each compiler improvement would add. It scans 32 popular modules, pinned in [modules.yaml](../testdata/modules/modules.yaml), on linux/amd64 with go1.27.5 and cgo off.
 
-**Scan accepts 537 of 5476 functions (9.8%).** Half of the rejected functions have at least 4 different kinds of blocker, and 781 have only one, so few functions are one fix away.
+**Scan accepts 537 of 5476 functions (9.8%).** Half of the rejected functions have at least 4 different kinds of blocker, and 784 have only one, so few functions are one fix away.
 
 ## What each piece of work would unlock
 
@@ -26,17 +26,17 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 | Step | Add | New functions | Accepted in total |
 |---:|---|---:|---:|
 | 1 | Pointers (`type.pointer`) | 174 | 711 (13.0%) |
-| 2 | Calls into other modules or the standard library (`call.external`); Interfaces (`type.interface`) | 358 | 1069 (19.5%) |
-| 3 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 388 | 1457 (26.6%) |
-| 4 | Slices (`type.slice`) | 205 | 1662 (30.4%) |
-| 5 | append and copy (`builtin.append_copy`); Package-level variables (`decl.global`) | 330 | 1992 (36.4%) |
-| 6 | Slice expressions, including s[a:b:c] (`expr.slice`); Interface method calls (`func.interface_call`) | 403 | 2395 (43.7%) |
-| 7 | Maps (`type.map`) | 203 | 2598 (47.4%) |
-| 8 | Pointer receivers passed to other functions (`receiver.shape`); panic and run-time panics (`stmt.panic`) | 332 | 2930 (53.5%) |
-| 9 | error (`type.error`) | 227 | 3157 (57.7%) |
-| 10 | Variadic functions (`func.variadic`) | 170 | 3327 (60.8%) |
-| 11 | Generic receivers and types (`type.generic`) | 153 | 3480 (63.6%) |
-| 12 | Floating-point arithmetic and conversions (`expr.float_arith`) | 139 | 3619 (66.1%) |
+| 2 | Calls into other modules or the standard library (`call.external`); Interfaces (`type.interface`) | 364 | 1075 (19.6%) |
+| 3 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 391 | 1466 (26.8%) |
+| 4 | Slices (`type.slice`) | 205 | 1671 (30.5%) |
+| 5 | append and copy (`builtin.append_copy`); Package-level variables (`decl.global`) | 332 | 2003 (36.6%) |
+| 6 | Slice expressions, including s[a:b:c] (`expr.slice`); Interface method calls (`func.interface_call`) | 403 | 2406 (43.9%) |
+| 7 | Maps (`type.map`) | 203 | 2609 (47.6%) |
+| 8 | Pointer receivers passed to other functions (`receiver.shape`); panic and run-time panics (`stmt.panic`) | 332 | 2941 (53.7%) |
+| 9 | error (`type.error`) | 227 | 3168 (57.9%) |
+| 10 | Variadic functions (`func.variadic`) | 170 | 3338 (61.0%) |
+| 11 | Generic receivers and types (`type.generic`) | 153 | 3491 (63.8%) |
+| 12 | Floating-point arithmetic and conversions (`expr.float_arith`) | 139 | 3630 (66.3%) |
 
 ## Every blocker
 
@@ -49,8 +49,8 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | Function values and closures | `func.closure` | 1985 | 74 | 12 | 74 |
 | append and copy | `builtin.append_copy` | 1368 | 72 | 6 | 72 |
 | Interfaces | `type.interface` | 2463 | 65 | 14 | 68 |
-| Calls into other modules or the standard library | `call.external` | 2697 | 48 | 16 | 51 |
-| Direct calls and multiple results | `func.call` | 58 | 48 | 13 | 49 |
+| Calls into other modules or the standard library | `call.external` | 2697 | 51 | 17 | 54 |
+| Direct calls and multiple results | `func.call` | 62 | 51 | 13 | 52 |
 | Slices | `type.slice` | 2069 | 45 | 14 | 47 |
 | Maps | `type.map` | 1355 | 28 | 9 | 29 |
 | error | `type.error` | 670 | 20 | 9 | — |
@@ -61,13 +61,13 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | Generic functions | `func.generic` | 342 | 9 | 1 | 9 |
 | Variadic functions | `func.variadic` | 594 | 7 | 4 | 7 |
 | Recursion | `func.recursion` | 370 | 5 | 1 | 5 |
-| Functions without a Go body (assembly) | `func.no_body` | 31 | 4 | 2 | 4 |
 | Conversions | `expr.conversion` | 63 | 3 | 2 | 3 |
-| Methods with value and pointer receivers | `func.method` | 4 | 3 | 1 | 3 |
+| Methods with value and pointer receivers | `func.method` | 5 | 3 | 1 | 3 |
 | Interface method calls | `func.interface_call` | 1181 | 2 | 1 | 2 |
 | unsafe.Pointer | `type.unsafe_pointer` | 359 | 2 | 1 | 2 |
 | Channels | `type.chan` | 217 | 2 | 1 | 2 |
 | Structs | `type.struct` | 400 | 1 | 1 | 1 |
+| Functions without a Go body (assembly) | `func.no_body` | 6 | 1 | 1 | 1 |
 | string | `type.string` | 2 | 1 | 1 | 1 |
 | range over strings | `stmt.range_string` | 1 | 1 | 1 | 1 |
 | Other compiler limits | `untagged` | 1 | 1 | 1 | 1 |

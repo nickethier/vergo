@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	goformat "go/format"
 	"go/parser"
 	"go/token"
@@ -246,6 +247,12 @@ type bodyFacts struct {
 	wraps     bool // integer arithmetic that can wrap around
 	panics    bool // an index, slice or division that depends on the input
 	explicit  bool // a call to panic
+	// negates is set by operations that often make a negative result on
+	// purpose, such as a hash, a decoder or a "not found" constant.
+	negates bool
+	// checksSign is set by a comparison with 0, so the function seems to
+	// handle negative inputs itself.
+	checksSign bool
 }
 
 func inspectBody(info *types.Info, body ast.Node) bodyFacts {
@@ -257,6 +264,10 @@ func inspectBody(info *types.Info, body ast.Node) bodyFacts {
 		}
 		if b, ok := t.Underlying().(*types.Basic); !ok || b.Info()&types.IsInteger == 0 {
 			return
+		}
+		switch op {
+		case token.XOR, token.SHL, token.SHR, token.AND_NOT, token.XOR_ASSIGN, token.SHL_ASSIGN, token.SHR_ASSIGN, token.AND_NOT_ASSIGN:
+			facts.negates = true
 		}
 		switch op {
 		case token.ADD, token.SUB, token.MUL, token.SHL, token.ADD_ASSIGN, token.SUB_ASSIGN, token.MUL_ASSIGN, token.SHL_ASSIGN:
@@ -271,9 +282,21 @@ func inspectBody(info *types.Info, body ast.Node) bodyFacts {
 			facts.decisions++
 		case *ast.CaseClause:
 			facts.decisions += len(n.List)
+		case *ast.ReturnStmt:
+			for _, x := range n.Results {
+				if v := info.Types[x].Value; v != nil && v.Kind() == constant.Int && constant.Sign(v) < 0 {
+					facts.negates = true
+				}
+			}
 		case *ast.BinaryExpr:
 			if info.Types[n].Value != nil {
 				return false
+			}
+			if v := info.Types[n.Y].Value; v != nil && v.Kind() == constant.Int && constant.Sign(v) == 0 {
+				switch n.Op {
+				case token.LSS, token.LEQ, token.GTR, token.GEQ:
+					facts.checksSign = true
+				}
 			}
 			switch n.Op {
 			case token.LAND, token.LOR, token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
@@ -281,6 +304,9 @@ func inspectBody(info *types.Info, body ast.Node) bodyFacts {
 			}
 			arithmetic(n.Op, n, n.Y)
 		case *ast.UnaryExpr:
+			if n.Op == token.XOR || n.Op == token.SUB && info.Types[n].Value == nil {
+				facts.negates = true
+			}
 			if n.Op == token.SUB && info.Types[n].Value == nil {
 				arithmetic(token.SUB, n, n.X)
 			}
@@ -302,6 +328,10 @@ func inspectBody(info *types.Info, body ast.Node) bodyFacts {
 		case *ast.SliceExpr:
 			facts.panics = true
 		case *ast.CallExpr:
+			// A conversion from an unsigned number can turn into a negative one.
+			if to := info.Types[n.Fun]; to.IsType() && len(n.Args) == 1 && info.Types[n].Value == nil && isSigned(to.Type) && isUnsigned(info.TypeOf(n.Args[0])) {
+				facts.negates = true
+			}
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok {
 				if b, ok := info.Uses[id].(*types.Builtin); ok && b.Name() == "panic" {
 					facts.explicit = true
@@ -381,7 +411,10 @@ func draftRules(p *packages.Package, fn *types.Func, decl *ast.FuncDecl, symbol 
 		return d.drafts
 	}
 	if facts.panics && !facts.explicit {
-		claim, guard := "No input makes "+fn.Name()+" panic.", d.notCovered()
+		claim, guard := "No input makes "+fn.Name()+" panic.", ""
+		if !facts.checksSign {
+			guard = d.notCovered()
+		}
 		if guard != "" {
 			claim = "Unless an input is negative, " + fn.Name() + " does not panic."
 		}
@@ -394,7 +427,13 @@ func draftRules(p *packages.Package, fn *types.Func, decl *ast.FuncDecl, symbol 
 		d.rejects(isError(last))
 	default:
 		d.declaredResult(results)
+		before := len(d.drafts)
 		d.notNegative(results)
+		if facts.negates || d.hidesSign() {
+			for _, guess := range d.drafts[before:] {
+				guess.weak = true
+			}
+		}
 		if len(d.inputs) == 1 && results.Len() == 1 && sig.Recv() == nil && types.Identical(d.inputs[0].typ, last) && types.Comparable(last) {
 			d.add(1, "Settles", "Applying "+fn.Name()+" twice is the same as applying it once.",
 				"once := %s\nreturn %s(once) == once", d.call, fn.Name())
@@ -709,6 +748,31 @@ func (d *drafter) notNegative(results *types.Tuple) {
 	d.add(2, "NotNegative", claim, "%s", guard+body)
 }
 
+// hidesSign reports whether an input holds signed integers that notCovered
+// does not look at, such as a struct field or the elements of a slice.
+func (d *drafter) hidesSign() bool {
+	var holds func(t types.Type) bool
+	holds = func(t types.Type) bool {
+		switch u := t.Underlying().(type) {
+		case *types.Slice:
+			return holds(u.Elem())
+		case *types.Array:
+			return holds(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if holds(f.Type()) {
+					return true
+				}
+			}
+		}
+		return isSigned(t)
+	}
+	return slices.ContainsFunc(d.inputs, func(in ruleInput) bool {
+		_, basic := in.typ.Underlying().(*types.Basic)
+		return holds(in.typ) && !(basic && slices.Contains(d.params, in) && !isCharacter(in.typ))
+	})
+}
+
 // notCovered writes the condition that leaves negative inputs out of a rule.
 func (d *drafter) notCovered() string {
 	var negative []string
@@ -773,6 +837,14 @@ func isBool(t types.Type) bool { return types.Identical(t, types.Typ[types.Bool]
 
 // isDuration singles out the named type whose constants are units.
 func isDuration(t types.Type) bool { return types.TypeString(t, nil) == "time.Duration" }
+
+func isUnsigned(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsUnsigned != 0
+}
 
 func isSigned(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)

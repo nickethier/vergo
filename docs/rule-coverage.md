@@ -61,14 +61,14 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleBackoffCapped` | slices and loops | proved |  |
 | `RuleDedupeShortens` | slices and loops | proved |  |
 | `RuleEvensShortens` | slices and loops | proved |  |
-| `RuleCartAdd` | slices and loops | blocked | `unsupported callee: (*Cart).Add(t0, s)` |
-| `RuleRolesHasFirst` | slices and loops | blocked | `unsupported callee: (Roles).Has(r, t3)` |
+| `RuleCartAdd` | slices and loops | blocked | `unsupported callee: c.Add(s): field Items of type []string is not modeled: c.Items (shop.go:238)` |
+| `RuleRolesHasFirst` | slices and loops | blocked | `unsupported callee: r.Has(r[0]): expected struct, number, bool, string, slice or array receiver` |
 | `RuleExpiredAtDeadline` | standard library types | proved |  |
 | `RuleLimitNotNegative` | package variables | proved |  |
 | `RuleRetryStops` | package variables | proved |  |
 | `RuleClampInRange` | floating-point numbers | proved |  |
 | `RuleClampBelowHigh` | floating-point numbers | broken | Clamp returns NaN for NaN |
-| `RuleHalfOffNotMore` | floating-point numbers | blocked | `unsupported callee: HalfOff(price)` |
+| `RuleHalfOffNotMore` | floating-point numbers | blocked | `unsupported callee: HalfOff(price): floating-point arithmetic: price * 0.5 (shop.go:270)` |
 
 ## How far to trust these numbers
 

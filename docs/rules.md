@@ -43,6 +43,8 @@ Start with 1 function. Each rule below is a guess at what your code should do.
 - **A suggestion is a guess.** Vergo looks at the types, the name and the body of the function, not at what you meant. Some suggested rules are false for correct code. Run `vergo try`, look at the input it finds, and change the rule to say what you mean.
 - **Every suggested rule is `ready`.** Vergo checks that it can model the rule before it shows it. Lean may still not prove it.
 - **What comes first.** Functions with more decisions, integer arithmetic that can overflow, and exported functions rank higher. Getters, setters, generated code and functions that a rule already calls are left out.
+- **Generated code is not counted.** The totals leave out files marked `// Code generated ... DO NOT EDIT.` and a separate line says how many functions they hold. `--json` marks each one with `generated` and counts them in `generated_candidates` and `generated_blocked`.
+- **Some functions do not fit every rule.** Vergo can model a function on its own and still not a rule that calls it from a loop. `vergo scan --all` and `vergo scan ./pay:CanRefund` say so below the function, and `--json` in `rule_limit`.
 
 Use `vergo scan --all` to see every function and what blocks the others, or `vergo scan ./pay:CanRefund` for one function.
 
@@ -57,7 +59,7 @@ vergo rules -run Refund     # names matching a regular expression
 | Status | Meaning |
 |---|---|
 | `ready` | Vergo can model the rule and the code it calls. Nothing has been proved yet. |
-| `blocked` | Vergo cannot model the rule or something it calls. The first reason is shown. |
+| `blocked` | Vergo cannot model the rule or something it calls. The message leads to the first reason, also when it is in a function that your code calls. |
 | `invalid` | A `RuleXxx` function in a test file has another signature. The command exits 1, so a mistyped rule is never skipped silently. |
 
 Listing does not need Lean and does not run your code. The status describes the active Go platform. Pass `--json` for the same report as data.

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"go/ast"
 	"go/token"
 	"go/types"
 	"strings"
@@ -279,7 +280,7 @@ func callFeature(c *ssa.CallCommon) Feature {
 			return FeatureVariadic
 		case len(v.TypeArgs()) > 0:
 			return FeatureGeneric
-		case v.Blocks == nil && v.Synthetic == "":
+		case missingBody(v):
 			return FeatureNoBody
 		case v.Signature.Recv() != nil:
 			return FeatureMethod
@@ -289,6 +290,15 @@ func callFeature(c *ssa.CallCommon) Feature {
 		return FeatureClosure
 	}
 	return FeatureClosure
+}
+
+// missingBody reports a function that Go declares without a body. A function
+// of a package that is not built yet has no blocks either, so ask its source.
+func missingBody(f *ssa.Function) bool {
+	if decl, ok := f.Syntax().(*ast.FuncDecl); ok {
+		return decl.Body == nil
+	}
+	return f.Blocks == nil && f.Synthetic == ""
 }
 
 // messageFeature classifies the few rejections that are raised away from a

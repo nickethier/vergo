@@ -349,7 +349,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 	if msg == "unsupported callee" {
 		code = "unsupported_callee"
 	}
-	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: fmt.Sprintf("%s: %s", msg, i), feature: instructionFeature(i, msg)}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: msg + ": " + describe(i), feature: instructionFeature(i, msg)}
 }
 
 func valueReceiver(recv types.Type) (*types.Named, error) {
