@@ -76,6 +76,15 @@ var counter uint64
 func GlobalRead() uint64   { return counter }
 func GlobalWrite(x uint64) { counter = x }
 
+var weekend = [7]bool{0: true, 6: true}
+
+func GlobalTable(day int) bool { return weekend[day] }
+
+var sizes = [4]uint8{1, 2, 4, 8}
+
+func GlobalTableRead(i int) uint8 { return sizes[i&3] }
+func GlobalTableWrite(i int)      { sizes[i&3] = 0 }
+
 const limit = 10
 
 func ConstRead(x uint64) uint64 { return x + limit }

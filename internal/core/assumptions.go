@@ -173,6 +173,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}
+	if p.Erased&erasedTable != 0 {
+		out["erased."+path+".table"] = path + " reads a package table of constants. The Go code of its package sets it only where it is declared. Vergo assumes that nothing else changes it and that initialization has finished."
+	}
 }
 
 // ModelAssumptions identifies abstractions outside the Lean agreement theorem.

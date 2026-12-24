@@ -14,10 +14,11 @@ type errorSources struct {
 	calls     map[*ssa.Function]*errorfCalls
 	methods   map[*ssa.Function]string
 	variables map[*ssa.Package]map[*ssa.Global]bool
+	tables    map[*ssa.Package]map[*ssa.Global]*fixedTable
 }
 
 func newErrorSources() *errorSources {
-	return &errorSources{map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Package]map[*ssa.Global]bool{}}
+	return &errorSources{map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Package]map[*ssa.Global]bool{}, map[*ssa.Package]map[*ssa.Global]*fixedTable{}}
 }
 
 // errorfCalls describes the calls of fmt.Errorf in one function. Go builds an
