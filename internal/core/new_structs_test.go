@@ -159,7 +159,6 @@ func TestNewStructUses(t *testing.T) {
 		"Maybe":         pointer,
 		"Part":          "unsupported result",
 		"Second":        "passed to something other than its own method",
-		"Tagged":        "is not modeled",
 		"Tested":        "unsupported use of the address of a local struct",
 		"Twice":         "address of a local struct returned twice",
 		"Unordered":     "Go does not order a field read",

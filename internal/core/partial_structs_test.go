@@ -115,7 +115,6 @@ func TestPartialStructUses(t *testing.T) {
 		"Indirect":     "Names(t2): probes.go",
 		"Last":         "field last of type *uint64",
 		"Made":         "result of type",
-		"Named":        "field names of type map[string]uint64",
 		"Names":        "field names of type map[string]uint64",
 		"Notes":        "field names of type map[string]uint64",
 		"Saved":        "assignment of",

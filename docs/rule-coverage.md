@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 26 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 24 of 26 rules: 23 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 2.
+**Vergo settles 25 of 26 rules: 24 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 1.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -16,7 +16,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
 | pointer methods | 7 | 0 | 0 | 0 | 7 |
-| constructors | 2 | 0 | 0 | 1 | 3 |
+| constructors | 3 | 0 | 0 | 0 | 3 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
@@ -24,7 +24,7 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | slices and loops | 3 | 0 | 0 | 1 | 4 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
 | package variables | 2 | 0 | 0 | 0 | 2 |
-| **All** | 23 | 1 | 0 | 2 | 26 |
+| **All** | 24 | 1 | 0 | 1 | 26 |
 
 ## Every rule
 
@@ -41,7 +41,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleRemaining` | pointer methods | proved |  |
 | `RuleNewAccountInCredit` | constructors | proved |  |
 | `RuleOpenAccountInCredit` | constructors | proved |  |
-| `RuleNewLimiterIsFree` | constructors | blocked | `unsupported callee: NewLimiter(max)` |
+| `RuleNewLimiterIsFree` | constructors | proved |  |
 | `RuleUserLocal` | struct values | proved |  |
 | `RuleOtherOrgCannotView` | struct values | proved |  |
 | `RuleCancelledIsFinal` | named strings and numbers | proved |  |

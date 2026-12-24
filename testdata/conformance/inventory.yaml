@@ -222,3 +222,8 @@ m64_variables:
   shift: {challenges: [other-key]}
   known: {challenges: [other-code]}
   capacity: {challenges: [larger-tier]}
+m61_cache:
+  new: {challenges: [spare-room]}
+  open: {challenges: [allows-empty]}
+  fits: {challenges: [ignores-use]}
+  reset: {challenges: [loses-use]}
