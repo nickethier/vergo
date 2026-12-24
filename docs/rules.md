@@ -139,7 +139,23 @@ func RuleBackoff(attempt int) bool {
 }
 ```
 
-This works best when the loop compares and adds numbers, or looks at the elements of a slice or string in order. To say something about every element, take an index as an input, as in `i < 0 || i >= len(xs) || xs[i] <= max`. A loop proof usually takes 3 to 20 seconds.
+This works best when the loop compares and adds numbers, or looks at the elements of a slice or string in order. To say something about every element, loop over them or take an index as an input, as in `i < 0 || i >= len(xs) || xs[i] <= max`. A loop proof usually takes 3 to 20 seconds.
+
+A rule can also say with its own loop what the answer should be, and compare that with a function that loops:
+
+```go
+func RuleCountOver(xs []int, limit int) bool {
+	want := 0
+	for _, x := range xs {
+		if x > limit {
+			want++
+		}
+	}
+	return CountOver(xs, limit) == want
+}
+```
+
+Vergo follows two loops side by side, one pass each, and looks for facts that link them, such as two equal counters. This works when both loops go through the elements in the same order, even if one of them stops early. It also works for a rule without a loop that calls two such functions, as in `CountOver(xs, a) >= CountOver(xs, b)`. The rule's loop can also call a function that loops for each element, as in `if !Contains(xs, x) { return false }`. These proofs take 10 to 60 seconds. Vergo gives up on a loop rule after two or three minutes.
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
@@ -157,7 +173,7 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 - A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. The rule stays `unproved` when the method has a loop. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`.
 - A rule and your code can read slices of numbers, strings, Booleans and structs. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). Only a slice of numbers that is an argument can have its elements changed. The rule stays `unproved` when the code takes part of a slice, as in `xs[1:]`, appends to an argument or a field, or uses a slice of slices or of pointers.
-- A rule can [contain one loop](#rules-with-loops), or call one function with a loop and use its result in any way, as in `len(xs) != 0 || Sum(xs) == 0`. It stays `unproved` when it makes two such calls, when it has a loop of its own and also calls one, when loops are nested, and when the proof needs a fact about the loop that Vergo does not guess.
+- A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess.
 - A rule can [compare floating-point numbers](milestones/milestone-71.md). It stays `unproved` when it or your code adds, multiplies, rounds or converts them.
 - A rule that calls a function that Vergo cannot model stays `unproved`. `vergo try` still tests it.
 - Some rules with several products or quotients of unknown numbers, and most bit tricks beyond masks and shifts, need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.

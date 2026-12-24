@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 36 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 30 of 36 rules: 28 proved and 2 broken.** It models 3 more without finding a proof, and cannot model 3.
+**Vergo settles 32 of 36 rules: 30 proved and 2 broken.** It models 1 more without finding a proof, and cannot model 3.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -21,11 +21,11 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 2 | 0 | 0 | 0 | 2 |
-| slices and loops | 6 | 0 | 3 | 2 | 11 |
+| slices and loops | 8 | 0 | 1 | 2 | 11 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
 | package variables | 2 | 0 | 0 | 0 | 2 |
 | floating-point numbers | 1 | 1 | 0 | 1 | 3 |
-| **All** | 28 | 2 | 3 | 3 | 36 |
+| **All** | 30 | 2 | 1 | 3 | 36 |
 
 ## Every rule
 
@@ -54,10 +54,10 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleParsePort` | errors | proved |  |
 | `RuleSumEmpty` | slices and loops | proved |  |
 | `RuleContainsFirst` | slices and loops | proved |  |
-| `RuleInStockMeansAll` | slices and loops | unproved | Vergo has no automatic proof for a rule that needs the results of several loops yet |
-| `RuleTotalNonNegative` | slices and loops | unproved | Vergo has no automatic proof for a rule that needs the results of several loops yet |
+| `RuleInStockMeansAll` | slices and loops | proved |  |
+| `RuleTotalNonNegative` | slices and loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
 | `RuleSameLinesLength` | slices and loops | proved |  |
-| `RuleSameLinesSymmetric` | slices and loops | unproved | Vergo has no automatic proof for a rule that needs the results of several loops yet |
+| `RuleSameLinesSymmetric` | slices and loops | proved |  |
 | `RuleBackoffCapped` | slices and loops | proved |  |
 | `RuleDedupeShortens` | slices and loops | proved |  |
 | `RuleEvensShortens` | slices and loops | proved |  |
