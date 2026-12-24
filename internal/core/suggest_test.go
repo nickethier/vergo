@@ -88,10 +88,12 @@ func Shadow(Shadow int, Status Status) int { return Shadow + len(Status) }
 // vergo try cannot make at, and leaves it at nil.
 func (h *Hidden) Grow(n int) int     { h.n += n; return h.n }
 
+func Half(x float64) bool { return x > 0.5 }
+
 // None of these get a rule.
 func Late(t time.Time, n int) bool   { return t.Nanosecond() > n }
 func (q Quota) Limited() uint64      { return q.Limit }
-func Half(x float64) bool            { return x > 0.5 }
+func Real(x complex128) bool         { return real(x) > 0.5 }
 func Zero[T comparable](x, y T) bool { return x == y }
 `
 
@@ -154,13 +156,14 @@ func TestSuggestedRulesAreReady(t *testing.T) {
 		"RuleFromLevelReturnsDeclaredValue":  "l level.Level",
 		"RuleWaitNotNegative":                "wait time.Duration",
 		"RuleIsDigitRejectsZeroR":            "!isDigit(r)",
+		"RuleHalfRejectsZeroX":               "return x != 0 || !Half(x)",
 	} {
 		if !strings.Contains(names[name], part) {
 			t.Errorf("%s: missing %q in %q", name, part, names[name])
 		}
 	}
 	for _, r := range slices.Concat(s.Rules, s.Others) {
-		if slices.Contains([]string{"Quota.Limited", "Half", "Late", "Zero"}, r.Selector) {
+		if slices.Contains([]string{"Quota.Limited", "Real", "Late", "Zero"}, r.Selector) {
 			t.Errorf("unexpected suggestion for %s", r.Selector)
 		}
 	}

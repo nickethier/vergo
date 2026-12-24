@@ -36,3 +36,6 @@ rules:
   - {name: RuleExpiredAtDeadline, topic: standard library types}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleRetryStops, topic: package variables}
+  - {name: RuleClampInRange, topic: floating-point numbers}
+  - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
+  - {name: RuleHalfOffNotMore, topic: floating-point numbers}

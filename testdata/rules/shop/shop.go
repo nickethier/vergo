@@ -256,3 +256,15 @@ func Limit(plan string) int { return limits[plan] }
 var maxRetries = 5
 
 func CanRetry(n int) bool { return n < maxRetries }
+
+// Clamp and HalfOff work on floating-point numbers.
+func Clamp(x, low, high float64) float64 {
+	if x < low {
+		return low
+	}
+	if x > high {
+		return high
+	}
+	return x
+}
+func HalfOff(price float64) float64 { return price * 0.5 }

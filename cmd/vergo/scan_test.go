@@ -73,7 +73,7 @@ func (s State) Test() bool { return s.Value > 0 }
 func (s *State) reset() { s.Value = 0 }
 `,
 		"other/other.go":     "package other\nfunc tokenByte(x byte) bool { return x == '+' }\nfunc widen(x rune) bool { return int64(x) > 0 }\n",
-		"blocked/blocked.go": "package blocked\nfunc unsupported(x float64) bool { return x == 'a' }\n",
+		"blocked/blocked.go": "package blocked\nfunc unsupported(x complex128) bool { return x == 'a' }\n",
 		"broken/broken.go":   "package broken\nvar _ = undefined\n",
 		"nested/go.mod":      "module example.com/nested\n\ngo 1.24.0\n",
 		"nested/nested.go":   "package nested\nfunc Exists(x bool) bool { return x }\n",
@@ -118,7 +118,7 @@ func (s *State) reset() { s.Value = 0 }
 		signature                 bool
 	}{
 		{"example.com/discover/good.asFloat", "unsupported_conversion", "good/classify.go", "float32", 4, true},
-		{"example.com/discover/blocked.unsupported", "unsupported_argument", "blocked/blocked.go", "float64", 2, false},
+		{"example.com/discover/blocked.unsupported", "unsupported_argument", "blocked/blocked.go", "complex128", 2, false},
 	} {
 		s := symbols[tc.name]
 		if s.Status != "blocked" || s.SignatureSupported != tc.signature || s.Blocker == nil || s.Blocker.Code != tc.code || s.Blocker.Location == nil || s.Blocker.Location.File != tc.file || s.Blocker.Location.Line != tc.line || !strings.Contains(s.Blocker.Message, tc.message) || s.NextAction == "" {

@@ -6,6 +6,7 @@ package spec
 import (
 	"errors"
 	"fmt"
+	"math"
 	"unsafe"
 )
 
@@ -16,8 +17,16 @@ func IntWidths(a int8, b uint32, c uintptr) uint64 { return uint64(a) + uint64(b
 
 // type.float, type.complex
 
-func FloatAdd(a, b float64) float64         { return a + b }
-func Float32Arg(a float32) bool             { return a > 0 }
+func FloatAdd(a, b float64) float64 { return a + b }
+func Float32Arg(a float32) bool     { return a > 0 }
+func FloatConst(a float64) float64 {
+	if a == 0.1 {
+		return -a
+	}
+	return 1.5
+}
+func FloatBits(a float64) uint64            { return math.Float64bits(a) }
+func FloatConversion(a int) float64         { return float64(a) }
 func ComplexAdd(a, b complex128) complex128 { return a + b }
 
 // type.string

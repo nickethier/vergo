@@ -69,7 +69,7 @@ func number(t string) bool {
 
 func supportedValueType(p *Program, t string) bool {
 	_, record := p.Records[t]
-	return number(t) || t == "bool" || isCollection(t) || t == zoneType || record
+	return scalarType(t) || isCollection(t) || t == zoneType || record
 }
 
 type recordDetails struct {
@@ -101,7 +101,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		named := r.Name != "" && strings.HasSuffix(id, "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSlice(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSlice(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -174,7 +174,7 @@ func hasWritableCallees(p *Program) bool {
 	return slices.ContainsFunc(p.Callees, sliceTransformer)
 }
 
-func scalarType(t string) bool { return t == "bool" || number(t) }
+func scalarType(t string) bool { return t == "bool" || number(t) || float(t) }
 
 // carried reports whether an ordinary loop can keep a value of type t from one
 // visit to the next. A string never changes, so it works like a number.
@@ -332,7 +332,7 @@ func (v *validation) program(p *Program) error {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if elem, ok := listElem(t); ok {
-				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" {
+				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" && !float(elem) {
 					return fmt.Errorf("unsupported slice boundary %.32q", t)
 				}
 				continue
@@ -449,6 +449,10 @@ func (v *validation) program(p *Program) error {
 		if err := b.validateLocalStructs(); err != nil {
 			return err
 		}
+	}
+	// The representations that these share with older proofs have no floats.
+	if (p.Writable || p.HasUnwind() || p.HasMaps() || p.MapOrder) && p.usesFloats() {
+		return fmt.Errorf("unsupported floating-point number beside slice writes, maps or recover")
 	}
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
@@ -648,7 +652,7 @@ func literalOK(t, s string, bits int) bool {
 	case zoneType:
 		return s == "0" || s == "1" || s == "2"
 	}
-	width := unsignedWidth(t, bits)
+	width := max(unsignedWidth(t, bits), floatWidth(t))
 	if width == 0 {
 		return false
 	}
@@ -855,6 +859,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return err
 		}
 		t, args = "uint8", []string{"uint8"}
+	case "float-negate":
+		if !float(t) {
+			return fmt.Errorf("expected floating-point negation")
+		}
+		args = []string{t}
+	case "float-bits":
+		if len(e.Args) != 1 || e.Args[0] == nil || !float(e.Args[0].Type) && !float(t) || floatCarrier(t) == "" || floatCarrier(t) != floatCarrier(e.Args[0].Type) {
+			return fmt.Errorf("invalid floating-point bit cast")
+		}
+		args = []string{e.Args[0].Type}
 	case "lookup":
 		// A key, the pairs that it is compared with in order, and the result
 		// for any other key. Everything except the key is constant.
@@ -862,7 +876,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid lookup")
 		}
 		key := e.Args[0].Type
-		if !scalarType(key) && key != "string" || !observable(t) && t != "string" {
+		if !scalarType(key) && key != "string" || float(key) || !observable(t) && t != "string" {
 			return fmt.Errorf("invalid lookup type %.32q to %.32q", key, t)
 		}
 		args = append(args, key)
@@ -904,7 +918,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
 		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
-		if !number(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
+		if !number(a) && !float(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

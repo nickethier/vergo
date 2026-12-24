@@ -454,7 +454,7 @@ func (b *bodyAudit) typeFixes(t types.Type) []Fix {
 }
 
 func (b *bodyAudit) elements(elem types.Type, container Feature, add func(Fix), visit func(types.Type)) {
-	if f := typeFeature(b.l.resolve(elem)); f != FeatureFloat && f != FeatureComplex {
+	if f := typeFeature(b.l.resolve(elem)); f != FeatureComplex {
 		add(Fix(container))
 	}
 	visit(elem)
@@ -820,9 +820,13 @@ func (b *bodyAudit) binary(v *ssa.BinOp) {
 		return
 	}
 	switch f := typeFeature(x); f {
-	case FeaturePointer, FeatureMap, FeatureClosure, FeatureChan, FeatureInterface, FeatureFloat, FeatureComplex:
+	case FeaturePointer, FeatureMap, FeatureClosure, FeatureChan, FeatureInterface, FeatureComplex:
 		if b.root == (entryBoundary{}) {
 			b.add(Fix(f), v.Pos(), "%s on %s", v.Op, x)
+		}
+	case FeatureFloat, FeatureStruct, FeatureArray:
+		if b.l.floatProblem(v) != "" {
+			b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", v.Op, x)
 		}
 	}
 }
@@ -835,7 +839,11 @@ func (b *bodyAudit) convert(v *ssa.Convert) {
 	}
 	copies := from == "string" && to == "[]uint8" || from == "[]uint8" && to == "string"
 	if !copies && !integerConversion(from, to, int(8*b.sizes.Sizeof(types.Typ[types.Int]))) {
-		b.add(Fix(FeatureConversion), v.Pos(), "conversion from %s to %s", v.X.Type(), v.Type())
+		fix := FeatureConversion
+		if float(from) || float(to) {
+			fix = FeatureFloatArith
+		}
+		b.add(Fix(fix), v.Pos(), "conversion from %s to %s", v.X.Type(), v.Type())
 	}
 }
 
@@ -880,7 +888,11 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	c := &v.Call
 	if builtin, ok := c.Value.(*ssa.Builtin); ok {
 		switch name := builtin.Name(); name {
-		case "len", "min", "max":
+		case "len":
+		case "min", "max":
+			if float(b.l.typ(v.Type())) {
+				b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", name, v.Type())
+			}
 		case "append", "copy", "cap", "clear", "delete":
 			if b.root == (entryBoundary{}) && !(name == "append" && !b.writes() && madeHere(c.Args[0], map[ssa.Value]bool{})) {
 				b.add(Fix(builtinFeatures[name]), v.Pos(), "%s on %s", name, c.Args[0].Type())
@@ -914,6 +926,9 @@ func (b *bodyAudit) call(v *ssa.Call) {
 			continue
 		}
 		b.add(Fix(FeaturePointer), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())
+	}
+	if bitCast(callee) {
+		return
 	}
 	// The message operand is audited where it is computed.
 	if standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa") && (b.l.messageOnly(v) || constantMessage(c.Args[0])) {

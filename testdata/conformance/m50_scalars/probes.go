@@ -99,10 +99,10 @@ func Expression(s State) bool { return State.CanEdit(s) }
 // Shown converts the value to an interface.
 func Shown(s State) string { return fmt.Sprint(s) }
 
-type Ratio float64
+type Phase complex128
 
 // Half has a receiver without a model.
-func (r Ratio) Half() bool { return r > 0.5 }
+func (p Phase) Half() bool { return real(p) > 0.5 }
 
 type ID[T any] uint64
 

@@ -106,7 +106,7 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 		}
 		return true
 	}
-	return a.Slice == nil && a.Fields == nil && t.narrow(a.Word) == a.Word && (t.id != "bool" || a.Word <= 1)
+	return a.Slice == nil && a.Fields == nil && t.narrow(a.Word) == a.Word && (t.id != "float32" || a.Word>>32 == 0) && (t.id != "bool" || a.Word <= 1)
 }
 
 // zeroValue expects a valid argument of type t.
@@ -565,8 +565,10 @@ func (f *frame) word(e operation) (uint64, error) {
 		return 1 - x, nil
 	case "complement":
 		return ^x, nil
-	case "convert":
+	case "convert", "float-bits":
 		return x, nil
+	case "float-negate":
+		return x ^ 1<<(floatWidth(e.Type)-1), nil
 	case "byte-table":
 		var b [1]byte
 		_, err := hex.Decode(b[:], []byte(e.Value[2*x:2*x+2]))
@@ -647,6 +649,9 @@ func (f *frame) word(e operation) (uint64, error) {
 			return uint64(int64(x) >> y), nil
 		}
 		return x >> y, nil
+	}
+	if float(e.Args[0].Type) {
+		return compareFloats(e.Op, e.Args[0].Type, x, y)
 	}
 	order := cmp.Compare(x, y)
 	if e.Args[0].Type == "string" {

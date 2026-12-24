@@ -1,6 +1,9 @@
 package shop
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 func RuleCancelledIsFinal(to Status) bool { return !CanTransition(Cancelled, to) }
 func RuleShippedOnlyFromPaid(from Status) bool {
@@ -116,3 +119,15 @@ func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
 
 func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
 func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }
+
+func RuleClampInRange(x, low, high float64) bool {
+	if math.IsNaN(x) || !(low <= high) {
+		return true
+	}
+	y := Clamp(x, low, high)
+	return low <= y && y <= high
+}
+func RuleClampBelowHigh(x, low, high float64) bool {
+	return !(low <= high) || Clamp(x, low, high) <= high
+}
+func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }

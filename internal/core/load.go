@@ -273,8 +273,8 @@ func (l *lowering) typ(t types.Type) string {
 	return l.record(actual)
 }
 
-// argument also names slices of strings, Booleans and structs, which a struct
-// field cannot have. It is empty for a type without a model.
+// argument also names slices of strings, Booleans, floating-point numbers and
+// structs, which a struct field cannot have. It is empty for a type without a model.
 func (l *lowering) argument(t types.Type) string {
 	if typ := l.typ(t); typ != "" {
 		return typ
@@ -284,7 +284,7 @@ func (l *lowering) argument(t types.Type) string {
 		return ""
 	}
 	elem := l.typ(s.Elem())
-	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" {
+	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" && !float(elem) {
 		return ""
 	}
 	return "[]" + elem
@@ -306,7 +306,7 @@ func primitive(actual types.Type) string {
 	if basic, ok := actual.Underlying().(*types.Basic); ok {
 		// Use canonical names for byte and rune, including through named types.
 		name := types.Typ[basic.Kind()].Name()
-		if name == "bool" || name == "string" || number(name) {
+		if name == "string" || scalarType(name) {
 			return name
 		}
 	}
@@ -877,6 +877,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
 		return &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(constant.StringVal(c.Value)))}
 	}
+	if c, ok := v.(*ssa.Const); ok && c.Value != nil && float(l.typ(c.Type())) {
+		return floatConstant(l.typ(c.Type()), c.Value)
+	}
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && (c.Value.Kind() == constant.Int || c.Value.Kind() == constant.Bool) {
 		return &Expr{Op: "const", Type: l.typ(c.Type()), Value: c.Value.ExactString()}
 	}
@@ -1380,6 +1383,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				l.p.Erased |= erasedConcat
 				continue
 			}
+			if problem := l.floatProblem(v); problem != "" {
+				return nil, l.fail(v, problem)
+			}
 			e := l.binary(v, l.operands(env))
 			if e == nil {
 				break
@@ -1481,6 +1487,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Call:
+			if e := l.floatBits(env, v); e != nil {
+				env[v] = e
+				continue
+			}
 			if x, ok := v.Call.Value.(*ssa.Extract); ok && l.factoryCode[x] != nil {
 				return l.applyFactoryClosure(env, v, l.factoryCode[x], checks, stores, j)
 			}

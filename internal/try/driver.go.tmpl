@@ -415,11 +415,12 @@ func (s *vergoSearch) integer(bits int, signed bool, try int) uint64 {
 }
 
 func (s *vergoSearch) float(bits int) float64 {
-	largest := vergo_math.MaxFloat64
+	largest, smallest := vergo_math.MaxFloat64, vergo_math.SmallestNonzeroFloat64
 	if bits == 32 {
-		largest = vergo_math.MaxFloat32
+		largest, smallest = vergo_math.MaxFloat32, vergo_math.SmallestNonzeroFloat32
 	}
-	edges := []float64{0, 1, -1, 0.5, 0.1, largest, -largest}
+	edges := []float64{0, 1, -1, 0.5, 0.1, largest, -largest, smallest,
+		vergo_math.Copysign(0, -1), vergo_math.Inf(1), vergo_math.Inf(-1), vergo_math.NaN()}
 	switch s.rand.IntN(3) {
 	case 0:
 		return edges[s.rand.IntN(len(edges))]
@@ -753,6 +754,23 @@ func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) 
 	}
 }
 
+// vergoFloatLiteral writes a floating-point number as Go source. Those that
+// have no literal come from package math, as a float64.
+func vergoFloatLiteral(v vergo_reflect.Value, fromMath func(string) string) string {
+	x := v.Float()
+	switch {
+	case x != x:
+		return fromMath("math.NaN()")
+	case vergo_math.IsInf(x, 1):
+		return fromMath("math.Inf(1)")
+	case vergo_math.IsInf(x, -1):
+		return fromMath("math.Inf(-1)")
+	case x == 0 && vergo_math.Signbit(x):
+		return fromMath("math.Copysign(0, -1)")
+	}
+	return vergo_strconv.FormatFloat(x, 'g', -1, v.Type().Bits())
+}
+
 // literal writes v as Go source that can be passed to the rule.
 func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) string {
 	switch v.Kind() {
@@ -761,7 +779,13 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 	case vergo_reflect.String:
 		return vergo_strconv.Quote(v.String())
 	case vergo_reflect.Float32, vergo_reflect.Float64:
-		return vergo_strconv.FormatFloat(v.Float(), 'g', -1, v.Type().Bits())
+		return vergoFloatLiteral(v, func(text string) string {
+			imports["math"] = "math"
+			if v.Type().Name() == "float64" && v.Type().PkgPath() == "" {
+				return text
+			}
+			return s.typeName(v.Type(), imports) + "(" + text + ")"
+		})
 	case vergo_reflect.Slice, vergo_reflect.Array:
 		if v.Kind() == vergo_reflect.Slice && v.IsNil() {
 			return "nil"

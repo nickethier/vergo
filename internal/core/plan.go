@@ -387,6 +387,7 @@ const (
 	supportRun
 	supportOption
 	supportStepwise
+	supportFloat
 	supportSearch
 )
 
@@ -394,6 +395,9 @@ func (v *view) requiredSupport() renderSupport {
 	var needs renderSupport
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == "decode-rune" || e.Op == "next-offset" }) {
 		needs |= supportRune
+	}
+	if v.p.usesFloats() {
+		needs |= supportFloat
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return byteSearch(e.Op) }) {
 		needs |= supportSearch
