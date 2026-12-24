@@ -101,7 +101,7 @@ func Plain(n int) bool { return true }
 	if err := core.Validate(&restored); err != nil || !maps.Equal(rules, core.ModelAssumptions([]*core.Program{&restored})) {
 		t.Fatalf("replay: %v", err)
 	}
-	restored.Callees[0].Erased = 128
+	restored.Callees[0].Erased = 1 << 15
 	if core.Validate(&restored) == nil {
 		t.Fatal("accepted unknown operation")
 	}
