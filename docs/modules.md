@@ -79,7 +79,7 @@ A struct often holds something Vergo cannot model, such as a pointer, a map or a
 
 The skipped fields are absent from the generated Lean structure. `vergo scan`, `vergo explain`, the contract scaffold and the verification report list them under `skipped_fields` with their Go types. Read that list before relying on a proof: it says nothing about what those fields hold. A contract such as `{ h with f_count := h.f_count + 1 }` covers the modeled fields only.
 
-Vergo rejects code that reads, writes or takes the address of a skipped field. It also rejects comparing, returning, converting or storing a whole struct that has one, because each of those uses every field. The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) extends it to functions.
+Vergo rejects code that reads or takes the address of a skipped field. It also rejects comparing, converting or returning a whole struct that has one, or storing it outside the function's own variables, because each of those uses every field. A function can set a skipped field only in a struct that it made, and only to a constant, a function that captures nothing, or a new empty map, channel or variable that nothing else holds. So [a constructor](#constructors) can end with `return &Cache{max: max, items: map[string]int64{}}`. The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors.
 
 ## Strings, arrays and slices in a struct
 
@@ -178,12 +178,11 @@ func RuleOpenInCredit(balance, n int64) bool {
 
 The model returns a zero struct for the nil, so a contract should say what the struct is only when there is no error.
 
-
 - Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. Vergo rejects a function that returns one of its inputs, or a variable that can hold different structs.
 - The function can return several structs, and other results beside them. It cannot return one struct twice.
 - The constructor and its caller cannot loop, and they cannot take pointers.
 - A method with a pointer receiver cannot be a constructor.
-- Every field of the struct needs a model. The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
+- The struct can have [fields without a model](#fields-without-a-model). The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
 
 [Milestone 57](milestones/milestone-57.md) and [Milestone 59](milestones/milestone-59.md) have examples and proofs.
 

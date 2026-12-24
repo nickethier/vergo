@@ -3,7 +3,7 @@ name: m51_partial
 features: [func.method, func.call, type.struct]
 packages:
   - path: example.org/vergo/conformance/m51
-    candidates: [Keeps, Limiter.Allow, Limiter.Free, Share, Spare, Twice, Zero]
+    candidates: [Keeps, Limiter.Allow, Limiter.Free, Named, Share, Spare, Twice, Zero]
     blockers:
       - selector: Boxed
         code: unsupported_operation
@@ -35,9 +35,6 @@ packages:
       - selector: Make
         code: unsupported_result
         feature: type.struct
-      - selector: Named
-        code: unsupported_operation
-        feature: type.map
       - selector: Names
         code: unsupported_operation
         feature: type.map

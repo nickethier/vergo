@@ -220,3 +220,8 @@ m60_searches:
   lines: {challenges: [counts-last-line]}
   multiline: {challenges: [other-character]}
   setting: {challenges: [other-separator]}
+m61_cache:
+  new: {challenges: [spare-room]}
+  open: {challenges: [allows-empty]}
+  fits: {challenges: [ignores-use]}
+  reset: {challenges: [loses-use]}

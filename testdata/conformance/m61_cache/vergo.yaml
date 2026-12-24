@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: new
+    package: example.org/vergo/conformance/m61
+    func: New
+    contract: verify/New.lean
+    proof: verify/NewProof.lean
+  - name: open
+    package: example.org/vergo/conformance/m61
+    func: Open
+    contract: verify/Open.lean
+    proof: verify/OpenProof.lean
+  - name: fits
+    package: example.org/vergo/conformance/m61
+    func: Fits
+    contract: verify/Fits.lean
+    proof: verify/FitsProof.lean
+  - name: reset
+    package: example.org/vergo/conformance/m61
+    func: Reset
+    contract: verify/Reset.lean
+    proof: verify/ResetProof.lean

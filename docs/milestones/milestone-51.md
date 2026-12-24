@@ -28,8 +28,8 @@ The report lists the skipped fields of each struct that goes into or out of a fu
 
 These stay outside:
 
-* a function that returns such a struct, including a constructor that a rule calls
-* setting a skipped field in a struct literal, as in `Limiter{max: 5, names: map[string]uint64{}}`
+* a function that returns such a struct, including a constructor that a rule calls ([Milestone 61](milestone-61.md) lifts this for pointers to new structs)
+* setting a skipped field in a struct literal, as in `Limiter{max: 5, names: map[string]uint64{}}` (lifted by Milestone 61)
 * a method that takes a second struct type with skipped fields, as in `Limiter.Room`
 * a local struct with skipped fields inside a function that the rule calls, unless the rule also uses that type
 

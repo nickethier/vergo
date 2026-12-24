@@ -44,7 +44,7 @@ For the first three, `strings.Index` adds loops of its own around the assembly, 
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 445 to 451 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all six, on both platforms. The [rules benchmark](../rule-coverage.md) does not change.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 460 to 466 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all six, on both platforms. The [rules benchmark](../rule-coverage.md) does not change.
 
 ## Checks
 
