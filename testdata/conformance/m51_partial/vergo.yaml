@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: keeps
+    package: example.org/vergo/conformance/m51
+    func: Keeps
+    contract: verify/Keeps.lean
+    proof: verify/KeepsProof.lean
+  - name: twice
+    package: example.org/vergo/conformance/m51
+    func: Twice
+    contract: verify/Twice.lean
+    proof: verify/TwiceProof.lean
+  - name: share
+    package: example.org/vergo/conformance/m51
+    func: Share
+    contract: verify/Share.lean
+    proof: verify/ShareProof.lean

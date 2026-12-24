@@ -61,9 +61,9 @@ A generic function that calls `fmt.Errorf` is also rejected.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise only from 390 to 393 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all three. Building an error now blocks 194 functions instead of 539, but nearly all the others have another blocker too.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise only from 392 to 395 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all three. Building an error now blocks 194 functions instead of 539, but nearly all the others have another blocker too.
 
-In the [rules benchmark](../rule-coverage.md), `RuleWithdrawNeverNegative` and `RuleParsePort` go from blocked to proved. Vergo now settles 13 of 21 rules.
+In the [rules benchmark](../rule-coverage.md), `RuleWithdrawNeverNegative` and `RuleParsePort` go from blocked to proved. Vergo now settles 16 of 21 rules.
 
 ## Checks
 

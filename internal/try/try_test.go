@@ -20,6 +20,8 @@ var files = map[string]string{
 	"ids/ids_test.go": "package ids\n\nfunc RuleSmall(x ID) bool { return x < 10 }\n",
 	"pay.go": `package pay
 
+import "time"
+
 type Quota struct{ limit, used uint64 }
 
 func (q Quota) CanTake(n uint64) bool { return q.used+n <= q.limit }
@@ -32,6 +34,13 @@ func Max(p []int) int {
 		}
 	}
 	return m
+}
+
+type Store struct {
+	names      map[string]int
+	next, prev *Store
+	at         time.Time
+	n          uint8
 }
 
 func Special(x int) bool { return x == 48211 }
@@ -76,6 +85,8 @@ func RuleFloat(x float64) bool         { return x < 1000 }
 func RuleArray(p [3]bool) bool         { return !p[1] }
 func RulePointer(q *Quota) bool        { return true }
 func RuleForeign(t time.Time) bool     { return true }
+func RulePartial(s Store) bool         { return s.names == nil && s.next == nil && s.at.IsZero() && s.n < 50 }
+func RulePointers(s []*int) bool       { return true }
 func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
 `,
 	"external_test.go": `package pay_test
@@ -131,7 +142,7 @@ func TestRun(t *testing.T) {
 	dir := setup(t, nil)
 	results := tryAll(t, dir, "example.org/pay")
 	for name, want := range map[string]string{
-		"RuleHolds": Passed, "RulePointer": Unsupported, "RuleForeign": Unsupported, "RuleOverflow": Broken,
+		"RuleHolds": Passed, "RulePointer": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleOverflow": Broken,
 	} {
 		if r := results[name]; r.Status != want {
 			t.Errorf("%s: %+v, want %s", name, r, want)
@@ -146,6 +157,7 @@ func TestRun(t *testing.T) {
 		"RuleText":     `RuleText(s="zaa")`,
 		"RulePanics":   "RulePanics(p=nil, i=0)",
 		"RuleNegative": "RuleNegative(x=-100)",
+		"RulePartial":  "RulePartial(s=Store{n: 50})",
 		"RuleArray":    "RuleArray(p=[3]bool{false, true, false})",
 	} {
 		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
@@ -154,6 +166,9 @@ func TestRun(t *testing.T) {
 	}
 	if r := results["RulePanics"]; !strings.Contains(r.Failure.Panic, "index out of range") {
 		t.Errorf("panic: %+v", r.Failure)
+	}
+	if got := strings.Join(results["RulePartial"].Zeroed, " "); got != "Store.names Store.next Store.prev Store.at" {
+		t.Errorf("zero fields: %s", got)
 	}
 	if r := results["RuleFloat"]; r.Status != Broken {
 		t.Errorf("float: %+v", r)

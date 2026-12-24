@@ -211,7 +211,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."
 		}
 		for id, r := range p.Records {
-			if len(r.Skipped) != 0 {
+			if len(r.Skipped) != 0 && p.exchanges(id) {
 				key, text := skippedAssumption(id, r.Skipped)
 				out[key] = text
 			}

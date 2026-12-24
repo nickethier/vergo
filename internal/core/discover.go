@@ -350,8 +350,8 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		return
 	}
 	if root == (entryBoundary{}) {
+		l.graph = &graph{skips: signatureSkips(sig)}
 		if recv := sig.Recv(); recv != nil {
-			l.graph = &graph{skips: newSkipSet(recv.Type())}
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
 			if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {

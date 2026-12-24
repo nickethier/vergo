@@ -99,7 +99,7 @@ func (s Local) Indirect() Local { fn:=s.Step;return fn() }
 func PointerCall(s *Local) Local {return s.Advance()}
 type AA struct { Z Local; _ Local }
 func Nested(s AA) (AA, bool) { return AA{}, s == AA{Local{7}, Local{9}} }
-func Unsupported(s struct{Memo []string}) bool {return true}
+func Unsupported(s struct{Memo []string}) int {return len(s.Memo)}
 `,
 	} {
 		path := filepath.Join(dir, name)

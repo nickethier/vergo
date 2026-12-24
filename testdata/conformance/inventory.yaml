@@ -180,6 +180,10 @@ m50_scalars:
   raise: {challenges: [wraps-around]}
   retry: {challenges: [extra-try]}
   share: {challenges: [rejects-one]}
+m51_partial:
+  keeps: {challenges: [strict]}
+  share: {challenges: [same-limiter]}
+  twice: {challenges: [other-copy]}
 m52_wrapping:
   audit: {challenges: [accepts-debt]}
   drain: {challenges: [lost-stop]}

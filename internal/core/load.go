@@ -370,8 +370,8 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return nil, fmt.Errorf("%s: unsupported map result %s", f, root.mapResult.Type())
 		}
 	}
-	if recv := sig.Recv(); recv != nil && len(g.active) == 0 {
-		g.skips = newSkipSet(recv.Type())
+	if len(g.active) == 0 {
+		g.skips = rootSkips(f)
 		g.readOnly.skips = g.skips
 	}
 	if err := g.skips.check(&l); err != nil {

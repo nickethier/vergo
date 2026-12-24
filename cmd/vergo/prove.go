@@ -120,7 +120,8 @@ func verifyRules(root string, args []string) (any, string, error) {
 	for i, rule := range found.Rules {
 		r := &report.Rules[i]
 		*r = provedRule{Package: rule.Package, Name: rule.Name, Location: rule.Location}
-		if tried[i].Status == try.Broken {
+		hung := tried[i].Status == try.Broken && tried[i].Failure.Hung
+		if tried[i].Status == try.Broken && !(hung && rule.Status == core.RuleReady) {
 			r.Status, r.Failure = ruleBroken, tried[i].Failure
 			continue
 		}
@@ -131,6 +132,15 @@ func verifyRules(root string, args []string) (any, string, error) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			r.prove(rule)
+			if !hung {
+				return
+			}
+			// A loop that only takes long still ends, and a proof says so.
+			if r.Status == ruleProved {
+				r.Warnings = append(r.Warnings, checkWarning{"rule_slow", fmt.Sprintf("%s did not finish within 5s. The proof says that it ends, not how soon.", tried[i].Call())})
+			} else {
+				*r = provedRule{Package: r.Package, Name: r.Name, Location: r.Location, Status: ruleBroken, Failure: tried[i].Failure}
+			}
 		})
 	}
 	wg.Wait()
@@ -208,21 +218,27 @@ func (r *provedRule) prove(rule core.Rule) {
 		r.fail("unsupported_rule", "Vergo cannot model this yet: "+err.Error(), nil)
 		return
 	}
-	contract, err := ruleContract(interfaces.Functions[0])
+	root := interfaces.Functions[0]
+	contract, err := ruleContract(root)
 	if err != nil {
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
 	}
-	ms, err := project(p.Bits, model, contract, quickProof(model), nil, false, agreementPaths(p)...)
+	quick, fallback := quickProof(model), &check.Fallback{After: noProof, Library: arithmeticModule}
+	proof := ""
+	if root.Adapter == "fuel-step" {
+		// The quick proof knows nothing about loops.
+		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root)
+	} else {
+		proof = arithmeticProof(model)
+	}
+	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
+	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)
 	if err != nil {
 		r.fail("check_error", err.Error(), nil)
 		return
 	}
-	_, output, verdict, err := check.RunAndInspectGoRule(ms, &check.Fallback{
-		After:   noProof,
-		Module:  check.Module{Name: "Proof", Source: proofSource(arithmeticProof(model), "")},
-		Library: arithmeticModule,
-	})
+	_, output, verdict, err := check.RunAndInspectGoRule(ms, fallback)
 	if errors.Is(err, context.DeadlineExceeded) {
 		r.fail("timeout", "Lean ran out of time on this rule. It may still be true.", nil)
 		return
@@ -255,7 +271,7 @@ func (r *provedRule) prove(rule core.Rule) {
 // ruleContract states that the rule returns true for every input of its Go
 // types. A bound that is left out makes the statement stronger, never weaker.
 func ruleContract(f core.RenderInterface) (string, error) {
-	var result string
+	var result, fuel string
 	switch f.Adapter {
 	case "direct":
 		result = "true"
@@ -264,12 +280,21 @@ func ruleContract(f core.RenderInterface) (string, error) {
 	case "checked-option":
 		result = "some true"
 	case "fuel-step":
-		return "", errors.New("Vergo has no automatic proof for a rule that contains a loop yet")
+		// The model of a loop stops after as many passes as its fuel allows.
+		// A rule that needs no more than some number of them ends.
+		if len(f.Slots) == 0 || len(f.Binders) == 0 || f.Binders[len(f.Binders)-1].Name != "fuel" {
+			return "", errors.New("Vergo has no automatic proof for this kind of loop yet")
+		}
+		result, fuel = ".done true", "∃ fuel, "
 	default:
 		return "", fmt.Errorf("Vergo has no automatic proof for this kind of rule yet (%s)", f.Adapter)
 	}
 	var binders, domain, names strings.Builder
 	for _, b := range f.Binders {
+		if b.Padding && b.Name == "fuel" && fuel != "" {
+			names.WriteString(" fuel")
+			continue
+		}
 		if b.Padding {
 			return "", errors.New("Vergo has no automatic proof for this kind of rule yet (model-only inputs)")
 		}
@@ -279,7 +304,7 @@ func ruleContract(f core.RenderInterface) (string, error) {
 			fmt.Fprintf(&domain, "  (%s) →\n", d)
 		}
 	}
-	return fmt.Sprintf("import Model\n\ndef Contract : Prop :=\n  ∀%s,\n%s  implementation%s = %s\n", &binders, &domain, &names, result), nil
+	return fmt.Sprintf("import Model\n\ndef Contract : Prop :=\n  ∀%s,\n%s  %simplementation%s = %s\n", &binders, &domain, fuel, &names, result), nil
 }
 
 // goDomain lists what the Go type of a value guarantees and its Lean type

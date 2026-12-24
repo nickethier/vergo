@@ -263,6 +263,9 @@ type bodyAudit struct {
 	// ordinary lowering rejects.
 	root entryBoundary
 	recv *ssa.Parameter
+	// skips holds the structs of a function whose unsupported fields matter
+	// only to the instructions that use them.
+	skips *skipSet
 }
 
 func (a *auditor) function(f *ssa.Function) *functionAudit {
@@ -300,6 +303,8 @@ func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
 	}
 	if f.Signature.Recv() != nil && len(f.Params) > 0 {
 		b.recv = f.Params[0]
+	} else {
+		b.skips = rootSkips(f)
 	}
 	b.l.errorf = a.graph.errorfCalls(f, b.l.resolve)
 	b.signature()
@@ -453,6 +458,9 @@ func (b *bodyAudit) signature() {
 		if _, ok := v.Type().Underlying().(*types.Signature); ok {
 			b.add(FixCallback, v.Pos(), "callback argument %s", v.Type())
 			continue
+		}
+		if b.skips.covers(v.Type()) {
+			continue // Instructions report the fields when they use them.
 		}
 		b.addType(v.Type(), v.Pos(), "argument of type %s", v.Type())
 	}
@@ -615,6 +623,9 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if v.Op == token.MUL && v.X == b.recv && b.recv != nil {
 			return // Instructions report the receiver's fields when they use them.
 		}
+		if v.Op == token.MUL && b.skips.covers(v.Type()) {
+			return
+		}
 	case *ssa.Phi:
 		loop := slices.ContainsFunc(v.Block().Preds, v.Block().Dominates)
 		if loop && isError(b.l.resolve(v.Type())) {
@@ -682,7 +693,7 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 		}
 	}
 	// Unsupported fields of a receiver's copy are skipped too.
-	if b.recv != nil && types.Identical(elem, derefType(b.recv.Type())) {
+	if b.recv != nil && types.Identical(elem, derefType(b.recv.Type())) || b.skips.covers(elem) {
 		return
 	}
 	b.addType(elem, v.Pos(), "variable of type %s", elem)

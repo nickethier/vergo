@@ -85,10 +85,13 @@ func isDigit(r rune) bool                              { return r >= '0' && r <=
 // A parameter may hide the function or a type.
 func Shadow(Shadow int, Status Status) int { return Shadow + len(Status) }
 
+// vergo try cannot make at, and leaves it at nil.
+func (h *Hidden) Grow(n int) int     { h.n += n; return h.n }
+
 // None of these get a rule.
+func Late(t time.Time, n int) bool   { return t.Nanosecond() > n }
 func (q Quota) Limited() uint64      { return q.Limit }
 func Half(x float64) bool            { return x > 0.5 }
-func (h *Hidden) Grow(n int) int     { h.n += n; return h.n }
 func Zero[T comparable](x, y T) bool { return x == y }
 `
 
@@ -157,9 +160,12 @@ func TestSuggestedRulesAreReady(t *testing.T) {
 		}
 	}
 	for _, r := range slices.Concat(s.Rules, s.Others) {
-		if slices.Contains([]string{"Quota.Limited", "Half", "Hidden.Grow", "Zero"}, r.Selector) {
+		if slices.Contains([]string{"Quota.Limited", "Half", "Late", "Zero"}, r.Selector) {
 			t.Errorf("unexpected suggestion for %s", r.Selector)
 		}
+	}
+	if !slices.ContainsFunc(slices.Concat(s.Rules, s.Others), func(r SuggestedRule) bool { return r.Selector == "Hidden.Grow" }) {
+		t.Error("no suggestion for Hidden.Grow")
 	}
 	if !slices.ContainsFunc(s.Others, func(r SuggestedRule) bool { return r.Selector == "isDigit" }) {
 		t.Error("isDigit is only a weak candidate")
