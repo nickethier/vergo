@@ -72,6 +72,11 @@ def limited (thousands : Nat) (search : TacticM α) (otherwise : α) : TacticM �
       (Term.withoutErrToSorry search))
     (fun _ => do saved.restore; return otherwise)
 
+/-- Run a tactic as `limited` does. Failing or taking too long is an ordinary
+failure, so that the next attempt can start. -/
+elab "within " thousands:num " => " t:tacticSeq : tactic => do
+  unless ← limited thousands.getNat (do evalTactic t; return true) false do throwError "attempt failed"
+
 def closes (goal : Expr) (tactic : Syntax) (thousands : Nat) : TacticM Bool :=
   limited thousands (otherwise := false) do
     let m ← mkFreshExprSyntheticOpaqueMVar goal

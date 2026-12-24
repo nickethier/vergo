@@ -210,6 +210,7 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 	out := *p
 	out.Callees = q.Callees
 	out.Erased |= q.Erased
+	out.Variables = slices.Compact(slices.Sorted(slices.Values(slices.Concat(out.Variables, q.Variables))))
 	if p.Step == nil {
 		entry := loopFrame{}.body(p.Entry)
 		site, ok := p.splitEntry(&entry)

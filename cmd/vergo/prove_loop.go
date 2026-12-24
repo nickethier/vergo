@@ -25,8 +25,9 @@ var loopModule = sync.OnceValues(func() (check.Compiled, error) {
 })
 
 // loopProof states what a proof about this loop has to show for one pass, for
-// the tactics in rule_loop.lean to find.
-func loopProof(model string, f core.RenderInterface) string {
+// the tactics in rule_loop.lean to find. The proof first follows up to the given
+// number of passes one by one, unless it is 0.
+func loopProof(model string, f core.RenderInterface, passes int) string {
 	var inputs, loopVars, types strings.Builder
 	var xs, before, after, blanks []string
 	for _, b := range f.Binders {
@@ -40,7 +41,12 @@ func loopProof(model string, f core.RenderInterface) string {
 		fmt.Fprintf(&loopVars, " (%s : %s)", before[i], v.LeanType)
 		fmt.Fprintf(&types, "%s → ", v.LeanType)
 	}
+	unroll := ""
+	if passes != 0 {
+		unroll = fmt.Sprintf("    | within 1000000 => (unroll %d)\n", passes)
+	}
 	return strings.NewReplacer(
+		"UNROLL", unroll,
 		"INPUTS", strings.TrimSpace(inputs.String()), "STATE", strings.TrimSpace(loopVars.String()), "TYPES → ", types.String(),
 		"XS", strings.Join(xs, " "), "BEFORE", strings.Join(before, " "), "AFTER", strings.Join(after, " "), "BLANKS", strings.Join(blanks, " "),
 		"SLOTS", fmt.Sprint(len(f.Slots)), "DEFINITIONS", strings.Join(modelDefinitions(model), " "),

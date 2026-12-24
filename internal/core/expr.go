@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -85,6 +86,8 @@ func (v *view) term(e *Expr) string {
 		return par(v.term(e.Args[0]) + " ++ " + v.term(e.Args[1]))
 	case "byte-copy":
 		return v.term(e.Args[0])
+	case "index-byte", "count-byte":
+		return par(byteSearchDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case "decode-rune", "next-offset":
 		fn := "Vergo.runeAt"
 		if e.Op == "next-offset" {
@@ -156,6 +159,22 @@ func (v *view) term(e *Expr) string {
 			return par(cast)
 		}
 		return v.shift(e)
+	case "lookup":
+		// Name a computed key once instead of repeating it in every test.
+		key, computed := v.term(e.Args[0]), !slices.Contains([]string{"arg", "slot", "param"}, e.Args[0].Op)
+		x := key
+		if computed {
+			x = "key"
+		}
+		r := v.term(e.Args[len(e.Args)-1])
+		for i := len(e.Args) - 3; i > 0; i -= 2 {
+			r = "if " + x + " = " + v.term(e.Args[i]) + " then " + v.term(e.Args[i+1]) + " else " + r
+		}
+		r = par(r + " : " + v.leanType(e.Type))
+		if computed {
+			r = par("(fun key : " + v.leanType(e.Args[0].Type) + " => " + r + ") " + key)
+		}
+		return r
 	case "byte-table":
 		return v.integerTerm(e)
 	}

@@ -216,6 +216,10 @@ m59_open:
   spend: {challenges: [forgets-debt]}
   must: {challenges: [keeps-owner]}
   pay: {challenges: [pays-twice]}
+m60_searches:
+  lines: {challenges: [counts-last-line]}
+  multiline: {challenges: [other-character]}
+  setting: {challenges: [other-separator]}
 m61_cache:
   new: {challenges: [spare-room]}
   open: {challenges: [allows-empty]}
@@ -226,3 +230,9 @@ m63_built:
   flags: {challenges: [starts-empty]}
   keep: {challenges: [drops-equal]}
   split: {challenges: [keeps-separator]}
+m64_variables:
+  find: {challenges: [more-seats]}
+  weekday: {challenges: [other-day]}
+  shift: {challenges: [other-key]}
+  known: {challenges: [other-code]}
+  capacity: {challenges: [larger-tier]}

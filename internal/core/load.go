@@ -133,6 +133,7 @@ type graph struct {
 	bits        int
 	program     *ssa.Program
 	errors      *errorSources
+	fixed       map[*ssa.Function][]*Expr // constant arguments of the function being entered
 	active      map[*ssa.Function]bool
 	work        expansionWork
 	readOnly    readOnlyAnalysis
@@ -160,13 +161,17 @@ type lowering struct {
 	types       map[types.Type]types.Type
 	specialized *types.Signature
 	callees     map[*ssa.Function]int
-	header      *ssa.BasicBlock
-	phis        []*ssa.Phi
-	loops       *loopPlan
-	locals      map[ssa.Value]string
-	carried     []ssa.Value
-	borrow      *ssa.Parameter
-	readOnly    *ssa.Parameter
+	// fold holds what the constant arguments of this unit leave of its body, and
+	// fixedCallees the units made for the constant arguments of its calls.
+	fold         *folding
+	fixedCallees map[string]int
+	header       *ssa.BasicBlock
+	phis         []*ssa.Phi
+	loops        *loopPlan
+	locals       map[ssa.Value]string
+	carried      []ssa.Value
+	borrow       *ssa.Parameter
+	readOnly     *ssa.Parameter
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
 	structs        map[ssa.Value]int        // local structs whose pointer methods are called
@@ -456,7 +461,15 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	p.TypeArgs = l.typeArguments(sig)
 	env := bindings{}
+	fixed := g.fixed[f]
+	if fixed != nil {
+		l.fold = foldFunction(f, fixed)
+	}
 	for i, x := range f.Params {
+		if fixed != nil && fixed[i] != nil {
+			env[x] = fixed[i]
+			continue
+		}
 		if callback != nil && i == len(f.Params)-1 {
 			break
 		}
@@ -485,7 +498,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			l.locals[x] = t
 		}
 		p.Inputs = append(p.Inputs, t)
-		env[x] = &Expr{Op: "arg", Type: t, ID: i}
+		env[x] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs) - 1}
 	}
 	if callback != nil {
 		for _, x := range callback.captures {
@@ -603,7 +616,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return nil, err
 		}
 	}
-	if len(l.seen) != len(f.Blocks) {
+	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
 	if q := p.sharedCallee(); q != nil && p.Step == nil {
@@ -733,7 +746,7 @@ func (l *lowering) findLoop() error {
 	var headers []*ssa.BasicBlock
 	for _, b := range l.f.Blocks {
 		for _, s := range b.Succs {
-			if s.Dominates(b) && !slices.Contains(headers, s) {
+			if s.Dominates(b) && !slices.Contains(headers, s) && (l.fold == nil || l.fold.reachable[s]) {
 				headers = append(headers, s)
 				if l.p.Writable && len(headers) > 4 {
 					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
@@ -837,6 +850,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	}
 	if addr := l.receiverRead(v); addr != nil {
 		return l.localLoad(env, addr)
+	}
+	if e := l.fixedValue(v); e != nil {
+		return e
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
 		typ := l.argument(c.Type())
@@ -1036,7 +1052,16 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		l.p.Recursive = true
 	} else {
 		var err error
-		id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
+		var handled bool
+		if f.Signature.Recv() == nil && len(target.typeArgs) == 0 {
+			var rest []*Expr
+			if id, rest, handled, err = l.fixedCall(f, e.Args); handled {
+				e.Args = rest
+			}
+		}
+		if !handled {
+			id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
+		}
 		if err != nil {
 			if l.readOnly != nil {
 				return nil, l.readOnlyCallError(c, f, err)
@@ -1217,7 +1242,21 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 		}
-		if handled, check := l.tableRead(env, inst); handled {
+		if v, ok := inst.(ssa.Value); ok {
+			if e := l.folded(v); e != nil {
+				env[v] = e
+				continue
+			}
+		}
+		if c, ok := inst.(*ssa.Call); ok {
+			if e := l.searchCall(env, c); e != nil {
+				env[c] = e
+				continue
+			}
+		}
+		if handled, check, err := l.variableRead(env, inst); err != nil {
+			return nil, err
+		} else if handled {
 			if check != nil {
 				l.p.locations.checks[check] = l.site(inst)
 				checks = append(checks, check)
@@ -1348,10 +1387,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if v.Op == token.MUL {
 				if z := l.zoneRead(v); z != nil {
 					env[v] = z
-					continue
-				}
-				if e := l.errorVariable(v); e != nil {
-					env[v] = e
 					continue
 				}
 			}
@@ -1536,7 +1571,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if l.store != nil && cond.Op == "const" {
+			if (l.store != nil || l.fold != nil) && cond.Op == "const" {
 				i := 0
 				if cond.Value == "false" {
 					i = 1

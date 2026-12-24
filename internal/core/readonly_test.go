@@ -136,7 +136,7 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Header.Indirect":          "unsupported receiver use",
 		"Header.Interface":         "unsupported receiver use",
 		"Header.WithPointer":       "unsupported argument *uint32",
-		"Header.Global":            "unsupported local storage or address use",
+		"Header.Global":            "package variable another is not a known constant",
 		"Header.DifferentReceiver": "unresolved argument",
 		"Header.CycleStart":        "recursive or excessively deep read-only receiver call",
 		"Generic.Read":             "non-generic named struct",

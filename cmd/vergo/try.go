@@ -105,10 +105,26 @@ func zeroedFields(r try.Result) string {
 	return fmt.Sprintf("%s %s always zero, because vergo try cannot make a value of that type.", strings.Join(r.Zeroed, ", "), verb)
 }
 
+// triedInputs says how many inputs a rule had, and how many of them it left
+// at an early return true.
+func triedInputs(r try.Result) string {
+	text := fmt.Sprintf("%d inputs", r.Tried)
+	if r.Early != 0 {
+		text += fmt.Sprintf(", %d ended at an early return true", r.Early)
+	}
+	return text
+}
+
 func writeTried(out *strings.Builder, r try.Result) {
 	switch r.Status {
 	case try.Passed:
-		fmt.Fprintf(out, "  passed   %s (%d inputs)\n", r.Name, r.Tried)
+		fmt.Fprintf(out, "  passed   %s (%s)\n", r.Name, triedInputs(r))
+		switch rest := r.Tried - r.Early; {
+		case rest == 0:
+			fmt.Fprintf(out, "           The rest of the rule was never checked. Most inputs stopped at %s.\n", scanLocation(*r.EarlyAt))
+		case rest <= r.Tried/10:
+			fmt.Fprintf(out, "           Only %s went further. Most stopped at %s.\n", plural(rest, "input"), scanLocation(*r.EarlyAt))
+		}
 		if len(r.Zeroed) != 0 {
 			fmt.Fprintf(out, "           %s\n", zeroedFields(r))
 		}

@@ -1,0 +1,823 @@
+package core
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// data is the value that a declaration gives a package variable, or a part of
+// it. Only what its declaration spells out is known. A part that the
+// declaration computes is opaque: no function can use it, but its neighbors are
+// still known.
+type data struct {
+	typ    types.Type
+	value  constant.Value // a number, Boolean or string, or nil for zero
+	opaque bool
+	err    bool // a non-nil error
+	set    bool // a nonzero array, struct, slice or map
+	length int64
+	parts  map[int]*data // fields or elements, or the values of keys, by position
+	keys   []*ssa.Const  // the keys of a map
+}
+
+func zeroData(t types.Type) *data {
+	d := &data{typ: t}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		d.opaque = u.Info()&(types.IsInteger|types.IsBoolean|types.IsString) == 0
+	case *types.Array:
+		d.length = u.Len()
+	case *types.Struct, *types.Slice, *types.Map:
+	default:
+		d.opaque = !isError(t)
+	}
+	return d
+}
+
+func opaqueData(t types.Type) *data { return &data{typ: t, opaque: true} }
+
+func constantData(v constant.Value, t types.Type) *data { return &data{typ: t, value: v} }
+
+// part returns a field or an element.
+func (d *data) part(i int) *data {
+	if p := d.parts[i]; p != nil {
+		return p
+	}
+	var t types.Type
+	switch u := d.typ.Underlying().(type) {
+	case *types.Struct:
+		t = u.Field(i).Type()
+	case *types.Array:
+		t = u.Elem()
+	case *types.Slice:
+		t = u.Elem()
+	}
+	if d.opaque {
+		return opaqueData(t)
+	}
+	return zeroData(t)
+}
+
+// declared reads the value that the initializer of a package stores. Go builds a
+// composite literal in memory of its own, and stores its nonzero parts there.
+func declared(val ssa.Value) *data {
+	switch x := val.(type) {
+	case *ssa.Const:
+		if x.Value == nil {
+			return zeroData(x.Type())
+		}
+		d := zeroData(x.Type())
+		d.value = x.Value
+		return d
+	case *ssa.Call:
+		if makesError(x) {
+			return &data{typ: x.Type(), err: true}
+		}
+	case *ssa.UnOp:
+		if local, ok := x.X.(*ssa.Alloc); ok && x.Op == token.MUL {
+			if d := filled(local, x); d != nil {
+				return d
+			}
+		}
+	case *ssa.Slice:
+		array, ok := x.X.(*ssa.Alloc)
+		if !ok || x.Low != nil || x.High != nil || x.Max != nil || !usedOnce(x) {
+			break
+		}
+		if d := filled(array, x); d != nil {
+			d.typ, d.set = x.Type(), true
+			return d
+		}
+	case *ssa.MakeMap:
+		if d := filledMap(x); d != nil {
+			return d
+		}
+	}
+	return opaqueData(val.Type())
+}
+
+// usedOnce reports that nothing but one instruction can reach a new slice or map.
+func usedOnce(v ssa.Value) bool {
+	n := 0
+	for _, ref := range *v.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); !debug {
+			n++
+		}
+	}
+	return n == 1
+}
+
+// filled collects the stores that build a composite literal in local, which
+// only end may use. They all have to come before end, in the same block.
+func filled(local *ssa.Alloc, end ssa.Instruction) *data {
+	last := slices.Index(end.Block().Instrs, end)
+	var visit func(d *data, addr ssa.Value) bool
+	visit = func(d *data, addr ssa.Value) bool {
+		inner := func(i int, addr ssa.Value) bool {
+			if d.parts[i] == nil {
+				if d.parts == nil {
+					d.parts = map[int]*data{}
+				}
+				d.parts[i], d.set = d.part(i), true
+			}
+			return visit(d.parts[i], addr)
+		}
+		for _, ref := range *addr.Referrers() {
+			switch x := ref.(type) {
+			case *ssa.DebugRef:
+			case *ssa.IndexAddr:
+				i, ok := constantIndex(x.Index)
+				if !ok || i >= d.length || !inner(int(i), x) {
+					return false
+				}
+			case *ssa.FieldAddr:
+				if !inner(x.Field, x) {
+					return false
+				}
+			case *ssa.Store:
+				if x.Addr != addr || x.Block() != end.Block() || slices.Index(x.Block().Instrs, ssa.Instruction(x)) > last || d.set {
+					return false
+				}
+				*d = *declared(x.Val)
+				d.set = true
+			default:
+				if ref != end {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	d := zeroData(derefType(local.Type()))
+	if !visit(d, local) {
+		return nil
+	}
+	return d
+}
+
+func unmodeled(t types.Type) bool { return zeroData(t).opaque }
+
+func filledMap(m *ssa.MakeMap) *data {
+	d := &data{typ: m.Type(), set: true, parts: map[int]*data{}}
+	var end ssa.Instruction
+	last := -1
+	for _, ref := range *m.Referrers() {
+		switch x := ref.(type) {
+		case *ssa.DebugRef:
+		case *ssa.MapUpdate:
+			key, ok := x.Key.(*ssa.Const)
+			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
+				return nil
+			}
+			last = max(last, slices.Index(x.Block().Instrs, ssa.Instruction(x)))
+			d.parts[len(d.keys)] = declared(x.Value)
+			d.keys = append(d.keys, key)
+		default:
+			if end != nil {
+				return nil
+			}
+			end = ref
+		}
+	}
+	if end == nil || end.Block() != m.Block() || last > slices.Index(end.Block().Instrs, end) {
+		return nil
+	}
+	d.length = int64(len(d.keys))
+	return d
+}
+
+func constantIndex(v ssa.Value) (int64, bool) {
+	c, ok := v.(*ssa.Const)
+	if !ok || c.Value == nil {
+		return 0, false
+	}
+	i, exact := constant.Int64Val(constant.ToInt(c.Value))
+	return i, exact && i >= 0
+}
+
+// packageVariable is what a package does with one of its variables. The value
+// is fixed when only the declaration sets it. Otherwise problem says why not.
+type packageVariable struct {
+	stored  ssa.Value // by the declaration
+	value   *data
+	problem string
+}
+
+// variable returns the fixed value of v, or the reason why it has none.
+func (g *graph) variable(v *ssa.Global) (*data, string) {
+	if v.Pkg == nil {
+		return nil, "it belongs to no package"
+	}
+	all, ok := g.errors.variables[v.Pkg]
+	if !ok {
+		all = packageVariables(v.Pkg)
+		g.errors.variables[v.Pkg] = all
+	}
+	x := all[v]
+	if x == nil {
+		return nil, "its package could not be read"
+	}
+	if x.problem == "" && x.value == nil {
+		t := derefType(v.Type())
+		switch {
+		case x.stored != nil:
+			x.value = declared(x.stored)
+		case settable(t):
+			x.problem = "its declaration does not set it, but a linker flag or an embed directive could"
+			return nil, x.problem
+		case isError(t):
+			x.problem = "its declaration does not set it"
+			return nil, x.problem
+		default:
+			x.value = zeroData(t)
+		}
+		if x.value.opaque {
+			x.problem = "its declaration does not give it a constant"
+		}
+	}
+	if x.problem != "" {
+		return nil, x.problem
+	}
+	return x.value, ""
+}
+
+// settable reports whether the Go tools can set a variable of type t that its
+// declaration leaves alone. The linker sets only strings, and the embed
+// directive also slices of bytes and file systems, which have no model.
+func settable(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Info()&types.IsString != 0
+	case *types.Slice:
+		b, ok := u.Elem().Underlying().(*types.Basic)
+		return ok && b.Kind() == types.Uint8
+	}
+	return false
+}
+
+// packageVariables looks at every function of a package. Any use of a variable
+// other than one that only reads it could lead to a write.
+func packageVariables(pkg *ssa.Package) map[*ssa.Global]*packageVariable {
+	buildPackage(pkg)
+	all := map[*ssa.Global]*packageVariable{}
+	for _, m := range pkg.Members {
+		if v, ok := m.(*ssa.Global); ok {
+			all[v] = &packageVariable{}
+		}
+	}
+	start := pkg.Func("init")
+	for _, f := range packageFunctions(pkg) {
+		if decl, ok := f.Syntax().(*ast.FuncDecl); ok && decl.Body != nil && len(f.Blocks) == 0 {
+			return nil // The SSA builder failed, so a write could go unseen.
+		}
+		for _, b := range f.Blocks {
+			for _, inst := range b.Instrs {
+				if store, ok := inst.(*ssa.Store); ok && f == start {
+					if v, ok := store.Addr.(*ssa.Global); ok && all[v] != nil && all[v].stored == nil {
+						all[v].stored = store.Val
+						if _, ok := store.Val.(*ssa.Global); !ok {
+							continue
+						}
+					}
+				}
+				for _, op := range inst.Operands(nil) {
+					v, ok := (*op).(*ssa.Global)
+					if !ok || all[v] == nil || all[v].problem != "" || readsVariable(inst, v) {
+						continue
+					}
+					all[v].problem = changer(f, start) + " can change it"
+				}
+			}
+		}
+	}
+	return all
+}
+
+// changer names a function for a message.
+func changer(f, start *ssa.Function) string {
+	for f.Parent() != nil {
+		f = f.Parent()
+		if f == start {
+			return "a function literal"
+		}
+	}
+	switch {
+	case f == start:
+		return "another declaration"
+	case strings.HasPrefix(f.Name(), "init#"):
+		return "an init function"
+	case f.Signature.Recv() != nil:
+		return "the method " + f.Name()
+	}
+	return f.Name()
+}
+
+// readsVariable reports whether inst, which uses the address of v, only reads it.
+func readsVariable(inst ssa.Instruction, v *ssa.Global) bool {
+	switch x := inst.(type) {
+	case *ssa.DebugRef:
+		return true
+	case *ssa.UnOp:
+		return x.Op == token.MUL && onlyReads(x)
+	case *ssa.IndexAddr:
+		return x.X == v && onlyReadsAt(x)
+	case *ssa.FieldAddr:
+		return x.X == v && onlyReadsAt(x)
+	}
+	return false
+}
+
+// onlyReadsAt reports whether an address inside a variable is used only to read.
+func onlyReadsAt(addr ssa.Value) bool {
+	for _, ref := range *addr.Referrers() {
+		switch x := ref.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if x.Op != token.MUL || !onlyReads(x) {
+				return false
+			}
+		case *ssa.IndexAddr:
+			if x.X != addr || !onlyReadsAt(x) {
+				return false
+			}
+		case *ssa.FieldAddr:
+			if !onlyReadsAt(x) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// shares reports whether a copy of a value of type t still leads to memory that
+// a variable holds. Pointers and interfaces do not count, because what they
+// lead to has no model.
+func shares(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic, *types.Pointer, *types.Chan, *types.Signature:
+		return false
+	case *types.Interface:
+		_, parameter := types.Unalias(t).(*types.TypeParam)
+		return parameter
+	case *types.Array:
+		return shares(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if shares(f.Type()) {
+				return true
+			}
+		}
+		return false
+	case *types.Tuple:
+		for v := range u.Variables() {
+			if shares(v.Type()) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// onlyReads reports whether nothing can write a variable through a value that
+// was read from it.
+func onlyReads(v ssa.Value) bool {
+	if !shares(v.Type()) {
+		return true
+	}
+	for _, ref := range *v.Referrers() {
+		ok := false
+		switch x := ref.(type) {
+		case *ssa.DebugRef, *ssa.BinOp:
+			ok = true
+		case *ssa.Lookup:
+			ok = x.X == v && onlyReads(x)
+		case *ssa.IndexAddr:
+			ok = x.X == v && onlyReadsAt(x)
+		case *ssa.Index:
+			ok = onlyReads(x)
+		case *ssa.Field:
+			ok = onlyReads(x)
+		case *ssa.Extract:
+			ok = onlyReads(x)
+		case *ssa.Range:
+			m, isMap := x.X.Type().Underlying().(*types.Map)
+			ok = isMap && !shares(m.Elem())
+		case *ssa.Call:
+			b, builtin := x.Call.Value.(*ssa.Builtin)
+			ok = builtin && (b.Name() == "len" || b.Name() == "cap")
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// choice is a value, or the address of one, that comes from fixed variables. It
+// is one of the cases, picked by a key that the function computes, or it is
+// other. Without a key it is always other.
+type choice struct {
+	key   ssa.Value
+	keys  []constant.Value
+	cases []*data
+	other *data
+	index bool // the key is a position, not the key of a map
+}
+
+func (c *choice) each(part func(*data) *data) *choice {
+	out := &choice{key: c.key, keys: c.keys, other: part(c.other), index: c.index}
+	for _, d := range c.cases {
+		out.cases = append(out.cases, part(d))
+	}
+	return out
+}
+
+// maxChoice bounds the number of comparisons that one read becomes.
+const maxChoice = 128
+
+// choice follows v to the package variables that it reads. It returns nil for a
+// value from elsewhere, and for one that depends on two computed keys. Since it
+// needs no state, a loop does not have to carry such a value.
+func (g *graph) choice(v ssa.Value) *choice {
+	switch x := v.(type) {
+	case *ssa.Global:
+		if d, _ := g.variable(x); d != nil {
+			return &choice{other: d}
+		}
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			return g.choice(x.X)
+		}
+	case *ssa.ChangeType:
+		if c := g.choice(x.X); c != nil {
+			return c.each(func(d *data) *data {
+				out := *d
+				out.typ = x.Type()
+				return &out
+			})
+		}
+	case *ssa.FieldAddr:
+		return g.fieldChoice(x.X, x.Field)
+	case *ssa.Field:
+		return g.fieldChoice(x.X, x.Field)
+	case *ssa.IndexAddr:
+		return g.elementChoice(x.X, x.Index)
+	case *ssa.Index:
+		return g.elementChoice(x.X, x.Index)
+	case *ssa.Lookup:
+		if !x.CommaOk {
+			value, _ := g.lookupChoice(x)
+			return value
+		}
+	case *ssa.Extract:
+		if look, ok := x.Tuple.(*ssa.Lookup); ok {
+			value, found := g.lookupChoice(look)
+			if x.Index == 1 {
+				return found
+			}
+			return value
+		}
+	case *ssa.BinOp:
+		// Only nil can be compared with a slice or a map.
+		if x.Op != token.EQL && x.Op != token.NEQ || !shares(x.X.Type()) {
+			return nil
+		}
+		value := x.X
+		if nilConstant(value) {
+			value = x.Y
+		}
+		switch value.Type().Underlying().(type) {
+		case *types.Slice, *types.Map:
+			if c := g.choice(value); c != nil {
+				return c.each(func(d *data) *data {
+					if d.opaque {
+						return opaqueData(x.Type())
+					}
+					return constantData(constant.MakeBool(d.set == (x.Op == token.NEQ)), x.Type())
+				})
+			}
+		}
+	case *ssa.Call:
+		if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "len" {
+			if c := g.choice(x.Call.Args[0]); c != nil && shares(x.Call.Args[0].Type()) {
+				return c.each(func(d *data) *data {
+					if d.opaque {
+						return opaqueData(x.Type())
+					}
+					return constantData(constant.MakeInt64(d.length), x.Type())
+				})
+			}
+		}
+	}
+	return nil
+}
+
+func (g *graph) fieldChoice(from ssa.Value, field int) *choice {
+	c := g.choice(from)
+	if c == nil {
+		return nil
+	}
+	if _, ok := c.other.typ.Underlying().(*types.Struct); !ok {
+		return nil
+	}
+	return c.each(func(d *data) *data { return d.part(field) })
+}
+
+func (g *graph) elementChoice(from, index ssa.Value) *choice {
+	c := g.choice(from)
+	if c == nil {
+		return nil
+	}
+	switch c.other.typ.Underlying().(type) {
+	case *types.Array, *types.Slice:
+	default:
+		return nil
+	}
+	if c.other.opaque || c.key != nil {
+		return nil
+	}
+	if i, ok := constantIndex(index); ok && i < c.other.length {
+		return &choice{other: c.other.part(int(i))}
+	}
+	if c.other.length > maxChoice {
+		return nil
+	}
+	out := &choice{key: index, index: true, other: c.other.part(int(c.other.length))}
+	for i := range int(c.other.length) {
+		out.keys = append(out.keys, constant.MakeInt64(int64(i)))
+		out.cases = append(out.cases, c.other.part(i))
+	}
+	if n := len(out.cases); n > 0 {
+		// The bounds check leaves only the last element.
+		out.keys, out.cases, out.other = out.keys[:n-1], out.cases[:n-1], out.cases[n-1]
+	}
+	return out
+}
+
+// lookupChoice returns the value that a map lookup finds and whether it does.
+func (g *graph) lookupChoice(x *ssa.Lookup) (value, found *choice) {
+	t, ok := x.X.Type().Underlying().(*types.Map)
+	c := g.choice(x.X)
+	if !ok || c == nil || c.key != nil || c.other.opaque || len(c.other.keys) > maxChoice {
+		return nil, nil
+	}
+	truth := func(b bool) *data { return constantData(constant.MakeBool(b), types.Typ[types.Bool]) }
+	value, found = &choice{key: x.Index, other: zeroData(t.Elem())}, &choice{key: x.Index, other: truth(false)}
+	for i, key := range c.other.keys {
+		value.keys, value.cases = append(value.keys, key.Value), append(value.cases, c.other.parts[i])
+		found.keys, found.cases = append(found.keys, key.Value), append(found.cases, truth(true))
+	}
+	if key, ok := x.Index.(*ssa.Const); ok && key.Value != nil {
+		for i, k := range value.keys {
+			if constant.Compare(k, token.EQL, key.Value) {
+				return &choice{other: value.cases[i]}, &choice{other: truth(true)}
+			}
+		}
+		return &choice{other: value.other}, &choice{other: truth(false)}
+	}
+	return value, found
+}
+
+// literal is the constant expression for a part of a variable, or nil if the
+// model has none.
+func (l *lowering) literal(d *data) *Expr {
+	typ := l.typ(d.typ)
+	switch {
+	case d.opaque || typ == "":
+		return nil
+	case typ == errorFlag:
+		return &Expr{Op: "const", Type: typ, Value: strconv.FormatBool(d.err)}
+	case d.value != nil:
+		return l.value(nil, ssa.NewConst(d.value, d.typ))
+	case !d.set:
+		return l.zeroField(typ, map[string]*Expr{})
+	}
+	r, ok := l.p.Records[typ]
+	if !ok || len(r.Skipped) != 0 {
+		return nil // An array or slice with elements has no constant expression.
+	}
+	e := &Expr{Op: "struct", Type: typ}
+	for i := range r.Fields {
+		field := l.literal(d.part(i))
+		if field == nil {
+			return nil
+		}
+		e.Args = append(e.Args, field)
+	}
+	return e
+}
+
+// choose lowers c, whose key is computed. The caller has checked the bounds.
+func (l *lowering) choose(env bindings, c *choice) *Expr {
+	typ := l.typ(c.other.typ)
+	if c.key == nil {
+		return l.literal(c.other)
+	}
+	if r, ok := l.p.Records[typ]; ok {
+		if len(r.Skipped) != 0 {
+			return nil
+		}
+		e := &Expr{Op: "struct", Type: typ}
+		for i := range r.Fields {
+			field := l.choose(env, c.each(func(d *data) *data { return d.part(i) }))
+			if field == nil {
+				return nil
+			}
+			e.Args = append(e.Args, field)
+		}
+		return e
+	}
+	key := l.value(env, c.key)
+	if key == nil {
+		return nil
+	}
+	if c.index && key.Type != "int" {
+		key = &Expr{Op: "convert", Type: "int", Args: []*Expr{key}}
+	}
+	e := &Expr{Op: "lookup", Type: typ, Args: []*Expr{key}}
+	other, same := l.literal(c.other), true
+	for i, d := range c.cases {
+		k, x := l.value(nil, ssa.NewConst(c.keys[i], c.key.Type())), l.literal(d)
+		if k == nil || x == nil || other == nil || x.Op != "const" || other.Op != "const" {
+			return nil
+		}
+		k.Type = key.Type
+		same = same && x.Value == other.Value
+		e.Args = append(e.Args, k, x)
+	}
+	if same {
+		return other
+	}
+	e.Args = append(e.Args, other)
+	return e
+}
+
+// fixedValue is the constant that v always has, if it only reads package
+// variables.
+func (l *lowering) fixedValue(v ssa.Value) *Expr {
+	switch v.(type) {
+	case nil, *ssa.Global, *ssa.FieldAddr, *ssa.IndexAddr:
+		return nil // An address is not a value.
+	}
+	if c := l.choice(v); c != nil && c.key == nil {
+		return l.literal(c.other)
+	}
+	return nil
+}
+
+// PackageVariables lists the package variables that p and its callees read as
+// constants.
+func (p *Program) PackageVariables() []string {
+	out := slices.Clone(p.Variables)
+	for _, q := range p.Callees {
+		out = append(out, q.PackageVariables()...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// maxFixedPasses is the most passes of a loop that a proof follows one by one.
+const maxFixedPasses = 32
+
+// FixedPasses guesses how many passes a loop over a package variable takes,
+// with the one that ends it. It returns 0 if p reads no variable by position, or
+// a large one.
+func (p *Program) FixedPasses() int {
+	n := 0
+	visitExpressions(p, func(e *Expr) bool {
+		if e.Op == "lookup" {
+			n = max(n, len(e.Args)/2+1)
+		}
+		return false
+	})
+	for _, q := range p.Callees {
+		n = max(n, q.FixedPasses())
+	}
+	if n > maxFixedPasses {
+		return 0
+	}
+	return n
+}
+
+// fixed reports whether every visit of a loop reads the same v from package
+// variables.
+func (l *lowering) fixed(v ssa.Value) bool {
+	c := l.choice(v)
+	return c != nil && c.key == nil
+}
+
+// variableRead lowers an instruction that reads a fixed package variable. The
+// check, if any, is the bounds check of an index.
+func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled bool, check *Expr, err error) {
+	v, ok := inst.(ssa.Value)
+	if !ok {
+		return false, nil, nil
+	}
+	if handled, check := l.tableRead(env, inst); handled {
+		return true, check, nil
+	}
+	c := l.choice(v)
+	if look, ok := inst.(*ssa.Lookup); ok && look.CommaOk {
+		// The parts of the result are lowered where they are extracted.
+		c, _ = l.lookupChoice(look)
+		if c == nil || l.value(env, look.Index) == nil {
+			return false, nil, nil
+		}
+		return true, nil, nil
+	}
+	if c == nil {
+		if read, ok := inst.(*ssa.UnOp); ok && l.zoneRead(read) != nil {
+			return false, nil, nil // A sentinel of net/netip has a model of its own.
+		}
+		return false, nil, l.variableProblem(inst)
+	}
+	var index ssa.Value
+	switch x := inst.(type) {
+	case *ssa.IndexAddr:
+		index = x.Index
+	case *ssa.Index:
+		index = x.Index
+	}
+	if index != nil && c.key == index {
+		at := l.value(env, index)
+		if at == nil {
+			return false, nil, nil
+		}
+		if check, ok = l.boundsCheck(len(c.keys)+1, at); !ok {
+			return true, nil, l.fail(inst, "expected an index no wider than an int, or a provably small one")
+		}
+	}
+	for _, op := range inst.Operands(nil) {
+		if g, ok := (*op).(*ssa.Global); ok {
+			l.readsConstants(g)
+		}
+	}
+	switch v.(type) {
+	case *ssa.IndexAddr, *ssa.FieldAddr:
+		return true, check, nil
+	}
+	if len(*v.Referrers()) == 0 || l.typ(v.Type()) == "" {
+		return true, check, nil // Instructions that use a map or a slice look at it themselves.
+	}
+	e := l.choose(env, c)
+	if e == nil && isCollection(l.typ(v.Type())) {
+		return true, check, nil
+	}
+	if e == nil {
+		return true, nil, l.variableError(inst, "a package variable holds a value here that Vergo cannot read from its declaration")
+	}
+	env[v] = e
+	return true, check, nil
+}
+
+// readsConstants records the assumption that nothing else changes v.
+func (l *lowering) readsConstants(v *ssa.Global) {
+	if isError(derefType(v.Type())) {
+		l.p.Erased |= erasedVariable
+	} else {
+		l.p.Erased |= erasedTable
+	}
+	name := v.Pkg.Pkg.Path() + "." + v.Name()
+	if i, found := slices.BinarySearch(l.p.Variables, name); !found {
+		l.p.Variables = slices.Insert(l.p.Variables, i, name)
+	}
+}
+
+// variableProblem explains why inst cannot read a package variable.
+func (l *lowering) variableProblem(inst ssa.Instruction) error {
+	var from ssa.Value
+	switch x := inst.(type) {
+	case *ssa.UnOp:
+		from = x.X
+	case *ssa.IndexAddr:
+		from = x.X
+	case *ssa.FieldAddr:
+		from = x.X
+	}
+	g, ok := from.(*ssa.Global)
+	if !ok {
+		return nil
+	}
+	_, problem := l.variable(g)
+	if problem == "" {
+		return nil
+	}
+	return l.variableError(inst, fmt.Sprintf("package variable %s is not a known constant: %s", g.Name(), problem))
+}
+
+func (l *lowering) variableError(inst ssa.Instruction, message string) error {
+	err := l.fail(inst, message)
+	err.message, err.feature = message, FeatureGlobal
+	return err
+}

@@ -100,3 +100,6 @@ func RuleCartAdd(s string) bool {
 	return c.Count() == 1
 }
 func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
+
+func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
+func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }

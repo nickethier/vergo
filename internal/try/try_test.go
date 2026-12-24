@@ -284,3 +284,70 @@ func RuleLater(x int) bool { return true }
 		t.Fatalf("%+v", results["RuleLater"])
 	}
 }
+
+func TestEarlyReturns(t *testing.T) {
+	dir := setup(t, map[string]string{"pay_test.go": `package pay
+
+func RuleGuard(x, y uint8) bool {
+	if x > 200 { return true /* not covered */ }; if y > 200 {
+		return true
+	}
+	return true
+}
+func RuleAll(x uint8) bool {
+	switch {
+	case x < 100:
+		return true
+	default:
+		return true
+	}
+	return RuleGuard(x, x)
+}
+func RuleFinds(p []int) bool {
+	for range p {
+		return true
+	}
+	return len(p) == 0
+}
+func RuleOneOf(x bool) bool {
+	switch x {
+	case true, false:
+		return true
+	}
+	return false
+}
+func RuleNone(x int) bool { return x == x }
+func RuleLate(x uint64) bool {
+	if x < 1000 {
+		return true
+	}
+	return x < 1000
+}
+`, "external_test.go": `package pay_test
+
+func RuleElsewhere(x bool) bool {
+	if x {
+		return true
+	}
+	return !x
+}
+`})
+	results := tryAll(t, dir, "example.org/pay")
+	for _, name := range []string{"RuleFinds", "RuleOneOf", "RuleNone"} {
+		if r := results[name]; r.Status != Passed || r.Early != 0 || r.EarlyAt != nil {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	if r := results["RuleGuard"]; r.Status != Passed || r.Early == 0 || r.Early >= r.Tried || r.EarlyAt.Line != 4 && r.EarlyAt.Line != 5 {
+		t.Errorf("some: %+v", r)
+	}
+	if r := results["RuleAll"]; r.Status != Passed || r.Early != r.Tried || r.Tried != 5000 {
+		t.Errorf("all: %+v", r)
+	}
+	if r := results["RuleLate"]; r.Status != Broken || r.Call() != "RuleLate(x=1000)" {
+		t.Errorf("broken: %+v", r)
+	}
+	if r := tryAll(t, dir, "example.org/pay_test")["RuleElsewhere"]; r.Status != Passed || r.Early == 0 || r.EarlyAt.File != "external_test.go" {
+		t.Errorf("external: %+v", r)
+	}
+}

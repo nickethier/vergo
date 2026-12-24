@@ -167,14 +167,14 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 }
 
 // The liveness at a block starts after its phis, whose operands are read
-// on predecessor edges. Arguments, constants and the parts of a receiver that
-// the method never changes need no state slots, because every visit computes
-// the same value.
+// on predecessor edges. Arguments, constants, fixed package variables and the
+// parts of a receiver that the method never changes need no state slots,
+// because every visit computes the same value.
 func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) {
+		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.fixed(v) {
 			set[v] = true
 		}
 	}

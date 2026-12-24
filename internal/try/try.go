@@ -55,6 +55,10 @@ type Result struct {
 	Status   string        `json:"status"`
 	Message  string        `json:"message,omitempty"`
 	Tried    int           `json:"tried"`
+	// Early counts the tried inputs that ended at a return true before the end
+	// of the rule, and EarlyAt is where most of them did.
+	Early   int            `json:"early_returns,omitempty"`
+	EarlyAt *core.Location `json:"early_return_at,omitempty"`
 	// Zeroed names struct fields of a type that cannot be made. Every input
 	// had their zero value.
 	Zeroed  []string `json:"zeroed,omitempty"`
@@ -159,6 +163,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 		var row struct {
 			Name, Status, Message, Panic string
 			Tried                        int
+			Early                        []int
 			Inputs, Zeroed               []string
 			Imports                      map[string]string
 			Unrepeatable, Hung           bool
@@ -177,6 +182,13 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 		}
 		r := &results[i]
 		r.Status, r.Message, r.Tried, r.Zeroed = row.Status, row.Message, row.Tried, row.Zeroed
+		most := 0
+		for site, n := range row.Early {
+			r.Early += n
+			if n > most {
+				most, r.EarlyAt = n, &rules[i].EarlyReturns[site].Location
+			}
+		}
 		if row.Status == Broken {
 			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, imports: row.Imports, pkg: rules[i].PackageName}
 			for j, value := range row.Inputs {
@@ -195,11 +207,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 
 func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, error) {
 	var src bytes.Buffer
-	names := make([]string, len(rules))
-	for i, r := range rules {
-		names[i] = r.Name
-	}
-	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": names}); err != nil {
+	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": rules}); err != nil {
 		return "", err
 	}
 	file := filepath.Join(tmp, "driver.go")
@@ -207,7 +215,12 @@ func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, er
 		return "", err
 	}
 	dir := filepath.Join(root, filepath.Dir(filepath.FromSlash(rules[0].Location.File)))
-	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "zz_vergo_try_test.go"): file}})
+	replace, err := markEarlyReturns(root, tmp, rules)
+	if err != nil {
+		return "", err
+	}
+	replace[filepath.Join(dir, "zz_vergo_try_test.go")] = file
+	overlay, err := json.Marshal(map[string]any{"Replace": replace})
 	if err != nil {
 		return "", err
 	}
@@ -222,6 +235,43 @@ func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, er
 		return "", fmt.Errorf("build the tests of %s: %w\n%.2000s", rules[0].Tested, err, out)
 	}
 	return exe, nil
+}
+
+// markEarlyReturns copies the files of the rules so that every early return
+// true reports itself to the driver. It returns the copies by original path.
+func markEarlyReturns(root, tmp string, rules []core.Rule) (map[string]string, error) {
+	type edit struct {
+		offset int
+		text   string
+	}
+	edits := map[string][]edit{}
+	for _, r := range rules {
+		for site, early := range r.EarlyReturns {
+			edits[r.Location.File] = append(edits[r.Location.File], edit{early.Offset, fmt.Sprintf("vergoEarly(%d)", site)})
+		}
+	}
+	replace := map[string]string{}
+	for name, list := range edits {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		slices.SortFunc(list, func(a, b edit) int { return cmp.Compare(b.offset, a.offset) })
+		for _, e := range list {
+			end := e.offset + len("true")
+			if end > len(src) || string(src[e.offset:end]) != "true" {
+				return nil, fmt.Errorf("%s changed while vergo try was reading it", name)
+			}
+			src = slices.Replace(src, e.offset, end, []byte(e.text)...)
+		}
+		marked := filepath.Join(tmp, fmt.Sprintf("rules%d.go", len(replace)))
+		if err := os.WriteFile(marked, src, 0600); err != nil {
+			return nil, err
+		}
+		replace[path] = marked
+	}
+	return replace, nil
 }
 
 // Call writes the failing call with input names, for people to read.

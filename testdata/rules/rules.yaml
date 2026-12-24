@@ -31,3 +31,5 @@ rules:
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleExpiredAtDeadline, topic: standard library types}
+  - {name: RuleLimitNotNegative, topic: package variables}
+  - {name: RuleRetryStops, topic: package variables}

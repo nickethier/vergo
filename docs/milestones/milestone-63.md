@@ -55,7 +55,7 @@ Also rejected are appends to a struct field, slices of slices, and slices made i
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 445 to 460 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all fifteen, on both platforms. Most other functions that append do so to an argument or a field.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 470 to 486 of 5,476. Lean confirmed that the generated model agrees with the extracted code for fifteen of the sixteen, on both platforms. The other needs a change that merged later, and was not checked this way. Most other functions that append do so to an argument or a field.
 
 The [rules benchmark](../rule-coverage.md) gains four rules about slices. Vergo proves the two about functions that build one. The other two need an append to a field and a method on a named slice.
 

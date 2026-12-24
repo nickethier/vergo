@@ -56,6 +56,7 @@ type provedRule struct {
 	Tried       int            `json:"tried,omitempty"`
 	Warnings    []checkWarning `json:"warnings,omitempty"`
 	Assumptions []string       `json:"assumptions,omitempty"`
+	variables   []string       // package variables read as constants
 }
 
 type ruleReason struct {
@@ -146,7 +147,7 @@ func verifyRules(root string, args []string) (any, string, error) {
 	wg.Wait()
 
 	counts := map[string]int{}
-	var assumptions []string
+	var assumptions, variables []string
 	pkg := ""
 	for i, r := range report.Rules {
 		counts[r.Status]++
@@ -159,6 +160,7 @@ func verifyRules(root string, args []string) (any, string, error) {
 		} else {
 			r.write(&out)
 		}
+		variables = append(variables, r.variables...)
 		for _, a := range r.Assumptions {
 			// Lines about one input matter to tools. People need the general
 			// ones, once.
@@ -172,6 +174,10 @@ func verifyRules(root string, args []string) (any, string, error) {
 	fmt.Fprintf(&out, "%s\n\n%d proved, %d broken, %d not proved yet (%s)\n", text, counts[ruleProved], counts[ruleBroken], counts[ruleUnproved], report.Platform)
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
+	}
+	if len(variables) != 0 {
+		slices.Sort(variables)
+		assumptions = append(assumptions, fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(slices.Compact(variables), ", ")))
 	}
 	for _, a := range assumptions {
 		fmt.Fprintf(&out, "Assumes: %s\n", a)
@@ -228,7 +234,7 @@ func (r *provedRule) prove(rule core.Rule) {
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
-		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root)
+		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root, p.FixedPasses())
 	} else {
 		proof = arithmeticProof(model, contract)
 	}
@@ -264,6 +270,7 @@ func (r *provedRule) prove(rule core.Rule) {
 		}
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
+	r.variables = p.PackageVariables()
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
 	switch {
 	case !rule.CallsCode:
@@ -419,13 +426,40 @@ func arithmeticProof(model, contract string) string {
 	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
 		result = "Vergo.Outcome.done.injEq"
 	}
-	return ruleProofWith(model, contract, "import RuleArithmetic\n", `  | attempt (
+	searches := ""
+	if strings.Contains(model, "def indexByte") {
+		searches = `  | attempt (
+      (try simp only [Vergo.indexByte_self, ge_iff_le] at *)
+      (repeat' search_fact) <;> (try contradiction) <;> (repeat' split_if) <;>
+      (try simp only [` + result + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
+`
+	}
+	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+`  | attempt (
       (try simp only [Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT,
         Nat.reducePow, ↓reduceIte] at *)
       (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
   | attempt (simp_all <;> grind; done)
 `)
 }
+
+// searchFacts replaces a search for a byte by what its result says about the
+// string.
+const searchFacts = `open Lean Elab Tactic in
+elab "search_fact" : tactic => do
+  let terms ← RuleArithmetic.allTerms
+  let some e := terms.find? (fun e => e.isAppOfArity ` + "``" + `Vergo.indexByte 2 || e.isAppOfArity ` + "``" + `Vergo.countByte 2)
+    | throwError "no search"
+  let (xs, c) ← (← getMainGoal).withContext do
+    return (← Term.exprToSyntax (e.getArg! 0), ← Term.exprToSyntax (e.getArg! 1))
+  if e.isAppOf ` + "``" + `Vergo.indexByte then
+    evalTactic (← ` + "`" + `(tactic| (
+      rcases Vergo.indexByte_spec $xs $c with ⟨same, missing⟩ | ⟨i, same, inside, present, clean, whole⟩ <;>
+      simp only [same, Int.toNat_natCast, Int.toNat_zero, List.drop_zero] at * <;> clear same)))
+  else
+    evalTactic (← ` + "`" + `(tactic| (
+      rcases Vergo.countByte_spec $xs $c with ⟨same, missing⟩ | ⟨n, same, positive, most, present⟩ <;>
+      simp only [same] at * <;> clear same)))
+`
 
 func ruleProofWith(model, contract, imports, attempts string) string {
 	names, lemmas := modelDefinitions(model), ""
@@ -434,6 +468,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
+	}
+	if imports != "" && strings.Contains(model, "def indexByte") {
+		lemmas += searchFacts
 	}
 	if strings.Contains(contract, "def ruleHolds") {
 		names, lemmas = append(names, "holds_ite", "ruleHolds"), lemmas+holdsLemma

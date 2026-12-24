@@ -225,3 +225,11 @@ func (r Roles) Has(x string) bool {
 	}
 	return false
 }
+
+var limits = map[string]int{"free": 10, "pro": 100}
+
+func Limit(plan string) int { return limits[plan] }
+
+var maxRetries = 5
+
+func CanRetry(n int) bool { return n < maxRetries }
