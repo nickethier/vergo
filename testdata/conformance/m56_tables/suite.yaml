@@ -80,11 +80,11 @@ challenges:
     old: "h^x, 27"
     new: "h^x, 26"
     witness: "return Mix(1, 0) == 1304681373603376739"
-  - name: last-character
+  - name: next-character
     package: example.org/vergo/conformance/m56
     target: first
     func: First
     file: probes.go
-    old: "utf8.DecodeRuneInString(s)"
-    new: "utf8.DecodeLastRuneInString(s)"
+    old: "return utf8.DecodeRuneInString(s)"
+    new: "r, n := utf8.DecodeRuneInString(s); return r + 1, n"
     witness: "r, _ := First(\"ab\"); return r == 'a'"
