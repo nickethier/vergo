@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-23.** Milestones 1–59 and 61 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-23.** Milestones 1–59, 61 and 71 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -100,7 +100,7 @@ Use the [shared replay helpers](../internal/core/oracle_replay_test.go) and the 
 
 ## Longer-term work
 
-Plan concurrency and the Go memory model, floating-point and complex arithmetic, unsafe memory and layout, reflection, package initialization and external effects separately. The milestones above cover a growing sequential subset. The Quint track tests concurrent and distributed behavior against models but does not prove it.
+Plan concurrency and the Go memory model, floating-point arithmetic, complex numbers, unsafe memory and layout, reflection, package initialization and external effects separately. The milestones above cover a growing sequential subset. The Quint track tests concurrent and distributed behavior against models but does not prove it.
 
 ## Source map
 

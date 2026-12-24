@@ -24,14 +24,14 @@ features:
     rejected:
       - {probe: ArrayOfBool, stage: signature, code: unsupported_argument}
   - id: type.slice
-    note: Slices of integers, and read-only inputs that are slices of strings, Booleans or structs.
+    note: Slices of integers, and read-only inputs that are slices of strings, Booleans, floating-point numbers or structs.
     accepted: [SliceIndex, SliceOfString, SliceOfBool, SliceOfStruct]
     rejected:
       - {probe: SliceOfSlice, stage: signature, code: unsupported_argument}
       - {probe: SliceOfStringStore, stage: extraction, code: unsupported_extraction}
       - {probe: SliceOfStringResult, stage: signature, code: unsupported_result}
   - id: type.struct
-    note: Fields can be integers, booleans, strings, structs, and arrays and slices of integers. A method cannot write an array beside a slice that may share its memory.
+    note: Fields can be integers, booleans, floating-point numbers, strings, structs, and arrays and slices of integers. A method cannot write an array beside a slice that may share its memory.
     accepted: [StructField, StructSliceField, StructStringField, StructArrayField]
     rejected:
       - {probe: Ring.SharedArray, stage: extraction, code: unsupported_operation, feature: type.array}
