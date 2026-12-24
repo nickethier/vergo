@@ -38,6 +38,7 @@ func Deeper(s string) bool               { return Deep(s) }
 func Word(words []uint64, p uint64) uint64 { return words[p>>6] }
 func (l Loader) Do(x int) int            { return l.Load(x) }
 func read(r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
+func Half(x float64) float64           { return x * 0.5 }
 func Header(data []byte) byte            { return read(bytes.NewReader(data)) }
 func Split(s string) string {
 	parts := strings.Split(s, "-")
@@ -57,6 +58,7 @@ func RuleDeep(s string) bool   { return Deep(s) }
 func RuleDeeper(s string) bool { return Deeper(s) }
 func RuleWord(w []uint64, p uint64) bool { return Word(w, p) == 0 }
 func RuleDo(l Loader, x int) bool { return l.Do(x) == 0 }
+func RuleHalf(x float64) bool { return Half(x) == 0 }
 func RuleHeader(b []byte) bool { return Header(b) == 0 }
 func RuleSplit(s string) bool  { return Split(s) == "" }
 func RuleBits(b Bits, n int) bool {
@@ -85,6 +87,7 @@ func RuleBits(b Bits, n int) bool {
 		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:24)`,
 		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",
+		"RuleHalf":    "",
 		"RuleSplit":   "",
 		"RuleBits":    `a function with a loop cannot make this call yet: b.Has(i)`,
 	}

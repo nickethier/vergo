@@ -207,8 +207,8 @@ func describeValue(v ssa.Value, depth int) string {
 			return "nil"
 		case v.Value == nil:
 			return typeText(v.Type(), f) + "{}"
-		case v.Value.Kind() == constant.String:
-			return v.Value.String() // shortened if long
+		case v.Value.Kind() == constant.String, v.Value.Kind() == constant.Float:
+			return v.Value.String() // shortened if long, and 0.5 rather than 1/2
 		}
 		return v.Value.ExactString()
 	case *ssa.Parameter, *ssa.FreeVar, *ssa.Builtin:
