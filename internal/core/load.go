@@ -1156,6 +1156,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 		}
+		if handled, check := l.tableRead(env, inst); handled {
+			if check != nil {
+				l.p.locations.checks[check] = l.site(inst)
+				checks = append(checks, check)
+			}
+			continue
+		}
 		if handled, err := l.captureStorage(env, inst); err != nil {
 			return nil, err
 		} else if handled {

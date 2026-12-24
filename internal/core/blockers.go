@@ -559,6 +559,12 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		}
 		return
 	case *ssa.IndexAddr:
+		if g, ok := v.X.(*ssa.Global); ok {
+			if b.graph.fixedTable(g) == nil {
+				b.add(Fix(FeatureGlobal), v.Pos(), "use of package variable %s", g.Name())
+			}
+			return
+		}
 		b.addType(derefType(v.X.Type()), v.Pos(), "element of %s", derefType(v.X.Type()))
 		return
 	case *ssa.Store:
