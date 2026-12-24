@@ -213,7 +213,7 @@ func (v *view) loopState() string {
 
 func (v *view) declaration() string {
 	bind := v.bind
-	if v.p.genericLoop() {
+	if v.p.takesFuel() {
 		bind += " (fuel : Nat)"
 	}
 	return fmt.Sprintf("def implementation%s : %s", bind, v.out)

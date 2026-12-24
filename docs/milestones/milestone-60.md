@@ -38,9 +38,8 @@ The IR has two new operations, `index-byte` and `count-byte`. The wire version i
 | Longer | A text of two bytes or more |
 | Unknown | A text that is an input |
 | Wide | A character that takes more than one byte in UTF-8 |
-| Final | A search from the end, which Go does in a loop |
 
-For the first three, `strings.Index` adds loops of its own around the assembly, and the limits of those loops depend on the processor. To accept them, Vergo would have to prove those loops or trust all of `strings.Index`.
+For these, `strings.Index` adds loops of its own around the assembly, and the limits of those loops depend on the processor. To accept them, Vergo would have to prove those loops or trust all of `strings.Index`.
 
 ## Effect on the benchmarks
 

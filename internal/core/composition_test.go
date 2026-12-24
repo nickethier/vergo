@@ -30,7 +30,7 @@ func escape(a,b *Cell) uint64 { return edit(b) }
 func discard(n uint16) uint64 { for n>0 {indirect(uint64(n)); n--}; return 1 }
 func nested(x uint64,n uint16) uint64 { for n>0 {x=spin(x);n--}; return x }
 `)
-	for _, name := range []string{"late", "escape", "discard"} {
+	for _, name := range []string{"late", "escape"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
@@ -64,7 +64,16 @@ func nested(x uint64,n uint16) uint64 { for n>0 {x=spin(x);n--}; return x }
 			// A standalone, valid, same-signature body with a dynamic divisor
 			// must not acquire permission to fail by being hidden in a child.
 			q.Callees[0].Callees[0] = evalLoad(t, ".", ".", "risky")
-			if err := core.Validate(&q); err == nil {
+			err = core.Validate(&q)
+			if name == "loop" {
+				// An ordinary loop takes the panic over.
+				for x, want := range map[uint64]core.ExecutionStatus{0: core.Panicked, 2: core.Returned} {
+					args := []core.Value{{Word: x}, {Word: 2}}
+					if got, err := core.Execute(&q, args); err != nil || got.Status != want {
+						t.Fatalf("%d: %+v: %v", x, got, err)
+					}
+				}
+			} else if err == nil {
 				t.Fatal("accepted transitively fallible helper")
 			}
 		})

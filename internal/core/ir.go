@@ -35,9 +35,12 @@ type Program struct {
 	WritableReceiver bool `json:"writable_receiver,omitempty"`
 	// ReadOnlyReceiver marks input zero as a snapshot of a non-nil,
 	// stable pointer receiver. Keep this distinction in serialized IR.
-	ReadOnlyReceiver       bool            `json:"read_only_receiver,omitempty"`
-	ReceiverStores         []ReceiverStore `json:"receiver_stores,omitempty"`
-	Recursive              bool            `json:",omitempty"` // direct calls to self use selfCallee
+	ReadOnlyReceiver bool            `json:"read_only_receiver,omitempty"`
+	ReceiverStores   []ReceiverStore `json:"receiver_stores,omitempty"`
+	// OwnFuel says that every call to a function with a loop starts with as much
+	// fuel as this function got.
+	OwnFuel                bool `json:"own_fuel,omitempty"`
+	Recursive              bool `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
 	// NewResults lists the results that are pointers to new structs in Go. The
 	// model has their contents.

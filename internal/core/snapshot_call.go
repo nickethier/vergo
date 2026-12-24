@@ -145,12 +145,12 @@ func (p *Program) allowsHelper(q *Program) bool {
 		}
 		return (p.genericLoop() || p.pointerCalls()) && !s.MayPanic && !s.MayExhaust
 	}
+	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && !s.ReadsMemory && q.capabilities() == valueIR && q.returnsValues() &&
+		!slices.ContainsFunc(q.Inputs, func(t string) bool { return !q.plainValue(t) }) {
+		return true // A call on values in a loop only computes. Its panic ends the loop.
+	}
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
-	}
-	if p.genericLoop() && !p.hasMemory() && !s.ReadsMemory && q.capabilities() == valueIR &&
-		!slices.ContainsFunc(slices.Concat(q.Inputs, q.Results), func(t string) bool { return !carried(t) }) {
-		return true // Strings are values, so a call in a loop only computes.
 	}
 	if q.snapshotResult() {
 		return p.hasMemory() && !p.HasMaps() && q.capabilities() == valueIR &&

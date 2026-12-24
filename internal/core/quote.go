@@ -114,7 +114,7 @@ func (v *view) expression(e *Expr) string {
 		if call.boundary.Adapter == writerFaultAdapter {
 			return val("failed.state")
 		}
-		if call.encoding == panicResult {
+		if call.encoding == panicResult || v.p.OwnFuel && call.encoding == stepResult {
 			return val(v.callBinding(e))
 		}
 		if call.encoding != directResult {

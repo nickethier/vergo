@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: release
+    package: example.org/vergo/conformance/m70
+    func: Release
+    contract: verify/Release.lean
+    proof: verify/ReleaseProof.lean
+  - name: letters
+    package: example.org/vergo/conformance/m70
+    func: Letters
+    contract: verify/Letters.lean
+    proof: verify/LettersProof.lean

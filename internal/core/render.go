@@ -89,7 +89,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	// Generic loops use machine integers even without records or typed slices.
 	// Select the representation before planning children so total helpers
 	// receive the same signed and BitVec domains as their caller.
-	machine := (p.genericLoop() || records != nil || typedCollectionGraph(p)) && projection == autoProjection
+	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p)) && projection == autoProjection
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		// Named contracts prove representability of intermediate indices.
@@ -128,6 +128,9 @@ func interpreterFor(plans ...*renderPlan) string {
 	if needs&supportSearch != 0 {
 		support += "\n" + searchSupport
 	}
+	if needs&supportRun != 0 {
+		support += "\n" + fuelSupport
+	}
 	if needs&supportInteger != 0 {
 		support += "\n" + integerSupport
 	}
@@ -142,7 +145,10 @@ inductive Vergo.MemoryOutcome (α σ : Type) where
   | done (value : α)
   | panic (state : σ)
   deriving DecidableEq, Repr
-
+`
+		}
+		if needs&supportBindOr != 0 {
+			support += `
 def Vergo.Outcome.bindOr (result : Vergo.Outcome β) (next : β → α) (failure : α) : α :=
   match result with
   | .done x => next x
@@ -170,7 +176,7 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	v := plan.layout
 	v.emitted = plan.abi
 	p := v.p
-	if v.encoding == panicResult {
+	if v.encoding == panicResult || p.bindsCalls() {
 		v.callBindings = make(map[int]string)
 	}
 	var b strings.Builder

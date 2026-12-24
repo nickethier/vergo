@@ -16,3 +16,9 @@ func Method(xs []byte, t Threshold) int { return slices.IndexFunc(xs, t.Below) }
 func Capture(xs []byte, target byte) int {
 	return slices.IndexFunc(xs, func(x byte) bool { return x == target })
 }
+
+func Partial(xs []byte, n byte) int {
+	return slicesIndex(xs, func(x byte) bool { return n/x == 0 })
+}
+
+func Twice(xs []byte) int { return slicesIndex(xs, nonzero) + slicesIndex(xs, nonzero) }

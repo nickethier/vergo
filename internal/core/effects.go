@@ -79,7 +79,7 @@ func (v *view) effects(n *Node) {
 		for _, x := range e.Args {
 			visit(x)
 		}
-		if v.acyclicCalls == nil && v.orderedCalls == nil && e.Op == "call" && v.callABI(e).encoding != directResult && v.callABI(e).encoding != panicResult {
+		if !v.p.OwnFuel && v.acyclicCalls == nil && v.orderedCalls == nil && e.Op == "call" && v.callABI(e).encoding != directResult && v.callABI(e).encoding != panicResult {
 			if v.partial != nil && v.partial.Site != e.Site {
 				v.reject("multiple partial call sites")
 			}

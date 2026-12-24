@@ -67,7 +67,7 @@ func (v *view) result(n *Node) string {
 	case panicResult:
 		return par(".done " + tuple(values))
 	case stepResult:
-		if v.p.genericLoop() {
+		if v.p.takesFuel() {
 			return par(app(".done", values))
 		}
 		x := values[0]
@@ -163,7 +163,7 @@ func (v *view) node(n *Node) string {
 		}
 		return r
 	}
-	if v.encoding == panicResult {
+	if v.encoding == panicResult || v.p.bindsCalls() {
 		return v.machineChecks(n, r)
 	}
 	if v.acyclicCalls != nil {

@@ -162,6 +162,7 @@ type frame struct {
 	effects map[int]Value
 	depth   uint64
 	fuel    *uint64
+	budget  uint64 // the fuel at the start of the call
 }
 
 // A bounded repair pass can scan the window in both directions.
@@ -171,7 +172,7 @@ const scanFuelFactor = 20
 func defaultFuel(p *Program, args []Value) uint64 {
 	// General control flow has no inferred length bound. Use the same
 	// finite exploration budget as scalar loops, even for a slice input.
-	if p.genericLoop() || p.sharedCallee() != nil {
+	if p.takesFuel() || p.sharedCallee() != nil {
 		return 256
 	}
 	for i, t := range p.Inputs {
@@ -216,6 +217,7 @@ func (f *frame) invoke() (Execution, error) {
 		return p.exit(pos.site(p, "call", 0), nil, ErrFuel)
 	}
 	f.cache = make(map[*Expr]Value)
+	f.budget = *f.fuel
 	n := p.Entry
 	for {
 		// Partial operations must execute even if their results are unused.
@@ -312,6 +314,10 @@ func (f *frame) call(op operation) (Value, error) {
 	child := frame{p: q, args: args, fuel: f.fuel, depth: recursionDepth(q, args)}
 	if op.ID == selfCallee {
 		child.depth = f.depth - 1
+	}
+	if f.p.OwnFuel {
+		own := f.budget
+		child.fuel = &own
 	}
 	if q.Step != nil && !q.genericLoop() {
 		legacy := defaultFuel(q, args)
