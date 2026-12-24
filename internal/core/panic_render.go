@@ -29,12 +29,19 @@ func lengthOf(e *Expr, xs string) string {
 	return xs + ".length"
 }
 
+// substringGuard renders the condition under which slicing a string is safe.
+func (v *view) substringGuard(e *Expr, render func(*Expr) string) string {
+	if !v.signed && !v.machine {
+		v.reject("a substring needs signed indexes")
+	}
+	return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", render(e.Args[1]), render(e.Args[2]), render(e.Args[0]))
+}
+
 func (v *view) machineChecks(n *Node, body string) string {
 	for i, e := range slices.Backward(n.Checks) {
 		switch e.Op {
 		case "substring":
-			lo, hi := v.term(e.Args[1]), v.term(e.Args[2])
-			body = branch("0 ≤ "+lo+" ∧ "+lo+" ≤ "+hi+" ∧ "+hi+" ≤ ("+v.term(e.Args[0])+".length : Int)", body, ".panic")
+			body = branch(v.substringGuard(e, v.term), body, ".panic")
 		case "read", "store":
 			i := v.term(e.Args[1])
 			length := lengthOf(e.Args[0], v.term(e.Args[0]))
@@ -78,7 +85,7 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 		}
 		switch e.Op {
 		case "substring":
-			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", v.quotedTerm(e.Args[1]), v.quotedTerm(e.Args[2]), v.quotedTerm(e.Args[0])), code, quoteYield(".panic"))
+			code = quoteChoice(v.substringGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "read", "store":
 			i := v.quotedTerm(e.Args[1])
 			length := lengthOf(e.Args[0], v.quotedTerm(e.Args[0]))
