@@ -350,7 +350,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		return
 	}
 	if root == (entryBoundary{}) {
-		l.graph = &graph{skips: signatureSkips(sig)}
+		l.graph = &graph{skips: signatureSkips(sig, resultStructs(sig)...)}
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
@@ -380,10 +380,14 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		}
 		for v := range sig.Results().Variables() {
 			t := v.Type()
-			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) {
+			named := structPointer(t)
+			if hasPointerReceiver(sig) {
+				named = nil
+			}
+			if named != nil {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.argument(t) == "" || l.graph != nil && l.skips.hidden(t) {
+			if l.argument(t) == "" || named == nil && l.skips.hidden(t) {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
