@@ -31,7 +31,7 @@ These are still rejected.
 
 The oracle calls twelve compiled Go functions with every combination of a few boundary inputs, such as empty slices, empty strings, invalid UTF-8, negative indexes and indexes past the end. It compares them with the evaluator, before and after a JSON round trip, and with executable and interpreted Lean, on linux/386 and linux/amd64. It also checks that one unit of fuel less is too little.
 
-Nineteen functions that write, share or carry such a slice, or use an unsupported element, are rejected, and so is forged IR that stores into one, returns one or keeps one in a loop variable.
+Twenty-four functions that write, share or carry such a slice, or use an unsupported element, are rejected, and so is forged IR that stores into one, returns one or keeps one in a loop variable.
 
 `vergo verify` proves nine true rules about searches, counts and maximums over these slices, and none of four false ones. The [rules benchmark](../rule-coverage.md) rises from 19 to 20 settled rules of 21, and the [32-module benchmark](../module-coverage.md) from 395 to 404 accepted functions of 5,476.
 
