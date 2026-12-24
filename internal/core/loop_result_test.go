@@ -44,6 +44,11 @@ func TestLoopResultOracle(t *testing.T) {
 			}
 			return len(xs) + 1
 		}
+		first := 0
+		for first < len(xs) && xs[first] <= 5 {
+			first++
+		}
+		add("Above", list, first+1, func() uint64 { return uint64(looporacle.Above(xs)) }, value)
 		for i := 0; i <= 4; i++ {
 			v := skipped
 			if i < len(xs) {

@@ -23,7 +23,7 @@ func Unknown(xs []byte, pred func(byte) bool) int {
 
 func Nil(xs []byte) int { return slicesIndex(xs, nil) }
 
-func After(xs []byte) int { return slicesIndex(xs, nonzero) + 1 }
+func Twice(xs []byte) int { return slicesIndex(xs, nonzero) + slicesIndex(xs, nonzero) }
 
 func (t *Threshold) pointer(x byte) bool { return x == byte(*t) }
 

@@ -25,6 +25,18 @@ func grow(n uint8) uint16 {
 	return d
 }
 
+func search(xs []uint16, f func(uint16) bool) int {
+	for i := range xs {
+		if f(xs[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// The called loop takes a function.
+func Above(xs []uint16) int { return search(xs, func(x uint16) bool { return x > 5 }) + 1 }
+
 // The argument is an element that was checked before the call.
 func FirstAt(xs []uint16, i int) bool {
 	if i >= len(xs) {
