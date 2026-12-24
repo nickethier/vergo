@@ -339,7 +339,7 @@ func TestScanSuggestsRules(t *testing.T) {
 		"pay/pay.go": `package pay
 func Discount(cents, percent int64) int64 { return cents - cents*percent/100 }
 func isDigit(r rune) bool { return r >= '0' && r <= '9' }
-func Total(items []string) int { return len(items) }
+func Total(items [][]string) int { return len(items) }
 type Account struct{ Balance int64 }
 func (a *Account) Take(n int64) bool {
 	if n > a.Balance { return false }

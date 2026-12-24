@@ -40,6 +40,9 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 func (p *Program) exchanges(id string) bool {
 	var within func(string) bool
 	within = func(t string) bool {
+		if elem, ok := listElem(t); ok {
+			t = elem
+		}
 		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return within(f.Type) })
 	}
 	return slices.ContainsFunc(p.Inputs, within) || slices.ContainsFunc(p.Results, within)
@@ -62,6 +65,9 @@ func (p *Program) skippedAssumptions() []string {
 
 func (v RenderValue) skippedAssumptions(yield func(string, string) bool) bool {
 	if len(v.Skipped) != 0 && !yield(skippedAssumption(v.GoType, v.Skipped)) {
+		return false
+	}
+	if v.Element != nil && !v.Element.skippedAssumptions(yield) {
 		return false
 	}
 	for _, f := range v.Fields {
@@ -179,7 +185,11 @@ func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
 		return newSkipSet(false, t)
 	}
 	for v := range sig.Params().Variables() {
-		locals = append(locals, v.Type())
+		t := v.Type()
+		if s, ok := t.Underlying().(*types.Slice); ok {
+			t = s.Elem()
+		}
+		locals = append(locals, t)
 	}
 	return newSkipSet(false, locals...)
 }

@@ -371,7 +371,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			}
 		}
 		for v := range sig.Params().Variables() {
-			typ := l.typ(v.Type())
+			typ := l.argument(v.Type())
 			if typ == "" {
 				symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
 				symbol.Blocker.Feature = typeFeature(v.Type())

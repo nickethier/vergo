@@ -227,7 +227,7 @@ func (v *view) expression(e *Expr) string {
 			y = un("Int.toNat", y)
 		}
 		if v.machine {
-			return bin("(fun (xs : "+t+") (i : Nat) => (xs[i]?).getD 0)", x, y)
+			return bin("(fun (xs : "+t+") (i : Nat) => (xs[i]?).getD "+v.zeroTerm(e.Type)+")", x, y)
 		}
 		return bin("Vergo.read", x, y)
 	}

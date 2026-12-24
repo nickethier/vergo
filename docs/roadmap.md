@@ -23,7 +23,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 [Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). It can also take pointers ([Milestone 54](milestones/milestone-54.md)).
 
-The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or calls one function with a loop and uses its result ([Milestone 53](milestones/milestone-53.md)). Next are slices of strings and structs, then two loops in one rule.
+The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or calls one function with a loop and uses its result ([Milestone 53](milestones/milestone-53.md)). The inputs can be slices of strings, Booleans and structs ([Milestone 55](milestones/milestone-55.md)). Two loops in one rule are deferred: the only benchmark rule that needs them, `RuleTotalNonNegative`, is false for huge slices, and Vergo is not expected to prove many rules that compare two loops.
 
 ### Distributed services and Quint
 
@@ -64,6 +64,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 52 | Errors from fmt.Errorf and package variables | [M52](milestones/milestone-52.md) |
 | 53 | Callers that decide on the result of a loop | [M53](milestones/milestone-53.md) |
 | 54 | Pointer inputs with methods, in functions and rules | [M54](milestones/milestone-54.md) |
+| 55 | Read-only slices of strings, Booleans and structs | [M55](milestones/milestone-55.md) |
 | 56 | Tables of constants and rotations, also in other packages | [M56](milestones/milestone-56.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
