@@ -18,7 +18,6 @@ packages:
         code: unsupported_callee
         feature: func.call
       - selector: Final
-        code: unsupported_callee
         feature: func.call
 challenges:
   - name: other-character

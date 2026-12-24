@@ -1,13 +1,8 @@
 import Contract
 
 private theorem index (s : List (BitVec 8)) :
-    Callee0.Callee0.Callee0.implementation s = Vergo.indexByte s 61 := by
-  unfold Callee0.Callee0.Callee0.implementation
-  split
-  · rename_i same
-    subst same
-    rfl
-  · rfl
+    Callee0.Callee0.Callee0.implementation s = Vergo.indexByte s 61 :=
+  by first | exact Vergo.indexByte_self s 61 | rfl -- Go 1.26 has no check before the search.
 
 private theorem next (w i : Nat) (wide : 32 ≤ w) (small : i < 2147483648 - 1) :
     (BitVec.ofInt w (1 + (i : Int))).toInt = ((i + 1 : Nat) : Int) := by

@@ -1,13 +1,8 @@
 import Contract
 
 private theorem index (s : List (BitVec 8)) :
-    Callee0.Callee0.Callee0.implementation s = Vergo.indexByte s 10 := by
-  unfold Callee0.Callee0.Callee0.implementation
-  split
-  · rename_i same
-    subst same
-    rfl
-  · rfl
+    Callee0.Callee0.Callee0.implementation s = Vergo.indexByte s 10 :=
+  by first | exact Vergo.indexByte_self s 10 | rfl -- Go 1.26 has no check before the search.
 
 theorem proved : Contract := by
   intro s
