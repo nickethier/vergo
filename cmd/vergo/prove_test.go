@@ -75,6 +75,7 @@ func RuleRefuse(b, n uint64) bool        { _, err := Withdraw(b, n); return (err
 func RulePage(n, size int) bool          { return n < 0 || Page(n, size) >= 0 && Page(n, size) <= n }
 func RuleAt(p []int, i int) bool         { v, ok := At(p, i); return !ok || v == p[i] }
 func RuleSum(p []int) bool               { return len(p) != 0 || Sum(p) == 0 }
+func RuleTwice(p []int) bool             { return Sum(p) == Sum(p) }
 func RuleSelf(x, y uint64) bool          { return x&y <= x }
 func RuleEmpty(q Quota, n uint64) bool   { _, ok := q.Take(n); return ok || !ok }
 
@@ -109,7 +110,7 @@ func TestVerifyRules(t *testing.T) {
 	}
 	want := map[string]string{
 		"RuleTake": "proved", "RuleTaken": "proved rule_can_wrap", "RuleClamp": "proved", "RulePercent": "proved",
-		"RulePage": "proved", "RuleRefuse": "proved", "RuleAt": "proved", "RuleSum": "not_proved unsupported_rule",
+		"RulePage": "proved", "RuleRefuse": "proved", "RuleAt": "proved", "RuleSum": "proved", "RuleTwice": "not_proved unsupported_rule",
 		"RuleSelf": "proved rule_ignores_code", "RuleEmpty": "proved rule_always_true",
 		"RuleFalse": "broken", "RuleFalseInt": "broken", "RuleFalseByte": "broken", "RulePanics": "broken",
 	}
@@ -129,7 +130,7 @@ func TestVerifyRules(t *testing.T) {
 		}
 	}
 	moduleJSON(t, "", "verify", "-run", "^RuleTake$")
-	moduleJSON(t, "rule_not_proved", "verify", "-run", "^RuleSum$")
+	moduleJSON(t, "rule_not_proved", "verify", "-run", "^RuleTwice$")
 
 	if err := os.WriteFile("bad_test.go", []byte("package pay\n\nfunc RuleBad() bool { return true }\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -370,14 +371,12 @@ func TestRuleContract(t *testing.T) {
 		"RulePercent":   {"(0 ≤ c ∧ c ≤ 4294967295) →", "(0 ≤ p ∧ p ≤ 255) →"},
 		"RuleFalseByte": {"(-128 ≤ x ∧ x ≤ 127) →"},
 		"RuleAt":        {"(p.length : Int) ≤ 9223372036854775807", "∀ vergo_x0 ∈ p, -9223372036854775808 ≤ vergo_x0", "= .done true"},
+		"RuleSum":       {"∃ fuel, implementation p fuel = .done true"},
 	} {
 		for _, part := range parts {
 			if !strings.Contains(contracts[name], part) {
 				t.Errorf("%s: missing %q in\n%s", name, part, contracts[name])
 			}
 		}
-	}
-	if contracts["RuleSum"] != "" {
-		t.Errorf("a loop has a contract: %s", contracts["RuleSum"])
 	}
 }

@@ -20,6 +20,22 @@ func Min(xs []int, start int) int {
 }
 
 func Even(x uint32) bool { return x%2 == 0 }
+
+func Index(xs []int, x int) int {
+	for i := range xs {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return -1
+}
+
+func Sum(xs []uint64) (n uint64) {
+	for _, x := range xs {
+		n += x
+	}
+	return n
+}
 `
 
 // Each rule needs another kind of fact about its loop. Each false rule fails
@@ -123,6 +139,28 @@ func RuleDoubles(n uint8) bool {
 	return true
 }
 
+func RuleIndexFinds(xs []int, x int) bool {
+	i := Index(xs, x)
+	return i < 0 || xs[i] == x
+}
+
+func RuleIndexFirst(xs []int, i int) bool {
+	if i < 0 || i >= len(xs) {
+		return true
+	}
+	j := Index(xs, xs[i])
+	return j >= 0 && j <= i
+}
+
+func RuleSumEmpty(xs []uint64) bool { return len(xs) != 0 || Sum(xs) == 0 }
+
+func RuleFalseIndexLast(xs []int, i int) bool {
+	return i < 0 || i >= len(xs) || Index(xs, xs[i]) == i
+}
+
+// Index returns -1 when nothing matches.
+func RuleFalseIndexPanics(xs []int, x int) bool { return xs[Index(xs, x)] == x }
+
 func RuleFalseMax(xs []int) bool {
 	m := 0
 	for _, x := range xs {
@@ -183,7 +221,7 @@ func RuleFalseForever(n uint8) bool {
 `
 
 func TestLoopRules(t *testing.T) {
-	proveRules(t, loopSource, loopTests, 16)
+	proveRules(t, loopSource, loopTests, 21)
 }
 
 // A rule that only takes long is not broken, but one that never ends is.

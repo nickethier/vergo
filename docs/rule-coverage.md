@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 21 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 16 of 21 rules: 15 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 5.
+**Vergo settles 18 of 21 rules: 17 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 3.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -20,9 +20,9 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 2 | 0 | 0 | 0 | 2 |
-| slices and loops | 0 | 0 | 0 | 4 | 4 |
+| slices and loops | 2 | 0 | 0 | 2 | 4 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
-| **All** | 15 | 1 | 0 | 5 | 21 |
+| **All** | 17 | 1 | 0 | 3 | 21 |
 
 ## Every rule
 
@@ -46,10 +46,10 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RulePageInBounds` | arithmetic | broken | page*size can wrap around |
 | `RuleValidPort` | errors | proved |  |
 | `RuleParsePort` | errors | proved |  |
-| `RuleSumEmpty` | slices and loops | blocked | `RuleSumEmpty: unsupported Lean interface ([[]uint64]) [bool] with slots []` |
+| `RuleSumEmpty` | slices and loops | proved |  |
 | `RuleContainsFirst` | slices and loops | blocked | `example.com/shop.RuleContainsFirst: unsupported argument []string` |
 | `RuleTotalNonNegative` | slices and loops | blocked | `example.com/shop.RuleTotalNonNegative: unsupported argument []example.com/shop.Item` |
-| `RuleBackoffCapped` | slices and loops | blocked | `example.com/shop.RuleBackoffCapped: RuleBackoffCapped: expected one loop exit for result continuation` |
+| `RuleBackoffCapped` | slices and loops | proved |  |
 | `RuleExpiredAtDeadline` | standard library types | proved |  |
 
 ## How far to trust these numbers

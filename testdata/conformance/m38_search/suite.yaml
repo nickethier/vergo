@@ -11,7 +11,7 @@ packages:
       - selector: Threshold.pointer
         code: unsupported_receiver
         feature: func.method
-      - selector: After
+      - selector: Twice
         code: unsupported_extraction
         feature: func.call
       - selector: Borrow

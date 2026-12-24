@@ -87,7 +87,7 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
-- **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules that call a loop, slices of strings and floating-point numbers.
+- **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops, slices of strings and floating-point numbers.
 
 Inputs can be booleans, numbers, strings, slices, arrays and structs of these. Vergo cannot make pointers, maps, interfaces, functions, channels, or structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs are always finite, so NaN and infinities are not tried.
 
@@ -153,7 +153,7 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
 
 - A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them. The rule stays `unproved` when the method has a loop. A pointer input, as in `func RuleTake(a *Account, n int64) bool`, also stays `unproved`.
-- A rule can [contain a loop](#rules-with-loops), or compare the result of a function with a loop once, as in `Max(xs) >= 0`. It stays `unproved` when that function returns from inside its loop, when the rule does more with the result, as in `len(xs) != 0 || Sum(xs) == 0`, when loops are nested, and when the proof needs a fact about the loop that Vergo does not guess.
+- A rule can [contain one loop](#rules-with-loops), or call one function with a loop and use its result in any way, as in `len(xs) != 0 || Sum(xs) == 0`. It stays `unproved` when it makes two such calls, when it has a loop of its own and also calls one, when loops are nested, and when the proof needs a fact about the loop that Vergo does not guess.
 - A rule that calls a function that Vergo cannot model stays `unproved`. `vergo try` still tests it.
 - Some rules with several products or quotients of unknown numbers, and most bit tricks beyond masks and shifts, need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.
