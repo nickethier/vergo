@@ -223,3 +223,8 @@ m71_floats:
   largest: {challenges: [starts-at-zero]}
   magnitude: {challenges: [keeps-minus-zero]}
   raise: {challenges: [raises-for-nan]}
+m61_cache:
+  new: {challenges: [spare-room]}
+  open: {challenges: [allows-empty]}
+  fits: {challenges: [ignores-use]}
+  reset: {challenges: [loses-use]}
