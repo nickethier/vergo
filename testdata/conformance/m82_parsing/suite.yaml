@@ -3,9 +3,9 @@ name: m82_parsing
 features: [func.call, type.error]
 packages:
   - path: example.org/vergo/conformance/m82
-    candidates: [Port, Number, Signed, Small, Hex, Flag, Quantity, outOfRange, Percent, Average, Typed, Code.Error, admit, Admit, Tolerate, Wrapped, Counter.Add, Digits, Total, countingError, spinning.Error, computed]
+    candidates: [Port, Number, Signed, Small, Hex, Flag, Quantity, outOfRange, Percent, Average, Typed, Code.Error, admit, Admit, Tolerate, Wrapped, Wraps, Setting, Counter.Add, Digits, Total, countingError, spinning.Error, computed]
     blockers:
-      - selector: Wraps
+      - selector: Disguised
         code: unsupported_operation
         feature: type.error
       - selector: Based
@@ -18,6 +18,12 @@ packages:
         code: unsupported_operation
         feature: type.error
       - selector: Same
+        code: unsupported_operation
+        feature: type.error
+      - selector: pass
+        code: unsupported_extraction
+        feature: type.error
+      - selector: Passed
         code: unsupported_operation
         feature: type.error
       - selector: Computed

@@ -57,6 +57,8 @@ func TestNativeParsing(t *testing.T) {
 	for _, s := range numbers {
 		show("Port", func() any { return list(Port(s)) }, s)
 		show("Number", func() any { return list(Number(s)) }, s)
+		show("Wraps", func() any { return list(Wraps(s)) }, s)
+		show("Setting", func() any { return list(Setting(s, 3)) }, s, 3)
 		show("Signed", func() any { return list(Signed(s)) }, s)
 		show("Small", func() any { return list(Small(s)) }, s)
 		show("Hex", func() any { return list(Hex(s)) }, s)

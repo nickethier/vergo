@@ -150,6 +150,24 @@ func Wrapped(count, hour int) error {
 	return nil
 }
 
+// Wraps formats an error of strconv, whose Error method quotes the text.
+func Wraps(s string) (int, error) {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, fmt.Errorf("number: %w", err)
+	}
+	return n, nil
+}
+
+// Setting formats an error of strconv that a helper returned.
+func Setting(s string, line int) (int64, error) {
+	n, err := Small(s)
+	if err != nil {
+		return -1, fmt.Errorf("line %d: %v", line, err)
+	}
+	return n, nil
+}
+
 // A Counter's method returns such an error after a write.
 type Counter struct{ Count, Limit int }
 

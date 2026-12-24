@@ -171,30 +171,62 @@ func (g *graph) methodProblem(t types.Type) string {
 	return ""
 }
 
+// errorTrace records what errorProblem has followed, and whether the answer
+// rests on the errors of strconv.
+type errorTrace struct {
+	root     *ssa.Function // Its parameters can be any error.
+	seen     map[ssa.Value]bool
+	args     map[*ssa.Parameter][]ssa.Value // what the followed calls pass
+	numError bool
+}
+
+// numError reports whether strconv itself makes its *NumError here. A program
+// can also make one, around an error whose method does anything.
+func numError(v *ssa.MakeInterface) bool {
+	in, p := v.Parent().Pkg, structPointer(v.X.Type())
+	if in == nil || in.Pkg.Path() != "strconv" || p == nil {
+		return false
+	}
+	return types.TypeString(derefType(v.X.Type()), nil) == "strconv.NumError"
+}
+
 // errorProblem explains why formatting v, an error with a model, may do more
 // than build a string. The Error methods of what errors.New and fmt.Errorf
 // return only read a stored string, so this follows v to other types.
-func (g *graph) errorProblem(v ssa.Value, seen map[ssa.Value]bool) string {
-	if seen[v] {
+func (g *graph) errorProblem(v ssa.Value, trace *errorTrace) string {
+	if trace.seen[v] {
 		return ""
 	}
-	seen[v] = true
+	trace.seen[v] = true
 	switch v := v.(type) {
 	case *ssa.Const, *ssa.UnOp:
 		return "" // Only variables that hold such an error have a model.
 	case *ssa.Phi:
 		for _, e := range v.Edges {
-			if problem := g.errorProblem(e, seen); problem != "" {
+			if problem := g.errorProblem(e, trace); problem != "" {
 				return problem
 			}
 		}
 		return ""
 	case *ssa.MakeInterface:
+		if numError(v) {
+			trace.numError = true
+			return ""
+		}
 		return g.boxedProblem(v.X.Type())
 	case *ssa.Parameter:
 		if code := g.codeParams[v]; code != nil {
 			return g.boxedProblem(code)
 		}
+		if v.Parent() == trace.root || len(trace.args[v]) == 0 {
+			break
+		}
+		for _, a := range trace.args[v] {
+			if problem := g.errorProblem(a, trace); problem != "" {
+				return problem
+			}
+		}
+		return ""
 	case *ssa.Call, *ssa.Extract:
 		if makesError(v) {
 			return ""
@@ -211,9 +243,23 @@ func (g *graph) errorProblem(v ssa.Value, seen map[ssa.Value]bool) string {
 			break
 		}
 		buildPackage(f.Pkg)
+		if len(f.Params) != len(c.Call.Args) {
+			break
+		}
+		for i, p := range f.Params {
+			if !isError(p.Type()) {
+				continue
+			}
+			trace.args[p] = append(trace.args[p], c.Call.Args[i])
+			if trace.seen[p] { // An earlier call has followed p already.
+				if problem := g.errorProblem(c.Call.Args[i], trace); problem != "" {
+					return problem
+				}
+			}
+		}
 		for _, b := range f.Blocks {
 			if ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok {
-				if problem := g.errorProblem(ret.Results[i], seen); problem != "" {
+				if problem := g.errorProblem(ret.Results[i], trace); problem != "" {
 					return problem
 				}
 			}
@@ -308,8 +354,12 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 		if x := l.value(env, v.X); x == nil || x.Type != errorFlag {
 			return false, refuse("fmt.Errorf argument that is an error of another type")
 		}
-		if problem := l.errorProblem(v.X, map[ssa.Value]bool{}); problem != "" {
+		trace := &errorTrace{root: l.f, seen: map[ssa.Value]bool{}, args: map[*ssa.Parameter][]ssa.Value{}}
+		if problem := l.errorProblem(v.X, trace); problem != "" {
 			return false, refuse(problem)
+		}
+		if trace.numError {
+			l.p.Erased |= erasedNumError
 		}
 	}
 	return true, nil

@@ -6,10 +6,12 @@ import (
 	"strconv"
 )
 
-// Wraps formats an error of strconv, whose Error method has loops.
-func Wraps(s string) error {
-	if _, err := strconv.Atoi(s); err != nil {
-		return fmt.Errorf("number: %w", err)
+// Disguised puts an error of its own into an error of strconv, whose Error
+// method calls the one inside.
+func Disguised(n int) error {
+	if n > 0 {
+		var err error = &strconv.NumError{Func: "Disguised", Err: counting{n}}
+		return fmt.Errorf("disguised: %w", err)
 	}
 	return nil
 }
@@ -98,4 +100,16 @@ func Asserted(n int) bool {
 func Is(n int) bool {
 	_, err := admit(n, n)
 	return errors.Is(err, Late)
+}
+
+func pass(err error) error { return err }
+
+// Passed formats two errors that went through the same helper. Only the
+// first is harmless.
+func Passed(s string, n int) error {
+	_, parsed := strconv.Atoi(s)
+	if err := pass(parsed); err != nil {
+		return fmt.Errorf("passed: %w and %w", err, pass(countingError(n)))
+	}
+	return nil
 }

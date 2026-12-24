@@ -2,7 +2,7 @@
 
 [Go functions](../../testdata/conformance/m82_parsing/probes.go) · [Rejected functions](../../testdata/conformance/m82_parsing/rejected.go) · [Contracts and proofs](../../testdata/conformance/m82_parsing/verify/) · [Conformance suite](../../testdata/conformance/m82_parsing/suite.yaml) · [Errors](../../internal/core/error_values.go) · [Copies of strings](../../internal/core/string_copy.go) · [Differential test](../../internal/core/error_values_test.go)
 
-`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` now work. **Vergo translates them from their Go source and assumes nothing new about them.** A function can also return a value of its own type as an error, as in `return 0, &RangeError{Value: n}`.
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` now work. **Vergo translates them from their Go source.** A function can also return a value of its own type as an error, as in `return 0, &RangeError{Value: n}`.
 
 ## What the proofs establish
 
@@ -23,14 +23,16 @@ They cover linux/386 and linux/amd64.
 
 ## Errors in fmt.Errorf
 
-`fmt.Errorf("room: %w", err)` calls the `Error` method of `err`. Vergo now follows an error to the types that it can have, and accepts it if it can show that their methods always return and change nothing. It cannot show that yet for the errors of strconv, because their method quotes the text in a loop. So a function that wraps an error of `strconv.Atoi` is rejected, while one that returns the error or replaces it is accepted.
+`fmt.Errorf("room: %w", err)` calls the `Error` method of `err`. Vergo now follows an error to the types that it can have, and accepts it if it can show that their methods always return and change nothing.
+
+It cannot show that for the errors of strconv, because their method quotes the text in a loop. Vergo's owner approved an assumption for these errors only: `Error` of `strconv.NumError` always returns and changes nothing. Reports name it for each function that puts such an error into a message. It covers only errors that strconv itself makes. A program can also make a `strconv.NumError` around an error of its own, whose method could do anything, and that is still rejected.
 
 ## Remaining rejections
 
 | Probe | Use |
 |---|---|
-| Wraps | An error of strconv in `fmt.Errorf` |
-| Counts, Spins | An error in `fmt.Errorf` whose method changes a variable or never returns |
+| Disguised | A `strconv.NumError` that the program made, in `fmt.Errorf` |
+| Counts, Spins, Passed | An error in `fmt.Errorf` whose method changes a variable or never returns |
 | Based | A base that is an input, whose model is too large for Lean |
 | Same | Two errors compared that are not constants of one type |
 | Computed | A comparison with an error that could be the number 0 |
@@ -43,8 +45,8 @@ They cover linux/386 and linux/amd64.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 540 to 555 of 5,476, for example `ParseDuration` in the Prometheus common library and the comparison of pre-release versions in Masterminds/semver. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 15, on both platforms. The [rules benchmark](../rule-coverage.md) has two new rules: one about an error type of its own, which is proved, and one about a parser, which is modeled and not proved yet.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 540 to 556 of 5,476, for example `ParseDuration` in the Prometheus common library and the comparison of pre-release versions in Masterminds/semver. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 16, on both platforms. The [rules benchmark](../rule-coverage.md) has two new rules: one about an error type of its own, which is proved, and one about a parser, which is modeled and not proved yet.
 
 ## Checks
 
-The oracle compares 453 compiled Go observations per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. They include the largest and smallest numbers of each size and the numbers next to them. Each function also runs with one unit of fuel too few. Each target has a source challenge that the frozen contract rejects.
+The oracle compares 547 compiled Go observations per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. They include the largest and smallest numbers of each size and the numbers next to them. Each function also runs with one unit of fuel too few. Each target has a source challenge that the frozen contract rejects.
