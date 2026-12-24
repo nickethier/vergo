@@ -112,7 +112,7 @@ func TestPartialStructUses(t *testing.T) {
 		"Converted":    "conversion of",
 		"Full":         "field onFull of type func()",
 		"Give":         "result of type",
-		"Indirect":     "Names(t2): probes.go",
+		"Indirect":     "Names(p.main): probes.go",
 		"Last":         "field last of type *uint64",
 		"Made":         "result of type",
 		"Names":        "field names of type map[string]uint64",

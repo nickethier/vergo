@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -469,30 +468,13 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			}
 			prog, err := lowerRoot(f, ps[index].TypesSizes, args...)
 			if err != nil {
-				var op *instructionError
-				if errors.As(err, &op) {
-					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
-					s.Blocker.Feature = cmp.Or(op.feature, messageFeature(op.message))
-					if op.code == "unsupported_callee" {
-						s.Blocker.Message = err.Error()
-					}
-				} else {
-					s.block("unsupported_extraction", err.Error(), &s.Location)
-					s.Blocker.Feature = messageFeature(err.Error())
-				}
+				s.explain(explainBlocker(dir, f.String(), err, "unsupported_extraction", &s.Location))
 				continue
 			}
 			s.RecordOrigins(prog)
 			s.FailedStage = "rendering"
 			if _, err := Render(prog, "auto"); err != nil {
-				var op *instructionError
-				if errors.As(err, &op) {
-					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
-					s.Blocker.Feature = cmp.Or(op.feature, messageFeature(op.message))
-				} else {
-					s.block("unsupported_rendering", err.Error(), &s.Location)
-					s.Blocker.Feature = messageFeature(err.Error())
-				}
+				s.explain(explainBlocker(dir, f.String(), err, "unsupported_rendering", &s.Location))
 				continue
 			}
 			s.FailedStage = ""
@@ -541,6 +523,11 @@ func (s *DiscoveredSymbol) block(code, message string, location *Location) {
 	action := "Select another entry point or review the reported limitation."
 	s.Status, s.NextAction = discoveryBlocked, action
 	s.Blocker = &DiscoveryIssue{Code: code, Message: message, Location: &at, NextAction: action}
+}
+
+func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
+	s.block(issue.Code, issue.Message, issue.Location)
+	s.Blocker.Feature = issue.Feature
 }
 
 func compareLocations(a, b Location) int {
