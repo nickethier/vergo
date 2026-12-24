@@ -164,6 +164,11 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 		if l.structs[a] != 0 {
 			return env[a]
 		}
+	case *ssa.IndexAddr:
+		// An element of a read-only slice of structs.
+		if e := env[a]; e != nil && isList(e.Args[0].Type) {
+			return e
+		}
 	case *ssa.FieldAddr:
 		if p := l.localLoad(env, a.X); p != nil {
 			return l.goField(p, a.Field)
@@ -272,7 +277,10 @@ func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, v
 func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	switch v := inst.(type) {
 	case *ssa.Alloc:
-		if l.header != nil || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !boxedLocal(v) {
+		// A local declared inside a loop starts at zero on every pass. One that
+		// keeps its value between passes has no slot, so planning rejects it.
+		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && !v.Heap && localAccesses(v, true)
+		if l.header != nil && !perPass || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !boxedLocal(v) {
 			return false
 		}
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))

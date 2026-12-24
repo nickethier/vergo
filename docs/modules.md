@@ -207,6 +207,12 @@ Errors can come from `nil`, `errors.New` or the error result of a helper, includ
 
 Custom error types, error parameters, `errors.Is` and comparing two errors are not supported yet. [Milestone 45](milestones/milestone-45.md) and [Milestone 52](milestones/milestone-52.md) list the supported uses and the remaining blockers.
 
+## Package tables and calls into other packages
+
+A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly, such as `strings.Index`, is rejected.
+
+A function can read a package variable that is a small table of constants, such as `var daysIn = [12]uint8{31, 28, ...}`. The table can hold up to 256 bytes or Booleans, or structs of them. Its declaration must set it, and nothing else in its package can write it or take its address. An index outside the table panics in the model as in Go. The report states the assumption that nothing outside the Go code of its package changes the table. [Milestone 56](milestones/milestone-56.md) has examples and proofs.
+
 ## Signed inputs and rendering evidence
 
 Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).
@@ -217,7 +223,7 @@ The JSON field `render_interfaces` records binders, results, adapters, target wi
 
 The `model_assumptions` inventory appears in `explain`, generated contract comments and verification summaries. Keys beginning with `access.` identify the qualified root, any callee path and a zero-based IR input. For example, `access.example.org/probe.Read.arg000000` describes input 0 of Read. Check each input for a stable read, exclusive access or shared snapshot. A helper's rule applies during its own call. A bounds failure can expose earlier writes in a loop even when a different function checks bounds before its first write.
 
-Keys beginning with `erased.` identify assumptions about message construction, integer formatting and error constructors, even when a caller discards the result. Lowering records these facts before removing operations. Historical IR may lack them. Re-extract from source before relying on the inventory.
+Keys beginning with `erased.` identify assumptions about message construction, integer formatting, error constructors and package variables, even when a caller discards the result. Lowering records these facts before removing operations. Historical IR may lack them. Re-extract from source before relying on the inventory.
 
 ## Manifest v1
 

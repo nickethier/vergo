@@ -1,0 +1,90 @@
+name: m56_tables
+# Go features the candidates exercise, from internal/core/features.go.
+features: [decl.global, type.array, func.call]
+packages:
+  - path: example.org/vergo/conformance/m56
+    candidates: [Days, DaysWord, Marked, In, Marks, First, Lowest, Spin, Mix, Step]
+    blockers:
+      - selector: ReadWritten
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadReplaced
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadStarted
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadPointed
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadSliced
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadGeneric
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCaptured
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadField
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadComputed
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadWide
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadLong
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Write
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Replace
+        code: unsupported_operation
+        feature: decl.global
+      - selector: SetField
+        code: unsupported_operation
+        feature: decl.global
+challenges:
+  - name: long-month
+    package: example.org/vergo/conformance/m56
+    target: days
+    func: Days
+    file: probes.go
+    old: "30, 31, 30, 31}"
+    new: "30, 31, 30, 32}"
+    witness: "return Days(11) <= 31"
+  - name: other-group
+    package: example.org/vergo/conformance/m56
+    target: marked
+    func: Marked
+    file: probes.go
+    old: "5: true"
+    new: "4: true"
+    witness: "return Marked(160)"
+  - name: highest-bit
+    package: example.org/vergo/conformance/m56
+    target: lowest
+    func: Lowest
+    file: probes.go
+    old: "bits.TrailingZeros64(x)"
+    new: "bits.TrailingZeros64(x) + 1"
+    witness: "return Lowest(1<<63) < 64"
+  - name: other-distance
+    package: example.org/vergo/conformance/m56
+    target: mix
+    func: Mix
+    file: probes.go
+    old: "h^x, 27"
+    new: "h^x, 26"
+    witness: "return Mix(1, 0) == 1304681373603376739"
+  - name: next-character
+    package: example.org/vergo/conformance/m56
+    target: first
+    func: First
+    file: probes.go
+    old: "return utf8.DecodeRuneInString(s)"
+    new: "r, n := utf8.DecodeRuneInString(s); return r + 1, n"
+    witness: "r, _ := First(\"ab\"); return r == 'a'"

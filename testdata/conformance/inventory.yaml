@@ -195,6 +195,12 @@ m54_pointers:
   checked: {challenges: [never-empty]}
   hand: {challenges: [gives-second]}
   move: {challenges: [pays-twice]}
+m56_tables:
+  days: {challenges: [long-month]}
+  first: {challenges: [next-character]}
+  lowest: {challenges: [highest-bit]}
+  marked: {challenges: [other-group]}
+  mix: {challenges: [other-distance]}
 m57_new:
   spend: {challenges: [allows-debt]}
   open: {challenges: [one-write]}

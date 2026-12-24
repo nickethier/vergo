@@ -177,6 +177,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}
+	if p.Erased&erasedTable != 0 {
+		out["erased."+path+".table"] = path + " reads a package table of constants. The Go code of its package sets it only where it is declared. Vergo assumes that nothing else changes it and that initialization has finished."
+	}
 }
 
 // ModelAssumptions identifies abstractions outside the Lean agreement theorem.
@@ -212,7 +215,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}
-		if slices.ContainsFunc(p.Inputs, func(t string) bool { return !isSlice(t) && p.holds(t, isSlice) }) {
+		if slices.ContainsFunc(p.Inputs, func(t string) bool {
+			if elem, ok := listElem(t); ok {
+				t = elem
+			}
+			return !isSlice(t) && p.holds(t, isSlice)
+		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}
 		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {

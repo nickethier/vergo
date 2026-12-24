@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 24 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 20 of 24 rules: 19 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 4.
+**Vergo settles 21 of 24 rules: 20 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 3.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -21,9 +21,9 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 2 | 0 | 0 | 0 | 2 |
-| slices and loops | 2 | 0 | 0 | 2 | 4 |
+| slices and loops | 3 | 0 | 0 | 1 | 4 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
-| **All** | 19 | 1 | 0 | 4 | 24 |
+| **All** | 20 | 1 | 0 | 3 | 24 |
 
 ## Every rule
 
@@ -51,8 +51,8 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleValidPort` | errors | proved |  |
 | `RuleParsePort` | errors | proved |  |
 | `RuleSumEmpty` | slices and loops | proved |  |
-| `RuleContainsFirst` | slices and loops | blocked | `example.com/shop.RuleContainsFirst: unsupported argument []string` |
-| `RuleTotalNonNegative` | slices and loops | blocked | `example.com/shop.RuleTotalNonNegative: unsupported argument []example.com/shop.Item` |
+| `RuleContainsFirst` | slices and loops | proved |  |
+| `RuleTotalNonNegative` | slices and loops | blocked | `example.com/shop.RuleTotalNonNegative: RuleTotalNonNegative: unsupported loop call boundary` |
 | `RuleBackoffCapped` | slices and loops | proved |  |
 | `RuleExpiredAtDeadline` | standard library types | proved |  |
 

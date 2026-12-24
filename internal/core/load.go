@@ -263,6 +263,23 @@ func (l *lowering) typ(t types.Type) string {
 	return l.record(actual)
 }
 
+// argument also names slices of strings, Booleans and structs, which only an
+// input can have. It is empty for a type without a model.
+func (l *lowering) argument(t types.Type) string {
+	if typ := l.typ(t); typ != "" {
+		return typ
+	}
+	s, ok := types.Default(l.resolve(t)).Underlying().(*types.Slice)
+	if !ok {
+		return ""
+	}
+	elem := l.typ(s.Elem())
+	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" {
+		return ""
+	}
+	return "[]" + elem
+}
+
 func primitive(actual types.Type) string {
 	if actual == nil {
 		return ""
@@ -431,7 +448,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if callback != nil && i == len(f.Params)-1 {
 			break
 		}
-		t := l.typ(x.Type())
+		t := l.argument(x.Type())
 		if snapshot != nil && i == 0 {
 			t = l.typ(snapshot)
 			if !writable {
@@ -651,7 +668,7 @@ func intLiteral(v ssa.Value, n int64) bool {
 // Preserve the published byte and read-only scan layouts. All other
 // scalar loops use the same live-value planner as multi-header control.
 func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
-	if l.graph.rule {
+	if l.graph.rule || slices.ContainsFunc(l.p.Inputs, isList) {
 		return false
 	}
 	var slots []string
@@ -1172,6 +1189,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 		}
+		if handled, check := l.tableRead(env, inst); handled {
+			if check != nil {
+				l.p.locations.checks[check] = l.site(inst)
+				checks = append(checks, check)
+			}
+			continue
+		}
 		if handled, err := l.captureStorage(env, inst); err != nil {
 			return nil, err
 		} else if handled {
@@ -1315,7 +1339,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 		case *ssa.ChangeType:
 			x := l.value(env, v.X)
-			dest := l.typ(v.Type())
+			dest := l.argument(v.Type())
 			if x == nil || dest == "" {
 				break
 			}

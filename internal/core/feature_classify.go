@@ -140,7 +140,7 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		case *ssa.Global:
 			return FeatureGlobal
 		case *ssa.IndexAddr:
-			return typeFeature(derefType(a.X.Type()))
+			return elementFeature(a)
 		case *ssa.FieldAddr:
 			return FeatureStruct
 		}
@@ -204,7 +204,7 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 	case *ssa.Index:
 		return typeFeature(i.X.Type())
 	case *ssa.IndexAddr:
-		return typeFeature(derefType(i.X.Type()))
+		return elementFeature(i)
 	case *ssa.Field, *ssa.FieldAddr:
 		return FeatureStruct
 	case *ssa.TypeAssert, *ssa.MakeInterface, *ssa.ChangeInterface:
@@ -225,6 +225,15 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		return callFeature(i.Common())
 	}
 	return ""
+}
+
+// elementFeature names the feature behind the address of an element. A package
+// table is a variable first, whatever its elements are.
+func elementFeature(i *ssa.IndexAddr) Feature {
+	if _, ok := i.X.(*ssa.Global); ok {
+		return FeatureGlobal
+	}
+	return typeFeature(derefType(i.X.Type()))
 }
 
 // derefType looks through a pointer to an array, which IndexAddr accepts.
@@ -289,6 +298,8 @@ func messageFeature(msg string) Feature {
 		return FeatureRecursion
 	case strings.Contains(msg, "potential runtime failure"), strings.Contains(msg, "unchecked slice index"):
 		return FeaturePanic
+	case strings.Contains(msg, "requires a leading integer slice"):
+		return FeatureSlice
 	case strings.Contains(msg, "unsupported argument *"), strings.Contains(msg, "unsupported result *"), strings.Contains(msg, "memory boundary"):
 		return FeaturePointer
 	case strings.Contains(msg, "call"), strings.Contains(msg, "helper"):

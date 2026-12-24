@@ -15,6 +15,28 @@ func byteLiteral(s string) string {
 	}
 	return "([" + strings.Join(xs, ", ") + "] : List (BitVec 8))"
 }
+
+// zeroTerm is the value of a read outside a slice. Every read is checked
+// first, so no result depends on it.
+func (v *view) zeroTerm(t string) string {
+	if r, ok := v.p.Records[t]; ok {
+		fields := make([]string, len(r.Fields))
+		for i, f := range r.Fields {
+			fields[i] = v.zeroTerm(f.Type)
+		}
+		return par(app(v.records[t].name+".mk", fields))
+	}
+	switch c, ok := collectionType(t); {
+	case ok && c.length >= 0:
+		return fmt.Sprintf("(Vector.replicate %d 0)", c.length)
+	case ok:
+		return "[]"
+	case t == "bool", t == errorFlag:
+		return "false"
+	}
+	return "0"
+}
+
 func par(s string) string { return "(" + s + ")" }
 func (v *view) relation(e *Expr) string {
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
@@ -160,7 +182,7 @@ func (v *view) term(e *Expr) string {
 		if e.Op == "store" {
 			return par(x + ".set " + y + " " + v.term(e.Args[2]))
 		}
-		return "((" + x + "[" + y + "]?).getD 0)"
+		return "((" + x + "[" + y + "]?).getD " + v.zeroTerm(e.Type) + ")"
 	}
 	if e.Op == "min" || e.Op == "max" {
 		return par(e.Op + " " + x + " " + y)

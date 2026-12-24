@@ -39,7 +39,7 @@ These stay outside:
 * a method with a pointer receiver that returns a new struct
 * pointers to anything but a declared struct type without type parameters
 
-The [32-module benchmark](../module-coverage.md) rises from 395 to 404 accepted functions of 5,476. Lean accepts the model of each of the nine. The [rules benchmark](../rule-coverage.md) gains three rules about constructors. Vergo proves the first. The second needs a nil result beside an error, and the third needs a constructor of a struct with a map.
+The [32-module benchmark](../module-coverage.md) rises from 416 to 425 accepted functions of 5,476. Lean accepts the model of each of the nine. The [rules benchmark](../rule-coverage.md) gains three rules about constructors. Vergo proves the first. The second needs a nil result beside an error, and the third needs a constructor of a struct with a map.
 
 ## Checks
 

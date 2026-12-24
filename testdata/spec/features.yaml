@@ -27,11 +27,12 @@ features:
     rejected:
       - {probe: ArrayOfBool, stage: signature, code: unsupported_argument}
   - id: type.slice
-    note: Slices of integers only.
-    accepted: [SliceIndex]
+    note: Slices of integers, and read-only inputs that are slices of strings, Booleans or structs.
+    accepted: [SliceIndex, SliceOfString, SliceOfBool, SliceOfStruct]
     rejected:
-      - {probe: SliceOfString, stage: signature, code: unsupported_argument}
-      - {probe: SliceOfBool, stage: signature, code: unsupported_argument}
+      - {probe: SliceOfSlice, stage: signature, code: unsupported_argument}
+      - {probe: SliceOfStringStore, stage: extraction, code: unsupported_extraction}
+      - {probe: SliceOfStringResult, stage: signature, code: unsupported_result}
   - id: type.struct
     note: Fields can be integers, booleans, strings, structs, and arrays and slices of integers. A method cannot write an array beside a slice that may share its memory.
     accepted: [StructField, StructSliceField, StructStringField, StructArrayField]
@@ -204,6 +205,10 @@ features:
   - id: decl.const
     accepted: [ConstRead]
   - id: decl.global
+    note: Tables of up to 256 byte or Boolean constants, or structs of them, that only their declaration sets. Package error variables follow the same rule.
+    accepted: [GlobalTable]
     rejected:
+      - {probe: GlobalTableRead, stage: extraction, code: unsupported_operation}
+      - {probe: GlobalTableWrite, stage: extraction, code: unsupported_operation}
       - {probe: GlobalRead, stage: extraction, code: unsupported_operation}
       - {probe: GlobalWrite, stage: extraction, code: unsupported_operation}
