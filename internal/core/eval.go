@@ -514,6 +514,9 @@ func (f *frame) word(e operation) (uint64, error) {
 		return 0, err
 	}
 	y := b.Word
+	if byteSearch(e.Op) {
+		return searchBytes(e.Op, a.Slice, y), nil
+	}
 	if e.Op == "next-offset" || e.Op == "decode-rune" {
 		// Invalid offsets are unreachable from Go range. Define them for
 		// replay of well-typed IR with arbitrary integer operands.

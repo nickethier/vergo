@@ -106,6 +106,9 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 			return nil, "", err
 		}
 		dir, err := findModule(cwd)
+		if workspace, _ := findWorkspace(cwd); err != nil && workspace != "" {
+			dir, err = workspace, nil
+		}
 		var failure *moduleFailure
 		switch {
 		case errors.As(err, &failure) && failure.Code == "no_module" && *withLean:

@@ -882,6 +882,9 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		}
 		return
 	}
+	if byteSearchCall(callee) != "" || foldsLoops(callee, new(folding).constants(c), 0) {
+		return
+	}
 	origin, args := b.l.instance(callee)
 	for _, t := range args {
 		if !concreteArgument(t) {

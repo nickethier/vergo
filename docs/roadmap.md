@@ -69,6 +69,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 57 | Functions that return a pointer to a new struct | [M57](milestones/milestone-57.md) |
 | 58 | Strings that a loop keeps, takes and returns | [M58](milestones/milestone-58.md) |
 | 59 | Constructors that return nil with an error | [M59](milestones/milestone-59.md) |
+| 60 | Searches for one byte in a string | [M60](milestones/milestone-60.md) |
 | 61 | Constructors of structs with maps, locks and callbacks | [M61](milestones/milestone-61.md) |
 | 64 | Package variables that only their declarations set | [M64](milestones/milestone-64.md) |
 

@@ -179,6 +179,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}
+	if p.Erased&erasedSearch != 0 {
+		out["erased."+path+".search"] = searchAssumption(path)
+	}
 	if p.Erased&erasedTable != 0 {
 		names := "a package table"
 		if len(p.Variables) != 0 {

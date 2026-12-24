@@ -6,6 +6,8 @@ Install Go 1.26.12. Run `go install github.com/nickethier/vergo/cmd/vergo@latest
 
 Run these commands in the consuming module. Paths and package patterns are relative to the nearest go.mod, even when invoked in a subdirectory.
 
+In a [Go workspace](https://go.dev/ref/mod#workspaces), `scan`, `rules`, `try`, `doctor` and `verify ./...` also work beside the modules, for example in the directory of `go.work`. There `./...` covers every module of the workspace, and paths are relative to `go.work`. The other commands work on one module, so run them inside it. Loading packages never changes `go.work.sum`, but `try` and `verify` also build your tests, which can add checksums to it as `go test` does.
+
 ```sh
 vergo doctor
 vergo scan --all ./...
@@ -224,7 +226,15 @@ Custom error types, error parameters, `errors.Is` and comparing two errors are n
 
 ## Package variables and calls into other packages
 
-A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly, such as `strings.Index`, is rejected.
+A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, with one exception.
+
+### Search a string for one byte
+
+Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
+
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+
+### Read a table
 
 A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 128 elements or keys. A missing key gives the zero value, and an index outside a slice panics, as in Go.
 

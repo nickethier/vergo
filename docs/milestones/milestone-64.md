@@ -62,7 +62,7 @@ The native test changes these variables and shows that the reads differ.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 445 to 449 of 5,476. That is few, because most library functions that read a variable also need something else. Nine functions are blocked by package variables alone. Six of them read variables that really can change, or strings that a linker flag sets. The other three read tables of more than 128 numbers or 256 bytes.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise by 4 of 5,476. That is few, because most library functions that read a variable also need something else. Nine functions are blocked by package variables alone. Six of them read variables that really can change, or strings that a linker flag sets. The other three read tables of more than 128 numbers or 256 bytes.
 
 The [rules benchmark](../rule-coverage.md) gains two rules, about a map of limits and a retry count. Vergo proves both.
 
