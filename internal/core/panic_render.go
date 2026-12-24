@@ -37,9 +37,17 @@ func (v *view) substringGuard(e *Expr, render func(*Expr) string) string {
 	return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ %[2]s ∧ %[2]s ≤ (%[3]s.length : Int)", render(e.Args[1]), render(e.Args[2]), render(e.Args[0]))
 }
 
+// makeGuard renders the condition under which make returns.
+func makeGuard(e *Expr, render func(*Expr) string) string {
+	return fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s ≤ (%[2]s : Int)", render(e.Args[0]), render(e.Args[1]))
+}
+
 func (v *view) machineChecks(n *Node, body string) string {
 	for i, e := range slices.Backward(n.Checks) {
 		switch e.Op {
+		case "append": // It cannot fail.
+		case "make":
+			body = branch(makeGuard(e, v.term), body, ".panic")
 		case "substring":
 			body = branch(v.substringGuard(e, v.term), body, ".panic")
 		case "read", "store":
@@ -84,6 +92,9 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 			continue
 		}
 		switch e.Op {
+		case "append": // It cannot fail.
+		case "make":
+			code = quoteChoice(makeGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "substring":
 			code = quoteChoice(v.substringGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "read", "store":

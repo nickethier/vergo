@@ -122,6 +122,21 @@ func (p *Program) zeroValue(t string, v Value) bool {
 	return true
 }
 
+// zeroOf returns the zero value of type t.
+func (p *Program) zeroOf(t string) Value {
+	if r, ok := p.Records[t]; ok {
+		v := Value{Fields: make([]Value, len(r.Fields))}
+		for i, f := range r.Fields {
+			v.Fields[i] = p.zeroOf(f.Type)
+		}
+		return v
+	}
+	if c, ok := collectionType(t); ok && c.length >= 0 {
+		return Value{Slice: make([]uint64, c.length)}
+	}
+	return Value{}
+}
+
 // Snapshots describe Go values. Keep their host-side field arrays independent
 // even when two views denote the same object or a copy retained nested fields.
 func cloneSnapshot(v Value) Value {
@@ -357,6 +372,48 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		// Converted bytes are immutable within this model. Return boundaries
 		// already copy strings and writable slice results are disallowed.
 		return f.expr(e.Args[0])
+	case "make":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		n := int64(args[0].Word)
+		if n < 0 || n > int64(args[1].Word) {
+			return Value{}, ErrBounds
+		}
+		if n > 1<<24 {
+			return Value{}, fmt.Errorf("slice length exceeds evaluator limit: %w", ErrInvalid)
+		}
+		if isList(e.Type) {
+			v.Fields = slices.Repeat([]Value{f.p.zeroOf(sequenceElem(e.Type))}, int(n))
+		} else {
+			v.Slice = make([]uint64, n)
+		}
+	case "list":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		if isList(e.Type) {
+			v.Fields = args
+			break
+		}
+		for _, a := range args {
+			v.Slice = append(v.Slice, a.Word)
+		}
+	case "append":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		if len(args[0].Slice)+len(args[0].Fields) > 1<<24-len(args[1].Slice)-len(args[1].Fields) {
+			return Value{}, fmt.Errorf("slice length exceeds evaluator limit: %w", ErrInvalid)
+		}
+		if isList(e.Type) {
+			v.Fields = slices.Concat(args[0].Fields, args[1].Fields)
+		} else {
+			v.Slice = slices.Concat(args[0].Slice, args[1].Slice)
+		}
 	case "concat":
 		args, err := f.values(e.Args)
 		if err != nil {
@@ -476,7 +533,7 @@ func (f *frame) word(e operation) (uint64, error) {
 			n, err := strconv.ParseInt(e.Value, 10, e.result.width)
 			return uint64(n), err
 		}
-		if isSlice(e.Type) {
+		if isSequence(e.Type) {
 			return 0, nil
 		}
 		switch e.Type {

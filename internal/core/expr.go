@@ -74,7 +74,15 @@ func (v *view) term(e *Expr) string {
 			return "(decide (" + v.arguments[e.ID] + " = 1))"
 		}
 		return v.arguments[e.ID]
-	case "concat":
+	case "make":
+		return fmt.Sprintf("(List.replicate (Int.toNat %s) %s : %s)", v.term(e.Args[0]), v.zeroTerm(sequenceElem(e.Type)), v.leanType(e.Type))
+	case "list":
+		items := make([]string, len(e.Args))
+		for i, x := range e.Args {
+			items[i] = v.term(x)
+		}
+		return par("[" + strings.Join(items, ", ") + "] : " + v.leanType(e.Type))
+	case "concat", "append":
 		return par(v.term(e.Args[0]) + " ++ " + v.term(e.Args[1]))
 	case "byte-copy":
 		return v.term(e.Args[0])

@@ -135,12 +135,6 @@ func TestVariables(t *testing.T) {
 	}
 }
 
-func sameValues(a, b []core.Value) bool {
-	return slices.EqualFunc(a, b, func(a, b core.Value) bool {
-		return a.Word == b.Word && slices.Equal(a.Slice, b.Slice) && sameValues(a.Fields, b.Fields)
-	})
-}
-
 // A variable that something else can set, or whose declaration Vergo cannot
 // read, stays unsupported.
 func TestVariableRejections(t *testing.T) {

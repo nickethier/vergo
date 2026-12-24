@@ -26,7 +26,7 @@ func Fields(s string) int {
 // Pair calls functions with loops twice.
 func Pair(a, b string) bool { return digit(a) && digit(b) }
 
-// Bytes keeps a slice from one visit to the next.
+// Bytes takes part of a slice.
 func Bytes(b []byte) int {
 	n := 0
 	for len(b) > 0 {

@@ -92,6 +92,14 @@ func RuleNewLimiterIsFree(max int) bool {
 	l := NewLimiter(max)
 	return l.Remaining() == max
 }
+func RuleDedupeShortens(xs []int) bool { return len(Dedupe(xs)) <= len(xs) }
+func RuleEvensShortens(xs []int) bool  { return len(Evens(xs)) <= len(xs) }
+func RuleCartAdd(s string) bool {
+	var c Cart
+	c.Add(s)
+	return c.Count() == 1
+}
+func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
 
 func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
 func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }

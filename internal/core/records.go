@@ -86,7 +86,7 @@ func zeroLiteral(t string) *Expr {
 		z = "false"
 	case t == "string":
 		z = ""
-	case isSlice(t):
+	case isSequence(t):
 		z = "[]"
 	}
 	return &Expr{Op: "const", Type: t, Value: z}

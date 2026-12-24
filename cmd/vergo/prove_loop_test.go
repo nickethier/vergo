@@ -343,6 +343,89 @@ func TestListRules(t *testing.T) {
 	proveRules(t, listSource, listTests, 13)
 }
 
+// Functions that build a slice and return it.
+const builtSource = `package pay
+
+type Item struct {
+	Name string
+	N    int
+}
+
+func Dedupe(xs []int) []int {
+	var out []int
+	for i, x := range xs {
+		if i == 0 || xs[i-1] != x {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func Evens(xs []int) []int {
+	out := make([]int, 0, len(xs))
+	for _, x := range xs {
+		if x%2 == 0 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func Names(items []Item) []string {
+	var names []string
+	for _, it := range items {
+		names = append(names, it.Name)
+	}
+	return names
+}
+
+func Split(s string, sep byte) []string {
+	var parts []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == sep {
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	return append(parts, s[start:])
+}
+
+func Pair(a, b int) []int   { return []int{a, b} }
+func Flags(n int) []bool    { return make([]bool, n) }
+func Join(a, b []int) []int { return append(append([]int{}, a...), b...) }
+func Items(n int) []Item    { return []Item{{Name: "a", N: n}, {}} }
+`
+
+const builtTests = `package pay
+
+func RuleDedupe(xs []int) bool { return len(Dedupe(xs)) <= len(xs) }
+
+func RuleEvens(xs []int) bool { return len(Evens(xs)) <= len(xs) }
+
+func RuleNames(items []Item) bool { return len(Names(items)) == len(items) }
+
+func RuleSplit(s string) bool { return len(Split(s, ',')) >= 1 }
+
+func RulePair(a, b int) bool { return len(Pair(a, b)) == 2 && Pair(a, b)[1] == b }
+
+func RuleFlags(n uint8) bool { return len(Flags(int(n))) == int(n) }
+
+func RuleJoin(a, b []int) bool { return len(Join(a, b)) >= len(a) }
+
+func RuleItems(n int) bool { return Items(n)[0].N == n && Items(n)[1].Name == "" }
+
+func RuleFalseEvens(xs []int) bool { return len(Evens(xs)) != 5 }
+
+func RuleFalseSplit(s string) bool { return len(Split(s, ',')) <= 9 }
+
+func RuleFalseFlags(n int) bool { return n != -1<<40 || len(Flags(n)) == 0 }
+`
+
+func TestBuiltSliceRules(t *testing.T) {
+	proveRules(t, builtSource, builtTests, 11)
+}
+
 // A rule that only takes long is not broken, but one that never ends is.
 func TestSlowLoopRules(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {

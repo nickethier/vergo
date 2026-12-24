@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -53,7 +54,15 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "const", "slot", "arg", "param":
 		return val(v.quotedTerm(e))
-	case "concat":
+	case "make":
+		return un(fmt.Sprintf("(fun n : Int => (List.replicate n.toNat %s : %s))", v.zeroTerm(sequenceElem(e.Type)), v.leanType(e.Type)), v.expression(e.Args[0]))
+	case "list":
+		r := val("([] : " + v.leanType(e.Type) + ")")
+		for _, x := range slices.Backward(e.Args) {
+			r = bin("List.cons", v.expression(x), r)
+		}
+		return r
+	case "concat", "append":
 		return bin("List.append", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "byte-copy":
 		return un("(id : List (BitVec 8) → List (BitVec 8))", v.expression(e.Args[0]))

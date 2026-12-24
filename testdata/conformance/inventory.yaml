@@ -225,6 +225,11 @@ m61_cache:
   open: {challenges: [allows-empty]}
   fits: {challenges: [ignores-use]}
   reset: {challenges: [loses-use]}
+m63_built:
+  evens: {challenges: [keeps-odd]}
+  flags: {challenges: [starts-empty]}
+  keep: {challenges: [drops-equal]}
+  split: {challenges: [keeps-separator]}
 m64_variables:
   find: {challenges: [more-seats]}
   weekday: {challenges: [other-day]}

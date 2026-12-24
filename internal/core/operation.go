@@ -20,6 +20,8 @@ const (
 	checkWindow
 	checkHead
 	checkExtend
+	checkMake
+	checkAppend // Never fails. It keeps an append whose result is unused.
 )
 
 // operationCheck expects a well-typed expression. The executable and quoted
@@ -53,6 +55,10 @@ func operationCheck(e *Expr) checkKind {
 		return checkHead
 	case "extend":
 		return checkExtend
+	case "make":
+		return checkMake
+	case "append":
+		return checkAppend
 	}
 	return noCheck
 }
@@ -80,7 +86,7 @@ func divisionCheck(e *Expr) bool {
 // and adapter-specific representability guards, which are model restrictions.
 func (op operation) localCheckMayPanic() bool {
 	switch op.check {
-	case checkRead, checkWrite, checkSubstring, checkHead, checkWindow, checkAlloc, checkExtend:
+	case checkRead, checkWrite, checkSubstring, checkHead, checkWindow, checkAlloc, checkExtend, checkMake:
 		return true
 	case checkShift:
 		_, safe := smallBound(op.unit, op.Args[1])
