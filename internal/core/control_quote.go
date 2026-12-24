@@ -283,6 +283,9 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 			} else {
 				guard = fmt.Sprintf("%s < %s.length", i, x)
 			}
+		case "append": // It cannot fail.
+		case "make":
+			guard = makeGuard(e, v.quotedTerm)
 		case "substring":
 			guard = v.substringGuard(e, v.quotedTerm)
 		case "<<", ">>":

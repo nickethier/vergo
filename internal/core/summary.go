@@ -52,7 +52,7 @@ func summarizeEffects(p *Program) effectSummary {
 			switch op.check {
 			case checkInt:
 				s.checkedInt = true
-			case checkAlloc, checkExtend:
+			case checkAlloc, checkExtend, checkMake, checkAppend:
 				s.Allocates = true
 			}
 		}
@@ -64,7 +64,7 @@ func summarizeEffects(p *Program) effectSummary {
 	for _, block := range p.Blocks {
 		walk(block.Body)
 	}
-	s.Allocates = s.Allocates || p.stringAllocation()
+	s.Allocates = s.Allocates || p.stringAllocation() || p.buildsSlices()
 
 	// Legacy slice transformers admit acyclic scalar signatures. M24
 	// additionally requires a single scalar throughout each helper body.

@@ -54,9 +54,9 @@ func TestCollectionTampering(t *testing.T) {
 		"wrong element": func(p *core.Program) { p.Entry.Checks[0].Args[2].Type = "uint32" },
 		"missing check": func(p *core.Program) { p.Entry.Checks = nil },
 		"changed index": func(p *core.Program) { p.Entry.Checks[0].Args[1] = &core.Expr{Op: "const", Type: "int", Value: "0"} },
-		"escaping slice": func(p *core.Program) {
+		"slice contents": func(p *core.Program) {
 			p.Results[2] = "[]uint16"
-			p.Entry.Values[2] = &core.Expr{Op: "const", Type: "[]uint16", Value: "[]"}
+			p.Entry.Values[2] = &core.Expr{Op: "const", Type: "[]uint16", Value: "[1]"}
 		},
 		"oversized zero":     func(p *core.Program) { p.Results[2] = "[99999999]uint16"; p.Entry.Values[2].Type = p.Results[2] },
 		"extra zero operand": func(p *core.Program) { p.Entry.Values[2].Args = []*core.Expr{p.Entry.Values[0]} },

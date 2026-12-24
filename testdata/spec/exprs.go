@@ -30,6 +30,19 @@ func Grow(x []uint64) []uint64 {
 func CapacitySpare(x []uint64) []uint64 { return x[len(x):cap(x)] }
 func Capacity(x []uint64) int           { return cap(x) }
 func AppendEscape(x []uint64) []uint64  { return append(x, x...) }
+func AppendLoop(xs []string) []string {
+	var out []string
+	for _, x := range xs {
+		if x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+func AppendTwice(n int) ([]int, []int) {
+	s := make([]int, n)
+	return append(s, 1), append(s, 2)
+}
 
 // builtin.clear, builtin.delete
 

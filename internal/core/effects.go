@@ -28,7 +28,7 @@ func (v *view) numberCalls(n *Node) {
 // Walk the finished tree in source order so identity survives JSON and does
 // not depend on allocation order or source positions.
 func (e *Expr) needsSite() bool {
-	return e.Op == "call" || e.Op == "store" && isSlice(e.Type)
+	return e.Op == "call" || e.Op == "make" || e.Op == "store" && isSlice(e.Type)
 }
 
 func (p *Program) numberSites() {

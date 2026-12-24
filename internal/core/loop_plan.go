@@ -262,14 +262,14 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	assigned := make(map[ssa.Value]int, len(values))
 	for _, v := range values {
 		inst := v.(ssa.Instruction)
-		t := l.typ(v.Type())
+		t := l.argument(v.Type())
 		if m, ok := v.(*ssa.MakeMap); ok && l.projection[m] != nil {
 			t = l.typ(m.Type().Underlying().(*types.Map).Elem())
 		}
 		if it, ok := v.(*ssa.Range); ok && l.typ(it.X.Type()) == "string" && l.p.genericLoop() {
 			t = "int" // hidden byte offset carried by the string iterator
 		}
-		if !carried(t) || t == "string" && !l.p.genericLoop() || l.p.Writable && t != "int" {
+		if !keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
 			return l.fail(inst, "unsupported live value at loop header")
 		}
 		occupied := make([]bool, len(loops.registers))

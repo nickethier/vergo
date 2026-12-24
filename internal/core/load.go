@@ -138,6 +138,7 @@ type graph struct {
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	values      bool // Model slices of uint64 as values, without their storage.
 	rule        bool // The root is a Go rule, so no published proof depends on its layout.
 }
 
@@ -263,8 +264,8 @@ func (l *lowering) typ(t types.Type) string {
 	return l.record(actual)
 }
 
-// argument also names slices of strings, Booleans and structs, which only an
-// input can have. It is empty for a type without a model.
+// argument also names slices of strings, Booleans and structs, which a struct
+// field cannot have. It is empty for a type without a model.
 func (l *lowering) argument(t types.Type) string {
 	if typ := l.typ(t); typ != "" {
 		return typ
@@ -376,8 +377,17 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
 		switch root := l.entryBoundary(sig); {
-		case root.storage:
-			return lowerStorage(f, g.bits)
+		case root.storage && !g.values:
+			p, err := lowerStorage(f, g.bits)
+			if err != nil {
+				// A slice that the function builds may not need its capacity.
+				other := g.fresh()
+				other.values = true
+				if q, valueErr := other.root(f, typeArgs...); valueErr == nil {
+					return q, nil
+				}
+			}
+			return p, err
 		case root.mapElem != "":
 			return l.lowerMaps(root.mapElem, root.mapRoots)
 		case root.unwind && f.Recover != nil:
@@ -490,7 +500,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	for i := range sig.Results().Len() {
 		v := sig.Results().At(i)
-		t := l.typ(v.Type())
+		t := l.argument(v.Type())
 		if t == "" && callback == nil && literal == nil && !borrowReceiver {
 			if t = l.newResult(i); t != "" {
 				p.NewResults = append(p.NewResults, i)
@@ -829,11 +839,11 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		return l.localLoad(env, addr)
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
-		typ := l.typ(c.Type())
+		typ := l.argument(c.Type())
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
 		}
-		if isSlice(typ) {
+		if isSequence(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
 		return l.zeroRecord(typ)
@@ -954,7 +964,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if e, handled, err := l.callableCall(env, c); handled {
 		return e, err
 	}
-	e := &Expr{Type: l.typ(c.Type())}
+	e := &Expr{Type: l.argument(c.Type())}
 	var borrowed frameSlot
 	for _, a := range c.Call.Args {
 		x := l.value(env, a)
@@ -1177,6 +1187,18 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if skip {
 			continue
 		}
+		if e, handled, err := l.buildSlice(env, inst); err != nil {
+			return nil, err
+		} else if handled {
+			if e != nil {
+				env[inst.(ssa.Value)] = e
+				if requiresCheck(e) {
+					l.p.locations.checks[e] = l.site(inst)
+					checks = append(checks, e)
+				}
+			}
+			continue
+		}
 		if l.store != nil {
 			n, handled, err := l.memoryAccess(env, inst, &stores)
 			if n != nil || err != nil {
@@ -1266,7 +1288,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if tuple == nil || tuple.Op != "call" || tuple.Type != "tuple" {
 				break
 			}
-			env[v] = &Expr{Op: "extract", Type: l.typ(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
+			env[v] = &Expr{Op: "extract", Type: l.argument(v.Type()), ID: v.Index, Args: []*Expr{tuple}}
 			if id := l.structs[v]; id != 0 {
 				env[v].Type = l.p.callee(tuple.ID).Results[v.Index]
 				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
@@ -1343,7 +1365,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if x == nil || dest == "" {
 				break
 			}
-			if dest == x.Type && (!isSlice(dest) || !l.p.Writable || l.firstSlice(v.X)) {
+			if dest == x.Type && (!isSequence(dest) || !l.p.Writable || l.firstSlice(v.X)) {
 				env[v] = x
 				continue
 			}

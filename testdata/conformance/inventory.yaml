@@ -211,3 +211,8 @@ m58_scanning:
   chunks: {challenges: [skips-negative]}
   cut: {challenges: [other-separator]}
   trim: {challenges: [trims-commas]}
+m63_built:
+  evens: {challenges: [keeps-odd]}
+  flags: {challenges: [starts-empty]}
+  keep: {challenges: [drops-equal]}
+  split: {challenges: [keeps-separator]}

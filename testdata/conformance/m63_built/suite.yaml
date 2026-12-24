@@ -1,0 +1,67 @@
+name: m63_built
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice, builtin.append_copy, stmt.range_slice]
+packages:
+  - path: example.org/vergo/conformance/m63
+    candidates: [Evens, Keep, Split, Flags, Added, Same, pair]
+    blockers:
+      - selector: Two
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Unused
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Behind
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Grow
+        code: unsupported_operation
+        feature: builtin.append_copy
+      - selector: Through
+        code: unsupported_operation
+        feature: builtin.append_copy
+      - selector: Shared
+        code: unsupported_operation
+        feature: builtin.append_copy
+      - selector: Reuse
+        code: unsupported_operation
+        feature: expr.slice
+      - selector: Store
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Missing
+        code: unsupported_operation
+        feature: type.slice
+challenges:
+  - name: keeps-odd
+    package: example.org/vergo/conformance/m63
+    target: evens
+    func: Evens
+    file: probes.go
+    old: "x%2 == 0"
+    new: "x%2 != 1"
+    witness: 'return len(Evens([]int{-1})) == 0'
+  - name: drops-equal
+    package: example.org/vergo/conformance/m63
+    target: keep
+    func: Keep
+    file: probes.go
+    old: "it.N < min"
+    new: "it.N <= min"
+    witness: 'kept, _ := Keep([]Item{{N: 1}}, 1); return len(kept) == 1'
+  - name: keeps-separator
+    package: example.org/vergo/conformance/m63
+    target: split
+    func: Split
+    file: probes.go
+    old: "start = i + 1"
+    new: "start = i"
+    witness: 'return Split(",", 44)[1] == ""'
+  - name: starts-empty
+    package: example.org/vergo/conformance/m63
+    target: flags
+    func: Flags
+    file: probes.go
+    old: "make([]bool, n)"
+    new: "make([]bool, 0, n)"
+    witness: 'return len(Flags(1)) == 1'

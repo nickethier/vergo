@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: evens
+    package: example.org/vergo/conformance/m63
+    func: Evens
+    contract: verify/Evens.lean
+    proof: verify/EvensProof.lean
+  - name: keep
+    package: example.org/vergo/conformance/m63
+    func: Keep
+    contract: verify/Keep.lean
+    proof: verify/KeepProof.lean
+  - name: split
+    package: example.org/vergo/conformance/m63
+    func: Split
+    contract: verify/Split.lean
+    proof: verify/SplitProof.lean
+  - name: flags
+    package: example.org/vergo/conformance/m63
+    func: Flags
+    contract: verify/Flags.lean
+    proof: verify/FlagsProof.lean

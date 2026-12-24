@@ -383,7 +383,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.typ(t) == "" || l.graph != nil && l.skips.hidden(t) {
+			if l.argument(t) == "" || l.graph != nil && l.skips.hidden(t) {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return

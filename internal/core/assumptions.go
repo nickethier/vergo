@@ -215,6 +215,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}
+		if p.buildsSlices() || p.readsLists() && slices.ContainsFunc(p.Results, isSequence) {
+			out[BuiltSlicesAssumptionKey] = BuiltSlicesAssumption
+		}
 		if slices.ContainsFunc(p.Inputs, func(t string) bool {
 			if elem, ok := listElem(t); ok {
 				t = elem
