@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 21 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 13 of 21 rules: 12 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 8.
+**Vergo settles 16 of 21 rules: 15 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 5.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -15,14 +15,14 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
-| pointer methods | 3 | 0 | 0 | 4 | 7 |
+| pointer methods | 5 | 0 | 0 | 2 | 7 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 1 | 0 | 0 | 1 | 2 |
 | slices and loops | 2 | 0 | 0 | 2 | 4 |
-| standard library types | 0 | 0 | 0 | 1 | 1 |
-| **All** | 12 | 1 | 0 | 8 | 21 |
+| standard library types | 1 | 0 | 0 | 0 | 1 |
+| **All** | 15 | 1 | 0 | 5 | 21 |
 
 ## Every rule
 
@@ -35,8 +35,8 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleTakeParam` | pointer methods | proved |  |
 | `RuleTakeViaPointer` | pointer methods | blocked | `expected a direct scalar helper: (*Account).Take(a, n)` |
 | `RuleWithdrawNeverNegative` | pointer methods | blocked | `unsupported callee: (*Account).Withdraw(t0, n)` |
-| `RuleAllowKeepsLimit` | pointer methods | blocked | `unsupported local storage or address use: new Limiter (l)` |
-| `RuleRemaining` | pointer methods | blocked | `example.com/shop.RuleRemaining: unsupported argument example.com/shop.Limiter` |
+| `RuleAllowKeepsLimit` | pointer methods | proved |  |
+| `RuleRemaining` | pointer methods | proved |  |
 | `RuleUserLocal` | struct values | proved |  |
 | `RuleOtherOrgCannotView` | struct values | proved |  |
 | `RuleCancelledIsFinal` | named strings and numbers | proved |  |
@@ -50,7 +50,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleContainsFirst` | slices and loops | blocked | `example.com/shop.RuleContainsFirst: unsupported argument []string` |
 | `RuleTotalNonNegative` | slices and loops | blocked | `example.com/shop.RuleTotalNonNegative: unsupported argument []example.com/shop.Item` |
 | `RuleBackoffCapped` | slices and loops | proved |  |
-| `RuleExpiredAtDeadline` | standard library types | blocked | `example.com/shop.RuleExpiredAtDeadline: unsupported argument time.Time` |
+| `RuleExpiredAtDeadline` | standard library types | proved |  |
 
 ## How far to trust these numbers
 

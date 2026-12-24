@@ -97,10 +97,21 @@ func tryRules(root string, rules []core.Rule, constants map[string]*core.Constan
 	return results, nil
 }
 
+func zeroedFields(r try.Result) string {
+	verb := "was"
+	if len(r.Zeroed) > 1 {
+		verb = "were"
+	}
+	return fmt.Sprintf("%s %s always zero, because vergo try cannot make a value of that type.", strings.Join(r.Zeroed, ", "), verb)
+}
+
 func writeTried(out *strings.Builder, r try.Result) {
 	switch r.Status {
 	case try.Passed:
 		fmt.Fprintf(out, "  passed   %s (%d inputs)\n", r.Name, r.Tried)
+		if len(r.Zeroed) != 0 {
+			fmt.Fprintf(out, "           %s\n", zeroedFields(r))
+		}
 	case try.Broken:
 		result := r.Failure.Panic
 		if result == "" {
@@ -111,6 +122,9 @@ func writeTried(out *strings.Builder, r try.Result) {
 			if name := in.Note(); name != "" {
 				fmt.Fprintf(out, "    %s is %s\n", in.Name, name)
 			}
+		}
+		if len(r.Zeroed) != 0 {
+			fmt.Fprintf(out, "    %s\n", zeroedFields(r))
 		}
 		fmt.Fprintf(out, "    %s\n", scanLocation(r.Location))
 		switch {

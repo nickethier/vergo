@@ -48,7 +48,7 @@ Unsigned complement and variable shifts are available in auto record graphs. A p
 
 ## Supported boundary
 
-A method's receiver may have fields of unsupported types while no reachable code uses them. They are [left out of the structure and reported](modules.md#fields-without-a-model). Every other struct needs a model for all of its fields.
+A method's receiver may have fields of unsupported types while no reachable code uses them. So may the structs that a function takes by value or keeps in a variable. The fields are [left out of the structure and reported](modules.md#fields-without-a-model). Every other struct needs a model for all of its fields.
 
 This section describes value methods. See [read-only](modules.md#read-only-pointer-methods) and [writable](modules.md#writable-pointer-methods) pointer methods for the separate snapshot model, which allows loops. A function can also [call pointer methods on a struct in its own variable](modules.md#pointer-methods-on-a-local-struct).
 

@@ -35,6 +35,16 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads or writes them, so the result does not depend on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
 }
 
+// exchanges reports whether a value of record id goes into or out of p. Only
+// then can a contract, or a caller, hold a value with skipped fields.
+func (p *Program) exchanges(id string) bool {
+	var within func(string) bool
+	within = func(t string) bool {
+		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return within(f.Type) })
+	}
+	return slices.ContainsFunc(p.Inputs, within) || slices.ContainsFunc(p.Results, within)
+}
+
 // skippedAssumptions lists the rules of p and its callees by struct name.
 func (p *Program) skippedAssumptions() []string {
 	rules := map[string]string{}
@@ -128,11 +138,12 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 }
 
 // skipSet holds the structs of one call graph whose unsupported fields are
-// skipped: the type of the root's receiver and the structs it contains by
-// value. The type alone decides which fields are skipped, so every function in
-// the graph shares one schema.
+// skipped, with the structs they contain by value. They are the type of the
+// root's receiver or, for a function, the types of its parameters and local
+// variables. The type alone decides which fields are skipped, so every function
+// in the graph shares one schema.
 type skipSet struct {
-	pointer bool            // the receiver is a pointer
+	pointer bool            // the root has a pointer receiver
 	partial map[string]bool // whether each struct has a skipped field at any depth
 }
 
@@ -158,16 +169,42 @@ func modeledField(t types.Type, pointer bool) bool {
 	}
 }
 
-// newSkipSet returns nil when every field has a model.
-func newSkipSet(recv types.Type) *skipSet {
-	t := types.Unalias(recv)
-	ptr, pointer := t.(*types.Pointer)
-	if pointer {
-		t = types.Unalias(ptr.Elem())
+// signatureSkips returns the structs that a root with this signature gets.
+func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
+	if recv := sig.Recv(); recv != nil {
+		t := types.Unalias(recv.Type())
+		if ptr, ok := t.(*types.Pointer); ok {
+			return newSkipSet(true, ptr.Elem())
+		}
+		return newSkipSet(false, t)
 	}
-	if _, ok := t.Underlying().(*types.Struct); !ok || !modeledField(t, false) {
-		return nil
+	for v := range sig.Params().Variables() {
+		locals = append(locals, v.Type())
 	}
+	return newSkipSet(false, locals...)
+}
+
+// rootSkips also includes the local variables of a function. It leaves out one
+// that only becomes an interface value, such as a new error, because that has
+// no contents in the model.
+func rootSkips(f *ssa.Function) *skipSet {
+	var locals []types.Type
+	for _, b := range f.Blocks {
+		for _, inst := range b.Instrs {
+			a, ok := inst.(*ssa.Alloc)
+			if ok && !slices.ContainsFunc(*a.Referrers(), func(ref ssa.Instruction) bool {
+				_, boxed := ref.(*ssa.MakeInterface)
+				return boxed
+			}) {
+				locals = append(locals, a.Type().Underlying().(*types.Pointer).Elem())
+			}
+		}
+	}
+	return signatureSkips(f.Signature, locals...)
+}
+
+// newSkipSet returns nil when every field of every struct has a model.
+func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 	s := &skipSet{pointer: pointer, partial: map[string]bool{}}
 	var visit func(types.Type) bool
 	visit = func(t types.Type) bool {
@@ -188,7 +225,14 @@ func newSkipSet(recv types.Type) *skipSet {
 		s.partial[key] = partial
 		return partial
 	}
-	if !visit(t) {
+	found := false
+	for _, t := range structs {
+		t = types.Unalias(t)
+		if _, ok := t.Underlying().(*types.Struct); ok && modeledField(t, false) && visit(t) {
+			found = true
+		}
+	}
+	if !found {
 		return nil
 	}
 	return s
@@ -310,10 +354,10 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")
 	}
-	if root && (len(p.Inputs) == 0 || !partial(p.Inputs[0]) || !strings.Contains(p.Function, ".")) {
+	if root && strings.Contains(p.Function, ".") && (len(p.Inputs) == 0 || !partial(p.Inputs[0])) {
 		for id := range p.Records {
 			if partial(id) {
-				return fmt.Errorf("only a receiver can have fields that are not modeled")
+				return fmt.Errorf("in a method, only the receiver can have fields that are not modeled")
 			}
 		}
 	}
