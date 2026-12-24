@@ -26,11 +26,14 @@ type DiscoveryReport struct {
 }
 
 type DiscoveryStats struct {
-	Packages      int            `json:"packages"`
-	LoadErrors    int            `json:"load_errors"`
-	Candidates    int            `json:"candidates"`
-	Blocked       int            `json:"blocked"`
-	BlockerCounts map[string]int `json:"blocker_counts"`
+	Packages   int `json:"packages"`
+	LoadErrors int `json:"load_errors"`
+	Candidates int `json:"candidates"`
+	Blocked    int `json:"blocked"`
+	// Functions in generated files are counted only here.
+	GeneratedCandidates int            `json:"generated_candidates"`
+	GeneratedBlocked    int            `json:"generated_blocked"`
+	BlockerCounts       map[string]int `json:"blocker_counts"`
 	// FeatureCounts counts blocked symbols by blocker feature. Blockers
 	// without a feature are counted under "untagged".
 	FeatureCounts  map[string]int `json:"feature_counts"`
@@ -70,7 +73,11 @@ type DiscoveredSymbol struct {
 	// SkippedFields states, for each struct of a candidate method, which Go
 	// fields have no model and what that means for a proof.
 	SkippedFields []string `json:"skipped_fields,omitempty"`
-	NextAction    string   `json:"next_action"`
+	// Generated marks a function in a file with a "Code generated" comment.
+	Generated bool `json:"generated,omitempty"`
+	// RuleLimit says which rules cannot call a candidate yet, if any.
+	RuleLimit  string `json:"rule_limit,omitempty"`
+	NextAction string `json:"next_action"`
 }
 
 type DiscoveryIssue struct {
@@ -181,10 +188,14 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 			report.Stats.LoadErrors++
 		}
 		for _, s := range p.Symbols {
-			switch s.Status {
-			case discoveryCandidate:
+			switch {
+			case s.Generated && s.Status == discoveryCandidate:
+				report.Stats.GeneratedCandidates++
+			case s.Generated && s.Status == discoveryBlocked:
+				report.Stats.GeneratedBlocked++
+			case s.Status == discoveryCandidate:
 				report.Stats.Candidates++
-			case discoveryBlocked:
+			case s.Status == discoveryBlocked:
 				report.Stats.Blocked++
 				report.Stats.BlockerCounts[s.Blocker.Code]++
 				report.Stats.FeatureCounts[cmp.Or(string(s.Blocker.Feature), "untagged")]++
@@ -273,6 +284,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
 	for _, file := range p.Syntax {
+		generated := ast.IsGenerated(file)
 		for _, node := range file.Decls {
 			decl, ok := node.(*ast.FuncDecl)
 			if !ok {
@@ -287,6 +299,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 			symbol := DiscoveredSymbol{
 				Selector: obj.Name(), QualifiedName: p.PkgPath + "." + obj.Name(), Kind: "function",
 				Signature: types.TypeString(sig, qualify), Location: *discoveryLocation(dir, position, "declaration"),
+				Generated: generated,
 			}
 			if recv := sig.Recv(); recv != nil {
 				typ := types.Unalias(recv.Type())
@@ -481,6 +494,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			s.Status = discoveryCandidate
 			s.BoundaryDomain = prog.BoundaryDomain()
 			s.SkippedFields = prog.skippedAssumptions()
+			s.RuleLimit = ruleLimit(prog, f.Signature)
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r
@@ -528,6 +542,29 @@ func (s *DiscoveredSymbol) block(code, message string, location *Location) {
 func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
 	s.block(issue.Code, issue.Message, issue.Location)
 	s.Blocker.Feature = issue.Feature
+}
+
+// ruleLimit says how a loop limits the rules about a function. Scan accepts a
+// function on its own, but the natural rule about it may need more.
+func ruleLimit(p *Program, sig *types.Signature) string {
+	if p.Step != nil {
+		return "It has a loop, so a rule can call it only once and cannot have a loop of its own."
+	}
+	// A loop can call a function only if the call is a plain value.
+	plain := sig.Results().Len() == 1 && scalarType(primitive(types.Unalias(sig.Results().At(0).Type()))) && !summarizeEffects(p).MayPanic
+	vars := slices.Collect(sig.Params().Variables())
+	if recv := sig.Recv(); recv != nil {
+		vars = append(vars, recv)
+	}
+	for _, v := range vars {
+		t := derefType(v.Type())
+		_, record := t.Underlying().(*types.Struct)
+		plain = plain && !record
+	}
+	if plain {
+		return ""
+	}
+	return "A rule that has a loop of its own cannot call it yet."
 }
 
 func compareLocations(a, b Location) int {

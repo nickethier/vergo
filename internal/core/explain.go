@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -21,9 +22,21 @@ var plainReasons = []struct{ term, plain string }{
 	{"unsupported use of the address of a local struct", "unsupported use of a pointer to a local struct"},
 	{"unsupported loop call boundary", "a function with a loop cannot also call a function that loops over a slice, string or struct yet"},
 	{"unsupported SSA instruction", "unsupported operation"},
+	{"incompatible scalar or snapshot helper effects", "a function with a loop can only call functions that cannot panic and that return one number or Boolean"},
+	{"expected scalar helper arguments after an optional read-only input", "a function with a loop cannot make this call yet"},
+	{"expected one helper exit", oneLoopCall},
+	{"expected one loop call in step", oneLoopCall},
+	{"expected one loop call whose result is used", oneLoopCall},
+	{"incompatible shared budget", oneLoopCall},
 }
 
+const oneLoopCall = "a function can only make one call of a function with a loop, must use its result, and cannot have a loop of its own yet"
+
+// calleeNumber is the position of a function in the model's list.
+var calleeNumber = regexp.MustCompile(`callee \d+: `)
+
 func plainReason(msg string) string {
+	msg = calleeNumber.ReplaceAllString(msg, "")
 	for _, r := range plainReasons {
 		if before, after, ok := strings.Cut(msg, r.term); ok {
 			return before + r.plain + after
