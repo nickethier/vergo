@@ -98,8 +98,8 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		named := r.Name != "" && strings.HasSuffix(id, "."+r.Name)
-		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
+		named := !r.Pointer && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
+		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
 			member := recordDetails{size: 1, comparable: !isSlice(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
 			if _, ok := records[f.Type]; ok {
@@ -305,7 +305,7 @@ func (v *validation) program(p *Program) error {
 			}
 			seen[f.Name] = true
 		}
-		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
 			return fmt.Errorf("inconsistent record schema %q", id)
 		}
 		v.records[id] = r
@@ -409,6 +409,9 @@ func (v *validation) program(p *Program) error {
 		if err := make(checkedExpressions).path(p.Entry, requiresCheck); err != nil {
 			return fmt.Errorf("entry: %w", err)
 		}
+	}
+	if err := b.validatePointers(); err != nil {
+		return err
 	}
 	if b.directStore {
 		if err := validateDirectStores(p); err != nil {

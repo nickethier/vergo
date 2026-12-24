@@ -123,7 +123,7 @@ func TestSkippedStoreUses(t *testing.T) {
 		"Sized":       wake,
 		"Value":       "result of type",
 	} {
-		if _, err := core.Load(cacheFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(cacheFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

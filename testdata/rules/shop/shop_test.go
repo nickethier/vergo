@@ -131,3 +131,11 @@ func RuleClampBelowHigh(x, low, high float64) bool {
 	return !(low <= high) || Clamp(x, low, high) <= high
 }
 func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
+func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleRoomIsBelowQuota(p *Plan, used int) bool {
+	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
+}
+func RulePlanKeepsQuota(name string, max int) bool {
+	p := &Plan{Name: name, Quota: &Quota{Max: max}}
+	return p.GetQuota().GetMax() == max
+}

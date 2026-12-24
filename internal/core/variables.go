@@ -629,8 +629,8 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 		return l.literal(c.other)
 	}
 	if r, ok := l.p.Records[typ]; ok {
-		if len(r.Skipped) != 0 {
-			return nil
+		if len(r.Skipped) != 0 || r.Pointer {
+			return nil // What a pointer in a declaration leads to is unknown.
 		}
 		e := &Expr{Op: "struct", Type: typ}
 		for i := range r.Fields {

@@ -205,7 +205,7 @@ func TestAuditAcceptsSupportedProbes(t *testing.T) {
 		var audit functionAudit
 		a.inspect(f, &audit)
 		for _, b := range audit.blockers {
-			if slices.Contains(partial, b.Fix) {
+			if slices.Contains(partial, b.Fix) || b.value {
 				continue
 			}
 			t.Errorf("%s is accepted, but the audit reports %s: %s", s.Selector, b.Fix, b.Message)

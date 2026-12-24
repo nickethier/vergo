@@ -245,7 +245,7 @@ func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 		}
 	}
 	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "grow", "part", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
-		if _, err := core.Load(".", ".", name); err == nil {
+		if _, err := core.LoadMemory(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {
 			t.Logf("%s: %v", name, err)

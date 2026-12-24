@@ -268,3 +268,40 @@ func Clamp(x, low, high float64) float64 {
 	return x
 }
 func HalfOff(price float64) float64 { return price * 0.5 }
+
+// Quota limits a plan. A missing quota or plan is a nil pointer.
+type Quota struct {
+	Max   int
+	Notes map[string]string
+}
+
+type Plan struct {
+	Name  string
+	Seats int
+	Quota *Quota
+}
+
+func (p *Plan) GetSeats() int {
+	if p != nil {
+		return p.Seats
+	}
+	return 0
+}
+
+func (p *Plan) GetQuota() *Quota {
+	if p != nil {
+		return p.Quota
+	}
+	return nil
+}
+
+func (q *Quota) GetMax() int {
+	if q != nil {
+		return q.Max
+	}
+	return 0
+}
+
+func HasRoom(p *Plan, used int) bool {
+	return p != nil && p.Quota != nil && used < p.Quota.Max
+}

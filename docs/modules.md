@@ -69,7 +69,7 @@ The model takes a snapshot of the record. **The caller must provide a non-nil re
 
 The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named and non-generic, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
 
-Vergo rejects a method that lets its receiver out of sight: passing it or the address of a field to another function, returning it, comparing it with nil or another pointer, capturing it in a closure or converting it to an interface. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+Vergo rejects a method that lets its receiver out of sight: passing it or the address of a field to another function, capturing it in a closure or converting it to an interface. A method that returns its receiver, or passes it or another pointer on to be read, can still have the model for [pointers that may be nil](#pointers-that-may-be-nil). A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
 A method with a loop takes a `fuel` argument in Lean, one unit for each visit to a loop header, and its result is a `Step`. The contract states how much fuel is enough, as in [Set.Sum](../testdata/conformance/m48_methods/verify/Sum.lean).
 
@@ -180,7 +180,7 @@ func RuleOpenInCredit(balance, n int64) bool {
 
 The model returns a zero struct for the nil, so a contract should say what the struct is only when there is no error.
 
-- Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. Vergo rejects a function that returns one of its inputs, or a variable that can hold different structs.
+- Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. A function that returns one of its inputs, a variable that can hold different structs, or nil without an error can still have the model for [pointers that may be nil](#pointers-that-may-be-nil).
 - The function can return several structs, and other results beside them. It cannot return one struct twice.
 - The constructor and its caller cannot loop, and they cannot take pointers.
 - A method with a pointer receiver cannot be a constructor.
@@ -203,9 +203,34 @@ func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
 
 The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
 
+## Pointers that may be nil
+
+A function or a [Go rule](rules.md) can read structs through pointers, also through pointer fields:
+
+```go
+func (l *Limit) GetMax() int64 {
+	if l != nil {
+		return l.Max
+	}
+	return 0
+}
+
+func Max(c *Config) int64 { return c.GetLimit().GetMax() }
+```
+
+In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, and `f_Value` is the struct that it points to. `f_Value` means nothing when `f_NonNil` is false, so state the nil case separately. Following a nil pointer is a panic.
+
+- The function and everything that it calls must change no struct that a pointer can reach. It can fill in a new struct before it keeps a pointer to it.
+- **The caller must keep those structs unchanged during the call.** Reports state this under `pointer_values`.
+- Compare pointers only with nil. The model does not say whether two pointers are the same.
+- The function can return such a pointer, and can take slices of them.
+- A pointer field that leads back to its own struct type, as in a linked list, is a [field without a model](#fields-without-a-model).
+
+Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs.
+
 ## Pointer inputs
 
-A function or a [Go rule](rules.md) can take pointers to one struct type and call its pointer methods:
+A function that changes structs can also take pointers to one struct type and call its pointer methods:
 
 ```go
 func RuleTakeNeverNegative(a *Account, n int64) bool {

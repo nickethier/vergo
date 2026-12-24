@@ -121,7 +121,7 @@ func TestPartialStructUses(t *testing.T) {
 		"Waits":        "field wake of type chan struct{}",
 		"Limiter.Room": "unsupported argument",
 	} {
-		if _, err := core.Load(partialFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(partialFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

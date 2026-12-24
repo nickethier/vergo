@@ -110,7 +110,15 @@ func RuleKept(q *Quota) bool {
 }
 func RuleInner(p **int) bool           { return true }
 func RuleForeign(t time.Time) bool     { return true }
-func RulePartial(s Store) bool         { return s.names == nil && s.next == nil && s.at.IsZero() && s.n < 50 }
+func RulePartial(s Store) bool         { return s.names == nil && s.at.IsZero() && s.n < 50 }
+func RuleNested(s *Store) bool         { return s == nil || s.next == nil || s.next.prev == nil || s.next.n < 9 }
+func RuleEach(p []*Quota) bool         { return len(p) < 2 || p[1] == nil || p[1].used < 3 }
+func RuleCopied(s Store) bool {
+	if s.next != nil {
+		s.next.n = 0
+	}
+	return s.next == nil || s.next.next == nil
+}
 func RulePointers(s []*int) bool       { return true }
 func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
 `,
@@ -192,6 +200,9 @@ func TestRun(t *testing.T) {
 		"RuleNaN":          "RuleNaN(x=math.NaN())",
 		"RuleInfinite":     "RuleInfinite(p=[]Celsius{Celsius(math.Inf(1))})",
 		"RuleNegativeZero": "RuleNegativeZero(x=math.Copysign(0, -1))",
+		"RuleNested":       "RuleNested(s=&Store{next: &Store{prev: &Store{}, n: 9}})",
+		"RuleEach":         "RuleEach(p=[]*Quota{nil, &Quota{used: 3}})",
+		"RuleCopied":       "RuleCopied(s=Store{next: &Store{next: &Store{}}})",
 	} {
 		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
 			t.Errorf("%s: %+v %+v, want %s", name, r, r.Failure, want)
@@ -200,7 +211,7 @@ func TestRun(t *testing.T) {
 	if r := results["RulePanics"]; !strings.Contains(r.Failure.Panic, "index out of range") {
 		t.Errorf("panic: %+v", r.Failure)
 	}
-	if got := strings.Join(results["RulePartial"].Zeroed, " "); got != "Store.names Store.next Store.prev Store.at" {
+	if got := strings.Join(results["RulePartial"].Zeroed, " "); got != "Store.names Store.at" {
 		t.Errorf("zero fields: %s", got)
 	}
 	if r := results["RuleFloat"]; r.Status != Broken {

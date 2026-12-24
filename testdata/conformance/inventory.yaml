@@ -255,3 +255,9 @@ m71_floats:
   largest: {challenges: [starts-at-zero]}
   magnitude: {challenges: [keeps-minus-zero]}
   raise: {challenges: [raises-for-nan]}
+m73_config:
+  clamp: {challenges: [ignores-limit]}
+  within: {challenges: [below-limit]}
+  strict: {challenges: [hides-nil]}
+  default: {challenges: [other-limit]}
+  counted: {challenges: [drops-count]}

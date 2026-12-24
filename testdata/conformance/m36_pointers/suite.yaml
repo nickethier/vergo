@@ -3,12 +3,10 @@ name: m36_pointers
 features: [type.pointer]
 packages:
   - path: example.org/vergo/conformance/m36
-    candidates: [Select, Fault]
+    candidates: [Fault, Leak, Select]
     blockers:
       - selector: Escape
         feature: decl.global
-      - selector: Leak
-        feature: type.pointer
 challenges:
   - name: wrong-root
     package: example.org/vergo/conformance/m36

@@ -341,6 +341,18 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 }
 
 func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type) {
+	other := *symbol
+	checkSignature(fset, dir, sig, decl, symbol, args, false)
+	if symbol.Blocker == nil {
+		return
+	}
+	// Only SSA can tell whether pointers can be values.
+	if checkSignature(fset, dir, sig, decl, &other, args, true); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
+		*symbol = other
+	}
+}
+
+func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers bool) {
 	switch {
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
@@ -364,6 +376,9 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	}
 	if root == (entryBoundary{}) {
 		l.graph = &graph{skips: signatureSkips(sig, resultStructs(sig)...)}
+		if pointers {
+			l.graph = &graph{skips: pointerSkips(), pointers: true}
+		}
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
@@ -397,7 +412,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 				break // Only SSA can tell whether it returns the receiver.
 			}
 			named := structPointer(t)
-			if hasPointerReceiver(sig) {
+			if hasPointerReceiver(sig) || pointers {
 				named = nil
 			}
 			if named != nil {

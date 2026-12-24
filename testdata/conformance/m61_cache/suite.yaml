@@ -27,8 +27,8 @@ packages:
         code: unsupported_operation
         feature: type.struct
       - selector: Emptied
-        code: unsupported_argument
-        feature: type.pointer
+        code: unsupported_operation
+        feature: type.map
       - selector: Filled
         code: unsupported_operation
         feature: type.map

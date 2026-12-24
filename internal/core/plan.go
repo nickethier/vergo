@@ -31,6 +31,7 @@ type RenderInterface struct {
 	NewResults       []int             `json:"new_results,omitempty"`      // results that are pointers to new structs
 	NilResults       []int             `json:"nil_results,omitempty"`      // those that can be nil with an error
 	ReturnsReceiver  bool              `json:"returns_receiver,omitempty"` // the Go result is the receiver, so Results leaves it out
+	PointerValues    bool              `json:"pointer_values,omitempty"`   // pointers to structs are nil flags with contents
 	Slots            []RenderValue     `json:"slots,omitempty"`
 	LeanResult       string            `json:"lean_result"`
 	Adapter          string            `json:"adapter"`
@@ -308,9 +309,9 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver,
-		Declaration:     v.declaration(),
-		LeanResult:      v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(),
+		Declaration: v.declaration(),
+		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
 	switch v.encoding {
 	case scalarResult:
