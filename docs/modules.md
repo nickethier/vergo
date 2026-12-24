@@ -6,6 +6,8 @@ Install Go 1.26.12. Run `go install github.com/nickethier/vergo/cmd/vergo@latest
 
 Run these commands in the consuming module. Paths and package patterns are relative to the nearest go.mod, even when invoked in a subdirectory.
 
+In a [Go workspace](https://go.dev/ref/mod#workspaces), `scan`, `rules`, `try`, `doctor` and `verify ./...` also work beside the modules, for example in the directory of `go.work`. There `./...` covers every module of the workspace, and paths are relative to `go.work`. The other commands work on one module, so run them inside it. Loading packages never changes `go.work.sum`, but `try` and `verify` also build your tests, which can add checksums to it as `go test` does.
+
 ```sh
 vergo doctor
 vergo scan --all ./...

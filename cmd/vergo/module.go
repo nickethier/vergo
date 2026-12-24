@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/manifest"
 	"github.com/nickethier/vergo/internal/quint"
 )
@@ -116,10 +117,41 @@ func findModule(dir string) (string, error) {
 		}
 		next := filepath.Dir(dir)
 		if next == dir {
-			return "", moduleError("no_module", errors.New("no go.mod found; run from inside a Go module"))
+			return "", moduleError("no_module", errors.New("no go.mod or go.work found; run from inside a Go module"))
 		}
 		dir = next
 	}
+}
+
+// findWorkspace returns the directory of the active go.work and the directories
+// of its modules, for a command that runs beside the modules of a workspace
+// rather than inside one. It returns "" if dir is not in a workspace.
+func findWorkspace(dir string) (string, []string) {
+	root, modules, err := core.Workspace(dir)
+	if err != nil || root == "" {
+		return "", nil
+	}
+	if rel, err := filepath.Rel(root, dir); err != nil || !filepath.IsLocal(rel) {
+		return "", nil // GOWORK names a workspace somewhere else
+	}
+	for i, m := range modules {
+		if rel, err := filepath.Rel(root, m); err == nil {
+			modules[i] = filepath.ToSlash(rel)
+		}
+	}
+	return root, modules
+}
+
+// worksOnPackages reports whether a command needs only package patterns, which
+// can name packages of several modules, and not one module's own files.
+func worksOnPackages(cmd string, args []string) bool {
+	switch cmd {
+	case "scan", "rules", "try", "doctor":
+		return true
+	case "verify":
+		return namesPackages(args)
+	}
+	return false
 }
 
 func dispatchModule(cmd string, args []string) (result any, human string, err error) {
@@ -128,6 +160,15 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 		return nil, "", err
 	}
 	root, err := findModule(cwd)
+	var failure *moduleFailure
+	if errors.As(err, &failure) && failure.Code == "no_module" {
+		if workspace, modules := findWorkspace(cwd); workspace != "" {
+			root, err = workspace, nil
+			if !worksOnPackages(cmd, args) {
+				err = moduleError("no_module", fmt.Errorf("vergo %s works on one module, and this is a Go workspace; run it inside one of its modules: %s", cmd, strings.Join(modules, ", ")))
+			}
+		}
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -194,7 +235,11 @@ func doctorModule(root string) (any, string, error) {
 	if err = json.Unmarshal(b, &info); err != nil {
 		return info, "", err
 	}
-	if info["GOMOD"] != filepath.Join(root, "go.mod") {
+	moduleLine := info["GOMOD"]
+	if _, e := os.Stat(filepath.Join(root, "go.mod")); os.IsNotExist(e) {
+		_, modules := findWorkspace(root)
+		moduleLine = "none here, the workspace has " + strings.Join(modules, ", ")
+	} else if info["GOMOD"] != filepath.Join(root, "go.mod") {
 		return info, "", moduleError("module_inactive", errors.New("go env GOMOD does not select this module; check workspace and GO111MODULE"))
 	}
 	info["vergo_go_version"] = runtime.Version()
@@ -216,7 +261,7 @@ func doctorModule(root string) (any, string, error) {
 	}
 	// Quint is optional: report readiness but never fail doctor for it.
 	inspectQuint(info)
-	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nQuint    %s\nApalache Java 21 %s", info["GOMOD"], info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], info["lean"], info["quint"], info["apalache_java21"]), err
+	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nQuint    %s\nApalache Java 21 %s", moduleLine, info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], info["lean"], info["quint"], info["apalache_java21"]), err
 }
 
 // inspectQuint records optional Quint and Apalache readiness in info.

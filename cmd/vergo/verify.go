@@ -553,24 +553,33 @@ func leanIdentity() (string, string, error) {
 		cmd := exec.CommandContext(ctx, path, flag)
 		cmd.Dir, cmd.Env = os.TempDir(), env
 		b, err := cmd.Output()
+		var exit *exec.ExitError
 		if ctx.Err() != nil {
 			err = ctx.Err()
+		} else if errors.As(err, &exit) {
+			// A version manager's launcher says here which version it lacks.
+			if why := strings.Join(strings.Fields(string(exit.Stderr)), " "); why != "" {
+				err = fmt.Errorf("%w (%.300s)", err, why)
+			}
+		}
+		if err != nil {
+			err = fmt.Errorf("%s %s failed: %w. Run vergo setup to install Lean %s for Vergo", path, flag, err, lean.Version)
 		}
 		return strings.TrimSpace(string(b)), err
 	}
 	version, err := query("--version")
 	if err != nil {
-		return "", "", fmt.Errorf("cannot query Lean 4.22.0; run vergo doctor: %w", err)
+		return "", "", err
 	}
 	if !strings.Contains(version, "version 4.22.0,") {
 		return "", "", fmt.Errorf("expected Lean 4.22.0, got %s; run vergo setup to install it next to yours", version)
 	}
 	prefix, err := query("--print-prefix")
 	if err != nil {
-		return "", "", fmt.Errorf("cannot locate the selected Lean toolchain; run vergo doctor: %w", err)
+		return "", "", err
 	}
 	if !filepath.IsAbs(prefix) {
-		return "", "", errors.New("cannot locate the selected Lean toolchain; run vergo doctor")
+		return "", "", fmt.Errorf("%s does not say where its toolchain is. Run vergo setup to install Lean %s for Vergo", path, lean.Version)
 	}
 	selected, err := hashRegularFile(filepath.Join(prefix, "bin", filepath.Base(path)))
 	if err != nil {
