@@ -236,3 +236,9 @@ m64_variables:
   shift: {challenges: [other-key]}
   known: {challenges: [other-code]}
   capacity: {challenges: [larger-tier]}
+m62_steps:
+  divisions: {challenges: [divides-once-more]}
+  last-field: {challenges: [keeps-the-comma]}
+m70_versions:
+  letters: {challenges: [counts-spaces]}
+  release: {challenges: [ignores-the-rest]}

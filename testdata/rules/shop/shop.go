@@ -121,6 +121,16 @@ func Sum(xs []uint64) uint64 {
 	return t
 }
 
+// InStock is true if there are items and none has run out.
+func InStock(quantities []int) bool {
+	for _, q := range quantities {
+		if q <= 0 {
+			return false
+		}
+	}
+	return len(quantities) > 0
+}
+
 func Contains(xs []string, s string) bool {
 	for _, x := range xs {
 		if x == s {

@@ -175,8 +175,8 @@ func TestCallFrameValidation(t *testing.T) {
 	}
 }
 
-// A second outstanding continuation needs residual fuel. Until the Lean
-// driver supports it, reject both direct and adapter-mediated sequences.
+// One call from the root shares the fuel of its caller. With several calls,
+// direct or through an adapter, each starts with all of it.
 func TestCallFrameResidualBudget(t *testing.T) {
 	enterProbeModule(t, `package probe
     func spin(n uint16) uint16 { for n!=0{n--}; return n }
@@ -190,9 +190,7 @@ func TestCallFrameResidualBudget(t *testing.T) {
     func oneByte(n uint8) uint8 { return child(n) }
     `)
 	for _, name := range []string{"twice", "via", "both", "twiceBytes"} {
-		if _, err := core.Load(".", ".", name); err == nil {
-			t.Errorf("accepted unsupported continuation %s", name)
-		}
+		checkLoopBudget(t, evalLoad(t, ".", ".", name), 3, fields(2).Fields, 0)
 	}
 	checkLoopBudget(t, evalLoad(t, ".", ".", "resume"), 3, fields(2).Fields, 1)
 	p := evalLoad(t, ".", ".", "oneByte")

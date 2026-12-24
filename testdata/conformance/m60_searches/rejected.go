@@ -10,6 +10,3 @@ func Unknown(s, sep string) bool { return strings.Contains(s, sep) }
 
 // Wide searches for a character of two bytes.
 func Wide(s string) bool { return strings.ContainsRune(s, 'é') }
-
-// Final searches from the end, which Go does in a loop.
-func Final(s string) int { return strings.LastIndex(s, ".") }

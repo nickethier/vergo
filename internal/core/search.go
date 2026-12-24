@@ -230,8 +230,8 @@ func loopHeaders(f *ssa.Function) (headers []*ssa.BasicBlock) {
 	return headers
 }
 
-// foldsLoops reports whether the fixed arguments let every call avoid the loops
-// of f, or of a function that f forwards them to.
+// foldsLoops reports whether the fixed arguments let every call avoid a loop of
+// f, or of a function that f can call.
 func foldsLoops(f *ssa.Function, fixed []*Expr, depth int) bool {
 	if f == nil || f.Pkg == nil || f.Synthetic != "" || f.Signature.Recv() != nil || f.Signature.Variadic() ||
 		f.Signature.TypeParams().Len() != 0 || depth > 8 {
@@ -245,14 +245,30 @@ func foldsLoops(f *ssa.Function, fixed []*Expr, depth int) bool {
 	if headers := loopHeaders(f); len(headers) != 0 {
 		return !slices.ContainsFunc(headers, func(b *ssa.BasicBlock) bool { return fold.reachable[b] })
 	}
-	for b := range fold.reachable {
+	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
-			if c, ok := inst.(*ssa.Call); ok && foldsLoops(c.Call.StaticCallee(), fold.constants(&c.Call), depth+1) {
+			c, ok := inst.(*ssa.Call)
+			if !ok {
+				continue
+			}
+			g := c.Call.StaticCallee()
+			if fold.reachable[b] && foldsLoops(g, fold.constants(&c.Call), depth+1) || !fold.reachable[b] && hasLoop(g) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func hasLoop(f *ssa.Function) bool {
+	if f != nil && f.Origin() != nil {
+		f = f.Origin()
+	}
+	if f == nil || f.Pkg == nil {
+		return false
+	}
+	buildPackage(f.Pkg)
+	return len(loopHeaders(f)) != 0
 }
 
 // constants returns the constant arguments of a call.

@@ -27,6 +27,15 @@ func RuleTakeNeverNegative(bal, n int64) bool {
 	a.Take(n)
 	return bal < 0 || a.Balance >= 0
 }
+func RuleInStockMeansAll(quantities []int) bool {
+	want := len(quantities) > 0
+	for _, q := range quantities {
+		if q <= 0 {
+			want = false
+		}
+	}
+	return InStock(quantities) == want
+}
 func RuleTotalNonNegative(items []Item) bool {
 	for _, i := range items {
 		if i.Cents < 0 || i.Qty < 0 || i.Cents > 1000 || i.Qty > 1000 {

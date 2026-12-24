@@ -20,10 +20,15 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {
 		f = l.callback.fn
-	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) {
+	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
-	if f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type())) {
+	// An ordinary loop can use every result that is a value.
+	values := l.p.genericLoop() && !l.p.hasMemory() && f.Signature.Results().Len() != 0
+	for r := range f.Signature.Results().Variables() {
+		values = values && l.p.plainValue(l.typ(r.Type()))
+	}
+	if !values && (f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type()))) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	reader := false
@@ -38,7 +43,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 		t := l.argument(arg.Type())
 		switch {
 		case scalarType(t), l.copiedArgument(arg):
-		case t == "string" && l.p.genericLoop():
+		case l.loopArgument(arg):
 		case i == 0 && l.p.hasMemory():
 			reader = true
 		case i == 0 && l.p.genericLoop() && (isSlice(t) || isList(t)):
@@ -62,6 +67,13 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	l.renderSite(e, c.Pos())
 	l.p.locations.checks[e] = l.site(c)
 	return e, nil
+}
+
+// loopArgument reports whether v is a string or a struct of values in an
+// ordinary loop, which passes it like a scalar.
+func (l *lowering) loopArgument(v ssa.Value) bool {
+	t := l.typ(v.Type())
+	return l.p.genericLoop() && (t == "string" || !l.p.hasMemory() && l.p.plainValue(t))
 }
 
 // copiedArgument reports whether v is a string or a copy of a struct in a

@@ -123,7 +123,9 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 		return nil, err
 	}
 	if err := Validate(p); err != nil {
-		return nil, fmt.Errorf("%s: %w", f, err)
+		if !p.giveOwnFuel() || Validate(p) != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
 	}
 	return p, nil
 }
@@ -623,6 +625,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		p.InlinedLoop = q.Package + "." + q.Function
 		if len(p.TypeArgs) == 0 {
 			p.TypeArgs = slices.Clone(q.TypeArgs)
+			p.locations.forwarded = true
 		}
 	}
 	p.numberSites()

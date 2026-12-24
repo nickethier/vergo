@@ -5,6 +5,12 @@ import (
 	"slices"
 )
 
+// catchesPanics reports whether p takes fuel and calls a function without a
+// loop that can panic. Then p panics too.
+func (p *Program) catchesPanics() bool {
+	return p.takesFuel() && slices.ContainsFunc(p.Callees, func(q *Program) bool { return !q.takesFuel() && summarizeEffects(q).MayPanic })
+}
+
 func (v *view) callBinding(e *Expr) string {
 	if name := v.acyclicCalls[e.Site]; name != "" {
 		return name
@@ -61,13 +67,21 @@ func (v *view) machineChecks(n *Node, body string) string {
 			}
 		case "call":
 			call := v.calls[e.ID]
-			if call.encoding == panicResult {
+			if call.encoding == panicResult || call.encoding == stepResult {
 				args := make([]string, len(e.Args))
 				for i, arg := range e.Args {
 					args[i] = v.term(arg)
 				}
+				if call.encoding == stepResult {
+					body = par("Vergo.Run.bind " + v.runCall(e, ".implementation", args) + " (fun " + v.callBinding(e) + " => " + body + ") .panic .exhausted")
+					continue
+				}
 				if v.p.FailureState {
 					body = par("Vergo.Outcome.bindOr " + par(app(call.ns+".implementation", args)) + " (fun " + v.callBinding(e) + " => " + body + ") " + failureTerm(n.OnFailure[i], v.term))
+					continue
+				}
+				if v.encoding == stepResult {
+					body = par("Vergo.Outcome.bindOr " + par(app(call.ns+".implementation", args)) + " (fun " + v.callBinding(e) + " => " + body + ") .panic")
 					continue
 				}
 				body = par("Vergo.Outcome.bind " + par(app(call.ns+".implementation", args)) + " (fun " + v.callBinding(e) + " => " + body + ")")
@@ -108,10 +122,14 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 			}
 		case "call":
 			call := v.calls[e.ID]
-			if call.encoding == panicResult {
+			if call.encoding == panicResult || call.encoding == stepResult {
 				args := make([]string, len(e.Args))
 				for i, arg := range e.Args {
 					args[i] = v.quotedTerm(arg)
+				}
+				if call.encoding == stepResult {
+					code = "(Vergo.Run.check " + v.runCall(e, ".interpreted", args) + " (fun " + v.callBinding(e) + " => " + code + ") .panic .exhausted)"
+					continue
 				}
 				failure := ".panic"
 				if v.p.FailureState {

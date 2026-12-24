@@ -14,7 +14,7 @@ The trusted frontend uses go/types and SSA to identify the concrete generic help
 
 A root can forward a loop in tail position when its only checked operation is the call, and the arguments including the environment occupy exactly the wrapper's input slots. The loop becomes the root frame, with no extra fuel cost. The IR and render interface retain the wrapper identity, the inlined loop's qualified name and its ordered type arguments. Predicate calls retain their own sites and callee bodies.
 
-[Negative cases](../../testdata/conformance/m38_search/rejected.go) use a local generic range loop. Unknown and nil callbacks, pointer receivers, mutable cells, potentially failing predicates and post-call arithmetic are rejected. Dynamic dispatch among functions, arbitrary escaping closures, standalone scalar method roots and nested callback loop frames remain outside this subset.
+[Negative cases](../../testdata/conformance/m38_search/rejected.go) use a local generic range loop. Unknown and nil callbacks, pointer receivers, mutable cells and post-call arithmetic are rejected. Dynamic dispatch among functions, arbitrary escaping closures, standalone scalar method roots and nested callback loop frames remain outside this subset. [Milestone 62](milestone-62.md) added predicates that can panic.
 
 ## Replay
 

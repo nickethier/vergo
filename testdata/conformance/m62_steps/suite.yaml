@@ -1,0 +1,27 @@
+name: m62_steps
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, func.call, stmt.for]
+packages:
+  - path: example.org/vergo/conformance/m62
+    candidates: [quotient, Divisions, LastField, follows, Repeats, at, Slope, pop, Unwrap, trim, Words, set, item.cost, reduced, Costs, quoted, Quoted]
+    blockers:
+      - selector: Fill
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: divides-once-more
+    package: example.org/vergo/conformance/m62
+    target: divisions
+    func: Divisions
+    file: probes.go
+    old: 'for n != 0 {'
+    new: 'for n > 1 {'
+    witness: 'defer func() { ok = recover() != nil }(); Divisions(1, 0); return false'
+  - name: keeps-the-comma
+    package: example.org/vergo/conformance/m62
+    target: last-field
+    func: LastField
+    file: probes.go
+    old: 'if !ok {'
+    new: 'if !ok || rest != "" {'
+    witness: 'return LastField("a,b,c") == "c"'

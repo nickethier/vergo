@@ -57,9 +57,11 @@ func both(n uint16) uint16 {x:=spin(n);for n!=0{x=spin(x);n--};return x}
 func fault(n,d uint16) uint16 {for n!=0{risky(n,d);n--};return n}
 `)
 	for _, name := range []string{"two", "before", "both"} {
-		if _, err := core.Load(".", ".", name); err == nil {
-			t.Errorf("accepted %s", name)
+		p := evalLoad(t, ".", ".", name)
+		if !p.OwnFuel {
+			t.Errorf("%s: the calls share fuel", name)
 		}
+		checkLoopBudget(t, p, 3, fields(2).Fields, 0)
 	}
 	p := evalLoad(t, ".", ".", "fault")
 	if _, err := core.EvalFuel(p, fields(1, 0).Fields, 1); err != core.ErrFuel {

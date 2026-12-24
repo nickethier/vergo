@@ -3,7 +3,7 @@ name: m38_search
 features: [func.closure, func.method]
 packages:
   - path: example.org/vergo/conformance/m38
-    candidates: [Named, Method, Capture, nonzero, Threshold.Below]
+    candidates: [Named, Method, Capture, nonzero, Threshold.Below, Partial, Twice]
     blockers:
       - selector: slicesIndex
         code: unsupported_argument
@@ -11,9 +11,6 @@ packages:
       - selector: Threshold.pointer
         code: unsupported_receiver
         feature: func.method
-      - selector: Twice
-        code: unsupported_extraction
-        feature: func.call
       - selector: Borrow
         code: unsupported_operation
         feature: func.closure
@@ -23,9 +20,6 @@ packages:
       - selector: Nil
         code: unsupported_operation
         feature: func.closure
-      - selector: Partial
-        code: unsupported_extraction
-        feature: func.call
       - selector: Unknown
         code: unsupported_argument
         feature: func.closure

@@ -1,0 +1,36 @@
+name: m70_versions
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, func.call, stmt.for]
+packages:
+  - path: example.org/vergo/conformance/m70
+    candidates: [digits, Release, trim, Letters, Total, Later, share, Share, halve, Halves, sum, parse, Newer, Most, limits.Over, Folder]
+    blockers:
+      - selector: totals.add
+        code: unsupported_extraction
+        feature: func.call
+      - selector: Added
+        code: unsupported_extraction
+        feature: func.call
+      - selector: fill
+        code: unsupported_extraction
+        feature: stmt.for
+      - selector: Fills
+        code: unsupported_callee
+        feature: func.call
+challenges:
+  - name: ignores-the-rest
+    package: example.org/vergo/conformance/m70
+    target: release
+    func: Release
+    file: probes.go
+    old: 'minor != "" && rest == ""'
+    new: 'minor != ""'
+    witness: '_, _, valid := Release("1.2.3"); return !valid'
+  - name: counts-spaces
+    package: example.org/vergo/conformance/m70
+    target: letters
+    func: Letters
+    file: probes.go
+    old: 'for s = trim(s); s != "";'
+    new: 'for ; s != "";'
+    witness: 'return Letters(" ") == 0'
