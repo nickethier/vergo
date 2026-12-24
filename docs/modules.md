@@ -252,7 +252,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Parse a number
 
-`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error or make a new one, but `fmt.Errorf` cannot wrap it yet. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
 
 ### Read a table
 
