@@ -143,6 +143,9 @@ func (v *view) resolveLeanType(t string) string {
 		return r.name
 	}
 	if v.machine {
+		if elem, ok := listElem(t); ok {
+			return "List " + par(v.resolveLeanType(elem))
+		}
 		if c, ok := collectionType(t); ok {
 			elem := par(v.resolveLeanType(c.elem))
 			if c.length >= 0 {

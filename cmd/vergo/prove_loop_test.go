@@ -220,8 +220,127 @@ func RuleFalseForever(n uint8) bool {
 }
 `
 
+const listSource = `package pay
+
+type Item struct {
+	Name  string
+	Cents int64
+	Qty   int64
+	Tags  []byte
+	Gone  bool
+}
+
+func Contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func Find(items []Item, name string) int {
+	for i, it := range items {
+		if it.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func CountGone(items []Item) int {
+	n := 0
+	for _, it := range items {
+		if it.Gone {
+			n++
+		}
+	}
+	return n
+}
+
+func MaxCents(items []Item) int64 {
+	var m int64
+	for _, it := range items {
+		if it.Cents > m {
+			m = it.Cents
+		}
+	}
+	return m
+}
+
+func All(set []bool) bool {
+	for _, b := range set {
+		if !b {
+			return false
+		}
+	}
+	return true
+}
+
+func Label(names []string, i int) string {
+	if i < 0 || i >= len(names) {
+		return "none"
+	}
+	return names[i]
+}
+`
+
+const listTests = `package pay
+
+func RuleContainsAt(xs []string, i int) bool { return i < 0 || i >= len(xs) || Contains(xs, xs[i]) }
+
+func RuleContainsEmpty(xs []string, s string) bool { return len(xs) != 0 || !Contains(xs, s) }
+
+func RuleFindName(items []Item, name string) bool {
+	i := Find(items, name)
+	return i < 0 || items[i].Name == name
+}
+
+func RuleFindAt(items []Item, i int) bool {
+	if i < 0 || i >= len(items) {
+		return true
+	}
+	j := Find(items, items[i].Name)
+	return j >= 0 && j <= i
+}
+
+func RuleGoneBounded(items []Item) bool { n := CountGone(items); return n >= 0 && n <= len(items) }
+
+func RuleMaxCents(items []Item, i int) bool {
+	return i < 0 || i >= len(items) || items[i].Cents <= MaxCents(items)
+}
+
+func RuleAllAt(set []bool, i int) bool { return i < 0 || i >= len(set) || !All(set) || set[i] }
+
+func RuleLabel(names []string, i int) bool { return len(names) != 0 || Label(names, i) == "none" }
+
+func RuleFalseContains(xs []string, s string) bool { return len(xs) != 5 || !Contains(xs, s) }
+
+func RuleFalseLast(items []Item, i int) bool {
+	return i < 0 || i >= len(items) || Find(items, items[i].Name) == i
+}
+
+func RuleFalsePanics(items []Item, name string) bool { return items[Find(items, name)].Name == name }
+
+func RuleFalseLabel(names []string, i int) bool { return Label(names, i) != "zqj" }
+
+func RuleLoopNames(items []Item) bool {
+	n := 0
+	for i := range items {
+		if items[i].Gone {
+			n++
+		}
+	}
+	return n <= len(items)
+}
+`
+
 func TestLoopRules(t *testing.T) {
 	proveRules(t, loopSource, loopTests, 21)
+}
+
+func TestListRules(t *testing.T) {
+	proveRules(t, listSource, listTests, 13)
 }
 
 // A rule that only takes long is not broken, but one that never ends is.

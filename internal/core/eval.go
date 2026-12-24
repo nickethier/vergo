@@ -23,7 +23,8 @@ var (
 // number, a sign-extended signed integer (decode via int64), or 0/1 for a boolean.
 // Slice holds elements encoded like Word or raw string bytes. Arrays and strings
 // use immutable versions internally and are copied at result boundaries.
-// Fields holds struct members or intermediate tuple results. Slice and
+// Fields holds struct members, intermediate tuple results or the elements of
+// a slice of strings, Booleans or structs. Slice and
 // Fields inputs are borrowed and must remain stable throughout evaluation.
 type Value struct {
 	Word   uint64
@@ -84,6 +85,13 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 		return true
 	}
 	bits := p.Bits
+	if elem, ok := listElem(t.id); ok {
+		if a.Word != 0 || a.Slice != nil || uint64(len(a.Fields)) >= uint64(1)<<(bits-1) {
+			return false
+		}
+		et := p.resolveType(elem)
+		return !slices.ContainsFunc(a.Fields, func(x Value) bool { return !p.validArgument(et, x) })
+	}
 	if c, ok := collectionType(t.id); ok {
 		if a.Word != 0 || a.Fields != nil || uint64(len(a.Slice)) >= uint64(1)<<(bits-1) ||
 			c.length >= 0 && len(a.Slice) != c.length {
@@ -390,6 +398,17 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			}
 			break
 		}
+		if e.Op == "read" && isList(e.Args[0].Type) {
+			args, err := f.values(e.Args)
+			if err != nil {
+				return Value{}, err
+			}
+			if args[1].Word >= uint64(len(args[0].Fields)) {
+				return Value{}, ErrBounds
+			}
+			v = args[0].Fields[args[1].Word]
+			break
+		}
 		w, err := f.word(op)
 		if err != nil {
 			return Value{}, err
@@ -463,6 +482,9 @@ func (f *frame) word(e operation) (uint64, error) {
 	x := a.Word
 	switch e.Op {
 	case "len":
+		if isList(e.Args[0].Type) {
+			return uint64(len(a.Fields)), nil
+		}
 		return uint64(len(a.Slice)), nil
 	case "!":
 		return 1 - x, nil

@@ -217,6 +217,11 @@ func (v *view) planValues() {
 			return value
 		}
 		value := valueDomain(t, v.resolveLeanType(t), v.p.Bits)
+		if elem, ok := listElem(t); ok {
+			element := resolve(elem)
+			_, max := signedBounds(v.p.Bits)
+			value.Element, value.Min, value.Max = &element, "0", strconv.FormatInt(max, 10)
+		}
 		value.Skipped = v.p.Records[t].Skipped
 		for i, f := range v.p.Records[t].Fields {
 			value.Fields = append(value.Fields, RenderBinder{
@@ -463,7 +468,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		if caller.Width != callee.Width || caller.Signed != callee.Signed || callee.Width != b.width || callee.Signed != b.signed {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
 		}
-		if isCollection(t) && (caller.Min != callee.Min || caller.Max != callee.Max ||
+		if (isCollection(t) || isList(t)) && (caller.Min != callee.Min || caller.Max != callee.Max ||
 			!reflect.DeepEqual(caller.Element, callee.Element)) {
 			return fail(fmt.Sprintf("%s %d has inconsistent collection domain for %s", position, i+1, t))
 		}
@@ -561,7 +566,7 @@ func (root RenderInterface) readerInput(x RenderValue) bool {
 	if w := root.MemoryWidth(); w >= 1 && w <= len(root.Binders)/2 {
 		return reflect.DeepEqual(root.Binders[w].Value, x)
 	}
-	return root.Adapter == "fuel-step" && isSlice(x.GoType) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
+	return root.Adapter == "fuel-step" && (isSlice(x.GoType) || isList(x.GoType)) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
 }
 
 func memoryOutcomeType(results []string, width int) string {

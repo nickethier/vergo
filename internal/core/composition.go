@@ -34,12 +34,12 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 				continue
 			}
 		}
-		t := l.typ(arg.Type())
+		t := l.argument(arg.Type())
 		switch {
 		case scalarType(t):
 		case i == 0 && l.p.hasMemory():
 			reader = true
-		case i == 0 && l.p.genericLoop() && isSlice(t):
+		case i == 0 && l.p.genericLoop() && (isSlice(t) || isList(t)):
 		default:
 			return nil, l.fail(c, "expected scalar helper arguments after an optional read-only input")
 		}

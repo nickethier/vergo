@@ -322,6 +322,12 @@ func goDomain(name string, v core.RenderValue, depth int) []string {
 		}
 		x := fmt.Sprintf("vergo_x%d", depth)
 		if inner := goDomain(x, *v.Element, depth+1); len(inner) != 0 {
+			if len(inner) > 1 {
+				// A quantifier inside one fact must not take in the next one.
+				for i := range inner {
+					inner[i] = "(" + inner[i] + ")"
+				}
+			}
 			out = append(out, fmt.Sprintf("∀ %s ∈ %s, %s", x, name, strings.Join(inner, " ∧ ")))
 		}
 	case (v.LeanType == "Int" || v.LeanType == "Nat") && v.Min != "" && v.Max != "":

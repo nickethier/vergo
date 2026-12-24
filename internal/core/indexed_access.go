@@ -26,11 +26,15 @@ func indexedRead(base, index *Expr) *Expr {
 	if typ == owned || typ == localView {
 		typ = borrowed
 	}
-	c, ok := collectionType(typ)
+	elem, ok := listElem(typ)
 	if !ok {
-		return nil
+		c, ok := collectionType(typ)
+		if !ok {
+			return nil
+		}
+		elem = c.elem
 	}
-	return &Expr{Op: "read", Type: c.elem, Args: []*Expr{base, index}}
+	return &Expr{Op: "read", Type: elem, Args: []*Expr{base, index}}
 }
 
 // Address formation checks bounds in SSA order. A later dereference uses
@@ -52,7 +56,7 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 			base = env[nil]
 		}
 		check := indexedRead(base, l.value(env, v.Index))
-		if check == nil || !localAccesses(v, false) {
+		if check == nil || !localAccesses(v, isList(check.Args[0].Type)) {
 			return nil, true, l.fail(v, "expected a direct collection access with int index")
 		}
 		env[v] = check
