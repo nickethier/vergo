@@ -22,6 +22,7 @@ rules:
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RuleValidPort, topic: errors}
   - {name: RuleParsePort, topic: errors}
+  - {name: RuleCheckQuantity, topic: errors}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleInStockMeansAll, topic: slices and loops}
@@ -37,3 +38,4 @@ rules:
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
+  - {name: RuleParseQuantity, topic: strings}

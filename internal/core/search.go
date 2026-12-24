@@ -174,11 +174,26 @@ func (f *folding) instruction(inst ssa.Instruction) constant.Value {
 		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return constant.MakeBool(constant.Compare(x, v.Op, y))
 		}
+		if x.Kind() != constant.Int {
+			return nil
+		}
+		var c constant.Value
+		switch v.Op {
+		case token.ADD, token.SUB, token.MUL:
+			c = constant.BinaryOp(x, v.Op, y)
+		case token.SHL:
+			if n, ok := constant.Uint64Val(y); ok && n < 64 {
+				c = constant.Shift(x, v.Op, uint(n))
+			}
+		}
+		if c != nil && holds(v.Type(), c) {
+			return c
+		}
 	case *ssa.Phi:
 		var same constant.Value
 		for i, e := range v.Edges {
-			if f.reachable != nil && !f.reachable[v.Block().Preds[i]] {
-				continue
+			if e == v || f.reachable != nil && !f.reachable[v.Block().Preds[i]] {
+				continue // A loop that keeps the value adds nothing new.
 			}
 			c := f.value(e)
 			if c == nil || same != nil && (same.Kind() != c.Kind() || !constant.Compare(same, token.EQL, c)) {
@@ -188,12 +203,8 @@ func (f *folding) instruction(inst ssa.Instruction) constant.Value {
 		}
 		return same
 	case *ssa.Convert:
-		t, ok := v.Type().Underlying().(*types.Basic)
-		if c := f.value(v.X); ok && c != nil && c.Kind() == constant.Int && t.Info()&types.IsInteger != 0 {
-			// Every integer type holds these values.
-			if n, ok := constant.Int64Val(c); ok && n >= 0 && n < 128 {
-				return c
-			}
+		if c := f.value(v.X); c != nil && c.Kind() == constant.Int && holds(v.Type(), c) {
+			return c
 		}
 	case *ssa.Index:
 		s, i := f.value(v.X), f.value(v.Index)
@@ -222,6 +233,19 @@ func (l *lowering) folded(v ssa.Value) *Expr {
 		return &Expr{Op: "const", Type: t, Value: c.ExactString()}
 	}
 	return nil
+}
+
+// holds reports whether every target can store the integer c in type t.
+func holds(t types.Type, c constant.Value) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	if !ok || b.Info()&types.IsInteger == 0 {
+		return false
+	}
+	bits := 8 * int(types.SizesFor("gc", "386").Sizeof(b))
+	if b.Info()&types.IsUnsigned != 0 {
+		return constant.Sign(c) >= 0 && constant.BitLen(c) <= bits
+	}
+	return constant.BitLen(c) < bits
 }
 
 func loopHeaders(f *ssa.Function) (headers []*ssa.BasicBlock) {
@@ -300,6 +324,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	fixed := make([]*Expr, len(args))
 	key := f.String()
 	functions, statics, refs := map[int]*ssa.Function{}, map[int]*staticArg{}, map[int]*staticRef{}
+	codes := map[int]types.Type{}
 	for i, a := range args {
 		if a == nil {
 			if g := l.knownFunction(c.Call.Args[i]); g != nil {
@@ -313,6 +338,10 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			refs[i] = ref
 			key += fmt.Sprintf(" %d:%s", i, ref.table.key())
 			rest = append(rest, a)
+		} else if code := l.errorCode(c.Call.Args[i]); code != nil {
+			codes[i] = code
+			key += fmt.Sprintf(" %d:%s", i, code)
+			rest = append(rest, a)
 		} else if constantValue(a) != nil {
 			fixed[i] = a
 			key += fmt.Sprintf(" %d:%s:%s", i, a.Type, a.Value)
@@ -320,11 +349,11 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			rest = append(rest, a)
 		}
 	}
-	special := len(functions)+len(statics)+len(refs) != 0
+	special := len(functions)+len(statics)+len(refs)+len(codes) != 0
 	for i, a := range fixed {
 		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
 	}
-	if !special && (len(rest) == len(args) || !foldsLoops(f, fixed, 0)) {
+	if !special && (len(rest) == len(args) || !foldsLoops(f, fixed, 0) && !l.graph.returnsCodes(f)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {
@@ -361,6 +390,16 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 		for i, r := range refs {
 			l.graph.refs[f.Params[i]] = r
 			defer delete(l.graph.refs, f.Params[i])
+		}
+	}
+	if len(codes) != 0 {
+		buildPackage(f.Pkg)
+		if l.graph.codeParams == nil {
+			l.graph.codeParams = map[ssa.Value]types.Type{}
+		}
+		for i, code := range codes {
+			l.graph.codeParams[f.Params[i]] = code
+			defer delete(l.graph.codeParams, f.Params[i])
 		}
 	}
 	if l.graph.fixed == nil {

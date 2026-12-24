@@ -194,11 +194,10 @@ func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
 	return newSkipSet(false, locals...)
 }
 
-// rootSkips also includes the local variables of a function. It leaves out one
-// that only becomes an interface value, such as a new error, because that has
+// localStructs returns the types of the local variables of a function. It leaves
+// out one that only becomes an interface value, such as a new error, because that has
 // no contents in the model.
-func rootSkips(f *ssa.Function) *skipSet {
-	var locals []types.Type
+func localStructs(f *ssa.Function) (locals []types.Type) {
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			if v, ok := inst.(ssa.Value); ok && newStruct(v) {
@@ -213,7 +212,7 @@ func rootSkips(f *ssa.Function) *skipSet {
 			}
 		}
 	}
-	return signatureSkips(f.Signature, locals...)
+	return locals
 }
 
 // resultStructs returns the structs that a function with this signature may
@@ -295,6 +294,9 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 		c, ok := size.(*ssa.Const)
 		return ok && c.Value != nil && c.Int64() >= 0 && c.Int64() <= maxInitialSize
 	}
+	if isError(v.Type()) {
+		return nil, true // It is lowered where it is computed.
+	}
 	switch v := v.(type) {
 	case *ssa.Const, *ssa.Function:
 		return nil, true
@@ -364,6 +366,24 @@ func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 	return s
 }
 
+// with adds the structs that a called function makes for itself. No caller has
+// a value of such a type yet, because its own set would then hold the type.
+func (s *skipSet) with(more *skipSet) *skipSet {
+	if s == nil || more == nil {
+		if s == nil {
+			return more
+		}
+		return s
+	}
+	out := &skipSet{pointer: s.pointer, partial: maps.Clone(s.partial)}
+	for key, partial := range more.partial {
+		if _, ok := out.partial[key]; !ok {
+			out.partial[key] = partial
+		}
+	}
+	return out
+}
+
 // covers reports whether t is one of the structs with a shared schema.
 func (s *skipSet) covers(t types.Type) bool {
 	if s == nil {
@@ -399,7 +419,7 @@ func (s *skipSet) check(l *lowering) error {
 	l.initializers = s.findInitializers(l.f)
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
-			if l.initializers[inst] {
+			if l.initializers[inst] || l.errorStructs[inst] {
 				continue
 			}
 			var holder types.Type
@@ -418,6 +438,9 @@ func (s *skipSet) check(l *lowering) error {
 					return whole(v, "conversion of", v.X.Type())
 				}
 			case *ssa.MakeInterface:
+				if isError(v.Type()) {
+					continue // The model says nothing about the value.
+				}
 				t := types.Unalias(v.X.Type())
 				if ptr, ok := t.(*types.Pointer); ok {
 					t = ptr.Elem()

@@ -232,12 +232,13 @@ def Contract : Prop :=
     (failed = true ↔ y = 0) ∧ (failed = false → quotient = x / y)
 ```
 
-Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from two other places:
+Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from three other places:
 
 - **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. Arguments that hold pointers, maps, interfaces, functions or channels are rejected, except for an error that Vergo already models.
 - **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. The report states the assumption that no other package changes it.
+- **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer, and the model says nothing about the fields.
 
-Custom error types, error parameters, `errors.Is` and comparing two errors are not supported yet. [Milestone 45](milestones/milestone-45.md) and [Milestone 52](milestones/milestone-52.md) list the supported uses and the remaining blockers.
+Reading an error, as with its `Error` method, a type assertion or `errors.Is`, is not supported yet, and neither are error parameters. Two errors can be compared only if they are constants of one integer type. [Milestone 45](milestones/milestone-45.md), [Milestone 52](milestones/milestone-52.md) and [Milestone 82](milestones/milestone-82.md) list the supported uses and the remaining blockers.
 
 ## Package variables and calls into other packages
 
@@ -248,6 +249,10 @@ A call into another package is translated from its Go source, so `utf8.DecodeRun
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
 With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+
+### Parse a number
+
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error or make a new one, but `fmt.Errorf` cannot wrap it yet. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
 
 ### Read a table
 

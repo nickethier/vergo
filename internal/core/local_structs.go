@@ -41,6 +41,9 @@ func (l *lowering) findLocalStructs() error {
 				if !newStruct(a) || l.typ(structPointer(a.Type())) == "" {
 					continue // Binding the callee reports why.
 				}
+				if onlyError(a) {
+					continue // Its contents do not matter.
+				}
 			default:
 				continue
 			}
@@ -103,6 +106,10 @@ func (l *lowering) checkLocalStruct(a ssa.Value) error {
 		case *ssa.Call:
 			if structCall(v, a) == nil {
 				return l.fail(v, "address of a local struct is passed to something other than its own method")
+			}
+		case *ssa.MakeInterface:
+			if !isError(v.Type()) {
+				return l.fail(ref, "unsupported use of the address of a local struct")
 			}
 		case *ssa.Return:
 			// Every pointer result of l.f is new, so the caller takes over.

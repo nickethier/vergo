@@ -12,12 +12,16 @@ import (
 type errorSources struct {
 	calls     map[*ssa.Function]*errorfCalls
 	methods   map[*ssa.Function]string
+	codes     map[*ssa.Function]bool
 	variables map[*ssa.Package]map[*ssa.Global]*packageVariable
 	tables    map[*ssa.Global]*fixedTable
 }
 
 func newErrorSources() *errorSources {
-	return &errorSources{map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{}}
+	return &errorSources{
+		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
+		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
+	}
 }
 
 // errorfCalls describes the calls of fmt.Errorf in one function. Go builds an
@@ -108,8 +112,7 @@ func errorfParts(c *ssa.Call) (parts []ssa.Instruction, boxes []types.Type) {
 			}
 			parts, boxes = append(parts, v), append(boxes, v.X.Type())
 		case *ssa.ChangeInterface:
-			// Every error in a model comes from errors.New or fmt.Errorf, and
-			// their Error methods only return a stored string.
+			// errorProblem checks where the error comes from.
 			if len(*v.Referrers()) != 1 || !isError(v.X.Type()) {
 				return nil, nil
 			}
@@ -135,11 +138,8 @@ func (g *graph) formatProblem(t types.Type, seen map[types.Type]bool) string {
 	}
 	seen[t] = true
 	defer delete(seen, t)
-	methods := types.NewMethodSet(t)
-	for _, method := range []string{"Error", "String", "GoString", "Format"} {
-		if sel := methods.Lookup(nil, method); sel != nil && !g.pureMethod(sel) {
-			return fmt.Sprintf("fmt.Errorf may call the %s method of %s, which Vergo cannot show to be harmless", method, name)
-		}
+	if problem := g.methodProblem(t); problem != "" {
+		return problem
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
@@ -159,6 +159,80 @@ func (g *graph) formatProblem(t types.Type, seen map[types.Type]bool) string {
 		return g.formatProblem(u.Elem(), seen)
 	}
 	return fmt.Sprintf("fmt.Errorf argument that holds a %s", name)
+}
+
+func (g *graph) methodProblem(t types.Type) string {
+	methods := types.NewMethodSet(t)
+	for _, method := range []string{"Error", "String", "GoString", "Format"} {
+		if sel := methods.Lookup(nil, method); sel != nil && !g.pureMethod(sel) {
+			return fmt.Sprintf("fmt.Errorf may call the %s method of %s, which Vergo cannot show to be harmless", method, types.TypeString(types.Unalias(t), (*types.Package).Name))
+		}
+	}
+	return ""
+}
+
+// errorProblem explains why formatting v, an error with a model, may do more
+// than build a string. The Error methods of what errors.New and fmt.Errorf
+// return only read a stored string, so this follows v to other types.
+func (g *graph) errorProblem(v ssa.Value, seen map[ssa.Value]bool) string {
+	if seen[v] {
+		return ""
+	}
+	seen[v] = true
+	switch v := v.(type) {
+	case *ssa.Const, *ssa.UnOp:
+		return "" // Only variables that hold such an error have a model.
+	case *ssa.Phi:
+		for _, e := range v.Edges {
+			if problem := g.errorProblem(e, seen); problem != "" {
+				return problem
+			}
+		}
+		return ""
+	case *ssa.MakeInterface:
+		return g.boxedProblem(v.X.Type())
+	case *ssa.Parameter:
+		if code := g.codeParams[v]; code != nil {
+			return g.boxedProblem(code)
+		}
+	case *ssa.Call, *ssa.Extract:
+		if makesError(v) {
+			return ""
+		}
+		c, i := resultOf(v)
+		if c == nil || c.Call.StaticCallee() == nil {
+			break
+		}
+		f := c.Call.StaticCallee()
+		if f.Origin() != nil {
+			f = f.Origin()
+		}
+		if f.Pkg == nil {
+			break
+		}
+		buildPackage(f.Pkg)
+		for _, b := range f.Blocks {
+			if ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok {
+				if problem := g.errorProblem(ret.Results[i], seen); problem != "" {
+					return problem
+				}
+			}
+		}
+		return ""
+	}
+	return "fmt.Errorf argument that is an error whose type Vergo cannot find"
+}
+
+// boxedProblem is formatProblem for a type that a function made into an error.
+// fmt prints the struct behind an outermost pointer as well.
+func (g *graph) boxedProblem(t types.Type) string {
+	if structPointer(t) == nil {
+		return g.formatProblem(t, map[types.Type]bool{})
+	}
+	if problem := g.methodProblem(t); problem != "" {
+		return problem
+	}
+	return g.formatProblem(derefType(t), map[types.Type]bool{})
 }
 
 // pureMethod reports whether the model covers the whole method, and shows that
@@ -233,6 +307,9 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 	case *ssa.ChangeInterface:
 		if x := l.value(env, v.X); x == nil || x.Type != errorFlag {
 			return false, refuse("fmt.Errorf argument that is an error of another type")
+		}
+		if problem := l.errorProblem(v.X, map[ssa.Value]bool{}); problem != "" {
+			return false, refuse(problem)
 		}
 	}
 	return true, nil

@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: port
+    package: example.org/vergo/conformance/m82
+    func: Port
+    contract: verify/Port.lean
+    proof: verify/PortProof.lean
+  - name: admit
+    package: example.org/vergo/conformance/m82
+    func: Admit
+    contract: verify/Admit.lean
+    proof: verify/AdmitProof.lean

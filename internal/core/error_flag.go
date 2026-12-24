@@ -65,6 +65,10 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 			if !standardCall(x, "errors", "New") && (!errorConstructor(x.Call.StaticCallee()) || x.Call.Args[0] != v) {
 				return false
 			}
+		case *ssa.Store:
+			if !l.errorStructs[x] {
+				return false
+			}
 		case *ssa.MakeInterface:
 			if l.errorf == nil || !l.errorf.parts[x] {
 				return false

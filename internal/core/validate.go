@@ -908,6 +908,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"
+		if e.Type == errorFlag && e.Op == "!=" && number(a) {
+			t = errorFlag // An error that was an integer inside the unit.
+		}
 		args = []string{a, a}
 	default:
 		return fmt.Errorf("unknown operation %.32q", e.Op)
