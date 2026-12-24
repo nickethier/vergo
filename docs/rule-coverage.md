@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 21 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 14 of 21 rules: 13 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 7.
+**Vergo settles 16 of 21 rules: 15 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 5.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -15,14 +15,14 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
-| pointer methods | 5 | 0 | 0 | 2 | 7 |
+| pointer methods | 6 | 0 | 0 | 1 | 7 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
-| errors | 1 | 0 | 0 | 1 | 2 |
+| errors | 2 | 0 | 0 | 0 | 2 |
 | slices and loops | 0 | 0 | 0 | 4 | 4 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
-| **All** | 13 | 1 | 0 | 7 | 21 |
+| **All** | 15 | 1 | 0 | 5 | 21 |
 
 ## Every rule
 
@@ -34,7 +34,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleTakeLiteralPtr` | pointer methods | proved |  |
 | `RuleTakeParam` | pointer methods | proved |  |
 | `RuleTakeViaPointer` | pointer methods | blocked | `expected a direct scalar helper: (*Account).Take(a, n)` |
-| `RuleWithdrawNeverNegative` | pointer methods | blocked | `unsupported callee: (*Account).Withdraw(t0, n)` |
+| `RuleWithdrawNeverNegative` | pointer methods | proved |  |
 | `RuleAllowKeepsLimit` | pointer methods | proved |  |
 | `RuleRemaining` | pointer methods | proved |  |
 | `RuleUserLocal` | struct values | proved |  |
@@ -45,7 +45,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleDiscountInRange` | arithmetic | proved |  |
 | `RulePageInBounds` | arithmetic | broken | page*size can wrap around |
 | `RuleValidPort` | errors | proved |  |
-| `RuleParsePort` | errors | blocked | `unsupported callee: ParsePort(p)` |
+| `RuleParsePort` | errors | proved |  |
 | `RuleSumEmpty` | slices and loops | blocked | `RuleSumEmpty: unsupported Lean interface ([[]uint64]) [bool] with slots []` |
 | `RuleContainsFirst` | slices and loops | blocked | `example.com/shop.RuleContainsFirst: unsupported argument []string` |
 | `RuleTotalNonNegative` | slices and loops | blocked | `example.com/shop.RuleTotalNonNegative: unsupported argument []example.com/shop.Item` |

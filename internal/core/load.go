@@ -104,7 +104,20 @@ func entryFunction(p *ssa.Package, selector string) *ssa.Function {
 }
 
 func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
-	g := graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), active: map[*ssa.Function]bool{}}
+	return newGraph(f.Prog, sizes).root(f, args...)
+}
+
+func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
+	g := &graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), program: prog, errors: newErrorSources()}
+	return g.fresh()
+}
+
+// fresh starts another root that shares only facts about the source.
+func (g *graph) fresh() *graph {
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, active: map[*ssa.Function]bool{}}
+}
+
+func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.lower(f, false, args...)
 	if err != nil {
 		return nil, err
@@ -118,6 +131,8 @@ func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program
 type graph struct {
 	frameDepth  int
 	bits        int
+	program     *ssa.Program
+	errors      *errorSources
 	active      map[*ssa.Function]bool
 	work        expansionWork
 	readOnly    readOnlyAnalysis
@@ -131,6 +146,7 @@ type lowering struct {
 	resume      frameContinuation[bindings, frameResult]
 	joins       map[*ssa.BasicBlock]*join
 	messages    map[ssa.Value]bool
+	errorf      *errorfCalls
 	factoryCode map[*ssa.Extract]*callable
 	tailRoot    *ssa.Function
 	callback    *callable
@@ -1123,6 +1139,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if skip, err := l.errorfPart(env, inst); err != nil {
+			return nil, err
+		} else if skip {
+			continue
+		}
 		if l.store != nil {
 			n, handled, err := l.memoryAccess(env, inst)
 			if n != nil || err != nil {
@@ -1255,6 +1276,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if v.Op == token.MUL {
 				if z := l.zoneRead(v); z != nil {
 					env[v] = z
+					continue
+				}
+				if e := l.errorVariable(v); e != nil {
+					env[v] = e
 					continue
 				}
 			}

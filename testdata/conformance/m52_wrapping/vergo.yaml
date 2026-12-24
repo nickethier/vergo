@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: withdraw
+    package: example.org/vergo/conformance/m52
+    func: Account.Withdraw
+    contract: verify/Withdraw.lean
+    proof: verify/WithdrawProof.lean
+  - name: parse-port
+    package: example.org/vergo/conformance/m52
+    func: ParsePort
+    contract: verify/ParsePort.lean
+    proof: verify/ParsePortProof.lean
+  - name: wrap
+    package: example.org/vergo/conformance/m52
+    func: Wrap
+    contract: verify/Wrap.lean
+    proof: verify/WrapProof.lean
+  - name: share
+    package: example.org/vergo/conformance/m52
+    func: Share
+    contract: verify/Share.lean
+    proof: verify/ShareProof.lean
+  - name: audit
+    package: example.org/vergo/conformance/m52
+    func: Account.Audit
+    contract: verify/Audit.lean
+    proof: verify/AuditProof.lean
+  - name: drain
+    package: example.org/vergo/conformance/m52
+    func: Drain
+    contract: verify/Drain.lean
+    proof: verify/DrainProof.lean

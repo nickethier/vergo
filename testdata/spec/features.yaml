@@ -55,11 +55,12 @@ features:
     rejected:
       - {probe: OpenInterface, stage: signature, code: unsupported_argument}
   - id: type.error
-    note: Error results only. The model records whether the error is nil, not its message or identity. Errors come from nil, `errors.New` or a helper's result.
-    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil]
+    note: Error results only. The model records whether the error is nil, not its message or identity. Errors come from nil, `errors.New`, `fmt.Errorf`, a helper's result or a package variable that only its declaration sets.
+    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel]
     rejected:
-      - {probe: ErrorSentinel, stage: extraction, code: unsupported_operation, feature: decl.global}
-      - {probe: ErrorFormat, stage: extraction, code: unsupported_operation, feature: type.pointer}
+      - {probe: ErrorVariable, stage: extraction, code: unsupported_operation, feature: decl.global}
+      - {probe: ErrorReplace, stage: extraction, code: unsupported_operation, feature: decl.global}
+      - {probe: ErrorFormatMethod, stage: extraction, code: unsupported_operation}
       - {probe: ErrorEqual, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}

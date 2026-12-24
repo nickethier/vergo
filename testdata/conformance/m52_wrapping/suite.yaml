@@ -1,0 +1,110 @@
+name: m52_wrapping
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.error, decl.global]
+packages:
+  - path: example.org/vergo/conformance/m52
+    candidates: [Account.Withdraw, Account.Audit, ParsePort, Wrap, Share, Drain, Eof, State.String]
+    blockers:
+      - selector: Counts
+        code: unsupported_operation
+        feature: type.error
+      - selector: Hangs
+        code: unsupported_operation
+        feature: type.error
+      - selector: Nested
+        code: unsupported_operation
+        feature: type.error
+      - selector: Recurses
+        code: unsupported_operation
+        feature: type.error
+      - selector: Formats
+        code: unsupported_operation
+        feature: type.error
+      - selector: Waits
+        code: unsupported_operation
+        feature: type.error
+      - selector: Other
+        code: unsupported_operation
+        feature: type.error
+      - selector: Passed
+        code: unsupported_argument
+        feature: type.slice
+      - selector: Counter.Order
+        code: unsupported_operation
+        feature: func.method
+      - selector: ReadCleared
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadGeneric
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadAddress
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadLiteral
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadInit
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadNever
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadAlias
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadOwn
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Is
+        code: unsupported_extraction
+        feature: type.error
+challenges:
+  - name: pays-anyway
+    package: example.org/vergo/conformance/m52
+    target: withdraw
+    func: Account.Withdraw
+    file: probes.go
+    old: "return ErrInsufficient"
+    new: "return nil"
+    witness: "return (&Account{Balance: 1}).Withdraw(2) != nil"
+  - name: swallows-error
+    package: example.org/vergo/conformance/m52
+    target: parse-port
+    func: ParsePort
+    file: probes.go
+    old: "return 0, fmt.Errorf(\"parse: %w\", err)"
+    new: "return 0, nil"
+    witness: "_, err := ParsePort(0); return err != nil"
+  - name: keeps-nil
+    package: example.org/vergo/conformance/m52
+    target: wrap
+    func: Wrap
+    file: probes.go
+    old: "return fmt.Errorf(\"port: %w\", validPort(p))"
+    new: "return validPort(p)"
+    witness: "return Wrap(80) != nil"
+  - name: moves-divisor
+    package: example.org/vergo/conformance/m52
+    target: share
+    func: Share
+    file: probes.go
+    old: "total/n"
+    new: "total/(n+1)"
+    witness: "defer func() { ok = recover() != nil }(); Share(-1, 0); return false"
+  - name: accepts-debt
+    package: example.org/vergo/conformance/m52
+    target: audit
+    func: Account.Audit
+    file: probes.go
+    old: "a.Balance < 0"
+    new: "a.Balance < -1"
+    witness: "return (Account{Balance: -1}).Audit() != nil"
+  - name: lost-stop
+    package: example.org/vergo/conformance/m52
+    target: drain
+    func: Drain
+    file: probes.go
+    old: "return n, fmt.Errorf(\"stopped at %d\", n)"
+    new: "return n, nil"
+    witness: "_, err := Drain(5, 5); return err != nil"
