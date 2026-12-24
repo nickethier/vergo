@@ -211,6 +211,11 @@ m58_scanning:
   chunks: {challenges: [skips-negative]}
   cut: {challenges: [other-separator]}
   trim: {challenges: [trims-commas]}
+m59_open:
+  open: {challenges: [higher-limit]}
+  spend: {challenges: [forgets-debt]}
+  must: {challenges: [keeps-owner]}
+  pay: {challenges: [pays-twice]}
 m60_searches:
   lines: {challenges: [counts-last-line]}
   multiline: {challenges: [other-character]}

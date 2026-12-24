@@ -138,7 +138,7 @@ func (l *lowering) callsStruct(c *ssa.Call) ssa.Value {
 func (b *bodyValidator) validateLocalStructs() error {
 	found := false
 	if err := b.replayStructs(b.p.Entry, nil, &found, 0, func(n *Node, states []*Expr) error {
-		if n.Kind == "return" && !b.p.returnsStates(n, states) {
+		if n.Kind == "return" && !b.returnsStates(n, states) {
 			return fmt.Errorf("a returned struct loses a store or call")
 		}
 		return nil
@@ -154,6 +154,9 @@ func (b *bodyValidator) validateLocalStructs() error {
 // replayStructs passes the contents at each exit to final.
 func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, depth int, final func(*Node, []*Expr) error) error {
 	if err := b.charge(1+len(states)+len(n.ReceiverStores), depth); err != nil {
+		return err
+	}
+	if err := b.checkNilUses(n, depth); err != nil {
 		return err
 	}
 	var calls []*Expr
@@ -234,9 +237,13 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 		return fmt.Errorf("call of a pointer method on something other than a local struct")
 	}
 	if n.Kind == "branch" {
+		facts := b.facts
+		defer func() { b.facts = facts }()
+		b.facts = learn(facts, n.Cond, true)
 		if err := b.replayStructs(n.Yes, states, found, depth+1, final); err != nil {
 			return err
 		}
+		b.facts = learn(facts, n.Cond, false)
 		return b.replayStructs(n.No, states, found, depth+1, final)
 	}
 	if final != nil {

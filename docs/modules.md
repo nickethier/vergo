@@ -161,15 +161,31 @@ func RuleNewAccountInCredit(balance, n int64) bool {
 }
 ```
 
-The model of `NewAccount` returns the struct, not an address. A contract can therefore compare the result with a struct value. Vergo checks that the pointer is never nil and that nothing else holds the address when the function returns.
+The model of `NewAccount` returns the struct, not an address. A contract can therefore compare the result with a struct value. Vergo checks that nothing else holds the address when the function returns, and that the pointer is not nil.
 
-- Every `return` must name a struct made in the function, or the result of another constructor. Vergo rejects a function that returns nil, one of its inputs, or a variable that can hold different structs.
+A constructor with an error result can return nil beside a non-nil error. Its callers must look at the error before they use the pointer:
+
+```go
+func RuleOpenInCredit(balance, n int64) bool {
+	a, err := Open(balance)
+	if err != nil {
+		return true
+	}
+	a.Take(n)
+	return a.balance >= 0
+}
+```
+
+The model returns a zero struct for the nil, so a contract should say what the struct is only when there is no error.
+
+
+- Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. Vergo rejects a function that returns one of its inputs, or a variable that can hold different structs.
 - The function can return several structs, and other results beside them. It cannot return one struct twice.
 - The constructor and its caller cannot loop, and they cannot take pointers.
 - A method with a pointer receiver cannot be a constructor.
 - Every field of the struct needs a model. The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
 
-[Milestone 57](milestones/milestone-57.md) has examples and proofs.
+[Milestone 57](milestones/milestone-57.md) and [Milestone 59](milestones/milestone-59.md) have examples and proofs.
 
 ## Pointer inputs
 

@@ -150,11 +150,19 @@ func writeRegressionStep(b *strings.Builder, step int, advance bool, p *core.Pro
 			values = values[1:]
 		}
 		if rec, ok := p.Records[typ]; ok {
+			// A pointer can be nil beside an error, where the model has a zero struct.
+			null := slices.Contains(p.NilResults, i) && want.Results[len(ordinary)-1] == "true"
+			if null {
+				fmt.Fprintf(b, "if %s != nil {\n", vars[i])
+			}
 			for _, f := range rec.Fields {
 				if !token.IsIdentifier(f.Name) {
 					return fmt.Errorf("invalid record field")
 				}
 				check(vars[i] + "." + f.Name)
+			}
+			if null {
+				b.WriteString("}\n")
 			}
 		} else if core.IsErrorFlag(typ) {
 			check("(" + vars[i] + " != nil)")
