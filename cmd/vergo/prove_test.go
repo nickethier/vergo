@@ -380,3 +380,115 @@ func TestRuleContract(t *testing.T) {
 		}
 	}
 }
+
+const pointerRules = `package pay
+
+func RuleSpend(b *Budget, n int64) bool {
+	return b == nil || b.Left < 0 || !b.Spend(n) || b.Left >= 0
+}
+func RuleNamed(b *Budget, name string) bool {
+	if b == nil {
+		return true
+	}
+	b.Name = name
+	return b.Is(name) && isNamed(*b, name)
+}
+func RuleOther(a, b *Budget, n int64) bool {
+	if a == nil || b == nil || a == b {
+		return true
+	}
+	before := b.Left
+	a.Spend(n)
+	return b.Left == before
+}
+func RuleShare(b *Budget, n int64) bool {
+	if b == nil || n == 0 {
+		return true
+	}
+	b.Left = 0
+	return b.Share(n) == 0
+}
+func RuleGuarded(b *Budget, n int64) bool { return n <= 0 || n > 0 || b.Left == 0 }
+
+// Each of these is false for one kind of pointer.
+func RuleFalseNil(b *Budget) bool { return b.Left <= 0 || b.Left > 0 }
+func RuleFalseShared(a, b *Budget, n int64) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	before := b.Left
+	a.Spend(n)
+	return b.Left == before
+}
+`
+
+const pointerSource = `package pay
+
+type Budget struct {
+	Left int64
+	Name string
+}
+
+func (b *Budget) Spend(n int64) bool {
+	if n <= 0 || n > b.Left {
+		return false
+	}
+	b.Left -= n
+	return true
+}
+
+func (b *Budget) Is(name string) bool { return b.Name == name }
+
+func (b *Budget) Share(n int64) int64 { return b.Left / n }
+
+func isNamed(b Budget, name string) bool { return b.Name == name }
+`
+
+// A rule can take pointers. Its proof covers nil and two pointers to one
+// struct, whichever way the model reports a panic.
+func TestVerifyPointerRules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": pointerSource, "pay_test.go": pointerRules,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, missing := exec.LookPath("lean")
+	adapters := map[string]string{"RuleSpend": "direct", "RuleShare": core.MemoryOutcomeAdapter, "RuleGuarded": "panic-outcome"}
+	for _, rule := range found.Rules {
+		if rule.Status != core.RuleReady {
+			t.Fatalf("%s: %+v", rule.Name, rule.Issue)
+		}
+		_, in, err := renderInterfaces([]*core.Program{rule.Program}, "auto", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := adapters[rule.Name]; want != "" && in.Functions[0].Adapter != want {
+			t.Errorf("%s: %s, want %s", rule.Name, in.Functions[0].Adapter, want)
+		}
+		if contract, err := ruleContract(in.Functions[0]); err != nil || !strings.Contains(contract, "ruleHolds (implementation b_id ") && !strings.Contains(contract, "ruleHolds (implementation a_id b_id ") {
+			t.Errorf("%s: %v\n%s", rule.Name, err, contract)
+		}
+		if missing != nil {
+			continue
+		}
+		var r provedRule
+		r.prove(rule)
+		if wrong := strings.HasPrefix(rule.Name, "RuleFalse"); wrong != (r.Status == ruleUnproved) || wrong && r.Reason.Code != "no_automatic_proof" {
+			t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+		}
+		if r.Status == ruleProved && !strings.Contains(strings.Join(r.Assumptions, "\n"), "behind a rule's pointer input") {
+			t.Errorf("%s assumes %q", rule.Name, r.Assumptions)
+		}
+	}
+	if missing == nil {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	}
+}

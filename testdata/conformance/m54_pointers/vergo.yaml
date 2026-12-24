@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: checked
+    package: example.org/vergo/conformance/m54
+    func: Checked
+    contract: verify/Checked.lean
+    proof: verify/CheckedProof.lean
+  - name: move
+    package: example.org/vergo/conformance/m54
+    func: Move
+    contract: verify/Move.lean
+    proof: verify/MoveProof.lean
+  - name: hand
+    package: example.org/vergo/conformance/m54
+    func: Hand
+    contract: verify/Hand.lean
+    proof: verify/HandProof.lean

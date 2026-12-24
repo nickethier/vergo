@@ -2,6 +2,7 @@ package core
 
 import (
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -19,7 +20,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {
 		f = l.callback.fn
-	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) {
+	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	if f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type())) {
@@ -36,7 +37,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 		}
 		t := l.typ(arg.Type())
 		switch {
-		case scalarType(t):
+		case scalarType(t), l.copiedArgument(arg):
 		case i == 0 && l.p.hasMemory():
 			reader = true
 		case i == 0 && l.p.genericLoop() && isSlice(t):
@@ -54,7 +55,19 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	if err != nil {
 		return nil, err
 	}
+	if slices.ContainsFunc(c.Call.Args, l.copiedArgument) && !l.p.callee(e.ID).copyHelper() {
+		return nil, l.fail(c, "function that takes a copied struct or string, and can panic or calls something without a single scalar result")
+	}
 	l.renderSite(e, c.Pos())
 	l.p.locations.checks[e] = l.site(c)
 	return e, nil
+}
+
+// copiedArgument reports whether v is a string or a copy of a struct in a
+// function with pointer inputs. Neither has an identity, so a call takes it
+// like a scalar.
+func (l *lowering) copiedArgument(v ssa.Value) bool {
+	t := l.typ(v.Type())
+	_, record := l.p.Records[t]
+	return (record || t == "string") && l.p.hasMemory() && !l.p.HasMaps() && !l.p.genericLoop()
 }

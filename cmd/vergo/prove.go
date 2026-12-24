@@ -224,13 +224,13 @@ func (r *provedRule) prove(rule core.Rule) {
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
 	}
-	quick, fallback := quickProof(model), &check.Fallback{After: noProof, Library: arithmeticModule}
+	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof, Library: arithmeticModule}
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root)
 	} else {
-		proof = arithmeticProof(model)
+		proof = arithmeticProof(model, contract)
 	}
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
 	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)
@@ -255,7 +255,15 @@ func (r *provedRule) prove(rule core.Rule) {
 		return
 	}
 	r.Status = ruleProved
-	r.Assumptions = assumptionLines(nil, core.ModelAssumptions([]*core.Program{p}))
+	assumptions := core.ModelAssumptions([]*core.Program{p})
+	for _, k := range []string{core.MemoryRootsAssumptionKey, core.MemoryPairAssumptionKey, core.MemoryTripleAssumptionKey} {
+		if assumptions[k] != "" {
+			// The rest of the text explains the inputs of a contract, which the
+			// author of a rule never sees.
+			assumptions[k] = "Nothing else changes a struct behind a rule's pointer input while the rule runs."
+		}
+	}
+	r.Assumptions = assumptionLines(nil, assumptions)
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
 	switch {
 	case !rule.CallsCode:
@@ -271,8 +279,23 @@ func (r *provedRule) prove(rule core.Rule) {
 // ruleContract states that the rule returns true for every input of its Go
 // types. A bound that is left out makes the statement stronger, never weaker.
 func ruleContract(f core.RenderInterface) (string, error) {
-	var result, fuel string
+	var result, helper, fuel string
+	call := "implementation"
+	if f.MemoryWidth() != 0 {
+		if f.Adapter == "fuel-step" {
+			return "", errors.New("Vergo has no automatic proof for a rule with both a loop and pointer inputs yet")
+		}
+		// A rule with pointer inputs also returns what they point to at the end.
+		// Only its own result matters.
+		cases := " : " + f.LeanResult + " → Bool\n  | .done r => r.1\n  | _ => false\n\n"
+		if f.Adapter == "direct" {
+			cases = " (r : " + f.LeanResult + ") : Bool := r.1\n\n"
+		}
+		helper = "def ruleHolds" + cases
+		call = "ruleHolds (implementation"
+	}
 	switch f.Adapter {
+	case core.MemoryOutcomeAdapter:
 	case "direct":
 		result = "true"
 	case "panic-outcome":
@@ -304,7 +327,11 @@ func ruleContract(f core.RenderInterface) (string, error) {
 			fmt.Fprintf(&domain, "  (%s) →\n", d)
 		}
 	}
-	return fmt.Sprintf("import Model\n\ndef Contract : Prop :=\n  ∀%s,\n%s  %simplementation%s = %s\n", &binders, &domain, fuel, &names, result), nil
+	if helper != "" {
+		names.WriteString(")")
+		result = "true"
+	}
+	return fmt.Sprintf("import Model\n\n%sdef Contract : Prop :=\n  ∀%s,\n%s  %s%s%s = %s\n", helper, &binders, &domain, fuel, call, &names, result), nil
 }
 
 // goDomain lists what the Go type of a value guarantees and its Lean type
@@ -361,22 +388,32 @@ theorem bind_ite {c : Prop} [Decidable c] (a b : Vergo.Outcome α) (f : α → V
     (if c then a else b).bind f = if c then a.bind f else b.bind f := by split <;> rfl
 `
 
+const failureLemmas = `theorem bindOr_done (x : β) (f : β → α) (g : α) : (Vergo.Outcome.done x).bindOr f g = f x := rfl
+theorem bindOr_panic (f : β → α) (g : α) : Vergo.Outcome.panic.bindOr f g = g := rfl
+theorem bindOr_ite {c : Prop} [Decidable c] (a b : Vergo.Outcome β) (f : β → α) (g : α) :
+    (if c then a else b).bindOr f g = if c then a.bindOr f g else b.bindOr f g := by split <;> rfl
+`
+
+const holdsLemma = `theorem holds_ite {c : Prop} [Decidable c] (a b) :
+    ruleHolds (if c then a else b) = if c then ruleHolds a else ruleHolds b := by split <;> rfl
+`
+
 // noProof is how a proof says that it found no error but did not succeed.
 const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
-func quickProof(model string) string {
-	return ruleProofWith(model, "", "  | attempt (grind; done)\n")
+func quickProof(model, contract string) string {
+	return ruleProofWith(model, contract, "", "  | attempt (grind; done)\n")
 }
 
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean.
-func arithmeticProof(model string) string {
+func arithmeticProof(model, contract string) string {
 	result := "decide_eq_true_eq"
-	if strings.Contains(model, "inductive Outcome") {
+	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
 		result = "Vergo.Outcome.done.injEq"
 	}
-	return ruleProofWith(model, "import RuleArithmetic\n", `  | attempt (
+	return ruleProofWith(model, contract, "import RuleArithmetic\n", `  | attempt (
       (try simp only [Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT,
         Nat.reducePow, ↓reduceIte] at *)
       (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
@@ -384,10 +421,16 @@ func arithmeticProof(model string) string {
 `)
 }
 
-func ruleProofWith(model, imports, attempts string) string {
+func ruleProofWith(model, contract, imports, attempts string) string {
 	names, lemmas := modelDefinitions(model), ""
 	if strings.Contains(model, "def Outcome.bind") {
 		names, lemmas = append(names, "bind_done", "bind_panic", "bind_ite"), outcomeLemmas
+	}
+	if strings.Contains(model, "Outcome.bindOr") {
+		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
+	}
+	if strings.Contains(contract, "def ruleHolds") {
+		names, lemmas = append(names, "holds_ite", "ruleHolds"), lemmas+holdsLemma
 	}
 	return strings.NewReplacer("DEFINITIONS", strings.Join(names, ", "), "OUTCOME\n", lemmas,
 		"IMPORTS", imports, "ATTEMPTS", "  first\n"+attempts).Replace(ruleProof)

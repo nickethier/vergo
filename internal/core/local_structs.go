@@ -118,7 +118,7 @@ func (l *lowering) callsStruct(c *ssa.Call) ssa.Value {
 // field read uses is trusted, as it is for local structs without calls.
 func (b *bodyValidator) validateLocalStructs() error {
 	found := false
-	if err := b.replayStructs(b.p.Entry, nil, &found, 0); err != nil {
+	if err := b.replayStructs(b.p.Entry, nil, &found, 0, nil); err != nil {
 		return err
 	}
 	if !found {
@@ -127,7 +127,8 @@ func (b *bodyValidator) validateLocalStructs() error {
 	return nil
 }
 
-func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, depth int) error {
+// replayStructs passes the contents at each exit to final, if there is one.
+func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, depth int, final func(*Node, []*Expr) error) error {
 	if err := b.charge(1+len(states)+len(n.ReceiverStores), depth); err != nil {
 		return err
 	}
@@ -148,6 +149,8 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 		}
 		state := &states[s.Local-1]
 		switch {
+		case *state == unreachable:
+			return fail("names a pointer that is nil or a copy")
 		case *state == nil:
 			// Paths can reach different variables, so numbers can have gaps.
 			if _, ok := b.p.Records[s.Value.Type]; !ok || s.Call || len(s.Path) != 0 || !b.zero(s.Value) {
@@ -201,10 +204,13 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 		return fmt.Errorf("call of a pointer method on something other than a local struct")
 	}
 	if n.Kind == "branch" {
-		if err := b.replayStructs(n.Yes, states, found, depth+1); err != nil {
+		if err := b.replayStructs(n.Yes, states, found, depth+1, final); err != nil {
 			return err
 		}
-		return b.replayStructs(n.No, states, found, depth+1)
+		return b.replayStructs(n.No, states, found, depth+1, final)
+	}
+	if final != nil {
+		return final(n, states)
 	}
 	return nil
 }

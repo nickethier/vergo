@@ -75,6 +75,13 @@ func PointerFields(a, b *Cell) bool {
 	return a == b
 }
 
+func PointerMethod(c *Counter) uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.Inc()
+}
+
 func PointerCell(p *uint64) uint64 { return *p }
 
 var sink *uint64

@@ -1149,10 +1149,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			continue
 		}
 		if l.store != nil {
-			n, handled, err := l.memoryAccess(env, inst)
+			n, handled, err := l.memoryAccess(env, inst, &stores)
 			if n != nil || err != nil {
 				if n != nil {
-					n.Checks = checks
+					n.Checks, n.ReceiverStores = checks, stores
 				}
 				return n, err
 			}
@@ -1385,6 +1385,19 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			// one on an exit path without a scalar helper.
 			if l.p.genericLoop() && l.eraseErrorCall(env, v) {
 				continue
+			}
+			if l.p.pointerCalls() {
+				if f := pointerMethod(v, l.f.Params[0].Type()); f != nil {
+					e, err := l.pointerCall(env, v, f, &stores)
+					if err != nil {
+						return nil, err
+					}
+					if env[v] == nil {
+						env[v] = e
+					}
+					checks = append(checks, e)
+					continue
+				}
 			}
 			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) && !l.onReceiver(v) {
 				e, fault, err := l.composedCheck(env, v)

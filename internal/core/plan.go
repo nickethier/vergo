@@ -499,14 +499,40 @@ const MemoryOutcomeAdapter = "memory-outcome"
 // ValidScalarHelpers checks the evidence for scalar and snapshot calls.
 // A receipt has no IR body, but retains all target domains and effects.
 func (root RenderInterface) ValidScalarHelpers() bool {
-	return root.validScalarHelpers(root.Adapter == MemoryOutcomeAdapter)
+	var copied func(RenderValue) bool
+	if root.MemoryWidth() != 0 && root.Adapter != "fuel-step" {
+		copied = root.validCopy
+	}
+	return root.validScalarHelpers(root.Adapter == MemoryOutcomeAdapter, copied)
 }
-func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
+
+// validCopy checks an input of a helper that takes copies of strings and
+// structs. A copy of what a pointer of root holds must have exactly its domain.
+func (root RenderInterface) validCopy(x RenderValue) bool {
+	if !strings.HasPrefix(x.GoType, "record:") {
+		v := view{p: &Program{Bits: root.Bits}, machine: true, signed: true}
+		return (scalarType(x.GoType) || x.GoType == "string" || x.GoType == errorFlag) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
+	}
+	if w := root.MemoryWidth(); w > len(root.Binders)/2 || root.Binders[w].Value.GoType == x.GoType {
+		return root.readerInput(x)
+	}
+	return strings.HasPrefix(x.LeanType, "GoRecords.") && !slices.ContainsFunc(x.Fields, func(f RenderBinder) bool { return !root.validCopy(f.Value) })
+}
+
+// validScalarHelpers checks the helpers that root calls. With copied, they can
+// take the copies that it accepts, and so can the helpers that they call.
+func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(RenderValue) bool) bool {
 	v := view{p: &Program{Bits: root.Bits}, machine: true, signed: true}
 	valid := func(x RenderValue) bool {
 		return scalarType(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
 	}
 	for _, c := range root.Callees {
+		if c.ReadOnlyReceiver || c.WritableReceiver {
+			if root.MemoryWidth() == 0 || root.Adapter == "fuel-step" || !root.validPointerMethod(c, allowPanic) {
+				return false
+			}
+			continue
+		}
 		if len(c.Results) > 0 && strings.HasPrefix(c.Results[0].GoType, "record:") {
 			if !root.validSnapshotWriter(c, valid) {
 				return false
@@ -532,15 +558,48 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool) bool {
 			if !c.MayPanic && i == 0 && !b.Padding && len(c.Callees) == 0 && root.readerInput(b.Value) {
 				continue
 			}
+			if copied != nil && !c.MayPanic && !b.Padding && copied(b.Value) {
+				continue
+			}
 			if b.Padding || !valid(b.Value) {
 				return false
 			}
 		}
-		if !c.validScalarHelpers(allowPanic && c.MayPanic) {
+		if !c.validScalarHelpers(allowPanic && c.MayPanic, copied) {
 			return false
 		}
 	}
 	return true
+}
+
+// validPointerMethod checks a method that root calls through a pointer input. It
+// must take the snapshot of root's own structs, and give one back if it writes.
+func (root RenderInterface) validPointerMethod(c RenderInterface, allowPanic bool) bool {
+	w := root.MemoryWidth()
+	if w > len(root.Binders)/2 || len(c.Binders) == 0 || len(c.Results) == 0 || c.Bits != root.Bits || c.MayExhaust || c.MayReject ||
+		c.MapOrder || c.MemoryWidth() != 0 || c.Writable || c.ReadOnlyReceiver == c.WritableReceiver || len(c.Slots) != 0 ||
+		slices.ContainsFunc(c.Binders, func(b RenderBinder) bool { return b.Padding || !root.validCopy(b.Value) }) {
+		return false
+	}
+	state := root.Binders[w].Value
+	if !reflect.DeepEqual(c.Binders[0].Value, state) || c.WritableReceiver && !reflect.DeepEqual(c.Results[len(c.Results)-1], state) {
+		return false
+	}
+	types := make([]string, len(c.Results))
+	for i, r := range c.Results {
+		if !root.validCopy(r) {
+			return false
+		}
+		types[i] = r.LeanType
+	}
+	adapter, out := "direct", strings.Join(types, " × ")
+	if c.MayPanic {
+		if !allowPanic || c.WritableReceiver {
+			return false // The panic would hide what the method wrote.
+		}
+		adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
+	}
+	return c.Adapter == adapter && c.LeanResult == out
 }
 
 func (p *Program) memoryRoots() int {

@@ -6,6 +6,7 @@ package try
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -74,6 +76,8 @@ type Failure struct {
 type Input struct {
 	Name  string `json:"name"`
 	Value string `json:"value"` // Go source
+	// Same names the earlier input that holds the same pointer.
+	Same string `json:"same,omitempty"`
 }
 
 // Run tries the given valid rules, which must share one package path.
@@ -158,6 +162,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			Inputs, Zeroed               []string
 			Imports                      map[string]string
 			Unrepeatable, Hung           bool
+			Same                         []int
 		}
 		if err := dec.Decode(&row); err != nil {
 			return 0, err
@@ -175,7 +180,13 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 		if row.Status == Broken {
 			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, imports: row.Imports, pkg: rules[i].PackageName}
 			for j, value := range row.Inputs {
-				r.Failure.Inputs = append(r.Failure.Inputs, Input{rules[i].Inputs[j], value})
+				in := Input{Name: rules[i].Inputs[j], Value: value}
+				if j < len(row.Same) && row.Same[j] > 0 {
+					if name := rules[i].Inputs[row.Same[j]-1]; name != "_" {
+						in.Same = name
+					}
+				}
+				r.Failure.Inputs = append(r.Failure.Inputs, in)
 			}
 		}
 	}
@@ -217,26 +228,50 @@ func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, er
 func (r Result) Call() string {
 	parts := make([]string, len(r.Failure.Inputs))
 	for i, in := range r.Failure.Inputs {
-		parts[i] = in.Name + "=" + in.Value
+		parts[i] = in.Name + "=" + cmp.Or(in.Same, in.Value)
 	}
 	return r.Name + "(" + strings.Join(parts, ", ") + ")"
+}
+
+// arguments writes the failing inputs as Go arguments. A pointer that appears
+// twice needs a variable, which declare introduces.
+func (r *Result) arguments() (declare, args string) {
+	inputs := r.Failure.Inputs
+	values := make([]string, len(inputs))
+	source := r.Name + " t"
+	for i, in := range inputs {
+		values[i] = in.Value
+		source += " " + in.Value
+	}
+	for i, in := range inputs {
+		if in.Same == "" {
+			continue
+		}
+		first := slices.IndexFunc(inputs, func(x Input) bool { return x.Name == in.Same })
+		name := in.Same
+		if regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(source) {
+			name += "Input" // The parameter's name would hide something the test uses.
+		}
+		if values[first] != name {
+			declare += name + " := " + values[first] + "\n"
+			values[first] = name
+		}
+		values[i] = name
+	}
+	return declare, strings.Join(values, ", ")
 }
 
 // Save writes the failure as an ordinary Go test next to the rule and returns
 // its path relative to root. Saving the same failure again is not an error.
 func (r *Result) Save(root string) error {
-	values := make([]string, len(r.Failure.Inputs))
-	for i, in := range r.Failure.Inputs {
-		values[i] = in.Value
-	}
-	args := strings.Join(values, ", ")
-	id := fmt.Sprintf("%x", sha256.Sum256([]byte(r.Name+"("+args+")")))[:8]
+	declare, args := r.arguments()
+	id := fmt.Sprintf("%x", sha256.Sum256([]byte(declare+r.Name+"("+args+")")))[:8]
 	var b strings.Builder
 	fmt.Fprintf(&b, "package %s\n\nimport (\n\"testing\"\n", r.Failure.pkg)
 	for path, name := range r.Failure.imports {
 		fmt.Fprintf(&b, "%s %q\n", name, path)
 	}
-	fmt.Fprintf(&b, ")\n\n// Found by vergo try.\nfunc Test%s_%s(t *testing.T) {\nif !%s(%s) {\nt.Error(\"%s is false for this input\")\n}\n}\n", r.Name, id, r.Name, args, r.Name)
+	fmt.Fprintf(&b, ")\n\n// Found by vergo try.\nfunc Test%s_%s(t *testing.T) {\n%sif !%s(%s) {\nt.Error(\"%s is false for this input\")\n}\n}\n", r.Name, id, declare, r.Name, args, r.Name)
 	src, err := format.Source([]byte(b.String()))
 	if err != nil {
 		return fmt.Errorf("write a test for %s: %w", r.Name, err)

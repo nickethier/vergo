@@ -43,6 +43,7 @@ var wireFeatures = [...]capabilities{
 	36: tripleSnapshots,
 	43: valueIR | mapOrderWitness,
 	44: recordSnapshots,
+	54: recordSnapshots | branchStores,
 }
 
 // Lowering selects a supported combination. Unknown combinations produce
@@ -152,7 +153,7 @@ func (p *Program) checkCapabilities(root bool) error {
 		return nil
 	case explicitFuel | loopControl | sliceWriter,
 		explicitFuel | loopControl | pairSnapshots, explicitFuel | loopControl | pairSnapshots | mapSnapshots,
-		pairSnapshots, pairSnapshots | mapSnapshots, tripleSnapshots, recordSnapshots, recordSnapshots | explicitFuel | loopControl:
+		pairSnapshots, pairSnapshots | mapSnapshots, tripleSnapshots, recordSnapshots, recordSnapshots | explicitFuel | loopControl, recordSnapshots | branchStores:
 		if !root {
 			return fmt.Errorf("typed loops and memory roots require a root function")
 		}
