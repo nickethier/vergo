@@ -25,12 +25,11 @@ features:
     rejected:
       - {probe: ArrayOfBool, stage: signature, code: unsupported_argument}
   - id: type.slice
-    note: Slices of integers, strings, Booleans or structs. A function can read them, make them and return them. It can write elements only in a slice of integers that it takes as an argument.
-    accepted: [SliceIndex, SliceOfString, SliceOfBool, SliceOfStruct, SliceOfStringResult, SliceMake, SliceLiteral]
+    note: Slices of integers, strings, Booleans or structs. A function can read them, make them and return them. It can write elements in a slice that it made, while nothing else holds that slice, and in a slice of integers that it takes as an argument.
+    accepted: [SliceIndex, SliceOfString, SliceOfBool, SliceOfStruct, SliceOfStringResult, SliceMake, SliceLiteral, SliceMakeStore, SliceUnsignedIndex]
     rejected:
       - {probe: SliceOfSlice, stage: signature, code: unsupported_argument}
       - {probe: SliceOfStringStore, stage: extraction, code: unsupported_extraction}
-      - {probe: SliceMakeStore, stage: extraction, code: unsupported_operation}
   - id: type.struct
     note: Fields can be integers, booleans, strings, structs, and arrays and slices of integers. A method cannot write an array beside a slice that may share its memory.
     accepted: [StructField, StructSliceField, StructStringField, StructArrayField]
@@ -82,16 +81,16 @@ features:
   - id: expr.composite_literal
     accepted: [Literal]
   - id: expr.slice
-    accepted: [Slice3, StringSlice]
+    note: The model checks the upper bound of a slice expression against the length, and Go against the capacity. The assumptions say so.
+    accepted: [Slice3, StringSlice, SliceTail, SliceHead]
   - id: builtin.min_max
     accepted: [MinMax]
   - id: builtin.len
     accepted: [Len]
   - id: builtin.append_copy
-    note: Append only to a slice that the function made and that nothing else can reach, and copy into fresh local storage only.
-    accepted: [Grow, AppendLoop]
+    note: Append to a slice that the function made or gets as an argument or in a struct, at most once on a path. The assumptions name each argument. Copy into fresh local storage only.
+    accepted: [Grow, AppendLoop, AppendArgument, AppendEscape]
     rejected:
-      - {probe: AppendEscape, stage: extraction, code: unsupported_operation}
       - {probe: AppendTwice, stage: extraction, code: unsupported_extraction}
   - id: builtin.cap
     note: Only to reslice spare capacity, as in x[len(x):cap(x)].

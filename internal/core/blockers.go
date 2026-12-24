@@ -613,7 +613,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if a, ok := v.X.(*ssa.Alloc); ok && (a.Comment == "varargs" || a.Comment == "slicelit" || a.Comment == "makeslice" && !b.writes()) {
 			return
 		}
-		if b.l.typ(v.X.Type()) != "string" && !special {
+		if t := b.l.argument(v.X.Type()); t != "string" && !special && (b.writes() || !isSequence(t) || v.Max != nil) {
 			b.add(Fix(FeatureSliceExpr), v.Pos(), "slice expression on %s", v.X.Type())
 		}
 	case *ssa.MakeSlice:

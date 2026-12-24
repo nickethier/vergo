@@ -28,8 +28,13 @@ rules:
   - {name: RuleBackoffCapped, topic: slices and loops}
   - {name: RuleDedupeShortens, topic: slices and loops}
   - {name: RuleEvensShortens, topic: slices and loops}
+  - {name: RuleWithTaxLength, topic: slices and loops}
+  - {name: RuleDequeue, topic: slices and loops}
   - {name: RuleCartAdd, topic: slices and loops}
+  - {name: RuleUndoLast, topic: slices and loops}
   - {name: RuleRolesHasFirst, topic: slices and loops}
+  - {name: RuleSeatsInside, topic: slices and loops}
+  - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleExpiredAtDeadline, topic: standard library types}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleRetryStops, topic: package variables}

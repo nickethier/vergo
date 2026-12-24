@@ -197,7 +197,10 @@ func receiverCheck(e *Expr) bool {
 	case checkRead, checkSubstring, checkCall:
 		return true
 	case checkWrite:
-		return isArray(e.Type)
+		return isArray(e.Type) || e.Op == "put"
+	}
+	if buildsSlice(e) {
+		return true // checkOwnedSlices decides whether it is allowed.
 	}
 	return checkedArithmetic(e) && !divisionCheck(e)
 }
@@ -215,12 +218,20 @@ func (p *Program) sharedArray(t string) bool {
 	})
 }
 
-// holds reports whether t or a field of t at any depth satisfies match.
+// holds reports whether t or a field of t at any depth satisfies match, also in
+// the elements of a slice of structs.
 func (p *Program) holds(t string, match func(string) bool) bool {
 	if r, ok := p.Records[t]; ok {
 		return slices.ContainsFunc(r.Fields, func(f Field) bool { return p.holds(f.Type, match) })
 	}
-	return match(t)
+	if match(t) {
+		return true
+	}
+	elem, ok := listElem(t)
+	if _, record := p.Records[elem]; !ok || !record {
+		return false
+	}
+	return p.holds(elem, match)
 }
 
 type receiverReplay struct {

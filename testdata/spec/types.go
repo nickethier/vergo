@@ -39,15 +39,16 @@ func ArrayOfBool(a [4]bool, i int) bool    { return a[i] }
 
 // type.slice
 
-func SliceIndex(s []uint64, i int) uint64     { return s[i] }
-func SliceOfString(s []string, i int) string  { return s[i] }
-func SliceOfBool(s []bool, i int) bool        { return s[i] }
-func SliceOfStruct(s []Point, i int) int64    { return s[i].X }
-func SliceOfSlice(s [][]uint64, i int) int    { return len(s[i]) }
-func SliceOfStringStore(s []string)           { s[0] = "" }
-func SliceOfStringResult(s []string) []string { return s }
-func SliceMake(n int) []string                { return make([]string, n) }
-func SliceLiteral(a, b string) []string       { return []string{a, b} }
+func SliceIndex(s []uint64, i int) uint64        { return s[i] }
+func SliceOfString(s []string, i int) string     { return s[i] }
+func SliceOfBool(s []bool, i int) bool           { return s[i] }
+func SliceOfStruct(s []Point, i int) int64       { return s[i].X }
+func SliceOfSlice(s [][]uint64, i int) int       { return len(s[i]) }
+func SliceOfStringStore(s []string)              { s[0] = "" }
+func SliceOfStringResult(s []string) []string    { return s }
+func SliceUnsignedIndex(s []bool, i uint64) bool { return s[i] }
+func SliceMake(n int) []string                   { return make([]string, n) }
+func SliceLiteral(a, b string) []string          { return []string{a, b} }
 func SliceMakeStore(n int) []int {
 	s := make([]int, 1)
 	s[0] = n

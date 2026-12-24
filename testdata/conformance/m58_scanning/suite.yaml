@@ -3,7 +3,7 @@ name: m58_scanning
 features: [type.string, expr.slice, stmt.for]
 packages:
   - path: example.org/vergo/conformance/m58
-    candidates: [Trim, Cut, Shared, Digits, Last, Chunks, ordered, Ascending, Double, digit, follows]
+    candidates: [Trim, Cut, Shared, Digits, Last, Chunks, ordered, Ascending, Double, digit, follows, Bytes]
     blockers:
       - selector: Fields
         code: unsupported_extraction
@@ -14,9 +14,6 @@ packages:
       - selector: Repeats
         code: unsupported_extraction
         feature: func.call
-      - selector: Bytes
-        code: unsupported_operation
-        feature: expr.slice
 challenges:
   - name: trims-commas
     package: example.org/vergo/conformance/m58

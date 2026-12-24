@@ -94,12 +94,36 @@ func RuleNewLimiterIsFree(max int) bool {
 }
 func RuleDedupeShortens(xs []int) bool { return len(Dedupe(xs)) <= len(xs) }
 func RuleEvensShortens(xs []int) bool  { return len(Evens(xs)) <= len(xs) }
+func RuleWithTaxLength(prices []int) bool {
+	return len(WithTax(prices)) == len(prices)
+}
+func RuleDequeue(queue []string) bool {
+	first, rest := Dequeue(queue)
+	return len(queue) < 2 || first == queue[0] && len(rest) == len(queue)-1 && rest[0] == queue[1]
+}
 func RuleCartAdd(s string) bool {
 	var c Cart
 	c.Add(s)
 	return c.Count() == 1
 }
+func RuleUndoLast(first, second string) bool {
+	var u Undo
+	u.Do(first)
+	u.Do(second)
+	last, _ := u.Undo()
+	next, _ := u.Undo()
+	_, more := u.Undo()
+	return last == second && next == first && !more
+}
 func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
+func RuleSeatsInside(s Seats, n uint64) bool {
+	return !s.Taken(n) || n>>6 < uint64(len(s.words))
+}
+func RuleScannerNext(data []byte) bool {
+	s := Scanner{Data: data}
+	b, ok := s.Next()
+	return ok == (len(data) > 0) && (!ok || b == data[0] && s.Pos == 1)
+}
 
 func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
 func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }

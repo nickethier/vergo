@@ -392,9 +392,105 @@ func Split(s string, sep byte) []string {
 }
 
 func Pair(a, b int) []int   { return []int{a, b} }
+func Marked(n int) []Item {
+	out := make([]Item, 3)
+	out[1].N = n
+	out[1].Name = "b"
+	return out
+}
+
 func Flags(n int) []bool    { return make([]bool, n) }
 func Join(a, b []int) []int { return append(append([]int{}, a...), b...) }
 func Items(n int) []Item    { return []Item{{Name: "a", N: n}, {}} }
+
+func Doubled(xs []int) []int {
+	out := make([]int, len(xs))
+	for i, x := range xs {
+		out[i] = 2 * x
+	}
+	return out
+}
+
+func Labels(items []Item) []string {
+	out := make([]string, len(items))
+	for i := range items {
+		out[len(items)-1-i] = items[i].Name
+	}
+	return out
+}
+
+func Counts(xs []int) []int {
+	out := make([]int, 2)
+	for _, x := range xs {
+		if x < 0 {
+			out[0]++
+		} else {
+			out[1]++
+		}
+	}
+	return out
+}
+
+type Cart struct {
+	Items []Item
+	Names []string
+}
+
+func (c *Cart) Add(it Item) { c.Items = append(c.Items, it) }
+
+func (c *Cart) Name(names []string) {
+	for _, n := range names {
+		c.Names = append(c.Names, n)
+	}
+}
+
+func (c Cart) Count() int { return len(c.Items) }
+
+func AppendAll(dst, xs []int) []int {
+	for _, x := range xs {
+		dst = append(dst, x)
+	}
+	return dst
+}
+
+func Rest(xs []int) []int {
+	if len(xs) == 0 {
+		return nil
+	}
+	return xs[1:]
+}
+
+func Swapped(a, b string) []string {
+	s := []string{a, b}
+	s[0], s[1] = s[1], s[0]
+	return s[:1]
+}
+
+type Stack struct{ Items []int }
+
+func (s *Stack) Push(n int) { s.Items = append(s.Items, n) }
+
+func (s *Stack) Pop() (int, bool) {
+	if len(s.Items) == 0 {
+		return 0, false
+	}
+	n := s.Items[len(s.Items)-1]
+	s.Items = s.Items[:len(s.Items)-1]
+	return n, true
+}
+
+func Remove(xs []int, i int) []int { return append(xs[:i], xs[i+1:]...) }
+
+func Page(items []string, offset, limit int) []string {
+	if offset < 0 || limit < 0 || offset >= len(items) {
+		return nil
+	}
+	end := len(items)
+	if limit < end-offset {
+		end = offset + limit
+	}
+	return items[offset:end]
+}
 `
 
 const builtTests = `package pay
@@ -413,7 +509,90 @@ func RuleFlags(n uint8) bool { return len(Flags(int(n))) == int(n) }
 
 func RuleJoin(a, b []int) bool { return len(Join(a, b)) >= len(a) }
 
+func RuleMarked(n int) bool {
+	m := Marked(n)
+	return len(m) == 3 && m[1] == Item{Name: "b", N: n} && m[2] == Item{}
+}
+
 func RuleItems(n int) bool { return Items(n)[0].N == n && Items(n)[1].Name == "" }
+
+func RuleDoubled(xs []int) bool { return len(Doubled(xs)) == len(xs) }
+
+func RuleLabels(items []Item) bool { return len(Labels(items)) == len(items) }
+
+func RuleCounts(xs []int) bool { return len(Counts(xs)) == 2 }
+
+func RuleRest(xs []int) bool { return len(xs) < 2 || Rest(xs)[0] == xs[1] }
+
+func RuleSwapped(a, b string) bool { return len(Swapped(a, b)) == 1 && Swapped(a, b)[0] == b }
+
+func RuleCartAdd(n int) bool {
+	var c Cart
+	c.Add(Item{N: n})
+	return c.Count() == 1 && c.Items[0].N == n
+}
+
+func RuleCartGrows(c Cart, it Item) bool {
+	before := c.Count()
+	c.Add(it)
+	return c.Count() > before && c.Items[before] == it
+}
+
+func RuleNewCart(it Item) bool {
+	c := &Cart{Names: []string{"a"}}
+	c.Add(it)
+	return len(c.Names) == c.Count()
+}
+
+func RuleStackPop(s Stack, n int) bool {
+	s.Push(n)
+	size := len(s.Items)
+	top, ok := s.Pop()
+	return ok && top == n && len(s.Items) == size-1
+}
+
+func RuleStackOrder(a, b int) bool {
+	var s Stack
+	s.Push(a)
+	s.Push(b)
+	x, _ := s.Pop()
+	y, _ := s.Pop()
+	_, more := s.Pop()
+	return x == b && y == a && !more
+}
+
+func RuleRemove(xs []int, i int) bool {
+	if i < 0 || i >= len(xs) {
+		return true
+	}
+	size := len(xs)
+	return len(Remove(xs, i)) == size-1
+}
+
+func RulePage(items []string, offset, limit int) bool {
+	return limit < 0 || len(Page(items, offset, limit)) <= limit
+}
+
+func RuleFalsePage(items []string, offset, limit int) bool {
+	return offset < 0 || limit < 1 || len(Page(items, offset, limit)) > 0
+}
+
+func RuleFalseStack(s Stack, n int) bool {
+	s.Pop()
+	s.Push(n)
+	return len(s.Items) != 3
+}
+
+func RuleAppendAll(dst, xs []int) bool { return len(AppendAll(dst, xs)) >= len(dst) }
+
+func RuleFalseCartAdd(c Cart, it Item) bool {
+	c.Add(it)
+	return c.Items[0] == it
+}
+
+func RuleFalseDoubled(xs []int) bool { return len(xs) == 0 || Doubled(xs)[0] == xs[0] }
+
+func RuleFalseRest(xs []int) bool { return len(Rest(xs)) < len(xs) }
 
 func RuleFalseEvens(xs []int) bool { return len(Evens(xs)) != 5 }
 
@@ -423,7 +602,7 @@ func RuleFalseFlags(n int) bool { return n != -1<<40 || len(Flags(n)) == 0 }
 `
 
 func TestBuiltSliceRules(t *testing.T) {
-	proveRules(t, builtSource, builtTests, 11)
+	proveRules(t, builtSource, builtTests, 30)
 }
 
 // A rule that only takes long is not broken, but one that never ends is.

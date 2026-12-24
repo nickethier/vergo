@@ -26,11 +26,11 @@ func Fields(s string) int {
 // Pair calls functions with loops twice.
 func Pair(a, b string) bool { return digit(a) && digit(b) }
 
-// Bytes takes part of a slice.
+// Bytes shortens a slice, which leaves spare capacity behind it.
 func Bytes(b []byte) int {
 	n := 0
 	for len(b) > 0 {
-		b = b[1:]
+		b = b[:len(b)-1]
 		n++
 	}
 	return n

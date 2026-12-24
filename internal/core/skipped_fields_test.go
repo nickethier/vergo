@@ -102,7 +102,7 @@ func TestSkippedFields(t *testing.T) {
 func TestSkippedFieldUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Cache.Last":        "field next of type *",
-		"Cache.Logged":      "field log of type []string",
+		"Cache.Logged":      "field log of type [][]string",
 		"Cache.Nested":      "Cache).Last: field next of type *",
 		"Cache.Unlink":      "field next of type *",
 		"Cache.Watch":       "field watch of type *uint64",

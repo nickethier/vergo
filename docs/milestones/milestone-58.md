@@ -28,7 +28,7 @@ No IR operation or wire version was added. The 64 frozen models did not change.
 | Fields | A loop that calls a function with a loop over a string |
 | Pair | Two calls to functions with loops |
 | Repeats | A loop that calls a function which slices or indexes a string |
-| Bytes | A slice that changes from one visit to the next |
+| Bytes | A slice that a loop shortens at the end |
 
 ## Effect on the benchmarks
 

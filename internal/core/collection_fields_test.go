@@ -138,8 +138,7 @@ func TestCollectionFieldUses(t *testing.T) {
 		"Buffer.Poke":    "store to read-only slice",
 		"Buffer.IsNil":   "comparison of a slice with nil",
 		"Buffer.Room":    "cap(",
-		"Buffer.Trim":    "slice ",
-		"Buffer.Push":    "varargs",
+		"Buffer.Push":    "share an array",
 		"Buffer.Overlap": "unsupported local storage or address use",
 	} {
 		if _, err := core.Load(fieldsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

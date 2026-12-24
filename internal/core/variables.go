@@ -754,9 +754,7 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 		if at == nil {
 			return false, nil, nil
 		}
-		if check, ok = l.boundsCheck(len(c.keys)+1, at); !ok {
-			return true, nil, l.fail(inst, "expected an index no wider than an int, or a provably small one")
-		}
+		check = l.boundsCheck(len(c.keys)+1, at)
 	}
 	for _, op := range inst.Operands(nil) {
 		if g, ok := (*op).(*ssa.Global); ok {

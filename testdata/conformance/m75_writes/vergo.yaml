@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: doubled
+    package: example.org/vergo/conformance/m75
+    func: Doubled
+    contract: verify/Doubled.lean
+    proof: verify/DoubledProof.lean
+  - name: swapped
+    package: example.org/vergo/conformance/m75
+    func: Swapped
+    contract: verify/Swapped.lean
+    proof: verify/SwappedProof.lean
+  - name: rest
+    package: example.org/vergo/conformance/m75
+    func: Rest
+    contract: verify/Rest.lean
+    proof: verify/RestProof.lean

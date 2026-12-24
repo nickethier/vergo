@@ -1,0 +1,64 @@
+name: m76_shorter
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice, expr.slice, builtin.append_copy, func.method]
+packages:
+  - path: example.org/vergo/conformance/m76
+    candidates: [Stack.Push, Stack.Pop, Replace, Page, Remove, Balanced, head]
+    blockers:
+      - selector: Filter
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Original
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Snapshot
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Head
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Rest
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Tail
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Lagging
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Behind
+        code: unsupported_extraction
+        feature: type.slice
+challenges:
+  - name: keeps-top
+    package: example.org/vergo/conformance/m76
+    target: pop
+    func: Stack.Pop
+    file: probes.go
+    old: 's.Items = s.Items[:len(s.Items)-1]'
+    new: 's.Items = s.Items[:len(s.Items)]'
+    witness: 's := Stack{Items: []int{1}}; s.Pop(); return len(s.Items) == 0'
+  - name: pushes-old
+    package: example.org/vergo/conformance/m76
+    target: replace
+    func: Replace
+    file: probes.go
+    old: 's.Push(n)'
+    new: 's.Push(old)'
+    witness: 's, _ := Replace(Stack{Items: []int{1}}, 2); return s.Items[0] == 2'
+  - name: adds-first
+    package: example.org/vergo/conformance/m76
+    target: page
+    func: Page
+    file: probes.go
+    old: 'if limit < end-offset {'
+    new: 'if offset+limit < end {'
+    witness: 'return len(Page([]string{"a", "b"}, 1, int(^uint(0)>>1))) == 1'
+  - name: removes-two
+    package: example.org/vergo/conformance/m76
+    target: remove
+    func: Remove
+    file: probes.go
+    old: 'xs[:i]'
+    new: 'xs[:max(i-1, 0)]'
+    witness: 'return len(Remove([]int{1, 2, 3}, 2)) == 2'

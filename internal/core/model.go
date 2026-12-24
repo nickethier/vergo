@@ -116,6 +116,10 @@ func (v *view) render(stepDeclared bool) string {
 			// A composed call or computed store can leave definitionally equal
 			// wrapping primitives under a binder after simplification.
 			if (!v.checkedIndices && len(v.acyclicCalls) != 0) || visitExpressions(v.p, func(e *Expr) bool {
+				if e.Op == "read" && e.Args[1].Op == "convert" {
+					_, _, sum := wordSum(e.Args[1])
+					return !sum
+				}
 				return e.Op == "store" && e.Args[2].Op != "const" && e.Args[2].Op != "read"
 			}) {
 				proof += " <;> rfl"

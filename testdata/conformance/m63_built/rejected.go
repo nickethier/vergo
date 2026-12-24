@@ -28,12 +28,6 @@ func Behind(n int) []int {
 	return a
 }
 
-// Grow writes memory after its argument, which the caller may use.
-func Grow(xs []int) []int { return append(xs, 1) }
-
-// Through appends to its argument through another function.
-func Through(xs []int) []int { return append(Same(xs), 1) }
-
 func pair() (a, b []int) {
 	a = make([]int, 1, 4)
 	return a, a
@@ -53,13 +47,6 @@ func Reuse(xs []int) []int {
 			out = append(out, x)
 		}
 	}
-	return out
-}
-
-// Store writes an element of a new slice.
-func Store(n int) []int {
-	out := make([]int, 4)
-	out[0] = n
 	return out
 }
 

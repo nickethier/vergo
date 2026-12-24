@@ -41,7 +41,7 @@ func (l *lowering) record(t types.Type) string {
 			r.Skipped = append(r.Skipped, SkippedField{i, f.Name(), types.TypeString(f.Type(), (*types.Package).Path)})
 			continue
 		}
-		typ := l.typ(f.Type())
+		typ := l.argument(f.Type())
 		if typ == "" {
 			return ""
 		}
@@ -165,7 +165,7 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 			return env[a]
 		}
 	case *ssa.IndexAddr:
-		// An element of a read-only slice of structs.
+		// An element of a slice of structs, as it was when Go took the address.
 		if e := env[a]; e != nil && isList(e.Args[0].Type) {
 			return e
 		}

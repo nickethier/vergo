@@ -236,3 +236,17 @@ m64_variables:
   shift: {challenges: [other-key]}
   known: {challenges: [other-code]}
   capacity: {challenges: [larger-tier]}
+m65_appends:
+  add: {challenges: [drops-first]}
+  note: {challenges: [skips-empty]}
+  quoted: {challenges: [other-quote]}
+  start: {challenges: [adds-once]}
+m75_writes:
+  doubled: {challenges: [writes-behind]}
+  rest: {challenges: [skips-one-more]}
+  swapped: {challenges: [loses-first]}
+m76_shorter:
+  page: {challenges: [adds-first]}
+  pop: {challenges: [keeps-top]}
+  remove: {challenges: [removes-two]}
+  replace: {challenges: [pushes-old]}

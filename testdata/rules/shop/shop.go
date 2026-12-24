@@ -210,10 +210,41 @@ func Evens(xs []int) []int {
 	return out
 }
 
+// WithTax fills a slice of the same length.
+func WithTax(prices []int) []int {
+	out := make([]int, len(prices))
+	for i, p := range prices {
+		out[i] = p + p/10
+	}
+	return out
+}
+
+// Dequeue takes the first name off the queue.
+func Dequeue(queue []string) (first string, rest []string) {
+	if len(queue) == 0 {
+		return "", nil
+	}
+	return queue[0], queue[1:]
+}
+
 type Cart struct{ Items []string }
 
 func (c *Cart) Add(s string) { c.Items = append(c.Items, s) }
 func (c *Cart) Count() int   { return len(c.Items) }
+
+type Undo struct{ steps []string }
+
+func (u *Undo) Do(step string) { u.steps = append(u.steps, step) }
+
+// Undo takes back the last step.
+func (u *Undo) Undo() (string, bool) {
+	if len(u.steps) == 0 {
+		return "", false
+	}
+	last := u.steps[len(u.steps)-1]
+	u.steps = u.steps[:len(u.steps)-1]
+	return last, true
+}
 
 type Roles []string
 
@@ -224,6 +255,29 @@ func (r Roles) Has(x string) bool {
 		}
 	}
 	return false
+}
+
+// Seats is a bit set of the seats that are taken.
+type Seats struct{ words []uint64 }
+
+func (s Seats) Taken(n uint64) bool {
+	w := n >> 6
+	return w < uint64(len(s.words)) && s.words[w]&(1<<(n&63)) != 0
+}
+
+// Scanner reads a barcode one byte at a time.
+type Scanner struct {
+	Data []byte
+	Pos  int64
+}
+
+func (s *Scanner) Next() (byte, bool) {
+	if s.Pos < 0 || s.Pos >= int64(len(s.Data)) {
+		return 0, false
+	}
+	b := s.Data[s.Pos]
+	s.Pos++
+	return b, true
 }
 
 var limits = map[string]int{"free": 10, "pro": 100}
