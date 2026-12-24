@@ -469,6 +469,9 @@ func (s *skipSet) check(l *lowering) error {
 				for i, r := range v.Results {
 					t := types.Unalias(r.Type())
 					if ptr, ok := t.(*types.Pointer); ok {
+						if returnsReceiverType(l.f.Signature) {
+							continue // It must be the receiver, which the caller has already.
+						}
 						if ok, _ := returnsNew(l.f, i); ok {
 							continue // The caller follows the same rules.
 						}

@@ -114,7 +114,7 @@ The arguments and results can be scalars, strings, arrays, slices or named recor
 
 The method can [branch](milestones/milestone-12.md), loop, and call value functions and other methods on its own receiver, including ones that write. Each call gets the receiver as it is at that point, and the state that a writing method leaves is what the next statement sees. A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents.
 
-A loop, here or in a read-only method, can only call functions that cannot panic. A writing method cannot call a function that loops. Recursion, `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
+A loop in a writing method can only call functions that cannot panic. In a read-only method or an ordinary function, a loop [can call functions that panic](milestones/milestone-62.md). A function on values [can call several functions with loops](milestones/milestone-70.md), also from its own loop. A writing method cannot call a function that loops. Recursion, `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
 
 A setter can replace a whole field with a record argument of the same named type. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
 
@@ -187,6 +187,21 @@ The model returns a zero struct for the nil, so a contract should say what the s
 - The struct can have [fields without a model](#fields-without-a-model). The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
 
 [Milestone 57](milestones/milestone-57.md) and [Milestone 59](milestones/milestone-59.md) have examples and proofs.
+
+## Chained calls
+
+A method with a pointer receiver can return that receiver, so that calls can be chained:
+
+```go
+func (q *Query) Limit(n int64) *Query {
+	q.limit = n
+	return q
+}
+
+func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
+```
+
+The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
 
 ## Pointer inputs
 

@@ -123,7 +123,9 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 		return nil, err
 	}
 	if err := Validate(p); err != nil {
-		return nil, fmt.Errorf("%s: %w", f, err)
+		if !p.giveOwnFuel() || Validate(p) != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
 	}
 	return p, nil
 }
@@ -373,7 +375,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if f.Pkg == nil || f.Parent() != nil && literal == nil || f.Signature.Variadic() {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
-	f.Pkg.Build()
+	buildBody(f)
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
@@ -448,6 +450,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	g.active[f] = true
 	defer delete(g.active, f)
 	p := &Program{Version: wireVersion(valueIR), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name, ReadOnlyReceiver: snapshot != nil && !writable, WritableReceiver: writable}
+	p.ReturnsReceiver = writable && returnsReceiver(f)
 	l.callback = callback
 	l.p = p
 	l.callees = map[*ssa.Function]int{}
@@ -514,14 +517,20 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	for i := range sig.Results().Len() {
+		if p.ReturnsReceiver {
+			break // The final receiver follows.
+		}
 		v := sig.Results().At(i)
 		t := l.argument(v.Type())
 		if t == "" && callback == nil && literal == nil && !borrowReceiver {
 			t = l.newResult(i)
 		}
 		if t == "" {
-			if structPointer(v.Type()) != nil && !hasPointerReceiver(sig) {
-				return nil, &instructionError{position: f.Prog.Fset.PositionFor(v.Pos(), false), code: "unsupported_result", message: fmt.Sprintf("unsupported result %s, which may not point to a new struct", v.Type()), feature: FeaturePointer}
+			switch {
+			case structPointer(v.Type()) != nil && !hasPointerReceiver(sig):
+				return nil, l.resultError(v, "which may not point to a new struct")
+			case returnsReceiverType(sig):
+				return nil, l.resultError(v, "which may not be the receiver")
 			}
 			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
 		}
@@ -623,6 +632,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		p.InlinedLoop = q.Package + "." + q.Function
 		if len(p.TypeArgs) == 0 {
 			p.TypeArgs = slices.Clone(q.TypeArgs)
+			p.locations.forwarded = true
 		}
 	}
 	p.numberSites()
@@ -1603,6 +1613,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return nil, err
 			}
 			for i, r := range v.Results {
+				if l.p.ReturnsReceiver {
+					break
+				}
 				e := l.value(env, r)
 				if _, null := r.(*ssa.Const); null && slices.Contains(l.p.NilResults, i) {
 					e = l.zeroRecord(l.p.Results[i])

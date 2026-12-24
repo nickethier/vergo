@@ -27,6 +27,7 @@ type sourceMap struct {
 	renderSites    map[*Expr]token.Position
 	exits          map[*Node]Location
 	params         []string // Go parameter names in source order
+	forwarded      bool     // the type arguments are those of the forwarded loop
 }
 
 func (l *lowering) position(pos token.Pos, origin string) Location {

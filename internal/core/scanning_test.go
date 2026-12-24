@@ -47,6 +47,18 @@ func checkTexts(t *testing.T, fixture, label, test string, counts map[string]int
 			}
 			return v, "[" + strings.Join(items, ",") + "]"
 		}
+		if text, ok := strings.CutPrefix(s, "["); ok {
+			v, items := core.Value{Slice: []uint64{}}, []string{}
+			for _, item := range strings.Fields(strings.TrimSuffix(text, "]")) {
+				n, err := strconv.Atoi(item)
+				if err != nil {
+					t.Fatal(err)
+				}
+				v.Slice = append(v.Slice, uint64(n))
+				items = append(items, item)
+			}
+			return v, "[" + strings.Join(items, ",") + "]"
+		}
 		if s == "true" || s == "false" {
 			return core.Value{Word: bitWord(s == "true")}, s
 		}
@@ -120,7 +132,7 @@ func checkTexts(t *testing.T, fixture, label, test string, counts map[string]int
 								break
 							}
 						}
-						if loops != (fuel > 0) {
+						if !loops && fuel > 0 {
 							t.Fatalf("%s%s needs %d units of fuel", name, input, fuel)
 						}
 						for _, p := range []*core.Program{p, q} {
@@ -130,7 +142,10 @@ func checkTexts(t *testing.T, fixture, label, test string, counts map[string]int
 							}
 						}
 						if loops {
-							oracleExample(&probes, fmt.Sprintf("%s %d", input, fuel-1), ".exhausted")
+							// A function that returns before its loop needs no fuel.
+							if fuel > 0 {
+								oracleExample(&probes, fmt.Sprintf("%s %d", input, fuel-1), ".exhausted")
+							}
 							input = fmt.Sprintf("%s %d", input, fuel)
 						}
 						oracleExample(&probes, input, output)

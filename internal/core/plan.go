@@ -28,8 +28,9 @@ type RenderInterface struct {
 	Declaration      string            `json:"declaration"`
 	Binders          []RenderBinder    `json:"binders"`
 	Results          []RenderValue     `json:"results"`
-	NewResults       []int             `json:"new_results,omitempty"` // results that are pointers to new structs
-	NilResults       []int             `json:"nil_results,omitempty"` // those that can be nil with an error
+	NewResults       []int             `json:"new_results,omitempty"`      // results that are pointers to new structs
+	NilResults       []int             `json:"nil_results,omitempty"`      // those that can be nil with an error
+	ReturnsReceiver  bool              `json:"returns_receiver,omitempty"` // the Go result is the receiver, so Results leaves it out
 	Slots            []RenderValue     `json:"slots,omitempty"`
 	LeanResult       string            `json:"lean_result"`
 	Adapter          string            `json:"adapter"`
@@ -305,10 +306,11 @@ func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
-		NewResults:  slices.Clone(p.NewResults),
-		NilResults:  slices.Clone(p.NilResults),
-		Declaration: v.declaration(),
-		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
+		NewResults:      slices.Clone(p.NewResults),
+		NilResults:      slices.Clone(p.NilResults),
+		ReturnsReceiver: p.ReturnsReceiver,
+		Declaration:     v.declaration(),
+		LeanResult:      v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
 	switch v.encoding {
 	case scalarResult:
@@ -354,7 +356,7 @@ func (v *view) describe() RenderInterface {
 	for i := range p.Slots {
 		abi.Slots = append(abi.Slots, v.values[sig.slot(i).id])
 	}
-	if p.genericLoop() {
+	if p.takesFuel() {
 		abi.Adapter = "fuel-step"
 		abi.Binders = append(abi.Binders, RenderBinder{Name: "fuel", Value: RenderValue{LeanType: "Nat"}, Padding: true})
 	}
@@ -373,7 +375,7 @@ func (v *view) describe() RenderInterface {
 
 // Support is a property of the emitted call graph. A partial callee can
 // require Outcome declarations even if its caller returns Option.
-type renderSupport uint8
+type renderSupport uint16
 
 const (
 	supportRune renderSupport = 1 << iota
@@ -381,6 +383,8 @@ const (
 	supportPanic
 	supportExecution
 	supportMemory
+	supportBindOr
+	supportRun
 	supportOption
 	supportStepwise
 	supportSearch
@@ -403,14 +407,21 @@ func (v *view) requiredSupport() renderSupport {
 	if v.p.writerFault() {
 		needs |= supportPanic | supportExecution
 	}
+	if v.p.OwnFuel {
+		needs |= supportRun
+	}
 	switch v.encoding {
 	case panicResult:
 		needs |= supportPanic
 		if v.p.FailureState {
-			needs |= supportMemory
+			needs |= supportMemory | supportBindOr
 		}
 	case optionalResult:
 		needs |= supportOption
+	case stepResult:
+		if v.p.catchesPanics() {
+			needs |= supportPanic | supportBindOr
+		}
 	}
 	return needs
 }
@@ -434,7 +445,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		edge.boundary.MemoryRoots != q.memoryRoots() || edge.boundary.MemoryPair != q.HasMemoryPair() || edge.boundary.MemoryTriple != q.HasMemoryTriple() {
 		return fail("argument roles differ from callee")
 	}
-	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver {
+	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver || edge.boundary.ReturnsReceiver != q.ReturnsReceiver {
 		return fail("post-state effect differs from callee")
 	}
 	if !slices.Equal(edge.boundary.NewResults, q.NewResults) || !slices.Equal(edge.boundary.NilResults, q.NilResults) {
@@ -445,6 +456,9 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	}
 	switch edge.encoding {
 	case stepResult:
+		if v.p.OwnFuel && q.takesFuel() {
+			break
+		}
 		if v.encoding == stepResult && v.p.Step == nil && q.Step != nil &&
 			slices.Equal(q.Inputs, []string{"[]uint64", "uint64"}) &&
 			slices.Equal(q.Results, []string{"int"}) {
@@ -460,7 +474,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 			return fail("optional result has no compatible effect handler")
 		}
 	case panicResult:
-		if v.encoding != panicResult && v.acyclicCalls == nil && !(v.p.Writable && v.p.Step == nil) {
+		if v.encoding != panicResult && !v.p.catchesPanics() && v.acyclicCalls == nil && !(v.p.Writable && v.p.Step == nil) {
 			return fail("panic outcome has no compatible effect handler")
 		}
 	case directResult:
@@ -470,7 +484,11 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	if edge.padding {
 		return fail("unexpected padded argument list")
 	}
-	if len(edge.boundary.Binders) != len(q.Inputs) {
+	arguments := len(edge.boundary.Binders)
+	if q.takesFuel() {
+		arguments--
+	}
+	if arguments != len(q.Inputs) {
 		return fail("argument count differs from callee")
 	}
 	sig := q.signature()
@@ -544,7 +562,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	}
 	loop := root.Adapter == "fuel-step" && root.MemoryWidth() == 0
 	for _, c := range root.Callees {
-		if loop && c.computes(root.Bits) {
+		if loop && root.computes(c, !root.Writable && !root.WritableReceiver) {
 			continue
 		}
 		if c.ReadOnlyReceiver || c.WritableReceiver {
@@ -592,16 +610,30 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	return true
 }
 
-// computes reports whether c takes and returns only scalars and strings, as an
-// ordinary loop allows in its helpers, and whether all that c calls does too.
-func (c RenderInterface) computes(bits int) bool {
-	value := func(x RenderValue) bool {
+// computes reports whether c returns only scalars, strings, errors and structs
+// of those, and takes only these and the slices that root reads. A function that takes fuel allows this
+// in its helpers, and in all that they call.
+func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
+	bits := root.Bits
+	var value func(x RenderValue) bool
+	value = func(x RenderValue) bool {
+		if strings.HasPrefix(x.GoType, "record:") {
+			return strings.HasPrefix(x.LeanType, "GoRecords.") && !slices.ContainsFunc(x.Fields, func(f RenderBinder) bool { return f.Padding || !value(f.Value) })
+		}
 		v := view{p: &Program{Bits: bits}, machine: true, signed: true}
-		return carried(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
+		return (carried(x.GoType) || x.GoType == errorFlag) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
 	}
-	if c.Bits != bits || c.MayExhaust || c.MayReject || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || c.ReadOnlyReceiver || c.WritableReceiver ||
-		len(c.Slots) != 0 || len(c.Results) == 0 || c.MayPanic ||
-		slices.ContainsFunc(c.Binders, func(b RenderBinder) bool { return b.Padding || !value(b.Value) }) {
+	binders, loops := c.Binders, c.Adapter == "fuel-step"
+	if loops {
+		n := len(binders) - 1
+		if n < 0 || !binders[n].Padding || binders[n].Name != "fuel" || binders[n].Value.LeanType != "Nat" {
+			return false
+		}
+		binders = binders[:n]
+	}
+	if c.Bits != bits || c.MayExhaust != loops || c.MayReject || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || c.ReadOnlyReceiver || c.WritableReceiver ||
+		!loops && len(c.Slots) != 0 || len(c.Results) == 0 || c.MayPanic && !allowPanic ||
+		slices.ContainsFunc(binders, func(b RenderBinder) bool { return b.Padding || !value(b.Value) && !root.readerInput(b.Value) }) {
 		return false
 	}
 	types := make([]string, len(c.Results))
@@ -611,8 +643,17 @@ func (c RenderInterface) computes(bits int) bool {
 		}
 		types[i] = r.LeanType
 	}
-	return c.Adapter == "direct" && c.LeanResult == strings.Join(types, " × ") &&
-		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool { return !q.computes(bits) })
+	adapter, out := "direct", strings.Join(types, " × ")
+	switch {
+	case loops:
+		adapter, out = "fuel-step", "Step"
+	case c.MayPanic:
+		adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
+	}
+	return c.Adapter == adapter && c.LeanResult == out &&
+		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool {
+			return !root.computes(q, c.MayPanic) || q.Adapter == "fuel-step" && !loops
+		})
 }
 
 // validPointerMethod checks a method that root calls through a pointer input. It

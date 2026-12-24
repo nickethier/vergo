@@ -10,7 +10,7 @@ import (
 // Legacy value-IR loops retain separate, input-dependent budgets. Validate
 // accepts a shared edge only at the root with a unique continuation.
 func (p *Program) sharedCallee() *Program {
-	if len(p.Callees) == 1 && p.Callees[0].genericLoop() {
+	if !p.OwnFuel && len(p.Callees) == 1 && p.Callees[0].genericLoop() && !p.Callees[0].OwnFuel {
 		return p.Callees[0]
 	}
 	return nil

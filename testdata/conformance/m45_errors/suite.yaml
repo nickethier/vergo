@@ -3,7 +3,7 @@ name: m45_errors
 features: [type.error]
 packages:
   - path: example.org/vergo/conformance/m45
-    candidates: [Allowed, Divide, Percent, Window.Validate, First, Drain, Nonzero, Formatted, Sentinel]
+    candidates: [Allowed, Divide, Percent, Window.Validate, First, Drain, Nonzero, Formatted, Sentinel, Each]
     blockers:
       - selector: Same
         code: unsupported_extraction
@@ -17,9 +17,6 @@ packages:
       - selector: Carried
         code: unsupported_operation
         feature: type.error
-      - selector: Each
-        code: unsupported_operation
-        feature: func.call
 challenges:
   - name: accepts-equal
     package: example.org/vergo/conformance/m45

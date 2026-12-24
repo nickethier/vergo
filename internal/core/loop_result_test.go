@@ -128,9 +128,15 @@ func twice(n uint16) bool {return spin(n)==0||spin(n)==1}
 func either(n uint16) uint16 {if n>5{return spin(n)};return spin(n+1)}
 func unused(n uint16) bool {spin(n);return n==0}
 `)
-	for _, name := range []string{"twice", "either", "unused"} {
-		if _, err := core.Load(".", ".", name); err == nil || !strings.Contains(err.Error(), "expected one loop call whose result is used") {
-			t.Errorf("%s: %v", name, err)
+	for name, want := range map[string]uint64{"twice": 1, "either": 0, "unused": 0} {
+		p := evalLoad(t, ".", ".", name)
+		if !p.OwnFuel {
+			t.Errorf("%s: the calls share fuel", name)
 		}
+		visits := 3
+		if name == "either" {
+			visits++
+		}
+		checkLoopBudget(t, p, visits, fields(2).Fields, want)
 	}
 }

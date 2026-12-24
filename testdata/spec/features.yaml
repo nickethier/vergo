@@ -36,7 +36,7 @@ features:
     rejected:
       - {probe: Ring.SharedArray, stage: extraction, code: unsupported_operation, feature: type.array}
   - id: type.pointer
-    note: Fixed shapes only, such as nil-checked pointers to one struct type of scalars and strings. A function can call that struct's pointer methods where the pointer is not nil. A function can return a pointer to a struct that it made, or nil beside a non-nil error, but not a pointer that it was given.
+    note: Fixed shapes only, such as nil-checked pointers to one struct type of scalars and strings. A function can call that struct's pointer methods where the pointer is not nil. A function can return a pointer to a struct that it made, or nil beside a non-nil error, but not a pointer that it was given, except that a method can return its receiver.
     accepted: [PointerFields, PointerMethod, PointerNew, PointerError]
     rejected:
       - {probe: PointerNil, stage: extraction, code: unsupported_result}
@@ -165,11 +165,11 @@ features:
     accepted: [DirectCall]
   - id: func.method
     note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct and cannot leave its own methods. A function can call pointer methods on a struct in its own variable. The structs in a function follow the same rule about unsupported fields.
-    accepted: [Level.High, LocalMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
+    accepted: [Level.High, LocalMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
     rejected:
       - {probe: Session.Last, stage: extraction, code: unsupported_operation, feature: type.pointer}
       - {probe: Level.Lower, stage: signature, code: unsupported_receiver}
-      - {probe: Counter.Same, stage: signature, code: unsupported_result, feature: type.pointer}
+      - {probe: Counter.Same, stage: extraction, code: unsupported_result, feature: type.pointer}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
     note: Read-only methods on a closed set of implementations.

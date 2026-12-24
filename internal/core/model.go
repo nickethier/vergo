@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -81,8 +82,12 @@ func (v *view) render(stepDeclared bool) string {
 	if !stepDeclared {
 		b.WriteString(v.stepDeclaration())
 	}
+	b.WriteString(v.renderRuns())
 	b.WriteString(v.renderBlocks(false))
 	args := strings.Join(v.names, " ")
+	if !loop && v.p.OwnFuel {
+		return b.String() + v.renderFueled(entry, pre)
+	}
 	if !loop {
 		if v.encoding == stepResult {
 			b.WriteString(define("entry", v.bind, v.out, entry))
@@ -206,6 +211,10 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 		bind = binder([]string{"recur"}, strings.Join(v.types(v.p.Inputs), " → ")+" → "+v.out) + bind
 		names = append([]string{"recur"}, names...)
 	}
+	if v.p.OwnFuel {
+		bind += " (budget : Nat)"
+		names = append(slices.Clone(names), "budget")
+	}
 	args := strings.Join(names, " ")
 	n := len(v.slots)
 	ts := v.slotTypes
@@ -234,11 +243,15 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	b.WriteString(define("step", bind+v.slotBind, "Step", step))
 	b.WriteString(define("entry", bind, "Step", entry))
 	fmt.Fprintf(&b, "\ndef run%s : Nat → %s → %s\n  | 0%s => %s\n  | f+1, %s =>\n    match %s %s with\n    | .next %s => %s f %s\n    %s\n", bind, strings.Join(ts, " → "), v.out, strings.Repeat(", _", n), v.timeout, strings.Join(v.slots, ", "), stepCall, strings.Join(v.slots, " "), vs, run, vs, finish)
-	boundary := bind
+	// The call starts with all of its fuel.
+	boundary, outer := bind, names
+	if v.p.OwnFuel {
+		boundary, outer = v.bind, append(slices.Clone(v.names), "fuel")
+	}
 	if v.p.genericLoop() {
 		boundary += " (fuel : Nat)"
 	}
-	impl := "match " + app("entry", names) + " with\n  | .next " + vs + " => " + run + " " + v.budget + " " + vs + "\n  " + strings.ReplaceAll(finish, "\n    ", "\n  ")
+	impl := "match " + app("entry", outer) + " with\n  | .next " + vs + " => " + app("run", outer) + " " + v.budget + " " + vs + "\n  " + strings.ReplaceAll(finish, "\n    ", "\n  ")
 	b.WriteString(define(bodyName, boundary, v.out, impl))
 	if v.p.Recursive {
 		b.WriteString(v.renderRunRec())
@@ -250,7 +263,7 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	b.WriteString("def edge : Step → Sum " + state + " " + par(v.out) + "\n  | .next " + vs + " => .inl " + tuple(vars) + "\n  " + edgeFinish + "\n")
 	driver := "Vergo.drive (fun " + v.loopState() + " : " + state + " => " + unpack + ") edge " + v.timeout
 	b.WriteString(define("drive", bind, "Nat → "+state+" → "+v.out, driver))
-	b.WriteString(define(evalName, boundary, v.out, "match edge (Vergo.eval ("+app("start", names)+")) with\n  | .inl "+v.loopState()+" => "+app("drive", names)+" "+v.budget+" "+v.loopState()+"\n  | .inr r => r"))
+	b.WriteString(define(evalName, boundary, v.out, "match edge (Vergo.eval ("+app("start", outer)+")) with\n  | .inl "+v.loopState()+" => "+app("drive", outer)+" "+v.budget+" "+v.loopState()+"\n  | .inr r => r"))
 	slots := strings.Join(v.slots, " ")
 	stepProof := "rfl"
 	if v.binding != "" {
@@ -264,6 +277,12 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 		for _, c := range v.calls {
 			lemmas = append(lemmas, "← "+c.ns+".implementation_eq_interpreted")
 		}
+		if v.p.OwnFuel {
+			lemmas = append(lemmas, "Vergo.Run.eval_check")
+		}
+		if v.p.catchesPanics() {
+			lemmas = append(lemmas, "Vergo.Outcome.eval_bindOr")
+		}
 		simp := strings.Join(lemmas, ", ")
 		stepProof = "simp only [step, code, " + simp + "] <;> rfl"
 		entryProof = "simp only [entry, start, " + simp + "] <;> rfl"
@@ -275,14 +294,20 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	stepEq := stepCall + " " + slots + " = Vergo.eval (" + app("code", names) + " " + slots + ")"
 	initEq := app("entry", names) + " = Vergo.eval (" + app("start", names) + ")"
 	runEq := run + " fuel " + slots + " = " + app("drive", names) + " fuel " + tuple(v.slots)
-	parameters := names
-	if v.p.genericLoop() {
+	parameters := outer
+	if v.p.genericLoop() && !v.p.OwnFuel {
 		parameters = append(append([]string{}, names...), "fuel")
 	}
 	implEq := app(bodyName, parameters) + " = " + app(evalName, parameters)
 	invokeThm := "implementation_eq_interpreted"
 	if v.p.Recursive {
 		invokeThm = "invocation_valid"
+	}
+	entered := strings.Join(outer, " ")
+	joined := fmt.Sprintf("rw [%s, %s, entry_valid]\n  cases Vergo.eval (start %s) <;> simp [edge, run_valid]", bodyName, evalName, entered)
+	if v.p.OwnFuel {
+		// rw would also try to close the goal by running the callee's loop.
+		joined = fmt.Sprintf("unfold %s %s\n  simp only [entry_valid]\n  generalize Vergo.eval (start %s) = e\n  cases e <;> simp only [edge, run_valid]", bodyName, evalName, entered)
 	}
 	fmt.Fprintf(&b, `
 set_option linter.unusedSimpArgs false in
@@ -297,9 +322,8 @@ theorem run_valid%s (fuel : Nat)%s : %s := by
     cases Vergo.eval (code %s %s) <;> simp [edge, ih, drive]
 
 theorem %s%s : %s := by
-  rw [%s, %s, entry_valid]
-  cases Vergo.eval (start %s) <;> simp [edge, run_valid]
-`, bind, v.slotBind, stepEq, stepProof, bind, initEq, entryProof, bind, v.slotBind, runEq, slots, args, slots, invokeThm, boundary, implEq, bodyName, evalName, args)
+  %s
+`, bind, v.slotBind, stepEq, stepProof, bind, initEq, entryProof, bind, v.slotBind, runEq, slots, args, slots, invokeThm, boundary, implEq, joined)
 	claims := []string{forall(bind+v.slotBind, stepEq), forall(bind, initEq), forall(bind+" (fuel : Nat)"+v.slotBind, runEq), forall(boundary, implEq)}
 	proofs := []string{"step_valid", "entry_valid", "run_valid", invokeThm}
 	if v.p.Recursive {
@@ -308,7 +332,7 @@ theorem %s%s : %s := by
 		proofs = append(proofs, "recursion_valid", "implementation_eq_interpreted")
 	}
 	fmt.Fprintf(&b, "\ndef Agreement : Prop :=\n  (%s)\ntheorem validated : Agreement := ⟨%s⟩\n", strings.Join(claims, ") ∧ ("), strings.Join(proofs, ", "))
-	if v.p.genericLoop() {
+	if v.p.genericLoop() && !v.p.OwnFuel {
 		b.WriteString(v.renderFuelLaw())
 	}
 	// Only a unary region transformer can be lifted to an arbitrary window.

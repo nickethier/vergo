@@ -17,18 +17,13 @@ The contracts cover linux/386 and linux/amd64.
 
 A Go string never changes, so the loop keeps it like a number. The model is a list of bytes. A slice expression in a loop has the same bounds check as one outside a loop, and it panics in the same cases.
 
-A function without a loop can take strings when a loop calls it, as long as it cannot panic and returns one number or Boolean.
+A function without a loop can take strings when a loop calls it, as long as it cannot panic and returns one number or Boolean. [Milestone 62](milestone-62.md) drops these two limits.
 
 No IR operation or wire version was added. The 64 frozen models did not change.
 
 ## Remaining rejections
 
-| Probe | Use |
-|---|---|
-| Fields | A loop that calls a function with a loop over a string |
-| Pair | Two calls to functions with loops |
-| Repeats | A loop that calls a function which slices or indexes a string |
-| Bytes | A slice that a loop shortens at the end |
+Vergo accepts every probe of this suite now. [Milestone 70](milestone-70.md) added calls to functions with loops, from a loop or several in a row. [Milestone 76](milestone-76.md) added slices that a loop shortens at the end, such as `b = b[:len(b)-1]`.
 
 ## Effect on the benchmarks
 

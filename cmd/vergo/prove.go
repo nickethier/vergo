@@ -312,6 +312,9 @@ func ruleContract(f core.RenderInterface) (string, error) {
 	case "fuel-step":
 		// The model of a loop stops after as many passes as its fuel allows.
 		// A rule that needs no more than some number of them ends.
+		if slices.ContainsFunc(f.Callees, func(c core.RenderInterface) bool { return c.Adapter == "fuel-step" }) {
+			return "", errors.New("Vergo has no automatic proof for a rule that needs the results of several loops yet")
+		}
 		if len(f.Slots) == 0 || len(f.Binders) == 0 || f.Binders[len(f.Binders)-1].Name != "fuel" {
 			return "", errors.New("Vergo has no automatic proof for this kind of loop yet")
 		}

@@ -38,7 +38,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 			feature:  FeatureMethod,
 		}
 	}
-	f.Pkg.Build()
+	buildBody(f)
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
@@ -75,6 +75,12 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 			if _, err := a.method(callee); err != nil {
 				return nil, l.readOnlyCallError(v, callee, err)
 			}
+		case *ssa.Return:
+			reason := "from a method that does not change its receiver"
+			if len(v.Results) > 1 {
+				reason = "beside another result"
+			}
+			return nil, l.resultError(f.Signature.Results().At(slices.Index(v.Results, ssa.Value(recv))), reason)
 		default:
 			return nil, l.fail(ref, "unsupported receiver use")
 		}

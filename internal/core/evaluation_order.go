@@ -106,6 +106,9 @@ func sequenced(read, call []ast.Node, pos token.Pos) bool {
 	switch shared := call[n-1].(type) {
 	case *ast.CallExpr:
 		return shared.Lparen == pos
+	case *ast.SelectorExpr:
+		// In c.set(1).n the call gives the address to read from.
+		return n < len(read) && read[n] == shared.Sel
 	case *ast.BinaryExpr:
 		return (shared.Op == token.LAND || shared.Op == token.LOR) && n < len(read) && n < len(call)
 	}

@@ -33,6 +33,7 @@ type BoundaryDomain struct {
 	ReadOnlyReceiver bool `json:"read_only_receiver,omitempty"`
 	NewStructs       bool `json:"new_structs,omitempty"`
 	NilResults       bool `json:"nil_results,omitempty"`
+	ReturnsReceiver  bool `json:"returns_receiver,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -41,6 +42,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
+		ReturnsReceiver: p.ReturnsReceiver,
 	}
 }
 
@@ -50,6 +52,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
+		ReturnsReceiver: r.ReturnsReceiver,
 	}
 }
 
@@ -71,6 +74,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{ReadOnlyReceiverAssumptionKey, ReadOnlyReceiverAssumption, d.ReadOnlyReceiver},
 		{NewStructsAssumptionKey, NewStructsAssumption, d.NewStructs},
 		{NilResultsAssumptionKey, NilResultsAssumption, d.NilResults},
+		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
 	}
 }
 
@@ -211,6 +215,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			d := p.BoundaryDomain()
 			// A caller of p has checked how it uses a new struct.
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
+			d.ReturnsReceiver = d.ReturnsReceiver && root
 			maps.Insert(out, d.Assumptions())
 		}
 		if p.HasMaps() {

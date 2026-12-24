@@ -349,6 +349,9 @@ func (v *validation) program(p *Program) error {
 	if err := p.validateNewResults(); err != nil {
 		return err
 	}
+	if p.ReturnsReceiver && (!p.WritableReceiver || len(p.Results) != 1) {
+		return fmt.Errorf("invalid method that returns its receiver")
+	}
 	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
 		return err
 	}
@@ -398,7 +401,10 @@ func (v *validation) program(p *Program) error {
 		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {
 			return fmt.Errorf("callee %d: unsupported legacy loop budget", i)
 		}
-		if q.genericLoop() {
+		if p.OwnFuel {
+			continue // validateOwnFuel checks the calls.
+		}
+		if q.takesFuel() {
 			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities()&^receiverReader != valueIR && p.capabilities()&^receiverReader != explicitFuel|loopControl) {
 				return fmt.Errorf("callee %d: incompatible shared budget", i)
 			}
@@ -407,6 +413,11 @@ func (v *validation) program(p *Program) error {
 		}
 		if p.Writable && !writableCallee(q) {
 			return fmt.Errorf("callee %d: unsupported callee in writable function", i)
+		}
+	}
+	if p.OwnFuel {
+		if err := p.validateOwnFuel(); err != nil {
+			return err
 		}
 	}
 	b := bodyValidator{validation: v, p: p, details: details}
