@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 24 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 21 of 24 rules: 20 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 3.
+**Vergo settles 22 of 24 rules: 21 proved and 1 broken.** It models 0 more without finding a proof, and cannot model 2.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -16,14 +16,14 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | Topic | Proved | Broken | Unproved | Blocked | Rules |
 |---|---:|---:|---:|---:|---:|
 | pointer methods | 7 | 0 | 0 | 0 | 7 |
-| constructors | 1 | 0 | 0 | 2 | 3 |
+| constructors | 2 | 0 | 0 | 1 | 3 |
 | struct values | 2 | 0 | 0 | 0 | 2 |
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 2 | 0 | 0 | 0 | 2 |
 | slices and loops | 3 | 0 | 0 | 1 | 4 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
-| **All** | 20 | 1 | 0 | 3 | 24 |
+| **All** | 21 | 1 | 0 | 2 | 24 |
 
 ## Every rule
 
@@ -39,7 +39,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleAllowKeepsLimit` | pointer methods | proved |  |
 | `RuleRemaining` | pointer methods | proved |  |
 | `RuleNewAccountInCredit` | constructors | proved |  |
-| `RuleOpenAccountInCredit` | constructors | blocked | `unsupported callee: OpenAccount(opening)` |
+| `RuleOpenAccountInCredit` | constructors | proved |  |
 | `RuleNewLimiterIsFree` | constructors | blocked | `unsupported callee: NewLimiter(max)` |
 | `RuleUserLocal` | struct values | proved |  |
 | `RuleOtherOrgCannotView` | struct values | proved |  |

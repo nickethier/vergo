@@ -11,7 +11,9 @@ import (
 
 // A function can return a pointer to a struct that it made. Nothing else holds
 // the address when the function returns, so the model returns the contents and
-// the caller treats the result like a struct in its own variable.
+// the caller treats the result like a struct in its own variable. A function
+// with an error result can also return nil, but only beside a non-nil error.
+// nil_results.go checks that.
 
 const (
 	NewStructsAssumptionKey = "new_structs"
@@ -43,42 +45,53 @@ func hasPointerReceiver(sig *types.Signature) bool {
 }
 
 // returnsNew reports whether result i of f is a pointer that every return takes
-// from a struct made in f, or from a call of another such function. It does not
-// check what else f does with the address. checkLocalStruct does that when f is
-// lowered.
-func returnsNew(f *ssa.Function, i int) bool { return returnsNewIn(f, i, 0) }
+// from a struct made in f, or from a call of another such function. A nil also
+// counts if f has an error result, and mayBeNil is then true. It does not check
+// what else f does with the address, or that an error goes with each nil.
+// checkLocalStruct and checkNilReturn do that when f is lowered.
+func returnsNew(f *ssa.Function, i int) (ok, mayBeNil bool) { return returnsNewIn(f, i, 0) }
 
-func returnsNewIn(f *ssa.Function, i, depth int) bool {
+func returnsNewIn(f *ssa.Function, i, depth int) (ok, mayBeNil bool) {
 	sig := f.Signature
 	if f.Pkg == nil || f.Parent() != nil || depth >= 32 || i >= sig.Results().Len() || structPointer(sig.Results().At(i).Type()) == nil {
-		return false
+		return false, false
 	}
 	if hasPointerReceiver(sig) {
-		return false // Its log is about the receiver.
+		return false, false // Its log is about the receiver.
 	}
 	f.Pkg.Build()
-	found := false
+	withError := isError(sig.Results().At(sig.Results().Len() - 1).Type())
 	for _, b := range f.Blocks {
 		if len(b.Instrs) == 0 {
-			return false
+			return false, false
 		}
-		ret, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
-		if !ok {
+		ret, isReturn := b.Instrs[len(b.Instrs)-1].(*ssa.Return)
+		if !isReturn {
 			continue
 		}
-		found = true
 		switch v := ret.Results[i].(type) {
 		case *ssa.Alloc:
+			ok = true
+		case *ssa.Const:
+			if !withError {
+				return false, false
+			}
+			mayBeNil = true
 		case *ssa.Call, *ssa.Extract:
 			c, index := resultOf(v)
-			if c == nil || c.Call.StaticCallee() == nil || !returnsNewIn(c.Call.StaticCallee(), index, depth+1) {
-				return false
+			if c == nil || c.Call.StaticCallee() == nil {
+				return false, false
 			}
+			made, null := returnsNewIn(c.Call.StaticCallee(), index, depth+1)
+			if !made {
+				return false, false
+			}
+			ok, mayBeNil = true, mayBeNil || null && withError
 		default:
-			return false
+			return false, false
 		}
 	}
-	return found
+	return ok, ok && mayBeNil
 }
 
 // resultOf returns the call that v is a result of, and which result.
@@ -100,7 +113,11 @@ func newStruct(v ssa.Value) bool {
 		return false
 	}
 	f := c.Call.StaticCallee()
-	return f != nil && returnsNew(f, i)
+	if f == nil {
+		return false
+	}
+	ok, _ := returnsNew(f, i)
+	return ok
 }
 
 // returned reports whether f returns the address v itself.
@@ -114,10 +131,18 @@ func returned(v ssa.Value) bool {
 // newResult returns the model of a pointer result of l.f, or "" if it might not
 // point to a new struct.
 func (l *lowering) newResult(i int) string {
-	if !returnsNew(l.f, i) {
+	ok, mayBeNil := returnsNew(l.f, i)
+	if !ok {
 		return ""
 	}
-	return l.typ(structPointer(l.f.Signature.Results().At(i).Type()))
+	t := l.typ(structPointer(l.f.Signature.Results().At(i).Type()))
+	if t != "" {
+		l.p.NewResults = append(l.p.NewResults, i)
+		if mayBeNil {
+			l.p.NilResults = append(l.p.NilResults, i)
+		}
+	}
+	return t
 }
 
 // checkReturned rejects a return that gives the caller one struct twice.
@@ -163,6 +188,9 @@ func (l *lowering) newStructCall(c *ssa.Call, e *Expr, q *Program) error {
 
 func (p *Program) validateNewResults() error {
 	if len(p.NewResults) == 0 {
+		if len(p.NilResults) != 0 {
+			return fmt.Errorf("nil results without new structs")
+		}
 		return nil
 	}
 	if !p.localStructs() {
@@ -178,7 +206,7 @@ func (p *Program) validateNewResults() error {
 		}
 		previous = i
 	}
-	return nil
+	return p.validateNilResults()
 }
 
 // newStructs lists the structs that the calls in n return, each once.
@@ -198,9 +226,12 @@ func (p *Program) newStructs(n *Node) []*Expr {
 
 // returnsStates reports whether each new struct that n returns has the contents
 // that the log left in a struct of its own.
-func (p *Program) returnsStates(n *Node, states []*Expr) bool {
+func (b *bodyValidator) returnsStates(n *Node, states []*Expr) bool {
 	states = slices.Clone(states)
-	for _, i := range p.NewResults {
+	for _, i := range b.p.NewResults {
+		if b.returnsNil(n, i) {
+			continue
+		}
 		j := slices.IndexFunc(states, func(s *Expr) bool { return s != nil && reflect.DeepEqual(s, n.Values[i]) })
 		if j < 0 {
 			return false
