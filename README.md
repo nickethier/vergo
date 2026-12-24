@@ -2,7 +2,7 @@
 
 **Your tests try some inputs. Vergo checks all of them.** Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.
 
-[Try it](#try-it) · [Write your first rule](#write-your-first-rule) · [Where Vergo fits](#where-vergo-fits) · [Properties beyond Go rules](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means)
+[Website](https://nickethier.github.io/vergo/) · [Try it](#try-it) · [Write your first rule](#write-your-first-rule) · [Where Vergo fits](#where-vergo-fits) · [Properties beyond Go rules](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means)
 
 ## Try it
 

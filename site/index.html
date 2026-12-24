@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vergo: Go beyond tests</title>
+<meta name="description" content="Write a rule about your Go code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.">
+<meta property="og:title" content="Vergo: Go beyond tests">
+<meta property="og:description" content="Write a rule about your Go code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nickethier.github.io/vergo/">
+<meta property="og:image" content="https://nickethier.github.io/vergo/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#020e38">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html">Vergo</a>
+    <nav aria-label="Site">
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/commands.md">Commands</a>
+      <a href="https://github.com/nickethier/vergo">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<div class="band navy hero">
+  <div class="wrap">
+    <div>
+      <h1>Go beyond tests.</h1>
+      <p>Your tests try some inputs. Vergo checks all of them. Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.</p>
+      <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
+vergo demo</code></pre></div>
+      <div class="go">
+        <a class="button" href="guide.html">Follow the guide</a>
+        <span>Needs Go 1.26 or newer.</span>
+      </div>
+    </div>
+    <img src="scholar.webp" width="640" height="605" alt="The Vergo Scholar, a gopher in glasses and a robe, thinking over a book">
+  </div>
+</div>
+
+<section class="band paper">
+  <div class="wrap see">
+    <div>
+      <h2 id="finding">The test passes. 117 of these 200 inputs are wrong.</h2>
+      <p>This function works out which items go on one page of a list. Each square is one call to it, for a list of 25 items. The test tries two of them.</p>
+      <div class="tabs" role="group" aria-label="Version of the code">
+        <button type="button" data-version="first" aria-pressed="true">First version</button>
+        <button type="button" data-version="second" aria-pressed="false">Obvious fix</button>
+        <button type="button" data-version="final" aria-pressed="false">Proved version</button>
+      </div>
+      <p class="say" id="say" aria-live="polite">Asking for a page past the end gives a start that comes after the end. Slicing the list with it panics.</p>
+    </div>
+    <div>
+      <div class="map" id="map" role="img" aria-label="A grid of inputs"
+        data-first="Asking for a page past the end gives a start that comes after the end. Slicing the list with it panics."
+        data-first-title="The test passes. 117 of these 200 inputs are wrong."
+        data-second-title="All 200 are right now. The code is still wrong."
+        data-final-title="Right for every input, not only these 200."
+        data-second="Every input in this picture is right now, and more tests like these would pass. Vergo still finds one that breaks: size=280839212060, page=33555792. page*size is too big for an int and wraps around to a negative start."
+        data-final="Vergo proves this version. The rule holds for every total, size and page that an int can hold, far beyond this picture."></div>
+      <div class="axis"><span>Page size 1 to 20, left to right</span><span>Page 0 to 9, down</span></div>
+      <p><span class="key"></span>Tested &nbsp; <span class="key h"></span>Right &nbsp; <span class="key x"></span>Wrong</p>
+    </div>
+  </div>
+</section>
+
+<section class="band navy steps">
+  <div class="wrap">
+    <h2>Write the rule once, in Go</h2>
+    <div class="two">
+      <div>
+        <h3>Take a function</h3>
+        <p>This is the first version from the picture above.</p>
+        <pre tabindex="0"><code data-lang="go">// Page returns the start and end of one page in a list of total items.
+func Page(total, size, page int) (start, end int) {
+	start = page * size
+	end = start + size
+	if end &gt; total {
+		end = total // the last page can be short
+	}
+	return start, end
+}</code></pre>
+      </div>
+      <div>
+        <h3>Say what must always be true</h3>
+        <p>A rule goes in a <code>_test.go</code> file. You write no Lean and import nothing.</p>
+        <pre tabindex="0"><code data-lang="go">// A page always lies inside the list.
+func RulePage(total, size, page int) bool {
+	if total &lt; 0 || size &lt; 0 || page &lt; 0 {
+		return true // not covered by this rule
+	}
+	start, end := Page(total, size, page)
+	return 0 &lt;= start &amp;&amp; start &lt;= end &amp;&amp; end &lt;= total
+}</code></pre>
+      </div>
+      <div>
+        <h3>Try to break it</h3>
+        <p><code>vergo try</code> calls the rule with thousands of inputs and shows the simplest failure it can find. It needs only Go.</p>
+        <pre class="out" tabindex="0"><code data-lang="console">$ vergo try
+example.com/shop
+  broken   RulePage
+
+    RulePage(total=0, size=1, page=1)
+    = false
+
+    page_test.go:15:6
+    Save it as a Go test with vergo try -run '^RulePage$' -save
+
+0 passed, 1 broken, 0 not tried</code></pre>
+      </div>
+      <div>
+        <h3>Prove it</h3>
+        <p>Once the code is fixed, <code>vergo verify</code> translates it into the proof language Lean, which checks a proof that covers every input.</p>
+        <pre class="out" tabindex="0"><code data-lang="console">$ vergo verify ./...
+example.com/shop
+  proved   RulePage
+
+1 proved, 0 broken, 0 not proved yet (linux/amd64)
+Proved means the rule holds for every input, according to Vergo's model of the code.</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band cyan">
+  <div class="wrap two">
+    <div class="stack">
+      <h2>You own the rules. Your agent does the proving.</h2>
+      <p>A coding agent can change code faster than you can read it. A rule is short enough to review, and it holds the code to what you meant.</p>
+      <p><a class="button" href="guide.html#agents">Set up your agent</a></p>
+    </div>
+    <ul>
+      <li><code>vergo setup</code> writes a guide that agents find through your <code>AGENTS.md</code> or <code>CLAUDE.md</code>.</li>
+      <li>The guide tells them never to weaken a rule to make a check pass.</li>
+      <li>On a pull request, the <a href="guide.html#ci">GitHub Action</a> shows which rules hold, which broke, and which rules the change itself edited.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band cream">
+  <div class="wrap two">
+    <div class="stack">
+      <h2>Where it fits</h2>
+      <p>Start with a small decision where a mistake would be expensive.</p>
+      <ul>
+        <li>A limit, a quota or a balance</li>
+        <li>A permission check</li>
+        <li>A price or a discount</li>
+        <li>A change from one state to another</li>
+        <li>Arithmetic that could overflow</li>
+      </ul>
+    </div>
+    <div class="stack">
+      <h2>What it leaves to your tests</h2>
+      <p>A proof is about Vergo’s model of one function and the code it calls. Keep your tests and fuzzing for these.</p>
+      <ul>
+        <li>Databases, networks and other systems</li>
+        <li>Goroutines working at the same time</li>
+        <li>Go that Vergo cannot model yet, such as floating-point numbers. <code>vergo try</code> can often still test those rules.</li>
+      </ul>
+      <p><a href="guide.html#proof">What a proof covers</a></p>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="band navy">
+  <div class="wrap">
+    <p>Vergo is open source under the <a href="https://github.com/nickethier/vergo/blob/main/LICENSE">MIT license</a>. The Scholar pays homage to the Go gopher designed by Renée French.</p>
+    <nav aria-label="More">
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">Go coverage</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/roadmap.md">Roadmap</a>
+      <a href="https://github.com/nickethier/vergo/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
