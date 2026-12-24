@@ -188,6 +188,21 @@ The model returns a zero struct for the nil, so a contract should say what the s
 
 [Milestone 57](milestones/milestone-57.md) and [Milestone 59](milestones/milestone-59.md) have examples and proofs.
 
+## Chained calls
+
+A method with a pointer receiver can return that receiver, so that calls can be chained:
+
+```go
+func (q *Query) Limit(n int64) *Query {
+	q.limit = n
+	return q
+}
+
+func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
+```
+
+The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
+
 ## Pointer inputs
 
 A function or a [Go rule](rules.md) can take pointers to one struct type and call its pointer methods:

@@ -300,6 +300,9 @@ func (a *auditor) accepts(f *ssa.Function) bool {
 
 // inspect audits the parts of f one by one.
 func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
+	if f.Pkg != nil {
+		buildBody(f)
+	}
 	b := bodyAudit{auditor: a, functionAudit: out, l: lowering{p: &Program{}, f: f}, f: f}
 	b.defaults(f.Signature.TypeParams())
 	b.defaults(f.Signature.RecvTypeParams())
@@ -480,6 +483,9 @@ func (b *bodyAudit) signature() {
 	}
 	for i := range sig.Results().Len() {
 		v := sig.Results().At(i)
+		if returnsReceiver(b.f) && writesReceiver(b.f) {
+			continue
+		}
 		if ok, _ := returnsNew(b.f, i); ok {
 			b.addType(structPointer(v.Type()), v.Pos(), "result of type %s", v.Type())
 			continue

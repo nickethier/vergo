@@ -317,6 +317,9 @@ func (v *validation) program(p *Program) error {
 	if err := p.validateNewResults(); err != nil {
 		return err
 	}
+	if p.ReturnsReceiver && (!p.WritableReceiver || len(p.Results) != 1) {
+		return fmt.Errorf("invalid method that returns its receiver")
+	}
 	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
 		return err
 	}
