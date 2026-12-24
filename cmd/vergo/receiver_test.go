@@ -327,6 +327,7 @@ func TestCompositionReceipt(t *testing.T) {
 	for name, fixture := range map[string]string{
 		"Risky": "m26_failure", "LateWrite": "m26_failure",
 		"Tick": "m24_composition", "Update": "m24_composition", "Repeat": "m24_composition", "Score": "m24_composition",
+		"Checked": "m54_pointers", "Value": "m54_pointers", "Hand": "m54_pointers", "Three": "m54_pointers",
 		"Observe": "m27_readers", "Inspect": "m27_readers", "Sized": "m27_readers",
 	} {
 		p, err := core.Load("../../testdata/conformance/"+fixture, ".", name)
@@ -334,7 +335,7 @@ func TestCompositionReceipt(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, root, err := core.RenderWithInterface(p, "auto")
-		if err != nil || len(root.Callees) != 1 || !validReceiverTree(root) {
+		if err != nil || len(root.Callees) == 0 || !validReceiverTree(root) {
 			t.Fatalf("%s: %v %+v", name, err, root)
 		}
 		if p.FailureState {

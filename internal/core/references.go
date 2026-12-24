@@ -98,13 +98,14 @@ func (l *lowering) address(env bindings, v ssa.Value) (recordAddress, bool) {
 
 // Resolve against the live value at the actual load or store. Replacing a
 // field rebuilds only its ancestor records, so earlier loads remain copies.
-func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, bool, error) {
+func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction, stores *[]ReceiverStore) (*Node, bool, error) {
 	m := l.store
 	var addr ssa.Value
 	switch v := inst.(type) {
 	case *ssa.Alloc:
 		if _, ok := m.index[v]; ok {
 			env[v] = l.zeroRecord(m.elem)
+			l.logSnapshot(stores, m.index[v], nil, env[v])
 		} else if !v.Heap && l.typ(v.Type().(*types.Pointer).Elem()) != "" {
 			return nil, false, nil
 		} else {
@@ -213,6 +214,7 @@ func (l *lowering) memoryAccess(env bindings, inst ssa.Instruction) (*Node, bool
 		if !l.writeSnapshot(env, a.cell, next) {
 			return nil, false, l.fail(v, "invalid memory store")
 		}
+		l.logSnapshot(stores, a.cell, a.path, value)
 	}
 	return nil, true, nil
 }

@@ -48,7 +48,7 @@ func recordSignature(sig *types.Signature) recordBoundary {
 	for x := range sig.Params().Variables() {
 		if !scalar && types.Identical(first.Type(), x.Type()) {
 			count++
-		} else if scalarType(primitive(x.Type())) {
+		} else if t := primitive(x.Type()); scalarType(t) || t == "string" {
 			scalar = true
 		} else {
 			return recordBoundary{}
@@ -201,11 +201,18 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 	defer delete(g.active, f)
 	l.initLocations()
 	id := l.typ(t)
+	ptr := f.Params[0].Type()
+	call, err := l.findPointerCalls(ptr)
+	if err != nil {
+		return nil, err
+	}
 
 	if err := l.snapshotBoundary(width, width, id); err != nil {
 		return nil, err
 	}
-	ptr := f.Params[0].Type()
+	if call != nil && l.loops != nil {
+		return nil, l.fail(call, "pointer method called through a pointer input in a function with a loop")
+	}
 	for _, block := range f.Blocks {
 		for _, inst := range block.Instrs {
 			switch v := inst.(type) {
@@ -247,6 +254,10 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 				if writerTarget(v) != nil {
 					p.FailureState = true
 				}
+			case *ssa.Extract:
+				if _, ok := v.Tuple.(*ssa.Call); !ok {
+					return nil, l.fail(v, "unsupported memory operation")
+				}
 			case *ssa.Return, *ssa.Jump, *ssa.If, *ssa.UnOp, *ssa.Field, *ssa.Store, *ssa.Convert, *ssa.ChangeType:
 			default:
 				return nil, l.fail(inst, "unsupported memory operation")
@@ -257,7 +268,7 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 	// Keep provisional failure state until every branch has run. A later
 	// partition may fault after a visible write even if the first did not.
 	l.beforeCheck = make(map[*Expr][]*Expr)
-	err := l.walkSnapshots(width, func(b *ssa.BasicBlock, env bindings) (*Node, error) {
+	err = l.walkSnapshots(width, func(b *ssa.BasicBlock, env bindings) (*Node, error) {
 		return l.walk(nil, b, env, nil)
 	})
 	if err != nil {
@@ -279,7 +290,12 @@ func (p *Program) validateMemory(details map[string]recordDetails) error {
 	sig := p.signature()
 	snapshots := sig.snapshots()
 	state := snapshots[0]
-	if !scalarTypes(sig.arguments()) || (!p.HasMaps() && !scalarTypes(sig.values())) ||
+	text := func(t string) bool { return t == "string" }
+	// Loops and maps carry only scalars.
+	if (p.HasMaps() || p.genericLoop()) && slices.ContainsFunc(p.Inputs, func(t string) bool { return p.holds(t, text) }) {
+		return fmt.Errorf("string in a memory loop or map")
+	}
+	if slices.ContainsFunc(sig.arguments(), func(t string) bool { return !scalarType(t) && !text(t) }) || (!p.HasMaps() && !scalarTypes(sig.values())) ||
 		!slices.Equal(snapshots, sig.postState()) || !details[state].snapshot || !p.hasData(state) {
 		return fmt.Errorf("invalid memory boundary")
 	}
@@ -320,11 +336,20 @@ func (p *Program) hasData(t string) bool {
 // Check serialized branches as we consume them. Never construct an
 // exponential expected tree from an untrusted root count.
 func (p *Program) validatePartition(root *Node) error {
+	if !p.eachPartition(root, func(n *Node, part []int) bool { return p.validPath(n, part, root == p.Step) }) {
+		return fmt.Errorf("invalid memory partition or snapshots")
+	}
+	return nil
+}
+
+// eachPartition calls leaf below the branches that compare the pointers. It
+// reports whether they have the only valid shape and every leaf is valid.
+func (p *Program) eachPartition(root *Node, leaf func(*Node, []int) bool) bool {
 	part := make([]int, p.MemoryWidth())
 	var check func(*Node, int, int) bool
 	check = func(n *Node, i, j int) bool {
 		if i == len(part) {
-			return p.validPath(n, part, root == p.Step)
+			return leaf(n, part)
 		}
 		for j >= 0 && j < i && part[j] != j {
 			j++
@@ -336,10 +361,7 @@ func (p *Program) validatePartition(root *Node) error {
 		return n.Kind == "branch" && len(n.Checks) == 0 && reflect.DeepEqual(n.Cond, identityCondition(len(part), i, j)) &&
 			check(n.Yes, i+1, absent) && check(n.No, i, j+1)
 	}
-	if !check(root, 0, absent) {
-		return fmt.Errorf("invalid memory partition or snapshots")
-	}
-	return nil
+	return check(root, 0, absent)
 }
 
 // Identities cannot contribute to data. Only live canonical snapshots
@@ -356,7 +378,7 @@ func (p *Program) validPath(n *Node, part []int, step bool) bool {
 		if e.Op == "arg" {
 			return e.ID >= 2*width || !step && e.ID >= width && part[e.ID-width] == e.ID-width
 		}
-		if e.Op == "/" || e.Op == "%" || signedShiftCheck(e) || isCollection(e.Type) {
+		if e.Op == "/" || e.Op == "%" || signedShiftCheck(e) || isCollection(e.Type) && e.Type != "string" {
 			return false
 		}
 		for _, a := range e.Args {

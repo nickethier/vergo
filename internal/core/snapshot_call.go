@@ -137,7 +137,13 @@ func (p *Program) allowsHelper(q *Program) bool {
 	}
 	if q.ReadOnlyReceiver || q.WritableReceiver {
 		// Validate checks that the caller has the same receiver.
-		return p.genericLoop() && !s.MayPanic && !s.MayExhaust
+		if p.pointerCalls() && slices.ContainsFunc(slices.Concat(q.Inputs, q.Results), func(t string) bool { return isCollection(t) && t != "string" }) {
+			return false
+		}
+		if p.pointerCalls() && p.FailureState && q.ReadOnlyReceiver {
+			return !s.MayExhaust // The state before the call is the state it fails with.
+		}
+		return (p.genericLoop() || p.pointerCalls()) && !s.MayPanic && !s.MayExhaust
 	}
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
@@ -147,6 +153,9 @@ func (p *Program) allowsHelper(q *Program) bool {
 			len(q.Callees) == 0 && len(q.TypeArgs) == 0 && (q.Entry.Kind == "return" || q.writerFault() && p.FailureState) &&
 			q.writerShape(p.Inputs[p.MemoryWidth()])
 	}
+	if p.hasMemory() && !p.HasMaps() && !p.genericLoop() && q.copyHelper() {
+		return true
+	}
 	if q.capabilities() != valueIR || len(q.Results) != 1 || !scalarType(q.Results[0]) || len(q.Inputs) == 0 || !scalarTypes(q.Inputs[1:]) || len(q.Callees) != 0 {
 		return false
 	}
@@ -155,6 +164,14 @@ func (p *Program) allowsHelper(q *Program) bool {
 		return t == p.Inputs[p.MemoryWidth()]
 	}
 	return p.genericLoop() && s.Parameters[0] == stableBorrow && p.lends(t)
+}
+
+// copyHelper reports whether p computes one scalar from copies of values, as do
+// all functions that it calls. It cannot tell where the copies came from.
+func (p *Program) copyHelper() bool {
+	s := summarizeEffects(p)
+	return p.capabilities() == valueIR && len(p.Results) == 1 && scalarType(p.Results[0]) && !s.MayPanic && !s.MayExhaust &&
+		!slices.ContainsFunc(p.Callees, func(q *Program) bool { return !q.copyHelper() })
 }
 
 // lends reports whether a loop can pass a value of type t to a helper: an

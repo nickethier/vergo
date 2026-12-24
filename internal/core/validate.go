@@ -101,7 +101,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		named := r.Name != "" && strings.HasSuffix(id, "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSlice(f.Type), snapshot: scalarType(f.Type), receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSlice(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -341,10 +341,10 @@ func (v *validation) program(p *Program) error {
 		if q.writerFault() && (!p.hasMemory() || !p.FailureState) {
 			return fmt.Errorf("unhandled writer failure")
 		}
-		if q.WritableReceiver && !p.WritableReceiver && !p.localStructs() {
+		if q.WritableReceiver && !p.WritableReceiver && !p.localStructs() && !p.pointerCalls() {
 			return fmt.Errorf("callee %d: only a writing method can call another", i)
 		}
-		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
+		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && !p.pointerCalls() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {
@@ -413,6 +413,11 @@ func (v *validation) program(p *Program) error {
 	}
 	if p.WritableReceiver {
 		if err := b.validateReceiverWrites(); err != nil {
+			return err
+		}
+	}
+	if p.pointerCalls() {
+		if err := b.validatePointerCalls(); err != nil {
 			return err
 		}
 	}
@@ -677,7 +682,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid callee %d", e.ID)
 		}
 		q := b.p.callee(e.ID)
-		if q.ReadOnlyReceiver && !b.p.WritableReceiver && !b.p.localStructs() && (len(e.Args) == 0 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
+		if q.ReadOnlyReceiver && !b.p.WritableReceiver && !b.p.localStructs() && !b.p.pointerCalls() && (len(e.Args) == 0 || e.Args[0] == nil || e.Args[0].Op != "arg" || e.Args[0].ID != 0) {
 			return fmt.Errorf("read-only callee must use the original receiver")
 		}
 		if q.Writable && (len(e.Args) == 0 || !b.borrowedSlice(e.Args[0])) {
