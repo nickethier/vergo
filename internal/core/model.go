@@ -299,6 +299,12 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	if v.p.Recursive {
 		invokeThm = "invocation_valid"
 	}
+	entered := strings.Join(outer, " ")
+	joined := fmt.Sprintf("rw [%s, %s, entry_valid]\n  cases Vergo.eval (start %s) <;> simp [edge, run_valid]", bodyName, evalName, entered)
+	if v.p.OwnFuel {
+		// rw would also try to close the goal by running the callee's loop.
+		joined = fmt.Sprintf("unfold %s %s\n  simp only [entry_valid]\n  generalize Vergo.eval (start %s) = e\n  cases e <;> simp only [edge, run_valid]", bodyName, evalName, entered)
+	}
 	fmt.Fprintf(&b, `
 set_option linter.unusedSimpArgs false in
 theorem step_valid%s%s : %s := by %s
@@ -312,9 +318,8 @@ theorem run_valid%s (fuel : Nat)%s : %s := by
     cases Vergo.eval (code %s %s) <;> simp [edge, ih, drive]
 
 theorem %s%s : %s := by
-  rw [%s, %s, entry_valid]
-  cases Vergo.eval (start %s) <;> simp [edge, run_valid]
-`, bind, v.slotBind, stepEq, stepProof, bind, initEq, entryProof, bind, v.slotBind, runEq, slots, args, slots, invokeThm, boundary, implEq, bodyName, evalName, strings.Join(outer, " "))
+  %s
+`, bind, v.slotBind, stepEq, stepProof, bind, initEq, entryProof, bind, v.slotBind, runEq, slots, args, slots, invokeThm, boundary, implEq, joined)
 	claims := []string{forall(bind+v.slotBind, stepEq), forall(bind, initEq), forall(bind+" (fuel : Nat)"+v.slotBind, runEq), forall(boundary, implEq)}
 	proofs := []string{"step_valid", "entry_valid", "run_valid", invokeThm}
 	if v.p.Recursive {
