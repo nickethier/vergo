@@ -76,7 +76,8 @@ func RulePage(n, size int) bool          { return n < 0 || Page(n, size) >= 0 &&
 func RuleAt(p []int, i int) bool         { v, ok := At(p, i); return !ok || v == p[i] }
 func RuleSum(p []int) bool               { return len(p) != 0 || Sum(p) == 0 }
 func RuleTwice(p []int) bool             { return Sum(p) == Sum(p) }
-func RuleHeld(q *Quota, p []int) bool    { return q == nil || len(p) != 0 || Sum(p) == 0 }
+func RuleNil(q *Quota, p []int) bool     { return q == nil || len(p) != 0 || Sum(p) == 0 }
+func RuleHeld(p [][]int) bool            { return len(p) != 1 || len(p[0]) != 0 || Sum(p[0]) == 0 }
 func RuleSelf(x, y uint64) bool          { return x&y <= x }
 func RuleEmpty(q Quota, n uint64) bool   { _, ok := q.Take(n); return ok || !ok }
 
@@ -112,7 +113,7 @@ func TestVerifyRules(t *testing.T) {
 	want := map[string]string{
 		"RuleTake": "proved", "RuleTaken": "proved rule_can_wrap", "RuleClamp": "proved", "RulePercent": "proved",
 		"RulePage": "proved", "RuleRefuse": "proved", "RuleAt": "proved", "RuleSum": "proved", "RuleTwice": "proved",
-		"RuleHeld": "not_proved unsupported_rule",
+		"RuleNil": "proved", "RuleHeld": "not_proved unsupported_rule",
 		"RuleSelf": "proved rule_ignores_code", "RuleEmpty": "proved rule_always_true",
 		"RuleFalse": "broken", "RuleFalseInt": "broken", "RuleFalseByte": "broken", "RulePanics": "broken",
 	}
