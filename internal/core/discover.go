@@ -137,6 +137,7 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 		return report, err
 	}
 	defer cleanup()
+	patterns = workspacePatterns(cfg, patterns)
 	cfg.Mode = packages.LoadSyntax
 	ps, err := packages.Load(&cfg, patterns...)
 	if err != nil {

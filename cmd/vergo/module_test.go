@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -56,6 +58,30 @@ func TestModuleSetup(t *testing.T) {
 	}
 	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
 	moduleJSON(t, "lean_unavailable", "doctor")
+}
+
+// A version manager can put a lean on PATH that only prints what is missing.
+func TestDoctorBrokenLean(t *testing.T) {
+	bin := t.TempDir()
+	const shim = "#!/bin/sh\necho 'No version is set for command lean' >&2\nexit 126\n"
+	if err := os.WriteFile(filepath.Join(bin, "lean"), []byte(shim), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("../../testdata/module")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	err := run([]string{"doctor"}, io.Discard)
+	if err == nil {
+		t.Fatal("doctor accepts a lean that does not run")
+	}
+	for _, part := range []string{filepath.Join(bin, "lean"), "exit status 126", "No version is set for command lean", "Run vergo setup"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("%q lacks %q", err, part)
+		}
+	}
+	if strings.Contains(err.Error(), "vergo doctor") {
+		t.Errorf("doctor recommends itself: %v", err)
+	}
 }
 
 func TestModuleQuota(t *testing.T) {

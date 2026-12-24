@@ -12,21 +12,30 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
+type goBuildContext struct{ GOMOD, GOWORK, GOFLAGS string }
+
+func readBuildContext(dir string, environ []string) (env goBuildContext, err error) {
+	cmd := exec.Command("go", "env", "-json", "GOMOD", "GOWORK", "GOFLAGS")
+	cmd.Dir, cmd.Env = dir, environ
+	data, err := goCommandOutput(cmd)
+	if err != nil {
+		return env, fmt.Errorf("resolve the Go build context: %w", err)
+	}
+	return env, json.Unmarshal(data, &env)
+}
+
 // Protect the active module files against implicit Go updates. Even in
 // readonly mode, go list may update the active workspace's checksum file.
 func protectModuleMetadata(cfg *packages.Config) (func(), error) {
-	cmd := exec.Command("go", "env", "-json", "GOMOD", "GOWORK", "GOFLAGS")
-	cmd.Dir, cmd.Env = cfg.Dir, cfg.Env
-	data, err := goCommandOutput(cmd)
+	env, err := readBuildContext(cfg.Dir, cfg.Env)
 	if err != nil {
-		return nil, fmt.Errorf("resolve the Go build context: %w", err)
-	}
-	var env struct{ GOMOD, GOWORK, GOFLAGS string }
-	if err := json.Unmarshal(data, &env); err != nil {
 		return nil, err
 	}
 	var names []string
 	if env.GOWORK != "" && env.GOWORK != "off" {
+		if cleanup, err := copyWorkspace(cfg, env.GOWORK); cleanup != nil || err != nil {
+			return cleanup, err
+		}
 		names = []string{env.GOWORK + ".sum"}
 	} else if env.GOMOD != "" && env.GOMOD != os.DevNull {
 		mod := env.GOMOD

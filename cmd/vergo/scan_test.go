@@ -209,9 +209,10 @@ func TestModuleDiscoveryPreservesWorkspaceSum(t *testing.T) {
 	t.Setenv("GOWORK", filepath.Join(workspace, "go.work"))
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Chdir(filepath.Join(workspace, "consumer"))
+	// Go has checksums to add here. The scan needs them but must not store them.
 	report, status, err := scanJSON(t)
-	if err == nil || status != "error" || len(report.Errors) != 1 || !strings.Contains(report.Errors[0].Message, "updates to go.sum needed") {
-		t.Fatalf("expected missing checksum diagnostic: %s %v %+v", status, err, report)
+	if err != nil || status != "ok" || report.Stats.Candidates != 1 {
+		t.Fatalf("scan without checksums: %s %v %+v", status, err, report)
 	}
 	if _, err := os.Stat(filepath.Join(workspace, "go.work.sum")); !os.IsNotExist(err) {
 		t.Fatalf("scan created go.work.sum: %v", err)

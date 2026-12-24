@@ -95,6 +95,7 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 		return fail(err)
 	}
 	defer cleanup()
+	patterns = workspacePatterns(cfg, patterns)
 	cfg.Tests = true
 	cfg.Mode = packages.LoadSyntax | packages.NeedForTest
 	ps, err := packages.Load(&cfg, patterns...)
