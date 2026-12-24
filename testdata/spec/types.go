@@ -95,6 +95,13 @@ func PointerMethod(c *Counter) uint64 {
 
 func PointerNew(n uint64) *Cell { return &Cell{N: n} }
 
+func PointerError(n uint64) (*Cell, error) {
+	if n == 0 {
+		return nil, errors.New("zero")
+	}
+	return &Cell{N: n}, nil
+}
+
 func PointerNil(n uint64) *Cell {
 	if n == 0 {
 		return nil

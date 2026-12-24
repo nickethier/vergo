@@ -170,6 +170,7 @@ type lowering struct {
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
 	structs        map[ssa.Value]int // local structs whose pointer methods are called
+	facts          []errorFact       // what the path says about errors
 	objects        []int
 	store          *snapshotStore
 	beforeCheck    map[*Expr][]*Expr
@@ -502,9 +503,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		v := sig.Results().At(i)
 		t := l.argument(v.Type())
 		if t == "" && callback == nil && literal == nil && !borrowReceiver {
-			if t = l.newResult(i); t != "" {
-				p.NewResults = append(p.NewResults, i)
-			}
+			t = l.newResult(i)
 		}
 		if t == "" {
 			if structPointer(v.Type()) != nil && !hasPointerReceiver(sig) {
@@ -1182,6 +1181,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 	}
 	for j := start; j < len(b.Instrs); j++ {
 		inst := b.Instrs[j]
+		if err := l.checkNilUse(env, inst); err != nil {
+			return nil, err
+		}
 		if skip, err := l.errorfPart(env, inst); err != nil {
 			return nil, err
 		} else if skip {
@@ -1538,6 +1540,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return l.walkSegment(b, b.Succs[i], env, checks, stores)
 			}
 			return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, cond, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+				facts := l.facts
+				defer func() { l.facts = facts }()
+				l.facts = learn(facts, cond, edge == 0)
 				return l.walk(b, b.Succs[edge], path, nil)
 			})
 		case *ssa.Jump:
@@ -1555,8 +1560,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			n := &Node{Kind: "return", Checks: checks, ReceiverStores: stores}
 			l.p.locations.exits[n] = l.site(v)
-			for _, r := range v.Results {
+			if err := l.checkNilReturn(env, v); err != nil {
+				return nil, err
+			}
+			for i, r := range v.Results {
 				e := l.value(env, r)
+				if _, null := r.(*ssa.Const); null && slices.Contains(l.p.NilResults, i) {
+					e = l.zeroRecord(l.p.Results[i])
+				}
 				if e == nil {
 					return nil, l.fail(v, "unresolved return")
 				}

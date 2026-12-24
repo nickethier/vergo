@@ -25,18 +25,18 @@ Each row adds the fix, or pair of fixes, that unlocks the most functions per fix
 
 | Step | Add | New functions | Accepted in total |
 |---:|---|---:|---:|
-| 1 | Calls into other modules or the standard library (`call.external`); Pointers (`type.pointer`) | 332 | 792 (14.5%) |
-| 2 | Interfaces (`type.interface`) | 218 | 1010 (18.4%) |
-| 3 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 387 | 1397 (25.5%) |
-| 4 | Slices (`type.slice`) | 193 | 1590 (29.0%) |
-| 5 | Package-level variables (`decl.global`) | 171 | 1761 (32.2%) |
-| 6 | append and copy (`builtin.append_copy`); Slice expressions, including s[a:b:c] (`expr.slice`) | 365 | 2126 (38.8%) |
-| 7 | Interface method calls (`func.interface_call`) | 198 | 2324 (42.4%) |
-| 8 | float32 and float64 (`type.float`); Maps (`type.map`) | 414 | 2738 (50.0%) |
-| 9 | Pointer receivers passed to other functions (`receiver.shape`); panic and run-time panics (`stmt.panic`) | 347 | 3085 (56.3%) |
-| 10 | error (`type.error`) | 234 | 3319 (60.6%) |
-| 11 | Variadic functions (`func.variadic`) | 175 | 3494 (63.8%) |
-| 12 | Generic receivers and types (`type.generic`) | 153 | 3647 (66.6%) |
+| 1 | Calls into other modules or the standard library (`call.external`); Pointers (`type.pointer`) | 331 | 791 (14.4%) |
+| 2 | Interfaces (`type.interface`) | 212 | 1003 (18.3%) |
+| 3 | Callback parameters (`func.callback`); Function values and closures (`func.closure`) | 385 | 1388 (25.3%) |
+| 4 | Slices (`type.slice`) | 194 | 1582 (28.9%) |
+| 5 | Package-level variables (`decl.global`) | 170 | 1752 (32.0%) |
+| 6 | append and copy (`builtin.append_copy`); Slice expressions, including s[a:b:c] (`expr.slice`) | 364 | 2116 (38.6%) |
+| 7 | Interface method calls (`func.interface_call`); float32 and float64 (`type.float`) | 394 | 2510 (45.8%) |
+| 8 | Maps (`type.map`) | 215 | 2725 (49.8%) |
+| 9 | Pointer receivers passed to other functions (`receiver.shape`); panic and run-time panics (`stmt.panic`) | 347 | 3072 (56.1%) |
+| 10 | error (`type.error`) | 230 | 3302 (60.3%) |
+| 11 | Variadic functions (`func.variadic`) | 173 | 3475 (63.5%) |
+| 12 | Generic receivers and types (`type.generic`) | 153 | 3628 (66.3%) |
 
 ## Every blocker
 
@@ -44,17 +44,17 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 
 | Blocker | ID | Functions | Only blocker | Modules | Only blocker besides errors |
 |---|---|---:|---:|---:|---:|
-| Pointers | `type.pointer` | 3244 | 146 | 17 | 153 |
+| Pointers | `type.pointer` | 3241 | 146 | 17 | 153 |
 | Callback parameters | `func.callback` | 898 | 100 | 1 | 102 |
 | Calls into other modules or the standard library | `call.external` | 2965 | 80 | 19 | 83 |
-| Function values and closures | `func.closure` | 2003 | 74 | 12 | 74 |
+| Function values and closures | `func.closure` | 2006 | 74 | 12 | 74 |
 | append and copy | `builtin.append_copy` | 1388 | 57 | 6 | 57 |
-| Interfaces | `type.interface` | 2471 | 51 | 13 | 52 |
-| Slices | `type.slice` | 2062 | 42 | 14 | 44 |
+| Interfaces | `type.interface` | 2472 | 51 | 13 | 52 |
+| Slices | `type.slice` | 2073 | 42 | 14 | 44 |
 | Direct calls and multiple results | `func.call` | 39 | 33 | 5 | 34 |
-| Maps | `type.map` | 1375 | 26 | 8 | 26 |
+| Maps | `type.map` | 1376 | 26 | 8 | 26 |
 | Package-level variables | `decl.global` | 1732 | 24 | 9 | 24 |
-| error | `type.error` | 670 | 20 | 9 | — |
+| error | `type.error` | 675 | 20 | 9 | — |
 | Slice expressions, including s[a:b:c] | `expr.slice` | 963 | 16 | 5 | 16 |
 | Generic receivers and types | `type.generic` | 456 | 15 | 4 | 15 |
 | float32 and float64 | `type.float` | 491 | 9 | 4 | 9 |
@@ -67,15 +67,15 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 | unsafe.Pointer | `type.unsafe_pointer` | 359 | 2 | 1 | 2 |
 | Channels | `type.chan` | 218 | 2 | 1 | 2 |
 | Functions without a Go body (assembly) | `func.no_body` | 37 | 2 | 2 | 2 |
-| Structs | `type.struct` | 370 | 1 | 1 | 1 |
+| Structs | `type.struct` | 394 | 1 | 1 | 1 |
 | Other compiler limits | `untagged` | 1 | 1 | 1 | 1 |
 | panic and run-time panics | `stmt.panic` | 803 | 0 | 0 | 1 |
 | Pointer receivers passed to other functions | `receiver.shape` | 653 | 0 | 0 | 0 |
 | defer | `stmt.defer` | 466 | 0 | 0 | 0 |
-| Arrays | `type.array` | 262 | 0 | 0 | 0 |
+| Arrays | `type.array` | 270 | 0 | 0 | 0 |
 | range over maps | `stmt.range_map` | 255 | 0 | 0 | 0 |
 | Building errors with fmt.Errorf | `call.error_constructor` | 194 | 0 | 0 | — |
-| Composite literals | `expr.composite_literal` | 133 | 0 | 0 | 0 |
+| Composite literals | `expr.composite_literal` | 135 | 0 | 0 | 0 |
 | Channel send and receive | `stmt.chan_ops` | 113 | 0 | 0 | 0 |
 | cap | `builtin.cap` | 106 | 0 | 0 | 0 |
 | select | `stmt.select` | 64 | 0 | 0 | 0 |

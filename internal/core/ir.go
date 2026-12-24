@@ -40,7 +40,10 @@ type Program struct {
 	Inputs, Results, Slots []string
 	// NewResults lists the results that are pointers to new structs in Go. The
 	// model has their contents.
-	NewResults  []int      `json:"new_results,omitempty"`
+	NewResults []int `json:"new_results,omitempty"`
+	// NilResults lists those that can be nil. The last result is then a non-nil
+	// error, and the model has a zero struct.
+	NilResults  []int      `json:"nil_results,omitempty"`
 	Blocks      []Block    `json:",omitempty"`
 	Entry, Step *Node      // Step absent for acyclic code
 	Callees     []*Program `json:",omitempty"` // nonrecursive; stable IDs by first use
