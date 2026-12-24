@@ -33,7 +33,7 @@ The oracle calls twelve compiled Go functions with every combination of a few bo
 
 Nineteen functions that write, share or carry such a slice, or use an unsupported element, are rejected, and so is forged IR that stores into one, returns one or keeps one in a loop variable.
 
-`vergo verify` proves nine true rules about searches, counts and maximums over these slices, and none of four false ones. The [rules benchmark](../rule-coverage.md) rises from 18 to 19 settled rules of 21, and the [32-module benchmark](../module-coverage.md) from 395 to 404 accepted functions of 5,476.
+`vergo verify` proves nine true rules about searches, counts and maximums over these slices, and none of four false ones. The [rules benchmark](../rule-coverage.md) rises from 19 to 20 settled rules of 21, and the [32-module benchmark](../module-coverage.md) from 395 to 404 accepted functions of 5,476.
 
 With Lean 4.22.0 on PATH, run
 

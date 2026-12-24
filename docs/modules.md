@@ -145,6 +145,25 @@ Each call takes the current value and gives back the new one, so the statements 
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
 
+## Pointer inputs
+
+A function or a [Go rule](rules.md) can take pointers to one struct type and call its pointer methods:
+
+```go
+func RuleTakeNeverNegative(a *Account, n int64) bool {
+	return a == nil || a.balance < 0 || !a.Take(n) || a.balance >= 0
+}
+```
+
+The proof covers nil and pointers to the same struct. A contract for an ordinary function sees one identity and one snapshot for each pointer, and the final snapshots after the results. `vergo explain` shows them.
+
+- The struct can hold numbers, booleans, strings and structs of these. The other inputs can be numbers, booleans and strings.
+- Check a pointer for nil before you call a method on it. Vergo rejects a call where the pointer can be nil.
+- The function cannot loop or divide. It cannot call a method that loops, that takes another pointer, or that both writes and can panic.
+- Do not read a field in the same statement as a call that may change it, also through another pointer.
+
+[Milestone 54](milestones/milestone-54.md) has examples and proofs.
+
 ## Error results
 
 A Go `error` result becomes a Lean `Bool` that is `true` when the error is non-nil and `false` when it is nil. The message, the dynamic type and the identity of the error are not modeled. State both cases in the contract, as in this one for `Divide(x, y uint64) (uint64, error)`.

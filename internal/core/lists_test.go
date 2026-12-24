@@ -197,12 +197,23 @@ func (i item) sumPriced(xs []priced) int { return xs[0].n }
 func rate(xs []priced) bool { return xs[0].rate > 0 }
 func same(xs []priced) bool { return xs[0] == xs[1] }
 func carried(xs []item) int { var t item; for _, x := range xs { t.n += x.n }; return t.n }
+type plain struct { n int }
+func (p *plain) inc() { p.n++ }
+func through(p *plain) int { if p == nil { return 0 }; p.inc(); return p.n }
+func (p *plain) first(xs []plain) int { p.n++; return xs[0].n }
+func beside(p *plain, xs []plain) int { if p == nil || len(xs) == 0 { return 0 }; p.inc(); return xs[0].n }
+func besideCall(p *plain, xs []plain) int { if p == nil || len(xs) == 0 { return 0 }; return p.first(xs) }
+func besideStore(p *plain, xs []plain) int { if p == nil || len(xs) == 0 { return 0 }; p.n = 1; return xs[0].n }
+func besideNames(p *plain, xs []string) int { if p == nil { return 0 }; p.inc(); return len(xs) + p.n }
 func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 `)
-	if _, err := core.Load(".", ".", "item.sum"); err != nil {
-		t.Errorf("sum: %v", err)
+	// A pointer can be written, but not beside a slice that may hold its target.
+	for _, name := range []string{"item.sum", "through"} {
+		if _, err := core.Load(".", ".", name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
-	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "result", "grow", "part", "isNil", "cyclic", "pointers", "nested", "floats", "carried", "rate", "same", "item.sumPriced"} {
+	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "result", "grow", "part", "isNil", "cyclic", "pointers", "nested", "floats", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {
