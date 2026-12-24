@@ -41,7 +41,7 @@ func TestNativeTables(t *testing.T) {
 	for _, m := range []int{math.MinInt, -1, 0, 1, 11, 12, 256, math.MaxInt} {
 		show("Days", "", func() []any { return []any{Days(m)} }, m)
 	}
-	for _, m := range []uint64{0, 11, 12, 256, 1 << 31, 1 << 32, 1<<32 + 1, 1 << 63, math.MaxUint64} {
+	for _, m := range []uint{0, 11, 12, 256, math.MaxInt, math.MaxInt + 1, math.MaxInt + 12, math.MaxUint} {
 		show("DaysWord", "", func() []any { return []any{DaysWord(m)} }, m)
 	}
 	for _, x := range []uint8{0, 31, 32, 63, 64, 160, 191, 192, 224, 255} {
@@ -64,6 +64,7 @@ func TestNativeTables(t *testing.T) {
 	for _, x := range []uint64{0, 1, 2, 3, 40, 1 << 31, 1 << 32, 1 << 63, math.MaxUint64, 0xfffffffffffff000} {
 		show("Lowest", "", func() []any { return []any{Lowest(x)} }, x)
 		show("Mix", "", func() []any { return []any{Mix(x, 5)} }, x, 5)
+		show("Step", "", func() []any { return []any{Step(x, 200)} }, x, 200)
 		for _, k := range []int{math.MinInt, -65, -1, 0, 1, 31, 63, 64, 65, math.MaxInt} {
 			show("Spin", "", func() []any { return []any{Spin(x, k)} }, x, k)
 		}

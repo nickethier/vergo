@@ -191,3 +191,9 @@ m52_wrapping:
   share: {challenges: [moves-divisor]}
   withdraw: {challenges: [pays-anyway]}
   wrap: {challenges: [keeps-nil]}
+m56_tables:
+  days: {challenges: [long-month]}
+  first: {challenges: [last-character]}
+  lowest: {challenges: [highest-bit]}
+  marked: {challenges: [other-group]}
+  mix: {challenges: [other-distance]}

@@ -275,6 +275,9 @@ func (l *lowering) tableRead(env bindings, inst ssa.Instruction) (handled bool, 
 		}
 		most, known := l.unsignedBound(index)
 		if !known || most >= uint64(len(t.columns[0])) {
+			if goInteger(index.Type, l.p.Bits).width > l.p.Bits {
+				return false, nil // Its conversion to int could wrap into the table.
+			}
 			check = l.boundsCheck(t.columns[0], index)
 		}
 		var cells []*Expr
@@ -335,8 +338,8 @@ func tableCell(column []byte, index *Expr) *Expr {
 }
 
 // boundsCheck reads the column as a constant string, whose bounds are the same
-// as the table's. A value too large for an int becomes negative or stays above
-// the length, so it still fails the check.
+// as the table's. The index is no wider than an int, so a value too large for an
+// int becomes negative and still fails the check.
 func (l *lowering) boundsCheck(column []byte, index *Expr) *Expr {
 	if index.Type != "int" {
 		index = &Expr{Op: "convert", Type: "int", Args: []*Expr{index}}
