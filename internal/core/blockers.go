@@ -584,7 +584,12 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			}
 			return
 		}
-		b.addType(b.inputType(derefType(v.X.Type())), v.Pos(), "element of %s", derefType(v.X.Type()))
+		t := derefType(v.X.Type())
+		elems := b.inputType(t)
+		if a, ok := v.X.(*ssa.Alloc); ok && literalArray(a) != nil {
+			elems = t.Underlying().(*types.Array).Elem() // The array becomes a slice.
+		}
+		b.addType(elems, v.Pos(), "element of %s", t)
 		return
 	case *ssa.Store:
 		if g, ok := v.Addr.(*ssa.Global); ok {

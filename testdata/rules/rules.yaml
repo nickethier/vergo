@@ -26,4 +26,8 @@ rules:
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleBackoffCapped, topic: slices and loops}
+  - {name: RuleDedupeShortens, topic: slices and loops}
+  - {name: RuleEvensShortens, topic: slices and loops}
+  - {name: RuleCartAdd, topic: slices and loops}
+  - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleExpiredAtDeadline, topic: standard library types}
