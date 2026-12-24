@@ -1,0 +1,85 @@
+name: m59_open
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.error, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m59
+    candidates: [Account.Take, Forward, Late, Limit, Must, Open, Pay, Reserve, Spend, Swapped, Works]
+    blockers:
+      - selector: Alone
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Compared
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Copied
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Dropped
+        code: unsupported_operation
+        feature: func.call
+      - selector: Early
+        code: unsupported_operation
+        feature: type.struct
+      - selector: First
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Lost
+        code: unsupported_operation
+        feature: func.call
+      - selector: Maybe
+        code: unsupported_operation
+        feature: func.call
+      - selector: Mixed
+        code: unsupported_operation
+        feature: func.call
+      - selector: NilNil
+        code: unsupported_operation
+        feature: func.call
+      - selector: Other
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Taken
+        code: unsupported_operation
+        feature: func.method
+      - selector: Unchecked
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Written
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Wrong
+        code: unsupported_operation
+        feature: type.struct
+challenges:
+  - name: higher-limit
+    package: example.org/vergo/conformance/m59
+    target: open
+    func: Open
+    file: probes.go
+    old: "if balance > 1000 {"
+    new: "if balance > 1001 {"
+    witness: "a, err := Open(1001); return a == nil && err != nil"
+  - name: forgets-debt
+    package: example.org/vergo/conformance/m59
+    target: spend
+    func: Spend
+    file: probes.go
+    old: "return balance < 0 || balance > 1000"
+    new: "return balance < 0"
+    witness: "return Spend(1001, 1)"
+  - name: keeps-owner
+    package: example.org/vergo/conformance/m59
+    target: must
+    func: Must
+    file: probes.go
+    old: "a.owner = \"must\""
+    new: "a.owner = \"open\""
+    witness: "return Must(1).owner == \"must\""
+  - name: pays-twice
+    package: example.org/vergo/conformance/m59
+    target: pay
+    func: Pay
+    file: probes.go
+    old: "b.balance += n"
+    new: "b.balance += n + n"
+    witness: "a, b := Pay(5, 1, 2); return a == 3 && b == 3"

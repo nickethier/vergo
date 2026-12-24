@@ -49,7 +49,7 @@ func validateRecordedReceiverDomain(p *core.Program, boundary core.RenderInterfa
 	if (p.FailureState && p.Step == nil) != (boundary.Adapter == core.MemoryOutcomeAdapter) {
 		return fmt.Errorf("%s: incorrect failure state convention", p.Function)
 	}
-	if p.BoundaryDomain() != boundary.BoundaryDomain() || !slices.Equal(p.NewResults, boundary.NewResults) || len(p.RenderedCallees()) != len(boundary.Callees) {
+	if p.BoundaryDomain() != boundary.BoundaryDomain() || !slices.Equal(p.NewResults, boundary.NewResults) || !slices.Equal(p.NilResults, boundary.NilResults) || len(p.RenderedCallees()) != len(boundary.Callees) {
 		return fmt.Errorf("%s: rendering did not record the receiver domain", p.Function)
 	}
 	if p.HasUnwind() || p.WritableReceiver || p.MemoryWidth() > 0 {

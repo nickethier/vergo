@@ -211,6 +211,11 @@ m58_scanning:
   chunks: {challenges: [skips-negative]}
   cut: {challenges: [other-separator]}
   trim: {challenges: [trims-commas]}
+m59_open:
+  open: {challenges: [higher-limit]}
+  spend: {challenges: [forgets-debt]}
+  must: {challenges: [keeps-owner]}
+  pay: {challenges: [pays-twice]}
 m64_variables:
   find: {challenges: [more-seats]}
   weekday: {challenges: [other-day]}

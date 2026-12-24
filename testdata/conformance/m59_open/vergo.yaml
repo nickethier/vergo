@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: open
+    package: example.org/vergo/conformance/m59
+    func: Open
+    contract: verify/Open.lean
+    proof: verify/OpenProof.lean
+  - name: spend
+    package: example.org/vergo/conformance/m59
+    func: Spend
+    contract: verify/Spend.lean
+    proof: verify/SpendProof.lean
+  - name: must
+    package: example.org/vergo/conformance/m59
+    func: Must
+    contract: verify/Must.lean
+    proof: verify/MustProof.lean
+  - name: pay
+    package: example.org/vergo/conformance/m59
+    func: Pay
+    contract: verify/Pay.lean
+    proof: verify/PayProof.lean

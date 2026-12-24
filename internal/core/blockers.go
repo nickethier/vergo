@@ -480,7 +480,7 @@ func (b *bodyAudit) signature() {
 	}
 	for i := range sig.Results().Len() {
 		v := sig.Results().At(i)
-		if returnsNew(b.f, i) {
+		if ok, _ := returnsNew(b.f, i); ok {
 			b.addType(structPointer(v.Type()), v.Pos(), "result of type %s", v.Type())
 			continue
 		}
@@ -681,8 +681,10 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if tuple, ok := v.Type().(*types.Tuple); ok {
 			for j := range tuple.Len() {
 				t := tuple.At(j)
-				if c, ok := v.(*ssa.Call); ok && c.Call.StaticCallee() != nil && returnsNew(c.Call.StaticCallee(), j) {
-					continue // Extracting it reports the struct.
+				if c, ok := v.(*ssa.Call); ok && c.Call.StaticCallee() != nil {
+					if ok, _ := returnsNew(c.Call.StaticCallee(), j); ok {
+						continue // Extracting it reports the struct.
+					}
 				}
 				b.addValue(t.Type(), i.Pos(), "value of type %s", t.Type())
 			}

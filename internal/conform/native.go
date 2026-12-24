@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -267,7 +268,16 @@ func nativeInvoke(b *strings.Builder, name string, plan Plan, p *core.Program) e
 		}
 		if rec, ok := p.Records[typ]; ok {
 			for _, f := range rec.Fields {
-				*dst = append(*dst, fmt.Sprintf("fmt.Sprint(%s(%s.%s))", f.Type, name, f.Name))
+				value := fmt.Sprintf("fmt.Sprint(%s(%s.%s))", f.Type, name, f.Name)
+				if slices.Contains(p.NilResults, i) {
+					// The model has a zero struct for a nil beside an error.
+					zero := "0"
+					if f.Type == "bool" {
+						zero = "false"
+					}
+					value = fmt.Sprintf("func() string { if %s == nil && ret%d != nil { return %q }; return %s }()", name, len(ordinary)-1, zero, value)
+				}
+				*dst = append(*dst, value)
 			}
 		} else if core.IsErrorFlag(typ) {
 			*dst = append(*dst, fmt.Sprintf("fmt.Sprint(%s != nil)", name))
