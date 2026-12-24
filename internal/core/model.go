@@ -94,12 +94,17 @@ func (v *view) render(stepDeclared bool) string {
 		b.WriteString(define("program", v.bind, "Vergo.Code "+par(v.out), pre))
 		b.WriteString(define("interpreted", v.bind, v.out, "Vergo.eval "+par(app("program", v.names))))
 		b.WriteString("def Agreement : Prop := " + forall(v.bind, app("implementation", v.names)+" = "+app("interpreted", v.names)) + "\n")
+		steps := []string{"Vergo.eval", "Vergo.value"}
+		if v.p.stepwise() {
+			steps = stepwiseLemmas
+		}
 		proof := "intros; rfl"
 		if v.bind == "" {
 			proof = "rfl"
 		}
 		if v.acyclicCalls != nil || v.orderedCalls != nil {
-			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval_bindOption", "Vergo.eval", "Vergo.value", "Vergo.read"}
+			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval_bindOption"}
+			lemmas = append(append(lemmas, steps...), "Vergo.read")
 			if v.p.Writable || indexedSliceRead(v.p) {
 				// Quotation uses Int.ofNat where the executable uses a coercion.
 				lemmas = append(lemmas, "Int.ofNat_eq_natCast")
@@ -119,12 +124,20 @@ func (v *view) render(stepDeclared bool) string {
 		if v.encoding == stepResult {
 			proof = "intro " + args + "; unfold implementation entry interpreted program; rw [← " + v.bindingProof + "]; cases " + v.binding + " <;> rfl"
 		}
+		if v.encoding == directResult && v.acyclicCalls == nil && v.orderedCalls == nil && v.p.stepwise() {
+			lemmas := append([]string{"implementation", "interpreted", "program"}, steps...)
+			for _, c := range v.calls {
+				lemmas = append(lemmas, c.ns+".implementation_eq_interpreted")
+			}
+			proof = "intros; simp only [" + strings.Join(lemmas, ", ") + "] <;> rfl"
+			b.WriteString("set_option linter.unusedSimpArgs false in\n")
+		}
 		if v.acyclicCalls != nil || v.orderedCalls != nil {
 			b.WriteString("set_option linter.unusedSimpArgs false in\n")
 		}
 		if v.encoding == panicResult {
 			b.WriteString("set_option linter.unusedSimpArgs false in\n")
-			lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval", "Vergo.value"}
+			lemmas := append([]string{"implementation", "interpreted", "program"}, steps...)
 			if len(v.callBindings) > 0 {
 				if v.p.FailureState {
 					lemmas = append(lemmas, "Vergo.Outcome.eval_bindOr")

@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: days
+    package: example.org/vergo/conformance/m56
+    func: Days
+    contract: verify/Days.lean
+    proof: verify/DaysProof.lean
+  - name: first
+    package: example.org/vergo/conformance/m56
+    func: First
+    contract: verify/First.lean
+    proof: verify/FirstProof.lean
+  - name: marked
+    package: example.org/vergo/conformance/m56
+    func: Marked
+    contract: verify/Marked.lean
+    proof: verify/MarkedProof.lean
+  - name: mix
+    package: example.org/vergo/conformance/m56
+    func: Mix
+    contract: verify/Mix.lean
+    proof: verify/MixProof.lean
+  - name: lowest
+    package: example.org/vergo/conformance/m56
+    func: Lowest
+    contract: verify/Lowest.lean
+    proof: verify/LowestProof.lean

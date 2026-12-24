@@ -204,6 +204,10 @@ features:
   - id: decl.const
     accepted: [ConstRead]
   - id: decl.global
+    note: Tables of up to 256 byte or Boolean constants, or structs of them, that only their declaration sets. Package error variables follow the same rule.
+    accepted: [GlobalTable]
     rejected:
+      - {probe: GlobalTableRead, stage: extraction, code: unsupported_operation}
+      - {probe: GlobalTableWrite, stage: extraction, code: unsupported_operation}
       - {probe: GlobalRead, stage: extraction, code: unsupported_operation}
       - {probe: GlobalWrite, stage: extraction, code: unsupported_operation}

@@ -119,6 +119,9 @@ func interpreterFor(plans ...*renderPlan) string {
 		needs |= plan.support
 	}
 	support := interpreter
+	if needs&supportStepwise != 0 {
+		support += "\n" + stepwiseSupport
+	}
 	if needs&supportRune != 0 {
 		support += "\n" + runeSupport
 	}

@@ -18,6 +18,7 @@ const (
 	erasedConcat
 	erasedErrorf
 	erasedVariable
+	erasedTable
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

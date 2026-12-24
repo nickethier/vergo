@@ -378,12 +378,16 @@ const (
 	supportExecution
 	supportMemory
 	supportOption
+	supportStepwise
 )
 
 func (v *view) requiredSupport() renderSupport {
 	var needs renderSupport
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == "decode-rune" || e.Op == "next-offset" }) {
 		needs |= supportRune
+	}
+	if v.p.stepwise() {
+		needs |= supportStepwise
 	}
 	if v.closedIntegers {
 		needs |= supportInteger

@@ -17,8 +17,19 @@ func mixedUnit(p *Program) bool {
 		}
 	}
 	return visitExpressions(p, func(e *Expr) bool {
-		return e.Op == "byte-table" || e.Type == "uint32" || p.Writable && e.Op == "convert" && e.Type == "uint"
+		return e.Op == "byte-table" || e.Type == "uint32" || p.Writable && e.Op == "convert" && e.Type == "uint" || uintArithmetic(e)
 	})
+}
+
+// uintArithmetic reports an operation on uint that only the mixed layout can
+// render, such as the shift counts in bits.RotateLeft64. A right shift does not
+// count, because older layouts render int(uint(a+b)>>n) as a midpoint.
+func uintArithmetic(e *Expr) bool {
+	switch e.Op {
+	case "+", "-", "*", "/", "%", "&", "|", "^", "&^", "<<":
+		return e.Type == "uint"
+	}
+	return false
 }
 
 func mixedGraph(p *Program) bool {

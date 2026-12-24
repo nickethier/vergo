@@ -45,6 +45,12 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 	var load *ssa.UnOp
 	switch v := inst.(type) {
 	case *ssa.IndexAddr:
+		if g, ok := v.X.(*ssa.Global); ok {
+			if l.fixedTable(g) != nil {
+				return nil, true, l.fail(v, "expected an index no wider than an int, or a provably small one")
+			}
+			return nil, true, l.fail(v, "expected a package table of at most 256 byte or bool constants that only its declaration sets")
+		}
 		base := l.value(env, v.X)
 		if _, field := v.X.(*ssa.FieldAddr); field {
 			base = l.localLoad(env, v.X) // An array inside a local copy or the receiver.

@@ -1,0 +1,52 @@
+package core
+
+import (
+	_ "embed"
+	"math/bits"
+	"slices"
+	"strconv"
+)
+
+//go:embed Stepwise.lean
+var stepwiseSupport string
+
+var stepwiseLemmas = []string{
+	"Vergo.Stepwise.eval_yield", "Vergo.Stepwise.eval_branch",
+	"Vergo.Stepwise.value_val", "Vergo.Stepwise.value_unary", "Vergo.Stepwise.value_binary",
+	"Vergo.Stepwise.wrap_mod",
+}
+
+// stepwise reports whether the agreement proof of an acyclic function has to
+// rewrite one step at a time. Loops and slice writers have proofs of their own.
+func (p *Program) stepwise() bool {
+	return p.Step == nil && !p.Writable && p.needsStepwise()
+}
+
+// Normally Lean's kernel unfolds both sides and compares them. It then
+// counts down from a literal in a sum or a product, and evaluates a shift count
+// computed from one, so with these it runs out of stack.
+func (p *Program) needsStepwise() bool {
+	return visitExpressions(p, func(e *Expr) bool {
+		switch e.Op {
+		case "+", "*":
+			return slices.ContainsFunc(e.Args, largeLiteral)
+		case "call":
+			return e.ID >= 0 && slices.ContainsFunc(e.Args, func(a *Expr) bool { return a.Op == "const" }) && p.Callees[e.ID].usesUint()
+		}
+		return false
+	}) || slices.ContainsFunc(p.Callees, (*Program).needsStepwise)
+}
+
+// largeLiteral reports a constant that can exhaust the kernel's stack. The
+// kernel still handled ten thousand and failed at a million.
+func largeLiteral(e *Expr) bool {
+	if e.Op != "const" || unsignedWidth(e.Type, 64) == 0 {
+		return false
+	}
+	n, err := strconv.ParseUint(e.Value, 10, 64)
+	return err == nil && bits.Len64(n) > 12
+}
+
+func (p *Program) usesUint() bool {
+	return visitExpressions(p, uintArithmetic) || slices.ContainsFunc(p.Callees, (*Program).usesUint)
+}
