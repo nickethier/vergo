@@ -184,3 +184,10 @@ m51_partial:
   keeps: {challenges: [strict]}
   share: {challenges: [same-limiter]}
   twice: {challenges: [other-copy]}
+m52_wrapping:
+  audit: {challenges: [accepts-debt]}
+  drain: {challenges: [lost-stop]}
+  parse-port: {challenges: [swallows-error]}
+  share: {challenges: [moves-divisor]}
+  withdraw: {challenges: [pays-anyway]}
+  wrap: {challenges: [keeps-nil]}

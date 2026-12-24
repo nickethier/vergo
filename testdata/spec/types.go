@@ -160,7 +160,23 @@ func ErrorSentinel(x uint64) error {
 	return nil
 }
 
-func ErrorFormat(x uint64) error    { return fmt.Errorf("bad value %d", x) }
+func ErrorFormat(x uint64) error { return fmt.Errorf("bad value %d", x) }
+
+// Formatting a verbose value would run code that changes a variable.
+type verbose uint64
+
+var printed int
+
+func (v verbose) String() string { printed++; return "verbose" }
+
+func ErrorFormatMethod(x uint64) error { return fmt.Errorf("bad value %v", verbose(x)) }
+
+// Any function of the package could have changed errLast.
+var errLast = errors.New("last")
+
+func ErrorVariable() error { return errLast }
+func ErrorReplace()        { errLast = nil }
+
 func ErrorNil(x uint64) bool        { return ErrorOnly(x) == nil }
 func ErrorEqual(x, y uint64) bool   { return ErrorOnly(x) == ErrorOnly(y) }
 func ErrorFlag(err error) bool      { return err != nil }

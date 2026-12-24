@@ -85,6 +85,7 @@ type auditor struct {
 	local map[*types.Package]bool
 	own   map[*ssa.Function]*functionAudit
 	clean map[*ssa.Function]bool
+	graph *graph // what the compiler knows about error construction
 }
 
 type functionAudit struct {
@@ -108,6 +109,7 @@ func newAuditor(dir string, prog *ssa.Program, ps []*packages.Package) *auditor 
 		a.local[p.Types] = true
 		a.sizes = p.TypesSizes
 	}
+	a.graph = newGraph(prog, a.sizes)
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Module != nil && p.Module.Main {
 			a.local[p.Types] = true
@@ -213,8 +215,6 @@ func (a *auditor) reachable(f *ssa.Function) []Blocker {
 			case visited[c.callee]:
 			case c.callee.Pkg != nil && a.local[c.callee.Pkg.Pkg]:
 				visit(c.callee)
-			case errorConstructor(c.callee):
-				add(Blocker{Fix: FixErrorConstructor, Message: "call to " + c.callee.String(), Location: c.pos, Via: via})
 			case !a.externalClean(c.callee):
 				add(Blocker{Fix: FixExternalCall, Message: "call to " + c.callee.String(), Location: c.pos, Via: via})
 			}
@@ -241,7 +241,7 @@ func (a *auditor) externalClean(f *ssa.Function) bool {
 			clean = false
 		}
 		for _, c := range audit.calls {
-			if known, ok := a.clean[c.callee]; ok && !known || errorConstructor(c.callee) {
+			if known, ok := a.clean[c.callee]; ok && !known {
 				clean = false
 			}
 			if !seen[c.callee] {
@@ -252,10 +252,6 @@ func (a *auditor) externalClean(f *ssa.Function) bool {
 	}
 	a.clean[f] = clean
 	return clean
-}
-
-func errorConstructor(f *ssa.Function) bool {
-	return f.Pkg != nil && f.Pkg.Pkg.Path() == "fmt" && f.Name() == "Errorf"
 }
 
 type bodyAudit struct {
@@ -310,6 +306,7 @@ func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
 	} else {
 		b.skips = rootSkips(f)
 	}
+	b.l.errorf = a.graph.errorfCalls(f, b.l.resolve)
 	b.signature()
 	if len(f.Blocks) == 0 {
 		b.add(Fix(FeatureNoBody), f.Pos(), "%s has no Go body", f.Name())
@@ -523,6 +520,9 @@ func touchedField(i ssa.Instruction) *types.Var {
 }
 
 func (b *bodyAudit) instruction(i ssa.Instruction) {
+	if b.l.errorf.parts[i] {
+		return
+	}
 	special := b.root != (entryBoundary{})
 	switch v := i.(type) {
 	case *ssa.DebugRef, *ssa.RunDefers, *ssa.If, *ssa.Jump, *ssa.Return:
@@ -617,7 +617,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if v.Op == token.ARROW {
 			b.add(Fix(FeatureChanOps), v.Pos(), "channel receive")
 		}
-		if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && b.l.zoneRead(v) == nil {
+		if g, ok := v.X.(*ssa.Global); ok && v.Op == token.MUL && b.l.zoneRead(v) == nil && !b.graph.fixedError(g) {
 			b.add(Fix(FeatureGlobal), v.Pos(), "read of package variable %s", g.Name())
 		}
 		if v.Op == token.MUL && v.X == b.recv && b.recv != nil {
@@ -824,6 +824,12 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	}
 	// The message operand is audited where it is computed.
 	if standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa") && (b.l.messageOnly(v) || constantMessage(c.Args[0])) {
+		return
+	}
+	if errorConstructor(callee) {
+		if problem := b.l.errorf.refused[v]; problem != "" {
+			b.add(FixErrorConstructor, v.Pos(), "%s", problem)
+		}
 		return
 	}
 	origin, args := b.l.instance(callee)
