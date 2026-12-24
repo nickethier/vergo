@@ -226,7 +226,15 @@ Custom error types, error parameters, `errors.Is` and comparing two errors are n
 
 ## Package tables and calls into other packages
 
-A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly, such as `strings.Index`, is rejected.
+A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, with one exception.
+
+### Search a string for one byte
+
+Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
+
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+
+### Read a table
 
 A function can read a package variable that is a small table of constants, such as `var daysIn = [12]uint8{31, 28, ...}`. The table can hold up to 256 bytes or Booleans, or structs of them. Its declaration must set it, and nothing else in its package can write it or take its address. An index outside the table panics in the model as in Go. The report states the assumption that nothing outside the Go code of its package changes the table. [Milestone 56](milestones/milestone-56.md) has examples and proofs.
 

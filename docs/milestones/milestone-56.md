@@ -50,7 +50,7 @@ Lean's kernel could not check some functions that Vergo already accepted. A 64-b
 | ReadWide | The elements are uint16 |
 | ReadLong | It has more than 256 elements |
 
-`unicode.IsUpper` and similar functions stay blocked, because they read tables through pointers. `strings.Index` and `strings.Contains` stay blocked, because their search is written in assembly.
+`unicode.IsUpper` and similar functions stay blocked, because they read tables through pointers. `strings.Index` and `strings.Contains` stayed blocked, because their search is written in assembly. [Milestone 60](milestone-60.md) accepts them for one byte.
 
 Go rules can call functions that read tables, but `vergo verify ./...` does not prove such rules on its own yet. It still looks for failing inputs. A proof in Lean works, as the contracts above show.
 

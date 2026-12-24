@@ -190,7 +190,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if p.Bits != 32 && p.Bits != 64 {
@@ -760,6 +760,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			t = "int"
 		}
 		args = []string{"string", "int"}
+	case "index-byte", "count-byte":
+		t, args = "int", []string{"string", "uint8"}
 	case "concat":
 		t, args = "string", []string{"string", "string"}
 	case "byte-copy":
