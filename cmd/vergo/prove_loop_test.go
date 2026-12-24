@@ -534,6 +534,129 @@ func RuleFalseSubtotal(lines []Line) bool {
 }
 `
 
+const eachSource = `package pay
+
+func Contains(xs []int, x int) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func Index(xs []int, x int) int {
+	for i, y := range xs {
+		if y == x {
+			return i
+		}
+	}
+	return -1
+}
+
+func Count(xs []int, x int) (n int) {
+	for _, y := range xs {
+		if y == x {
+			n++
+		}
+	}
+	return n
+}
+
+func Has(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func Subset(xs, ys []int) bool {
+	for _, x := range xs {
+		if !Contains(ys, x) {
+			return false
+		}
+	}
+	return true
+}
+`
+
+// Rules with a loop that calls a function with a loop for each element.
+const eachTests = `package pay
+
+func RuleContainsEach(xs []int) bool {
+	ok := true
+	for _, x := range xs {
+		if !Contains(xs, x) {
+			ok = false
+		}
+	}
+	return ok
+}
+
+func RuleCountEach(xs []int) bool {
+	for _, x := range xs {
+		if Count(xs, x) < 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleHasEach(xs []string) bool {
+	for _, x := range xs {
+		if !Has(xs, x) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleSubsetSelf(xs []int) bool { return Subset(xs, xs) }
+
+func RuleSubsetMeans(xs, ys []int) bool {
+	want := true
+	for _, x := range xs {
+		if !Contains(ys, x) {
+			want = false
+		}
+	}
+	return Subset(xs, ys) == want
+}
+
+func RuleIndexContains(xs, ys []int) bool {
+	for _, y := range ys {
+		if Contains(xs, y) != (Index(xs, y) >= 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleFalseSubset(xs, ys []int) bool {
+	for _, x := range xs {
+		if !Contains(ys, x) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleFalseCountEach(xs []int) bool {
+	for _, x := range xs {
+		if Count(xs, x) != 1 {
+			return false
+		}
+	}
+	return true
+}
+`
+
+func TestCallForEachElementRules(t *testing.T) {
+	proveRules(t, eachSource, eachTests, 8)
+}
+
 func TestSeveralLoopRules(t *testing.T) {
 	proveRules(t, severalSource, severalTests, 8)
 }
