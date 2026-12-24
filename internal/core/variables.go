@@ -737,6 +737,9 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 		return true, nil, nil
 	}
 	if c == nil {
+		if read, ok := inst.(*ssa.UnOp); ok && l.zoneRead(read) != nil {
+			return false, nil, nil // A sentinel of net/netip has a model of its own.
+		}
 		return false, nil, l.variableProblem(inst)
 	}
 	var index ssa.Value
