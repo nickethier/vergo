@@ -419,13 +419,40 @@ func arithmeticProof(model, contract string) string {
 	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
 		result = "Vergo.Outcome.done.injEq"
 	}
-	return ruleProofWith(model, contract, "import RuleArithmetic\n", `  | attempt (
+	searches := ""
+	if strings.Contains(model, "def indexByte") {
+		searches = `  | attempt (
+      (try simp only [Vergo.indexByte_self, ge_iff_le] at *)
+      (repeat' search_fact) <;> (try contradiction) <;> (repeat' split_if) <;>
+      (try simp only [` + result + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
+`
+	}
+	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+`  | attempt (
       (try simp only [Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT,
         Nat.reducePow, ↓reduceIte] at *)
       (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
   | attempt (simp_all <;> grind; done)
 `)
 }
+
+// searchFacts replaces a search for a byte by what its result says about the
+// string.
+const searchFacts = `open Lean Elab Tactic in
+elab "search_fact" : tactic => do
+  let terms ← RuleArithmetic.allTerms
+  let some e := terms.find? (fun e => e.isAppOfArity ` + "``" + `Vergo.indexByte 2 || e.isAppOfArity ` + "``" + `Vergo.countByte 2)
+    | throwError "no search"
+  let (xs, c) ← (← getMainGoal).withContext do
+    return (← Term.exprToSyntax (e.getArg! 0), ← Term.exprToSyntax (e.getArg! 1))
+  if e.isAppOf ` + "``" + `Vergo.indexByte then
+    evalTactic (← ` + "`" + `(tactic| (
+      rcases Vergo.indexByte_spec $xs $c with ⟨same, missing⟩ | ⟨i, same, inside, present, clean, whole⟩ <;>
+      simp only [same, Int.toNat_natCast, Int.toNat_zero, List.drop_zero] at * <;> clear same)))
+  else
+    evalTactic (← ` + "`" + `(tactic| (
+      rcases Vergo.countByte_spec $xs $c with ⟨same, missing⟩ | ⟨n, same, positive, most, present⟩ <;>
+      simp only [same] at * <;> clear same)))
+`
 
 func ruleProofWith(model, contract, imports, attempts string) string {
 	names, lemmas := modelDefinitions(model), ""
@@ -434,6 +461,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
+	}
+	if imports != "" && strings.Contains(model, "def indexByte") {
+		lemmas += searchFacts
 	}
 	if strings.Contains(contract, "def ruleHolds") {
 		names, lemmas = append(names, "holds_ite", "ruleHolds"), lemmas+holdsLemma

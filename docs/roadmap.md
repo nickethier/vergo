@@ -68,6 +68,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 56 | Tables of constants and rotations, also in other packages | [M56](milestones/milestone-56.md) |
 | 57 | Functions that return a pointer to a new struct | [M57](milestones/milestone-57.md) |
 | 58 | Strings that a loop keeps, takes and returns | [M58](milestones/milestone-58.md) |
+| 60 | Searches for one byte in a string | [M60](milestones/milestone-60.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

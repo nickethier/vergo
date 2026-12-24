@@ -211,3 +211,7 @@ m58_scanning:
   chunks: {challenges: [skips-negative]}
   cut: {challenges: [other-separator]}
   trim: {challenges: [trims-commas]}
+m60_searches:
+  lines: {challenges: [counts-last-line]}
+  multiline: {challenges: [other-character]}
+  setting: {challenges: [other-separator]}
