@@ -18,9 +18,7 @@ features:
     rejected:
       - {probe: ComplexAdd, stage: signature, code: unsupported_argument}
   - id: type.string
-    accepted: [StringIndex, StringConcat]
-    rejected:
-      - {probe: StringLoopCarried, stage: extraction, code: unsupported_operation}
+    accepted: [StringIndex, StringConcat, StringLoopCarried]
   - id: type.array
     note: Arrays of integers only.
     accepted: [ArrayIndex]

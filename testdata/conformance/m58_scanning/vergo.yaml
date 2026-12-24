@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: trim
+    package: example.org/vergo/conformance/m58
+    func: Trim
+    contract: verify/Trim.lean
+    proof: verify/TrimProof.lean
+  - name: cut
+    package: example.org/vergo/conformance/m58
+    func: Cut
+    contract: verify/Cut.lean
+    proof: verify/CutProof.lean
+  - name: chunks
+    package: example.org/vergo/conformance/m58
+    func: Chunks
+    contract: verify/Chunks.lean
+    proof: verify/ChunksProof.lean
+  - name: ascending
+    package: example.org/vergo/conformance/m58
+    func: Ascending
+    contract: verify/Ascending.lean
+    proof: verify/AscendingProof.lean

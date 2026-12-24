@@ -206,6 +206,11 @@ m57_new:
   open: {challenges: [one-write]}
   apart: {challenges: [other-account]}
   copied: {challenges: [other-slot]}
+m58_scanning:
+  ascending: {challenges: [any-length]}
+  chunks: {challenges: [skips-negative]}
+  cut: {challenges: [other-separator]}
+  trim: {challenges: [trims-commas]}
 m59_open:
   open: {challenges: [higher-limit]}
   spend: {challenges: [forgets-debt]}

@@ -35,7 +35,7 @@ These stay outside:
 * a comparison of the pointer with nil, as in `a == nil`
 * the other limits of [Milestone 57](milestone-57.md), such as loops, fields that Vergo cannot model and functions that return their receiver
 
-The [rules benchmark](../rule-coverage.md) rises from 21 to 22 settled rules of 24. The [32-module benchmark](../module-coverage.md) stays at 425 accepted functions of 5,476: of the 66 functions there that return one pointer and an error, 62 also call code in other modules or the standard library that Vergo cannot translate, and 52 use slices in a way that it does not support. So this change helps rules about your own code first.
+The [rules benchmark](../rule-coverage.md) rises from 21 to 22 settled rules of 24. The [32-module benchmark](../module-coverage.md) stays at 445 accepted functions of 5,476: of the 66 functions there that return one pointer and an error, 62 also call code in other modules or the standard library that Vergo cannot translate, and 52 use slices in a way that it does not support. So this change helps rules about your own code first.
 
 ## Checks
 

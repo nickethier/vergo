@@ -148,6 +148,10 @@ func (p *Program) allowsHelper(q *Program) bool {
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
 	}
+	if p.genericLoop() && !p.hasMemory() && !s.ReadsMemory && q.capabilities() == valueIR &&
+		!slices.ContainsFunc(slices.Concat(q.Inputs, q.Results), func(t string) bool { return !carried(t) }) {
+		return true // Strings are values, so a call in a loop only computes.
+	}
 	if q.snapshotResult() {
 		return p.hasMemory() && !p.HasMaps() && q.capabilities() == valueIR &&
 			len(q.Callees) == 0 && len(q.TypeArgs) == 0 && (q.Entry.Kind == "return" || q.writerFault() && p.FailureState) &&
