@@ -236,6 +236,12 @@ m64_variables:
   shift: {challenges: [other-key]}
   known: {challenges: [other-code]}
   capacity: {challenges: [larger-tier]}
+m69_chain:
+  limit: {challenges: [keeps-limit]}
+  page: {challenges: [from-one]}
+  build: {challenges: [other-name]}
+  alias: {challenges: [skips-more]}
+  total: {challenges: [drops-skip]}
 m62_steps:
   divisions: {challenges: [divides-once-more]}
   last-field: {challenges: [keeps-the-comma]}

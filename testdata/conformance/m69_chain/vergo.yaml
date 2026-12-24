@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: limit
+    package: example.org/vergo/conformance/m69
+    func: Query.Limit
+    contract: verify/Limit.lean
+    proof: verify/LimitProof.lean
+  - name: page
+    package: example.org/vergo/conformance/m69
+    func: Query.Page
+    contract: verify/Page.lean
+    proof: verify/PageProof.lean
+  - name: build
+    package: example.org/vergo/conformance/m69
+    func: Build
+    contract: verify/Build.lean
+    proof: verify/BuildProof.lean
+  - name: alias
+    package: example.org/vergo/conformance/m69
+    func: Alias
+    contract: verify/Alias.lean
+    proof: verify/AliasProof.lean
+  - name: total
+    package: example.org/vergo/conformance/m69
+    func: Total
+    contract: verify/Total.lean
+    proof: verify/TotalProof.lean

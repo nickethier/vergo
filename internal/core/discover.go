@@ -381,6 +381,9 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 		}
 		for v := range sig.Results().Variables() {
 			t := v.Type()
+			if returnsReceiverType(sig) {
+				break // Only SSA can tell whether it returns the receiver.
+			}
 			named := structPointer(t)
 			if hasPointerReceiver(sig) {
 				named = nil

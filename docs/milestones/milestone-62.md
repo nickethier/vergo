@@ -29,7 +29,7 @@ In a loop, a method that writes its receiver still cannot call a function that c
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 486 to 520 of 5,476 with [milestone 70](milestone-70.md), which came in the same change. Lean confirmed that the generated model agrees with the extracted code for all 34, on both platforms.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 495 to 529 of 5,476 with [milestone 70](milestone-70.md), which came in the same change. Lean confirmed that the generated model agrees with the extracted code for all 34, on both platforms.
 
 ## Checks
 

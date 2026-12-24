@@ -32,7 +32,7 @@ The caller and the functions it calls must return numbers, Booleans, strings, er
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 486 to 520 of 5,476 with [milestone 62](milestone-62.md), which came in the same change. They include all of golang.org/x/mod/semver except its sorting. Lean confirmed that the generated model agrees with the extracted code for all 34, on both platforms. In the [rules benchmark](../rule-coverage.md), a rule about a helper that compares two slices is now proved.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 495 to 529 of 5,476 with [milestone 62](milestone-62.md), which came in the same change. They include all of golang.org/x/mod/semver except its sorting. Lean confirmed that the generated model agrees with the extracted code for all 34, on both platforms. In the [rules benchmark](../rule-coverage.md), a rule about a helper that compares two slices is now proved.
 
 ## Checks
 
