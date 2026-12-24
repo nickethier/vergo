@@ -16,6 +16,7 @@ type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
+	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted
 	Records           map[string]Record `json:",omitempty"`
 	Package, Function string
 	InlinedStorage    string   `json:"inlined_storage,omitempty"`
@@ -75,5 +76,5 @@ type Expr struct {
 	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
 	Value    string  `json:",omitempty"` // decimal or true/false
-	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc
+	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), lookup(key,key1,value1,...,other), etc
 }

@@ -56,6 +56,7 @@ type provedRule struct {
 	Tried       int            `json:"tried,omitempty"`
 	Warnings    []checkWarning `json:"warnings,omitempty"`
 	Assumptions []string       `json:"assumptions,omitempty"`
+	variables   []string       // package variables read as constants
 }
 
 type ruleReason struct {
@@ -146,7 +147,7 @@ func verifyRules(root string, args []string) (any, string, error) {
 	wg.Wait()
 
 	counts := map[string]int{}
-	var assumptions []string
+	var assumptions, variables []string
 	pkg := ""
 	for i, r := range report.Rules {
 		counts[r.Status]++
@@ -159,6 +160,7 @@ func verifyRules(root string, args []string) (any, string, error) {
 		} else {
 			r.write(&out)
 		}
+		variables = append(variables, r.variables...)
 		for _, a := range r.Assumptions {
 			// Lines about one input matter to tools. People need the general
 			// ones, once.
@@ -172,6 +174,10 @@ func verifyRules(root string, args []string) (any, string, error) {
 	fmt.Fprintf(&out, "%s\n\n%d proved, %d broken, %d not proved yet (%s)\n", text, counts[ruleProved], counts[ruleBroken], counts[ruleUnproved], report.Platform)
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
+	}
+	if len(variables) != 0 {
+		slices.Sort(variables)
+		assumptions = append(assumptions, fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(slices.Compact(variables), ", ")))
 	}
 	for _, a := range assumptions {
 		fmt.Fprintf(&out, "Assumes: %s\n", a)
@@ -228,7 +234,7 @@ func (r *provedRule) prove(rule core.Rule) {
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
-		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root)
+		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root, p.FixedPasses())
 	} else {
 		proof = arithmeticProof(model, contract)
 	}
@@ -264,6 +270,7 @@ func (r *provedRule) prove(rule core.Rule) {
 		}
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
+	r.variables = p.PackageVariables()
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
 	switch {
 	case !rule.CallsCode:

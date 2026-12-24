@@ -130,6 +130,13 @@ func (v *view) expression(e *Expr) string {
 			return un(fn, v.expression(e.Args[0]))
 		}
 		return bin(fn, v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case "lookup":
+		var tests strings.Builder
+		for pair := e.Args[1:]; len(pair) > 1; pair = pair[2:] {
+			fmt.Fprintf(&tests, "if a = %s then %s else ", v.quotedTerm(pair[0]), v.quotedTerm(pair[1]))
+		}
+		tests.WriteString(v.quotedTerm(e.Args[len(e.Args)-1]))
+		return un(fmt.Sprintf("(fun a : %s => (%s : %s))", v.leanType(e.Args[0].Type), &tests, v.leanType(e.Type)), v.expression(e.Args[0]))
 	case "byte-table":
 		if v.machine {
 			return un("(BitVec.ofNat 8)", bin("Vergo.read", val(v.tables[e.Value]), un("BitVec.toNat", v.expression(e.Args[0]))))

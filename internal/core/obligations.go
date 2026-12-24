@@ -180,7 +180,7 @@ func (p *Program) describe(e *Expr) string {
 		return "^(" + p.describe(e.Args[0]) + ")"
 	case "substring":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + ":" + p.describe(e.Args[2]) + "]"
-	case "concat", "next-offset", "decode-rune", "store", "len", "min", "max", "!", "byte-table":
+	case "concat", "next-offset", "decode-rune", "store", "len", "min", "max", "!", "byte-table", "lookup":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"
