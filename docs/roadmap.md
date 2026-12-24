@@ -23,7 +23,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 [Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). Next are pointer inputs to a rule, which block one more rule.
 
-The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or compares the result of a function with a loop once. Next, a rule should be able to use such a result in any way, then use slices of strings and structs. Both need compiler work.
+The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or calls one function with a loop and uses its result ([Milestone 53](milestones/milestone-53.md)). Next are slices of strings and structs, then two loops in one rule.
 
 ### Distributed services and Quint
 
@@ -62,6 +62,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 50 | Methods on named numbers and Booleans | [M50](milestones/milestone-50.md) |
 | 51 | Fields without a model in functions and rules | [M51](milestones/milestone-51.md) |
 | 52 | Errors from fmt.Errorf and package variables | [M52](milestones/milestone-52.md) |
+| 53 | Callers that decide on the result of a loop | [M53](milestones/milestone-53.md) |
 | 56 | Tables of constants and rotations, also in other packages | [M56](milestones/milestone-56.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).

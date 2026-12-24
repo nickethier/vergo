@@ -53,7 +53,7 @@
 69 core TestBreakPatternsNativeReplay
 65 vergo TestConformance/m26_failure
 65 vergo TestVerifyRules
-110 vergo TestLoopRules
+150 vergo TestLoopRules
 60 vergo TestArithmeticRules
 35 vergo TestSlowLoopRules
 30 check TestFallback
@@ -173,6 +173,7 @@
 11 vergo TestRegressWorkflow
 10 core TestClosureOracle
 10 core TestLeanScalars
+14 core TestLoopResultOracle
 10 core TestSignatureComposition
 10 core TestTransferModels
 10 vergo TestConformOracle
