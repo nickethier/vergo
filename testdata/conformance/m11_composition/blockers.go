@@ -7,6 +7,6 @@ func LateFault(s []uint64, i int, d uint64) uint64 {
 	return 10 / d
 }
 
-func FloatAdd(a, b float64) float64 {
-	return a + b
+func RuneToString(a rune) string {
+	return string(a)
 }

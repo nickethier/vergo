@@ -508,6 +508,9 @@ func (v *validation) program(p *Program) error {
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
 	}
+	if p.calculatesFloats() && p.readsFloatBits() {
+		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
+	}
 	if slices.Contains(b.used, false) {
 		return fmt.Errorf("unreachable block")
 	}
@@ -945,6 +948,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected floating-point negation")
 		}
 		args = []string{t}
+	case "float-add", "float-sub", "float-mul", "float-div":
+		if !float(t) {
+			return fmt.Errorf("expected floating-point arithmetic")
+		}
+		args = []string{t, t}
+	case "truncate":
+		if len(e.Args) != 1 || e.Args[0] == nil || !truncates(e.Args[0].Type, t, b.p.Bits) {
+			return fmt.Errorf("unsupported conversion of a floating-point number")
+		}
+		args = []string{e.Args[0].Type}
 	case "float-bits":
 		if len(e.Args) != 1 || e.Args[0] == nil || !float(e.Args[0].Type) && !float(t) || floatCarrier(t) == "" || floatCarrier(t) != floatCarrier(e.Args[0].Type) {
 			return fmt.Errorf("invalid floating-point bit cast")
@@ -977,7 +990,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = []string{t}
 	case "convert":
-		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) {
+		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) && !convertsToFloat(e.Args[0].Type, t, b.p.Bits) {
 			return fmt.Errorf("unsupported numeric conversion")
 		}
 		args = []string{e.Args[0].Type}

@@ -88,7 +88,7 @@ type Expr struct {
 	// Site distinguishes calls and mutable stores with identical operands.
 	// Numbered from zero in each function, independently of callee ID.
 	Site     int     `json:"site,omitempty"`
-	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, float-bits, float-negate, or Go binary token
+	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, float-bits, float-negate, float-add, float-sub, float-mul, float-div, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
 	Value    string  `json:",omitempty"` // decimal (the bits of a floating-point number) or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), lookup(key,key1,value1,...,other), etc

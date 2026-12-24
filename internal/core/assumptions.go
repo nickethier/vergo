@@ -264,6 +264,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 				}
 			}
 		}
+		if root && p.roundsFloats() {
+			out["float_rounding"] = floatRoundingAssumption
+		}
+		if p.truncatesFloats() {
+			out["float_to_integer"] = floatRangeAssumption
+		}
 		if slices.Contains(p.Results, errorFlag) {
 			out[errorFlag] = "An error result is a Bool that is true when the Go error is non-nil and false when it is nil. Its message, type and identity are not modeled. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."
 		}

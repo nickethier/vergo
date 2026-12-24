@@ -61,7 +61,11 @@ func (l *lowering) binary(v *ssa.BinOp, read operandReader) *Expr {
 	if v.Op == token.EQL && x.Op == "read" && y.Op == "arg" && len(l.p.Results) == 1 && l.p.Results[0] == "int" {
 		x, y = y, x
 	}
-	return &Expr{Op: v.Op.String(), Type: l.typ(v.Type()), Args: []*Expr{x, y}}
+	op := v.Op.String()
+	if float(x.Type) && l.typ(v.Type()) != "bool" {
+		op = floatOps[v.Op]
+	}
+	return &Expr{Op: op, Type: l.typ(v.Type()), Args: []*Expr{x, y}}
 }
 
 // unary handles value operators after the caller resolves address operations.

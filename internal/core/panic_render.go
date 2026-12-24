@@ -52,6 +52,8 @@ func (v *view) machineChecks(n *Node, body string) string {
 	for i, e := range slices.Backward(n.Checks) {
 		switch e.Op {
 		case "append": // It cannot fail.
+		case "truncate":
+			body = branch(v.truncateGuard(e, v.term), body, ".panic")
 		case "make":
 			body = branch(makeGuard(e, v.term), body, ".panic")
 		case "substring":
@@ -107,6 +109,8 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 		}
 		switch e.Op {
 		case "append": // It cannot fail.
+		case "truncate":
+			code = quoteChoice(v.truncateGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "make":
 			code = quoteChoice(makeGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "substring":

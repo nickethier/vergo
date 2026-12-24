@@ -152,6 +152,9 @@ func (v *view) term(e *Expr) string {
 		return par("decide " + par(v.relation(e)))
 	case "convert":
 		src := e.Args[0]
+		if float(e.Type) {
+			return floatConvertTerm(e, v.term(src), v.leanType(src.Type))
+		}
 		if fixedSigned(src.Type) || fixedSigned(e.Type) {
 			// Validation admits only value-preserving signed conversions
 			// involving a fixed-width signed integer.
@@ -216,6 +219,12 @@ func (v *view) term(e *Expr) string {
 		return x + ".length"
 	case "!":
 		return par("!" + x)
+	case "truncate":
+		x := leanFloat(e.Args[0].Type) + ".truncate " + v.term(e.Args[0])
+		if goInteger(e.Type, v.p.Bits).signed {
+			return par(x)
+		}
+		return par(fmt.Sprintf("BitVec.ofInt %d (%s)", v.width(e.Type), x))
 	case "float-bits":
 		return x
 	case "float-negate":
@@ -227,6 +236,9 @@ func (v *view) term(e *Expr) string {
 		return par("~~~" + x)
 	}
 	y := v.term(e.Args[1])
+	if floatArithmetic(e) {
+		return par(leanFloat(e.Type) + "." + strings.TrimPrefix(e.Op, "float-") + " " + x + " " + y)
+	}
 	if e.Op == "store" || e.Op == "put" || e.Op == "read" {
 		if isArray(e.Type) {
 			return par(x + ".setIfInBounds (Int.toNat " + y + ") " + v.term(e.Args[2]))

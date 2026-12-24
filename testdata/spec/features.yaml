@@ -73,9 +73,10 @@ features:
   - id: expr.int_arith
     accepted: [IntArith]
   - id: expr.float_arith
+    note: The four operations and conversions, rounded as the reports state. The bits of a result are not modeled.
+    accepted: [FloatAdd, FloatConversion, FloatToInt]
     rejected:
-      - {probe: FloatAdd, stage: extraction, code: unsupported_operation}
-      - {probe: FloatConversion, stage: extraction, code: unsupported_conversion}
+      - {probe: FloatSumBits, stage: extraction, code: unsupported_extraction}
   - id: expr.conversion
     note: Integer conversions and string/byte-slice conversions.
     accepted: [IntConversion, StringConversion]
@@ -114,7 +115,7 @@ features:
       - {probe: Print, stage: extraction, code: unsupported_operation}
   - id: builtin.complex
     rejected:
-      - {probe: Real, stage: extraction, code: unsupported_conversion, feature: expr.float_arith}
+      - {probe: Real, stage: extraction, code: unsupported_operation}
 
   - id: stmt.if
     accepted: [IfElse]

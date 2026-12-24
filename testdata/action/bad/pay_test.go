@@ -12,4 +12,4 @@ func RuleCanRefund(paid, refunded, amount uint64) bool {
 func RuleFee(amount uint32) bool { return Fee(amount) <= uint64(amount) }
 
 // A discount never raises a price.
-func RuleDiscounted(price float64) bool { return !(price >= 0) || Discounted(price) <= price }
+func RuleDiscounted(cents uint32) bool { return Discounted(cents) <= cents }

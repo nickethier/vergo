@@ -169,7 +169,17 @@ func RuleClampBelowHigh(x, low, high float64) bool {
 	return !(low <= high) || Clamp(x, low, high) <= high
 }
 func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
-func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleSalePriceNotNegative(price, rate float64) bool {
+	return !(price >= 0 && price < 1e9 && rate >= 0 && rate <= 1) || SalePrice(price, rate) >= 0
+}
+func RuleSalePriceBelowPrice(price, rate float64) bool {
+	return !(price > 0 && price < 1e9 && rate > 0 && rate <= 1) || SalePrice(price, rate) < price
+}
+func RulePercentInRange(done, total int) bool {
+	p := Percent(done, total)
+	return 0 <= p && p <= 100
+}
+func RuleNilPlanHasNoSeats(p *Plan) bool { return p != nil || p.GetSeats() == 0 }
 func RuleRoomIsBelowQuota(p *Plan, used int) bool {
 	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
 }

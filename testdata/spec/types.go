@@ -27,6 +27,8 @@ func FloatConst(a float64) float64 {
 }
 func FloatBits(a float64) uint64            { return math.Float64bits(a) }
 func FloatConversion(a int) float64         { return float64(a) }
+func FloatToInt(a float64) int              { return int(a) }
+func FloatSumBits(a, b float64) uint64      { return math.Float64bits(a + b) }
 func ComplexAdd(a, b complex128) complex128 { return a + b }
 
 // type.string

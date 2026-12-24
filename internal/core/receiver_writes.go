@@ -201,7 +201,7 @@ func (b *bodyValidator) validateReceiverWrites() error {
 // shows a caller the writes that came before it.
 func receiverCheck(e *Expr) bool {
 	switch operationCheck(e) {
-	case checkRead, checkSubstring, checkCall:
+	case checkRead, checkSubstring, checkCall, checkTruncate:
 		return true
 	case checkWrite:
 		return isArray(e.Type) || e.Op == "put"
