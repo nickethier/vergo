@@ -38,7 +38,7 @@ func (v *view) quoteBlock(n *Node, wrapped map[string]bool) string {
 		}
 		return code
 	}
-	if v.encoding == panicResult {
+	if v.encoding == panicResult || v.p.bindsCalls() {
 		return v.quoteMachineChecks(n, code)
 	}
 	if v.acyclicCalls != nil {
@@ -231,7 +231,7 @@ func (v *view) quoteExit(n *Node) string {
 			return fmt.Sprintf("(some (%s))", strings.Join(values, ", "))
 		}
 	case stepResult:
-		if v.p.genericLoop() {
+		if v.p.takesFuel() {
 			return par(app(".done", values))
 		}
 		values[0] = v.quoteIntResult(n.Values[0], values[0])

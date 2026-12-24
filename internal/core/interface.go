@@ -23,7 +23,7 @@ func contractProjection(p *Program, spec string) (proofProjection, bool) {
 	if spec == "auto" {
 		return autoProjection, true
 	}
-	if p.HasUnwind() || p.hasMemory() || p.genericLoop() || typedCollectionGraph(p) || p.usesFloats() {
+	if p.HasUnwind() || p.hasMemory() || p.takesFuel() || typedCollectionGraph(p) || p.usesFloats() {
 		return 0, false
 	}
 	sig := func(in, out string) bool {
@@ -265,7 +265,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	}
 	seq := slices.Contains(p.Inputs, "[]uint64")
 	switch {
-	case p.genericLoop():
+	case p.takesFuel():
 		if tagged {
 			return invalid()
 		}
@@ -400,7 +400,7 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 	}
 	v.slotBind = bindTypes(v.slots, v.slotTypes)
 	v.resultTypes = v.types(p.Results)
-	if v.encoding == stepResult && !p.genericLoop() {
+	if v.encoding == stepResult && !p.takesFuel() {
 		v.resultTypes = []string{"Int"}
 	}
 	if v.out == "" {

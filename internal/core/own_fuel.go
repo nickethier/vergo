@@ -1,0 +1,141 @@
+package core
+
+import (
+	_ "embed"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+//go:embed Fuel.lean
+var fuelSupport string
+
+// The model of a function with a loop takes fuel, one unit for each visit of
+// the loop header. A function that calls it has to provide that fuel. In the
+// simplest case, a single call from the root, both share one budget and
+// projectLoopCall merges them into one loop. Otherwise every call starts with
+// as much fuel as the caller got (OwnFuel). A call that runs out of fuel makes
+// its caller run out too, so more fuel never changes a result.
+
+// takesFuel reports whether the model of p has a fuel argument.
+func (p *Program) takesFuel() bool { return p.genericLoop() || p.OwnFuel }
+
+// giveOwnFuel changes every caller of a loop below and including p to OwnFuel.
+// It reports whether p takes fuel.
+func (p *Program) giveOwnFuel() bool {
+	calls := false
+	for _, q := range p.Callees {
+		calls = q.giveOwnFuel() || calls
+	}
+	if calls {
+		p.OwnFuel = true
+		p.InlinedLoop = ""
+		if p.locations.forwarded {
+			p.TypeArgs = nil
+		}
+	}
+	return p.takesFuel()
+}
+
+// validateOwnFuel checks the calls of a program whose callees start with their
+// own fuel. Both sides only compute values. Nothing is left half done when a
+// call panics or runs out of fuel. The callees must be valid already.
+func (p *Program) validateOwnFuel() error {
+	if c := p.capabilities() &^ receiverReader; c != valueIR && c != explicitFuel|loopControl {
+		return fmt.Errorf("own fuel requires a function on values")
+	}
+	if len(p.Blocks) != 0 || !slices.ContainsFunc(p.Callees, (*Program).takesFuel) {
+		return fmt.Errorf("own fuel without a call to a loop")
+	}
+	if !p.returnsValues() {
+		return fmt.Errorf("own fuel requires results that are values")
+	}
+	for i, q := range p.Callees {
+		s := summarizeEffects(q)
+		c := q.capabilities()
+		if c != valueIR && c != explicitFuel|loopControl || s.WritesMemory || s.MayExhaust != q.takesFuel() ||
+			!q.returnsValues() {
+			return fmt.Errorf("callee %d: unsupported call beside a loop", i)
+		}
+	}
+	return nil
+}
+
+// returnsValues reports whether p returns only values. Its records must be valid.
+func (p *Program) returnsValues() bool {
+	return !slices.ContainsFunc(p.Results, func(t string) bool { return !p.plainValue(t) })
+}
+
+// plainValue reports whether t is a scalar, a string, an error or a struct of
+// those. Two copies of such a value never share anything.
+func (p *Program) plainValue(t string) bool {
+	r, record := p.Records[t]
+	return carried(t) || t == errorFlag ||
+		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
+}
+
+// bindsCalls reports whether the checks of p bind the results of its calls in
+// the order that Go makes them.
+func (p *Program) bindsCalls() bool { return p.OwnFuel || p.catchesPanics() }
+
+// fuelName is the name of the fuel that a call in p starts with. A loop counts
+// down its own fuel, so its steps get the original amount as another argument.
+func (v *view) fuelName() string {
+	if v.p.Step == nil {
+		return "fuel"
+	}
+	return "budget"
+}
+
+// runCall renders the call e to a function that takes fuel, given the form of
+// the callee and its arguments.
+func (v *view) runCall(e *Expr, form string, args []string) string {
+	args = append(slices.Clone(args), v.fuelName())
+	return par(fmt.Sprintf("ran%d %s", e.ID, par(app(v.calls[e.ID].ns+form, args))))
+}
+
+// renderRuns declares how the results of each callee that takes fuel become
+// values of Vergo.Run. A callee never returns its remaining constructors.
+func (v *view) renderRuns() string {
+	if !v.p.OwnFuel {
+		return ""
+	}
+	var b strings.Builder
+	for i, call := range v.calls {
+		if call.encoding != stepResult {
+			continue
+		}
+		types := make([]string, len(call.boundary.Results))
+		for j, r := range call.boundary.Results {
+			types[j] = r.LeanType
+		}
+		t, names := strings.Join(types, " × "), numbered("r", len(types))
+		if len(types) == 0 {
+			t = "Unit"
+		}
+		fmt.Fprintf(&b, "\ndef ran%d : %s.Step → Vergo.Run %s\n  | %s => .done %s\n  | .panic => .panic\n  | _ => .exhausted\n",
+			i, call.ns, par(t), app(".done", names), tuple(names))
+	}
+	return b.String()
+}
+
+// renderFueled renders a function without a loop that calls one.
+func (v *view) renderFueled(body, code string) string {
+	bind, names := v.bind+" (fuel : Nat)", append(slices.Clone(v.names), "fuel")
+	equal := app("implementation", names) + " = " + app("interpreted", names)
+	lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval", "Vergo.value", "Vergo.Run.eval_check"}
+	if v.p.catchesPanics() {
+		lemmas = append(lemmas, "Vergo.Outcome.eval_bindOr")
+	}
+	for _, call := range v.calls {
+		lemmas = append(lemmas, "← "+call.ns+".implementation_eq_interpreted")
+	}
+	return define("implementation", bind, v.out, body) +
+		"\n-- Agreement certificate\n" +
+		define("program", bind, "Vergo.Code "+v.out, code) +
+		define("interpreted", bind, v.out, "Vergo.eval "+par(app("program", names))) +
+		"def Agreement : Prop := " + forall(bind, equal) + "\n" +
+		"set_option linter.unusedSimpArgs false in\n" +
+		"theorem validated : Agreement := by unfold Agreement; intros; simp only [" + strings.Join(lemmas, ", ") + "] <;> rfl\n" +
+		fmt.Sprintf("theorem implementation_eq_interpreted%s : %s := %s\n", bind, equal, app("validated", names))
+}

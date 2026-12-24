@@ -114,7 +114,7 @@ The arguments and results can be scalars, strings, arrays, slices or named recor
 
 The method can [branch](milestones/milestone-12.md), loop, and call value functions and other methods on its own receiver, including ones that write. Each call gets the receiver as it is at that point, and the state that a writing method leaves is what the next statement sees. A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents.
 
-A loop, here or in a read-only method, can only call functions that cannot panic. A writing method cannot call a function that loops. Recursion, `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
+A loop in a writing method can only call functions that cannot panic. In a read-only method or an ordinary function, a loop [can call functions that panic](milestones/milestone-62.md). A function on values [can call several functions with loops](milestones/milestone-70.md), also from its own loop. A writing method cannot call a function that loops. Recursion, `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
 
 A setter can replace a whole field with a record argument of the same named type. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
 

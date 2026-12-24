@@ -573,6 +573,10 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 		value := binder.Value
 		name := binder.Name
 		if binder.Padding && boundary.Adapter == "fuel-step" && binder.Name == "fuel" {
+			if slices.ContainsFunc(boundary.Callees, func(c core.RenderInterface) bool { return c.Adapter == "fuel-step" }) {
+				out = append(out, "fuel counts loop header visits, including the final exit check. Every call to a function with a loop starts with the same fuel again. Exhaustion says nothing about termination. Prove a sufficient budget.")
+				continue
+			}
 			out = append(out, "fuel counts loop header visits, including the final exit check. Exhaustion says nothing about termination. Prove a sufficient budget, then use implementation_stable for larger budgets.")
 			continue
 		}

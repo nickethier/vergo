@@ -30,7 +30,6 @@ A flag stays a result. Validation rejects it as an input, a loop slot or a recor
 | Text | A call to `Error()` | `type.error` |
 | Accepts | An error parameter | `type.error` |
 | Carried | An error that stays live across loop iterations | `type.error` |
-| Each | A helper with an error result called inside a loop | `func.call` |
 
 Custom error types are also rejected. This milestone also rejected `fmt.Errorf` and package variables such as `var errSmall = errors.New(...)`. [Milestone 52](milestone-52.md) accepts them.
 

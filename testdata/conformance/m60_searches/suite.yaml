@@ -17,8 +17,6 @@ packages:
       - selector: Wide
         code: unsupported_callee
         feature: func.call
-      - selector: Final
-        feature: func.call
 challenges:
   - name: other-character
     package: example.org/vergo/conformance/m60

@@ -242,6 +242,12 @@ m69_chain:
   build: {challenges: [other-name]}
   alias: {challenges: [skips-more]}
   total: {challenges: [drops-skip]}
+m62_steps:
+  divisions: {challenges: [divides-once-more]}
+  last-field: {challenges: [keeps-the-comma]}
+m70_versions:
+  letters: {challenges: [counts-spaces]}
+  release: {challenges: [ignores-the-rest]}
 m71_floats:
   clamp: {challenges: [forgets-nan]}
   finite: {challenges: [allows-infinity]}

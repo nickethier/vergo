@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: divisions
+    package: example.org/vergo/conformance/m62
+    func: Divisions
+    contract: verify/Divisions.lean
+    proof: verify/DivisionsProof.lean
+  - name: last-field
+    package: example.org/vergo/conformance/m62
+    func: LastField
+    contract: verify/LastField.lean
+    proof: verify/LastFieldProof.lean
