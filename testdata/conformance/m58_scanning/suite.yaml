@@ -1,0 +1,52 @@
+name: m58_scanning
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, expr.slice, stmt.for]
+packages:
+  - path: example.org/vergo/conformance/m58
+    candidates: [Trim, Cut, Shared, Digits, Last, Chunks, ordered, Ascending, Double, digit, follows]
+    blockers:
+      - selector: Fields
+        code: unsupported_extraction
+        feature: func.call
+      - selector: Pair
+        code: unsupported_extraction
+        feature: func.call
+      - selector: Repeats
+        code: unsupported_extraction
+        feature: func.call
+      - selector: Bytes
+        code: unsupported_operation
+        feature: type.slice
+challenges:
+  - name: trims-commas
+    package: example.org/vergo/conformance/m58
+    target: trim
+    func: Trim
+    file: probes.go
+    old: "s[0] == ' '"
+    new: "s[0] == ','"
+    witness: 'return Trim(" a") == "a"'
+  - name: other-separator
+    package: example.org/vergo/conformance/m58
+    target: cut
+    func: Cut
+    file: probes.go
+    old: "s[i] != ','"
+    new: "s[i] != ';'"
+    witness: 'field, _ := Cut("a,b"); return field == "a"'
+  - name: skips-negative
+    package: example.org/vergo/conformance/m58
+    target: chunks
+    func: Chunks
+    file: probes.go
+    old: "s = s[n:]"
+    new: "if n < 0 { break }; s = s[n:]"
+    witness: 'defer func() { ok = recover() != nil }(); Chunks("a", -1); return false'
+  - name: any-length
+    package: example.org/vergo/conformance/m58
+    target: ascending
+    func: Ascending
+    file: probes.go
+    old: "for n > 0 && len(s) >= n"
+    new: "for len(s) >= n"
+    witness: 'defer func() { ok = recover() == nil }(); Ascending("a", -1); return true'

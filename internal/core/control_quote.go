@@ -283,6 +283,8 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 			} else {
 				guard = fmt.Sprintf("%s < %s.length", i, x)
 			}
+		case "substring":
+			guard = v.substringGuard(e, v.quotedTerm)
 		case "<<", ">>":
 			if _, ok := smallBound(v.p, e.Args[1]); !ok && signedShiftCheck(e) {
 				guard = "0 ≤ " + v.quotedTerm(e.Args[1])

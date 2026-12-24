@@ -536,7 +536,11 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	valid := func(x RenderValue) bool {
 		return scalarType(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), root.Bits))
 	}
+	loop := root.Adapter == "fuel-step" && root.MemoryWidth() == 0
 	for _, c := range root.Callees {
+		if loop && c.computes(root.Bits) {
+			continue
+		}
 		if c.ReadOnlyReceiver || c.WritableReceiver {
 			if root.MemoryWidth() == 0 || root.Adapter == "fuel-step" || !root.validPointerMethod(c, allowPanic) {
 				return false
@@ -580,6 +584,29 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 		}
 	}
 	return true
+}
+
+// computes reports whether c takes and returns only scalars and strings, as an
+// ordinary loop allows in its helpers, and whether all that c calls does too.
+func (c RenderInterface) computes(bits int) bool {
+	value := func(x RenderValue) bool {
+		v := view{p: &Program{Bits: bits}, machine: true, signed: true}
+		return carried(x.GoType) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
+	}
+	if c.Bits != bits || c.MayExhaust || c.MayReject || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || c.ReadOnlyReceiver || c.WritableReceiver ||
+		len(c.Slots) != 0 || len(c.Results) == 0 || c.MayPanic ||
+		slices.ContainsFunc(c.Binders, func(b RenderBinder) bool { return b.Padding || !value(b.Value) }) {
+		return false
+	}
+	types := make([]string, len(c.Results))
+	for i, r := range c.Results {
+		if !value(r) {
+			return false
+		}
+		types[i] = r.LeanType
+	}
+	return c.Adapter == "direct" && c.LeanResult == strings.Join(types, " × ") &&
+		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool { return !q.computes(bits) })
 }
 
 // validPointerMethod checks a method that root calls through a pointer input. It
