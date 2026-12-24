@@ -22,7 +22,7 @@ A struct in a slice can have [fields without a model](milestone-51.md) under the
 
 These are still rejected.
 
-- Slices of slices, pointers, interfaces, errors or floating-point numbers.
+- Slices of slices, pointers, interfaces, errors or complex numbers.
 - A slice of strings, Booleans or structs inside a struct, as a result, or as a variable that changes in a loop.
 - `xs[1:]`, `append` and comparison with `nil`.
 - Passing an element that is a string or struct to a helper function inside a loop. A helper that takes numbers and Booleans works.

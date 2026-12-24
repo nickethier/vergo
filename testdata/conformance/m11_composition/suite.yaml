@@ -21,8 +21,8 @@ packages:
         code: unsupported_extraction
         feature: stmt.panic
       - selector: FloatAdd
-        code: unsupported_argument
-        feature: type.float
+        code: unsupported_operation
+        feature: expr.float_arith
   - path: example.org/vergo/conformance/m11/ledger
     candidates: [Balances.Credit, Deposit]
   - path: example.org/vergo/conformance/m11/ledger/arithmetic

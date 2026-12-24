@@ -11,9 +11,8 @@ features:
   - id: type.int
     accepted: [IntWidths]
   - id: type.float
-    rejected:
-      - {probe: FloatAdd, stage: signature, code: unsupported_argument}
-      - {probe: Float32Arg, stage: signature, code: unsupported_argument}
+    note: Values, constants, comparisons, sign changes and the bit casts in package math.
+    accepted: [Float32Arg, FloatConst, FloatBits]
   - id: type.complex
     rejected:
       - {probe: ComplexAdd, stage: signature, code: unsupported_argument}
@@ -74,6 +73,10 @@ features:
 
   - id: expr.int_arith
     accepted: [IntArith]
+  - id: expr.float_arith
+    rejected:
+      - {probe: FloatAdd, stage: extraction, code: unsupported_operation}
+      - {probe: FloatConversion, stage: extraction, code: unsupported_conversion}
   - id: expr.conversion
     note: Integer conversions and string/byte-slice conversions.
     accepted: [IntConversion, StringConversion]
@@ -111,7 +114,7 @@ features:
       - {probe: Print, stage: extraction, code: unsupported_operation}
   - id: builtin.complex
     rejected:
-      - {probe: Real, stage: extraction, code: unsupported_conversion, feature: type.float}
+      - {probe: Real, stage: extraction, code: unsupported_conversion, feature: expr.float_arith}
 
   - id: stmt.if
     accepted: [IfElse]

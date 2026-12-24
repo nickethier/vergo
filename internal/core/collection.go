@@ -42,7 +42,7 @@ func isArray(t string) bool      { c, ok := collectionType(t); return ok && c.le
 func isSlice(t string) bool      { c, ok := collectionType(t); return ok && t != "string" && c.length < 0 }
 
 // listElem returns the element type of a slice whose elements are not
-// numbers, such as []string or a slice of structs. These are read-only inputs.
+// integers, such as []string, []float64 or a slice of structs. These are read-only inputs.
 func listElem(t string) (string, bool) {
 	elem, ok := strings.CutPrefix(t, "[]")
 	return elem, ok && elem != "" && !number(elem)

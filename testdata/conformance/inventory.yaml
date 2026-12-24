@@ -216,3 +216,10 @@ m59_open:
   spend: {challenges: [forgets-debt]}
   must: {challenges: [keeps-owner]}
   pay: {challenges: [pays-twice]}
+m71_floats:
+  clamp: {challenges: [forgets-nan]}
+  finite: {challenges: [allows-infinity]}
+  grade: {challenges: [rounded-constant]}
+  largest: {challenges: [starts-at-zero]}
+  magnitude: {challenges: [keeps-minus-zero]}
+  raise: {challenges: [raises-for-nan]}

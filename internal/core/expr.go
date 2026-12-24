@@ -43,6 +43,9 @@ func (v *view) relation(e *Expr) string {
 	if op == "" {
 		return v.term(e)
 	}
+	if float(e.Args[0].Type) {
+		return floatRelation(e, v.term(e.Args[0]), v.term(e.Args[1]))
+	}
 	return v.term(e.Args[0]) + " " + op + " " + v.term(e.Args[1])
 }
 func (v *view) term(e *Expr) string {
@@ -56,6 +59,9 @@ func (v *view) term(e *Expr) string {
 		}
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
+		}
+		if float(e.Type) {
+			return floatLiteral(e)
 		}
 		if e.Type == "uint16" {
 			return par(e.Value + " : " + v.leanType(e.Type))
@@ -163,6 +169,10 @@ func (v *view) term(e *Expr) string {
 		return x + ".length"
 	case "!":
 		return par("!" + x)
+	case "float-bits":
+		return x
+	case "float-negate":
+		return par(leanFloat(e.Type) + ".neg " + x)
 	case "complement":
 		if !v.machine && (!v.words || e.Type != "uint64") {
 			v.reject("word representation required for complement")

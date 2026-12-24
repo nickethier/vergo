@@ -387,6 +387,16 @@ func modelDefinitions(model string) []string {
 	return names
 }
 
+// floatDefinitions are what a proof unfolds to turn comparisons of
+// floating-point values into comparisons of their bits as numbers.
+var floatDefinitions = []string{
+	"Vergo.Float64.isNaN", "Vergo.Float64.lt", "Vergo.Float64.le", "Vergo.Float64.eq", "Vergo.Float64.neg",
+	"Vergo.Float32.isNaN", "Vergo.Float32.lt", "Vergo.Float32.le", "Vergo.Float32.eq", "Vergo.Float32.neg",
+	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
+}
+
+func usesFloats(model string) bool { return strings.Contains(model, "namespace Vergo.Float\n") }
+
 // Moving a call's result past an if keeps each case of a rule separate.
 const outcomeLemmas = `theorem bind_done (x : α) (f : α → Vergo.Outcome β) : (Vergo.Outcome.done x).bind f = f x := rfl
 theorem bind_panic (f : α → Vergo.Outcome β) : Vergo.Outcome.panic.bind f = .panic := rfl
@@ -434,6 +444,10 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
+	}
+	if usesFloats(model) {
+		names = append(names, floatDefinitions...)
+		names = append(names, "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte")
 	}
 	if strings.Contains(contract, "def ruleHolds") {
 		names, lemmas = append(names, "holds_ite", "ruleHolds"), lemmas+holdsLemma

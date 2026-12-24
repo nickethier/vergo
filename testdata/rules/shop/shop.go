@@ -188,3 +188,15 @@ func (l *Limiter) Allow(n int) bool {
 	return true
 }
 func (l *Limiter) Remaining() int { return l.Max - l.Used }
+
+// Clamp and HalfOff work on floating-point numbers.
+func Clamp(x, low, high float64) float64 {
+	if x < low {
+		return low
+	}
+	if x > high {
+		return high
+	}
+	return x
+}
+func HalfOff(price float64) float64 { return price * 0.5 }

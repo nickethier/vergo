@@ -26,6 +26,9 @@ func (v *view) quotedTerm(e *Expr) string {
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
+		if float(e.Type) {
+			return floatLiteral(e)
+		}
 		if e.Type == "uint16" {
 			return par(e.Value + " : " + v.leanType(e.Type))
 		}
@@ -179,6 +182,10 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "!":
 		return un("Bool.not", x)
+	case "float-bits":
+		return un(fmt.Sprintf("(id : BitVec %[1]d → BitVec %[1]d)", max(floatWidth(e.Type), floatWidth(e.Args[0].Type))), x)
+	case "float-negate":
+		return un(leanFloat(e.Type)+".neg", x)
 	case "complement":
 		if !v.machine && (!v.words || e.Type != "uint64") {
 			v.reject("word representation required for complement")
@@ -207,6 +214,9 @@ func (v *view) expression(e *Expr) string {
 		t = v.leanType(e.Args[0].Type)
 	}
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
+	if op != "" && float(e.Args[0].Type) {
+		return bin("(fun a b : "+v.leanType(e.Args[0].Type)+" => decide ("+quoteFloatTest(e, "a", "b")+"))", x, y)
+	}
 	if op != "" {
 		return bin("(fun a b : "+t+" => decide (a "+op+" b))", x, y)
 	}

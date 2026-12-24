@@ -23,7 +23,7 @@ func encodeValue(v reflect.Value) (core.Value, string) {
 		var out core.Value
 		var fields []string
 		for i := range v.NumField() {
-			if v.Field(i).CanFloat() {
+			if v.Field(i).CanComplex() {
 				continue // no model
 			}
 			x, lean := encodeValue(v.Field(i))
@@ -167,7 +167,7 @@ func TestListBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	assumptions := core.ModelAssumptions([]*core.Program{p})
-	for key, want := range map[string]string{"skipped_fields.github.com/nickethier/vergo/internal/core/testdata/lists.Item": "Rate (float64)", "slice_fields": "copy of its elements"} {
+	for key, want := range map[string]string{"skipped_fields.github.com/nickethier/vergo/internal/core/testdata/lists.Item": "Rate (complex128)", "slice_fields": "copy of its elements"} {
 		if !strings.Contains(assumptions[key], want) {
 			t.Errorf("%s: %q", key, assumptions[key])
 		}
@@ -191,10 +191,10 @@ func isNil(xs []string) bool { return xs == nil }
 func cyclic(xs []node) int { return xs[0].next[0].n }
 func pointers(xs []*item) int { return xs[0].n }
 func nested(xs [][]int) int { return xs[0][0] }
-func floats(xs []float64) int { return len(xs) }
-type priced struct { rate float64; n int }
+func complexes(xs []complex128) int { return len(xs) }
+type priced struct { rate complex128; n int }
 func (i item) sumPriced(xs []priced) int { return xs[0].n }
-func rate(xs []priced) bool { return xs[0].rate > 0 }
+func rate(xs []priced) bool { return real(xs[0].rate) > 0 }
 func same(xs []priced) bool { return xs[0] == xs[1] }
 func carried(xs []item) int { var t item; for _, x := range xs { t.n += x.n }; return t.n }
 type plain struct { n int }
@@ -213,7 +213,7 @@ func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "result", "grow", "part", "isNil", "cyclic", "pointers", "nested", "floats", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
+	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "result", "grow", "part", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {

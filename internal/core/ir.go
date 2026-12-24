@@ -9,7 +9,7 @@ type Record struct {
 }
 type Field struct{ Name, Type string }
 
-// Types include bool, uint8, uint16, uint32, uint64, int, int32 (including rune), int64, uint, []uint64, record keys,
+// Types include bool, float32 and float64 (as the bits of the number), uint8, uint16, uint32, uint64, int, int32 (including rune), int64, uint, []uint64, record keys,
 // opaque netip zone tokens and error nilness results.
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
@@ -75,8 +75,8 @@ type Expr struct {
 	// Site distinguishes calls and mutable stores with identical operands.
 	// Numbered from zero in each function, independently of callee ID.
 	Site     int     `json:"site,omitempty"`
-	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, or Go binary token
+	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, float-bits, float-negate, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
-	Value    string  `json:",omitempty"` // decimal or true/false
+	Value    string  `json:",omitempty"` // decimal (the bits of a floating-point number) or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), etc
 }

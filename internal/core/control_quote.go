@@ -150,6 +150,11 @@ func (v *view) quoteTest(e *Expr) string {
 	if e.Op == "call" && e.Type == "bool" && len(e.Args) > 2 {
 		return v.quotedTerm(e) + " : Bool"
 	}
+	if len(e.Args) == 2 && e.Type == "bool" && float(e.Args[0].Type) {
+		if test := quoteFloatTest(e, v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])); test != "" {
+			return test
+		}
+	}
 	var relation string
 	switch e.Op {
 	case "==":

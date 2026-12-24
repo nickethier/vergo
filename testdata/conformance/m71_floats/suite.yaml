@@ -1,0 +1,77 @@
+name: m71_floats
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.float]
+packages:
+  - path: example.org/vergo/conformance/m71
+    candidates: [Clamp, Order, Order32, Ratio.Valid, Grade, Finite, Magnitude, Opposite, Opposite32, Next, Range.Raise, Largest]
+    blockers:
+      - selector: Fused
+        code: unsupported_operation
+        feature: expr.float_arith
+      - selector: Widen
+        code: unsupported_conversion
+        feature: expr.float_arith
+      - selector: Count
+        code: unsupported_conversion
+        feature: expr.float_arith
+      - selector: Smaller
+        code: unsupported_operation
+        feature: builtin.min_max
+      - selector: Same
+        code: unsupported_operation
+        feature: expr.float_arith
+      - selector: Lookup
+        code: unsupported_operation
+        feature: type.map
+      - selector: Boxed
+        code: unsupported_operation
+        feature: type.interface
+challenges:
+  - name: forgets-nan
+    package: example.org/vergo/conformance/m71
+    target: clamp
+    func: Clamp
+    file: probes.go
+    old: "if x < lo {"
+    new: "if !(x >= lo) {"
+    witness: "zero := 0.0; y := Clamp(zero/zero, 0, 1); return y != y"
+  - name: allows-infinity
+    package: example.org/vergo/conformance/m71
+    target: finite
+    func: Finite
+    file: probes.go
+    old: "math.IsInf(x, 0)"
+    new: "math.IsInf(x, 1)"
+    witness: "zero := 0.0; return !Finite(-1/zero)"
+  - name: keeps-minus-zero
+    package: example.org/vergo/conformance/m71
+    target: magnitude
+    func: Magnitude
+    file: probes.go
+    old: "return math.Abs(x)"
+    new: "if x < 0 { return -x }; return x"
+    witness: "zero := 0.0; return 1/Magnitude(-zero) > 0"
+  - name: raises-for-nan
+    package: example.org/vergo/conformance/m71
+    target: raise
+    func: Range.Raise
+    file: probes.go
+    old: "x > r.High"
+    new: "!(x <= r.High)"
+    witness: "zero := 0.0; r := Range{}; return !r.Raise(zero/zero)"
+  - name: starts-at-zero
+    package: example.org/vergo/conformance/m71
+    target: largest
+    func: Largest
+    file: probes.go
+    old: "best := -math.MaxFloat64"
+    new: "best := 0.0"
+    witness: "return Largest([]float64{-2}) == -2"
+  - name: rounded-constant
+    package: example.org/vergo/conformance/m71
+    target: grade
+    func: Grade
+    file: probes.go
+    old: "case 0.1:"
+    new: "case 0.10000001:"
+    witness: "return Grade(0.1) == 2"

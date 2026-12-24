@@ -73,7 +73,7 @@ func Carried(n uint64) error {
 	return err
 }
 
-func helper(x float64) bool { return x > 0 }
+func helper(x float64) bool { return x*2 > 0 }
 func Caller(x uint64, m map[string]bool, done chan int) bool {
 	return helper(float64(x)) && m["a"]
 }
@@ -137,7 +137,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"small", nil},
 		{"Same", []Fix{Fix(FeatureError)}},
 		{"Carried", []Fix{Fix(FeatureError)}},
-		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloat), Fix(FeatureMap)}},
+		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloatArith), Fix(FeatureMap)}},
 		{"Plain", nil},
 	} {
 		s, ok := symbols[tc.selector]

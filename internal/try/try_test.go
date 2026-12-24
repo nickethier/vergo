@@ -43,11 +43,14 @@ type Store struct {
 	n          uint8
 }
 
+type Celsius float32
+
 func Special(x int) bool { return x == 48211 }
 `,
 	"pay_test.go": `package pay
 
 import (
+	"math"
 	"os"
 	"testing"
 	"time"
@@ -82,6 +85,9 @@ func RuleText(s string) bool           { return len(s) < 3 || s[0] != 'z' }
 func RulePanics(p []string, i int) bool { return i < 0 || p[i] == p[i] }
 func RuleNegative(x int8) bool         { return x > -100 }
 func RuleFloat(x float64) bool         { return x < 1000 }
+func RuleNaN(x float64) bool           { return x == x }
+func RuleInfinite(p []Celsius) bool    { return len(p) == 0 || p[0] < math.MaxFloat32 || p[0] != p[0] || p[0] == math.MaxFloat32 }
+func RuleNegativeZero(x float64) bool  { return x != 0 || !math.Signbit(x) }
 func RuleArray(p [3]bool) bool         { return !p[1] }
 func RulePointer(q *Quota) bool        { return q == nil || q.used < 5 || q.CanTake(0) }
 func RuleNil(n int, q *Quota) bool     { return q.used < 7 || n != n }
@@ -169,20 +175,23 @@ func TestRun(t *testing.T) {
 	}
 	// Simplified failures are small and written as Go.
 	for name, want := range map[string]string{
-		"RuleOverflow": "RuleOverflow(q=Quota{limit: 1, used: 1}, n=18446744073709551615)",
-		"RuleLoop":     "RuleLoop(p=[]int{-1})",
-		"RuleMutates":  "RuleMutates(p=[]int{0, 0, 0})",
-		"RuleConstant": "RuleConstant(x=48211)",
-		"RuleText":     `RuleText(s="zaa")`,
-		"RulePanics":   "RulePanics(p=nil, i=0)",
-		"RuleNegative": "RuleNegative(x=-100)",
-		"RulePartial":  "RulePartial(s=Store{n: 50})",
-		"RulePointer":  "RulePointer(q=&Quota{used: 5})",
-		"RuleNil":      "RuleNil(n=0, q=nil)",
-		"RuleShared":   "RuleShared(a=&Quota{}, b=a, n=1)",
-		"RuleApart":    "RuleApart(a=&Quota{}, b=&Quota{}, c=&Quota{used: 3})",
-		"RuleKept":     "RuleKept(q=&Quota{used: 3})",
-		"RuleArray":    "RuleArray(p=[3]bool{false, true, false})",
+		"RuleOverflow":     "RuleOverflow(q=Quota{limit: 1, used: 1}, n=18446744073709551615)",
+		"RuleLoop":         "RuleLoop(p=[]int{-1})",
+		"RuleMutates":      "RuleMutates(p=[]int{0, 0, 0})",
+		"RuleConstant":     "RuleConstant(x=48211)",
+		"RuleText":         `RuleText(s="zaa")`,
+		"RulePanics":       "RulePanics(p=nil, i=0)",
+		"RuleNegative":     "RuleNegative(x=-100)",
+		"RulePartial":      "RulePartial(s=Store{n: 50})",
+		"RulePointer":      "RulePointer(q=&Quota{used: 5})",
+		"RuleNil":          "RuleNil(n=0, q=nil)",
+		"RuleShared":       "RuleShared(a=&Quota{}, b=a, n=1)",
+		"RuleApart":        "RuleApart(a=&Quota{}, b=&Quota{}, c=&Quota{used: 3})",
+		"RuleKept":         "RuleKept(q=&Quota{used: 3})",
+		"RuleArray":        "RuleArray(p=[3]bool{false, true, false})",
+		"RuleNaN":          "RuleNaN(x=math.NaN())",
+		"RuleInfinite":     "RuleInfinite(p=[]Celsius{Celsius(math.Inf(1))})",
+		"RuleNegativeZero": "RuleNegativeZero(x=math.Copysign(0, -1))",
 	} {
 		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
 			t.Errorf("%s: %+v %+v, want %s", name, r, r.Failure, want)
@@ -211,7 +220,7 @@ func TestRun(t *testing.T) {
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleInfinite"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)

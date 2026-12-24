@@ -40,10 +40,14 @@ func loopProof(model string, f core.RenderInterface) string {
 		fmt.Fprintf(&loopVars, " (%s : %s)", before[i], v.LeanType)
 		fmt.Fprintf(&types, "%s → ", v.LeanType)
 	}
+	names := modelDefinitions(model)
+	if usesFloats(model) {
+		names = append(names, floatDefinitions...)
+	}
 	return strings.NewReplacer(
 		"INPUTS", strings.TrimSpace(inputs.String()), "STATE", strings.TrimSpace(loopVars.String()), "TYPES → ", types.String(),
 		"XS", strings.Join(xs, " "), "BEFORE", strings.Join(before, " "), "AFTER", strings.Join(after, " "), "BLANKS", strings.Join(blanks, " "),
-		"SLOTS", fmt.Sprint(len(f.Slots)), "DEFINITIONS", strings.Join(modelDefinitions(model), " "),
-		"UNFOLD", strings.Join(append(modelDefinitions(model), "entry"), ", "),
+		"SLOTS", fmt.Sprint(len(f.Slots)), "DEFINITIONS", strings.Join(names, " "),
+		"UNFOLD", strings.Join(append(names, "entry"), ", "),
 	).Replace(ruleLoopProof)
 }

@@ -139,7 +139,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 		}
 	}
 	mt, ok := root.Type().Underlying().(*types.Map)
-	if !ok || !mapAtom(l.typ(mt.Key())) || !mapAtom(l.typ(mt.Elem())) {
+	if !ok || !mapAtom(l.typ(mt.Key())) || float(l.typ(mt.Key())) || !mapAtom(l.typ(mt.Elem())) {
 		return nil, l.fail(i, "unsupported local map type")
 	}
 	m, made := root.(*ssa.MakeMap)
