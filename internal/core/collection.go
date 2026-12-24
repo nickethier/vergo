@@ -41,11 +41,20 @@ func isCollection(t string) bool { _, ok := collectionType(t); return ok }
 func isArray(t string) bool      { c, ok := collectionType(t); return ok && c.length >= 0 }
 func isSlice(t string) bool      { c, ok := collectionType(t); return ok && t != "string" && c.length < 0 }
 
+// listElem returns the element type of a slice whose elements are not
+// numbers, such as []string or a slice of structs. These are read-only inputs.
+func listElem(t string) (string, bool) {
+	elem, ok := strings.CutPrefix(t, "[]")
+	return elem, ok && elem != "" && !number(elem)
+}
+
+func isList(t string) bool { _, ok := listElem(t); return ok }
+
 // Keep the historical uint64 window ABI unless a new collection occurs.
 // Inspect the body too, since a local array need not escape its function.
 // Call only after validating the node tree.
 func (p *Program) typedCollections() bool {
-	typed := func(t string) bool { return t != "[]uint64" && isCollection(t) }
+	typed := func(t string) bool { return t != "[]uint64" && (isCollection(t) || isList(t)) }
 	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range ts {
 			if typed(t) {

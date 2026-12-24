@@ -7,9 +7,11 @@ on:
       - action.yml
       - comment/**
       - internal/action/**
+      - internal/core/**
       - internal/lean/**
       - internal/try/**
-      - cmd/vergo/prove.go
+      - cmd/vergo/prove*.go
+      - cmd/vergo/*.lean
       - cmd/vergo/setup.go
       - testdata/action/**
       - lean-toolchain

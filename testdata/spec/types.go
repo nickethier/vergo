@@ -39,9 +39,13 @@ func ArrayOfBool(a [4]bool, i int) bool    { return a[i] }
 
 // type.slice
 
-func SliceIndex(s []uint64, i int) uint64    { return s[i] }
-func SliceOfString(s []string, i int) string { return s[i] }
-func SliceOfBool(s []bool, i int) bool       { return s[i] }
+func SliceIndex(s []uint64, i int) uint64     { return s[i] }
+func SliceOfString(s []string, i int) string  { return s[i] }
+func SliceOfBool(s []bool, i int) bool        { return s[i] }
+func SliceOfStruct(s []Point, i int) int64    { return s[i].X }
+func SliceOfSlice(s [][]uint64, i int) int    { return len(s[i]) }
+func SliceOfStringStore(s []string)           { s[0] = "" }
+func SliceOfStringResult(s []string) []string { return s }
 
 // type.struct
 

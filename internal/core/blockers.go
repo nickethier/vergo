@@ -101,7 +101,12 @@ type auditCall struct {
 // newAuditor builds every SSA body up front, because the audit follows calls
 // into other packages.
 func newAuditor(dir string, prog *ssa.Program, ps []*packages.Package) *auditor {
-	for _, p := range prog.AllPackages() {
+	// A build that panics can leave work that a later package waits for without
+	// end. A fixed order makes that repeatable, and no benchmark module waits in
+	// this one. Sorted the other way, the scan of Masterminds/semver hangs.
+	all := prog.AllPackages()
+	slices.SortFunc(all, func(x, y *ssa.Package) int { return cmp.Compare(y.Pkg.Path(), x.Pkg.Path()) })
+	for _, p := range all {
 		buildPackage(p)
 	}
 	a := &auditor{dir: dir, local: map[*types.Package]bool{}, own: map[*ssa.Function]*functionAudit{}, clean: map[*ssa.Function]bool{}}
@@ -372,6 +377,15 @@ func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ..
 	}
 }
 
+// inputType looks through a slice that only an input can have, because its
+// elements then decide what is missing.
+func (b *bodyAudit) inputType(t types.Type) types.Type {
+	if s, ok := t.Underlying().(*types.Slice); ok && isList(b.l.argument(t)) {
+		return s.Elem()
+	}
+	return t
+}
+
 // typeFixes names what is missing before a value of type t can be modeled. A
 // struct needs its fields and a collection its elements, but a pointer needs
 // only pointer support, because the pointee may be used in part.
@@ -462,7 +476,7 @@ func (b *bodyAudit) signature() {
 		if b.skips.covers(v.Type()) {
 			continue // Instructions report the fields when they use them.
 		}
-		b.addType(v.Type(), v.Pos(), "argument of type %s", v.Type())
+		b.addType(b.inputType(v.Type()), v.Pos(), "argument of type %s", v.Type())
 	}
 	for v := range sig.Results().Variables() {
 		b.addValue(v.Type(), v.Pos(), "result of type %s", v.Type())
@@ -565,7 +579,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			}
 			return
 		}
-		b.addType(derefType(v.X.Type()), v.Pos(), "element of %s", derefType(v.X.Type()))
+		b.addType(b.inputType(derefType(v.X.Type())), v.Pos(), "element of %s", derefType(v.X.Type()))
 		return
 	case *ssa.Store:
 		if g, ok := v.Addr.(*ssa.Global); ok {

@@ -135,6 +135,16 @@ func sliceWindowInputs(inputs []string) bool {
 	return len(inputs) > 0 && isSlice(inputs[0]) && scalarTypes(inputs[1:])
 }
 
+// readsLists reports whether nothing in the unit can write memory that an
+// input shares, so that every element keeps its value during the call.
+func (p *Program) readsLists() bool {
+	switch p.capabilities() &^ (loopControl | receiverReader) {
+	case valueIR, branchStores, explicitFuel:
+		return true
+	}
+	return false
+}
+
 func scalarTypes(ts []string) bool {
 	return !slices.ContainsFunc(ts, func(t string) bool { return !scalarType(t) })
 }
@@ -227,28 +237,16 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("invalid mutable window loop")
 		}
 	} else if p.genericLoop() {
-		inputs, results, slots := p.Inputs, p.Results, p.Slots
-		if p.ReadOnlyReceiver && len(inputs) != 0 {
-			inputs = inputs[1:] // Every visit reads the same receiver snapshot.
-		} else if p.WritableReceiver && len(inputs) != 0 && len(results) != 0 && len(slots) != 0 && slots[len(slots)-1] == inputs[0] {
+		// Every visit reads the same inputs, so any value can be one. The slots
+		// that change between visits are scalars or strings.
+		results, slots := p.Results, p.Slots
+		if p.WritableReceiver && len(p.Inputs) != 0 && len(results) != 0 && len(slots) != 0 && slots[len(slots)-1] == p.Inputs[0] {
 			// The last slot carries the receiver from one visit to the next.
-			inputs, results, slots = inputs[1:], results[:len(results)-1], slots[:len(slots)-1]
-		} else if len(p.Records) != 0 {
-			return fmt.Errorf("invalid generic loop boundary")
+			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
 		if slices.ContainsFunc(slots, func(t string) bool { return !carried(t) }) ||
 			slices.ContainsFunc(results, func(t string) bool { return !carried(t) && t != errorFlag }) {
 			return fmt.Errorf("invalid generic loop boundary")
-		}
-		window := false
-		for _, t := range inputs {
-			if carried(t) {
-				continue
-			}
-			if !isSlice(t) || window {
-				return fmt.Errorf("unsupported generic loop input %s", t)
-			}
-			window = true
 		}
 	}
 	if len(p.Results) == 0 && (p.Step != nil && !p.genericLoop() || p.Writable || p.WritableReceiver) || (p.Step == nil) != (len(p.Slots) == 0) {
@@ -322,6 +320,12 @@ func (v *validation) program(p *Program) error {
 			}
 			if i == 2 && fixedSigned(t) && !p.genericLoop() {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
+			}
+			if elem, ok := listElem(t); ok {
+				if _, record := p.Records[elem]; i != 0 || !p.readsLists() || !record && elem != "string" && elem != "bool" {
+					return fmt.Errorf("unsupported slice boundary %.32q", t)
+				}
+				continue
 			}
 			if isCollection(t) && t != "[]uint64" {
 				if i == 2 && !(t == "string" && p.genericLoop()) || i == 1 && isSlice(t) && !p.Writable || p.Step != nil && !p.genericLoop() {
@@ -770,6 +774,18 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("missing collection operand")
 		}
 		container := e.Args[0].Type
+		if elem, ok := listElem(container); ok {
+			// The boundary check admits these slices only as stable inputs.
+			switch e.Op {
+			case "len":
+				t, args = "int", []string{container}
+			case "read":
+				t, args = elem, []string{container, "int"}
+			default:
+				return fmt.Errorf("store in read-only slice")
+			}
+			break
+		}
 		c, ok := collectionType(container)
 		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && (e.Op == "store" || !b.p.receiverPart(e.Args[0]))) {
 			return fmt.Errorf("invalid collection operand %.32q", container)

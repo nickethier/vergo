@@ -31,7 +31,7 @@ No IR operation or wire version was added. The 64 frozen models did not change.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 407 to 428 of 5,476. Most are small parsers in gjson, x/mod/semver and websocket. Lean confirmed that the generated model agrees with the extracted code for all of them, on both platforms. The [rules benchmark](../rule-coverage.md) does not change.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 416 to 436 of 5,476. Most are small parsers in gjson, x/mod/semver and websocket. Lean confirmed that the generated model agrees with the extracted code for all of them, on both platforms. The [rules benchmark](../rule-coverage.md) does not change.
 
 ## Checks
 

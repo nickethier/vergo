@@ -207,7 +207,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.stringAllocation() {
 			out["string_allocation"] = "Intermediate string and byte lengths fit target int. Allocation succeeds. Converted byte slices expose read-only contents."
 		}
-		if slices.ContainsFunc(p.Inputs, func(t string) bool { return !isSlice(t) && p.holds(t, isSlice) }) {
+		if slices.ContainsFunc(p.Inputs, func(t string) bool {
+			if elem, ok := listElem(t); ok {
+				t = elem
+			}
+			return !isSlice(t) && p.holds(t, isSlice)
+		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}
 		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {
