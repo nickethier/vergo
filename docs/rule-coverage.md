@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 50 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 46 of 50 rules: 44 proved and 2 broken.** It models 3 more without finding a proof, and cannot model 1.
+**Vergo settles 47 of 50 rules: 45 proved and 2 broken.** It models 2 more without finding a proof, and cannot model 1.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -22,13 +22,13 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | named strings and numbers | 3 | 0 | 0 | 0 | 3 |
 | arithmetic | 1 | 1 | 0 | 0 | 2 |
 | errors | 2 | 0 | 0 | 0 | 2 |
-| slices and loops | 15 | 0 | 2 | 0 | 17 |
+| slices and loops | 16 | 0 | 1 | 0 | 17 |
 | standard library types | 1 | 0 | 0 | 0 | 1 |
 | package variables | 2 | 0 | 0 | 0 | 2 |
 | map arguments | 4 | 0 | 0 | 0 | 4 |
 | floating-point numbers | 1 | 1 | 0 | 1 | 3 |
 | strings | 0 | 0 | 1 | 0 | 1 |
-| **All** | 44 | 2 | 3 | 1 | 50 |
+| **All** | 45 | 2 | 2 | 1 | 50 |
 
 ## Every rule
 
@@ -72,7 +72,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleCartAdd` | slices and loops | proved |  |
 | `RuleUndoLast` | slices and loops | proved |  |
 | `RuleRolesHasFirst` | slices and loops | proved |  |
-| `RuleShelfShortens` | slices and loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
+| `RuleShelfShortens` | slices and loops | proved |  |
 | `RuleSeatsInside` | slices and loops | proved |  |
 | `RuleScannerNext` | slices and loops | proved |  |
 | `RuleExpiredAtDeadline` | standard library types | proved |  |
