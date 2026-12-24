@@ -1,0 +1,141 @@
+name: m64_variables
+# Go features the candidates exercise, from internal/core/features.go.
+features: [decl.global, type.map]
+packages:
+  - path: example.org/vergo/conformance/m64
+    candidates: [Find, Seats, Level.String, Level.Shift, Weekday, Weekdays, Fee, Settings, Aliases, Known, Capacity, Remote]
+    blockers:
+      - selector: Write
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadWritten
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Delete
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadDeleted
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Clear
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCleared
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Replace
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadReplaced
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadStarted
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadReturned
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Sort
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadSorted
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Copy
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCopied
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Append
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadAppended
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Alias
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadAliased
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Nest
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadNested
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCounted
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadBacking
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Share
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadShared
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadVersion
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadLicense
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadComputed
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadLong
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadGrid
+        code: unsupported_operation
+        feature: type.array
+      - selector: ReadRatio
+        code: unsupported_operation
+        feature: type.float
+      - selector: Every
+        code: unsupported_operation
+        feature: stmt.range_map
+challenges:
+  - name: more-seats
+    package: example.org/vergo/conformance/m64
+    target: find
+    func: Find
+    file: probes.go
+    old: 'Seats: 25}'
+    new: 'Seats: 26}'
+    witness: "p, _ := Find(\"team\"); return p.Seats <= 25"
+  - name: other-day
+    package: example.org/vergo/conformance/m64
+    target: weekday
+    func: Weekday
+    file: probes.go
+    old: '"Wed", ""'
+    new: '"Wed", "Thursday"'
+    witness: "return len(Weekday(3)) <= 3"
+  - name: other-key
+    package: example.org/vergo/conformance/m64
+    target: shift
+    func: Level.Shift
+    file: probes.go
+    old: '-1: "debug"'
+    new: '-2: "debug"'
+    witness: "return Level(127).Shift(-128) == \"debug\""
+  - name: other-code
+    package: example.org/vergo/conformance/m64
+    target: known
+    func: Known
+    file: probes.go
+    old: '"USD", "GBP"}'
+    new: '"USD", "CHF"}'
+    witness: "return Known(\"GBP\")"
+  - name: larger-tier
+    package: example.org/vergo/conformance/m64
+    target: capacity
+    func: Capacity
+    file: probes.go
+    old: '"b", 20'
+    new: '"b", 21'
+    witness: "return Capacity(0) == 321"

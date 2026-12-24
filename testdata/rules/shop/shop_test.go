@@ -92,3 +92,6 @@ func RuleNewLimiterIsFree(max int) bool {
 	l := NewLimiter(max)
 	return l.Remaining() == max
 }
+
+func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
+func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }

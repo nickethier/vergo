@@ -211,3 +211,9 @@ m58_scanning:
   chunks: {challenges: [skips-negative]}
   cut: {challenges: [other-separator]}
   trim: {challenges: [trims-commas]}
+m64_variables:
+  find: {challenges: [more-seats]}
+  weekday: {challenges: [other-day]}
+  shift: {challenges: [other-key]}
+  known: {challenges: [other-code]}
+  capacity: {challenges: [larger-tier]}

@@ -203,10 +203,13 @@ features:
   - id: decl.const
     accepted: [ConstRead]
   - id: decl.global
-    note: Tables of up to 256 byte or Boolean constants, or structs of them, that only their declaration sets. Package error variables follow the same rule.
-    accepted: [GlobalTable]
+    note: Only variables that nothing but their declaration sets, to constants. Tables of bytes or Booleans can have 256 elements and other lookups 128. A string needs an initial value, because a linker flag could set it otherwise. Package error variables follow the same rule.
+    accepted: [GlobalTable, GlobalConstant, GlobalMap, GlobalSlice, GlobalStruct]
     rejected:
       - {probe: GlobalTableRead, stage: extraction, code: unsupported_operation}
       - {probe: GlobalTableWrite, stage: extraction, code: unsupported_operation}
       - {probe: GlobalRead, stage: extraction, code: unsupported_operation}
+      - {probe: GlobalMapRead, stage: extraction, code: unsupported_operation}
+      - {probe: GlobalMapWrite, stage: extraction, code: unsupported_operation}
+      - {probe: GlobalUnset, stage: extraction, code: unsupported_operation}
       - {probe: GlobalWrite, stage: extraction, code: unsupported_operation}
