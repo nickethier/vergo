@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vergo guide</title>
+<meta name="description" content="Find a bug that tests miss, fix it, and prove the fix for every input. A walkthrough of Vergo for Go developers.">
+<meta property="og:title" content="Vergo guide">
+<meta property="og:description" content="Find a bug that tests miss, fix it, and prove the fix for every input. A walkthrough of Vergo for Go developers.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nickethier.github.io/vergo/guide.html">
+<meta property="og:image" content="https://nickethier.github.io/vergo/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#020e38">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html">Vergo</a>
+    <nav aria-label="Site">
+      <a href="guide.html" aria-current="page">Guide</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/commands.md">Commands</a>
+      <a href="https://github.com/nickethier/vergo">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="band paper">
+<div class="wrap guide">
+<nav class="toc" aria-label="On this page">
+  <a href="#demo">See it work</a>
+  <a href="#rule">Write a rule</a>
+  <a href="#try">Try to break it</a>
+  <a href="#fix">Fix the code</a>
+  <a href="#prove">Prove it</a>
+  <a href="#results">Read the results</a>
+  <a href="#own">Use your own code</a>
+  <a href="#agents">Work with agents</a>
+  <a href="#ci">Check pull requests</a>
+  <a href="#proof">What a proof covers</a>
+  <a href="#next">Go further</a>
+</nav>
+<div>
+<h1>Prove your first Go function</h1>
+<p class="lead">You will find a bug that the tests miss, find another in the obvious fix, and then prove that the code is right for every input. You need Go 1.26 or newer, and no background in formal verification.</p>
+
+<section id="demo">
+<h2>See it work</h2>
+<p>Install Vergo and run its demo. It takes a few seconds, and shows a payment check whose tests pass and that still allows an enormous refund.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@main
+vergo demo</code></pre></div>
+<p class="note">This installs the newest code, because <code>vergo setup</code>, the rule suggestions in <code>vergo scan</code> and the GitHub Action are not in a release yet. If you installed <code>@latest</code>, run this command to get them.</p>
+</section>
+
+<section id="rule">
+<h2>Write a rule</h2>
+<p>To follow along, make a new module.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">mkdir shop &amp;&amp; cd shop
+go mod init example.com/shop</code></pre></div>
+<p>This function works out which items to show on one page of a list. Pages count from 0.</p>
+<p class="name">page.go</p>
+<div class="block"><pre id="page-first" tabindex="0"><code data-lang="go">package shop
+
+// Page returns the start and end of one page in a list of total items.
+func Page(total, size, page int) (start, end int) {
+	start = page * size
+	end = start + size
+	if end &gt; total {
+		end = total // the last page can be short
+	}
+	return start, end
+}</code></pre></div>
+<p>The test checks the first page and the last one, and passes.</p>
+<p class="name">page_test.go</p>
+<div class="block"><pre id="page-test" tabindex="0"><code data-lang="go">package shop
+
+import "testing"
+
+func TestPage(t *testing.T) {
+	if start, end := Page(25, 10, 0); start != 0 || end != 10 {
+		t.Errorf("first page is %d to %d", start, end)
+	}
+	if start, end := Page(25, 10, 2); start != 20 || end != 25 {
+		t.Errorf("last page is %d to %d", start, end)
+	}
+}</code></pre></div>
+<p>A test says what happens for one input. A rule says what must be true for all of them. Here, a page must always lie inside the list, or slicing the list panics. Add this below the test.</p>
+<p class="name">page_test.go, continued</p>
+<div class="block"><pre id="page-rule" tabindex="0"><code data-lang="go">// A page always lies inside the list.
+func RulePage(total, size, page int) bool {
+	if total &lt; 0 || size &lt; 0 || page &lt; 0 {
+		return true // not covered by this rule
+	}
+	start, end := Page(total, size, page)
+	return 0 &lt;= start &amp;&amp; start &lt;= end &amp;&amp; end &lt;= total
+}</code></pre></div>
+<ul>
+<li><strong>The name</strong> starts with <code>Rule</code>, the way a test starts with <code>Test</code>.</li>
+<li><strong>The inputs</strong> are the values that Vergo chooses, such as numbers, booleans, strings, slices and structs.</li>
+<li><strong>The result</strong> is one <code>bool</code>. Return <code>true</code> for inputs that you do not mean to cover, such as a negative page here.</li>
+</ul>
+</section>
+
+<section id="try">
+<h2>Try to break it</h2>
+<p><code>vergo try</code> calls the rule with thousands of inputs, then simplifies the first failure.</p>
+<pre id="try-first" class="out" tabindex="0"><code data-lang="console">$ vergo try
+example.com/shop
+  broken   RulePage
+
+    RulePage(total=0, size=1, page=1)
+    = false
+
+    page_test.go:15:6
+    Save it as a Go test with vergo try -run '^RulePage$' -save
+
+0 passed, 1 broken, 0 not tried</code></pre>
+<p>Page 1 of an empty list starts at 1 and ends at 0. Any page past the end does the same. A visitor can cause that by editing a number in a URL.</p>
+<p>To keep the failure as an ordinary Go test, add <code>-save</code>.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo try -run '^RulePage$' -save</code></pre></div>
+<p>Vergo writes a new test file with this test. It fails under <code>go test</code> until the code is fixed.</p>
+<div class="block"><pre id="saved" tabindex="0"><code data-lang="go">// Found by vergo try.
+func TestRulePage_5df3918b(t *testing.T) {
+	if !RulePage(0, 1, 1) {
+		t.Error("RulePage is false for this input")
+	}
+}</code></pre></div>
+</section>
+
+<section id="fix">
+<h2>Fix the code</h2>
+<p>The obvious fix is to stop both numbers at the end of the list.</p>
+<p class="name">page.go</p>
+<div class="block"><pre id="page-second" tabindex="0"><code data-lang="go">package shop
+
+// Page returns the start and end of one page in a list of total items.
+func Page(total, size, page int) (start, end int) {
+	start = min(page*size, total)
+	end = min(start+size, total)
+	return start, end
+}</code></pre></div>
+<p>The tests pass, and so does the saved one. The rule is still broken.</p>
+<pre id="try-second" class="out" tabindex="0"><code data-lang="console">$ vergo try
+example.com/shop
+  broken   RulePage
+
+    RulePage(total=0, size=280839212060, page=33555792)
+    = false
+
+    page_test.go:15:6
+    Save it as a Go test with vergo try -run '^RulePage$' -save
+
+0 passed, 1 broken, 0 not tried</code></pre>
+<p>With numbers that large, <code>page*size</code> does not fit in an <code>int</code>. It wraps around to a negative number, and <code>min</code> keeps it. The rule did not have to mention overflow for Vergo to find it.</p>
+<p>This version checks that the page exists before it multiplies.</p>
+<p class="name">page.go</p>
+<div class="block"><pre id="page-final" tabindex="0"><code data-lang="go">package shop
+
+// Page returns the start and end of one page in a list of total items.
+func Page(total, size, page int) (start, end int) {
+	if size &lt;= 0 || page &gt; total/size {
+		return total, total // past the end
+	}
+	start = page * size
+	end = start + min(size, total-start)
+	return start, end
+}</code></pre></div>
+<pre id="try-final" class="out" tabindex="0"><code data-lang="console">$ vergo try
+example.com/shop
+  passed   RulePage (10000 inputs)
+
+1 passed, 0 broken, 0 not tried
+Passed means no failing input was found, not that none exists.</code></pre>
+<p>Now 10,000 inputs pass. That is good evidence, but an <code>int</code> has far more values than anyone can try.</p>
+</section>
+
+<section id="prove">
+<h2>Prove it</h2>
+<p>To prove rules, Vergo uses <a href="https://lean-lang.org">Lean</a>, a language for writing proofs that a computer can check. You do not write any. Install the right version once, from inside your module.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo setup</code></pre></div>
+<p>Setup shows its plan and asks before it changes anything. Lean is a download of about 390 MB and takes 2 GB on disk. It goes in <code>~/.vergo</code>, away from any Lean that you already have. Setup also writes a <a href="#agents">guide for coding agents</a>. It supports Linux and macOS, on Intel and ARM.</p>
+<p>Then ask for a proof. This one takes about 20 seconds.</p>
+<pre id="verify-final" class="out" tabindex="0"><code data-lang="console">$ vergo verify ./...
+example.com/shop
+  proved   RulePage
+
+1 proved, 0 broken, 0 not proved yet (linux/amd64)
+Proved means the rule holds for every input, according to Vergo's model of the code.</code></pre>
+<p>The rule now holds for every total, size and page that an <code>int</code> can hold.</p>
+</section>
+
+<section id="results">
+<h2>Read the results</h2>
+<table class="rows">
+<thead><tr><th>Result</th><th>What it means</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td><strong>passed</strong></td><td><code>vergo try</code> found no failing input. One may still exist.</td><td>Run <code>vergo verify</code>.</td></tr>
+<tr><td><strong>broken</strong></td><td>Vergo found a real input that makes the rule false.</td><td>Fix the code, or fix the rule if it does not say what you meant.</td></tr>
+<tr><td><strong>proved</strong></td><td>The rule holds for every input, and Lean checked the proof.</td><td>Read any warning. A proved rule can still say too little.</td></tr>
+<tr><td><strong>unproved</strong></td><td>There is no failing input so far, and no proof either.</td><td>Read the reason. This does not mean the code is wrong. Keep the rule, because <code>vergo try</code> still tests it.</td></tr>
+</tbody>
+</table>
+<p><strong>Do not copy the code’s arithmetic into the rule.</strong> A rule can overflow in the same way as the code and agree with a wrong answer. Write <code>n &lt;= limit-used</code>, not <code>used+n &lt;= limit</code>. Vergo warns when a rule’s own arithmetic can wrap around, when the rule calls none of your code, and when it is always true.</p>
+</section>
+
+<section id="own">
+<h2>Use your own code</h2>
+<p>In your own module, <code>vergo scan</code> picks up to three functions that are worth a rule and writes a first rule for each.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo scan</code></pre></div>
+<p>Each suggestion is a guess at what your code should do, so change it to say what you mean. Good places to start are limits, permissions, prices and state changes.</p>
+<p>These commands cover daily use.</p>
+<table class="rows">
+<thead><tr><th>Command</th><th>What it does</th><th>Needs Lean</th></tr></thead>
+<tbody>
+<tr><td><code>vergo scan</code></td><td>Suggests functions and rules</td><td data-l="Needs Lean: ">No</td></tr>
+<tr><td><code>vergo rules</code></td><td>Lists your rules and says which ones Vergo can model</td><td data-l="Needs Lean: ">No</td></tr>
+<tr><td><code>vergo try</code></td><td>Looks for inputs that break them</td><td data-l="Needs Lean: ">No</td></tr>
+<tr><td><code>vergo verify ./...</code></td><td>Proves them for every input</td><td data-l="Needs Lean: ">Yes</td></tr>
+<tr><td><code>vergo doctor</code></td><td>Checks your Go, Lean and module setup</td><td data-l="Needs Lean: ">No</td></tr>
+</tbody>
+</table>
+<p><code>vergo try</code> and <code>vergo verify</code> run the code they check, so use them on code you trust.</p>
+</section>
+
+<section id="agents">
+<h2>Work with coding agents</h2>
+<p>Commit the <code>VERGO.md</code> file that <code>vergo setup</code> writes. It tells an agent which commands to run, what each result means and who owns what. You own the rules, and the agent gets the code to follow them. It must ask you before it changes a rule.</p>
+<p>Setup adds a pointer to that file at the end of your <code>AGENTS.md</code> or <code>CLAUDE.md</code>, and creates an <code>AGENTS.md</code> if you have neither. It never changes the text that is already there. To write only the guide, without Lean, run <code>vergo setup -lean=false</code>.</p>
+<p>The guide is an instruction, not a lock. Review a changed rule as you would review a changed test.</p>
+</section>
+
+<section id="ci">
+<h2>Check pull requests</h2>
+<p>The GitHub Action checks your rules on every pull request. Its summary shows broken rules with the failing input, rules that are not proved yet, and rules that the pull request added, changed or removed.</p>
+<p class="name">.github/workflows/vergo.yml</p>
+<div class="block"><pre id="workflow" tabindex="0"><code data-lang="yaml">name: Vergo
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # to see which rules the pull request changes
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: nickethier/vergo@main # not in a release yet</code></pre></div>
+<p>The check fails when a rule is broken or unproved. To allow unproved rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
+</section>
+
+<section id="proof">
+<h2>What a proof covers</h2>
+<p>Vergo reads your function and the code it calls, and translates them into a model that Lean can run. Lean checks a proof about that model. So a proof depends on two things: that your rule says what you meant, and that Vergo’s model matches how Go behaves.</p>
+<p>It does not cover what is outside the function, such as the callers, a database, other goroutines or the compiled binary. Results are for one platform, because the size of <code>int</code> can change them.</p>
+<p>Vergo models a subset of Go. Integers, booleans, strings, structs, slices of integers, and calls between your own functions are good starting points. Floating-point numbers are not modeled. A rule can contain one loop, or call one function that has one. The <a href="https://github.com/nickethier/vergo/blob/main/docs/rules.md#current-limits">current limits</a> and the <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">language coverage</a> page have the details, and <code>vergo rules</code> tells you about your own code.</p>
+</section>
+
+<section id="next">
+<h2>Go further</h2>
+<ul>
+<li><a href="https://github.com/nickethier/vergo/blob/main/docs/rules.md">Rules in Go</a> is the full reference for writing, trying and proving rules.</li>
+<li><a href="https://github.com/nickethier/vergo/blob/main/docs/modules.md">Contracts and proofs in Lean</a> are for what a Go rule cannot say, such as a rule about every sequence of calls.</li>
+<li><a href="https://github.com/nickethier/vergo/blob/main/docs/distributed.md">Testing distributed services</a> uses a Quint model to drive a Go service through lost messages, crashes and clock changes.</li>
+<li><a href="https://github.com/nickethier/vergo/issues">Report a problem</a> if Vergo gets something wrong or cannot model code that matters to you.</li>
+</ul>
+</section>
+</div>
+</div>
+</main>
+<footer class="band navy">
+  <div class="wrap">
+    <p>Vergo is open source under the <a href="https://github.com/nickethier/vergo/blob/main/LICENSE">MIT license</a>. The Scholar pays homage to the Go gopher designed by Renée French.</p>
+    <nav aria-label="More">
+      <a href="guide.html">Guide</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">Go coverage</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/roadmap.md">Roadmap</a>
+      <a href="https://github.com/nickethier/vergo/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
