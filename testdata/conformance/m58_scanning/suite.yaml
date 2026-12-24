@@ -42,3 +42,11 @@ challenges:
     old: "s = s[n:]"
     new: "if n < 0 { break }; s = s[n:]"
     witness: 'defer func() { ok = recover() != nil }(); Chunks("a", -1); return false'
+  - name: any-length
+    package: example.org/vergo/conformance/m58
+    target: ascending
+    func: Ascending
+    file: probes.go
+    old: "for n > 0 && len(s) >= n"
+    new: "for len(s) >= n"
+    witness: 'defer func() { ok = recover() == nil }(); Ascending("a", -1); return true'

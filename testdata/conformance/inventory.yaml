@@ -202,6 +202,7 @@ m56_tables:
   marked: {challenges: [other-group]}
   mix: {challenges: [other-distance]}
 m58_scanning:
+  ascending: {challenges: [any-length]}
   chunks: {challenges: [skips-negative]}
   cut: {challenges: [other-separator]}
   trim: {challenges: [trims-commas]}

@@ -8,6 +8,7 @@ Small parsers walk through a string and return pieces of it. Vergo accepted a lo
 
 * **Trim** drops leading spaces with `s = s[1:]`. The result is the string without its leading spaces, and one visit per byte plus one is enough.
 * **Cut** splits a string before its first comma. The two parts make up the whole string, the first has no comma, and the second is empty or starts with one.
+* **Ascending** passes its strings to another function. It always ends and never panics, also for a piece length of zero or less.
 * **Chunks** counts pieces of n bytes. A negative n panics at the first slice expression. For n = 0 the loop never ends, so no amount of fuel is enough.
 
 The contracts cover linux/386 and linux/amd64.
@@ -16,7 +17,7 @@ The contracts cover linux/386 and linux/amd64.
 
 A Go string never changes, so the loop keeps it like a number. The model is a list of bytes. A slice expression in a loop has the same bounds check as one outside a loop, and it panics in the same cases.
 
-A function without a loop can take and return strings when a loop calls it, as long as it cannot panic.
+A function without a loop can take strings when a loop calls it, as long as it cannot panic and returns one number or Boolean.
 
 No IR operation or wire version was added. The 64 frozen models did not change.
 

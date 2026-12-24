@@ -16,3 +16,8 @@ targets:
     func: Chunks
     contract: verify/Chunks.lean
     proof: verify/ChunksProof.lean
+  - name: ascending
+    package: example.org/vergo/conformance/m58
+    func: Ascending
+    contract: verify/Ascending.lean
+    proof: verify/AscendingProof.lean
