@@ -28,6 +28,7 @@ type RenderInterface struct {
 	Declaration      string            `json:"declaration"`
 	Binders          []RenderBinder    `json:"binders"`
 	Results          []RenderValue     `json:"results"`
+	NewResults       []int             `json:"new_results,omitempty"` // results that are pointers to new structs
 	Slots            []RenderValue     `json:"slots,omitempty"`
 	LeanResult       string            `json:"lean_result"`
 	Adapter          string            `json:"adapter"`
@@ -303,6 +304,7 @@ func (v *view) describe() RenderInterface {
 	p := v.p
 	abi := RenderInterface{MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys, MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
+		NewResults:  slices.Clone(p.NewResults),
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
@@ -428,6 +430,9 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 	}
 	if edge.boundary.Writable != q.Writable || edge.boundary.WritableReceiver != q.WritableReceiver {
 		return fail("post-state effect differs from callee")
+	}
+	if !slices.Equal(edge.boundary.NewResults, q.NewResults) {
+		return fail("new structs differ from callee")
 	}
 	if len(edge.boundary.Results) != len(q.Results) {
 		return fail("result count differs from callee")

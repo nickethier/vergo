@@ -446,6 +446,100 @@ func isNamed(b Budget, name string) bool { return b.Name == name }
 
 // A rule can take pointers. Its proof covers nil and two pointers to one
 // struct, whichever way the model reports a panic.
+const newSource = `package pay
+
+type Account struct {
+	balance int64
+	owner   string
+}
+
+func New(balance int64) *Account {
+	if balance < 0 {
+		return &Account{}
+	}
+	return &Account{balance: balance, owner: "new"}
+}
+
+func Pair(balance int64) (*Account, *Account) { return New(balance), New(balance) }
+
+func (a *Account) Take(n int64) bool {
+	if n <= 0 || n > a.balance {
+		return false
+	}
+	a.balance -= n
+	return true
+}
+`
+
+const newRules = `package pay
+
+func RuleInCredit(balance, n int64) bool {
+	a := New(balance)
+	a.Take(n)
+	return a.balance >= 0
+}
+
+func RuleApart(balance, n int64) bool {
+	a, b := Pair(balance)
+	before := b.balance
+	a.Take(n)
+	return b.balance == before
+}
+
+func RuleOwned(balance int64) bool { return balance < 0 || New(balance).owner == "new" }
+
+func RuleFalseShared(balance, n int64) bool {
+	a, b := Pair(balance)
+	a.Take(n)
+	return a.balance == b.balance
+}
+
+func RuleFalseForgotten(balance, n int64) bool {
+	a := New(balance)
+	return !a.Take(n) || a.balance == balance
+}
+
+func RuleFalseOwned(balance int64) bool { return New(balance).owner == "new" }
+`
+
+// A rule can build what it checks with a constructor. Two results are two
+// structs, so a rule that expects them to change together is false.
+func TestVerifyNewStructRules(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.26\n", "pay.go": newSource, "pay_test.go": newRules,
+	} {
+		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, _, err := core.LoadRules(".", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found.Rules) != 6 {
+		t.Fatalf("%d rules", len(found.Rules))
+	}
+	_, missing := exec.LookPath("lean")
+	for _, rule := range found.Rules {
+		if rule.Status != core.RuleReady {
+			t.Fatalf("%s: %+v", rule.Name, rule.Issue)
+		}
+		if missing != nil {
+			continue
+		}
+		var r provedRule
+		r.prove(rule)
+		if wrong := strings.HasPrefix(rule.Name, "RuleFalse"); wrong != (r.Status == ruleUnproved) || wrong && r.Reason.Code != "no_automatic_proof" {
+			t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
+		}
+	}
+	if missing == nil {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	}
+}
+
 func TestVerifyPointerRules(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")

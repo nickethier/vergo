@@ -305,6 +305,9 @@ func (v *validation) program(p *Program) error {
 	if err != nil {
 		return err
 	}
+	if err := p.validateNewResults(); err != nil {
+		return err
+	}
 	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
 		return err
 	}

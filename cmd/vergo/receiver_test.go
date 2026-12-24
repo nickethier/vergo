@@ -323,6 +323,28 @@ func (h *Header) Copy(dst *Header){ *dst=*h }
 	}
 }
 
+// A receipt must say which results point to a new struct.
+func TestNewStructReceipt(t *testing.T) {
+	p, err := core.Load("../../testdata/conformance/m57_new", ".", "Split")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, root, err := core.RenderWithInterface(p, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateRecordedReceiverDomain(p, root); err != nil {
+		t.Fatal(err)
+	}
+	for _, results := range [][]int{nil, {0}, {0, 2}} {
+		bad := root
+		bad.NewResults = results
+		if validateRecordedReceiverDomain(p, bad) == nil {
+			t.Errorf("accepted new results %v", results)
+		}
+	}
+}
+
 func TestCompositionReceipt(t *testing.T) {
 	for name, fixture := range map[string]string{
 		"Risky": "m26_failure", "LateWrite": "m26_failure",

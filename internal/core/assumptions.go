@@ -31,6 +31,7 @@ type BoundaryDomain struct {
 	MemoryPair       bool `json:"memory_pair,omitempty"`
 	WritableReceiver bool `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver bool `json:"read_only_receiver,omitempty"`
+	NewStructs       bool `json:"new_structs,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -38,6 +39,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		Unwind: p.HasUnwind(), MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys,
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
+		NewStructs: len(p.NewResults) != 0,
 	}
 }
 
@@ -46,6 +48,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		Unwind: r.Adapter == UnwindAdapter, MapOrder: r.MapOrder, MapTraversals: r.MapTraversals, MapKeys: r.MapKeys,
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
+		NewStructs: len(r.NewResults) != 0,
 	}
 }
 
@@ -65,6 +68,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{MemoryPairAssumptionKey, MemoryPairAssumption, d.MemoryPair},
 		{WritableReceiverAssumptionKey, WritableReceiverAssumption, d.WritableReceiver},
 		{ReadOnlyReceiverAssumptionKey, ReadOnlyReceiverAssumption, d.ReadOnlyReceiver},
+		{NewStructsAssumptionKey, NewStructsAssumption, d.NewStructs},
 	}
 }
 
@@ -183,6 +187,7 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 // or compare a zone sentinel even when its caller returns only a Boolean.
 func ModelAssumptions(roots []*Program) map[string]string {
 	out := map[string]string{}
+	root := true
 	var visit func(p *Program, path string, lent bool)
 	// A lent receiver is a local struct of a caller, which has checked that it
 	// is non-nil and that nothing else can reach it.
@@ -194,7 +199,10 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			return
 		}
 		if !lent {
-			maps.Insert(out, p.BoundaryDomain().Assumptions())
+			d := p.BoundaryDomain()
+			// A caller of p has checked how it uses a new struct.
+			d.NewStructs = d.NewStructs && root
+			maps.Insert(out, d.Assumptions())
 		}
 		if p.HasMaps() {
 			if values := p.signature().values(); len(values) == 1 && !scalarType(values[0]) {
@@ -232,11 +240,13 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if slices.Contains(p.Results, errorFlag) {
 			out[errorFlag] = "An error result is a Bool that is true when the Go error is non-nil and false when it is nil. Its message, type and identity are not modeled. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."
 		}
+		root = false
 		for i, child := range p.Callees {
 			visit(child, fmt.Sprintf("%s/%s/%s", path, CalleeNamespace(i), assumptionName(child)), p.lent(child) || lent && child.receiverMethod())
 		}
 	}
 	for _, p := range roots {
+		root = true
 		visit(p, assumptionName(p), false)
 	}
 	return out

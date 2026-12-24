@@ -201,6 +201,9 @@ func rootSkips(f *ssa.Function) *skipSet {
 	var locals []types.Type
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
+			if v, ok := inst.(ssa.Value); ok && newStruct(v) {
+				locals = append(locals, structPointer(v.Type()))
+			}
 			a, ok := inst.(*ssa.Alloc)
 			if ok && !slices.ContainsFunc(*a.Referrers(), func(ref ssa.Instruction) bool {
 				_, boxed := ref.(*ssa.MakeInterface)
@@ -312,7 +315,11 @@ func (s *skipSet) check(l *lowering) error {
 				}
 			case *ssa.Return:
 				for _, r := range v.Results {
-					if s.hidden(r.Type()) {
+					t := types.Unalias(r.Type())
+					if ptr, ok := t.(*types.Pointer); ok {
+						t = ptr.Elem()
+					}
+					if s.hidden(t) {
 						return whole(v, "result of type", r.Type())
 					}
 				}

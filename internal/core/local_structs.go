@@ -20,22 +20,35 @@ const unorderedRead = "Go does not order a field read against a call that change
 // Its nodes then log every store and call on them, for Validate to replay.
 func (p *Program) localStructs() bool { return p.capabilities() == branchStores }
 
-// findLocalStructs numbers the variables that hold such a struct from 1.
+// findLocalStructs numbers the variables that hold such a struct from 1. It also
+// numbers the new structs that l.f returns or gets from a call.
 func (l *lowering) findLocalStructs() error {
 	if l.p.WritableReceiver || l.p.ReadOnlyReceiver {
 		return nil // A method can call pointer methods only on its receiver.
 	}
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
-			a, ok := inst.(*ssa.Alloc)
-			if !ok || !callsOwnMethod(a) {
+			a, ok := inst.(ssa.Value)
+			if !ok {
+				continue
+			}
+			switch v := inst.(type) {
+			case *ssa.Alloc:
+				if !callsOwnMethod(v) && (len(l.p.NewResults) == 0 || !returned(v)) {
+					continue
+				}
+			case *ssa.Call, *ssa.Extract:
+				if !newStruct(a) || l.typ(structPointer(a.Type())) == "" {
+					continue // Binding the callee reports why.
+				}
+			default:
 				continue
 			}
 			if l.header != nil || l.loops != nil {
-				return l.fail(a, "pointer method called on a local struct in a function with a loop")
+				return l.fail(inst, "pointer to a local struct used in a function with a loop")
 			}
 			if l.p.Writable || l.p.hasMemory() || l.callback != nil || l.borrow != nil {
-				return l.fail(a, "pointer method called on a local struct in an unsupported context")
+				return l.fail(inst, "pointer to a local struct used in an unsupported context")
 			}
 			if err := l.checkLocalStruct(a); err != nil {
 				return err
@@ -70,8 +83,9 @@ func structCall(ref ssa.Instruction, a ssa.Value) *ssa.Function {
 
 // checkLocalStruct accepts loads, stores, field accesses and calls of the
 // struct's own methods. The rules for a receiver then hold inside each method,
-// so none can keep the address after it returns.
-func (l *lowering) checkLocalStruct(a *ssa.Alloc) error {
+// so none can keep the address after it returns. The function itself can return
+// the address once.
+func (l *lowering) checkLocalStruct(a ssa.Value) error {
 	for _, ref := range *a.Referrers() {
 		switch v := ref.(type) {
 		case *ssa.Store:
@@ -89,6 +103,11 @@ func (l *lowering) checkLocalStruct(a *ssa.Alloc) error {
 		case *ssa.Call:
 			if structCall(v, a) == nil {
 				return l.fail(v, "address of a local struct is passed to something other than its own method")
+			}
+		case *ssa.Return:
+			// Every pointer result of l.f is new, so the caller takes over.
+			if err := l.checkReturned(v, a); err != nil {
+				return err
 			}
 		default:
 			return l.fail(ref, "unsupported use of the address of a local struct")
@@ -118,16 +137,21 @@ func (l *lowering) callsStruct(c *ssa.Call) ssa.Value {
 // field read uses is trusted, as it is for local structs without calls.
 func (b *bodyValidator) validateLocalStructs() error {
 	found := false
-	if err := b.replayStructs(b.p.Entry, nil, &found, 0, nil); err != nil {
+	if err := b.replayStructs(b.p.Entry, nil, &found, 0, func(n *Node, states []*Expr) error {
+		if n.Kind == "return" && !b.p.returnsStates(n, states) {
+			return fmt.Errorf("a returned struct loses a store or call")
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	if !found {
+	if !found && len(b.p.NewResults) == 0 {
 		return fmt.Errorf("no method is called on a local struct")
 	}
 	return nil
 }
 
-// replayStructs passes the contents at each exit to final, if there is one.
+// replayStructs passes the contents at each exit to final.
 func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, depth int, final func(*Node, []*Expr) error) error {
 	if err := b.charge(1+len(states)+len(n.ReceiverStores), depth); err != nil {
 		return err
@@ -138,6 +162,7 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 			calls = append(calls, e)
 		}
 	}
+	fresh := b.p.newStructs(n)
 	states = slices.Clone(states)
 	for i, s := range n.ReceiverStores {
 		fail := func(problem string) error { return fmt.Errorf("local struct store %d %s", i, problem) }
@@ -151,6 +176,11 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 		switch {
 		case *state == unreachable:
 			return fail("names a pointer that is nil or a copy")
+		case *state == nil && !s.Call && len(s.Path) == 0 && slices.ContainsFunc(fresh, func(e *Expr) bool { return reflect.DeepEqual(e, s.Value) }):
+			// A call returned this struct. No other number can stand for it.
+			j := slices.IndexFunc(fresh, func(e *Expr) bool { return reflect.DeepEqual(e, s.Value) })
+			fresh = slices.Delete(fresh, j, j+1)
+			*state, *found = s.Value, true
 		case *state == nil:
 			// Paths can reach different variables, so numbers can have gaps.
 			if _, ok := b.p.Records[s.Value.Type]; !ok || s.Call || len(s.Path) != 0 || !b.zero(s.Value) {

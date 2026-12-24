@@ -79,3 +79,16 @@ func RuleUserLocal(id string, admin bool) bool {
 	u := User{ID: id, Admin: admin}
 	return CanView(u, Doc{Owner: id})
 }
+func RuleNewAccountInCredit(opening, n int64) bool {
+	a := NewAccount(opening)
+	a.Take(n)
+	return a.Balance >= 0
+}
+func RuleOpenAccountInCredit(opening int64) bool {
+	a, err := OpenAccount(opening)
+	return err != nil || a.Balance == opening
+}
+func RuleNewLimiterIsFree(max int) bool {
+	l := NewLimiter(max)
+	return l.Remaining() == max
+}
