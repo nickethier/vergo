@@ -206,3 +206,8 @@ m57_new:
   open: {challenges: [one-write]}
   apart: {challenges: [other-account]}
   copied: {challenges: [other-slot]}
+m59_open:
+  open: {challenges: [higher-limit]}
+  spend: {challenges: [forgets-debt]}
+  must: {challenges: [keeps-owner]}
+  pay: {challenges: [pays-twice]}

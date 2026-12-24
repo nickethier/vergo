@@ -453,6 +453,7 @@ type bodyValidator struct {
 	details        map[string]recordDetails
 	inStep, enters bool
 	directStore    bool
+	facts          []errorFact // what the path to the replayed node says about errors
 	nextSite       int
 }
 
@@ -734,6 +735,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		results := b.p.Callees[id].Results
 		if len(results) < 2 || e.ID < 0 || e.ID >= len(results) {
 			return fmt.Errorf("invalid result index")
+		}
+		if slices.Contains(b.p.Callees[id].NilResults, e.ID) && !b.p.localStructs() {
+			return fmt.Errorf("struct that may be nil used outside a local struct")
 		}
 		t = results[e.ID]
 		args = []string{"tuple"}
