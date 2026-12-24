@@ -229,6 +229,8 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 			} else {
 				guards = append(guards, i+" < "+x+".length")
 			}
+		case "substring":
+			guards = append(guards, v.substringGuard(e, v.term))
 		case "<<", ">>":
 			if _, ok := smallBound(v.p, e.Args[1]); !ok && signedShiftCheck(e) {
 				guards = append(guards, "0 ≤ "+v.term(e.Args[1]))

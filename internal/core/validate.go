@@ -166,6 +166,10 @@ func hasWritableCallees(p *Program) bool {
 
 func scalarType(t string) bool { return t == "bool" || number(t) }
 
+// carried reports whether an ordinary loop can keep a value of type t from one
+// visit to the next. A string never changes, so it works like a number.
+func carried(t string) bool { return t == "string" || scalarType(t) }
+
 func (v *validation) program(p *Program) error {
 	if err := p.checkCapabilities(len(v.stack) == 0); err != nil {
 		return err
@@ -232,15 +236,16 @@ func (v *validation) program(p *Program) error {
 		} else if len(p.Records) != 0 {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
-		if !scalarTypes(slots) || slices.ContainsFunc(results, func(t string) bool { return !observable(t) }) {
+		if slices.ContainsFunc(slots, func(t string) bool { return !carried(t) }) ||
+			slices.ContainsFunc(results, func(t string) bool { return !carried(t) && t != errorFlag }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 		window := false
 		for _, t := range inputs {
-			if scalarType(t) {
+			if carried(t) {
 				continue
 			}
-			if (!isSlice(t) && t != "string") || window {
+			if !isSlice(t) || window {
 				return fmt.Errorf("unsupported generic loop input %s", t)
 			}
 			window = true
@@ -319,7 +324,7 @@ func (v *validation) program(p *Program) error {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if isCollection(t) && t != "[]uint64" {
-				if i == 2 || i == 1 && isSlice(t) && !p.Writable || p.Step != nil && !p.genericLoop() {
+				if i == 2 && !(t == "string" && p.genericLoop()) || i == 1 && isSlice(t) && !p.Writable || p.Step != nil && !p.genericLoop() {
 					return fmt.Errorf("unsupported collection boundary %s", t)
 				}
 				continue
@@ -756,7 +761,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid byte conversion")
 		}
 	case "substring":
-		if b.p.Step != nil {
+		if b.p.Step != nil && !b.p.genericLoop() {
 			return fmt.Errorf("substring requires acyclic control flow")
 		}
 		t, args = "string", []string{"string", "int", "int"}

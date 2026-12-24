@@ -65,6 +65,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 53 | Callers that decide on the result of a loop | [M53](milestones/milestone-53.md) |
 | 54 | Pointer inputs with methods, in functions and rules | [M54](milestones/milestone-54.md) |
 | 56 | Tables of constants and rotations, also in other packages | [M56](milestones/milestone-56.md) |
+| 58 | Strings that a loop keeps, takes and returns | [M58](milestones/milestone-58.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

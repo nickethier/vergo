@@ -38,6 +38,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 		t := l.typ(arg.Type())
 		switch {
 		case scalarType(t), l.copiedArgument(arg):
+		case t == "string" && l.p.genericLoop():
 		case i == 0 && l.p.hasMemory():
 			reader = true
 		case i == 0 && l.p.genericLoop() && isSlice(t):

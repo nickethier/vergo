@@ -201,3 +201,7 @@ m56_tables:
   lowest: {challenges: [highest-bit]}
   marked: {challenges: [other-group]}
   mix: {challenges: [other-distance]}
+m58_scanning:
+  chunks: {challenges: [skips-negative]}
+  cut: {challenges: [other-separator]}
+  trim: {challenges: [trims-commas]}
