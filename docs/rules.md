@@ -84,6 +84,7 @@ example.com/pay
 Here `refunded+req` wrapped around to 0, so the code accepted a refund that is far too large.
 
 - **`passed` is not a proof.** It means Vergo did not find a failing input. It cannot tell you that none exists.
+- **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
 - **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
