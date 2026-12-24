@@ -171,11 +171,11 @@ func Page(total, size, page int) (start, end int) {
 }</code></pre></div>
 <pre id="try-final" class="out" tabindex="0"><code data-lang="console">$ vergo try
 example.com/shop
-  passed   RulePage (10000 inputs)
+  passed   RulePage (10000 inputs, 6003 ended at an early return true)
 
 1 passed, 0 broken, 0 not tried
 Passed means no failing input was found, not that none exists.</code></pre>
-<p>Now 10,000 inputs pass. That is good evidence, but an <code>int</code> has far more values than anyone can try.</p>
+<p>Now 10,000 inputs pass. The rule returned early for 6,003 of them, because it leaves negative inputs out. That is good evidence, but an <code>int</code> has far more values than anyone can try.</p>
 </section>
 
 <section id="prove">

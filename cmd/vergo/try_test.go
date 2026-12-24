@@ -26,6 +26,18 @@ func TestTryCommand(t *testing.T) {
 
 func RuleGood(x uint8) bool      { return x == x }
 func RuleBad(x, y uint64) bool   { return x+y >= x }
+func RuleNarrow(x uint64) bool {
+	if x != 5 {
+		return true
+	}
+	return x == 5
+}
+func RuleClosed(x uint64) bool {
+	if x == x {
+		return true
+	}
+	return x == 5
+}
 func RuleSkipped(x *uint8) bool  { return true }
 `)
 	moduleJSON(t, "", "try", "./...", "-run", "Good")
@@ -37,6 +49,15 @@ func RuleSkipped(x *uint8) bool  { return true }
 		t.Fatal("broken rule passed")
 	}
 	for _, want := range []string{"passed   RuleGood", "broken   RuleBad", "RuleBad(x=1, y=18446744073709551615)", "y is the largest uint64\n", "= false", "-run '^RuleBad$' -save", "not that none exists"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q in\n%s", want, &out)
+		}
+	}
+	out.Reset()
+	if err := run([]string{"try", "-run", "Good|Narrow|Closed"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"RuleGood (10000 inputs)\n", "RuleNarrow (10000 inputs, 9", "Only ", "went further. Most stopped at pay_test.go:7:10.", "RuleClosed (10000 inputs, 10000 ended at an early return true)\n           The rest of the rule was never checked."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("missing %q in\n%s", want, &out)
 		}
