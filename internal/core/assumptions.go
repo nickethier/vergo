@@ -148,6 +148,8 @@ func (p *Program) accessAssumptions(out map[string]string, path string, lent boo
 			rule = "stable read"
 			if r == readSlice {
 				out["slice_read"] = "Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations."
+			} else if r == readMap {
+				out["map_read"] = "Stable map reads require unchanged entries during that call. A map is modeled as a list of entries in which the first one with a key counts. Nil and empty maps have the same observations."
 			}
 		case exclusiveBorrow:
 			rule = "exclusive access"
@@ -237,6 +239,8 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}
 		if slices.ContainsFunc(p.Inputs, func(t string) bool {
 			if elem, ok := listElem(t); ok {
+				t = elem
+			} else if _, elem, ok := mapType(t); ok {
 				t = elem
 			}
 			return !isSlice(t) && p.holds(t, isSlice)

@@ -146,6 +146,9 @@ func (v *view) resolveLeanType(t string) string {
 		if elem, ok := listElem(t); ok {
 			return "List " + par(v.resolveLeanType(elem))
 		}
+		if key, elem, ok := mapType(t); ok {
+			return "List " + par(par(v.resolveLeanType(key))+" × "+par(v.resolveLeanType(elem)))
+		}
 		if c, ok := collectionType(t); ok {
 			elem := par(v.resolveLeanType(c.elem))
 			if c.length >= 0 {

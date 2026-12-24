@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -110,6 +111,63 @@ func localMapTest(env bindings, v *ssa.BinOp) bool {
 	return true
 }
 
+// mapKey leaves out types whose values can differ from themselves.
+func mapKey(t string) bool { return t == "string" || t == "bool" || number(t) }
+
+// newMap is the contents of a map that the function made, for a call that only
+// reads it. The history of its updates, newest first, is its list of entries.
+func (l *lowering) newMap(env bindings, v ssa.Value) *Expr {
+	m, ok := v.(*ssa.MakeMap)
+	h, made := env[v]
+	typ := l.argument(v.Type())
+	if !ok || !made || !isMap(typ) || l.projection[m] != nil {
+		return nil
+	}
+	if h == nil {
+		return &Expr{Op: "const", Type: typ, Value: "[]"}
+	}
+	var entries []*Expr
+	for ; h != nil; h = h.Args[2] {
+		if h.Args[1] == nil {
+			return nil // The history has a deletion.
+		}
+		entries = append(entries, h)
+	}
+	e := &Expr{Op: "const", Type: typ, Value: "[]"}
+	for _, h := range slices.Backward(entries) {
+		e = &Expr{Op: "map-entry", Type: typ, Args: []*Expr{h.Args[0], h.Args[1], e}}
+	}
+	return e
+}
+
+// mapInput lowers a lookup in a map that is an input.
+func (l *lowering) mapInput(env bindings, v *ssa.Lookup) bool {
+	if _, local := v.X.(*ssa.Const); local {
+		return false
+	}
+	m, key := l.value(env, v.X), l.value(env, v.Index)
+	if m == nil || key == nil {
+		return false
+	}
+	_, elem, ok := mapType(m.Type)
+	if !ok {
+		return false
+	}
+	value := &Expr{Op: "map-get", Type: elem, Args: []*Expr{m, key}}
+	if !v.CommaOk {
+		env[v] = value
+		return true
+	}
+	for _, use := range *v.Referrers() {
+		if x, ok := use.(*ssa.Extract); ok && x.Index == 1 {
+			env[x] = &Expr{Op: "map-has", Type: "bool", Args: []*Expr{m, key}}
+		} else if ok {
+			env[x] = value
+		}
+	}
+	return true
+}
+
 // Acyclic maps use immutable reverse histories in the private SSA environment.
 // A nil payload is a deletion. Only ordinary comparisons and values reach IR.
 // Resume after the access, retaining checks exactly once before any split.
@@ -139,7 +197,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 		}
 	}
 	mt, ok := root.Type().Underlying().(*types.Map)
-	if !ok || !mapAtom(l.typ(mt.Key())) || float(l.typ(mt.Key())) || !mapAtom(l.typ(mt.Elem())) {
+	if !ok || !isMap(l.argument(mt)) {
 		return nil, l.fail(i, "unsupported local map type")
 	}
 	m, made := root.(*ssa.MakeMap)
@@ -148,7 +206,10 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 		return nil, l.fail(i, "expected a local or nil map")
 	}
 	elem := l.typ(mt.Elem())
-	zero := l.zeroField(elem, nil)
+	zero := l.zeroRecord(elem)
+	if zero == nil {
+		zero = l.zeroField(elem, nil)
+	}
 	if elem == "string" {
 		zero.Value = ""
 	}

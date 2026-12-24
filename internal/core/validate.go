@@ -337,6 +337,12 @@ func (v *validation) program(p *Program) error {
 				}
 				continue
 			}
+			if key, elem, ok := mapType(t); ok {
+				if _, record := p.Records[elem]; i != 0 || !p.readsLists() || !mapKey(key) || !mapAtom(elem) && !record {
+					return fmt.Errorf("unsupported map boundary %.32q", t)
+				}
+				continue
+			}
 			if isCollection(t) && t != "[]uint64" {
 				if i == 2 && (isArray(t) || !p.genericLoop()) || i == 1 && isSlice(t) && !p.Writable && !p.readsLists() || p.Step != nil && !p.genericLoop() {
 					return fmt.Errorf("unsupported collection boundary %s", t)
@@ -646,7 +652,7 @@ func literalOK(t, s string, bits int) bool {
 		n, err := strconv.ParseInt(s, 10, width)
 		return err == nil && strconv.FormatInt(n, 10) == s
 	}
-	if isSequence(t) {
+	if isSequence(t) || isMap(t) {
 		return s == "[]"
 	}
 	switch t {
@@ -820,6 +826,10 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("missing collection operand")
 		}
 		container := e.Args[0].Type
+		if isMap(container) && e.Op == "len" {
+			t, args = "int", []string{container}
+			break
+		}
 		if elem, ok := listElem(container); ok {
 			// The boundary check admits these slices only as stable inputs, and
 			// checkOwnedSlices checks those that the function makes.
@@ -854,6 +864,24 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case "!":
 		t = "bool"
 		args = []string{"bool"}
+	case "map-entry":
+		key, elem, ok := mapType(t)
+		if _, record := b.p.Records[elem]; !ok || !mapKey(key) || !mapAtom(elem) && !record {
+			return fmt.Errorf("invalid map entry of type %.32q", t)
+		}
+		args = []string{key, elem, t}
+	case "map-get", "map-has":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map and a key")
+		}
+		key, elem, ok := mapType(e.Args[0].Type)
+		if !ok {
+			return fmt.Errorf("invalid map operand %.32q", e.Args[0].Type)
+		}
+		if t = elem; e.Op == "map-has" {
+			t = "bool"
+		}
+		args = []string{e.Args[0].Type, key}
 	case "byte-table":
 		if len(e.Value) != 512 {
 			return fmt.Errorf("expected a 256-byte table")

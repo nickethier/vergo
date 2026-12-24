@@ -622,11 +622,14 @@ func RuleFalsePrice(s string) bool            { p, _ := price(s); return p != 90
 func RuleNoName(i int) bool                   { return name(i) != "" }
 `
 
-func TestVerifyVariableRules(t *testing.T) {
+// proveShopRules proves every rule of a module, except those named RuleFalse,
+// which must stay unproved, and the blocked one. It reports whether Lean ran.
+func proveShopRules(t *testing.T, source, rules string, count int, blocked string) bool {
+	t.Helper()
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")
 	for name, source := range map[string]string{
-		"go.mod": "module example.org/shop\n\ngo 1.26\n", "shop.go": variableSource, "shop_test.go": variableRules,
+		"go.mod": "module example.org/shop\n\ngo 1.26\n", "shop.go": source, "shop_test.go": rules,
 	} {
 		if err := os.WriteFile(name, []byte(source), 0644); err != nil {
 			t.Fatal(err)
@@ -636,12 +639,12 @@ func TestVerifyVariableRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found.Rules) != 8 {
+	if len(found.Rules) != count {
 		t.Fatalf("%d rules", len(found.Rules))
 	}
 	_, missing := exec.LookPath("lean")
 	for _, rule := range found.Rules {
-		if ready := rule.Status == core.RuleReady; ready == (rule.Name == "RuleNoName") {
+		if ready := rule.Status == core.RuleReady; ready == (rule.Name == blocked) {
 			t.Fatalf("%s: %s %+v", rule.Name, rule.Status, rule.Issue)
 		} else if !ready || missing != nil {
 			continue
@@ -653,6 +656,13 @@ func TestVerifyVariableRules(t *testing.T) {
 		}
 	}
 	if missing != nil {
+		return false
+	}
+	return true
+}
+
+func TestVerifyVariableRules(t *testing.T) {
+	if !proveShopRules(t, variableSource, variableRules, 8, "RuleNoName") {
 		return
 	}
 	moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
@@ -664,6 +674,88 @@ func TestVerifyVariableRules(t *testing.T) {
 	const want = "These package variables keep the values from their declarations: example.org/shop.errUnknown, example.org/shop.plans."
 	if err != nil || !strings.Contains(text, want) {
 		t.Errorf("got %v %s", err, text)
+	}
+}
+
+const mapSource = `package shop
+
+import "strings"
+
+type config struct {
+	dev  bool
+	port string
+}
+
+func fromEnv(env map[string]string) config {
+	c := config{dev: env["DEV"] == "1", port: "8080"}
+	if p := env["PORT"]; p != "" {
+		c.port = p
+	}
+	return c
+}
+
+func mode(env map[string]string) string {
+	if env["DEV"] == "1" || strings.HasPrefix(env["MODE"], "dev") {
+		return "dev"
+	}
+	return "prod"
+}
+
+type item struct{ price, stock int }
+
+func inStock(items map[string]item, name string) bool { return items[name].stock > 0 }
+
+type set map[string]struct{}
+
+func (s set) has(name string) bool { _, ok := s[name]; return ok }
+
+func (s set) count(names []string) int {
+	n := 0
+	for _, name := range names {
+		if s.has(name) {
+			n++
+		}
+	}
+	return n
+}
+
+func either(a, b map[string]int, key string) int {
+	if v, ok := a[key]; ok {
+		return v
+	}
+	return b[key]
+}
+
+func plus(n int, xs []int) int {
+	for _, x := range xs {
+		n += x
+	}
+	return n
+}
+`
+
+const mapRules = `package shop
+
+func RuleNilSlice(n int) bool { return plus(n, nil) == n }
+
+func RulePort(env map[string]string) bool             { return fromEnv(env).port != "" }
+func RuleNil(port string) bool                        { return fromEnv(nil) == config{port: "8080"} }
+func RuleNew(port string) bool                        { return port == "" || fromEnv(map[string]string{"PORT": port}).port == port }
+func RuleMode(env map[string]string) bool             { return !fromEnv(env).dev || mode(env) == "dev" }
+func RuleStock(m map[string]item, name string) bool   { _, ok := m[name]; return ok || !inStock(m, name) }
+func RuleEmptySet(name string) bool                   { return !set{}.has(name) }
+func RuleCount(s set, names []string) bool            { return s.count(names) <= len(names) && set{}.count(names) == 0 }
+func RuleSize(s set, name string) bool                { return !s.has(name) || len(s) > 0 }
+func RuleEither(a, b map[string]int, key string) bool { _, ok := a[key]; return ok || either(a, b, key) == b[key] }
+func RuleFalsePort(env map[string]string) bool        { return fromEnv(env).port == env["PORT"] }
+func RuleFalseDev(env map[string]string) bool         { return !fromEnv(env).dev }
+func RuleFalseEither(a, b map[string]int, key string) bool { return either(a, b, key) == b[key] }
+func RuleIsNil(env map[string]string) bool            { return env != nil || mode(env) == "prod" }
+`
+
+func TestVerifyMapRules(t *testing.T) {
+	if proveShopRules(t, mapSource, mapRules, 14, "RuleIsNil") {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
 	}
 }
 

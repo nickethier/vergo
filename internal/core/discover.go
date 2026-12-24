@@ -391,7 +391,7 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 				symbol.Blocker.Feature = FeatureMethod
 				return
 			}
-			typ := l.typ(receiverType)
+			typ := l.argument(receiverType)
 			if typ == "" {
 				symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
 				symbol.Blocker.Feature = cmp.Or(typeFeature(types.Unalias(recv.Type())), FeatureMethod)
@@ -418,7 +418,7 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if named != nil {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.argument(t) == "" || named == nil && l.skips.hidden(t) {
+			if l.result(t) == "" || named == nil && l.skips.hidden(t) {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return

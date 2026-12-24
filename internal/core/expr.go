@@ -58,6 +58,9 @@ func (v *view) term(e *Expr) string {
 		if e.Type == "string" {
 			return byteLiteral(e.Value)
 		}
+		if isMap(e.Type) || isSlice(e.Type) || isList(e.Type) {
+			return par("[] : " + v.leanType(e.Type))
+		}
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
@@ -186,7 +189,17 @@ func (v *view) term(e *Expr) string {
 	}
 	x := v.term(e.Args[0])
 	switch e.Op {
+	case "map-entry":
+		return par(par(x+", "+v.term(e.Args[1])) + " :: " + v.term(e.Args[2]))
+	case "map-get":
+		return "((" + x + ".lookup " + v.term(e.Args[1]) + ").getD " + v.zeroTerm(e.Type) + ")"
+	case "map-has":
+		return "(" + x + ".lookup " + v.term(e.Args[1]) + ").isSome"
 	case "len":
+		if isMap(e.Args[0].Type) {
+			// Entries that an earlier one hides are not part of the Go map.
+			return par("((" + x + ".map Prod.fst).eraseDups.length : Nat) : Int")
+		}
 		if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
 			return fmt.Sprintf("(%d : Int)", c.length)
 		}

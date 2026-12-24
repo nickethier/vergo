@@ -1,0 +1,106 @@
+name: m66_maps
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map]
+packages:
+  - path: example.org/vergo/conformance/m66
+    candidates: [FromEnv, Get, Seats, Set.Has, Can, Flag, Size, Either, Pick, All, Set.Known, Largest, Resolve, Defaults, None, Team, Params.ByName]
+    blockers:
+      - selector: Set1
+        code: unsupported_operation
+        feature: type.map
+      - selector: SetThenGet
+        code: unsupported_operation
+        feature: type.map
+      - selector: Delete
+        code: unsupported_operation
+        feature: builtin.delete
+      - selector: Clear
+        code: unsupported_operation
+        feature: builtin.clear
+      - selector: IsNil
+        code: unsupported_operation
+        feature: type.map
+      - selector: Range
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Same
+        code: unsupported_result
+        feature: type.map
+      - selector: Make
+        code: unsupported_result
+        feature: type.map
+      - selector: ByPoint
+        code: unsupported_argument
+        feature: type.map
+      - selector: ByAny
+        code: unsupported_argument
+        feature: type.map
+      - selector: Lists
+        code: unsupported_argument
+        feature: type.map
+      - selector: Nested
+        code: unsupported_argument
+        feature: type.map
+      - selector: Settings.Dev
+        code: unsupported_operation
+        feature: type.map
+      - selector: Deleted
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: empty-port
+    package: example.org/vergo/conformance/m66
+    target: from-env
+    func: FromEnv
+    file: probes.go
+    old: "ok := env[\"PORT\"]; ok"
+    new: "ok := env[\"PORT\"]; ok && port != \"\""
+    witness: "return FromEnv(map[string]string{\"PORT\": \"\"}).Port == \"\""
+  - name: zero-missing
+    package: example.org/vergo/conformance/m66
+    target: get
+    func: Get
+    file: probes.go
+    old: "if v, ok := m[key]; ok"
+    new: "if v := m[key]; v != 0"
+    witness: "return Get(map[string]int{\"a\": 0}, \"a\", 7) == 0"
+  - name: empty-name
+    package: example.org/vergo/conformance/m66
+    target: has
+    func: Set.Has
+    file: probes.go
+    old: "_, ok := s[name]\n\treturn ok"
+    new: "_, ok := s[name]\n\treturn ok || name == \"\""
+    witness: "return !Set{}.Has(\"\")"
+  - name: level-zero
+    package: example.org/vergo/conformance/m66
+    target: can
+    func: Can
+    file: probes.go
+    old: "levels[role+Role(by)] > 0"
+    new: "levels[role+Role(by)] >= 0"
+    witness: "return !Can(nil, 0, 0)"
+  - name: one-is-empty
+    package: example.org/vergo/conformance/m66
+    target: size
+    func: Size
+    file: probes.go
+    old: "len(m) == 0 }"
+    new: "len(m) <= 1 }"
+    witness: "_, empty := Size(map[int8]bool{1: true}); return !empty"
+  - name: missing-granted
+    package: example.org/vergo/conformance/m66
+    target: all
+    func: All
+    file: probes.go
+    old: "if !granted[name] {"
+    new: "if ok, found := granted[name]; found && !ok {"
+    witness: "return !All(nil, []string{\"a\"})"
+  - name: default-wins
+    package: example.org/vergo/conformance/m66
+    target: defaults
+    func: Defaults
+    file: probes.go
+    old: "\tenv[key] = value\n"
+    new: "\tif _, ok := env[key]; !ok {\n\t\tenv[key] = value\n\t}\n"
+    witness: "return Defaults(\"PORT\", \"9\").Port == \"9\""

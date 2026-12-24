@@ -282,6 +282,14 @@ Nothing else in the package can write the variable, take its address, or return 
 
 The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
 
+## Maps from the caller
+
+A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
+
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a loop over it, a result that is a map, and a map in a struct field.
+
+The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
+
 ## Signed inputs and rendering evidence
 
 Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).

@@ -415,6 +415,9 @@ func (b *bodyAudit) inputType(t types.Type) types.Type {
 	if s, ok := t.Underlying().(*types.Slice); ok && isList(b.l.argument(t)) {
 		return s.Elem()
 	}
+	if m, ok := t.Underlying().(*types.Map); ok && isMap(b.l.argument(t)) {
+		return m.Elem()
+	}
 	return t
 }
 
@@ -540,7 +543,7 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 	case *types.Struct:
 		// Unsupported fields matter only to the instructions that use them.
 	default:
-		b.addType(named, recv.Pos(), "receiver of type %s", recv.Type())
+		b.addType(b.inputType(named), recv.Pos(), "receiver of type %s", recv.Type())
 		if pointer {
 			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a non-struct", recv.Type())
 		}
@@ -666,7 +669,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		}
 		return
 	case *ssa.Lookup:
-		if _, ok := v.X.Type().Underlying().(*types.Map); ok && !special {
+		if _, ok := v.X.Type().Underlying().(*types.Map); ok && !special && b.inputType(v.X.Type()) == v.X.Type() && b.graph.choice(v.X) == nil {
 			b.add(Fix(FeatureMap), v.Pos(), "read of %s", v.X.Type())
 		}
 	case *ssa.Range:

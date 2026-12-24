@@ -135,6 +135,9 @@ func MapLookup(m map[int]bool, k int) bool {
 	_, ok := m[k]
 	return ok
 }
+func MapPassed(k int) bool           { return MapLookup(map[int]bool{k: true}, 2) }
+func MapStore(m map[int]bool, k int) { m[k] = true }
+func MapNil(m map[int]bool) bool     { return m == nil }
 func MapLocal(k int) int {
 	m := map[int]int{}
 	m[k] = 1

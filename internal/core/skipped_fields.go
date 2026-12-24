@@ -42,6 +42,8 @@ func (p *Program) exchanges(id string) bool {
 	within = func(t string) bool {
 		if elem, ok := listElem(t); ok {
 			t = elem
+		} else if _, elem, ok := mapType(t); ok {
+			t = elem
 		}
 		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return within(f.Type) })
 	}
@@ -189,6 +191,8 @@ func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
 		t := v.Type()
 		if s, ok := t.Underlying().(*types.Slice); ok {
 			t = s.Elem()
+		} else if m, ok := t.Underlying().(*types.Map); ok {
+			t = m.Elem()
 		}
 		locals = append(locals, t)
 	}

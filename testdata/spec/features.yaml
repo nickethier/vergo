@@ -42,10 +42,11 @@ features:
       - {probe: PointerCell, stage: extraction, code: unsupported_extraction}
       - {probe: PointerEscape, stage: signature, code: unsupported_argument}
   - id: type.map
-    note: Boolean-keyed map parameters and local maps. Map results are rejected.
-    accepted: [MapBoolKeyed, MapLocal]
+    note: Local maps and map parameters that a function only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A comparison of a parameter with nil, a change to it and a map result are rejected.
+    accepted: [MapBoolKeyed, MapLocal, MapLookup, MapPassed]
     rejected:
-      - {probe: MapLookup, stage: signature, code: unsupported_argument}
+      - {probe: MapStore, stage: extraction, code: unsupported_operation}
+      - {probe: MapNil, stage: extraction, code: unsupported_operation}
       - {probe: MapResult, stage: signature, code: unsupported_result}
   - id: type.interface
     note: Closed sets of implementations only. Open interface parameters are rejected.

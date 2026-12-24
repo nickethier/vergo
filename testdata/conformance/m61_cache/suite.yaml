@@ -33,7 +33,7 @@ packages:
         code: unsupported_operation
         feature: type.map
       - selector: Given
-        code: unsupported_argument
+        code: unsupported_operation
         feature: type.map
       - selector: Huge
         code: unsupported_operation
