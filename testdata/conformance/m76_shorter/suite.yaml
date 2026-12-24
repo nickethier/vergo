@@ -3,7 +3,7 @@ name: m76_shorter
 features: [type.slice, expr.slice, builtin.append_copy, func.method]
 packages:
   - path: example.org/vergo/conformance/m76
-    candidates: [Stack.Push, Stack.Pop, Replace, Page, Remove, Balanced, head]
+    candidates: [Stack.Push, Stack.Pop, Replace, Page, Remove, Balanced, head, extended, forward, pair.extended]
     blockers:
       - selector: Filter
         code: unsupported_extraction
@@ -27,6 +27,15 @@ packages:
         code: unsupported_extraction
         feature: type.slice
       - selector: Behind
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Overlap
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Through
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Fields
         code: unsupported_extraction
         feature: type.slice
 challenges:

@@ -508,8 +508,11 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 			return nil
 		}
 		for in, cut := range s.extends {
-			// The callee may append to this argument.
 			result := checkKey(e) + strconv.Itoa(in.index) + in.path
+			if err := o.apart(e, in, result, cut, *past); err != nil {
+				return err
+			}
+			// The callee may append to this argument.
 			if err := o.extend("append", o.p.part(e.Args[in.index], in.path), result, cut, past); err != nil {
 				return err
 			}
@@ -524,6 +527,26 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 		return o.extend(e.Op, e.Args[0], checkKey(e), false, past)
 	case "substring":
 		o.bounds = o.bounds || !withinLength(e) && !o.noSpare(e.Args[0])
+	}
+	return nil
+}
+
+// apart checks that a call may append to the argument at in without changing its
+// other arguments. The callee was checked as if they shared nothing.
+func (o *ownership) apart(call *Expr, in place, result string, cut bool, past history) error {
+	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}}
+	if err := o.extend("append", o.p.part(call.Args[in.index], in.path), result, cut, &after); err != nil {
+		return err
+	}
+	for i, arg := range call.Args {
+		for _, path := range o.p.slicePlaces(arg.Type) {
+			if (place{i, path}) == in {
+				continue
+			}
+			if err := o.current(o.p.part(arg, path), after); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }

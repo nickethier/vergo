@@ -74,3 +74,21 @@ func Behind(xs []int, n int) []int {
 	}
 	return last
 }
+
+func extended(xs, ys []int, v int) int { return append(ys, v)[0] + xs[len(xs)-1] }
+
+// Overlap passes a slice and its first element. The append changes xs[1],
+// which extended reads later.
+func Overlap(xs []int, v int) int { return extended(xs, xs[:1], v) }
+
+// Through does the same one call further away.
+func Through(xs []int, v int) int { return forward(xs, xs[:1], v) }
+
+func forward(xs, ys []int, v int) int { return extended(xs, ys, v) }
+
+type pair struct{ A, B []int }
+
+func (p pair) extended(v int) int { return append(p.A, v)[0] + p.B[1] }
+
+// Fields passes both in one struct.
+func Fields(xs []int, v int) int { return pair{xs[:1], xs}.extended(v) }

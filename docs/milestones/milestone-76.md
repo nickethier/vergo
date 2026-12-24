@@ -25,6 +25,8 @@ When the memory comes from an argument, the caller may see the change. The repor
 
 A loop can append to the same argument at each visit. The result of an earlier visit then shares memory with the new one, so the function may not use it any more. [Milestone 65](milestone-65.md) did not describe this case.
 
+A function is checked as if its arguments shared nothing. So a call is rejected when the function may append to one argument and that would overwrite elements of another, as in `f(xs, xs[:1])`.
+
 ## Bounds
 
 Go checks the upper bound of `xs[:n]` against the capacity, and the model checks it against the length. If n is at most the length, both agree. Otherwise the model panics, and Go may return elements that the list does not have. A proof that a function does not panic therefore holds for Go too. A contract that says when the function panics does not have to hold, so the report says:
@@ -41,6 +43,7 @@ The report leaves this out for bounds such as `len(xs)-1` and 0, and for slices 
 | Original, Head, Rest, Tail | A read of elements that an append may have changed |
 | Snapshot | A copy of a stack that is read after the original changed |
 | Lagging, Behind | A result from an earlier visit of a loop, after another append to the same argument |
+| Overlap, Through, Fields | A call that may append to one argument and so overwrite elements of another |
 
 Filter would be right, because it never writes an element that it has not read. Vergo does not know that.
 
