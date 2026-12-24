@@ -152,8 +152,11 @@ func TestSkippedFieldBoundary(t *testing.T) {
 			value := &core.Expr{Op: "field", Type: stats, ID: 2, Args: []*core.Expr{arg(cache, 0)}}
 			p.ReceiverStores[0] = core.ReceiverStore{Field: 2, Value: value}
 		}},
-		"access by Go index":   {"Version.minor", "invalid field index", func(p *core.Program) { p.Entry.Values[0].ID = 2 }},
-		"function":             {"Version.minor", "only a receiver", func(p *core.Program) { p.Function = "minor" }},
+		"access by Go index": {"Version.minor", "invalid field index", func(p *core.Program) { p.Entry.Values[0].ID = 2 }},
+		"other argument": {"Version.minor", "only the receiver", func(p *core.Program) {
+			p.Inputs = []string{"uint64", version}
+			replaceExpr(p, func(e *core.Expr) bool { return e.Op == "arg" }, func(e *core.Expr) { e.ID = 1 })
+		}},
 		"index out of range":   {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[1].Index = 4 }) }},
 		"repeated index":       {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[1].Index = 2 }) }},
 		"name of a real field": {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[0].Name = "Major" }) }},

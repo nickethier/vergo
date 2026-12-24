@@ -46,6 +46,7 @@ type vergoResult struct {
 	Tried        int
 	Inputs       []string
 	Imports      map[string]string
+	Zeroed       []string
 	Panic        string
 	Hung         bool
 	Unrepeatable bool
@@ -93,7 +94,14 @@ type vergoSearch struct {
 	// recent holds integers already drawn for the current inputs, so related
 	// values such as a limit and a total just past it are likely.
 	recent  []uint64
+	// zero holds struct fields that the driver cannot make. They stay zero.
+	zero    map[vergoField]bool
 	current vergo_atomic.Pointer[vergoCall]
+}
+
+type vergoField struct {
+	owner vergo_reflect.Type
+	index int
 }
 
 type vergoCall struct {
@@ -103,7 +111,7 @@ type vergoCall struct {
 
 func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	res := vergoResult{Name: rule.name, Status: "passed"}
-	s := &vergoSearch{cfg: cfg, fn: vergo_reflect.ValueOf(rule.fn)}
+	s := &vergoSearch{cfg: cfg, fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}}
 	// Seed by name so that a rule sees the same inputs whichever others run.
 	hash := uint64(14695981039346656037)
 	for _, b := range []byte(rule.name) {
@@ -111,8 +119,9 @@ func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	}
 	s.rand = vergo_rand.New(vergo_rand.NewPCG(cfg.Seed, hash))
 	typ := s.fn.Type()
+	seen := map[vergo_reflect.Type]string{}
 	for i := range typ.NumIn() {
-		if why := s.unsupported(typ.In(i), map[vergo_reflect.Type]bool{}); why != "" {
+		if why := s.unsupported(typ.In(i), seen, &res.Zeroed); why != "" {
 			res.Status, res.Message = "unsupported", vergo_fmt.Sprintf("input %d: %s", i+1, why)
 			return res
 		}
@@ -199,11 +208,14 @@ func (s *vergoSearch) describe(res *vergoResult, args []vergo_reflect.Value) {
 	}
 }
 
-func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.Type]bool) string {
-	if seen[t] {
-		return ""
+// unsupported says why the driver cannot make a value of type t. A struct is
+// still possible when it cannot make a field, which then stays zero.
+func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.Type]string, zeroed *[]string) (why string) {
+	if why, ok := seen[t]; ok {
+		return why
 	}
-	seen[t] = true
+	seen[t] = ""
+	defer func() { seen[t] = why }()
 	if vergo_strings.ContainsAny(t.Name(), "./") {
 		return vergo_fmt.Sprintf("cannot generate the generic type %s yet", t)
 	}
@@ -213,7 +225,7 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 		vergo_reflect.Uint, vergo_reflect.Uint8, vergo_reflect.Uint16, vergo_reflect.Uint32, vergo_reflect.Uint64, vergo_reflect.Uintptr:
 		return ""
 	case vergo_reflect.Slice, vergo_reflect.Array:
-		return s.unsupported(t.Elem(), seen)
+		return s.unsupported(t.Elem(), seen, zeroed)
 	case vergo_reflect.Struct:
 		if t.Name() == "" {
 			return "cannot generate a struct type without a name yet"
@@ -223,8 +235,12 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 			if !f.IsExported() && t.PkgPath() != s.cfg.Package {
 				return vergo_fmt.Sprintf("cannot generate %s because field %s is unexported in another package", t, f.Name)
 			}
-			if why := s.unsupported(f.Type, seen); why != "" {
-				return why
+		}
+		for i := range t.NumField() {
+			f := t.Field(i)
+			if s.unsupported(f.Type, seen, zeroed) != "" {
+				s.zero[vergoField{t, i}] = true
+				*zeroed = append(*zeroed, t.Name()+"."+f.Name)
 			}
 		}
 		return ""
@@ -267,7 +283,7 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 		}
 	case vergo_reflect.Struct:
 		for i := range v.NumField() {
-			if v.Type().Field(i).Name != "_" {
+			if v.Type().Field(i).Name != "_" && !s.zero[vergoField{v.Type(), i}] {
 				s.fill(v.Field(i), try, depth)
 			}
 		}
@@ -440,11 +456,11 @@ func (s *vergoSearch) shrink(args []vergo_reflect.Value) []vergo_reflect.Value {
 			args, changed = next, true
 			return true
 		}
-		for i := 0; i < len(vergoLeaves(args)); i++ {
+		for i := 0; i < len(s.leaves(args)); i++ {
 			for n := 0; ; {
 				more := false
 				kept := attempt(func(next []vergo_reflect.Value) bool {
-					leaves := vergoLeaves(next)
+					leaves := s.leaves(next)
 					if i < len(leaves) {
 						more = vergoSimplify(leaves[i], n)
 					}
@@ -459,12 +475,12 @@ func (s *vergoSearch) shrink(args []vergo_reflect.Value) []vergo_reflect.Value {
 		}
 		// Change two integers together, for rules that relate them. Every step
 		// lowers the earlier one, so this ends.
-		for i := 0; i < min(len(vergoLeaves(args)), 8); i++ {
-			for j := i + 1; j < min(len(vergoLeaves(args)), 8); j++ {
+		for i := 0; i < min(len(s.leaves(args)), 8); i++ {
+			for j := i + 1; j < min(len(s.leaves(args)), 8); j++ {
 				for _, change := range []func(a, b vergo_reflect.Value, shift int) bool{vergoLower, vergoMove} {
 					for shift := 0; shift < 64; {
 						if !attempt(func(next []vergo_reflect.Value) bool {
-							leaves := vergoLeaves(next)
+							leaves := s.leaves(next)
 							return j < len(leaves) && change(leaves[i], leaves[j], shift)
 						}) {
 							shift++
@@ -478,7 +494,7 @@ func (s *vergoSearch) shrink(args []vergo_reflect.Value) []vergo_reflect.Value {
 }
 
 // vergoLeaves lists the values that can be simplified, containers first.
-func vergoLeaves(args []vergo_reflect.Value) []vergo_reflect.Value {
+func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 	var leaves []vergo_reflect.Value
 	var walk func(vergo_reflect.Value)
 	walk = func(v vergo_reflect.Value) {
@@ -486,7 +502,7 @@ func vergoLeaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 		switch v.Kind() {
 		case vergo_reflect.Struct:
 			for i := range v.NumField() {
-				if v.Type().Field(i).Name != "_" {
+				if v.Type().Field(i).Name != "_" && !s.zero[vergoField{v.Type(), i}] {
 					walk(v.Field(i))
 				}
 			}

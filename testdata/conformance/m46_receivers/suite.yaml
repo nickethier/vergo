@@ -3,7 +3,7 @@ name: m46_receivers
 features: [func.method]
 packages:
   - path: example.org/vergo/conformance/m46
-    candidates: [Cache.Remaining, Cache.Full, Cache.Take, Cache.Reset, Version.Newer, Version.minor]
+    candidates: [Cache.Remaining, Cache.Full, Cache.Take, Cache.Reset, Free, Version.Newer, Version.minor]
     blockers:
       - selector: Cache.Last
         code: unsupported_operation
@@ -55,9 +55,6 @@ packages:
         feature: func.call
       - selector: Version.Converted
         code: unsupported_operation
-        feature: type.struct
-      - selector: Free
-        code: unsupported_argument
         feature: type.struct
 challenges:
   - name: ignores-overuse
