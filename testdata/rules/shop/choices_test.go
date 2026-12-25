@@ -16,3 +16,11 @@ func RuleFieldFits(words []uint64, at, width uint64) bool {
 	v, ok := ReadField(words, at, width)
 	return !ok || width >= 64 || v < 1<<width
 }
+func RuleZigZagRoundTrip(n uint32) bool { return ZigZag(UnZigZag(n)) == n }
+func RuleGrantKeepsAccess(a, b, c Access) bool {
+	return !a.Allows(c) || a.Grant(b).Allows(c)
+}
+func RuleRevokeRemoves(a, b Access) bool { return b == 0 || !a.Revoke(b).Allows(b) }
+func RuleOpenDayIsOpen(days uint32, i uint) bool {
+	return IsOpenDay(OpenDay(days, i), i)
+}

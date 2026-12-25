@@ -88,3 +88,7 @@ rules:
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleFieldFits, topic: shifts and bit masks}
+  - {name: RuleZigZagRoundTrip, topic: shifts and bit masks}
+  - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
+  - {name: RuleRevokeRemoves, topic: shifts and bit masks}
+  - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}

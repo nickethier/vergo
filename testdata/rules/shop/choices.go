@@ -73,3 +73,20 @@ func ReadField(words []uint64, at, width uint64) (uint64, bool) {
 	}
 	return v, true
 }
+
+// ZigZag packs a stock change into a number that is small when the change is.
+func ZigZag(change int32) uint32 { return uint32(change<<1) ^ uint32(change>>31) }
+
+func UnZigZag(n uint32) int32 { return int32(n>>1) ^ -int32(n&1) }
+
+// Access is a set of staff permissions.
+type Access uint32
+
+func (a Access) Grant(b Access) Access  { return a | b }
+func (a Access) Revoke(b Access) Access { return a &^ b }
+func (a Access) Allows(b Access) bool   { return a&b == b }
+
+// OpenDay marks day i of a month as open.
+func OpenDay(days uint32, i uint) uint32 { return days | 1<<(i&31) }
+
+func IsOpenDay(days uint32, i uint) bool { return days>>(i&31)&1 == 1 }

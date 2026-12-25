@@ -503,18 +503,6 @@ def decide? (c : Expr) : MetaM (Option (Expr × Bool)) := do
       return (← mkDecideProof n, false)
     throwError "not a constant"
 
-/-- Settle an `if` whose condition says nothing about the inputs. -/
-elab "known_if" : tactic => do
-  let terms ← allTerms
-  for e in terms do
-    if e.isAppOfArity ``ite 5 then
-      if let some (h, yes) ← withMainContext <| decide? (e.getArg! 1) then
-        let h ← withMainContext <| Term.exprToSyntax h
-        if yes then evalTactic (← `(tactic| simp only [if_pos $h] at *))
-        else evalTactic (← `(tactic| simp only [if_neg $h] at *))
-        return
-  throwError "no if"
-
 /-- Whether `e` contains an `if` or a variable that it binds. -/
 def hasIf (e : Expr) : Bool := e.hasLooseBVars || (e.find? (·.isAppOfArity ``ite 5)).isSome
 
@@ -662,6 +650,12 @@ def nextIf : TacticM (Option Expr) := withMainContext do
 /-- Split on a condition of an `if` that contains no other `if`. -/
 elab "split_if" : tactic => do
   let some e ← nextIf | throwError "no if"
+  -- A condition that says nothing about the inputs has one case.
+  if let some (h, yes) ← withMainContext <| decide? (e.getArg! 1) then
+    let h ← withMainContext <| Term.exprToSyntax h
+    if yes then evalTactic (← `(tactic| simp only [if_pos $h] at *))
+    else evalTactic (← `(tactic| simp only [if_neg $h] at *))
+    return
   let c ← withMainContext <| Term.exprToSyntax (e.getArg! 1)
   evalTactic (← `(tactic| by_cases h : $c))
   let [yes, no] ← getGoals | throwError "no cases"
@@ -678,7 +672,6 @@ elab "split_if" : tactic => do
     evalTactic (← `(tactic| all_goals try simp only [Option.elim_some, Option.elim_none, Bool.false_eq_true, ↓reduceIte]))
     evalTactic (← `(tactic| all_goals equal_ranks))
     evalTactic (← `(tactic| all_goals try (exfalso; omega)))
-    evalTactic (← `(tactic| all_goals repeat known_if))
     left := left ++ (← getGoals)
   setGoals left
 
