@@ -43,6 +43,8 @@ type rule struct {
 	Warnings []struct {
 		Message string `json:"message"`
 	} `json:"warnings"`
+	Assumptions []string `json:"assumptions"`
+	Variables   []string `json:"package_variables"`
 }
 
 func main() {
