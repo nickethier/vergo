@@ -566,7 +566,7 @@ func ruleLimit(p *Program) string {
 	limited := func(t string) bool {
 		return !scalarType(t) && t != "string" && !p.plainValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
 	}
-	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
+	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust && !p.plainValue(p.Inputs[0])) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
 		return ""
 	}
 	return "A rule that has a loop of its own cannot call it yet."

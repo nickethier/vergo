@@ -2,6 +2,7 @@ package core
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,12 +31,18 @@ func (p *Program) giveOwnFuel() bool {
 	if calls {
 		p.OwnFuel = true
 		p.InlinedLoop = ""
+		if p.programStores() {
+			p.Entry.ReceiverStores, p.ReceiverStores = p.ReceiverStores, nil
+			p.Version = wireVersion(branchStores)
+		}
 		if p.locations.forwarded {
 			p.TypeArgs = nil
 		}
 	}
 	return p.takesFuel()
 }
+
+var errOwnFuel = errors.New("own fuel")
 
 // maxFueledSize is the largest number of operations, counted once for each use,
 // that Lean checks within its default limits. ParseUint in strconv for a base
@@ -96,21 +103,26 @@ func (n *Node) size() (total int) {
 // own fuel. Both sides only compute values. Nothing is left half done when a
 // call panics or runs out of fuel. The callees must be valid already.
 func (p *Program) validateOwnFuel() error {
-	if c := p.capabilities() &^ receiverReader; c != valueIR && c != explicitFuel|loopControl {
-		return fmt.Errorf("own fuel requires a function on values")
+	switch c := p.capabilities() &^ receiverReader; c {
+	case valueIR, explicitFuel | loopControl, explicitFuel | loopControl | receiverWriter, branchStores, branchStores | receiverWriter, explicitFuel | branchStores | loopControl:
+	default:
+		return fmt.Errorf("%w requires a function on values", errOwnFuel)
 	}
 	if len(p.Blocks) != 0 || !slices.ContainsFunc(p.Callees, (*Program).takesFuel) {
-		return fmt.Errorf("own fuel without a call to a loop")
+		return fmt.Errorf("%w without a call to a loop", errOwnFuel)
 	}
 	if !p.returnsValues() {
-		return fmt.Errorf("own fuel requires results that are values")
+		return fmt.Errorf("%w requires results that are values", errOwnFuel)
 	}
 	for i, q := range p.Callees {
 		s := summarizeEffects(q)
 		c := q.capabilities()
-		if c != valueIR && c != explicitFuel|loopControl || s.WritesMemory || s.MayExhaust != q.takesFuel() ||
+		// The state of a struct is a value too. validateReceiverWrites and
+		// validateLocalStructs follow it through the calls.
+		method := (p.WritableReceiver || p.localStructs()) && q.receiverMethod() || p.localStructs() && len(q.NewResults) != 0
+		if !method && (c != valueIR && c != explicitFuel|loopControl || s.WritesMemory) || s.MayExhaust != q.takesFuel() ||
 			!q.returnsValues() {
-			return fmt.Errorf("callee %d: unsupported call beside a loop", i)
+			return fmt.Errorf("%w: callee %d: unsupported call beside a loop", errOwnFuel, i)
 		}
 	}
 	return nil

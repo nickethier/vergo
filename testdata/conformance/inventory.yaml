@@ -236,6 +236,10 @@ m64_variables:
   shift: {challenges: [other-key]}
   known: {challenges: [other-code]}
   capacity: {challenges: [larger-tier]}
+m67_named:
+  add: {challenges: [adds-twice]}
+  once: {challenges: [forgets]}
+  pop: {challenges: [keeps-last]}
 m69_chain:
   limit: {challenges: [keeps-limit]}
   page: {challenges: [from-one]}

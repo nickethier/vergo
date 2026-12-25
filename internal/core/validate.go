@@ -165,7 +165,7 @@ func sliceWindowInputs(inputs []string) bool {
 // input shares, so that every element keeps its value during the call.
 func (p *Program) readsLists() bool {
 	switch p.capabilities() &^ (loopControl | receiverReader) {
-	case valueIR, branchStores, explicitFuel:
+	case valueIR, branchStores, explicitFuel, explicitFuel | branchStores:
 		return true
 	case valueIR | receiverWriter, branchStores | receiverWriter, explicitFuel | receiverWriter:
 		// The receiver must not be an element of a slice. Whether a slice shares

@@ -25,9 +25,10 @@ A loop could already call a function that takes and returns scalars. It can now 
 
 ## Remaining rejections
 
+A pointer receiver on such a type was rejected too, until [Milestone 67](milestone-67.md).
+
 | Probe | Use |
 |---|---|
-| State.Close | A pointer receiver, which can change the caller's number |
 | Level.Down | A recursive method |
 | Expression | A method expression, `State.CanEdit(s)` |
 | Shown | Conversion to an interface, as for `fmt.Sprint(s)` |

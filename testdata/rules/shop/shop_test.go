@@ -209,6 +209,15 @@ func RuleCodeCountsEach(code string) bool {
 	}
 	return c.Bad || c.Digits+c.Letters == len(code)
 }
+func RuleWishAdded(w Wishlist, item string) bool {
+	w.Add(item)
+	return w.Has(item)
+}
+func RuleTrailLast(t Trail, step int) bool {
+	t.Push(step)
+	got, ok := t.Pop()
+	return ok && got == step
+}
 
 func RuleFlagWins(flag, env string) bool {
 	return flag == "" || FirstSet(flag, env, "main") == flag

@@ -350,7 +350,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			return l.fail(v.(ssa.Instruction), "excessive loop state expansion")
 		}
 		l.p.StructSlots[l.structs[v]-1] = loops.tagBits + len(loops.registers)
-		loops.registers = append(loops.registers, l.typ(structPointer(v.Type())))
+		loops.registers = append(loops.registers, l.modelOf(v))
 		for i := range loops.phases {
 			loops.phases[i].slots = append(loops.phases[i].slots, v)
 		}

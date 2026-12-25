@@ -494,6 +494,39 @@ func ReadID(data []byte) (uint64, error) {
 	return 0, errors.New("order number is too long")
 }
 
+// Wishlist holds each item once.
+type Wishlist []string
+
+func (w *Wishlist) Add(item string) {
+	if !w.Has(item) {
+		*w = append(*w, item)
+	}
+}
+
+func (w *Wishlist) Has(item string) bool {
+	for _, x := range *w {
+		if x == item {
+			return true
+		}
+	}
+	return false
+}
+
+// Trail is a stack of steps.
+type Trail []int
+
+func (t *Trail) Push(step int) { *t = append(*t, step) }
+
+func (t *Trail) Pop() (int, bool) {
+	if len(*t) == 0 {
+		return 0, false
+	}
+	last := len(*t) - 1
+	step := (*t)[last]
+	*t = (*t)[:last]
+	return step, true
+}
+
 // ValidStock reports whether no item has a negative count.
 func ValidStock(stock map[string]int) bool {
 	for _, n := range stock {

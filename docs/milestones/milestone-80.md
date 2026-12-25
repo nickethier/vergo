@@ -62,7 +62,7 @@ A caller of such a function can use its result, as in `!Scan(s)` or `n, err := N
 
 These stay outside:
 
-* a method with its own loop, called on a local struct
+* a method with its own loop, called on a local struct, until [Milestone 67](milestone-67.md)
 * a local struct whose address is passed to a function, as in `decode(bytes.NewReader(data))`
 * a loop that chooses between two structs through a pointer
 * an error that the loop itself compares with nil

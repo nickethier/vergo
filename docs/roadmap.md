@@ -76,6 +76,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 64 | Package variables that only their declarations set | [M64](milestones/milestone-64.md) |
 | 65 | Appends to fields and arguments | [M65](milestones/milestone-65.md) |
 | 66 | Map arguments that a function only reads | [M66](milestones/milestone-66.md) |
+| 67 | Methods that change a slice, a number or a string | [M67](milestones/milestone-67.md) |
 | 68 | Variadic parameters | [M68](milestones/milestone-68.md) |
 | 69 | Methods that return their receiver | [M69](milestones/milestone-69.md) |
 | 70 | Calls to several functions with loops, also inside a loop | [M70](milestones/milestone-70.md) |

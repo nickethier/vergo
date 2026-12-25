@@ -3,14 +3,8 @@ name: m70_versions
 features: [type.string, func.call, stmt.for]
 packages:
   - path: example.org/vergo/conformance/m70
-    candidates: [digits, Release, trim, Letters, Total, Later, share, Share, halve, Halves, sum, parse, Newer, Most, limits.Over, Folder, Same, has, Within, Mutual, Level]
+    candidates: [totals.add, Added, digits, Release, trim, Letters, Total, Later, share, Share, halve, Halves, sum, parse, Newer, Most, limits.Over, Folder, Same, has, Within, Mutual, Level]
     blockers:
-      - selector: totals.add
-        code: unsupported_extraction
-        feature: func.call
-      - selector: Added
-        code: unsupported_extraction
-        feature: func.call
       - selector: fill
         code: unsupported_extraction
         feature: stmt.for

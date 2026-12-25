@@ -51,6 +51,10 @@ type Level uint8
 func (l Level) High() bool { return l > 3 }
 func (l *Level) Lower()    { *l-- }
 
+type Grid [4]int
+
+func (g *Grid) Clear() { *g = Grid{} }
+
 // func.closure
 
 func sortTwo(a, b uint64, less func(uint64, uint64) bool) (uint64, uint64) {

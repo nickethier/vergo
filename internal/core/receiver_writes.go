@@ -35,6 +35,9 @@ func addressPath(addr ssa.Value) (ssa.Value, []int) {
 		path = append(path, a.Field)
 		addr = a.X
 	}
+	if wrapped(addr) != nil {
+		path = append(path, 0)
+	}
 	slices.Reverse(path)
 	return addr, path
 }
@@ -101,6 +104,10 @@ func (l *lowering) checkReceiverWrites() error {
 			}
 		case *ssa.UnOp:
 			if v.Op != token.MUL {
+				return l.fail(v, "unsupported writable receiver use")
+			}
+		case *ssa.Store:
+			if v.Addr != recv || wrapped(recv) == nil {
 				return l.fail(v, "unsupported writable receiver use")
 			}
 		case *ssa.Call:
