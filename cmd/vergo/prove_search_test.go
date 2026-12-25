@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
 
 const searchSource = `package pay
 
@@ -70,4 +74,65 @@ func RuleFalseOrder(s string) bool { return strings.Index(s, "ab") <= strings.In
 
 func TestTextSearchRules(t *testing.T) {
 	proveRules(t, textSource, textTests, 10)
+}
+
+// The report says in words which Go code Vergo trusts instead of translating.
+func TestTrustedCodeIsReported(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("GOWORK", "off")
+	for name, source := range map[string]string{
+		"go.mod": "module example.org/pay\n\ngo 1.26\n",
+		"pay.go": `package pay
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+func Absolute(s string) bool   { return strings.Contains(s, "://") }
+func HasNewline(s string) bool { return strings.IndexByte(s, '\n') >= 0 }
+func On(s string) (bool, error) {
+	on, err := strconv.ParseBool(s)
+	if err != nil {
+		return false, fmt.Errorf("flag: %w", err)
+	}
+	return on, nil
+}
+func Level(n int) int {
+	if n < 0 {
+		panic(fmt.Sprintf("bad level %d", n))
+	}
+	return n
+}
+`,
+		"pay_test.go": `package pay
+
+func RuleAbsolute(s string) bool { return !Absolute(s) || len(s) >= 3 }
+func RuleNewline(s string) bool  { return !HasNewline(s) || s != "" }
+func RuleOn(s string) bool       { on, err := On(s); return err == nil || !on }
+func RuleLevel(n int) bool       { return n < 0 || Level(n) == n }
+`,
+	} {
+		writeModuleFile(t, root, name, source)
+	}
+	_, text, err := verifyRules(root, []string{"./..."}, nil)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	for _, want := range []string{
+		"Assumes: strings.Index returns the first position of a text",
+		"Assumes: Go's searches for one byte in a string return",
+		"Assumes: fmt.Errorf returns a non-nil error",
+		"Assumes: fmt.Sprintf returns and changes nothing",
+		"Assumes: The Error method of strconv.NumError always returns",
+	} {
+		if strings.Count(text, want) != 1 {
+			t.Errorf("the report does not say once %q\n%s", want, text)
+		}
+	}
 }
