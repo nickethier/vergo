@@ -354,3 +354,8 @@ m92_sprintf:
   key: {challenges: [other-separator]}
   same: {challenges: [compares-tens]}
   next: {challenges: [skips-one]}
+m94_functions:
+  host: {challenges: [keeps-default-region]}
+  limit: {challenges: [negative-limit]}
+  order: {challenges: [other-order]}
+  copied: {challenges: [late-receiver]}

@@ -15,6 +15,9 @@
 60 vergo TestConformance/m92_sprintf
 60 core TestSprintfAgainstGo
 20 vergo TestSprintfRules
+80 vergo TestConformance/m94_functions
+170 core TestFunctionValues
+30 vergo TestFunctionValueRules
 746 core TestTextSearches
 686 core TestStaticData
 548 vergo TestTrimSpaceRules

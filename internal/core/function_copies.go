@@ -1,0 +1,707 @@
+package core
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+// Go code passes functions on as values, as in decode(r.ReadByte) or
+// New(name, WithRegion("x")). When every such value is known, this file makes a
+// copy of each function involved that needs no function values:
+//
+//   - A parameter that holds a function becomes parameters for the variables
+//     that the function keeps, such as r and "x".
+//   - A call of that parameter becomes a call of the function that it holds. A
+//     function literal becomes a function of its own.
+//   - A loop over a known list of functions is written out.
+//
+// The copies are made from typed syntax, so names cannot clash and positions
+// stay those of the source. The SSA builder then builds them like any other Go
+// code, in packages of their own, and nothing after that knows about copies.
+
+// maxListLoop bounds how often the body of a loop over functions is copied, and
+// maxFunctionCopies the copies for one root.
+const (
+	maxListLoop       = 32
+	maxFunctionCopies = 256
+)
+
+type copier struct {
+	table    *sourceTable
+	fset     *token.FileSet
+	info     *types.Info
+	packages map[*types.Package]*copyPackage
+	order    []*copyPackage
+	codes    map[string]*functionCode
+	literals map[literalKey]*functionCode
+	copies   map[string]*functionCopy
+	types    typeutil.Map // see typeKey
+	count    int
+}
+
+// copyPackage holds the copies of functions of one package.
+type copyPackage struct {
+	pkg   *types.Package
+	files []*ast.File
+	names map[string]int
+}
+
+// copyError explains why there is no copy.
+type copyError struct {
+	pos token.Pos
+	msg string
+}
+
+// specialized returns a copy of f that neither takes nor makes function
+// values. It returns nil without an error if f has nothing to do with them.
+func (g *graph) specialized(f *ssa.Function) (out *ssa.Function, err error) {
+	obj, ok := f.Object().(*types.Func)
+	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || f.Signature.TypeParams().Len() != 0 || f.Signature.RecvTypeParams().Len() != 0 {
+		return nil, nil
+	}
+	table := g.errors.sources
+	src, decl := table.declaration(obj)
+	if decl == nil || !table.passesFunctions(obj) {
+		return nil, nil
+	}
+	c := &copier{
+		table: table, fset: f.Prog.Fset,
+		info: &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+			Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Instances: map[*ast.Ident]types.Instance{}, FileVersions: map[*ast.File]string{},
+		},
+		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
+		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			problem, ok := r.(copyError)
+			if !ok {
+				panic(r)
+			}
+			out, err = nil, &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: FeatureClosure}
+		}
+	}()
+	root := c.root(src, decl, obj)
+	for _, p := range c.order {
+		f.Prog.CreatePackage(p.pkg, p.files, c.info, false)
+	}
+	for _, p := range c.order {
+		if !builds(f.Prog.Package(p.pkg)) {
+			// Report what stopped the original.
+			return nil, nil
+		}
+	}
+	return f.Prog.FuncValue(root), nil
+}
+
+// builds reports whether p has a complete body for each function. The builder
+// panics if a copy is not valid Go.
+func builds(p *ssa.Package) (ok bool) {
+	defer func() { ok = recover() == nil }()
+	p.Build()
+	return true
+}
+
+func (c *copier) packageOf(p *types.Package) *copyPackage {
+	out := c.packages[p]
+	if out == nil {
+		out = &copyPackage{pkg: types.NewPackage(p.Path(), p.Name()), names: map[string]int{}}
+		c.packages[p] = out
+		c.order = append(c.order, out)
+	}
+	return out
+}
+
+// add declares a copy in p.
+func (c *copier) add(p *copyPackage, src *packageSource, from *ast.FuncDecl, decl *ast.FuncDecl) {
+	file := &ast.File{Name: ast.NewIdent(p.pkg.Name()), Decls: []ast.Decl{decl}}
+	if old := src.files[from]; old != nil {
+		c.info.FileVersions[file] = src.info.FileVersions[old]
+	}
+	p.files = append(p.files, file)
+}
+
+// root copies the function under proof. It keeps its name, receiver and
+// parameters.
+func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func) *types.Func {
+	p := c.packageOf(obj.Pkg())
+	p.names[obj.Name()]++
+	u := &copyUnit{c: c, src: src, decl: decl, node: decl, pkg: p, name: obj.Name()}
+	u.start()
+	old := obj.Signature()
+	var recv *types.Var
+	if old.Recv() != nil {
+		recv = u.variable(old.Recv())
+	}
+	sig := types.NewSignatureType(recv, nil, nil, u.tuple(old.Params()), u.tuple(old.Results()), old.Variadic())
+	fn := types.NewFunc(obj.Pos(), p.pkg, obj.Name(), sig)
+	out := &ast.FuncDecl{Name: c.definition(fn), Type: u.copied(decl.Type).(*ast.FuncType)}
+	if decl.Recv != nil {
+		out.Recv = u.copied(decl.Recv).(*ast.FieldList)
+	}
+	out.Body = u.body(decl.Body)
+	c.add(p, src, decl, out)
+	return fn
+}
+
+func (c *copier) definition(o types.Object) *ast.Ident {
+	id := &ast.Ident{NamePos: o.Pos(), Name: o.Name()}
+	c.info.Defs[id] = o
+	return id
+}
+
+// use refers to a variable or a function.
+func (c *copier) use(o types.Object, pos token.Pos) *ast.Ident {
+	id := &ast.Ident{NamePos: pos, Name: o.Name()}
+	c.info.Uses[id] = o
+	c.info.Types[id] = types.TypeAndValue{Type: o.Type()}
+	return id
+}
+
+func (c *copier) unary(op token.Token, x ast.Expr, t types.Type, pos token.Pos) ast.Expr {
+	e := &ast.UnaryExpr{OpPos: pos, Op: op, X: x}
+	c.info.Types[e] = types.TypeAndValue{Type: t}
+	return e
+}
+
+func (c *copier) star(x ast.Expr, t types.Type, pos token.Pos) ast.Expr {
+	e := &ast.StarExpr{Star: pos, X: x}
+	c.info.Types[e] = types.TypeAndValue{Type: t}
+	return e
+}
+
+func (c *copier) constant(v constant.Value, t types.Type, pos token.Pos) ast.Expr {
+	e := &ast.BasicLit{ValuePos: pos, Kind: token.INT, Value: v.ExactString()}
+	c.info.Types[e] = types.TypeAndValue{Type: t, Value: v}
+	return e
+}
+
+// functionCode is what a function value runs: a declared function or method,
+// or a literal in one copy of the function around it.
+type functionCode struct {
+	id   int
+	src  *packageSource
+	decl *ast.FuncDecl // around or equal to the code, nil without Go source
+	name string
+
+	fn    *types.Func  // the declared function or method, or nil
+	targs []types.Type // its type arguments
+	recv  types.Type   // the type of the receiver that a method value keeps
+	lit   *ast.FuncLit // the literal, or nil
+	unit  *copyUnit    // the copy with the literal
+	free  []freeVar    // what the literal keeps, in the order of the captures
+	sig   *types.Signature
+	keeps int // the number of captures
+}
+
+type literalKey struct {
+	unit *copyUnit
+	lit  *ast.FuncLit
+	held bool
+	// known are the functions in the variables around the literal.
+	known string
+}
+
+// freeVar is a variable that a literal uses from around it.
+type freeVar struct {
+	from  types.Object
+	byRef bool
+	known *functionVar // its functions, whose captures the literal then keeps
+}
+
+// functionValue is a known function and what it keeps. Without code it is nil.
+type functionValue struct {
+	code     *functionCode
+	captures []capture
+}
+
+// capture is a value that a function keeps. The expression of a stable capture
+// has no effects and gives the same value anywhere in the copy, so it can be
+// repeated. Any other expression must be used once.
+type capture struct {
+	typ    types.Type
+	expr   func() ast.Expr
+	stable bool
+	from   *types.Var // the variable that a stable capture reads
+	ref    bool       // the capture is the address of from
+}
+
+// functionVar is what a variable holds: a function, or a list of them.
+type functionVar struct {
+	list     bool
+	null     bool // a nil list
+	elements []*functionValue
+}
+
+func (v *functionVar) key() string {
+	var ids []string
+	for _, e := range v.elements {
+		id := 0
+		if e.code != nil {
+			id = e.code.id
+		}
+		ids = append(ids, fmt.Sprint(id))
+	}
+	return fmt.Sprintf("%t:%t:%s", v.list, v.null, strings.Join(ids, ","))
+}
+
+func (v *functionVar) captures() []capture {
+	var out []capture
+	for _, e := range v.elements {
+		out = append(out, e.captures...)
+	}
+	return out
+}
+
+// rebuild returns v with other expressions for its captures.
+func (v *functionVar) rebuild(next func(capture) capture) *functionVar {
+	out := &functionVar{list: v.list, null: v.null}
+	for _, e := range v.elements {
+		n := &functionValue{code: e.code}
+		for _, c := range e.captures {
+			n.captures = append(n.captures, next(c))
+		}
+		out.elements = append(out.elements, n)
+	}
+	return out
+}
+
+// functionCopy is a copy with its own parameters.
+type functionCopy struct {
+	code    *functionCode
+	unit    *copyUnit
+	fn      *types.Func
+	params  []*types.Var
+	results []*types.Var
+	started bool
+	done    bool
+	reused  bool // a call reached the copy while it was made
+
+	result      *functionValue // what the copy returns, in its own variables
+	returnsKept bool           // the copy returns the only capture of result
+}
+
+// typeKey numbers types, because two local types can have the same name.
+func (c *copier) typeKey(t types.Type) string {
+	n, ok := c.types.At(t).(int)
+	if !ok {
+		n = c.types.Len()
+		c.types.Set(t, n)
+	}
+	return fmt.Sprint(n)
+}
+
+func (c *copier) declared(fn *types.Func, targs []types.Type, recv types.Type, pos token.Pos) *functionCode {
+	key := fmt.Sprintf("%p", fn)
+	for _, t := range targs {
+		key += "," + c.typeKey(t)
+	}
+	if recv != nil {
+		key += "|" + c.typeKey(recv)
+	}
+	if code := c.codes[key]; code != nil {
+		return code
+	}
+	src, decl := c.table.declaration(fn)
+	sig := fn.Signature()
+	if recv != nil {
+		sig = types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
+	} else if len(targs) != 0 {
+		t, err := types.Instantiate(nil, sig, targs, false)
+		if err != nil {
+			panic(copyError{pos, "unsupported type arguments: " + err.Error()})
+		}
+		sig = t.(*types.Signature)
+	}
+	code := &functionCode{id: len(c.codes) + len(c.literals) + 1, src: src, decl: decl, name: fn.Name(), fn: fn, targs: targs, recv: recv, sig: sig}
+	if recv != nil {
+		code.keeps = 1
+	}
+	c.codes[key] = code
+	return code
+}
+
+// call returns the call of v with the arguments of e.
+func (u *copyUnit) call(v *functionValue, e *ast.CallExpr) ast.Expr {
+	fn, args, sig := u.bind(v, e)
+	out := &ast.CallExpr{Fun: fn, Lparen: e.Lparen, Args: args, Rparen: e.Rparen}
+	if sig.Variadic() {
+		out.Ellipsis = e.Ellipsis
+	}
+	u.retype(e, out)
+	if t := u.c.info.Types[out]; holdsFunctions(t.Type) {
+		u.fail(e.Pos(), "a function that is returned is used in a way that Vergo does not follow")
+	} else if tuple, ok := t.Type.(*types.Tuple); ok && slices.ContainsFunc(tupleTypes(tuple), holdsFunctions) {
+		u.fail(e.Pos(), "a function is returned beside another result")
+	}
+	return out
+}
+
+// bind finds the function to call instead of v, its arguments and signature.
+func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr, *types.Signature) {
+	code := v.code
+	if code == nil {
+		u.fail(e.Pos(), "a call of a nil function")
+	}
+	takes := slices.ContainsFunc(tupleTypes(code.sig.Params()), holdsFunctions)
+	if code.lit == nil && !takes {
+		if len(code.targs) == 0 && code.decl != nil && sameModule(u.pkg.pkg, code.fn.Pkg()) && u.c.table.passesFunctions(code.fn) {
+			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
+				return out.fn, out.args, out.sig
+			}
+		}
+		var args []ast.Expr
+		for _, a := range e.Args {
+			args = append(args, u.expr(a))
+		}
+		return u.reference(v, e.Fun.Pos()), args, code.sig
+	}
+	return u.bindCopy(v, e)
+}
+
+// attempt makes an optional copy: the caller can call the function itself.
+func (u *copyUnit) attempt(bind func() (ast.Expr, []ast.Expr, *types.Signature)) (out *boundCall) {
+	defer func() {
+		if r := recover(); r != nil {
+			if _, ok := r.(copyError); !ok {
+				panic(r)
+			}
+			for key, cp := range u.c.copies {
+				if !cp.done && !cp.unit.outer {
+					if cp.reused {
+						panic(r) // Another copy may call this one.
+					}
+					delete(u.c.copies, key)
+				}
+			}
+			out = nil
+		}
+	}()
+	for _, cp := range u.c.copies {
+		if !cp.done {
+			old := cp.unit.outer
+			cp.unit.outer = true
+			defer func() { cp.unit.outer = old }()
+		}
+	}
+	fn, args, sig := bind()
+	return &boundCall{fn, args, sig}
+}
+
+type boundCall struct {
+	fn   ast.Expr
+	args []ast.Expr
+	sig  *types.Signature
+}
+
+// reference names the declared function of v for a call.
+func (u *copyUnit) reference(v *functionValue, pos token.Pos) ast.Expr {
+	code := v.code
+	if code.recv == nil {
+		id := u.c.use(code.fn, pos)
+		u.c.info.Types[id] = types.TypeAndValue{Type: code.sig}
+		if len(code.targs) != 0 {
+			u.c.info.Instances[id] = types.Instance{TypeArgs: typeList(code.targs), Type: code.sig}
+		}
+		return id
+	}
+	sel := types.NewMethodSet(code.recv).Lookup(code.fn.Pkg(), code.fn.Name())
+	if sel == nil || sel.Obj() != code.fn {
+		u.fail(pos, "unsupported method value")
+	}
+	e := &ast.SelectorExpr{X: v.captures[0].expr(), Sel: u.c.use(code.fn, pos)}
+	u.c.info.Selections[e] = sel
+	u.c.info.Types[e] = types.TypeAndValue{Type: code.sig}
+	return e
+}
+
+// slot is a parameter of a copy, with the argument for it.
+type slot struct {
+	typ    types.Type
+	expr   func() ast.Expr
+	stable bool
+	set    func(*copyUnit, *types.Var) // tells the copy what the parameter is
+	name   string
+}
+
+func (u *copyUnit) bindCopy(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr, *types.Signature) {
+	cp, args := u.copyFor(v, e)
+	cp.emit()
+	id := u.c.use(cp.fn, e.Fun.Pos())
+	return id, args, cp.fn.Signature()
+}
+
+// copyFor finds the copy of the code of v for the functions that e passes, and
+// the arguments for its parameters.
+func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []ast.Expr) {
+	code := v.code
+	if code.decl == nil {
+		u.fail(e.Pos(), "a function is passed to "+code.name+", which has no Go source")
+	}
+	params := code.sig.Params()
+	if len(e.Args) == 1 && params.Len() != 1 {
+		if _, ok := u.src.info.TypeOf(e.Args[0]).(*types.Tuple); ok {
+			u.fail(e.Pos(), "the results of one call are the arguments of a call that uses functions")
+		}
+	}
+	var slots []slot
+	setups := []func(*copyUnit){}
+	key := fmt.Sprint(code.id)
+	// The captures come first, because Go has the function before it evaluates
+	// the arguments.
+	next := 0
+	keep := func(known *functionVar, captures []capture, bind func(*copyUnit, *functionVar)) {
+		vars := make([]*types.Var, len(captures))
+		for i, c := range captures {
+			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: captureName(c), set: func(_ *copyUnit, p *types.Var) { vars[i] = p }})
+		}
+		setups = append(setups, func(n *copyUnit) {
+			i := 0
+			bind(n, known.rebuild(func(c capture) capture {
+				p := vars[i]
+				i++
+				return n.captured(p)
+			}))
+		})
+	}
+	names := parameterNames(code)
+	if code.recv != nil {
+		c := v.captures[0]
+		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
+			if names.recv != nil {
+				n.define(code.src.info.Defs[names.recv], p)
+			}
+		}})
+	}
+	for _, f := range code.free {
+		if f.known != nil {
+			n := len(f.known.captures())
+			keep(f.known, v.captures[next:next+n], func(n *copyUnit, known *functionVar) { n.known[f.from] = known })
+			next += n
+			continue
+		}
+		c := v.captures[next]
+		next++
+		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: f.from.Name(), set: func(n *copyUnit, p *types.Var) {
+			if f.byRef {
+				n.refs[f.from] = p
+			} else {
+				n.define(f.from, p)
+			}
+		}})
+	}
+	tail := []ast.Expr{}
+	variadic := false
+	for i := range params.Len() {
+		p := params.At(i)
+		var from types.Object
+		name := "_"
+		if id := names.params[i]; id != nil {
+			from, name = code.src.info.Defs[id], id.Name
+		}
+		last := code.sig.Variadic() && i == params.Len()-1
+		if holdsFunctions(p.Type()) {
+			var known *functionVar
+			switch {
+			case last && !e.Ellipsis.IsValid():
+				known = &functionVar{list: true, null: len(e.Args) == i}
+				for _, a := range e.Args[i:] {
+					known.elements = append(known.elements, u.mustValue(a, false))
+				}
+			case isFunctionList(p.Type()):
+				known = u.mustList(e.Args[i])
+			default:
+				known = &functionVar{elements: []*functionValue{u.mustValue(e.Args[i], false)}}
+			}
+			key += fmt.Sprintf("/%d=%s", i, known.key())
+			keep(known, known.captures(), func(n *copyUnit, known *functionVar) {
+				if from != nil {
+					n.known[from] = known
+				}
+			})
+			continue
+		}
+		set := func(n *copyUnit, v *types.Var) {
+			if from != nil {
+				n.define(from, v)
+			}
+		}
+		if last {
+			variadic = true
+			for _, a := range e.Args[i:] {
+				tail = append(tail, u.expr(a))
+			}
+			slots = append(slots, slot{typ: p.Type(), set: set, name: name})
+			continue
+		}
+		x := u.argument(e.Args[i], p.Type())
+		slots = append(slots, slot{typ: p.Type(), expr: x.expr, stable: x.stable, set: set, name: name})
+	}
+	// Vergo follows a struct that a function gets as its first argument.
+	// Reading a stable argument earlier makes no difference.
+	first := func(s slot) bool { return s.stable && structPointer(s.typ) != nil }
+	if i := slices.IndexFunc(slots, first); i > 0 {
+		s := slots[i]
+		slots = slices.Insert(slices.Delete(slots, i, i+1), 0, s)
+		key += fmt.Sprintf("/first=%d", i)
+	}
+	var args []ast.Expr
+	for _, s := range slots {
+		if s.expr != nil {
+			args = append(args, s.expr())
+		}
+	}
+	args = append(args, tail...)
+	if cp := u.c.copies[key]; cp != nil {
+		cp.reused = cp.reused || !cp.done
+		return cp, args
+	}
+	if u.c.count++; u.c.count > maxFunctionCopies {
+		u.fail(e.Pos(), "too many copies of functions that take functions")
+	}
+	cp := &functionCopy{code: code}
+	pkg := u.pkg
+	if code.fn != nil {
+		pkg = u.c.packageOf(code.fn.Pkg())
+	} else {
+		pkg = code.unit.pkg
+	}
+	n := &copyUnit{c: u.c, src: code.src, decl: code.decl, node: code.decl, pkg: pkg, name: pkg.unique(code.name)}
+	if code.lit != nil {
+		n.node, n.subst = code.lit, code.unit.subst
+	} else if len(code.targs) != 0 {
+		n.subst = map[*types.TypeParam]types.Type{}
+		for i, t := range code.targs {
+			n.subst[code.fn.Signature().TypeParams().At(i)] = t
+		}
+	}
+	n.start()
+	cp.unit = n
+	for _, s := range slots {
+		p := types.NewParam(n.node.Pos(), pkg.pkg, s.name, s.typ)
+		n.owned[p] = true
+		s.set(n, p)
+		cp.params = append(cp.params, p)
+	}
+	for _, set := range setups {
+		set(n)
+	}
+	for i := range code.sig.Results().Len() {
+		r := code.sig.Results().At(i)
+		if id := names.results[i]; id != nil {
+			cp.results = append(cp.results, n.variable(code.src.info.Defs[id].(*types.Var)))
+			continue
+		}
+		cp.results = append(cp.results, types.NewVar(r.Pos(), pkg.pkg, "", r.Type()))
+	}
+	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(cp.params...), types.NewTuple(cp.results...), variadic)
+	cp.fn = types.NewFunc(n.node.Pos(), pkg.pkg, n.name, sig)
+	u.c.copies[key] = cp
+	return cp, args
+}
+
+func captureName(c capture) string {
+	if c.from != nil {
+		return c.from.Name()
+	}
+	return "kept"
+}
+
+func (p *copyPackage) unique(name string) string {
+	p.names[name]++
+	if n := p.names[name]; n > 1 {
+		return p.unique(fmt.Sprintf("%s_%d", name, n))
+	}
+	return name
+}
+
+// declaredNames are the names in the source of a function, nil where it has none.
+type declaredNames struct {
+	recv            *ast.Ident
+	params, results []*ast.Ident
+}
+
+func (d declaredNames) recvName() string {
+	if d.recv == nil {
+		return "_"
+	}
+	return d.recv.Name
+}
+
+func parameterNames(code *functionCode) declaredNames {
+	list := func(fields *ast.FieldList) []*ast.Ident {
+		var out []*ast.Ident
+		if fields != nil {
+			for _, f := range fields.List {
+				if len(f.Names) == 0 {
+					out = append(out, nil)
+				}
+				out = append(out, f.Names...)
+			}
+		}
+		return out
+	}
+	t := code.decl.Type
+	var d declaredNames
+	if code.lit != nil {
+		t = code.lit.Type
+	} else if names := list(code.decl.Recv); len(names) != 0 {
+		d.recv = names[0]
+	}
+	d.params, d.results = list(t.Params), list(t.Results)
+	return d
+}
+
+// source is the syntax that the copy is made from.
+func (cp *functionCopy) source() (*ast.FuncType, *ast.BlockStmt) {
+	if cp.code.lit != nil {
+		return cp.code.lit.Type, cp.code.lit.Body
+	}
+	return cp.code.decl.Type, cp.code.decl.Body
+}
+
+// emit writes the body of the copy.
+func (cp *functionCopy) emit() {
+	if cp.started {
+		return
+	}
+	cp.started = true
+	_, body := cp.source()
+	if slices.ContainsFunc(cp.results, func(v *types.Var) bool { return holdsFunctions(v.Type()) }) {
+		cp.unit.fail(cp.unit.node.Pos(), "a function that is returned is used in a way that Vergo does not follow")
+	}
+	cp.declare(cp.unit.body(body))
+}
+
+func (cp *functionCopy) declare(body *ast.BlockStmt) {
+	u, c := cp.unit, cp.unit.c
+	t, _ := cp.source()
+	pos := t.Pos()
+	field := func(v *types.Var) *ast.Field {
+		return &ast.Field{Names: []*ast.Ident{c.definition(v)}, Type: &ast.Ident{NamePos: pos, Name: "_"}}
+	}
+	params, results := &ast.FieldList{Opening: pos, Closing: pos}, &ast.FieldList{}
+	for _, p := range cp.params {
+		params.List = append(params.List, field(p))
+	}
+	for _, r := range cp.results {
+		f := field(r)
+		if r.Name() == "" {
+			f.Names = nil
+		}
+		results.List = append(results.List, f)
+	}
+	decl := &ast.FuncDecl{Name: c.definition(cp.fn), Type: &ast.FuncType{Func: pos, Params: params, Results: results}, Body: body}
+	c.add(u.pkg, u.src, cp.code.decl, decl)
+	cp.done = true
+}

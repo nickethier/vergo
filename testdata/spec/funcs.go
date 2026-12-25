@@ -80,6 +80,25 @@ func ClosureCapture(a, b uint64, desc bool) (uint64, uint64) {
 		return x < y
 	})
 }
+
+type settings struct{ limit int }
+
+func withLimit(n int) func(*settings) { return func(s *settings) { s.limit = n } }
+func newSettings(options ...func(*settings)) settings {
+	s := settings{limit: 10}
+	for _, option := range options {
+		option(&s)
+	}
+	return s
+}
+func ClosureOptions(n int) int { return newSettings(withLimit(n)).limit }
+
+func (s settings) over(n int) bool       { return n > s.limit }
+func check(n int, f func(int) bool) bool { return f(n) }
+func ClosureMethod(limit, n int) bool {
+	s := settings{limit: limit}
+	return check(n, s.over)
+}
 func ClosureUnknown(x uint64, f func(uint64) uint64) uint64 { return f(x) }
 func ClosureMutable(x uint64) uint64 {
 	f := func() uint64 { x++; return x }

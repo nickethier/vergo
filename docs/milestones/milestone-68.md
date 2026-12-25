@@ -32,7 +32,7 @@ A rule often calls such a function with a few arguments, as in `Sum(n, 1, 2) == 
 
 | Probe | Why |
 |---|---|
-| Build | Functional options are functions |
+| Build | Functional options are functions. Since [milestone 94](milestone-94.md), a caller that names its options works |
 | Count, Mixed, Text | `...any` takes interfaces |
 | Lists | Slices of slices |
 | Clear | A write that the caller could see |
