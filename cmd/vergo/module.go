@@ -40,7 +40,7 @@ var moduleHelp = map[string]string{
 	"shrink":  "vergo shrink -target ID [-test NAME] [-budget 32] FILE.itf.json [--json]\nReplay a trusted MBT test and search for a shorter execution with the same mismatch. Writes a new file under .vergo/failures.",
 	"replay":  "vergo replay -target ID [-test NAME] [-shrink [-budget 32]] FILE.itf.json [--json]\nRun the selected manifest test against one Quint trace. This does not issue verification receipts.\nvergo replay [-allow-drift | -shrink [-budget 32] [-admit FILE]] FILE [--json]\nReplay saved cases against a trusted manifest target. Require matching build, model and contract unless -allow-drift is set. Heap artifacts require exact fingerprints and do not support shrinking.",
 	"export":  "vergo export -expect go|lean -out PATH_test.go FILE [--json]\nReplay a trusted differential failure twice and create a new test in its target package.",
-	"verify":  "vergo verify [ID ...] [--json [--full]]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.\n--json reports each outcome, its first errors and the command to rerun. --full adds the inputs and report that the receipt records.\n\nvergo verify [-run REGEXP] ./... [--json]\nWith a package pattern or -run, prove the functions named RuleXxx in _test.go files instead. Each rule is proved, broken (a failing input is shown) or not proved yet. Exits 1 unless every selected rule is proved. Uses the active Go platform and stores no receipts.",
+	"verify":  "vergo verify [ID ...] [--json [--full]]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.\n--json reports each outcome, its first errors and the command to rerun. --full adds the inputs and report that the receipt records.\n\nvergo verify [-run REGEXP] [-timeout 2m] ./... [--json]\nWith a package pattern or -run, prove the functions named RuleXxx in _test.go files instead. Each rule is proved, broken (a failing input is shown), unproved, or blocked if Vergo cannot model it. Prints each result when it is ready, and what is still running to standard error. -timeout limits the time that Lean spends on each rule. Exits 1 unless every selected rule is proved. Uses the active Go platform and stores no receipts.",
 	"status":  "vergo status [ID ...] [--json [--full]]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
 	"version": "vergo version [--json]\nShow the Vergo version, the Go version that built it and the platform. A binary built with an older Go release may fail to load code for a newer one.",
 }
@@ -83,7 +83,11 @@ func runModule(cmd string, args []string, w io.Writer) error {
 		if cmd == "scan" && asJSON {
 			args = append(args, "--json") // it has text that is slow to prepare
 		}
-		result, human, err = dispatchModule(cmd, args)
+		live := w
+		if asJSON {
+			live = nil
+		}
+		result, human, err = dispatchModule(cmd, args, live)
 		err = explainLoadFailure(err)
 	}
 	if asJSON {
@@ -154,7 +158,9 @@ func worksOnPackages(cmd string, args []string) bool {
 	return false
 }
 
-func dispatchModule(cmd string, args []string) (result any, human string, err error) {
+// dispatchModule runs a command in the module's root. A command that takes long
+// can write results to live, if it is not nil, before it returns the rest.
+func dispatchModule(cmd string, args []string, live io.Writer) (result any, human string, err error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, "", err
@@ -208,7 +214,7 @@ func dispatchModule(cmd string, args []string) (result any, human string, err er
 	case "replay":
 		return replayModule(root, args)
 	case "verify", "status":
-		return verifyModule(root, args, cmd == "status")
+		return verifyModule(root, args, cmd == "status", live)
 	}
 	if len(args) != 0 {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp[cmd]))

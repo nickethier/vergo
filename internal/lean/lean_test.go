@@ -116,8 +116,25 @@ func TestInstall(t *testing.T) {
 				t.Fatalf("link: %q %v", b, err)
 			}
 			// A second install must not replace the first.
+			before, err := os.Stat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := r.Install(t.Context(), dir, nil); err != nil {
+				t.Fatal("a second install failed:", err)
+			}
+			if after, err := os.Stat(dir); err != nil || !os.SameFile(before, after) {
+				t.Fatal("replaced an installed Lean", err)
+			}
+			// One that does not work is the user's to remove.
+			if err := os.WriteFile(filepath.Join(dir, "bin", "lean"), []byte("#!/bin/sh\nexit 3\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
 			if err := r.Install(t.Context(), dir, nil); err == nil {
-				t.Fatal("replaced an installed Lean")
+				t.Fatal("replaced a damaged Lean")
+			}
+			if left, _ := os.ReadDir(home); len(left) != 1 {
+				t.Fatalf("left behind %v", left)
 			}
 		})
 	}

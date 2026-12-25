@@ -107,7 +107,7 @@ type plannedCheck struct {
 	relations []manifest.Target
 }
 
-func verifyModule(root string, args []string, statusOnly bool) (any, string, error) {
+func verifyModule(root string, args []string, statusOnly bool, live io.Writer) (any, string, error) {
 	isFull := func(s string) bool { return s == "--full" }
 	full := slices.ContainsFunc(args, isFull)
 	args = slices.DeleteFunc(slices.Clone(args), isFull)
@@ -115,7 +115,7 @@ func verifyModule(root string, args []string, statusOnly bool) (any, string, err
 		if statusOnly {
 			return nil, "", moduleError("invalid_arguments", errors.New("rule results are not stored; run vergo verify with the same arguments"))
 		}
-		return verifyRules(root, args)
+		return verifyRules(root, args, live)
 	}
 	mode := runChecks
 	if statusOnly {

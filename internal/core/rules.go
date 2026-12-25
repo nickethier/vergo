@@ -298,7 +298,8 @@ func (r *Rule) inspect(dir string, p *packages.Package, body ast.Node) {
 
 // findEarlyReturns looks only at the branches before the last statement. A
 // return inside a loop often means that the rule found what it wanted, and so
-// does any return true in a rule that otherwise ends in return false.
+// does any return true in a rule that otherwise ends in return false. A branch
+// that could return something else before its return true has checked something.
 func (r *Rule) findEarlyReturns(dir string, p *packages.Package, body *ast.BlockStmt) {
 	returns := func(s ast.Stmt, value string) *ast.Ident {
 		if ret, ok := s.(*ast.ReturnStmt); ok && len(ret.Results) == 1 {
@@ -312,11 +313,37 @@ func (r *Rule) findEarlyReturns(dir string, p *packages.Package, body *ast.Block
 		return
 	}
 	for _, s := range body.List[:len(body.List)-1] {
+		checked := map[ast.Stmt]bool{}
+		check := func(list []ast.Stmt) {
+			if len(list) == 0 {
+				return
+			}
+			last := list[len(list)-1]
+			if returns(last, "true") == nil {
+				return
+			}
+			for _, before := range list[:len(list)-1] {
+				ast.Inspect(before, func(n ast.Node) bool {
+					if ret, ok := n.(*ast.ReturnStmt); ok && returns(ret, "true") == nil {
+						checked[last] = true
+					}
+					_, inner := n.(*ast.FuncLit)
+					return !inner
+				})
+			}
+		}
 		ast.Inspect(s, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit:
 				return false
+			case *ast.BlockStmt:
+				check(n.List)
+			case *ast.CaseClause:
+				check(n.Body)
 			case *ast.ReturnStmt:
+				if checked[n] {
+					return true
+				}
 				if id := returns(n, "true"); id != nil {
 					at := p.Fset.PositionFor(id.Pos(), false)
 					r.EarlyReturns = append(r.EarlyReturns, EarlyReturn{*discoveryLocation(dir, at, "statement"), at.Offset})
@@ -385,10 +412,11 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 }
 
 // modelRule decides whether a rule is ready.
-func modelRule(f *ssa.Function, sizes types.Sizes) (*Program, error) {
+func modelRule(f *ssa.Function, sizes types.Sizes) (prog *Program, err error) {
+	defer blockCrash(&prog, &err)
 	g := newGraph(f.Prog, sizes)
 	g.rule = true
-	prog, err := g.root(f)
+	prog, err = g.root(f)
 	if err == nil {
 		_, err = Render(prog, "auto")
 	}

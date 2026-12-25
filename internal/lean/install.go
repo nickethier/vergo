@@ -66,6 +66,7 @@ func ReleaseFor(platform string) (Release, bool) {
 // Install downloads r, checks it against its digest and unpacks it to dir,
 // which must not exist. It replaces nothing: dir appears only once the new
 // Lean has run, and a failed or cancelled install leaves no files behind.
+// If another install puts a working Lean in dir in the meantime, that one stays.
 // The progress function gets the number of bytes downloaded so far.
 func (r Release) Install(ctx context.Context, dir string, progress func(int64)) (err error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0755); err != nil {
@@ -86,6 +87,9 @@ func (r Release) Install(ctx context.Context, dir string, progress func(int64)) 
 	if err := r.download(ctx, archive, progress); err != nil {
 		return fmt.Errorf("download %s: %w", r.URL, err)
 	}
+	if runs(ctx, dir) == nil {
+		return nil
+	}
 	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
@@ -96,16 +100,28 @@ func (r Release) Install(ctx context.Context, dir string, progress func(int64)) 
 	if err := unpack(ctx, archive, unpacked); err != nil {
 		return fmt.Errorf("unpack Lean: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(unpacked, "bin", "lean"), "--version")
-	cmd.Dir = work
+	if err := runs(ctx, unpacked); err != nil {
+		return fmt.Errorf("the downloaded Lean %w", err)
+	}
+	err = os.Rename(unpacked, dir)
+	if err != nil && runs(ctx, dir) == nil {
+		return nil
+	}
+	return err
+}
+
+// runs checks that the Lean in dir starts and has the right version.
+func runs(ctx context.Context, dir string) error {
+	cmd := exec.CommandContext(ctx, filepath.Join(dir, "bin", "lean"), "--version")
+	cmd.Dir = os.TempDir()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("the downloaded Lean does not run on this machine: %w\n%s", err, out)
+		return fmt.Errorf("does not run on this machine: %w\n%s", err, out)
 	}
 	if !strings.Contains(string(out), "version "+Version+",") {
-		return fmt.Errorf("the downloaded Lean is not %s: %s", Version, out)
+		return fmt.Errorf("is not %s: %s", Version, out)
 	}
-	return os.Rename(unpacked, dir)
+	return nil
 }
 
 func (r Release) download(ctx context.Context, w io.Writer, progress func(int64)) error {

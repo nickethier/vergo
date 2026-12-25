@@ -42,7 +42,7 @@ The `push` trigger lets pull requests reuse the Lean download. GitHub shares a c
 | **Proved, but may say too little** | The rule holds, but it calls none of your code, is always true, or can wrap around. |
 | **Proved** | The rule holds for every input, according to Vergo's model of the code. |
 
-The comment above each rule is shown with its result, so write it for the people who review the pull request. Broken and unproved rules are also marked in the changed files.
+The comment above each rule is shown with its result, so write it for the people who review the pull request. Broken, unproved and blocked rules are also marked in the changed files.
 
 **The check fails** when a rule is broken or not proved, or when Vergo cannot check the rules. A changed or removed rule never fails it, because only you can say whether the change is right. A module without rules passes with a note.
 
@@ -52,7 +52,7 @@ The comment above each rule is shown with its result, so write it for the people
 | --- | --- | --- |
 | `working-directory` | `.` | Directory of the Go module |
 | `packages` | `./...` | Package patterns to check, separated by spaces |
-| `allow-unproved` | `false` | `true` passes when rules are not proved yet. A broken rule still fails |
+| `allow-unproved` | `false` | `true` passes when rules are unproved or blocked. A broken rule still fails |
 
 The outputs are `summary`, the summary as Markdown, and `report`, the path of the JSON result.
 

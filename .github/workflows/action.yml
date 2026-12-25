@@ -75,7 +75,7 @@ jobs:
           }
           expect "$GOOD" "1 rule holds for every input"
           test "$OUTCOME" = failure
-          expect "$BAD" "**1 broken, 1 not proved yet, 1 proved**"
+          expect "$BAD" "**1 broken, 0 unproved, 1 blocked, 1 proved**"
           expect "$BAD" "RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)"
           expect "$BAD" "A refund never exceeds what is left of the payment."
           for summary in "$GOOD" "$BAD"; do

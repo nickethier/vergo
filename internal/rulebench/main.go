@@ -143,7 +143,8 @@ type verdict struct {
 }
 
 func verify(vergo string) ([]verdict, error) {
-	cmd := exec.Command(vergo, "verify", "--json", "./...")
+	// The report should depend on the proofs more than on the computer.
+	cmd := exec.Command(vergo, "verify", "--json", "-timeout", "5m", "./...")
 	cmd.Dir = serviceDir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -190,6 +191,8 @@ func combine(pins []pin, rules []core.Rule, verdicts []verdict) ([]result, error
 			r.status, r.reason = broken, p.False
 		case rule.Status == core.RuleBlocked:
 			r.status, r.reason = blocked, rule.Issue.Message
+		case v.Status == blocked:
+			r.status, r.reason = blocked, v.Reason.Message
 		default:
 			r.status, r.reason = unproved, v.Reason.Message
 		}

@@ -151,7 +151,7 @@ func demoModuleCommand(args []string) (result any, human string, err error) {
 	}
 	say("4. The fix compares without adding.\n\n   return %s\n", demoFix)
 	if _, _, leanErr := leanIdentity(); leanErr == nil {
-		result, _, err := verifyRules(root, []string{"."})
+		result, _, err := verifyRules(root, []string{"."}, nil)
 		if err != nil {
 			return nil, "", moduleError("demo_failed", err)
 		}
