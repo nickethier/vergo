@@ -3,14 +3,12 @@ name: m27_readers
 features: [type.pointer, func.method]
 packages:
   - path: example.org/vergo/conformance/m27
-    candidates: [Inspect, Observe, Sized, Unsafe]
+    candidates: [Fault, Inspect, Observe, Sized, Unsafe]
     blockers:
       - selector: Mutate
         feature: type.struct
       - selector: Remove
         feature: builtin.delete
-      - selector: Fault
-        feature: func.call
 challenges:
   - name: wrong-pointer
     package: example.org/vergo/conformance/m27

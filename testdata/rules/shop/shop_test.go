@@ -132,6 +132,10 @@ func RuleUndoLast(first, second string) bool {
 	return last == second && next == first && !more
 }
 func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
+func RuleShelfShortens(label string) bool {
+	aisle, shelf, ok := Shelf(label)
+	return !ok || len(aisle)+len(shelf) == len(label)-1
+}
 func RuleSeatsInside(s Seats, n uint64) bool {
 	return !s.Taken(n) || n>>6 < uint64(len(s.words))
 }

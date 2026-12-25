@@ -26,12 +26,10 @@ type Loader struct {
 	Max  int
 }
 
-type Bits struct{ words []uint64 }
-
-func (b Bits) Has(i int) bool { return i >= 0 && i < len(b.words) && b.words[i] != 0 }
+func Any(i int) any { return nil }
 
 func open(s string) chan int             { return nil }
-func Library(s string) bool              { return len(strings.Split(s, ":")) == 2 }
+func Library(s string) bool              { return len(strings.Fields(s)) == 2 }
 func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }
 func Deeper(s string) bool               { return Deep(s) }
@@ -41,7 +39,7 @@ func read(r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
 func Half(x float64) float64           { return x * 0.5 }
 func Header(data []byte) byte            { return read(bytes.NewReader(data)) }
 func Split(s string) string {
-	parts := strings.Split(s, "-")
+	parts := strings.Fields(s)
 	for i := 0; i < 3; i++ {
 		if i < len(parts) && parts[i] == "x" {
 			return "x"
@@ -63,9 +61,9 @@ func RuleDo(l Loader, x int) bool { return l.Do(x) == 0 }
 func RuleHalf(x float64) bool { return Half(x) == 0 }
 func RuleHeader(b []byte) bool { return Header(b) == 0 }
 func RuleSplit(s string) bool  { return Split(s) == "" }
-func RuleBits(b Bits, n int) bool {
+func RuleAny(n int) bool {
 	for i := n; i < 10; i++ {
-		if b.Has(i) {
+		if Any(i) != nil {
 			return false
 		}
 	}
@@ -82,16 +80,16 @@ func RuleBits(b Bits, n int) bool {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"RulePair":    `unsupported callee: Pair(s), which calls open(s): unsupported result chan int (code.go:20)`,
-		"RuleDeep":    `unsupported callee: Deep(s), which leads to open(s): unsupported result chan int (code.go:20)`,
-		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to open(s): unsupported result chan int (code.go:20)`,
-		"RuleCell":    `unsupported callee: Cell(i, j): an element can only be read or written directly: grid[i][j] (code.go:23)`,
-		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:24)`,
+		"RulePair":    `unsupported callee: Pair(s), which calls open(s): unsupported result chan int (code.go:18)`,
+		"RuleDeep":    `unsupported callee: Deep(s), which leads to open(s): unsupported result chan int (code.go:18)`,
+		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to open(s): unsupported result chan int (code.go:18)`,
+		"RuleCell":    `unsupported callee: Cell(i, j): an element can only be read or written directly: grid[i][j] (code.go:21)`,
+		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:22)`,
 		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",
 		"RuleHalf":    "",
 		"RuleSplit":   "",
-		"RuleBits":    `a function with a loop cannot make this call yet: b.Has(i)`,
+		"RuleAny":     `a function with a loop cannot make this call yet: Any(i)`,
 	}
 	ssaName := regexp.MustCompile(`\bt[0-9]+\b|\[#|<-|SSA|phi|extract`)
 	for _, rule := range report.Rules {
@@ -103,7 +101,7 @@ func RuleBits(b Bits, n int) bool {
 		if w, ok := want[rule.Name]; !ok || w != "" && got != w {
 			t.Errorf("%s:\n got %s\nwant %s", rule.Name, got, w)
 		}
-		if rule.Name == "RuleLibrary" && !strings.HasPrefix(got, `unsupported callee: Library(s), which calls strings.Split(s, ":"): `) {
+		if rule.Name == "RuleLibrary" && !strings.HasPrefix(got, `unsupported callee: Library(s), which calls strings.Fields(s): `) {
 			t.Errorf("%s: %s", rule.Name, got)
 		}
 		if ssaName.MatchString(got) {

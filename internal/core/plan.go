@@ -620,9 +620,9 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	return true
 }
 
-// computes reports whether c returns only scalars, strings, errors and structs
-// of those, and takes only these and the slices that root reads. A function that takes fuel allows this
-// in its helpers, and in all that they call.
+// computes reports whether c returns only scalars, strings, errors, slices and
+// structs of those, and takes only these and what root reads. A function that
+// takes fuel allows this in its helpers, and in all that they call.
 func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 	bits := root.Bits
 	var value func(x RenderValue) bool
@@ -630,8 +630,13 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 		if strings.HasPrefix(x.GoType, "record:") {
 			return strings.HasPrefix(x.LeanType, "GoRecords.") && !slices.ContainsFunc(x.Fields, func(f RenderBinder) bool { return f.Padding || !value(f.Value) })
 		}
+		if elem, ok := listElem(x.GoType); ok {
+			_, longest := signedBounds(bits)
+			return x.Element != nil && x.Element.GoType == elem && value(*x.Element) &&
+				reflect.DeepEqual(x, RenderValue{GoType: x.GoType, LeanType: "List " + par(x.Element.LeanType), Element: x.Element, Min: "0", Max: strconv.FormatInt(longest, 10)})
+		}
 		v := view{p: &Program{Bits: bits}, machine: true, signed: true}
-		return (carried(x.GoType) || x.GoType == errorFlag) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
+		return (carried(x.GoType) || x.GoType == errorFlag || isSlice(x.GoType)) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
 	}
 	binders, loops := c.Binders, c.Adapter == "fuel-step"
 	if loops {
