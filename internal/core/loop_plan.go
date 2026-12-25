@@ -208,6 +208,11 @@ func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]
 				for _, operand := range inst.Operands(operands[:0]) {
 					add(set, *operand)
 				}
+				if next, ok := inst.(*ssa.Next); ok {
+					if it, ok := next.Iter.(*ssa.Range); ok {
+						add(set, it.X) // Each step reads the string at the offset.
+					}
+				}
 			}
 			if !maps.Equal(set, live[b]) {
 				// Sets grow monotonically. Bound the block/value pairs
@@ -263,6 +268,9 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	for _, v := range values {
 		inst := v.(ssa.Instruction)
 		t := l.argument(v.Type())
+		if l.readsBytes(v) {
+			t = "string"
+		}
 		if m, ok := v.(*ssa.MakeMap); ok && l.projection[m] != nil {
 			t = l.typ(m.Type().Underlying().(*types.Map).Elem())
 		}

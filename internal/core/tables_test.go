@@ -152,7 +152,7 @@ func TestTableRejections(t *testing.T) {
 		"ReadCaptured": "captured is not a known constant: a function literal can change it",
 		"ReadField":    "field is not a known constant: SetField can change it",
 		"ReadComputed": "a package variable holds a value here that Vergo cannot read from its declaration",
-		"ReadLong":     "expected a package variable with at most 128 elements, or 256 bytes or Booleans",
+		"ReadLong":     "expected a package variable with at most 1024 elements",
 	} {
 		if _, err := core.Load(tablesFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

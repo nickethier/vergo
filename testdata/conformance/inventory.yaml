@@ -286,3 +286,6 @@ m76_shorter:
 m77_split:
   parts: {challenges: [counts-separators]}
   setting: {challenges: [cuts-again]}
+m81_tables:
+  parcel: {challenges: [charges-the-free-band]}
+  space: {challenges: [trims-underscores]}

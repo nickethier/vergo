@@ -209,6 +209,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		v.effects(block.Body)
 	}
 	v.tables, plan.tableDefs = tableDefs(p)
+	plan.tableDefs += v.lookupDefs()
 	plan.layout = *v
 	return plan, v.err
 }

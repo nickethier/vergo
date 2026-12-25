@@ -52,3 +52,4 @@ rules:
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
+  - {name: RuleDisplayNameNotEmpty, topic: strings}

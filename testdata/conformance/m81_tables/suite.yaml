@@ -1,0 +1,96 @@
+name: m81_tables
+# Go features the candidates exercise, from internal/core/features.go.
+features: [decl.global, func.call, type.pointer]
+packages:
+  - path: example.org/vergo/conformance/m81
+    candidates: [Space, Clean, Blank, Setting, fee, Parcel, Either, position, Position, Label, first, Same, Lower, Upper, Limit, Unchecked, Costly, among, Region, Step]
+    blockers:
+      - selector: ReadElement
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadField
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadPointer
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadAppend
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCopy
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadReturn
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadWrap
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadPrint
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadGeneric
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCallback
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadRange
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadConvert
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadLate
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadNumbers
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadMade
+        code: unsupported_operation
+        feature: func.call
+      - selector: Chosen
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Changed
+        code: unsupported_operation
+        feature: expr.slice
+      - selector: ReadRaised
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadRenamed
+        code: unsupported_operation
+        feature: decl.global
+      - selector: TwoTables
+        code: unsupported_callee
+        feature: func.call
+      - selector: Compare
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Merged
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Passed
+        code: unsupported_callee
+        feature: func.call
+      - selector: Kind
+        code: unsupported_operation
+        feature: type.array
+challenges:
+  - name: trims-underscores
+    package: example.org/vergo/conformance/m81
+    target: space
+    func: Space
+    file: probes.go
+    old: 'return unicode.IsSpace(r)'
+    new: "return unicode.IsSpace(r) || r == '_'"
+    witness: "return !Space('_')"
+  - name: charges-the-free-band
+    package: example.org/vergo/conformance/m81
+    target: parcel
+    func: Parcel
+    file: probes.go
+    old: 't.bands[t.free:]'
+    new: 't.bands[t.free-1:]'
+    witness: '_, paid := Parcel(1); return !paid'

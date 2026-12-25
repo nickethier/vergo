@@ -276,7 +276,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Read a table
 
-A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 128 elements or keys. A missing key gives the zero value, and an index outside a slice panics, as in Go.
+A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 1,024 elements or 128 keys. It can go to functions that only read it, [including a pointer to a table](milestones/milestone-81.md) such as the ones in the unicode package. A missing key gives the zero value, and an index outside a slice panics, as in Go.
 
 Nothing else in the package can write the variable, take its address, or return or pass on a slice or map from it. If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
 

@@ -145,6 +145,14 @@ func SameLines(a, b []string) bool {
 	return true
 }
 
+func DisplayName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "guest"
+	}
+	return name
+}
+
 func Contains(xs []string, s string) bool {
 	for _, x := range xs {
 		if x == s {

@@ -177,3 +177,4 @@ func RulePlanKeepsQuota(name string, max int) bool {
 	p := &Plan{Name: name, Quota: &Quota{Max: max}}
 	return p.GetQuota().GetMax() == max
 }
+func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }

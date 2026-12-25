@@ -56,6 +56,10 @@ func modulePath(name string) (string, error) {
 // cannot follow, for example because it counts up to a large number.
 const KernelLimit = "(kernel) deep recursion detected"
 
+// StepLimit is what Lean prints when a search takes more steps than a proof
+// allows. A slow computer reaches the time limit first.
+const StepLimit = "maximum number of heartbeats"
+
 // Fallback replaces a module whose compilation prints After or KernelLimit,
 // usually because a quick proof did not succeed. Without After it replaces the module at once.
 // It can import Library, which is only asked for when it is needed.
