@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 56 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 51 of 56 rules: 49 proved and 2 broken.** It models 4 more without finding a proof, and cannot model 1.
+**Vergo settles 52 of 56 rules: 50 proved and 2 broken.** It models 3 more without finding a proof, and cannot model 1.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -28,9 +28,9 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | package variables | 2 | 0 | 0 | 0 | 2 |
 | map arguments | 4 | 0 | 0 | 0 | 4 |
 | floating-point numbers | 1 | 1 | 0 | 1 | 3 |
-| strings | 0 | 0 | 1 | 0 | 1 |
+| strings | 1 | 0 | 0 | 0 | 1 |
 | variadic parameters | 3 | 0 | 0 | 0 | 3 |
-| **All** | 49 | 2 | 4 | 1 | 56 |
+| **All** | 50 | 2 | 3 | 1 | 56 |
 
 ## Every rule
 
@@ -90,7 +90,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleClampInRange` | floating-point numbers | proved |  |
 | `RuleClampBelowHigh` | floating-point numbers | broken | Clamp returns NaN for NaN |
 | `RuleHalfOffNotMore` | floating-point numbers | blocked | `unsupported callee: HalfOff(price): floating-point arithmetic: price * 0.5 (shop.go:376)` |
-| `RuleDisplayNameNotEmpty` | strings | unproved | Lean ran out of time on this rule. It may still be true. |
+| `RuleDisplayNameNotEmpty` | strings | proved |  |
 | `RuleFlagWins` | variadic parameters | proved |  |
 | `RuleQueueSize` | variadic parameters | proved |  |
 | `RuleQueueDefault` | variadic parameters | proved |  |
