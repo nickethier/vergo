@@ -3,11 +3,8 @@ name: m31_records
 features: [type.struct]
 packages:
   - path: example.org/vergo/conformance/m31
-    candidates: [Indirect.Read, Meter.Read, Meter.Tick]
+    candidates: [Indirect.Read, Meter.Escape, Meter.Read, Meter.Tick]
     blockers:
-      - selector: Meter.Escape
-        code: unsupported_result
-        feature: type.pointer
 challenges:
   - name: copy-after-store
     package: example.org/vergo/conformance/m31

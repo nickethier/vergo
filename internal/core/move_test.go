@@ -75,7 +75,8 @@ func Swap(p Pair, swap bool) (Pair,Pair) {
 	if swap {p.A,p.B=p.B,p.A}
 	return saved,p
 }
-func Owner(p Pair) *uint64 {return &p.A}
+var owned *uint64
+func Owner(p Pair) *uint64 {owned=&p.A;return owned}
 func Touch(x *uint64) {*x++}
 func Aliased(p Pair) Pair {Touch(&p.A);return p}
 func Wrong(p struct{A,B complex64}) complex64 { return p.A }

@@ -204,7 +204,7 @@ type graph struct {
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
 	values      bool                     // Model slices of uint64 as values, without their storage.
-	pointers    bool                     // Pointers to structs are values.
+	pointers    bool                     // Pointers are values.
 	nilable     bool                     // A pointer in the memory of the root can be nil.
 	refused     bool                     // Only the other model has pointers that may be nil or shared.
 	missedMap   bool                     // a struct in the graph has a map without a model
@@ -339,6 +339,8 @@ func (l *lowering) resolve(t types.Type) types.Type {
 		return types.NewMap(l.resolve(x.Key()), l.resolve(x.Elem()))
 	case *types.Array:
 		return types.NewArray(l.resolve(x.Elem()), x.Len())
+	case *types.Pointer:
+		return types.NewPointer(l.resolve(x.Elem()))
 	}
 	return t
 }
@@ -352,8 +354,8 @@ func (l *lowering) typ(t types.Type) string {
 		return typ
 	}
 	if l.graph != nil && l.pointers {
-		if named := structPointer(actual); named != nil {
-			return l.pointerRecord(named)
+		if elem := valuePointer(actual); elem != nil {
+			return l.pointerRecord(elem)
 		}
 	}
 	return l.record(actual)
@@ -648,14 +650,14 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 				return nil, fmt.Errorf("%s: receiver escapes or aliases", f)
 			}
 			l.borrow, t = x, "uint64"
-		} else if !borrowReceiver && intPointer(x.Type()) && len(g.active) > 1 && l.borrow == nil && scalarAccesses(x) {
+		} else if !borrowReceiver && !g.pointers && intPointer(x.Type()) && len(g.active) > 1 && l.borrow == nil && scalarAccesses(x) {
 			if c := ambiguousScalarBorrow(f, x); c != nil {
 				return nil, l.fail(c, "ambiguous scalar read and borrow")
 			}
 			l.borrow, t = x, "int"
 		}
 		if t == "" {
-			g.refused = g.refused || structPointer(x.Type()) != nil
+			g.refused = g.refused || holdsPointer(x.Type(), map[types.Type]bool{})
 			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
 		}
 		if x == l.borrow {
@@ -699,7 +701,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			t = l.newResult(i)
 		}
 		if t == "" {
-			g.refused = g.refused || structPointer(v.Type()) != nil
+			g.refused = g.refused || holdsPointer(v.Type(), map[types.Type]bool{})
 			switch {
 			case structPointer(v.Type()) != nil && !hasPointerReceiver(sig):
 				return nil, l.resultError(v, "which may not point to a new struct")
@@ -1068,6 +1070,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		typ := l.argument(c.Type())
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
+		}
+		if carried(typ) {
+			return zeroLiteral(typ) // The zero value of a type parameter.
 		}
 		if isMap(typ) || isSequence(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}

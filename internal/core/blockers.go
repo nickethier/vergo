@@ -388,7 +388,7 @@ func (b *bodyAudit) add(fix Fix, pos token.Pos, format string, args ...any) {
 
 // pointerFix names what a pointer of type t needs.
 func pointerFix(t types.Type) Fix {
-	if structPointer(t) != nil {
+	if valuePointer(t) != nil {
 		return fixPointerValue
 	}
 	return Fix(FeaturePointer)

@@ -167,7 +167,7 @@ func (l *lowering) goField(p *Expr, i int) *Expr {
 // An address describes a path into the current root value. Loads snapshot the
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
-	if l.pointers && structPointer(addr.Type()) != nil && !isAddress(addr) {
+	if l.pointers && l.valuePointer(addr.Type()) != nil && !isAddress(addr) {
 		if p := l.value(env, addr); p != nil {
 			return l.field(p, pointerValue)
 		}
@@ -316,9 +316,17 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		// keeps its value between passes has no slot, so planning rejects it.
 		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && (!v.Heap && localAccesses(v, true) || l.shared[v])
 		if l.header != nil && !perPass && l.structs[v] == 0 || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
+			// Only the other model has the address of a number or a string.
+			if l.graph != nil && valuePointer(v.Type()) != nil && structPointer(v.Type()) == nil {
+				l.graph.refused = true
+			}
 			return false
 		}
-		env[v] = l.zeroRecord(l.modelOf(v))
+		if t := l.modelOf(v); l.shared[v] && carried(t) {
+			env[v] = zeroLiteral(t) // A number or string whose address is kept.
+		} else {
+			env[v] = l.zeroRecord(t)
+		}
 		return env[v] != nil
 	case *ssa.FieldAddr:
 		// The address of a whole nested record is also a valid load.

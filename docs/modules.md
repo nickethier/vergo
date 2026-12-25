@@ -226,7 +226,7 @@ The model of `Limit` gives the final contents of the receiver, as it does for a 
 
 ## Pointers that may be nil
 
-A function or a [Go rule](rules.md) can read structs through pointers, also through pointer fields:
+A function or a [Go rule](rules.md) can read structs, numbers, Booleans and strings through pointers, also through pointer fields:
 
 ```go
 func (l *Limit) GetMax() int64 {
@@ -239,15 +239,26 @@ func (l *Limit) GetMax() int64 {
 func Max(c *Config) int64 { return c.GetLimit().GetMax() }
 ```
 
-In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, and `f_Value` is the struct that it points to. `f_Value` means nothing when `f_NonNil` is false, so state the nil case separately. Following a nil pointer is a panic.
+In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, and `f_Value` is what it points to. `f_Value` means nothing when `f_NonNil` is false, so state the nil case separately. Following a nil pointer is a panic.
 
-- The function and everything that it calls must change no struct that a pointer can reach. It can fill in a new struct before it keeps a pointer to it.
-- **The caller must keep those structs unchanged during the call.** Reports state this under `pointer_values`.
+- The function and everything that it calls must change nothing that a pointer can reach. It can fill in a new struct or variable before it keeps a pointer to it.
+- **The caller must keep all of that unchanged during the call.** Reports state this under `pointer_values`.
 - Compare pointers only with nil. The model does not say whether two pointers are the same.
 - The function can return such a pointer, and can take slices of them.
 - A pointer field that leads back to its own struct type, as in a linked list, is a [field without a model](#fields-without-a-model).
 
-Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs.
+Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs for structs, and [Milestone 84](milestones/milestone-84.md) for optional numbers and strings:
+
+```go
+func (s *Settings) GetRetries() int64 {
+	if s == nil || s.Retries == nil {
+		return 3
+	}
+	return *s.Retries
+}
+```
+
+Functions that make such pointers have a model too, such as `func Of(n int64) *int64 { return &n }` and generic helpers like `Or[T any](p *T, other T) T`. A pointer to an element of a slice, to a slice or to another pointer has none.
 
 ## Pointer inputs
 

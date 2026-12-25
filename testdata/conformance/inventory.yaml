@@ -330,6 +330,12 @@ m83_lent:
   ends: {challenges: [swaps-bytes]}
   number: {challenges: [hides-error]}
   read: {challenges: [repeats-kind]}
+m84_optional:
+  clamp: {challenges: [ignores-high]}
+  merge: {challenges: [keeps-name]}
+  retries: {challenges: [other-default]}
+  must: {challenges: [off-by-one]}
+  filled: {challenges: [strict-at-zero]}
 m90_texts:
   absolute: {challenges: [one-slash]}
   scheme: {challenges: [two-slashes]}

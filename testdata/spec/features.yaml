@@ -35,11 +35,12 @@ features:
     rejected:
       - {probe: Ring.SharedArray, stage: extraction, code: unsupported_operation, feature: type.array}
   - id: type.pointer
-    note: A function can read structs through pointers that may be nil, follow pointer fields, and return such a pointer, if it changes no struct that a pointer can reach. It can change structs only in fixed shapes, such as nil-checked pointers to one struct type of scalars and strings. A function can call that struct's pointer methods where the pointer is not nil. A function can return a pointer to a struct that it made, or nil beside a non-nil error. A method that changes its receiver can return it. Pointers to numbers and strings are rejected.
-    accepted: [PointerFields, PointerMethod, PointerNew, PointerError, PointerNil]
+    note: A function can read structs, numbers, Booleans and strings through pointers that may be nil, follow pointer fields, and return such a pointer, if it changes nothing that a pointer can reach. It can change structs only in fixed shapes, such as nil-checked pointers to one struct type of scalars and strings. A function can call that struct's pointer methods where the pointer is not nil. A function can return a pointer to a struct that it made, or nil beside a non-nil error. A method that changes its receiver can return it. A write to a number or a string through a pointer is rejected.
+    accepted: [PointerFields, PointerMethod, PointerNew, PointerError, PointerNil, PointerCell, PointerOptional]
     rejected:
-      - {probe: PointerCell, stage: extraction, code: unsupported_extraction}
-      - {probe: PointerEscape, stage: signature, code: unsupported_argument}
+      - {probe: PointerWrite, stage: extraction, code: unsupported_operation}
+      - {probe: PointerEscape, stage: extraction, code: unsupported_operation, feature: decl.global}
+      - {probe: PointerSlice, stage: signature, code: unsupported_argument}
   - id: type.map
     note: Local maps and map parameters that a function only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A comparison of a parameter with nil, a change to it and a map result are rejected.
     accepted: [MapBoolKeyed, MapLocal, MapLookup, MapPassed]

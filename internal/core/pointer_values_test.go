@@ -121,9 +121,53 @@ func cmpPointer(x pointerTree) *pointerTree {
 	return x.To
 }
 
+type pointerShape struct{ kind, count int }
+
+// What a function that reads through pointers can do.
+const (
+	pointerTotal = iota
+	pointerPanics
+	pointerLoops
+)
+
 // Compare compiled functions that read through pointers with fresh and restored
 // IR and both Lean definitions.
 func TestPointerValues(t *testing.T) {
+	checkPointerValues(t, configFixture, "TestNativeConfig", "config", map[string]pointerShape{
+		"Built":           {pointerTotal, 5},
+		"Busy":            {pointerLoops, 6},
+		"FirstMax":        {pointerPanics, 6},
+		"Known":           {pointerLoops, 6},
+		"Present":         {pointerLoops, 6},
+		"Listed":          {pointerTotal, 5},
+		"Leaf":            {pointerTotal, 5},
+		"Next":            {pointerTotal, 5},
+		"Unchecked":       {pointerPanics, 5},
+		"ByValue":         {pointerTotal, 30},
+		"Clamp":           {pointerTotal, 35},
+		"Config.GetLimit": {pointerTotal, 7},
+		"Config.GetN":     {pointerTotal, 7},
+		"Copy":            {pointerTotal, 5},
+		"Counted":         {pointerTotal, 5},
+		"Default":         {pointerTotal, 35},
+		"Either":          {pointerTotal, 25},
+		"Late":            {pointerPanics, 7},
+		"Limit.GetMax":    {pointerTotal, 5},
+		"Max":             {pointerTotal, 7},
+		"Maybe":           {pointerTotal, 5},
+		"Spare":           {pointerPanics, 7},
+		"Strict":          {pointerPanics, 7},
+		"Total":           {pointerLoops, 7},
+		"Unguarded":       {pointerLoops, 35},
+		"Unit":            {pointerTotal, 5},
+		"Updated":         {pointerTotal, 5},
+		"Within":          {pointerTotal, 35},
+	}, "Counted", "Updated")
+}
+
+// checkPointerValues compares what a native test prints after prefix. The
+// functions in older have a model without pointers as values.
+func checkPointerValues(t *testing.T, fixture, native, prefix string, shapes map[string]pointerShape, older ...string) {
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
 	type row struct {
@@ -131,43 +175,12 @@ func TestPointerValues(t *testing.T) {
 		Args, Out []pointerTree
 		Panic     bool
 	}
-	const total, panics, loops = 0, 1, 2
-	shapes := map[string]struct{ kind, count int }{
-		"Built":           {total, 5},
-		"Busy":            {loops, 6},
-		"FirstMax":        {panics, 6},
-		"Known":           {loops, 6},
-		"Present":         {loops, 6},
-		"Listed":          {total, 5},
-		"Leaf":            {total, 5},
-		"Next":            {total, 5},
-		"Unchecked":       {panics, 5},
-		"ByValue":         {total, 30},
-		"Clamp":           {total, 35},
-		"Config.GetLimit": {total, 7},
-		"Config.GetN":     {total, 7},
-		"Copy":            {total, 5},
-		"Counted":         {total, 5},
-		"Default":         {total, 35},
-		"Either":          {total, 25},
-		"Late":            {panics, 7},
-		"Limit.GetMax":    {total, 5},
-		"Max":             {total, 7},
-		"Maybe":           {total, 5},
-		"Spare":           {panics, 7},
-		"Strict":          {panics, 7},
-		"Total":           {loops, 7},
-		"Unguarded":       {loops, 35},
-		"Unit":            {total, 5},
-		"Updated":         {total, 5},
-		"Within":          {total, 35},
-	}
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			rows := map[string][]row{}
-			for line := range strings.SplitSeq(string(runNativeFixture(t, configFixture, "TestNativeConfig")), "\n") {
-				if data, ok := strings.CutPrefix(line, fmt.Sprintf("config/%d ", bits)); ok {
+			for line := range strings.SplitSeq(string(runNativeFixture(t, fixture, native)), "\n") {
+				if data, ok := strings.CutPrefix(line, fmt.Sprintf("%s/%d ", prefix, bits)); ok {
 					var r row
 					if err := json.Unmarshal([]byte(data), &r); err != nil {
 						t.Fatal(err)
@@ -182,8 +195,8 @@ func TestPointerValues(t *testing.T) {
 			}
 			for name, shape := range shapes {
 				t.Run(name, func(t *testing.T) {
-					p := evalLoad(t, configFixture, ".", name)
-					if p.BoundaryDomain().PointerValues == (name == "Counted" || name == "Updated") {
+					p := evalLoad(t, fixture, ".", name)
+					if p.BoundaryDomain().PointerValues == slices.Contains(older, name) {
 						t.Fatal("wrong model for pointers")
 					}
 					q, model := replayModel(t, p)
@@ -199,20 +212,20 @@ func TestPointerValues(t *testing.T) {
 							text, _ := a.lean(v, true)
 							args, input = append(args, v), input+" "+text
 						}
-						if shape.kind == loops {
+						if shape.kind == pointerLoops {
 							input += " 9"
 						}
 						output := ".panic"
 						for _, p := range []*core.Program{p, q} {
 							got, err := core.Execute(p, args)
-							if shape.kind == loops {
+							if shape.kind == pointerLoops {
 								got, err = core.ExecuteFuel(p, args, 9)
 							}
 							if err != nil {
 								t.Fatalf("%s%s: %v", name, input, err)
 							}
 							if r.Panic {
-								if shape.kind == total || got.Status != core.Panicked || errors.Is(got.Cause, core.ErrBounds) != (len(r.Args) == 1 && r.Args[0].Items != nil && len(r.Args[0].Items) == 0) {
+								if shape.kind == pointerTotal || got.Status != core.Panicked || errors.Is(got.Cause, core.ErrBounds) != (len(r.Args) == 1 && r.Args[0].Items != nil && len(r.Args[0].Items) == 0) {
 									t.Fatalf("%s%s: got %+v, want a panic", name, input, got)
 								}
 								continue
@@ -225,7 +238,7 @@ func TestPointerValues(t *testing.T) {
 								t.Fatalf("%s%s: got %s, want %+v", name, input, result, r.Out[0])
 							}
 							output = result
-							if shape.kind != total {
+							if shape.kind != pointerTotal {
 								output = "(.done " + result + ")"
 							}
 						}
@@ -258,7 +271,7 @@ func TestPointerValueUses(t *testing.T) {
 		"Reversed":  "comparison of two pointers",
 		"Save":      "kept = c",
 		"Shown":     "unsupported local storage",
-		"Stale":     "store to a local struct after its address was used",
+		"Stale":     "store to a local variable after its address was used",
 		"Whole":     "result of type",
 	} {
 		if _, err := core.Load(configFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

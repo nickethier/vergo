@@ -105,7 +105,6 @@ func TestSkippedFieldUses(t *testing.T) {
 		"Cache.Logged":      "field log of type [][]string",
 		"Cache.Nested":      "Cache).Last: field next of type *",
 		"Cache.Unlink":      "field next of type *",
-		"Cache.Watch":       "field watch of type *uint64",
 		"Cache.Evict":       "field onEvict of type func(uint64)",
 		"Cache.Unlock":      "field lock of type chan struct{}",
 		"Cache.Addr":        "field watch of type *uint64",

@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: clamp
+    package: example.org/vergo/conformance/m84
+    func: Clamp
+    contract: verify/Clamp.lean
+    proof: verify/ClampProof.lean
+  - name: merge
+    package: example.org/vergo/conformance/m84
+    func: Merge
+    contract: verify/Merge.lean
+    proof: verify/MergeProof.lean
+  - name: retries
+    package: example.org/vergo/conformance/m84
+    func: Settings.GetRetries
+    contract: verify/GetRetries.lean
+    proof: verify/GetRetriesProof.lean
+  - name: must
+    package: example.org/vergo/conformance/m84
+    func: Must
+    contract: verify/Must.lean
+    proof: verify/MustProof.lean
+  - name: filled
+    package: example.org/vergo/conformance/m84
+    func: Filled
+    contract: verify/Filled.lean
+    proof: verify/FilledProof.lean

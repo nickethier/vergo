@@ -76,3 +76,6 @@ rules:
   - {name: RuleRegionIsSet, topic: maps in structs}
   - {name: RuleEmptyPackNoChange, topic: structs with methods}
   - {name: RuleEmptyStampFails, topic: structs in loops}
+  - {name: RuleEmptySearchMatches, topic: optional values}
+  - {name: RuleSearchKeepsMaxPrice, topic: optional values}
+  - {name: RulePageSizeInRange, topic: optional values}

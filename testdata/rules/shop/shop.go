@@ -623,3 +623,27 @@ func ReadStamp(data []byte) (Stamp, error) {
 	order, err := readNumber(r)
 	return Stamp{shop, order}, err
 }
+
+// Search holds the choices of a customer. A nil field means no choice.
+type Search struct {
+	MinPrice, MaxPrice *int
+	Category           *string
+}
+
+func (s Search) Matches(price int, category string) bool {
+	if s.MinPrice != nil && price < *s.MinPrice {
+		return false
+	}
+	if s.MaxPrice != nil && price > *s.MaxPrice {
+		return false
+	}
+	return s.Category == nil || *s.Category == category
+}
+
+// PageSize reads an optional page size and keeps it in range.
+func PageSize(size *int) int {
+	if size == nil {
+		return 20
+	}
+	return min(max(*size, 1), 100)
+}

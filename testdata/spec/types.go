@@ -123,6 +123,18 @@ func PointerNil(n uint64) *Cell {
 
 func PointerCell(p *uint64) uint64 { return *p }
 
+func PointerOptional(p *string) *string {
+	if p == nil {
+		other := "none"
+		return &other
+	}
+	return p
+}
+
+func PointerWrite(p *uint64) { *p = 1 }
+
+func PointerSlice(p *[]uint64) int { return len(*p) }
+
 var sink *uint64
 
 func PointerEscape(p *uint64) { sink = p }

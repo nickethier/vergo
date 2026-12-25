@@ -93,7 +93,8 @@ func (s Local) Step() Local {s.X++;return s}
 func (s Local) Scale(f uint64) Local {s.X*=f; return s}
 func (s Local) Use(t Local) bool {return s.Step()==t}
 func (s *Local) Advance() Local {old:=*s;s.X++;return old}
-func (s Local) Escape() *uint64 {return &s.X}
+var escaped *uint64
+func (s Local) Escape() *uint64 {escaped=&s.X;return escaped}
 func (s Local) Loop() Local {return s.Loop()}
 func (s Local) Indirect() Local { fn:=s.Step;return fn() }
 type AA struct { Z Local; _ Local }

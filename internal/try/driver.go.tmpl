@@ -254,8 +254,11 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 	case vergo_reflect.Slice, vergo_reflect.Array:
 		return s.unsupported(t.Elem(), seen, zeroed)
 	case vergo_reflect.Pointer:
-		if t.Name() == "" && t.Elem().Kind() == vergo_reflect.Struct {
-			return s.unsupported(t.Elem(), seen, zeroed)
+		if t.Name() == "" {
+			switch k := t.Elem().Kind(); {
+			case k == vergo_reflect.Struct, vergoIsBasic(k):
+				return s.unsupported(t.Elem(), seen, zeroed)
+			}
 		}
 	case vergo_reflect.Map:
 		switch k := t.Key().Kind(); {
@@ -584,7 +587,7 @@ func vergoDetach(v vergo_reflect.Value) {
 			vergoDetach(v.Index(i))
 		}
 	case vergo_reflect.Pointer:
-		if v.IsNil() || v.Type().Elem().Kind() != vergo_reflect.Struct {
+		if v.IsNil() {
 			return
 		}
 		c := vergo_reflect.New(v.Type().Elem())
@@ -715,6 +718,11 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 
 func vergoIsInt(k vergo_reflect.Kind) bool {
 	return k >= vergo_reflect.Int && k <= vergo_reflect.Uintptr
+}
+
+// vergoIsBasic reports whether k is a number, a Boolean or a string.
+func vergoIsBasic(k vergo_reflect.Kind) bool {
+	return k == vergo_reflect.Bool || k == vergo_reflect.String || vergoIsInt(k) || k == vergo_reflect.Float32 || k == vergo_reflect.Float64
 }
 
 func vergoLower(a, b vergo_reflect.Value, shift int) bool {
@@ -986,6 +994,10 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 	case vergo_reflect.Pointer:
 		if v.IsNil() {
 			return "nil"
+		}
+		if vergoIsBasic(v.Type().Elem().Kind()) {
+			// new takes a value only from Go 1.26 on.
+			return "&[]" + s.typeName(v.Type().Elem(), imports) + "{" + s.literal(v.Elem(), imports) + "}[0]"
 		}
 		return "&" + s.literal(v.Elem(), imports)
 	case vergo_reflect.Struct:

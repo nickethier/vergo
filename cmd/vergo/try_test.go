@@ -38,7 +38,7 @@ func RuleClosed(x uint64) bool {
 	}
 	return x == 5
 }
-func RuleSkipped(x *uint8) bool  { return true }
+func RuleSkipped(x **uint8) bool  { return true }
 `)
 	moduleJSON(t, "", "try", "./...", "-run", "Good")
 	moduleJSON(t, "rule_not_tried", "try", "-run", "Good|Skipped")
