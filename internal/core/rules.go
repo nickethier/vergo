@@ -376,6 +376,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 		return fmt.Errorf("load Go packages: %w", err)
 	}
 	_, src := ssautil.AllPackages(ps, 0)
+	known := sourcesOf(ps)
 	for i, p := range ps {
 		// The external test package has its own path, so ForTest and the path
 		// together identify a variant.
@@ -395,7 +396,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 			if f == nil {
 				return fmt.Errorf("%s: no SSA function for %s", p.PkgPath, rule.Name)
 			}
-			prog, err := modelRule(f, p.TypesSizes)
+			prog, err := modelRule(known, f, p.TypesSizes)
 			if err != nil {
 				rule.Status, rule.Issue = RuleBlocked, ruleBlocker(cfg.Dir, f.String(), err, &rule.Location)
 				continue
@@ -412,9 +413,10 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 }
 
 // modelRule decides whether a rule is ready.
-func modelRule(f *ssa.Function, sizes types.Sizes) (prog *Program, err error) {
+func modelRule(known *errorSources, f *ssa.Function, sizes types.Sizes) (prog *Program, err error) {
 	defer blockCrash(&prog, &err)
 	g := newGraph(f.Prog, sizes)
+	g.errors = known.next()
 	g.rule = true
 	prog, err = g.root(f)
 	if err == nil {

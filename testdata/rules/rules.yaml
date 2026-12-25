@@ -104,3 +104,14 @@ rules:
   - {name: RuleCacheKeyPrefix, topic: strings}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleInvoiceDistinct, topic: strings}
+  - {name: RuleMailerHost, topic: functions as values}
+  - {name: RuleMailerRetries, topic: functions as values}
+  - {name: RuleMailerSecure, topic: functions as values}
+  - {name: RuleLastHostWins, topic: functions as values}
+  - {name: RuleReadPair, topic: functions as values}
+  - {name: RuleShortTapeFails, topic: functions as values}
+  - {name: RuleProductName, topic: functions as values}
+  - {name: RulePricesUpTo, topic: functions as values}
+  - {name: RulePricesKept, topic: functions as values}
+  - {name: RulePriceAbove, topic: functions as values}
+  - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}

@@ -143,11 +143,9 @@ func TestNewStructUses(t *testing.T) {
 	const pointer = "which may not point to a new struct"
 	for name, want := range map[string]string{
 		"Account.Clone": "unsupported result",
-		"Applied":       "unsupported callback",
 		"Beside":        "unsupported",
 		"Boxed":         "unsupported result",
 		"Called":        "unsupported argument",
-		"Captured":      pointer,
 		"Compared":      "unsupported use of the address of a local struct",
 		"Deferred":      pointer,
 		"Dispatched":    "expected a scalar record",

@@ -1,0 +1,121 @@
+name: m94_functions
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.closure, func.variadic, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m94
+    candidates: [counter.next, counter.plus, Above, Copied, Default, Filled, Find, First, Has, Host, Last, Late, Limit, Listed, Order, Pick, Plain, Rebound, Shared, Shifted, Trimmed, Twice, Valid, Weighted, notEmpty]
+    blockers:
+      - selector: Absent
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Chosen
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Kept
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Local
+        code: unsupported_result
+        feature: func.closure
+      - selector: Numbers
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Recursive
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Several
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Sum
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Unknown
+        code: unsupported_argument
+        feature: func.closure
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.call
+      - selector: WithLimit
+        code: unsupported_result
+        feature: func.closure
+      - selector: WithRegion
+        code: unsupported_result
+        feature: func.closure
+      - selector: apply
+        code: unsupported_argument
+        feature: func.closure
+      - selector: atMost
+        code: unsupported_result
+        feature: func.closure
+      - selector: combine
+        code: unsupported_argument
+        feature: func.closure
+      - selector: convert
+        code: unsupported_argument
+        feature: type.slice
+      - selector: decode
+        code: unsupported_argument
+        feature: func.closure
+      - selector: each
+        code: unsupported_argument
+        feature: func.closure
+      - selector: filter
+        code: unsupported_argument
+        feature: func.closure
+      - selector: numbers
+        code: unsupported_result
+        feature: func.closure
+      - selector: offset
+        code: unsupported_result
+        feature: func.closure
+      - selector: orDouble
+        code: unsupported_argument
+        feature: func.closure
+      - selector: settings
+        code: unsupported_argument
+        feature: func.variadic
+      - selector: several
+        code: unsupported_result
+        feature: func.closure
+      - selector: twice
+        code: unsupported_argument
+        feature: func.closure
+      - selector: validate
+        code: unsupported_argument
+        feature: func.variadic
+      - selector: weighted
+        code: unsupported_argument
+        feature: func.variadic
+challenges:
+  - name: keeps-default-region
+    package: example.org/vergo/conformance/m94
+    target: host
+    func: Host
+    file: probes.go
+    old: 'return func(c *config) { c.region = r }'
+    new: 'return func(c *config) { c.region += r }'
+    witness: 'return Host("a", "b") == "a.b"'
+  - name: negative-limit
+    package: example.org/vergo/conformance/m94
+    target: limit
+    func: Limit
+    file: probes.go
+    old: 'if n < 0 {'
+    new: 'if n < -1 {'
+    witness: 'limit, _ := Limit(-1); return limit == 0'
+  - name: other-order
+    package: example.org/vergo/conformance/m94
+    target: order
+    func: Order
+    file: probes.go
+    old: 'return combine(c.next(), offset(c.next()), c.next())'
+    new: 'f := offset(c.next()); return combine(c.next(), f, c.next())'
+    witness: 'return Order(0) == 10230'
+  - name: late-receiver
+    package: example.org/vergo/conformance/m94
+    target: copied
+    func: Copied
+    file: probes.go
+    old: 'add := c.plus'
+    new: 'add := func(x int) int { return c.plus(x) }'
+    witness: 'return Copied(1, 2) == 307'

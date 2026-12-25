@@ -443,7 +443,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 		byPath[relativePath(dir, p.PkgPath)] = i
 	}
 	prog, src := ssautil.AllPackages(ps, 0)
-	known := newErrorSources()
+	known := sourcesOf(ps)
 	for i := range r.Packages {
 		p := &r.Packages[i]
 		if (!audit || len(p.Symbols) == 0) && !slices.ContainsFunc(p.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
