@@ -3,8 +3,9 @@
 Pushing a version tag publishes a release. The [release workflow](../.github/workflows/release.yml) checks the tag, builds the archives and creates the GitHub release.
 
 1. Write the release notes in `docs/releases/vX.Y.Z.md` and merge them to main. In the same pull request, remove the notes that say a feature is not released yet: `git grep -n -e "@main" -e "in a release yet" -- "*.md" site`. Without that file, GitHub generates notes from the merged pull requests.
-2. Wait for Vergo CI to pass on the main commit you want to release. The workflow refuses a commit that is not on main or has no passing CI run on main. Later merges do not cancel that run.
-3. Tag that commit and push the tag.
+2. Wait for Vergo CI to pass on the main commit you want to release. Later merges do not cancel that run.
+3. Wait for a [Vergo Nightly](https://github.com/nickethier/vergo/actions/workflows/nightly.yml) run to pass on the same commit. Only that run checks proofs on the older Go release. To start one while the commit is the latest on main, use **Run workflow** on that page. The release workflow refuses a commit that is not on main or is missing either run.
+4. Tag that commit and push the tag.
 
    ```sh
    git fetch origin
@@ -12,7 +13,7 @@ Pushing a version tag publishes a release. The [release workflow](../.github/wor
    git push origin v0.1.0
    ```
 
-4. When the workflow finishes, check the install with `go install github.com/nickethier/vergo/cmd/vergo@v0.1.0` and `vergo version`.
+5. When the workflow finishes, check the install with `go install github.com/nickethier/vergo/cmd/vergo@v0.1.0` and `vergo version`.
 
 A tag with a suffix, such as `v0.2.0-rc.1`, becomes a prerelease. Treat a pushed tag as permanent. The Go module proxy keeps the first copy it sees, so fix a bad release with a new version instead of moving the tag.
 

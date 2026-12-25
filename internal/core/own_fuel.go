@@ -49,7 +49,7 @@ var errOwnFuel = errors.New("own fuel")
 // call panics or runs out of fuel. The callees must be valid already.
 func (p *Program) validateOwnFuel() error {
 	switch c := p.capabilities() &^ receiverReader; c {
-	case valueIR, explicitFuel | loopControl, explicitFuel | loopControl | receiverWriter, branchStores, branchStores | receiverWriter:
+	case valueIR, explicitFuel | loopControl, explicitFuel | loopControl | receiverWriter, branchStores, branchStores | receiverWriter, explicitFuel | branchStores | loopControl:
 	default:
 		return fmt.Errorf("%w requires a function on values", errOwnFuel)
 	}

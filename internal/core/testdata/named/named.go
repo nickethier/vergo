@@ -186,3 +186,47 @@ func All(xs, ys []string, a string) ([]string, bool) {
 	t.addAll(ys)
 	return t, added
 }
+
+// Collected keeps each string once and counts the passes.
+func Collected(xs []string) ([]string, uint8) {
+	var t tags
+	var l level
+	for _, x := range xs {
+		if x == "" {
+			t = nil
+			continue
+		}
+		t.add(x)
+		l.raise(100)
+	}
+	return t, uint8(l)
+}
+
+// Folded empties a stack in a second loop.
+func Folded(xs []int, a int) (int, int) {
+	var s stack
+	s.push(a)
+	for _, x := range xs {
+		s.push(x).push(1)
+	}
+	left, total := len(s), 0
+	for len(s) > 0 {
+		total = total*2 + s.pop()
+	}
+	return left, total
+}
+
+// Listed fills a struct with a slice in a loop.
+func Listed(xs []string) ([]string, int) {
+	var b book
+	fresh := 0
+	for _, x := range xs {
+		if b.note(x) {
+			fresh++
+		}
+		if b.remove("x") {
+			fresh += 10
+		}
+	}
+	return b.names, fresh
+}

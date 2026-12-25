@@ -150,7 +150,8 @@ func checkTexts(t *testing.T, fixture, label, test string, counts map[string]int
 						}
 						oracleExample(&probes, input, output)
 					}
-					checkOracleLean(t, model, probes.String())
+					// A long table takes Lean many steps to look up.
+					checkOracleLean(t, model, "set_option maxRecDepth 4096\n"+probes.String())
 				})
 			}
 		})

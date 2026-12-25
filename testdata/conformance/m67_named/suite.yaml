@@ -17,6 +17,9 @@ packages:
       - selector: Stack.Fork
         code: unsupported_extraction
         feature: builtin.append_copy
+      - selector: Delayed
+        code: unsupported_extraction
+        feature: builtin.append_copy
       - selector: Order
         code: unsupported_operation
         feature: func.method

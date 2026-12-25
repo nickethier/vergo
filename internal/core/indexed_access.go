@@ -105,7 +105,7 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 	switch v := inst.(type) {
 	case *ssa.IndexAddr:
 		if _, ok := v.X.(*ssa.Global); ok {
-			return nil, true, l.fail(v, "expected a package variable with at most 128 elements, or 256 bytes or Booleans")
+			return nil, true, l.fail(v, "expected a package variable with at most 1024 elements")
 		}
 		base := l.value(env, v.X)
 		if _, field := v.X.(*ssa.FieldAddr); field {

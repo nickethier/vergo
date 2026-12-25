@@ -3,22 +3,57 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
 )
 
 //go:embed rule_loop.lean
 var ruleLoop string
+
+//go:embed rule_split.lean
+var ruleSplit string
 
 var loopModule = sync.OnceValues(func() (check.Compiled, error) {
 	arithmetic, err := arithmeticModule()
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, arithmetic)
+	split, err := check.Compile(check.Module{Name: "RuleSplit", Source: ruleSplit}, arithmetic)
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, split)
 })
+
+// strings.Split makes room for len(s)+1 parts. That number wraps around for a
+// string of the greatest length that an int can hold, so without a smaller
+// limit no rule about it is true.
+const (
+	longestString          = "72057594037927935" // 1<<56 - 1
+	shortStringsAssumption = "Strings are shorter than 2^56 bytes, which is far more than a computer can hold. Vergo assumes this only for rules that split strings, because strings.Split computes len(s)+1."
+)
+
+// splitsStrings reports whether p runs the loop of strings.Split.
+func splitsStrings(p *core.Program) bool {
+	return p.Bits == 64 && (p.Package == "strings" && p.Function == "genSplit" || slices.ContainsFunc(p.Callees, splitsStrings))
+}
+
+// shortenStrings limits the length of each string in a rule's input.
+func shortenStrings(v *core.RenderValue) {
+	if v.GoType == "string" {
+		v.Max = longestString
+	}
+	if v.Element != nil {
+		shortenStrings(v.Element)
+	}
+	for i := range v.Fields {
+		shortenStrings(&v.Fields[i].Value)
+	}
+}
 
 // loopProof proves a rule that needs the results of loops, its own or those of
 // functions that it calls. The search in rule_loop.lean reads the model itself.

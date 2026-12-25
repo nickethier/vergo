@@ -17,6 +17,7 @@ func TestNamedWrites(t *testing.T) {
 	functions := map[string]any{
 		"Added": named.Added, "Dropped": named.Dropped, "Stored": named.Stored, "Popped": named.Popped, "Raised": named.Raised,
 		"Flipped": named.Flipped, "Joined": named.Joined, "Noted": named.Noted, "All": named.All, "Kept": named.Kept,
+		"Collected": named.Collected, "Folded": named.Folded, "Listed": named.Listed,
 	}
 	compareFunctions(t, "./testdata/named", functions, func(typ reflect.Type) any {
 		switch typ {
@@ -44,6 +45,7 @@ func TestNamedWriteBoundary(t *testing.T) {
 		"Codes.Put": "expected a struct, number, bool, string or slice receiver", "Grid.Put": "expected a struct, number, bool, string or slice receiver",
 		"Stack.First": "store to read-only slice", "Stack.Fork": "two appends to one slice",
 		"Order": "Go does not order a field read", "Leak": "unsupported result", "Shared": "unsupported argument",
+		"Delayed": "append to a slice that something else may reach",
 	} {
 		if _, err := core.Load("../../testdata/conformance/m67_named", ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", name, err, want)

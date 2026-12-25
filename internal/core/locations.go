@@ -46,6 +46,9 @@ func (l *lowering) initLocations() {
 		if l.callback != nil && i == len(l.f.Params)-1 {
 			break // Specialized away. Its captures follow as inputs.
 		}
+		if g := l.graph; g != nil && g.fixed[l.f] != nil && (g.fixed[l.f][i] != nil || g.functions[l.f][i] != nil || g.statics[x] != nil) {
+			continue // fixedCall removed it.
+		}
 		m.params = append(m.params, x.Name())
 	}
 	if l.header == nil || l.f.Syntax() == nil {

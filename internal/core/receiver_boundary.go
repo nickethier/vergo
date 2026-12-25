@@ -65,6 +65,14 @@ func wrapped(addr ssa.Value) *types.Named {
 	return named
 }
 
+// modelOf returns the type of the model of what addr points to.
+func (l *lowering) modelOf(addr ssa.Value) string {
+	if named := wrapped(addr); named != nil {
+		return l.wrap(named)
+	}
+	return l.typ(addr.Type().Underlying().(*types.Pointer).Elem())
+}
+
 // wrap returns the model of a variable of type t, for which wrapped holds.
 func (l *lowering) wrap(t *types.Named) string {
 	typ := l.argument(t)

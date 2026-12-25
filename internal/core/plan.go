@@ -209,6 +209,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		v.effects(block.Body)
 	}
 	v.tables, plan.tableDefs = tableDefs(p)
+	plan.tableDefs += v.lookupDefs()
 	plan.layout = *v
 	return plan, v.err
 }
@@ -572,7 +573,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	}
 	loop := root.Adapter == "fuel-step" && root.MemoryWidth() == 0
 	for _, c := range root.Callees {
-		if loop && root.computes(c, !root.Writable) {
+		if loop && (root.computes(c, !root.Writable) || root.computesStruct(c, !root.Writable && !root.WritableReceiver && !root.ReadOnlyReceiver)) {
 			continue
 		}
 		if c.ReadOnlyReceiver || c.WritableReceiver {
@@ -680,6 +681,57 @@ func (c RenderInterface) passesReceiver() bool {
 	return c.ReadOnlyReceiver != c.WritableReceiver && len(c.Binders) != 0 && len(c.Results) != 0 &&
 		strings.HasPrefix(c.Binders[0].Value.GoType, "record:") &&
 		(c.ReadOnlyReceiver || reflect.DeepEqual(c.Binders[0].Value, c.Results[len(c.Results)-1]))
+}
+
+// computesStruct reports whether c is a method that takes and gives back its
+// receiver as a value, or a constructor, as a loop allows on its own structs.
+func (root RenderInterface) computesStruct(c RenderInterface, allowPanic bool) bool {
+	bits := root.Bits
+	if c.Bits != bits || c.MayExhaust || c.MayReject || c.MayPanic && !allowPanic || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || len(c.Slots) != 0 || len(c.Results) == 0 {
+		return false
+	}
+	record := func(x RenderValue) bool { return strings.HasPrefix(x.GoType, "record:") }
+	switch {
+	case c.ReadOnlyReceiver && c.WritableReceiver:
+		return false
+	case c.ReadOnlyReceiver || c.WritableReceiver:
+		if len(c.Binders) == 0 || !record(c.Binders[0].Value) || c.WritableReceiver && !reflect.DeepEqual(c.Results[len(c.Results)-1], c.Binders[0].Value) {
+			return false
+		}
+	case len(c.NewResults) == 0:
+		return false
+	}
+	if slices.ContainsFunc(c.Binders, func(b RenderBinder) bool { return b.Padding || !b.Value.valid(bits) }) {
+		return false
+	}
+	types := make([]string, len(c.Results))
+	for i, r := range c.Results {
+		if !r.valid(bits) {
+			return false
+		}
+		types[i] = r.LeanType
+	}
+	adapter, out := "direct", strings.Join(types, " × ")
+	if c.MayPanic {
+		adapter, out = "panic-outcome", "Vergo.Outcome "+par(out)
+	}
+	return c.Adapter == adapter && c.LeanResult == out &&
+		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool {
+			return !root.computes(q, c.MayPanic) && !root.computesStruct(q, c.MayPanic)
+		})
+}
+
+// valid reports whether x has exactly the domain of its Go type. It checks the
+// fields of a struct, whose names only the IR has.
+func (x RenderValue) valid(bits int) bool {
+	if strings.HasPrefix(x.GoType, "record:") {
+		return strings.HasPrefix(x.LeanType, "GoRecords.") && !slices.ContainsFunc(x.Fields, func(f RenderBinder) bool { return !f.Value.valid(bits) })
+	}
+	if elem, ok := listElem(x.GoType); ok {
+		return x.Element != nil && x.Element.GoType == elem && x.LeanType == "List "+par(x.Element.LeanType) && x.Element.valid(bits)
+	}
+	v := view{p: &Program{Bits: bits}, machine: true, signed: true}
+	return reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
 }
 
 // validPointerMethod checks a method that root calls through a pointer input. It

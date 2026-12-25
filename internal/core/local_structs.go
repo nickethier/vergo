@@ -18,12 +18,16 @@ const unorderedRead = "Go does not order a field read against a call that change
 
 // localStructs reports whether p calls pointer methods on its own variables.
 // Its nodes then log every store and call on them, for Validate to replay.
-func (p *Program) localStructs() bool { return p.capabilities() == branchStores }
+func (p *Program) localStructs() bool {
+	c := p.capabilities()
+	return c == branchStores || c == explicitFuel|branchStores|loopControl
+}
 
 // findLocalStructs numbers the variables that hold such a struct from 1. It also
-// numbers the new structs that l.f returns or gets from a call.
-func (l *lowering) findLocalStructs() error {
-	if l.p.WritableReceiver || l.p.ReadOnlyReceiver {
+// numbers the new structs that l.f returns or gets from a call. With loops, it
+// also numbers the structs that a loop may have to keep.
+func (l *lowering) findLocalStructs(loops bool) error {
+	if l.p.WritableReceiver || l.p.ReadOnlyReceiver || l.pointers || loops && l.p.Writable {
 		return nil // A method can call pointer methods only on its receiver.
 	}
 	for _, b := range l.f.Blocks {
@@ -47,7 +51,7 @@ func (l *lowering) findLocalStructs() error {
 			default:
 				continue
 			}
-			if l.header != nil || l.loops != nil {
+			if l.header != nil {
 				return l.fail(inst, "pointer to a local struct used in a function with a loop")
 			}
 			if l.p.Writable || l.p.hasMemory() || l.callback != nil || l.borrow != nil {
@@ -127,6 +131,14 @@ func (l *lowering) checkLocalStruct(a ssa.Value) error {
 	return nil
 }
 
+// makesStruct reports whether c returns a new struct that l.f follows.
+func (l *lowering) makesStruct(c *ssa.Call) bool {
+	return l.structs[c] != 0 || slices.ContainsFunc(*c.Referrers(), func(ref ssa.Instruction) bool {
+		x, ok := ref.(*ssa.Extract)
+		return ok && l.structs[x] != 0
+	})
+}
+
 // callsStruct returns the variable whose struct is the receiver of c.
 func (l *lowering) callsStruct(c *ssa.Call) ssa.Value {
 	if len(c.Call.Args) != 0 && !c.Call.IsInvoke() && l.structs[c.Call.Args[0]] != 0 && structCall(c, c.Call.Args[0]) != nil {
@@ -139,19 +151,75 @@ func (l *lowering) callsStruct(c *ssa.Call) ssa.Value {
 // must get the contents that the earlier ones left. Which contents a plain
 // field read uses is trusted, as it is for local structs without calls.
 func (b *bodyValidator) validateLocalStructs() error {
+	if b.p.joined {
+		return nil // Both programs passed. The joined body has no complete log.
+	}
 	found := false
-	if err := b.replayStructs(b.p.Entry, nil, &found, 0, func(n *Node, states []*Expr) error {
+	final := func(n *Node, states []*Expr) error {
 		if n.Kind == "return" && !b.returnsStates(n, states) {
 			return fmt.Errorf("a returned struct loses a store or call")
 		}
+		if n.Kind == "next" && !b.keepsStates(n, states) {
+			return fmt.Errorf("a loop loses a store to a local struct")
+		}
 		return nil
-	}); err != nil {
+	}
+	if err := b.replayStructs(b.p.Entry, nil, &found, 0, final); err != nil {
 		return err
+	}
+	if b.p.Step != nil {
+		states, err := b.p.slotStates()
+		if err != nil {
+			return err
+		}
+		if err := b.replayStructs(b.p.Step, states, &found, 0, final); err != nil {
+			return fmt.Errorf("step: %w", err)
+		}
+		found = found || slices.ContainsFunc(states, func(s *Expr) bool { return s != nil })
+	} else if len(b.p.StructSlots) != 0 {
+		return fmt.Errorf("struct slots without a loop")
 	}
 	if !found && len(b.p.NewResults) == 0 {
 		return fmt.Errorf("no method is called on a local struct")
 	}
 	return nil
+}
+
+// slotStates returns the contents of each local struct at the start of a visit.
+func (p *Program) slotStates() ([]*Expr, error) {
+	states := make([]*Expr, len(p.StructSlots))
+	used := map[int]bool{}
+	for i, slot := range p.StructSlots {
+		if slot == -1 {
+			continue
+		}
+		if slot < 0 || slot >= len(p.Slots) || used[slot] {
+			return nil, fmt.Errorf("invalid slot of local struct %d", i+1)
+		}
+		if _, ok := p.Records[p.Slots[slot]]; !ok {
+			return nil, fmt.Errorf("invalid slot of local struct %d", i+1)
+		}
+		used[slot] = true
+		states[i] = &Expr{Op: "slot", Type: p.Slots[slot], ID: slot}
+	}
+	return states, nil
+}
+
+// keepsStates reports whether n gives each struct to the next visit as the log
+// left it, or as a zero struct before the function has made it.
+func (b *bodyValidator) keepsStates(n *Node, states []*Expr) bool {
+	for i, slot := range b.p.StructSlots {
+		switch {
+		case slot == -1:
+		case i >= len(states) || states[i] == nil:
+			if !b.zero(n.Values[slot]) {
+				return false
+			}
+		case states[i] == unreachable || !reflect.DeepEqual(n.Values[slot], states[i]):
+			return false
+		}
+	}
+	return true
 }
 
 // replayStructs passes the contents at each exit to final.

@@ -35,3 +35,14 @@ func Leak(a int) *Stack {
 }
 
 func Shared(s *Stack) int { return len(*s) }
+
+// Delayed keeps the slice of an earlier pass, and appends to it later.
+func Delayed(n int) int {
+	var s, t Stack
+	for i := range n {
+		t = s
+		s.Push(i)
+	}
+	t.Push(9)
+	return s[len(s)-1]
+}
