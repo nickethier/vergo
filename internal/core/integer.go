@@ -142,19 +142,22 @@ func visitExpressions(p *Program, visit func(*Expr) bool) bool {
 		}
 		return false
 	}
+	return visitRoots(p, expr)
+}
+
+// visitRoots visits the expressions that nodes hold, not their operands.
+func visitRoots(p *Program, visit func(*Expr) bool) bool {
 	var walk func(*Node) bool
 	walk = func(n *Node) bool {
 		if n == nil {
 			return false
 		}
-		if expr(n.Cond) {
+		if visit(n.Cond) {
 			return true
 		}
 		for _, es := range append([][]*Expr{n.Checks, n.Values}, n.OnFailure...) {
-			for _, e := range es {
-				if expr(e) {
-					return true
-				}
+			if slices.ContainsFunc(es, visit) {
+				return true
 			}
 		}
 		return walk(n.Yes) || walk(n.No)

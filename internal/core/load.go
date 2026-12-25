@@ -153,6 +153,9 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		}
 	}
 	p.Variadic = f.Signature.Variadic()
+	if err := p.checkProducts(); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
 	return p, nil
 }
 
@@ -1645,6 +1648,21 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if x.Type == "string" && t == "[]uint8" || x.Type == "[]uint8" && t == "string" {
 				env[v] = &Expr{Op: "byte-copy", Type: t, Args: []*Expr{x}}
+				continue
+			}
+			if convertsToFloat(x.Type, t, l.p.Bits) {
+				env[v] = &Expr{Op: "convert", Type: t, Args: []*Expr{x}}
+				continue
+			}
+			if truncates(x.Type, t, l.p.Bits) {
+				e := &Expr{Op: "truncate", Type: t, Args: []*Expr{x}}
+				env[v] = e
+				l.p.locations.checks[e] = l.site(v)
+				checks = append(checks, e)
+				continue
+			}
+			if x.Type == t && float(t) {
+				env[v] = x
 				continue
 			}
 			if !integerConversion(x.Type, t, l.p.Bits) {

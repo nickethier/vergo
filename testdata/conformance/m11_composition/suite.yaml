@@ -20,9 +20,9 @@ packages:
       - selector: LateFault
         code: unsupported_extraction
         feature: stmt.panic
-      - selector: FloatAdd
-        code: unsupported_operation
-        feature: expr.float_arith
+      - selector: RuneToString
+        code: unsupported_conversion
+        feature: expr.conversion
   - path: example.org/vergo/conformance/m11/ledger
     candidates: [Balances.Credit, Deposit]
   - path: example.org/vergo/conformance/m11/ledger/arithmetic

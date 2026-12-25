@@ -232,6 +232,8 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 		case "append": // It cannot fail.
 		case "make":
 			guards = append(guards, makeGuard(e, v.term))
+		case "truncate":
+			guards = append(guards, v.truncateGuard(e, v.term))
 		case "substring":
 			guards = append(guards, v.substringGuard(e, v.term))
 		case "<<", ">>":

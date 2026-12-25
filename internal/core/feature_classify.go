@@ -316,6 +316,8 @@ func messageFeature(msg string) Feature {
 		return FeatureSliceExpr
 	case strings.Contains(msg, "append to a slice"), strings.Contains(msg, "two appends"):
 		return FeatureAppendCopy
+	case strings.Contains(msg, "floating-point"):
+		return FeatureFloatArith
 	case strings.Contains(msg, errorFlag):
 		return FeatureError
 	case strings.Contains(msg, "missing SSA body"):

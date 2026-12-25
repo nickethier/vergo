@@ -1,0 +1,38 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: discount
+    package: example.org/vergo/conformance/m72
+    func: Discount
+    contract: verify/Discount.lean
+    proof: verify/DiscountProof.lean
+  - name: tenths
+    package: example.org/vergo/conformance/m72
+    func: Tenths
+    contract: verify/Tenths.lean
+    proof: verify/TenthsProof.lean
+  - name: gap
+    package: example.org/vergo/conformance/m72
+    func: Gap
+    contract: verify/Gap.lean
+    proof: verify/GapProof.lean
+  - name: pay
+    package: example.org/vergo/conformance/m72
+    func: Account.Pay
+    contract: verify/Pay.lean
+    proof: verify/PayProof.lean
+  - name: share
+    package: example.org/vergo/conformance/m72
+    func: Share
+    contract: verify/Share.lean
+    proof: verify/ShareProof.lean
+  - name: total
+    package: example.org/vergo/conformance/m72
+    func: Total
+    contract: verify/Total.lean
+    proof: verify/TotalProof.lean
+  - name: cents
+    package: example.org/vergo/conformance/m72
+    func: Cents
+    contract: verify/Cents.lean
+    proof: verify/CentsProof.lean

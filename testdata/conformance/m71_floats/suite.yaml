@@ -5,15 +5,6 @@ packages:
   - path: example.org/vergo/conformance/m71
     candidates: [Clamp, Order, Order32, Ratio.Valid, Grade, Finite, Magnitude, Opposite, Opposite32, Next, Range.Raise, Largest, Above, Rate, Step]
     blockers:
-      - selector: Fused
-        code: unsupported_operation
-        feature: expr.float_arith
-      - selector: Widen
-        code: unsupported_conversion
-        feature: expr.float_arith
-      - selector: Count
-        code: unsupported_conversion
-        feature: expr.float_arith
       - selector: Smaller
         code: unsupported_operation
         feature: builtin.min_max

@@ -80,6 +80,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 69 | Methods that return their receiver | [M69](milestones/milestone-69.md) |
 | 70 | Calls to several functions with loops, also inside a loop | [M70](milestones/milestone-70.md) |
 | 71 | Floating-point values, comparisons, constants and bit casts | [M71](milestones/milestone-71.md) |
+| 72 | Floating-point arithmetic and conversions | [M72](milestones/milestone-72.md) |
 | 73 | Reading through pointers that may be nil | [M73](milestones/milestone-73.md) |
 | 74 | Indexes of every integer type | [M74](milestones/milestone-74.md) |
 | 75 | Writes to new slices, and parts of slices | [M75](milestones/milestone-75.md) |
@@ -116,7 +117,7 @@ Use the [shared replay helpers](../internal/core/oracle_replay_test.go) and the 
 
 ## Longer-term work
 
-Plan concurrency and the Go memory model, floating-point arithmetic, complex numbers, unsafe memory and layout, reflection, package initialization and external effects separately. The milestones above cover a growing sequential subset. The Quint track tests concurrent and distributed behavior against models but does not prove it.
+Plan concurrency and the Go memory model, complex numbers, unsafe memory and layout, reflection, package initialization and external effects separately. The milestones above cover a growing sequential subset. The Quint track tests concurrent and distributed behavior against models but does not prove it.
 
 ## Source map
 

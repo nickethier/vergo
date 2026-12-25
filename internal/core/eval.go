@@ -17,6 +17,7 @@ var (
 	ErrNegativeShift = fmt.Errorf("negative shift count: %w (%w)", ErrPanic, ErrInvalid)
 	ErrFuel          = errors.New("loop visit budget exhausted")
 	ErrDivideByZero  = errors.New("integer divide by zero")
+	ErrRange         = errors.New("floating-point number outside the range of the integer type")
 )
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
@@ -638,7 +639,14 @@ func (f *frame) word(e operation) (uint64, error) {
 		return 1 - x, nil
 	case "complement":
 		return ^x, nil
-	case "convert", "float-bits":
+	case "convert":
+		if src := e.Args[0].Type; convertsToFloat(src, e.Type, f.p.Bits) {
+			return convertFloat(src, e.Type, x, e.operand(0).semanticType.signed), nil
+		}
+		return x, nil
+	case "truncate":
+		return truncateFloat(e.Args[0].Type, x, goInteger(e.Type, f.p.Bits))
+	case "float-bits":
 		return x, nil
 	case "float-negate":
 		return x ^ 1<<(floatWidth(e.Type)-1), nil
@@ -654,6 +662,9 @@ func (f *frame) word(e operation) (uint64, error) {
 	y := b.Word
 	if byteSearch(e.Op) {
 		return searchBytes(e.Op, a.Slice, y), nil
+	}
+	if floatArithmetic(e.Expr) {
+		return calculateFloats(e.Op, e.Type, x, y), nil
 	}
 	if e.Op == "next-offset" || e.Op == "decode-rune" {
 		// Invalid offsets are unreachable from Go range. Define them for

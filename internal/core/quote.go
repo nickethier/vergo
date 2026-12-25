@@ -176,6 +176,9 @@ func (v *view) expression(e *Expr) string {
 		return bin("Vergo.read", val(v.tables[e.Value]), v.expression(e.Args[0]))
 	case "convert":
 		src, dst := e.Args[0].Type, e.Type
+		if float(dst) {
+			return un(quoteFloatConvert(e, v.leanType(src)), v.expression(e.Args[0]))
+		}
 		if fixedSigned(src) || fixedSigned(dst) {
 			return un("(id : Int → Int)", v.expression(e.Args[0]))
 		}
@@ -218,6 +221,12 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "!":
 		return un("Bool.not", x)
+	case "truncate":
+		drop := map[string]string{"float32": "Vergo.Float32.truncate", "float64": "Vergo.Float64.truncate"}[e.Args[0].Type]
+		if t := v.leanType(e.Type); t != "Int" {
+			return un("(BitVec.ofInt "+strings.TrimPrefix(t, "BitVec ")+")", un(drop, v.expression(e.Args[0])))
+		}
+		return un(drop, v.expression(e.Args[0]))
 	case "float-bits":
 		return un(fmt.Sprintf("(id : BitVec %[1]d → BitVec %[1]d)", max(floatWidth(e.Type), floatWidth(e.Args[0].Type))), x)
 	case "float-negate":
@@ -241,6 +250,9 @@ func (v *view) expression(e *Expr) string {
 		return r
 	}
 	y := v.expression(e.Args[1])
+	if fn := quoteFloatOp[e.Op]; fn != "" {
+		return bin(leanFloat(e.Type)+fn, x, y)
+	}
 	t := "Nat"
 	switch {
 	case v.machine || e.Args[0].Type == "uint16":

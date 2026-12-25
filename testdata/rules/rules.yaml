@@ -55,6 +55,9 @@ rules:
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
+  - {name: RuleSalePriceNotNegative, topic: floating-point numbers}
+  - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
+  - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}

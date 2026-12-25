@@ -80,6 +80,8 @@ func collectSites(p *Program, prefix string, out *[]Obligation) {
 				add("arithmetic", idx, loc, fmt.Sprintf("Justify %s at int%d width, accounting for any wraparound", p.describe(e), p.Bits))
 			case checkDivisor:
 				add("arithmetic", idx, loc, "Show "+p.describe(e.Args[1])+" != 0 or prove the contract's divide-by-zero outcome")
+			case checkTruncate:
+				add("arithmetic", idx, loc, "Show that "+e.Type+" can hold "+p.describe(e.Args[0])+" without its fraction")
 			case checkShift:
 				add("arithmetic", idx, loc, "Show 0 <= "+p.describe(e.Args[1])+" or prove the contract's negative-shift panic outcome")
 			}
@@ -171,7 +173,7 @@ func (p *Program) describe(e *Expr) string {
 	case "call":
 		q := p.callee(e.ID)
 		return q.Package + "." + q.Function + "(" + p.arguments(e.Args) + ")"
-	case "convert", "struct", "byte-copy":
+	case "convert", "truncate", "struct", "byte-copy":
 		return e.Type + "(" + p.arguments(e.Args) + ")"
 	case "field":
 		return p.describe(e.Args[0]) + "." + p.Records[e.Args[0].Type].Fields[e.ID].Name
@@ -185,7 +187,7 @@ func (p *Program) describe(e *Expr) string {
 		return "^(" + p.describe(e.Args[0]) + ")"
 	case "substring":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + ":" + p.describe(e.Args[2]) + "]"
-	case "make", "list", "append", "concat", "next-offset", "decode-rune", "store", "put", "len", "min", "max", "!", "byte-table", "lookup", "map-get", "map-has", "map-entry", "index-byte", "count-byte", "float-bits":
+	case "make", "list", "append", "concat", "next-offset", "decode-rune", "store", "put", "len", "min", "max", "!", "byte-table", "lookup", "map-get", "map-has", "map-entry", "index-byte", "count-byte", "float-bits", "float-add", "float-sub", "float-mul", "float-div":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"
