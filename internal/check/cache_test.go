@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -56,7 +57,9 @@ func TestCompileCached(t *testing.T) {
 	}
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
-	t.Setenv("HOME", cache) // macOS
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", cache)
+	}
 	count := func() int {
 		dir, err := os.UserCacheDir()
 		if err != nil {

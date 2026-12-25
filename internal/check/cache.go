@@ -64,13 +64,20 @@ func CompileCached(m Module, imports ...Compiled) (Compiled, error) {
 	return built, nil
 }
 
+// leanVersion leaves out what elan prints when it installs Lean first.
 func leanVersion() (string, error) {
 	p, err := newProject()
 	if err != nil {
 		return "", err
 	}
 	defer p.close()
-	return p.version()
+	version, err := p.version()
+	for line := range strings.Lines(version) {
+		if strings.HasPrefix(line, "Lean (version ") {
+			return strings.TrimSpace(line), err
+		}
+	}
+	return version, err
 }
 
 // A cached file starts with the digest of the rest, because Lean could crash or
