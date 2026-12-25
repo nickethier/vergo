@@ -41,6 +41,7 @@ The report leaves this out for bounds such as `len(xs)-1` and 0, and for slices 
 |---|---|
 | Filter | `out := xs[:0]`, then appends in a loop that still reads xs |
 | Original, Head, Rest, Tail | A read of elements that an append may have changed |
+| [Unused, Used, Method, Called, Branch](../../internal/core/stale_elements_test.go) | `p := &xs[0]`, then an append that overwrites the element, then a read of `p` |
 | Snapshot | A copy of a stack that is read after the original changed |
 | Lagging, Behind | A result from an earlier visit of a loop, after another append to the same argument |
 | Overlap, Through, Fields | A call that may append to one argument and so overwrite elements of another |

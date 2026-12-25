@@ -765,6 +765,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if l.borrow != nil && !borrowReceiver && (l.header != nil || l.loops != nil || p.Writable) {
 		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
 	}
+	if err := l.checkElementReads(); err != nil {
+		return nil, err
+	}
 	if g.pointers {
 		if err := l.findAddresses(); err != nil {
 			return nil, err
