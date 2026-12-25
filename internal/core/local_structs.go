@@ -37,6 +37,9 @@ func (l *lowering) findLocalStructs() error {
 				if !callsOwnMethod(v) && (len(l.p.NewResults) == 0 || !returned(v)) {
 					continue
 				}
+				if l.p.Writable && wrapped(v) != nil {
+					continue // findScalarLocals lends a number to its methods.
+				}
 			case *ssa.Call, *ssa.Extract:
 				if !newStruct(a) || l.typ(structPointer(a.Type())) == "" {
 					continue // Binding the callee reports why.
@@ -200,7 +203,7 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 			e := calls[0]
 			q := b.p.callee(e.ID)
 			calls, *found = calls[1:], true
-			if q.Step != nil || !reflect.DeepEqual(e.Args[0], *state) {
+			if q.Step != nil && !b.p.OwnFuel || !reflect.DeepEqual(e.Args[0], *state) {
 				return fail("calls a method on other contents")
 			}
 			next := *state

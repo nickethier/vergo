@@ -171,10 +171,10 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 	switch a := addr.(type) {
 	case *ssa.Parameter:
 		if a == l.readOnly || l.p.WritableReceiver && a == l.f.Params[0] {
-			return env[a]
+			return l.contents(env, a)
 		}
 	case *ssa.Alloc:
-		return env[a]
+		return l.contents(env, a)
 	case *ssa.Call, *ssa.Extract:
 		if l.structs[a] != 0 {
 			return env[a]
@@ -190,6 +190,14 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 		}
 	}
 	return nil
+}
+
+// contents returns what the variable at root holds now.
+func (l *lowering) contents(env bindings, root ssa.Value) *Expr {
+	if e := env[root]; e == nil || wrapped(root) == nil {
+		return e
+	}
+	return l.field(env[root], 0)
 }
 
 func (l *lowering) updateRecord(p *Expr, path []int, val *Expr) *Expr {
@@ -298,7 +306,11 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		if l.header != nil && !perPass || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
 			return false
 		}
-		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))
+		t := l.typ(v.Type().(*types.Pointer).Elem())
+		if named := wrapped(v); named != nil {
+			t = l.wrap(named)
+		}
+		env[v] = l.zeroRecord(t)
 		return env[v] != nil
 	case *ssa.FieldAddr:
 		// The address of a whole nested record is also a valid load.

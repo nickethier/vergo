@@ -544,8 +544,8 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 		// Unsupported fields matter only to the instructions that use them.
 	default:
 		b.addType(b.inputType(named), recv.Pos(), "receiver of type %s", recv.Type())
-		if pointer {
-			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a non-struct", recv.Type())
+		if _, err := pointerReceiver(recv.Type()); pointer && err != nil {
+			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a type that has no model there", recv.Type())
 		}
 	}
 }

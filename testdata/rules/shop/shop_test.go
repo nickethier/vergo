@@ -177,3 +177,12 @@ func RulePlanKeepsQuota(name string, max int) bool {
 	p := &Plan{Name: name, Quota: &Quota{Max: max}}
 	return p.GetQuota().GetMax() == max
 }
+func RuleWishAdded(w Wishlist, item string) bool {
+	w.Add(item)
+	return w.Has(item)
+}
+func RuleTrailLast(t Trail, step int) bool {
+	t.Push(step)
+	got, ok := t.Pop()
+	return ok && got == step
+}

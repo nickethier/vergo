@@ -1,0 +1,53 @@
+name: m67_named
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.method, type.pointer, type.slice, builtin.append_copy]
+packages:
+  - path: example.org/vergo/conformance/m67
+    candidates: [Tags.Has, Tags.Add, Tags.AddAll, Tags.Len, Tags.Reset, Once, Stack.Push, Stack.Pop, Stack.drop, Reverse, Count.Inc, Count.Take, Mode.Set, Tally.Note, contains]
+    blockers:
+      - selector: Codes.Put
+        code: unsupported_receiver
+        feature: func.method
+      - selector: Grid.Put
+        code: unsupported_receiver
+        feature: func.method
+      - selector: Stack.First
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Stack.Fork
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Order
+        code: unsupported_operation
+        feature: func.method
+      - selector: Leak
+        code: unsupported_result
+        feature: type.pointer
+      - selector: Shared
+        code: unsupported_argument
+        feature: type.pointer
+challenges:
+  - name: adds-twice
+    package: example.org/vergo/conformance/m67
+    target: add
+    func: Tags.Add
+    file: probes.go
+    old: 'if t.Has(tag) {'
+    new: 'if t.Has(tag) && tag != "a" {'
+    witness: 't := Tags{"a"}; t.Add("a"); return len(t) == 1'
+  - name: forgets
+    package: example.org/vergo/conformance/m67
+    target: once
+    func: Once
+    file: probes.go
+    old: "t.Add(tag)\n\tt.Add(tag)"
+    new: "t.Add(tag)\n\tt.Reset()"
+    witness: 'return Once("a") == 1'
+  - name: keeps-last
+    package: example.org/vergo/conformance/m67
+    target: pop
+    func: Stack.Pop
+    file: probes.go
+    old: 'if last < 0 {'
+    new: 'if last < 1 {'
+    witness: 's := Stack{4}; _, got := s.Pop(); return got'

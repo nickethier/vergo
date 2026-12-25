@@ -572,7 +572,7 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	}
 	loop := root.Adapter == "fuel-step" && root.MemoryWidth() == 0
 	for _, c := range root.Callees {
-		if loop && root.computes(c, !root.Writable && !root.WritableReceiver) {
+		if loop && root.computes(c, !root.Writable) {
 			continue
 		}
 		if c.ReadOnlyReceiver || c.WritableReceiver {
@@ -646,7 +646,7 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 		}
 		binders = binders[:n]
 	}
-	if c.Bits != bits || c.MayExhaust != loops || c.MayReject || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || c.ReadOnlyReceiver || c.WritableReceiver ||
+	if c.Bits != bits || c.MayExhaust != loops || c.MayReject || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || !c.passesReceiver() ||
 		!loops && len(c.Slots) != 0 || len(c.Results) == 0 || c.MayPanic && !allowPanic ||
 		slices.ContainsFunc(binders, func(b RenderBinder) bool { return b.Padding || !value(b.Value) && !root.readerInput(b.Value) }) {
 		return false
@@ -669,6 +669,17 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 		!slices.ContainsFunc(c.Callees, func(q RenderInterface) bool {
 			return !root.computes(q, c.MayPanic) || q.Adapter == "fuel-step" && !loops
 		})
+}
+
+// passesReceiver reports whether c is no pointer method, or takes the state of
+// its receiver as its first argument and gives back the state that it leaves.
+func (c RenderInterface) passesReceiver() bool {
+	if !c.ReadOnlyReceiver && !c.WritableReceiver {
+		return true
+	}
+	return c.ReadOnlyReceiver != c.WritableReceiver && len(c.Binders) != 0 && len(c.Results) != 0 &&
+		strings.HasPrefix(c.Binders[0].Value.GoType, "record:") &&
+		(c.ReadOnlyReceiver || reflect.DeepEqual(c.Binders[0].Value, c.Results[len(c.Results)-1]))
 }
 
 // validPointerMethod checks a method that root calls through a pointer input. It

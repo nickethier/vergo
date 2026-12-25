@@ -142,7 +142,7 @@ Each call takes the current value and gives back the new one, so the statements 
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
 - The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, storing it or capturing it. A function can [return it](#constructors).
-- The function that owns the struct cannot loop, and it cannot call a method that loops.
+- The function that owns the struct cannot loop. It can call a method that loops, if no field is an array.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
@@ -364,9 +364,21 @@ type State int
 func (s State) CanEdit() bool { return s == Draft || s == Open }
 ```
 
-The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Pointer receivers such as `func (s *State) Close()`, generic receivers and method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Generic receivers and method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+
+A method can also change the number through a pointer receiver, as in `func (s *State) Close() { *s = Closed }`. The next section describes the model.
 
 ## Named slice methods
+
+A pointer receiver can replace the slice, for example to append to it:
+
+```go
+type Tags []string
+
+func (t *Tags) Add(tag string) { *t = append(*t, tag) }
+```
+
+The model is a struct with the one field `Value`, as if `Tags` were a struct with a slice in it. The caller must meet the same conditions as for [other methods that write](#writable-pointer-methods). A rule or a function can call such methods on its own variables. This also works for numbers, bools and strings. [Milestone 67](milestones/milestone-67.md) has examples and proofs.
 
 A value receiver on a slice copies the header. Writing an element still changes the caller's backing array. Methods such as these use the same model as free functions taking the slice first.
 

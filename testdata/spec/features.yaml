@@ -167,11 +167,11 @@ features:
   - id: func.call
     accepted: [DirectCall]
   - id: func.method
-    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct and cannot leave its own methods. A function can call pointer methods on a struct in its own variable. The structs in a function follow the same rule about unsupported fields.
-    accepted: [Level.High, LocalMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Counter.Same, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
+    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct, number, bool, string or slice, and cannot leave its own methods. A function can call pointer methods on its own variable. The structs in a function follow the same rule about unsupported fields.
+    accepted: [Level.High, LocalMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Counter.Same, Rect.Area, Square.Area, Bit.Toggle, Session.Open, Level.Lower]
     rejected:
       - {probe: Session.Last, stage: extraction, code: unsupported_operation, feature: type.pointer}
-      - {probe: Level.Lower, stage: signature, code: unsupported_receiver}
+      - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
     note: Read-only methods on a closed set of implementations.

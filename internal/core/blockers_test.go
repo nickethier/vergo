@@ -128,7 +128,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Version.Major", nil},
 		{"Version.Pre", nil},
 		{"Level.High", nil},
-		{"Level.Lower", []Fix{Fix(FeaturePointer)}},
+		{"Level.Lower", nil},
 		{"Box.Get", []Fix{FixGenericType}},
 		{"Apply", []Fix{FixCallback}},
 		{"Check", nil},

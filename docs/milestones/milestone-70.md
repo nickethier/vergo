@@ -24,7 +24,6 @@ A function that Vergo already accepted keeps its old model, where one call share
 | Probe | Use |
 |---|---|
 | Fills | Calls to a loop that writes a slice |
-| Added | A method that writes its receiver and calls several loops |
 
 The caller and the functions it calls must return numbers, Booleans, strings, errors or structs of these. They can read any number of slices, such as `Same(a, b)`, because none of these functions can write one. The caller can be a method that only reads its receiver. The theorem `implementation_stable`, which says that more fuel gives the same result, is generated only for functions that do not make such calls.
 

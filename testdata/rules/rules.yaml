@@ -52,3 +52,5 @@ rules:
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
+  - {name: RuleWishAdded, topic: slices and loops}
+  - {name: RuleTrailLast, topic: slices and loops}

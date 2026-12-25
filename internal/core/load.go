@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"go/constant"
 	"go/token"
@@ -148,7 +149,13 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		return nil, err
 	}
 	if err := Validate(p); err != nil {
-		if !p.giveOwnFuel() || Validate(p) != nil {
+		if !p.giveOwnFuel() {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if other := Validate(p); other != nil {
+			if !errors.Is(other, errOwnFuel) {
+				err = other // The calls are fine, but something else is not.
+			}
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}
 	}
@@ -545,7 +552,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		t := l.argument(x.Type())
 		if snapshot != nil && i == 0 {
-			t = l.typ(snapshot)
+			if t = l.typ(snapshot); wrapped(x) != nil {
+				t = l.wrap(snapshot)
+			}
 			if !writable {
 				l.readOnly = x
 			}
@@ -1175,8 +1184,8 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, err
 	}
 	results := callee.Results
-	if local != nil && callee.Step != nil {
-		return nil, l.fail(c, "method with a loop called on a local struct")
+	if local != nil && callee.Step != nil && !l.p.plainValue(callee.Inputs[0]) {
+		return nil, l.fail(c, "method with a loop called on a local struct with an array")
 	}
 	if callee.WritableReceiver {
 		root := local
