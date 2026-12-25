@@ -4,7 +4,7 @@
 
 This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. It runs 76 rules about a [small service](../testdata/rules/shop/shop.go) on linux/amd64 with go1.27.5. The service and its [rules](../testdata/rules/shop/shop_test.go) are written the way people write such code, not to suit Vergo.
 
-**Vergo settles 69 of 76 rules: 66 proved and 3 broken.** It models 7 more without finding a proof, and cannot model 0.
+**Vergo settles 70 of 76 rules: 67 proved and 3 broken.** It models 6 more without finding a proof, and cannot model 0.
 
 - **proved**: the rule holds for every input.
 - **broken**: Vergo found an input that breaks the rule. This is the right answer for a rule that is false.
@@ -28,12 +28,12 @@ This page shows how many ordinary [Go rules](rules.md) `vergo verify` settles. I
 | package variables | 2 | 0 | 0 | 0 | 2 |
 | map arguments | 6 | 0 | 0 | 0 | 6 |
 | floating-point numbers | 4 | 2 | 0 | 0 | 6 |
-| strings | 1 | 0 | 2 | 0 | 3 |
+| strings | 2 | 0 | 1 | 0 | 3 |
 | variadic parameters | 3 | 0 | 0 | 0 | 3 |
 | maps in structs | 5 | 0 | 0 | 0 | 5 |
 | structs with methods | 1 | 0 | 0 | 0 | 1 |
 | optional values | 3 | 0 | 0 | 0 | 3 |
-| **All** | 66 | 3 | 7 | 0 | 76 |
+| **All** | 67 | 3 | 6 | 0 | 76 |
 
 ## Every rule
 
@@ -97,7 +97,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleSalePriceNotNegative` | floating-point numbers | proved |  |
 | `RuleSalePriceBelowPrice` | floating-point numbers | broken | a small rate can round to no discount |
 | `RulePercentInRange` | floating-point numbers | proved |  |
-| `RuleDisplayNameNotEmpty` | strings | unproved | Lean ran out of time on this rule. It may still be true. |
+| `RuleDisplayNameNotEmpty` | strings | proved |  |
 | `RuleWishAdded` | slices and loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
 | `RuleTrailLast` | slices and loops | proved |  |
 | `RuleLinkSchemeClean` | strings | proved |  |

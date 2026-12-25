@@ -1,5 +1,6 @@
 import RuleSplit
 import RuleFold
+import RuleTrim
 
 /- Automatic proofs for Go rules that contain loops or call functions that do.
 
@@ -393,6 +394,34 @@ def Goal (_ : Nat) (_ : Prop) : Prop := True
 theorem true_decide (p : Prop) [Decidable p] : (true = decide p) = p := by by_cases h : p <;> simp [h]
 theorem false_decide (p : Prop) [Decidable p] : (false = decide p) = ¬p := by by_cases h : p <;> simp [h]
 
+theorem fold_trim_known (t s x : List (BitVec 8)) (b : Bool) (h : s = x) (e : RuleFold.folds t (RuleTrim.trim x) = b) (y : List (BitVec 8)) :
+    ¬ y = s ∨ RuleFold.folds t (RuleTrim.trim y) = b := by
+  by_cases same : y = s
+  · exact .inr (by rw [same, h, e])
+  · exact .inl same
+
+/-- Add what strings.EqualFold gives for the result of strings.TrimSpace, if the
+string is one that is known to be some constant. -/
+elab "fold_trim_facts" : tactic => do
+  let mut results := #[]
+  for e in ← allTerms do
+    if e.isAppOfArity ``RuleFold.folds 2 && e.appArg!.isAppOfArity ``RuleTrim.trim 1 && !e.hasLooseBVars && !results.contains e then results := results.push e
+  if results.isEmpty then throwError "no result"
+  for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
+    if d.isImplementationDetail then continue
+    let some (_, a, b) := (← instantiateMVars d.type).eq? | continue
+    for (x, value, h) in [(a, b, pure d.toExpr), (b, a, mkEqSymm d.toExpr)] do
+      let some cs ← bytes? value | continue
+      if (← bytes? x).isSome then continue
+      for e in results do
+        let t := e.getArg! 0
+        let some small ← bytes? t | continue
+        let result := toExpr (RuleFold.folds small (RuleTrim.trim cs))
+        learn do
+          let left := mkApp2 (mkConst ``RuleFold.folds) t (mkApp (mkConst ``RuleTrim.trim) value)
+          let known ← mkExpectedTypeHint (← mkEqRefl result) (← mkEq left result)
+          return mkAppN (mkConst ``fold_trim_known) #[t, x, value, result, ← h, known, e.appArg!.appArg!]
+
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
   (try subst_vars)
@@ -413,7 +442,9 @@ macro "loop_facts" : tactic => `(tactic| (
   (try part_facts) <;>
   (try simp only [RuleSplit.part_empty] at *) <;>
   (try same_elements) <;>
+  (try trim_facts) <;>
   (try fold_facts) <;>
+  (try fold_trim_facts) <;>
   (try value_facts) <;>
   (try (boolean_facts <;>
     (try simp only [Bool.true_eq_false, Bool.false_eq_true, forall_const, false_implies, not_true_eq_false,
@@ -1234,6 +1265,12 @@ def aboutFolds (goal : Expr) : TacticM Bool := do
   for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
   return types.any fun t => (t.find? (·.isConstOf ``RuleFold.folds)).isSome
 
+/-- Whether `goal` or what is known mentions a result of strings.TrimSpace. -/
+def aboutTrims (goal : Expr) : TacticM Bool := do
+  let mut types := #[goal]
+  for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
+  return types.any fun t => (t.find? (·.isConstOf ``RuleTrim.trim)).isSome
+
 /-- Prove a goal about the results of the runs. Later attempts guess more. The
 search stops after `thousands` of heartbeats. -/
 partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (levels := [(false, 0), (false, 1), (true, 1)]) : TacticM Expr := do
@@ -1243,6 +1280,9 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
   let mut attempts : Array (TacticM Expr) := #[settleFact goal]
   if ← aboutText goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; search_sizes; plain_sizes; part_facts; text_rule 4)))
   if ← aboutFolds goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; fold_rule)))
+  if ← (aboutFolds goal <&&> aboutTrims goal) then
+    attempts := attempts.push (proveBy goal `(tactic| (forget_runs; trim_start; (try fold_facts); fold_rule)))
+  if ← aboutTrims goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; trim_rule)))
   -- Proving each case of a condition about only the inputs by itself keeps it out
   -- of the facts about the loops.
   let split (rs : Array Ran) (prove : TacticM Expr) : TacticM Expr := do inCases (← decisive rs goal).toList goal prove
@@ -1338,6 +1378,10 @@ partial def evaluate (f T e : Expr) (runs : Array Ran) (use : Expr → Expr → 
 where
   /-- Prove `T` with what is known after the loop `s`, a call of a generated `run`. -/
   ranLoop (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
+    -- Opening a pass of this loop would open Go's tables.
+    if let some r ← trimLoop s Step then
+      let size := mkApp (mkConst ``RuleTrim.trim_le) (← openAll s.getAppArgs[0]!)
+      return .app (← withLocalDeclD `size (← inferType size) fun h => do mkLambdaFVars #[h] (← use r runs)) size
     let (ns, ctors) := (s.getAppFn.constName.getPrefix, Step.getAppFn.constName)
     let (types, results) := (← ctorTypes (ctors ++ `next), ← ctorTypes (ctors ++ `done))
     let slots := types.size
@@ -1392,15 +1436,28 @@ where
     limited 100000 (otherwise := none) do
       let some (value, ends) ← RuleFold.foldResult? (ns ++ `run) ctors inputs[0]! (← openAll inputs[1]!) (← init.mapM (openAll ·)) | return none
       return some { (default : Ran) with value := mkApp (mkConst (ctors ++ `done)) value, ends }
+  /-- What strings.TrimSpace returns, if the generated `run` called by `s` is its loop. -/
+  trimLoop (s Step : Expr) : TacticM (Option Ran) := do
+    let (ns, ctors) := (s.getAppFn.constName.getPrefix, Step.getAppFn.constName)
+    let types ← ctorTypes (ctors ++ `next)
+    let args := s.getAppArgs
+    unless types.size == 6 && args.size == 9 && args[1]! == f && args[2]! == f do return none
+    let short (goal : Expr) : TacticM (Option Expr) := limited 50000 (otherwise := none) do
+      some <$> proveBy goal `(tactic| (forget_runs; first
+        | exact RuleTrim.element_le (by assumption) (by decide) _
+        | ((try simp only [List.length_append, List.length_cons, List.length_nil]); omega)
+        | (part_facts; omega)))
+    let some (value, ends) ← RuleTrim.trimResult? (ns ++ `run) (← openAll args[0]!) (← args[3:].toArray.mapM (openAll ·)) short | return none
+    return some { (default : Ran) with value := mkApp (mkConst (ctors ++ `done)) value, ends }
   /-- The result of `e` and the proof of `Ends (fun f => e) result`, if `e` does
-  nothing but call strings.EqualFold. -/
+  nothing but call strings.EqualFold and strings.TrimSpace. -/
   foldOnly (e : Expr) : TacticM (Option (Expr × Expr)) := do
     let type ← inferType e
     let (e, stuck) ← reduce (← openTuples (← reduce e).1)
     let some s := stuck | return if e.containsFVar f.fvarId! then none else some (e, mkApp2 (mkConst ``Ends.const) type e)
     unless lastName s.getAppFn.constName == "run" do return none
     let part ← inferType s
-    let some r ← foldLoop s part | return none
+    let some r ← foldLoop s part <||> trimLoop s part | return none
     let some (v, p) ← foldOnly (put e s r.value) | return none
     let rest ← withLocalDeclD `z part fun z => mkLambdaFVars #[z, f] (put e s z)
     return some (v, mkAppN (mkConst ``Ends.step) #[part, type, ← mkLambdaFVars #[f] s, r.value, rest, v, r.ends, p])
@@ -1490,6 +1547,14 @@ where
       return ← evaluate f T call runs fun v p runs => do replaced (← always call) (← always v) (← always p) runs calls
     unless pass.containsFVar f.fvarId! do
       return ← use pass (fun s => do mkAppM ``Ends.const #[← at_ pass s]) runs calls
+    -- A call can take the result of another one, which is known by now.
+    let known ← lambdaTelescope pass fun ss e => do
+      if (loopCall? f e).isSome then return pass
+      mkLambdaFVars ss <| ← Meta.transform e (post := fun e => do
+        unless e.isHeadBetaTarget || lastName (e.getAppFn.constName?.getD .anonymous) matches "bind" | "bindOr" do return .done e
+        let (e', stuck) ← reduce e
+        return if stuck.isNone && e' != e then .visit e' else .done e)
+    if known != pass then return ← withoutCalls known runs calls use
     -- The call depends on the pass.
     let folded ← lambdaTelescope pass fun ss e => do
       let some call := loopCall? f e | return none

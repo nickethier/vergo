@@ -197,6 +197,22 @@ The second argument has to be a constant with only ASCII characters. A function 
 
 Do not write a rule about the length: `strings.EqualFold("fal\u017fe", "false")` is true, because `\u017f` is an old form of the letter s that takes two bytes. The Kelvin sign is a form of k in the same way.
 
+### Rules that trim strings
+
+These rules about functions that call `strings.TrimSpace` first are proved:
+
+```go
+func RuleNameEnd(s string) bool { n, ok := Name(s); return !ok || n[len(n)-1] != '\n' }
+
+func RuleNameTwice(s string) bool { n, _ := Name(s); m, _ := Name(n); return m == n }
+
+func RuleOn(v string) bool { return v != " True " || On(v) }
+```
+
+`On` compares the trimmed string with `strings.EqualFold`. A function can also trim each element of a slice. A rule about a longer string, as in `strings.TrimSpace(" "+s) == strings.TrimSpace(s)`, stays `unproved`, and so does one about a function that trims each part from `strings.Split`.
+
+The first such rule in a run takes about a minute longer, because Lean first checks what `strings.TrimSpace` returns.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.

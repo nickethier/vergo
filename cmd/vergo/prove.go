@@ -240,10 +240,7 @@ func (r *provedRule) prove(rule core.Rule) {
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
-		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, p.FixedPasses())
-		if comparesFolded(p) {
-			fallback.Library = foldModule
-		}
+		fallback.After, fallback.Library, proof = "", loopModuleFor(p), loopProof(model, p.FixedPasses())
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
 	} else {

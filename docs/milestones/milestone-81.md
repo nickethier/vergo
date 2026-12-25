@@ -50,11 +50,11 @@ Reports name each variable with the assumption of [milestone 64](milestone-64.md
 
 `strings.ToLower` and `strings.ToUpper` build their result with a `strings.Builder` in a loop, which has no model yet.
 
-`vergo verify` proves [Go rules](../rules.md#rules-that-ignore-case) about `strings.EqualFold` with an ASCII constant. It does not prove a rule that uses `strings.TrimSpace` yet, because Lean runs out of time on its loops. Such a rule is `unproved` instead of `blocked`, and `vergo try` tests it.
+`vergo verify` proves [Go rules](../rules.md#rules-that-ignore-case) about `strings.EqualFold` with an ASCII constant, and about [`strings.TrimSpace`](../rules.md#rules-that-trim-strings).
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 713 to 727 of 5,476, for example the check for exported names in go-cmp and the search for a sub-command by name in cobra. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 14, on both platforms. The [rules benchmark](../rule-coverage.md) has a new rule about `strings.TrimSpace`, which is modeled and not proved yet.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 713 to 727 of 5,476, for example the check for exported names in go-cmp and the search for a sub-command by name in cobra. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 14, on both platforms. The [rules benchmark](../rule-coverage.md) has a new rule about `strings.TrimSpace`, which `vergo verify` proves.
 
 ## Checks
 

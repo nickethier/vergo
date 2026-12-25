@@ -1,4 +1,4 @@
-import RuleArithmetic
+import RuleText
 
 /- What strings.EqualFold returns when its second argument is an ASCII constant.
 
@@ -10,34 +10,7 @@ import RuleArithmetic
    makes the same passes. The rule prover shows that the loop in a rule's model
    does. -/
 namespace RuleFold
-open Lean Meta Elab Tactic RuleArithmetic
-
-abbrev Text := List (BitVec 8)
-
-/-! ### How the model reads characters. It has its own copies of these. -/
-
-def decode (xs : List (BitVec 8)) : Nat × Nat :=
-  let a := xs[0]?.map BitVec.toNat |>.getD 0
-  let b := xs[1]?.map BitVec.toNat |>.getD 0
-  let c := xs[2]?.map BitVec.toNat |>.getD 0
-  let d := xs[3]?.map BitVec.toNat |>.getD 0
-  let cont := fun v : Nat => 128 ≤ v ∧ v < 192
-  if xs.isEmpty then (65533, 0)
-  else if a < 128 then (a, 1)
-  else if 194 ≤ a ∧ a < 224 ∧ cont b then ((a % 32) * 64 + b % 64, 2)
-  else if 224 ≤ a ∧ a < 240 ∧ cont b ∧ cont c ∧
-      (a ≠ 224 ∨ b ≥ 160) ∧ (a ≠ 237 ∨ b < 160) then
-    ((a % 16) * 4096 + (b % 64) * 64 + c % 64, 3)
-  else if 240 ≤ a ∧ a ≤ 244 ∧ cont b ∧ cont c ∧ cont d ∧
-      (a ≠ 240 ∨ b ≥ 144) ∧ (a ≠ 244 ∨ b < 144) then
-    ((a % 8) * 262144 + (b % 64) * 4096 + (c % 64) * 64 + d % 64, 4)
-  else (65533, 1)
-
-def runeAt (xs : List (BitVec 8)) (i : Int) : Int :=
-  if i < 0 then 65533 else (decode (xs.drop i.toNat)).1
-
-def nextOffset (xs : List (BitVec 8)) (i : Int) : Int :=
-  if i < 0 then i else i + (decode (xs.drop i.toNat)).2
+open Lean Meta Elab Tactic RuleArithmetic RuleText
 
 /-! ### The result -/
 
@@ -105,9 +78,6 @@ structure Passes {Step : Type} (run : Nat → Nat → State → Step) (done : Bo
     run (b + 16) (f + 1) (forms u i t 8490 low high) = run (b + 16) f (forms u i t 75 low high)
   forms_found : ∀ b f u i t (low high : Int), run b (f + 1) (forms u i t high low high) = run b f (chars u i t)
   forms_none : ∀ b f u i t (r low high : Int), (r = low ∨ ¬ r < high) → r ≠ high → run b (f + 1) (forms u i t r low high) = done false
-
-theorem decode_ascii (a : BitVec 8) (s : Text) (h : a.toNat < 128) : decode (a :: s) = (a.toNat, 1) := by
-  simp [decode, h]
 
 theorem decode_other (a : BitVec 8) (s : Text) (h : 128 ≤ a.toNat) : 128 ≤ (decode (a :: s)).1 := by
   simp only [decode, List.getElem?_cons_zero, Option.map_some, Option.getD_some, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
@@ -420,10 +390,6 @@ theorem same_not (a c : BitVec 8) : same a c = false ↔ ¬ (a.toNat = c.toNat �
     (97 ≤ c.toNat ∧ c.toNat ≤ 122 ∧ a.toNat + 32 = c.toNat)) := by
   rw [← same_iff, Bool.not_eq_true]
 
-theorem word (c : BitVec 8) : (BitVec.ofNat 32 c.toNat).toInt = c.toNat := by
-  have := c.isLt
-  rw [BitVec.toInt_eq_toNat_of_lt (by simp only [BitVec.toNat_ofNat]; omega)]
-  simp only [BitVec.toNat_ofNat]; omega
 theorem plain (x : Int) (h : -2147483648 ≤ x ∧ x < 2147483648) : (BitVec.ofInt 32 x).toInt = x := by
   rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
 theorem letter (x : Nat) (h : x < 128) : (BitVec.ofInt 32 ((BitVec.ofInt 32 (97 + (x : Int))).toInt - 65)).toInt = 32 + (x : Int) := by
@@ -439,11 +405,6 @@ theorem high (a c : BitVec 8) : (a ||| c).toNat < 128 ↔ a.toNat < 128 ∧ c.to
   · intro h; exact Nat.or_lt_two_pow (n := 7) h.1 h.2
 theorem high' (a c : BitVec 8) : 128 ≤ (a ||| c).toNat ↔ 128 ≤ a.toNat ∨ 128 ≤ c.toNat := by
   have := high a c; omega
-
-theorem of_ite {α : Type} (p : α → Prop) {c : Prop} [Decidable c] {a b : α} (yes : c → p a) (no : ¬ c → p b) : p (if c then a else b) := by
-  by_cases h : c
-  · rw [if_pos h]; exact yes h
-  · rw [if_neg h]; exact no h
 
 /-- Split the goal at its first condition, and drop a case that cannot happen. -/
 elab "follow_if" : tactic => do
@@ -566,17 +527,6 @@ def isLoop (n : Name) : MetaM Bool := return (← getEnv).contains (n.getPrefix 
 
 def lastPart (n : Name) : String := match n with | .str _ s => s | _ => ""
 
-def proof (goal : Term) (t : TacticM Syntax) : TacticM (Expr × Expr) := do
-  let goal ← instantiateMVars (← Term.withSynthesize <| Term.elabTermEnsuringType goal (mkSort 0))
-  let m ← mkFreshExprSyntheticOpaqueMVar goal
-  let rest ← Tactic.run m.mvarId! (Tactic.withoutRecover do evalTactic (← t))
-  unless rest.isEmpty do throwError "open goals for {goal}"
-  return (goal, ← instantiateMVars m)
-
-def proveBy (goal : Term) (t : TacticM Syntax) : TacticM Term := do
-  let (goal, proof) ← proof goal t
-  Term.exprToSyntax (← mkExpectedTypeHint proof goal)
-
 /-- Prove `Passes` for the generated `run` of a loop, for all strings. The other
 definitions that it needs are found by their use in a pass. A rule can come to
 the same loop in several ways, so this keeps the proof as a theorem. -/
@@ -612,8 +562,8 @@ def provePasses (run ctors : Name) : TacticM Name := withLCtx {} {} do
     simp only [$decoderI:ident, List.getElem?_cons_zero, Option.getD_some, Int.toNat_zero, word c]
     rw [if_pos (by simp), if_pos (by simp), if_pos, if_pos (by simp)]
     simpa [BitVec.lt_def] using h))
-  let runes ← proveBy (← `(∀ u i, $(mkIdent `Vergo.runeAt) u i = RuleFold.runeAt u i)) `(tactic| (intro _ _; rfl))
-  let offsets ← proveBy (← `(∀ u i, $(mkIdent `Vergo.nextOffset) u i = RuleFold.nextOffset u i)) `(tactic| (intro _ _; rfl))
+  let runes ← proveBy (← `(∀ u i, $(mkIdent `Vergo.runeAt) u i = RuleText.runeAt u i)) `(tactic| (intro _ _; rfl))
+  let offsets ← proveBy (← `(∀ u i, $(mkIdent `Vergo.nextOffset) u i = RuleText.nextOffset u i)) `(tactic| (intro _ _; rfl))
   let names := #[run, ns ++ `step, `Vergo.Run.bind, `Vergo.Outcome.bindOr] ++ rans
   let defs ← names.mapM fun n => `(Parser.Tactic.simpLemma| $(mkIdent n):ident)
   let pass ← `(tactic| simp only [$defs,*, bytes, chars, forms, Bool.false_eq_true, ↓reduceIte] at ⊢)
@@ -684,15 +634,6 @@ def provePasses (run ctors : Name) : TacticM Name := withLCtx {} {} do
       · simp only [h, h', ↓reduceIte, ite_self]))
   addDecl (.thmDecl { name, levelParams := [], type, value := proof })
   return name
-
-/-- The bytes of a constant string. -/
-def bytes? (t : Expr) : MetaM (Option Text) := do
-  let some (_, xs) := (← instantiateMVars t).consumeMData.listLit? | return none
-  let mut out := []
-  for x in xs do
-    let some ⟨_, x⟩ ← getBitVecValue? x | return none
-    out := BitVec.ofNat 8 x.toNat :: out
-  return some out.reverse
 
 /-- The bytes of a constant string, if they are all ASCII. -/
 def ascii? (t : Expr) : MetaM (Option (List Nat)) := do
