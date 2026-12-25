@@ -181,6 +181,22 @@ So are rules about the number of parts, about one part, as in `!strings.Contains
 
 These proofs assume that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. `strings.Split` computes `len(s)+1`, which would wrap around for a string of the greatest length that an `int` can hold. No computer can hold such a string. There is no automatic proof for 32-bit targets.
 
+### Rules that ignore case
+
+Settings are often compared with a constant, as in `strings.EqualFold(s, "false")`. These rules about a function `Off` that does so are proved:
+
+```go
+func RuleOffAcceptsFalse(s string) bool { return s != "False" || Off(s) }
+
+func RuleOffFirstLetter(s string) bool {
+	return !Off(s) || s[0] == 'f' || s[0] == 'F' || s[0] == '0'
+}
+```
+
+The second argument has to be a constant with only ASCII characters. A function can compare with several constants, or call `strings.EqualFold` for each element of a slice. A rule about two unknown strings, as in `strings.EqualFold(a, b) == strings.EqualFold(b, a)`, stays `unproved`, and so does one with the constant first.
+
+Do not write a rule about the length: `strings.EqualFold("fal\u017fe", "false")` is true, because `\u017f` is an old form of the letter s that takes two bytes. The Kelvin sign is a form of k in the same way.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
