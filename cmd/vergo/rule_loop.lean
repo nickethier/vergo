@@ -1,4 +1,5 @@
 import RuleSplit
+import RuleFold
 
 /- Automatic proofs for Go rules that contain loops or call functions that do.
 
@@ -310,6 +311,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try part_facts) <;>
   (try simp only [RuleSplit.part_empty] at *) <;>
   (try same_elements) <;>
+  (try fold_facts) <;>
   (try (boolean_facts <;>
     (try simp only [Bool.true_eq_false, Bool.false_eq_true, forall_const, false_implies, not_true_eq_false,
       not_false_eq_true, true_implies, implies_true, decide_true, decide_false, eq_self, false_iff, true_iff,
@@ -1121,6 +1123,12 @@ def aboutText (goal : Expr) : TacticM Bool := do
   for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
   return types.any fun t => (t.find? fun x => x.isConstOf ``RuleSplit.pieces || x.isConstOf ``RuleSplit.index).isSome
 
+/-- Whether `goal` or what is known mentions a result of strings.EqualFold. -/
+def aboutFolds (goal : Expr) : TacticM Bool := do
+  let mut types := #[goal]
+  for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
+  return types.any fun t => (t.find? (·.isConstOf ``RuleFold.folds)).isSome
+
 /-- Prove a goal about the results of the runs. Later attempts guess more. The
 search stops after `thousands` of heartbeats. -/
 partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (levels := [(false, 0), (false, 1), (true, 1)]) : TacticM Expr := do
@@ -1129,6 +1137,7 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
       return mkApp3 (mkConst ``decide_eq_true) (a.getArg! 0) (a.getArg! 1) (← conclude runs (a.getArg! 0) thousands levels)
   let mut attempts : Array (TacticM Expr) := #[settleFact goal]
   if ← aboutText goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; search_sizes; plain_sizes; part_facts; text_rule 4)))
+  if ← aboutFolds goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; fold_rule)))
   -- Proving each case of a condition about only the inputs by itself keeps it out
   -- of the facts about the loops.
   let split (rs : Array Ran) (prove : TacticM Expr) : TacticM Expr := do inCases (← decisive rs goal).toList goal prove
@@ -1238,6 +1247,7 @@ where
       let (c, k, t) := (r.results[0]!.getArg! 0, r.results[0]!.getArg! 1, r.results[0]!.appArg!)
       let sizes := if k.isAppOf ``List.count then mkApp2 (mkConst ``RuleSplit.all_sizes) c t else mkApp3 (mkConst ``RuleSplit.some_sizes) c k t
       return .app (← withLocalDeclD `sizes (← inferType sizes) fun h => do mkLambdaFVars #[h] (← use r runs)) sizes
+    if let some r ← foldLoop s Step then return ← use r runs
     withoutCalls pass runs #[] fun pass same runs calls => do
     if let some r := runs.find? fun r => r.loop.step == pass && r.loop.init == init then return ← use r runs
     let l : Loop := ⟨inputs.filter (· != f), init, pass⟩
@@ -1264,6 +1274,31 @@ where
       mkLambdaFVars #[r, h] (known.beta ((← fields results.size r).push h))
     let relation ← withLocalDeclD `r R fun r => mkLambdaFVars #[r] (reaches r)
     return mkAppN (mkConst ``Exists.elim [1]) #[R, relation, T, ended, elim]
+  /-- What the loops of strings.EqualFold return for an ASCII constant, if the
+  generated `run` called by `s` consists of them. -/
+  foldLoop (s Step : Expr) : TacticM (Option Ran) := do
+    let (ns, ctors) := (s.getAppFn.constName.getPrefix, Step.getAppFn.constName)
+    let (types, results) := (← ctorTypes (ctors ++ `next), ← ctorTypes (ctors ++ `done))
+    let args := s.getAppArgs
+    unless types.size == 9 && args.size == 13 do return none
+    let (inputs, init) := (args[:3].toArray, args[4:].toArray)
+    unless inputs[2]! == f && args[3]! == f && results.size == 1 do return none
+    unless results[0]!.isConstOf ``Bool do return none
+    limited 100000 (otherwise := none) do
+      let some (value, ends) ← RuleFold.foldResult? (ns ++ `run) ctors inputs[0]! (← openAll inputs[1]!) (← init.mapM (openAll ·)) | return none
+      return some { (default : Ran) with value := mkApp (mkConst (ctors ++ `done)) value, ends }
+  /-- The result of `e` and the proof of `Ends (fun f => e) result`, if `e` does
+  nothing but call strings.EqualFold. -/
+  foldOnly (e : Expr) : TacticM (Option (Expr × Expr)) := do
+    let type ← inferType e
+    let (e, stuck) ← reduce (← openTuples (← reduce e).1)
+    let some s := stuck | return if e.containsFVar f.fvarId! then none else some (e, mkApp2 (mkConst ``Ends.const) type e)
+    unless lastName s.getAppFn.constName == "run" do return none
+    let part ← inferType s
+    let some r ← foldLoop s part | return none
+    let some (v, p) ← foldOnly (put e s r.value) | return none
+    let rest ← withLocalDeclD `z part fun z => mkLambdaFVars #[z, f] (put e s z)
+    return some (v, mkAppN (mkConst ``Ends.step) #[part, type, ← mkLambdaFVars #[f] s, r.value, rest, v, r.ends, p])
   /-- What the loop of strings.Split returns, if `s` runs it. -/
   splitLoop (s Step : Expr) (inputs init types results : Array Expr) (pass : Expr) : TacticM (Option Ran) := do
     let text := mkConst ``RuleSplit.Text
@@ -1351,6 +1386,11 @@ where
     unless pass.containsFVar f.fvarId! do
       return ← use pass (fun s => do mkAppM ``Ends.const #[← at_ pass s]) runs calls
     -- The call depends on the pass.
+    let folded ← lambdaTelescope pass fun ss e => do
+      let some call := loopCall? f e | return none
+      let some (v, p) ← foldOnly call | return none
+      return some (← mkLambdaFVars ss call, ← mkLambdaFVars ss v, ← mkLambdaFVars ss p)
+    if let some (call, v, p) := folded then return ← replaced call v p runs calls
     let (call, general, inputs) ← lambdaTelescope pass fun ss e => do
       let some call := loopCall? f e | throwError "cannot evaluate a call in a pass"
       let args := call.getAppArgs

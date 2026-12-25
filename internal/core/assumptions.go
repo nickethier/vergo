@@ -220,6 +220,8 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			// A caller of p has checked how it uses a new struct.
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
 			d.ReturnsReceiver = d.ReturnsReceiver && root
+			// What the root assumes about its receiver covers the methods it calls.
+			d.WritableReceiver, d.ReadOnlyReceiver = d.WritableReceiver && root, d.ReadOnlyReceiver && root
 			d.PointerValues = d.PointerValues && root
 			maps.Insert(out, d.Assumptions())
 		}
