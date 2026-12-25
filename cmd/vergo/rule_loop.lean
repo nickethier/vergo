@@ -680,6 +680,8 @@ structure Ran where
   /-- The calls in a pass, and the facts in `C` that follow from their results. -/
   calls : Array Called := #[]
   fromCalls : Array Expr := #[]
+  /-- What was tried for `fromCalls` without a proof. -/
+  unproved : Array Expr := #[]
   view : Expr
   results : Array Expr
   /-- What the model of the run returns, and a proof that it does. -/
@@ -1268,7 +1270,7 @@ where
         let last ← withLocalDeclD `r R fun r => do
           mkLambdaFVars #[r] (mkAppN (mkConst (ctors ++ `done)) (← fields results.size r))
         let r ← { r with ends := ← linkRun r ns Step step run last same }.withBack
-        let r ← afterCalls { r with calls }
+        let r ← afterCalls { r with calls, unproved := runs.flatMap (·.unproved) }
         mkLambdaFVars (rs.push h) (← use r (runs.push r))
     let elim ← withLocalDeclD `r R fun r => withLocalDeclD `h (reaches r) fun h => do
       mkLambdaFVars #[r, h] (known.beta ((← fields results.size r).push h))
@@ -1466,9 +1468,27 @@ where
       for i in [0:p.conds.size] do
         let conds := p.conds[:i + 1].toArray
         if (resultOf conds.back!).isSome && !open_.contains conds then open_ := open_.push conds
+    -- A statement about the pass, with the facts about the variables that it uses.
+    let statement (conds : Array Expr) : TacticM Expr := do
+      let about (vars : Array Expr) (e : Expr) := vars.filter (e.containsFVar ·.fvarId!)
+      let e ← conds.foldrM (mkArrow · ·) (mkConst ``False)
+      let others := about ss e |>.foldl (fun left x => left.erase x) ss
+      let facts := r.search.facts.map (·.beta ss) |>.filter fun e => (about others e).isEmpty && !(about ss e).isEmpty
+      let e ← facts.foldrM (mkArrow · ·) e
+      mkForallFVars (about ss e) e
+    -- Whether the slower attempt can help: it compares strings or structs, and
+    -- the call reads what else the conditions are about.
+    let related (conds : Array Expr) : TacticM Bool := do
+      let some (c, x) := resultOf conds.back! | return false
+      let own := collectFVars {} c.call |>.fvarIds.filter (· != f.fvarId!)
+      let plain (t : Expr) := (t.find? fun e => e.isConst && !(e.constName! matches ``Int | ``Nat | ``Bool | ``List | ``Prod)).isNone
+      if ← ((own.map Expr.fvar).push x.appArg!).allM fun e => return plain (← instantiateMVars (← inferType e)) then return false
+      if conds.pop.any fun e => (resultOf e).isSome then return true
+      if (resultOf (put conds.back! x (mkConst ``True))).isSome then return true
+      return (conds.pop.push x.appArg!).any fun e => own.any e.containsFVar
     let mut found := #[]
     let mut proofs := #[]
-    -- Strings and structs need the slower attempt.
+    let mut unproved := r.unproved
     for levels in [[(false, 0), (false, 1)], [(true, 1)]] do
       for conds in open_ do
         let (before, last) := (conds.pop, conds.back!)
@@ -1478,12 +1498,18 @@ where
           | _, _ => pure (mkNot last)
         -- Skip what follows an impossible condition and the opposite of an impossible one.
         if found.any fun (cs, _) => cs == conds[:cs.size].toArray || (cs.pop == before && (cs.back! == mkNot last || last == mkNot cs.back!)) then continue
+        if levels.any (·.1) && !(← related conds) then continue
+        -- Another loop with the same calls can have the same conditions.
+        let tried ← statement conds
+        if r.unproved.contains tried then continue
         let proof? ← limited 300000 (otherwise := none) <| some <$> withFacts a.known fun _ =>
           under before.toList opposite (settleCalls levels resultOf ·)
         if let some proof := proof? then
           found := found.push (conds, ← before.foldrM (mkArrow · ·) opposite)
           proofs := proofs.push proof
+        else if levels.any (·.1) || !(← related conds) then unproved := unproved.push tried
     let facts := found.map (·.2)
+    let r := { r with unproved }
     if facts.isEmpty then return r
     let body ← withFacts a.known fun h => do
       let ps := proofs.map fun p => (mkApp p h).headBeta
