@@ -588,8 +588,10 @@ func (o *ownership) extend(op string, base *Expr, result string, overwrites bool
 		}
 		return fmt.Errorf("%s to a slice that something else may reach", op)
 	}
-	if op == "append" && (base.Op == "const" || base.Op == "list") {
-		return nil // It has no spare capacity, so append copies it.
+	if op == "append" && (base.Op == "const" || base.Op == "list" && !overwrites) {
+		// It has no spare capacity, so append copies it. A callee that shortens
+		// it first writes over its elements.
+		return nil
 	}
 	overwrites = overwrites || op == "put" || shortened(base)
 	for in, cut := range from.from {
