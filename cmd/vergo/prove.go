@@ -42,7 +42,7 @@ var bitsModule = sync.OnceValues(func() (check.Compiled, error) {
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	return check.Compile(check.Module{Name: "RuleBits", Source: ruleBits}, arithmetic)
+	return check.CompileCached(check.Module{Name: "RuleBits", Source: ruleBits}, arithmetic)
 })
 
 const (
