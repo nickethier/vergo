@@ -300,6 +300,10 @@ m76_shorter:
 m77_split:
   parts: {challenges: [counts-separators]}
   setting: {challenges: [cuts-again]}
+m78_map_range:
+  empty: {challenges: [one-entry]}
+  positive: {challenges: [zero-passes]}
+  names: {challenges: [skips-empty-name]}
 m80_tally:
   scan: {challenges: [finds-all]}
   fill: {challenges: [skips-first]}

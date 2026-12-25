@@ -232,6 +232,83 @@ theorem same_element_nat {w : Nat} (l : List (BitVec w)) (d : BitVec w) (i j : N
   · exact .inr (by rw [h])
   · exact .inl h
 
+/-! ### The keys of a map
+
+A loop over a map visits `(m.map Prod.fst).eraseDups`. A lookup of another key
+finds nothing, or that key is one of these. -/
+
+theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List α}, a ∈ l.eraseDups ↔ a ∈ l
+  | [] => by simp
+  | b :: l => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length :=
+      Nat.lt_succ_of_le (List.length_filter_le _ _)
+    rw [List.eraseDups_cons, List.mem_cons, List.mem_cons, mem_dedup, List.mem_filter]
+    by_cases h : a = b <;> simp [h]
+termination_by l => l.length
+
+theorem dedup_short {α : Type} [BEq α] : ∀ l : List α, l.eraseDups.length ≤ l.length
+  | [] => by simp
+  | b :: l => by
+    have h : (l.filter fun c => !c == b).length ≤ l.length := List.length_filter_le _ _
+    have := dedup_short (l.filter fun c => !c == b)
+    rw [List.eraseDups_cons, List.length_cons, List.length_cons]
+    omega
+termination_by l => l.length
+
+theorem lookup_isSome {α β : Type} [BEq α] [LawfulBEq α] {k : α} :
+    ∀ {m : List (α × β)}, (m.lookup k).isSome = true ↔ k ∈ m.map Prod.fst
+  | [] => by simp
+  | (a, b) :: m => by
+    rw [List.lookup, List.map_cons, List.mem_cons]
+    split
+    · rename_i h; simp [eq_of_beq h]
+    · rename_i h
+      have : k ≠ a := by intro e; simp [e] at h
+      simp [this, lookup_isSome]
+
+theorem keys_short {α β : Type} [BEq α] (m : List (α × β)) :
+    ((m.map Prod.fst).eraseDups.length : Int) ≤ (m.length : Int) := by
+  have := dedup_short (m.map Prod.fst)
+  rw [List.length_map] at this
+  omega
+
+theorem key_present {α β : Type} [BEq α] [LawfulBEq α] (m : List (α × β)) (d : α) (i : Nat) :
+    ¬ i < (m.map Prod.fst).eraseDups.length ∨
+      (m.lookup (((m.map Prod.fst).eraseDups[i]?).getD d)).isSome = true := by
+  by_cases h : i < (m.map Prod.fst).eraseDups.length
+  · refine .inr (lookup_isSome.2 (mem_dedup.1 ?_))
+    rw [List.getElem?_eq_getElem h]
+    exact List.getElem_mem h
+  · exact .inl h
+
+theorem key_cases {α β : Type} [BEq α] [LawfulBEq α] (m : List (α × β)) (k d : α) :
+    m.lookup k = none ∨ ∃ i : Int, 0 ≤ i ∧ i < ((m.map Prod.fst).eraseDups.length : Int) ∧
+      k = ((m.map Prod.fst).eraseDups[i.toNat]?).getD d := by
+  cases e : m.lookup k with
+  | none => exact .inl rfl
+  | some v =>
+    refine .inr ?_
+    have : k ∈ (m.map Prod.fst).eraseDups := mem_dedup.2 (lookup_isSome.1 (by rw [e]; rfl))
+    obtain ⟨i, h, hk⟩ := List.getElem_of_mem this
+    exact ⟨i, by omega, by omega, by simp [List.getElem?_eq_getElem h, hk]⟩
+
+theorem absent_value {α β : Type} [BEq α] {m : List (α × β)} {k : α} (z : β)
+    (h : m.lookup k = none) : (m.lookup k).getD z = z := by rw [h]; rfl
+
+theorem absent {α β : Type} [BEq α] {m : List (α × β)} {k : α}
+    (h : m.lookup k = none) : (m.lookup k).isSome = false := by rw [h]; rfl
+
+theorem present_value {α β γ : Type} [BEq α] {m : List (α × β)} {k k' : α} (f : Option β → γ)
+    (h : k = k') : f (m.lookup k) = f (m.lookup k') := by rw [h]
+
+/-- The map and the position if `e` is a key that a loop visits. -/
+def visitedKey? (e : Expr) : Option (Expr × Expr × Expr) := do
+  let (``Option.getD, #[_, get, d]) := e.getAppFnArgs | none
+  let (``GetElem?.getElem?, #[_, _, _, _, _, keys, i]) := get.getAppFnArgs | none
+  let (``List.eraseDups, #[_, _, fsts]) := keys.getAppFnArgs | none
+  let (``List.map, #[_, _, _, m]) := fsts.getAppFnArgs | none
+  return (m, d, i)
+
 /-- Forget how a loop runs, which only `alone` and `together` can use. -/
 elab "forget_runs" : tactic => do
   let mut g ← getMainGoal
@@ -255,6 +332,7 @@ elab "same_elements" : tactic => do
     let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := get.getAppFnArgs | continue
     if seen.contains e || e.hasLooseBVars then continue
     let bits ← withMainContext do return (← whnfR (← inferType e)).isAppOf ``BitVec
+    if let some (m, d, i) := visitedKey? e then learn (mkAppM ``key_present #[m, d, i])
     let mut new := true
     for other in seen do
       let get := other.getArg! 1
@@ -268,6 +346,30 @@ elab "same_elements" : tactic => do
           break
         learn (mkAppM (if bits then ``same_element_nat else ``same_element) #[l, d, i, j])
     if new then seen := seen.push e
+
+theorem same_value {α β γ : Type} [BEq α] (m : List (α × β)) (f : Option β → γ) (l : List α) (d : α) (i j : Nat) :
+    ¬ i = j ∨ f (m.lookup ((l[i]?).getD d)) = f (m.lookup ((l[j]?).getD d)) := by
+  by_cases h : i = j
+  · exact .inr (by rw [h])
+  · exact .inl h
+
+/-- Say the same for what a map has for its keys. -/
+elab "value_facts" : tactic => do
+  let mut seen : Array (Expr × Expr × Expr) := #[]
+  for e in ← allTerms do
+    unless e.isAppOfArity ``Option.getD 3 || e.isAppOfArity ``Option.isSome 2 || e.isAppOfArity ``BitVec.toNat 2 do continue
+    let some look := e.find? (·.isAppOfArity ``List.lookup 5) | continue
+    let some (_, d, i) := visitedKey? (look.getArg! 3) | continue
+    let f := e.replace fun x => if x == look then some (.bvar 0) else none
+    if e.hasLooseBVars || e == look then continue
+    for (f', _, j) in seen do
+      if f' == f then
+        learn do
+          let m := look.getArg! 4
+          let keys := ((look.getArg! 3).getArg! 1).getArg! 5
+          let proof ← mkAppM ``same_value #[m, .lam `x (← inferType look) f .default, keys, d, i, j]
+          mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof))
+    seen := seen.push (f, d, i)
 
 /-- Use what is known about Boolean values everywhere. Fails if there is nothing. -/
 elab "boolean_facts" : tactic => do
@@ -312,6 +414,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try simp only [RuleSplit.part_empty] at *) <;>
   (try same_elements) <;>
   (try fold_facts) <;>
+  (try value_facts) <;>
   (try (boolean_facts <;>
     (try simp only [Bool.true_eq_false, Bool.false_eq_true, forall_const, false_implies, not_true_eq_false,
       not_false_eq_true, true_implies, implies_true, decide_true, decide_false, eq_self, false_iff, true_iff,
@@ -1528,8 +1631,78 @@ where
       let proof ← settleCalls levels resultOf (← openTuples (motive.beta #[← tuple v.getAppArgs])) runs
       mkEqMPR (← mkCongrArg motive (← resultIs c x.appArg! v p)) proof
 
+/-- The code in `e` and that of the loops it runs, for their inputs. -/
+partial def allCode (e : Expr) : MetaM (Array Expr) := do
+  let e ← openAll e
+  let mut out := #[e]
+  for x in argsFirst e #[] do
+    let .const n _ := x.getAppFn | continue
+    unless lastName n == "implementation" && (← loops n) do continue
+    for p in ← allPaths x do
+      out := out ++ p.conds
+      let (_, some s) ← reduce p.outcome | continue
+      unless lastName s.getAppFn.constName == "run" do continue
+      let types ← ctorTypes ((← inferType s).getAppFn.constName ++ `next)
+      let inputs := s.getAppArgs[:s.getAppNumArgs - types.size - 1].toArray
+      let pass ← withLocalDeclsDND (types.mapIdx fun i t => (Name.mkSimple s!"s{i}", t)) fun ss => do
+        mkLambdaFVars ss (← openAll (mkAppN (mkConst (s.getAppFn.constName.getPrefix ++ `step)) (inputs ++ ss)))
+      out := out ++ (← allCode pass)
+  return out
+
+/-- The maps that loops go through, each with the value that a loop has in place
+of a key past the end. -/
+def visitedMaps (code : Array Expr) : MetaM (Array (Expr × Expr)) := do
+  let found ← IO.mkRef #[]
+  for e in code do
+    e.forEach fun x => do
+      let some (m, d, _) := visitedKey? x | return
+      if !m.hasLooseBVars && !d.hasLooseBVars && !(← found.get).any (·.1 == m) then found.modify (·.push (m, d))
+  found.get
+
+/-- For every key that the rule looks up in a map that a loop goes through, prove
+the case without it and the case in which the loop gets to it separately. -/
+partial def splitKeys (seen : Array Expr := #[]) : TacticM Unit := do
+  let (``Exists, #[_, .lam _ _ goal _]) := (← instantiateMVars (← getMainTarget)).getAppFnArgs | return
+  let code ← withMainContext do allCode (goal.instantiate1 (mkConst ``Nat.zero))
+  let maps ← withMainContext <| visitedMaps code
+  if seen.isEmpty then
+    for (m, _) in maps do learn (mkAppM ``keys_short #[m])
+  let terms := code.flatMap (argsFirst · #[])
+  let some (look, m, k, d) := terms.findSome? fun e => do
+      let (``List.lookup, #[_, _, _, k, m]) := e.getAppFnArgs | none
+      if seen.contains e || (visitedKey? k).isSome then none
+      let (_, d) ← maps.find? (·.1 == m)
+      return (e, m, k, d)
+    | return
+  let uses := terms.filter fun e =>
+    (e.isAppOfArity ``Option.getD 3 || e.isAppOfArity ``Option.isSome 2) && e.getArg! 1 == look
+  let c ← withMainContext do Term.exprToSyntax (← mkAppM ``key_cases #[m, k, d])
+  evalTactic (← `(tactic| rcases $c:term with h | ⟨i, _, _, h⟩))
+  let [gone, there] ← getGoals | throwError "no cases"
+  let last : TacticM Expr := withMainContext do return (← getLCtx).lastDecl.get!.toExpr
+  setGoals [gone]
+  let h ← last
+  for x in uses do
+    learn (if x.isAppOf ``Option.getD then mkAppM ``absent_value #[x.getArg! 2, h] else mkAppM ``absent #[h])
+  splitKeys (seen.push look)
+  let done ← getGoals
+  setGoals [there]
+  if k.isFVar then evalTactic (← `(tactic| subst h))
+  else
+    let h ← last
+    for x in uses do
+      learn do
+        let f ← withLocalDeclD `x (← inferType look) fun v => mkLambdaFVars #[v] (put x look v)
+        let proof ← mkAppOptM ``present_value #[none, none, none, none, m, none, none, f, h]
+        mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof))
+  splitKeys (seen.push look)
+  setGoals (done ++ (← getGoals))
+
+/-- Prepare for the loops over maps in a rule. -/
+elab "split_keys" : tactic => splitKeys
+
 /-- Prove that a rule returns true for some amount of fuel. -/
-elab "loop_rule" : tactic => do
+elab "one_rule" : tactic => do
   let g ← getMainGoal
   g.withContext do
     let T ← instantiateMVars (← g.getType)
@@ -1541,5 +1714,8 @@ elab "loop_rule" : tactic => do
         let h ← mkCongrArg v.appFn! (← conclude runs (← openAll (← mkEq v.appArg! goal.appArg!)))
         return mkAppN (mkConst ``Ends.exists) #[α, ← mkLambdaFVars #[f] run, v, goal, p, h]
   replaceMainGoal []
+
+/-- Prove a rule, in cases if a loop goes through a map. -/
+macro "loop_rule" : tactic => `(tactic| (split_keys <;> one_rule))
 
 end RuleLoop

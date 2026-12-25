@@ -13,13 +13,6 @@ func Clear(m map[string]int) { clear(m) }
 // The model cannot tell a nil map from an empty one.
 func IsNil(m map[string]int) bool { return m == nil }
 
-func Range(m map[string]int) (total int) {
-	for _, v := range m {
-		total += v
-	}
-	return total
-}
-
 func Same(m map[string]int) map[string]int { return m }
 
 func Make(key string) map[string]int { return map[string]int{key: 1} }

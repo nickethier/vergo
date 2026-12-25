@@ -923,6 +923,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid map entry of type %.32q", t)
 		}
 		args = []string{key, elem, t}
+	case "map-key":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map and a position")
+		}
+		key, _, ok := mapType(e.Args[0].Type)
+		// Only the loader sees how often a run goes over a map.
+		if m := e.Args[0]; !ok || m.Op != "const" && (m.Op != "arg" || !slices.Contains(b.p.MapVisits, m.ID)) {
+			return fmt.Errorf("invalid visit of %.32q", e.Args[0].Type)
+		}
+		t, args = key, []string{e.Args[0].Type, "int"}
 	case "map-get", "map-has":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a key")

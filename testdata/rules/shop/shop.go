@@ -462,3 +462,24 @@ func ReadID(data []byte) (uint64, error) {
 	}
 	return 0, errors.New("order number is too long")
 }
+
+// ValidStock reports whether no item has a negative count.
+func ValidStock(stock map[string]int) bool {
+	for _, n := range stock {
+		if n < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// BusiestHour returns the most orders of any hour.
+func BusiestHour(orders map[uint8]int) int {
+	most := 0
+	for _, n := range orders {
+		if n > most {
+			most = n
+		}
+	}
+	return most
+}

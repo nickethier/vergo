@@ -502,6 +502,15 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			return Value{}, err
 		}
 		v.Fields = append([]Value{{Fields: args[:2:2]}}, args[2].Fields...)
+	case "map-key":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		v = f.p.zero(e.Type)
+		if keys := mapKeys(args[0]); args[1].Word < uint64(len(keys)) {
+			v = keys[args[1].Word]
+		}
 	case "map-get", "map-has":
 		args, err := f.values(e.Args)
 		if err != nil {
@@ -626,13 +635,7 @@ func (f *frame) word(e operation) (uint64, error) {
 			return uint64(len(a.Fields)), nil
 		}
 		if isMap(e.Args[0].Type) {
-			n := uint64(0)
-			for i, x := range a.Fields {
-				if !slices.ContainsFunc(a.Fields[:i], func(y Value) bool { return equalValue(x.Fields[0], y.Fields[0]) }) {
-					n++
-				}
-			}
-			return n, nil
+			return uint64(len(mapKeys(a))), nil
 		}
 		return uint64(len(a.Slice)), nil
 	case "!":

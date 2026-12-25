@@ -42,6 +42,10 @@ func (v *view) zeroTerm(t string) string {
 	return "0"
 }
 
+// mapKeys lists the keys of a map once each. Entries that an earlier one hides
+// are not part of the Go map.
+func (v *view) mapKeys(m string) string { return "(" + m + ".map Prod.fst).eraseDups" }
+
 func par(s string) string { return "(" + s + ")" }
 func (v *view) relation(e *Expr) string {
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
@@ -203,12 +207,13 @@ func (v *view) term(e *Expr) string {
 		return par(par(x+", "+v.term(e.Args[1])) + " :: " + v.term(e.Args[2]))
 	case "map-get":
 		return "((" + x + ".lookup " + v.term(e.Args[1]) + ").getD " + v.zeroTerm(e.Type) + ")"
+	case "map-key":
+		return "((" + v.mapKeys(x) + "[" + v.term(e.Args[1]) + ".toNat]?).getD " + v.zeroTerm(e.Type) + ")"
 	case "map-has":
 		return "(" + x + ".lookup " + v.term(e.Args[1]) + ").isSome"
 	case "len":
 		if isMap(e.Args[0].Type) {
-			// Entries that an earlier one hides are not part of the Go map.
-			return par("((" + x + ".map Prod.fst).eraseDups.length : Nat) : Int")
+			return par("(" + v.mapKeys(x) + ".length : Nat) : Int")
 		}
 		if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
 			return fmt.Sprintf("(%d : Int)", c.length)

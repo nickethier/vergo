@@ -670,7 +670,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			b.add(Fix(FeatureMap), v.Pos(), "read of %s", v.X.Type())
 		}
 	case *ssa.Range:
-		if f := rangeFeature(v.X.Type()); f == FeatureRangeMap && !special {
+		if f := rangeFeature(v.X.Type()); f == FeatureRangeMap && !special && !rangesOver(v) {
 			b.add(Fix(f), v.Pos(), "range over %s", v.X.Type())
 		}
 		return
