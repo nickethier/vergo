@@ -55,7 +55,7 @@ func TestShorterSliceBoundary(t *testing.T) {
 	t.Setenv("GOARCH", "amd64")
 	t.Setenv("GOWORK", "off")
 	const suite = "../../testdata/conformance/m76_shorter"
-	for _, name := range []string{"Filter", "Original", "Snapshot", "Head", "Rest", "Tail", "Lagging", "Behind", "Overlap", "Through", "Fields"} {
+	for _, name := range []string{"Filter", "Original", "Snapshot", "Head", "Rest", "Tail", "Lagging", "Behind", "Overlap", "Through", "Fields", "Literal", "Kept"} {
 		if _, err := core.Load(suite, ".", name); err == nil || !strings.Contains(err.Error(), "may have overwritten") {
 			t.Errorf("%s: %v", name, err)
 		}

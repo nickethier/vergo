@@ -92,3 +92,23 @@ func (p pair) extended(v int) int { return append(p.A, v)[0] + p.B[1] }
 
 // Fields passes both in one struct.
 func Fields(xs []int, v int) int { return pair{xs[:1], xs}.extended(v) }
+
+func restart(xs []string, x string) []string { return append(xs[:0], x) }
+
+// Literal reads a literal after a call wrote over it. An append in Literal
+// itself would copy the literal, which has no spare capacity.
+func Literal(a, b string) string {
+	xs := []string{a, b}
+	ys := restart(xs, "z")
+	return xs[0] + ys[0]
+}
+
+func (s *Stack) restart(n int) { s.Items = append(s.Items[:0], n) }
+
+// Kept does the same with a literal that a struct holds.
+func Kept(n int) int {
+	xs := []int{1, 2}
+	s := Stack{xs}
+	s.restart(n)
+	return xs[0]
+}
