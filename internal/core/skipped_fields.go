@@ -153,6 +153,8 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 type skipSet struct {
 	pointer bool            // the root has a pointer receiver
 	values  bool            // pointers are values, so every struct in the graph counts
+	maps    bool            // map fields have a model, see mapField
+	missed  bool            // a map field is skipped that could have one
 	partial map[string]bool // whether each struct has a skipped field at any depth
 }
 
@@ -214,13 +216,13 @@ func listElement(t types.Type, outer []types.Type) bool {
 }
 
 // signatureSkips returns the structs that a root with this signature gets.
-func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
+func signatureSkips(sig *types.Signature, maps bool, locals ...types.Type) *skipSet {
 	if recv := sig.Recv(); recv != nil {
 		t := types.Unalias(recv.Type())
 		if ptr, ok := t.(*types.Pointer); ok {
-			return newSkipSet(true, ptr.Elem())
+			return newSkipSet(true, maps, ptr.Elem())
 		}
-		return newSkipSet(false, t)
+		return newSkipSet(false, maps, t)
 	}
 	for v := range sig.Params().Variables() {
 		t := v.Type()
@@ -231,17 +233,17 @@ func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
 		}
 		locals = append(locals, t)
 	}
-	return newSkipSet(false, locals...)
+	return newSkipSet(false, maps, locals...)
 }
 
 // rootSkips also includes the local variables of a function, and of the functions
 // that it calls in its own package.
-func rootSkips(f *ssa.Function) *skipSet {
+func rootSkips(f *ssa.Function, maps bool) *skipSet {
 	var locals []types.Type
 	if f.Signature.Recv() == nil {
 		locals = localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})
 	}
-	return signatureSkips(f.Signature, locals...)
+	return signatureSkips(f.Signature, maps, locals...)
 }
 
 // localStructTypes leaves out a variable that only becomes an interface value,
@@ -352,6 +354,9 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 		c, ok := size.(*ssa.Const)
 		return ok && c.Value != nil && c.Int64() >= 0 && c.Int64() <= maxInitialSize
 	}
+	if isError(v.Type()) {
+		return nil, true // It is lowered where it is computed.
+	}
 	switch v := v.(type) {
 	case *ssa.Const, *ssa.Function:
 		return nil, true
@@ -387,8 +392,8 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 }
 
 // newSkipSet returns nil when every field of every struct has a model.
-func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
-	s := &skipSet{pointer: pointer, partial: map[string]bool{}}
+func newSkipSet(pointer, maps bool, structs ...types.Type) *skipSet {
+	s := &skipSet{pointer: pointer, maps: maps, partial: map[string]bool{}}
 	found := false
 	for _, t := range structs {
 		t = types.Unalias(t)
@@ -400,6 +405,24 @@ func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 		return nil
 	}
 	return s
+}
+
+// with adds the structs that a called function makes for itself. No caller has
+// a value of such a type yet, because its own set would then hold the type.
+func (s *skipSet) with(more *skipSet) *skipSet {
+	if s == nil {
+		return more
+	}
+	if more == nil || s.values {
+		return s // Pointers that are values already cover every struct.
+	}
+	out := &skipSet{pointer: s.pointer, maps: s.maps, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
+	for key, partial := range more.partial {
+		if _, ok := out.partial[key]; !ok {
+			out.partial[key] = partial
+		}
+	}
+	return out
 }
 
 // visit records whether t, or a struct that it contains, has a skipped field.
@@ -417,6 +440,7 @@ func (s *skipSet) visit(t types.Type) bool {
 	for f := range st.Fields() {
 		if !s.models(t, f.Type()) {
 			partial = true
+			s.missed = s.missed || mapField(f.Type())
 			continue
 		}
 		part := f.Type()
@@ -470,7 +494,7 @@ func (s *skipSet) check(l *lowering) error {
 	l.initializers = s.findInitializers(l.f)
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
-			if l.initializers[inst] {
+			if l.initializers[inst] || l.errorStructs[inst] {
 				continue
 			}
 			var holder types.Type
@@ -489,6 +513,9 @@ func (s *skipSet) check(l *lowering) error {
 					return whole(v, "conversion of", v.X.Type())
 				}
 			case *ssa.MakeInterface:
+				if isError(v.Type()) {
+					continue // The model says nothing about the value.
+				}
 				t := types.Unalias(v.X.Type())
 				if ptr, ok := t.(*types.Pointer); ok {
 					t = ptr.Elem()

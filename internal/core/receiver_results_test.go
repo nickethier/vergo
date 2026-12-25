@@ -120,7 +120,6 @@ func TestReceiverResultUses(t *testing.T) {
 		"Query.Pair":  "result of type",
 		"Query.Same":  "from a method that does not change its receiver",
 		"Query.Saved": "unsupported writable receiver use",
-		"Reads":       "field tags of type map[string]string is not modeled",
 		"Twice":       "address of a local struct returned twice",
 	} {
 		if _, err := core.LoadMemory(chainFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

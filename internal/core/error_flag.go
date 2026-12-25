@@ -10,7 +10,7 @@ import (
 // Erased operations have no residual call in the IR. Retain their source
 // assumptions even for discarded results and after JSON replay. These flags
 // can add obligations only. Source correspondence requires fresh extraction.
-type erasedOperations uint8
+type erasedOperations uint16
 
 const (
 	erasedItoa erasedOperations = 1 << iota
@@ -20,6 +20,8 @@ const (
 	erasedVariable
 	erasedTable
 	erasedSearch
+	erasedNumError
+	erasedTextSearch
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
@@ -63,6 +65,10 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 		switch x := use.(type) {
 		case *ssa.Call:
 			if !standardCall(x, "errors", "New") && (!errorConstructor(x.Call.StaticCallee()) || x.Call.Args[0] != v) {
+				return false
+			}
+		case *ssa.Store:
+			if !l.errorStructs[x] {
 				return false
 			}
 		case *ssa.MakeInterface:

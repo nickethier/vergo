@@ -50,7 +50,7 @@ A method that is called on a field, as in `c.tags.Add(tag)`, is not supported ye
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise by 30, from 727 to 757 of 5,476. Most of them are the flag types in `pflag`. Lean confirmed that the generated model agrees with the extracted code for all 30, on linux/386 and linux/amd64. Many other methods of these types wait for the number parsers in `strconv`.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise by 43, from 775 to 818 of 5,476. Most of them are the flag types in `pflag`. Lean confirmed that the generated model agrees with the extracted code for all 43, on linux/386 and linux/amd64.
 
 The [rules benchmark](../rule-coverage.md) gains two rules. Vergo proves the one about a stack. It models the one about a list without duplicates, but does not prove it yet.
 

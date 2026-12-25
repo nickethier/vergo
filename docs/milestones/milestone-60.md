@@ -35,11 +35,10 @@ The IR has two new operations, `index-byte` and `count-byte`. The wire version i
 
 | Probe | Use |
 |---|---|
-| Longer | A text of two bytes or more |
 | Unknown | A text that is an input |
 | Wide | A character that takes more than one byte in UTF-8 |
 
-For these, `strings.Index` adds loops of its own around the assembly, and the limits of those loops depend on the processor. To accept them, Vergo would have to prove those loops or trust all of `strings.Index`.
+For these, `strings.Index` adds loops of its own around the assembly, and the limits of those loops depend on the processor. To accept them, Vergo would have to prove those loops or trust all of `strings.Index`. [Milestone 90](milestone-90.md) does the second for a constant text of two bytes or more.
 
 ## Effect on the benchmarks
 

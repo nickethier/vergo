@@ -57,7 +57,7 @@ packages:
         code: unsupported_operation
         feature: decl.global
       - selector: Is
-        code: unsupported_extraction
+        code: unsupported_operation
         feature: type.error
 challenges:
   - name: pays-anyway

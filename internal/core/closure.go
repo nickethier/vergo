@@ -266,6 +266,9 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 	if l.p.Callees[id].Writable {
 		return nil, true, l.fail(c, "writable callback helper")
 	}
+	if len(l.p.Callees[id].MapVisits) != 0 {
+		return nil, true, l.fail(c, rangeInCallee)
+	}
 	l.finishCall(e, id)
 	return e, true, nil
 }

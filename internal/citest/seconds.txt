@@ -8,6 +8,7 @@
 319 vergo TestConformance/m56_tables
 318 core TestPdqSortNativeReplay
 308 vergo TestPdqSortSourceMutation
+300 vergo TestConformance/m72_float_arithmetic
 290 vergo TestConformance/m71_floats
 268 core TestStaticData
 268 vergo TestConformance/m35_alias
@@ -20,10 +21,15 @@
 215 vergo TestListRules
 206 vergo TestConformance/m15_strings
 200 vergo TestStdlibRecordProofs
+200 core TestFloatToIntegerOracle
+200 vergo TestFloatRules
 197 core TestBuiltSlices
 193 vergo TestConformance/m66_maps
 192 vergo TestConformance/m45_errors
+190 vergo TestConversionRules
+190 vergo TestTruncationRules
 182 vergo TestConformance/m65_appends
+180 core TestFloatArithmeticOracle
 179 vergo TestConformance/m16_memory
 179 vergo TestConformance/m60_searches
 176 vergo TestConformance/m12_conditional_mutation
@@ -155,6 +161,7 @@
 30 core TestSearchCallbackOracle
 30 core TestSignedTranslationMutations
 30 vergo TestExportStandaloneRegression
+30 core TestFloatArithmeticMutations
 28 vergo TestDiscoverySelection
 27 core TestReceiverResults
 27 vergo TestMutablePartitionFlagMutation
@@ -226,6 +233,7 @@
 12 core TestMapInputValidation
 12 core TestRenderedGoNames
 12 vergo TestConformErrorResults
+12 core TestFloatToIntegerInReceiver
 11 core TestConditionalReceiverOracle
 11 core TestCoreStdlib
 11 core TestMapsOracle

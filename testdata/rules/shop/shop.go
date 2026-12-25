@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -152,6 +153,28 @@ func DisplayName(name string) string {
 		return "guest"
 	}
 	return name
+}
+
+// A QuantityError reports a quantity that the shop does not sell.
+type QuantityError struct{ Quantity, Max int }
+
+func (e *QuantityError) Error() string {
+	return fmt.Sprintf("quantity %d is not between 1 and %d", e.Quantity, e.Max)
+}
+
+func CheckQuantity(n int) error {
+	if n < 1 || n > 99 {
+		return &QuantityError{Quantity: n, Max: 99}
+	}
+	return nil
+}
+
+func ParseQuantity(text string) (int, error) {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, err
+	}
+	return n, CheckQuantity(n)
 }
 
 func Contains(xs []string, s string) bool {
@@ -322,6 +345,24 @@ func (s *Scanner) Next() (byte, bool) {
 	return b, true
 }
 
+// FirstSet returns the first value that is not empty, as for a flag, a setting
+// and a default.
+func FirstSet(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func NewQueue(name string, size ...int) (string, int) {
+	if len(size) > 0 && size[0] > 0 {
+		return name, size[0]
+	}
+	return name, 16
+}
+
 var limits = map[string]int{"free": 10, "pro": 100}
 
 func Limit(plan string) int { return limits[plan] }
@@ -329,6 +370,14 @@ func Limit(plan string) int { return limits[plan] }
 var maxRetries = 5
 
 func CanRetry(n int) bool { return n < maxRetries }
+
+// LinkScheme is what comes before "://" in a link, or "https" without one.
+func LinkScheme(link string) string {
+	if scheme, _, ok := strings.Cut(link, "://"); ok {
+		return scheme
+	}
+	return "https"
+}
 
 func Allowed(perms map[string]bool, p string) bool { return perms[p] }
 
@@ -345,7 +394,7 @@ func LoadSettings(env map[string]string) Settings {
 	return s
 }
 
-// Clamp and HalfOff work on floating-point numbers.
+// Clamp, HalfOff, SalePrice and Percent work on floating-point numbers.
 func Clamp(x, low, high float64) float64 {
 	if x < low {
 		return low
@@ -355,7 +404,14 @@ func Clamp(x, low, high float64) float64 {
 	}
 	return x
 }
-func HalfOff(price float64) float64 { return price * 0.5 }
+func HalfOff(price float64) float64         { return price * 0.5 }
+func SalePrice(price, rate float64) float64 { return price - price*rate }
+func Percent(done, total int) int {
+	if total <= 0 || done < 0 || done > total {
+		return 0
+	}
+	return int(float64(done) / float64(total) * 100)
+}
 
 // Quota limits a plan. A missing quota or plan is a nil pointer.
 type Quota struct {
@@ -469,4 +525,60 @@ func (t *Trail) Pop() (int, bool) {
 	step := (*t)[last]
 	*t = (*t)[:last]
 	return step, true
+}
+
+// ValidStock reports whether no item has a negative count.
+func ValidStock(stock map[string]int) bool {
+	for _, n := range stock {
+		if n < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// BusiestHour returns the most orders of any hour.
+func BusiestHour(orders map[uint8]int) int {
+	most := 0
+	for _, n := range orders {
+		if n > most {
+			most = n
+		}
+	}
+	return most
+}
+
+type Deploy struct {
+	Name     string
+	Replicas int
+	Labels   map[string]string
+}
+
+func (d *Deploy) IsProduction() bool { return d.Labels["env"] == "production" }
+
+func (d *Deploy) Owner() string {
+	if owner, ok := d.Labels["owner"]; ok && owner != "" {
+		return owner
+	}
+	return "nobody"
+}
+
+// Scale changes the number of replicas. Production keeps at least two.
+func (d *Deploy) Scale(n int) {
+	if d.IsProduction() && n < 2 {
+		n = 2
+	}
+	d.Replicas = n
+}
+
+func NewDeploy(name, env string) *Deploy {
+	return &Deploy{Name: name, Replicas: 2, Labels: map[string]string{"env": env}}
+}
+
+// Region is "global" for a missing deployment and for one without a region.
+func Region(d *Deploy) string {
+	if d == nil || d.Labels["region"] == "" {
+		return "global"
+	}
+	return d.Labels["region"]
 }

@@ -190,6 +190,12 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedSearch != 0 {
 		out["erased."+path+".search"] = searchAssumption(path)
 	}
+	if p.Erased&erasedTextSearch != 0 {
+		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
+	}
+	if p.Erased&erasedNumError != 0 {
+		out["erased."+path+".strconv.NumError"] = path + " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+	}
 	if p.Erased&erasedTable != 0 {
 		names := "a package table"
 		if len(p.Variables) != 0 {
@@ -220,8 +226,13 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			// A caller of p has checked how it uses a new struct.
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
 			d.ReturnsReceiver = d.ReturnsReceiver && root
+			// What the root assumes about its receiver covers the methods it calls.
+			d.WritableReceiver, d.ReadOnlyReceiver = d.WritableReceiver && root, d.ReadOnlyReceiver && root
 			d.PointerValues = d.PointerValues && root
 			maps.Insert(out, d.Assumptions())
+		}
+		if len(p.MapVisits) != 0 {
+			out[MapRangeAssumptionKey] = MapRangeAssumption
 		}
 		if p.HasMaps() {
 			if values := p.signature().values(); len(values) == 1 && !scalarType(values[0]) {
@@ -250,6 +261,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}
+		if slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), p.holdsMap) {
+			out["map_fields"] = "A map in a struct field is modeled as a list of its entries, in which the first one with a key counts. They must not change during the call. Nil and empty maps have the same observations. The model does not say which structs share a map."
+		}
 		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {
 			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."
 		}
@@ -263,6 +277,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 					out[zoneType] = "unique.Handle equality is token equality. The immutable net/netip sentinels z0, z4, z6noz are 0, 1, 2. Other zones have distinct tokens above 2."
 				}
 			}
+		}
+		if root && p.roundsFloats() {
+			out["float_rounding"] = floatRoundingAssumption
+		}
+		if p.truncatesFloats() {
+			out["float_to_integer"] = floatRangeAssumption
 		}
 		if slices.Contains(p.Results, errorFlag) {
 			out[errorFlag] = "An error result is a Bool that is true when the Go error is non-nil and false when it is nil. Its message, type and identity are not modeled. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."

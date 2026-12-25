@@ -48,11 +48,9 @@ The proofs assume that no other goroutine changes the map during the call. Repor
 |---|---|
 | Set1, SetThenGet, Delete, Clear | The caller would see the change |
 | IsNil | The model cannot tell a nil map from an empty one |
-| Range | A loop over a map can visit the keys in any order |
 | Same, Make | A map as a result |
 | ByPoint, ByAny | Keys that are structs or interfaces |
 | Lists, Nested | Elements that are slices or maps |
-| Settings.Dev | A map in a struct field |
 | Deleted | A new map that lost an entry before the call |
 
 `vergo conform` cannot make maps yet and reports such a target as incomplete.

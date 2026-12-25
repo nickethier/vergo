@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,17 +18,41 @@ var ruleLoop string
 //go:embed rule_split.lean
 var ruleSplit string
 
-var loopModule = sync.OnceValues(func() (check.Compiled, error) {
+//go:embed rule_fold.lean
+var ruleFold string
+
+//go:embed rule_nofold.lean
+var ruleNoFold string
+
+// loopModule and foldModule prove rules with loops. Only foldModule knows what
+// strings.EqualFold returns, and it takes longer to compile.
+var (
+	loopModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold) })
+	foldModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold) })
+)
+
+func compileLoops(fold string) (check.Compiled, error) {
 	arithmetic, err := arithmeticModule()
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	split, err := check.Compile(check.Module{Name: "RuleSplit", Source: ruleSplit}, arithmetic)
-	if err != nil {
+	var modules [2]check.Compiled
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}} {
+		wg.Go(func() { modules[i], errs[i] = check.Compile(m, arithmetic) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs[:]...); err != nil {
 		return check.Compiled{}, err
 	}
-	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, split)
-})
+	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
+}
+
+// comparesFolded reports whether p runs the loops of strings.EqualFold.
+func comparesFolded(p *core.Program) bool {
+	return p.Package == "strings" && p.Function == "EqualFold" || slices.ContainsFunc(p.Callees, comparesFolded)
+}
 
 // strings.Split makes room for len(s)+1 parts. That number wraps around for a
 // string of the greatest length that an int can hold, so without a smaller
@@ -88,7 +113,7 @@ theorem proved : Contract := by
 }
 
 // unrollProof follows a loop that a constant ends early, such as one over a
-// fixed package variable. It needs no facts about the loop.
+// fixed package variable or the extra arguments of a call. It needs no facts about the loop.
 const unrollProof = `    | within 1000000 => (
         simp only [UNFOLD]
         repeat' split_if
@@ -100,10 +125,12 @@ const unrollProof = `    | within 1000000 => (
             iterate PASSES all_goals (try (
               rw [run]
               simp only [step]
-              simp (config := { decide := true }) only [Int.reduceAdd, Int.reduceNeg, BitVec.toInt_ofInt, Int.reduceBmod,
-                Nat.reducePow, ↓reduceIte]
+              simp (config := { decide := true }) only [Int.reduceAdd, Int.reduceNeg, BitVec.reduceOfInt, BitVec.reduceToInt,
+                Nat.reducePow, ↓reduceIte, List.length_cons, List.length_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
+                Nat.reduceAdd, Int.reduceToNat, Int.cast_ofNat_Int, Option.getD_some]
               repeat' split_if
               all_goals try simp only []))
             all_goals try subst_vars
-            all_goals first | rfl | (settle; done) | (simp_all; done) | (grind; done)))
+            all_goals try simp only [Step.done.injEq, decide_eq_true_eq]
+            all_goals first | done | rfl | (settle; done) | (simp_all; done) | (grind; done)))
 `

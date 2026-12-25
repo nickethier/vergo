@@ -1,0 +1,65 @@
+name: m78_map_range
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.range_map]
+packages:
+  - path: example.org/vergo/conformance/m78
+    candidates: [Total, Max, AllPositive, Empty, Set.Names, Some, SameKeys, Smallest, Unknown, Set.Weight, weight, Mean, Either, None, First]
+    blockers:
+      - selector: TwoCalls
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: TwoLoops
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: LoopThenCall
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Repeated
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Nested
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: TwoArguments
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Local
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: LocalFirst
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Chosen
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Drop
+        code: unsupported_operation
+        feature: builtin.delete
+      - selector: Settings.Total
+        code: unsupported_operation
+        feature: stmt.range_map
+challenges:
+  - name: one-entry
+    package: example.org/vergo/conformance/m78
+    target: empty
+    func: Empty
+    file: probes.go
+    old: "\tfor range m {\n\t\treturn false\n\t}\n\treturn true"
+    new: "\treturn len(m) <= 1"
+    witness: "return !Empty(map[string]bool{\"a\": false})"
+  - name: zero-passes
+    package: example.org/vergo/conformance/m78
+    target: positive
+    func: AllPositive
+    file: probes.go
+    old: "if n <= 0 {"
+    new: "if n < 0 {"
+    witness: "return !AllPositive(map[int16]int{1: 0})"
+  - name: skips-empty-name
+    package: example.org/vergo/conformance/m78
+    target: names
+    func: Set.Names
+    file: probes.go
+    old: "\t\tnames = append(names, name)\n"
+    new: "\t\tif name != \"\" {\n\t\t\tnames = append(names, name)\n\t\t}\n"
+    witness: "return len(Set{\"\": {}}.Names()) == 1"

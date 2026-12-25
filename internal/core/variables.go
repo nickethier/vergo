@@ -747,14 +747,17 @@ func (p *Program) PackageVariables() []string {
 // maxFixedPasses is the most passes of a loop that a proof follows one by one.
 const maxFixedPasses = 32
 
-// FixedPasses guesses how many passes a loop over a package variable takes,
-// with the one that ends it. It returns 0 if p reads no variable by position, or
-// a large one.
+// FixedPasses guesses how many passes a loop over a package variable or a list
+// of arguments takes, with the one that ends it. It returns 0 if p has neither,
+// or a large one.
 func (p *Program) FixedPasses() int {
 	n := 0
 	visitExpressions(p, func(e *Expr) bool {
 		if e.Op == "lookup" {
 			n = max(n, len(e.Args)/2+1)
+		}
+		if e.Op == "list" {
+			n = max(n, len(e.Args)+1)
 		}
 		return false
 	})

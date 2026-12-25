@@ -64,8 +64,8 @@ func TestModuleDiscoveryPartialReport(t *testing.T) {
 		"go.mod": modSource,
 		"good/classify.go": `package good
 func tokenByte(x byte) bool { return x >= '0' && x <= '9' }
-func asFloat(x int64) bool {
-    return float32(x) > 0
+func spelled(x rune) string {
+    return string(x)
 }
 func count(xs []uint64) int { return len(xs) }
 type State struct { Value uint64 }
@@ -117,7 +117,7 @@ func (s *State) reset() { s.Value = 0 }
 		line                      int
 		signature                 bool
 	}{
-		{"example.com/discover/good.asFloat", "unsupported_conversion", "good/classify.go", "float32", 4, true},
+		{"example.com/discover/good.spelled", "unsupported_conversion", "good/classify.go", "string(x)", 4, true},
 		{"example.com/discover/blocked.unsupported", "unsupported_argument", "blocked/blocked.go", "complex128", 2, false},
 	} {
 		s := symbols[tc.name]

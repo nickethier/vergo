@@ -16,7 +16,7 @@ func TestSplits(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	functions := map[string]any{
 		"Fields": splits.Fields, "Count": splits.Count, "First": splits.First, "Lines": splits.Lines, "Setting": splits.Setting,
-		"Known": splits.Known, "Keys": splits.Keys, "Extended": splits.Extended, "Twice": splits.Twice, "Above": splits.Above, "Total": splits.Total,
+		"Known": splits.Known, "Keys": splits.Keys, "Extended": splits.Extended, "Twice": splits.Twice, "Above": splits.Above, "Total": splits.Total, "Items": splits.Items,
 	}
 	compareFunctions(t, "./testdata/splits", functions, func(typ reflect.Type) any {
 		switch typ {
@@ -25,7 +25,7 @@ func TestSplits(t *testing.T) {
 		case reflect.TypeFor[[]int]():
 			return [][]int{nil, append(make([]int, 0, 8), 5, 6)}
 		}
-		return []string{"", ",", "x", "x,=", "k=v=w", ":a:\xff", "one\ntwo\n"}
+		return []string{"", ",", "x", "x,=", "k=v=w", ":a:\xff", "one\ntwo\n", "a, b,, , c"}
 	})
 }
 
@@ -36,7 +36,7 @@ func TestSplitBoundary(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
 		"Both": "two appends to one slice", "Lagging": "may have overwritten", "Behind": "may have overwritten",
-		"Variable": "unsupported callee", "Longer": "unsupported callee",
+		"Variable": "unsupported callee",
 	} {
 		if _, err := core.Load("../../testdata/conformance/m77_split", ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", name, err, want)

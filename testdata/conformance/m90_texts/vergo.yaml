@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: absolute
+    package: example.org/vergo/conformance/m90
+    func: Absolute
+    contract: verify/Absolute.lean
+    proof: verify/AbsoluteProof.lean
+  - name: scheme
+    package: example.org/vergo/conformance/m90
+    func: Scheme
+    contract: verify/Scheme.lean
+    proof: verify/SchemeProof.lean

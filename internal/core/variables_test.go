@@ -160,7 +160,7 @@ func TestVariableRejections(t *testing.T) {
 		"ReadRatio":    "ratios" + fixed + "its declaration does not give it a constant",
 		"ReadLong":     "at most 1024 elements",
 		"ReadGrid":     "expected a direct collection access",
-		"Every":        "unsupported live value at loop header",
+		"Every":        "range over a map that is not a parameter",
 	} {
 		if _, err := core.Load(variablesFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

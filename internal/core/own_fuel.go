@@ -44,6 +44,61 @@ func (p *Program) giveOwnFuel() bool {
 
 var errOwnFuel = errors.New("own fuel")
 
+// maxFueledSize is the largest number of operations, counted once for each use,
+// that Lean checks within its default limits. ParseUint in strconv for a base
+// that is an input has over 3,300, and Lean gives up on it after a minute.
+const maxFueledSize = 2500
+
+// tooLarge names a function with a loop below and including p whose model is
+// larger than that. Only functions that no version accepted before get here.
+func (p *Program) tooLarge() string {
+	for _, q := range p.Callees {
+		if name := q.tooLarge(); name != "" {
+			return name
+		}
+	}
+	for _, n := range []*Node{p.Entry, p.Step} {
+		if p.Step != nil && n.size() > maxFueledSize {
+			return p.Package + "." + p.Function
+		}
+	}
+	return ""
+}
+
+// size counts the operations below n, and gives up above the limit.
+func (n *Node) size() (total int) {
+	var expr func(*Expr)
+	expr = func(e *Expr) {
+		if total++; e == nil || total > maxFueledSize {
+			return
+		}
+		args := e.Args
+		if e.Op == "lookup" {
+			args = args[:1] // The entries are constants, in a table of their own.
+		}
+		for _, x := range args {
+			expr(x)
+		}
+	}
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n == nil || total > maxFueledSize {
+			return
+		}
+		for _, x := range n.Checks {
+			expr(x)
+		}
+		expr(n.Cond)
+		for _, x := range n.Values {
+			expr(x)
+		}
+		walk(n.Yes)
+		walk(n.No)
+	}
+	walk(n)
+	return total
+}
+
 // validateOwnFuel checks the calls of a program whose callees start with their
 // own fuel. Both sides only compute values. Nothing is left half done when a
 // call panics or runs out of fuel. The callees must be valid already.
@@ -85,6 +140,14 @@ func (p *Program) plainValue(t string) bool {
 	r, record := p.Records[t]
 	return carried(t) || t == errorFlag || isSequence(t) ||
 		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
+}
+
+// readableValue is plainValue for an argument, which can also be a map or hold
+// one, because nothing writes to it.
+func (p *Program) readableValue(t string) bool {
+	r, record := p.Records[t]
+	return p.plainValue(t) || isMap(t) ||
+		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.readableValue(f.Type) })
 }
 
 // bindsCalls reports whether the checks of p bind the results of its calls in

@@ -16,6 +16,13 @@ var runeSupport string
 //go:embed Float.lean
 var floatSupport string
 
+//go:embed FloatArith.lean
+var floatArithSupport string
+
+// FloatDefinitions is the meaning that models give to floating-point values and
+// their arithmetic.
+func FloatDefinitions() string { return floatSupport + "\n" + floatArithSupport }
+
 //go:embed Panic.lean
 var panicSupport string
 
@@ -137,8 +144,14 @@ func interpreterFor(plans ...*renderPlan) string {
 	if needs&supportSearch != 0 {
 		support += "\n" + searchSupport
 	}
+	if needs&supportTextSearch != 0 {
+		support += "\n" + textSearchSupport
+	}
 	if needs&supportRun != 0 {
 		support += "\n" + fuelSupport
+	}
+	if needs&supportFloatArith != 0 {
+		support += "\n" + floatArithSupport
 	}
 	if needs&supportInteger != 0 {
 		support += "\n" + integerSupport

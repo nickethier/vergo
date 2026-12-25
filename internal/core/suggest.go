@@ -366,7 +366,7 @@ type drafter struct {
 // little about it.
 func draftRules(p *packages.Package, fn *types.Func, decl *ast.FuncDecl, symbol DiscoveredSymbol) []*draft {
 	sig := fn.Signature()
-	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 || sig.Variadic() || sig.Results().Len() == 0 {
+	if sig.TypeParams().Len() != 0 || sig.RecvTypeParams().Len() != 0 || sig.Results().Len() == 0 {
 		return nil
 	}
 	facts := inspectBody(p.TypesInfo, decl.Body)
@@ -479,7 +479,11 @@ func (d *drafter) bind(sig *types.Signature) bool {
 	for i, p := range d.params {
 		names[i] = p.name
 	}
-	d.call += "(" + strings.Join(names, ", ") + ")"
+	d.call += "(" + strings.Join(names, ", ")
+	if sig.Variadic() {
+		d.call += "..."
+	}
+	d.call += ")"
 	return true
 }
 
@@ -613,7 +617,7 @@ func (d *drafter) zero(t types.Type) string {
 // name contains one of the words.
 func (d *drafter) relates(words ...string) bool {
 	name := strings.ToLower(d.fn.Name())
-	return len(d.inputs) == 2 && types.Identical(d.inputs[0].typ, d.inputs[1].typ) && d.fn.Signature().Results().Len() == 1 &&
+	return len(d.inputs) == 2 && !d.fn.Signature().Variadic() && types.Identical(d.inputs[0].typ, d.inputs[1].typ) && d.fn.Signature().Results().Len() == 1 &&
 		slices.ContainsFunc(words, func(w string) bool { return strings.Contains(name, w) })
 }
 

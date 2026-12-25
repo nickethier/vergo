@@ -2,6 +2,7 @@ package shop
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
@@ -169,7 +170,17 @@ func RuleClampBelowHigh(x, low, high float64) bool {
 	return !(low <= high) || Clamp(x, low, high) <= high
 }
 func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
-func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleSalePriceNotNegative(price, rate float64) bool {
+	return !(price >= 0 && price < 1e9 && rate >= 0 && rate <= 1) || SalePrice(price, rate) >= 0
+}
+func RuleSalePriceBelowPrice(price, rate float64) bool {
+	return !(price > 0 && price < 1e9 && rate > 0 && rate <= 1) || SalePrice(price, rate) < price
+}
+func RulePercentInRange(done, total int) bool {
+	p := Percent(done, total)
+	return 0 <= p && p <= 100
+}
+func RuleNilPlanHasNoSeats(p *Plan) bool { return p != nil || p.GetSeats() == 0 }
 func RuleRoomIsBelowQuota(p *Plan, used int) bool {
 	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
 }
@@ -178,7 +189,15 @@ func RulePlanKeepsQuota(name string, max int) bool {
 	return p.GetQuota().GetMax() == max
 }
 func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }
-func RuleEmptyCodeInvalid(code string) bool    { return code != "" || !ValidCode(code) }
+
+func RuleCheckQuantity(n int) bool { return (CheckQuantity(n) == nil) == (n >= 1 && n <= 99) }
+func RuleParseQuantity(text string) bool {
+	n, err := ParseQuantity(text)
+	return err != nil || n >= 1 && n <= 99
+}
+func RuleLinkSchemeClean(link string) bool { return !strings.Contains(LinkScheme(link), "://") }
+
+func RuleEmptyCodeInvalid(code string) bool { return code != "" || !ValidCode(code) }
 func RuleEmptyMessageFails(data []byte) bool {
 	_, err := ReadID(data)
 	return len(data) != 0 || err != nil
@@ -199,3 +218,36 @@ func RuleTrailLast(t Trail, step int) bool {
 	got, ok := t.Pop()
 	return ok && got == step
 }
+
+func RuleFlagWins(flag, env string) bool {
+	return flag == "" || FirstSet(flag, env, "main") == flag
+}
+func RuleQueueSize(name string, size int) bool {
+	_, n := NewQueue(name, size)
+	return n > 0 && (size <= 0 || n == size)
+}
+func RuleQueueDefault(name string) bool {
+	_, n := NewQueue(name)
+	return n == 16
+}
+
+func RuleValidStock(stock map[string]int, item string) bool {
+	return !ValidStock(stock) || stock[item] >= 0
+}
+func RuleBusiestHour(orders map[uint8]int, hour uint8) bool {
+	return orders[hour] <= BusiestHour(orders)
+}
+
+func RuleOwnerIsSet(d Deploy) bool { return d.Owner() != "" }
+func RuleProductionScale(d Deploy, n int) bool {
+	d.Scale(n)
+	return d.Labels["env"] != "production" || d.Replicas >= 2
+}
+func RuleNoLabels(name string) bool {
+	d := Deploy{Name: name}
+	return !d.IsProduction() && d.Owner() == "nobody"
+}
+func RuleNewDeploy(name, env string) bool {
+	return NewDeploy(name, env).IsProduction() == (env == "production")
+}
+func RuleRegionIsSet(d *Deploy) bool { return Region(d) != "" }

@@ -79,6 +79,19 @@ func (p *Program) supportedList(t string) bool {
 	return ok && (record || elem == "string" || elem == "bool")
 }
 
+// recordMap reports whether t is a map that a record can hold. Its elements are
+// plain, so that the schema has no cycle.
+func recordMap(p *Program, t string) bool {
+	key, elem, ok := mapType(t)
+	return ok && mapKey(key) && (mapAtom(elem) || plainRecord(p.Records, elem))
+}
+
+// plainRecord reports whether id is a struct of atoms.
+func plainRecord(records map[string]Record, id string) bool {
+	r, ok := records[id]
+	return ok && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !mapAtom(f.Type) })
+}
+
 type recordDetails struct {
 	depth, size int
 	comparable  bool
@@ -108,7 +121,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		named := !r.Pointer && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -219,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -339,7 +352,7 @@ func (v *validation) program(p *Program) error {
 		}
 		seen := map[string]bool{}
 		for _, f := range r.Fields {
-			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) && !recordMap(p, f.Type) {
 				return fmt.Errorf("invalid record field %q", f.Name)
 			}
 			seen[f.Name] = true
@@ -507,6 +520,9 @@ func (v *validation) program(p *Program) error {
 	}
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
+	}
+	if p.calculatesFloats() && p.readsFloatBits() {
+		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
 	}
 	if slices.Contains(b.used, false) {
 		return fmt.Errorf("unreachable block")
@@ -852,6 +868,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{t, t}
 	case "index-byte", "count-byte":
 		t, args = "int", []string{"string", "uint8"}
+	case textSearch:
+		if len(e.Args) != 2 || !longerText(e.Args[1]) {
+			return fmt.Errorf("search for a text that is not a constant of two or more bytes")
+		}
+		t, args = "int", []string{"string", "string"}
 	case "concat":
 		t, args = "string", []string{"string", "string"}
 	case "byte-copy":
@@ -920,6 +941,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid map entry of type %.32q", t)
 		}
 		args = []string{key, elem, t}
+	case "map-key":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map and a position")
+		}
+		key, _, ok := mapType(e.Args[0].Type)
+		// Only the loader sees how often a run goes over a map.
+		if m := e.Args[0]; !ok || m.Op != "const" && (m.Op != "arg" || !slices.Contains(b.p.MapVisits, m.ID)) {
+			return fmt.Errorf("invalid visit of %.32q", e.Args[0].Type)
+		}
+		t, args = key, []string{e.Args[0].Type, "int"}
 	case "map-get", "map-has":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a key")
@@ -945,6 +976,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected floating-point negation")
 		}
 		args = []string{t}
+	case "float-add", "float-sub", "float-mul", "float-div":
+		if !float(t) {
+			return fmt.Errorf("expected floating-point arithmetic")
+		}
+		args = []string{t, t}
+	case "truncate":
+		if len(e.Args) != 1 || e.Args[0] == nil || !truncates(e.Args[0].Type, t, b.p.Bits) {
+			return fmt.Errorf("unsupported conversion of a floating-point number")
+		}
+		args = []string{e.Args[0].Type}
 	case "float-bits":
 		if len(e.Args) != 1 || e.Args[0] == nil || !float(e.Args[0].Type) && !float(t) || floatCarrier(t) == "" || floatCarrier(t) != floatCarrier(e.Args[0].Type) {
 			return fmt.Errorf("invalid floating-point bit cast")
@@ -977,7 +1018,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = []string{t}
 	case "convert":
-		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) {
+		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) && !convertsToFloat(e.Args[0].Type, t, b.p.Bits) {
 			return fmt.Errorf("unsupported numeric conversion")
 		}
 		args = []string{e.Args[0].Type}
@@ -1003,6 +1044,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"
+		if e.Type == errorFlag && e.Op == "!=" && number(a) {
+			t = errorFlag // An error that was an integer inside the unit.
+		}
 		args = []string{a, a}
 	default:
 		return fmt.Errorf("unknown operation %.32q", e.Op)

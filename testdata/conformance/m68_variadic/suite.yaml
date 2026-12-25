@@ -1,0 +1,66 @@
+name: m68_variadic
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.variadic]
+packages:
+  - path: example.org/vergo/conformance/m68
+    candidates: [Buffer, Sum, FirstSet, Allowed, Rest, Level.In, Plain, Sized, Spread, Total, Name, Within, Tail, High, Hottest]
+    blockers:
+      - selector: Build
+        code: unsupported_argument
+        feature: func.variadic
+      - selector: Count
+        code: unsupported_argument
+        feature: func.variadic
+      - selector: Mixed
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Text
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Clear
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Lists
+        code: unsupported_argument
+        feature: func.variadic
+challenges:
+  - name: wrong-default
+    package: example.org/vergo/conformance/m68
+    target: spread
+    func: Spread
+    file: probes.go
+    old: "return name, 16"
+    new: "return name, 8"
+    witness: "_, n := Spread(\"\", nil); return n == 16"
+  - name: drops-last
+    package: example.org/vergo/conformance/m68
+    target: total
+    func: Total
+    file: probes.go
+    old: "return Sum(a, b, -1, b)"
+    new: "return Sum(a, b, -1)"
+    witness: "return Total(1, 2) == 4"
+  - name: env-first
+    package: example.org/vergo/conformance/m68
+    target: name
+    func: Name
+    file: probes.go
+    old: "FirstSet(flag, env, \"main\")"
+    new: "FirstSet(env, flag, \"main\")"
+    witness: "return Name(\"a\", \"b\") == \"a\""
+  - name: not-strict
+    package: example.org/vergo/conformance/m68
+    target: within
+    func: Within
+    file: probes.go
+    old: "Limit{0, top, true}"
+    new: "Limit{0, top, false}"
+    witness: "return !Within(7, 7)"
+  - name: keeps-first
+    package: example.org/vergo/conformance/m68
+    target: tail
+    func: Tail
+    file: probes.go
+    old: "return Rest(a, b, a+b)"
+    new: "return Rest(a, a, a+b)"
+    witness: "return Tail(1, 2)[0] == 2"

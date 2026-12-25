@@ -16,24 +16,32 @@ import (
 
 const mapInputsFixture = "../../testdata/conformance/m66_maps"
 
+type shape struct {
+	count int
+	loop  bool
+}
+
 // Compare compiled functions that read maps from their caller with fresh and
 // restored IR and both Lean definitions.
 func TestMapInputs(t *testing.T) {
+	compareNative(t, mapInputsFixture, "TestNativeMaps", "maps", map[string]shape{
+		"FromEnv": {12, false}, "Get": {36, false}, "Seats": {16, false}, "Set.Has": {16, false},
+		"Can": {32, false}, "Flag": {6, false}, "Size": {4, false}, "Either": {72, false}, "Pick": {72, false},
+		"All": {10, true}, "Set.Known": {9, true}, "Largest": {9, true}, "Resolve": {16, true}, "Defaults": {12, false}, "None": {1, false}, "Team": {4, false},
+		"Params.ByName": {6, true},
+	})
+}
+
+// compareNative runs a native test that prints one row for each call and
+// compares every row with the model.
+func compareNative(t *testing.T, fixture, test, prefix string, shapes map[string]shape) {
+	t.Helper()
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
 	type row struct {
 		Name    string
 		In, Out []any
 		Fuel    int
-	}
-	shapes := map[string]struct {
-		count int
-		loop  bool
-	}{
-		"FromEnv": {12, false}, "Get": {36, false}, "Seats": {16, false}, "Set.Has": {16, false},
-		"Can": {32, false}, "Flag": {6, false}, "Size": {4, false}, "Either": {72, false}, "Pick": {72, false},
-		"All": {10, true}, "Set.Known": {9, true}, "Largest": {9, true}, "Resolve": {16, true}, "Defaults": {12, false}, "None": {1, false}, "Team": {4, false},
-		"Params.ByName": {6, true},
 	}
 	// observed turns one observation into an evaluator value and a Lean term.
 	var observed func(x any) (core.Value, string)
@@ -50,6 +58,12 @@ func TestMapInputs(t *testing.T) {
 				t.Fatalf("unknown input %v", x)
 			}
 			v, term := observed(items)
+			if text, ok := firstText(items); ok && text != "true" && text != "false" && text[0] != 'x' {
+				for _, f := range v.Fields { // The evaluator keeps numbers as words.
+					v.Slice = append(v.Slice, f.Word)
+				}
+				v.Fields = nil
+			}
 			return v, "[" + strings.TrimSuffix(strings.TrimPrefix(term, "⟨"), "⟩") + "]"
 		}
 		if fields, ok := x.([]any); ok {
@@ -89,8 +103,8 @@ func TestMapInputs(t *testing.T) {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			rows := map[string][]row{}
-			for line := range strings.SplitSeq(string(runNativeFixture(t, mapInputsFixture, "TestNativeMaps")), "\n") {
-				if data, ok := strings.CutPrefix(line, fmt.Sprintf("maps/%d ", bits)); ok {
+			for line := range strings.SplitSeq(string(runNativeFixture(t, fixture, test)), "\n") {
+				if data, ok := strings.CutPrefix(line, fmt.Sprintf("%s/%d ", prefix, bits)); ok {
 					var r row
 					if err := json.Unmarshal([]byte(data), &r); err != nil {
 						t.Fatal(err)
@@ -100,7 +114,7 @@ func TestMapInputs(t *testing.T) {
 			}
 			for name, shape := range shapes {
 				t.Run(name, func(t *testing.T) {
-					p := evalLoad(t, mapInputsFixture, ".", name)
+					p := evalLoad(t, fixture, ".", name)
 					q, model := replayModel(t, p)
 					if len(rows[name]) != shape.count || p.Bits != bits {
 						t.Fatalf("%d bits, %d observations", p.Bits, len(rows[name]))
@@ -120,6 +134,10 @@ func TestMapInputs(t *testing.T) {
 						}
 						status, output := core.Returned, "("+strings.Join(terms, ",")+")"
 						if shape.loop {
+							// The outcome of a function that can panic holds a tuple.
+							if !strings.Contains(model, "Vergo.Outcome") {
+								output = strings.Join(terms, " ")
+							}
 							output = "(.done " + output + ")"
 						}
 						for _, p := range []*core.Program{p, q} {
@@ -129,7 +147,7 @@ func TestMapInputs(t *testing.T) {
 								}
 							}
 							got, err := core.ExecuteFuel(p, args, r.Fuel)
-							if err != nil || got.Status != status || !sameValues(got.Results, want) {
+							if err != nil || got.Status != status || !sameValues(append(got.Results, got.PostState...), want) {
 								t.Fatalf("%s: got %+v %v, want %+v", input, got, err, r)
 							}
 						}
@@ -146,24 +164,30 @@ func TestMapInputs(t *testing.T) {
 	}
 }
 
+func firstText(items []any) (string, bool) {
+	if len(items) == 0 {
+		return "", false
+	}
+	text, ok := items[0].(string)
+	return text, ok
+}
+
 // A change to a map from the caller, and what the model cannot express, stay
 // unsupported.
 func TestMapInputRejections(t *testing.T) {
 	for name, want := range map[string]string{
-		"Set1":         "expected a local or nil map",
-		"SetThenGet":   "expected a local or nil map",
-		"Delete":       "expected a local or nil map",
-		"Clear":        "expected a local or nil map",
-		"IsNil":        "which the model cannot tell from an empty map",
-		"Range":        "unsupported live value at loop header",
-		"Same":         "unsupported result",
-		"Make":         "unsupported result",
-		"ByPoint":      "unsupported argument",
-		"ByAny":        "unsupported argument",
-		"Lists":        "unsupported argument",
-		"Nested":       "unsupported argument",
-		"Settings.Dev": "field Env of type map[string]string is not modeled",
-		"Deleted":      "unresolved argument",
+		"Set1":       "expected a local or nil map",
+		"SetThenGet": "expected a local or nil map",
+		"Delete":     "expected a local or nil map",
+		"Clear":      "expected a local or nil map",
+		"IsNil":      "which the model cannot tell from an empty map",
+		"Same":       "unsupported result",
+		"Make":       "unsupported result",
+		"ByPoint":    "unsupported argument",
+		"ByAny":      "unsupported argument",
+		"Lists":      "unsupported argument",
+		"Nested":     "unsupported argument",
+		"Deleted":    "unresolved argument",
 	} {
 		if _, err := core.Load(mapInputsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

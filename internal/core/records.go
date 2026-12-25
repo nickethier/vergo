@@ -48,7 +48,12 @@ func (l *lowering) record(t types.Type) string {
 			continue
 		}
 		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
-			return "" // Only an argument can be a map.
+			if l.graph == nil || !mapField(f.Type()) {
+				return ""
+			}
+			if l.missedMap = !l.fieldMaps; l.missedMap {
+				return ""
+			}
 		}
 		typ := l.argument(f.Type())
 		if typ == "" {
@@ -95,7 +100,7 @@ func zeroLiteral(t string) *Expr {
 		z = "false"
 	case t == "string":
 		z = ""
-	case isSequence(t):
+	case isSequence(t) || isMap(t):
 		z = "[]"
 	}
 	return &Expr{Op: "const", Type: t, Value: z}
@@ -257,7 +262,14 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 
 // Capture a store to any receiver field, but never a store to a local copy.
 func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverStore) error {
-	return l.storeField(env, v, v.Addr, l.value(env, v.Val), stores)
+	val := l.value(env, v.Val)
+	if m, ok := v.Val.(*ssa.MakeMap); ok && l.fieldMaps {
+		if !settled(m, v) {
+			return l.fail(v, changesHeldMap)
+		}
+		val = l.newMap(env, m)
+	}
+	return l.storeField(env, v, v.Addr, val, stores)
 }
 
 func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, val *Expr, stores *[]ReceiverStore) error {

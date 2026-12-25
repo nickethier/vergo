@@ -241,6 +241,11 @@ func (r *provedRule) prove(rule core.Rule) {
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, p.FixedPasses())
+		if comparesFolded(p) {
+			fallback.Library = foldModule
+		}
+	} else if calculatesFloats(model) {
+		proof, fallback.Library = floatProof(model, contract)
 	} else {
 		proof = arithmeticProof(model, contract)
 	}
@@ -411,6 +416,9 @@ var floatDefinitions = []string{
 	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
 }
 
+// floatNumbers are what a proof uses to calculate with those bits.
+var floatNumbers = []string{"BitVec.ofNat_eq_ofNat", "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte"}
+
 func usesFloats(model string) bool { return strings.Contains(model, "namespace Vergo.Float\n") }
 
 // Moving a call's result past an if keeps each case of a rule separate.
@@ -441,31 +449,64 @@ func quickProof(model, contract string) string {
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean.
 func arithmeticProof(model, contract string) string {
-	result := "decide_eq_true_eq"
-	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
-		result = "Vergo.Outcome.done.injEq"
-	}
 	searches := ""
-	if strings.Contains(model, "def indexByte") {
+	if searchesText(model) {
+		self := ""
+		if strings.Contains(model, "def indexByte") {
+			self = "Vergo.indexByte_self, "
+		}
 		searches = `  | attempt (
-      (try simp only [Vergo.indexByte_self, ge_iff_le] at *)
+      (try simp only [` + self + `ge_iff_le] at *)
       (repeat' search_fact) <;> (try contradiction) <;> (repeat' split_if) <;>
-      (try simp only [` + result + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
+      (try simp only [` + caseResult(model, contract) + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
 `
 	}
-	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+`  | attempt (
-      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
-        List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
-        Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
-      (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
+	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+"  | attempt (\n"+splitCases(model, contract, "settle")+`)
   | attempt (simp_all <;> grind; done)
 `)
 }
 
-// searchFacts replaces a search for a byte by what its result says about the
-// string.
-const searchFacts = `open Lean Elab Tactic in
-elab "search_fact" : tactic => do
+// caseResult is the lemma that reads the result of a rule in one of its cases.
+func caseResult(model, contract string) string {
+	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
+		return "Vergo.Outcome.done.injEq"
+	}
+	return "decide_eq_true_eq"
+}
+
+// splitCases splits a rule on each condition and runs settle in every case.
+func splitCases(model, contract, settle string) string {
+	return `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+        List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
+        Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;> ` + settle
+}
+
+func searchesText(model string) bool {
+	return strings.Contains(model, "def indexByte") || strings.Contains(model, "def indexText")
+}
+
+// textFacts replaces a search for a longer text by what its result says about
+// the string.
+const textFacts = `open Lean Elab Tactic in
+elab "text_fact" : tactic => do
+  let terms ← RuleArithmetic.allTerms
+  let some e := terms.find? (fun e => e.isAppOfArity ` + "``" + `Vergo.indexText 2)
+    | throwError "no search"
+  let (xs, ys) ← (← getMainGoal).withContext do
+    return (← Term.exprToSyntax (e.getArg! 0), ← Term.exprToSyntax (e.getArg! 1))
+  -- A search of a constant has a result that Lean can compute.
+  evalTactic (← ` + "`" + `(tactic| first
+  | simp only [show Vergo.indexText $xs $ys = -1 from by decide] at *
+  | (
+    rcases Vergo.indexText_spec $xs $ys with ⟨same, missing⟩ | ⟨i, same, inside, present, first, clean, whole⟩ <;>
+    (try have clean := clean (by simp)) <;> (try clear first) <;>
+    simp only [same, Int.toNat_natCast, Int.toNat_zero, List.drop_zero, List.length_cons, List.length_nil] at * <;> clear same)))
+`
+
+// byteFacts replaces a search for a byte in the same way.
+const byteFacts = `open Lean Elab Tactic in
+elab "byte_fact" : tactic => do
   let terms ← RuleArithmetic.allTerms
   let some e := terms.find? (fun e => e.isAppOfArity ` + "``" + `Vergo.indexByte 2 || e.isAppOfArity ` + "``" + `Vergo.countByte 2)
     | throwError "no search"
@@ -489,12 +530,23 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
 	}
-	if usesFloats(model) {
-		names = append(names, floatDefinitions...)
-		names = append(names, "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte")
+	switch {
+	case calculatesFloats(model):
+		// Later steps need to see which operation a number comes from.
+		names = append(names, "Vergo.Float64.sub", "Vergo.Float32.sub")
+		names = append(names, slices.DeleteFunc(slices.Clone(floatDefinitions), func(name string) bool { return name == "Vergo.Float.rank" || name == "Vergo.Float.isNaN" })...)
+	case usesFloats(model):
+		names = append(append(names, floatDefinitions...), floatNumbers...)
 	}
-	if imports != "" && strings.Contains(model, "def indexByte") {
-		lemmas += searchFacts
+	if imports != "" && searchesText(model) {
+		facts := []string{}
+		if strings.Contains(model, "def indexByte") {
+			lemmas, facts = lemmas+byteFacts, append(facts, "byte_fact")
+		}
+		if strings.Contains(model, "def indexText") {
+			lemmas, facts = lemmas+textFacts, append(facts, "text_fact")
+		}
+		lemmas += "macro \"search_fact\" : tactic => `(tactic| first | " + strings.Join(facts, " | ") + ")\n"
 	}
 	if strings.Contains(contract, "def ruleHolds") {
 		names, lemmas = append(names, "holds_ite", "ruleHolds"), lemmas+holdsLemma

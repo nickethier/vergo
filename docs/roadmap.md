@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-23.** Milestones 1–66, 69–71, 73–77, 80 and 81 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-23.** Milestones 1–66, 69–71, 73–77, 80, 81, 82 and 90 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -21,7 +21,7 @@ The goal is unchanged. An agent should be able to take a Go function and a revie
 
 ### Go rules about structs
 
-[Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). It can also take pointers ([Milestone 54](milestones/milestone-54.md)) and call a constructor that returns a new struct ([Milestone 57](milestones/milestone-57.md)), or nil with an error ([Milestone 59](milestones/milestone-59.md)). The constructor can also set fields that Vergo cannot model, such as a map ([Milestone 61](milestones/milestone-61.md)). A rule can depend on package variables, including lookup tables ([Milestone 64](milestones/milestone-64.md)). It can take maps and pass them to functions that read them ([Milestone 66](milestones/milestone-66.md)). A method can return its receiver, so that a rule can chain calls ([Milestone 69](milestones/milestone-69.md)). Code that only reads can follow pointers that may be nil ([Milestone 73](milestones/milestone-73.md)). A loop can call the methods of a local struct ([Milestone 80](milestones/milestone-80.md)). Next are variadic parameters and byte readers.
+[Rule coverage](rule-coverage.md) proves a fixed set of ordinary Go rules about a small service and shows how many Vergo settles. Refresh it with `go run ./internal/rulebench -write` when a change widens what rules can do. A rule can build a struct, or take one by value, and call its pointer methods ([Milestone 49](milestones/milestone-49.md)). The struct can have fields that Vergo cannot model ([Milestone 51](milestones/milestone-51.md)). It can also take pointers ([Milestone 54](milestones/milestone-54.md)) and call a constructor that returns a new struct ([Milestone 57](milestones/milestone-57.md)), or nil with an error ([Milestone 59](milestones/milestone-59.md)). The constructor can also set fields that Vergo cannot model, such as a map ([Milestone 61](milestones/milestone-61.md)). A rule can depend on package variables, including lookup tables ([Milestone 64](milestones/milestone-64.md)). It can take maps and pass them to functions that read them ([Milestone 66](milestones/milestone-66.md)) or loop over them ([Milestone 78](milestones/milestone-78.md)). It can call functions with a `...` parameter ([Milestone 68](milestones/milestone-68.md)). A method can return its receiver, so that a rule can chain calls ([Milestone 69](milestones/milestone-69.md)). Code that only reads can follow pointers that may be nil ([Milestone 73](milestones/milestone-73.md)). A loop can call the methods of a local struct ([Milestone 80](milestones/milestone-80.md)). Next are byte readers.
 
 The standard proofs cover sums, products, quotients, wrapping and bit masks. They also cover a rule that contains one loop, or calls one function with a loop and uses its result ([Milestone 53](milestones/milestone-53.md)). The inputs can be slices of strings, Booleans and structs ([Milestone 55](milestones/milestone-55.md)), and the functions can build slices and return them ([Milestone 63](milestones/milestone-63.md)) or fill them by index ([Milestone 75](milestones/milestone-75.md)). They can also append to an argument or a field, as in `c.Items = append(c.Items, s)` ([Milestone 65](milestones/milestone-65.md)) and shorten a slice ([Milestone 76](milestones/milestone-76.md)). Next are methods on named slices. Two loops in one rule are deferred: the only benchmark rule that needs them, `RuleTotalNonNegative`, is false for huge slices, and Vergo is not expected to prove many rules that compare two loops.
 
@@ -77,16 +77,22 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 65 | Appends to fields and arguments | [M65](milestones/milestone-65.md) |
 | 66 | Map arguments that a function only reads | [M66](milestones/milestone-66.md) |
 | 67 | Methods that change a slice, a number or a string | [M67](milestones/milestone-67.md) |
+| 68 | Variadic parameters | [M68](milestones/milestone-68.md) |
 | 69 | Methods that return their receiver | [M69](milestones/milestone-69.md) |
 | 70 | Calls to several functions with loops, also inside a loop | [M70](milestones/milestone-70.md) |
 | 71 | Floating-point values, comparisons, constants and bit casts | [M71](milestones/milestone-71.md) |
+| 72 | Floating-point arithmetic and conversions | [M72](milestones/milestone-72.md) |
 | 73 | Reading through pointers that may be nil | [M73](milestones/milestone-73.md) |
 | 74 | Indexes of every integer type | [M74](milestones/milestone-74.md) |
 | 75 | Writes to new slices, and parts of slices | [M75](milestones/milestone-75.md) |
 | 76 | Shorter slices | [M76](milestones/milestone-76.md) |
 | 77 | Split a string | [M77](milestones/milestone-77.md) |
+| 78 | Loops over a map argument | [M78](milestones/milestone-78.md) |
+| 79 | Maps in struct fields that the code only reads | [M79](milestones/milestone-79.md) |
 | 80 | Structs whose methods are called in a loop | [M80](milestones/milestone-80.md) |
 | 81 | Package tables and functions passed to other functions, as in `strings.TrimSpace` | [M81](milestones/milestone-81.md) |
+| 82 | Number parsing with `strconv`, and errors of the program's own types | [M82](milestones/milestone-82.md) |
+| 90 | Searches for a longer text in a string | [M90](milestones/milestone-90.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 
@@ -116,7 +122,7 @@ Use the [shared replay helpers](../internal/core/oracle_replay_test.go) and the 
 
 ## Longer-term work
 
-Plan concurrency and the Go memory model, floating-point arithmetic, complex numbers, unsafe memory and layout, reflection, package initialization and external effects separately. The milestones above cover a growing sequential subset. The Quint track tests concurrent and distributed behavior against models but does not prove it.
+Plan concurrency and the Go memory model, complex numbers, unsafe memory and layout, reflection, package initialization and external effects separately. The milestones above cover a growing sequential subset. The Quint track tests concurrent and distributed behavior against models but does not prove it.
 
 ## Source map
 

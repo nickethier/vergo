@@ -17,6 +17,9 @@ import (
 //go:embed Search.lean
 var searchSupport string
 
+//go:embed TextSearch.lean
+var textSearchSupport string
+
 // Searches for one byte in a string. Go implements both in assembly on most
 // platforms, so there is no source to translate. Vergo trusts their documented
 // results instead, and reports that as an assumption.
@@ -30,6 +33,23 @@ var byteSearchDefinitions = map[string]string{
 	"count-byte": "Vergo.countByte",
 }
 
+// textSearch is a call of strings.Index for a constant text of two or more
+// bytes. Go chooses one of several algorithms by the processor and the length
+// of both strings, and some are written in assembly. Vergo trusts the
+// documented result of the whole function, and reports that as an assumption.
+const textSearch = "index-text"
+
+// textSearchCall reports whether f is the body of strings.Index, and text a
+// constant for which it is trusted.
+func textSearchCall(f *ssa.Function, args []*Expr) bool {
+	return f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "internal/stringslite" && f.Pkg.Func("Index") == f &&
+		len(args) == 2 && longerText(args[1])
+}
+
+func longerText(e *Expr) bool {
+	return e != nil && e.Op == "const" && e.Type == "string" && len(e.Value) >= 4 // two hexadecimal digits for a byte
+}
+
 func byteSearch(op string) bool { return byteSearchDefinitions[op] != "" }
 
 func byteSearchCall(f *ssa.Function) string {
@@ -39,9 +59,17 @@ func byteSearchCall(f *ssa.Function) string {
 	return byteSearches[f.Name()]
 }
 
-// searchCall lowers a call of a trusted byte search.
+// searchCall lowers a call of a trusted search.
 func (l *lowering) searchCall(env bindings, c *ssa.Call) *Expr {
-	op := byteSearchCall(c.Call.StaticCallee())
+	f := c.Call.StaticCallee()
+	op := byteSearchCall(f)
+	if f != nil && f.Name() == "Index" && len(c.Call.Args) == 2 {
+		s, text := l.value(env, c.Call.Args[0]), l.value(env, c.Call.Args[1])
+		if s != nil && s.Type == "string" && textSearchCall(f, []*Expr{s, text}) {
+			l.p.Erased |= erasedTextSearch
+			return &Expr{Op: textSearch, Type: "int", Args: []*Expr{s, text}}
+		}
+	}
 	if op == "" || len(c.Call.Args) != 2 || l.typ(c.Type()) != "int" {
 		return nil
 	}
@@ -174,11 +202,26 @@ func (f *folding) instruction(inst ssa.Instruction) constant.Value {
 		case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
 			return constant.MakeBool(constant.Compare(x, v.Op, y))
 		}
+		if x.Kind() != constant.Int {
+			return nil
+		}
+		var c constant.Value
+		switch v.Op {
+		case token.ADD, token.SUB, token.MUL:
+			c = constant.BinaryOp(x, v.Op, y)
+		case token.SHL:
+			if n, ok := constant.Uint64Val(y); ok && n < 64 {
+				c = constant.Shift(x, v.Op, uint(n))
+			}
+		}
+		if c != nil && holds(v.Type(), c) {
+			return c
+		}
 	case *ssa.Phi:
 		var same constant.Value
 		for i, e := range v.Edges {
-			if f.reachable != nil && !f.reachable[v.Block().Preds[i]] {
-				continue
+			if e == v || f.reachable != nil && !f.reachable[v.Block().Preds[i]] {
+				continue // A loop that keeps the value adds nothing new.
 			}
 			c := f.value(e)
 			if c == nil || same != nil && (same.Kind() != c.Kind() || !constant.Compare(same, token.EQL, c)) {
@@ -188,12 +231,8 @@ func (f *folding) instruction(inst ssa.Instruction) constant.Value {
 		}
 		return same
 	case *ssa.Convert:
-		t, ok := v.Type().Underlying().(*types.Basic)
-		if c := f.value(v.X); ok && c != nil && c.Kind() == constant.Int && t.Info()&types.IsInteger != 0 {
-			// Every integer type holds these values.
-			if n, ok := constant.Int64Val(c); ok && n >= 0 && n < 128 {
-				return c
-			}
+		if c := f.value(v.X); c != nil && c.Kind() == constant.Int && holds(v.Type(), c) {
+			return c
 		}
 	case *ssa.Index:
 		s, i := f.value(v.X), f.value(v.Index)
@@ -224,6 +263,19 @@ func (l *lowering) folded(v ssa.Value) *Expr {
 	return nil
 }
 
+// holds reports whether every target can store the integer c in type t.
+func holds(t types.Type, c constant.Value) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	if !ok || b.Info()&types.IsInteger == 0 {
+		return false
+	}
+	bits := 8 * int(types.SizesFor("gc", "386").Sizeof(b))
+	if b.Info()&types.IsUnsigned != 0 {
+		return constant.Sign(c) >= 0 && constant.BitLen(c) <= bits
+	}
+	return constant.BitLen(c) < bits
+}
+
 func loopHeaders(f *ssa.Function) (headers []*ssa.BasicBlock) {
 	for _, b := range f.Blocks {
 		for _, s := range b.Succs {
@@ -233,6 +285,31 @@ func loopHeaders(f *ssa.Function) (headers []*ssa.BasicBlock) {
 		}
 	}
 	return headers
+}
+
+// searchesText reports whether f, or a function that it can call, gets a text
+// for a trusted search from the fixed arguments.
+func searchesText(f *ssa.Function, fixed []*Expr, depth int) bool {
+	if textSearchCall(f, fixed) {
+		return true
+	}
+	if f == nil || f.Pkg == nil || f.Synthetic != "" || f.Signature.Recv() != nil || f.Signature.Variadic() ||
+		f.Signature.TypeParams().Len() != 0 || depth > 8 || !slices.ContainsFunc(fixed, longerText) {
+		return false
+	}
+	buildPackage(f.Pkg)
+	if len(f.Blocks) == 0 || len(fixed) != len(f.Params) {
+		return false
+	}
+	fold := foldFunction(f, fixed, nil)
+	for b := range fold.reachable {
+		for _, inst := range b.Instrs {
+			if c, ok := inst.(*ssa.Call); ok && searchesText(c.Call.StaticCallee(), fold.constants(&c.Call), depth+1) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // foldsLoops reports whether the fixed arguments let every call avoid a loop of
@@ -300,6 +377,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	fixed := make([]*Expr, len(args))
 	key := f.String()
 	functions, statics, refs := map[int]*ssa.Function{}, map[int]*staticArg{}, map[int]*staticRef{}
+	codes := map[int]types.Type{}
 	for i, a := range args {
 		if a == nil {
 			if g := l.knownFunction(c.Call.Args[i]); g != nil {
@@ -313,6 +391,10 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			refs[i] = ref
 			key += fmt.Sprintf(" %d:%s", i, ref.table.key())
 			rest = append(rest, a)
+		} else if code := l.errorCode(c.Call.Args[i]); code != nil {
+			codes[i] = code
+			key += fmt.Sprintf(" %d:%s", i, code)
+			rest = append(rest, a)
 		} else if constantValue(a) != nil {
 			fixed[i] = a
 			key += fmt.Sprintf(" %d:%s:%s", i, a.Type, a.Value)
@@ -320,11 +402,11 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			rest = append(rest, a)
 		}
 	}
-	special := len(functions)+len(statics)+len(refs) != 0
+	special := len(functions)+len(statics)+len(refs)+len(codes) != 0
 	for i, a := range fixed {
 		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
 	}
-	if !special && (len(rest) == len(args) || !foldsLoops(f, fixed, 0)) {
+	if !special && (len(rest) == len(args) || !foldsLoops(f, fixed, 0) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {
@@ -363,6 +445,16 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			defer delete(l.graph.refs, f.Params[i])
 		}
 	}
+	if len(codes) != 0 {
+		buildPackage(f.Pkg)
+		if l.graph.codeParams == nil {
+			l.graph.codeParams = map[ssa.Value]types.Type{}
+		}
+		for i, code := range codes {
+			l.graph.codeParams[f.Params[i]] = code
+			defer delete(l.graph.codeParams, f.Params[i])
+		}
+	}
 	if l.graph.fixed == nil {
 		l.graph.fixed = map[*ssa.Function][]*Expr{}
 	}
@@ -379,6 +471,20 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	}
 	l.fixedCallees[key] = id
 	return id, rest, true, nil
+}
+
+// indexText is the evaluator's version of a trusted text search.
+func indexText(s, text []uint64) uint64 {
+	for i := range s {
+		if len(text) <= len(s)-i && slices.Equal(s[i:i+len(text)], text) {
+			return uint64(i)
+		}
+	}
+	return ^uint64(0) // -1
+}
+
+func textSearchAssumption(path string) string {
+	return path + " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
 }
 
 func searchAssumption(path string) string {

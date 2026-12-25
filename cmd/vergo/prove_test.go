@@ -759,6 +759,216 @@ func TestVerifyMapRules(t *testing.T) {
 	}
 }
 
+const variadicSource = `package shop
+
+type limit struct{ min, max int }
+
+func sum(base int, xs ...int) int {
+	for _, x := range xs {
+		base += x
+	}
+	return base
+}
+
+func first(names ...string) string {
+	for _, n := range names {
+		if n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+func allowed(x int, limits ...limit) bool {
+	for _, l := range limits {
+		if x < l.min || x > l.max {
+			return false
+		}
+	}
+	return true
+}
+
+func size(ns ...int) int {
+	if len(ns) == 0 {
+		return 16
+	}
+	return ns[0]
+}
+
+func count(xs ...any) int { return len(xs) }
+`
+
+const variadicRules = `package shop
+
+func RuleSizeDefault(n int) bool    { return size() == 16 && size(n, 1) == n }
+func RuleSizeSpread(ns []int) bool  { return len(ns) == 0 || size(ns...) == ns[0] }
+func RuleSumNone(n int) bool        { return sum(n) == n }
+func RuleSumTwo(n int) bool         { return sum(n, 1, 2) == n+3 }
+func RuleSumFour(a, b int) bool     { return sum(0, a, b, a, b) == 2*a+2*b }
+func RuleFirst(a, b string) bool    { return a == "" || first("", a, b) == a }
+func RuleAllowed(x, top int) bool   { return !allowed(x, limit{0, 100}, limit{max: top}) || x >= 0 && x <= top }
+func RuleFalseFirst(a, b string) bool { return first(a, b) == a }
+func RuleFalseSum(a, b int) bool    { return a < 0 || b < 0 || sum(a, b) >= a }
+func RuleCount(n int) bool          { return count(n) == 1 }
+`
+
+func TestVerifyVariadicRules(t *testing.T) {
+	if proveShopRules(t, variadicSource, variadicRules, 10, "RuleCount") {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	}
+}
+
+const mapRangeSource = `package shop
+
+func most(m map[string]uint8) uint8 {
+	var best uint8
+	for _, v := range m {
+		best = max(best, v)
+	}
+	return best
+}
+
+func positive(m map[string]int) bool {
+	for _, v := range m {
+		if v <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func subset(a, b map[string]bool) bool {
+	for k := range a {
+		if _, ok := b[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func big(m map[int]int) bool {
+	for _, v := range m {
+		if v > 10 {
+			return true
+		}
+	}
+	return false
+}
+
+func active(m map[string]bool) int {
+	n := 0
+	for _, on := range m {
+		if on {
+			n++
+		}
+	}
+	return n
+}
+`
+
+const mapRangeRules = `package shop
+
+func RuleMost(m map[string]uint8, k string) bool { return m[k] <= most(m) }
+func RulePositive(m map[string]int, k string) bool {
+	v, ok := m[k]
+	return !positive(m) || !ok || v > 0
+}
+func RuleRoot(m map[string]int) bool { return !positive(m) || m["root"] >= 0 }
+func RuleSubset(a, b map[string]bool, k string) bool {
+	_, inA := a[k]
+	_, inB := b[k]
+	return !subset(a, b) || !inA || inB
+}
+func RuleBig(m map[int]int, k int) bool           { return m[k] <= 10 || big(m) }
+func RuleActive(m map[string]bool) bool           { return active(m) <= len(m) }
+func RuleFalseMost(m map[string]uint8, k string) bool { return m[k] == most(m) }
+func RuleFalseActive(m map[string]bool) bool      { return active(m) == len(m) }
+func RuleTwice(m map[string]bool) bool            { return active(m) == active(m) }
+`
+
+func TestVerifyMapRangeRules(t *testing.T) {
+	if proveShopRules(t, mapRangeSource, mapRangeRules, 9, "RuleTwice") {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	}
+}
+
+const mapFieldSource = `package shop
+
+type limit struct {
+	max  int
+	hard bool
+}
+
+type config struct {
+	name   string
+	labels map[string]string
+	limits map[string]limit
+}
+
+func (c config) dev() bool { return c.labels["env"] == "dev" }
+
+func (c *config) allows(name string, n int) bool {
+	l, ok := c.limits[name]
+	return !ok || !l.hard || n <= l.max
+}
+
+func (c *config) rename(name string) {
+	if _, ok := c.labels["frozen"]; !ok {
+		c.name = name
+	}
+}
+
+func load(env map[string]string) config { return config{name: env["NAME"], labels: env} }
+
+func newConfig(name, env string) *config {
+	return &config{name: name, labels: map[string]string{"env": "test", env: "dev"}}
+}
+
+func (c *config) label(k, v string) { c.labels[k] = v }
+
+func stage(c *config) string {
+	if c == nil {
+		return "none"
+	}
+	return c.labels["env"]
+}
+
+func anyDev(cs []*config) bool {
+	for _, c := range cs {
+		if stage(c) == "dev" {
+			return true
+		}
+	}
+	return false
+}
+`
+
+const mapFieldRules = `package shop
+
+func RuleDev(c config) bool               { return c.dev() == (c.labels["env"] == "dev") }
+func RuleNoLabels(name string) bool       { return !config{name: name}.dev() }
+func RuleSoft(c config, s string, n int) bool { return c.limits[s].hard || c.allows(s, n) }
+func RuleRename(c config, name string) bool {
+	before := c.dev()
+	c.rename(name)
+	return c.dev() == before && (len(c.labels) != 0 || c.name == name)
+}
+func RuleLoad(env map[string]string) bool { return load(env).dev() == (env["env"] == "dev") }
+func RuleNew(name, env string) bool       { return newConfig(name, env).dev() == (env == "env") }
+func RuleFalseDev(c config) bool          { return !c.dev() }
+func RuleStage(c *config) bool            { return c == nil || stage(c) == c.labels["env"] }
+func RuleAnyDev(cs []*config) bool        { return !anyDev(cs) || len(cs) > 0 }
+func RuleFalseStage(c *config) bool       { return stage(c) != "" }
+func RuleFalseLen(c config) bool          { return len(c.labels) < 2 }
+func RuleLabel(c config, k string) bool   { c.label(k, "a"); return c.labels[k] == "a" }
+`
+
+func TestVerifyMapFieldRules(t *testing.T) {
+	if proveShopRules(t, mapFieldSource, mapFieldRules, 12, "RuleLabel") {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	}
+}
+
 func TestVerifyPointerRules(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")

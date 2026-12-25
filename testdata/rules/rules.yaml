@@ -28,6 +28,7 @@ rules:
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RuleValidPort, topic: errors}
   - {name: RuleParsePort, topic: errors}
+  - {name: RuleCheckQuantity, topic: errors}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleInStockMeansAll, topic: slices and loops}
@@ -55,6 +56,21 @@ rules:
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
+  - {name: RuleSalePriceNotNegative, topic: floating-point numbers}
+  - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
+  - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
   - {name: RuleWishAdded, topic: slices and loops}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleLinkSchemeClean, topic: strings}
+  - {name: RuleParseQuantity, topic: strings}
+  - {name: RuleValidStock, topic: map arguments}
+  - {name: RuleBusiestHour, topic: map arguments}
+  - {name: RuleFlagWins, topic: variadic parameters}
+  - {name: RuleQueueSize, topic: variadic parameters}
+  - {name: RuleQueueDefault, topic: variadic parameters}
+  - {name: RuleOwnerIsSet, topic: maps in structs}
+  - {name: RuleProductionScale, topic: maps in structs}
+  - {name: RuleNoLabels, topic: maps in structs}
+  - {name: RuleNewDeploy, topic: maps in structs}
+  - {name: RuleRegionIsSet, topic: maps in structs}

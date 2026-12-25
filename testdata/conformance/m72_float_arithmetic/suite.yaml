@@ -1,0 +1,73 @@
+name: m72_float_arithmetic
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.float, expr.float_arith]
+packages:
+  - path: example.org/vergo/conformance/m72
+    candidates: [Add, Sub, Mul, Div, Add32, Sub32, Mul32, Div32, Discount, Tenths, Gap, Account.Pay, Share, Total, Int, Int64, Uint64, Uint8to32, Widen, Narrow, Mean, ToInt, ToInt8, ToInt32, ToInt64, ToUint8, ToUint32, ToUint64, FromFloat32, Cents, Account.Convert, Whole]
+    blockers:
+      - selector: SumBits
+        code: unsupported_extraction
+        feature: expr.float_arith
+      - selector: Negative
+        code: unsupported_extraction
+        feature: expr.float_arith
+      - selector: Shared
+        code: unsupported_extraction
+        feature: expr.float_arith
+challenges:
+  - name: rounds-once
+    package: example.org/vergo/conformance/m72
+    target: discount
+    func: Discount
+    file: probes.go
+    old: "price - price*rate"
+    new: "price * (1 - rate)"
+    witness: "return Discount(0.1, 0.1) == 0.09"
+  - name: exact-decimal
+    package: example.org/vergo/conformance/m72
+    target: tenths
+    func: Tenths
+    file: probes.go
+    old: "return x + x + x"
+    new: "return 3 / (1 / x)"
+    witness: "return Tenths() > 0.3"
+  - name: keeps-sign
+    package: example.org/vergo/conformance/m72
+    target: gap
+    func: Gap
+    file: probes.go
+    old: "math.Abs(x - y)"
+    new: "math.Abs(x) - math.Abs(y)"
+    witness: "return Gap(1, 2) > 0"
+  - name: overdraws
+    package: example.org/vergo/conformance/m72
+    target: pay
+    func: Account.Pay
+    file: probes.go
+    old: "!(amount > 0 && amount <= a.Balance)"
+    new: "amount <= 0 || amount > a.Balance"
+    witness: "zero := 0.0; a := Account{Balance: 1}; return !a.Pay(zero/zero)"
+  - name: divides-by-zero
+    package: example.org/vergo/conformance/m72
+    target: share
+    func: Share
+    file: probes.go
+    old: "whole == 0"
+    new: "part == 0"
+    witness: "return Share(1, 0) == 0"
+  - name: subtracts
+    package: example.org/vergo/conformance/m72
+    target: total
+    func: Total
+    file: probes.go
+    old: "sum += x"
+    new: "sum -= x"
+    witness: "return Total([]float64{1, 2}) == 3"
+  - name: cuts-off
+    package: example.org/vergo/conformance/m72
+    target: cents
+    func: Cents
+    file: probes.go
+    old: "price*100 + 0.5"
+    new: "price * 100"
+    witness: "return Cents(0.29) == 29"

@@ -8,9 +8,6 @@ packages:
       - selector: field
         code: unsupported_callee
         feature: func.call
-      - selector: Longer
-        code: unsupported_callee
-        feature: func.call
       - selector: Unknown
         code: unsupported_callee
         feature: func.call

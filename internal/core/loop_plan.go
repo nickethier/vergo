@@ -170,14 +170,15 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 }
 
 // The liveness at a block starts after its phis, whose operands are read
-// on predecessor edges. Arguments, constants, fixed package variables and the
+// on predecessor edges. Arguments, constants, fixed package variables, values
+// that follow from the constant arguments of a specialized function and the
 // parts of a receiver that the method never changes need no state slots,
 // because every visit computes the same value.
 func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) {
+		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) && l.folded(v) == nil {
 			set[v] = true
 		}
 	}
@@ -249,6 +250,9 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			live[loop.header] = set
 		}
 		for _, phi := range loop.phis {
+			if l.folded(phi) != nil {
+				continue
+			}
 			values = append(values, phi)
 			set[phi] = true
 		}
@@ -284,8 +288,13 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 		}
 		if it, ok := v.(*ssa.Range); ok && l.typ(it.X.Type()) == "string" && l.p.genericLoop() {
 			t = "int" // hidden byte offset carried by the string iterator
+		} else if ok && isMap(l.argument(it.X.Type())) && l.p.genericLoop() {
+			t = "int" // the number of keys visited so far
 		}
 		if !keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
+			if at := rangeOver(v); at != nil {
+				return l.fail(at, rangeOther)
+			}
 			return l.fail(inst, "unsupported live value at loop header")
 		}
 		occupied := make([]bool, len(loops.registers))
@@ -437,6 +446,12 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 		value := l.value(env, incoming)
 		if value == nil {
 			return nil, l.fail(v.(ssa.Instruction), "unresolved incoming loop value")
+		}
+		if it, ok := v.(*ssa.Range); ok && isMap(l.argument(it.X.Type())) && passes(it, loop.header, from) {
+			// The loop has just passed the key at this position, so the sum fits.
+			value = &Expr{Op: "+", Type: "int", Args: []*Expr{value, {Op: "const", Type: "int", Value: "1"}}}
+			l.p.locations.checks[value] = l.site(it)
+			n.Checks = append(slices.Clone(n.Checks), value)
 		}
 		n.Values = append(n.Values, value)
 	}
