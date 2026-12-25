@@ -83,11 +83,11 @@ def forms (s : Text) (i : Int) (t : Text) (r low high : Int) : State := (true, f
 structure Passes {Step : Type} (run : Nat → Nat → State → Step) (done : Bool → Step) (s t : Text) : Prop where
   bytes_end : ∀ b f (i : Nat), (i : Int) = min (s.length : Int) t.length →
     run b (f + 1) (bytes (min (s.length : Int) t.length) i) = done (decide ((s.length : Int) = t.length))
-  bytes_same : ∀ b f (i : Nat) x c, i < 4294967296 → s[i]? = some x → t[i]? = some c → x.toNat < 128 → c.toNat < 128 → same x c = true →
+  bytes_same : ∀ b f (i : Nat) x c, i < 1073741824 → s[i]? = some x → t[i]? = some c → x.toNat < 128 → c.toNat < 128 → same x c = true →
     run b (f + 1) (bytes (min (s.length : Int) t.length) i) = run b f (bytes (min (s.length : Int) t.length) ((i + 1 : Nat) : Int))
-  bytes_other : ∀ b f (i : Nat) x c, i < 4294967296 → s[i]? = some x → t[i]? = some c → x.toNat < 128 → c.toNat < 128 → same x c = false →
+  bytes_other : ∀ b f (i : Nat) x c, i < 1073741824 → s[i]? = some x → t[i]? = some c → x.toNat < 128 → c.toNat < 128 → same x c = false →
     run b (f + 1) (bytes (min (s.length : Int) t.length) i) = done false
-  bytes_chars : ∀ b f (i : Nat) x c, i < 4294967296 → s[i]? = some x → t[i]? = some c → 128 ≤ x.toNat → c.toNat < 128 →
+  bytes_chars : ∀ b f (i : Nat) x c, i < 1073741824 → s[i]? = some x → t[i]? = some c → 128 ≤ x.toNat → c.toNat < 128 →
     run b (f + 1) (bytes (min (s.length : Int) t.length) i) = run b f (chars (s.drop i) 0 (t.drop i))
   chars_end : ∀ b f u i t, ¬ i < (u.length : Int) → run b (f + 1) (chars u i t) = done (decide ((t.length : Int) = 0))
   chars_long : ∀ b f u i, i < (u.length : Int) → run b (f + 1) (chars u i []) = done false
@@ -362,7 +362,7 @@ theorem chars_run (u t : Text) (i : Nat) (ascii : ∀ c ∈ t, c.toNat < 128) :
       rfl
 
 /-- The loop over the bytes. -/
-theorem bytes_run (short : t₀.length < 4294967296) (ascii : ∀ c ∈ t₀, c.toNat < 128) (k i : Nat) (hk : i + k = t₀.length) (hi : i ≤ s₀.length)
+theorem bytes_run (short : t₀.length < 1073741824) (ascii : ∀ c ∈ t₀, c.toNat < 128) (k i : Nat) (hk : i + k = t₀.length) (hi : i ≤ s₀.length)
     (y : Bool) (hy : folds (t₀.drop i) (s₀.drop i) = y) :
     Gives run (bytes (min (s₀.length : Int) t₀.length) i) (7 * k + 2) (done y) := by
   induction k generalizing i with
@@ -403,7 +403,7 @@ theorem bytes_run (short : t₀.length < 4294967296) (ascii : ∀ c ∈ t₀, c.
       congr 1
       simp [folds]; omega
 
-theorem fold_run (short : t₀.length < 4294967296) (ascii : ∀ c ∈ t₀, c.toNat < 128) :
+theorem fold_run (short : t₀.length < 1073741824) (ascii : ∀ c ∈ t₀, c.toNat < 128) :
     ∃ n, ∀ f, n ≤ f → run f f (bytes (min (s₀.length : Int) t₀.length) 0) = done (folds t₀ s₀) := by
   refine ⟨7 * t₀.length + 18, fun f hf => ?_⟩
   have := bytes_run P short ascii t₀.length 0 (by omega) (by omega) _ rfl (f - 16) f (by omega)
@@ -428,7 +428,9 @@ theorem plain (x : Int) (h : -2147483648 ≤ x ∧ x < 2147483648) : (BitVec.ofI
   rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
 theorem letter (x : Nat) (h : x < 128) : (BitVec.ofInt 32 ((BitVec.ofInt 32 (97 + (x : Int))).toInt - 65)).toInt = 32 + (x : Int) := by
   rw [plain (97 + (x : Int)) (by omega), plain _ (by omega)]; omega
-theorem next_byte (i : Nat) (h : i < 4294967296) : (BitVec.ofInt 64 (1 + (i : Int))).toInt = ((i + 1 : Nat) : Int) := by
+theorem next_byte32 (i : Nat) (h : i < 1073741824) : (BitVec.ofInt 32 (1 + (i : Int))).toInt = ((i + 1 : Nat) : Int) := by
+  rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]; omega
+theorem next_byte (i : Nat) (h : i < 1073741824) : (BitVec.ofInt 64 (1 + (i : Int))).toInt = ((i + 1 : Nat) : Int) := by
   rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]; omega
 theorem high (a c : BitVec 8) : (a ||| c).toNat < 128 ↔ a.toNat < 128 ∧ c.toNat < 128 := by
   rw [BitVec.toNat_or]
@@ -497,7 +499,7 @@ theorem folds_lower (t s : Text) : folds (t.map lower) s = folds t s := by
     simp only [same_lower, ih, hs, hk]
 
 theorem fold_result {Step : Type} {run : Nat → Nat → State → Step} {done : Bool → Step} {s t small : Text}
-    (P : Passes run done s t) (short : t.length < 4294967296) (ascii : t.all (·.toNat < 128) = true) (h : t.map lower = small) :
+    (P : Passes run done s t) (short : t.length < 1073741824) (ascii : t.all (·.toNat < 128) = true) (h : t.map lower = small) :
     ∃ n, ∀ f, n ≤ f → run f f (bytes (min (s.length : Int) t.length) 0) = done (folds small s) := by
   subst h
   rw [folds_lower]
@@ -627,7 +629,7 @@ def provePasses (run ctors : Name) : TacticM Name := withLCtx {} {} do
       have ⟨it, _⟩ := List.getElem?_eq_some_iff.mp ht
       rw [same_iff] at h
       $pass
-      simp only [Int.toNat_natCast, hs, ht, Option.getD_some, next_byte i small] <;> one_pass
+      simp only [Int.toNat_natCast, hs, ht, Option.getD_some, next_byte i small, next_byte32 i small] <;> one_pass
     case bytes_other =>
       intro b f i x c small hs ht hx hc h
       have ⟨is, _⟩ := List.getElem?_eq_some_iff.mp hs
