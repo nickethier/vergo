@@ -398,6 +398,7 @@ const (
 	supportSearch
 	supportTextSearch
 	supportFloatArith
+	supportDecimal
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -413,6 +414,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == textSearch }) {
 		needs |= supportTextSearch
+	}
+	if v.p.writesNumbers() {
+		needs |= supportDecimal
 	}
 	if v.p.calculatesFloats() {
 		needs |= supportFloatArith

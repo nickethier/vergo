@@ -319,7 +319,11 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 `strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` does not yet prove rules about these texts by itself. [Milestone 91](milestones/milestone-91.md) has two proofs.
 
-`panic(fmt.Sprintf("bad name %q", name))` and `panic(err)` work as well. The model records that Go panics, not the message. The result of `fmt.Sprintf` cannot be used in any other way yet.
+`panic(fmt.Sprintf("bad name %q", name))` and `panic(err)` work as well. The model records that Go panics, not the message.
+
+### Format a text
+
+`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, without a width or a flag, and with strings and whole numbers as arguments. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number. Reports state this assumption, and tests compare it with real Go. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
 
 ### Read a table
 

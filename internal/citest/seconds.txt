@@ -12,6 +12,9 @@
 110 core TestFormattingAgainstGo
 200 vergo TestConformance/m91_formatting
 150 vergo TestShorteningRules
+60 vergo TestConformance/m92_sprintf
+60 core TestSprintfAgainstGo
+20 vergo TestSprintfRules
 746 core TestTextSearches
 686 core TestStaticData
 548 vergo TestTrimSpaceRules

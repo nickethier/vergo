@@ -548,8 +548,36 @@ const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
 func quickProof(model, contract string) string {
-	return ruleProofWith(model, contract, "", "  | attempt (grind; done)\n")
+	return ruleProofWith(model, contract, "", "  | attempt (grind; done)\n"+joinedTexts(model))
 }
+
+// joinedTexts is an attempt for rules about texts that code puts together, such
+// as keys. It removes the parts that two texts have in common.
+func joinedTexts(model string) string {
+	if !strings.Contains(model, " ++ ") {
+		return ""
+	}
+	numbers := ""
+	if writesNumbers(model) {
+		numbers = "Vergo.decimal_inj, BitVec.toNat_inj, Int.natCast_inj, "
+	}
+	return `  | attempt (
+      simp only [` + numbers + `List.append_cancel_left_eq, List.append_cancel_right_eq, List.take_left,
+        Int.toNat_natCast, Int.toNat_zero, List.drop_zero, ne_eq] at *
+      grind; done)
+`
+}
+
+// writesNumbers reports whether the code formats a number with fmt.Sprintf.
+func writesNumbers(model string) bool { return strings.Contains(model, "def decimal ") }
+
+// numberFacts tells grind that a number has at least one digit, and that
+// different numbers have different texts.
+const numberFacts = `theorem decimal_injective (m n : Int) (same : Vergo.decimal m = Vergo.decimal n) : m = n :=
+  (Vergo.decimal_inj m n).mp same
+grind_pattern Vergo.decimal_length => Vergo.decimal n
+grind_pattern decimal_injective => Vergo.decimal m, Vergo.decimal n
+`
 
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean. For a rule with
@@ -663,6 +691,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
+	}
+	if writesNumbers(model) {
+		lemmas += numberFacts
 	}
 	switch {
 	case calculatesFloats(model):

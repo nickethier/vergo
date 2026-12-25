@@ -350,3 +350,7 @@ m91_formatting:
   version: {challenges: [signed-version]}
   region: {challenges: [other-region]}
   limit: {challenges: [limit-of-99]}
+m92_sprintf:
+  key: {challenges: [other-separator]}
+  same: {challenges: [compares-tens]}
+  next: {challenges: [skips-one]}

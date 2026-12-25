@@ -232,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -863,6 +863,14 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("search for a text that is not a constant of two or more bytes")
 		}
 		t, args = "int", []string{"string", "string"}
+	case decimalText:
+		if len(e.Args) != 1 || e.Args[0] == nil || goInteger(e.Args[0].Type, b.p.Bits).width == 0 {
+			return fmt.Errorf("text of a value that is not a whole number")
+		}
+		if b.p.Erased&erasedFormat == 0 {
+			return fmt.Errorf("text of a number without its assumption")
+		}
+		t, args = "string", []string{e.Args[0].Type}
 	case "concat":
 		t, args = "string", []string{"string", "string"}
 	case "byte-copy":

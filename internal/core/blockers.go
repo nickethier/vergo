@@ -574,7 +574,7 @@ func touchedField(i ssa.Instruction) *types.Var {
 }
 
 func (b *bodyAudit) instruction(i ssa.Instruction) {
-	if b.l.errorf.parts[i] != nil && b.l.formats(i) != nil {
+	if b.l.errorf.parts[i] != nil && (b.l.formats(i) != nil || b.l.hasText(i)) {
 		return
 	}
 	special := b.root != (entryBoundary{})
@@ -979,6 +979,9 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	}
 	// The message operand is audited where it is computed.
 	if standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa") && (b.l.messageOnly(v) || constantMessage(c.Args[0])) {
+		return
+	}
+	if b.l.hasText(v) {
 		return
 	}
 	if errorConstructor(callee) || b.l.formats(v) != nil {

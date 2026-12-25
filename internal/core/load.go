@@ -1534,6 +1534,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if skip {
 			continue
 		}
+		if done, err := l.formattedText(env, inst); err != nil {
+			return nil, err
+		} else if done {
+			continue
+		}
 		if l.computedStep(inst) {
 			continue
 		}
