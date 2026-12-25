@@ -486,6 +486,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	g.readOnly.skips = g.skips
 	l.errorStructs = errorStructs(f)
 	if err := g.skips.check(&l); err != nil {
+		g.refused = g.refused || len(g.active) != 0 && len(resultStructs(f.Signature)) != 0
 		return nil, err
 	}
 	name := f.Name()
