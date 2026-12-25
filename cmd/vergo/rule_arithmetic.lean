@@ -139,6 +139,16 @@ theorem or_apart (x y k : Nat) (hy : y < 2 ^ k) (hx : x % 2 ^ k = 0) : x ||| y =
   have e : x = x / 2 ^ k * 2 ^ k := by have := Nat.div_add_mod x (2 ^ k); rw [Nat.mul_comm]; omega
   rw [e, ← Nat.shiftLeft_eq, Nat.shiftLeft_add_eq_or_of_lt hy]
 
+/-! ### Powers of two, from shifts by an unknown number of bits -/
+
+theorem two_pow_mono {k n : Nat} (h : k ≤ n) : 2 ^ k ≤ 2 ^ n := Nat.pow_le_pow_right (by omega) h
+
+theorem two_pow_step {k n : Nat} (h : k < n) : 2 * 2 ^ k ≤ 2 ^ n := by
+  have := Nat.pow_le_pow_right (n := 2) (by omega) (show k + 1 ≤ n from h); rwa [Nat.pow_succ, Nat.mul_comm] at this
+
+theorem two_pow_range {k n : Nat} (h : k ≤ n) : 1 ≤ 2 ^ k ∧ 2 ^ k ≤ 2 ^ n :=
+  ⟨Nat.one_le_two_pow, Nat.pow_le_pow_right (by omega) h⟩
+
 /-! ### Maps -/
 
 theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} :
@@ -155,6 +165,63 @@ theorem lookup_keys {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} {m 
   cases m with
   | nil => cases h
   | cons a m => simp [List.eraseDups_cons]
+
+/-! ### The order of strings
+
+Linear arithmetic knows nothing about strings. The strings that a rule compares
+are finitely many, so each one has a rank among them, and comparing the strings
+is the same as comparing these numbers. -/
+
+abbrev Bytes := List (BitVec 8)
+
+/-- How many of the strings `s` come before `x`. -/
+def rankIn (s : List Bytes) (x : Bytes) : Nat := s.countP (fun y => decide (y < x))
+
+instance : Std.Irrefl (fun x y : BitVec 8 => x < y) := ⟨BitVec.lt_irrefl⟩
+instance : Trans (fun x y : BitVec 8 => x < y) (fun x y : BitVec 8 => x < y) (fun x y : BitVec 8 => x < y) := ⟨BitVec.lt_trans⟩
+instance : Std.Antisymm (fun x y : BitVec 8 => ¬ x < y) :=
+  ⟨fun _ _ h k => BitVec.le_antisymm (BitVec.not_lt.1 k) (BitVec.not_lt.1 h)⟩
+
+theorem text_irrefl (x : Bytes) : ¬ x < x := List.lt_irrefl x
+
+theorem text_trans {x y z : Bytes} (h : x < y) (k : y < z) : x < z := List.lt_trans h k
+
+theorem text_total {x y : Bytes} (h : ¬ x < y) (k : ¬ y < x) : x = y := List.le_antisymm k h
+
+theorem countP_le {p q : Bytes → Bool} : ∀ {s : List Bytes}, (∀ y ∈ s, p y → q y) → s.countP p ≤ s.countP q :=
+  fun h => List.countP_mono_left h
+
+theorem countP_lt {p q : Bytes → Bool} {x : Bytes} (px : p x = false) (qx : q x = true) :
+    ∀ {s : List Bytes}, x ∈ s → (∀ y ∈ s, p y → q y) → s.countP p < s.countP q
+  | a :: s, m, h => by
+    have rest := countP_le (s := s) fun y hy => h y (List.mem_cons_of_mem _ hy)
+    rcases List.mem_cons.1 m with e | m
+    · subst e; simp only [List.countP_cons, px, qx]; simp; omega
+    · have := countP_lt px qx m fun y hy => h y (List.mem_cons_of_mem _ hy)
+      have := h a List.mem_cons_self
+      simp only [List.countP_cons]
+      cases hp : p a <;> cases hq : q a <;> simp_all <;> omega
+
+theorem lt_rank (s : List Bytes) {x y : Bytes} (hx : x ∈ s) : x < y ↔ rankIn s x < rankIn s y := by
+  have up : ∀ {x y : Bytes}, x < y → ∀ z ∈ s, decide (z < x) → decide (z < y) := by
+    intro x y h z _ k
+    exact decide_eq_true (text_trans (of_decide_eq_true k) h)
+  constructor
+  · intro h
+    exact countP_lt (decide_eq_false (text_irrefl x)) (decide_eq_true h) hx (up h)
+  · intro h
+    refine Decidable.byContradiction fun n => ?_
+    by_cases k : y < x
+    · exact absurd (countP_le (up k)) (Nat.not_le.2 h)
+    · rw [text_total n k] at h; exact Nat.lt_irrefl _ h
+
+theorem le_rank (s : List Bytes) {x y : Bytes} (hy : y ∈ s) : x ≤ y ↔ rankIn s x ≤ rankIn s y := by
+  rw [← Nat.not_lt, ← lt_rank s hy]; rfl
+
+theorem eq_rank (s : List Bytes) {x y : Bytes} (hx : x ∈ s) (hy : y ∈ s) : x = y ↔ rankIn s x = rankIn s y := by
+  constructor
+  · intro h; rw [h]
+  · intro h; exact text_total (by rw [lt_rank s hx]; omega) (by rw [lt_rank s hy]; omega)
 
 /-! ### Search -/
 
@@ -250,6 +317,7 @@ def needsFacts (e : Expr) : Bool :=
   | (``Int.tdiv, #[_, _]) | (``Int.tmod, #[_, _]) | (``BitVec.toInt, #[_, _]) => true
   | (``HMod.hMod, #[.const ``Nat _, _, _, _, _, _]) | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, _, _])
   | (``HOr.hOr, #[.const ``Nat _, _, _, _, _, _]) => true
+  | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, x, y]) => number? x == some 2 && (number? y).isNone
   | _ => false
 
 /-- Say what linear arithmetic needs to know about `e`, whose arguments have
@@ -332,6 +400,21 @@ def addFacts (e : Expr) (ns : Array Int) : TacticM Unit := withMainContext do
       let mask ← mkDecideProof (← mkEq y (← mkAppM ``HSub.hSub #[← twoPow w, ← twoPow k]))
       let order ← mkDecideProof (← mkAppM ``LE.le #[toExpr k, toExpr w])
       learn (mkAppM ``and_high #[x, y, toExpr w, toExpr k, h, mask, order])
+  | (``HPow.hPow, #[_, _, _, _, _, k]) =>
+    -- The model limits the distance of a shift to the width of its operand.
+    if let (``Min.min, #[_, _, a, b]) := k.getAppFnArgs then
+      if let some h ← linear? (← mkAppM ``LE.le #[a, b]) then
+        return ← replaceBy (mkAppM ``Nat.min_eq_left #[h])
+      if let some h ← linear? (← mkAppM ``LE.le #[b, a]) then
+        return ← replaceBy (mkAppM ``Nat.min_eq_right #[h])
+    let mut (lo, hi) := (0, 65)
+    let mut best := none
+    while lo < hi do
+      let mid := (lo + hi) / 2
+      match ← linear? (← mkAppM ``LE.le #[k, toExpr mid]) with
+      | some h => best := some h; hi := mid
+      | none => lo := mid + 1
+    if let some h := best then learn (mkAppM ``two_pow_range #[h])
   | (``HOr.hOr, #[.const ``Nat _, _, _, _, x, y]) =>
     for (x, y, flip) in [(x, y, false), (y, x, true)] do
       -- Find the lowest bit that y leaves alone, then check that x starts there.
@@ -369,6 +452,20 @@ def compareProducts (products : Array (Expr × Expr)) : TacticM Unit := do
         unknown := unknown + 1
         learn (mkAppOptM ``mul_order #[x, y, z, hx])
 
+/-- Say which of two powers of two is larger. -/
+def comparePowers : TacticM Unit := do
+  let powers := (← allTerms).filterMap fun e => match e.getAppFnArgs with
+    | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, x, y]) => if number? x == some 2 && (number? y).isNone then some y else none
+    | _ => none
+  if powers.size > 6 then return
+  for i in [:powers.size] do
+    for j in [:i] do
+      for (x, y) in [(powers[i]!, powers[j]!), (powers[j]!, powers[i]!)] do
+        for (lemm, order) in [(``two_pow_step, ``LT.lt), (``two_pow_mono, ``LE.le)] do
+          if let some h ← linear? (← withMainContext <| mkAppM order #[x, y]) then
+            learn (mkAppM lemm #[h])
+            break
+
 /-- Linear arithmetic treats products, quotients and wrapped results as unknown
 numbers. Work from the inside out: replace a result that cannot wrap by its
 exact value, and state bounds for the rest. -/
@@ -391,11 +488,174 @@ elab "add_facts" : tactic => do
       seen := (seen.insert casted).insert swapped
       products := (products.push (x, y)).push (y, x)
   if products.size ≤ 12 then compareProducts products
+  comparePowers
+
+/-- A proof of the closed proposition `c`, or of its negation, if Lean can
+compute which one is true. -/
+def decide? (c : Expr) : MetaM (Option (Expr × Bool)) := do
+  if c.hasFVar || c.hasExprMVar then return none
+  observing? do
+    let d ← mkDecide c
+    let r ← withAtLeastTransparency .default <| whnf d
+    if r.isConstOf ``Bool.true then return (← mkDecideProof c, true)
+    if r.isConstOf ``Bool.false then
+      let n ← mkAppM ``Not #[c]
+      return (← mkDecideProof n, false)
+    throwError "not a constant"
+
+/-- Whether `e` contains an `if` or a variable that it binds. -/
+def hasIf (e : Expr) : Bool := e.hasLooseBVars || (e.find? (·.isAppOfArity ``ite 5)).isSome
+
+def isText (e : Expr) : MetaM Bool := do
+  let .app (.const ``List _) t ← whnfR (← inferType e) | return false
+  return t.isAppOf ``BitVec
+
+/-- A proof that `x` is one of the strings `s`. -/
+def textMember (x : Expr) : List Expr → MetaM Expr
+  | [] => throwError "not in the list"
+  | y :: s => do
+    let rest ← mkListLit (← inferType x) s
+    if x == y then mkAppOptM ``List.mem_cons_self #[none, x, rest]
+    else mkAppM ``List.mem_cons_of_mem #[y, ← textMember x s]
+
+/-- The strings that hypotheses and the goal compare by order. -/
+def ordered : TacticM (Array Expr) := do
+  let mut out := #[]
+  let mut equal := #[]
+  for e in ← allTerms do
+    let (x, y, order) ← match e.getAppFnArgs with
+      | (``LT.lt, #[_, _, x, y]) | (``LE.le, #[_, _, x, y]) => pure (x, y, true)
+      | (``Eq, #[_, x, y]) => pure (x, y, false)
+      | _ => continue
+    unless ← withMainContext (isText x) do continue
+    if hasIf x || hasIf y then
+      if order then throwError "a string is not known yet" else continue
+    if order then out := (out.push x).push y else equal := (equal.push x).push y
+  if out.isEmpty then throwError "no strings in order"
+  return (out ++ equal).foldl (fun xs x => if xs.contains x then xs else xs.push x) #[]
+
+/-- Say what each hypothesis `x = y` or `x ≠ y` about strings means for their
+ranks. -/
+def equalRanks : TacticM Unit := withMainContext do
+  let mut rules := #[]
+  let mut facts := #[]
+  for d in (← getLCtx).decls.toArray.reduceOption do
+    unless d.isImplementationDetail do
+      let t := (← instantiateMVars d.type).consumeMData
+      if t.isAppOfArity ``Iff 2 && (t.getArg! 1).getAppFnArgs matches (``Eq, #[.const ``Nat _, _, _]) then
+        rules := rules.push (d.toExpr, t.getArg! 0)
+      else facts := facts.push (d.toExpr, t)
+  if rules.isEmpty then return
+  for (h, t) in facts do
+    let t := t.cleanupAnnotations
+    let (c, yes) ← match t.getAppFnArgs with
+      | (``Not, #[c]) => pure (c, false)
+      | (``Ne, #[a, x, y]) => pure (mkApp3 (mkConst ``Eq t.getAppFn.constLevels!) a x y, false)
+      | (``Eq, _) => pure (t, true)
+      | _ => continue
+    for (r, x) in rules do
+      let flipped := match c.getAppFnArgs, x.getAppFnArgs with
+        | (``Eq, #[_, a, b]), (``Eq, #[_, a', b']) => a == b' && b == a'
+        | _, _ => false
+      unless c == x || flipped do continue
+      let h ← if !flipped then pure h else if yes then mkAppM ``Eq.symm #[h] else mkAppM ``Ne.symm #[h]
+      let fact ← if yes then mkAppM ``Iff.mp #[r, h] else do mkAppM ``mt #[← mkAppM ``Iff.mpr #[r], h]
+      let type ← inferType fact
+      unless facts.any (·.2 == type) do learn (pure fact)
+
+elab "equal_ranks" : tactic => equalRanks
+
+/-- The equations about strings that `equalRanks` uses. -/
+def rankRules : TacticM (Array (TSyntax ``Lean.Parser.Tactic.simpLemma)) := withMainContext do
+  let mut rules := #[]
+  for d in (← getLCtx).decls.toArray.reduceOption do
+    unless d.isImplementationDetail do
+      let t := (← instantiateMVars d.type).consumeMData
+      if t.isAppOfArity ``Iff 2 && (t.getArg! 1).getAppFnArgs matches (``Eq, #[.const ``Nat _, _, _]) then
+        rules := rules.push (← `(Lean.Parser.Tactic.simpLemma| $(← Term.exprToSyntax d.toExpr):term))
+  return rules
+
+/-- Compare the ranks of strings in place of the strings. -/
+elab "rank_texts" : tactic => do
+  let xs ← ordered
+  let mut rules := #[]
+  let mut known := #[]
+  let equations := (← allTerms).filterMap fun e =>
+    if e.isAppOfArity ``Eq 3 then some (e.getArg! 1, e.getArg! 2) else none
+  -- An equation between results of an `if` can become one between any two strings.
+  let unknown := xs.size ≤ 6 && equations.any fun (x, y) => hasIf x || hasIf y
+  let list ← withMainContext do mkListLit (← inferType xs[0]!) xs.toList
+  let ins ← xs.mapM fun x => withMainContext <| textMember x xs.toList
+  for i in [:xs.size] do
+    for j in [:xs.size] do
+      let (x, y) := (xs[i]!, xs[j]!)
+      let rule (build : MetaM Expr) := withMainContext do Term.exprToSyntax (← build)
+      rules := rules.push (← rule (mkAppOptM ``lt_rank #[list, x, y, ins[i]!]))
+      rules := rules.push (← rule (mkAppOptM ``le_rank #[list, x, y, ins[j]!]))
+      if i < j then
+        if unknown || equations.any fun e => e == (x, y) || e == (y, x) then known := known.push (mkAppOptM ``eq_rank #[list, x, y, ins[i]!, ins[j]!])
+        -- The order of two constants.
+        if !x.hasFVar && !y.hasFVar then
+          for (x, y, h) in [(x, y, ins[i]!), (y, x, ins[j]!)] do
+            if let some (p, true) ← withMainContext <| decide? (← withMainContext <| mkAppM ``LT.lt #[x, y]) then
+              known := known.push (do mkAppM ``Iff.mp #[← mkAppOptM ``lt_rank #[list, x, y, h], p])
+  let args ← rules.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:term)
+  evalTactic (← `(tactic| simp only [gt_iff_lt, ge_iff_le, $args,*] at *))
+  for k in known do learn k
+  let g ← getMainGoal
+  replaceMainGoal [← g.withContext do
+    let ranks ← xs.mapM fun x => return { expr := ← mkAppM ``rankIn #[list, x], xName? := some (← mkFreshUserName `rank) }
+    let facts ← (← getLCtx).decls.toArray.reduceOption.filterM fun d =>
+      if d.isImplementationDetail then return false else isProp d.type
+    return (← g.generalizeHyp ranks (facts.map (·.fvarId))).2.2]
+  equalRanks
+  let equal ← rankRules
+  unless equal.isEmpty do evalTactic (← `(tactic| try simp only [$equal,*]))
+
+/-- Replace structs that the rule compares by their fields. -/
+elab "open_structs" : tactic => do
+  let isStruct (e : Expr) : TacticM Bool := do
+    let some n := (← instantiateMVars e).getAppFn.constName? | return false
+    return n.getPrefix == `GoRecords
+  unless ← (← allTerms).anyM fun e => if e.isAppOfArity ``Eq 3 then isStruct (e.getArg! 0) else pure false do
+    throwError "no structs"
+  for _ in [0:20] do
+    let g ← getMainGoal
+    let some d ← g.withContext do (← getLCtx).findDeclM? fun d => do
+      if !d.isImplementationDetail && (← isStruct d.type) then return some d else return none | break
+    let #[s] ← g.cases d.fvarId | throwError "not a struct"
+    replaceMainGoal [s.mvarId]
+  let mut rules := #[]
+  for e in ← allTerms do
+    if e.isAppOfArity ``Eq 3 && (← isStruct (e.getArg! 0)) then
+      let some n := (e.getArg! 0).getAppFn.constName? | continue
+      let some (.inductInfo { ctors := [c], .. }) := (← getEnv).find? n | continue
+      let id := mkIdent (c ++ `injEq)
+      unless rules.contains id do rules := rules.push id
+  let lemmas ← rules.mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
+  evalTactic (← `(tactic| simp only [$lemmas,*] at *))
+
+/-- The `if` in `e` that decides first. The ones in its branches may not matter. -/
+partial def firstIf? (e : Expr) : Option Expr := do
+  let e ← e.find? (fun e => e.isAppOfArity ``ite 5 && !e.hasLooseBVars)
+  firstIf? (e.getArg! 1) <|> some e
+
+def nextIf : TacticM (Option Expr) := withMainContext do
+  if let some e := firstIf? (← instantiateMVars (← getMainTarget)) then return e
+  for d in (← getLCtx).decls.toArray.reduceOption do
+    unless d.isImplementationDetail do
+      if let some e := firstIf? (← instantiateMVars d.type) then return e
+  return none
 
 /-- Split on a condition of an `if` that contains no other `if`. -/
 elab "split_if" : tactic => do
-  let terms ← allTerms
-  let some e := terms.find? (fun e => e.isAppOfArity ``ite 5) | throwError "no if"
+  let some e ← nextIf | throwError "no if"
+  -- A condition that says nothing about the inputs has one case.
+  if let some (h, yes) ← withMainContext <| decide? (e.getArg! 1) then
+    let h ← withMainContext <| Term.exprToSyntax h
+    if yes then evalTactic (← `(tactic| simp only [if_pos $h] at *))
+    else evalTactic (← `(tactic| simp only [if_neg $h] at *))
+    return
   let c ← withMainContext <| Term.exprToSyntax (e.getArg! 1)
   evalTactic (← `(tactic| by_cases h : $c))
   let [yes, no] ← getGoals | throwError "no cases"
@@ -409,6 +669,8 @@ elab "split_if" : tactic => do
     else evalTactic (← `(tactic| simp only [if_neg $h] at *))
     -- Drop a case that cannot happen before it splits further.
     evalTactic (← `(tactic| (try simp only [ne_eq, reduceCtorEq, not_false_eq_true, not_true_eq_false] at $h:term)))
+    evalTactic (← `(tactic| all_goals try simp only [Option.elim_some, Option.elim_none, Bool.false_eq_true, ↓reduceIte]))
+    evalTactic (← `(tactic| all_goals equal_ranks))
     evalTactic (← `(tactic| all_goals try (exfalso; omega)))
     left := left ++ (← getGoals)
   setGoals left

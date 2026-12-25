@@ -32,6 +32,19 @@ var arithmeticModule = sync.OnceValues(func() (check.Compiled, error) {
 	return check.CompileCached(check.Module{Name: "RuleArithmetic", Source: ruleArithmetic})
 })
 
+//go:embed rule_bits.lean
+var ruleBits string
+
+// bitsModule proves what rules say about shifts and masks. Only rules with such
+// operations need it.
+var bitsModule = sync.OnceValues(func() (check.Compiled, error) {
+	arithmetic, err := arithmeticModule()
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	return check.Compile(check.Module{Name: "RuleBits", Source: ruleBits}, arithmetic)
+})
+
 const (
 	ruleProved   = "proved"
 	ruleBroken   = "broken"
@@ -321,7 +334,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
 	} else {
-		proof = arithmeticProof(model, contract)
+		proof, fallback.Library = arithmeticProof(model, contract)
 	}
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
 	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)
@@ -546,8 +559,15 @@ func quickProof(model, contract string) string {
 }
 
 // arithmeticProof splits a rule into its cases and uses the facts about
-// products, quotients and bit masks in rule_arithmetic.lean.
-func arithmeticProof(model, contract string) string {
+// products, quotients and bit masks in rule_arithmetic.lean. For a rule with
+// shifts or masks it also uses rule_bits.lean, first without splitting. It
+// returns the modules that the proof imports, too.
+func arithmeticProof(model, contract string) (string, func() (check.Compiled, error)) {
+	imports, first, settle, library := "import RuleArithmetic\n", "", "settle", arithmeticModule
+	if usesBits(model) {
+		imports, library = imports+"import RuleBits\n", bitsModule
+		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | bits | settle"
+	}
 	searches := ""
 	if searchesText(model) {
 		self := ""
@@ -560,25 +580,47 @@ func arithmeticProof(model, contract string) string {
       (try simp only [` + caseResult(model, contract) + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
 `
 	}
-	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+"  | attempt (\n"+splitCases(model, contract, "settle")+`)
+	return ruleProofWith(model, contract, imports, first+searches+"  | attempt (\n"+splitCases(model, contract, settle)+`)
   | attempt (simp_all <;> grind; done)
-`)
+`), library
+}
+
+var bitOperation = regexp.MustCompile(` (&&&|\|\|\||\^\^\^|<<<|>>>) |~~~`)
+
+// usesBits reports whether the modeled functions shift or combine bits.
+func usesBits(model string) bool {
+	_, functions, _ := strings.Cut(model, "\nend Vergo\n")
+	return bitOperation.MatchString(functions)
 }
 
 // caseResult is the lemma that reads the result of a rule in one of its cases.
 func caseResult(model, contract string) string {
-	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
-		return "Vergo.Outcome.done.injEq"
+	if !strings.Contains(contract, "def ruleHolds") {
+		if strings.Contains(model, "inductive Outcome") {
+			return "Vergo.Outcome.done.injEq"
+		}
+		if strings.Contains(contract, " = some true\n") {
+			return "Option.some.injEq, reduceCtorEq"
+		}
 	}
 	return "decide_eq_true_eq"
 }
 
-// splitCases splits a rule on each condition and runs settle in every case.
+// splitCases splits a rule on each condition and runs settle in every case. It
+// compares strings by their rank among the strings of the rule, because linear
+// arithmetic can use that order to drop cases early.
 func splitCases(model, contract, settle string) string {
+	arrays := ""
+	if strings.Contains(model, ".setIfInBounds") {
+		arrays = ", Vector.getElem?_setIfInBounds, Vector.getElem?_replicate, Int.toNat_zero, Int.toNat_one, Int.reduceToNat, Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte, Option.getD_some, reduceCtorEq"
+	}
 	return `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
         List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
         Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
-      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;> ` + settle
+      (try simp only [ne_eq, ite_not] at *)
+      (try open_structs)
+      (try rank_texts)
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + arrays + `] at *) <;> (try open_structs) <;> (try rank_texts) <;> ` + settle
 }
 
 func searchesText(model string) bool {
