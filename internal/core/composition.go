@@ -26,7 +26,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	// An ordinary loop can use every result that is a value.
 	values := l.p.genericLoop() && !l.p.hasMemory() && f.Signature.Results().Len() != 0
 	for r := range f.Signature.Results().Variables() {
-		values = values && l.p.plainValue(l.typ(r.Type()))
+		values = values && l.p.plainValue(l.result(r.Type()))
 	}
 	if !values && (f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type()))) {
 		return nil, l.fail(c, "expected a direct scalar helper")
@@ -71,10 +71,10 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	return e, nil
 }
 
-// loopArgument reports whether v is a string or a struct of values in an
-// ordinary loop, which passes it like a scalar.
+// loopArgument reports whether v is a string, a slice or a struct of values
+// in an ordinary loop, which passes it like a scalar.
 func (l *lowering) loopArgument(v ssa.Value) bool {
-	t := l.typ(v.Type())
+	t := l.argument(v.Type())
 	return l.p.genericLoop() && (t == "string" || !l.p.hasMemory() && l.p.plainValue(t))
 }
 

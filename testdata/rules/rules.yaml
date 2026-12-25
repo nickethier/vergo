@@ -39,6 +39,7 @@ rules:
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleUndoLast, topic: slices and loops}
   - {name: RuleRolesHasFirst, topic: slices and loops}
+  - {name: RuleShelfShortens, topic: slices and loops}
   - {name: RuleSeatsInside, topic: slices and loops}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleExpiredAtDeadline, topic: standard library types}

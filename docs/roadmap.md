@@ -83,6 +83,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 74 | Indexes of every integer type | [M74](milestones/milestone-74.md) |
 | 75 | Writes to new slices, and parts of slices | [M75](milestones/milestone-75.md) |
 | 76 | Shorter slices | [M76](milestones/milestone-76.md) |
+| 77 | Split a string | [M77](milestones/milestone-77.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

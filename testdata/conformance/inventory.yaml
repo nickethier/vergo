@@ -283,3 +283,6 @@ m76_shorter:
   pop: {challenges: [keeps-top]}
   remove: {challenges: [removes-two]}
   replace: {challenges: [pushes-old]}
+m77_split:
+  parts: {challenges: [counts-separators]}
+  setting: {challenges: [cuts-again]}

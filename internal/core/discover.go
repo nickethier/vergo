@@ -565,9 +565,8 @@ func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
 func ruleLimit(p *Program) string {
 	value := func(t string) bool { return scalarType(t) || t == "string" || p.plainValue(t) }
 	allowed := !p.hasMemory() && !p.ReadOnlyReceiver && !p.WritableReceiver && !slices.ContainsFunc(p.Results, func(t string) bool { return !value(t) })
-	mayPanic := p.Step == nil && summarizeEffects(p).MayPanic
 	for _, t := range p.Inputs {
-		allowed = allowed && (value(t) || isList(t) || isSlice(t) && !mayPanic)
+		allowed = allowed && value(t)
 	}
 	if allowed {
 		return ""

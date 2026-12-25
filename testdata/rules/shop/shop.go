@@ -6,6 +6,7 @@ package shop
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -278,6 +279,15 @@ func (r Roles) Has(x string) bool {
 		}
 	}
 	return false
+}
+
+// Shelf reads a label such as "aisle 4:top".
+func Shelf(label string) (aisle, shelf string, ok bool) {
+	parts := strings.Split(label, ":")
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
 }
 
 // Seats is a bit set of the seats that are taken.

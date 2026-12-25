@@ -272,7 +272,7 @@ A call into another package is translated from its Go source, so `utf8.DecodeRun
 
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
-With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
 
 ### Read a table
 

@@ -160,7 +160,7 @@ func (v *view) term(e *Expr) string {
 			x := v.term(src)
 			cast := fmt.Sprintf("BitVec.ofInt %d %s", v.width(e.Type), x)
 			if src.Type != "int" {
-				cast = fmt.Sprintf("BitVec.ofNat %d %s.toNat", v.width(e.Type), x)
+				cast = fmt.Sprintf("BitVec.ofNat %d %s", v.width(e.Type), v.natTerm(src))
 			}
 			if e.Type == "int" {
 				return par(cast) + ".toInt"

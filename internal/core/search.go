@@ -242,8 +242,8 @@ func foldsLoops(f *ssa.Function, fixed []*Expr, depth int) bool {
 		return false
 	}
 	fold := foldFunction(f, fixed)
-	if headers := loopHeaders(f); len(headers) != 0 {
-		return !slices.ContainsFunc(headers, func(b *ssa.BasicBlock) bool { return fold.reachable[b] })
+	if headers := loopHeaders(f); len(headers) != 0 && !slices.ContainsFunc(headers, func(b *ssa.BasicBlock) bool { return fold.reachable[b] }) {
+		return true
 	}
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
