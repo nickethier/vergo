@@ -521,10 +521,6 @@ func indexText(s, text []uint64) uint64 {
 	return ^uint64(0) // -1
 }
 
-func textSearchAssumption(path string) string {
-	return path + " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
-}
+func textSearchAssumption(path string) string { return path + textSearchTrust }
 
-func searchAssumption(path string) string {
-	return path + " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
-}
+func searchAssumption(path string) string { return path + searchTrust }

@@ -48,7 +48,7 @@ To prove rules, and to let coding agents work with them, run this once in your m
 vergo setup
 ```
 
-> **Not released yet.** `vergo setup` is newer than the latest release, v0.1.0. Until the next release, get it with `go install github.com/nickethier/vergo/cmd/vergo@main`.
+`vergo setup` needs Vergo v0.2.0 or newer. `vergo version` shows yours.
 
 It installs the version of Lean that Vergo needs (a 394 MB download on Linux) and writes a [guide for coding agents](docs/setup.md#the-guide-for-coding-agents). It shows you the plan and asks first. You can skip it for now, because `vergo rules` and `vergo try` need only Go.
 
@@ -130,7 +130,7 @@ In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` 
 On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed.
 
 ```yaml
-      - uses: nickethier/vergo@main # not in a release yet
+      - uses: nickethier/vergo@v0.2.0
 ```
 
 The [guide](docs/github-action.md) has the whole workflow. It needs no secrets and only read access, so it is safe on pull requests from forks.

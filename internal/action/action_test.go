@@ -228,6 +228,24 @@ func TestHostileText(t *testing.T) {
 	}
 }
 
+func TestAssumptions(t *testing.T) {
+	const search = "p.RuleA/Callee0/p.F searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
+	s := parse(t, fmt.Sprintf(`{"result":{"rules":[
+		{"package":"p","name":"RuleA","location":{"file":"x_test.go","line":3},"status":"proved","assumptions":["p.RuleA arg0 requires stable read.",%q,"Rounds to nearest."],"package_variables":["p.b","p.a"]},
+		{"package":"p","name":"RuleB","location":{"file":"x_test.go","line":4},"status":"proved","assumptions":["Rounds to nearest."],"package_variables":["p.a"]}
+	]}}`, search))
+	text := s.markdown()
+	_, assumed, ok := strings.Cut(text, "What these proofs assume")
+	if !ok || strings.Count(assumed, "\n- ") != 3 || strings.Contains(assumed, "RuleA") {
+		t.Errorf("assumptions in\n%s", text)
+	}
+	for _, want := range []string{"Go's searches for one byte", "Rounds to nearest.", "p.a, p.b."} {
+		if strings.Count(assumed, want) != 1 {
+			t.Errorf("no %q in\n%s", want, text)
+		}
+	}
+}
+
 func TestSummaryFits(t *testing.T) {
 	var rules []string
 	for i := range 2000 {

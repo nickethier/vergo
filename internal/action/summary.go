@@ -107,6 +107,7 @@ func (s *summary) markdown() string {
 	s.pending(unproved, "Unproved", "Vergo found no input that breaks these, and no proof either. They may still be true.")
 	s.pending(blocked, "Blocked", "Vergo cannot model these yet, or something that they call. Vergo still looked for an input that breaks them.")
 	s.proved()
+	s.assumed()
 	return s.out.String()
 }
 
@@ -295,6 +296,29 @@ func (s *summary) proved() {
 		})
 		s.out.WriteString("</details>\n")
 	}
+}
+
+// assumed says what the proofs take for granted, so that nobody has to look
+// for it in the JSON result.
+func (s *summary) assumed() {
+	var all core.RuleAssumptions
+	for _, r := range s.with(proved) {
+		all.Add(r.Package+"."+r.Name, r.Assumptions, r.Variables)
+	}
+	lines := all.Lines()
+	if len(lines) == 0 {
+		return
+	}
+	s.out.WriteString("\n<details><summary>What these proofs assume</summary>\n\n")
+	for _, line := range lines {
+		text := "- " + prose(oneLine(line)) + "\n"
+		if s.out.Len()+len(text) > maxSummary+3000 {
+			s.out.WriteString("- There is no room for the rest here. `vergo verify ./...` prints all of them.\n")
+			break
+		}
+		s.out.WriteString(text)
+	}
+	s.out.WriteString("\n</details>\n")
 }
 
 // doc is the comment above a rule, which says in words what it means.
