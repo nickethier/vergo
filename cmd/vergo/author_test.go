@@ -135,7 +135,7 @@ func (s State) Add(n uint64) State { s.Count += n; return s }
 func (s State) Reset() (State, bool) { return State{}, s.Count != 0 }
 func (s *State) Clear() { s.Count = 0 }
 func (s *State) CopyFrom(other *State) { s.Count = other.Count }
-func unsupported(s []string) []string { return s[1:] }
+func unsupported(c chan string) string { return <-c }
 `)
 	if err := manifest.Init(root); err != nil {
 		t.Fatal(err)

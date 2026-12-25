@@ -69,7 +69,7 @@ The model takes a snapshot of the record. **The caller must provide a non-nil re
 
 The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named and non-generic, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
 
-Vergo rejects a method that lets its receiver out of sight: passing it or the address of a field to another function, returning it, comparing it with nil or another pointer, capturing it in a closure or converting it to an interface. A method outside this subset can still be used by the application. Its behavior is outside the proof.
+Vergo rejects a method that lets its receiver out of sight: passing it or the address of a field to another function, capturing it in a closure or converting it to an interface. A method that returns its receiver, or passes it or another pointer on to be read, can still have the model for [pointers that may be nil](#pointers-that-may-be-nil). A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
 A method with a loop takes a `fuel` argument in Lean, one unit for each visit to a loop header, and its result is a `Step`. The contract states how much fuel is enough, as in [Set.Sum](../testdata/conformance/m48_methods/verify/Sum.lean).
 
@@ -180,7 +180,7 @@ func RuleOpenInCredit(balance, n int64) bool {
 
 The model returns a zero struct for the nil, so a contract should say what the struct is only when there is no error.
 
-- Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. Vergo rejects a function that returns one of its inputs, or a variable that can hold different structs.
+- Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. A function that returns one of its inputs, a variable that can hold different structs, or nil without an error can still have the model for [pointers that may be nil](#pointers-that-may-be-nil).
 - The function can return several structs, and other results beside them. It cannot return one struct twice.
 - The constructor and its caller cannot loop, and they cannot take pointers.
 - A method with a pointer receiver cannot be a constructor.
@@ -203,9 +203,34 @@ func RuleLimit(n int64) bool { return New().Limit(n).Name("all").limit == n }
 
 The model of `Limit` gives the final contents of the receiver, as it does for a method that returns nothing. The method must change its receiver and return it on every path, with no other result. [Milestone 69](milestones/milestone-69.md) has examples and proofs.
 
+## Pointers that may be nil
+
+A function or a [Go rule](rules.md) can read structs through pointers, also through pointer fields:
+
+```go
+func (l *Limit) GetMax() int64 {
+	if l != nil {
+		return l.Max
+	}
+	return 0
+}
+
+func Max(c *Config) int64 { return c.GetLimit().GetMax() }
+```
+
+In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, and `f_Value` is the struct that it points to. `f_Value` means nothing when `f_NonNil` is false, so state the nil case separately. Following a nil pointer is a panic.
+
+- The function and everything that it calls must change no struct that a pointer can reach. It can fill in a new struct before it keeps a pointer to it.
+- **The caller must keep those structs unchanged during the call.** Reports state this under `pointer_values`.
+- Compare pointers only with nil. The model does not say whether two pointers are the same.
+- The function can return such a pointer, and can take slices of them.
+- A pointer field that leads back to its own struct type, as in a linked list, is a [field without a model](#fields-without-a-model).
+
+Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs.
+
 ## Pointer inputs
 
-A function or a [Go rule](rules.md) can take pointers to one struct type and call its pointer methods:
+A function that changes structs can also take pointers to one struct type and call its pointer methods:
 
 ```go
 func RuleTakeNeverNegative(a *Account, n int64) bool {
@@ -248,7 +273,7 @@ A call into another package is translated from its Go source, so `utf8.DecodeRun
 
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
-With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
 
 ### Parse a number
 
@@ -261,6 +286,14 @@ A function can read a package variable that only its declaration sets, such as `
 Nothing else in the package can write the variable, take its address, or return or pass on a slice or map from it. If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
 
 The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
+
+## Maps from the caller
+
+A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
+
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a loop over it, a result that is a map, and a map in a struct field.
+
+The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
 
 ## Signed inputs and rendering evidence
 

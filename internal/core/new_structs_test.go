@@ -163,7 +163,7 @@ func TestNewStructUses(t *testing.T) {
 		"Twice":         "address of a local struct returned twice",
 		"Unordered":     "Go does not order a field read",
 	} {
-		if _, err := core.Load(newFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(newFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

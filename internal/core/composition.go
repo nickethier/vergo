@@ -23,13 +23,13 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	} else if f == nil {
 		f = l.functions[c.Call.Value]
 	}
-	if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
+	if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !isMap(l.argument(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	// An ordinary loop can use every result that is a value.
 	values := l.p.genericLoop() && !l.p.hasMemory() && f.Signature.Results().Len() != 0
 	for r := range f.Signature.Results().Variables() {
-		values = values && l.p.plainValue(l.typ(r.Type()))
+		values = values && l.p.plainValue(l.result(r.Type()))
 	}
 	element := l.p.genericLoop() && !l.p.hasMemory() && returnsElement(f)
 	if !values && !element && (f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type()))) {
@@ -56,8 +56,9 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 		case l.loopArgument(arg):
 		case i == 0 && l.p.hasMemory():
 			reader = true
-		case l.p.genericLoop() && !l.p.hasMemory() && (isSlice(t) || isList(t)):
-			// Nothing here can write a slice, so it does not matter which ones overlap.
+		case l.p.genericLoop() && !l.p.hasMemory() && (isSlice(t) || isList(t)), isMap(t):
+			// Nothing here can write a map. Slices can overlap, and checkOwnedSlices
+			// rejects a call that may overwrite one of them.
 		default:
 			return nil, l.fail(c, "expected scalar helper arguments after an optional read-only input")
 		}
@@ -83,10 +84,10 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	return e, nil
 }
 
-// loopArgument reports whether v is a string or a struct of values in an
-// ordinary loop, which passes it like a scalar.
+// loopArgument reports whether v is a string, a slice or a struct of values
+// in an ordinary loop, which passes it like a scalar.
 func (l *lowering) loopArgument(v ssa.Value) bool {
-	t := l.typ(v.Type())
+	t := l.argument(v.Type())
 	return l.p.genericLoop() && (t == "string" || !l.p.hasMemory() && l.p.plainValue(t))
 }
 

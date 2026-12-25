@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: add
+    package: example.org/vergo/conformance/m65
+    func: Cart.Add
+    contract: verify/Add.lean
+    proof: verify/AddProof.lean
+  - name: note
+    package: example.org/vergo/conformance/m65
+    func: Cart.Note
+    contract: verify/Note.lean
+    proof: verify/NoteProof.lean
+  - name: start
+    package: example.org/vergo/conformance/m65
+    func: Start
+    contract: verify/Start.lean
+    proof: verify/StartProof.lean
+  - name: quoted
+    package: example.org/vergo/conformance/m65
+    func: Quoted
+    contract: verify/Quoted.lean
+    proof: verify/QuotedProof.lean

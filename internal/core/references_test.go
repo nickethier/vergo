@@ -207,7 +207,7 @@ func TestRecordIdentityValidation(t *testing.T) {
  func Leak(a,b,c,d *Cell)bool{return &a.N==&b.N}
  `)
 	for _, name := range []string{"Mixed", "Leak"} {
-		if _, err := core.Load(".", ".", name); err == nil {
+		if _, err := core.LoadMemory(".", ".", name); err == nil {
 			t.Fatalf("admitted %s", name)
 		}
 	}

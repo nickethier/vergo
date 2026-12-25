@@ -185,8 +185,7 @@ func (l *lowering) refCheck(env bindings, inst ssa.Instruction) *Expr {
 	if ref == nil || env[from] == nil {
 		return nil
 	}
-	check, _ := l.boundsCheck(int(ref.table.length), env[from])
-	return check
+	return l.boundsCheck(int(ref.table.length), env[from])
 }
 
 // readsParameter reports whether the function that c calls only reads the slice

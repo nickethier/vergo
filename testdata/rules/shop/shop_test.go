@@ -1,6 +1,9 @@
 package shop
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 func RuleCancelledIsFinal(to Status) bool { return !CanTransition(Cancelled, to) }
 func RuleShippedOnlyFromPaid(from Status) bool {
@@ -107,15 +110,73 @@ func RuleNewLimiterIsFree(max int) bool {
 }
 func RuleDedupeShortens(xs []int) bool { return len(Dedupe(xs)) <= len(xs) }
 func RuleEvensShortens(xs []int) bool  { return len(Evens(xs)) <= len(xs) }
+func RuleWithTaxLength(prices []int) bool {
+	return len(WithTax(prices)) == len(prices)
+}
+func RuleDequeue(queue []string) bool {
+	first, rest := Dequeue(queue)
+	return len(queue) < 2 || first == queue[0] && len(rest) == len(queue)-1 && rest[0] == queue[1]
+}
 func RuleCartAdd(s string) bool {
 	var c Cart
 	c.Add(s)
 	return c.Count() == 1
 }
+func RuleUndoLast(first, second string) bool {
+	var u Undo
+	u.Do(first)
+	u.Do(second)
+	last, _ := u.Undo()
+	next, _ := u.Undo()
+	_, more := u.Undo()
+	return last == second && next == first && !more
+}
 func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
+func RuleShelfShortens(label string) bool {
+	aisle, shelf, ok := Shelf(label)
+	return !ok || len(aisle)+len(shelf) == len(label)-1
+}
+func RuleSeatsInside(s Seats, n uint64) bool {
+	return !s.Taken(n) || n>>6 < uint64(len(s.words))
+}
+func RuleScannerNext(data []byte) bool {
+	s := Scanner{Data: data}
+	b, ok := s.Next()
+	return ok == (len(data) > 0) && (!ok || b == data[0] && s.Pos == 1)
+}
 
-func RuleLimitNotNegative(plan string) bool    { return Limit(plan) >= 0 }
-func RuleRetryStops(n int) bool                { return !CanRetry(n) || n < 5 }
+func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
+func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }
+
+func RuleAllowed(p string) bool                       { return !Allowed(nil, p) }
+func RuleAllowedMap(m map[string]bool, p string) bool { return Allowed(m, p) == m[p] }
+func RuleDebugIsOptIn(env map[string]string) bool {
+	return env["DEBUG"] == "1" || !LoadSettings(env).Debug
+}
+func RuleDefaultPort(env map[string]string) bool {
+	_, set := env["PORT"]
+	return set || LoadSettings(env).Port == "8080"
+}
+
+func RuleClampInRange(x, low, high float64) bool {
+	if math.IsNaN(x) || !(low <= high) {
+		return true
+	}
+	y := Clamp(x, low, high)
+	return low <= y && y <= high
+}
+func RuleClampBelowHigh(x, low, high float64) bool {
+	return !(low <= high) || Clamp(x, low, high) <= high
+}
+func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
+func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleRoomIsBelowQuota(p *Plan, used int) bool {
+	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
+}
+func RulePlanKeepsQuota(name string, max int) bool {
+	p := &Plan{Name: name, Quota: &Quota{Max: max}}
+	return p.GetQuota().GetMax() == max
+}
 func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }
 
 func RuleCheckQuantity(n int) bool { return (CheckQuantity(n) == nil) == (n >= 1 && n <= 99) }

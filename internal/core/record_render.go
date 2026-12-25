@@ -3,9 +3,23 @@ package core
 import (
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
+
+var typeWord = regexp.MustCompile(`«[^»]*»|[A-Za-z]+`)
+
+// rooted names Lean's own types in full where a Go struct has the same name. A
+// structure in GoRecords finds that struct first.
+func rooted(typ string, structs map[string]bool) string {
+	return typeWord.ReplaceAllStringFunc(typ, func(word string) string {
+		if structs[word] {
+			return "_root_." + word
+		}
+		return word
+	})
+}
 
 // A single table covers local temporaries and every callee. Go package
 // paths never become Lean identifiers. Number collisions in sorted key order.
@@ -72,8 +86,12 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 		emitted[key] = true
 		r := schemas[key]
 		for _, f := range r.Fields {
-			if _, ok := schemas[f.Type]; ok {
-				emit(f.Type)
+			t := f.Type
+			if elem, ok := listElem(t); ok {
+				t = elem
+			}
+			if _, ok := schemas[t]; ok {
+				emit(t)
 			}
 		}
 		spec := table[key]
@@ -86,7 +104,7 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 		}
 		fmt.Fprintf(&b, "structure %s where\n", spec.name)
 		for i, f := range r.Fields {
-			fmt.Fprintf(&b, "  %s : %s\n", spec.projections[i], v.leanType(f.Type))
+			fmt.Fprintf(&b, "  %s : %s\n", spec.projections[i], rooted(v.leanType(f.Type), used))
 		}
 		b.WriteString("  deriving DecidableEq, Repr\n\n")
 	}

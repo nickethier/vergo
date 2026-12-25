@@ -18,7 +18,7 @@ Validation recomputes the effect summary after deserialization. Readers must be 
 
 ## Limits and trust
 
-The caller must establish pointer non-nilness before the call. Snapshot readers cannot compare identities, capture references, forward them or mutate them. The existing map key and value restrictions apply. The slice rule admits total operations such as length. Indexed loads requiring a bounds check remain outside this rule. Fallible calls after a visible store require a representation of the post-panic state.
+The caller must establish pointer non-nilness before the call. Snapshot readers cannot compare identities, capture references, forward them or mutate them. The existing map key and value restrictions apply. The slice rule admits total operations such as length. Indexed loads requiring a bounds check remained outside this rule until [Milestone 77](milestone-77.md). Fallible calls after a visible store require a representation of the post-panic state.
 
 SSA extraction, path selection and conversion of borrowed inputs to snapshots remain trusted. The [differential oracle](../../internal/core/composition_oracle_test.go) checks 34 native observations per architecture against fresh and restored IR and both Lean paths. A renderer mutation changes a reader while holding its quotation fixed. Separate [source challenges](../../testdata/conformance/m27_readers/suite.yaml) alter the observed pointer, lookup key and slice length under the original contracts.
 

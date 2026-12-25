@@ -48,6 +48,7 @@ const (
 	FeatureUnsafePointer Feature = "type.unsafe_pointer"
 
 	FeatureIntArith         Feature = "expr.int_arith"
+	FeatureFloatArith       Feature = "expr.float_arith"
 	FeatureConversion       Feature = "expr.conversion"
 	FeatureCompositeLiteral Feature = "expr.composite_literal"
 	FeatureSliceExpr        Feature = "expr.slice"
@@ -107,6 +108,7 @@ var features = []FeatureInfo{
 	{FeatureUnsafePointer, GroupTypes, "unsafe.Pointer", "Package_unsafe"},
 
 	{FeatureIntArith, GroupExpressions, "Integer arithmetic, bitwise and comparison operators", "Arithmetic_operators"},
+	{FeatureFloatArith, GroupExpressions, "Floating-point arithmetic and conversions", "Floating_point_operators"},
 	{FeatureConversion, GroupExpressions, "Conversions", "Conversions"},
 	{FeatureCompositeLiteral, GroupExpressions, "Composite literals", "Composite_literals"},
 	{FeatureSliceExpr, GroupExpressions, "Slice expressions, including s[a:b:c]", "Slice_expressions"},

@@ -234,7 +234,7 @@ func (r *provedRule) prove(rule core.Rule) {
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
-		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, root, p.FixedPasses())
+		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, p.FixedPasses())
 	} else {
 		proof = arithmeticProof(model, contract)
 	}
@@ -250,7 +250,7 @@ func (r *provedRule) prove(rule core.Rule) {
 		return
 	}
 	if err != nil {
-		if strings.Contains(output, noProof) {
+		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
 			r.fail("no_automatic_proof", "Vergo's automatic proofs do not settle this rule. It may still be true.", nil)
 			return
 		}
@@ -312,10 +312,7 @@ func ruleContract(f core.RenderInterface) (string, error) {
 	case "fuel-step":
 		// The model of a loop stops after as many passes as its fuel allows.
 		// A rule that needs no more than some number of them ends.
-		if slices.ContainsFunc(f.Callees, func(c core.RenderInterface) bool { return c.Adapter == "fuel-step" }) {
-			return "", errors.New("Vergo has no automatic proof for a rule that needs the results of several loops yet")
-		}
-		if len(f.Slots) == 0 || len(f.Binders) == 0 || f.Binders[len(f.Binders)-1].Name != "fuel" {
+		if len(f.Binders) == 0 || f.Binders[len(f.Binders)-1].Name != "fuel" {
 			return "", errors.New("Vergo has no automatic proof for this kind of loop yet")
 		}
 		result, fuel = ".done true", "∃ fuel, "
@@ -397,6 +394,16 @@ func modelDefinitions(model string) []string {
 	return names
 }
 
+// floatDefinitions are what a proof unfolds to turn comparisons of
+// floating-point values into comparisons of their bits as numbers.
+var floatDefinitions = []string{
+	"Vergo.Float64.isNaN", "Vergo.Float64.lt", "Vergo.Float64.le", "Vergo.Float64.eq", "Vergo.Float64.neg",
+	"Vergo.Float32.isNaN", "Vergo.Float32.lt", "Vergo.Float32.le", "Vergo.Float32.eq", "Vergo.Float32.neg",
+	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
+}
+
+func usesFloats(model string) bool { return strings.Contains(model, "namespace Vergo.Float\n") }
+
 // Moving a call's result past an if keeps each case of a rule separate.
 const outcomeLemmas = `theorem bind_done (x : α) (f : α → Vergo.Outcome β) : (Vergo.Outcome.done x).bind f = f x := rfl
 theorem bind_panic (f : α → Vergo.Outcome β) : Vergo.Outcome.panic.bind f = .panic := rfl
@@ -438,8 +445,9 @@ func arithmeticProof(model, contract string) string {
 `
 	}
 	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+`  | attempt (
-      (try simp only [Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT,
-        Nat.reducePow, ↓reduceIte] at *)
+      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+        List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
+        Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
       (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
   | attempt (simp_all <;> grind; done)
 `)
@@ -471,6 +479,10 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
+	}
+	if usesFloats(model) {
+		names = append(names, floatDefinitions...)
+		names = append(names, "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte")
 	}
 	if imports != "" && strings.Contains(model, "def indexByte") {
 		lemmas += searchFacts

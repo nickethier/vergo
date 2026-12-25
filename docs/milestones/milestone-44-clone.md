@@ -4,7 +4,7 @@
 
 | Selector in maps | First diagnostic |
 |---|---|
-| `Clone[map[bool]uint64,bool,uint64]` | `unsupported map interface conversion: make any <- M (m)` |
+| `Clone[map[bool]uint64,bool,uint64]` | `unsupported map interface conversion: m as any` |
 | `clone` | `maps.clone: missing SSA body` |
 
 Bare Clone has three type parameters and no default specialization. The explicit specialization passes constraint checking and the [map boundary](../../internal/core/maps.go). The [Escape fixture](../../testdata/conformance/m26_failure/probes.go) now passes discovery for a returned alias.

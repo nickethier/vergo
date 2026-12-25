@@ -1,0 +1,50 @@
+name: m75_writes
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice, expr.slice]
+packages:
+  - path: example.org/vergo/conformance/m75
+    candidates: [Doubled, Swapped, Rest, Fields, Box.Set, Head, Spare, Pop, Numbered, Stale]
+    blockers:
+      - selector: Prefix
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Overlap
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Copied
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Both
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Either
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Hidden
+        code: unsupported_operation
+        feature: type.slice
+challenges:
+  - name: writes-behind
+    package: example.org/vergo/conformance/m75
+    target: doubled
+    func: Doubled
+    file: probes.go
+    old: "out[i] = 2 * x"
+    new: "out[len(xs)-1-i] = 2 * x"
+    witness: 'return Doubled([]int{1, 2})[0] == 2'
+  - name: loses-first
+    package: example.org/vergo/conformance/m75
+    target: swapped
+    func: Swapped
+    file: probes.go
+    old: "s[0], s[1] = s[1], s[0]"
+    new: "s[0] = s[1]; s[1] = s[0]"
+    witness: 'return Swapped("a", "b")[1] == "a"'
+  - name: skips-one-more
+    package: example.org/vergo/conformance/m75
+    target: rest
+    func: Rest
+    file: probes.go
+    old: "xs[n:]"
+    new: "xs[n+1:]"
+    witness: 'return len(Rest([]int{1}, 0)) == 1'

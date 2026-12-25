@@ -56,7 +56,7 @@ func (v *view) machineChecks(n *Node, body string) string {
 			body = branch(makeGuard(e, v.term), body, ".panic")
 		case "substring":
 			body = branch(v.substringGuard(e, v.term), body, ".panic")
-		case "read", "store":
+		case "read", "store", "put":
 			i := v.term(e.Args[1])
 			length := lengthOf(e.Args[0], v.term(e.Args[0]))
 			body = branch("0 ≤ "+i+" ∧ "+i+" < ("+length+" : Int)", body, ".panic")
@@ -111,7 +111,7 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 			code = quoteChoice(makeGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "substring":
 			code = quoteChoice(v.substringGuard(e, v.quotedTerm), code, quoteYield(".panic"))
-		case "read", "store":
+		case "read", "store", "put":
 			i := v.quotedTerm(e.Args[1])
 			length := lengthOf(e.Args[0], v.quotedTerm(e.Args[0]))
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, length), code, quoteYield(".panic"))

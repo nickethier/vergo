@@ -70,7 +70,7 @@ func (b *Buffer) SetPart(p Part)       { b.part = p }
 func (b *Buffer) Poke(x byte)          { b.data[0] = x }
 func (b *Buffer) IsNil() bool          { return b.data == nil }
 func (b *Buffer) Room() int            { return cap(b.data) }
-func (b *Buffer) Trim()                { b.data = b.data[1:] }
+func (b *Buffer) Trim()                { b.data = b.data[:1] }
 func (b *Buffer) Push(x byte)          { b.data = append(b.data, x) }
 func (b *Buffer) Widen(x uint64)       { b.wide[1] = x }
 func (l *Label) Fill(v View) byte      { l.tag[0] = 1; return v.data[0] }

@@ -34,6 +34,7 @@ type BoundaryDomain struct {
 	NewStructs       bool `json:"new_structs,omitempty"`
 	NilResults       bool `json:"nil_results,omitempty"`
 	ReturnsReceiver  bool `json:"returns_receiver,omitempty"`
+	PointerValues    bool `json:"pointer_values,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -42,7 +43,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver,
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(),
 	}
 }
 
@@ -52,7 +53,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues,
 	}
 }
 
@@ -75,6 +76,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{NewStructsAssumptionKey, NewStructsAssumption, d.NewStructs},
 		{NilResultsAssumptionKey, NilResultsAssumption, d.NilResults},
 		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
+		{PointerValuesAssumptionKey, PointerValuesAssumption, d.PointerValues},
 	}
 }
 
@@ -146,6 +148,8 @@ func (p *Program) accessAssumptions(out map[string]string, path string, lent boo
 			rule = "stable read"
 			if r == readSlice {
 				out["slice_read"] = "Stable slice reads require unchanged visible contents during that call. Nil and empty slices have the same observations."
+			} else if r == readMap {
+				out["map_read"] = "Stable map reads require unchanged entries during that call. A map is modeled as a list of entries in which the first one with a key counts. Nil and empty maps have the same observations."
 			}
 		case exclusiveBorrow:
 			rule = "exclusive access"
@@ -219,6 +223,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			// A caller of p has checked how it uses a new struct.
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
 			d.ReturnsReceiver = d.ReturnsReceiver && root
+			d.PointerValues = d.PointerValues && root
 			maps.Insert(out, d.Assumptions())
 		}
 		if p.HasMaps() {
@@ -235,11 +240,16 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.buildsSlices() || p.readsLists() && slices.ContainsFunc(p.Results, isSequence) {
 			out[BuiltSlicesAssumptionKey] = BuiltSlicesAssumption
 		}
+		if root {
+			p.sliceAssumptions(out)
+		}
 		if slices.ContainsFunc(p.Inputs, func(t string) bool {
 			if elem, ok := listElem(t); ok {
 				t = elem
+			} else if _, elem, ok := mapType(t); ok {
+				t = elem
 			}
-			return !isSlice(t) && p.holds(t, isSlice)
+			return !isSlice(t) && p.holds(t, isSequence)
 		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}

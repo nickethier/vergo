@@ -121,11 +121,12 @@ func (p *Program) returnsValues() bool {
 	return !slices.ContainsFunc(p.Results, func(t string) bool { return !p.plainValue(t) })
 }
 
-// plainValue reports whether t is a scalar, a string, an error or a struct of
-// those. Two copies of such a value never share anything.
+// plainValue reports whether t is a scalar, a string, an error, a slice of values
+// or a struct of those. Two copies of a slice can share memory, which
+// checkOwnedSlices looks at.
 func (p *Program) plainValue(t string) bool {
 	r, record := p.Records[t]
-	return carried(t) || t == errorFlag ||
+	return carried(t) || t == errorFlag || isSequence(t) ||
 		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
 }
 

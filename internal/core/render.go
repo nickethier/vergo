@@ -13,6 +13,9 @@ var interpreter string
 //go:embed Rune.lean
 var runeSupport string
 
+//go:embed Float.lean
+var floatSupport string
+
 //go:embed Panic.lean
 var panicSupport string
 
@@ -91,7 +94,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	// Generic loops use machine integers even without records or typed slices.
 	// Select the representation before planning children so total helpers
 	// receive the same signed and BitVec domains as their caller.
-	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p)) && projection == autoProjection
+	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || p.usesFloats()) && projection == autoProjection
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		// Named contracts prove representability of intermediate indices.
@@ -127,6 +130,9 @@ func interpreterFor(plans ...*renderPlan) string {
 	}
 	if needs&supportRune != 0 {
 		support += "\n" + runeSupport
+	}
+	if needs&supportFloat != 0 {
+		support += "\n" + floatSupport
 	}
 	if needs&supportSearch != 0 {
 		support += "\n" + searchSupport

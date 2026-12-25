@@ -139,6 +139,23 @@ theorem or_apart (x y k : Nat) (hy : y < 2 ^ k) (hx : x % 2 ^ k = 0) : x ||| y =
   have e : x = x / 2 ^ k * 2 ^ k := by have := Nat.div_add_mod x (2 ^ k); rw [Nat.mul_comm]; omega
   rw [e, ← Nat.shiftLeft_eq, Nat.shiftLeft_add_eq_or_of_lt hy]
 
+/-! ### Maps -/
+
+theorem lookup_mem {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} :
+    ∀ {m : List (α × β)}, m.lookup k = some v → (k, v) ∈ m
+  | (a, b) :: m, h => by
+    simp only [List.lookup] at h
+    split at h
+    · rename_i e
+      cases h; rw [eq_of_beq e]; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_mem h)
+
+theorem lookup_keys {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} {m : List (α × β)}
+    (h : m.lookup k = some v) : 0 < (m.map Prod.fst).eraseDups.length := by
+  cases m with
+  | nil => cases h
+  | cons a m => simp [List.eraseDups_cons]
+
 /-! ### Search -/
 
 open Lean Meta Elab Tactic
@@ -396,6 +413,44 @@ elab "split_if" : tactic => do
     left := left ++ (← getGoals)
   setGoals left
 
+/-- Split on whether a map has a key. An entry that it finds is in the map, so
+what the hypotheses say about every entry holds for it. -/
+def splitLookups (seen : Std.HashSet Expr) : Nat → TacticM Unit
+  | 0 => return
+  | n + 1 => do
+    let terms ← allTerms
+    let some e := terms.find? (fun e => e.isAppOfArity ``List.lookup 5 && !seen.contains e) | return
+    let c ← withMainContext <| Term.exprToSyntax e
+    evalTactic (← `(tactic| rcases h : $c with _ | v))
+    let mut left := []
+    for g in ← getGoals do
+      setGoals [g]
+      let h ← g.withContext do
+        let hs := (← getLCtx).foldl (init := none) fun found d =>
+          if d.type.isAppOf ``Eq && d.type.appFn!.appArg! == e then some d.toExpr else found
+        let some h := hs | throwError "no case"
+        return h
+      let c ← g.withContext (Term.exprToSyntax h)
+      let mem? ← g.withContext <| observing? (mkAppM ``lookup_mem #[h])
+      if let some mem := mem? then
+        learn (mkAppM ``lookup_keys #[h])
+        for d in (← g.getDecl).lctx do
+          unless d.isImplementationDetail do
+            if (← withMainContext do whnfR d.type).isForall then
+              if let some fact ← withMainContext <| observing? (mkAppM' d.toExpr #[(← inferType mem).appArg!, mem]) then
+                learn (pure fact)
+      evalTactic (← `(tactic| try simp only [$c:term, Option.getD_some, Option.getD_none, Option.isSome_some,
+        Option.isSome_none, Bool.false_eq_true, false_and, and_false, true_and, and_true, not_false_eq_true] at *))
+      for g in ← getGoals do
+        setGoals [g]
+        splitLookups (seen.insert e) n
+        left := left ++ (← getGoals)
+    setGoals left
+
+elab "split_lookups" : tactic => do
+  unless (← allTerms).any (·.isAppOfArity ``List.lookup 5) do throwError "no lookup"
+  splitLookups {} 6
+
 /-- Prove what is left after every `if` has been split. -/
 macro "settle" : tactic => `(tactic| (
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
@@ -408,6 +463,7 @@ macro "settle" : tactic => `(tactic| (
   first
   | omega
   | (add_facts; omega)
-  | grind))
+  | grind
+  | (split_lookups <;> first | omega | (add_facts; omega) | grind)))
 
 end RuleArithmetic

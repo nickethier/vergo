@@ -197,6 +197,7 @@ func (g *graph) lowerRecords(f *ssa.Function, boundary recordBoundary) (*Program
 	p := &Program{Version: wireVersion(feature), Bits: g.bits, Package: f.Pkg.Pkg.Path(), Function: name}
 	l := lowering{graph: g, f: f, p: p, locals: map[ssa.Value]string{}, active: map[*ssa.BasicBlock]bool{}, seen: map[*ssa.BasicBlock]bool{}}
 	l.callees = map[*ssa.Function]int{}
+	g.nilable = true
 	g.active[f] = true
 	defer delete(g.active, f)
 	l.initLocations()

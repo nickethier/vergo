@@ -3,11 +3,8 @@ name: m17_storage
 features: [builtin.append_copy, builtin.cap, expr.slice]
 packages:
   - path: example.org/vergo/conformance/m17
-    candidates: [Pgids.Merge, Shift, Grow, Spare]
+    candidates: [Pgids.Merge, Shift, Grow, Spare, Escape]
     blockers:
-      - selector: Escape
-        code: unsupported_operation
-        feature: builtin.append_copy
       - selector: Write
         code: unsupported_operation
         feature: builtin.append_copy

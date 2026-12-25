@@ -23,7 +23,7 @@ func contractProjection(p *Program, spec string) (proofProjection, bool) {
 	if spec == "auto" {
 		return autoProjection, true
 	}
-	if p.HasUnwind() || p.hasMemory() || p.takesFuel() || typedCollectionGraph(p) {
+	if p.HasUnwind() || p.hasMemory() || p.takesFuel() || typedCollectionGraph(p) || p.usesFloats() {
 		return 0, false
 	}
 	sig := func(in, out string) bool {
@@ -146,6 +146,9 @@ func (v *view) resolveLeanType(t string) string {
 		if elem, ok := listElem(t); ok {
 			return "List " + par(v.resolveLeanType(elem))
 		}
+		if key, elem, ok := mapType(t); ok {
+			return "List " + par(par(v.resolveLeanType(key))+" × "+par(v.resolveLeanType(elem)))
+		}
 		if c, ok := collectionType(t); ok {
 			elem := par(v.resolveLeanType(c.elem))
 			if c.length >= 0 {
@@ -163,6 +166,8 @@ func (v *view) resolveLeanType(t string) string {
 		}
 	}
 	switch t {
+	case "float32", "float64":
+		return fmt.Sprintf("BitVec %d", floatWidth(t))
 	case "uint16":
 		return fmt.Sprintf("BitVec %d", v.width(t))
 	case "int8", "int16", "int32", "int64":

@@ -6,8 +6,8 @@ packages:
     candidates: [Account.Balance, Account.Clear, Account.Mark, Account.Pay, Account.Take, Copy, Move, Ordered, Returned, Settle, Slot, Spend, Through]
     blockers:
       - selector: Account.Merge
-        code: unsupported_argument
-        feature: type.pointer
+        code: unsupported_operation
+        feature: type.struct
       - selector: Captured
         code: unsupported_operation
         feature: func.closure

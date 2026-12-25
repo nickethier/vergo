@@ -31,7 +31,7 @@ A loop could already call a function that takes and returns scalars. It can now 
 | Level.Down | A recursive method |
 | Expression | A method expression, `State.CanEdit(s)` |
 | Shown | Conversion to an interface, as for `fmt.Sprint(s)` |
-| Ratio.Half | A floating-point receiver |
+| Phase.Half | A complex number as the receiver |
 | ID.Valid | A generic receiver |
 
 On the [32-module benchmark](../module-coverage.md), accepted functions rise from 371 to 390 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all 19 new ones.

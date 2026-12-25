@@ -88,10 +88,25 @@ func Shadow(Shadow int, Status Status) int { return Shadow + len(Status) }
 // vergo try cannot make at, and leaves it at nil.
 func (h *Hidden) Grow(n int) int     { h.n += n; return h.n }
 
+func Half(x float64) bool { return x > 0.5 }
+func At(xs []uint64, i int) uint64 {
+	if i < 0 || i >= len(xs) {
+		return 0
+	}
+	return xs[i]
+}
+func Words(names []string) int {
+	n := 0
+	for range names {
+		n++
+	}
+	return n
+}
+
 // None of these get a rule.
 func Late(t time.Time, n int) bool   { return t.Nanosecond() > n }
 func (q Quota) Limited() uint64      { return q.Limit }
-func Half(x float64) bool            { return x > 0.5 }
+func Real(x complex128) bool         { return real(x) > 0.5 }
 func Zero[T comparable](x, y T) bool { return x == y }
 `
 
@@ -154,13 +169,16 @@ func TestSuggestedRulesAreReady(t *testing.T) {
 		"RuleFromLevelReturnsDeclaredValue":  "l level.Level",
 		"RuleWaitNotNegative":                "wait time.Duration",
 		"RuleIsDigitRejectsZeroR":            "!isDigit(r)",
+		"RuleHalfRejectsZeroX":               "return x != 0 || !Half(x)",
+		"RuleAtNeverPanics":                  "bool {\n\tAt(xs, i)\n\treturn true",
+		"RuleWordsNotNegative":               "return Words(names) >= 0",
 	} {
 		if !strings.Contains(names[name], part) {
 			t.Errorf("%s: missing %q in %q", name, part, names[name])
 		}
 	}
 	for _, r := range slices.Concat(s.Rules, s.Others) {
-		if slices.Contains([]string{"Quota.Limited", "Half", "Late", "Zero"}, r.Selector) {
+		if slices.Contains([]string{"Quota.Limited", "Real", "Late", "Zero"}, r.Selector) {
 			t.Errorf("unexpected suggestion for %s", r.Selector)
 		}
 	}
@@ -206,5 +224,43 @@ func TestSuggestLimitAndBrokenTests(t *testing.T) {
 	s := suggest(t, root, 2)
 	if len(s.Rules) != 0 || !slices.Equal(s.Unloaded, []string{"example.com/shop"}) {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// Nothing in these functions says that the result is not negative, so scan
+// does not guess it.
+func TestSuggestAllowsNegativeResults(t *testing.T) {
+	root := suggestModule(t, map[string]string{"code.go": "package shop\n\n" + `func Hash(s string) int32 {
+	h := uint32(17)
+	for i := range len(s) {
+		h = h*31 + uint32(s[i])
+	}
+	return int32(h)
+}
+func ZigZag(n uint32) int32 { return int32(n>>1) ^ -int32(n&1) }
+func Find(x, y int) int {
+	if x > y {
+		return -1
+	}
+	return y - x
+}
+
+type Address struct{ port int }
+
+func (a Address) Port(fallback int) int {
+	if a.port == 0 {
+		return fallback
+	}
+	return a.port
+}
+`})
+	s := suggest(t, root, 100)
+	if len(s.Rules)+len(s.Others) != 4 {
+		t.Errorf("%+v", s)
+	}
+	for _, r := range s.Rules {
+		if strings.HasSuffix(r.Name, "NotNegative") {
+			t.Errorf("suggested %s", r.Name)
+		}
 	}
 }
