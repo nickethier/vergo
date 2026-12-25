@@ -94,6 +94,7 @@ type BoundaryDomain struct {
 	NilResults       bool `json:"nil_results,omitempty"`
 	ReturnsReceiver  bool `json:"returns_receiver,omitempty"`
 	PointerValues    bool `json:"pointer_values,omitempty"`
+	InterfaceValues  bool `json:"interface_values,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -102,7 +103,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(),
 	}
 }
 
@@ -112,7 +113,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues,
 	}
 }
 
@@ -147,6 +148,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{NilResultsAssumptionKey, NilResultsAssumption, d.NilResults},
 		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
 		{PointerValuesAssumptionKey, PointerValuesAssumption, d.PointerValues},
+		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
 	}
 }
 

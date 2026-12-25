@@ -26,7 +26,7 @@ type Loader struct {
 	Max  int
 }
 
-func Any(i int) any { return nil }
+func Any(i int) chan int { return nil }
 
 func open(s string) chan int             { return nil }
 func Library(s string) bool              { return len(strings.Fields(s)) == 2 }

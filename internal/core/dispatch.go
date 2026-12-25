@@ -210,6 +210,9 @@ func boxedLocal(a *ssa.Alloc) bool {
 }
 
 func (l *lowering) dispatch(env bindings, c *ssa.Call) (*ssa.Function, *Expr, error) {
+	if l.variants != nil {
+		return l.variantDispatch(env, c)
+	}
 	b, ok := l.interfaceValue(env, c.Call.Value)
 	if !ok || b.dynamic == nil {
 		return nil, nil, l.fail(c, "unresolved interface receiver")
@@ -233,7 +236,7 @@ func (l *lowering) dispatch(env bindings, c *ssa.Call) (*ssa.Function, *Expr, er
 // Only specialize a direct call when its interface operands have already
 // been resolved. An interface at an exported entry boundary remains open.
 func (l *lowering) closedInterfaceCall(c *ssa.Call) bool {
-	if _, ok := c.Call.Value.(*ssa.Function); !ok {
+	if _, ok := c.Call.Value.(*ssa.Function); !ok || l.variants != nil {
 		return false
 	}
 	for _, arg := range c.Call.Args {

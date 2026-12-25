@@ -40,9 +40,8 @@ func TestLentStructUses(t *testing.T) {
 		"Second":    "unsupported local storage or address use",
 		"Kept":      "unsupported receiver use: last = c",
 		"Unordered": "Go does not order a field read",
-		"Mixed":     "unsupported use of the address of a local struct",
-		"Asserted":  "unsupported receiver use: r.(*Cursor)",
-		"Open":      "unsupported argument io.ByteReader",
+		"Mixed":     "method call on an interface that can hold values of unknown types: r.ReadByte()",
+		"Open":      "method call on an interface that can hold values of unknown types: r.ReadByte()",
 	} {
 		if _, err := core.Load(lentFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
@@ -54,4 +53,19 @@ func TestLentStructUses(t *testing.T) {
 			t.Error(err)
 		}
 	}
+}
+
+// Asserted takes the pointer out of an interface. Only the model of interfaces
+// as values describes that.
+func TestLentStructAsserted(t *testing.T) {
+	p, err := core.Load(lentFixture, ".", "Asserted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range p.Records {
+		if r.Variant {
+			return
+		}
+	}
+	t.Error("the model has no interface record")
 }

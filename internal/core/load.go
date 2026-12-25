@@ -149,6 +149,29 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if err == nil || g.pointers {
 		return p, err
 	}
+	p, err = g.fallback(f, err, args...)
+	if err == nil {
+		return p, nil
+	}
+	if set := interfaceTypes(f); set != nil {
+		h := g.fresh()
+		h.rule, h.pointers, h.variants = g.rule, true, set
+		q, other := h.checked(f, args...)
+		if other == nil {
+			return q, nil
+		}
+		// A result that has no model either says less than the instruction that
+		// made it.
+		if interfaceFeature(f, err) && !strings.Contains(other.Error(), ": unsupported result ") {
+			err = other
+		}
+	}
+	return nil, err
+}
+
+// fallback tries the models without interfaces as values. err says why the
+// first one failed.
+func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
 	if concrete, undo := knownInterfaces(f); concrete != nil {
 		defer undo()
 		h := g.fresh()
@@ -227,6 +250,7 @@ type graph struct {
 	skips       *skipSet
 	values      bool                     // Model slices of uint64 as values, without their storage.
 	pointers    bool                     // Pointers are values.
+	variants    *variantSet              // Interfaces are values. Only with pointers.
 	elements    map[string]bool          // types of the slices whose elements have pointers
 	nilable     bool                     // A pointer in the memory of the root can be nil.
 	refused     bool                     // Only the other model has pointers that may be nil or shared.
@@ -282,6 +306,7 @@ type lowering struct {
 	kept           map[*ssa.IndexAddr]bool // elements whose address becomes a pointer value
 	entryFacts     []errorFact             // what every way into a loop says about the arguments
 	inStep         bool
+	decided        bool // Some branch goes one way only, because the path knows its condition.
 	enteredLoop    bool
 	objects        []int
 	store          *snapshotStore
@@ -383,6 +408,9 @@ func (l *lowering) typ(t types.Type) string {
 		if elem := valuePointer(actual); elem != nil {
 			return l.pointerRecord(elem)
 		}
+	}
+	if l.graph != nil && l.variants.covers(actual) {
+		return l.variantRecord(actual)
 	}
 	return l.record(actual)
 }
@@ -542,6 +570,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.skips = rootSkips(f, g.fieldMaps)
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
+			g.skips.variants = g.variants
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
@@ -849,7 +878,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return nil, err
 		}
 	}
-	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && len(l.seen) != len(f.Blocks) {
+	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && !(l.variants != nil && l.decided) && len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
 	if q := p.sharedCallee(); q != nil && p.Step == nil {
@@ -1619,6 +1648,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		}
+		if l.variants != nil {
+			if n, handled, err := l.variantStep(b, j, env, checks, stores); n != nil || err != nil {
+				return n, err
+			} else if handled {
+				continue
+			}
+		}
 		switch v := inst.(type) {
 		case *ssa.MakeMap, *ssa.Lookup, *ssa.MapUpdate:
 			if look, ok := inst.(*ssa.Lookup); ok && l.mapInput(env, look) {
@@ -1995,7 +2031,8 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if (l.store != nil || l.fold != nil) && cond.Op == "const" {
+			if (l.store != nil || l.fold != nil || l.variants != nil) && cond.Op == "const" {
+				l.decided = true
 				i := 0
 				if cond.Value == "false" {
 					i = 1

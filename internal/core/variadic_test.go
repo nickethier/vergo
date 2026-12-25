@@ -22,10 +22,8 @@ func TestVariadic(t *testing.T) {
 func TestVariadicRejections(t *testing.T) {
 	for name, want := range map[string]string{
 		"Build": "unsupported argument",
-		"Count": "unsupported argument",
 		"Lists": "unsupported argument",
-		"Mixed": "unsupported local storage or address use: []any{...}",
-		"Text":  "unsupported local storage or address use: []any{...}",
+		"Text":  "unsupported callee: fmt.Sprint(",
 		"Clear": "writable function requires a leading integer slice argument",
 	} {
 		if _, err := core.Load(variadicFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

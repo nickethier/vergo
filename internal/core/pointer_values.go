@@ -162,29 +162,43 @@ func holdsPointer(t types.Type, seen map[types.Type]bool) bool {
 
 // reachesStruct reports whether a value of struct type t can lead to a struct
 // of type to, directly or through pointers and slices.
-func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
+func (s *skipSet) reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
 	t = types.Unalias(t)
 	if types.Identical(t, to) {
 		return true
 	}
-	st, ok := t.Underlying().(*types.Struct)
-	if !ok || seen[t] {
+	if seen[t] {
 		return false
 	}
 	seen[t] = true
+	if s.variants.covers(t) {
+		return slices.ContainsFunc(s.variants.types[variantKey(t)], func(held types.Type) bool {
+			return s.reachesStruct(pointedTo(held), to, seen)
+		})
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
 	for f := range st.Fields() {
-		next := types.Unalias(f.Type())
-		if s, ok := next.Underlying().(*types.Slice); ok {
-			next = types.Unalias(s.Elem())
-		}
-		if named := valuePointer(next); named != nil {
-			next = named
-		}
-		if reachesStruct(next, to, seen) {
+		if s.reachesStruct(pointedTo(f.Type()), to, seen) {
 			return true
 		}
 	}
 	return false
+}
+
+// pointedTo returns what t, or an element of the slice t, points to. It returns
+// t, or the element, if that is no pointer with a model.
+func pointedTo(t types.Type) types.Type {
+	t = types.Unalias(t)
+	if s, ok := t.Underlying().(*types.Slice); ok {
+		t = types.Unalias(s.Elem())
+	}
+	if named := valuePointer(t); named != nil {
+		return named
+	}
+	return t
 }
 
 // pointerSkips returns the rules for skipped fields in a graph where pointers
@@ -199,9 +213,15 @@ func (s *skipSet) models(holder, t types.Type) bool {
 		elem := valuePointer(t)
 		if list, ok := t.Underlying().(*types.Slice); ok {
 			elem = valuePointer(list.Elem())
+			if s.variants.covers(list.Elem()) {
+				elem = list.Elem()
+			}
+		}
+		if s.variants.covers(t) {
+			elem = t
 		}
 		if elem != nil {
-			return !reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
+			return !s.reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
 		}
 	}
 	return modeledField(t, s.pointer) || s.maps && mapField(t)
@@ -305,6 +325,11 @@ func (l *lowering) pointerStep(b *ssa.BasicBlock, j int, env bindings, checks []
 	if nonNil(l.facts, flag) {
 		return nil, false, nil
 	}
+	if flag.Op == "const" {
+		n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores} // The pointer is nil.
+		l.p.locations.exits[n] = l.site(inst)
+		return n, true, nil
+	}
 	if !l.work.charge(1, maxIRSize) {
 		return nil, true, l.fail(inst, "excessive path expansion")
 	}
@@ -348,6 +373,9 @@ func learnPointer(facts []errorFact, cond *Expr, yes bool) []errorFact {
 	for cond != nil && cond.Op == "!" && len(cond.Args) == 1 {
 		cond, yes = cond.Args[0], !yes
 	}
+	if _, _, ok := kindFact(cond); ok {
+		return append(slices.Clip(facts), errorFact{cond, yes})
+	}
 	if cond == nil || cond.Type != "bool" || cond.Op != "field" || cond.ID != pointerFlag {
 		return facts
 	}
@@ -378,6 +406,9 @@ func loopFacts(known []errorFact, first bool, facts []errorFact) []errorFact {
 }
 
 func argumentPart(e *Expr) bool {
+	if kind, _, ok := kindFact(e); ok {
+		e = kind
+	}
 	for e.Op == "field" && len(e.Args) == 1 && e.Args[0] != nil {
 		e = e.Args[0]
 	}
@@ -392,7 +423,7 @@ func (l *lowering) findAddresses() error {
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
 			a, ok := inst.(*ssa.Alloc)
-			if !ok || l.valuePointer(a.Type()) == nil || localAccesses(a, true) || boxedLocal(a) {
+			if !ok || l.valuePointer(a.Type()) == nil || localAccesses(a, true) || l.variants == nil && boxedLocal(a) {
 				continue
 			}
 			var uses, stores []ssa.Instruction
@@ -485,10 +516,14 @@ func (l *lowering) addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) 
 			// result.
 			kept := false
 			for r := range v.Call.Signature().Results().Variables() {
-				kept = kept || holdsPointer(r.Type(), map[types.Type]bool{})
+				kept = kept || holdsPointer(r.Type(), map[types.Type]bool{}) || l.variants != nil && holdsInterface(r.Type(), map[types.Type]bool{})
 			}
 			if pointer && !kept {
 				continue
+			}
+		case *ssa.MakeInterface:
+			if l.variants == nil {
+				return v
 			}
 		case *ssa.BinOp, *ssa.Phi, *ssa.Return:
 		default:
@@ -536,6 +571,16 @@ func follows(store, use ssa.Instruction, a *ssa.Alloc) bool {
 func (b *bodyValidator) validatePointers() error {
 	found := false
 	for id, r := range b.p.Records {
+		if r.Variant {
+			found = true
+			if err := validateVariant(id, r); err != nil {
+				return err
+			}
+			continue
+		}
+		if len(r.Types) != 0 {
+			return fmt.Errorf("invalid record %q", id)
+		}
 		if !r.Pointer {
 			continue
 		}
@@ -553,7 +598,7 @@ func (b *bodyValidator) validatePointers() error {
 		return nil
 	}
 	if b.p.Writable || b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs() || b.p.hasMemory() {
-		return fmt.Errorf("pointers are values only where nothing is written")
+		return fmt.Errorf("pointers and interfaces are values only where nothing is written")
 	}
 	for _, block := range b.p.Blocks {
 		if err := b.pointerReads(block.Body, nil, 0, nil); err != nil {
@@ -595,6 +640,11 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 			}
 			if !nonNil(facts, flag) {
 				return fmt.Errorf("a pointer is followed where it may be nil")
+			}
+		}
+		if e.Op == "field" && b.p.Records[e.Args[0].Type].Variant {
+			if err := readsVariant(b.p.Records[e.Args[0].Type], e, facts); err != nil {
+				return err
 			}
 		}
 		for _, a := range e.Args {

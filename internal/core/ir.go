@@ -7,6 +7,8 @@ type Record struct {
 	Fields  []Field
 	Skipped []SkippedField `json:",omitempty"` // Go fields without a model, absent from Fields
 	Pointer bool           `json:",omitempty"` // a pointer, as a nil flag and the contents
+	Variant bool           `json:",omitempty"` // an interface, as a Kind and a field for each of Types
+	Types   []VariantType  `json:",omitempty"`
 }
 type Field struct{ Name, Type string }
 

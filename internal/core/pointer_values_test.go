@@ -25,6 +25,8 @@ type pointerTree struct {
 	Nil, To *pointerTree
 	Fields  []pointerTree
 	Items   []pointerTree
+	Kind    *int // of an interface, with a value for each type that it can hold
+	Alts    []pointerTree
 }
 
 func (x pointerTree) word() uint64 {
@@ -66,6 +68,14 @@ func (x pointerTree) input(junk bool) core.Value {
 	case x.To != nil:
 		return core.Value{Fields: []core.Value{{Word: 1}, x.To.input(junk)}}
 	}
+	if x.Kind != nil {
+		// The values of the other types mean nothing.
+		out := core.Value{Fields: []core.Value{{Word: uint64(*x.Kind)}}}
+		for i, alt := range x.Alts {
+			out.Fields = append(out.Fields, alt.input(junk || i+1 != *x.Kind))
+		}
+		return out
+	}
 	out := core.Value{}
 	if x.Items != nil {
 		out.Fields = []core.Value{}
@@ -92,6 +102,15 @@ func (x pointerTree) lean(v core.Value, any bool) (string, bool) {
 			out[i] = leanWord("int", []uint64{n})
 		}
 		return "[" + strings.Join(out, ",") + "]", any || slices.Equal(x.input(false).Slice, v.Slice)
+	}
+	if x.Kind != nil {
+		same := any || v.Fields[0].Word == uint64(*x.Kind)
+		parts := []string{strconv.FormatUint(v.Fields[0].Word, 10)}
+		for i, alt := range x.Alts {
+			text, equal := alt.lean(v.Fields[i+1], any || i+1 != *x.Kind)
+			parts, same = append(parts, text), same && equal
+		}
+		return "⟨" + strings.Join(parts, ",") + "⟩", same
 	}
 	fields := x.Fields
 	ok := true
@@ -239,7 +258,13 @@ func checkPointerValues(t *testing.T, fixture, native, prefix string, shapes map
 								if !same {
 									t.Fatalf("%s%s: got %s, want %+v", name, input, result, want)
 								}
+								if i != 0 {
+									output += ","
+								}
 								output += " " + result
+							}
+							if len(r.Out) > 1 {
+								output = " (" + output + ")"
 							}
 							if shape.kind != pointerTotal {
 								output = "(.done" + output + ")"
@@ -258,7 +283,6 @@ func TestPointerValueUses(t *testing.T) {
 	const parent = "field parent of type"
 	for name, want := range map[string]string{
 		"Both":      "unsupported local storage",
-		"Boxed":     "unsupported result any",
 		"Depth":     parent,
 		"Equal":     "comparison of",
 		"First":     "store to read-only slice",

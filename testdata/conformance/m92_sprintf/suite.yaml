@@ -30,7 +30,7 @@ packages:
         code: unsupported_operation
         feature: func.call
       - selector: shout.Format
-        code: unsupported_argument
+        code: unsupported_operation
         feature: type.interface
       - selector: Shouted
         code: unsupported_operation

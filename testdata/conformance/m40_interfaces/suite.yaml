@@ -3,25 +3,16 @@ name: m40_interfaces
 features: [type.interface, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m40
-    candidates: [Alias, Assert, Cell.Read, Dispatch, Equal, Switch, Value.Read, Writer.Read]
+    candidates: [Alias, Assert, Cell.Read, Dispatch, Equal, Switch, Value.Read, Writer.Read, Deref, Must, NilCall]
     blockers:
-      - selector: Deref
-        code: unsupported_operation
-        feature: type.struct
       - selector: ZeroSize
         code: unsupported_operation
         feature: expr.composite_literal
-      - selector: Must
-        code: unsupported_operation
-        feature: type.interface
-      - selector: NilCall
+      - selector: Open
         code: unsupported_operation
         feature: func.interface_call
-      - selector: Open
-        code: unsupported_argument
-        feature: type.interface
       - selector: Write
-        code: unsupported_operation
+        code: unsupported_callee
         feature: func.interface_call
 challenges:
   - name: stale-snapshot

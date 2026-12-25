@@ -1,0 +1,81 @@
+name: m93_interfaces
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.interface, type.pointer, type.string, type.struct, func.call, func.interface_call]
+packages:
+  - path: example.org/vergo/conformance/m93
+    candidates: [First, Block.Ready, Message.GetBody, Message.GetNumber, Message.GetText, Number.body, Rect.Area, Text.body, Add.expr, Empty.body, Lit.expr, Square.Area, Area, Class, Classes, Cost, Known, Last, Literal, Must, NewBlock, NewText, NilCall, Or, Pick, Picked, Reads, Size, Texts, wrap]
+    blockers:
+      - selector: Equal
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Open
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: Recursive
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Stale
+        code: unsupported_operation
+        feature: type.struct
+      - selector: StaleAppend
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: StaleCall
+        code: unsupported_callee
+        feature: func.call
+      - selector: StaleList
+        code: unsupported_operation
+        feature: type.slice
+      - selector: StaleMap
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Stringer
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Widen
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Write
+        code: unsupported_operation
+        feature: type.struct
+challenges:
+  - name: negates-other
+    package: example.org/vergo/conformance/m93
+    target: or
+    func: Or
+    file: probes.go
+    old: "\treturn other\n"
+    new: "\treturn -other\n"
+    witness: "return Or(\"a\", 5) == 5"
+  - name: adds-one
+    package: example.org/vergo/conformance/m93
+    target: must
+    func: Must
+    file: probes.go
+    old: "return v.(int64) }"
+    new: "return v.(int64) + 1 }"
+    witness: "return Must(int64(3)) == 3"
+  - name: other-types
+    package: example.org/vergo/conformance/m93
+    target: get-text
+    func: Message.GetText
+    file: probes.go
+    old: "if x, ok := m.Body.(*Text); ok {"
+    new: "if x, ok := m.Body.(*Text); !ok {"
+    witness: "return NewText(1, \"a\").GetText() == \"a\""
+  - name: off-by-one
+    package: example.org/vergo/conformance/m93
+    target: cost
+    func: Cost
+    file: probes.go
+    old: "return b.N\n"
+    new: "return b.N + 1\n"
+    witness: "return Cost(Message{Body: &Number{N: 2}}) == 2"
+  - name: swaps-types
+    package: example.org/vergo/conformance/m93
+    target: classes
+    func: Classes
+    file: probes.go
+    old: "case int32:\n\t\treturn 1\n"
+    new: "case int32:\n\t\treturn 3\n"
+    witness: "return Classes(1, \"\", true) == 119"
