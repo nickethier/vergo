@@ -443,6 +443,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 		byPath[relativePath(dir, p.PkgPath)] = i
 	}
 	prog, src := ssautil.AllPackages(ps, 0)
+	known := newErrorSources()
 	for i := range r.Packages {
 		p := &r.Packages[i]
 		if (!audit || len(p.Symbols) == 0) && !slices.ContainsFunc(p.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
@@ -493,7 +494,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 				s.block("missing_body", "no SSA function found for the declaration", &s.Location)
 				continue
 			}
-			prog, err := lowerRoot(f, ps[index].TypesSizes, args...)
+			prog, err := lowerNext(known, f, ps[index].TypesSizes, args...)
 			if err != nil {
 				s.explain(explainBlocker(dir, f.String(), err, "unsupported_extraction", &s.Location))
 				continue

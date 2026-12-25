@@ -4,6 +4,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -188,8 +190,8 @@ func packageFunctions(pkg *ssa.Package) []*ssa.Function {
 			visit(anon)
 		}
 	}
-	for _, member := range pkg.Members {
-		switch m := member.(type) {
+	for _, name := range slices.Sorted(maps.Keys(pkg.Members)) {
+		switch m := pkg.Members[name].(type) {
 		case *ssa.Function:
 			visit(m)
 		case *ssa.Type:

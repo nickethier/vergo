@@ -156,7 +156,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 		if f == nil {
 			return Suggestions{}, errors.New("no SSA function for " + d.name)
 		}
-		if _, err := modelRule(f, d.pkg.TypesSizes); err != nil {
+		if prog, err := modelRule(f, d.pkg.TypesSizes); err != nil || panicsEasily(prog) {
 			continue
 		}
 		used[d.symbol.QualifiedName] = true
@@ -166,6 +166,44 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 		})
 	}
 	return result, nil
+}
+
+// panicsEasily reports whether a rule panics for a small input, such as an
+// empty string or -1. The function then needs something of its input that only
+// its author can say. This runs the model, not the package.
+func panicsEasily(rule *Program) bool {
+	samples := make([][]Value, len(rule.Inputs))
+	for i, t := range rule.Inputs {
+		samples[i] = rule.smallValues(t)
+	}
+	for n := range 500 {
+		args := make([]Value, len(samples))
+		for i, values := range samples {
+			args[i] = values[n%len(values)]
+			n /= len(values)
+		}
+		if n > 0 {
+			break // every combination was tried
+		}
+		if out, err := ExecuteFuel(rule, args, 1000); err == nil && out.Status == Panicked {
+			return true
+		}
+	}
+	return false
+}
+
+// smallValues returns a few values of type t, the zero value first.
+func (p *Program) smallValues(t string) []Value {
+	values := []Value{p.zeroOf(t)}
+	if c, ok := collectionType(t); ok && c.length < 0 {
+		return append(values, Value{Slice: []uint64{'0'}}, Value{Slice: []uint64{1, 1}})
+	}
+	for _, x := range []uint64{1, ^uint64(0)} {
+		if v := (Value{Word: x}); p.validArgument(p.resolveType(t), v) {
+			values = append(values, v)
+		}
+	}
+	return values
 }
 
 // coveredByRules records the functions that the rules in p mention.

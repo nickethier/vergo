@@ -111,8 +111,15 @@ func entryFunction(p *ssa.Package, selector string) *ssa.Function {
 }
 
 func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (p *Program, err error) {
+	return lowerNext(newErrorSources(), f, sizes, args...)
+}
+
+// lowerNext is lowerRoot for one of many functions of a program.
+func lowerNext(known *errorSources, f *ssa.Function, sizes types.Sizes, args ...types.Type) (p *Program, err error) {
 	defer blockCrash(&p, &err)
-	return newGraph(f.Prog, sizes).root(f, args...)
+	g := newGraph(f.Prog, sizes)
+	g.errors = known.next()
+	return g.root(f, args...)
 }
 
 // blockCrash turns a crash into an ordinary reason to reject one function, so

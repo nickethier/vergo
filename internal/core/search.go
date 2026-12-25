@@ -342,6 +342,23 @@ func foldsLoops(f *ssa.Function, fixed []*Expr, depth int) bool {
 	return false
 }
 
+// foldsLoops remembers the answer for each function and key, which stands for
+// the fixed arguments.
+func (e *errorSources) foldsLoops(f *ssa.Function, fixed []*Expr, key string) bool {
+	c := fixedCall{f, key}
+	answer, ok := e.loops[c]
+	if !ok {
+		answer = foldsLoops(f, fixed, 0)
+		e.loops[c] = answer
+	}
+	return answer
+}
+
+type fixedCall struct {
+	f   *ssa.Function
+	key string
+}
+
 func hasLoop(f *ssa.Function) bool {
 	if f != nil && f.Origin() != nil {
 		f = f.Origin()
@@ -414,7 +431,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	for i, a := range fixed {
 		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
 	}
-	if !special && (len(rest) == len(args) || !foldsLoops(f, fixed, 0) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f)) {
+	if !special && (len(rest) == len(args) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {
