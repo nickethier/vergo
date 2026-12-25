@@ -58,6 +58,18 @@ func Shorten(s string, limit int) (string, string) {
 	return s[:cut], s[cut:]
 }
 
+func Same(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func Ext(s string) (string, string) {
 	i := strings.LastIndex(s, ".")
 	if i < 0 {
@@ -94,6 +106,8 @@ func RuleShortenJoins(s string, limit int) bool { a, b := Shorten(s, limit); ret
 func RuleExtJoins(s string) bool               { a, b := Ext(s); return a+b == s }
 func RuleExtDot(s string) bool                 { _, b := Ext(s); return b == "" || b[0] == '.' }
 
+func RuleSameBothWays(a, b []string) bool { return Same(a, b) == Same(b, a) }
+
 func RuleFalseValid(s string) bool { return utf8.ValidString(s) }
 func RuleFalseFind(xs []Item, name string) bool {
 	x, _ := Find(xs, name)
@@ -108,5 +122,5 @@ func RuleFalseExt(s string) bool                 { a, b := Ext(s); return b+a ==
 // These rules use what a search found, and what the elements that it passed
 // are not.
 func TestFoundRules(t *testing.T) {
-	proveRules(t, foundSource, foundTests, 17)
+	proveRules(t, foundSource, foundTests, 18)
 }

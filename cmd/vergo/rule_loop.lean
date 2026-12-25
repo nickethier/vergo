@@ -999,11 +999,11 @@ partial def onPlainPaths (goal : Expr → MetaM Expr) (e : Expr) (leaf : Expr �
     return mkAppN (mkConst ``of_false) (args ++ #[← mkEqMPR (← mkCongrArg (mkConst ``Not) same) h, ← onPlainPaths goal no leaf])
   return mkAppN (mkConst ``of_ite) (args ++ #[← withPlain c (onPlainPaths goal yes leaf), ← withPlain (mkNot c) (onPlainPaths goal no leaf)])
 
-/-- Prove a fact about the inputs where the loop variables `vars` are known too,
-because a tactic may use everything that it sees. -/
-def settleOutside (vars : Array Expr) (goal : Expr) : TacticM Expr := do
+/-- Run `prove` without the loop variables `vars`. A tactic may use everything
+that it sees, also in a proof of something that they have no part in. -/
+def outside (vars : Array Expr) (prove : TacticM α) : TacticM α := do
   let lctx := vars.foldl (fun l v => l.erase v.fvarId!) (← getLCtx)
-  withLCtx lctx (← getLocalInstances) (settleFact goal)
+  withLCtx lctx (← getLocalInstances) prove
 
 /-! ### Guessing -/
 
@@ -1747,7 +1747,7 @@ def fromOne (hard : Bool) (level : Nat) (r : Ran) (goal : Expr) : TacticM Expr :
   for p in a.done do
     unless (← follow hard a.states (a.facts ++ facts ++ (← a.along p)) #[goal])[0]! do throwError "one loop does not give {goal}"
   let (I, pass) ← a.proveKeeps facts goal
-  let first ← settleOutside a.states (conj (facts.map (·.replaceFVars a.states a.init)))
+  let first ← outside a.states <| settleFact (conj (facts.map (·.replaceFVars a.states a.init)))
   return mkAppN (mkConst ``alone) #[r.S, r.R, r.M, r.C, ← tuple a.init, ← tuple r.results, I, goal, pass, r.proof, first]
 
 /-- Guesses for two loops that both go on until `goal` has to hold. -/
@@ -1820,8 +1820,8 @@ def fromTwo (hard : Bool) (level : Nat) (r q : Ran) (goal : Expr) : TacticM Expr
     for p' in b.done do
       unless (← follow hard vars (known ++ I ++ (← a.along p) ++ (← b.along p')) #[goal])[0]! do
         throwError "two loops do not give {goal}"
-  let (JT, second) ← b.proveKeeps J goal
-  let (KT, first) ← a.proveKeeps K goal
+  let (JT, second) ← outside a.states (b.proveKeeps J goal)
+  let (KT, first) ← outside b.states (a.proveKeeps K goal)
   let IT ← withLocalDeclD `x r.S fun x => do
     mkLambdaFVars #[x] ((← mkLambdaFVars a.states (← forStates q.S b.states (conj I))).beta (← fields a.states.size x))
   let (resultA, resultB) := (← tuple r.results, ← tuple q.results)
@@ -1840,7 +1840,7 @@ def fromTwo (hard : Bool) (level : Nat) (r q : Ran) (goal : Expr) : TacticM Expr
     let second := q.loop.step.beta b.states
     onPaths (both · second) (fun x => onPaths (both x) (leaf x) second) (r.loop.step.beta a.states)
   let pass ← onTuple r.S a.states.size (← mkLambdaFVars a.states (← onTuple q.S b.states.size (← mkLambdaFVars b.states body)))
-  let start ← settleOutside vars (conj (I.map (·.replaceFVars vars (a.init ++ b.init))))
+  let start ← outside vars <| settleFact (conj (I.map (·.replaceFVars vars (a.init ++ b.init))))
   return mkAppN (mkConst ``together) #[r.S, r.R, q.S, q.R, r.M, q.M, r.C, q.C, ← tuple a.init, resultA, ← tuple b.init, resultB,
     IT, JT, KT, goal, pass, second, first, r.proof, q.proof, start]
 
