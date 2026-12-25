@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"strings"
 
+	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -19,13 +20,14 @@ type errorSources struct {
 	computed  map[string][]*data // results of functions on constant arguments
 	order     order
 	loops     map[fixedCall]bool
+	sources   *sourceTable // nil if the caller has only SSA
 }
 
 func newErrorSources() *errorSources {
 	return &errorSources{
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
 		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
-		map[string][]*data{}, order{}, map[fixedCall]bool{},
+		map[string][]*data{}, order{}, map[fixedCall]bool{}, nil,
 	}
 }
 
@@ -34,7 +36,15 @@ func newErrorSources() *errorSources {
 func (e *errorSources) next() *errorSources {
 	n := newErrorSources()
 	n.variables, n.tables, n.computed, n.order, n.loops = e.variables, e.tables, e.computed, e.order, e.loops
+	n.sources = e.sources
 	return n
+}
+
+// sourcesOf also knows the syntax of ps and what they import.
+func sourcesOf(ps []*packages.Package) *errorSources {
+	e := newErrorSources()
+	e.sources = newSourceTable(ps)
+	return e
 }
 
 // errorfCalls describes the calls of fmt.Errorf and fmt.Sprintf in one

@@ -3,19 +3,13 @@ name: m57_new
 features: [type.pointer, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m57
-    candidates: [Account.Clone, Account.Mark, Account.Take, Account.With, Apart, Beside, Copied, Either, Filled, First, Forward, Given, Looped, Maybe, New, Open, Part, Spend, Split, Tagged, Tested, Twice, Wrap, Boxed, Dispatched]
+    candidates: [Account.Clone, Account.Mark, Account.Take, Account.With, Apart, Beside, Copied, Either, Filled, First, Forward, Given, Looped, Maybe, New, Open, Part, Spend, Split, Tagged, Tested, Twice, Wrap, Boxed, Dispatched, Applied, Captured]
     blockers:
       - selector: Account.Merge
         code: unsupported_operation
         feature: type.struct
-      - selector: Applied
-        code: unsupported_operation
-        feature: func.closure
       - selector: Called
         code: unsupported_argument
-        feature: func.closure
-      - selector: Captured
-        code: unsupported_operation
         feature: func.closure
       - selector: Compared
         code: unsupported_operation

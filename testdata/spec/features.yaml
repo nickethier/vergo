@@ -185,8 +185,8 @@ features:
       - {probe: InterfaceMutate, stage: extraction, code: unsupported_callee}
       - {probe: OpenInterface, stage: extraction, code: unsupported_operation}
   - id: func.closure
-    note: Known same-package callbacks and immutable captures.
-    accepted: [ClosureCapture]
+    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read the variables around it, and change a struct but not a number. A function that depends on a branch, or that a struct holds, is not followed.
+    accepted: [ClosureCapture, ClosureMethod, ClosureOptions]
     rejected:
       - {probe: ClosureUnknown, stage: signature, code: unsupported_argument}
       - {probe: ClosureMutable, stage: extraction, code: unsupported_operation}
@@ -196,7 +196,7 @@ features:
     rejected:
       - {probe: Fib, stage: extraction, code: unsupported_operation}
   - id: func.variadic
-    note: The extra arguments follow the rules for slices, so numbers, strings, Booleans, structs and interfaces, as in `...any`, work. Functions do not.
+    note: The extra arguments follow the rules for slices, so numbers, strings, Booleans, structs and interfaces, as in `...any`, work. Functions work when the call names them, as in `New(WithName("x"))`.
     accepted: [Variadic, VariadicCall, VariadicAny]
     rejected:
       - {probe: VariadicFuncs, stage: signature, code: unsupported_argument}

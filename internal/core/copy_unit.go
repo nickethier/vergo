@@ -1,0 +1,670 @@
+package core
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"maps"
+	"reflect"
+	"slices"
+)
+
+// copyUnit makes one copy of a declared function or a function literal. See
+// function_copies.go. Its maps have objects of the source as keys and objects
+// of the copy as values.
+type copyUnit struct {
+	c     *copier
+	src   *packageSource
+	decl  *ast.FuncDecl // around node, or node itself
+	node  ast.Node
+	pkg   *copyPackage
+	name  string
+	uses  *variableUses
+	subst map[*types.TypeParam]types.Type
+
+	vars      map[types.Object]*types.Var
+	origin    map[*types.Var]types.Object // the inverse of vars
+	refs      map[types.Object]*types.Var // variables around a literal that the copy has the address of
+	known     map[types.Object]*functionVar
+	constants map[types.Object]int64 // indexes of loops that are written out
+	labels    map[types.Object]*types.Label
+	owned     map[*types.Var]bool
+
+	// maybe is set in code that may not run exactly once, or not after the
+	// code before it in the source.
+	maybe           int
+	proceed, finish *types.Label // for continue and break in a loop that is written out
+	literals        int
+	outer           bool // see attempt
+}
+
+func (u *copyUnit) start() {
+	u.uses = u.src.variableUses(u.decl)
+	u.vars, u.origin = map[types.Object]*types.Var{}, map[*types.Var]types.Object{}
+	u.refs, u.known = map[types.Object]*types.Var{}, map[types.Object]*functionVar{}
+	u.constants, u.labels = map[types.Object]int64{}, map[types.Object]*types.Label{}
+	u.owned = map[*types.Var]bool{}
+}
+
+func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos, msg}) }
+
+func (u *copyUnit) typ(t types.Type, pos token.Pos) types.Type {
+	if len(u.subst) == 0 || t == nil {
+		return t
+	}
+	out := substitute(t, u.subst)
+	if out == nil {
+		u.fail(pos, "unsupported generic type "+t.String()+" beside function values")
+	}
+	return out
+}
+
+// around reports whether o is a variable of the declaration, rather than of a
+// package or a struct.
+func (u *copyUnit) around(o *types.Var) bool {
+	return !o.IsField() && within(u.decl, o.Pos()) && o.Parent() != o.Pkg().Scope()
+}
+
+func (u *copyUnit) define(o types.Object, v *types.Var) {
+	if o != nil {
+		u.vars[o], u.origin[v] = v, o
+	}
+}
+
+// variable returns the copy of a local variable.
+func (u *copyUnit) variable(o *types.Var) *types.Var {
+	if v := u.vars[o]; v != nil {
+		return v
+	}
+	if _, ok := u.constants[o]; ok {
+		u.fail(o.Pos(), "the index of a loop over functions is used in a way that Vergo does not follow: "+o.Name())
+	}
+	if !within(u.node, o.Pos()) {
+		u.fail(o.Pos(), "unsupported variable around a function literal: "+o.Name())
+	}
+	v := types.NewVar(o.Pos(), u.pkg.pkg, o.Name(), u.typ(o.Type(), o.Pos()))
+	u.define(o, v)
+	return v
+}
+
+// owns reports whether p is a variable of this copy.
+func (u *copyUnit) owns(p *types.Var) bool { return u.origin[p] != nil || u.owned[p] }
+
+func (u *copyUnit) tuple(t *types.Tuple) *types.Tuple {
+	var out []*types.Var
+	for v := range t.Variables() {
+		out = append(out, u.variable(v))
+	}
+	return types.NewTuple(out...)
+}
+
+func (u *copyUnit) object(o types.Object) types.Object {
+	switch o := o.(type) {
+	case *types.Var:
+		if u.around(o) {
+			return u.variable(o)
+		}
+	case *types.Label:
+		if u.labels[o] == nil {
+			u.labels[o] = types.NewLabel(o.Pos(), u.pkg.pkg, o.Name())
+		}
+		return u.labels[o]
+	case *types.TypeName:
+		if len(u.subst) != 0 && within(u.decl, o.Pos()) {
+			if _, param := o.Type().(*types.TypeParam); !param {
+				u.fail(o.Pos(), "a type declared in a generic function")
+			}
+		}
+	}
+	return o
+}
+
+// retype gives the copy the type of the source.
+func (u *copyUnit) retype(from, to ast.Expr) {
+	if tv, ok := u.src.info.Types[from]; ok {
+		tv.Type = u.typ(tv.Type, from.Pos())
+		u.c.info.Types[to] = tv
+	}
+}
+
+func (u *copyUnit) body(b *ast.BlockStmt) *ast.BlockStmt {
+	return &ast.BlockStmt{Lbrace: b.Lbrace, List: u.block(b.List), Rbrace: b.Rbrace}
+}
+
+func (u *copyUnit) block(list []ast.Stmt) []ast.Stmt {
+	out := []ast.Stmt{}
+	for _, s := range list {
+		done := u.stmt(s)
+		out = append(out, done...)
+		// Code after a decided "if f == nil { return }" may be about a function
+		// that there is not. Go never runs it.
+		if _, ok := s.(*ast.IfStmt); ok && len(done) == 1 && leaves(done[0]) {
+			break
+		}
+	}
+	return out
+}
+
+// leaves reports whether s is a block that ends by leaving it.
+func leaves(s ast.Stmt) bool {
+	b, ok := s.(*ast.BlockStmt)
+	if !ok || len(b.List) == 0 {
+		return false
+	}
+	switch last := b.List[len(b.List)-1].(type) {
+	case *ast.ReturnStmt, *ast.BranchStmt:
+		return true
+	default:
+		return leaves(last)
+	}
+}
+
+// perhaps runs f for code that may not run, or run more than once.
+func (u *copyUnit) perhaps(f func()) {
+	u.maybe++
+	defer func() { u.maybe-- }()
+	f()
+}
+
+// inner runs f for a statement that takes break, and continue if it is a loop.
+func (u *copyUnit) inner(loop bool, f func()) {
+	proceed, finish := u.proceed, u.finish
+	defer func() { u.proceed, u.finish = proceed, finish }()
+	u.finish = nil
+	if loop {
+		u.proceed = nil
+	}
+	u.perhaps(f)
+}
+
+func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
+	one := func(s ast.Node) []ast.Stmt { return []ast.Stmt{s.(ast.Stmt)} }
+	info := u.src.info
+	switch x := s.(type) {
+	case *ast.AssignStmt:
+		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+			break
+		}
+		id, ok := ast.Unparen(x.Lhs[0]).(*ast.Ident)
+		if !ok {
+			break
+		}
+		if id.Name == "_" {
+			if holdsFunctions(info.TypeOf(x.Rhs[0])) && u.knows(x.Rhs[0]) != nil {
+				return nil
+			}
+			break
+		}
+		if o, ok := info.ObjectOf(id).(*types.Var); ok && holdsFunctions(o.Type()) && u.around(o) {
+			known, was := u.knows(x.Rhs[0]), u.known[o]
+			if known == nil && was == nil {
+				break
+			}
+			if known == nil {
+				u.fail(x.Pos(), "Vergo cannot tell which function this is")
+			}
+			return u.remember(o, known, x.Tok != token.DEFINE, x.Pos())
+		}
+	case *ast.DeclStmt:
+		decl, ok := x.Decl.(*ast.GenDecl)
+		if !ok || decl.Tok != token.VAR || len(decl.Specs) != 1 {
+			break
+		}
+		spec := decl.Specs[0].(*ast.ValueSpec)
+		if len(spec.Names) != 1 {
+			break
+		}
+		o, ok := info.Defs[spec.Names[0]].(*types.Var)
+		if !ok || !holdsFunctions(o.Type()) {
+			break
+		}
+		known := &functionVar{elements: []*functionValue{{}}}
+		if isFunctionList(o.Type()) {
+			known = &functionVar{list: true, null: true}
+		}
+		if len(spec.Values) == 1 {
+			if known = u.knows(spec.Values[0]); known == nil {
+				break
+			}
+		}
+		return u.remember(o, known, false, x.Pos())
+	case *ast.BlockStmt:
+		return one(u.body(x))
+	case *ast.IfStmt:
+		var list []ast.Stmt
+		if x.Init != nil {
+			list = u.stmt(x.Init)
+		}
+		if yes, decided := u.decide(x.Cond); decided {
+			if yes {
+				list = append(list, u.body(x.Body))
+			} else if x.Else != nil {
+				list = append(list, u.stmt(x.Else)...)
+			}
+			return one(&ast.BlockStmt{Lbrace: x.Pos(), List: list, Rbrace: x.End()})
+		}
+		n := &ast.IfStmt{If: x.If}
+		if len(list) == 1 {
+			n.Init, list = list[0], nil
+		}
+		n.Cond = u.expr(x.Cond)
+		u.perhaps(func() {
+			n.Body = u.body(x.Body)
+			if x.Else != nil {
+				n.Else = &ast.BlockStmt{Lbrace: x.Else.Pos(), List: u.stmt(x.Else), Rbrace: x.Else.End()}
+				if list := n.Else.(*ast.BlockStmt).List; len(list) == 1 {
+					n.Else = list[0]
+				}
+			}
+		})
+		if len(list) != 0 {
+			return one(&ast.BlockStmt{Lbrace: x.Pos(), List: append(list, n), Rbrace: x.End()})
+		}
+		return one(n)
+	case *ast.RangeStmt:
+		if isFunctionList(info.TypeOf(x.X)) {
+			return u.eachFunction(x, u.mustList(x.X))
+		}
+		u.inner(true, func() { out = one(u.generic(x)) })
+		return out
+	case *ast.ForStmt:
+		u.inner(true, func() { out = one(u.generic(x)) })
+		return out
+	case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+		u.inner(false, func() { out = one(u.generic(x)) })
+		return out
+	case *ast.LabeledStmt:
+		if loop, ok := x.Stmt.(*ast.RangeStmt); ok && isFunctionList(info.TypeOf(loop.X)) {
+			u.fail(x.Pos(), "a label on a loop over functions")
+		}
+		// Code after a label can run again.
+		u.perhaps(func() {
+			n := u.generic(&ast.LabeledStmt{Label: x.Label, Colon: x.Colon, Stmt: &ast.EmptyStmt{Semicolon: x.Colon}}).(*ast.LabeledStmt)
+			list := u.stmt(x.Stmt)
+			if len(list) != 1 {
+				u.fail(x.Pos(), "a label on a statement about functions")
+			}
+			n.Stmt = list[0]
+			out = one(n)
+		})
+		return out
+	case *ast.BranchStmt:
+		label := u.proceed
+		if x.Tok == token.BREAK {
+			label = u.finish
+		}
+		if x.Tok == token.GOTO {
+			u.fail(x.Pos(), "goto beside function values")
+		}
+		if x.Label == nil && label != nil && x.Tok != token.FALLTHROUGH {
+			return one(&ast.BranchStmt{TokPos: x.TokPos, Tok: token.BREAK, Label: u.c.use(label, x.Pos())})
+		}
+	case *ast.DeferStmt:
+		return one(&ast.DeferStmt{Defer: x.Defer, Call: u.generic(x.Call).(*ast.CallExpr)})
+	case *ast.GoStmt:
+		return one(&ast.GoStmt{Go: x.Go, Call: u.generic(x.Call).(*ast.CallExpr)})
+	}
+	return one(u.generic(s))
+}
+
+// knows returns the functions that the right side of an assignment has, or nil.
+func (u *copyUnit) knows(e ast.Expr) *functionVar {
+	if isFunctionList(u.src.info.TypeOf(e)) {
+		return u.list(e)
+	}
+	if v := u.value(e, true); v != nil {
+		return &functionVar{elements: []*functionValue{v}}
+	}
+	return nil
+}
+
+// remember handles an assignment of known functions to o. The copy has no such
+// variable, but it keeps what the functions keep.
+func (u *copyUnit) remember(o *types.Var, known *functionVar, again bool, pos token.Pos) []ast.Stmt {
+	if u.uses.assigned[o] > 1 {
+		if u.maybe != 0 {
+			u.fail(pos, "a function variable that depends on a branch or a loop")
+		}
+		if u.uses.captured[o] || u.uses.shared[o] {
+			u.fail(pos, "a function literal uses a function variable that is assigned again")
+		}
+	}
+	var out []ast.Stmt
+	u.known[o], out = u.keep(known, pos)
+	return out
+}
+
+// keep evaluates what the functions keep now, for use later.
+func (u *copyUnit) keep(known *functionVar, pos token.Pos) (*functionVar, []ast.Stmt) {
+	var out []ast.Stmt
+	return known.rebuild(func(c capture) capture {
+		if c.stable && (c.ref || c.from == nil || u.uses.assigned[u.origin[c.from]] <= 1) {
+			return c
+		}
+		v := types.NewVar(pos, u.pkg.pkg, captureName(c), c.typ)
+		u.owned[v] = true
+		out = append(out, &ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(v)}, TokPos: pos, Tok: token.DEFINE, Rhs: []ast.Expr{c.expr()}})
+		return u.captured(v)
+	}), out
+}
+
+// eachFunction writes out a loop over known functions.
+func (u *copyUnit) eachFunction(x *ast.RangeStmt, known *functionVar) []ast.Stmt {
+	if len(known.elements) > maxListLoop {
+		u.fail(x.Pos(), "a loop over too many functions")
+	}
+	info := u.src.info
+	ident := func(e ast.Expr) types.Object {
+		if e == nil {
+			return nil
+		}
+		if id, ok := e.(*ast.Ident); ok && id.Name == "_" {
+			return nil
+		} else if ok && x.Tok == token.DEFINE {
+			return info.Defs[id]
+		}
+		u.fail(e.Pos(), "a loop over functions that assigns to a variable from outside")
+		return nil
+	}
+	index, element := ident(x.Key), ident(x.Value)
+	if index != nil && u.uses.assigned[index] > 1 || element != nil && u.uses.assigned[element] > 1 {
+		u.fail(x.Pos(), "a loop over functions that assigns to its own variables")
+	}
+	known, out := u.keep(known, x.Pos())
+	// A continue or break becomes a break out of a switch with one case.
+	jumps := leavesLoop(x.Body)
+	proceed, finish := u.proceed, u.finish
+	defer func() { u.proceed, u.finish = proceed, finish }()
+	once := func(list []ast.Stmt, label *types.Label) ast.Stmt {
+		body := &ast.CaseClause{Case: x.Pos(), Colon: x.Pos(), Body: list}
+		return &ast.LabeledStmt{Label: u.c.definition(label), Colon: x.Pos(), Stmt: &ast.SwitchStmt{
+			Switch: x.Pos(), Body: &ast.BlockStmt{Lbrace: x.Pos(), List: []ast.Stmt{body}, Rbrace: x.End()},
+		}}
+	}
+	u.finish = nil
+	if jumps {
+		u.maybe++
+		defer func() { u.maybe-- }()
+		u.finish = types.NewLabel(x.Pos(), u.pkg.pkg, "finish")
+	}
+	var list []ast.Stmt
+	for i, e := range known.elements {
+		u.proceed = nil
+		if jumps {
+			u.proceed = types.NewLabel(x.Pos(), u.pkg.pkg, "proceed")
+		}
+		if index != nil {
+			u.constants[index] = int64(i)
+		}
+		if element != nil {
+			u.known[element] = &functionVar{elements: []*functionValue{e}}
+		}
+		// Each pass has its own variables.
+		maps.DeleteFunc(u.vars, func(o types.Object, _ *types.Var) bool { return within(x.Body, o.Pos()) })
+		pass := u.body(x.Body)
+		if jumps {
+			list = append(list, once([]ast.Stmt{pass}, u.proceed))
+		} else {
+			list = append(list, pass)
+		}
+	}
+	if jumps {
+		return append(out, once(list, u.finish))
+	}
+	return append(out, list...)
+}
+
+// leavesLoop finds a break or continue for the loop with this body.
+func leavesLoop(body ast.Node) bool {
+	found := false
+	var visit func(n ast.Node, loop, other bool)
+	visit = func(root ast.Node, loop, other bool) {
+		ast.Inspect(root, func(n ast.Node) bool {
+			if n == root {
+				return true
+			}
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ForStmt, *ast.RangeStmt:
+				visit(n, true, true)
+				return false
+			case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+				visit(n, loop, true)
+				return false
+			case *ast.BranchStmt:
+				found = found || x.Tok == token.CONTINUE && !loop || x.Tok == token.BREAK && !other
+			}
+			return true
+		})
+	}
+	visit(body, false, false)
+	return found
+}
+
+// decide evaluates a condition that depends only on which functions are known.
+func (u *copyUnit) decide(e ast.Expr) (value, ok bool) {
+	switch x := ast.Unparen(e).(type) {
+	case *ast.UnaryExpr:
+		if x.Op == token.NOT {
+			value, ok = u.decide(x.X)
+			return !value, ok
+		}
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case token.LAND, token.LOR:
+			stop := x.Op == token.LOR
+			a, ok := u.decide(x.X)
+			if ok && a == stop {
+				return a, true
+			}
+			b, other := u.decide(x.Y)
+			return b, ok && other
+		case token.EQL, token.NEQ:
+			for _, pair := range [][2]ast.Expr{{x.X, x.Y}, {x.Y, x.X}} {
+				id, ok := ast.Unparen(pair[1]).(*ast.Ident)
+				if !ok || !holdsFunctions(u.src.info.TypeOf(pair[0])) {
+					continue
+				}
+				if _, null := u.src.info.Uses[id].(*types.Nil); !null {
+					continue
+				}
+				if x, ok := ast.Unparen(pair[0]).(*ast.Ident); ok {
+					if known := u.known[u.src.info.Uses[x]]; known != nil {
+						null := known.null || !known.list && known.elements[0].code == nil
+						return null == (e.(*ast.BinaryExpr).Op == token.EQL), true
+					}
+				}
+			}
+		}
+		if a, ok := u.length(x.X); ok {
+			if b, ok := u.src.info.Types[x.Y]; ok && b.Value != nil && b.Value.Kind() == constant.Int {
+				return constant.Compare(constant.MakeInt64(a), x.Op, b.Value), true
+			}
+		}
+	}
+	return false, false
+}
+
+func (u *copyUnit) length(e ast.Expr) (int64, bool) {
+	c, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok || len(c.Args) != 1 {
+		return 0, false
+	}
+	id, ok := ast.Unparen(c.Fun).(*ast.Ident)
+	if !ok {
+		return 0, false
+	}
+	if b, ok := u.src.info.Uses[id].(*types.Builtin); !ok || b.Name() != "len" {
+		return 0, false
+	}
+	known := u.listVariable(c.Args[0])
+	if known == nil {
+		return 0, false
+	}
+	return int64(len(known.elements)), true
+}
+
+func (u *copyUnit) expr(e ast.Expr) ast.Expr { return u.copied(e).(ast.Expr) }
+
+func (u *copyUnit) copied(n ast.Node) ast.Node {
+	switch x := n.(type) {
+	case ast.Stmt:
+		if b, ok := x.(*ast.BlockStmt); ok {
+			return u.body(b)
+		}
+		list := u.stmt(x)
+		if len(list) != 1 {
+			u.fail(x.Pos(), "a statement about functions in this place")
+		}
+		return list[0]
+	case *ast.Ident:
+		return u.ident(x)
+	case *ast.BinaryExpr:
+		if v, ok := u.decide(x); ok {
+			return u.boolean(v, x)
+		}
+		if x.Op == token.LAND || x.Op == token.LOR {
+			// decide would have settled the other case.
+			if _, ok := u.decide(x.X); ok {
+				return u.expr(x.Y)
+			}
+		}
+	case *ast.UnaryExpr:
+		if v, ok := u.decide(x); ok {
+			return u.boolean(v, x)
+		}
+	case *ast.CallExpr:
+		if n, ok := u.length(x); ok {
+			return u.c.constant(constant.MakeInt64(n), types.Typ[types.Int], x.Pos())
+		}
+		if u.src.info.Types[x.Fun].IsType() {
+			break
+		}
+		if v := u.value(x.Fun, false); v != nil {
+			plain := v.code != nil && v.code.fn != nil && !slices.ContainsFunc(tupleTypes(v.code.sig.Params()), holdsFunctions)
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.table.passesFunctions(v.code.fn) {
+				break // Nothing changes.
+			}
+			return u.call(v, x)
+		}
+	case *ast.FuncLit:
+		// A literal that Vergo does not follow stays where it is.
+		var out ast.Node
+		proceed, finish := u.proceed, u.finish
+		u.proceed, u.finish = nil, nil
+		u.perhaps(func() { out = u.generic(x) })
+		u.proceed, u.finish = proceed, finish
+		return out
+	}
+	return u.generic(n)
+}
+
+func callee(c *ast.CallExpr) ast.Expr {
+	fun := ast.Unparen(c.Fun)
+	switch x := fun.(type) {
+	case *ast.IndexExpr:
+		return x.X
+	case *ast.IndexListExpr:
+		return x.X
+	}
+	return fun
+}
+
+func (u *copyUnit) boolean(v bool, from ast.Expr) ast.Expr {
+	e := u.c.constant(constant.MakeBool(v), types.Typ[types.Bool], from.Pos())
+	return e
+}
+
+func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
+	info := u.src.info
+	n := &ast.Ident{NamePos: id.NamePos, Name: id.Name}
+	u.retype(id, n)
+	if o := info.Defs[id]; o != nil {
+		u.c.info.Defs[n] = u.object(o)
+		return n
+	}
+	o := info.Uses[id]
+	if o == nil {
+		return n
+	}
+	if u.known[o] != nil {
+		u.fail(id.Pos(), "a function is used in a way that Vergo does not follow: "+id.Name)
+	}
+	if i, ok := u.constants[o]; ok {
+		return u.c.constant(constant.MakeInt64(i), types.Typ[types.Int], id.Pos())
+	}
+	if p := u.refs[o]; p != nil {
+		e := u.c.star(u.c.use(p, id.Pos()), derefType(p.Type()), id.Pos())
+		u.retype(id, e)
+		return e
+	}
+	u.c.info.Uses[n] = u.object(o)
+	if inst, ok := info.Instances[id]; ok {
+		targs := u.typeArguments(id)
+		u.c.info.Instances[n] = types.Instance{TypeArgs: typeList(targs), Type: u.typ(inst.Type, id.Pos())}
+	}
+	return n
+}
+
+var nodeType = reflect.TypeFor[ast.Node]()
+
+// generic copies a node and what is below it.
+func (u *copyUnit) generic(from ast.Node) ast.Node {
+	old := reflect.ValueOf(from).Elem()
+	out := reflect.New(old.Type())
+	for i := range old.NumField() {
+		f, to := old.Field(i), out.Elem().Field(i)
+		switch {
+		case f.Type() == reflect.TypeFor[*ast.CommentGroup]() || f.Type() == reflect.TypeFor[*ast.Object]():
+		case f.Type() == reflect.TypeFor[[]ast.Stmt]():
+			to.Set(reflect.ValueOf(u.block(f.Interface().([]ast.Stmt))))
+		case f.Kind() == reflect.Slice && f.Type().Elem().Implements(nodeType):
+			if f.IsNil() {
+				continue
+			}
+			list := reflect.MakeSlice(f.Type(), 0, f.Len())
+			for j := range f.Len() {
+				list = reflect.Append(list, reflect.ValueOf(u.copied(f.Index(j).Interface().(ast.Node))))
+			}
+			to.Set(list)
+		case f.Type().Implements(nodeType):
+			if !f.IsNil() {
+				to.Set(reflect.ValueOf(u.copied(f.Interface().(ast.Node))))
+			}
+		default:
+			to.Set(f)
+		}
+	}
+	n := out.Interface().(ast.Node)
+	info := u.src.info
+	if e, ok := from.(ast.Expr); ok {
+		u.retype(e, n.(ast.Expr))
+	}
+	if o := info.Implicits[from]; o != nil {
+		u.c.info.Implicits[n] = u.object(o)
+	}
+	if s, ok := from.(*ast.SelectorExpr); ok {
+		if sel := info.Selections[s]; sel != nil {
+			u.c.info.Selections[n.(*ast.SelectorExpr)] = u.selection(sel, s.Pos())
+		}
+	}
+	return n
+}
+
+func (u *copyUnit) selection(sel *types.Selection, pos token.Pos) *types.Selection {
+	recv := u.typ(sel.Recv(), pos)
+	if types.Identical(recv, sel.Recv()) {
+		return sel
+	}
+	if sel.Kind() == types.MethodVal {
+		for _, t := range []types.Type{recv, types.NewPointer(recv)} {
+			if m := types.NewMethodSet(t).Lookup(sel.Obj().Pkg(), sel.Obj().Name()); m != nil && types.Identical(t, recv) {
+				return m
+			}
+		}
+	}
+	u.fail(pos, "unsupported generic field or method beside function values")
+	return nil
+}

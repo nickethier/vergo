@@ -38,10 +38,10 @@ func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
 
 // InspectRoots also reports the first failed stage for authoring diagnostics.
 func InspectRoots(dir, pkg string, names []string) ([]*Program, string, error) {
-	return inspectRoots(dir, pkg, names, lowerRoot)
+	return inspectRoots(dir, pkg, names, lowerNext)
 }
 
-type rootLowering func(*ssa.Function, types.Sizes, ...types.Type) (*Program, error)
+type rootLowering func(*errorSources, *ssa.Function, types.Sizes, ...types.Type) (*Program, error)
 
 func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Program, string, error) {
 	if len(names) == 0 {
@@ -66,6 +66,7 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 	_, src := ssautil.AllPackages(ps, 0)
 	src[0].Build()
 	roots := make([]*Program, 0, len(names))
+	known := sourcesOf(ps)
 	for _, fn := range names {
 		name, args, err := resolveSelector(p.Types, fn)
 		if err != nil {
@@ -75,7 +76,7 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 		if f == nil {
 			return nil, "signature", fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 		}
-		out, err := lower(f, p.TypesSizes, args...)
+		out, err := lower(known, f, p.TypesSizes, args...)
 		if err != nil {
 			// Classify errors using the same preflight as scan. Do not
 			// use the preflight to decide what the compiler accepts.
@@ -142,9 +143,27 @@ func (g *graph) fresh() *graph {
 	return &graph{bits: g.bits, program: g.program, errors: g.errors, active: map[*ssa.Function]bool{}}
 }
 
-// root tries the model that describes writes first. It uses the others only for
-// a function that this model rejects, so that they change no earlier model.
+// root tries the function as it is, and then a copy without function values.
 func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
+	p, err := g.direct(f, args...)
+	if err == nil || g.pointers || g.values || g.copied || len(args) != 0 {
+		return p, err
+	}
+	other, problem := g.specialized(f)
+	if problem != nil {
+		return nil, problem
+	}
+	if other == nil {
+		return nil, err
+	}
+	h := g.fresh()
+	h.rule, h.copied = g.rule, true
+	return h.direct(other)
+}
+
+// direct tries the model that describes writes first. It uses the others only for
+// a function that this model rejects, so that they change no earlier model.
+func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.checked(f, args...)
 	if err == nil || g.pointers {
 		return p, err
@@ -232,6 +251,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 }
 
 type graph struct {
+	copied      bool // the root is a copy made by specialized
 	lends       bool // the root borrows the struct behind its first parameter
 	frameDepth  int
 	bits        int

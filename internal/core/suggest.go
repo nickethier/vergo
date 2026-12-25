@@ -134,6 +134,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 	})
 
 	_, src := ssautil.AllPackages(ps, 0)
+	known := sourcesOf(ps)
 	built := map[*packages.Package]bool{}
 	used := map[string]bool{}
 	for _, d := range drafts {
@@ -156,7 +157,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 		if f == nil {
 			return Suggestions{}, errors.New("no SSA function for " + d.name)
 		}
-		if prog, err := modelRule(f, d.pkg.TypesSizes); err != nil || panicsEasily(prog) {
+		if prog, err := modelRule(known, f, d.pkg.TypesSizes); err != nil || panicsEasily(prog) {
 			continue
 		}
 		used[d.symbol.QualifiedName] = true

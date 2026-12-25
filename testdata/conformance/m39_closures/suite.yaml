@@ -19,7 +19,7 @@ packages:
         feature: func.closure
       - selector: Cyclic
         code: unsupported_operation
-        feature: type.pointer
+        feature: func.closure
       - selector: unsafePair
         code: unsupported_result
         feature: func.closure

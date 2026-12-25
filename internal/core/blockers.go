@@ -92,6 +92,7 @@ type auditor struct {
 	local map[*types.Package]bool
 	own   map[*ssa.Function]*functionAudit
 	clean map[*ssa.Function]bool
+	known *errorSources
 	graph *graph // what the compiler knows about error construction
 }
 
@@ -123,6 +124,7 @@ func newAuditor(dir string, prog *ssa.Program, ps []*packages.Package) *auditor 
 		a.sizes = p.TypesSizes
 	}
 	a.graph = newGraph(prog, a.sizes)
+	a.known = sourcesOf(ps)
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Module != nil && p.Module.Main {
 			a.local[p.Types] = true
@@ -310,7 +312,7 @@ func (a *auditor) accepts(f *ssa.Function) bool {
 	if f.Pkg == nil {
 		return false
 	}
-	prog, err := lowerRoot(f, a.sizes)
+	prog, err := lowerNext(a.known, f, a.sizes)
 	if err == nil {
 		_, err = Render(prog, "auto")
 	}

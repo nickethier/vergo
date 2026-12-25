@@ -360,3 +360,8 @@ m93_interfaces:
   get-text: {challenges: [other-types]}
   cost: {challenges: [off-by-one]}
   classes: {challenges: [swaps-types]}
+m94_functions:
+  host: {challenges: [keeps-default-region]}
+  limit: {challenges: [negative-limit]}
+  order: {challenges: [other-order]}
+  copied: {challenges: [late-receiver]}

@@ -601,9 +601,32 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
       (try simp only [` + caseResult(model, contract) + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
 `
 	}
-	return ruleProofWith(model, contract, imports, first+searches+"  | attempt (\n"+splitCases(model, contract, settle)+`)
+	cases := splitCases(model, contract, settle)
+	return ruleProofWith(model, contract, imports, first+searches+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)
-`), library
+`+writtenLists(model, cases)), library
+}
+
+var writtenList = regexp.MustCompile(`\(\[[^\]]+\] : List`)
+
+// writtenLists is an attempt for a rule that builds a slice from single values,
+// such as the input of a reader. It looks the elements up before it splits the
+// rule into cases, because their positions are known then.
+func writtenLists(model, cases string) string {
+	if !writtenList.MatchString(model) {
+		return ""
+	}
+	bind := ""
+	if strings.Contains(model, "def Outcome.bind") {
+		bind = ", bind_done"
+	}
+	return `  | attempt (
+      simp only [List.length_cons, List.length_nil, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+        Int.toNat_zero, Int.toNat_one, Int.reduceToNat, Nat.reduceAdd, Int.reduceAdd, Int.cast_ofNat_Int, ge_iff_le,
+        Int.reduceLE, Int.reduceLT, BitVec.reduceOfInt, BitVec.reduceToInt, ne_eq, not_false_eq_true, not_true_eq_false,
+        and_true, true_and, and_self, Bool.true_eq_false, Bool.false_eq_true, reduceCtorEq, ↓reduceIte` + bind + `]
+` + cases + `)
+`
 }
 
 var bitOperation = regexp.MustCompile(` (&&&|\|\|\||\^\^\^|<<<|>>>) |~~~`)
@@ -717,5 +740,5 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 		names, lemmas = append(names, "holds_ite", "ruleHolds"), lemmas+holdsLemma
 	}
 	return strings.NewReplacer("DEFINITIONS", strings.Join(names, ", "), "OUTCOME\n", lemmas,
-		"IMPORTS", imports, "ATTEMPTS", "  first\n"+attempts).Replace(ruleProof)
+		"IMPORTS", imports, "ATTEMPTS", "  first\n  | done\n"+attempts).Replace(ruleProof)
 }

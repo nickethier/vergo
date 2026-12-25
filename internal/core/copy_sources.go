@@ -1,0 +1,307 @@
+package core
+
+import (
+	"go/ast"
+	"go/token"
+	"go/types"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// sourceTable finds the syntax of the functions of a program. All roots of the
+// program share it.
+type sourceTable struct {
+	packages map[*types.Package]*packageSource
+	uses     map[*types.Func]bool // see passesFunctions
+}
+
+type packageSource struct {
+	info   *types.Info
+	syntax []*ast.File
+	decls  map[*types.Func]*ast.FuncDecl
+	files  map[*ast.FuncDecl]*ast.File
+	writes map[ast.Node]*variableUses // by declaration
+}
+
+func newSourceTable(ps []*packages.Package) *sourceTable {
+	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]bool{}}
+	packages.Visit(ps, nil, func(p *packages.Package) {
+		if p.Types != nil && p.TypesInfo != nil && len(p.Syntax) != 0 {
+			t.packages[p.Types] = &packageSource{info: p.TypesInfo, syntax: p.Syntax}
+		}
+	})
+	return t
+}
+
+// declaration returns the declaration of f with its body, or nil.
+func (t *sourceTable) declaration(f *types.Func) (*packageSource, *ast.FuncDecl) {
+	if t == nil || f == nil {
+		return nil, nil
+	}
+	src := t.packages[f.Pkg()]
+	if src == nil {
+		return nil, nil
+	}
+	if src.decls == nil {
+		src.decls, src.files, src.writes = map[*types.Func]*ast.FuncDecl{}, map[*ast.FuncDecl]*ast.File{}, map[ast.Node]*variableUses{}
+		for _, file := range src.syntax {
+			for _, d := range file.Decls {
+				if decl, ok := d.(*ast.FuncDecl); ok && decl.Body != nil {
+					if obj, ok := src.info.Defs[decl.Name].(*types.Func); ok {
+						src.decls[obj], src.files[decl] = decl, file
+					}
+				}
+			}
+		}
+	}
+	return src, src.decls[f]
+}
+
+// passesFunctions reports whether f makes a function value or calls a function
+// that takes one. It follows calls inside the module of f.
+func (t *sourceTable) passesFunctions(f *types.Func) bool {
+	if known, ok := t.uses[f]; ok {
+		return known
+	}
+	t.uses[f] = false // for a function that calls itself
+	src, decl := t.declaration(f)
+	if decl == nil {
+		return false
+	}
+	found := false
+	called := map[ast.Expr]bool{}
+	ast.Inspect(decl.Body, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.DeferStmt:
+			if lit, ok := ast.Unparen(x.Call.Fun).(*ast.FuncLit); ok {
+				called[lit] = true
+			}
+		case *ast.FuncLit:
+			found = found || !called[x]
+		case *ast.CallExpr:
+			fun := ast.Unparen(x.Fun)
+			switch i := fun.(type) {
+			case *ast.IndexExpr:
+				fun = i.X
+			case *ast.IndexListExpr:
+				fun = i.X
+			}
+			called[fun] = true
+			if s, ok := fun.(*ast.SelectorExpr); ok {
+				called[s.Sel] = true
+			}
+			if g := staticFunction(src.info, fun); g != nil {
+				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
+				found = found || takes || sameModule(f.Pkg(), g.Pkg()) && t.passesFunctions(g)
+			}
+		case *ast.SelectorExpr:
+			if sel := src.info.Selections[x]; sel != nil {
+				found = found || sel.Kind() == types.MethodVal && !called[x]
+				called[x.Sel] = true
+			}
+		case *ast.Ident:
+			if _, ok := src.info.Uses[x].(*types.Func); ok {
+				found = found || !called[x]
+			}
+		}
+		return !found
+	})
+	t.uses[f] = found
+	return found
+}
+
+// staticFunction returns the declared function or method that e names, or nil.
+func staticFunction(info *types.Info, e ast.Expr) *types.Func {
+	switch x := e.(type) {
+	case *ast.Ident:
+		f, _ := info.Uses[x].(*types.Func)
+		return f
+	case *ast.SelectorExpr:
+		f, _ := info.Uses[x.Sel].(*types.Func)
+		return f
+	}
+	return nil
+}
+
+func tupleTypes(t *types.Tuple) []types.Type {
+	var out []types.Type
+	for v := range t.Variables() {
+		out = append(out, v.Type())
+	}
+	return out
+}
+
+func isFunctionType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if _, param := types.Unalias(t).(*types.TypeParam); param {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Signature)
+	return ok
+}
+
+// isFunctionList is true for a type such as []Option.
+func isFunctionList(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	s, ok := t.Underlying().(*types.Slice)
+	return ok && isFunctionType(s.Elem())
+}
+
+func holdsFunctions(t types.Type) bool { return isFunctionType(t) || isFunctionList(t) }
+
+// sameModule compares import paths, because not every load asks for modules.
+func sameModule(a, b *types.Package) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return a == b || modulePrefix(a.Path()) == modulePrefix(b.Path())
+}
+
+func modulePrefix(path string) string {
+	parts := strings.Split(strings.TrimSuffix(path, "_test"), "/")
+	if strings.Contains(parts[0], ".") {
+		return strings.Join(parts[:min(3, len(parts))], "/")
+	}
+	return parts[0]
+}
+
+// variableUses says how one declaration, with the literals in it, uses its
+// local variables.
+type variableUses struct {
+	assigned map[types.Object]int  // assignments, with the declaration as one
+	shared   map[types.Object]bool // its address is taken, or changed
+	captured map[types.Object]bool // a literal uses it
+	changed  map[types.Object]bool // a literal around which it is declared writes it
+}
+
+func (src *packageSource) variableUses(decl ast.Node) *variableUses {
+	if u := src.writes[decl]; u != nil {
+		return u
+	}
+	u := &variableUses{map[types.Object]int{}, map[types.Object]bool{}, map[types.Object]bool{}, map[types.Object]bool{}}
+	src.writes[decl] = u
+	info := src.info
+	var literals []*ast.FuncLit
+	outside := func(o types.Object) bool {
+		return len(literals) != 0 && !within(literals[len(literals)-1], o.Pos())
+	}
+	write := func(e ast.Expr) {
+		if id := storedVariable(info, e); id != nil {
+			if o := info.ObjectOf(id); o != nil {
+				u.assigned[o]++
+				if outside(o) {
+					u.shared[o], u.changed[o] = true, true
+				}
+			}
+		}
+	}
+	share := func(e ast.Expr) {
+		if id := storedVariable(info, e); id != nil {
+			u.shared[info.ObjectOf(id)] = true
+		}
+	}
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncLit:
+			literals = append(literals, x)
+			ast.Inspect(x.Type, visit)
+			ast.Inspect(x.Body, visit)
+			literals = literals[:len(literals)-1]
+			return false
+		case *ast.Field:
+			for _, name := range x.Names {
+				if o := info.Defs[name]; o != nil {
+					u.assigned[o]++
+				}
+			}
+		case *ast.ValueSpec:
+			for _, name := range x.Names {
+				if o := info.Defs[name]; o != nil {
+					u.assigned[o]++
+				}
+			}
+		case *ast.AssignStmt:
+			for _, e := range x.Lhs {
+				write(e)
+			}
+		case *ast.IncDecStmt:
+			write(x.X)
+		case *ast.RangeStmt:
+			if x.Key != nil {
+				write(x.Key)
+			}
+			if x.Value != nil {
+				write(x.Value)
+			}
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				share(x.X)
+			}
+		case *ast.SliceExpr:
+			if _, ok := info.TypeOf(x.X).Underlying().(*types.Array); ok {
+				share(x.X)
+			}
+		case *ast.SelectorExpr:
+			if sel := info.Selections[x]; sel != nil && sel.Kind() == types.MethodVal && !isPointerType(info.TypeOf(x.X)) {
+				if recv := sel.Obj().(*types.Func).Signature().Recv(); recv != nil && isPointerType(recv.Type()) {
+					share(x.X)
+				}
+			}
+		case *ast.Ident:
+			if o, ok := info.Uses[x].(*types.Var); ok && outside(o) {
+				u.captured[o] = true
+			}
+		}
+		return true
+	}
+	ast.Inspect(decl, visit)
+	return u
+}
+
+func within(n ast.Node, pos token.Pos) bool { return n.Pos() <= pos && pos < n.End() }
+
+func isPointerType(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	_, ok := t.Underlying().(*types.Pointer)
+	return ok
+}
+
+// storedVariable returns the variable whose own memory e is a part of. It is
+// nil if a pointer or a slice leads to e.
+func storedVariable(info *types.Info, e ast.Expr) *ast.Ident {
+	for {
+		switch x := e.(type) {
+		case *ast.Ident:
+			if _, ok := info.ObjectOf(x).(*types.Var); ok {
+				return x
+			}
+			return nil
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			sel := info.Selections[x]
+			if sel == nil || sel.Indirect() {
+				return nil
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if t := info.TypeOf(x.X); t == nil {
+				return nil
+			} else if _, ok := t.Underlying().(*types.Array); !ok {
+				return nil
+			}
+			e = x.X
+		default:
+			return nil
+		}
+	}
+}

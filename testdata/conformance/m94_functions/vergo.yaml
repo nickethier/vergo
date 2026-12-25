@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: host
+    package: example.org/vergo/conformance/m94
+    func: Host
+    contract: verify/Host.lean
+    proof: verify/HostProof.lean
+  - name: limit
+    package: example.org/vergo/conformance/m94
+    func: Limit
+    contract: verify/Limit.lean
+    proof: verify/LimitProof.lean
+  - name: order
+    package: example.org/vergo/conformance/m94
+    func: Order
+    contract: verify/Order.lean
+    proof: verify/OrderProof.lean
+  - name: copied
+    package: example.org/vergo/conformance/m94
+    func: Copied
+    contract: verify/Copied.lean
+    proof: verify/CopiedProof.lean

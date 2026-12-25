@@ -63,9 +63,9 @@ A type without a model can be in the list. The model then knows that the interfa
 
 ## Effect on the benchmarks
 
-The [32-module benchmark](../module-coverage.md) rises from 929 to 1006 accepted functions of 5,476. Before, 104 functions had interfaces as their only blocker. Now 19 have.
+The [32-module benchmark](../module-coverage.md) rises from 930 to 1007 accepted functions of 5,476. Before, 104 functions had interfaces as their only blocker. Now 19 have.
 
-The [rules benchmark](../rule-coverage.md) gains ten rules about interfaces. Nine are proved, and `vergo try` finds an input that breaks the tenth, which is false on purpose. That makes 101 of 111.
+The [rules benchmark](../rule-coverage.md) gains ten rules about interfaces. Nine are proved, and `vergo try` finds an input that breaks the tenth, which is false on purpose. That makes 111 of 122.
 
 `vergo try` now makes interface values. It uses the types that the code looks for, the types of the package that implement the interface, and a few basic types for `any`.
 
