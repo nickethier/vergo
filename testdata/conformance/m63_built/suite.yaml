@@ -14,20 +14,11 @@ packages:
       - selector: Behind
         code: unsupported_extraction
         feature: builtin.append_copy
-      - selector: Grow
-        code: unsupported_operation
-        feature: builtin.append_copy
-      - selector: Through
-        code: unsupported_operation
-        feature: builtin.append_copy
       - selector: Shared
-        code: unsupported_operation
+        code: unsupported_extraction
         feature: builtin.append_copy
       - selector: Reuse
-        code: unsupported_operation
-        feature: expr.slice
-      - selector: Store
-        code: unsupported_operation
+        code: unsupported_extraction
         feature: type.slice
       - selector: Missing
         code: unsupported_operation

@@ -24,7 +24,7 @@ func encodeValue(v reflect.Value) (core.Value, string) {
 		var out core.Value
 		var fields []string
 		for i := range v.NumField() {
-			if v.Field(i).CanFloat() {
+			if v.Field(i).CanComplex() {
 				continue // no model
 			}
 			x, lean := encodeValue(v.Field(i))
@@ -121,8 +121,12 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 				}
 				restored, model := replayModel(t, p)
 				f := reflect.ValueOf(fn)
-				acyclic := p.Step == nil && len(p.Callees) == 0
-				total := acyclic && !strings.Contains(model, "Vergo.Outcome")
+				// The callees come before the function itself.
+				signature := model[strings.LastIndex(model, "\ndef implementation ")+1:]
+				signature, _, _ = strings.Cut(signature, "\n")
+				acyclic := !strings.Contains(signature, "(fuel : Nat)")
+				optional := acyclic && strings.Contains(signature, ": Option ")
+				total := acyclic && !optional && !strings.Contains(signature, ": Vergo.Outcome ")
 				inputs := [][]reflect.Value{nil}
 				for i := range f.Type().NumIn() {
 					var next [][]reflect.Value
@@ -159,6 +163,9 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 					}
 					if panics {
 						result = ".panic"
+					}
+					if optional {
+						result = strings.NewReplacer(".panic", "none", ".done", "some").Replace(result)
 					}
 					fuel := 0
 					for _, q := range []*core.Program{p, restored} {
@@ -198,7 +205,7 @@ func TestListBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	assumptions := core.ModelAssumptions([]*core.Program{p})
-	for key, want := range map[string]string{"skipped_fields.github.com/nickethier/vergo/internal/core/testdata/lists.Item": "Rate (float64)", "slice_fields": "copy of its elements"} {
+	for key, want := range map[string]string{"skipped_fields.github.com/nickethier/vergo/internal/core/testdata/lists.Item": "Rate (complex128)", "slice_fields": "copy of its elements"} {
 		if !strings.Contains(assumptions[key], want) {
 			t.Errorf("%s: %q", key, assumptions[key])
 		}
@@ -216,16 +223,16 @@ func setTag(xs []item) int { xs[0].tags[1] = 1; return xs[0].n }
 func bump(xs []item) int { xs[0].bump(); return xs[0].n }
 func address(xs []item) *item { return &xs[0] }
 func result(xs []string) []string { return xs }
-func grow(xs []string) int { return len(append(xs, "")) }
-func part(xs []string) int { return len(xs[1:]) }
+func grow(xs []string) []string { return append(xs[:0], "a") }
+func part(xs []string) int { return len(xs[:1]) }
 func isNil(xs []string) bool { return xs == nil }
 func cyclic(xs []node) int { return xs[0].next[0].n }
 func pointers(xs []*item) int { return xs[0].n }
 func nested(xs [][]int) int { return xs[0][0] }
-func floats(xs []float64) int { return len(xs) }
-type priced struct { rate float64; n int }
+func complexes(xs []complex128) int { return len(xs) }
+type priced struct { rate complex128; n int }
 func (i item) sumPriced(xs []priced) int { return xs[0].n }
-func rate(xs []priced) bool { return xs[0].rate > 0 }
+func rate(xs []priced) bool { return real(xs[0].rate) > 0 }
 func same(xs []priced) bool { return xs[0] == xs[1] }
 func carried(xs []item) int { var t item; for _, x := range xs { t.n += x.n }; return t.n }
 type plain struct { n int }
@@ -239,13 +246,13 @@ func besideNames(p *plain, xs []string) int { if p == nil { return 0 }; p.inc();
 func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 `)
 	// A pointer can be written, but not beside a slice that may hold its target.
-	for _, name := range []string{"item.sum", "through", "result"} {
+	for _, name := range []string{"item.sum", "through", "result", "grow", "part"} {
 		if _, err := core.Load(".", ".", name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "grow", "part", "isNil", "cyclic", "pointers", "nested", "floats", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
-		if _, err := core.Load(".", ".", name); err == nil {
+	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
+		if _, err := core.LoadMemory(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {
 			t.Logf("%s: %v", name, err)

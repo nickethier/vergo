@@ -94,7 +94,7 @@ packages:
         feature: type.array
       - selector: ReadRatio
         code: unsupported_operation
-        feature: type.float
+        feature: decl.global
       - selector: Every
         code: unsupported_operation
         feature: stmt.range_map

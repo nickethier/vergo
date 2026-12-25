@@ -145,9 +145,9 @@ func (p *Program) allowsHelper(q *Program) bool {
 		}
 		return (p.genericLoop() || p.pointerCalls()) && !s.MayPanic && !s.MayExhaust
 	}
-	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && !s.ReadsMemory && q.capabilities() == valueIR && q.returnsValues() &&
-		!slices.ContainsFunc(q.Inputs, func(t string) bool { return !q.plainValue(t) }) {
-		return true // A call on values in a loop only computes. Its panic ends the loop.
+	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && (!s.ReadsMemory || !p.Writable || slices.ContainsFunc(q.Inputs, isMap)) && q.capabilities() == valueIR && q.returnsValues() &&
+		!slices.ContainsFunc(q.Inputs, func(t string) bool { return !q.plainValue(t) && !isMap(t) }) {
+		return true // A call on values in a loop only computes, and so does a lookup. Its panic ends the loop.
 	}
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false

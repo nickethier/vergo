@@ -1,0 +1,539 @@
+package core
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"maps"
+	"reflect"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// A call graph that never writes through a pointer cannot tell two pointers to
+// the same struct from pointers to equal ones, unless it compares them. So the
+// model of such a graph treats a pointer as a value: a flag that says whether it
+// is non-nil, and the struct it points to. The struct behind a nil pointer means
+// nothing, and Validate checks that no path reads it. Vergo uses this model
+// when it cannot describe the root in any other way.
+
+const (
+	PointerValuesAssumptionKey = "pointer_values"
+	PointerValuesAssumption    = "A pointer to a struct is modeled as two fields, NonNil and Value. Value is the struct that the pointer points to, and means nothing when NonNil is false. No struct that the function can reach through a pointer may change during the call. The model does not say whether two pointers are the same. Allocation succeeds."
+)
+
+const (
+	pointerFlag  = 0 // the field NonNil
+	pointerValue = 1 // the field Value
+)
+
+func pointerLayout(name, value string) Record {
+	return Record{Name: name + "Pointer", Pointer: true, Fields: []Field{{"NonNil", "bool"}, {"Value", value}}}
+}
+
+// pointerValues reports whether the call graph of p has pointers as values.
+func (p *Program) pointerValues() bool {
+	for _, r := range p.Records {
+		if r.Pointer {
+			return true
+		}
+	}
+	return slices.ContainsFunc(p.Callees, (*Program).pointerValues)
+}
+
+// pointerRecord names the schema of a pointer to t.
+func (l *lowering) pointerRecord(t *types.Named) string {
+	key := recordKey(types.NewPointer(t))
+	if _, ok := l.p.Records[key]; ok {
+		return key
+	}
+	value := l.typ(t)
+	if value == "" {
+		return ""
+	}
+	l.p.Records[key] = pointerLayout(t.Obj().Name(), value)
+	return key
+}
+
+// usesPointers reports whether f, or a function that it calls, handles a pointer
+// to a struct at all.
+func usesPointers(f *ssa.Function) bool {
+	return findPointers(f, map[*ssa.Function]bool{})
+}
+
+func findPointers(f *ssa.Function, seen map[*ssa.Function]bool) bool {
+	if f == nil || seen[f] {
+		return false
+	}
+	seen[f] = true
+	found := func(t types.Type) bool { return holdsPointer(t, map[types.Type]bool{}) }
+	for _, v := range f.Params {
+		if found(v.Type()) {
+			return true
+		}
+	}
+	for v := range f.Signature.Results().Variables() {
+		if found(v.Type()) {
+			return true
+		}
+	}
+	for _, b := range f.Blocks {
+		for _, inst := range b.Instrs {
+			if v, ok := inst.(ssa.Value); ok && found(v.Type()) {
+				return true
+			}
+		}
+	}
+	for _, b := range f.Blocks {
+		for _, inst := range b.Instrs {
+			if c, ok := inst.(ssa.CallInstruction); ok && findPointers(c.Common().StaticCallee(), seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// holdsPointer reports whether t is a pointer to a struct, or a struct, slice or
+// array with one.
+func holdsPointer(t types.Type, seen map[types.Type]bool) bool {
+	t = types.Unalias(t)
+	if structPointer(t) != nil {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		if seen[t] { // As in type T []T.
+			return false
+		}
+		seen[t] = true
+		return holdsPointer(u.Elem(), seen)
+	case *types.Array:
+		return holdsPointer(u.Elem(), seen)
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || seen[t] {
+		return false
+	}
+	seen[t] = true
+	for f := range st.Fields() {
+		if holdsPointer(f.Type(), seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// reachesStruct reports whether a value of struct type t can lead to a struct
+// of type to, directly or through pointers.
+func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
+	t = types.Unalias(t)
+	if types.Identical(t, to) {
+		return true
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || seen[t] {
+		return false
+	}
+	seen[t] = true
+	for f := range st.Fields() {
+		next := types.Unalias(f.Type())
+		if named := structPointer(next); named != nil {
+			next = named
+		}
+		if reachesStruct(next, to, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// pointerSkips returns the rules for skipped fields in a graph where pointers
+// are values. A field that leads back to its own struct has no finite model.
+func pointerSkips() *skipSet {
+	return &skipSet{values: true, partial: map[string]bool{}}
+}
+
+// models reports whether a record for struct holder can have a field of type t.
+func (s *skipSet) models(holder, t types.Type) bool {
+	if named := structPointer(t); named != nil && s.values {
+		return !reachesStruct(named, types.Unalias(holder), map[types.Type]bool{})
+	}
+	return modeledField(t, s.pointer)
+}
+
+// isAddress reports whether v names a place inside another variable, so it is
+// never nil once its instruction has run.
+func isAddress(v ssa.Value) bool {
+	switch v.(type) {
+	case *ssa.Alloc, *ssa.FieldAddr, *ssa.IndexAddr:
+		return true
+	}
+	return false
+}
+
+// pointerTo returns the model of v if v is a pointer to a struct that ordinary
+// lowering does not describe.
+func (l *lowering) pointerTo(env bindings, v ssa.Value) *Expr {
+	if load, ok := v.(*ssa.UnOp); ok && env[v] == nil && l.pointerStable(v) {
+		return l.localLoad(env, load.X)
+	}
+	if !isAddress(v) || structPointer(v.Type()) == nil {
+		return nil
+	}
+	value := l.localLoad(env, v)
+	t := l.typ(v.Type())
+	if value == nil || t == "" || value.Type != l.p.Records[t].Fields[pointerValue].Type {
+		return nil
+	}
+	return &Expr{Op: "struct", Type: t, Args: []*Expr{boolLiteral(true), value}}
+}
+
+// pointerStable reports whether v is reached from a parameter by selecting
+// fields and following pointers. Reading it again gives the same value.
+func (l *lowering) pointerStable(v ssa.Value) bool {
+	if !l.pointers {
+		return false
+	}
+	steps := 0
+	for {
+		switch x := v.(type) {
+		case *ssa.Parameter:
+			return steps > 0 && l.locals[x] == "" && structPointer(x.Type()) != nil
+		case *ssa.FieldAddr:
+			v = x.X
+		case *ssa.UnOp:
+			if x.Op != token.MUL {
+				return false
+			}
+			v = x.X
+		default:
+			return false
+		}
+		steps++
+	}
+}
+
+// pointerStep lowers what is special about an instruction that uses a pointer.
+// It compares a pointer with nil, and it panics where a nil pointer is followed.
+func (l *lowering) pointerStep(b *ssa.BasicBlock, j int, env bindings, checks []*Expr, stores []ReceiverStore) (n *Node, handled bool, err error) {
+	inst := b.Instrs[j]
+	var followed ssa.Value
+	switch v := inst.(type) {
+	case *ssa.BinOp:
+		if structPointer(v.X.Type()) == nil {
+			return nil, false, nil
+		}
+		x := v.X
+		if isNil(x) {
+			x = v.Y
+		} else if !isNil(v.Y) {
+			return nil, true, l.fail(v, "comparison of two pointers, whose addresses are not modeled")
+		}
+		p := l.value(env, x)
+		if p == nil {
+			return nil, false, nil
+		}
+		env[v] = l.field(p, pointerFlag)
+		if v.Op == token.EQL {
+			env[v] = &Expr{Op: "!", Type: "bool", Args: []*Expr{env[v]}}
+		}
+		return nil, true, nil
+	case *ssa.FieldAddr:
+		followed = v.X
+	case *ssa.UnOp:
+		if v.Op != token.MUL {
+			return nil, false, nil
+		}
+		followed = v.X
+	default:
+		return nil, false, nil
+	}
+	if structPointer(followed.Type()) == nil || isAddress(followed) {
+		return nil, false, nil
+	}
+	p := l.value(env, followed)
+	if p == nil {
+		return nil, false, nil
+	}
+	flag := l.field(p, pointerFlag)
+	if nonNil(l.facts, flag) {
+		return nil, false, nil
+	}
+	if !l.work.charge(1, maxIRSize) {
+		return nil, true, l.fail(inst, "excessive path expansion")
+	}
+	n, err = walkBranch(&Node{Checks: checks, ReceiverStores: stores}, flag, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+		if edge == 1 {
+			n := &Node{Kind: "panic"}
+			l.p.locations.exits[n] = l.site(inst)
+			return n, nil
+		}
+		facts := l.facts
+		defer func() { l.facts = facts }()
+		l.facts = learnPointer(facts, flag, true)
+		return l.walkTail(b, j, path, nil, nil)
+	})
+	return n, true, err
+}
+
+// nilTest reports whether inst compares p with nil.
+func nilTest(inst ssa.Instruction, p ssa.Value) bool {
+	v, ok := inst.(*ssa.BinOp)
+	return ok && (v.X == p && isNil(v.Y) || v.Y == p && isNil(v.X))
+}
+
+// receiverTest returns an instruction that compares the receiver of f with nil.
+func receiverTest(f *ssa.Function) ssa.Instruction {
+	for _, ref := range *f.Params[0].Referrers() {
+		if nilTest(ref, f.Params[0]) {
+			return ref
+		}
+	}
+	return nil
+}
+
+func isNil(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.Value == nil
+}
+
+// learnPointer adds what one side of a branch says about a pointer.
+func learnPointer(facts []errorFact, cond *Expr, yes bool) []errorFact {
+	for cond != nil && cond.Op == "!" && len(cond.Args) == 1 {
+		cond, yes = cond.Args[0], !yes
+	}
+	if cond == nil || cond.Type != "bool" || cond.Op != "field" || cond.ID != pointerFlag {
+		return facts
+	}
+	return append(slices.Clip(facts), errorFact{cond, yes})
+}
+
+// nonNil reports whether a path knows that the flag of a pointer is true.
+func nonNil(facts []errorFact, flag *Expr) bool {
+	if flag.Op == "const" {
+		return flag.Value == "true"
+	}
+	return slices.ContainsFunc(facts, func(f errorFact) bool { return f.nonNil && reflect.DeepEqual(f.flag, flag) })
+}
+
+// Arguments never change, so what every way into a loop knows about them holds
+// on each pass.
+func loopFacts(known []errorFact, first bool, facts []errorFact) []errorFact {
+	var out []errorFact
+	for _, f := range facts {
+		if !f.nonNil || !argumentPart(f.flag) {
+			continue
+		}
+		if first || nonNil(known, f.flag) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func argumentPart(e *Expr) bool {
+	for e.Op == "field" && len(e.Args) == 1 && e.Args[0] != nil {
+		e = e.Args[0]
+	}
+	return e.Op == "arg"
+}
+
+// findAddresses lists the local structs whose address becomes a pointer value.
+// The value holds the contents at that moment, so nothing may change them while
+// the pointer is still in use.
+func (l *lowering) findAddresses() error {
+	l.shared = map[*ssa.Alloc]bool{}
+	for _, b := range l.f.Blocks {
+		for _, inst := range b.Instrs {
+			a, ok := inst.(*ssa.Alloc)
+			if !ok || structPointer(a.Type()) == nil || localAccesses(a, true) || boxedLocal(a) {
+				continue
+			}
+			var uses, stores []ssa.Instruction
+			if bad := addressUses(a, &uses, &stores); bad != nil {
+				return l.fail(bad, "unsupported use of the address of a local struct")
+			}
+			for _, use := range uses {
+				for _, store := range stores {
+					if follows(store, use) {
+						return l.fail(store, "store to a local struct after its address was used")
+					}
+				}
+			}
+			l.shared[a] = true
+		}
+	}
+	return nil
+}
+
+// addressUses collects the stores to addr and the instructions that keep a
+// pointer to it. It returns an instruction that it cannot describe.
+func addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) ssa.Instruction {
+	pointer := structPointer(addr.Type()) != nil
+	for _, ref := range *addr.Referrers() {
+		switch v := ref.(type) {
+		case *ssa.UnOp:
+			if v.Op != token.MUL {
+				return v
+			}
+			continue
+		case *ssa.FieldAddr:
+			if bad := addressUses(v, uses, stores); bad != nil {
+				return bad
+			}
+			continue
+		case *ssa.IndexAddr:
+			if v.X != addr {
+				return v
+			}
+			if bad := addressUses(v, uses, stores); bad != nil {
+				return bad
+			}
+			continue
+		case *ssa.Store:
+			if v.Addr == addr && v.Val != addr {
+				*stores = append(*stores, v)
+				continue
+			}
+		case *ssa.Call:
+			if v.Call.StaticCallee() == nil {
+				return v
+			}
+			// The callee does not write, so it can only keep the pointer in a
+			// result.
+			kept := false
+			for r := range v.Call.Signature().Results().Variables() {
+				kept = kept || holdsPointer(r.Type(), map[types.Type]bool{})
+			}
+			if pointer && !kept {
+				continue
+			}
+		case *ssa.BinOp, *ssa.Phi, *ssa.Return:
+		default:
+			return v
+		}
+		if !pointer {
+			return ref
+		}
+		*uses = append(*uses, ref)
+	}
+	return nil
+}
+
+// follows reports whether store can run after use.
+func follows(store, use ssa.Instruction) bool {
+	from := use.Block()
+	if _, phi := use.(*ssa.Phi); !phi && from == store.Block() &&
+		slices.Index(from.Instrs, store) > slices.Index(from.Instrs, use) {
+		return true
+	}
+	seen := map[*ssa.BasicBlock]bool{}
+	pending := slices.Clone(from.Succs)
+	if _, phi := use.(*ssa.Phi); phi {
+		pending = []*ssa.BasicBlock{from}
+	}
+	for len(pending) != 0 {
+		b := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if seen[b] {
+			continue
+		}
+		if b == store.Block() {
+			return true
+		}
+		seen[b] = true
+		pending = append(pending, b.Succs...)
+	}
+	return false
+}
+
+// validatePointers checks the layout of each pointer, and that p reads what a
+// pointer points to only on a path that found it to be non-nil.
+func (b *bodyValidator) validatePointers() error {
+	found := false
+	for id, r := range b.p.Records {
+		if !r.Pointer {
+			continue
+		}
+		found = true
+		if len(r.Fields) != 2 || len(r.Skipped) != 0 || r.Fields[pointerFlag] != (Field{"NonNil", "bool"}) || r.Fields[pointerValue].Name != "Value" {
+			return fmt.Errorf("invalid pointer record %q", id)
+		}
+		value := r.Fields[pointerValue].Type
+		if s, ok := b.p.Records[value]; !ok || s.Pointer || "record:*"+value[len("record:"):] != id {
+			return fmt.Errorf("invalid pointer record %q", id)
+		}
+	}
+	if !found {
+		return nil
+	}
+	if b.p.Writable || b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs() || b.p.hasMemory() {
+		return fmt.Errorf("pointers are values only where nothing is written")
+	}
+	for _, block := range b.p.Blocks {
+		if err := b.pointerReads(block.Body, nil, 0, nil); err != nil {
+			return err
+		}
+	}
+	var entry []errorFact
+	first := true
+	if err := b.pointerReads(b.p.Entry, nil, 0, func(facts []errorFact) {
+		entry, first = loopFacts(entry, first, facts), false
+	}); err != nil {
+		return fmt.Errorf("entry: %w", err)
+	}
+	if b.p.Step == nil {
+		return nil
+	}
+	if err := b.pointerReads(b.p.Step, entry, 0, nil); err != nil {
+		return fmt.Errorf("step: %w", err)
+	}
+	return nil
+}
+
+func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next func([]errorFact)) error {
+	seen := map[*Expr]bool{}
+	var visit func(*Expr, int) error
+	visit = func(e *Expr, d int) error {
+		if e == nil || seen[e] {
+			return nil
+		}
+		seen[e] = true
+		if err := b.charge(1, d); err != nil {
+			return err
+		}
+		if e.Op == "field" && e.ID == pointerValue && b.p.Records[e.Args[0].Type].Pointer {
+			p := e.Args[0]
+			flag := &Expr{Op: "field", Type: "bool", ID: pointerFlag, Args: []*Expr{p}}
+			if p.Op == "struct" {
+				flag = p.Args[pointerFlag]
+			}
+			if !nonNil(facts, flag) {
+				return fmt.Errorf("a pointer is followed where it may be nil")
+			}
+		}
+		for _, a := range e.Args {
+			if err := visit(a, d+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, e := range slices.Concat(n.Checks, []*Expr{n.Cond}, n.Values) {
+		if err := visit(e, depth); err != nil {
+			return err
+		}
+	}
+	if n.Kind == "next" && next != nil {
+		next(facts)
+	}
+	if n.Kind != "branch" {
+		return nil
+	}
+	if err := b.pointerReads(n.Yes, learnPointer(facts, n.Cond, true), depth+1, next); err != nil {
+		return err
+	}
+	return b.pointerReads(n.No, learnPointer(facts, n.Cond, false), depth+1, next)
+}

@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -27,11 +26,14 @@ type DiscoveryReport struct {
 }
 
 type DiscoveryStats struct {
-	Packages      int            `json:"packages"`
-	LoadErrors    int            `json:"load_errors"`
-	Candidates    int            `json:"candidates"`
-	Blocked       int            `json:"blocked"`
-	BlockerCounts map[string]int `json:"blocker_counts"`
+	Packages   int `json:"packages"`
+	LoadErrors int `json:"load_errors"`
+	Candidates int `json:"candidates"`
+	Blocked    int `json:"blocked"`
+	// Functions in generated files are counted only here.
+	GeneratedCandidates int            `json:"generated_candidates"`
+	GeneratedBlocked    int            `json:"generated_blocked"`
+	BlockerCounts       map[string]int `json:"blocker_counts"`
 	// FeatureCounts counts blocked symbols by blocker feature. Blockers
 	// without a feature are counted under "untagged".
 	FeatureCounts  map[string]int `json:"feature_counts"`
@@ -71,7 +73,11 @@ type DiscoveredSymbol struct {
 	// SkippedFields states, for each struct of a candidate method, which Go
 	// fields have no model and what that means for a proof.
 	SkippedFields []string `json:"skipped_fields,omitempty"`
-	NextAction    string   `json:"next_action"`
+	// Generated marks a function in a file with a "Code generated" comment.
+	Generated bool `json:"generated,omitempty"`
+	// RuleLimit says which rules cannot call a candidate yet, if any.
+	RuleLimit  string `json:"rule_limit,omitempty"`
+	NextAction string `json:"next_action"`
 }
 
 type DiscoveryIssue struct {
@@ -182,10 +188,14 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 			report.Stats.LoadErrors++
 		}
 		for _, s := range p.Symbols {
-			switch s.Status {
-			case discoveryCandidate:
+			switch {
+			case s.Generated && s.Status == discoveryCandidate:
+				report.Stats.GeneratedCandidates++
+			case s.Generated && s.Status == discoveryBlocked:
+				report.Stats.GeneratedBlocked++
+			case s.Status == discoveryCandidate:
 				report.Stats.Candidates++
-			case discoveryBlocked:
+			case s.Status == discoveryBlocked:
 				report.Stats.Blocked++
 				report.Stats.BlockerCounts[s.Blocker.Code]++
 				report.Stats.FeatureCounts[cmp.Or(string(s.Blocker.Feature), "untagged")]++
@@ -274,6 +284,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
 	for _, file := range p.Syntax {
+		generated := ast.IsGenerated(file)
 		for _, node := range file.Decls {
 			decl, ok := node.(*ast.FuncDecl)
 			if !ok {
@@ -288,6 +299,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 			symbol := DiscoveredSymbol{
 				Selector: obj.Name(), QualifiedName: p.PkgPath + "." + obj.Name(), Kind: "function",
 				Signature: types.TypeString(sig, qualify), Location: *discoveryLocation(dir, position, "declaration"),
+				Generated: generated,
 			}
 			if recv := sig.Recv(); recv != nil {
 				typ := types.Unalias(recv.Type())
@@ -329,6 +341,18 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 }
 
 func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type) {
+	other := *symbol
+	checkSignature(fset, dir, sig, decl, symbol, args, false)
+	if symbol.Blocker == nil {
+		return
+	}
+	// Only SSA can tell whether pointers can be values.
+	if checkSignature(fset, dir, sig, decl, &other, args, true); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
+		*symbol = other
+	}
+}
+
+func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers bool) {
 	switch {
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
@@ -352,6 +376,9 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 	}
 	if root == (entryBoundary{}) {
 		l.graph = &graph{skips: signatureSkips(sig, resultStructs(sig)...)}
+		if pointers {
+			l.graph = &graph{skips: pointerSkips(), pointers: true}
+		}
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
 			receiverType, err := valueReceiver(recv.Type())
@@ -364,7 +391,7 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 				symbol.Blocker.Feature = FeatureMethod
 				return
 			}
-			typ := l.typ(receiverType)
+			typ := l.argument(receiverType)
 			if typ == "" {
 				symbol.block("unsupported_receiver", fmt.Sprintf("unsupported receiver type %s", recv.Type()), location)
 				symbol.Blocker.Feature = cmp.Or(typeFeature(types.Unalias(recv.Type())), FeatureMethod)
@@ -385,13 +412,13 @@ func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signatu
 				break // Only SSA can tell whether it returns the receiver.
 			}
 			named := structPointer(t)
-			if hasPointerReceiver(sig) {
+			if hasPointerReceiver(sig) || pointers {
 				named = nil
 			}
 			if named != nil {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.argument(t) == "" || named == nil && l.skips.hidden(t) {
+			if l.result(t) == "" || named == nil && l.skips.hidden(t) {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
@@ -469,36 +496,20 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			}
 			prog, err := lowerRoot(f, ps[index].TypesSizes, args...)
 			if err != nil {
-				var op *instructionError
-				if errors.As(err, &op) {
-					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
-					s.Blocker.Feature = cmp.Or(op.feature, messageFeature(op.message))
-					if op.code == "unsupported_callee" {
-						s.Blocker.Message = err.Error()
-					}
-				} else {
-					s.block("unsupported_extraction", err.Error(), &s.Location)
-					s.Blocker.Feature = messageFeature(err.Error())
-				}
+				s.explain(explainBlocker(dir, f.String(), err, "unsupported_extraction", &s.Location))
 				continue
 			}
 			s.RecordOrigins(prog)
 			s.FailedStage = "rendering"
 			if _, err := Render(prog, "auto"); err != nil {
-				var op *instructionError
-				if errors.As(err, &op) {
-					s.block(op.code, op.message, discoveryLocation(dir, op.position, "instruction"))
-					s.Blocker.Feature = cmp.Or(op.feature, messageFeature(op.message))
-				} else {
-					s.block("unsupported_rendering", err.Error(), &s.Location)
-					s.Blocker.Feature = messageFeature(err.Error())
-				}
+				s.explain(explainBlocker(dir, f.String(), err, "unsupported_rendering", &s.Location))
 				continue
 			}
 			s.FailedStage = ""
 			s.Status = discoveryCandidate
 			s.BoundaryDomain = prog.BoundaryDomain()
 			s.SkippedFields = prog.skippedAssumptions()
+			s.RuleLimit = ruleLimit(prog)
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r
@@ -541,6 +552,26 @@ func (s *DiscoveredSymbol) block(code, message string, location *Location) {
 	action := "Select another entry point or review the reported limitation."
 	s.Status, s.NextAction = discoveryBlocked, action
 	s.Blocker = &DiscoveryIssue{Code: code, Message: message, Location: &at, NextAction: action}
+}
+
+func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
+	s.block(issue.Code, issue.Message, issue.Location)
+	s.Blocker.Feature = issue.Feature
+}
+
+// ruleLimit says when a rule with a loop of its own cannot call a function
+// that scan accepts, because the natural rule about it often has a loop. It
+// follows what compositionCall and allowsHelper let an ordinary loop call.
+func ruleLimit(p *Program) string {
+	value := func(t string) bool { return scalarType(t) || t == "string" || p.plainValue(t) }
+	allowed := !p.hasMemory() && !p.ReadOnlyReceiver && !p.WritableReceiver && !slices.ContainsFunc(p.Results, func(t string) bool { return !value(t) })
+	for _, t := range p.Inputs {
+		allowed = allowed && value(t)
+	}
+	if allowed {
+		return ""
+	}
+	return "A rule that has a loop of its own cannot call it yet."
 }
 
 func compareLocations(a, b Location) int {

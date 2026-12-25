@@ -76,6 +76,8 @@ func unary(v *ssa.UnOp, read operandReader) *Expr {
 	case v.Op == token.SUB && number(x.Type):
 		zero := &Expr{Op: "const", Type: x.Type, Value: "0"}
 		return &Expr{Op: "-", Type: x.Type, Args: []*Expr{zero, x}}
+	case v.Op == token.SUB && float(x.Type):
+		return &Expr{Op: "float-negate", Type: x.Type, Args: []*Expr{x}}
 	case v.Op == token.XOR && number(x.Type):
 		return &Expr{Op: "complement", Type: x.Type, Args: []*Expr{x}}
 	}

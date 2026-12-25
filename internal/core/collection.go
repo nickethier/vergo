@@ -42,7 +42,7 @@ func isArray(t string) bool      { c, ok := collectionType(t); return ok && c.le
 func isSlice(t string) bool      { c, ok := collectionType(t); return ok && t != "string" && c.length < 0 }
 
 // listElem returns the element type of a slice whose elements are not
-// numbers, such as []string or a slice of structs.
+// numbers, such as []string, []float64 or a slice of structs.
 func listElem(t string) (string, bool) {
 	elem, ok := strings.CutPrefix(t, "[]")
 	return elem, ok && elem != "" && !number(elem)
@@ -50,11 +50,24 @@ func listElem(t string) (string, bool) {
 
 func isList(t string) bool { _, ok := listElem(t); return ok }
 
+// mapType splits the type of a map that is a read-only input, such as
+// map[string]int. Its model is a list of entries in which the first one with a
+// key counts, so that every Go map has a model.
+func mapType(t string) (key, elem string, ok bool) {
+	t, ok = strings.CutPrefix(t, "map[")
+	if !ok {
+		return "", "", false
+	}
+	return strings.Cut(t, "]")
+}
+
+func isMap(t string) bool { _, _, ok := mapType(t); return ok }
+
 // Keep the historical uint64 window ABI unless a new collection occurs.
 // Inspect the body too, since a local array need not escape its function.
 // Call only after validating the node tree.
 func (p *Program) typedCollections() bool {
-	typed := func(t string) bool { return t != "[]uint64" && (isCollection(t) || isList(t)) }
+	typed := func(t string) bool { return t != "[]uint64" && (isCollection(t) || isList(t) || isMap(t)) }
 	for _, ts := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range ts {
 			if typed(t) {

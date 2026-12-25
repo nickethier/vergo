@@ -112,7 +112,7 @@ func TestPartialStructUses(t *testing.T) {
 		"Converted":    "conversion of",
 		"Full":         "field onFull of type func()",
 		"Give":         "result of type",
-		"Indirect":     "Names(t2): probes.go",
+		"Indirect":     "Names(p.main): probes.go",
 		"Last":         "field last of type *uint64",
 		"Made":         "result of type",
 		"Names":        "field names of type map[string]uint64",
@@ -121,7 +121,7 @@ func TestPartialStructUses(t *testing.T) {
 		"Waits":        "field wake of type chan struct{}",
 		"Limiter.Room": "unsupported argument",
 	} {
-		if _, err := core.Load(partialFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(partialFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

@@ -18,6 +18,8 @@ import (
 type Fix string
 
 const (
+	// fixPointerValue is FeaturePointer for a pointer that could be a value.
+	fixPointerValue     Fix = "pointer.value"
 	FixUnselectable     Fix = "decl.unselectable"
 	FixUntagged         Fix = "untagged"
 	FixReceiverShape    Fix = "receiver.shape"
@@ -61,6 +63,9 @@ type Blocker struct {
 	// Source is "compiler" for a blocker that only the compiler reported,
 	// "audit" for one that only the audit below found, and "both".
 	Source string `json:"source"`
+	// value says that only a pointer to a struct is missing. A call graph that
+	// never writes through one can treat it as a value.
+	value bool
 }
 
 const (
@@ -91,6 +96,7 @@ type auditor struct {
 type functionAudit struct {
 	blockers []Blocker
 	calls    []auditCall
+	writes   bool // stores through a pointer
 }
 
 type auditCall struct {
@@ -198,6 +204,7 @@ func (a *auditor) reachable(f *ssa.Function) []Blocker {
 			list = append(list, b)
 		}
 	}
+	writes := false
 	visited := map[*ssa.Function]bool{}
 	active := map[*ssa.Function]bool{}
 	var visit func(*ssa.Function)
@@ -209,6 +216,7 @@ func (a *auditor) reachable(f *ssa.Function) []Blocker {
 			via = g.String()
 		}
 		audit := a.function(g)
+		writes = writes || audit.writes
 		for _, b := range audit.blockers {
 			b.Via = via
 			add(b)
@@ -226,6 +234,9 @@ func (a *auditor) reachable(f *ssa.Function) []Blocker {
 		}
 	}
 	visit(f)
+	if !writes {
+		list = slices.DeleteFunc(list, func(b Blocker) bool { return b.value })
+	}
 	return list
 }
 
@@ -279,6 +290,12 @@ func (a *auditor) function(f *ssa.Function) *functionAudit {
 	}
 	out := &functionAudit{}
 	a.own[f] = out
+	for _, b := range f.Blocks {
+		for _, i := range b.Instrs {
+			store, ok := i.(*ssa.Store)
+			out.writes = out.writes || ok && !inLocal(store.Addr)
+		}
+	}
 	if a.accepts(f) {
 		return out
 	}
@@ -355,6 +372,10 @@ func (b *bodyAudit) defaults(params *types.TypeParamList) {
 }
 
 func (b *bodyAudit) add(fix Fix, pos token.Pos, format string, args ...any) {
+	value := fix == fixPointerValue || fix == FixReceiverShape
+	if fix == fixPointerValue {
+		fix = Fix(FeaturePointer)
+	}
 	if !pos.IsValid() {
 		pos = b.f.Pos()
 	}
@@ -362,7 +383,15 @@ func (b *bodyAudit) add(fix Fix, pos token.Pos, format string, args ...any) {
 	if slices.ContainsFunc(b.blockers, func(x Blocker) bool { return x.Fix == fix && x.Message == message }) {
 		return
 	}
-	b.blockers = append(b.blockers, Blocker{Fix: fix, Message: message, Location: discoveryLocation(b.dir, b.f.Prog.Fset.PositionFor(pos, false), "instruction")})
+	b.blockers = append(b.blockers, Blocker{Fix: fix, Message: message, Location: discoveryLocation(b.dir, b.f.Prog.Fset.PositionFor(pos, false), "instruction"), value: value})
+}
+
+// pointerFix names what a pointer of type t needs.
+func pointerFix(t types.Type) Fix {
+	if structPointer(t) != nil {
+		return fixPointerValue
+	}
+	return Fix(FeaturePointer)
 }
 
 func (b *bodyAudit) addType(t types.Type, pos token.Pos, format string, args ...any) {
@@ -385,6 +414,9 @@ func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ..
 func (b *bodyAudit) inputType(t types.Type) types.Type {
 	if s, ok := t.Underlying().(*types.Slice); ok && isList(b.l.argument(t)) {
 		return s.Elem()
+	}
+	if m, ok := t.Underlying().(*types.Map); ok && isMap(b.l.argument(t)) {
+		return m.Elem()
 	}
 	return t
 }
@@ -439,7 +471,7 @@ func (b *bodyAudit) typeFixes(t types.Type) []Fix {
 		case *types.Signature:
 			add(Fix(FeatureClosure))
 		case *types.Pointer:
-			add(Fix(FeaturePointer))
+			add(pointerFix(t))
 			if named, ok := types.Unalias(u.Elem()).(*types.Named); ok && named.TypeArgs().Len() > 0 {
 				add(FixGenericType)
 			}
@@ -454,7 +486,7 @@ func (b *bodyAudit) typeFixes(t types.Type) []Fix {
 }
 
 func (b *bodyAudit) elements(elem types.Type, container Feature, add func(Fix), visit func(types.Type)) {
-	if f := typeFeature(b.l.resolve(elem)); f != FeatureFloat && f != FeatureComplex {
+	if f := typeFeature(b.l.resolve(elem)); f != FeatureComplex {
 		add(Fix(container))
 	}
 	visit(elem)
@@ -511,7 +543,7 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 	case *types.Struct:
 		// Unsupported fields matter only to the instructions that use them.
 	default:
-		b.addType(named, recv.Pos(), "receiver of type %s", recv.Type())
+		b.addType(b.inputType(named), recv.Pos(), "receiver of type %s", recv.Type())
 		if pointer {
 			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a non-struct", recv.Type())
 		}
@@ -619,7 +651,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		if a, ok := v.X.(*ssa.Alloc); ok && (a.Comment == "varargs" || a.Comment == "slicelit" || a.Comment == "makeslice" && !b.writes()) {
 			return
 		}
-		if b.l.typ(v.X.Type()) != "string" && !special {
+		if t := b.l.argument(v.X.Type()); t != "string" && !special && (b.writes() || !isSequence(t) || v.Max != nil) {
 			b.add(Fix(FeatureSliceExpr), v.Pos(), "slice expression on %s", v.X.Type())
 		}
 	case *ssa.MakeSlice:
@@ -637,7 +669,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		}
 		return
 	case *ssa.Lookup:
-		if _, ok := v.X.Type().Underlying().(*types.Map); ok && !special {
+		if _, ok := v.X.Type().Underlying().(*types.Map); ok && !special && b.inputType(v.X.Type()) == v.X.Type() && b.graph.choice(v.X) == nil {
 			b.add(Fix(FeatureMap), v.Pos(), "read of %s", v.X.Type())
 		}
 	case *ssa.Range:
@@ -742,7 +774,7 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 			}
 		}
 		if !captured {
-			b.add(Fix(FeaturePointer), v.Pos(), "address of %s outlives the statement", cmp.Or(v.Comment, "a variable"))
+			b.add(pointerFix(v.Type()), v.Pos(), "address of %s outlives the statement", cmp.Or(v.Comment, "a variable"))
 		}
 	}
 	// Unsupported fields of a receiver's copy are skipped too.
@@ -770,12 +802,12 @@ func (b *bodyAudit) fieldAddr(v *ssa.FieldAddr) {
 		b.add(Fix(FeatureGlobal), v.Pos(), "use of package variable %s", r.Name())
 	case *ssa.Parameter:
 		if r != b.recv && b.root.records.elem == nil {
-			b.add(Fix(FeaturePointer), v.Pos(), "field access through pointer %s", r.Type())
+			b.add(pointerFix(r.Type()), v.Pos(), "field access through pointer %s", r.Type())
 		}
 	case *ssa.IndexAddr:
 	default:
 		if b.root == (entryBoundary{}) && !newStruct(root) {
-			b.add(Fix(FeaturePointer), v.Pos(), "field access through pointer %s", root.Type())
+			b.add(pointerFix(root.Type()), v.Pos(), "field access through pointer %s", root.Type())
 		}
 	}
 	if field := touchedField(v); field != nil && b.root == (entryBoundary{}) {
@@ -820,9 +852,17 @@ func (b *bodyAudit) binary(v *ssa.BinOp) {
 		return
 	}
 	switch f := typeFeature(x); f {
-	case FeaturePointer, FeatureMap, FeatureClosure, FeatureChan, FeatureInterface, FeatureFloat, FeatureComplex:
+	case FeaturePointer, FeatureMap, FeatureClosure, FeatureChan, FeatureInterface, FeatureComplex:
 		if b.root == (entryBoundary{}) {
+			if f == FeaturePointer && (nilConstant(v.X) || nilConstant(v.Y)) {
+				b.add(pointerFix(x), v.Pos(), "%s on %s", v.Op, x)
+				return
+			}
 			b.add(Fix(f), v.Pos(), "%s on %s", v.Op, x)
+		}
+	case FeatureFloat, FeatureStruct, FeatureArray:
+		if b.l.floatProblem(v) != "" {
+			b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", v.Op, x)
 		}
 	}
 }
@@ -835,7 +875,11 @@ func (b *bodyAudit) convert(v *ssa.Convert) {
 	}
 	copies := from == "string" && to == "[]uint8" || from == "[]uint8" && to == "string"
 	if !copies && !integerConversion(from, to, int(8*b.sizes.Sizeof(types.Typ[types.Int]))) {
-		b.add(Fix(FeatureConversion), v.Pos(), "conversion from %s to %s", v.X.Type(), v.Type())
+		fix := FeatureConversion
+		if float(from) || float(to) {
+			fix = FeatureFloatArith
+		}
+		b.add(Fix(fix), v.Pos(), "conversion from %s to %s", v.X.Type(), v.Type())
 	}
 }
 
@@ -880,7 +924,11 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	c := &v.Call
 	if builtin, ok := c.Value.(*ssa.Builtin); ok {
 		switch name := builtin.Name(); name {
-		case "len", "min", "max":
+		case "len":
+		case "min", "max":
+			if float(b.l.typ(v.Type())) {
+				b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", name, v.Type())
+			}
 		case "append", "copy", "cap", "clear", "delete":
 			if b.root == (entryBoundary{}) && !(name == "append" && !b.writes() && madeHere(c.Args[0], map[ssa.Value]bool{})) {
 				b.add(Fix(builtinFeatures[name]), v.Pos(), "%s on %s", name, c.Args[0].Type())
@@ -913,7 +961,10 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		if _, ok := arg.Type().Underlying().(*types.Pointer); !ok || i == 0 && (arg == b.recv || callsOwnMethod(arg) || newStruct(arg) || b.recordMethod(v)) && callee.Signature.Recv() != nil {
 			continue
 		}
-		b.add(Fix(FeaturePointer), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())
+		b.add(pointerFix(arg.Type()), v.Pos(), "pointer %s passed to %s", arg.Type(), callee.Name())
+	}
+	if bitCast(callee) {
+		return
 	}
 	// The message operand is audited where it is computed.
 	if standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa") && (b.l.messageOnly(v) || constantMessage(c.Args[0])) {

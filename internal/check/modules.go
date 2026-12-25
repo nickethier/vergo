@@ -52,8 +52,12 @@ func modulePath(name string) (string, error) {
 	return path, nil
 }
 
-// Fallback replaces a module whose compilation prints After, usually because
-// a quick proof did not succeed. Without After it replaces the module at once.
+// KernelLimit is what Lean prints when a tactic found a proof that Lean's kernel
+// cannot follow, for example because it counts up to a large number.
+const KernelLimit = "(kernel) deep recursion detected"
+
+// Fallback replaces a module whose compilation prints After or KernelLimit,
+// usually because a quick proof did not succeed. Without After it replaces the module at once.
 // It can import Library, which is only asked for when it is needed.
 type Fallback struct {
 	After   string
@@ -212,7 +216,7 @@ func runModules(ms []Module, ruleCheck string, fallback *Fallback) (version, out
 		replaces := fallback != nil && fallback.Module.Name == m.Name
 		if !replaces || fallback.After != "" {
 			output, err = p.build(paths[i], m, i < len(ms)-1)
-			replaces = replaces && err != nil && strings.Contains(output, fallback.After)
+			replaces = replaces && err != nil && (strings.Contains(output, fallback.After) || strings.Contains(output, KernelLimit))
 		}
 		if replaces {
 			library, e := fallback.Library()

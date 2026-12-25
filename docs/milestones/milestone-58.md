@@ -23,11 +23,7 @@ No IR operation or wire version was added. The 64 frozen models did not change.
 
 ## Remaining rejections
 
-| Probe | Use |
-|---|---|
-| Bytes | A slice that changes from one visit to the next |
-
-[Milestone 70](milestone-70.md) added calls to functions with loops, from a loop or several in a row.
+Vergo accepts every probe of this suite now. [Milestone 70](milestone-70.md) added calls to functions with loops, from a loop or several in a row. [Milestone 76](milestone-76.md) added slices that a loop shortens at the end, such as `b = b[:len(b)-1]`.
 
 ## Effect on the benchmarks
 

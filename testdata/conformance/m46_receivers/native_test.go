@@ -37,7 +37,7 @@ func variants(in []uint64) []*Cache {
 	elsewhere := uint64(41)
 	other.lock, other.next, other.watch = make(chan struct{}), &Cache{Used: 9}, &elsewhere
 	other.onEvict = func(uint64) { panic("called") }
-	other.Stats.log, other.entries = []string{"a", "b"}, map[string]uint64{"x": 1}
+	other.Stats.log, other.entries = [][]string{{"a"}, {"b"}}, map[string]uint64{"x": 1}
 	loop.next, loop.watch = loop, &loop.Used
 	loop.onEvict = func(n uint64) { loop.Used = n }
 	return []*Cache{fresh(), other, loop}

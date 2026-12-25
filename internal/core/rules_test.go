@@ -52,7 +52,7 @@ type T struct{}
 func RuleCanRefund(paid, refunded, req uint64) bool {
 	return refunded > paid || !CanRefund(paid, refunded, req) || req <= paid-refunded
 }
-func RuleFloat(x float64) bool      { return x == x }
+func RuleComplex(x complex128) bool { return x == x }
 func RuleTwo(x int) (bool, error)   { return true, nil }
 func RuleNone() bool                { return true }
 func RuleGeneric[T any](x T) bool   { return true }
@@ -76,7 +76,7 @@ func RuleExternal(paid, refunded, req uint64) bool {
 		t.Fatal(err)
 	}
 	want := []string{
-		"pay.RuleCanRefund ready", "pay.RuleFloat blocked", "pay.RuleTwo invalid", "pay.RuleNone invalid",
+		"pay.RuleCanRefund ready", "pay.RuleComplex blocked", "pay.RuleTwo invalid", "pay.RuleNone invalid",
 		"pay.RuleGeneric invalid", "pay.RuleVariadic invalid", "pay_test.RuleExternal ready",
 	}
 	if got := ruleSummary(report); !slices.Equal(got, want) {

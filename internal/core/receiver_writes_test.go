@@ -68,7 +68,7 @@ func TestWritableReceiverSnapshots(t *testing.T) {
 
 func TestWritableReceiverBoundary(t *testing.T) {
 	dir := writableFixture(t)
-	for _, name := range []string{"BadCall", "Branch", "Escape", "Indirect"} {
+	for _, name := range []string{"BadCall", "Escape", "Indirect"} {
 		if _, err := core.Load(dir, ".", "Pair."+name); err == nil {
 			t.Errorf("accepted %s", name)
 		}

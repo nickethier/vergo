@@ -248,6 +248,44 @@ m62_steps:
 m70_versions:
   letters: {challenges: [counts-spaces]}
   release: {challenges: [ignores-the-rest]}
+m71_floats:
+  clamp: {challenges: [forgets-nan]}
+  finite: {challenges: [allows-infinity]}
+  grade: {challenges: [rounded-constant]}
+  largest: {challenges: [starts-at-zero]}
+  magnitude: {challenges: [keeps-minus-zero]}
+  raise: {challenges: [raises-for-nan]}
+m66_maps:
+  from-env: {challenges: [empty-port]}
+  get: {challenges: [zero-missing]}
+  has: {challenges: [empty-name]}
+  can: {challenges: [level-zero]}
+  size: {challenges: [one-is-empty]}
+  all: {challenges: [missing-granted]}
+  defaults: {challenges: [default-wins]}
+m73_config:
+  clamp: {challenges: [ignores-limit]}
+  within: {challenges: [below-limit]}
+  strict: {challenges: [hides-nil]}
+  default: {challenges: [other-limit]}
+  counted: {challenges: [drops-count]}
+m65_appends:
+  add: {challenges: [drops-first]}
+  note: {challenges: [skips-empty]}
+  quoted: {challenges: [other-quote]}
+  start: {challenges: [adds-once]}
+m75_writes:
+  doubled: {challenges: [writes-behind]}
+  rest: {challenges: [skips-one-more]}
+  swapped: {challenges: [loses-first]}
+m76_shorter:
+  page: {challenges: [adds-first]}
+  pop: {challenges: [keeps-top]}
+  remove: {challenges: [removes-two]}
+  replace: {challenges: [pushes-old]}
+m77_split:
+  parts: {challenges: [counts-separators]}
+  setting: {challenges: [cuts-again]}
 m81_tables:
   parcel: {challenges: [charges-the-free-band]}
   space: {challenges: [trims-underscores]}

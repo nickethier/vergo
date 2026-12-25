@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: setting
+    package: example.org/vergo/conformance/m77
+    func: Setting
+    contract: verify/Setting.lean
+    proof: verify/SettingProof.lean
+  - name: parts
+    package: example.org/vergo/conformance/m77
+    func: Parts
+    contract: verify/Parts.lean
+    proof: verify/PartsProof.lean

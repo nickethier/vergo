@@ -8,6 +8,7 @@ type role uint8
 const (
 	valueRole role = iota
 	readSlice
+	readMap
 	writeSlice
 	readReceiver
 	writeReceiver
@@ -31,7 +32,7 @@ type binding struct {
 
 func (r role) access() parameterAccess {
 	switch r {
-	case readSlice, readReceiver, storageBorrow:
+	case readSlice, readMap, readReceiver, storageBorrow:
 		return stableBorrow
 	case writeSlice, writeReceiver, unwindCell:
 		return exclusiveBorrow
@@ -93,6 +94,8 @@ func (s signature) input(i int) binding {
 		b.role = orderWitness
 	case isSlice(b.id), isList(b.id):
 		b.role = readSlice
+	case isMap(b.id):
+		b.role = readMap
 	}
 	return b
 }

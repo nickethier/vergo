@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: clamp
+    package: example.org/vergo/conformance/m71
+    func: Clamp
+    contract: verify/Clamp.lean
+    proof: verify/ClampProof.lean
+  - name: finite
+    package: example.org/vergo/conformance/m71
+    func: Finite
+    contract: verify/Finite.lean
+    proof: verify/FiniteProof.lean
+  - name: magnitude
+    package: example.org/vergo/conformance/m71
+    func: Magnitude
+    contract: verify/Magnitude.lean
+    proof: verify/MagnitudeProof.lean
+  - name: raise
+    package: example.org/vergo/conformance/m71
+    func: Range.Raise
+    contract: verify/Raise.lean
+    proof: verify/RaiseProof.lean
+  - name: largest
+    package: example.org/vergo/conformance/m71
+    func: Largest
+    contract: verify/Largest.lean
+    proof: verify/LargestProof.lean
+  - name: grade
+    package: example.org/vergo/conformance/m71
+    func: Grade
+    contract: verify/Grade.lean
+    proof: verify/GradeProof.lean

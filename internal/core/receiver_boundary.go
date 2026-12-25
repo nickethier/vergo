@@ -9,7 +9,7 @@ import (
 
 // receiverLeaf reports whether a field of type t fits in a receiver snapshot.
 // A slice is a copy of its elements, so a method that changes them is rejected.
-func receiverLeaf(t string) bool { return scalarType(t) || isCollection(t) }
+func receiverLeaf(t string) bool { return scalarType(t) || isCollection(t) || isList(t) }
 
 func isReceiverScalar(t types.Type) bool {
 	if _, ok := t.Underlying().(*types.Basic); !ok {

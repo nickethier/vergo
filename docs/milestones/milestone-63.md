@@ -27,7 +27,7 @@ c := append(a, 2) // b[1] is now 2
 
 Three rules exclude this, whatever the capacity is.
 
-- Append extends only a slice that the function made, or that it got from a function that made it and kept no other way to reach it. An argument, a field or a part of another slice does not qualify, because the caller may use the memory behind it.
+- Append extends only a slice that the function made, or that it got from a function that made it and kept no other way to reach it. A part of another slice does not qualify. Since [Milestone 65](milestone-65.md), an argument or a field does, under an assumption that the report states.
 - No path appends twice to the same slice. An append with an unused result counts too. A slice literal and a nil slice have no spare capacity, so append always copies them.
 - When a loop keeps two slices from one pass to the next, or a function returns two, neither can be extended later if they may share memory.
 
@@ -46,12 +46,10 @@ The report states what the model leaves out under `built_slices`.
 | Two, Unused | Two appends to one slice |
 | Behind | An append to a slice that another loop variable may share |
 | Shared | Appends to two results that share memory |
-| Grow, Through | An append to an argument |
-| Reuse | `xs[:0]`, which reuses the memory of an argument |
-| Store | `out[i] = x` in a slice that the function made |
+| Reuse | An append to `xs[:0]` in a loop that still reads xs |
 | Missing | Comparison with nil |
 
-Also rejected are appends to a struct field, slices of slices, and slices made in a function that writes its receiver or a slice argument.
+Also rejected are slices of slices, and slices made in a function that writes a slice argument.
 
 ## Effect on the benchmarks
 

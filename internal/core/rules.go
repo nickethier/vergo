@@ -370,7 +370,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 			}
 			prog, err := modelRule(f, p.TypesSizes)
 			if err != nil {
-				rule.Status, rule.Issue = RuleBlocked, ruleBlocker(cfg.Dir, err, &rule.Location)
+				rule.Status, rule.Issue = RuleBlocked, ruleBlocker(cfg.Dir, f.String(), err, &rule.Location)
 				continue
 			}
 			rule.Status, rule.Program = RuleReady, prog
@@ -395,18 +395,8 @@ func modelRule(f *ssa.Function, sizes types.Sizes) (*Program, error) {
 	return prog, err
 }
 
-func ruleBlocker(dir string, err error, declaration *Location) *DiscoveryIssue {
-	issue := &DiscoveryIssue{
-		Code: "unsupported_rule", Message: err.Error(), Location: declaration, Feature: messageFeature(err.Error()),
-		NextAction: "Vergo cannot model this rule or the code it calls yet.",
-	}
-	var op *instructionError
-	if errors.As(err, &op) {
-		issue.Code, issue.Message = op.code, op.message
-		issue.Feature = cmp.Or(op.feature, messageFeature(op.message))
-		if at := discoveryLocation(dir, op.position, "instruction"); at != nil {
-			issue.Location = at
-		}
-	}
-	return issue
+func ruleBlocker(dir, name string, err error, declaration *Location) *DiscoveryIssue {
+	issue := explainBlocker(dir, name, err, "unsupported_rule", declaration)
+	issue.NextAction = "Vergo cannot model this rule or the code it calls yet. vergo try can still test it."
+	return &issue
 }

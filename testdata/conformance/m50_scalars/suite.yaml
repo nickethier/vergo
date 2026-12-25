@@ -17,7 +17,7 @@ packages:
       - selector: Shown
         code: unsupported_operation
         feature: type.pointer
-      - selector: Ratio.Half
+      - selector: Phase.Half
         code: unsupported_receiver
         feature: func.method
       - selector: ID.Valid

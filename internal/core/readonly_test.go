@@ -142,7 +142,7 @@ func TestReadOnlyReceiverRejectsEffects(t *testing.T) {
 		"Generic.Read":             "non-generic named struct",
 	} {
 		t.Run(method, func(t *testing.T) {
-			if _, err := core.Load(dir, ".", method); err == nil || !strings.Contains(err.Error(), want) {
+			if _, err := core.LoadMemory(dir, ".", method); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("want %q, got %v", want, err)
 			}
 		})
