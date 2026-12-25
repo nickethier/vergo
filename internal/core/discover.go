@@ -357,10 +357,6 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
 		return
-	case sig.Variadic():
-		symbol.block("unsupported_signature", "variadic signatures are unsupported", &symbol.Location)
-		symbol.Blocker.Feature = FeatureVariadic
-		return
 	}
 	l := lowering{p: &Program{}}
 	if err := l.specialize(sig, args...); err != nil {
@@ -403,6 +399,9 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if typ == "" {
 				symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
+				if last := sig.Params().Len() - 1; sig.Variadic() && v == sig.Params().At(last) {
+					symbol.Blocker.Feature = FeatureVariadic
+				}
 				return
 			}
 		}
@@ -563,12 +562,11 @@ func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
 // that scan accepts, because the natural rule about it often has a loop. It
 // follows what compositionCall and allowsHelper let an ordinary loop call.
 func ruleLimit(p *Program) string {
-	value := func(t string) bool { return scalarType(t) || t == "string" || p.plainValue(t) }
-	allowed := !p.hasMemory() && !p.ReadOnlyReceiver && !p.WritableReceiver && !slices.ContainsFunc(p.Results, func(t string) bool { return !value(t) })
-	for _, t := range p.Inputs {
-		allowed = allowed && value(t)
+	receiver := p.ReadOnlyReceiver || p.WritableReceiver // The rule keeps the struct in a variable.
+	limited := func(t string) bool {
+		return !scalarType(t) && t != "string" && !p.plainValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
 	}
-	if allowed {
+	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
 		return ""
 	}
 	return "A rule that has a loop of its own cannot call it yet."

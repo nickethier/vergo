@@ -1,0 +1,74 @@
+name: m80_tally
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.struct, func.method, stmt.for]
+packages:
+  - path: example.org/vergo/conformance/m80
+    candidates: [Balanced, Built, Clean, Countdown, Fill, First, New, Number, Open, Opened, Read, Rows, Scan, Small, Sum, Tally.All, Tally.Failed, Tally.Mark, Tally.Next, Total, Two, Votes, cursor.next, level.down, level.up, pick, votes.add]
+    blockers:
+      - selector: Ignored
+        code: unsupported_operation
+        feature: stmt.for
+      - selector: Kept
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Late
+        code: unsupported_operation
+        feature: stmt.for
+      - selector: Swapped
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.method
+      - selector: Whole
+        code: unsupported_operation
+        feature: func.method
+challenges:
+  - name: finds-all
+    package: example.org/vergo/conformance/m80
+    target: scan
+    func: Scan
+    file: probes.go
+    old: "return t.Failed()\n}\n\ntype level"
+    new: "return !t.Failed()\n}\n\ntype level"
+    witness: "return !Scan(\"ab\")"
+  - name: skips-first
+    package: example.org/vergo/conformance/m80
+    target: fill
+    func: Fill
+    file: probes.go
+    old: "t := &Tally{}\n\tfor i := 0;"
+    new: "t := &Tally{}\n\tfor i := 1;"
+    witness: "return Fill(\"ab\").Good == 2"
+  - name: hides-error
+    package: example.org/vergo/conformance/m80
+    target: opened
+    func: Opened
+    file: probes.go
+    old: "return 0, err\n\t}\n\tfor range 3"
+    new: "return 1, err\n\t}\n\tfor range 3"
+    witness: "n, err := Opened(-1); return n == 0 && err != nil"
+  - name: drops-count
+    package: example.org/vergo/conformance/m80
+    target: votes
+    func: Votes
+    file: probes.go
+    old: "v.add()\n"
+    new: "v.seen[0]++\n"
+    witness: "return Votes([]int{1}) == 11"
+  - name: skips-byte
+    package: example.org/vergo/conformance/m80
+    target: read
+    func: Read
+    file: probes.go
+    old: "c := cursor{data: data}\n\tvar sum byte\n\tfor range 2"
+    new: "c := cursor{data: data, at: 1}\n\tvar sum byte\n\tfor range 2"
+    witness: "return Read([]byte{1, 2, 4}) == 3"
+  - name: marks-more
+    package: example.org/vergo/conformance/m80
+    target: all
+    func: Tally.All
+    file: probes.go
+    old: "func (t *Tally) All(s string) {\n"
+    new: "func (t *Tally) All(s string) {\n\tt.Bad++\n"
+    witness: "t := &Tally{}; t.All(\"\"); return t.Bad == 0"

@@ -118,7 +118,7 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		return FeatureRecursion
 	case strings.Contains(msg, "irreducible") || strings.Contains(msg, "cycle outside loop header"):
 		return FeatureGoto
-	case strings.Contains(msg, "map iteration"):
+	case strings.Contains(msg, "map iteration"), msg == rangeTwice, msg == rangeOther, msg == rangeInCallee:
 		return FeatureRangeMap
 	case strings.Contains(msg, "closure"), strings.Contains(msg, "capture"), strings.Contains(msg, "callback"):
 		return FeatureClosure
@@ -191,6 +191,12 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		}
 		if i.Comment == "complit" || i.Comment == "slicelit" {
 			return FeatureCompositeLiteral
+		}
+		if i.Comment == "varargs" {
+			array := i.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array)
+			if types.IsInterface(array.Elem()) {
+				return FeatureInterface // The arguments of a ...any parameter.
+			}
 		}
 		return FeaturePointer
 	case *ssa.Range:
@@ -310,6 +316,8 @@ func messageFeature(msg string) Feature {
 		return FeatureSliceExpr
 	case strings.Contains(msg, "append to a slice"), strings.Contains(msg, "two appends"):
 		return FeatureAppendCopy
+	case strings.Contains(msg, "floating-point"):
+		return FeatureFloatArith
 	case strings.Contains(msg, errorFlag):
 		return FeatureError
 	case strings.Contains(msg, "missing SSA body"):

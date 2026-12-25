@@ -50,7 +50,7 @@ Reports name each variable with the assumption of [milestone 64](milestone-64.md
 
 `strings.ToLower` and `strings.ToUpper` build their result with a `strings.Builder` in a loop, which has no model yet.
 
-`vergo verify` does not prove a [Go rule](../rules.md) that uses these functions yet: Lean runs out of time on the loops of `strings.TrimSpace`. Such a rule is `unproved` instead of `blocked`, and `vergo try` tests it.
+`vergo verify` proves [Go rules](../rules.md#rules-that-ignore-case) about `strings.EqualFold` with an ASCII constant. It does not prove a rule that uses `strings.TrimSpace` yet, because Lean runs out of time on its loops. Such a rule is `unproved` instead of `blocked`, and `vergo try` tests it.
 
 ## Effect on the benchmarks
 

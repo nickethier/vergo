@@ -83,6 +83,9 @@ func (v *view) typedInteger(e *Expr) bool {
 	case "min", "max":
 		return strings.HasPrefix(v.leanType(e.Type), "BitVec ")
 	case "convert":
+		if float(e.Type) {
+			return false
+		}
 		src := e.Args[0].Type
 		if signedWidth(src, v.p.Bits) > 0 && signedWidth(e.Type, v.p.Bits) >= signedWidth(src, v.p.Bits) {
 			return false

@@ -169,7 +169,17 @@ func RuleClampBelowHigh(x, low, high float64) bool {
 	return !(low <= high) || Clamp(x, low, high) <= high
 }
 func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
-func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleSalePriceNotNegative(price, rate float64) bool {
+	return !(price >= 0 && price < 1e9 && rate >= 0 && rate <= 1) || SalePrice(price, rate) >= 0
+}
+func RuleSalePriceBelowPrice(price, rate float64) bool {
+	return !(price > 0 && price < 1e9 && rate > 0 && rate <= 1) || SalePrice(price, rate) < price
+}
+func RulePercentInRange(done, total int) bool {
+	p := Percent(done, total)
+	return 0 <= p && p <= 100
+}
+func RuleNilPlanHasNoSeats(p *Plan) bool { return p != nil || p.GetSeats() == 0 }
 func RuleRoomIsBelowQuota(p *Plan, used int) bool {
 	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
 }
@@ -183,4 +193,36 @@ func RuleCheckQuantity(n int) bool { return (CheckQuantity(n) == nil) == (n >= 1
 func RuleParseQuantity(text string) bool {
 	n, err := ParseQuantity(text)
 	return err != nil || n >= 1 && n <= 99
+}
+
+func RuleEmptyCodeInvalid(code string) bool { return code != "" || !ValidCode(code) }
+func RuleEmptyMessageFails(data []byte) bool {
+	_, err := ReadID(data)
+	return len(data) != 0 || err != nil
+}
+func RuleCodeCountsEach(code string) bool {
+	var c CodeCheck
+	for i := 0; i < len(code); i++ {
+		c.Add(code[i])
+	}
+	return c.Bad || c.Digits+c.Letters == len(code)
+}
+
+func RuleFlagWins(flag, env string) bool {
+	return flag == "" || FirstSet(flag, env, "main") == flag
+}
+func RuleQueueSize(name string, size int) bool {
+	_, n := NewQueue(name, size)
+	return n > 0 && (size <= 0 || n == size)
+}
+func RuleQueueDefault(name string) bool {
+	_, n := NewQueue(name)
+	return n == 16
+}
+
+func RuleValidStock(stock map[string]int, item string) bool {
+	return !ValidStock(stock) || stock[item] >= 0
+}
+func RuleBusiestHour(orders map[uint8]int, hour uint8) bool {
+	return orders[hour] <= BusiestHour(orders)
 }

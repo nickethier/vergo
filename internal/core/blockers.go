@@ -305,7 +305,7 @@ func (a *auditor) function(f *ssa.Function) *functionAudit {
 
 // accepts asks the compiler about a function on its own.
 func (a *auditor) accepts(f *ssa.Function) bool {
-	if f.Pkg == nil || f.Signature.Variadic() {
+	if f.Pkg == nil {
 		return false
 	}
 	prog, err := lowerRoot(f, a.sizes)
@@ -329,7 +329,7 @@ func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
 	if f.Signature.Recv() != nil && len(f.Params) > 0 {
 		b.recv = f.Params[0]
 	} else {
-		b.skips = signatureSkips(f.Signature, localStructs(f)...)
+		b.skips = rootSkips(f)
 	}
 	b.l.errorf = a.graph.errorfCalls(f, b.l.resolve)
 	b.signature()
@@ -494,9 +494,6 @@ func (b *bodyAudit) elements(elem types.Type, container Feature, add func(Fix), 
 
 func (b *bodyAudit) signature() {
 	sig := b.f.Signature
-	if sig.Variadic() {
-		b.add(Fix(FeatureVariadic), b.f.Pos(), "variadic signature")
-	}
 	if recv := sig.Recv(); recv != nil {
 		b.receiver(recv)
 	}
@@ -673,7 +670,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			b.add(Fix(FeatureMap), v.Pos(), "read of %s", v.X.Type())
 		}
 	case *ssa.Range:
-		if f := rangeFeature(v.X.Type()); f == FeatureRangeMap && !special {
+		if f := rangeFeature(v.X.Type()); f == FeatureRangeMap && !special && !rangesOver(v) {
 			b.add(Fix(f), v.Pos(), "range over %s", v.X.Type())
 		}
 		return
@@ -874,7 +871,8 @@ func (b *bodyAudit) convert(v *ssa.Convert) {
 		return
 	}
 	copies := from == "string" && to == "[]uint8" || from == "[]uint8" && to == "string"
-	if !copies && !integerConversion(from, to, int(8*b.sizes.Sizeof(types.Typ[types.Int]))) {
+	bits := int(8 * b.sizes.Sizeof(types.Typ[types.Int]))
+	if !copies && !integerConversion(from, to, bits) && !convertsToFloat(from, to, bits) && !truncates(from, to, bits) && (from != to || !float(from)) {
 		fix := FeatureConversion
 		if float(from) || float(to) {
 			fix = FeatureFloatArith

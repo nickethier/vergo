@@ -155,6 +155,10 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 			return nil, &instructionError{position: f.Prog.Fset.PositionFor(f.Pos(), false), code: "unsupported_callee", message: fmt.Sprintf("the model of %s is too large for Lean to check", name), feature: FeatureCall}
 		}
 	}
+	p.Variadic = f.Signature.Variadic()
+	if err := p.checkProducts(); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
 	return p, nil
 }
 
@@ -230,8 +234,11 @@ type lowering struct {
 	beforeCheck    map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
-	increment    map[*ssa.Phi]*ssa.BinOp
-	headerEnv    bindings
+	increment map[*ssa.Phi]*ssa.BinOp
+	headerEnv bindings
+	// visits holds the map inputs that a range loop or a call goes over. It is
+	// nil where the body of a callee becomes part of the program.
+	visits       map[ssa.Instruction][]*ssa.Parameter
 	active, seen map[*ssa.BasicBlock]bool
 }
 
@@ -347,10 +354,11 @@ func (l *lowering) argument(t types.Type) string {
 	return "[]" + elem
 }
 
-// result names the types that a function can return. A map can only be an input.
-func (l *lowering) result(t types.Type) string {
-	if typ := l.argument(t); !isMap(typ) {
-		return typ
+// result is argument without maps. A caller could change a map that a function
+// returns.
+func (l *lowering) result(actual types.Type) string {
+	if t := l.argument(actual); !isMap(t) {
+		return t
 	}
 	return ""
 }
@@ -439,7 +447,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Ty
 }
 
 func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, literal *callable, typeArgs ...types.Type) (*Program, error) {
-	if f.Pkg == nil || f.Parent() != nil && literal == nil || f.Signature.Variadic() {
+	if f.Pkg == nil || f.Parent() != nil && literal == nil {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
 	buildBody(f)
@@ -475,13 +483,13 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	if len(g.active) == 0 {
-		g.skips = signatureSkips(f.Signature, localStructs(f)...)
+		g.skips = rootSkips(f)
 		if g.pointers {
 			g.skips = pointerSkips()
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
-		g.skips = g.skips.with(newSkipSet(g.pointerRoot, localStructs(f)...))
+		g.skips = g.skips.with(newSkipSet(g.pointerRoot, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
 	}
 	g.readOnly.skips = g.skips
 	l.errorStructs = errorStructs(f)
@@ -544,6 +552,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
 	l.increment = map[*ssa.Phi]*ssa.BinOp{}
 	l.locals = map[ssa.Value]string{}
+	l.visits = map[ssa.Instruction][]*ssa.Parameter{}
 	if writable {
 		if err := l.checkReceiverWrites(); err != nil {
 			return nil, err
@@ -716,7 +725,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if err := l.findAddresses(); err != nil {
 			return nil, err
 		}
-	} else if err := l.findLocalStructs(); err != nil {
+	} else if l.loops != nil && !l.p.Writable {
+		// findLoop has done it, because loops keep these structs in slots.
+	} else if err := l.findLocalStructs(false); err != nil {
 		return nil, err
 	}
 	l.initLocations()
@@ -764,6 +775,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			p.TypeArgs = slices.Clone(q.TypeArgs)
 			p.locations.forwarded = true
 		}
+	}
+	if err := l.checkMapVisits(); err != nil {
+		return nil, err
 	}
 	p.numberSites()
 	return p, nil
@@ -907,7 +921,10 @@ func (l *lowering) findLoop() error {
 	if err := l.prepareLocalMaps(); err != nil {
 		return err
 	}
-	if l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
+	if err := l.findLocalStructs(true); err != nil {
+		return err
+	}
+	if l.structs != nil || l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
@@ -1134,7 +1151,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if e, handled, err := l.callableCall(env, c); handled {
 		return e, err
 	}
-	e := &Expr{Type: l.argument(c.Type())}
+	e := &Expr{Type: l.result(c.Type())}
 	var borrowed frameSlot
 	for _, a := range c.Call.Args {
 		if l.knownFunction(a) != nil || l.staticArgument(a) != nil {
@@ -1245,6 +1262,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	l.finishCall(e, id)
 	callee := l.p.callee(id)
+	if err := l.visitCall(c, callee); err != nil {
+		return nil, err
+	}
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
@@ -1496,8 +1516,24 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
 				continue
 			}
+			if m := l.value(env, v.X); m != nil && isMap(m.Type) {
+				if err := l.visit(v, v.X); err != nil {
+					return nil, err
+				}
+				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
+				continue
+			}
+			if _, ok := v.X.Type().Underlying().(*types.Map); ok {
+				return nil, l.fail(v, rangeOther)
+			}
 		case *ssa.Next:
 			it, ok := v.Iter.(*ssa.Range)
+			if ok && !v.IsString && env[it] != nil {
+				if m := l.value(env, it.X); m != nil && isMap(m.Type) {
+					l.nextEntry(env, v, m)
+					continue
+				}
+			}
 			if !ok || !v.IsString || env[it] == nil {
 				break
 			}
@@ -1520,6 +1556,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 			if _, ok := v.Tuple.(*ssa.Lookup); ok && env[v] != nil {
+				continue
+			}
+			if next, ok := v.Tuple.(*ssa.Next); ok && !next.IsString && env[v] != nil {
 				continue
 			}
 			tuple := env[v.Tuple]
@@ -1696,6 +1735,21 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = &Expr{Op: "byte-copy", Type: t, Args: []*Expr{x}}
 				continue
 			}
+			if convertsToFloat(x.Type, t, l.p.Bits) {
+				env[v] = &Expr{Op: "convert", Type: t, Args: []*Expr{x}}
+				continue
+			}
+			if truncates(x.Type, t, l.p.Bits) {
+				e := &Expr{Op: "truncate", Type: t, Args: []*Expr{x}}
+				env[v] = e
+				l.p.locations.checks[e] = l.site(v)
+				checks = append(checks, e)
+				continue
+			}
+			if x.Type == t && float(t) {
+				env[v] = x
+				continue
+			}
 			if !integerConversion(x.Type, t, l.p.Bits) {
 				return nil, l.fail(v, "unsupported conversion")
 			}
@@ -1737,7 +1791,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					continue
 				}
 			}
-			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) && !l.onReceiver(v) {
+			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) && !l.onReceiver(v) && l.callsStruct(v) == nil && !l.makesStruct(v) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
 					return nil, err

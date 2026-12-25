@@ -146,6 +146,9 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 	if err := l.allocateSlots(p, blocks); err != nil {
 		return err
 	}
+	if l.structs != nil {
+		l.p.Version = wireVersion(explicitFuel | branchStores)
+	}
 	l.header, l.loops = p.phases[0].header, p
 	for range p.tagBits {
 		l.p.Slots = append(l.p.Slots, "bool")
@@ -269,7 +272,12 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 		}
 	}
 	assigned := make(map[ssa.Value]int, len(values))
+	kept := make([]ssa.Value, 0, len(l.structs))
 	for _, v := range values {
+		if l.keepStruct(v) {
+			kept = append(kept, v)
+			continue
+		}
 		inst := v.(ssa.Instruction)
 		t := l.argument(v.Type())
 		if l.readsBytes(v) {
@@ -280,8 +288,13 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 		}
 		if it, ok := v.(*ssa.Range); ok && l.typ(it.X.Type()) == "string" && l.p.genericLoop() {
 			t = "int" // hidden byte offset carried by the string iterator
+		} else if ok && isMap(l.argument(it.X.Type())) && l.p.genericLoop() {
+			t = "int" // the number of keys visited so far
 		}
 		if !keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
+			if at := rangeOver(v); at != nil {
+				return l.fail(at, rangeOther)
+			}
 			return l.fail(inst, "unsupported live value at loop header")
 		}
 		occupied := make([]bool, len(loops.registers))
@@ -324,6 +337,22 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			if live[loop.header][v] {
 				loop.slots[slot] = v
 			}
+		}
+	}
+	if len(l.structs) == 0 {
+		return nil
+	}
+	// A struct has the same slot at every header, also where it is not needed, so
+	// that Validate can follow it.
+	l.p.StructSlots = slices.Repeat([]int{-1}, len(l.structs))
+	for _, v := range kept {
+		if (len(loops.registers)+1)*len(loops.phases) > maxIRSize {
+			return l.fail(v.(ssa.Instruction), "excessive loop state expansion")
+		}
+		l.p.StructSlots[l.structs[v]-1] = loops.tagBits + len(loops.registers)
+		loops.registers = append(loops.registers, l.typ(structPointer(v.Type())))
+		for i := range loops.phases {
+			loops.phases[i].slots = append(loops.phases[i].slots, v)
 		}
 	}
 	return nil
@@ -399,6 +428,17 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 			n.Values = append(n.Values, l.zeroField(l.loops.registers[i], nil))
 			continue
 		}
+		if l.structs[v] != 0 {
+			value := env[v]
+			if value == nil {
+				value = l.zeroRecord(l.loops.registers[i]) // not made yet
+			}
+			if err := l.nilWith(env, v); err != nil && !hasError(l.facts, err, false) {
+				return nil, l.fail(v.(ssa.Instruction), "pointer to a new struct kept in a loop where its error may be non-nil")
+			}
+			n.Values = append(n.Values, value)
+			continue
+		}
 		incoming := v
 		if phi, ok := v.(*ssa.Phi); ok && phi.Block() == loop.header {
 			incoming = phi.Edges[pred]
@@ -407,10 +447,19 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 		if value == nil {
 			return nil, l.fail(v.(ssa.Instruction), "unresolved incoming loop value")
 		}
+		if it, ok := v.(*ssa.Range); ok && isMap(l.argument(it.X.Type())) && passes(it, loop.header, from) {
+			// The loop has just passed the key at this position, so the sum fits.
+			value = &Expr{Op: "+", Type: "int", Args: []*Expr{value, {Op: "const", Type: "int", Value: "1"}}}
+			l.p.locations.checks[value] = l.site(it)
+			n.Checks = append(slices.Clone(n.Checks), value)
+		}
 		n.Values = append(n.Values, value)
 	}
 	if l.p.hasMemory() {
 		n.Values = append(n.Values, l.projectRoots(env)...)
+	}
+	if l.structs != nil {
+		n.ReceiverStores = stores
 	}
 	if l.p.WritableReceiver {
 		n.Values = append(n.Values, env[l.f.Params[0]])
@@ -423,4 +472,24 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 		l.p.locations.exits[n] = l.loopSite(loop.header)
 	}
 	return n, nil
+}
+
+// keepStruct reports whether v is a local struct that a loop keeps from one
+// visit to the next. It numbers one that has no methods called on it.
+func (l *lowering) keepStruct(v ssa.Value) bool {
+	if l.structs[v] != 0 {
+		return true
+	}
+	a, ok := v.(*ssa.Alloc)
+	if !ok || l.p.Writable || l.p.WritableReceiver || l.p.ReadOnlyReceiver || l.p.hasMemory() || l.pointers || l.callback != nil || l.borrow != nil {
+		return false
+	}
+	if structPointer(a.Type()) == nil || l.typ(structPointer(a.Type())) == "" || l.checkLocalStruct(a) != nil {
+		return false
+	}
+	if l.structs == nil {
+		l.structs = map[ssa.Value]int{}
+	}
+	l.structs[a] = len(l.structs) + 1
+	return true
 }

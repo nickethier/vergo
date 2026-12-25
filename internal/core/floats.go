@@ -6,16 +6,233 @@ import (
 	"go/token"
 	"go/types"
 	"math"
+	"math/big"
+	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 // A floating-point value is modeled by the bits that Go stores. Copies, struct
-// fields and bit casts keep them. Float.lean defines the comparisons. There is
-// no arithmetic, because its results depend on rounding and, on some
-// processors, on whether the compiler joins a product and a sum.
+// fields and bit casts keep them. Float.lean defines the comparisons and
+// FloatArith.lean the four operations.
+
+// The Go specification names the IEEE 754 formats but not how results round.
+// checkProducts rejects what a processor may round differently.
+const floatRoundingAssumption = "Go rounds the result of each floating-point +, -, *, / and conversion to the nearest value, and to an even last bit in a tie. When a result is NaN, Vergo does not say which NaN."
+
+const floatRangeAssumption = "Go converts a floating-point number that an integer type cannot hold, such as a NaN, to some value of that type. The model panics there, although Go does not, so a result without a panic never depends on that value."
+
+var floatOps = map[token.Token]string{token.ADD: "float-add", token.SUB: "float-sub", token.MUL: "float-mul", token.QUO: "float-div"}
+
+// quoteFloatOp names the quoted form, apart from the executable one.
+var quoteFloatOp = map[string]string{"float-add": ".add", "float-sub": ".sub", "float-mul": ".mul", "float-div": ".div"}
+
+func floatArithmetic(e *Expr) bool {
+	switch e.Op {
+	case "float-add", "float-sub", "float-mul", "float-div":
+		return true
+	}
+	return false
+}
+
+func (p *Program) floatOp(match func(*Expr) bool) bool {
+	return visitExpressions(p, match) || slices.ContainsFunc(p.Callees, func(q *Program) bool { return q.floatOp(match) })
+}
+
+// floatConversion reports a conversion to a floating-point type, which rounds.
+func floatConversion(e *Expr) bool { return e.Op == "convert" && float(e.Type) }
+
+func (p *Program) roundsFloats() bool {
+	return p.floatOp(func(e *Expr) bool { return floatArithmetic(e) || floatConversion(e) })
+}
+
+func (p *Program) calculatesFloats() bool { return p.roundsFloats() || p.truncatesFloats() }
+
+// convertsToFloat reports whether Vergo models a conversion from src to dst. On
+// 32-bit processors Go converts a 64-bit integer to float32 with code of its
+// own, which does not always find the nearest number.
+func convertsToFloat(src, dst string, bits int) bool {
+	if !float(dst) || src == dst {
+		return false
+	}
+	width := goInteger(src, bits).width
+	return float(src) || width != 0 && !(width == 64 && dst == "float32" && bits == 32)
+}
+
+// convertFloat converts on the host. A signed integer is extended to 64 bits.
+func convertFloat(src, dst string, x uint64, signed bool) uint64 {
+	if dst == "float64" {
+		switch {
+		case float(src):
+			return math.Float64bits(oneNaN(float64(math.Float32frombits(uint32(x))), math.NaN()))
+		case signed:
+			return math.Float64bits(float64(int64(x)))
+		}
+		return math.Float64bits(float64(x))
+	}
+	y := float32(x)
+	switch {
+	case float(src):
+		y = float32(math.Float64frombits(x))
+	case signed:
+		y = float32(int64(x))
+	}
+	return uint64(math.Float32bits(oneNaN(y, math.Float32frombits(0x7fc00000))))
+}
+
+// floatConvertTerm is the executable form of a conversion. x has the type lean.
+func floatConvertTerm(e *Expr, x, lean string) string {
+	src := e.Args[0].Type
+	switch {
+	case float(src):
+		return "(" + leanFloat(e.Type) + ".ofFloat" + strconv.Itoa(floatWidth(src)) + " " + x + ")"
+	case lean == "Int":
+		return "(" + leanFloat(e.Type) + ".ofInt " + x + ")"
+	}
+	return "(" + leanFloat(e.Type) + ".ofInt (" + x + ".toNat : Int))"
+}
+
+// quoteFloatConvert names the quoted form, chosen from the two Go types.
+func quoteFloatConvert(e *Expr, lean string) string {
+	fn := map[[2]string]string{
+		{"float32", "float64"}: "Vergo.Float64.ofFloat32", {"float64", "float32"}: "Vergo.Float32.ofFloat64",
+	}[[2]string{e.Args[0].Type, e.Type}]
+	if fn != "" {
+		return fn
+	}
+	fn = map[string]string{"float32": "Vergo.Float32.ofInt", "float64": "Vergo.Float64.ofInt"}[e.Type]
+	if strings.HasPrefix(lean, "BitVec ") {
+		return fmt.Sprintf("(fun a : %s => %s (Int.ofNat a.toNat))", lean, fn)
+	}
+	return fn
+}
+
+// truncates reports whether Vergo models a conversion from src to dst that drops
+// the fraction.
+func truncates(src, dst string, bits int) bool {
+	return float(src) && goInteger(dst, bits).width != 0
+}
+
+func (p *Program) truncatesFloats() bool {
+	return p.floatOp(func(e *Expr) bool { return e.Op == "truncate" })
+}
+
+// truncateFloat drops the fraction of x and reports whether an integer of type
+// d can hold the rest. The two limits are powers of two, so they are exact.
+func truncateFloat(src string, x uint64, d integerDomain) (uint64, error) {
+	f := math.Trunc(floatValue(src, x))
+	lo, hi := 0.0, math.Ldexp(1, d.width)
+	if d.signed {
+		lo, hi = -math.Ldexp(1, d.width-1), math.Ldexp(1, d.width-1)
+	}
+	switch {
+	case !(lo <= f && f < hi):
+		return 0, ErrRange
+	case f >= 1<<63:
+		return uint64(f-1<<63) + 1<<63, nil
+	case f < 0:
+		return uint64(int64(f)), nil
+	}
+	return uint64(f), nil
+}
+
+// truncateGuard says that the integer type of e can hold the result.
+func (v *view) truncateGuard(e *Expr, term func(*Expr) string) string {
+	d := goInteger(e.Type, v.p.Bits)
+	lo, hi := new(big.Int), new(big.Int).Lsh(big.NewInt(1), uint(d.width))
+	if d.signed {
+		hi.Rsh(hi, 1)
+		lo.Neg(hi)
+	}
+	hi.Sub(hi, big.NewInt(1))
+	return fmt.Sprintf("%s.Fits (%d) %d %s", leanFloat(e.Args[0].Type), lo, hi, term(e.Args[0]))
+}
+
+// readsFloatBits reports a cast to an integer, which could tell one NaN from
+// another. Clearing the sign and casting back, as math.Abs does, cannot: the
+// comparisons and arithmetic treat all NaNs alike.
+func (p *Program) readsFloatBits() bool {
+	reads := func(e *Expr) bool {
+		return e != nil && e.Op == "float-bits" && len(e.Args) == 1 && e.Args[0] != nil && float(e.Args[0].Type)
+	}
+	seen := map[*Expr]bool{}
+	var visit func(*Expr) bool
+	visit = func(e *Expr) bool {
+		if e == nil || seen[e] {
+			return false
+		}
+		seen[e] = true
+		if reads(e) {
+			return true
+		}
+		if e.Op == "float-bits" && len(e.Args) == 1 && e.Args[0] != nil && float(e.Type) {
+			if mask := e.Args[0]; mask.Op == "&^" && len(mask.Args) == 2 && reads(mask.Args[0]) && mask.Args[1] != nil &&
+				mask.Args[1].Op == "const" && mask.Args[1].Value == strconv.FormatUint(1<<(floatWidth(e.Type)-1), 10) {
+				return visit(mask.Args[0].Args[0])
+			}
+		}
+		return slices.ContainsFunc(e.Args, visit)
+	}
+	return visitRoots(p, visit) || slices.ContainsFunc(p.Callees, (*Program).readsFloatBits)
+}
+
+// calculateFloats runs the operation on the host. Go rounds in the same way on
+// every platform when, as here, a product does not feed a sum.
+func calculateFloats(op, t string, a, b uint64) uint64 {
+	if t == "float32" {
+		return uint64(math.Float32bits(oneNaN(calculate(op, math.Float32frombits(uint32(a)), math.Float32frombits(uint32(b))), math.Float32frombits(0x7fc00000))))
+	}
+	return math.Float64bits(oneNaN(calculate(op, math.Float64frombits(a), math.Float64frombits(b)), math.NaN()))
+}
+
+// oneNaN replaces every NaN by the one in FloatArith.lean.
+func oneNaN[T float32 | float64](x, nan T) T {
+	if x != x {
+		return nan
+	}
+	return x
+}
+
+func calculate[T float32 | float64](op string, x, y T) T {
+	switch op {
+	case "float-add":
+		return x + y
+	case "float-sub":
+		return x - y
+	case "float-mul":
+		return x * y
+	}
+	return x / y
+}
+
+// joinsProducts reports whether the compiler may compute x*y + z with one
+// rounding, also when the two operations are in different functions. The
+// compiler's rules do so for amd64 from GOAMD64=v3 and never for 386. Other
+// processors are taken to do it.
+func joinsProducts() (bool, error) {
+	out, err := exec.Command("go", "env", "GOARCH", "GOAMD64").Output()
+	if err != nil {
+		return false, fmt.Errorf("go env: %w", err)
+	}
+	f := strings.Fields(string(out))
+	return len(f) == 0 || f[0] != "386" && (f[0] != "amd64" || len(f) != 2 || f[1] != "v1" && f[1] != "v2"), nil
+}
+
+// checkProducts rejects a program with a product and a sum where the compiler
+// could join them.
+func (p *Program) checkProducts() error {
+	has := func(ops ...string) bool { return p.floatOp(func(e *Expr) bool { return slices.Contains(ops, e.Op) }) }
+	if !has("float-mul") || !has("float-add", "float-sub") {
+		return nil
+	}
+	if joins, err := joinsProducts(); err != nil || !joins {
+		return err
+	}
+	return fmt.Errorf("floating-point product and sum, which Go may join on this processor")
+}
 
 func floatWidth(t string) int {
 	switch t {
@@ -161,10 +378,6 @@ func (l *lowering) floatProblem(v *ssa.BinOp) string {
 	case token.EQL, token.NEQ:
 		if _, basic := t.Underlying().(*types.Basic); !basic && holdsFloat(t) {
 			return "comparison of values that contain floating-point numbers"
-		}
-	case token.ADD, token.SUB, token.MUL, token.QUO:
-		if float(l.typ(t)) {
-			return "floating-point arithmetic"
 		}
 	}
 	return ""

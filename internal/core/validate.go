@@ -277,6 +277,16 @@ func (v *validation) program(p *Program) error {
 			// The last slot carries the receiver from one visit to the next.
 			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
+		if p.localStructs() {
+			record := func(t string) bool { _, ok := p.Records[t]; return ok }
+			results = slices.DeleteFunc(slices.Clone(results), record)
+			slots = slices.Clone(slots)
+			for _, i := range p.StructSlots {
+				if i >= 0 && i < len(slots) && record(slots[i]) {
+					slots[i] = "bool" // slotStates checks the rest.
+				}
+			}
+		}
 		if slices.ContainsFunc(slots, func(t string) bool { return !keptInLoop(t) }) ||
 			slices.ContainsFunc(results, func(t string) bool { return !keptInLoop(t) && t != errorFlag }) {
 			return fmt.Errorf("invalid generic loop boundary")
@@ -411,7 +421,7 @@ func (v *validation) program(p *Program) error {
 			continue // validateOwnFuel checks the calls.
 		}
 		if q.takesFuel() {
-			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities()&^receiverReader != valueIR && p.capabilities()&^receiverReader != explicitFuel|loopControl) {
+			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities()&^receiverReader != valueIR && p.capabilities() != branchStores && p.capabilities()&^receiverReader != explicitFuel|loopControl) {
 				return fmt.Errorf("callee %d: incompatible shared budget", i)
 			}
 		} else if (p.genericLoop() || p.hasMemory()) && !p.allowsHelper(q) {
@@ -497,6 +507,9 @@ func (v *validation) program(p *Program) error {
 	}
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
+	}
+	if p.calculatesFloats() && p.readsFloatBits() {
+		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
 	}
 	if slices.Contains(b.used, false) {
 		return fmt.Errorf("unreachable block")
@@ -808,7 +821,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{"tuple"}
 	case "zero-array":
 		c, ok := collectionType(t)
-		if !ok || c.length < 0 || b.p.Step != nil {
+		if !ok || c.length < 0 || b.p.Step != nil && !b.p.localStructs() {
 			return fmt.Errorf("invalid zero array")
 		}
 		if err := b.charge(c.length, d); err != nil {
@@ -884,7 +897,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			break
 		}
 		c, ok := collectionType(container)
-		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && (e.Op == "store" || !b.p.receiverPart(e.Args[0]))) {
+		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && !b.p.localStructs() && (e.Op == "store" || !b.p.receiverPart(e.Args[0]))) {
 			return fmt.Errorf("invalid collection operand %.32q", container)
 		}
 		switch e.Op {
@@ -910,6 +923,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid map entry of type %.32q", t)
 		}
 		args = []string{key, elem, t}
+	case "map-key":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map and a position")
+		}
+		key, _, ok := mapType(e.Args[0].Type)
+		// Only the loader sees how often a run goes over a map.
+		if m := e.Args[0]; !ok || m.Op != "const" && (m.Op != "arg" || !slices.Contains(b.p.MapVisits, m.ID)) {
+			return fmt.Errorf("invalid visit of %.32q", e.Args[0].Type)
+		}
+		t, args = key, []string{e.Args[0].Type, "int"}
 	case "map-get", "map-has":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a key")
@@ -935,6 +958,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected floating-point negation")
 		}
 		args = []string{t}
+	case "float-add", "float-sub", "float-mul", "float-div":
+		if !float(t) {
+			return fmt.Errorf("expected floating-point arithmetic")
+		}
+		args = []string{t, t}
+	case "truncate":
+		if len(e.Args) != 1 || e.Args[0] == nil || !truncates(e.Args[0].Type, t, b.p.Bits) {
+			return fmt.Errorf("unsupported conversion of a floating-point number")
+		}
+		args = []string{e.Args[0].Type}
 	case "float-bits":
 		if len(e.Args) != 1 || e.Args[0] == nil || !float(e.Args[0].Type) && !float(t) || floatCarrier(t) == "" || floatCarrier(t) != floatCarrier(e.Args[0].Type) {
 			return fmt.Errorf("invalid floating-point bit cast")
@@ -967,7 +1000,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = []string{t}
 	case "convert":
-		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) {
+		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) && !convertsToFloat(e.Args[0].Type, t, b.p.Bits) {
 			return fmt.Errorf("unsupported numeric conversion")
 		}
 		args = []string{e.Args[0].Type}

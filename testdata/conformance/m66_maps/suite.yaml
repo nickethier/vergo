@@ -20,9 +20,6 @@ packages:
       - selector: IsNil
         code: unsupported_operation
         feature: type.map
-      - selector: Range
-        code: unsupported_operation
-        feature: stmt.range_map
       - selector: Same
         code: unsupported_result
         feature: type.map

@@ -97,6 +97,14 @@ func Fib(n uint8) uint64 {
 // func.variadic
 
 func Variadic(xs ...uint64) int { return len(xs) }
+func VariadicCall(x int) int    { return variadicFirst(x, 2) }
+func VariadicAny(xs ...any) int { return len(xs) }
+func variadicFirst(xs ...int) int {
+	if len(xs) == 0 {
+		return 0
+	}
+	return xs[0]
+}
 
 // func.generic
 

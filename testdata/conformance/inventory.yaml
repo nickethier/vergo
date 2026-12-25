@@ -255,6 +255,14 @@ m71_floats:
   largest: {challenges: [starts-at-zero]}
   magnitude: {challenges: [keeps-minus-zero]}
   raise: {challenges: [raises-for-nan]}
+m72_float_arithmetic:
+  cents: {challenges: [cuts-off]}
+  discount: {challenges: [rounds-once]}
+  gap: {challenges: [keeps-sign]}
+  pay: {challenges: [overdraws]}
+  share: {challenges: [divides-by-zero]}
+  tenths: {challenges: [exact-decimal]}
+  total: {challenges: [subtracts]}
 m66_maps:
   from-env: {challenges: [empty-port]}
   get: {challenges: [zero-missing]}
@@ -263,6 +271,12 @@ m66_maps:
   size: {challenges: [one-is-empty]}
   all: {challenges: [missing-granted]}
   defaults: {challenges: [default-wins]}
+m68_variadic:
+  spread: {challenges: [wrong-default]}
+  total: {challenges: [drops-last]}
+  name: {challenges: [env-first]}
+  within: {challenges: [not-strict]}
+  tail: {challenges: [keeps-first]}
 m73_config:
   clamp: {challenges: [ignores-limit]}
   within: {challenges: [below-limit]}
@@ -286,6 +300,17 @@ m76_shorter:
 m77_split:
   parts: {challenges: [counts-separators]}
   setting: {challenges: [cuts-again]}
+m78_map_range:
+  empty: {challenges: [one-entry]}
+  positive: {challenges: [zero-passes]}
+  names: {challenges: [skips-empty-name]}
+m80_tally:
+  scan: {challenges: [finds-all]}
+  fill: {challenges: [skips-first]}
+  opened: {challenges: [hides-error]}
+  votes: {challenges: [drops-count]}
+  read: {challenges: [skips-byte]}
+  all: {challenges: [marks-more]}
 m81_tables:
   parcel: {challenges: [charges-the-free-band]}
   space: {challenges: [trims-underscores]}

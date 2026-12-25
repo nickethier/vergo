@@ -73,9 +73,10 @@ features:
   - id: expr.int_arith
     accepted: [IntArith]
   - id: expr.float_arith
+    note: The four operations and conversions, rounded as the reports state. The bits of a result are not modeled.
+    accepted: [FloatAdd, FloatConversion, FloatToInt]
     rejected:
-      - {probe: FloatAdd, stage: extraction, code: unsupported_operation}
-      - {probe: FloatConversion, stage: extraction, code: unsupported_conversion}
+      - {probe: FloatSumBits, stage: extraction, code: unsupported_extraction}
   - id: expr.conversion
     note: Integer conversions and string/byte-slice conversions.
     accepted: [IntConversion, StringConversion]
@@ -114,7 +115,7 @@ features:
       - {probe: Print, stage: extraction, code: unsupported_operation}
   - id: builtin.complex
     rejected:
-      - {probe: Real, stage: extraction, code: unsupported_conversion, feature: expr.float_arith}
+      - {probe: Real, stage: extraction, code: unsupported_operation}
 
   - id: stmt.if
     accepted: [IfElse]
@@ -134,10 +135,11 @@ features:
   - id: stmt.range_int
     accepted: [RangeInt]
   - id: stmt.range_map
-    note: Fresh local maps with at most four constant bool or uint8 keys, checked over every order of each traversal. No writes once ranging starts.
-    accepted: [RangeMapBool]
+    note: Map parameters that a run ranges over at most once, in any order. Also fresh local maps with at most four constant bool or uint8 keys, checked over every order of each traversal. No writes once ranging starts. A map[bool]uint64 parameter cannot be ranged over.
+    accepted: [RangeMapBool, RangeMapString]
     rejected:
       - {probe: RangeMapParam, stage: extraction, code: unsupported_operation}
+      - {probe: RangeMapTwice, stage: extraction, code: unsupported_operation}
   - id: stmt.range_func
     rejected:
       - {probe: RangeFunc, stage: extraction, code: unsupported_operation}
@@ -191,8 +193,10 @@ features:
     rejected:
       - {probe: Fib, stage: extraction, code: unsupported_operation}
   - id: func.variadic
+    note: The extra arguments follow the rules for slices, so numbers, strings, Booleans and structs work. Interfaces, as in `...any`, and functions do not.
+    accepted: [Variadic, VariadicCall]
     rejected:
-      - {probe: Variadic, stage: signature, code: unsupported_signature}
+      - {probe: VariadicAny, stage: signature, code: unsupported_argument}
   - id: func.generic
     note: Concrete instantiations only. Scan cannot pick a type argument for a generic function itself.
     accepted: [GenericCall]

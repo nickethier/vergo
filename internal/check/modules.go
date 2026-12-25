@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,6 +97,11 @@ func Compile(m Module, imports ...Compiled) (Compiled, error) {
 	olean, err := os.ReadFile(filepath.Join(p.dir, path+".olean"))
 	c.files = append(c.files, compiledFile{path, olean})
 	return c, err
+}
+
+// With is what c and other contain together.
+func (c Compiled) With(other Compiled) Compiled {
+	return Compiled{files: append(slices.Clone(c.files), other.files...)}
 }
 
 // project is a temporary directory of modules that can import one another. It
