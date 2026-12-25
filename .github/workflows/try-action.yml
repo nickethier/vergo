@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@main
+      - uses: ./
         id: vergo
         with:
           working-directory: testdata/action/bad

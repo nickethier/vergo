@@ -13,3 +13,8 @@ func RuleFee(amount uint32) bool { return Fee(amount) <= uint64(amount)/100 }
 
 // A discount never raises a price.
 func RuleDiscounted(cents uint32) bool { return Discounted(cents) <= cents }
+
+// Half a price is not more than the price.
+func RuleHalf(price float64) bool { return !(price >= 0 && price < 1e9) || Half(price) <= price }
+
+func RuleSecure(url string) bool { return !Secure(url) || len(url) >= 8 }
