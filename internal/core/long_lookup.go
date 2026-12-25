@@ -61,12 +61,13 @@ func (v *view) lookupDefs() string {
 // A constant string of longText bytes gets a name. strconv reads pairs of
 // digits from one of 200 bytes, at eight indexes in each pass of a loop. The
 // number of uses does not matter, because restored IR shares fewer expressions.
+// A text of zeros stands for a table of larger numbers. Only its length is used.
 const longText = 100
 
 func (v *view) textDefs() string {
 	var defs strings.Builder
 	visitExpressions(v.p, func(e *Expr) bool {
-		if e.Op != "const" || e.Type != "string" || len(e.Value) < 2*longText || v.texts[e.Value] != "" {
+		if e.Op != "const" || e.Type != "string" || len(e.Value) < 2*longText || strings.Trim(e.Value, "0") == "" || v.texts[e.Value] != "" {
 			return false
 		}
 		if v.texts == nil {
