@@ -336,6 +336,12 @@ m84_optional:
   retries: {challenges: [other-default]}
   must: {challenges: [off-by-one]}
   filled: {challenges: [strict-at-zero]}
+m85_find:
+  find: {challenges: [first-item]}
+  latest: {challenges: [earliest]}
+  element: {challenges: [other-element]}
+  smallest: {challenges: [largest]}
+  get: {challenges: [no-error]}
 m90_texts:
   absolute: {challenges: [one-slash]}
   scheme: {challenges: [two-slashes]}

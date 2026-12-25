@@ -135,10 +135,17 @@ func (p *Program) returnsValues() bool {
 }
 
 // plainValue reports whether t is a scalar, a string, an error, a slice of values
-// or a struct of those. Two copies of a slice can share memory, which
-// checkOwnedSlices looks at.
+// or a struct of those. A struct behind a pointer can also have fields without a
+// model, because no code that has such a pointer reads them. Two copies of a slice
+// can share memory, which checkOwnedSlices looks at.
 func (p *Program) plainValue(t string) bool {
 	r, record := p.Records[t]
+	if r.Pointer {
+		t = r.Fields[pointerValue].Type
+		if r, record = p.Records[t]; record {
+			r.Skipped = nil
+		}
+	}
 	return carried(t) || t == errorFlag || isSequence(t) ||
 		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
 }

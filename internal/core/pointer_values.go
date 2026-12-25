@@ -161,7 +161,7 @@ func holdsPointer(t types.Type, seen map[types.Type]bool) bool {
 }
 
 // reachesStruct reports whether a value of struct type t can lead to a struct
-// of type to, directly or through pointers.
+// of type to, directly or through pointers and slices.
 func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
 	t = types.Unalias(t)
 	if types.Identical(t, to) {
@@ -174,6 +174,9 @@ func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
 	seen[t] = true
 	for f := range st.Fields() {
 		next := types.Unalias(f.Type())
+		if s, ok := next.Underlying().(*types.Slice); ok {
+			next = types.Unalias(s.Elem())
+		}
 		if named := valuePointer(next); named != nil {
 			next = named
 		}
@@ -192,8 +195,14 @@ func pointerSkips(maps bool) *skipSet {
 
 // models reports whether a record for struct holder can have a field of type t.
 func (s *skipSet) models(holder, t types.Type) bool {
-	if named := valuePointer(t); named != nil && s.values {
-		return !reachesStruct(named, types.Unalias(holder), map[types.Type]bool{})
+	if s.values {
+		elem := valuePointer(t)
+		if list, ok := t.Underlying().(*types.Slice); ok {
+			elem = valuePointer(list.Elem())
+		}
+		if elem != nil {
+			return !reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
+		}
 	}
 	return modeledField(t, s.pointer) || s.maps && mapField(t)
 }
@@ -392,7 +401,7 @@ func (l *lowering) findAddresses() error {
 			}
 			for _, use := range uses {
 				for _, store := range stores {
-					if follows(store, use) {
+					if follows(store, use, a) {
 						return l.fail(store, "store to a local variable after its address was used")
 					}
 				}
@@ -401,6 +410,42 @@ func (l *lowering) findAddresses() error {
 		}
 	}
 	return nil
+}
+
+const elementOverwritten = "write to a list whose elements have pointers, which can change what they point to"
+
+// keepElement reports whether the address a of an element can be a pointer
+// value. The value holds the element at that moment. overwritesElement looks for
+// a write that can change it later.
+func (l *lowering) keepElement(a *ssa.IndexAddr, list string) bool {
+	if !l.pointers || !isSequence(list) || l.valuePointer(a.Type()) == nil {
+		return false
+	}
+	var uses, stores []ssa.Instruction
+	if l.addressUses(a, &uses, &stores) != nil || len(stores) != 0 {
+		return false
+	}
+	if l.kept == nil {
+		l.kept = map[*ssa.IndexAddr]bool{}
+	}
+	if l.elements == nil {
+		l.elements = map[string]bool{}
+	}
+	l.kept[a], l.elements[list] = true, true
+	return true
+}
+
+// overwritesElement reports whether p or a callee stores to a list of one of
+// these types or appends to one. Two lists can share memory, so such a write can
+// change an element of another list.
+func (p *Program) overwritesElement(lists map[string]bool, seen map[*Program]bool) bool {
+	if len(lists) == 0 || seen[p] {
+		return false
+	}
+	seen[p] = true
+	return p.Writable ||
+		visitExpressions(p, func(e *Expr) bool { return (e.Op == "append" || e.Op == "put") && lists[e.Type] }) ||
+		slices.ContainsFunc(p.Callees, func(q *Program) bool { return q.overwritesElement(lists, seen) })
 }
 
 // addressUses collects the stores to addr and the instructions that keep a
@@ -457,8 +502,10 @@ func (l *lowering) addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) 
 	return nil
 }
 
-// follows reports whether store can run after use.
-func follows(store, use ssa.Instruction) bool {
+// follows reports whether store can run after use. If a is not nil, store writes
+// to the variable that a makes. Each run of a makes a new one, so a later pass of
+// a loop that runs a again does not count.
+func follows(store, use ssa.Instruction, a *ssa.Alloc) bool {
 	from := use.Block()
 	if _, phi := use.(*ssa.Phi); !phi && from == store.Block() &&
 		slices.Index(from.Instrs, store) > slices.Index(from.Instrs, use) {
@@ -472,7 +519,7 @@ func follows(store, use ssa.Instruction) bool {
 	for len(pending) != 0 {
 		b := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if seen[b] {
+		if seen[b] || a != nil && b == a.Block() {
 			continue
 		}
 		if b == store.Block() {

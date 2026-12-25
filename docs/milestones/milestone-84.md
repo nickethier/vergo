@@ -40,9 +40,9 @@ Taking the address of a variable is the new case. In `func Of(n int64) *int64 { 
 | Same | A comparison of two pointers |
 | Stale, StaleField | A change after the address was kept |
 | Save | A pointer kept in a package variable |
-| Head | The address of an element of a slice |
 | Row, Twice | A pointer to an array or to another pointer |
-| Smallest | A loop that keeps a pointer from one pass to the next |
+
+[Milestone 85](milestone-85.md) added the address of a slice element, and loops that keep a pointer.
 
 ## Effect on the benchmarks
 
@@ -54,7 +54,7 @@ The [rules benchmark](../rule-coverage.md) gains three rules about optional valu
 
 ## Checks
 
-The oracle compares 311 compiled Go calls per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Ten Go functions outside the model are rejected. `Stale` and `StaleField` also run natively, to show that the later store changes the result. Forged IR that skips a test for nil, or tests another pointer, fails validation. Each target has a source challenge that the frozen contract rejects.
+The oracle compares 311 compiled Go calls per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Eight Go functions outside the model are rejected. `Stale` and `StaleField` also run natively, to show that the later store changes the result. Forged IR that skips a test for nil, or tests another pointer, fails validation. Each target has a source challenge that the frozen contract rejects.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 

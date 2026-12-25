@@ -283,25 +283,15 @@ func (v *validation) program(p *Program) error {
 		}
 	} else if p.genericLoop() {
 		// Every visit reads the same inputs, so any value can be one. The slots
-		// that change between visits are scalars, strings or slices that the loop
-		// builds.
+		// that change between visits are scalars, strings, structs or slices that
+		// the loop builds.
 		results, slots := p.Results, p.Slots
 		if p.WritableReceiver && len(p.Inputs) != 0 && len(results) != 0 && len(slots) != 0 && slots[len(slots)-1] == p.Inputs[0] {
 			// The last slot carries the receiver from one visit to the next.
 			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
-		if p.localStructs() {
-			record := func(t string) bool { _, ok := p.Records[t]; return ok }
-			results = slices.DeleteFunc(slices.Clone(results), record)
-			slots = slices.Clone(slots)
-			for _, i := range p.StructSlots {
-				if i >= 0 && i < len(slots) && record(slots[i]) {
-					slots[i] = "bool" // slotStates checks the rest.
-				}
-			}
-		}
-		if slices.ContainsFunc(slots, func(t string) bool { return !keptInLoop(t) }) ||
-			slices.ContainsFunc(results, func(t string) bool { return !keptInLoop(t) && t != errorFlag }) {
+		if slices.ContainsFunc(slots, func(t string) bool { return !p.keptInLoop(t) }) ||
+			slices.ContainsFunc(results, func(t string) bool { return !p.keptInLoop(t) && t != errorFlag }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 	}

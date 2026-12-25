@@ -189,7 +189,7 @@ func TestLoopStructBoundary(t *testing.T) {
 		"number slot":       {"Scan", "", func(p *core.Program) { p.StructSlots[0] = 0 }},
 		"missing slot":      {"Scan", "", func(p *core.Program) { p.StructSlots[0] = -1 }},
 		"far slot":          {"Scan", "", func(p *core.Program) { p.StructSlots[0] = 9 }},
-		"unmarked loop":     {"Scan", "invalid generic loop boundary", func(p *core.Program) { p.Version = 3 }},
+		"unmarked loop":     {"Scan", "only a writing method can call another", func(p *core.Program) { p.Version = 3 }},
 		"no loop":           {"New", "", func(p *core.Program) { p.StructSlots = []int{0} }},
 	} {
 		p, _ := replayModel(t, evalLoad(t, tallyFixture, ".", tc.load))

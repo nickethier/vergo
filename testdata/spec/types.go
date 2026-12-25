@@ -131,6 +131,15 @@ func PointerOptional(p *string) *string {
 	return p
 }
 
+func PointerLoop(cells []Cell, n uint64) *Cell {
+	for i := range cells {
+		if cells[i].N == n {
+			return &cells[i]
+		}
+	}
+	return nil
+}
+
 func PointerWrite(p *uint64) { *p = 1 }
 
 func PointerSlice(p *[]uint64) int { return len(*p) }

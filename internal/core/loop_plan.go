@@ -291,7 +291,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 		} else if ok && isMap(l.argument(it.X.Type())) && l.p.genericLoop() {
 			t = "int" // the number of keys visited so far
 		}
-		if !keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
+		if !l.p.keptInLoop(t) || !scalarType(t) && !l.p.genericLoop() || l.p.Writable && t != "int" {
 			if at := rangeOver(v); at != nil {
 				return l.fail(at, rangeOther)
 			}
@@ -425,7 +425,7 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 	}
 	for i, v := range loop.slots {
 		if v == nil {
-			n.Values = append(n.Values, l.zeroField(l.loops.registers[i], nil))
+			n.Values = append(n.Values, l.zeroField(l.loops.registers[i], make(map[string]*Expr)))
 			continue
 		}
 		if l.structs[v] != 0 {

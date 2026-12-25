@@ -120,7 +120,9 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 		check := indexedRead(base, intIndex(l.value(env, v.Index), l.p.Bits))
 		written := storesElement(v.X)
 		if check == nil || !localAccesses(v, isList(check.Args[0].Type)) {
-			return nil, true, l.fail(v, "expected a direct collection access")
+			if check == nil || written || !l.keepElement(v, check.Args[0].Type) {
+				return nil, true, l.fail(v, "expected a direct collection access")
+			}
 		}
 		if written && !l.p.Writable && isSequence(check.Args[0].Type) {
 			if !l.makes(v.X) {

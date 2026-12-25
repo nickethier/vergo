@@ -509,6 +509,14 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			s.BoundaryDomain = prog.BoundaryDomain()
 			s.SkippedFields = prog.skippedAssumptions()
 			s.RuleLimit = ruleLimit(prog)
+			if s.RuleLimit != "" && prog.hasMemory() && usesPointers(f) {
+				// A rule with a loop uses the model with pointers as values.
+				g := newGraph(f.Prog, ps[index].TypesSizes)
+				g.pointers = true
+				if prog, err := g.checked(f, args...); err == nil {
+					s.RuleLimit = ruleLimit(prog)
+				}
+			}
 			name := strings.Map(func(r rune) rune {
 				if 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' {
 					return r

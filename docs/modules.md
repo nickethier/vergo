@@ -258,7 +258,9 @@ func (s *Settings) GetRetries() int64 {
 }
 ```
 
-Functions that make such pointers have a model too, such as `func Of(n int64) *int64 { return &n }` and generic helpers like `Or[T any](p *T, other T) T`. A pointer to an element of a slice, to a slice or to another pointer has none.
+Functions that make such pointers have a model too, such as `func Of(n int64) *int64 { return &n }` and generic helpers like `Or[T any](p *T, other T) T`. A pointer to a slice or to another pointer has none.
+
+A loop can keep and return a struct or a pointer ([Milestone 85](milestones/milestone-85.md)), such as the user with an ID or the cheapest item. It can also keep the address of its loop variable, if the module has `go 1.22` or later, or of an element of a slice, if the function and what it calls write to no slice of that type.
 
 ## Pointer inputs
 

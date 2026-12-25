@@ -31,7 +31,7 @@ func Late(q Queue,i,j int){ tmp:=q[i]; q[i]=0; q[i]=q[j]; q[j]=tmp }
 func Bad(q Queue,i,j int){ if i!=j { q[i]=q[j] } }
 func Two(q,r Queue,i int){ q[i]=r[i] }
 func Resize(q Queue) Queue { return append(q[:0],1) }
-func Escape(q Queue,i int) *Ticket { return &q[i] }
+func Escape(q Queue,i int) *Ticket { q[i] = 0; return &q[i] }
 type Small []uint32
 func (s Small) Count() int {return len(s)}
 type Links []**Ticket

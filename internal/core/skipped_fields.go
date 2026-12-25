@@ -444,6 +444,9 @@ func (s *skipSet) visit(t types.Type) bool {
 			continue
 		}
 		part := f.Type()
+		if list, ok := part.Underlying().(*types.Slice); ok && s.values {
+			part = list.Elem()
+		}
 		if named := structPointer(part); named != nil {
 			part = named
 		}
@@ -602,7 +605,7 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 		slots = slots[:len(slots)-1]
 	}
 	for i, slot := range slots {
-		if partial(slot) && !slices.Contains(p.StructSlots, i) {
+		if partial(slot) && !p.Records[slot].Pointer && !slices.Contains(p.StructSlots, i) {
 			return fmt.Errorf("a loop variable has fields that are not modeled")
 		}
 	}

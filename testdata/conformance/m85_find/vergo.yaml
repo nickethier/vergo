@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: find
+    package: example.org/vergo/conformance/m85
+    func: Find
+    contract: verify/Find.lean
+    proof: verify/FindProof.lean
+  - name: latest
+    package: example.org/vergo/conformance/m85
+    func: Latest
+    contract: verify/Latest.lean
+    proof: verify/LatestProof.lean
+  - name: element
+    package: example.org/vergo/conformance/m85
+    func: Element
+    contract: verify/Element.lean
+    proof: verify/ElementProof.lean
+  - name: smallest
+    package: example.org/vergo/conformance/m85
+    func: Smallest
+    contract: verify/Smallest.lean
+    proof: verify/SmallestProof.lean
+  - name: get
+    package: example.org/vergo/conformance/m85
+    func: Shelf.Get
+    contract: verify/Get.lean
+    proof: verify/GetProof.lean
