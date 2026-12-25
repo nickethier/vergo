@@ -21,6 +21,54 @@ const (
 	ReadOnlyReceiverAssumption    = "The read-only receiver must be non-nil, with stable contents for the duration of the call."
 )
 
+// What a function does with Go code that Vergo trusts instead of translating.
+const (
+	textSearchTrust = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
+	searchTrust     = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
+	numErrorTrust   = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+)
+
+// RuleAssumptions collects what the proofs of Go rules assume, for people. It
+// leaves out lines about one input or one call, which only tools need, but
+// never the Go code that Vergo trusts instead of translating.
+type RuleAssumptions struct{ lines, variables []string }
+
+// Add takes the assumptions of a rule and the package variables that it reads.
+// The rule is named as in the paths of its assumptions, such as pkg.RuleX.
+func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
+	for _, a := range assumptions {
+		if strings.HasPrefix(a, rule) {
+			a = trustedCode(a)
+		}
+		if a != "" && !slices.Contains(r.lines, a) {
+			r.lines = append(r.lines, a)
+		}
+	}
+	r.variables = append(r.variables, variables...)
+}
+
+func (r *RuleAssumptions) Lines() []string {
+	if len(r.variables) == 0 {
+		return r.lines
+	}
+	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
+	return append(slices.Clone(r.lines), fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(names, ", ")))
+}
+
+// trustedCode restates an assumption about trusted Go code without the path of
+// the function that uses it. It returns "" for any other assumption.
+func trustedCode(assumption string) string {
+	switch {
+	case strings.HasSuffix(assumption, textSearchTrust):
+		return "strings.Index returns the first position of a text, or -1. Vergo did not translate its code, which is partly written in assembly."
+	case strings.HasSuffix(assumption, searchTrust):
+		return "Go's searches for one byte in a string return its first position, or -1, and the number of times it occurs. Vergo did not translate them, because Go writes them in assembly for most platforms."
+	case strings.HasSuffix(assumption, numErrorTrust):
+		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+	}
+	return ""
+}
+
 // BoundaryDomain preserves the public discovery flags. The IR and the
 // proof receipt project them independently so mismatches remain detectable.
 type BoundaryDomain struct {
@@ -208,7 +256,7 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
 	}
 	if p.Erased&erasedNumError != 0 {
-		out["erased."+path+".strconv.NumError"] = path + " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+		out["erased."+path+".strconv.NumError"] = path + numErrorTrust
 	}
 	if p.Erased&erasedTable != 0 {
 		names := "a package table"
