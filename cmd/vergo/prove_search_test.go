@@ -103,12 +103,19 @@ func On(s string) (bool, error) {
 	}
 	return on, nil
 }
+func Level(n int) int {
+	if n < 0 {
+		panic(fmt.Sprintf("bad level %d", n))
+	}
+	return n
+}
 `,
 		"pay_test.go": `package pay
 
 func RuleAbsolute(s string) bool { return !Absolute(s) || len(s) >= 3 }
 func RuleNewline(s string) bool  { return !HasNewline(s) || s != "" }
 func RuleOn(s string) bool       { on, err := On(s); return err == nil || !on }
+func RuleLevel(n int) bool       { return n < 0 || Level(n) == n }
 `,
 	} {
 		writeModuleFile(t, root, name, source)
@@ -120,6 +127,8 @@ func RuleOn(s string) bool       { on, err := On(s); return err == nil || !on }
 	for _, want := range []string{
 		"Assumes: strings.Index returns the first position of a text",
 		"Assumes: Go's searches for one byte in a string return",
+		"Assumes: fmt.Errorf returns a non-nil error",
+		"Assumes: fmt.Sprintf returns and changes nothing",
 		"Assumes: The Error method of strconv.NumError always returns",
 	} {
 		if strings.Count(text, want) != 1 {

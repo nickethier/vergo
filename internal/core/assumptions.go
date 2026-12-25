@@ -25,6 +25,8 @@ const (
 const (
 	textSearchTrust = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
 	searchTrust     = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
+	errorfTrust     = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	sprintfTrust    = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
 	numErrorTrust   = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
 )
 
@@ -63,6 +65,10 @@ func trustedCode(assumption string) string {
 		return "strings.Index returns the first position of a text, or -1. Vergo did not translate its code, which is partly written in assembly."
 	case strings.HasSuffix(assumption, searchTrust):
 		return "Go's searches for one byte in a string return its first position, or -1, and the number of times it occurs. Vergo did not translate them, because Go writes them in assembly for most platforms."
+	case strings.HasSuffix(assumption, errorfTrust):
+		return "fmt.Errorf returns a non-nil error and changes nothing."
+	case strings.HasSuffix(assumption, sprintfTrust):
+		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange."
 	}
@@ -244,10 +250,10 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 		out["erased."+path+".concat"] = path + " assumes discarded message concatenation is total."
 	}
 	if p.Erased&erasedErrorf != 0 {
-		out["erased."+path+".fmt.Errorf"] = path + " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+		out["erased."+path+".fmt.Errorf"] = path + errorfTrust
 	}
 	if p.Erased&erasedSprintf != 0 {
-		out["erased."+path+".fmt.Sprintf"] = path + " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+		out["erased."+path+".fmt.Sprintf"] = path + sprintfTrust
 	}
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
