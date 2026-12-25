@@ -8,5 +8,5 @@ func CanRefund(paid, refunded, amount uint64) bool {
 
 func Fee(amount uint32) uint64 { return uint64(amount) / 100 }
 
-// Discounted uses floating point, which Vergo has no model for.
+// Discounted uses floating-point arithmetic, which Vergo has no model for.
 func Discounted(price float64) float64 { return price * 0.9 }

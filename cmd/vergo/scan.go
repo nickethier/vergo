@@ -72,7 +72,7 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 		writeSuggestions(out, suggested, stats)
 	}
 	if all {
-		writeSymbols(out, report)
+		writeSymbols(out, report, one)
 		if !one {
 			fmt.Fprintln(out)
 		}
@@ -98,7 +98,8 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 	if one {
 		return
 	}
-	if stats.Candidates+stats.Blocked == 0 && stats.LoadErrors != 0 {
+	generated := stats.GeneratedCandidates + stats.GeneratedBlocked
+	if stats.Candidates+stats.Blocked+generated == 0 && stats.LoadErrors != 0 {
 		return
 	}
 	fmt.Fprintf(out, "Vergo can model %d of %s in %s.", stats.Candidates, plural(stats.Candidates+stats.Blocked, "function"), plural(stats.Packages, "package"))
@@ -109,6 +110,9 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 	if stats.Blocked != 0 {
 		fmt.Fprintf(out, "What stops the others: %s.\n", blockerSummary(stats.FeatureCounts))
 		fmt.Fprintln(out, "Moving a decision into a small function of numbers, strings, booleans or plain structs often gets past this.")
+	}
+	if generated != 0 {
+		fmt.Fprintf(out, "Not counted: %s in generated files. Vergo can model %d of them.\n", plural(generated, "function"), stats.GeneratedCandidates)
 	}
 	if all {
 		if stats.Candidates != 0 {
@@ -194,7 +198,9 @@ func indentRule(r core.SuggestedRule) string {
 	return strings.ReplaceAll("   "+strings.ReplaceAll(source, "\n", "\n   ")+"\n", "\n   \n", "\n\n")
 }
 
-func writeSymbols(out *strings.Builder, report core.DiscoveryReport) {
+// writeSymbols lists the functions. It leaves out those in generated files
+// unless one function was asked for by name.
+func writeSymbols(out *strings.Builder, report core.DiscoveryReport, one bool) {
 	for _, p := range report.Packages {
 		fmt.Fprintf(out, "%s\n", p.Package)
 		if p.FailedStage != "" {
@@ -204,6 +210,9 @@ func writeSymbols(out *strings.Builder, report core.DiscoveryReport) {
 			writeScanIssue(out, "load_error", issue)
 		}
 		for _, s := range p.Symbols {
+			if s.Generated && !one {
+				continue
+			}
 			fmt.Fprintf(out, "  %s %s (%s)\n", s.Status, s.QualifiedName, scanLocation(s.Location))
 			writeSelection(out, p.Package, s.Selection)
 			if s.Blocker != nil {
@@ -214,6 +223,9 @@ func writeSymbols(out *strings.Builder, report core.DiscoveryReport) {
 				writeScanIssue(out, s.Blocker.Code, *s.Blocker)
 				writeBlockers(out, s.Blockers)
 			} else {
+				if s.RuleLimit != "" {
+					fmt.Fprintf(out, "    %s\n", s.RuleLimit)
+				}
 				for _, rule := range s.Assumptions() {
 					fmt.Fprintf(out, "    %s\n", rule)
 				}

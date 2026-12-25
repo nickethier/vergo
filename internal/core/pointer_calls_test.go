@@ -128,7 +128,7 @@ func TestPointerCallUses(t *testing.T) {
 		"Unchecked": "called where its receiver can be nil",
 		"Unordered": "Go does not order a field read",
 	} {
-		if _, err := core.Load(pointersFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(pointersFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}
@@ -184,7 +184,7 @@ func TestPointerCallCopies(t *testing.T) {
 		"nested": "", "failed": "", "copied": "",
 		"listed": "returns a slice", "paired": "without a single scalar result", "divided": "can panic",
 	} {
-		p, err := core.Load(".", ".", name)
+		p, err := core.LoadMemory(".", ".", name)
 		if want != "" {
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: want %q, got %v", name, want, err)

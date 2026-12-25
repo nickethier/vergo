@@ -2,13 +2,13 @@
 
 [Go functions](../../testdata/conformance/m90_texts/probes.go) · [Rejected functions](../../testdata/conformance/m90_texts/rejected.go) · [Contracts and proofs](../../testdata/conformance/m90_texts/verify/) · [Conformance suite](../../testdata/conformance/m90_texts/suite.yaml) · [Lean definition](../../internal/core/TextSearch.lean) · [Differential test](../../internal/core/search_test.go) · [Rules](../../cmd/vergo/prove_search_test.go)
 
-`strings.Contains(url, "://")`, `strings.Cut(line, ", ")` and `strings.Count(s, "\r\n")` now work. [Milestone 60](milestone-60.md) covered a text of one byte only. The text must still be a constant.
+`strings.Contains(url, "://")`, `strings.Cut(line, ", ")`, `strings.Split(line, ", ")` and `strings.Count(s, "\r\n")` now work. [Milestone 60](milestone-60.md) covered a text of one byte only. The text must still be a constant.
 
 ## What Vergo trusts
 
 `strings.Index` chooses between several algorithms by the processor and the length of both strings, and some of them are written in assembly. Vergo does not translate it for a text of two or more bytes. It assumes that the result is the first position of the text, or -1. The definition is in [TextSearch.lean](../../internal/core/TextSearch.lean).
 
-Vergo's owner approved this as a named assumption. Reports list it under a key that ends in `.strings.Index`, once for each function that makes such a search. The assumption covers `strings.Index` only. `Contains`, `Cut`, `Count` and your own code around it are still translated from Go source. A search for one byte keeps its narrower assumption.
+Vergo's owner approved this as a named assumption. Reports list it under a key that ends in `.strings.Index`, once for each function that makes such a search. The assumption covers `strings.Index` only. `Contains`, `Cut`, `Count`, `Split` and your own code around it are still translated from Go source. A search for one byte keeps its narrower assumption.
 
 ## What the proofs establish
 
@@ -35,7 +35,7 @@ Searches from the end, such as `strings.LastIndex`, do not use this assumption.
 
 ## Effect on the benchmarks
 
-The number of accepted functions on the [32-module benchmark](../module-coverage.md) stays at 556 of 5,476. This search was one of the blockers of 145 functions, and each of them has others, mostly pointers and fields of unsupported types. The [rules benchmark](../rule-coverage.md) has a new rule about the scheme of a link, which is proved.
+The number of accepted functions on the [32-module benchmark](../module-coverage.md) rises from 751 to 752 of 5,476. This search was one of the blockers of about 145 functions, and nearly all of them have others, mostly pointers and fields of unsupported types. The [rules benchmark](../rule-coverage.md) has a new rule about the scheme of a link, which is proved.
 
 ## Checks
 

@@ -13,7 +13,7 @@ func digit(s string) bool {
 func Bytes(b []byte) int {
 	n := 0
 	for len(b) > 0 {
-		b = b[1:]
+		b = b[:len(b)-1]
 		n++
 	}
 	return n

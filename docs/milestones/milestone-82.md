@@ -45,7 +45,7 @@ It cannot show that for the errors of strconv, because their method quotes the t
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 540 to 556 of 5,476, for example `ParseDuration` in the Prometheus common library and the comparison of pre-release versions in Masterminds/semver. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 16, on both platforms. The [rules benchmark](../rule-coverage.md) has two new rules: one about an error type of its own, which is proved, and one about a parser, which is modeled and not proved yet.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 727 to 751 of 5,476, for example `ParseDuration` in the Prometheus common library and the comparison of pre-release versions in Masterminds/semver. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 24, on both platforms. The [rules benchmark](../rule-coverage.md) has two new rules: one about an error type of its own, which is proved, and one about a parser, which is modeled and not proved yet.
 
 ## Checks
 

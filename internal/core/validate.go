@@ -69,7 +69,14 @@ func number(t string) bool {
 
 func supportedValueType(p *Program, t string) bool {
 	_, record := p.Records[t]
-	return number(t) || t == "bool" || isCollection(t) || t == zoneType || record
+	return scalarType(t) || isCollection(t) || t == zoneType || record
+}
+
+// supportedList reports whether t is a slice of strings, Booleans or structs.
+func (p *Program) supportedList(t string) bool {
+	elem, ok := listElem(t)
+	_, record := p.Records[elem]
+	return ok && (record || elem == "string" || elem == "bool")
 }
 
 type recordDetails struct {
@@ -98,16 +105,22 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		named := r.Name != "" && strings.HasSuffix(id, "."+r.Name)
-		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
+		named := !r.Pointer && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
+		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSlice(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
 				if err != nil {
 					return recordDetails{}, err
 				}
+			} else if elem, ok := listElem(f.Type); ok && records[elem].Fields != nil {
+				inner, err := visit(elem, depth+1)
+				if err != nil {
+					return recordDetails{}, err
+				}
+				member.size, member.depth = member.size+inner.size, inner.depth
 			}
 			d.size += member.size
 			d.depth = max(d.depth, member.depth+1)
@@ -141,8 +154,24 @@ func (p *Program) readsLists() bool {
 	switch p.capabilities() &^ (loopControl | receiverReader) {
 	case valueIR, branchStores, explicitFuel:
 		return true
+	case valueIR | receiverWriter, branchStores | receiverWriter, explicitFuel | receiverWriter:
+		// The receiver must not be an element of a slice. Whether a slice shares
+		// one of its arrays is checked at each store.
+		return len(p.Inputs) != 0 && !slices.ContainsFunc(p.Inputs, func(t string) bool { return p.elementHolds(t, p.Inputs[0], false) })
 	}
 	return false
+}
+
+// elementHolds reports whether an element of a slice in a value of type t is or
+// contains a value of type inner.
+func (p *Program) elementHolds(t, inner string, element bool) bool {
+	if element && t == inner {
+		return true
+	}
+	if elem, ok := listElem(t); ok {
+		return p.elementHolds(elem, inner, true)
+	}
+	return slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return p.elementHolds(f.Type, inner, element) })
 }
 
 func scalarTypes(ts []string) bool {
@@ -174,7 +203,7 @@ func hasWritableCallees(p *Program) bool {
 	return slices.ContainsFunc(p.Callees, sliceTransformer)
 }
 
-func scalarType(t string) bool { return t == "bool" || number(t) }
+func scalarType(t string) bool { return t == "bool" || number(t) || float(t) }
 
 // carried reports whether an ordinary loop can keep a value of type t from one
 // visit to the next. A string never changes, so it works like a number.
@@ -300,12 +329,12 @@ func (v *validation) program(p *Program) error {
 		}
 		seen := map[string]bool{}
 		for _, f := range r.Fields {
-			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) {
 				return fmt.Errorf("invalid record field %q", f.Name)
 			}
 			seen[f.Name] = true
 		}
-		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
 			return fmt.Errorf("inconsistent record schema %q", id)
 		}
 		v.records[id] = r
@@ -313,6 +342,9 @@ func (v *validation) program(p *Program) error {
 	details, err := inspectRecords(p.Records)
 	if err != nil {
 		return err
+	}
+	if !p.readsLists() && slices.ContainsFunc(slices.Concat(p.Inputs, p.Results, p.Slots), func(t string) bool { return p.holds(t, isList) }) {
+		return fmt.Errorf("slice in memory that the function may write")
 	}
 	if err := p.validateNewResults(); err != nil {
 		return err
@@ -332,8 +364,14 @@ func (v *validation) program(p *Program) error {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if elem, ok := listElem(t); ok {
-				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" {
+				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" && !float(elem) {
 					return fmt.Errorf("unsupported slice boundary %.32q", t)
+				}
+				continue
+			}
+			if key, elem, ok := mapType(t); ok {
+				if _, record := p.Records[elem]; i != 0 || !p.readsLists() || !mapKey(key) || !mapAtom(elem) && !record {
+					return fmt.Errorf("unsupported map boundary %.32q", t)
 				}
 				continue
 			}
@@ -410,6 +448,9 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("entry: %w", err)
 		}
 	}
+	if err := b.validatePointers(); err != nil {
+		return err
+	}
 	if b.directStore {
 		if err := validateDirectStores(p); err != nil {
 			return err
@@ -449,6 +490,10 @@ func (v *validation) program(p *Program) error {
 		if err := b.validateLocalStructs(); err != nil {
 			return err
 		}
+	}
+	// The representations that these share with older proofs have no floats.
+	if (p.Writable || p.HasUnwind() || p.HasMaps() || p.MapOrder) && p.usesFloats() {
+		return fmt.Errorf("unsupported floating-point number beside slice writes, maps or recover")
 	}
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
@@ -639,7 +684,7 @@ func literalOK(t, s string, bits int) bool {
 		n, err := strconv.ParseInt(s, 10, width)
 		return err == nil && strconv.FormatInt(n, 10) == s
 	}
-	if isSequence(t) {
+	if isSequence(t) || isMap(t) {
 		return s == "[]"
 	}
 	switch t {
@@ -648,7 +693,7 @@ func literalOK(t, s string, bits int) bool {
 	case zoneType:
 		return s == "0" || s == "1" || s == "2"
 	}
-	width := unsignedWidth(t, bits)
+	width := max(unsignedWidth(t, bits), floatWidth(t))
 	if width == 0 {
 		return false
 	}
@@ -785,6 +830,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid slice literal")
 		}
 		args = slices.Repeat([]string{sequenceElem(t)}, len(e.Args))
+	case "put":
+		if !isSequence(t) {
+			return fmt.Errorf("store in %.32q", t)
+		}
+		args = []string{t, "int", sequenceElem(t)}
 	case "append":
 		if !isSequence(t) {
 			return fmt.Errorf("append to %.32q", t)
@@ -812,12 +862,19 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if b.p.Step != nil && !b.p.genericLoop() {
 			return fmt.Errorf("substring requires acyclic control flow")
 		}
-		t, args = "string", []string{"string", "int", "int"}
+		if t != "string" && !isSequence(t) {
+			return fmt.Errorf("substring of %.32q", t)
+		}
+		args = []string{t, "int", "int"}
 	case "len", "read", "store":
 		if len(e.Args) == 0 || e.Args[0] == nil {
 			return fmt.Errorf("missing collection operand")
 		}
 		container := e.Args[0].Type
+		if isMap(container) && e.Op == "len" {
+			t, args = "int", []string{container}
+			break
+		}
 		if elem, ok := listElem(container); ok {
 			// The boundary check admits these slices only as stable inputs, and
 			// checkOwnedSlices checks those that the function makes.
@@ -852,6 +909,24 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case "!":
 		t = "bool"
 		args = []string{"bool"}
+	case "map-entry":
+		key, elem, ok := mapType(t)
+		if _, record := b.p.Records[elem]; !ok || !mapKey(key) || !mapAtom(elem) && !record {
+			return fmt.Errorf("invalid map entry of type %.32q", t)
+		}
+		args = []string{key, elem, t}
+	case "map-get", "map-has":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map and a key")
+		}
+		key, elem, ok := mapType(e.Args[0].Type)
+		if !ok {
+			return fmt.Errorf("invalid map operand %.32q", e.Args[0].Type)
+		}
+		if t = elem; e.Op == "map-has" {
+			t = "bool"
+		}
+		args = []string{e.Args[0].Type, key}
 	case "byte-table":
 		if len(e.Value) != 512 {
 			return fmt.Errorf("expected a 256-byte table")
@@ -860,6 +935,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return err
 		}
 		t, args = "uint8", []string{"uint8"}
+	case "float-negate":
+		if !float(t) {
+			return fmt.Errorf("expected floating-point negation")
+		}
+		args = []string{t}
+	case "float-bits":
+		if len(e.Args) != 1 || e.Args[0] == nil || !float(e.Args[0].Type) && !float(t) || floatCarrier(t) == "" || floatCarrier(t) != floatCarrier(e.Args[0].Type) {
+			return fmt.Errorf("invalid floating-point bit cast")
+		}
+		args = []string{e.Args[0].Type}
 	case "lookup":
 		// A key, the pairs that it is compared with in order, and the result
 		// for any other key. Everything except the key is constant.
@@ -867,7 +952,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid lookup")
 		}
 		key := e.Args[0].Type
-		if !scalarType(key) && key != "string" || !observable(t) && t != "string" {
+		if !scalarType(key) && key != "string" || float(key) || !observable(t) && t != "string" {
 			return fmt.Errorf("invalid lookup type %.32q to %.32q", key, t)
 		}
 		args = append(args, key)
@@ -909,7 +994,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
 		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
-		if !number(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
+		if !number(a) && !float(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"

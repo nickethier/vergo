@@ -41,10 +41,10 @@ func TestStaticDataRejections(t *testing.T) {
 		"Changed":      "unsupported SSA instruction",
 		"ReadRaised":   "seats" + fixed + "Raise can change it",
 		"ReadRenamed":  "names" + fixed + "Rename can change it",
-		"TwoTables":    "may not point to a new struct",
+		"TwoTables":    "unresolved return",
 		"Compare":      "comparison of a pointer into a package table with another pointer",
 		"Merged":       "unresolved",
-		"Passed":       "may not point to a new struct",
+		"Passed":       "unresolved return",
 		"Kind":         "expected a direct collection access",
 	} {
 		if _, err := core.Load(staticFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

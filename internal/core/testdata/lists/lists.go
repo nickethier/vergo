@@ -11,7 +11,7 @@ type Item struct {
 	Tags  [2]uint8
 	Notes []uint8
 	Gone  bool
-	Rate  float64 // no model
+	Rate  complex128 // no model
 }
 
 type Names []string

@@ -113,9 +113,7 @@ func (l *lowering) tableRead(env bindings, inst ssa.Instruction) (handled bool, 
 		if t == nil || index == nil {
 			return false, nil
 		}
-		if check, ok = l.boundsCheck(len(t.columns[0]), index); !ok {
-			return false, nil
-		}
+		check = l.boundsCheck(len(t.columns[0]), index)
 		var cells []*Expr
 		for _, column := range t.columns {
 			cells = append(cells, tableCell(column, index))
@@ -179,20 +177,12 @@ func tableCell(column []byte, index *Expr) *Expr {
 }
 
 // boundsCheck reads a constant string with as many bytes as there are elements.
-// It returns no check for an index that always fits. The index has to be no
-// wider than an int, because its conversion to int could otherwise wrap into
-// the table. A value too large for an int becomes negative and fails the check.
-func (l *lowering) boundsCheck(length int, index *Expr) (check *Expr, ok bool) {
+// It returns nil for an index that always fits.
+func (l *lowering) boundsCheck(length int, index *Expr) *Expr {
 	if most, known := l.unsignedBound(index); known && most < uint64(length) {
-		return nil, true
+		return nil
 	}
-	if goInteger(index.Type, l.p.Bits).width > l.p.Bits {
-		return nil, false
-	}
-	if index.Type != "int" {
-		index = &Expr{Op: "convert", Type: "int", Args: []*Expr{index}}
-	}
-	return indexedRead(&Expr{Op: "const", Type: "string", Value: strings.Repeat("00", length)}, index), true
+	return indexedRead(&Expr{Op: "const", Type: "string", Value: strings.Repeat("00", length)}, intIndex(index, l.p.Bits))
 }
 
 // unsignedBound returns the largest value that e can have, when its form shows

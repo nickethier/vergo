@@ -139,7 +139,7 @@ func TestNilResultUses(t *testing.T) {
 		"Written":   used,
 		"Wrong":     used,
 	} {
-		if _, err := core.Load(openFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(openFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

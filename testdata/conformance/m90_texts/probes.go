@@ -30,6 +30,9 @@ func head(s, sep string) string {
 // Both passes a longer and a shorter text to the same function.
 func Both(s string) string { return head(s, "--") + head(s, "-") }
 
+// Items returns a slice of the parts.
+func Items(s string) []string { return strings.Split(s, ", ") }
+
 // Fields searches from a loop.
 func Fields(s string) int {
 	n := 1

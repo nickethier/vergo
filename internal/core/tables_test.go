@@ -182,16 +182,11 @@ func Shifted(i uint64) uint8  { return table[i>>62] }
 	}
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
-	for arch, wide := range map[string]bool{"386": true, "amd64": false} {
+	for _, arch := range []string{"386", "amd64"} {
 		t.Setenv("GOARCH", arch)
 		for _, name := range []string{"Unsigned", "Signed", "Masked", "Shifted"} {
 			p, err := core.Load(dir, ".", name)
-			if wide && (name == "Unsigned" || name == "Signed") {
-				if err == nil || !strings.Contains(err.Error(), "expected an index no wider than an int") {
-					t.Errorf("%s/%s: got %v", arch, name, err)
-				}
-				continue
-			} else if err != nil {
+			if err != nil {
 				t.Errorf("%s/%s: %v", arch, name, err)
 				continue
 			}

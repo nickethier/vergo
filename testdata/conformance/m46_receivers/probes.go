@@ -2,7 +2,7 @@ package cache
 
 type Stats struct {
 	Hits   uint64
-	log    []string
+	log    [][]string
 	Misses uint32
 }
 

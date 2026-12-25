@@ -37,6 +37,12 @@ func LoadRoots(dir, pkg string, names []string) ([]*Program, error) {
 
 // InspectRoots also reports the first failed stage for authoring diagnostics.
 func InspectRoots(dir, pkg string, names []string) ([]*Program, string, error) {
+	return inspectRoots(dir, pkg, names, lowerRoot)
+}
+
+type rootLowering func(*ssa.Function, types.Sizes, ...types.Type) (*Program, error)
+
+func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Program, string, error) {
 	if len(names) == 0 {
 		return nil, "load", fmt.Errorf("missing entry point")
 	}
@@ -68,7 +74,7 @@ func InspectRoots(dir, pkg string, names []string) ([]*Program, string, error) {
 		if f == nil {
 			return nil, "signature", fmt.Errorf("%s: missing function %q", p.PkgPath, fn)
 		}
-		out, err := lowerRoot(f, p.TypesSizes, args...)
+		out, err := lower(f, p.TypesSizes, args...)
 		if err != nil {
 			// Classify errors using the same preflight as scan. Do not
 			// use the preflight to decide what the compiler accepts.
@@ -117,7 +123,26 @@ func (g *graph) fresh() *graph {
 	return &graph{bits: g.bits, program: g.program, errors: g.errors, active: map[*ssa.Function]bool{}}
 }
 
+// root tries the model that describes writes first. It treats pointers as
+// values only for a function that this model rejects.
 func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
+	p, err := g.checked(f, args...)
+	if err == nil || g.pointers || !usesPointers(f) {
+		return p, err
+	}
+	h := g.fresh()
+	h.rule, h.pointers = g.rule, true
+	q, other := h.checked(f, args...)
+	if other == nil {
+		return q, nil
+	}
+	if g.refused {
+		return nil, other
+	}
+	return nil, err
+}
+
+func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.lower(f, false, args...)
 	if err != nil {
 		return nil, err
@@ -149,6 +174,9 @@ type graph struct {
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
 	values      bool                     // Model slices of uint64 as values, without their storage.
+	pointers    bool                     // Pointers to structs are values.
+	nilable     bool                     // A pointer in the memory of the root can be nil.
+	refused     bool                     // Only the other model has pointers that may be nil or shared.
 	pointerRoot bool                     // what skips assumes about the root
 	codeParams  map[ssa.Value]types.Type // error parameters that hold integers
 	rule        bool                     // The root is a Go rule, so no published proof depends on its layout.
@@ -166,6 +194,7 @@ type lowering struct {
 	callback    *callable
 	projection  map[*ssa.MakeMap]ssa.Value
 	boxes       map[*Expr]interfaceBox
+	outer       []string // the structs around the one whose fields record looks at
 	*graph
 	f           *ssa.Function
 	p           *Program
@@ -192,6 +221,10 @@ type lowering struct {
 	errorStructs   map[ssa.Instruction]bool // fill structs that only become errors
 	codes          map[ssa.Value]types.Type // errors that are integers inside the unit
 	copies         map[ssa.Instruction]*stringCopy
+	shared         map[*ssa.Alloc]bool // local structs whose address becomes a pointer value
+	entryFacts     []errorFact         // what every way into a loop says about the arguments
+	inStep         bool
+	enteredLoop    bool
 	objects        []int
 	store          *snapshotStore
 	beforeCheck    map[*Expr][]*Expr
@@ -283,24 +316,43 @@ func (l *lowering) typ(t types.Type) string {
 	if typ := primitive(actual); typ != "" {
 		return typ
 	}
+	if l.graph != nil && l.pointers {
+		if named := structPointer(actual); named != nil {
+			return l.pointerRecord(named)
+		}
+	}
 	return l.record(actual)
 }
 
-// argument also names slices of strings, Booleans and structs, which a struct
-// field cannot have. It is empty for a type without a model.
+// argument also names slices of strings, Booleans, floating-point numbers and
+// structs, which a struct field cannot have. It is empty for a type without a model.
 func (l *lowering) argument(t types.Type) string {
 	if typ := l.typ(t); typ != "" {
 		return typ
 	}
-	s, ok := types.Default(l.resolve(t)).Underlying().(*types.Slice)
-	if !ok {
-		return ""
+	var elem string
+	switch u := types.Default(l.resolve(t)).Underlying().(type) {
+	case *types.Slice:
+		elem = l.typ(u.Elem())
+	case *types.Map:
+		key, elem := l.typ(u.Key()), l.typ(u.Elem())
+		if _, record := l.p.Records[elem]; !mapKey(key) || !mapAtom(elem) && !record {
+			return ""
+		}
+		return "map[" + key + "]" + elem
 	}
-	elem := l.typ(s.Elem())
-	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" {
+	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" && !float(elem) {
 		return ""
 	}
 	return "[]" + elem
+}
+
+// result names the types that a function can return. A map can only be an input.
+func (l *lowering) result(t types.Type) string {
+	if typ := l.argument(t); !isMap(typ) {
+		return typ
+	}
+	return ""
 }
 
 func primitive(actual types.Type) string {
@@ -319,7 +371,7 @@ func primitive(actual types.Type) string {
 	if basic, ok := actual.Underlying().(*types.Basic); ok {
 		// Use canonical names for byte and rune, including through named types.
 		name := types.Typ[basic.Kind()].Name()
-		if name == "bool" || name == "string" || number(name) {
+		if name == "string" || scalarType(name) {
 			return name
 		}
 	}
@@ -362,7 +414,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 	if msg == "unsupported callee" {
 		code = "unsupported_callee"
 	}
-	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: fmt.Sprintf("%s: %s", msg, i), feature: instructionFeature(i, msg)}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: msg + ": " + describe(i), feature: instructionFeature(i, msg)}
 }
 
 func valueReceiver(recv types.Type) (*types.Named, error) {
@@ -370,12 +422,14 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 	if !ok || t.TypeParams().Len() != 0 {
 		return nil, fmt.Errorf("expected a declared value receiver")
 	}
-	if _, ok := t.Underlying().(*types.Struct); ok {
+	switch t.Underlying().(type) {
+	case *types.Struct, *types.Map, *types.Slice:
+		// The types of its elements and keys are checked with the other inputs.
 		return t, nil
 	}
 	// A call copies a number or Boolean like any other argument.
 	if typ := primitive(t); !packageType(t) || !scalarType(typ) && !isCollection(typ) {
-		return nil, fmt.Errorf("expected struct, number, bool, string, slice or array receiver")
+		return nil, fmt.Errorf("expected struct, number, bool, string, slice, array or map receiver")
 	}
 	return t, nil
 }
@@ -397,7 +451,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if err := l.specialize(sig, typeArgs...); err != nil {
 		return nil, fmt.Errorf("%s: %w", f, err)
 	}
-	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" {
+	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" && !g.pointers {
 		switch root := l.entryBoundary(sig); {
 		case root.storage && !g.values:
 			p, err := lowerStorage(f, g.bits)
@@ -422,6 +476,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	if len(g.active) == 0 {
 		g.skips = signatureSkips(f.Signature, localStructs(f)...)
+		if g.pointers {
+			g.skips = pointerSkips()
+		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
 		g.skips = g.skips.with(newSkipSet(g.pointerRoot, localStructs(f)...))
@@ -429,6 +486,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	g.readOnly.skips = g.skips
 	l.errorStructs = errorStructs(f)
 	if err := g.skips.check(&l); err != nil {
+		g.refused = g.refused || len(g.active) != 0 && len(resultStructs(f.Signature)) != 0
 		return nil, err
 	}
 	name := f.Name()
@@ -442,12 +500,22 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		var t *types.Named
 		var err error
-		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer {
+		if _, pointer := types.Unalias(recv.Type()).(*types.Pointer); pointer && g.pointers {
+			if t, err = methodReceiver(f.Signature); err != nil {
+				return nil, err
+			}
+		} else if pointer {
 			writable = writesReceiver(f)
 			if writable {
 				t, err = methodReceiver(f.Signature)
 			} else {
 				t, err = g.readOnly.method(f)
+				// The other methods run only on a receiver that the root, or
+				// the assumption about it, says is non-nil.
+				if test := receiverTest(f); err == nil && test != nil && (len(g.active) == 0 || g.nilable) {
+					g.refused = true
+					err = l.fail(test, "unsupported receiver use")
+				}
 			}
 			if err != nil {
 				return nil, err
@@ -536,6 +604,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			l.borrow, t = x, "int"
 		}
 		if t == "" {
+			g.refused = g.refused || structPointer(x.Type()) != nil
 			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
 		}
 		if x == l.borrow {
@@ -562,7 +631,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			break // The final receiver follows.
 		}
 		v := sig.Results().At(i)
-		t := l.argument(v.Type())
+		t := l.result(v.Type())
 		if ref := l.refResult(); ref != nil && callback == nil && literal == nil && !borrowReceiver {
 			t = "int"
 			if g.refResults == nil {
@@ -579,6 +648,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			t = l.newResult(i)
 		}
 		if t == "" {
+			g.refused = g.refused || structPointer(v.Type()) != nil
 			switch {
 			case structPointer(v.Type()) != nil && !hasPointerReceiver(sig):
 				return nil, l.resultError(v, "which may not point to a new struct")
@@ -622,6 +692,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if err := l.findLoop(); err != nil {
 		return nil, err
 	}
+	if p.Writable && g.pointers {
+		return nil, fmt.Errorf("%s: store to a slice beside a pointer that may lead to it", f)
+	}
 	if p.Writable {
 		if p.Inputs[0] != "[]uint64" && (l.header != nil || l.loops != nil) {
 			return nil, fmt.Errorf("%s: unsupported typed slice writer loop", f)
@@ -639,7 +712,11 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if l.borrow != nil && !borrowReceiver && (l.header != nil || l.loops != nil || p.Writable) {
 		return nil, fmt.Errorf("%s: borrowed scalar requires acyclic read-only control", f)
 	}
-	if err := l.findLocalStructs(); err != nil {
+	if g.pointers {
+		if err := l.findAddresses(); err != nil {
+			return nil, err
+		}
+	} else if err := l.findLocalStructs(); err != nil {
 		return nil, err
 	}
 	l.initLocations()
@@ -754,7 +831,7 @@ func intLiteral(v ssa.Value, n int64) bool {
 // Preserve the published byte and read-only scan layouts. All other
 // scalar loops use the same live-value planner as multi-header control.
 func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
-	if l.graph.rule || slices.ContainsFunc(l.p.Inputs, isList) {
+	if l.graph.rule || l.pointers || slices.ContainsFunc(l.p.Inputs, isList) {
 		return false
 	}
 	var slots []string
@@ -908,6 +985,11 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if v != nil && isError(v.Type()) && l.errorCode(v) != nil {
 		return codeFlag(env[v])
 	}
+	if l.pointers {
+		if p := l.pointerTo(env, v); p != nil {
+			return p
+		}
+	}
 	if e := env[v]; e != nil {
 		if e.Op == "asserted-pointer" || e.Op == "map-history" || e.Op == "box" || e.Op == "nil-interface" {
 			return nil
@@ -928,13 +1010,16 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
 		}
-		if isSequence(typ) {
+		if isMap(typ) || isSequence(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
 		return l.zeroRecord(typ)
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
 		return &Expr{Op: "const", Type: "string", Value: hex.EncodeToString([]byte(constant.StringVal(c.Value)))}
+	}
+	if c, ok := v.(*ssa.Const); ok && c.Value != nil && float(l.typ(c.Type())) {
+		return floatConstant(l.typ(c.Type()), c.Value)
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && (c.Value.Kind() == constant.Int || c.Value.Kind() == constant.Bool) {
 		return &Expr{Op: "const", Type: l.typ(c.Type()), Value: c.Value.ExactString()}
@@ -1074,6 +1159,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			x = borrowed.load(env)
 		}
 		if x == nil {
+			x = l.newMap(env, a)
+		}
+		if x == nil {
 			return nil, l.fail(c, "unresolved argument")
 		}
 		e.Args = append(e.Args, x)
@@ -1116,7 +1204,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	f = target.fn
 	borrowReceiver := false
 	local := l.callsStruct(c)
-	if f.Signature.Recv() != nil && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil && l.staticArgument(c.Call.Args[0]) == nil {
+	if f.Signature.Recv() != nil && !l.pointers && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil && l.staticArgument(c.Call.Args[0]) == nil {
 		_, borrowReceiver = types.Unalias(f.Signature.Recv().Type()).(*types.Pointer)
 	}
 	if borrowReceiver {
@@ -1313,6 +1401,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if skip {
 			continue
 		}
+		if l.pointers {
+			if n, handled, err := l.pointerStep(b, j, env, checks, stores); n != nil || err != nil {
+				return n, err
+			} else if handled {
+				continue
+			}
+		}
 		if skip, err := l.errorfPart(env, inst); err != nil {
 			return nil, err
 		} else if skip {
@@ -1381,10 +1476,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if handled {
 			continue
 		}
-		if check, handled, err := l.indexedAccess(env, inst, &stores); err != nil {
+		if access, handled, err := l.indexedAccess(env, inst, &stores); err != nil {
 			return nil, err
 		} else if handled {
-			if check != nil {
+			for _, check := range access {
 				l.p.locations.checks[check] = l.site(inst)
 				checks = append(checks, check)
 			}
@@ -1392,6 +1487,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		switch v := inst.(type) {
 		case *ssa.MakeMap, *ssa.Lookup, *ssa.MapUpdate:
+			if look, ok := inst.(*ssa.Lookup); ok && l.mapInput(env, look) {
+				continue
+			}
 			return l.localMap(b, j, env, checks)
 		case *ssa.Range:
 			if l.typ(v.X.Type()) == "string" {
@@ -1474,6 +1572,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if _, slice := v.X.Type().Underlying().(*types.Slice); slice {
 				return nil, l.fail(v, "comparison of a slice with nil, which the model cannot tell from an empty slice")
 			}
+			if len(l.f.Params) != 0 && nilTest(v, l.f.Params[0]) && (l.readOnly == l.f.Params[0] || l.p.WritableReceiver) {
+				env[v] = boolLiteral(v.Op == token.NEQ)
+				continue
+			}
+			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !localMapTest(env, v) && !l.fixed(v) {
+				return nil, l.fail(v, "comparison of a map with nil, which the model cannot tell from an empty map")
+			}
 			if localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
 			}
@@ -1495,6 +1600,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.refs[v.X] != nil || l.refs[v.Y] != nil {
 				// The same position in two tables is not the same address.
 				return nil, l.fail(v, "comparison of a pointer into a package table with another pointer")
+			}
+			if problem := l.floatProblem(v); problem != "" {
+				return nil, l.fail(v, problem)
 			}
 			e := l.binary(v, l.operands(env))
 			if e == nil {
@@ -1546,33 +1654,33 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 		case *ssa.Slice:
 			base := l.value(env, v.X)
-			if base == nil || base.Type != "string" || v.Max != nil {
+			if base == nil || base.Type != "string" && (!isSequence(base.Type) || l.p.Writable || l.p.hasMemory()) || v.Max != nil {
 				break
 			}
-			lo, hi := l.value(env, v.Low), l.value(env, v.High)
+			lo, hi := intBound(l.value(env, v.Low), l.p.Bits), intBound(l.value(env, v.High), l.p.Bits)
 			if v.Low == nil {
 				lo = &Expr{Op: "const", Type: "int", Value: "0"}
 			}
 			if v.High == nil {
 				hi = &Expr{Op: "len", Type: "int", Args: []*Expr{base}}
 			}
-			if lo == nil || hi == nil || lo.Type != "int" || hi.Type != "int" {
-				return nil, l.fail(v, "expected int string bounds")
+			if lo == nil || hi == nil {
+				return nil, l.fail(v, "expected slice bounds no wider than an int")
 			}
-			e := &Expr{Op: "substring", Type: "string", Args: []*Expr{base, lo, hi}}
+			e := &Expr{Op: "substring", Type: base.Type, Args: []*Expr{base, lo, hi}}
 			env[v] = e
 			l.p.locations.checks[e] = l.site(v)
 			checks = append(checks, e)
 			continue
 		case *ssa.Index:
-			if e := indexedRead(l.value(env, v.X), l.value(env, v.Index)); e != nil {
+			if e := l.constantByteIndex(env, v); e != nil {
+				env[v] = e
+				continue
+			}
+			if e := indexedRead(l.value(env, v.X), intIndex(l.value(env, v.Index), l.p.Bits)); e != nil {
 				env[v] = e
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
-				continue
-			}
-			if e := l.constantByteIndex(env, v); e != nil {
-				env[v] = e
 				continue
 			}
 		case *ssa.Convert:
@@ -1601,6 +1709,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Call:
+			if e := l.floatBits(env, v); e != nil {
+				env[v] = e
+				continue
+			}
 			if x, ok := v.Call.Value.(*ssa.Extract); ok && l.factoryCode[x] != nil {
 				return l.applyFactoryClosure(env, v, l.factoryCode[x], checks, stores, j)
 			}
@@ -1718,6 +1830,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				facts := l.facts
 				defer func() { l.facts = facts }()
 				l.facts = learn(facts, cond, edge == 0)
+				if l.pointers {
+					l.facts = learnPointer(l.facts, cond, edge == 0)
+				}
 				return l.walk(b, b.Succs[edge], path, nil)
 			})
 		case *ssa.Jump:

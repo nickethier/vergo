@@ -27,9 +27,10 @@ func Grow(x []uint64) []uint64 {
 	copy(y, x)
 	return append(y, x...)
 }
-func CapacitySpare(x []uint64) []uint64 { return x[len(x):cap(x)] }
-func Capacity(x []uint64) int           { return cap(x) }
-func AppendEscape(x []uint64) []uint64  { return append(x, x...) }
+func CapacitySpare(x []uint64) []uint64  { return x[len(x):cap(x)] }
+func Capacity(x []uint64) int            { return cap(x) }
+func AppendArgument(x []uint64) []uint64 { return append(x, x...) }
+func AppendEscape(x []uint64) []uint64   { return append(x[:0], x...) }
 func AppendLoop(xs []string) []string {
 	var out []string
 	for _, x := range xs {
@@ -64,8 +65,10 @@ func New(x uint64) uint64 {
 
 // expr.slice
 
-func Slice3(x []uint64) []uint64  { return x[0:1:1] }
-func StringSlice(s string) string { return s[1:2] }
+func Slice3(x []uint64) []uint64    { return x[0:1:1] }
+func StringSlice(s string) string   { return s[1:2] }
+func SliceTail(s []string) []string { return s[1:] }
+func SliceHead(s []string) []string { return s[:1] }
 
 // builtin.print, builtin.complex
 

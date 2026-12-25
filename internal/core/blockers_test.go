@@ -73,9 +73,9 @@ func Carried(n uint64) error {
 	return err
 }
 
-func helper(x float64) bool { return x > 0 }
+func helper(x float64) bool { return x*2 > 0 }
 func Caller(x uint64, m map[string]bool, done chan int) bool {
-	return helper(float64(x)) && m["a"]
+	return helper(float64(x)) && m != nil
 }
 
 func Plain(x uint64) bool { return x > 3 }
@@ -137,7 +137,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"small", nil},
 		{"Same", []Fix{Fix(FeatureError)}},
 		{"Carried", []Fix{Fix(FeatureError)}},
-		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloat), Fix(FeatureMap)}},
+		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloatArith), Fix(FeatureMap)}},
 		{"Plain", nil},
 	} {
 		s, ok := symbols[tc.selector]
@@ -205,7 +205,7 @@ func TestAuditAcceptsSupportedProbes(t *testing.T) {
 		var audit functionAudit
 		a.inspect(f, &audit)
 		for _, b := range audit.blockers {
-			if slices.Contains(partial, b.Fix) {
+			if slices.Contains(partial, b.Fix) || b.value {
 				continue
 			}
 			t.Errorf("%s is accepted, but the audit reports %s: %s", s.Selector, b.Fix, b.Message)

@@ -15,7 +15,7 @@ func TestMapsCloneBoundary(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			runNativeFixture(t, "../../testdata/clone", "TestNativeClone")
 			for fn, want := range map[string]string{
-				"Clone[map[bool]uint64,bool,uint64]": "unsupported map interface conversion: make any <- M (m)",
+				"Clone[map[bool]uint64,bool,uint64]": "unsupported map interface conversion: m as any",
 				"clone":                              "maps.clone: missing SSA body",
 			} {
 				p, err := core.Load(".", "maps", fn)

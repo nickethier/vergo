@@ -147,14 +147,14 @@ func (v *view) typedInteger(e *Expr) bool {
 	return false
 }
 
-// typedLiteral adds the type to x if x is only digits, so that a method can
-// follow. A constant from a package table can be converted, unlike one in Go
-// source, which the compiler converts itself.
-func (v *view) typedLiteral(x, typ string) string {
-	if strings.Trim(x, "0123456789") != "" {
-		return x
+// natTerm renders the number of a bit vector. A constant needs its type here,
+// because Lean reads 0.toNat as a malformed number.
+func (v *view) natTerm(e *Expr) string {
+	x := v.term(e)
+	if e.Op == "const" {
+		x = par(x + " : " + v.leanType(e.Type))
 	}
-	return par(x + " : " + v.leanType(typ))
+	return x + ".toNat"
 }
 
 func (v *view) typedTerm(e *Expr) string {
@@ -186,7 +186,7 @@ func (v *view) typedTerm(e *Expr) string {
 			return project(fmt.Sprintf("(BitVec.ofInt %d %s)", d.width, x))
 		case "Nat":
 		default:
-			x = v.typedLiteral(x, e.Args[0].Type) + ".toNat"
+			x = v.natTerm(e.Args[0])
 		}
 		return project(fmt.Sprintf("(BitVec.ofNat %d %s)", d.width, x))
 	case "complement":

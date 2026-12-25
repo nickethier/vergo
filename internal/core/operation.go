@@ -43,7 +43,7 @@ func operationCheck(e *Expr) checkKind {
 		return checkSubstring
 	case "read":
 		return checkRead
-	case "store":
+	case "store", "put":
 		return checkWrite
 	case "call":
 		return checkCall

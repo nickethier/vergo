@@ -164,6 +164,9 @@ func (p *Program) describe(e *Expr) string {
 			raw, _ := hex.DecodeString(e.Value)
 			return strconv.Quote(string(raw))
 		}
+		if float(e.Type) {
+			return floatText(e)
+		}
 		return e.Value
 	case "call":
 		q := p.callee(e.ID)
@@ -176,11 +179,13 @@ func (p *Program) describe(e *Expr) string {
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + "]"
+	case "float-negate":
+		return "-(" + p.describe(e.Args[0]) + ")"
 	case "complement":
 		return "^(" + p.describe(e.Args[0]) + ")"
 	case "substring":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + ":" + p.describe(e.Args[2]) + "]"
-	case "make", "list", "append", "concat", "next-offset", "decode-rune", "store", "len", "min", "max", "!", "byte-table", "lookup", "index-byte", "count-byte", textSearch:
+	case "make", "list", "append", "concat", "next-offset", "decode-rune", "store", "put", "len", "min", "max", "!", "byte-table", "lookup", "map-get", "map-has", "map-entry", "index-byte", "count-byte", textSearch, "float-bits":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"

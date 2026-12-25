@@ -175,7 +175,7 @@ func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.fixed(v) && l.folded(v) == nil {
+		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) && l.folded(v) == nil {
 			set[v] = true
 		}
 	}
@@ -336,6 +336,7 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 	if l.p.WritableReceiver {
 		args[l.f.Params[0]] = &Expr{Op: "slot", Type: l.p.Inputs[0], ID: len(l.p.Slots) - 1}
 	}
+	l.inStep, l.facts = true, l.entryFacts
 	trees := make([]*Node, len(l.loops.phases))
 	for i := range l.loops.phases {
 		loop := &l.loops.phases[i]
@@ -380,6 +381,9 @@ func (l *lowering) loopNext(from *ssa.BasicBlock, loop *loopPhase, env bindings,
 	}
 	if !loop.header.Dominates(from) {
 		loop.entered = true
+		if l.pointers && !l.inStep {
+			l.entryFacts, l.enteredLoop = loopFacts(l.entryFacts, !l.enteredLoop, l.facts), true
+		}
 	}
 	if l.p.genericLoop() {
 		if !l.work.charge(len(l.p.Slots), maxIRSize) {

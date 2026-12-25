@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: clamp
+    package: example.org/vergo/conformance/m73
+    func: Clamp
+    contract: verify/Clamp.lean
+    proof: verify/ClampProof.lean
+  - name: within
+    package: example.org/vergo/conformance/m73
+    func: Within
+    contract: verify/Within.lean
+    proof: verify/WithinProof.lean
+  - name: strict
+    package: example.org/vergo/conformance/m73
+    func: Strict
+    contract: verify/Strict.lean
+    proof: verify/StrictProof.lean
+  - name: default
+    package: example.org/vergo/conformance/m73
+    func: Default
+    contract: verify/Default.lean
+    proof: verify/DefaultProof.lean
+  - name: counted
+    package: example.org/vergo/conformance/m73
+    func: Counted
+    contract: verify/Counted.lean
+    proof: verify/CountedProof.lean

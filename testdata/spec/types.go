@@ -6,6 +6,7 @@ package spec
 import (
 	"errors"
 	"fmt"
+	"math"
 	"unsafe"
 )
 
@@ -16,8 +17,16 @@ func IntWidths(a int8, b uint32, c uintptr) uint64 { return uint64(a) + uint64(b
 
 // type.float, type.complex
 
-func FloatAdd(a, b float64) float64         { return a + b }
-func Float32Arg(a float32) bool             { return a > 0 }
+func FloatAdd(a, b float64) float64 { return a + b }
+func Float32Arg(a float32) bool     { return a > 0 }
+func FloatConst(a float64) float64 {
+	if a == 0.1 {
+		return -a
+	}
+	return 1.5
+}
+func FloatBits(a float64) uint64            { return math.Float64bits(a) }
+func FloatConversion(a int) float64         { return float64(a) }
 func ComplexAdd(a, b complex128) complex128 { return a + b }
 
 // type.string
@@ -39,15 +48,16 @@ func ArrayOfBool(a [4]bool, i int) bool    { return a[i] }
 
 // type.slice
 
-func SliceIndex(s []uint64, i int) uint64     { return s[i] }
-func SliceOfString(s []string, i int) string  { return s[i] }
-func SliceOfBool(s []bool, i int) bool        { return s[i] }
-func SliceOfStruct(s []Point, i int) int64    { return s[i].X }
-func SliceOfSlice(s [][]uint64, i int) int    { return len(s[i]) }
-func SliceOfStringStore(s []string)           { s[0] = "" }
-func SliceOfStringResult(s []string) []string { return s }
-func SliceMake(n int) []string                { return make([]string, n) }
-func SliceLiteral(a, b string) []string       { return []string{a, b} }
+func SliceIndex(s []uint64, i int) uint64        { return s[i] }
+func SliceOfString(s []string, i int) string     { return s[i] }
+func SliceOfBool(s []bool, i int) bool           { return s[i] }
+func SliceOfStruct(s []Point, i int) int64       { return s[i].X }
+func SliceOfSlice(s [][]uint64, i int) int       { return len(s[i]) }
+func SliceOfStringStore(s []string)              { s[0] = "" }
+func SliceOfStringResult(s []string) []string    { return s }
+func SliceUnsignedIndex(s []bool, i uint64) bool { return s[i] }
+func SliceMake(n int) []string                   { return make([]string, n) }
+func SliceLiteral(a, b string) []string          { return []string{a, b} }
 func SliceMakeStore(n int) []int {
 	s := make([]int, 1)
 	s[0] = n
@@ -126,6 +136,9 @@ func MapLookup(m map[int]bool, k int) bool {
 	_, ok := m[k]
 	return ok
 }
+func MapPassed(k int) bool           { return MapLookup(map[int]bool{k: true}, 2) }
+func MapStore(m map[int]bool, k int) { m[k] = true }
+func MapNil(m map[int]bool) bool     { return m == nil }
 func MapLocal(k int) int {
 	m := map[int]int{}
 	m[k] = 1

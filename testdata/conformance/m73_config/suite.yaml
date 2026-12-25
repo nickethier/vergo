@@ -1,0 +1,108 @@
+name: m73_config
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.struct, func.method, func.call]
+packages:
+  - path: example.org/vergo/conformance/m73
+    candidates: [Built, Busy, ByValue, Clamp, Config.GetLimit, Config.GetN, Copy, Counted, Counter.Add, Counter.Count, Default, Either, FirstMax, Known, Late, Leaf, Listed, Limit.GetMax, Max, Maybe, Next, Present, Spare, Strict, Total, Unchecked, Unguarded, Unit, Updated, Within, maybe, open, pick]
+    blockers:
+      - selector: Both
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Boxed
+        code: unsupported_result
+        feature: type.interface
+      - selector: Depth
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Equal
+        code: unsupported_operation
+        feature: type.struct
+      - selector: First
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Kept
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Kids
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Labels
+        code: unsupported_operation
+        feature: type.map
+      - selector: Looped
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Moved
+        code: unsupported_operation
+        feature: func.method
+      - selector: Numbers
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Parent
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Picked
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Planned
+        code: unsupported_operation
+        feature: func.method
+      - selector: Relabeled
+        code: unsupported_operation
+        feature: type.map
+      - selector: Reversed
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Save
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Shown
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Stale
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Whole
+        code: unsupported_result
+        feature: type.struct
+challenges:
+  - name: ignores-limit
+    package: example.org/vergo/conformance/m73
+    target: clamp
+    func: Clamp
+    file: probes.go
+    old: "max > 0 && n > max"
+    new: "max > 0 && n > max+1"
+    witness: "return Clamp(&Config{Limit: &Limit{Max: 3}}, 4) == 3"
+  - name: below-limit
+    package: example.org/vergo/conformance/m73
+    target: within
+    func: Within
+    file: probes.go
+    old: "return c != nil && c.Limit != nil && n <= c.Limit.Max"
+    new: "return c != nil && c.Limit != nil && n < c.Limit.Max"
+    witness: "return Within(&Config{Limit: &Limit{Max: 3}}, 3)"
+  - name: hides-nil
+    package: example.org/vergo/conformance/m73
+    target: strict
+    func: Strict
+    file: probes.go
+    old: "{ return c.Limit.Max }"
+    new: "{ return c.Limit.GetMax() }"
+    witness: "defer func() { ok = recover() != nil }(); return Strict(&Config{}) == 1"
+  - name: other-limit
+    package: example.org/vergo/conformance/m73
+    target: default
+    func: Default
+    file: probes.go
+    old: "&Limit{Max: n, Unit: \"item\"}"
+    new: "&Limit{Max: n + 1, Unit: \"item\"}"
+    witness: "return Default(nil, 3).Max == 3"
+  - name: drops-count
+    package: example.org/vergo/conformance/m73
+    target: counted
+    func: Counted
+    file: probes.go
+    old: "c.Add(-1)\n\treturn"
+    new: "c.Add(1)\n\treturn"
+    witness: "return Counted(3) == 3"

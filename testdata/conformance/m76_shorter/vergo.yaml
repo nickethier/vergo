@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: pop
+    package: example.org/vergo/conformance/m76
+    func: Stack.Pop
+    contract: verify/Pop.lean
+    proof: verify/PopProof.lean
+  - name: replace
+    package: example.org/vergo/conformance/m76
+    func: Replace
+    contract: verify/Replace.lean
+    proof: verify/ReplaceProof.lean
+  - name: page
+    package: example.org/vergo/conformance/m76
+    func: Page
+    contract: verify/Page.lean
+    proof: verify/PageProof.lean
+  - name: remove
+    package: example.org/vergo/conformance/m76
+    func: Remove
+    contract: verify/Remove.lean
+    proof: verify/RemoveProof.lean

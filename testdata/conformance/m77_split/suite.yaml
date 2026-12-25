@@ -1,0 +1,36 @@
+name: m77_split
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice, type.string, func.call, builtin.append_copy]
+packages:
+  - path: example.org/vergo/conformance/m77
+    candidates: [Parts, Name, Setting, Has, extend]
+    blockers:
+      - selector: Both
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Lagging
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Behind
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Variable
+        code: unsupported_callee
+        feature: func.call
+challenges:
+  - name: cuts-again
+    package: example.org/vergo/conformance/m77
+    target: setting
+    func: Setting
+    file: probes.go
+    old: 'strings.SplitN(line, "=", 2)'
+    new: 'strings.SplitN(line, "=", 3)'
+    witness: '_, _, found := Setting("a=b=c"); return found'
+  - name: counts-separators
+    package: example.org/vergo/conformance/m77
+    target: parts
+    func: Parts
+    file: probes.go
+    old: 'return len(strings.Split(record, ":"))'
+    new: 'return len(strings.Split(record, ":")) - 1'
+    witness: 'return Parts("a:b") == 2'

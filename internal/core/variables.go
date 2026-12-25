@@ -32,7 +32,7 @@ func zeroData(t types.Type) *data {
 	d := &data{typ: t}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		d.opaque = u.Info()&(types.IsInteger|types.IsBoolean|types.IsString) == 0
+		d.opaque = u.Info()&(types.IsInteger|types.IsBoolean|types.IsString|types.IsFloat) == 0
 	case *types.Array:
 		d.length = u.Len()
 	case *types.Struct, *types.Slice, *types.Map:
@@ -166,6 +166,10 @@ func filled(local *ssa.Alloc, end ssa.Instruction) *data {
 
 func unmodeled(t types.Type) bool { return zeroData(t).opaque }
 
+// floatKey reports whether t is a floating-point type. As keys, 0 and -0 are
+// equal and NaN is not equal to itself, unlike their bits.
+func floatKey(t types.Type) bool { return float(primitive(t)) }
+
 func filledMap(m *ssa.MakeMap) *data {
 	d := &data{typ: m.Type(), set: true, parts: map[int]*data{}}
 	var end ssa.Instruction
@@ -175,7 +179,7 @@ func filledMap(m *ssa.MakeMap) *data {
 		case *ssa.DebugRef:
 		case *ssa.MapUpdate:
 			key, ok := x.Key.(*ssa.Const)
-			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
+			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || floatKey(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
 				return nil
 			}
 			last = max(last, slices.Index(x.Block().Instrs, ssa.Instruction(x)))
@@ -675,8 +679,8 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 		return l.literal(c.other)
 	}
 	if r, ok := l.p.Records[typ]; ok {
-		if len(r.Skipped) != 0 {
-			return nil
+		if len(r.Skipped) != 0 || r.Pointer {
+			return nil // What a pointer in a declaration leads to is unknown.
 		}
 		e := &Expr{Op: "struct", Type: typ}
 		for i := range r.Fields {
@@ -807,9 +811,7 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 		if at == nil {
 			return false, nil, nil
 		}
-		if check, ok = l.boundsCheck(len(c.keys)+1, at); !ok {
-			return true, nil, l.fail(inst, "expected an index no wider than an int, or a provably small one")
-		}
+		check = l.boundsCheck(len(c.keys)+1, at)
 	}
 	for _, op := range inst.Operands(nil) {
 		if g, ok := (*op).(*ssa.Global); ok {

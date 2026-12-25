@@ -3,7 +3,7 @@ name: m90_texts
 features: [type.string, func.call]
 packages:
   - path: example.org/vergo/conformance/m90
-    candidates: [Absolute, Scheme, Breaks, At, Accented, Sentence, Both, Fields]
+    candidates: [Absolute, Scheme, Breaks, At, Accented, Sentence, Both, Items, Fields]
     blockers:
       - selector: head
         code: unsupported_callee
