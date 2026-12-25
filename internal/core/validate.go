@@ -79,6 +79,19 @@ func (p *Program) supportedList(t string) bool {
 	return ok && (record || elem == "string" || elem == "bool")
 }
 
+// recordMap reports whether t is a map that a record can hold. Its elements are
+// plain, so that the schema has no cycle.
+func recordMap(p *Program, t string) bool {
+	key, elem, ok := mapType(t)
+	return ok && mapKey(key) && (mapAtom(elem) || plainRecord(p.Records, elem))
+}
+
+// plainRecord reports whether id is a struct of atoms.
+func plainRecord(records map[string]Record, id string) bool {
+	r, ok := records[id]
+	return ok && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !mapAtom(f.Type) })
+}
+
 type recordDetails struct {
 	depth, size int
 	comparable  bool
@@ -108,7 +121,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		named := !r.Pointer && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -339,7 +352,7 @@ func (v *validation) program(p *Program) error {
 		}
 		seen := map[string]bool{}
 		for _, f := range r.Fields {
-			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) && !recordMap(p, f.Type) {
 				return fmt.Errorf("invalid record field %q", f.Name)
 			}
 			seen[f.Name] = true

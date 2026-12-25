@@ -136,7 +136,7 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if other == nil {
 		return q, nil
 	}
-	if g.refused {
+	if g.refused || strings.Contains(other.Error(), changesHeldMap) {
 		return nil, other
 	}
 	return nil, err
@@ -145,7 +145,7 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.lower(f, false, args...)
 	if err != nil {
-		return nil, err
+		return g.withMapFields(f, err, args...)
 	}
 	if err := Validate(p); err != nil {
 		if !p.giveOwnFuel() || Validate(p) != nil {
@@ -181,6 +181,8 @@ type graph struct {
 	pointers    bool                     // Pointers to structs are values.
 	nilable     bool                     // A pointer in the memory of the root can be nil.
 	refused     bool                     // Only the other model has pointers that may be nil or shared.
+	missedMap   bool                     // a struct in the graph has a map without a model
+	fieldMaps   bool                     // Structs can hold maps, see mapField.
 	pointerRoot bool                     // what skips assumes about the root
 	codeParams  map[ssa.Value]types.Type // error parameters that hold integers
 	rule        bool                     // The root is a Go rule, so no published proof depends on its layout.
@@ -483,14 +485,15 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	if len(g.active) == 0 {
-		g.skips = rootSkips(f)
+		g.skips = rootSkips(f, g.fieldMaps)
 		if g.pointers {
-			g.skips = pointerSkips()
+			g.skips = pointerSkips(g.fieldMaps)
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
-		g.skips = g.skips.with(newSkipSet(g.pointerRoot, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
+		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldMaps, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
 	}
+	g.missedMap = g.missedMap || g.skips != nil && g.skips.missed
 	g.readOnly.skips = g.skips
 	l.errorStructs = errorStructs(f)
 	if err := g.skips.check(&l); err != nil {
@@ -1265,6 +1268,11 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if err := l.visitCall(c, callee); err != nil {
 		return nil, err
 	}
+	for _, a := range c.Call.Args {
+		if m, ok := a.(*ssa.MakeMap); ok && slices.ContainsFunc(callee.Results, callee.holdsMap) && !settled(m, c) {
+			return nil, l.fail(c, changesHeldMap)
+		}
+	}
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
@@ -1510,7 +1518,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if look, ok := inst.(*ssa.Lookup); ok && l.mapInput(env, look) {
 				continue
 			}
-			return l.localMap(b, j, env, checks)
+			return l.localMap(b, j, env, checks, stores)
 		case *ssa.Range:
 			if l.typ(v.X.Type()) == "string" {
 				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
@@ -1812,7 +1820,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				return nil, l.fail(v, "dynamic call in a writing method")
 			}
 			if builtin, ok := v.Call.Value.(*ssa.Builtin); ok && (builtin.Name() == "delete" || builtin.Name() == "clear") {
-				return l.localMap(b, j, env, checks)
+				return l.localMap(b, j, env, checks, stores)
 			}
 			if v.Call.IsInvoke() {
 				if b, ok := l.interfaceValue(env, v.Call.Value); ok && b.dynamic == nil && !l.p.Writable && !l.p.hasMemory() {

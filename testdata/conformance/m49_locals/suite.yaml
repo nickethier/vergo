@@ -3,7 +3,7 @@ name: m49_locals
 features: [func.method, func.call, type.struct]
 packages:
   - path: example.org/vergo/conformance/m49
-    candidates: [Account.Balance, Account.Clear, Account.Mark, Account.Pay, Account.Take, Copy, Looped, Move, Ordered, Returned, Settle, Slot, Spend, Through]
+    candidates: [Account.Balance, Account.Clear, Account.Mark, Account.Pay, Account.Take, Copy, Looped, Move, Ordered, Returned, Settle, Slot, Spend, Through, Mapped]
     blockers:
       - selector: Account.Merge
         code: unsupported_operation
@@ -26,9 +26,6 @@ packages:
       - selector: Kept
         code: unsupported_operation
         feature: decl.global
-      - selector: Mapped
-        code: unsupported_operation
-        feature: type.map
       - selector: Second
         code: unsupported_operation
         feature: type.pointer

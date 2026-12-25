@@ -171,12 +171,15 @@ func (l *lowering) mapInput(env bindings, v *ssa.Lookup) bool {
 // Acyclic maps use immutable reverse histories in the private SSA environment.
 // A nil payload is a deletion. Only ordinary comparisons and values reach IR.
 // Resume after the access, retaining checks exactly once before any split.
-func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Expr) (*Node, error) {
+func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	i := b.Instrs[j]
-	if l.structs != nil || l.p.WritableReceiver || l.p.Writable || l.p.hasMemory() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
+	if l.p.WritableReceiver || l.p.Writable || l.p.hasMemory() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
 		return nil, l.fail(i, "unsupported local map context or excessive expansion")
 	}
-	resume := func(path bindings, c []*Expr) (*Node, error) { return l.walkTail(b, j+1, path, c, nil) }
+	// A branch takes the checks and the stores that came before it.
+	resume := func(path bindings, c []*Expr, s []ReceiverStore) (*Node, error) {
+		return l.walkTail(b, j+1, path, c, s)
+	}
 	read := l.operands(env)
 	var root, index ssa.Value
 	var payload *Expr
@@ -221,7 +224,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 				env[m] = zero
 			}
 		}
-		return resume(env, checks)
+		return resume(env, checks, stores)
 	}
 	k := read(index)
 	if k == nil {
@@ -229,7 +232,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 	}
 	eq := func(x *Expr) *Expr { return &Expr{Op: "==", Type: "bool", Args: []*Expr{k, x}} }
 	if r, lookup := i.(*ssa.Lookup); lookup {
-		bind := func(path bindings, e *Expr, c []*Expr) (*Node, error) {
+		bind := func(path bindings, e *Expr, c []*Expr, s []ReceiverStore) (*Node, error) {
 			present := e != nil
 			if !present {
 				e = zero
@@ -248,39 +251,39 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 			} else {
 				path[r] = e
 			}
-			return resume(path, c)
+			return resume(path, c, s)
 		}
 		if q != nil {
 			if env[m] == nil {
 				return nil, l.fail(i, "missing loop map state")
 			}
-			return bind(env, env[m], checks)
+			return bind(env, env[m], checks, stores)
 		}
-		var search func(*Expr, []*Expr) (*Node, error)
-		search = func(h *Expr, c []*Expr) (*Node, error) {
+		var search func(*Expr, []*Expr, []ReceiverStore) (*Node, error)
+		search = func(h *Expr, c []*Expr, s []ReceiverStore) (*Node, error) {
 			if h == nil {
-				return bind(env, nil, c)
+				return bind(env, nil, c, s)
 			}
 			if !l.work.charge(1, maxMapWork) {
 				return nil, l.fail(i, "map history too large")
 			}
 			if k == h.Args[0] {
-				return bind(env, h.Args[1], c)
+				return bind(env, h.Args[1], c, s)
 			}
-			return walkBranch(&Node{Checks: c}, eq(h.Args[0]), env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+			return walkBranch(&Node{Checks: c, ReceiverStores: s}, eq(h.Args[0]), env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 				if edge == 0 {
-					return bind(path, h.Args[1], nil)
+					return bind(path, h.Args[1], nil, nil)
 				}
-				return search(h.Args[2], nil)
+				return search(h.Args[2], nil, nil)
 			})
 		}
-		return search(env[m], checks)
+		return search(env[m], checks, stores)
 	}
 	if !made {
 		if payload == nil {
-			return resume(env, checks)
+			return resume(env, checks, stores)
 		}
-		n := &Node{Kind: "panic", Checks: checks}
+		n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
 		l.p.locations.exits[n] = l.site(i)
 		return n, nil
 	}
@@ -288,13 +291,13 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 		if read(q) == nil {
 			return nil, l.fail(i, "missing loop map query")
 		}
-		return walkBranch(&Node{Checks: checks}, eq(read(q)), env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+		return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, eq(read(q)), env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
 			if edge == 0 {
 				path[m] = payload
 			}
-			return resume(path, nil)
+			return resume(path, nil, nil)
 		})
 	}
 	env[m] = &Expr{Op: "map-history", Args: []*Expr{k, payload, env[m]}}
-	return resume(env, checks)
+	return resume(env, checks, stores)
 }

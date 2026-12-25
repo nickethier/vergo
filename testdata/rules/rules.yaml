@@ -66,3 +66,8 @@ rules:
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQueueDefault, topic: variadic parameters}
+  - {name: RuleOwnerIsSet, topic: maps in structs}
+  - {name: RuleProductionScale, topic: maps in structs}
+  - {name: RuleNoLabels, topic: maps in structs}
+  - {name: RuleNewDeploy, topic: maps in structs}
+  - {name: RuleRegionIsSet, topic: maps in structs}

@@ -77,7 +77,9 @@ A Go `uint16` field, including a named type with that representation, uses Lean 
 
 ## Fields without a model
 
-A struct often holds something Vergo cannot model, such as a pointer, a map or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value. It also works in a function or a [Go rule](rules.md), for each struct that it takes by value or keeps in a variable.
+A struct often holds something Vergo cannot model, such as a pointer, a channel or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value. It also works in a function or a [Go rule](rules.md), for each struct that it takes by value or keeps in a variable.
+
+A map in a field is skipped too, unless the code reads it. Then it gets [a model](#maps-from-the-caller) if its keys and elements allow it.
 
 The skipped fields are absent from the generated Lean structure. `vergo scan`, `vergo explain`, the contract scaffold and the verification report list them under `skipped_fields` with their Go types. Read that list before relying on a proof: it says nothing about what those fields hold. A contract such as `{ h with f_count := h.f_count + 1 }` covers the modeled fields only.
 
@@ -291,7 +293,9 @@ The report names each variable and states the assumption that nothing outside th
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a result that is a map, and a map in a struct field.
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map and a result that is a map.
+
+A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. Vergo rejects a write to a map that a struct holds, because two structs can share one map and the model does not follow that. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
 
 A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made. [Milestone 78](milestones/milestone-78.md) has the details.
 

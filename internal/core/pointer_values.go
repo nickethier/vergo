@@ -151,8 +151,8 @@ func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
 
 // pointerSkips returns the rules for skipped fields in a graph where pointers
 // are values. A field that leads back to its own struct has no finite model.
-func pointerSkips() *skipSet {
-	return &skipSet{values: true, partial: map[string]bool{}}
+func pointerSkips(maps bool) *skipSet {
+	return &skipSet{values: true, maps: maps, partial: map[string]bool{}}
 }
 
 // models reports whether a record for struct holder can have a field of type t.
@@ -160,7 +160,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 	if named := structPointer(t); named != nil && s.values {
 		return !reachesStruct(named, types.Unalias(holder), map[types.Type]bool{})
 	}
-	return modeledField(t, s.pointer)
+	return modeledField(t, s.pointer) || s.maps && mapField(t)
 }
 
 // isAddress reports whether v names a place inside another variable, so it is

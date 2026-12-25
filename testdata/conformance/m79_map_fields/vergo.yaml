@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: allows
+    package: example.org/vergo/conformance/m79
+    func: Config.Allows
+    contract: verify/Allows.lean
+    proof: verify/AllowsProof.lean
+  - name: rename
+    package: example.org/vergo/conformance/m79
+    func: Config.Rename
+    contract: verify/Rename.lean
+    proof: verify/RenameProof.lean
+  - name: new-dev
+    package: example.org/vergo/conformance/m79
+    func: NewDev
+    contract: verify/NewDev.lean
+    proof: verify/NewDevProof.lean
