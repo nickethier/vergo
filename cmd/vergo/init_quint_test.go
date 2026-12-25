@@ -64,7 +64,7 @@ func TestInitQuintWalkthrough(t *testing.T) {
 		t.Fatal(first)
 	}
 	const mismatch = "pending: want false, got true"
-	if _, msg, err := dispatchModule("explain", []string{"deadline-go"}); err != nil || !strings.Contains(msg, mismatch) {
+	if _, msg, err := dispatchModule("explain", []string{"deadline-go"}, nil); err != nil || !strings.Contains(msg, mismatch) {
 		t.Fatal(msg, err)
 	}
 	cases, err := filepath.Glob(".vergo/failures/mbt-*.itf.json")
@@ -72,7 +72,7 @@ func TestInitQuintWalkthrough(t *testing.T) {
 		t.Fatal(cases, err)
 	}
 	replay := []string{"-target", "deadline-go", cases[0]}
-	if _, msg, err := dispatchModule("replay", replay); !errors.Is(err, errDivergence) || !strings.Contains(msg, mismatch) {
+	if _, msg, err := dispatchModule("replay", replay, nil); !errors.Is(err, errDivergence) || !strings.Contains(msg, mismatch) {
 		t.Fatal(msg, err)
 	}
 

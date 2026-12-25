@@ -188,7 +188,7 @@ Passed means no failing input was found, not that none exists.</code></pre>
 example.com/shop
   proved   RulePage
 
-1 proved, 0 broken, 0 not proved yet (linux/amd64)
+1 proved, 0 broken, 0 unproved, 0 blocked (linux/amd64)
 Proved means the rule holds for every input, according to Vergo's model of the code.</code></pre>
 <p>The rule now holds for every total, size and page that an <code>int</code> can hold.</p>
 </section>
@@ -202,6 +202,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 <tr><td><strong>broken</strong></td><td>Vergo found a real input that makes the rule false.</td><td>Fix the code, or fix the rule if it does not say what you meant.</td></tr>
 <tr><td><strong>proved</strong></td><td>The rule holds for every input, and Lean checked the proof.</td><td>Read any warning. A proved rule can still say too little.</td></tr>
 <tr><td><strong>unproved</strong></td><td>There is no failing input so far, and no proof either.</td><td>Read the reason. This does not mean the code is wrong. Keep the rule, because <code>vergo try</code> still tests it.</td></tr>
+<tr><td><strong>blocked</strong></td><td>Vergo cannot model the rule or something it calls, so it did not look for a proof.</td><td>Read the reason. <code>vergo try</code> still tests the rule.</td></tr>
 </tbody>
 </table>
 <p><strong>Do not copy the code’s arithmetic into the rule.</strong> A rule can overflow in the same way as the code and agree with a wrong answer. Write <code>n &lt;= limit-used</code>, not <code>used+n &lt;= limit</code>. Vergo warns when a rule’s own arithmetic can wrap around, when the rule calls none of your code, and when it is always true.</p>
@@ -260,7 +261,7 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: nickethier/vergo@main # not in a release yet</code></pre></div>
-<p>The check fails when a rule is broken or unproved. To allow unproved rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
+<p>The check fails when a rule is broken, unproved or blocked. To allow unproved and blocked rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
 </section>
 
 <section id="proof">

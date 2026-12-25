@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -48,7 +49,13 @@ const (
 	ruleProved   = "proved"
 	ruleBroken   = "broken"
 	ruleUnproved = "not_proved"
+	ruleBlocked  = "blocked"
 )
+
+// ruleTimeLimit is how long Lean may spend on one rule, unless -timeout says
+// otherwise. Most proofs take a few
+// seconds, and the slowest in our benchmark takes about a minute.
+const ruleTimeLimit = 2 * time.Minute
 
 type provedReport struct {
 	Platform string                `json:"platform"`
@@ -60,7 +67,8 @@ type provedRule struct {
 	Package  string        `json:"package"`
 	Name     string        `json:"name"`
 	Location core.Location `json:"location"`
-	// Status is proved, broken (Failure has an input) or not_proved.
+	// Status is proved, broken (Failure has an input), not_proved, or blocked if
+	// Vergo cannot model the rule or something it calls.
 	Status  string       `json:"status"`
 	Failure *try.Failure `json:"failure,omitempty"`
 	// Reason says why there is no proof. Tried counts the inputs that ran
@@ -77,13 +85,15 @@ type ruleReason struct {
 	Message  string         `json:"message"`
 	Location *core.Location `json:"location,omitempty"`
 	Details  string         `json:"details,omitempty"`
+	// Step is the generated module that Lean was working on.
+	Step string `json:"step,omitempty"`
 }
 
 // namesPackages tells the arguments of a rule run from target names, which
 // contain no dots or slashes.
 func namesPackages(args []string) bool {
 	return slices.ContainsFunc(args, func(s string) bool {
-		return s == "." || strings.Contains(s, "/") || strings.Contains(s, "...") || strings.HasPrefix(s, "-run") || strings.HasPrefix(s, "--run")
+		return s == "." || strings.Contains(s, "/") || strings.Contains(s, "...") || slices.ContainsFunc([]string{"-run", "--run", "-timeout", "--timeout"}, func(flag string) bool { return strings.HasPrefix(s, flag) })
 	})
 }
 
@@ -95,14 +105,25 @@ func activePlatform() (string, error) {
 	return strings.Join(strings.Fields(string(out)), "/"), nil
 }
 
-func verifyRules(root string, args []string) (any, string, error) {
-	run, patterns, err := parseRuleArgs(flag.NewFlagSet("verify", flag.ContinueOnError), args)
+// verifyRules proves the selected rules. It writes each result to live when it
+// is ready, and returns the text that follows them. Without live, the returned
+// text has everything, in the order of the source.
+func verifyRules(root string, args []string, live io.Writer) (any, string, error) {
+	f := flag.NewFlagSet("verify", flag.ContinueOnError)
+	limit := f.Duration("timeout", ruleTimeLimit, "time that Lean spends on each rule")
+	run, patterns, err := parseRuleArgs(f, args)
 	if err != nil {
 		return nil, "", err
+	}
+	if *limit <= 0 {
+		return nil, "", moduleError("invalid_arguments", errors.New("-timeout must be positive"))
 	}
 	if _, _, err := leanIdentity(); err != nil {
 		return nil, "", moduleError("lean_unavailable", fmt.Errorf("%w. To look for failing inputs without Lean, run vergo try", err))
 	}
+	progress := startProgress(live)
+	stop := sync.OnceFunc(progress.stop)
+	defer stop()
 	found, constants, err := core.LoadRules(root, run, patterns...)
 	report := provedReport{Rules: []provedRule{}, Errors: found.Errors}
 	if text, err := checkRules(found, err); err != nil {
@@ -121,57 +142,88 @@ func verifyRules(root string, args []string) (any, string, error) {
 	if report.Platform, err = activePlatform(); err != nil {
 		return report, "", err
 	}
-	// A failing input is quicker to find than a proof, and much clearer than
-	// a proof that does not work.
-	tried, err := tryRules(root, found.Rules, constants, try.Options{Tries: 10000, Seed: 42, Budget: 5 * time.Second})
-	if err != nil {
-		return report, "", err
-	}
-	report.Rules = make([]provedRule, len(tried))
+	progress.setTotal(len(found.Rules))
+	rules := make([]provedRule, len(found.Rules))
+	texts := make([]string, len(rules))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, min(4, max(1, runtime.NumCPU()-1)))
-	var out strings.Builder
-	for i, rule := range found.Rules {
-		r := &report.Rules[i]
-		*r = provedRule{Package: rule.Package, Name: rule.Name, Location: rule.Location}
-		hung := tried[i].Status == try.Broken && tried[i].Failure.Hung
-		if tried[i].Status == try.Broken && !(hung && rule.Status == core.RuleReady) {
-			r.Status, r.Failure = ruleBroken, tried[i].Failure
-			continue
-		}
-		if tried[i].Status == try.Passed {
-			r.Tried = tried[i].Tried
-		}
-		wg.Go(func() {
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			r.prove(rule)
-			if !hung {
-				return
+	// A failing input is quicker to find than a proof, and much clearer than
+	// a proof that does not work.
+	tryErr := tryPackages(root, found.Rules, constants, try.Options{Tries: 10000, Seed: 42, Budget: 5 * time.Second}, func(pkg string) {
+		progress.setPhase("Trying the rules of " + pkg + " with many inputs")
+	}, func(first int, tried []try.Result) {
+		for i, result := range tried {
+			i += first
+			rule, r := found.Rules[i], &rules[i]
+			*r = provedRule{Package: rule.Package, Name: rule.Name, Location: rule.Location}
+			finish := func() {
+				texts[i] = r.text(result)
+				progress.result(r.Package, texts[i])
 			}
-			// A loop that only takes long still ends, and a proof says so.
-			if r.Status == ruleProved {
-				r.Warnings = append(r.Warnings, checkWarning{"rule_slow", fmt.Sprintf("%s did not finish within 5s. The proof says that it ends, not how soon.", tried[i].Call())})
-			} else {
-				*r = provedRule{Package: r.Package, Name: r.Name, Location: r.Location, Status: ruleBroken, Failure: tried[i].Failure}
+			hung := result.Status == try.Broken && result.Failure.Hung
+			if result.Status == try.Broken && !(hung && rule.Status == core.RuleReady) {
+				r.Status, r.Failure = ruleBroken, result.Failure
+				finish()
+				continue
 			}
-		})
+			if result.Status == try.Passed {
+				r.Tried = result.Tried
+			}
+			if rule.Status != core.RuleReady {
+				r.block(rule)
+				finish()
+				continue
+			}
+			wg.Go(func() {
+				select {
+				case slots <- struct{}{}:
+				case <-ctx.Done():
+					return
+				}
+				defer func() { <-slots }()
+				running := progress.begin(r.Name)
+				r.proveWithin(ctx, *limit, rule, func(step string) { progress.step(running, step) })
+				progress.end(running)
+				if ctx.Err() != nil {
+					return
+				}
+				defer finish()
+				if !hung {
+					return
+				}
+				// A loop that only takes long still ends, and a proof says so.
+				if r.Status == ruleProved {
+					r.Warnings = append(r.Warnings, checkWarning{"rule_slow", fmt.Sprintf("%s did not finish within 5s. The proof says that it ends, not how soon.", result.Call())})
+				} else {
+					*r = provedRule{Package: r.Package, Name: r.Name, Location: r.Location, Status: ruleBroken, Failure: result.Failure}
+				}
+			})
+		}
+	})
+	if tryErr != nil {
+		cancel()
 	}
 	wg.Wait()
+	stop()
+	if tryErr != nil {
+		return report, "", tryErr
+	}
+	report.Rules = rules
 
+	var out strings.Builder
 	counts := map[string]int{}
 	var assumptions, variables []string
 	pkg := ""
 	for i, r := range report.Rules {
 		counts[r.Status]++
-		if r.Package != pkg {
-			pkg = r.Package
-			fmt.Fprintln(&out, pkg)
-		}
-		if r.Status == ruleBroken {
-			writeTried(&out, tried[i])
-		} else {
-			r.write(&out)
+		if live == nil {
+			if r.Package != pkg {
+				pkg = r.Package
+				fmt.Fprintln(&out, pkg)
+			}
+			out.WriteString(texts[i])
 		}
 		variables = append(variables, r.variables...)
 		for _, a := range r.Assumptions {
@@ -183,8 +235,14 @@ func verifyRules(root string, args []string) (any, string, error) {
 		}
 	}
 	text := strings.TrimRight(out.String(), "\n")
+	switch {
+	case live == nil:
+		text += "\n\n"
+	case !progress.gap:
+		text = "\n"
+	}
 	out.Reset()
-	fmt.Fprintf(&out, "%s\n\n%d proved, %d broken, %d not proved yet (%s)\n", text, counts[ruleProved], counts[ruleBroken], counts[ruleUnproved], report.Platform)
+	fmt.Fprintf(&out, "%s%d proved, %d broken, %d unproved, %d blocked (%s)\n", text, counts[ruleProved], counts[ruleBroken], counts[ruleUnproved], counts[ruleBlocked], report.Platform)
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
 	}
@@ -198,21 +256,31 @@ func verifyRules(root string, args []string) (any, string, error) {
 	switch {
 	case counts[ruleBroken] != 0:
 		return report, out.String(), moduleError("rule_broken", errors.New("some rules are broken"))
-	case counts[ruleUnproved] != 0:
+	case counts[ruleUnproved]+counts[ruleBlocked] != 0:
 		return report, out.String(), moduleError("rule_not_proved", errors.New("some rules are not proved yet"))
 	}
 	return report, out.String(), nil
 }
 
-func (r *provedRule) write(out *strings.Builder) {
-	if r.Status == ruleProved {
+// text describes a finished rule for people.
+func (r *provedRule) text(tried try.Result) string {
+	out := &strings.Builder{}
+	switch r.Status {
+	case ruleBroken:
+		writeTried(out, tried)
+		return out.String()
+	case ruleProved:
 		fmt.Fprintf(out, "  proved   %s\n", r.Name)
-	} else {
+	default:
+		status := "unproved"
+		if r.Status == ruleBlocked {
+			status = "blocked"
+		}
 		at := r.Location
 		if r.Reason.Location != nil {
 			at = *r.Reason.Location
 		}
-		fmt.Fprintf(out, "  unproved %s\n           %s: %s\n", r.Name, scanLocation(at), r.Reason.Message)
+		fmt.Fprintf(out, "  %-8s %s\n           %s: %s\n", status, r.Name, scanLocation(at), r.Reason.Message)
 		if r.Tried != 0 {
 			fmt.Fprintf(out, "           No failing input in %d tries.\n", r.Tried)
 		}
@@ -220,21 +288,30 @@ func (r *provedRule) write(out *strings.Builder) {
 	for _, w := range r.Warnings {
 		fmt.Fprintf(out, "           Warning: %s\n", w.Message)
 	}
+	return out.String()
 }
 
 func (r *provedRule) fail(code, message string, at *core.Location) {
 	r.Status, r.Reason = ruleUnproved, &ruleReason{Code: code, Message: message, Location: at}
 }
 
-func (r *provedRule) prove(rule core.Rule) {
+func (r *provedRule) block(rule core.Rule) {
+	r.fail(rule.Issue.Code, "Vergo cannot model this yet: "+rule.Issue.Message, rule.Issue.Location)
+	r.Status = ruleBlocked
+}
+
+// proveWithin tries to prove a rule. It gives up when Lean has spent the time
+// limit on it, and calls step with the name of each module that Lean checks.
+func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule core.Rule, step func(string)) {
 	if rule.Status != core.RuleReady {
-		r.fail(rule.Issue.Code, "Vergo cannot model this yet: "+rule.Issue.Message, rule.Issue.Location)
+		r.block(rule)
 		return
 	}
 	p := rule.Program
 	model, interfaces, err := renderInterfaces([]*core.Program{p}, "auto", false)
 	if err != nil {
 		r.fail("unsupported_rule", "Vergo cannot model this yet: "+err.Error(), nil)
+		r.Status = ruleBlocked
 		return
 	}
 	root := interfaces.Functions[0]
@@ -265,19 +342,31 @@ func (r *provedRule) prove(rule core.Rule) {
 		r.fail("check_error", err.Error(), nil)
 		return
 	}
-	_, output, verdict, err := check.RunAndInspectGoRule(ms, fallback)
-	if errors.Is(err, context.DeadlineExceeded) || err != nil && strings.Contains(output, check.StepLimit) {
-		r.fail("timeout", "Lean ran out of time on this rule. It may still be true.", nil)
+	var at string
+	_, output, verdict, err := check.RunAndInspectGoRule(ctx, ms, check.GoRuleOptions{Fallback: fallback, Limit: limit, Step: func(module string) {
+		at = module
+		step(module)
+	}})
+	if errors.Is(err, context.DeadlineExceeded) {
+		r.fail("timeout", fmt.Sprintf("Lean %s when the limit of %s was over. The rule may still be true. A longer -timeout allows more time.", stepNames(at), shortDuration(limit)), nil)
+		r.Reason.Step = at
+		return
+	}
+	if err != nil && strings.Contains(output, check.StepLimit) {
+		r.fail("step_limit", fmt.Sprintf("Lean %s when it had used all the steps that Vergo allows. The rule may still be true. More time would not help.", stepNames(at)), nil)
+		r.Reason.Step = at
 		return
 	}
 	if err != nil {
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
-			r.fail("no_automatic_proof", "Vergo's automatic proofs do not settle this rule. It may still be true.", nil)
+			r.fail("no_automatic_proof", "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help.", nil)
+			r.Reason.Step = at
 			return
 		}
 		// The author wrote none of the Lean, so its messages are of no use to
 		// them. Tools still get the text.
 		r.fail("check_error", "Vergo could not check this rule because of an error in Vergo itself. Add --json for the details to report.", nil)
+		r.Reason.Step = at
 		r.Reason.Details = shorten(err.Error() + "\n" + output)
 		return
 	}
@@ -305,6 +394,19 @@ func (r *provedRule) prove(rule core.Rule) {
 	if rule.Wraps != nil {
 		warn("rule_can_wrap", fmt.Sprintf("The arithmetic at %s can wrap around, in the same way as the code it checks. Compare without it if you can, as in n <= limit-used.", scanLocation(*rule.Wraps)))
 	}
+}
+
+// stepNames says what Lean was doing with a generated module.
+func stepNames(module string) string {
+	switch module {
+	case "Proof":
+		return "was still looking for a proof"
+	case "Audit":
+		return "was still checking the proof"
+	case check.LibraryStep:
+		return "was still building Vergo's proof library"
+	}
+	return "was still checking the model of the code, before any proof,"
 }
 
 // ruleContract states that the rule returns true for every input of its Go

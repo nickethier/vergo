@@ -63,7 +63,7 @@ targets:
 		}
 	}
 	// A real failed verify saves the first failing trace automatically.
-	if _, msg, err := verifyModule(root, nil, false); err == nil || !strings.Contains(msg, "Replay timeline") || !strings.Contains(msg, "Replay with vergo replay -target counter -test TestCounter") {
+	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "Replay timeline") || !strings.Contains(msg, "Replay with vergo replay -target counter -test TestCounter") {
 		t.Fatalf("missing timeline or replay command in failed verification: %v %s", err, msg)
 	}
 	files, err := filepath.Glob(".vergo/failures/mbt-*.itf.json")
@@ -71,7 +71,7 @@ targets:
 		t.Fatalf("saved failures %v %v", files, err)
 	}
 	original := readModuleFile(t, root, files[0])
-	got, human, err := dispatchModule("shrink", []string{files[0], "-target", "counter", "-budget", "16"})
+	got, human, err := dispatchModule("shrink", []string{files[0], "-target", "counter", "-budget", "16"}, nil)
 	if !errors.Is(err, errDivergence) {
 		t.Fatalf("shrink %v %v %s", got, err, human)
 	}
@@ -103,7 +103,7 @@ targets:
 	// must reject this unstable reproducer before generating candidates.
 	unstable := strings.Replace(brokenCampaign, "type driver", "var calls int\ntype driver", 1)
 	writeModuleFile(t, root, "counter_test.go", strings.Replace(unstable, "d.n+=2", "calls++; d.n+=1+calls", 1))
-	if _, _, err := dispatchModule("shrink", args); err == nil || !strings.Contains(err.Error(), "did not reproduce") {
+	if _, _, err := dispatchModule("shrink", args, nil); err == nil || !strings.Contains(err.Error(), "did not reproduce") {
 		t.Fatalf("unstable reproducer: %v", err)
 	}
 	// A repaired implementation passes diagnostic replay but creates no new

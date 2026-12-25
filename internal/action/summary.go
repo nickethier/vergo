@@ -13,6 +13,7 @@ const (
 	proved   = "proved"
 	broken   = "broken"
 	unproved = "not_proved"
+	blocked  = "blocked"
 
 	// maxSummary leaves room below the 65,536 characters of a pull request
 	// comment. maxValue bounds one input or message within it.
@@ -63,7 +64,7 @@ func (s *summary) checked() bool {
 }
 
 func (s *summary) headline() string {
-	nBroken, nUnproved, nProved := len(s.with(broken)), len(s.with(unproved)), len(s.with(proved))
+	nBroken, nUnproved, nProved := len(s.with(broken)), len(s.with(unproved))+len(s.with(blocked)), len(s.with(proved))
 	switch {
 	case !s.checked():
 		return "Vergo could not check the rules"
@@ -89,7 +90,7 @@ func (s *summary) markdown() string {
 	switch {
 	case !s.passed():
 		icon = "❌"
-	case len(s.with(unproved)) != 0 || len(s.Result.Rules) == 0:
+	case len(s.with(unproved))+len(s.with(blocked)) != 0 || len(s.Result.Rules) == 0:
 		icon = "⚠️"
 	}
 	fmt.Fprintf(&s.out, "## %s %s\n\n", icon, s.headline())
@@ -99,11 +100,12 @@ func (s *summary) markdown() string {
 	case len(s.Result.Rules) == 0:
 		s.out.WriteString("A rule is a Go function in a `_test.go` file that says what must be true for every input. [How to write one](https://github.com/nickethier/vergo/blob/main/docs/rules.md)\n\n")
 	default:
-		fmt.Fprintf(&s.out, "**%d broken, %d not proved yet, %d proved** on %s.\n\n", len(s.with(broken)), len(s.with(unproved)), len(s.with(proved)), prose(s.Result.Platform))
+		fmt.Fprintf(&s.out, "**%d broken, %d unproved, %d blocked, %d proved** on %s.\n\n", len(s.with(broken)), len(s.with(unproved)), len(s.with(blocked)), len(s.with(proved)), prose(s.Result.Platform))
 	}
 	s.changed()
 	s.broken()
-	s.unproved()
+	s.pending(unproved, "Unproved", "Vergo found no input that breaks these, and no proof either. They may still be true.")
+	s.pending(blocked, "Blocked", "Vergo cannot model these yet, or something that they call. Vergo still looked for an input that breaks them.")
 	s.proved()
 	return s.out.String()
 }
@@ -243,12 +245,13 @@ func (r rule) failure() string {
 	return r.Name + "(" + strings.Join(parts, ", ") + ")\n// " + end
 }
 
-func (s *summary) unproved() {
-	rules := s.with(unproved)
+// pending lists the rules with a status that is neither good nor bad.
+func (s *summary) pending(status, title, about string) {
+	rules := s.with(status)
 	if len(rules) == 0 {
 		return
 	}
-	s.out.WriteString("### Not proved yet\n\nVergo found no input that breaks these, and no proof either. They may still be true.\n\n")
+	fmt.Fprintf(&s.out, "### %s\n\n%s\n\n", title, about)
 	s.list(len(rules), func(i int) string {
 		r := rules[i]
 		out := fmt.Sprintf("- **%s** in %s%s", r.Name, s.link(r.Location), describe(s.doc(r)))
@@ -345,7 +348,7 @@ func (s *summary) annotations() string {
 	for _, r := range s.with(broken) {
 		add("error", r.Name+" is broken", r.failure(), &r.Location)
 	}
-	for _, r := range s.with(unproved) {
+	for _, r := range append(s.with(unproved), s.with(blocked)...) {
 		message := "Vergo found no failing input and no proof."
 		if r.Reason != nil {
 			message = r.Reason.Message

@@ -113,7 +113,7 @@ func TestVerifyRules(t *testing.T) {
 	want := map[string]string{
 		"RuleTake": "proved", "RuleTaken": "proved rule_can_wrap", "RuleClamp": "proved", "RulePercent": "proved",
 		"RulePage": "proved", "RuleRefuse": "proved", "RuleAt": "proved", "RuleSum": "proved", "RuleTwice": "proved",
-		"RuleNil": "proved", "RuleHeld": "not_proved unsupported_rule",
+		"RuleNil": "proved", "RuleHeld": "blocked unsupported_rule",
 		"RuleSelf": "proved rule_ignores_code", "RuleEmpty": "proved rule_always_true",
 		"RuleFalse": "broken", "RuleFalseInt": "broken", "RuleFalseByte": "broken", "RulePanics": "broken",
 	}
@@ -670,7 +670,7 @@ func TestVerifyVariableRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, text, err := verifyRules(root, []string{"-run", "^RulePrice$"})
+	_, text, err := verifyRules(root, []string{"-run", "^RulePrice$"}, nil)
 	const want = "These package variables keep the values from their declarations: example.org/shop.errUnknown, example.org/shop.plans."
 	if err != nil || !strings.Contains(text, want) {
 		t.Errorf("got %v %s", err, text)

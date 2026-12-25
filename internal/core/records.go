@@ -186,7 +186,7 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 		}
 	case *ssa.IndexAddr:
 		// An element of a slice of structs, as it was when Go took the address.
-		if e := env[a]; e != nil && (isList(e.Args[0].Type) || l.kept[a]) {
+		if e := env[a]; e != nil && (readsList(e) || l.kept[a]) {
 			return e
 		}
 	case *ssa.FieldAddr:

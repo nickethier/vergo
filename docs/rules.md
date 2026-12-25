@@ -105,7 +105,7 @@ $ vergo verify ./...
 example.com/pay
   proved   RuleCanRefund
 
-1 proved, 0 broken, 0 not proved yet (linux/amd64)
+1 proved, 0 broken, 0 unproved, 0 blocked (linux/amd64)
 Proved means the rule holds for every input, according to Vergo's model of the code.
 ```
 
@@ -113,11 +113,14 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 |---|---|
 | `proved` | The rule holds for every value of its input types. Lean checked the proof. |
 | `broken` | Vergo found a failing input, the same way as `vergo try`. |
-| `unproved` | There is no failing input so far, and no proof either. The reason is shown. |
+| `unproved` | There is no failing input so far, and no proof either. The reason says whether more time could help. |
+| `blocked` | Vergo cannot model the rule or something it calls, so it did not look for a proof. `vergo rules` says the same without Lean. |
 
 You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, shifts by an unknown number of bits, constant tables, the order of strings, [searches in a string](modules.md#search-a-string), and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
+- **Each result appears when it is ready**, so the order can differ between runs. While you wait, a line on standard error says which rules are still running.
+- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
 - **It runs your code**, because it looks for a failing input before it tries a proof.
 - **One platform.** Results are for the active Go platform. The size of `int` can change them.
@@ -229,6 +232,6 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 - A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). An argument can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
 - A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
 - A rule can compare, add, subtract, multiply and divide [floating-point numbers](milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
-- A rule that calls a function that Vergo cannot model stays `unproved`. `vergo try` still tests it.
+- A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.
 - Vergo proves most rules that shift, mask, add and compare whole numbers, such as packing fields into a word and reading them back, or setting bit `i`. Some rules with several products or quotients of unknown numbers, or with bits that mix many inputs, such as a hash, need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.

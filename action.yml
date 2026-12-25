@@ -12,7 +12,7 @@ inputs:
     description: Go package patterns to check, separated by spaces
     default: "./..."
   allow-unproved:
-    description: Set to true to pass when rules are not proved yet. A broken rule always fails
+    description: Set to true to pass when rules are unproved or blocked. A broken rule always fails
     default: "false"
 
 outputs:

@@ -105,7 +105,7 @@ func methodReceiver(sig *types.Signature) (*types.Named, error) {
 func (a *readOnlyAnalysis) receiver(f *ssa.Function) (*types.Named, error) {
 	switch {
 	case borrowsStruct(f):
-		return pointerReceiver(f.Params[0].Type())
+		return pointerReceiver(f.Signature.Params().At(0).Type())
 	case borrowsInterface(f) && len(f.Params) != 0 && a.concrete[f.Params[0]] != nil:
 		return pointerReceiver(a.concrete[f.Params[0]])
 	}

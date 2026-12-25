@@ -79,22 +79,32 @@ func tryModule(root string, args []string) (any, string, error) {
 	return report, out.String(), nil
 }
 
-// tryRules runs every rule. Rules are sorted by package, and each package is
-// one test binary.
+// tryRules runs every rule.
 func tryRules(root string, rules []core.Rule, constants map[string]*core.Constants, opts try.Options) ([]try.Result, error) {
 	results := make([]try.Result, 0, len(rules))
-	for len(rules) != 0 {
-		n := slices.IndexFunc(rules, func(r core.Rule) bool { return r.Package != rules[0].Package })
+	err := tryPackages(root, rules, constants, opts, func(string) {}, func(_ int, group []try.Result) { results = append(results, group...) })
+	return results, err
+}
+
+// tryPackages runs every rule, one package at a time. Rules are sorted by
+// package, and each package is one test binary. It calls before with the name
+// of a package, and after with its results and the index of its first rule.
+func tryPackages(root string, rules []core.Rule, constants map[string]*core.Constants, opts try.Options, before func(pkg string), after func(first int, group []try.Result)) error {
+	for first := 0; first < len(rules); {
+		rest := rules[first:]
+		n := slices.IndexFunc(rest, func(r core.Rule) bool { return r.Package != rest[0].Package })
 		if n < 0 {
-			n = len(rules)
+			n = len(rest)
 		}
-		group, err := try.Run(context.Background(), root, rules[:n], constants[rules[0].Tested], opts)
+		before(rest[0].Package)
+		group, err := try.Run(context.Background(), root, rest[:n], constants[rest[0].Tested], opts)
 		if err != nil {
-			return results, moduleError("try_failed", err)
+			return moduleError("try_failed", err)
 		}
-		results, rules = append(results, group...), rules[n:]
+		after(first, group)
+		first += n
 	}
-	return results, nil
+	return nil
 }
 
 func zeroedFields(r try.Result) string {
