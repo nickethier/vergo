@@ -674,86 +674,90 @@ elab "fold_trim_facts" : tactic => do
           let known ← mkExpectedTypeHint (← mkEqRefl result) (← mkEq left result)
           return mkAppN (mkConst ``fold_trim_known) #[t, x, value, result, ← h, known, e.appArg!.appArg!]
 
-/-! ### Constant tables
+/-! ### Sets of bytes
 
-A set of characters, as strings.TrimLeft builds it, is a table with a value for
-each byte. Rules compare bytes with letters, so what helps is where the values
-of the table change. -/
+strings.TrimLeft looks up a byte in a table or a word of bits, which says little
+about a byte that a rule compares with letters. Such a function is not opened.
+Lean tries it on all 256 bytes once, and then the proofs know the ranges of bytes
+that it accepts. -/
 
-/-- A table as groups of equal values: how many, and which. -/
-def ungroup : List (Nat × Nat) → List Nat
-  | [] => []
-  | (n, v) :: rest => List.replicate n v ++ ungroup rest
+theorem byte_set (f g : BitVec 8 → Bool)
+    (h : ((List.range 256).all fun n => f (BitVec.ofNat 8 n) == g (BitVec.ofNat 8 n)) = true) (c : BitVec 8) : f c = g c := by
+  have h := List.all_eq_true.mp h c.toNat (List.mem_range.mpr c.isLt)
+  simpa using h
 
-/-- `x` is in one of the groups after the first `lo` places and `y` is the value
-there, or `x` is past them all. -/
-def InGroup (x y lo : Nat) : List (Nat × Nat) → Prop
-  | [] => lo ≤ x ∧ y = 0
-  | (n, v) :: rest => (lo ≤ x ∧ x < lo + n ∧ y = v) ∨ InGroup x y (lo + n) rest
+/-- Whether a function of one byte works with a table or bits. -/
+def coded (n : Name) : MetaM Bool := do
+  let .str _ "implementation" := n | return false
+  let some (.defnInfo d) := (← getEnv).find? n | return false
+  let .forallE _ byte (.const ``Bool _) _ := d.type | return false
+  unless byte == mkApp (mkConst ``BitVec) (mkNatLit 8) || byte == mkApp (mkConst ``BitVec) (toExpr 8) do return false
+  return (d.value.find? fun
+    | .const (.str _ s) _ => s.startsWith "byteTable" || s == "hShiftLeft"
+    | _ => false).isSome
 
-theorem in_group (x : Nat) : ∀ (groups : List (Nat × Nat)) (lo : Nat), lo ≤ x →
-    InGroup x (((ungroup groups)[x - lo]?).getD 0) lo groups
-  | [], lo, h => ⟨h, rfl⟩
-  | (n, v) :: rest, lo, h => by
-    by_cases k : x < lo + n
-    · refine .inl ⟨h, k, ?_⟩
-      rw [ungroup, List.getElem?_append_left (by rw [List.length_replicate]; omega), List.getElem?_replicate]
-      rw [if_pos (by omega)]; rfl
-    · refine .inr ?_
-      rw [ungroup, List.getElem?_append_right (by rw [List.length_replicate]; omega), List.length_replicate, Nat.sub_sub]
-      exact in_group x rest (lo + n) (by omega)
+/-- The ranges of bytes that `f` accepts: the first, and the one after the last. -/
+def ranges? (f : Expr) : MetaM (Option (Array (Nat × Nat))) := do
+  let mut out := #[]
+  for n in [0:256] do
+    let value ← ofExceptKernelException (Kernel.whnf (← getEnv) {} (mkApp f (← mkAppM ``BitVec.ofNat #[toExpr 8, toExpr n])))
+    if value.isConstOf ``Bool.true then
+      match out.back? with
+      | some (lo, hi) => if hi == n then out := out.pop.push (lo, n + 1) else out := out.push (n, n + 1)
+      | none => out := out.push (n, n + 1)
+    else unless value.isConstOf ``Bool.false do return none
+  return some out
 
-theorem table_group (table : List Nat) (groups : List (Nat × Nat)) (h : table = ungroup groups) (x : Nat) :
-    InGroup x ((table[x]?).getD 0) 0 groups := by
-  subst h; exact in_group x groups 0 (Nat.zero_le x)
+/-- The known sets: for each hypothesis that `learn_sets` added, the function. -/
+def knownSets : MetaM (Array (Name × FVarId)) := do
+  (← getLCtx).foldlM (init := #[]) fun out d => do
+    unless d.userName == `byte_set do return out
+    let .forallE _ _ body _ := d.type | return out
+    let some (_, e, _) := body.eq? | return out
+    return out.push (e.getAppFn.constName, d.fvarId)
 
-/-- The elements of a list as it is written. Lean uses a `have` for each part of
-a long one. -/
-partial def elements? (e : Expr) : Option (List Expr) :=
-  match e.consumeMData with
-  | .letE _ _ v b _ => elements? (b.instantiate1 v)
-  | e => match e.getAppFnArgs with
-    | (``List.cons, #[_, x, rest]) => (x :: ·) <$> elements? rest
-    | (``List.nil, _) => some []
-    | _ => none
+/-- Add what each such function in the rule accepts, if that is a few ranges. -/
+elab "learn_sets" : tactic => do
+  let env ← getEnv
+  let mut seen : NameSet := {}
+  let mut todo := (← instantiateMVars (← getMainTarget)).getUsedConstants
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !n.components.any fun c => c == `Callee0 || c == `implementation || c.toString.startsWith "Callee" then continue
+    seen := seen.insert n
+    let some (.defnInfo d) := env.find? n | continue
+    todo := todo ++ d.value.getUsedConstants
+    unless ← coded n do continue
+    let f := mkConst n
+    let some ranges ← ranges? f | continue
+    if ranges.size > 8 then continue
+    let byte := mkApp (mkConst ``BitVec) (toExpr 8)
+    let g ← withLocalDeclD `c byte fun c => do
+      let x ← mkAppM ``BitVec.toNat #[c]
+      let parts ← ranges.mapM fun (lo, hi) => do
+        return mkAnd (← mkAppM ``LE.le #[toExpr lo, x]) (← mkAppM ``LT.lt #[x, toExpr hi])
+      let some last := parts.back? | mkLambdaFVars #[c] (mkConst ``Bool.false)
+      mkLambdaFVars #[c] (← mkDecide (parts.pop.foldr mkOr last))
+    let type ← withLocalDeclD `c byte fun c => do mkForallFVars #[c] (← mkEq (mkApp f c) (g.beta #[c]))
+    let proof ← mkExpectedTypeHint (mkApp3 (mkConst ``byte_set) f g (← mkEqRefl (mkConst ``Bool.true))) type
+    let (_, g) ← (← (← getMainGoal).assert `byte_set type proof).intro1P
+    replaceMainGoal [g]
 
-/-- The values of a generated table of bytes, in groups. -/
-def groups? (table : Expr) : MetaM (Option (List (Nat × Nat))) := do
-  let .const n _ := table | return none
-  unless (lastName n).startsWith "byteTable" do return none
-  let some (.defnInfo d) := (← getEnv).find? n | return none
-  let some xs := elements? d.value | return none
-  let mut out : List (Nat × Nat) := []
-  for x in xs do
-    let some v := x.nat? | return none
-    match out with
-    | (n, w) :: rest => if v == w then out := (n + 1, w) :: rest else out := (1, v) :: out
-    | [] => out := [(1, v)]
-  return some out.reverse
-where lastName (n : Name) : String := match n with | .str _ s => s | _ => ""
-
-/-- Add where each byte is that a table is read for, if the table has few groups. -/
-elab "table_facts" : tactic => do
-  for e in ← allTerms do
-    let (``Option.getD, #[_, get, _]) := e.getAppFnArgs | continue
-    let (``GetElem?.getElem?, #[_, _, _, _, _, table, x]) := get.getAppFnArgs | continue
-    if e.hasLooseBVars then continue
-    let some groups ← groups? table | continue
-    if groups.length > 9 then continue
-    learn do
-      let mut lo := 0
-      let mut parts := #[]
-      let least (n : Nat) : MetaM Expr := mkAppM ``LE.le #[toExpr n, x]
-      for (n, v) in groups do
-        parts := parts.push (← mkAppM ``And #[← least lo, ← mkAppM ``And #[← mkAppM ``LT.lt #[x, toExpr (lo + n)], ← mkEq e (toExpr v)]])
-        lo := lo + n
-      let past ← mkAppM ``And #[← least lo, ← mkEq e (toExpr 0)]
-      let same ← mkExpectedTypeHint (← mkEqRefl table) (← mkEq table (mkApp (mkConst ``ungroup) (toExpr groups)))
-      mkExpectedTypeHint (← mkAppM ``table_group #[table, toExpr groups, same, x]) (parts.foldr mkOr past)
+/-- Say which ranges a byte is in, in place of asking such a function. -/
+elab "byte_sets" : tactic => do
+  for (n, h) in ← withMainContext knownSets do
+    let mut done := #[]
+    for e in ← allTerms do
+      if e.isAppOfArity n 1 && !e.hasLooseBVars && !done.contains e then
+        done := done.push e
+        replaceBy (return mkApp (mkFVar h) e.appArg!)
+    replaceMainGoal [← (← getMainGoal).tryClear h]
 
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
   (try subst_vars)
+  byte_sets
   whole_lists <;>
   (repeat' split_if) <;>
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
@@ -769,7 +773,6 @@ macro "loop_facts" : tactic => `(tactic| (
   (try clash) <;>
   (try (exfalso; linear)) <;>
   (try add_facts) <;>
-  (try table_facts) <;>
   (try part_facts) <;>
   (try simp only [RuleSplit.part_empty] at *) <;>
   (try each_facts) <;>
@@ -917,7 +920,7 @@ def searches (n : Name) : Bool := n == `Vergo.indexByte || n == `Vergo.countByte
 /-- Whether to replace a definition by what it stands for. -/
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
-  if s == "implementation" then return !(← loops n)
+  if s == "implementation" then return !(← loops n) && !(← knownSets).any (·.1 == n)
   return s == "entry" || s == "step" || s == "indexLimit" || s.startsWith "block"
 
 /-- A call result that is matched on: these definitions are a `match`. -/
@@ -2544,6 +2547,6 @@ elab "one_rule" : tactic => do
   replaceMainGoal []
 
 /-- Prove a rule, in cases if a loop goes through a map. -/
-macro "loop_rule" : tactic => `(tactic| (split_keys <;> one_rule))
+macro "loop_rule" : tactic => `(tactic| (split_keys <;> (learn_sets; one_rule)))
 
 end RuleLoop
