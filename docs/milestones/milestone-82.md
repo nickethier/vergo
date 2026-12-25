@@ -41,7 +41,7 @@ It cannot show that for the errors of strconv, because their method quotes the t
 
 `strconv.Itoa`, `FormatInt` and `Quote` fill an array or a slice of bytes, which has no model there yet. They still work inside an error message.
 
-`vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that uses a parser, since that needs the results of several loops. Such a rule is `unproved`, and `vergo try` tests it. A rule about a function that returns its own error type can be proved.
+`vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that uses a parser, because Lean runs out of time on its loops. Such a rule is `unproved`, and `vergo try` tests it. A rule about a function that returns its own error type can be proved.
 
 ## Effect on the benchmarks
 
