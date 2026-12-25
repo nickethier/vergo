@@ -22,7 +22,7 @@ func (v *view) quotedTerm(e *Expr) string {
 		return v.slots[e.ID]
 	case "const":
 		if e.Type == "string" {
-			return byteLiteral(e.Value)
+			return v.text(e.Value)
 		}
 		if isMap(e.Type) || isSequence(e.Type) {
 			return par("[] : " + v.leanType(e.Type))

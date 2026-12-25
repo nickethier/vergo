@@ -290,3 +290,11 @@ func RuleGetUserOrError(d Directory, id string) bool {
 	}
 	return u != nil && u.ID == id
 }
+func RuleOrderLabelPrefix(id int) bool { return strings.HasPrefix(OrderLabel(id), "order-") }
+func RuleSizeUnitNoDigit(size string) bool {
+	unit := SizeUnit(size)
+	return unit == "" || unit[0] < '0' || unit[0] > '9'
+}
+func RuleMustWarehouse(code string) bool { return code == "" || MustWarehouse(code) == code }
+func RuleShelfHeight(cm int) bool        { return cm < 10 || cm > 300 || SetShelfHeight(cm) == cm }
+func RuleShelfHeightChecked(cm int) bool { return SetShelfHeight(cm) >= 10 }

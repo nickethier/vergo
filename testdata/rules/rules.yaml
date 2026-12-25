@@ -92,3 +92,8 @@ rules:
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
+  - {name: RuleOrderLabelPrefix, topic: strings}
+  - {name: RuleSizeUnitNoDigit, topic: strings}
+  - {name: RuleMustWarehouse, topic: panics}
+  - {name: RuleShelfHeight, topic: panics}
+  - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}

@@ -681,3 +681,25 @@ func (d *Directory) Get(id string) (*User, error) {
 	}
 	return nil, ErrNoUser
 }
+
+// OrderLabel is the text on a parcel.
+func OrderLabel(id int) string { return "order-" + strconv.Itoa(id) }
+
+// SizeUnit returns the unit of a size such as "12cm".
+func SizeUnit(size string) string { return strings.TrimLeft(size, "0123456789") }
+
+// MustWarehouse is for codes from the configuration, which are always set.
+func MustWarehouse(code string) string {
+	if code == "" {
+		panic(fmt.Sprintf("bad warehouse %q", code))
+	}
+	return code
+}
+
+// SetShelfHeight panics for a height that no shelf has.
+func SetShelfHeight(cm int) int {
+	if cm < 10 || cm > 300 {
+		panic(fmt.Errorf("no shelf is %d cm high", cm))
+	}
+	return cm
+}

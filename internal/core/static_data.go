@@ -312,6 +312,14 @@ func (l *lowering) staticArgument(v ssa.Value) *staticArg {
 	default:
 		return nil
 	}
+	if a, ok := v.(*ssa.Alloc); ok {
+		if d := l.computedLocal(a); d != nil {
+			return &staticArg{&data{typ: v.Type(), set: true, parts: map[int]*data{0: d}}, nil}
+		}
+	}
+	if s := l.statics[v]; s != nil && len(s.from) == 0 {
+		return s
+	}
 	from := l.staticSources(v)
 	if len(from) == 0 {
 		return nil
@@ -424,7 +432,7 @@ func (g *graph) staticConstant(v ssa.Value) constant.Value {
 			return nil
 		}
 		return constant.BinaryOp(a, x.Op, b)
-	case *ssa.UnOp, *ssa.Call:
+	case *ssa.UnOp, *ssa.Call, *ssa.Extract:
 		c := g.choice(v)
 		if c == nil || c.key != nil || c.other.opaque {
 			return nil

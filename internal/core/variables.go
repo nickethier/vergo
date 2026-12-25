@@ -505,6 +505,10 @@ func (g *graph) choice(v ssa.Value) *choice {
 		if r := g.refs[x]; r != nil {
 			return r.choice(x)
 		}
+	case *ssa.Alloc:
+		if d := g.computedLocal(x); d != nil {
+			return &choice{other: d}
+		}
 	case *ssa.Slice:
 		return g.sliceChoice(x)
 	case *ssa.UnOp:
@@ -537,6 +541,9 @@ func (g *graph) choice(v ssa.Value) *choice {
 			return value
 		}
 	case *ssa.Extract:
+		if d := g.computedResult(x); d != nil {
+			return &choice{other: d}
+		}
 		if look, ok := x.Tuple.(*ssa.Lookup); ok {
 			value, found := g.lookupChoice(look)
 			if x.Index == 1 {
@@ -600,6 +607,9 @@ func (g *graph) elementChoice(from, index ssa.Value) *choice {
 	c := g.choice(from)
 	if c == nil {
 		return nil
+	}
+	if p, ok := c.other.typ.Underlying().(*types.Pointer); ok && smallArray(p.Elem()) {
+		c = c.each((*data).target)
 	}
 	switch c.other.typ.Underlying().(type) {
 	case *types.Array, *types.Slice:
