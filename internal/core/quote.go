@@ -24,6 +24,9 @@ func (v *view) quotedTerm(e *Expr) string {
 		if e.Type == "string" {
 			return byteLiteral(e.Value)
 		}
+		if isMap(e.Type) || isSlice(e.Type) || isList(e.Type) {
+			return par("[] : " + v.leanType(e.Type))
+		}
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
 		}
@@ -151,6 +154,17 @@ func (v *view) expression(e *Expr) string {
 		}
 		tests.WriteString(v.quotedTerm(e.Args[len(e.Args)-1]))
 		return un(fmt.Sprintf("(fun a : %s => (%s : %s))", v.leanType(e.Args[0].Type), &tests, v.leanType(e.Type)), v.expression(e.Args[0]))
+	case "map-entry":
+		key, elem, m := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type), v.leanType(e.Type)
+		entry := bin("(fun (k : "+key+") (x : "+elem+") => (k, x))", v.expression(e.Args[0]), v.expression(e.Args[1]))
+		return bin("(fun (x : "+par(key)+" × "+par(elem)+") (m : "+m+") => x :: m)", entry, v.expression(e.Args[2]))
+	case "map-get", "map-has":
+		m, key := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type)
+		found := "((m.lookup k).getD " + v.zeroTerm(e.Type) + ")"
+		if e.Op == "map-has" {
+			found = "(m.lookup k).isSome"
+		}
+		return bin("(fun (m : "+m+") (k : "+key+") => "+found+")", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "byte-table":
 		if v.machine {
 			return un("(BitVec.ofNat 8)", bin("Vergo.read", val(v.tables[e.Value]), un("BitVec.toNat", v.expression(e.Args[0]))))
@@ -212,6 +226,9 @@ func (v *view) expression(e *Expr) string {
 	case "len":
 		if isArray(e.Args[0].Type) {
 			return un("Int.ofNat", un("Vector.size", x))
+		}
+		if m := e.Args[0].Type; isMap(m) {
+			return un("(fun m : "+v.leanType(m)+" => (((m.map Prod.fst).eraseDups.length : Nat) : Int))", x)
 		}
 		r := un("List.length", x)
 		if v.signed {

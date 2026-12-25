@@ -75,7 +75,7 @@ func Carried(n uint64) error {
 
 func helper(x float64) bool { return x*2 > 0 }
 func Caller(x uint64, m map[string]bool, done chan int) bool {
-	return helper(float64(x)) && m["a"]
+	return helper(float64(x)) && m != nil
 }
 
 func Plain(x uint64) bool { return x > 3 }

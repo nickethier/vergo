@@ -137,7 +137,7 @@ func TestScalarMethodUses(t *testing.T) {
 		"Level.Down":  "recursive call",
 		"Expression":  "unsupported callee",
 		"Shown":       "unsupported local storage",
-		"Phase.Half":  "expected struct, number, bool, string, slice or array receiver",
+		"Phase.Half":  "expected struct, number, bool, string, slice, array or map receiver",
 		"ID.Valid":    "expected a declared value receiver",
 	} {
 		if _, err := core.Load(scalarFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

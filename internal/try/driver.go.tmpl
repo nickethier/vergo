@@ -6,12 +6,14 @@
 package {{.PackageName}}
 
 import (
+	vergo_cmp "cmp"
 	vergo_json "encoding/json"
 	vergo_fmt "fmt"
 	vergo_math "math"
 	vergo_rand "math/rand/v2"
 	vergo_os "os"
 	vergo_reflect "reflect"
+	vergo_slices "slices"
 	vergo_strconv "strconv"
 	vergo_strings "strings"
 	vergo_atomic "sync/atomic"
@@ -108,6 +110,10 @@ type vergoSearch struct {
 	// recent holds integers already drawn for the current inputs, so related
 	// values such as a limit and a total just past it are likely.
 	recent  []uint64
+	// words holds strings already drawn for the current inputs. A rule about a
+	// map uses them again, so that a lookup often finds something.
+	words   []string
+	maps    bool
 	// zero holds struct fields that the driver cannot make. They stay zero.
 	zero    map[vergoField]bool
 	current vergo_atomic.Pointer[vergoCall]
@@ -139,6 +145,7 @@ func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 		if t.Kind() == vergo_reflect.Pointer && t.Elem().Kind() == vergo_reflect.Struct {
 			t = t.Elem()
 		}
+		s.maps = s.maps || t.Kind() == vergo_reflect.Map
 		if why := s.unsupported(t, seen, &res.Zeroed); why != "" {
 			res.Status, res.Message = "unsupported", vergo_fmt.Sprintf("input %d: %s", i+1, why)
 			return res
@@ -175,7 +182,7 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 		if i%64 == 0 && i != 0 && vergo_time.Now().After(deadline) {
 			break
 		}
-		s.recent = s.recent[:0]
+		s.recent, s.words = s.recent[:0], s.words[:0]
 		args := make([]vergo_reflect.Value, typ.NumIn())
 		for j := range args {
 			args[j] = vergo_reflect.New(typ.In(j)).Elem()
@@ -250,7 +257,20 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 		if t.Name() == "" && t.Elem().Kind() == vergo_reflect.Struct {
 			return s.unsupported(t.Elem(), seen, zeroed)
 		}
+	case vergo_reflect.Map:
+		switch k := t.Key().Kind(); {
+		case k == vergo_reflect.Bool, k == vergo_reflect.String, vergoIsInt(k):
+		default:
+			return vergo_fmt.Sprintf("cannot generate map keys of type %s yet", t.Key())
+		}
+		if why := s.unsupported(t.Key(), seen, zeroed); why != "" {
+			return why
+		}
+		return s.unsupported(t.Elem(), seen, zeroed)
 	case vergo_reflect.Struct:
+		if t.Name() == "" && t.NumField() == 0 {
+			return ""
+		}
 		if t.Name() == "" {
 			return "cannot generate a struct type without a name yet"
 		}
@@ -324,7 +344,14 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 	case vergo_reflect.Float32, vergo_reflect.Float64:
 		v.SetFloat(s.float(v.Type().Bits()))
 	case vergo_reflect.String:
-		v.SetString(s.str())
+		x := ""
+		if s.maps && len(s.words) != 0 && s.rand.IntN(2) == 0 {
+			x = s.words[s.rand.IntN(len(s.words))]
+		} else {
+			x = s.str()
+		}
+		v.SetString(x)
+		s.words = append(s.words, x)
 	case vergo_reflect.Slice:
 		n := 0
 		if depth < 4 {
@@ -348,6 +375,22 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 		}
 		v.Set(vergo_reflect.New(v.Type().Elem()))
 		s.fill(v.Elem(), try, depth+1)
+	case vergo_reflect.Map:
+		n := 0
+		if depth < 4 {
+			n = s.length()
+		}
+		if n == 0 && s.rand.IntN(2) == 0 {
+			v.SetZero()
+			return
+		}
+		v.Set(vergo_reflect.MakeMap(v.Type()))
+		for range n {
+			key, elem := vergo_reflect.New(v.Type().Key()).Elem(), vergo_reflect.New(v.Type().Elem()).Elem()
+			s.fill(key, try, depth+1)
+			s.fill(elem, try, depth+1)
+			v.SetMapIndex(key, elem)
+		}
 	case vergo_reflect.Struct:
 		for i := range v.NumField() {
 			if v.Type().Field(i).Name != "_" && !s.zero[vergoField{v.Type(), i}] {
@@ -490,10 +533,44 @@ func vergoCopy(args []vergo_reflect.Value) []vergo_reflect.Value {
 	return out
 }
 
-// vergoDetach replaces every slice and pointer inside v with a copy.
+// vergoKeys lists the keys of a map in a fixed order.
+func vergoKeys(m vergo_reflect.Value) []vergo_reflect.Value {
+	keys := m.MapKeys()
+	vergo_slices.SortFunc(keys, func(a, b vergo_reflect.Value) int {
+		switch {
+		case a.Kind() == vergo_reflect.String:
+			return vergo_strings.Compare(a.String(), b.String())
+		case a.Kind() == vergo_reflect.Bool:
+			return vergo_strings.Compare(vergo_fmt.Sprint(a.Bool()), vergo_fmt.Sprint(b.Bool()))
+		case vergoSigned(a.Kind()):
+			return vergo_cmp.Compare(a.Int(), b.Int())
+		}
+		return vergo_cmp.Compare(a.Uint(), b.Uint())
+	})
+	return keys
+}
+
+// vergoElem returns a copy of a map element that can be changed.
+func vergoElem(m, key vergo_reflect.Value) vergo_reflect.Value {
+	c := vergo_reflect.New(m.Type().Elem()).Elem()
+	c.Set(m.MapIndex(key))
+	vergoDetach(c)
+	return c
+}
+
+// vergoDetach replaces every slice, map and pointer inside v with a copy.
 func vergoDetach(v vergo_reflect.Value) {
 	v = vergoSettable(v)
 	switch v.Kind() {
+	case vergo_reflect.Map:
+		if v.IsNil() {
+			return
+		}
+		c := vergo_reflect.MakeMapWithSize(v.Type(), v.Len())
+		for _, key := range v.MapKeys() {
+			c.SetMapIndex(key, vergoElem(v, key))
+		}
+		v.Set(c)
 	case vergo_reflect.Slice:
 		if v.IsNil() {
 			return
@@ -727,6 +804,77 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 			return false
 		}
 		v.SetZero()
+	case vergo_reflect.Struct: // The element of a map.
+		if v.IsZero() {
+			return false
+		}
+		if n == 0 {
+			v.SetZero()
+			return true
+		}
+		n--
+		for i := range v.NumField() {
+			field := vergoSettable(v.Field(i))
+			for j := 0; ; j++ {
+				old := vergo_reflect.New(field.Type()).Elem()
+				old.Set(field)
+				vergoDetach(old)
+				if !vergoSimplify(field, j) {
+					break
+				}
+				if n == 0 {
+					return true
+				}
+				n--
+				field.Set(old)
+			}
+		}
+		return false
+	case vergo_reflect.Map:
+		if v.IsNil() {
+			return false
+		}
+		if n == 0 {
+			v.SetZero()
+			return true
+		}
+		keys := vergoKeys(v)
+		if n--; n < len(keys) {
+			v.SetMapIndex(keys[n], vergo_reflect.Value{})
+			return true
+		}
+		n -= len(keys)
+		for _, key := range keys {
+			for i := 0; ; i++ {
+				other := vergo_reflect.New(key.Type()).Elem()
+				other.Set(key)
+				if !vergoSimplify(other, i) {
+					break
+				}
+				if v.MapIndex(other).IsValid() {
+					continue
+				}
+				if n == 0 {
+					elem := v.MapIndex(key)
+					v.SetMapIndex(key, vergo_reflect.Value{})
+					v.SetMapIndex(other, elem)
+					return true
+				}
+				n--
+			}
+			for i := 0; ; i++ {
+				elem := vergoElem(v, key)
+				if !vergoSimplify(elem, i) {
+					break
+				}
+				if n == 0 {
+					v.SetMapIndex(key, elem)
+					return true
+				}
+				n--
+			}
+		}
+		return false
 	case vergo_reflect.Slice:
 		size := v.Len()
 		if v.IsNil() || n > size {
@@ -774,6 +922,10 @@ func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) 
 		return t.Name()
 	case t.Kind() == vergo_reflect.Pointer:
 		return "*" + s.typeName(t.Elem(), imports)
+	case t.Kind() == vergo_reflect.Struct:
+		return "struct{}"
+	case t.Kind() == vergo_reflect.Map:
+		return "map[" + s.typeName(t.Key(), imports) + "]" + s.typeName(t.Elem(), imports)
 	case t.Kind() == vergo_reflect.Slice:
 		return "[]" + s.typeName(t.Elem(), imports)
 	default:
@@ -813,6 +965,15 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 			}
 			return s.typeName(v.Type(), imports) + "(" + text + ")"
 		})
+	case vergo_reflect.Map:
+		if v.IsNil() {
+			return "nil"
+		}
+		var parts []string
+		for _, key := range vergoKeys(v) {
+			parts = append(parts, s.literal(key, imports)+": "+s.literal(v.MapIndex(key), imports))
+		}
+		return s.typeName(v.Type(), imports) + "{" + vergo_strings.Join(parts, ", ") + "}"
 	case vergo_reflect.Slice, vergo_reflect.Array:
 		if v.Kind() == vergo_reflect.Slice && v.IsNil() {
 			return "nil"

@@ -257,6 +257,21 @@ var maxRetries = 5
 
 func CanRetry(n int) bool { return n < maxRetries }
 
+func Allowed(perms map[string]bool, p string) bool { return perms[p] }
+
+type Settings struct {
+	Debug bool
+	Port  string
+}
+
+func LoadSettings(env map[string]string) Settings {
+	s := Settings{Debug: env["DEBUG"] == "1", Port: "8080"}
+	if port, ok := env["PORT"]; ok {
+		s.Port = port
+	}
+	return s
+}
+
 // Clamp and HalfOff work on floating-point numbers.
 func Clamp(x, low, high float64) float64 {
 	if x < low {

@@ -316,15 +316,29 @@ func (l *lowering) argument(t types.Type) string {
 	if typ := l.typ(t); typ != "" {
 		return typ
 	}
-	s, ok := types.Default(l.resolve(t)).Underlying().(*types.Slice)
-	if !ok {
-		return ""
+	var elem string
+	switch u := types.Default(l.resolve(t)).Underlying().(type) {
+	case *types.Slice:
+		elem = l.typ(u.Elem())
+	case *types.Map:
+		key, elem := l.typ(u.Key()), l.typ(u.Elem())
+		if _, record := l.p.Records[elem]; !mapKey(key) || !mapAtom(elem) && !record {
+			return ""
+		}
+		return "map[" + key + "]" + elem
 	}
-	elem := l.typ(s.Elem())
 	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" && !float(elem) {
 		return ""
 	}
 	return "[]" + elem
+}
+
+// result names the types that a function can return. A map can only be an input.
+func (l *lowering) result(t types.Type) string {
+	if typ := l.argument(t); !isMap(typ) {
+		return typ
+	}
+	return ""
 }
 
 func primitive(actual types.Type) string {
@@ -394,12 +408,14 @@ func valueReceiver(recv types.Type) (*types.Named, error) {
 	if !ok || t.TypeParams().Len() != 0 {
 		return nil, fmt.Errorf("expected a declared value receiver")
 	}
-	if _, ok := t.Underlying().(*types.Struct); ok {
+	switch t.Underlying().(type) {
+	case *types.Struct, *types.Map, *types.Slice:
+		// The types of its elements and keys are checked with the other inputs.
 		return t, nil
 	}
 	// A call copies a number or Boolean like any other argument.
 	if typ := primitive(t); !packageType(t) || !scalarType(typ) && !isCollection(typ) {
-		return nil, fmt.Errorf("expected struct, number, bool, string, slice or array receiver")
+		return nil, fmt.Errorf("expected struct, number, bool, string, slice, array or map receiver")
 	}
 	return t, nil
 }
@@ -572,7 +588,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			break // The final receiver follows.
 		}
 		v := sig.Results().At(i)
-		t := l.argument(v.Type())
+		t := l.result(v.Type())
 		if t == "" && callback == nil && literal == nil && !borrowReceiver {
 			t = l.newResult(i)
 		}
@@ -936,6 +952,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		if isSequence(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
+		if typ = l.argument(c.Type()); isMap(typ) || isList(typ) {
+			return &Expr{Op: "const", Type: typ, Value: "[]"}
+		}
 		return l.zeroRecord(typ)
 	}
 	if c, ok := v.(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
@@ -1069,6 +1088,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			}
 			borrowed = liveCell(a, l.locals[a])
 			x = borrowed.load(env)
+		}
+		if x == nil {
+			x = l.newMap(env, a)
 		}
 		if x == nil {
 			return nil, l.fail(c, "unresolved argument")
@@ -1368,6 +1390,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		switch v := inst.(type) {
 		case *ssa.MakeMap, *ssa.Lookup, *ssa.MapUpdate:
+			if look, ok := inst.(*ssa.Lookup); ok && l.mapInput(env, look) {
+				continue
+			}
 			return l.localMap(b, j, env, checks)
 		case *ssa.Range:
 			if l.typ(v.X.Type()) == "string" {
@@ -1450,6 +1475,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if len(l.f.Params) != 0 && nilTest(v, l.f.Params[0]) && (l.readOnly == l.f.Params[0] || l.p.WritableReceiver) {
 				env[v] = boolLiteral(v.Op == token.NEQ)
 				continue
+			}
+			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !localMapTest(env, v) && !l.fixed(v) {
+				return nil, l.fail(v, "comparison of a map with nil, which the model cannot tell from an empty map")
 			}
 			if localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue

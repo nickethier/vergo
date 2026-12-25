@@ -43,6 +43,8 @@ type Store struct {
 	n          uint8
 }
 
+func Dev(env map[string]string) bool { return env["DEV"] == "1" }
+
 type Celsius float32
 
 func Special(x int) bool { return x == 48211 }
@@ -110,7 +112,7 @@ func RuleKept(q *Quota) bool {
 }
 func RuleInner(p **int) bool           { return true }
 func RuleForeign(t time.Time) bool     { return true }
-func RulePartial(s Store) bool         { return s.names == nil && s.at.IsZero() && s.n < 50 }
+func RulePartial(s Store) bool         { return s.at.IsZero() && s.n < 50 }
 func RuleNested(s *Store) bool         { return s == nil || s.next == nil || s.next.prev == nil || s.next.n < 9 }
 func RuleEach(p []*Quota) bool         { return len(p) < 2 || p[1] == nil || p[1].used < 3 }
 func RuleCopied(s Store) bool {
@@ -120,6 +122,26 @@ func RuleCopied(s Store) bool {
 	return s.next == nil || s.next.next == nil
 }
 func RulePointers(s []*int) bool       { return true }
+func RuleSetting(env map[string]string) bool { return !Dev(env) }
+func RuleNilMap(m map[string]int) bool { return m != nil }
+func RuleEmptyMap(m map[string]int) bool { return m == nil || len(m) > 0 }
+func RuleMapWrites(m map[string]int) bool {
+	n := len(m)
+	for k := range m {
+		delete(m, k)
+	}
+	return n < 2
+}
+func RuleSet(s map[uint8]struct{}, x uint8) bool { _, ok := s[x]; return !ok }
+func RuleStructs(m map[int8]Quota) bool { return m[3].used < 9 }
+func RuleSharedMap(a, b map[string]int) bool {
+	n := len(b)
+	if a != nil {
+		a["new"] = 1
+	}
+	return len(b) == n
+}
+func RuleAnyKey(m map[any]int) bool    { return true }
 func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
 `,
 	"external_test.go": `package pay_test
@@ -175,7 +197,7 @@ func TestRun(t *testing.T) {
 	dir := setup(t, nil)
 	results := tryAll(t, dir, "example.org/pay")
 	for name, want := range map[string]string{
-		"RuleHolds": Passed, "RuleInner": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleOverflow": Broken,
+		"RuleHolds": Passed, "RuleInner": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleAnyKey": Unsupported, "RuleSharedMap": Passed, "RuleOverflow": Broken,
 	} {
 		if r := results[name]; r.Status != want {
 			t.Errorf("%s: %+v, want %s", name, r, want)
@@ -196,6 +218,12 @@ func TestRun(t *testing.T) {
 		"RuleShared":       "RuleShared(a=&Quota{}, b=a, n=1)",
 		"RuleApart":        "RuleApart(a=&Quota{}, b=&Quota{}, c=&Quota{used: 3})",
 		"RuleKept":         "RuleKept(q=&Quota{used: 3})",
+		"RuleSetting":      `RuleSetting(env=map[string]string{"DEV": "1"})`,
+		"RuleNilMap":       "RuleNilMap(m=nil)",
+		"RuleEmptyMap":     "RuleEmptyMap(m=map[string]int{})",
+		"RuleMapWrites":    `RuleMapWrites(m=map[string]int{"": 0, "a": 0})`,
+		"RuleSet":          "RuleSet(s=map[uint8]struct{}{8: struct{}{}}, x=8)",
+		"RuleStructs":      "RuleStructs(m=map[int8]Quota{3: Quota{used: 9}})",
 		"RuleArray":        "RuleArray(p=[3]bool{false, true, false})",
 		"RuleNaN":          "RuleNaN(x=math.NaN())",
 		"RuleInfinite":     "RuleInfinite(p=[]Celsius{Celsius(math.Inf(1))})",
@@ -211,7 +239,7 @@ func TestRun(t *testing.T) {
 	if r := results["RulePanics"]; !strings.Contains(r.Failure.Panic, "index out of range") {
 		t.Errorf("panic: %+v", r.Failure)
 	}
-	if got := strings.Join(results["RulePartial"].Zeroed, " "); got != "Store.names Store.at" {
+	if got := strings.Join(results["RulePartial"].Zeroed, " "); got != "Store.at" {
 		t.Errorf("zero fields: %s", got)
 	}
 	if r := results["RuleFloat"]; r.Status != Broken {
@@ -231,7 +259,7 @@ func TestRun(t *testing.T) {
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleInfinite"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)

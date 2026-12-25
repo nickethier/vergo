@@ -120,6 +120,16 @@ func RuleRolesHasFirst(r Roles) bool { return len(r) == 0 || r.Has(r[0]) }
 func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
 func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }
 
+func RuleAllowed(p string) bool                       { return !Allowed(nil, p) }
+func RuleAllowedMap(m map[string]bool, p string) bool { return Allowed(m, p) == m[p] }
+func RuleDebugIsOptIn(env map[string]string) bool {
+	return env["DEBUG"] == "1" || !LoadSettings(env).Debug
+}
+func RuleDefaultPort(env map[string]string) bool {
+	_, set := env["PORT"]
+	return set || LoadSettings(env).Port == "8080"
+}
+
 func RuleClampInRange(x, low, high float64) bool {
 	if math.IsNaN(x) || !(low <= high) {
 		return true
