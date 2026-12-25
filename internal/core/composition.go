@@ -47,7 +47,8 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 		case i == 0 && l.p.hasMemory():
 			reader = true
 		case l.p.genericLoop() && !l.p.hasMemory() && (isSlice(t) || isList(t)), isMap(t):
-			// Nothing here can write a slice or a map, so it does not matter which ones overlap.
+			// Nothing here can write a map. Slices can overlap, and checkOwnedSlices
+			// rejects a call that may overwrite one of them.
 		default:
 			return nil, l.fail(c, "expected scalar helper arguments after an optional read-only input")
 		}

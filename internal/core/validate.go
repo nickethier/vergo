@@ -72,6 +72,13 @@ func supportedValueType(p *Program, t string) bool {
 	return scalarType(t) || isCollection(t) || t == zoneType || record
 }
 
+// supportedList reports whether t is a slice of strings, Booleans or structs.
+func (p *Program) supportedList(t string) bool {
+	elem, ok := listElem(t)
+	_, record := p.Records[elem]
+	return ok && (record || elem == "string" || elem == "bool")
+}
+
 type recordDetails struct {
 	depth, size int
 	comparable  bool
@@ -101,13 +108,19 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		named := !r.Pointer && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSlice(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
 				if err != nil {
 					return recordDetails{}, err
 				}
+			} else if elem, ok := listElem(f.Type); ok && records[elem].Fields != nil {
+				inner, err := visit(elem, depth+1)
+				if err != nil {
+					return recordDetails{}, err
+				}
+				member.size, member.depth = member.size+inner.size, inner.depth
 			}
 			d.size += member.size
 			d.depth = max(d.depth, member.depth+1)
@@ -141,8 +154,24 @@ func (p *Program) readsLists() bool {
 	switch p.capabilities() &^ (loopControl | receiverReader) {
 	case valueIR, branchStores, explicitFuel:
 		return true
+	case valueIR | receiverWriter, branchStores | receiverWriter, explicitFuel | receiverWriter:
+		// The receiver must not be an element of a slice. Whether a slice shares
+		// one of its arrays is checked at each store.
+		return len(p.Inputs) != 0 && !slices.ContainsFunc(p.Inputs, func(t string) bool { return p.elementHolds(t, p.Inputs[0], false) })
 	}
 	return false
+}
+
+// elementHolds reports whether an element of a slice in a value of type t is or
+// contains a value of type inner.
+func (p *Program) elementHolds(t, inner string, element bool) bool {
+	if element && t == inner {
+		return true
+	}
+	if elem, ok := listElem(t); ok {
+		return p.elementHolds(elem, inner, true)
+	}
+	return slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return p.elementHolds(f.Type, inner, element) })
 }
 
 func scalarTypes(ts []string) bool {
@@ -300,7 +329,7 @@ func (v *validation) program(p *Program) error {
 		}
 		seen := map[string]bool{}
 		for _, f := range r.Fields {
-			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) {
 				return fmt.Errorf("invalid record field %q", f.Name)
 			}
 			seen[f.Name] = true
@@ -313,6 +342,9 @@ func (v *validation) program(p *Program) error {
 	details, err := inspectRecords(p.Records)
 	if err != nil {
 		return err
+	}
+	if !p.readsLists() && slices.ContainsFunc(slices.Concat(p.Inputs, p.Results, p.Slots), func(t string) bool { return p.holds(t, isList) }) {
+		return fmt.Errorf("slice in memory that the function may write")
 	}
 	if err := p.validateNewResults(); err != nil {
 		return err
@@ -798,6 +830,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid slice literal")
 		}
 		args = slices.Repeat([]string{sequenceElem(t)}, len(e.Args))
+	case "put":
+		if !isSequence(t) {
+			return fmt.Errorf("store in %.32q", t)
+		}
+		args = []string{t, "int", sequenceElem(t)}
 	case "append":
 		if !isSequence(t) {
 			return fmt.Errorf("append to %.32q", t)
@@ -820,7 +857,10 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if b.p.Step != nil && !b.p.genericLoop() {
 			return fmt.Errorf("substring requires acyclic control flow")
 		}
-		t, args = "string", []string{"string", "int", "int"}
+		if t != "string" && !isSequence(t) {
+			return fmt.Errorf("substring of %.32q", t)
+		}
+		args = []string{t, "int", "int"}
 	case "len", "read", "store":
 		if len(e.Args) == 0 || e.Args[0] == nil {
 			return fmt.Errorf("missing collection operand")

@@ -222,7 +222,7 @@ func (v *view) nodeChecks(es []*Expr, r string) string {
 				args[0] += " []"
 			}
 			binding = app(call.ns+".implementation", args)
-		case "read", "store":
+		case "read", "store", "put":
 			i, x := v.term(e.Args[1]), v.term(e.Args[0])
 			if v.signed {
 				guards = append(guards, "0 ≤ "+i+" ∧ "+i+" < ("+lengthOf(e.Args[0], x)+" : Int)")

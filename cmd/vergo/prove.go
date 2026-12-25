@@ -445,8 +445,9 @@ func arithmeticProof(model, contract string) string {
 `
 	}
 	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+`  | attempt (
-      (try simp only [Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT,
-        Nat.reducePow, ↓reduceIte] at *)
+      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+        List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
+        Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
       (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
   | attempt (simp_all <;> grind; done)
 `)

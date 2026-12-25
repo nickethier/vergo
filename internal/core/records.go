@@ -3,6 +3,7 @@ package core
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -23,6 +24,11 @@ func (l *lowering) record(t types.Type) string {
 	if _, ok := l.p.Records[key]; ok {
 		return key
 	}
+	if slices.Contains(l.outer, key) {
+		return "" // A slice in t can hold t again.
+	}
+	l.outer = append(l.outer, key)
+	defer func() { l.outer = l.outer[:len(l.outer)-1] }()
 	var r Record
 	var skips *skipSet
 	if l.graph != nil && l.skips.covers(t) {
@@ -41,7 +47,10 @@ func (l *lowering) record(t types.Type) string {
 			r.Skipped = append(r.Skipped, SkippedField{i, f.Name(), types.TypeString(f.Type(), (*types.Package).Path)})
 			continue
 		}
-		typ := l.typ(f.Type())
+		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
+			return "" // Only an argument can be a map.
+		}
+		typ := l.argument(f.Type())
 		if typ == "" {
 			return ""
 		}
@@ -171,7 +180,7 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 			return env[a]
 		}
 	case *ssa.IndexAddr:
-		// An element of a read-only slice of structs.
+		// An element of a slice of structs, as it was when Go took the address.
 		if e := env[a]; e != nil && isList(e.Args[0].Type) {
 			return e
 		}

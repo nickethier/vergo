@@ -121,6 +121,10 @@ func (v *view) render(stepDeclared bool) string {
 			// A composed call or computed store can leave definitionally equal
 			// wrapping primitives under a binder after simplification.
 			if (!v.checkedIndices && len(v.acyclicCalls) != 0) || visitExpressions(v.p, func(e *Expr) bool {
+				if e.Op == "read" && e.Args[1].Op == "convert" {
+					_, _, sum := wordSum(e.Args[1])
+					return !sum
+				}
 				return e.Op == "store" && e.Args[2].Op != "const" && e.Args[2].Op != "read"
 			}) {
 				proof += " <;> rfl"
@@ -301,8 +305,8 @@ func (v *view) renderLoop(step, entry, quoted, pre string, resultNames []string)
 	}
 	entered := strings.Join(outer, " ")
 	joined := fmt.Sprintf("rw [%s, %s, entry_valid]\n  cases Vergo.eval (start %s) <;> simp [edge, run_valid]", bodyName, evalName, entered)
-	if v.p.OwnFuel {
-		// rw would also try to close the goal by running the callee's loop.
+	if v.unfoldsCalls() {
+		// rw would also try to close the goal by evaluating the call.
 		joined = fmt.Sprintf("unfold %s %s\n  simp only [entry_valid]\n  generalize Vergo.eval (start %s) = e\n  cases e <;> simp only [edge, run_valid]", bodyName, evalName, entered)
 	}
 	fmt.Fprintf(&b, `

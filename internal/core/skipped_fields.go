@@ -171,11 +171,46 @@ func modeledField(t types.Type, pointer bool) bool {
 		return false
 	}
 	switch p := primitive(t); p {
+	case "":
+		s, ok := t.Underlying().(*types.Slice)
+		return ok && listElement(s.Elem(), nil)
 	case zoneType:
 		return !pointer
 	default:
 		return receiverLeaf(p)
 	}
+}
+
+// listElement reports whether a field can be a slice of t. A struct needs a model
+// for all of its fields, because nothing says which of them an element skips.
+func listElement(t types.Type, outer []types.Type) bool {
+	t = types.Unalias(t)
+	named, ok := t.(*types.Named)
+	if !ok || len(outer) == maxIRDepth || slices.Contains(outer, t) {
+		return !ok && (primitive(t) == "string" || primitive(t) == "bool")
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return primitive(t) == "string" || primitive(t) == "bool"
+	}
+	if !packageType(named) {
+		return false
+	}
+	outer = append(outer, t)
+	for f := range st.Fields() {
+		if s, ok := f.Type().Underlying().(*types.Slice); ok && primitive(types.Unalias(f.Type())) == "" {
+			if !listElement(s.Elem(), outer) {
+				return false
+			}
+		} else if _, ok := f.Type().Underlying().(*types.Struct); ok {
+			if !listElement(f.Type(), outer) {
+				return false
+			}
+		} else if !modeledField(f.Type(), false) {
+			return false
+		}
+	}
+	return true
 }
 
 // signatureSkips returns the structs that a root with this signature gets.

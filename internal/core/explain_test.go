@@ -35,7 +35,7 @@ func Library(s string) bool              { return len(strings.Split(s, ":")) == 
 func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }
 func Deeper(s string) bool               { return Deep(s) }
-func Word(words []uint64, p uint64) uint64 { return words[p>>6] }
+func Cell(i, j int) int                  { return grid[i][j] }
 func (l Loader) Do(x int) int            { return l.Load(x) }
 func read(r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
 func Half(x float64) float64           { return x * 0.5 }
@@ -49,6 +49,8 @@ func Split(s string) string {
 	}
 	return ""
 }
+
+var grid = [2][2]int{{1, 2}, {3, 4}}
 `,
 		"code_test.go": `package explain
 
@@ -56,7 +58,7 @@ func RuleLibrary(s string) bool { return Library(s) }
 func RulePair(s string) bool   { return Pair(s) }
 func RuleDeep(s string) bool   { return Deep(s) }
 func RuleDeeper(s string) bool { return Deeper(s) }
-func RuleWord(w []uint64, p uint64) bool { return Word(w, p) == 0 }
+func RuleCell(i, j int) bool { return Cell(i, j) == 0 }
 func RuleDo(l Loader, x int) bool { return l.Do(x) == 0 }
 func RuleHalf(x float64) bool { return Half(x) == 0 }
 func RuleHeader(b []byte) bool { return Header(b) == 0 }
@@ -83,7 +85,7 @@ func RuleBits(b Bits, n int) bool {
 		"RulePair":    `unsupported callee: Pair(s), which calls open(s): unsupported result chan int (code.go:20)`,
 		"RuleDeep":    `unsupported callee: Deep(s), which leads to open(s): unsupported result chan int (code.go:20)`,
 		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to open(s): unsupported result chan int (code.go:20)`,
-		"RuleWord":    `unsupported callee: Word(w, p): an element can only be read or written directly, at an int index: words[p >> 6] (code.go:23)`,
+		"RuleCell":    `unsupported callee: Cell(i, j): an element can only be read or written directly: grid[i][j] (code.go:23)`,
 		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:24)`,
 		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",

@@ -185,6 +185,7 @@ type lowering struct {
 	callback    *callable
 	projection  map[*ssa.MakeMap]ssa.Value
 	boxes       map[*Expr]interfaceBox
+	outer       []string // the structs around the one whose fields record looks at
 	*graph
 	f           *ssa.Function
 	p           *Program
@@ -949,10 +950,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
 		}
-		if isSequence(typ) {
-			return &Expr{Op: "const", Type: typ, Value: "[]"}
-		}
-		if typ = l.argument(c.Type()); isMap(typ) || isList(typ) {
+		if isMap(typ) || isSequence(typ) {
 			return &Expr{Op: "const", Type: typ, Value: "[]"}
 		}
 		return l.zeroRecord(typ)
@@ -1379,10 +1377,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		} else if handled {
 			continue
 		}
-		if check, handled, err := l.indexedAccess(env, inst, &stores); err != nil {
+		if access, handled, err := l.indexedAccess(env, inst, &stores); err != nil {
 			return nil, err
 		} else if handled {
-			if check != nil {
+			for _, check := range access {
 				l.p.locations.checks[check] = l.site(inst)
 				checks = append(checks, check)
 			}
@@ -1539,33 +1537,33 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 		case *ssa.Slice:
 			base := l.value(env, v.X)
-			if base == nil || base.Type != "string" || v.Max != nil {
+			if base == nil || base.Type != "string" && (!isSequence(base.Type) || l.p.Writable || l.p.hasMemory()) || v.Max != nil {
 				break
 			}
-			lo, hi := l.value(env, v.Low), l.value(env, v.High)
+			lo, hi := intBound(l.value(env, v.Low), l.p.Bits), intBound(l.value(env, v.High), l.p.Bits)
 			if v.Low == nil {
 				lo = &Expr{Op: "const", Type: "int", Value: "0"}
 			}
 			if v.High == nil {
 				hi = &Expr{Op: "len", Type: "int", Args: []*Expr{base}}
 			}
-			if lo == nil || hi == nil || lo.Type != "int" || hi.Type != "int" {
-				return nil, l.fail(v, "expected int string bounds")
+			if lo == nil || hi == nil {
+				return nil, l.fail(v, "expected slice bounds no wider than an int")
 			}
-			e := &Expr{Op: "substring", Type: "string", Args: []*Expr{base, lo, hi}}
+			e := &Expr{Op: "substring", Type: base.Type, Args: []*Expr{base, lo, hi}}
 			env[v] = e
 			l.p.locations.checks[e] = l.site(v)
 			checks = append(checks, e)
 			continue
 		case *ssa.Index:
-			if e := indexedRead(l.value(env, v.X), l.value(env, v.Index)); e != nil {
+			if e := l.constantByteIndex(env, v); e != nil {
+				env[v] = e
+				continue
+			}
+			if e := indexedRead(l.value(env, v.X), intIndex(l.value(env, v.Index), l.p.Bits)); e != nil {
 				env[v] = e
 				l.p.locations.checks[e] = l.site(v)
 				checks = append(checks, e)
-				continue
-			}
-			if e := l.constantByteIndex(env, v); e != nil {
-				env[v] = e
 				continue
 			}
 		case *ssa.Convert:

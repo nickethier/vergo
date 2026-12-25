@@ -18,7 +18,7 @@ import (
 var plainReasons = []struct{ term, plain string }{
 	{"unsupported live value at loop header", "a loop cannot keep a value of this type yet"},
 	{"expected a direct scalar helper", "a function with a loop cannot make this call yet"},
-	{"expected a direct collection access with int index", "an element can only be read or written directly, at an int index"},
+	{"expected a direct collection access", "an element can only be read or written directly"},
 	{"unsupported use of the address of a local struct", "unsupported use of a pointer to a local struct"},
 	{"unsupported loop call boundary", loopsAndCalls},
 	{"unsupported SSA instruction", "unsupported operation"},

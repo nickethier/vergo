@@ -79,8 +79,9 @@ func (v *view) expression(e *Expr) string {
 	case "next-offset":
 		return bin("Vergo.nextOffset", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "substring":
-		prefix := bin("(fun (s : List (BitVec 8)) (h : Int) => List.take h.toNat s)", v.expression(e.Args[0]), v.expression(e.Args[2]))
-		return bin("(fun (s : List (BitVec 8)) (l : Int) => List.drop l.toNat s)", prefix, v.expression(e.Args[1]))
+		s := "(s : " + v.leanType(e.Type) + ")"
+		prefix := bin("(fun "+s+" (h : Int) => List.take h.toNat s)", v.expression(e.Args[0]), v.expression(e.Args[2]))
+		return bin("(fun "+s+" (l : Int) => List.drop l.toNat s)", prefix, v.expression(e.Args[1]))
 	case "zero-array":
 		c, _ := collectionType(e.Type)
 		return val(fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type)))
@@ -255,8 +256,8 @@ func (v *view) expression(e *Expr) string {
 	if op != "" {
 		return bin("(fun a b : "+t+" => decide (a "+op+" b))", x, y)
 	}
-	if e.Op == "store" {
-		if v.machine && isSlice(e.Type) {
+	if e.Op == "store" || e.Op == "put" {
+		if v.machine && isSequence(e.Type) {
 			update := bin("(fun (xs : "+t+") (i : Int) => xs.set i.toNat)", x, y)
 			return bin("(fun (f : "+v.leanType(e.Args[2].Type)+" → "+t+") a => f a)", update, v.expression(e.Args[2]))
 		}

@@ -21,6 +21,9 @@ func TestBuiltSlices(t *testing.T) {
 		"Split": built.Split, "Longest": built.Longest, "Older": built.Older, "Sized": built.Sized, "Fixed": built.Fixed,
 		"Pair": built.Pair, "Nothing": built.Nothing, "Items": built.Items, "Join": built.Join, "Bytes": built.Bytes,
 		"Spelled": built.Spelled, "Same": built.Same, "Last": built.Last, "Added": built.Added,
+		"Counted": built.Counted, "Doubled": built.Doubled, "Swapped": built.Swapped, "Reversed": built.Reversed, "SplitN": built.SplitN,
+		"Tail": built.Tail, "Suffix": built.Suffix, "Marked": built.Marked, "Filled": built.Filled, "Grown": built.Grown,
+		"Numbered": built.Numbered, "Paired": built.Paired, "Pointed": built.Pointed,
 	}
 	compareFunctions(t, "./testdata/built", functions, func(typ reflect.Type) any {
 		switch typ {
@@ -30,6 +33,8 @@ func TestBuiltSlices(t *testing.T) {
 			return []uint8{',', 0xff}
 		case reflect.TypeFor[string]():
 			return []string{"", ",", "a,,b\xff", "ab"}
+		case reflect.TypeFor[[]string]():
+			return [][]string{nil, {"a", "", "b"}}
 		case reflect.TypeFor[[]int]():
 			return [][]int{nil, {}, {3}, {-2, 5, 4, 4}}
 		case reflect.TypeFor[[]uint64]():
@@ -49,8 +54,8 @@ func TestBuiltSliceBoundary(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
 		"Two": "two appends to one slice", "Unused": "two appends to one slice",
-		"Behind": "something else may reach", "Grow": "something else may reach", "Through": "something else may reach", "Shared": "something else may reach",
-		"Reuse": "xs[:0]", "Store": "read-only slice", "Missing": "comparison of a slice with nil",
+		"Behind": "something else may reach", "Shared": "something else may reach",
+		"Reuse": "may have overwritten", "Missing": "comparison of a slice with nil",
 	} {
 		if _, err := core.Load(builtFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", name, err, want)
@@ -60,6 +65,23 @@ func TestBuiltSliceBoundary(t *testing.T) {
 		p := evalLoad(t, builtFixture, ".", name)
 		if core.ModelAssumptions([]*core.Program{p})[core.BuiltSlicesAssumptionKey] == "" {
 			t.Errorf("%s: missing assumption", name)
+		}
+	}
+}
+
+// A store must not show through a second name for the same memory, and a part
+// must not reach the spare capacity.
+func TestSliceWriteBoundary(t *testing.T) {
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOARCH", "amd64")
+	t.Setenv("GOWORK", "off")
+	for name, want := range map[string]string{
+		"Prefix":  "may have overwritten",
+		"Overlap": "something else may read", "Copied": "something else may read", "Both": "something else may read",
+		"Either": "something else may read", "Hidden": "something else may read",
+	} {
+		if _, err := core.Load("../../testdata/conformance/m75_writes", ".", name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", name, err, want)
 		}
 	}
 }
@@ -84,7 +106,7 @@ func TestBuiltSliceTampering(t *testing.T) {
 			for _, a := range e.Args {
 				visit(a)
 			}
-			if !seen[e] && (e.Op == "make" || e.Op == "append") {
+			if !seen[e] && (e.Op == "make" || e.Op == "append" || e.Op == "put" || e.Op == "substring") {
 				seen[e] = true
 				p.Entry.Checks = append(p.Entry.Checks, e)
 			}
@@ -96,9 +118,17 @@ func TestBuiltSliceTampering(t *testing.T) {
 	}
 	arg := &core.Expr{Op: "arg", Type: "[]int"}
 	a := fresh()
+	full, literal := list("make", constant("2"), constant("2")), list("list", constant("5"))
+	set := func(base *core.Expr, n string) *core.Expr { return list("put", base, constant("0"), constant(n)) }
+	part := func(base, lo, hi *core.Expr) *core.Expr { return list("substring", base, lo, hi) }
+	length := func(e *core.Expr) *core.Expr { return &core.Expr{Op: "len", Type: "int", Args: []*core.Expr{e}} }
 	longer := put(a, "1")
 	unused := program(longer)
 	unused.Entry.Checks = append(unused.Entry.Checks, put(a, "2"))
+	unusedPart := program(constant("0"))
+	unusedPart.Results = []string{"int"}
+	unusedPart.Entry.Values = []*core.Expr{length(part(arg, constant("0"), constant("1")))}
+	unusedPart.Entry.Checks = unusedPart.Entry.Values[0].Args[:1]
 	unchecked := program(longer)
 	unchecked.Entry.Checks = nil
 	for name, tc := range map[string]struct {
@@ -109,10 +139,29 @@ func TestBuiltSliceTampering(t *testing.T) {
 		"base and next":      {program(a, longer), ""},
 		"argument":           {program(arg), ""},
 		"two literals":       {program(put(list("list", constant("0")), "1"), put(list("list", constant("0")), "2")), ""},
+		"store":              {program(set(a, "1")), ""},
+		"store twice":        {program(set(set(a, "1"), "2")), ""},
+		"part":               {program(part(arg, constant("1"), length(arg))), ""},
+		"part of full":       {program(part(arg, constant("0"), constant("1"))), ""},
+		"unused part":        {unusedPart, ""},
+		"part of made":       {program(part(list("make", constant("2"), constant("2")), constant("0"), constant("1"))), ""},
+		"part of stored":     {program(part(set(full, "1"), constant("0"), constant("1"))), ""},
+		"part with capacity": {program(part(a, constant("0"), constant("1"))), ""},
+		"store to argument":  {program(set(arg, "1")), "something else may reach"},
+		"stale value":        {program(a, set(a, "1")), "may have overwritten"},
+		"stale append":       {program(longer, set(a, "1")), "two appends"},
+		"stale part":         {program(part(full, constant("0"), length(full)), set(full, "1")), "may have overwritten"},
+		"stale literal":      {program(literal, set(literal, "1")), "may have overwritten"},
+		"two stores":         {program(set(a, "1"), set(a, "2")), "may have overwritten"},
+		"store to part":      {program(set(part(full, constant("0"), length(full)), "1")), ""},
+		"append to part":     {program(put(part(full, constant("0"), length(full)), "1")), ""},
+		"wrong store":        {program(list("put", a, constant("0"), &core.Expr{Op: "const", Type: "bool", Value: "true"})), "expected int"},
 		"two appends":        {program(longer, put(a, "2")), "two appends"},
 		"chain and base":     {program(put(longer, "2"), put(a, "3")), "two appends"},
 		"unused append":      {unused, "two appends"},
-		"append to argument": {program(put(arg, "1")), "something else may reach"},
+		"append to argument": {program(put(arg, "1")), ""},
+		"two to argument":    {program(put(arg, "1"), put(arg, "2")), "two appends"},
+		"store after append": {program(set(put(arg, "1"), "2")), "something else may reach"},
 		"missing check":      {unchecked, "check"},
 		"one size":           {program(list("make", constant("1"))), "operand"},
 		"empty literal":      {program(list("list")), "literal"},

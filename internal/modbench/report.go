@@ -28,7 +28,8 @@ type blockedFunction struct {
 }
 
 func summarize(m module, report core.DiscoveryReport) moduleResult {
-	out := moduleResult{module: m, accepted: report.Stats.Candidates}
+	// The blocked symbols include those in generated files.
+	out := moduleResult{module: m, accepted: report.Stats.Candidates + report.Stats.GeneratedCandidates}
 	for _, p := range report.Packages {
 		for _, s := range p.Symbols {
 			if s.Blocker == nil {

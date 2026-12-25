@@ -3,14 +3,11 @@ name: m32_collections
 features: [type.slice]
 packages:
   - path: example.org/vergo/conformance/m32
-    candidates: [Replace, Share]
+    candidates: [Replace, Share, Escape]
     blockers:
       - selector: Nested
         code: unsupported_argument
         feature: type.slice
-      - selector: Escape
-        code: unsupported_operation
-        feature: expr.slice
       - selector: Cut
         code: unsupported_extraction
         feature: stmt.panic

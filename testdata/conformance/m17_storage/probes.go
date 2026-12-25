@@ -39,5 +39,5 @@ func Spare(x []uint64) []uint64 {
 	return x[len(x):cap(x)]
 }
 
-func Escape(x []uint64) []uint64 { return append(x, x...) }
+func Escape(x []uint64) []uint64 { return append(x[:0], x...) }
 func Write(x []uint64) []uint64  { copy(x, x[1:]); return x }

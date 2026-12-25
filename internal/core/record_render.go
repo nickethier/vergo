@@ -86,8 +86,12 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 		emitted[key] = true
 		r := schemas[key]
 		for _, f := range r.Fields {
-			if _, ok := schemas[f.Type]; ok {
-				emit(f.Type)
+			t := f.Type
+			if elem, ok := listElem(t); ok {
+				t = elem
+			}
+			if _, ok := schemas[t]; ok {
+				emit(t)
 			}
 		}
 		spec := table[key]

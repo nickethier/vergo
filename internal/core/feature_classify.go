@@ -77,6 +77,7 @@ var builtinFeatures = map[string]Feature{
 	"len":            FeatureLen,
 	"cap":            FeatureCap,
 	"append":         FeatureAppendCopy,
+	"put":            FeatureSlice,
 	"copy":           FeatureAppendCopy,
 	"clear":          FeatureClear,
 	"delete":         FeatureDelete,
@@ -305,6 +306,8 @@ func missingBody(f *ssa.Function) bool {
 // single instruction, from the Go type their message names.
 func messageFeature(msg string) Feature {
 	switch {
+	case strings.Contains(msg, "slice expression that may use spare capacity"):
+		return FeatureSliceExpr
 	case strings.Contains(msg, "append to a slice"), strings.Contains(msg, "two appends"):
 		return FeatureAppendCopy
 	case strings.Contains(msg, errorFlag):
@@ -315,7 +318,7 @@ func messageFeature(msg string) Feature {
 		return FeatureRecursion
 	case strings.Contains(msg, "potential runtime failure"), strings.Contains(msg, "unchecked slice index"):
 		return FeaturePanic
-	case strings.Contains(msg, "requires a leading integer slice"), strings.Contains(msg, "slice made in an unsupported context"):
+	case strings.Contains(msg, "requires a leading integer slice"), strings.Contains(msg, "slice made in an unsupported context"), strings.Contains(msg, "store to a slice"), strings.Contains(msg, "may have overwritten"), strings.Contains(msg, "slice in memory"), strings.Contains(msg, "store to read-only slice"):
 		return FeatureSlice
 	case strings.Contains(msg, "unsupported argument *"), strings.Contains(msg, "unsupported result *"), strings.Contains(msg, "memory boundary"):
 		return FeaturePointer

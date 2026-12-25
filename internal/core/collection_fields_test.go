@@ -138,8 +138,7 @@ func TestCollectionFieldUses(t *testing.T) {
 		"Buffer.Poke":    "store to read-only slice",
 		"Buffer.IsNil":   "comparison of a slice with nil",
 		"Buffer.Room":    "cap(",
-		"Buffer.Trim":    "data[1:]",
-		"Buffer.Push":    "[]byte{...}",
+		"Buffer.Push":    "share an array",
 		"Buffer.Overlap": "unsupported local storage or address use",
 	} {
 		if _, err := core.Load(fieldsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
@@ -211,5 +210,34 @@ func TestCollectionFieldBoundary(t *testing.T) {
 	}
 	if _, err := core.Eval(p, []core.Value{label(0, 0), label(0, 1)}); err == nil {
 		t.Error("accepted a nonzero blank array")
+	}
+}
+
+// A struct can hold a slice or a map of itself. Looking for blockers must end.
+func TestRecursiveStructs(t *testing.T) {
+	enterProbeModule(t, `package probe
+type Tree struct { Kids map[string]Tree; N int }
+type List struct { Kids []List; N int }
+type Left struct { Rights map[string]Right; N int }
+type Right struct { Lefts []Left; N int }
+type Self []Self
+func TreeN(t Tree) int { return t.N }
+func ListN(l List) int { return l.N }
+func Copy(l List) List { return l }
+func Kids(l List) int { return len(l.Kids) }
+func Lefts(m map[string]Right, k string) int { return len(m[k].Lefts) }
+func Selves(s Self) int { return len(s) }
+`)
+	report, err := core.DiscoverBlockers(".", "", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := map[string]bool{}
+	for _, s := range report.Packages[0].Symbols {
+		accepted[s.Selector] = s.Blocker == nil
+	}
+	want := map[string]bool{"TreeN": true, "ListN": true, "Copy": false, "Kids": false, "Lefts": false, "Selves": false}
+	if !maps.Equal(accepted, want) {
+		t.Errorf("accepted %v, want %v", accepted, want)
 	}
 }

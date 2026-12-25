@@ -237,13 +237,16 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if p.buildsSlices() || p.readsLists() && slices.ContainsFunc(p.Results, isSequence) {
 			out[BuiltSlicesAssumptionKey] = BuiltSlicesAssumption
 		}
+		if root {
+			p.sliceAssumptions(out)
+		}
 		if slices.ContainsFunc(p.Inputs, func(t string) bool {
 			if elem, ok := listElem(t); ok {
 				t = elem
 			} else if _, elem, ok := mapType(t); ok {
 				t = elem
 			}
-			return !isSlice(t) && p.holds(t, isSlice)
+			return !isSlice(t) && p.holds(t, isSequence)
 		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}

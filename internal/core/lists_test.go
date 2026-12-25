@@ -121,8 +121,12 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 				}
 				restored, model := replayModel(t, p)
 				f := reflect.ValueOf(fn)
-				acyclic := p.Step == nil && len(p.Callees) == 0
-				total := acyclic && !strings.Contains(model, "Vergo.Outcome")
+				// The callees come before the function itself.
+				signature := model[strings.LastIndex(model, "\ndef implementation ")+1:]
+				signature, _, _ = strings.Cut(signature, "\n")
+				acyclic := !strings.Contains(signature, "(fuel : Nat)")
+				optional := acyclic && strings.Contains(signature, ": Option ")
+				total := acyclic && !optional && !strings.Contains(signature, ": Vergo.Outcome ")
 				inputs := [][]reflect.Value{nil}
 				for i := range f.Type().NumIn() {
 					var next [][]reflect.Value
@@ -159,6 +163,9 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 					}
 					if panics {
 						result = ".panic"
+					}
+					if optional {
+						result = strings.NewReplacer(".panic", "none", ".done", "some").Replace(result)
 					}
 					fuel := 0
 					for _, q := range []*core.Program{p, restored} {
@@ -216,8 +223,8 @@ func setTag(xs []item) int { xs[0].tags[1] = 1; return xs[0].n }
 func bump(xs []item) int { xs[0].bump(); return xs[0].n }
 func address(xs []item) *item { return &xs[0] }
 func result(xs []string) []string { return xs }
-func grow(xs []string) int { return len(append(xs, "")) }
-func part(xs []string) int { return len(xs[1:]) }
+func grow(xs []string) []string { return append(xs[:0], "a") }
+func part(xs []string) int { return len(xs[:1]) }
 func isNil(xs []string) bool { return xs == nil }
 func cyclic(xs []node) int { return xs[0].next[0].n }
 func pointers(xs []*item) int { return xs[0].n }
@@ -239,12 +246,12 @@ func besideNames(p *plain, xs []string) int { if p == nil { return 0 }; p.inc();
 func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 `)
 	// A pointer can be written, but not beside a slice that may hold its target.
-	for _, name := range []string{"item.sum", "through", "result"} {
+	for _, name := range []string{"item.sum", "through", "result", "grow", "part"} {
 		if _, err := core.Load(".", ".", name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "grow", "part", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
+	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "isNil", "cyclic", "pointers", "nested", "complexes", "carried", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
 		if _, err := core.LoadMemory(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {

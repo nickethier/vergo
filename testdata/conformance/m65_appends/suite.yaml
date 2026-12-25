@@ -1,0 +1,73 @@
+name: m65_appends
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice, builtin.append_copy, func.method]
+packages:
+  - path: example.org/vergo/conformance/m65
+    candidates: [Cart.Add, Cart.Note, Cart.Count, Cart.With, Start, AppendByte, Quoted, same, maybe, Pair.join, Pair.push]
+    blockers:
+      - selector: Element
+        code: unsupported_operation
+        feature: builtin.append_copy
+      - selector: Written
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Item.Move
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Forks
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Calls
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Mixed
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Returned
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Copies
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Values
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Shared
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Buffer.Push
+        code: unsupported_extraction
+        feature: builtin.append_copy
+challenges:
+  - name: drops-first
+    package: example.org/vergo/conformance/m65
+    target: add
+    func: Cart.Add
+    file: probes.go
+    old: 'c.Items = append(c.Items, it)'
+    new: 'c.Items = append([]Item{}, it)'
+    witness: 'c := Cart{Items: []Item{{}}}; c.Add(Item{}); return len(c.Items) == 2'
+  - name: skips-empty
+    package: example.org/vergo/conformance/m65
+    target: note
+    func: Cart.Note
+    file: probes.go
+    old: 'c.Notes = append(c.Notes, n)'
+    new: 'if n != "" { c.Notes = append(c.Notes, n) }'
+    witness: 'var c Cart; c.Note([]string{""}); return len(c.Notes) == 1'
+  - name: adds-once
+    package: example.org/vergo/conformance/m65
+    target: start
+    func: Start
+    file: probes.go
+    old: 'c.Add(b)'
+    new: 'c.Total++'
+    witness: 'n, _ := Start(Item{}, Item{}); return n == 2'
+  - name: other-quote
+    package: example.org/vergo/conformance/m65
+    target: quoted
+    func: Quoted
+    file: probes.go
+    old: "dst = AppendByte(dst, '\"')"
+    new: "dst = AppendByte(dst, ' ')"
+    witness: 'return Quoted(nil, "")[0] == 34'

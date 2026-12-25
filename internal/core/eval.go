@@ -459,10 +459,30 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			return Value{}, err
 		}
 		lo, hi := args[1].Word, args[2].Word
-		if lo > hi || hi > uint64(len(args[0].Slice)) {
+		if lo > hi || hi > uint64(len(args[0].Slice)+len(args[0].Fields)) {
 			return Value{}, ErrBounds
 		}
-		v.Slice = args[0].Slice[lo:hi]
+		if isList(e.Type) {
+			v.Fields = args[0].Fields[lo:hi]
+		} else {
+			v.Slice = args[0].Slice[lo:hi]
+		}
+	case "put":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		i := args[1].Word
+		if i >= uint64(len(args[0].Slice)+len(args[0].Fields)) {
+			return Value{}, ErrBounds
+		}
+		if isList(e.Type) {
+			v.Fields = slices.Clone(args[0].Fields)
+			v.Fields[i] = args[2]
+		} else {
+			v.Slice = slices.Clone(args[0].Slice)
+			v.Slice[i] = args[2].Word
+		}
 	case "lookup":
 		args, err := f.values(e.Args)
 		if err != nil {
