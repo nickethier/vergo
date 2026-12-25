@@ -77,7 +77,8 @@ type provedRule struct {
 	Tried       int            `json:"tried,omitempty"`
 	Warnings    []checkWarning `json:"warnings,omitempty"`
 	Assumptions []string       `json:"assumptions,omitempty"`
-	variables   []string       // package variables read as constants
+	// Variables are the package variables that the proof reads as constants.
+	Variables []string `json:"package_variables,omitempty"`
 }
 
 type ruleReason struct {
@@ -214,7 +215,7 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 
 	var out strings.Builder
 	counts := map[string]int{}
-	var assumptions, variables []string
+	var assumptions core.RuleAssumptions
 	pkg := ""
 	for i, r := range report.Rules {
 		counts[r.Status]++
@@ -225,14 +226,7 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 			}
 			out.WriteString(texts[i])
 		}
-		variables = append(variables, r.variables...)
-		for _, a := range r.Assumptions {
-			// Lines about one input matter to tools. People need the general
-			// ones, once.
-			if !strings.HasPrefix(a, r.Package+"."+r.Name) && !slices.Contains(assumptions, a) {
-				assumptions = append(assumptions, a)
-			}
-		}
+		assumptions.Add(r.Package+"."+r.Name, r.Assumptions, r.Variables)
 	}
 	text := strings.TrimRight(out.String(), "\n")
 	switch {
@@ -246,11 +240,7 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 	if counts[ruleProved] != 0 {
 		fmt.Fprintln(&out, "Proved means the rule holds for every input, according to Vergo's model of the code.")
 	}
-	if len(variables) != 0 {
-		slices.Sort(variables)
-		assumptions = append(assumptions, fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(slices.Compact(variables), ", ")))
-	}
-	for _, a := range assumptions {
+	for _, a := range assumptions.Lines() {
 		fmt.Fprintf(&out, "Assumes: %s\n", a)
 	}
 	switch {
@@ -383,7 +373,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		assumptions["string_length"] = shortStringsAssumption
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
-	r.variables = p.PackageVariables()
+	r.Variables = p.PackageVariables()
 	warn := func(code, message string) { r.Warnings = append(r.Warnings, checkWarning{code, message}) }
 	switch {
 	case !rule.CallsCode:

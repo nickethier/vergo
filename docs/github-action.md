@@ -25,10 +25,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@main # not in a release yet
+      - uses: nickethier/vergo@v0.2.0
 ```
 
-The action is not in a release yet. Until it is, `@main` gives you the latest version. To pin it, use the full SHA of a commit on main.
+v0.2.0 is the first release with the action. The version of the action is also the version of Vergo that checks your rules. To pin it to exact code, use the full SHA of the release's commit instead of the tag.
 
 The `push` trigger lets pull requests reuse the Lean download. GitHub shares a cache with every pull request only if it was saved on the default branch.
 
@@ -41,6 +41,7 @@ The `push` trigger lets pull requests reuse the Lean download. GitHub shares a c
 | **Not proved yet** | There is no failing input so far and no proof either. The reason is shown. |
 | **Proved, but may say too little** | The rule holds, but it calls none of your code, is always true, or can wrap around. |
 | **Proved** | The rule holds for every input, according to Vergo's model of the code. |
+| **What these proofs assume** | What Vergo takes for granted, such as how Go rounds floating-point numbers. |
 
 The comment above each rule is shown with its result, so write it for the people who review the pull request. Broken, unproved and blocked rules are also marked in the changed files.
 
@@ -81,7 +82,7 @@ The summary needs no write access. If you also want the result as a comment, add
       summary: ${{ steps.vergo.outputs.summary }}
     steps:
       # ...
-      - uses: nickethier/vergo@main
+      - uses: nickethier/vergo@v0.2.0
         id: vergo
 
   comment:
@@ -91,7 +92,7 @@ The summary needs no write access. If you also want the result as a comment, add
     permissions:
       pull-requests: write
     steps:
-      - uses: nickethier/vergo/comment@main
+      - uses: nickethier/vergo/comment@v0.2.0
         with:
           summary: ${{ needs.rules.outputs.summary }}
 ```
