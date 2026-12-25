@@ -166,6 +166,9 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if err != nil {
 		return g.withMapFields(f, err, args...)
 	}
+	if p.overwritesElement(g.elements, map[*Program]bool{}) {
+		return nil, fmt.Errorf("%s: %s", f, elementOverwritten)
+	}
 	if err := Validate(p); err != nil {
 		if !p.giveOwnFuel() {
 			return nil, fmt.Errorf("%s: %w", f, err)
@@ -205,6 +208,7 @@ type graph struct {
 	skips       *skipSet
 	values      bool                     // Model slices of uint64 as values, without their storage.
 	pointers    bool                     // Pointers are values.
+	elements    map[string]bool          // types of the slices whose elements have pointers
 	nilable     bool                     // A pointer in the memory of the root can be nil.
 	refused     bool                     // Only the other model has pointers that may be nil or shared.
 	missedMap   bool                     // a struct in the graph has a map without a model
@@ -253,8 +257,9 @@ type lowering struct {
 	errorStructs   map[ssa.Instruction]bool // fill structs that only become errors
 	codes          map[ssa.Value]types.Type // errors that are integers inside the unit
 	copies         map[ssa.Instruction]*stringCopy
-	shared         map[*ssa.Alloc]bool // local structs whose address becomes a pointer value
-	entryFacts     []errorFact         // what every way into a loop says about the arguments
+	shared         map[*ssa.Alloc]bool     // local structs whose address becomes a pointer value
+	kept           map[*ssa.IndexAddr]bool // elements whose address becomes a pointer value
+	entryFacts     []errorFact             // what every way into a loop says about the arguments
 	inStep         bool
 	enteredLoop    bool
 	objects        []int
@@ -1043,7 +1048,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if l.locals[v] != "" || l.readOnly != nil && v == l.readOnly {
 		return nil
 	}
-	if _, address := v.(*ssa.IndexAddr); address || l.refs[v] != nil {
+	if a, address := v.(*ssa.IndexAddr); address && !l.kept[a] || l.refs[v] != nil {
 		return nil // A position is not a value, because it does not name its table.
 	}
 	if v != nil && isError(v.Type()) && l.errorCode(v) != nil {

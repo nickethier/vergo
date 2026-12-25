@@ -83,7 +83,7 @@ func settled(m *ssa.MakeMap, at ssa.Instruction) bool {
 		default:
 			continue
 		}
-		if follows(ref, at) {
+		if follows(ref, at, nil) {
 			return false
 		}
 	}

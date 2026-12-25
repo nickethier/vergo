@@ -36,8 +36,12 @@ func sequenceElem(t string) string {
 }
 
 // keptInLoop reports whether an ordinary loop can keep a value of type t from
-// one visit to the next.
-func keptInLoop(t string) bool { return carried(t) || isSequence(t) }
+// one visit to the next, and return it. A struct is a value here, also behind a
+// pointer. slotStates checks those that the function changes in place.
+func (p *Program) keptInLoop(t string) bool {
+	_, record := p.Records[t]
+	return carried(t) || isSequence(t) || record
+}
 
 func buildsSlice(e *Expr) bool {
 	return e.Op == "make" || e.Op == "list" || e.Op == "append" || e.Op == "put"

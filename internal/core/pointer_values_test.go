@@ -230,16 +230,19 @@ func checkPointerValues(t *testing.T, fixture, native, prefix string, shapes map
 								}
 								continue
 							}
-							if got.Status != core.Returned || len(got.Results) != 1 {
+							if got.Status != core.Returned || len(got.Results) != len(r.Out) {
 								t.Fatalf("%s%s: got %+v", name, input, got)
 							}
-							result, same := r.Out[0].lean(got.Results[0], false)
-							if !same {
-								t.Fatalf("%s%s: got %s, want %+v", name, input, result, r.Out[0])
+							output = ""
+							for i, want := range r.Out {
+								result, same := want.lean(got.Results[i], false)
+								if !same {
+									t.Fatalf("%s%s: got %s, want %+v", name, input, result, want)
+								}
+								output += " " + result
 							}
-							output = result
 							if shape.kind != pointerTotal {
-								output = "(.done " + result + ")"
+								output = "(.done" + output + ")"
 							}
 						}
 						oracleExample(&probes, input, output)

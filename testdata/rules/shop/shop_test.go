@@ -270,3 +270,23 @@ func RulePageSizeInRange(size *int) bool {
 	n := PageSize(size)
 	return n >= 1 && n <= 100
 }
+func RuleFoundUserHasID(users []*User, id string) bool {
+	u := FindUser(users, id)
+	return u == nil || u.ID == id
+}
+func RuleCheapestIsLowest(items []Item) bool {
+	best := Cheapest(items)
+	for _, it := range items {
+		if best == nil || it.Cents < best.Cents {
+			return false
+		}
+	}
+	return true
+}
+func RuleGetUserOrError(d Directory, id string) bool {
+	u, err := d.Get(id)
+	if err != nil {
+		return u == nil
+	}
+	return u != nil && u.ID == id
+}

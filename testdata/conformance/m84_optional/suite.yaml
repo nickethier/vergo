@@ -3,11 +3,8 @@ name: m84_optional
 features: [type.pointer, type.struct, builtin.new, func.generic, func.method]
 packages:
   - path: example.org/vergo/conformance/m84
-    candidates: [Clamp, Copied, Default, Delay, Doubled, Filled, From, High, Level.High, Limit, Merge, Must, Of, Or, Parsed, Repeated, Settings.GetRetries, Settings.Handler, Settings.LimitRef, Strict, Sum, Title, To, Zero, keep, none, parse]
+    candidates: [Clamp, Copied, Default, Delay, Doubled, Filled, From, Head, High, Level.High, Limit, Merge, Must, Of, Or, Parsed, Repeated, Settings.GetRetries, Settings.Handler, Settings.LimitRef, Smallest, Strict, Sum, Title, To, Zero, keep, none, parse]
     blockers:
-      - selector: Head
-        code: unsupported_operation
-        feature: type.slice
       - selector: Row
         code: unsupported_argument
         feature: type.pointer
@@ -18,9 +15,6 @@ packages:
         code: unsupported_operation
         feature: decl.global
       - selector: Set
-        code: unsupported_operation
-        feature: type.pointer
-      - selector: Smallest
         code: unsupported_operation
         feature: type.pointer
       - selector: Stale

@@ -647,3 +647,37 @@ func PageSize(size *int) int {
 	}
 	return min(max(*size, 1), 100)
 }
+
+// FindUser returns the user with an ID, or nil.
+func FindUser(users []*User, id string) *User {
+	for _, u := range users {
+		if u != nil && u.ID == id {
+			return u
+		}
+	}
+	return nil
+}
+
+// Cheapest returns nil for an empty list.
+func Cheapest(items []Item) *Item {
+	var best *Item
+	for i := range items {
+		if best == nil || items[i].Cents < best.Cents {
+			best = &items[i]
+		}
+	}
+	return best
+}
+
+type Directory struct{ users []User }
+
+var ErrNoUser = errors.New("no such user")
+
+func (d *Directory) Get(id string) (*User, error) {
+	for i, u := range d.users {
+		if u.ID == id {
+			return &d.users[i], nil
+		}
+	}
+	return nil, ErrNoUser
+}

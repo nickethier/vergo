@@ -79,3 +79,6 @@ rules:
   - {name: RuleEmptySearchMatches, topic: optional values}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
   - {name: RulePageSizeInRange, topic: optional values}
+  - {name: RuleFoundUserHasID, topic: structs in loops}
+  - {name: RuleCheapestIsLowest, topic: structs in loops}
+  - {name: RuleGetUserOrError, topic: structs in loops}

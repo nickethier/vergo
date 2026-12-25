@@ -245,10 +245,16 @@ func TestPointerMethodBoundary(t *testing.T) {
 			}
 			n.Values[len(n.Values)-1] = arg
 		}},
-		"receiver not carried": {"Counter.FillTo", "invalid generic loop boundary", func(p *core.Program) {
+		"receiver not carried": {"Counter.FillTo", "expected 1 operands, got 2", func(p *core.Program) {
 			p.Slots = p.Slots[:len(p.Slots)-1]
 		}},
-		"loop writes without a marker": {"Counter.Reset", "invalid generic loop boundary", func(p *core.Program) { p.WritableReceiver = false }},
+		"loop writes without a marker": {"Counter.Reset", "stores require branch-local logging", func(p *core.Program) {
+			for id, r := range p.Records {
+				r.Skipped = nil
+				p.Records[id] = r
+			}
+			p.WritableReceiver = false
+		}},
 		"reader given another receiver": {"Set.Has", "original receiver", func(p *core.Program) {
 			set := core.Expr{Op: "struct", Type: p.Inputs[0]}
 			for i, f := range p.Records[p.Inputs[0]].Fields {

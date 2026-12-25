@@ -1,0 +1,63 @@
+name: m85_find
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.struct, type.slice, stmt.for, func.method]
+packages:
+  - path: example.org/vergo/conformance/m85
+    candidates: [Cheapest, Combined, Dearer, Element, Find, Heaviest, Latest, Lightest, Lookup, PriceOf, Raised, Shelf.All, Shelf.Below, Shelf.Get, Shelf.Has, Smallest]
+    blockers:
+      - selector: Emptied
+        code: unsupported_operation
+        feature: type.slice
+      - selector: End
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Overwritten
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Raise
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Reused
+        code: unsupported_operation
+        feature: type.pointer
+challenges:
+  - name: first-item
+    package: example.org/vergo/conformance/m85
+    target: find
+    func: Find
+    file: probes.go
+    old: "if it.ID == id {\n\t\t\treturn it\n\t\t}"
+    new: "if it.ID == id {\n\t\t\treturn items[0]\n\t\t}"
+    witness: "return Find([]*Item{{ID: 1}, {ID: 2}}, 2).ID == 2"
+  - name: earliest
+    package: example.org/vergo/conformance/m85
+    target: latest
+    func: Latest
+    file: probes.go
+    old: "t.Order >= last.Order"
+    new: "t.Order <= last.Order"
+    witness: "return Latest([]Tag{{Order: 1}, {Order: 2}}).Order == 2"
+  - name: other-element
+    package: example.org/vergo/conformance/m85
+    target: element
+    func: Element
+    file: probes.go
+    old: "return &tags[i]\n"
+    new: "return &tags[0]\n"
+    witness: "return Element([]Tag{{Order: 1}, {Order: 2}}, 2).Order == 2"
+  - name: largest
+    package: example.org/vergo/conformance/m85
+    target: smallest
+    func: Smallest
+    file: probes.go
+    old: "*p < *best"
+    new: "*p > *best"
+    witness: "low, high := int64(1), int64(2); return *Smallest([]*int64{&low, &high}) == 1"
+  - name: no-error
+    package: example.org/vergo/conformance/m85
+    target: get
+    func: Shelf.Get
+    file: probes.go
+    old: "return nil, ErrMissing"
+    new: "return nil, nil"
+    witness: "_, err := new(Shelf).Get(1); return err != nil"

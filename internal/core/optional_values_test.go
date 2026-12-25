@@ -37,12 +37,10 @@ func TestOptionalValues(t *testing.T) {
 
 func TestOptionalValueUses(t *testing.T) {
 	for name, want := range map[string]string{
-		"Head":       "expected a direct collection access",
 		"Row":        "unsupported argument *[2]int64",
 		"Same":       "comparison of two pointers",
 		"Save":       "kept = p",
 		"Set":        "unsupported local storage",
-		"Smallest":   "unsupported live value at loop header",
 		"Stale":      "store to a local variable after its address was used",
 		"StaleField": "unsupported local storage",
 		"Swap":       "unsupported local storage",
