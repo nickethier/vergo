@@ -87,6 +87,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 76 | Shorter slices | [M76](milestones/milestone-76.md) |
 | 77 | Split a string | [M77](milestones/milestone-77.md) |
 | 78 | Loops over a map argument | [M78](milestones/milestone-78.md) |
+| 79 | Maps in struct fields that the code only reads | [M79](milestones/milestone-79.md) |
 | 80 | Structs whose methods are called in a loop | [M80](milestones/milestone-80.md) |
 | 81 | Package tables and functions passed to other functions, as in `strings.TrimSpace` | [M81](milestones/milestone-81.md) |
 | 82 | Number parsing with `strconv`, and errors of the program's own types | [M82](milestones/milestone-82.md) |

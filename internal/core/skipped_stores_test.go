@@ -101,27 +101,18 @@ func TestSkippedStores(t *testing.T) {
 // A field without a model can be set only in a struct that the function made,
 // and only to a value that nothing else holds.
 func TestSkippedStoreUses(t *testing.T) {
-	const items, wake = "field items of type map[string]int64 is not modeled", "field wake of type chan struct{} is not modeled"
+	const wake = "field wake of type chan struct{} is not modeled"
 	for name, want := range map[string]string{
-		"Address":     items,
-		"Cache.Clear": items,
-		"Captured":    "field onEvict of type func(int64) is not modeled",
-		"Cleared":     items,
-		"Compared":    items,
-		"Copy":        "result of type",
-		"Early":       "used where its error may be non-nil",
-		"Emptied":     "unsupported argument",
-		"Filled":      items,
-		"Given":       items,
-		"Huge":        wake,
-		"Kept":        items,
-		"Made":        items,
-		"Moved":       items,
-		"Read":        items,
-		"Reserved":    items,
-		"Shared":      items,
-		"Sized":       wake,
-		"Value":       "result of type",
+		"Address":  "unsupported result",
+		"Captured": "field onEvict of type func(int64) is not modeled",
+		"Compared": "comparison of a map with nil",
+		"Early":    "used where its error may be non-nil",
+		"Emptied":  "unsupported argument",
+		"Huge":     wake,
+		"Kept":     "changes after a struct holds it",
+		"Made":     "unsupported result",
+		"Sized":    wake,
+		"Value":    "result of type",
 	} {
 		if _, err := core.LoadMemory(cacheFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

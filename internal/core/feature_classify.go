@@ -120,6 +120,8 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		return FeatureGoto
 	case strings.Contains(msg, "map iteration"), msg == rangeTwice, msg == rangeOther, msg == rangeInCallee:
 		return FeatureRangeMap
+	case msg == changesHeldMap:
+		return FeatureMap
 	case strings.Contains(msg, "closure"), strings.Contains(msg, "capture"), strings.Contains(msg, "callback"):
 		return FeatureClosure
 	}

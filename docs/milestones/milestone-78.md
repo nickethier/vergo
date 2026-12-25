@@ -40,7 +40,7 @@ The [test](../../cmd/vergo/prove_test.go) proves six rules, about a largest elem
 | Local, LocalFirst | A map that the function makes |
 | Chosen | A variable that is one of two maps |
 | Drop | A write to the map |
-| Settings.Total | A map in a struct field |
+| Settings.Total | A map in a struct field, which [Milestone 79](milestone-79.md) lets the code read but not loop over |
 
 A parameter of type `map[bool]uint64` keeps its [older model](milestone-18.md) and has no loops.
 

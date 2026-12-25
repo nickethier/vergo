@@ -89,6 +89,8 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 			t := f.Type
 			if elem, ok := listElem(t); ok {
 				t = elem
+			} else if _, elem, ok := mapType(t); ok {
+				t = elem
 			}
 			if _, ok := schemas[t]; ok {
 				emit(t)

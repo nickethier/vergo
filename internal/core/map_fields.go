@@ -1,0 +1,90 @@
+package core
+
+import (
+	"errors"
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// A struct can hold a map that nothing in the call graph writes to. The field is
+// then a list of entries, like a map argument. Most functions with such a struct
+// never read the map, and a constructor can fill it in ways that have no model.
+// So the field is skipped at first, and gets a model only if that fails.
+
+const changesHeldMap = "map that changes after a struct holds it"
+
+// mapField reports whether a struct field of type t can have the model of a map.
+// Its elements are atoms or structs of atoms.
+func mapField(t types.Type) bool {
+	m, ok := types.Unalias(t).Underlying().(*types.Map)
+	if !ok || !mapKey(primitive(m.Key())) {
+		return false
+	}
+	if mapAtom(primitive(m.Elem())) {
+		return true
+	}
+	named, ok := types.Unalias(m.Elem()).(*types.Named)
+	if !ok || !packageType(named) {
+		return false
+	}
+	st, ok := named.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for f := range st.Fields() {
+		if !mapAtom(primitive(f.Type())) {
+			return false
+		}
+	}
+	return true
+}
+
+// withMapFields lowers f again with a model for maps in struct fields. err says
+// why it failed without one, and stays the answer if the maps were not the reason.
+func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
+	if g.fieldMaps || !g.missedMap && (g.skips == nil || !g.skips.missed) {
+		return nil, err
+	}
+	other := g.fresh()
+	other.fieldMaps, other.pointers, other.values, other.rule = true, g.pointers, g.values, g.rule
+	p, second := other.checked(f, args...)
+	g.refused = g.refused || other.refused
+	if second == nil {
+		return p, nil
+	}
+	var op *instructionError
+	if errors.As(err, &op) && op.feature == FeatureMap || strings.Contains(second.Error(), changesHeldMap) {
+		return nil, second
+	}
+	return nil, err
+}
+
+// holdsMap reports whether a value of type t is a struct with a map, or has one.
+func (p *Program) holdsMap(t string) bool {
+	if elem, ok := listElem(t); ok {
+		t = elem
+	}
+	return !isMap(t) && p.holds(t, isMap)
+}
+
+// settled reports whether no write to the local map m can come after at. Until
+// then a struct that holds m would see the write, and its model would not.
+func settled(m *ssa.MakeMap, at ssa.Instruction) bool {
+	for _, ref := range *m.Referrers() {
+		switch w := ref.(type) {
+		case *ssa.MapUpdate:
+		case *ssa.Call:
+			if _, builtin := w.Call.Value.(*ssa.Builtin); !builtin {
+				continue
+			}
+		default:
+			continue
+		}
+		if follows(ref, at) {
+			return false
+		}
+	}
+	return true
+}

@@ -506,3 +506,38 @@ func BusiestHour(orders map[uint8]int) int {
 	}
 	return most
 }
+
+type Deploy struct {
+	Name     string
+	Replicas int
+	Labels   map[string]string
+}
+
+func (d *Deploy) IsProduction() bool { return d.Labels["env"] == "production" }
+
+func (d *Deploy) Owner() string {
+	if owner, ok := d.Labels["owner"]; ok && owner != "" {
+		return owner
+	}
+	return "nobody"
+}
+
+// Scale changes the number of replicas. Production keeps at least two.
+func (d *Deploy) Scale(n int) {
+	if d.IsProduction() && n < 2 {
+		n = 2
+	}
+	d.Replicas = n
+}
+
+func NewDeploy(name, env string) *Deploy {
+	return &Deploy{Name: name, Replicas: 2, Labels: map[string]string{"env": env}}
+}
+
+// Region is "global" for a missing deployment and for one without a region.
+func Region(d *Deploy) string {
+	if d == nil || d.Labels["region"] == "" {
+		return "global"
+	}
+	return d.Labels["region"]
+}

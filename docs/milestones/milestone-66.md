@@ -51,7 +51,6 @@ The proofs assume that no other goroutine changes the map during the call. Repor
 | Same, Make | A map as a result |
 | ByPoint, ByAny | Keys that are structs or interfaces |
 | Lists, Nested | Elements that are slices or maps |
-| Settings.Dev | A map in a struct field |
 | Deleted | A new map that lost an entry before the call |
 
 `vergo conform` cannot make maps yet and reports such a target as incomplete.

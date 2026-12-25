@@ -3,7 +3,7 @@ name: m69_chain
 features: [type.struct, type.pointer, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m69
-    candidates: [Alias, Build, Chosen, Field, New, Query.Both, Query.Clear, Query.Clone, Query.End, Query.Limit, Query.Name, Query.Page, Query.Same, Query.Skip, Total]
+    candidates: [Alias, Build, Chosen, Field, New, Query.Both, Query.Clear, Query.Clone, Query.End, Query.Limit, Query.Name, Query.Page, Query.Same, Query.Skip, Reads, Total]
     blockers:
       - selector: Before
         code: unsupported_operation
@@ -32,9 +32,6 @@ packages:
       - selector: Query.Saved
         code: unsupported_operation
         feature: decl.global
-      - selector: Reads
-        code: unsupported_operation
-        feature: type.map
       - selector: Twice
         code: unsupported_operation
         feature: func.call

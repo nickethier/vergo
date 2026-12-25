@@ -371,9 +371,9 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 		return
 	}
 	if root == (entryBoundary{}) {
-		l.graph = &graph{skips: signatureSkips(sig, resultStructs(sig)...)}
+		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, true, resultStructs(sig)...)}
 		if pointers {
-			l.graph = &graph{skips: pointerSkips(), pointers: true}
+			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true}
 		}
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
