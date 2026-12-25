@@ -84,7 +84,7 @@ func (g *graph) pointerVariable(v *ssa.Global, stored ssa.Value) (value *data, p
 		if problem := structWriter(v.Pkg, derefType(t)); problem != "" {
 			return nil, problem
 		}
-		if d := filled(x, end); d != nil {
+		if d := g.errors.order.filled(x, end); d != nil {
 			return &data{typ: t, set: true, parts: map[int]*data{0: d}}, ""
 		}
 	}

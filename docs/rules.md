@@ -158,7 +158,7 @@ func RuleCountOver(xs []int, limit int) bool {
 }
 ```
 
-Vergo follows two loops side by side, one pass each, and looks for facts that link them, such as two equal counters. This works when both loops go through the elements in the same order, even if one of them stops early. It also works for a rule without a loop that calls two such functions, as in `CountOver(xs, a) >= CountOver(xs, b)`. The rule's loop can also call a function that loops for each element, as in `if !Contains(xs, x) { return false }`. These proofs take 10 to 60 seconds. Vergo gives up on a loop rule after two or three minutes.
+Vergo follows two loops side by side, one pass each, and looks for facts that link them, such as two equal counters. This works when both loops go through the elements in the same order, even if one of them stops early. It also works for a rule without a loop that calls two such functions, as in `CountOver(xs, a) >= CountOver(xs, b)`. The rule's loop can also call a function that loops for each element, as in `if !Contains(xs, x) { return false }`. These proofs take 10 to 60 seconds. If one runs out of time, allow more with `-timeout`.
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
@@ -238,7 +238,7 @@ func RuleOn(v string) bool { return v != " True " || On(v) }
 
 `On` compares the trimmed string with `strings.EqualFold`. A function can also trim each element of a slice. A rule about a longer string, as in `strings.TrimSpace(" "+s) == strings.TrimSpace(s)`, stays `unproved`, and so does one about a function that trims each part from `strings.Split`.
 
-The first such rule in a run takes about a minute longer, because Lean first checks what `strings.TrimSpace` returns.
+The first such rule on a computer takes about a minute longer, because Lean first checks what `strings.TrimSpace` returns.
 
 ### Rules that say too little
 

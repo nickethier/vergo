@@ -15,13 +15,23 @@ type errorSources struct {
 	codes     map[*ssa.Function]bool
 	variables map[*ssa.Package]map[*ssa.Global]*packageVariable
 	tables    map[*ssa.Global]*fixedTable
+	order     order
+	loops     map[fixedCall]bool
 }
 
 func newErrorSources() *errorSources {
 	return &errorSources{
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
-		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
+		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{}, order{}, map[fixedCall]bool{},
 	}
+}
+
+// next starts another root of the same program. It keeps what takes long to
+// find out and is the same for every root.
+func (e *errorSources) next() *errorSources {
+	n := newErrorSources()
+	n.variables, n.tables, n.order, n.loops = e.variables, e.tables, e.order, e.loops
+	return n
 }
 
 // errorfCalls describes the calls of fmt.Errorf in one function. Go builds an

@@ -49,7 +49,7 @@ func newFloatWidth(bits int, sign, inf, one uint64) floatWidth {
 		if err != nil {
 			return check.Compiled{}, err
 		}
-		return check.Compile(check.Module{Name: fmt.Sprintf("RuleFloat%d", bits), Source: "import RuleFloat\n" + w.fill(ruleFloatWidth)}, facts)
+		return check.CompileCached(check.Module{Name: fmt.Sprintf("RuleFloat%d", bits), Source: "import RuleFloat\n" + w.fill(ruleFloatWidth)}, facts)
 	})
 	return w
 }
@@ -63,7 +63,7 @@ var floatModule = sync.OnceValues(func() (check.Compiled, error) {
 		return check.Compiled{}, err
 	}
 	definitions := strings.ReplaceAll(core.FloatDefinitions(), "Vergo.Float", "RuleFloat.Float")
-	return check.Compile(check.Module{Name: "RuleFloat", Source: "import RuleArithmetic\n" + definitions + ruleFloat + ruleFloatSteps}, arithmetic)
+	return check.CompileCached(check.Module{Name: "RuleFloat", Source: "import RuleArithmetic\n" + definitions + ruleFloat + ruleFloatSteps}, arithmetic)
 })
 
 // convertModule holds the facts about converting one type to the other.
@@ -82,7 +82,7 @@ var convertModule = sync.OnceValues(func() (check.Compiled, error) {
 		source += strings.NewReplacer("FROMSIGN", fmt.Sprint(c[0].sign), "FROMINF", fmt.Sprint(c[0].inf), "FROM", fmt.Sprint(c[0].bits),
 			"TOSIGN", fmt.Sprint(c[1].sign), "TOINF", fmt.Sprint(c[1].inf), "TO", fmt.Sprint(c[1].bits)).Replace(ruleFloatConvert)
 	}
-	return check.Compile(check.Module{Name: "RuleFloatConvert", Source: source}, out)
+	return check.CompileCached(check.Module{Name: "RuleFloatConvert", Source: source}, out)
 })
 
 // calculatesFloats reports whether a model calculates a floating-point number,
