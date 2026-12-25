@@ -24,7 +24,7 @@ func (v *view) quotedTerm(e *Expr) string {
 		if e.Type == "string" {
 			return byteLiteral(e.Value)
 		}
-		if isMap(e.Type) || isSlice(e.Type) || isList(e.Type) {
+		if isMap(e.Type) || isSequence(e.Type) {
 			return par("[] : " + v.leanType(e.Type))
 		}
 		if fixedSigned(e.Type) {

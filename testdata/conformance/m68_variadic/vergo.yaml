@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: spread
+    package: example.org/vergo/conformance/m68
+    func: Spread
+    contract: verify/Spread.lean
+    proof: verify/SpreadProof.lean
+  - name: total
+    package: example.org/vergo/conformance/m68
+    func: Total
+    contract: verify/Total.lean
+    proof: verify/TotalProof.lean
+  - name: name
+    package: example.org/vergo/conformance/m68
+    func: Name
+    contract: verify/Name.lean
+    proof: verify/NameProof.lean
+  - name: within
+    package: example.org/vergo/conformance/m68
+    func: Within
+    contract: verify/Within.lean
+    proof: verify/WithinProof.lean
+  - name: tail
+    package: example.org/vergo/conformance/m68
+    func: Tail
+    contract: verify/Tail.lean
+    proof: verify/TailProof.lean

@@ -56,3 +56,6 @@ rules:
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
+  - {name: RuleFlagWins, topic: variadic parameters}
+  - {name: RuleQueueSize, topic: variadic parameters}
+  - {name: RuleQueueDefault, topic: variadic parameters}

@@ -190,3 +190,15 @@ func RuleCodeCountsEach(code string) bool {
 	}
 	return c.Bad || c.Digits+c.Letters == len(code)
 }
+
+func RuleFlagWins(flag, env string) bool {
+	return flag == "" || FirstSet(flag, env, "main") == flag
+}
+func RuleQueueSize(name string, size int) bool {
+	_, n := NewQueue(name, size)
+	return n > 0 && (size <= 0 || n == size)
+}
+func RuleQueueDefault(name string) bool {
+	_, n := NewQueue(name)
+	return n == 16
+}

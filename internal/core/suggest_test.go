@@ -108,6 +108,8 @@ func Late(t time.Time, n int) bool   { return t.Nanosecond() > n }
 func (q Quota) Limited() uint64      { return q.Limit }
 func Real(x complex128) bool         { return real(x) > 0.5 }
 func Zero[T comparable](x, y T) bool { return x == y }
+
+func CanSplit(n int, weights ...int) bool { return n > 0 && len(weights) < n }
 `
 
 func suggestModule(t *testing.T, files map[string]string) string {
@@ -168,6 +170,7 @@ func TestSuggestedRulesAreReady(t *testing.T) {
 		"RuleSplitNeverPanics":               "Split(total, parts)",
 		"RuleFromLevelReturnsDeclaredValue":  "l level.Level",
 		"RuleWaitNotNegative":                "wait time.Duration",
+		"RuleCanSplitRejectsZeroN":           "CanSplit(n, weights...)",
 		"RuleIsDigitRejectsZeroR":            "!isDigit(r)",
 		"RuleHalfRejectsZeroX":               "return x != 0 || !Half(x)",
 		"RuleAtNeverPanics":                  "bool {\n\tAt(xs, i)\n\treturn true",

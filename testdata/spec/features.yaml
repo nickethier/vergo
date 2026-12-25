@@ -191,8 +191,10 @@ features:
     rejected:
       - {probe: Fib, stage: extraction, code: unsupported_operation}
   - id: func.variadic
+    note: The extra arguments follow the rules for slices, so numbers, strings, Booleans and structs work. Interfaces, as in `...any`, and functions do not.
+    accepted: [Variadic, VariadicCall]
     rejected:
-      - {probe: Variadic, stage: signature, code: unsupported_signature}
+      - {probe: VariadicAny, stage: signature, code: unsupported_argument}
   - id: func.generic
     note: Concrete instantiations only. Scan cannot pick a type argument for a generic function itself.
     accepted: [GenericCall]

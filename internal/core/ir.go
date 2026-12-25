@@ -26,7 +26,8 @@ type Program struct {
 	InlinedLoop       string   `json:"inlined_loop,omitempty"`       // origin of a forwarded loop and its type arguments
 	TypeArgs          []string `json:"type_args,omitempty"`          // ordered Go identities before representation lowering
 	Bits              int
-	MapOrder          bool `json:",omitempty"` // trailing inputs are synthetic map order witnesses
+	Variadic          bool `json:"variadic,omitempty"` // a Go call passes the last input with ...
+	MapOrder          bool `json:",omitempty"`         // trailing inputs are synthetic map order witnesses
 	// Without a traversal count, one final Boolean selects the first key of
 	// a map[bool]. Otherwise each dynamic traversal of a map with MapKeys
 	// constant keys has its own witness, in execution order.

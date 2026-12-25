@@ -16,7 +16,7 @@ packages:
         feature: func.call
       - selector: Shown
         code: unsupported_operation
-        feature: type.pointer
+        feature: type.interface
       - selector: Phase.Half
         code: unsupported_receiver
         feature: func.method

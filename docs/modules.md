@@ -290,6 +290,10 @@ In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` find
 
 The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
 
+## Variadic parameters
+
+A function can end in a parameter such as `size ...int`. In Lean it is a list, like any other slice parameter, and a call without extra arguments passes `[]`. The extra arguments can be numbers, strings, Booleans and structs. Vergo rejects `...any` and functional options such as `...Option`, because interfaces and functions have no model as elements. [Milestone 68](milestones/milestone-68.md) has the details.
+
 ## Signed inputs and rendering evidence
 
 Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).
