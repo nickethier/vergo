@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -17,17 +18,41 @@ var ruleLoop string
 //go:embed rule_split.lean
 var ruleSplit string
 
-var loopModule = sync.OnceValues(func() (check.Compiled, error) {
+//go:embed rule_fold.lean
+var ruleFold string
+
+//go:embed rule_nofold.lean
+var ruleNoFold string
+
+// loopModule and foldModule prove rules with loops. Only foldModule knows what
+// strings.EqualFold returns, and it takes longer to compile.
+var (
+	loopModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold) })
+	foldModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold) })
+)
+
+func compileLoops(fold string) (check.Compiled, error) {
 	arithmetic, err := arithmeticModule()
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	split, err := check.Compile(check.Module{Name: "RuleSplit", Source: ruleSplit}, arithmetic)
-	if err != nil {
+	var modules [2]check.Compiled
+	var errs [2]error
+	var wg sync.WaitGroup
+	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}} {
+		wg.Go(func() { modules[i], errs[i] = check.Compile(m, arithmetic) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs[:]...); err != nil {
 		return check.Compiled{}, err
 	}
-	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, split)
-})
+	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
+}
+
+// comparesFolded reports whether p runs the loops of strings.EqualFold.
+func comparesFolded(p *core.Program) bool {
+	return p.Package == "strings" && p.Function == "EqualFold" || slices.ContainsFunc(p.Callees, comparesFolded)
+}
 
 // strings.Split makes room for len(s)+1 parts. That number wraps around for a
 // string of the greatest length that an int can hold, so without a smaller

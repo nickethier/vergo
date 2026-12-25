@@ -241,6 +241,9 @@ func (r *provedRule) prove(rule core.Rule) {
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, p.FixedPasses())
+		if comparesFolded(p) {
+			fallback.Library = foldModule
+		}
 	} else {
 		proof = arithmeticProof(model, contract)
 	}
