@@ -674,9 +674,90 @@ elab "fold_trim_facts" : tactic => do
           let known ← mkExpectedTypeHint (← mkEqRefl result) (← mkEq left result)
           return mkAppN (mkConst ``fold_trim_known) #[t, x, value, result, ← h, known, e.appArg!.appArg!]
 
+/-! ### Sets of bytes
+
+strings.TrimLeft looks up a byte in a table or a word of bits, which says little
+about a byte that a rule compares with letters. Such a function is not opened.
+Lean tries it on all 256 bytes once, and then the proofs know the ranges of bytes
+that it accepts. -/
+
+theorem byte_set (f g : BitVec 8 → Bool)
+    (h : ((List.range 256).all fun n => f (BitVec.ofNat 8 n) == g (BitVec.ofNat 8 n)) = true) (c : BitVec 8) : f c = g c := by
+  have h := List.all_eq_true.mp h c.toNat (List.mem_range.mpr c.isLt)
+  simpa using h
+
+/-- Whether a function of one byte works with a table or bits. -/
+def coded (n : Name) : MetaM Bool := do
+  let .str _ "implementation" := n | return false
+  let some (.defnInfo d) := (← getEnv).find? n | return false
+  let .forallE _ byte (.const ``Bool _) _ := d.type | return false
+  unless byte == mkApp (mkConst ``BitVec) (mkNatLit 8) || byte == mkApp (mkConst ``BitVec) (toExpr 8) do return false
+  return (d.value.find? fun
+    | .const (.str _ s) _ => s.startsWith "byteTable" || s == "hShiftLeft"
+    | _ => false).isSome
+
+/-- The ranges of bytes that `f` accepts: the first, and the one after the last. -/
+def ranges? (f : Expr) : MetaM (Option (Array (Nat × Nat))) := do
+  let mut out := #[]
+  for n in [0:256] do
+    let value ← ofExceptKernelException (Kernel.whnf (← getEnv) {} (mkApp f (← mkAppM ``BitVec.ofNat #[toExpr 8, toExpr n])))
+    if value.isConstOf ``Bool.true then
+      match out.back? with
+      | some (lo, hi) => if hi == n then out := out.pop.push (lo, n + 1) else out := out.push (n, n + 1)
+      | none => out := out.push (n, n + 1)
+    else unless value.isConstOf ``Bool.false do return none
+  return some out
+
+/-- The known sets: for each hypothesis that `learn_sets` added, the function. -/
+def knownSets : MetaM (Array (Name × FVarId)) := do
+  (← getLCtx).foldlM (init := #[]) fun out d => do
+    unless d.userName == `byte_set do return out
+    let .forallE _ _ body _ := d.type | return out
+    let some (_, e, _) := body.eq? | return out
+    return out.push (e.getAppFn.constName, d.fvarId)
+
+/-- Add what each such function in the rule accepts, if that is a few ranges. -/
+elab "learn_sets" : tactic => do
+  let env ← getEnv
+  let mut seen : NameSet := {}
+  let mut todo := (← instantiateMVars (← getMainTarget)).getUsedConstants
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !n.components.any fun c => c == `Callee0 || c == `implementation || c.toString.startsWith "Callee" then continue
+    seen := seen.insert n
+    let some (.defnInfo d) := env.find? n | continue
+    todo := todo ++ d.value.getUsedConstants
+    unless ← coded n do continue
+    let f := mkConst n
+    let some ranges ← ranges? f | continue
+    if ranges.size > 8 then continue
+    let byte := mkApp (mkConst ``BitVec) (toExpr 8)
+    let g ← withLocalDeclD `c byte fun c => do
+      let x ← mkAppM ``BitVec.toNat #[c]
+      let parts ← ranges.mapM fun (lo, hi) => do
+        return mkAnd (← mkAppM ``LE.le #[toExpr lo, x]) (← mkAppM ``LT.lt #[x, toExpr hi])
+      let some last := parts.back? | mkLambdaFVars #[c] (mkConst ``Bool.false)
+      mkLambdaFVars #[c] (← mkDecide (parts.pop.foldr mkOr last))
+    let type ← withLocalDeclD `c byte fun c => do mkForallFVars #[c] (← mkEq (mkApp f c) (g.beta #[c]))
+    let proof ← mkExpectedTypeHint (mkApp3 (mkConst ``byte_set) f g (← mkEqRefl (mkConst ``Bool.true))) type
+    let (_, g) ← (← (← getMainGoal).assert `byte_set type proof).intro1P
+    replaceMainGoal [g]
+
+/-- Say which ranges a byte is in, in place of asking such a function. -/
+elab "byte_sets" : tactic => do
+  for (n, h) in ← withMainContext knownSets do
+    let mut done := #[]
+    for e in ← allTerms do
+      if e.isAppOfArity n 1 && !e.hasLooseBVars && !done.contains e then
+        done := done.push e
+        replaceBy (return mkApp (mkFVar h) e.appArg!)
+    replaceMainGoal [← (← getMainGoal).tryClear h]
+
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
   (try subst_vars)
+  byte_sets
   whole_lists <;>
   (repeat' split_if) <;>
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
@@ -839,7 +920,7 @@ def searches (n : Name) : Bool := n == `Vergo.indexByte || n == `Vergo.countByte
 /-- Whether to replace a definition by what it stands for. -/
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
-  if s == "implementation" then return !(← loops n)
+  if s == "implementation" then return !(← loops n) && !(← knownSets).any (·.1 == n)
   return s == "entry" || s == "step" || s == "indexLimit" || s.startsWith "block"
 
 /-- A call result that is matched on: these definitions are a `match`. -/
@@ -1078,15 +1159,15 @@ def measures (l : Loop) (states : Array Expr) : MetaM (Array Expr) := do
     out := out.push (← mkAppM ``Int.toNat #[s])
     -- A loop that counts down to the first element ends at -1.
     out := out.push (← mkAppM ``Int.toNat #[← mkAppM ``HAdd.hAdd #[s, toExpr (1 : Int)]])
+  -- A loop can take elements off a list until it is empty.
+  for s in states do
+    if (← whnfR (← inferType s)).isAppOf ``List then out := out.push (← mkAppM ``List.length #[s])
   return out
 
 /-- Measures for a loop that turns a flag on or off in a pass of its own. -/
 def flagMeasures (l : Loop) (states : Array Expr) : MetaM (Array Expr) := do
   let mut out := #[]
-  let mut numbers ← measures l states
-  for s in states do
-    if (← whnfR (← inferType s)).isAppOf ``List then numbers := numbers.push (← mkAppM ``List.length #[s])
-  for m in numbers do
+  for m in ← measures l states do
     for s in states do
       unless (← inferType s).isConstOf ``Bool do continue
       for (yes, no) in [(1, 0), (0, 1)] do
@@ -2466,6 +2547,6 @@ elab "one_rule" : tactic => do
   replaceMainGoal []
 
 /-- Prove a rule, in cases if a loop goes through a map. -/
-macro "loop_rule" : tactic => `(tactic| (split_keys <;> one_rule))
+macro "loop_rule" : tactic => `(tactic| (split_keys <;> (learn_sets; one_rule)))
 
 end RuleLoop

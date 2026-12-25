@@ -240,6 +240,19 @@ func RuleOn(v string) bool { return v != " True " || On(v) }
 
 The first such rule on a computer takes about a minute longer, because Lean first checks what `strings.TrimSpace` returns.
 
+Rules about `strings.TrimLeft`, `strings.TrimRight` and `strings.Trim` with constant characters are proved too, such as this one:
+
+```go
+func Unit(size string) string { return strings.TrimLeft(size, "0123456789") }
+
+func RuleUnitNoDigit(size string) bool {
+	unit := Unit(size)
+	return unit == "" || unit[0] < '0' || unit[0] > '9'
+}
+```
+
+The same goes for your own loop that shortens a string or a slice, as in `for len(s) > 0 && s[0] == '0' { s = s[1:] }`. A rule stays `unproved` if it trims a result again, as in `Unit(Unit(size)) == Unit(size)`, or if it says how the result of `strings.Trim` ends.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.

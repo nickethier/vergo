@@ -51,7 +51,7 @@ The Go 1.27 code writes eight digits in each pass of its loop, and Lean first ne
 | Alias, Through, Overlap, Kept, Escapes, Grown | A part of an array that is kept, returned, extended or passed twice |
 | Snapshot | A copy of an array that is used after a later write. This is safe, but the check of slices does not tell the copy from the array |
 
-`vergo verify` proves rules about the panics. It models rules about numbers as text and trimmed texts, but does not prove them yet.
+`vergo verify` proves rules about the panics and [about trimmed texts](../rules.md#rules-that-trim-strings). It models rules about numbers as text, but does not prove them yet.
 
 ## Effect on the benchmarks
 
