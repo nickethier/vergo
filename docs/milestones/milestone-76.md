@@ -49,7 +49,7 @@ Filter would be right, because it never writes an element that it has not read. 
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise by two, to 528 of 5,476. Slice expressions no longer block any function on their own. The [rules benchmark](../rule-coverage.md) gains a rule about undoing the last step, which Vergo proves. The standard proofs learned the length of an append and which element is at an index after it.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise by 74, from 602 to 676 of 5,476, together with milestones [65](milestone-65.md), [74](milestone-74.md) and [75](milestone-75.md), which came in the same change. Lean confirmed that the generated model agrees with the extracted code for all of them on linux/amd64, and for all but one on linux/386, where Vergo rejects the int64 size that it passes to `make`. The [rules benchmark](../rule-coverage.md) gains a rule about undoing the last step, which Vergo proves. The standard proofs learned the length of an append and which element is at an index after it.
 
 In the tests, `vergo verify` proves four more rules about a stack, a page and the removal of an element, and finds a failing input for two false ones.
 

@@ -58,7 +58,7 @@ A function also cannot take a pointer to a struct with a slice of strings, Boole
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise by 43, to 526 of 5,476. Lean confirmed that the generated model agrees with the extracted code for all of them on linux/amd64, and for all but one on linux/386, where Vergo rejects the int64 size that it passes to `make`. In the [rules benchmark](../rule-coverage.md), Vergo now proves `RuleCartAdd`, the rule about a method that appends to a field.
+[Milestone 76](milestone-76.md) counts the functions that Vergo newly accepts on the [32-module benchmark](../module-coverage.md). Most of them append to an argument. In the [rules benchmark](../rule-coverage.md), Vergo now proves `RuleCartAdd`, the rule about a method that appends to a field.
 
 The model of a struct now includes its slices of strings, Booleans and structs, which Vergo used to leave out. A contract that builds such a struct has to give the new fields a value. The 64 frozen models did not change.
 

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"go/ast"
 	"go/token"
 	"go/types"
 	"strings"
@@ -56,14 +57,16 @@ func typeFeature(t types.Type) Feature {
 	return ""
 }
 
-// numericFeature reports float or complex operands, which no instruction
-// supports, ahead of the instruction's own feature.
+// numericFeature reports float or complex operands, which few instructions
+// support, ahead of the instruction's own feature.
 func numericFeature(values ...ssa.Value) Feature {
 	for _, v := range values {
 		if v == nil {
 			continue
 		}
-		if f := typeFeature(v.Type()); f == FeatureFloat || f == FeatureComplex {
+		if f := typeFeature(v.Type()); f == FeatureFloat {
+			return FeatureFloatArith
+		} else if f == FeatureComplex {
 			return f
 		}
 	}
@@ -163,6 +166,9 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 	case *ssa.BinOp:
 		if f := numericFeature(i.X, i.Y); f != "" {
 			return f
+		}
+		if holdsFloat(i.X.Type()) {
+			return FeatureFloatArith
 		}
 		switch f := typeFeature(i.X.Type()); f {
 		case FeatureInterface, FeatureError, FeaturePointer, FeatureClosure, FeatureMap, FeatureSlice, FeatureChan:
@@ -275,7 +281,7 @@ func callFeature(c *ssa.CallCommon) Feature {
 			return FeatureVariadic
 		case len(v.TypeArgs()) > 0:
 			return FeatureGeneric
-		case v.Blocks == nil && v.Synthetic == "":
+		case missingBody(v):
 			return FeatureNoBody
 		case v.Signature.Recv() != nil:
 			return FeatureMethod
@@ -285,6 +291,15 @@ func callFeature(c *ssa.CallCommon) Feature {
 		return FeatureClosure
 	}
 	return FeatureClosure
+}
+
+// missingBody reports a function that Go declares without a body. A function
+// of a package that is not built yet has no blocks either, so ask its source.
+func missingBody(f *ssa.Function) bool {
+	if decl, ok := f.Syntax().(*ast.FuncDecl); ok {
+		return decl.Body == nil
+	}
+	return f.Blocks == nil && f.Synthetic == ""
 }
 
 // messageFeature classifies the few rejections that are raised away from a

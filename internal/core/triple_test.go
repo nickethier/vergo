@@ -80,7 +80,7 @@ func TestTripleBoundary(t *testing.T) {
 		})
 	}
 	for _, name := range []string{"Escape", "Leak"} {
-		if _, err := core.Load(tripleFixture, ".", name); err == nil {
+		if _, err := core.LoadMemory(tripleFixture, ".", name); err == nil {
 			t.Fatalf("admitted %s", name)
 		}
 	}

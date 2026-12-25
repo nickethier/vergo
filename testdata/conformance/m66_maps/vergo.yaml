@@ -1,0 +1,38 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: from-env
+    package: example.org/vergo/conformance/m66
+    func: FromEnv
+    contract: verify/FromEnv.lean
+    proof: verify/FromEnvProof.lean
+  - name: get
+    package: example.org/vergo/conformance/m66
+    func: Get
+    contract: verify/Get.lean
+    proof: verify/GetProof.lean
+  - name: has
+    package: example.org/vergo/conformance/m66
+    func: Set.Has
+    contract: verify/Has.lean
+    proof: verify/HasProof.lean
+  - name: can
+    package: example.org/vergo/conformance/m66
+    func: Can
+    contract: verify/Can.lean
+    proof: verify/CanProof.lean
+  - name: size
+    package: example.org/vergo/conformance/m66
+    func: Size
+    contract: verify/Size.lean
+    proof: verify/SizeProof.lean
+  - name: all
+    package: example.org/vergo/conformance/m66
+    func: All
+    contract: verify/All.lean
+    proof: verify/AllProof.lean
+  - name: defaults
+    package: example.org/vergo/conformance/m66
+    func: Defaults
+    contract: verify/Defaults.lean
+    proof: verify/DefaultsProof.lean

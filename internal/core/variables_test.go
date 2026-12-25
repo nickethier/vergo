@@ -157,7 +157,7 @@ func TestVariableRejections(t *testing.T) {
 		"ReadVersion":  "version" + fixed + "its declaration does not set it",
 		"ReadLicense":  "license" + fixed + "its declaration does not set it",
 		"ReadComputed": "a package variable holds a value here that Vergo cannot read from its declaration",
-		"ReadRatio":    "unsupported SSA instruction",
+		"ReadRatio":    "ratios" + fixed + "its declaration does not give it a constant",
 		"ReadLong":     "at most 128 elements",
 		"ReadGrid":     "expected a direct collection access",
 		"Every":        "unsupported live value at loop header",
@@ -214,7 +214,7 @@ func TestVariableValidation(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := evalLoad(t, variablesFixture, ".", "Level.String")
-			e := findLookup(reflect.ValueOf(p))
+			e := findOp(reflect.ValueOf(p), "lookup")
 			if e == nil || core.Validate(p) != nil {
 				t.Fatal("no valid lookup")
 			}
@@ -226,8 +226,8 @@ func TestVariableValidation(t *testing.T) {
 	}
 }
 
-func findLookup(v reflect.Value) *core.Expr {
-	if e, ok := v.Interface().(*core.Expr); ok && e != nil && e.Op == "lookup" {
+func findOp(v reflect.Value, op string) *core.Expr {
+	if e, ok := v.Interface().(*core.Expr); ok && e != nil && e.Op == op {
 		return e
 	}
 	var parts []reflect.Value
@@ -248,7 +248,7 @@ func findLookup(v reflect.Value) *core.Expr {
 		}
 	}
 	for _, part := range parts {
-		if e := findLookup(part); e != nil {
+		if e := findOp(part, op); e != nil {
 			return e
 		}
 	}

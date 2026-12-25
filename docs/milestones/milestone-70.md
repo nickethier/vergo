@@ -28,7 +28,7 @@ A function that Vergo already accepted keeps its old model, where one call share
 
 The caller and the functions it calls must return numbers, Booleans, strings, errors or structs of these. They can read any number of slices, such as `Same(a, b)`, because none of these functions can write one. The caller can be a method that only reads its receiver. The theorem `implementation_stable`, which says that more fuel gives the same result, is generated only for functions that do not make such calls.
 
-`vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that needs the results of several loops. Such a rule is `unproved` instead of `blocked`, and `vergo try` tests it.
+`vergo verify` proves many [Go rules](../rules.md#rules-with-loops) that need the results of several loops.
 
 ## Effect on the benchmarks
 

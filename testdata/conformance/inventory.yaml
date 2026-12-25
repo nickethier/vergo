@@ -248,6 +248,27 @@ m62_steps:
 m70_versions:
   letters: {challenges: [counts-spaces]}
   release: {challenges: [ignores-the-rest]}
+m71_floats:
+  clamp: {challenges: [forgets-nan]}
+  finite: {challenges: [allows-infinity]}
+  grade: {challenges: [rounded-constant]}
+  largest: {challenges: [starts-at-zero]}
+  magnitude: {challenges: [keeps-minus-zero]}
+  raise: {challenges: [raises-for-nan]}
+m66_maps:
+  from-env: {challenges: [empty-port]}
+  get: {challenges: [zero-missing]}
+  has: {challenges: [empty-name]}
+  can: {challenges: [level-zero]}
+  size: {challenges: [one-is-empty]}
+  all: {challenges: [missing-granted]}
+  defaults: {challenges: [default-wins]}
+m73_config:
+  clamp: {challenges: [ignores-limit]}
+  within: {challenges: [below-limit]}
+  strict: {challenges: [hides-nil]}
+  default: {challenges: [other-limit]}
+  counted: {challenges: [drops-count]}
 m65_appends:
   add: {challenges: [drops-first]}
   note: {challenges: [skips-empty]}

@@ -82,7 +82,7 @@ func TestNestedReceiver(t *testing.T) {
 func TestNestedReceiverBoundary(t *testing.T) {
 	dir := nestedReceiverFixture(t)
 	for _, name := range []string{"Outer.Indirect", "Outer.Escape", "Outer.EscapeNested", "Outer.Compare", "Bad.Follow", "Bad.Replace", "Anonymous.Read"} {
-		if _, err := core.Load(dir, ".", name); err == nil {
+		if _, err := core.LoadMemory(dir, ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}

@@ -98,9 +98,9 @@ var computed = map[string]int{"a": len(strconv.Itoa(12))}
 
 func ReadComputed(s string) int { return computed[s] }
 
-var ratios = map[string]float64{"a": 0.5}
+var ratios = map[float64]int{0.5: 2}
 
-func ReadRatio(s string) bool { return ratios[s] > 0 }
+func ReadRatio(x float64) int { return ratios[x] }
 
 var long = [129]int{128: 1}
 

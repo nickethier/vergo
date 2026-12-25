@@ -310,3 +310,67 @@ func Limit(plan string) int { return limits[plan] }
 var maxRetries = 5
 
 func CanRetry(n int) bool { return n < maxRetries }
+
+func Allowed(perms map[string]bool, p string) bool { return perms[p] }
+
+type Settings struct {
+	Debug bool
+	Port  string
+}
+
+func LoadSettings(env map[string]string) Settings {
+	s := Settings{Debug: env["DEBUG"] == "1", Port: "8080"}
+	if port, ok := env["PORT"]; ok {
+		s.Port = port
+	}
+	return s
+}
+
+// Clamp and HalfOff work on floating-point numbers.
+func Clamp(x, low, high float64) float64 {
+	if x < low {
+		return low
+	}
+	if x > high {
+		return high
+	}
+	return x
+}
+func HalfOff(price float64) float64 { return price * 0.5 }
+
+// Quota limits a plan. A missing quota or plan is a nil pointer.
+type Quota struct {
+	Max   int
+	Notes map[string]string
+}
+
+type Plan struct {
+	Name  string
+	Seats int
+	Quota *Quota
+}
+
+func (p *Plan) GetSeats() int {
+	if p != nil {
+		return p.Seats
+	}
+	return 0
+}
+
+func (p *Plan) GetQuota() *Quota {
+	if p != nil {
+		return p.Quota
+	}
+	return nil
+}
+
+func (q *Quota) GetMax() int {
+	if q != nil {
+		return q.Max
+	}
+	return 0
+}
+
+func HasRoom(p *Plan, used int) bool {
+	return p != nil && p.Quota != nil && used < p.Quota.Max
+}

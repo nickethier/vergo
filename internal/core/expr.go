@@ -44,6 +44,9 @@ func (v *view) relation(e *Expr) string {
 	if op == "" {
 		return v.term(e)
 	}
+	if float(e.Args[0].Type) {
+		return floatRelation(e, v.term(e.Args[0]), v.term(e.Args[1]))
+	}
 	return v.term(e.Args[0]) + " " + op + " " + v.term(e.Args[1])
 }
 func (v *view) term(e *Expr) string {
@@ -55,8 +58,14 @@ func (v *view) term(e *Expr) string {
 		if e.Type == "string" {
 			return byteLiteral(e.Value)
 		}
+		if isMap(e.Type) || isSlice(e.Type) || isList(e.Type) {
+			return par("[] : " + v.leanType(e.Type))
+		}
 		if fixedSigned(e.Type) {
 			return par(e.Value + " : Int")
+		}
+		if float(e.Type) {
+			return floatLiteral(e)
 		}
 		if e.Type == "uint16" {
 			return par(e.Value + " : " + v.leanType(e.Type))
@@ -180,7 +189,17 @@ func (v *view) term(e *Expr) string {
 	}
 	x := v.term(e.Args[0])
 	switch e.Op {
+	case "map-entry":
+		return par(par(x+", "+v.term(e.Args[1])) + " :: " + v.term(e.Args[2]))
+	case "map-get":
+		return "((" + x + ".lookup " + v.term(e.Args[1]) + ").getD " + v.zeroTerm(e.Type) + ")"
+	case "map-has":
+		return "(" + x + ".lookup " + v.term(e.Args[1]) + ").isSome"
 	case "len":
+		if isMap(e.Args[0].Type) {
+			// Entries that an earlier one hides are not part of the Go map.
+			return par("((" + x + ".map Prod.fst).eraseDups.length : Nat) : Int")
+		}
 		if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
 			return fmt.Sprintf("(%d : Int)", c.length)
 		}
@@ -190,6 +209,10 @@ func (v *view) term(e *Expr) string {
 		return x + ".length"
 	case "!":
 		return par("!" + x)
+	case "float-bits":
+		return x
+	case "float-negate":
+		return par(leanFloat(e.Type) + ".neg " + x)
 	case "complement":
 		if !v.machine && (!v.words || e.Type != "uint64") {
 			v.reject("word representation required for complement")

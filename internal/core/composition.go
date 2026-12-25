@@ -20,7 +20,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	f := c.Call.StaticCallee()
 	if l.callsCallback(c) {
 		f = l.callback.fn
-	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
+	} else if f == nil || f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !isMap(l.argument(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	// An ordinary loop can use every result that is a value.
@@ -46,8 +46,9 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 		case l.loopArgument(arg):
 		case i == 0 && l.p.hasMemory():
 			reader = true
-		case l.p.genericLoop() && !l.p.hasMemory() && (isSlice(t) || isList(t)):
-			// Slices can overlap here. checkOwnedSlices rejects a call that may overwrite one of them.
+		case l.p.genericLoop() && !l.p.hasMemory() && (isSlice(t) || isList(t)), isMap(t):
+			// Nothing here can write a map. Slices can overlap, and checkOwnedSlices
+			// rejects a call that may overwrite one of them.
 		default:
 			return nil, l.fail(c, "expected scalar helper arguments after an optional read-only input")
 		}

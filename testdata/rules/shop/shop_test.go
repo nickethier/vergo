@@ -1,6 +1,9 @@
 package shop
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 func RuleCancelledIsFinal(to Status) bool { return !CanTransition(Cancelled, to) }
 func RuleShippedOnlyFromPaid(from Status) bool {
@@ -140,3 +143,33 @@ func RuleScannerNext(data []byte) bool {
 
 func RuleLimitNotNegative(plan string) bool { return Limit(plan) >= 0 }
 func RuleRetryStops(n int) bool             { return !CanRetry(n) || n < 5 }
+
+func RuleAllowed(p string) bool                       { return !Allowed(nil, p) }
+func RuleAllowedMap(m map[string]bool, p string) bool { return Allowed(m, p) == m[p] }
+func RuleDebugIsOptIn(env map[string]string) bool {
+	return env["DEBUG"] == "1" || !LoadSettings(env).Debug
+}
+func RuleDefaultPort(env map[string]string) bool {
+	_, set := env["PORT"]
+	return set || LoadSettings(env).Port == "8080"
+}
+
+func RuleClampInRange(x, low, high float64) bool {
+	if math.IsNaN(x) || !(low <= high) {
+		return true
+	}
+	y := Clamp(x, low, high)
+	return low <= y && y <= high
+}
+func RuleClampBelowHigh(x, low, high float64) bool {
+	return !(low <= high) || Clamp(x, low, high) <= high
+}
+func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
+func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleRoomIsBelowQuota(p *Plan, used int) bool {
+	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
+}
+func RulePlanKeepsQuota(name string, max int) bool {
+	p := &Plan{Name: name, Quota: &Quota{Max: max}}
+	return p.GetQuota().GetMax() == max
+}

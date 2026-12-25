@@ -34,7 +34,7 @@ Writes to an argument are also rejected, except for slices of numbers. So are wr
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise by seven, to 483 of 5,476. The [rules benchmark](../rule-coverage.md) gains a rule about a function that fills a slice and one about a function that splits a queue into its first element and the rest. Vergo proves both. For the second, the standard proofs learned the length of a part of a slice or string.
+The [rules benchmark](../rule-coverage.md) gains a rule about a function that fills a slice and one about a function that splits a queue into its first element and the rest. Vergo proves both. For the second, the standard proofs learned the length of a part of a slice or string.
 
 `vergo verify` proves five more true rules about such functions in the tests, and none of two false ones.
 

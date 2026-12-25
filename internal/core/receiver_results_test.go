@@ -123,7 +123,7 @@ func TestReceiverResultUses(t *testing.T) {
 		"Reads":       "field tags of type map[string]string is not modeled",
 		"Twice":       "address of a local struct returned twice",
 	} {
-		if _, err := core.Load(chainFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := core.LoadMemory(chainFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}

@@ -212,3 +212,32 @@ func TestCollectionFieldBoundary(t *testing.T) {
 		t.Error("accepted a nonzero blank array")
 	}
 }
+
+// A struct can hold a slice or a map of itself. Looking for blockers must end.
+func TestRecursiveStructs(t *testing.T) {
+	enterProbeModule(t, `package probe
+type Tree struct { Kids map[string]Tree; N int }
+type List struct { Kids []List; N int }
+type Left struct { Rights map[string]Right; N int }
+type Right struct { Lefts []Left; N int }
+type Self []Self
+func TreeN(t Tree) int { return t.N }
+func ListN(l List) int { return l.N }
+func Copy(l List) List { return l }
+func Kids(l List) int { return len(l.Kids) }
+func Lefts(m map[string]Right, k string) int { return len(m[k].Lefts) }
+func Selves(s Self) int { return len(s) }
+`)
+	report, err := core.DiscoverBlockers(".", "", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := map[string]bool{}
+	for _, s := range report.Packages[0].Symbols {
+		accepted[s.Selector] = s.Blocker == nil
+	}
+	want := map[string]bool{"TreeN": true, "ListN": true, "Copy": false, "Kids": false, "Lefts": false, "Selves": false}
+	if !maps.Equal(accepted, want) {
+		t.Errorf("accepted %v, want %v", accepted, want)
+	}
+}

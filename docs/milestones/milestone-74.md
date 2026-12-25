@@ -18,7 +18,7 @@ The bounds of a string slice, as in `s[i:]`, and the sizes in `make` can also ha
 
 The oracle calls fourteen compiled Go functions with every combination of a few boundary inputs, such as -1, 1<<32 and the largest value of each type. It compares them with the evaluator, before and after a JSON round trip, and with executable and interpreted Lean, on linux/386 and linux/amd64.
 
-The [rules benchmark](../rule-coverage.md) gains a rule about a bit set and one about a reader with an `int64` position. Vergo proves both. The [32-module benchmark](../module-coverage.md) rises from 460 to 461 accepted functions of 5,476. The 64 frozen models did not change.
+The [rules benchmark](../rule-coverage.md) gains a rule about a bit set and one about a reader with an `int64` position. Vergo proves both. The 64 frozen models did not change.
 
 With Lean 4.22.0 on PATH, run
 

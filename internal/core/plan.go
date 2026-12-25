@@ -31,6 +31,7 @@ type RenderInterface struct {
 	NewResults       []int             `json:"new_results,omitempty"`      // results that are pointers to new structs
 	NilResults       []int             `json:"nil_results,omitempty"`      // those that can be nil with an error
 	ReturnsReceiver  bool              `json:"returns_receiver,omitempty"` // the Go result is the receiver, so Results leaves it out
+	PointerValues    bool              `json:"pointer_values,omitempty"`   // pointers to structs are nil flags with contents
 	Slots            []RenderValue     `json:"slots,omitempty"`
 	LeanResult       string            `json:"lean_result"`
 	Adapter          string            `json:"adapter"`
@@ -225,6 +226,11 @@ func (v *view) planValues() {
 			_, max := signedBounds(v.p.Bits)
 			value.Element, value.Min, value.Max = &element, "0", strconv.FormatInt(max, 10)
 		}
+		if key, elem, ok := mapType(t); ok {
+			_, max := signedBounds(v.p.Bits)
+			entry := RenderValue{GoType: "entry of " + t, LeanType: strings.TrimPrefix(value.LeanType, "List "), Fields: []RenderBinder{{Name: "1", Value: resolve(key)}, {Name: "2", Value: resolve(elem)}}}
+			value.Element, value.Min, value.Max = &entry, "0", strconv.FormatInt(max, 10)
+		}
 		value.Skipped = v.p.Records[t].Skipped
 		for i, f := range v.p.Records[t].Fields {
 			value.Fields = append(value.Fields, RenderBinder{
@@ -308,9 +314,9 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver,
-		Declaration:     v.declaration(),
-		LeanResult:      v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(),
+		Declaration: v.declaration(),
+		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
 	switch v.encoding {
 	case scalarResult:
@@ -387,6 +393,7 @@ const (
 	supportRun
 	supportOption
 	supportStepwise
+	supportFloat
 	supportSearch
 )
 
@@ -394,6 +401,9 @@ func (v *view) requiredSupport() renderSupport {
 	var needs renderSupport
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == "decode-rune" || e.Op == "next-offset" }) {
 		needs |= supportRune
+	}
+	if v.p.usesFloats() {
+		needs |= supportFloat
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return byteSearch(e.Op) }) {
 		needs |= supportSearch
@@ -501,7 +511,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 		if caller.Width != callee.Width || caller.Signed != callee.Signed || callee.Width != b.width || callee.Signed != b.signed {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
 		}
-		if (isCollection(t) || isList(t)) && (caller.Min != callee.Min || caller.Max != callee.Max ||
+		if (isCollection(t) || isList(t) || isMap(t)) && (caller.Min != callee.Min || caller.Max != callee.Max ||
 			!reflect.DeepEqual(caller.Element, callee.Element)) {
 			return fail(fmt.Sprintf("%s %d has inconsistent collection domain for %s", position, i+1, t))
 		}
@@ -708,7 +718,7 @@ func (root RenderInterface) readerInput(x RenderValue) bool {
 	if w := root.MemoryWidth(); w >= 1 && w <= len(root.Binders)/2 {
 		return reflect.DeepEqual(root.Binders[w].Value, x)
 	}
-	return root.Adapter == "fuel-step" && (isSlice(x.GoType) || isList(x.GoType)) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
+	return root.Adapter == "fuel-step" && (isSlice(x.GoType) || isList(x.GoType) || isMap(x.GoType)) && slices.ContainsFunc(root.Binders, func(b RenderBinder) bool { return !b.Padding && reflect.DeepEqual(b.Value, x) })
 }
 
 func memoryOutcomeType(results []string, width int) string {

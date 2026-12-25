@@ -82,6 +82,9 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 			}
 			return nil, l.resultError(f.Signature.Results().At(slices.Index(v.Results, ssa.Value(recv))), reason)
 		default:
+			if nilTest(ref, recv) {
+				continue // Lowering decides whether the receiver can be nil here.
+			}
 			return nil, l.fail(ref, "unsupported receiver use")
 		}
 	}

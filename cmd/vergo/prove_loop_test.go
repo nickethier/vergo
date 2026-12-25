@@ -335,6 +335,370 @@ func RuleLoopNames(items []Item) bool {
 }
 `
 
+const severalSource = `package pay
+
+type Line struct {
+	SKU   string
+	Qty   int64
+	Price int64
+	Void  bool
+}
+
+func Subtotal(lines []Line) (n int64) {
+	for _, l := range lines {
+		if l.Void {
+			continue
+		}
+		n += l.Qty * l.Price
+	}
+	return n
+}
+
+func Small(xs []int) bool {
+	for _, x := range xs {
+		if x > 3 {
+			return false
+		}
+	}
+	return len(xs) > 0
+}
+
+func Index(xs []string, x string) int {
+	for i := range xs {
+		if xs[i] == x {
+			return i
+		}
+	}
+	return -1
+}
+
+func Contains(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func Both(xs []string, a, b string) bool { return Contains(xs, a) && Contains(xs, b) }
+
+func Over(xs []int, limit int) (n int) {
+	for _, x := range xs {
+		if x > limit {
+			n++
+		}
+	}
+	return n
+}
+
+func AtMost(xs []int, limit int) (n int) {
+	for i := 0; i < len(xs); i++ {
+		if xs[i] <= limit {
+			n++
+		}
+	}
+	return n
+}
+
+func Max(xs []int) (m int) {
+	for i, x := range xs {
+		if i == 0 || x > m {
+			m = x
+		}
+	}
+	return m
+}
+
+func Find(lines []Line, sku string) (int64, bool) {
+	for _, l := range lines {
+		if l.SKU == sku {
+			return l.Price, true
+		}
+	}
+	return 0, false
+}
+`
+
+// A rule with a loop of its own that calls functions with loops, or one that
+// calls several of them.
+const severalTests = `package pay
+
+func RuleLoopThenCall(xs []int) bool {
+	want := len(xs) > 0
+	for _, x := range xs {
+		if x > 3 {
+			want = false
+		}
+	}
+	return Small(xs) == want
+}
+
+func RuleCallThenLoop(xs []int) bool {
+	if !Small(xs) {
+		return true
+	}
+	for i := 0; i < len(xs); i++ {
+		if xs[i] > 3 {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleSubtotal(lines []Line) bool {
+	var want int64
+	for i := range lines {
+		if !lines[i].Void {
+			want += lines[i].Price * lines[i].Qty
+		}
+	}
+	return Subtotal(lines) == want
+}
+
+func RuleFind(lines []Line, sku string) bool {
+	price, ok := Find(lines, sku)
+	for _, l := range lines {
+		if l.SKU == sku {
+			return ok && price == l.Price
+		}
+	}
+	return !ok && price == 0
+}
+
+func RuleIndexContains(xs []string, x string) bool { return (Index(xs, x) >= 0) == Contains(xs, x) }
+
+func RuleBothOrders(xs []string, a, b string) bool { return Both(xs, a, b) == Both(xs, b, a) }
+
+func RuleSplit(xs []int, limit int) bool { return Over(xs, limit)+AtMost(xs, limit) == len(xs) }
+
+func RuleHigherLimit(xs []int, a, b int) bool { return a > b || Over(xs, a) >= Over(xs, b) }
+`
+
+const largestTests = `package pay
+
+func RuleMaxIsLargest(xs []int) bool {
+	m := Max(xs)
+	for _, x := range xs {
+		if x > m {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleMaxOccurs(xs []int) bool {
+	if len(xs) == 0 {
+		return true
+	}
+	m, seen := Max(xs), false
+	for _, x := range xs {
+		if x == m {
+			seen = true
+		}
+	}
+	return seen
+}
+`
+
+const falseSeveralTests = `package pay
+
+// The loops agree until the first match.
+func RuleFalseIndexLast(xs []string, x string) bool {
+	got, last := Index(xs, x), -1
+	for i, y := range xs {
+		if y == x {
+			last = i
+		}
+	}
+	return got == last
+}
+
+func RuleFalseMaxOccurs(xs []int) bool {
+	m, seen := Max(xs), false
+	for _, x := range xs {
+		if x == m {
+			seen = true
+		}
+	}
+	return seen
+}
+
+// Only the first of the two loops skips void lines.
+func RuleFalseSubtotal(lines []Line) bool {
+	var want int64
+	for _, l := range lines {
+		want += l.Price * l.Qty
+	}
+	return Subtotal(lines) == want
+}
+`
+
+const eachSource = `package pay
+
+func Contains(xs []int, x int) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func Index(xs []int, x int) int {
+	for i, y := range xs {
+		if y == x {
+			return i
+		}
+	}
+	return -1
+}
+
+func Count(xs []int, x int) (n int) {
+	for _, y := range xs {
+		if y == x {
+			n++
+		}
+	}
+	return n
+}
+
+func Has(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func Subset(xs, ys []int) bool {
+	for _, x := range xs {
+		if !Contains(ys, x) {
+			return false
+		}
+	}
+	return true
+}
+`
+
+// Rules with a loop that calls a function with a loop for each element.
+const eachTests = `package pay
+
+func RuleContainsEach(xs []int) bool {
+	ok := true
+	for _, x := range xs {
+		if !Contains(xs, x) {
+			ok = false
+		}
+	}
+	return ok
+}
+
+func RuleCountEach(xs []int) bool {
+	for _, x := range xs {
+		if Count(xs, x) < 1 {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleHasEach(xs []string) bool {
+	for _, x := range xs {
+		if !Has(xs, x) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleSubsetSelf(xs []int) bool { return Subset(xs, xs) }
+
+func RuleSubsetMeans(xs, ys []int) bool {
+	want := true
+	for _, x := range xs {
+		if !Contains(ys, x) {
+			want = false
+		}
+	}
+	return Subset(xs, ys) == want
+}
+
+func RuleIndexContains(xs, ys []int) bool {
+	for _, y := range ys {
+		if Contains(xs, y) != (Index(xs, y) >= 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleFalseSubset(xs, ys []int) bool {
+	for _, x := range xs {
+		if !Contains(ys, x) {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleFalseCountEach(xs []int) bool {
+	for _, x := range xs {
+		if Count(xs, x) != 1 {
+			return false
+		}
+	}
+	return true
+}
+`
+
+func TestFloatLoopRules(t *testing.T) {
+	proveRules(t, `package pay
+
+func Over(xs []float64, limit float64) (n int) {
+	for _, x := range xs {
+		if x > limit {
+			n++
+		}
+	}
+	return n
+}
+
+func AnyNegative(xs []float64) bool {
+	for _, x := range xs {
+		if x < 0 {
+			return true
+		}
+	}
+	return false
+}
+`, `package pay
+
+func RuleOverBounded(xs []float64, limit float64) bool { return Over(xs, limit) <= len(xs) }
+
+func RuleAnyNegativeAt(xs []float64, i int) bool {
+	return i < 0 || i >= len(xs) || AnyNegative(xs) || !(xs[i] < 0)
+}
+`, 2)
+}
+
+func TestCallForEachElementRules(t *testing.T) {
+	proveRules(t, eachSource, eachTests, 8)
+}
+
+func TestSeveralLoopRules(t *testing.T) {
+	proveRules(t, severalSource, severalTests, 8)
+}
+
+func TestLargestElementRules(t *testing.T) {
+	proveRules(t, severalSource, largestTests, 2)
+}
+
+func TestFalseSeveralLoopRules(t *testing.T) {
+	proveRules(t, severalSource, falseSeveralTests, 3)
+}
+
 func TestLoopRules(t *testing.T) {
 	proveRules(t, loopSource, loopTests, 21)
 }

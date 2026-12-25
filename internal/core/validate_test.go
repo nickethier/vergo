@@ -33,7 +33,7 @@ func TestValidateIR(t *testing.T) {
 	}
 	for name, mutate := range map[string]func(*core.Program){
 		"version":                  func(p *core.Program) { p.Version = 0 },
-		"unknown sort":             func(p *core.Program) { p.Inputs = append(p.Inputs, "float64") },
+		"unknown sort":             func(p *core.Program) { p.Inputs = append(p.Inputs, "complex128") },
 		"slot in entry":            func(p *core.Program) { p.Entry.Values[0] = p.Step.Cond.Args[0] },
 		"no entry edge":            func(p *core.Program) { p.Entry = p.Step.No; p.Entry.Values[0] = constant("uint64", "1") },
 		"missing step":             func(p *core.Program) { p.Step = nil },

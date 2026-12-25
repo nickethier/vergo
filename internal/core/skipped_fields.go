@@ -42,6 +42,8 @@ func (p *Program) exchanges(id string) bool {
 	within = func(t string) bool {
 		if elem, ok := listElem(t); ok {
 			t = elem
+		} else if _, elem, ok := mapType(t); ok {
+			t = elem
 		}
 		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return within(f.Type) })
 	}
@@ -150,6 +152,7 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 // in the graph shares one schema.
 type skipSet struct {
 	pointer bool            // the root has a pointer receiver
+	values  bool            // pointers are values, so every struct in the graph counts
 	partial map[string]bool // whether each struct has a skipped field at any depth
 }
 
@@ -223,6 +226,8 @@ func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
 		t := v.Type()
 		if s, ok := t.Underlying().(*types.Slice); ok {
 			t = s.Elem()
+		} else if m, ok := t.Underlying().(*types.Map); ok {
+			t = m.Elem()
 		}
 		locals = append(locals, t)
 	}
@@ -286,11 +291,12 @@ func (s *skipSet) findInitializers(f *ssa.Function) map[ssa.Instruction]bool {
 				continue
 			}
 			holder := addr.X.Type().Underlying().(*types.Pointer).Elem()
-			if !s.covers(holder) || modeledField(holder.Underlying().(*types.Struct).Field(addr.Field).Type(), s.pointer) {
+			if !s.covers(holder) || s.models(holder, holder.Underlying().(*types.Struct).Field(addr.Field).Type()) {
 				continue
 			}
-			if !inLocal(addr) {
-				continue
+			root, _ := addressPath(addr)
+			if _, made := root.(*ssa.Alloc); !made && (s.values || !newStruct(root)) {
+				continue // As a value, a pointer that a call returned may be nil.
 			}
 			parts := []ssa.Instruction{addr}
 			for _, ref := range *addr.Referrers() {
@@ -367,29 +373,10 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 // newSkipSet returns nil when every field of every struct has a model.
 func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 	s := &skipSet{pointer: pointer, partial: map[string]bool{}}
-	var visit func(types.Type) bool
-	visit = func(t types.Type) bool {
-		st, ok := t.Underlying().(*types.Struct)
-		if !ok || zoneHandle(t) {
-			return false
-		}
-		key := recordKey(t)
-		if partial, ok := s.partial[key]; ok {
-			return partial
-		}
-		partial := false
-		for f := range st.Fields() {
-			if !modeledField(f.Type(), pointer) || visit(types.Unalias(f.Type())) {
-				partial = true
-			}
-		}
-		s.partial[key] = partial
-		return partial
-	}
 	found := false
 	for _, t := range structs {
 		t = types.Unalias(t)
-		if _, ok := t.Underlying().(*types.Struct); ok && modeledField(t, false) && visit(t) {
+		if _, ok := t.Underlying().(*types.Struct); ok && modeledField(t, false) && s.visit(t) {
 			found = true
 		}
 	}
@@ -399,6 +386,35 @@ func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 	return s
 }
 
+// visit records whether t, or a struct that it contains, has a skipped field.
+func (s *skipSet) visit(t types.Type) bool {
+	t = types.Unalias(t)
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || zoneHandle(t) {
+		return false
+	}
+	key := recordKey(t)
+	if partial, ok := s.partial[key]; ok {
+		return partial
+	}
+	partial := false
+	for f := range st.Fields() {
+		if !s.models(t, f.Type()) {
+			partial = true
+			continue
+		}
+		part := f.Type()
+		if named := structPointer(part); named != nil {
+			part = named
+		}
+		if s.visit(part) {
+			partial = true
+		}
+	}
+	s.partial[key] = partial
+	return partial
+}
+
 // covers reports whether t is one of the structs with a shared schema.
 func (s *skipSet) covers(t types.Type) bool {
 	if s == nil {
@@ -406,6 +422,10 @@ func (s *skipSet) covers(t types.Type) bool {
 	}
 	if _, ok := t.Underlying().(*types.Struct); !ok {
 		return false
+	}
+	if s.values {
+		s.visit(t)
+		return !zoneHandle(t)
 	}
 	_, ok := s.partial[recordKey(types.Unalias(t))]
 	return ok
@@ -469,6 +489,9 @@ func (s *skipSet) check(l *lowering) error {
 				for i, r := range v.Results {
 					t := types.Unalias(r.Type())
 					if ptr, ok := t.(*types.Pointer); ok {
+						if s.values {
+							continue // The report lists the fields behind the pointer.
+						}
 						if returnsReceiverType(l.f.Signature) {
 							continue // It must be the receiver, which the caller has already.
 						}
@@ -485,7 +508,10 @@ func (s *skipSet) check(l *lowering) error {
 			if holder == nil || !s.covers(holder) {
 				continue
 			}
-			if f := holder.Underlying().(*types.Struct).Field(index); !modeledField(f.Type(), s.pointer) {
+			if f := holder.Underlying().(*types.Struct).Field(index); !s.models(holder, f.Type()) {
+				if l.graph != nil && structPointer(f.Type()) != nil {
+					l.refused = true
+				}
 				feature := typeFeature(f.Type())
 				if primitive(types.Unalias(f.Type())) != "" {
 					feature = FeatureStruct // The type has a model outside a struct.
@@ -520,7 +546,9 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.WritableReceiver && len(results) != 0 {
 		results = results[:len(results)-1]
 	}
-	complete := func(i int) bool { return !partial(results[i]) || slices.Contains(p.NewResults, i) }
+	complete := func(i int) bool {
+		return !partial(results[i]) || p.Records[results[i]].Pointer || slices.Contains(p.NewResults, i)
+	}
 	for i := range results {
 		if !complete(i) {
 			return fmt.Errorf("a result has fields that are not modeled")

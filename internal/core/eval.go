@@ -92,6 +92,15 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 		et := p.resolveType(elem)
 		return !slices.ContainsFunc(a.Fields, func(x Value) bool { return !p.validArgument(et, x) })
 	}
+	if key, elem, ok := mapType(t.id); ok {
+		if a.Word != 0 || a.Slice != nil || uint64(len(a.Fields)) >= uint64(1)<<(bits-1) {
+			return false
+		}
+		kt, et := p.resolveType(key), p.resolveType(elem)
+		return !slices.ContainsFunc(a.Fields, func(x Value) bool {
+			return x.Word != 0 || x.Slice != nil || len(x.Fields) != 2 || !p.validArgument(kt, x.Fields[0]) || !p.validArgument(et, x.Fields[1])
+		})
+	}
 	if c, ok := collectionType(t.id); ok {
 		if a.Word != 0 || a.Fields != nil || uint64(len(a.Slice)) >= uint64(1)<<(bits-1) ||
 			c.length >= 0 && len(a.Slice) != c.length {
@@ -106,7 +115,22 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 		}
 		return true
 	}
-	return a.Slice == nil && a.Fields == nil && t.narrow(a.Word) == a.Word && (t.id != "bool" || a.Word <= 1)
+	return a.Slice == nil && a.Fields == nil && t.narrow(a.Word) == a.Word && (t.id != "float32" || a.Word>>32 == 0) && (t.id != "bool" || a.Word <= 1)
+}
+
+// zero is the zero value of type t.
+func (p *Program) zero(t string) Value {
+	if r, ok := p.Records[t]; ok {
+		v := Value{Fields: make([]Value, len(r.Fields))}
+		for i, f := range r.Fields {
+			v.Fields[i] = p.zero(f.Type)
+		}
+		return v
+	}
+	if c, ok := collectionType(t); ok {
+		return Value{Slice: make([]uint64, max(c.length, 0))}
+	}
+	return Value{}
 }
 
 // zeroValue expects a valid argument of type t.
@@ -471,6 +495,26 @@ func (f *frame) expr(e *Expr) (Value, error) {
 				break
 			}
 		}
+	case "map-entry":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		v.Fields = append([]Value{{Fields: args[:2:2]}}, args[2].Fields...)
+	case "map-get", "map-has":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		i := slices.IndexFunc(args[0].Fields, func(entry Value) bool { return equalValue(entry.Fields[0], args[1]) })
+		switch {
+		case e.Op == "map-has":
+			v.Word = boolWord(i >= 0)
+		case i >= 0:
+			v = args[0].Fields[i].Fields[1]
+		default:
+			v = f.p.zero(e.Type)
+		}
 	case "zero-array":
 		c, _ := collectionType(e.Type)
 		v.Slice = make([]uint64, c.length)
@@ -559,7 +603,7 @@ func (f *frame) word(e operation) (uint64, error) {
 			n, err := strconv.ParseInt(e.Value, 10, e.result.width)
 			return uint64(n), err
 		}
-		if isSequence(e.Type) {
+		if isSequence(e.Type) || isMap(e.Type) {
 			return 0, nil
 		}
 		switch e.Type {
@@ -580,13 +624,24 @@ func (f *frame) word(e operation) (uint64, error) {
 		if isList(e.Args[0].Type) {
 			return uint64(len(a.Fields)), nil
 		}
+		if isMap(e.Args[0].Type) {
+			n := uint64(0)
+			for i, x := range a.Fields {
+				if !slices.ContainsFunc(a.Fields[:i], func(y Value) bool { return equalValue(x.Fields[0], y.Fields[0]) }) {
+					n++
+				}
+			}
+			return n, nil
+		}
 		return uint64(len(a.Slice)), nil
 	case "!":
 		return 1 - x, nil
 	case "complement":
 		return ^x, nil
-	case "convert":
+	case "convert", "float-bits":
 		return x, nil
+	case "float-negate":
+		return x ^ 1<<(floatWidth(e.Type)-1), nil
 	case "byte-table":
 		var b [1]byte
 		_, err := hex.Decode(b[:], []byte(e.Value[2*x:2*x+2]))
@@ -667,6 +722,9 @@ func (f *frame) word(e operation) (uint64, error) {
 			return uint64(int64(x) >> y), nil
 		}
 		return x >> y, nil
+	}
+	if float(e.Args[0].Type) {
+		return compareFloats(e.Op, e.Args[0].Type, x, y)
 	}
 	order := cmp.Compare(x, y)
 	if e.Args[0].Type == "string" {
