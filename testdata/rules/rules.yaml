@@ -82,3 +82,9 @@ rules:
   - {name: RuleFoundUserHasID, topic: structs in loops}
   - {name: RuleCheapestIsLowest, topic: structs in loops}
   - {name: RuleGetUserOrError, topic: structs in loops}
+  - {name: RuleUrgentFirst, topic: choices and tables}
+  - {name: RuleUrgencyHasQueue, topic: choices and tables}
+  - {name: RuleTierRateGrows, topic: choices and tables}
+  - {name: RuleBinOrderReverses, topic: comparing strings}
+  - {name: RuleBinOrderChains, topic: comparing strings}
+  - {name: RuleFieldFits, topic: shifts and bit masks}

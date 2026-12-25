@@ -115,7 +115,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
 | `broken` | Vergo found a failing input, the same way as `vergo try`. |
 | `unproved` | There is no failing input so far, and no proof either. The reason is shown. |
 
-You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, [searches in a string](modules.md#search-a-string), and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
+You do not write any Lean. Vergo tries a set of standard proofs that handle comparisons, branches, overflow, products, division, bit masks, shifts by an unknown number of bits, constant tables, the order of strings, [searches in a string](modules.md#search-a-string), and calls to other functions. They do not settle every true rule, so `unproved` does not mean that the rule is wrong.
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.

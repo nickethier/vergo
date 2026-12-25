@@ -465,18 +465,28 @@ func arithmeticProof(model, contract string) string {
 
 // caseResult is the lemma that reads the result of a rule in one of its cases.
 func caseResult(model, contract string) string {
-	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
-		return "Vergo.Outcome.done.injEq"
+	if !strings.Contains(contract, "def ruleHolds") {
+		if strings.Contains(model, "inductive Outcome") {
+			return "Vergo.Outcome.done.injEq"
+		}
+		if strings.Contains(contract, " = some true\n") {
+			return "Option.some.injEq, reduceCtorEq"
+		}
 	}
 	return "decide_eq_true_eq"
 }
 
-// splitCases splits a rule on each condition and runs settle in every case.
+// splitCases splits a rule on each condition and runs settle in every case. It
+// compares strings by their rank among the strings of the rule, because linear
+// arithmetic can use that order to drop cases early.
 func splitCases(model, contract, settle string) string {
 	return `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
         List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
         Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
-      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;> ` + settle
+      (try simp only [ne_eq, ite_not] at *)
+      (try open_structs)
+      (try rank_texts)
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;> (try open_structs) <;> (try rank_texts) <;> ` + settle
 }
 
 func searchesText(model string) bool {
