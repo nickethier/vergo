@@ -11,6 +11,7 @@
 100 core TestFormattedPanics
 110 core TestFormattingAgainstGo
 200 vergo TestConformance/m91_formatting
+150 vergo TestShorteningRules
 746 core TestTextSearches
 686 core TestStaticData
 548 vergo TestTrimSpaceRules

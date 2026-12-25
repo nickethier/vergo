@@ -674,6 +674,83 @@ elab "fold_trim_facts" : tactic => do
           let known ← mkExpectedTypeHint (← mkEqRefl result) (← mkEq left result)
           return mkAppN (mkConst ``fold_trim_known) #[t, x, value, result, ← h, known, e.appArg!.appArg!]
 
+/-! ### Constant tables
+
+A set of characters, as strings.TrimLeft builds it, is a table with a value for
+each byte. Rules compare bytes with letters, so what helps is where the values
+of the table change. -/
+
+/-- A table as groups of equal values: how many, and which. -/
+def ungroup : List (Nat × Nat) → List Nat
+  | [] => []
+  | (n, v) :: rest => List.replicate n v ++ ungroup rest
+
+/-- `x` is in one of the groups after the first `lo` places and `y` is the value
+there, or `x` is past them all. -/
+def InGroup (x y lo : Nat) : List (Nat × Nat) → Prop
+  | [] => lo ≤ x ∧ y = 0
+  | (n, v) :: rest => (lo ≤ x ∧ x < lo + n ∧ y = v) ∨ InGroup x y (lo + n) rest
+
+theorem in_group (x : Nat) : ∀ (groups : List (Nat × Nat)) (lo : Nat), lo ≤ x →
+    InGroup x (((ungroup groups)[x - lo]?).getD 0) lo groups
+  | [], lo, h => ⟨h, rfl⟩
+  | (n, v) :: rest, lo, h => by
+    by_cases k : x < lo + n
+    · refine .inl ⟨h, k, ?_⟩
+      rw [ungroup, List.getElem?_append_left (by rw [List.length_replicate]; omega), List.getElem?_replicate]
+      rw [if_pos (by omega)]; rfl
+    · refine .inr ?_
+      rw [ungroup, List.getElem?_append_right (by rw [List.length_replicate]; omega), List.length_replicate, Nat.sub_sub]
+      exact in_group x rest (lo + n) (by omega)
+
+theorem table_group (table : List Nat) (groups : List (Nat × Nat)) (h : table = ungroup groups) (x : Nat) :
+    InGroup x ((table[x]?).getD 0) 0 groups := by
+  subst h; exact in_group x groups 0 (Nat.zero_le x)
+
+/-- The elements of a list as it is written. Lean uses a `have` for each part of
+a long one. -/
+partial def elements? (e : Expr) : Option (List Expr) :=
+  match e.consumeMData with
+  | .letE _ _ v b _ => elements? (b.instantiate1 v)
+  | e => match e.getAppFnArgs with
+    | (``List.cons, #[_, x, rest]) => (x :: ·) <$> elements? rest
+    | (``List.nil, _) => some []
+    | _ => none
+
+/-- The values of a generated table of bytes, in groups. -/
+def groups? (table : Expr) : MetaM (Option (List (Nat × Nat))) := do
+  let .const n _ := table | return none
+  unless (lastName n).startsWith "byteTable" do return none
+  let some (.defnInfo d) := (← getEnv).find? n | return none
+  let some xs := elements? d.value | return none
+  let mut out : List (Nat × Nat) := []
+  for x in xs do
+    let some v := x.nat? | return none
+    match out with
+    | (n, w) :: rest => if v == w then out := (n + 1, w) :: rest else out := (1, v) :: out
+    | [] => out := [(1, v)]
+  return some out.reverse
+where lastName (n : Name) : String := match n with | .str _ s => s | _ => ""
+
+/-- Add where each byte is that a table is read for, if the table has few groups. -/
+elab "table_facts" : tactic => do
+  for e in ← allTerms do
+    let (``Option.getD, #[_, get, _]) := e.getAppFnArgs | continue
+    let (``GetElem?.getElem?, #[_, _, _, _, _, table, x]) := get.getAppFnArgs | continue
+    if e.hasLooseBVars then continue
+    let some groups ← groups? table | continue
+    if groups.length > 9 then continue
+    learn do
+      let mut lo := 0
+      let mut parts := #[]
+      let least (n : Nat) : MetaM Expr := mkAppM ``LE.le #[toExpr n, x]
+      for (n, v) in groups do
+        parts := parts.push (← mkAppM ``And #[← least lo, ← mkAppM ``And #[← mkAppM ``LT.lt #[x, toExpr (lo + n)], ← mkEq e (toExpr v)]])
+        lo := lo + n
+      let past ← mkAppM ``And #[← least lo, ← mkEq e (toExpr 0)]
+      let same ← mkExpectedTypeHint (← mkEqRefl table) (← mkEq table (mkApp (mkConst ``ungroup) (toExpr groups)))
+      mkExpectedTypeHint (← mkAppM ``table_group #[table, toExpr groups, same, x]) (parts.foldr mkOr past)
+
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
   (try subst_vars)
@@ -692,6 +769,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try clash) <;>
   (try (exfalso; linear)) <;>
   (try add_facts) <;>
+  (try table_facts) <;>
   (try part_facts) <;>
   (try simp only [RuleSplit.part_empty] at *) <;>
   (try each_facts) <;>
@@ -1078,15 +1156,15 @@ def measures (l : Loop) (states : Array Expr) : MetaM (Array Expr) := do
     out := out.push (← mkAppM ``Int.toNat #[s])
     -- A loop that counts down to the first element ends at -1.
     out := out.push (← mkAppM ``Int.toNat #[← mkAppM ``HAdd.hAdd #[s, toExpr (1 : Int)]])
+  -- A loop can take elements off a list until it is empty.
+  for s in states do
+    if (← whnfR (← inferType s)).isAppOf ``List then out := out.push (← mkAppM ``List.length #[s])
   return out
 
 /-- Measures for a loop that turns a flag on or off in a pass of its own. -/
 def flagMeasures (l : Loop) (states : Array Expr) : MetaM (Array Expr) := do
   let mut out := #[]
-  let mut numbers ← measures l states
-  for s in states do
-    if (← whnfR (← inferType s)).isAppOf ``List then numbers := numbers.push (← mkAppM ``List.length #[s])
-  for m in numbers do
+  for m in ← measures l states do
     for s in states do
       unless (← inferType s).isConstOf ``Bool do continue
       for (yes, no) in [(1, 0), (0, 1)] do
