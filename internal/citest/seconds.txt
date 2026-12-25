@@ -47,6 +47,7 @@
 156 core TestPointerValues
 152 vergo TestConformance/m61_cache
 151 vergo TestSplitRules
+185 vergo TestFoundRules
 148 vergo TestConformance/m16_memory
 146 vergo TestConformance/m14_typed_collections
 146 vergo TestConversionRules

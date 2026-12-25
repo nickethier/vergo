@@ -162,6 +162,30 @@ Vergo follows two loops side by side, one pass each, and looks for facts that li
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
+### Rules about searches
+
+Many functions look for something and return what they found, or shorten a string at a good place. These rules about such functions are proved:
+
+```go
+// The item that was found has the name that was asked for.
+func RuleFindName(items []Item, name string) bool {
+	it, ok := Find(items, name)
+	return !ok || it.Name == name
+}
+
+// Wrap ends a line at strings.LastIndex(s[:limit], "\n"). No text gets lost.
+func RuleWrapJoins(s string, limit int) bool {
+	line, rest := Wrap(s, limit)
+	return line+rest == s
+}
+```
+
+Vergo learns from a loop what it found, and that the elements that it passed did not match. So it also proves that no item has the name when `Find` returns false. To say this in a rule, take an index as an input, as in `ok || i < 0 || i >= len(items) || items[i].Name != name`.
+
+A rule can call the same function as your code, as in `Valid(s) == (len(s) < 100 && utf8.ValidString(s))`. Vergo then uses that both calls return the same result, and does not need to know what a function as long as `utf8.ValidString` does. It only has to show that the function ends without a panic.
+
+A rule that searches the result of another search stays `unproved`, such as one that says that the last part of a path has no `/`, if the function finds that part with `strings.LastIndexByte`.
+
 ### Rules that split strings
 
 A parser that uses `strings.Split` or `strings.SplitN` with a fixed one-byte separator is a good place to start with rules. These rules about a parser of `user@host` are proved:
