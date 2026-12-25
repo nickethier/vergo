@@ -16,8 +16,15 @@ func TestConcatUses(t *testing.T) {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			runNativeFixture(t, dir, "TestNative")
-			if _, err := core.Load(dir, ".", "Escape"); err == nil {
-				t.Fatal("erased observable strconv.Itoa")
+			// A text that the function returns is computed, not erased.
+			escape, err := core.Load(dir, ".", "Escape")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name := range core.ModelAssumptions([]*core.Program{escape}) {
+				if strings.HasPrefix(name, "erased.") && strings.HasSuffix(name, ".strconv.Itoa") {
+					t.Fatalf("erased observable strconv.Itoa: %s", name)
+				}
 			}
 			names := []string{"Pair", "Tri", "Chain", "Group", "Size", "Shared", "Fault"}
 			roots, err := core.LoadRoots(dir, ".", names)

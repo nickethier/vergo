@@ -23,7 +23,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	} else if f == nil {
 		f = l.functions[c.Call.Value]
 	}
-	if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !isMap(l.argument(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) {
+	if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !isMap(l.argument(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) && l.staticArgument(c.Call.Args[0]) == nil {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	// An ordinary loop can use every result that is a value.

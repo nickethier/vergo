@@ -315,6 +315,12 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 `strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
 
+### Write a number and trim a text
+
+`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` does not yet prove rules about these texts by itself. [Milestone 91](milestones/milestone-91.md) has two proofs.
+
+`panic(fmt.Sprintf("bad name %q", name))` and `panic(err)` work as well. The model records that Go panics, not the message. The result of `fmt.Sprintf` cannot be used in any other way yet.
+
 ### Read a table
 
 A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 1,024 elements or 128 keys. It can go to functions that only read it, [including a pointer to a table](milestones/milestone-81.md) such as the ones in the unicode package. A missing key gives the zero value, and an index outside a slice panics, as in Go.

@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -15,6 +16,7 @@ type errorSources struct {
 	codes     map[*ssa.Function]bool
 	variables map[*ssa.Package]map[*ssa.Global]*packageVariable
 	tables    map[*ssa.Global]*fixedTable
+	computed  map[string][]*data // results of functions on constant arguments
 	order     order
 	loops     map[fixedCall]bool
 }
@@ -22,7 +24,8 @@ type errorSources struct {
 func newErrorSources() *errorSources {
 	return &errorSources{
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
-		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{}, order{}, map[fixedCall]bool{},
+		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
+		map[string][]*data{}, order{}, map[fixedCall]bool{},
 	}
 }
 
@@ -30,15 +33,17 @@ func newErrorSources() *errorSources {
 // find out and is the same for every root.
 func (e *errorSources) next() *errorSources {
 	n := newErrorSources()
-	n.variables, n.tables, n.order, n.loops = e.variables, e.tables, e.order, e.loops
+	n.variables, n.tables, n.computed, n.order, n.loops = e.variables, e.tables, e.computed, e.order, e.loops
 	return n
 }
 
-// errorfCalls describes the calls of fmt.Errorf in one function. Go builds an
-// array for the arguments of each call. Nothing else can reach that array, so
-// its instructions, the parts, have no effect besides the call.
+// errorfCalls describes the calls of fmt.Errorf and fmt.Sprintf in one
+// function. Go builds an array for the arguments of each call. Nothing else can
+// reach that array, so its instructions, the parts, have no effect besides the
+// call. What holds for a call of fmt.Sprintf matters only if its text is
+// discarded, which messageOnly decides.
 type errorfCalls struct {
-	parts   map[ssa.Instruction]bool
+	parts   map[ssa.Instruction]*ssa.Call
 	refused map[ssa.Instruction]string // The first part of a call or the call, and why.
 }
 
@@ -47,24 +52,29 @@ func errorConstructor(f *ssa.Function) bool {
 	return f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "fmt" && f.Pkg.Func("Errorf") == f
 }
 
-// errorfCalls finds the calls that only produce a non-nil error. Errorf itself
-// always returns one. Formatting can still run code of the program: it calls
+// textConstructor recognizes fmt.Sprintf itself.
+func textConstructor(f *ssa.Function) bool {
+	return f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "fmt" && f.Pkg.Func("Sprintf") == f
+}
+
+// errorfCalls finds the calls that only produce a text or a non-nil error.
+// Errorf itself always returns one. Formatting can still run code of the program: it calls
 // the Error, String, GoString and Format methods of the arguments and of what
 // they contain. That code could loop forever or change a variable.
 func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type) *errorfCalls {
 	if done := g.errors.calls[f]; done != nil {
 		return done
 	}
-	out := &errorfCalls{map[ssa.Instruction]bool{}, map[ssa.Instruction]string{}}
+	out := &errorfCalls{map[ssa.Instruction]*ssa.Call{}, map[ssa.Instruction]string{}}
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			c, ok := inst.(*ssa.Call)
-			if !ok || !errorConstructor(c.Call.StaticCallee()) || nilConstant(c.Call.Args[1]) {
+			if !ok || !errorConstructor(c.Call.StaticCallee()) && !textConstructor(c.Call.StaticCallee()) || nilConstant(c.Call.Args[1]) {
 				continue
 			}
 			parts, boxes := errorfParts(c)
 			if parts == nil {
-				out.refused[c] = "fmt.Errorf with a slice of arguments"
+				out.refused[c] = formatter(c) + " with a slice of arguments"
 				continue
 			}
 			problem := ""
@@ -73,12 +83,12 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 					break
 				}
 			}
-			if problem != "" {
-				out.refused[parts[0]], out.refused[c] = problem, problem
-				continue
-			}
 			for _, p := range parts {
-				out.parts[p] = true
+				out.parts[p] = c
+			}
+			if problem != "" {
+				problem = strings.Replace(problem, "fmt.Errorf", formatter(c), 1)
+				out.refused[parts[0]], out.refused[c] = problem, problem
 			}
 		}
 	}
@@ -87,6 +97,25 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 		g.errors.calls[f] = out
 	}
 	return out
+}
+
+// formatter names the function of fmt that c calls.
+func formatter(c *ssa.Call) string { return "fmt." + c.Call.StaticCallee().Name() }
+
+// formats returns the call that inst prepares or is, unless the model needs the
+// text that the call makes.
+func (l *lowering) formats(inst ssa.Instruction) *ssa.Call {
+	if l.errorf == nil {
+		l.errorf = l.errorfCalls(l.f, l.resolve)
+	}
+	c := l.errorf.parts[inst]
+	if c == nil {
+		c, _ = inst.(*ssa.Call)
+	}
+	if c == nil || !errorConstructor(c.Call.StaticCallee()) && !(textConstructor(c.Call.StaticCallee()) && l.messageOnly(c)) {
+		return nil
+	}
+	return c
 }
 
 // errorfParts returns the instructions that fill the argument array of c, in
@@ -338,11 +367,12 @@ func plainResult(p *Program) bool {
 }
 
 // errorfPart skips an instruction that only prepares the arguments of an
-// accepted fmt.Errorf call. The operands were lowered where they are computed,
+// accepted call of fmt.Errorf or fmt.Sprintf. The operands were lowered where they are computed,
 // so their checks stay in the model.
 func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) {
-	if l.errorf == nil {
-		l.errorf = l.errorfCalls(l.f, l.resolve)
+	c := l.formats(inst)
+	if c == nil {
+		return false, nil
 	}
 	refuse := func(problem string) error {
 		err := l.fail(inst, problem)
@@ -352,21 +382,21 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 	if problem := l.errorf.refused[inst]; problem != "" {
 		return false, refuse(problem)
 	}
-	if !l.errorf.parts[inst] {
+	if l.errorf.parts[inst] == nil {
 		return false, nil
 	}
 	switch v := inst.(type) {
 	case *ssa.MakeInterface:
 		if !l.messageInput(env, v.X) {
-			return false, refuse("fmt.Errorf argument that has no model")
+			return false, refuse(formatter(c) + " argument that has no model")
 		}
 	case *ssa.ChangeInterface:
 		if x := l.value(env, v.X); x == nil || x.Type != errorFlag {
-			return false, refuse("fmt.Errorf argument that is an error of another type")
+			return false, refuse(formatter(c) + " argument that is an error of another type")
 		}
 		trace := &errorTrace{root: l.f, seen: map[ssa.Value]bool{}, args: map[*ssa.Parameter][]ssa.Value{}}
 		if problem := l.errorProblem(v.X, trace); problem != "" {
-			return false, refuse(problem)
+			return false, refuse(strings.Replace(problem, "fmt.Errorf", formatter(c), 1))
 		}
 		if trace.numError {
 			l.p.Erased |= erasedNumError

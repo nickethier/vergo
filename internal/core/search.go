@@ -402,7 +402,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	fixed := make([]*Expr, len(args))
 	key := f.String()
 	functions, statics, refs := map[int]*ssa.Function{}, map[int]*staticArg{}, map[int]*staticRef{}
-	codes := map[int]types.Type{}
+	codes, lent := map[int]types.Type{}, map[int]bool{}
 	for i, a := range args {
 		if a == nil {
 			if g := l.knownFunction(c.Call.Args[i]); g != nil {
@@ -412,6 +412,10 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 				statics[i] = l.staticArgument(c.Call.Args[i])
 				key += fmt.Sprintf(" %d:%s", i, statics[i].value.key())
 			}
+		} else if l.lends(c, i) != nil {
+			lent[i] = true
+			key += fmt.Sprintf(" %d:part", i)
+			rest = append(rest, a)
 		} else if ref, _ := l.refArgument(nil, c.Call.Args[i]); ref != nil {
 			refs[i] = ref
 			key += fmt.Sprintf(" %d:%s", i, ref.table.key())
@@ -427,11 +431,11 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			rest = append(rest, a)
 		}
 	}
-	special := len(functions)+len(statics)+len(refs)+len(codes) != 0
+	special := len(functions)+len(statics)+len(refs)+len(codes)+len(lent) != 0
 	for i, a := range fixed {
 		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
 	}
-	if !special && (len(rest) == len(args) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f)) {
+	if !special && (len(rest) == len(args) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f) && !l.graph.computesArray(f, fixed, 0)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {
@@ -468,6 +472,15 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 		for i, r := range refs {
 			l.graph.refs[f.Params[i]] = r
 			defer delete(l.graph.refs, f.Params[i])
+		}
+	}
+	if len(lent) != 0 {
+		if l.graph.lent == nil {
+			l.graph.lent = map[*ssa.Parameter]bool{}
+		}
+		for i := range lent {
+			l.graph.lent[f.Params[i]] = true
+			defer delete(l.graph.lent, f.Params[i])
 		}
 	}
 	if len(codes) != 0 {

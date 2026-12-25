@@ -22,6 +22,7 @@ const (
 	erasedSearch
 	erasedNumError
 	erasedTextSearch
+	erasedSprintf
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
@@ -64,7 +65,8 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 	for _, use := range *refs {
 		switch x := use.(type) {
 		case *ssa.Call:
-			if !standardCall(x, "errors", "New") && (!errorConstructor(x.Call.StaticCallee()) || x.Call.Args[0] != v) {
+			format := l.formats(x) != nil && x.Call.Args[0] == v
+			if !standardCall(x, "errors", "New") && !format {
 				return false
 			}
 		case *ssa.Store:
@@ -72,7 +74,7 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 				return false
 			}
 		case *ssa.MakeInterface:
-			if l.errorf == nil || !l.errorf.parts[x] {
+			if l.formats(x) == nil && !panicOnly(x) {
 				return false
 			}
 		case *ssa.BinOp:
@@ -100,6 +102,8 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 		// errorfPart has already accepted the other arguments.
 		l.p.Erased |= erasedErrorf
 		env[c] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+	case textConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]) && l.messageOnly(c):
+		l.p.Erased |= erasedSprintf
 	default:
 		return false
 	}

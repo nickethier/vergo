@@ -219,6 +219,7 @@ type graph struct {
 	refs        map[ssa.Value]*staticRef                // pointers into fixed slices, modeled as positions
 	refResults  map[*Program]*staticRef                 // functions that return such a pointer
 	statics     map[ssa.Value]*staticArg                // parameters that lead to fixed memory
+	lent        map[*ssa.Parameter]bool                 // parameters that hold a part of a local array
 	active      map[*ssa.Function]bool
 	work        expansionWork
 	readOnly    readOnlyAnalysis
@@ -275,6 +276,8 @@ type lowering struct {
 	errorStructs   map[ssa.Instruction]bool // fill structs that only become errors
 	codes          map[ssa.Value]types.Type // errors that are integers inside the unit
 	copies         map[ssa.Instruction]*stringCopy
+	byteArrays     map[*ssa.Alloc]bool
+	lentText       *Expr                   // the input for a part of a local array of the caller
 	shared         map[*ssa.Alloc]bool     // local structs whose address becomes a pointer value
 	kept           map[*ssa.IndexAddr]bool // elements whose address becomes a pointer value
 	entryFacts     []errorFact             // what every way into a loop says about the arguments
@@ -660,6 +663,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if code := g.codeParams[x]; code != nil {
 			t = primitive(code)
 		}
+		if g.lentPart(x) {
+			t = "string"
+		}
 		if snapshot != nil && i == 0 {
 			if t = l.typ(snapshot); wrapped(x) != nil {
 				t = l.wrap(snapshot)
@@ -688,6 +694,10 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		p.Inputs = append(p.Inputs, t)
 		env[x] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs) - 1}
+		if g.lentPart(x) {
+			l.lentText = env[x]
+			env[x] = asBytes(env[x])
+		}
 	}
 	if callback != nil {
 		for _, x := range callback.captures {
@@ -735,6 +745,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		p.Results = append(p.Results, t)
 	}
+	for range l.lentParameters() {
+		p.Results = append(p.Results, "string")
+	}
 	if l.borrow != nil {
 		if borrowReceiver && len(p.Results) == 0 {
 			return nil, fmt.Errorf("%s: expected receiver method with a value result", f)
@@ -746,7 +759,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	// Effects determine whether to append a post-state. A void result alone
 	// does not imply mutation, and a scalar return does not exclude it.
-	direct := l.storesToSlice()
+	direct := len(l.lentParameters()) == 0 && l.storesToSlice()
 	if direct || len(p.Results) == 0 && sliceWindowInputs(p.Inputs) && p.Inputs[0] == "[]uint64" && l.callsSliceWriter(map[*ssa.Function]bool{}, 0) {
 		if !sliceWindowInputs(p.Inputs) {
 			return nil, fmt.Errorf("%s: writable function requires a leading integer slice argument followed by scalar arguments", f)
@@ -994,7 +1007,7 @@ func (l *lowering) findLoop() error {
 	if err := l.findLocalStructs(true); err != nil {
 		return err
 	}
-	if l.structs != nil || l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
+	if l.structs != nil || l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || l.hasByteArrays() || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
@@ -1120,6 +1133,13 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 func (l *lowering) constantByteIndex(env bindings, v *ssa.Index) *Expr {
 	c, ok := v.X.(*ssa.Const)
 	i := l.value(env, v.Index)
+	if ok && i != nil && c.Value != nil && c.Value.Kind() == constant.String {
+		// A long text is a table when the index always fits.
+		s := constant.StringVal(c.Value)
+		if most, known := l.unsignedBound(i); known && len(s) >= longText && len(s) <= maxTable && most < uint64(len(s)) {
+			return tableCell([]byte(s), i)
+		}
+	}
 	if !ok || c.Value == nil || c.Value.Kind() != constant.String || i == nil || i.Type != "uint8" {
 		return nil
 	}
@@ -1512,6 +1532,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		if skip, err := l.errorfPart(env, inst); err != nil {
 			return nil, err
 		} else if skip {
+			continue
+		}
+		if l.computedStep(inst) {
+			continue
+		}
+		if more, handled, err := l.byteArrayStep(env, inst); err != nil {
+			return nil, err
+		} else if checks = append(checks, more...); handled {
 			continue
 		}
 		// This comes before buildSlice, which would take the make on its own.
@@ -1928,7 +1956,22 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				checks = append(checks, e)
 			}
 			continue
+		case *ssa.Panic:
+			// The model records only that Go panics, not the value.
+			n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
+			l.p.locations.exits[n] = l.site(v)
+			return n, nil
+		case *ssa.ChangeInterface:
+			if !panicOnly(v) || l.value(env, v.X) == nil {
+				break
+			}
+			continue
 		case *ssa.MakeInterface:
+			if panicOnly(v) && !l.p.WritableReceiver {
+				if _, ok := v.X.(*ssa.Const); ok || l.messageInput(env, v.X) {
+					continue
+				}
+			}
 			if isError(v.Type()) {
 				if err := l.boxError(env, v); err != nil {
 					return nil, err
@@ -1937,13 +1980,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if l.p.WritableReceiver {
 				return nil, l.fail(v, "interface boxing in writable receiver methods is unsupported")
-			}
-			c, ok := v.X.(*ssa.Const)
-			p, isPanic := b.Instrs[j+1].(*ssa.Panic)
-			if ok && c.Value != nil && c.Value.Kind() == constant.String && isPanic && p.X == v {
-				n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
-				l.p.locations.exits[n] = l.site(p)
-				return n, nil
 			}
 			if err := l.box(env, v); err != nil {
 				return nil, err
@@ -2015,6 +2051,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if l.p.WritableReceiver {
 				n.Values = append(n.Values, env[l.f.Params[0]])
+			}
+			for _, p := range l.lentParameters() {
+				n.Values = append(n.Values, asString(env[p]))
 			}
 			if l.borrow != nil {
 				n.Values = append(n.Values, env[l.borrow])

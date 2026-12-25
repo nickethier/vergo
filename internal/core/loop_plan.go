@@ -178,7 +178,7 @@ func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) && l.folded(v) == nil {
+		if _, ok := v.(ssa.Instruction); (ok || v != nil && l.isByteArray(v)) && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) && l.folded(v) == nil {
 			set[v] = true
 		}
 	}
@@ -211,6 +211,11 @@ func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]
 				}
 				for _, operand := range inst.Operands(operands[:0]) {
 					add(set, *operand)
+				}
+				if _, ok := inst.(*ssa.Return); ok {
+					for _, p := range l.lentParameters() {
+						add(set, p) // The caller gets its final contents.
+					}
 				}
 				if next, ok := inst.(*ssa.Next); ok {
 					if it, ok := next.Iter.(*ssa.Range); ok {
@@ -264,6 +269,11 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 	for _, v := range values {
 		delete(needed, v)
 	}
+	for _, p := range l.lentParameters() {
+		if needed[p] {
+			values = append(values, p)
+		}
+	}
 	for _, b := range blocks {
 		for _, inst := range b.Instrs {
 			if v, ok := inst.(ssa.Value); ok && needed[v] {
@@ -278,8 +288,11 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			kept = append(kept, v)
 			continue
 		}
-		inst := v.(ssa.Instruction)
+		inst, _ := v.(ssa.Instruction)
 		t := l.argument(v.Type())
+		if l.isByteArray(v) {
+			t = "[]uint8"
+		}
 		if l.readsBytes(v) {
 			t = "string"
 		}

@@ -282,9 +282,10 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 				checks.call = e
 			}
 		case "read", "store", "put":
-			x, i := v.quotedTerm(e.Args[0]), v.quotedTerm(e.Args[1])
+			from := measured(e.Args[0])
+			x, i := v.quotedTerm(from), v.quotedTerm(e.Args[1])
 			if v.signed {
-				guard = fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, lengthOf(e.Args[0], x))
+				guard = fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, lengthOf(from, x))
 			} else {
 				guard = fmt.Sprintf("%s < %s.length", i, x)
 			}

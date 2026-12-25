@@ -32,30 +32,50 @@ func cellType(t types.Type) bool {
 
 // fixedTable returns the table that v holds, or nil for any other variable.
 func (g *graph) fixedTable(v *ssa.Global) *fixedTable {
-	array, ok := derefType(v.Type()).Underlying().(*types.Array)
-	if !ok || array.Len() < 1 || array.Len() > maxTable {
-		return nil
-	}
-	fields := []types.Type{array.Elem()}
-	st, record := array.Elem().Underlying().(*types.Struct)
-	if record {
-		fields = nil
-		for field := range st.Fields() {
-			fields = append(fields, field.Type())
-		}
-	}
-	if len(fields) == 0 || slices.ContainsFunc(fields, func(t types.Type) bool { return !cellType(t) }) {
+	array := tableType(derefType(v.Type()))
+	if array == nil {
 		return nil
 	}
 	if t, ok := g.errors.tables[v]; ok {
 		return t
 	}
-	g.errors.tables[v] = nil
 	value, _ := g.variable(v)
+	t := newTable(array, value)
+	g.errors.tables[v] = t
+	return t
+}
+
+// tableFields lists the type of each column.
+func tableFields(array *types.Array) (fields []types.Type, record bool) {
+	st, record := array.Elem().Underlying().(*types.Struct)
+	if !record {
+		return []types.Type{array.Elem()}, false
+	}
+	for field := range st.Fields() {
+		fields = append(fields, field.Type())
+	}
+	return fields, true
+}
+
+// tableType returns t if a table can hold its values.
+func tableType(t types.Type) *types.Array {
+	array, ok := t.Underlying().(*types.Array)
+	if !ok || array.Len() < 1 || array.Len() > maxTable {
+		return nil
+	}
+	fields, _ := tableFields(array)
+	if len(fields) == 0 || slices.ContainsFunc(fields, func(t types.Type) bool { return !cellType(t) }) {
+		return nil
+	}
+	return array
+}
+
+func newTable(array *types.Array, value *data) *fixedTable {
 	if value == nil {
 		return nil
 	}
 	t := &fixedTable{elem: array.Elem()}
+	fields, record := tableFields(array)
 	for column := range fields {
 		cells := make([]byte, array.Len())
 		for i := range cells {
@@ -78,18 +98,40 @@ func (g *graph) fixedTable(v *ssa.Global) *fixedTable {
 		}
 		t.columns = append(t.columns, cells)
 	}
-	g.errors.tables[v] = t
 	return t
 }
 
-// tableGlobal follows the address of an element or of its field to the table.
-func tableGlobal(addr ssa.Value) *ssa.Global {
+// tableAt returns the table at an address: a package variable, or a local array
+// that was computed from constants, also in a function that gets its address.
+func (g *graph) tableAt(addr ssa.Value) *fixedTable {
+	var value *data
+	switch x := addr.(type) {
+	case *ssa.Global:
+		return g.fixedTable(x)
+	case *ssa.Alloc:
+		value = g.computedLocal(x)
+	case *ssa.Parameter:
+		if s := g.statics[x]; s != nil && len(s.from) == 0 {
+			value = s.value.target()
+		}
+	}
+	if value == nil {
+		return nil
+	}
+	array := tableType(value.typ)
+	if array == nil {
+		return nil
+	}
+	return newTable(array, value)
+}
+
+// tableBase follows the address of an element or of its field to the table.
+func (g *graph) tableBase(addr ssa.Value) *fixedTable {
 	if field, ok := addr.(*ssa.FieldAddr); ok {
 		addr = field.X
 	}
 	if cell, ok := addr.(*ssa.IndexAddr); ok {
-		g, _ := cell.X.(*ssa.Global)
-		return g
+		return g.tableAt(cell.X)
 	}
 	return nil
 }
@@ -104,13 +146,12 @@ func (l *lowering) tableRead(env bindings, inst ssa.Instruction) (handled bool, 
 	}
 	switch x := inst.(type) {
 	case *ssa.IndexAddr:
-		g, ok := x.X.(*ssa.Global)
-		if !ok {
+		t := l.tableAt(x.X)
+		if t == nil {
 			return false, nil
 		}
-		t := l.fixedTable(g)
 		index := l.value(env, x.Index)
-		if t == nil || index == nil {
+		if index == nil {
 			return false, nil
 		}
 		check = l.boundsCheck(len(t.columns[0]), index)
@@ -138,10 +179,12 @@ func (l *lowering) tableRead(env bindings, inst ssa.Instruction) (handled bool, 
 		} else {
 			env[v] = cellValue(cells[0], l.typ(t.elem))
 		}
-		l.readsConstants(g)
+		if g, ok := x.X.(*ssa.Global); ok {
+			l.readsConstants(g)
+		}
 		return true, check
 	case *ssa.FieldAddr:
-		if g := tableGlobal(x); g == nil || l.fixedTable(g) == nil || env[x.X] == nil {
+		if l.tableBase(x) == nil || env[x.X] == nil {
 			return false, nil
 		}
 		env[v] = l.field(env[x.X], x.Field)
@@ -150,7 +193,7 @@ func (l *lowering) tableRead(env bindings, inst ssa.Instruction) (handled bool, 
 		if x.Op != token.MUL {
 			return false, nil
 		}
-		if g := tableGlobal(x.X); g == nil || l.fixedTable(g) == nil || env[x.X] == nil {
+		if l.tableBase(x.X) == nil || env[x.X] == nil {
 			return false, nil
 		}
 		env[v] = env[x.X]
@@ -214,6 +257,27 @@ func (l *lowering) unsignedBound(e *Expr) (uint64, bool) {
 		for _, a := range e.Args {
 			if n, ok := literal(a); ok {
 				return min(most, n), true
+			}
+		}
+	case "%":
+		// Only for these does the form show a small bound.
+		if n, ok := literal(e.Args[1]); ok && n != 0 && !d.signed {
+			from, _ := l.unsignedBound(e.Args[0])
+			return min(from, n-1), true
+		}
+	case "/":
+		if n, ok := literal(e.Args[1]); ok && n != 0 && !d.signed {
+			from, _ := l.unsignedBound(e.Args[0])
+			return from / n, true
+		}
+	case "*", "+":
+		if n, ok := literal(e.Args[1]); ok && !d.signed && n <= maxTable {
+			from, _ := l.unsignedBound(e.Args[0])
+			if from <= 1<<16 && (e.Op == "+" || from*n <= most) && from+n <= most {
+				if e.Op == "+" {
+					return from + n, true
+				}
+				return from * n, true
 			}
 		}
 	case ">>":

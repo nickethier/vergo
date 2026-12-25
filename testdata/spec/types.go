@@ -47,6 +47,11 @@ func StringLoopCarried(s string) string {
 
 func ArrayIndex(a [4]uint64, i int) uint64 { return a[i] }
 func ArrayOfBool(a [4]bool, i int) bool    { return a[i] }
+func ArrayText(b byte) string {
+	var pair [2]byte
+	pair[0], pair[1] = b, '.'
+	return string(pair[:])
+}
 
 // type.slice
 

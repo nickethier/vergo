@@ -64,7 +64,7 @@ func (v *view) term(e *Expr) string {
 	switch e.Op {
 	case "const":
 		if e.Type == "string" {
-			return byteLiteral(e.Value)
+			return v.text(e.Value)
 		}
 		if isMap(e.Type) || isSequence(e.Type) {
 			return par("[] : " + v.leanType(e.Type))

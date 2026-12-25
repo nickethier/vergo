@@ -574,7 +574,7 @@ func touchedField(i ssa.Instruction) *types.Var {
 }
 
 func (b *bodyAudit) instruction(i ssa.Instruction) {
-	if b.l.errorf.parts[i] {
+	if b.l.errorf.parts[i] != nil && b.l.formats(i) != nil {
 		return
 	}
 	special := b.root != (entryBoundary{})
@@ -593,13 +593,13 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			b.add(Fix(FeatureDefer), v.Pos(), "defer statement")
 		}
 	case *ssa.Panic:
-		if box, ok := v.X.(*ssa.MakeInterface); ok {
-			if c, ok := box.X.(*ssa.Const); ok && c.Value != nil && typeFeature(c.Type()) == FeatureString {
-				return
-			}
+		// The value is reported where it is made.
+		switch v.X.(type) {
+		case *ssa.MakeInterface, *ssa.ChangeInterface, *ssa.Const:
+			return
 		}
 		if !b.root.unwind {
-			b.add(Fix(FeaturePanic), v.Pos(), "panic with a value that is not a constant string")
+			b.add(Fix(FeaturePanic), v.Pos(), "panic with a value that has no model")
 		}
 	case *ssa.Alloc:
 		b.alloc(v)
@@ -633,6 +633,10 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			b.add(Fix(FeaturePointer), v.Pos(), "write through %s", v.Addr.Name())
 		}
 		return
+	case *ssa.ChangeInterface:
+		if panicOnly(v) && isError(v.X.Type()) {
+			return
+		}
 	case *ssa.MakeInterface:
 		if panicOnly(v) || variadicPlumbing(v) {
 			return
@@ -645,7 +649,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 		}
 		return
 	case *ssa.Slice:
-		if a, ok := v.X.(*ssa.Alloc); ok && (a.Comment == "varargs" || a.Comment == "slicelit" || a.Comment == "makeslice" && !b.writes()) {
+		if a, ok := v.X.(*ssa.Alloc); ok && (a.Comment == "varargs" || a.Comment == "slicelit" || a.Comment == "makeslice" && !b.writes() || b.byteArray(a)) {
 			return
 		}
 		if t := b.l.argument(v.X.Type()); t != "string" && !special && (b.writes() || !isSequence(t) || v.Max != nil) {
@@ -748,6 +752,11 @@ func (b *bodyAudit) functionValues(i ssa.Instruction, call *ssa.CallCommon) {
 	}
 }
 
+// byteArray reports a local array that has a list as its model.
+func (b *bodyAudit) byteArray(a *ssa.Alloc) bool {
+	return !b.writes() && b.root == (entryBoundary{}) && localBytes(a)
+}
+
 func (b *bodyAudit) alloc(v *ssa.Alloc) {
 	elem := v.Type().(*types.Pointer).Elem()
 	switch v.Comment {
@@ -761,6 +770,9 @@ func (b *bodyAudit) alloc(v *ssa.Alloc) {
 		return
 	}
 	if b.root != (entryBoundary{}) {
+		return
+	}
+	if b.byteArray(v) {
 		return
 	}
 	if v.Heap && !boxedLocal(v) && !callsOwnMethod(v) && !(returned(v) && !hasPointerReceiver(b.f.Signature)) {
@@ -812,13 +824,14 @@ func (b *bodyAudit) fieldAddr(v *ssa.FieldAddr) {
 	}
 }
 
-func panicOnly(v *ssa.MakeInterface) bool {
+// panicOnly reports whether v is only the value of a panic.
+func panicOnly(v ssa.Value) bool {
 	for _, ref := range *v.Referrers() {
 		if _, ok := ref.(*ssa.Panic); !ok {
 			return false
 		}
 	}
-	return true
+	return len(*v.Referrers()) != 0
 }
 
 // variadicPlumbing reports a box that only fills a variadic argument list. The
@@ -968,7 +981,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	if standardCall(v, "errors", "New") || standardCall(v, "strconv", "Itoa") && (b.l.messageOnly(v) || constantMessage(c.Args[0])) {
 		return
 	}
-	if errorConstructor(callee) {
+	if errorConstructor(callee) || b.l.formats(v) != nil {
 		if problem := b.l.errorf.refused[v]; problem != "" {
 			b.add(FixErrorConstructor, v.Pos(), "%s", problem)
 		}
