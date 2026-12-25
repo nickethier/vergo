@@ -225,6 +225,12 @@ func (r *provedRule) prove(rule core.Rule) {
 		return
 	}
 	root := interfaces.Functions[0]
+	short := splitsStrings(p)
+	if short {
+		for i := range root.Binders {
+			shortenStrings(&root.Binders[i].Value)
+		}
+	}
 	contract, err := ruleContract(root)
 	if err != nil {
 		r.fail("unsupported_rule", err.Error(), nil)
@@ -268,6 +274,9 @@ func (r *provedRule) prove(rule core.Rule) {
 			// author of a rule never sees.
 			assumptions[k] = "Nothing else changes a struct behind a rule's pointer input while the rule runs."
 		}
+	}
+	if short {
+		assumptions["string_length"] = shortStringsAssumption
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
 	r.variables = p.PackageVariables()

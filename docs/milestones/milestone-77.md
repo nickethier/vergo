@@ -32,11 +32,11 @@ The rules of [Milestone 65](milestone-65.md) and [Milestone 76](milestone-76.md)
 
 `strings.Fields` takes a function as an argument inside the library, and `strings.Join` uses a `strings.Builder` in a loop. Neither works yet.
 
-`vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that needs the results of several loops, and `Split` has a loop. Such a rule is `unproved` instead of `blocked`, and `vergo try` tests it.
+`vergo verify` proves many [Go rules about split strings](../rules.md#rules-that-split-strings), such as one that joins the parts again. It has no automatic proof for `SplitAfter`.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise by 37, from 676 to 713 of 5,476. Most of them append to a slice of bytes by calling a function with a loop. Lean confirmed that the generated model agrees with the extracted code for all 37, on linux/386 and linux/amd64. The [rules benchmark](../rule-coverage.md) gains a rule about a label with two parts. Vergo models it but does not prove it yet.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise by 37, from 676 to 713 of 5,476. Most of them append to a slice of bytes by calling a function with a loop. Lean confirmed that the generated model agrees with the extracted code for all 37, on linux/386 and linux/amd64. The [rules benchmark](../rule-coverage.md) gains a rule about a label with two parts, which Vergo proves.
 
 The 64 frozen models did not change.
 

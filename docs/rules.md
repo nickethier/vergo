@@ -159,6 +159,28 @@ Vergo follows two loops side by side, one pass each, and looks for facts that li
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
+### Rules that split strings
+
+A parser that uses `strings.Split` or `strings.SplitN` with a fixed one-byte separator is a good place to start with rules. These rules about a parser of `user@host` are proved:
+
+```go
+// The parts give back the input.
+func RuleAddressJoins(s string) bool {
+	a, err := ParseAddress(s)
+	return err != nil || a.User+"@"+a.Host == s
+}
+
+// Accepted input contains the separator.
+func RuleAddressNeedsAt(s string) bool {
+	_, err := ParseAddress(s)
+	return err != nil || strings.Contains(s, "@")
+}
+```
+
+So are rules about the number of parts, about one part, as in `!strings.Contains(Last(path), "/")`, and about reading back text that the rule joins from clean parts. A function can also loop over the parts, but Vergo proves fewer rules about it. `strings.SplitAfter` has no automatic proof yet.
+
+These proofs assume that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. `strings.Split` computes `len(s)+1`, which would wrap around for a string of the greatest length that an `int` can hold. No computer can hold such a string. There is no automatic proof for 32-bit targets.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
