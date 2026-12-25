@@ -16,6 +16,9 @@ rules:
   - {name: RuleNilPlanHasNoSeats, topic: pointers that may be nil}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
+  - {name: RuleEmptyCodeInvalid, topic: structs in loops}
+  - {name: RuleCodeCountsEach, topic: structs in loops}
+  - {name: RuleEmptyMessageFails, topic: structs in loops}
   - {name: RuleUserLocal, topic: struct values}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}

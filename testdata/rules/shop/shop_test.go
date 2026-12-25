@@ -178,3 +178,15 @@ func RulePlanKeepsQuota(name string, max int) bool {
 	return p.GetQuota().GetMax() == max
 }
 func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }
+func RuleEmptyCodeInvalid(code string) bool    { return code != "" || !ValidCode(code) }
+func RuleEmptyMessageFails(data []byte) bool {
+	_, err := ReadID(data)
+	return len(data) != 0 || err != nil
+}
+func RuleCodeCountsEach(code string) bool {
+	var c CodeCheck
+	for i := 0; i < len(code); i++ {
+		c.Add(code[i])
+	}
+	return c.Bad || c.Digits+c.Letters == len(code)
+}

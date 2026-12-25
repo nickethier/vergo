@@ -143,6 +143,9 @@ func (p *Program) allowsHelper(q *Program) bool {
 		if p.pointerCalls() && p.FailureState && q.ReadOnlyReceiver {
 			return !s.MayExhaust // The state before the call is the state it fails with.
 		}
+		if p.genericLoop() && p.localStructs() {
+			return !s.MayExhaust // A panic ends the loop, and nothing outlives the struct.
+		}
 		return (p.genericLoop() || p.pointerCalls()) && !s.MayPanic && !s.MayExhaust
 	}
 	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && (!s.ReadsMemory || !p.Writable || slices.ContainsFunc(q.Inputs, isMap)) && q.capabilities() == valueIR && q.returnsValues() &&
@@ -151,6 +154,9 @@ func (p *Program) allowsHelper(q *Program) bool {
 	}
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {
 		return false
+	}
+	if p.genericLoop() && p.localStructs() && len(q.NewResults) != 0 {
+		return true // A constructor only computes a struct.
 	}
 	if q.snapshotResult() {
 		return p.hasMemory() && !p.HasMaps() && q.capabilities() == valueIR &&

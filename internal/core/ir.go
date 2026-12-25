@@ -15,6 +15,7 @@ type Field struct{ Name, Type string }
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
+	joined            bool      // projectLoopCall made it from two valid programs
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
 	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted
@@ -43,6 +44,9 @@ type Program struct {
 	OwnFuel                bool `json:"own_fuel,omitempty"`
 	Recursive              bool `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
+	// StructSlots gives the slot in which a loop keeps each local struct, or -1.
+	// A slot belongs to one struct for the whole loop.
+	StructSlots []int `json:"struct_slots,omitempty"`
 	// NewResults lists the results that are pointers to new structs in Go. The
 	// model has their contents.
 	NewResults []int `json:"new_results,omitempty"`

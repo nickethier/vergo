@@ -30,10 +30,11 @@ func (p *Program) RenderedCallees() []*Program {
 // Copy even shared nodes: the validated source IR and JSON-restored trees
 // must project identically, independently of Go pointer identity.
 type loopFrame struct {
-	args   []*Expr
-	offset int
-	sites  int // added to the sites of a callee, so that they differ from its caller's
-	result *Expr
+	args    []*Expr
+	offset  int
+	sites   int // added to the sites of a callee, so that they differ from its caller's
+	result  *Expr
+	results []*Expr // of a call with several results, which its caller extracts
 }
 
 func (f loopFrame) expr(e *Expr) *Expr {
@@ -48,6 +49,10 @@ func (f loopFrame) expr(e *Expr) *Expr {
 	case "call":
 		if f.result != nil {
 			return f.result
+		}
+	case "extract":
+		if f.results != nil && isFrameCall(e.Args[0]) {
+			return f.results[e.ID]
 		}
 	case "slot":
 		x.ID += f.offset
@@ -167,7 +172,11 @@ func (c callContinuation) resume(p *Program, bodies ...**Node) error {
 			if !work.charge(size, maxIRSize) {
 				return fmt.Errorf("%s: excessive loop call expansion", p.Function)
 			}
-			rest := loopFrame{result: n.Values[0]}.body(c.rest)
+			frame := loopFrame{result: n.Values[0]}
+			if len(n.Values) != 1 {
+				frame = loopFrame{results: n.Values}
+			}
+			rest := frame.body(c.rest)
 			rest.Checks = slices.Concat(n.Checks, rest.Checks)
 			*edge = rest
 		}
@@ -214,7 +223,7 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 	if p.Step == nil {
 		entry := loopFrame{}.body(p.Entry)
 		site, ok := p.splitEntry(&entry)
-		if !ok || len(q.Results) != 1 {
+		if !ok || len(q.Results) != 1 && (len(q.Results) == 0 || !q.localStructs()) {
 			return nil, fmt.Errorf("%s: expected one loop call whose result is used", p.Function)
 		}
 		inner := loopFrame{args: site.call.Args, sites: maxIRSize}
@@ -227,14 +236,22 @@ func (p *Program) projectLoopCall(q *Program) (*Program, error) {
 		start.Checks = slices.Concat(site.before, start.Checks)
 		step.Checks = slices.Concat(site.recheck(step), step.Checks)
 		*site.edge = start
-		out.Version, out.Slots = q.Version, q.Slots
+		out.Version, out.Slots, out.StructSlots = q.Version, q.Slots, q.StructSlots
+		if p.localStructs() {
+			out.Version = wireVersion(explicitFuel | branchStores)
+		}
+		out.joined = true
+		if len(q.Records) != 0 {
+			out.Records = maps.Clone(q.Records)
+			maps.Copy(out.Records, p.Records) // Validate found the same schemas.
+		}
 		out.Entry, out.Step = entry, step
 		out.renumberSites()
 		return &out, nil
 	}
 	// A suspended caller can be read while the callee runs. Only
 	// pure arguments may be recomputed from its frozen slots.
-	if !scalarTypes(q.Inputs) || len(q.Results) != 1 || q.Entry.Kind != "next" {
+	if !scalarTypes(q.Inputs) || len(q.Results) != 1 || q.Entry.Kind != "next" || p.localStructs() || q.localStructs() {
 		return nil, fmt.Errorf("%s: unsupported loop call boundary", p.Function)
 	}
 	// A unique call check means every validated use in the continuation
