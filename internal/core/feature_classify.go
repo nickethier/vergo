@@ -122,6 +122,8 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		return FeatureRangeMap
 	case msg == changesHeldMap:
 		return FeatureMap
+	case msg == staleElement:
+		return FeatureSlice
 	case strings.Contains(msg, "closure"), strings.Contains(msg, "capture"), strings.Contains(msg, "callback"):
 		return FeatureClosure
 	}
