@@ -24,23 +24,53 @@ var ruleFold string
 //go:embed rule_nofold.lean
 var ruleNoFold string
 
-// loopModule and foldModule prove rules with loops. Only foldModule knows what
-// strings.EqualFold returns, and it takes longer to compile.
+//go:embed rule_trim.lean
+var ruleTrim string
+
+//go:embed rule_notrim.lean
+var ruleNoTrim string
+
+//go:embed rule_text.lean
+var ruleText string
+
+// These modules prove rules with loops. Only some know what strings.EqualFold or
+// strings.TrimSpace returns, and those take longer to compile.
 var (
-	loopModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold) })
-	foldModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold) })
+	loopModule     = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold, ruleNoTrim) })
+	foldModule     = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold, ruleNoTrim) })
+	trimModule     = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold, ruleTrim) })
+	foldTrimModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold, ruleTrim) })
 )
 
-func compileLoops(fold string) (check.Compiled, error) {
-	arithmetic, err := arithmeticModule()
+// loopModuleFor returns the module that knows the functions that p runs.
+func loopModuleFor(p *core.Program) func() (check.Compiled, error) {
+	fold, trim := runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace")
+	switch {
+	case fold && trim:
+		return foldTrimModule
+	case fold:
+		return foldModule
+	case trim:
+		return trimModule
+	}
+	return loopModule
+}
+
+func compileLoops(fold, trim string) (check.Compiled, error) {
+	shared, err := arithmeticModule()
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	var modules [2]check.Compiled
-	var errs [2]error
+	if fold == ruleFold || trim == ruleTrim {
+		if shared, err = check.Compile(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
+			return check.Compiled{}, err
+		}
+	}
+	var modules [3]check.Compiled
+	var errs [3]error
 	var wg sync.WaitGroup
-	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}} {
-		wg.Go(func() { modules[i], errs[i] = check.Compile(m, arithmetic) })
+	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
+		wg.Go(func() { modules[i], errs[i] = check.Compile(m, shared) })
 	}
 	wg.Wait()
 	if err := errors.Join(errs[:]...); err != nil {
@@ -49,9 +79,10 @@ func compileLoops(fold string) (check.Compiled, error) {
 	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
 }
 
-// comparesFolded reports whether p runs the loops of strings.EqualFold.
-func comparesFolded(p *core.Program) bool {
-	return p.Package == "strings" && p.Function == "EqualFold" || slices.ContainsFunc(p.Callees, comparesFolded)
+// runsStrings reports whether p runs the named function of package strings.
+func runsStrings(p *core.Program, name string) bool {
+	return p.Package == "strings" && p.Function == name ||
+		slices.ContainsFunc(p.Callees, func(c *core.Program) bool { return runsStrings(c, name) })
 }
 
 // strings.Split makes room for len(s)+1 parts. That number wraps around for a

@@ -466,4 +466,13 @@ macro "settle" : tactic => `(tactic| (
   | grind
   | (split_lookups <;> first | omega | (add_facts; omega) | grind)))
 
+/-- The bytes of a constant string. -/
+def bytes? (t : Expr) : MetaM (Option (List (BitVec 8))) := do
+  let some (_, xs) := (← instantiateMVars t).consumeMData.listLit? | return none
+  let mut out := []
+  for x in xs do
+    let some ⟨_, x⟩ ← getBitVecValue? x | return none
+    out := BitVec.ofNat 8 x.toNat :: out
+  return some out.reverse
+
 end RuleArithmetic
