@@ -198,6 +198,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedErrorf != 0 {
 		out["erased."+path+".fmt.Errorf"] = path + " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
 	}
+	if p.Erased&erasedSprintf != 0 {
+		out["erased."+path+".fmt.Sprintf"] = path + " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
+	}
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}

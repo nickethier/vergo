@@ -35,6 +35,23 @@ func lengthOf(e *Expr, xs string) string {
 	return xs + ".length"
 }
 
+// longRun is the number of writes in a row after which a bounds check looks past
+// them. The length stays the same, and each check would repeat every write.
+const longRun = 2
+
+// measured returns the slice whose length a bounds check of e can use.
+func measured(e *Expr) *Expr {
+	first, writes := e, 0
+	for first.Op == "put" {
+		first = first.Args[0]
+		writes++
+	}
+	if writes < longRun {
+		return e
+	}
+	return first
+}
+
 // substringGuard renders the condition under which slicing a string is safe.
 func (v *view) substringGuard(e *Expr, render func(*Expr) string) string {
 	if !v.signed && !v.machine {
@@ -60,7 +77,8 @@ func (v *view) machineChecks(n *Node, body string) string {
 			body = branch(v.substringGuard(e, v.term), body, ".panic")
 		case "read", "store", "put":
 			i := v.term(e.Args[1])
-			length := lengthOf(e.Args[0], v.term(e.Args[0]))
+			from := measured(e.Args[0])
+			length := lengthOf(from, v.term(from))
 			body = branch("0 ≤ "+i+" ∧ "+i+" < ("+length+" : Int)", body, ".panic")
 		case "+", "-", "*": // Machine integer arithmetic wraps.
 		case "<<", ">>":
@@ -117,7 +135,8 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 			code = quoteChoice(v.substringGuard(e, v.quotedTerm), code, quoteYield(".panic"))
 		case "read", "store", "put":
 			i := v.quotedTerm(e.Args[1])
-			length := lengthOf(e.Args[0], v.quotedTerm(e.Args[0]))
+			from := measured(e.Args[0])
+			length := lengthOf(from, v.quotedTerm(from))
 			code = quoteChoice(fmt.Sprintf("0 ≤ %[1]s ∧ %[1]s < (%[2]s : Int)", i, length), code, quoteYield(".panic"))
 		case "+", "-", "*": // Machine integer arithmetic wraps.
 		case "<<", ">>":

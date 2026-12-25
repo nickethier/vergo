@@ -19,8 +19,8 @@ features:
   - id: type.string
     accepted: [StringIndex, StringConcat, StringLoopCarried]
   - id: type.array
-    note: Arrays of integers only.
-    accepted: [ArrayIndex]
+    note: Arrays of integers only. A function can fill a local array of bytes, make a string of a part of it, and pass a part to a function that only reads and writes its elements.
+    accepted: [ArrayIndex, ArrayText]
     rejected:
       - {probe: ArrayOfBool, stage: signature, code: unsupported_argument}
   - id: type.slice
@@ -160,7 +160,8 @@ features:
     rejected:
       - {probe: DeferInLoop, stage: extraction, code: unsupported_operation}
   - id: stmt.panic
-    accepted: [Panic]
+    note: The model records that Go panics, not the value. The value can be a number, a string, an error, or a text from fmt.Sprintf.
+    accepted: [Panic, PanicValue]
   - id: stmt.recover
     note: A directly invoked deferred closure in the unwind root shape only.
     accepted: [Recover]

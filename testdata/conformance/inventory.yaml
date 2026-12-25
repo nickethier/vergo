@@ -345,3 +345,8 @@ m85_find:
 m90_texts:
   absolute: {challenges: [one-slash]}
   scheme: {challenges: [two-slashes]}
+m91_formatting:
+  unit: {challenges: [hexadecimal-digits]}
+  version: {challenges: [signed-version]}
+  region: {challenges: [other-region]}
+  limit: {challenges: [limit-of-99]}

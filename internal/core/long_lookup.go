@@ -57,3 +57,32 @@ func (v *view) lookupDefs() string {
 	})
 	return defs.String()
 }
+
+// A constant string of longText bytes gets a name. strconv reads pairs of
+// digits from one of 200 bytes, at eight indexes in each pass of a loop. The
+// number of uses does not matter, because restored IR shares fewer expressions.
+const longText = 100
+
+func (v *view) textDefs() string {
+	var defs strings.Builder
+	visitExpressions(v.p, func(e *Expr) bool {
+		if e.Op != "const" || e.Type != "string" || len(e.Value) < 2*longText || v.texts[e.Value] != "" {
+			return false
+		}
+		if v.texts == nil {
+			v.texts = map[string]string{}
+		}
+		name := fmt.Sprintf("text%d", len(v.texts))
+		fmt.Fprintf(&defs, "def %s : List (BitVec 8) :=\n  %s\n", name, byteLiteral(e.Value))
+		v.texts[e.Value] = name
+		return false
+	})
+	return defs.String()
+}
+
+func (v *view) text(value string) string {
+	if name := v.texts[value]; name != "" {
+		return name
+	}
+	return byteLiteral(value)
+}

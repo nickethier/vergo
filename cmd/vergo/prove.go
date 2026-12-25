@@ -498,6 +498,9 @@ func goDomain(name string, v core.RenderValue, depth int) []string {
 
 var modelDeclaration = regexp.MustCompile(`(?m)^(namespace|end|def|@\[[^\]]*\] def) +(\S+)`)
 
+// longText is the name of a long constant string.
+var longText = regexp.MustCompile(`^text\d+$`)
+
 // modelDefinitions names the definitions of the modeled Go functions, for a
 // proof to unfold.
 func modelDefinitions(model string) []string {
@@ -511,7 +514,7 @@ func modelDefinitions(model string) []string {
 				scope = scope[:len(scope)-1]
 			}
 		case len(scope) != 0 && !strings.HasPrefix(scope[0], "Callee"):
-		case m[2] == "implementation" || strings.HasPrefix(m[2], "block"):
+		case m[2] == "implementation" || strings.HasPrefix(m[2], "block") || longText.MatchString(m[2]):
 			names = append(names, strings.Join(append(slices.Clone(scope), m[2]), "."))
 		case len(scope) == 0 && m[2] == "indexLimit":
 			names = append(names, m[2])

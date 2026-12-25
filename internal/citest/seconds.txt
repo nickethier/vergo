@@ -1,5 +1,16 @@
 # Seconds per slow test on a 4-core GitHub runner, from the core job's log.
 # Tests not listed count as 1.
+200 core TestNumberTexts
+200 core TestWideNumberTexts
+190 core TestHexadecimalTexts
+180 core TestNumberBases
+180 core TestSmallNumberTexts
+170 core TestAppendedNumbers
+200 core TestLocalByteArrays
+130 core TestTrimmedTexts
+100 core TestFormattedPanics
+110 core TestFormattingAgainstGo
+200 vergo TestConformance/m91_formatting
 746 core TestTextSearches
 686 core TestStaticData
 548 vergo TestTrimSpaceRules

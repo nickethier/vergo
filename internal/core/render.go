@@ -44,6 +44,7 @@ type view struct {
 	calls                                           []callInterface
 	tables                                          map[string]string
 	lookups                                         map[string]string // definitions for long lookups, by content
+	texts                                           map[string]string // definitions for long constant strings
 	values                                          map[string]RenderValue
 	self                                            callInterface
 	acyclicCalls, orderedCalls                      map[int]string

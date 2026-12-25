@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: unit
+    package: example.org/vergo/conformance/m91
+    func: Unit
+    contract: verify/Unit.lean
+    proof: verify/UnitProof.lean
+  - name: version
+    package: example.org/vergo/conformance/m91
+    func: Version
+    contract: verify/Version.lean
+    proof: verify/VersionProof.lean
+  - name: region
+    package: example.org/vergo/conformance/m91
+    func: Region
+    contract: verify/Region.lean
+    proof: verify/RegionProof.lean
+  - name: limit
+    package: example.org/vergo/conformance/m91
+    func: Limit
+    contract: verify/Limit.lean
+    proof: verify/LimitProof.lean

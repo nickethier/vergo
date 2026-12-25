@@ -195,6 +195,12 @@ func Panic(x uint64) uint64 {
 	}
 	return 10 / x
 }
+func PanicValue(x int) int {
+	if x < 0 {
+		panic(x)
+	}
+	return x
+}
 func Recover(p *uint64, code uint64, fail bool) (result uint64) {
 	defer func() {
 		if value, ok := recover().(uint64); ok {

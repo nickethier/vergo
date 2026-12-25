@@ -1,0 +1,85 @@
+name: m91_formatting
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.call, stmt.panic, type.error, type.array]
+packages:
+  - path: example.org/vergo/conformance/m91
+    candidates: [Itoa, Version, Decimal, Hex, Binary, Base36, Appended, Listed, Unit, Folder, Sentence, Unquoted, Region, Limit, half, Half, Code, Quotient, Check, Padded, Framed, Beyond, endless.String, same, grow]
+    blockers:
+      - selector: fill
+        code: unsupported_extraction
+        feature: stmt.for
+      - selector: Aligned
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Quoted
+        code: unsupported_callee
+        feature: func.call
+      - selector: Accent
+        code: unsupported_callee
+        feature: func.call
+      - selector: Any
+        code: unsupported_callee
+        feature: func.call
+      - selector: Endless
+        code: unsupported_operation
+        feature: type.error
+      - selector: Passed
+        code: unsupported_argument
+        feature: type.slice
+      - selector: Alias
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Through
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: both
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Overlap
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Kept
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Escapes
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Grown
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Snapshot
+        code: unsupported_extraction
+        feature: type.slice
+challenges:
+  - name: hexadecimal-digits
+    package: example.org/vergo/conformance/m91
+    target: unit
+    func: Unit
+    file: probes.go
+    old: '"0123456789"'
+    new: '"0123456789abcdef"'
+    witness: 'return Unit("1a") == "a"'
+  - name: signed-version
+    package: example.org/vergo/conformance/m91
+    target: version
+    func: Version
+    file: probes.go
+    old: '"v" + strconv.Itoa(int(n))'
+    new: '"v" + strconv.Itoa(int(int8(n)))'
+    witness: 'return Version(200) == "v200"'
+  - name: other-region
+    package: example.org/vergo/conformance/m91
+    target: region
+    func: Region
+    file: probes.go
+    old: 'if name == "" {'
+    new: 'if name == "-" {'
+    witness: 'defer func() { ok = recover() != nil }(); Region(""); return false'
+  - name: limit-of-99
+    package: example.org/vergo/conformance/m91
+    target: limit
+    func: Limit
+    file: probes.go
+    old: 'n > 100'
+    new: 'n > 99'
+    witness: 'return Limit(100) == 100'
