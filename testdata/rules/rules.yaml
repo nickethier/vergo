@@ -97,3 +97,7 @@ rules:
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
+  - {name: RuleCheckNote, topic: strings}
+  - {name: RuleFoundOptionHasName, topic: structs in loops}
+  - {name: RuleReceiptLineFits, topic: strings}
+  - {name: RuleReceiptLineKeepsText, topic: strings}
