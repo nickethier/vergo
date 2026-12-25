@@ -352,6 +352,9 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 		c, ok := size.(*ssa.Const)
 		return ok && c.Value != nil && c.Int64() >= 0 && c.Int64() <= maxInitialSize
 	}
+	if isError(v.Type()) {
+		return nil, true // It is lowered where it is computed.
+	}
 	switch v := v.(type) {
 	case *ssa.Const, *ssa.Function:
 		return nil, true
@@ -400,6 +403,24 @@ func newSkipSet(pointer bool, structs ...types.Type) *skipSet {
 		return nil
 	}
 	return s
+}
+
+// with adds the structs that a called function makes for itself. No caller has
+// a value of such a type yet, because its own set would then hold the type.
+func (s *skipSet) with(more *skipSet) *skipSet {
+	if s == nil {
+		return more
+	}
+	if more == nil || s.values {
+		return s // Pointers that are values already cover every struct.
+	}
+	out := &skipSet{pointer: s.pointer, partial: maps.Clone(s.partial)}
+	for key, partial := range more.partial {
+		if _, ok := out.partial[key]; !ok {
+			out.partial[key] = partial
+		}
+	}
+	return out
 }
 
 // visit records whether t, or a struct that it contains, has a skipped field.
@@ -470,7 +491,7 @@ func (s *skipSet) check(l *lowering) error {
 	l.initializers = s.findInitializers(l.f)
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
-			if l.initializers[inst] {
+			if l.initializers[inst] || l.errorStructs[inst] {
 				continue
 			}
 			var holder types.Type
@@ -489,6 +510,9 @@ func (s *skipSet) check(l *lowering) error {
 					return whole(v, "conversion of", v.X.Type())
 				}
 			case *ssa.MakeInterface:
+				if isError(v.Type()) {
+					continue // The model says nothing about the value.
+				}
 				t := types.Unalias(v.X.Type())
 				if ptr, ok := t.(*types.Pointer); ok {
 					t = ptr.Elem()

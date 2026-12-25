@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -152,6 +153,28 @@ func DisplayName(name string) string {
 		return "guest"
 	}
 	return name
+}
+
+// A QuantityError reports a quantity that the shop does not sell.
+type QuantityError struct{ Quantity, Max int }
+
+func (e *QuantityError) Error() string {
+	return fmt.Sprintf("quantity %d is not between 1 and %d", e.Quantity, e.Max)
+}
+
+func CheckQuantity(n int) error {
+	if n < 1 || n > 99 {
+		return &QuantityError{Quantity: n, Max: 99}
+	}
+	return nil
+}
+
+func ParseQuantity(text string) (int, error) {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, err
+	}
+	return n, CheckQuantity(n)
 }
 
 func Contains(xs []string, s string) bool {

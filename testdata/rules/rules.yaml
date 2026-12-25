@@ -28,6 +28,7 @@ rules:
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RuleValidPort, topic: errors}
   - {name: RuleParsePort, topic: errors}
+  - {name: RuleCheckQuantity, topic: errors}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleInStockMeansAll, topic: slices and loops}
@@ -59,6 +60,7 @@ rules:
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
+  - {name: RuleParseQuantity, topic: strings}
   - {name: RuleValidStock, topic: map arguments}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleFlagWins, topic: variadic parameters}

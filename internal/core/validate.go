@@ -219,7 +219,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -1026,6 +1026,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"
+		if e.Type == errorFlag && e.Op == "!=" && number(a) {
+			t = errorFlag // An error that was an integer inside the unit.
+		}
 		args = []string{a, a}
 	default:
 		return fmt.Errorf("unknown operation %.32q", e.Op)

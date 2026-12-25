@@ -59,7 +59,7 @@ features:
       - {probe: ErrorVariable, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorReplace, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorFormatMethod, stage: extraction, code: unsupported_operation}
-      - {probe: ErrorEqual, stage: extraction, code: unsupported_extraction}
+      - {probe: ErrorEqual, stage: extraction, code: unsupported_operation}
       - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
   - id: type.chan

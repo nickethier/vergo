@@ -166,7 +166,7 @@ func (l *lowering) newStructCall(c *ssa.Call, e *Expr, q *Program) error {
 		return nil
 	}
 	if len(q.Results) == 1 {
-		if l.structs[c] == 0 {
+		if l.structs[c] == 0 && !onlyError(c) {
 			return l.fail(c, "function that returns a pointer to a new struct called in an unsupported context")
 		}
 		e.Type = q.Results[0]
@@ -178,7 +178,7 @@ func (l *lowering) newStructCall(c *ssa.Call, e *Expr, q *Program) error {
 		if !ok || !slices.Contains(q.NewResults, x.Index) {
 			continue
 		}
-		if l.structs[x] == 0 || seen[x.Index] {
+		if l.structs[x] == 0 && !onlyError(x) || seen[x.Index] {
 			return l.fail(c, "function that returns a pointer to a new struct called in an unsupported context")
 		}
 		seen[x.Index] = true

@@ -188,7 +188,14 @@ func RulePlanKeepsQuota(name string, max int) bool {
 	return p.GetQuota().GetMax() == max
 }
 func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }
-func RuleEmptyCodeInvalid(code string) bool    { return code != "" || !ValidCode(code) }
+
+func RuleCheckQuantity(n int) bool { return (CheckQuantity(n) == nil) == (n >= 1 && n <= 99) }
+func RuleParseQuantity(text string) bool {
+	n, err := ParseQuantity(text)
+	return err != nil || n >= 1 && n <= 99
+}
+
+func RuleEmptyCodeInvalid(code string) bool { return code != "" || !ValidCode(code) }
 func RuleEmptyMessageFails(data []byte) bool {
 	_, err := ReadID(data)
 	return len(data) != 0 || err != nil

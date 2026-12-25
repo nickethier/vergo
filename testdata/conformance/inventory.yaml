@@ -314,3 +314,6 @@ m80_tally:
 m81_tables:
   parcel: {challenges: [charges-the-free-band]}
   space: {challenges: [trims-underscores]}
+m82_parsing:
+  admit: {challenges: [forgets-a-full-room]}
+  port: {challenges: [accepts-65536]}
