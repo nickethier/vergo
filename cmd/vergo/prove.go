@@ -245,7 +245,7 @@ func (r *provedRule) prove(rule core.Rule) {
 		return
 	}
 	_, output, verdict, err := check.RunAndInspectGoRule(ms, fallback)
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || err != nil && strings.Contains(output, check.StepLimit) {
 		r.fail("timeout", "Lean ran out of time on this rule. It may still be true.", nil)
 		return
 	}
