@@ -120,7 +120,8 @@ func (p *Program) validateOwnFuel() error {
 		// The state of a struct is a value too. validateReceiverWrites and
 		// validateLocalStructs follow it through the calls.
 		method := (p.WritableReceiver || p.localStructs()) && q.receiverMethod() || p.localStructs() && len(q.NewResults) != 0
-		if !method && (c != valueIR && c != explicitFuel|loopControl || s.WritesMemory) || s.MayExhaust != q.takesFuel() ||
+		// A function that writes only to structs of its own computes a value.
+		if !method && !q.localStructs() && (c != valueIR && c != explicitFuel|loopControl || s.WritesMemory) || s.MayExhaust != q.takesFuel() ||
 			!q.returnsValues() {
 			return fmt.Errorf("%w: callee %d: unsupported call beside a loop", errOwnFuel, i)
 		}

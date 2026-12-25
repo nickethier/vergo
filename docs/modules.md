@@ -143,11 +143,30 @@ func RuleTakeNeverNegative(balance, n int64) bool {
 Each call takes the current value and gives back the new one, so the statements after it see the change. The contract needs no assumption about exclusive access, because Vergo checks that the address stays inside the function. A pointer such as `a := &Account{}` or `b := &a` works in the same way.
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
-- The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, storing it or capturing it. A function can [return it](#constructors).
+- The address can only be used to read or write fields, to copy the struct, to call its methods and to [lend it to a function](#lending-a-struct-to-a-function). Vergo rejects storing it or capturing it. A function can [return it](#constructors).
 - A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. A method with a loop of its own can be called too, if no field of the struct is an array. [Milestone 80](milestones/milestone-80.md) has examples and proofs.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
+
+## Lending a struct to a function
+
+A function can pass the address of its own struct as the first argument of another function, which may change the struct:
+
+```go
+c := Cursor{Data: data}
+if !Skip(&c, 2) {
+	return 0, false
+}
+```
+
+The parameter can also be an interface with methods, as in `readNumber(bytes.NewReader(data))` with `func readNumber(r io.ByteReader) (uint64, error)`. Vergo knows the type of the struct there, so it follows each method call to its Go source.
+
+- The called function has to follow the same rules as a method. It cannot store the pointer, compare it with another one or take the type out of the interface.
+- The pointer has to be the first argument, and the struct cannot be passed twice in one call.
+- If one function gets structs of two types through an interface parameter, Vergo rejects the caller.
+
+`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. A function that takes an open interface still needs a caller that passes a known struct. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
 
 ## Constructors
 

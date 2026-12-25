@@ -49,6 +49,17 @@ func (s *Set) Matches(n int) int {
 	return hits
 }
 
+// CountIn calls a method that can panic in every iteration.
+func (s *Set) CountIn(n int) int {
+	hits := 0
+	for i := 0; i < n; i++ {
+		if s.Has(i) {
+			hits++
+		}
+	}
+	return hits
+}
+
 // Counter changes its fields, directly and through its other methods.
 type Counter struct {
 	hits  [4]uint16
@@ -137,15 +148,6 @@ func (s *Set) Nil() bool         { return s == nil }
 func (s *Set) Bound() int        { f := func() int { return s.size }; return f() }
 func (s *Set) Boxed() bool       { return any(s) != nil }
 func (s *Set) Address() bool     { p := &s.size; return *readable(p) }
-func (s *Set) CountIn(n int) int {
-	hits := 0
-	for i := 0; i < n; i++ {
-		if s.Has(i) {
-			hits++
-		}
-	}
-	return hits
-}
 
 func (s *Set) PokeAny(own bool) {
 	words := s.words

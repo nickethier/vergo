@@ -3,7 +3,7 @@ name: m48_methods
 features: [func.method, func.call, stmt.for, type.error]
 packages:
   - path: example.org/vergo/conformance/m48
-    candidates: [Counter.AddTwice, Counter.FillTo, Counter.Order, Counter.Rename, Counter.Reset, Counter.add, Counter.limit, Counter.raise, Counter.step, Counter.value, Set.Equal, Set.Has, Set.Load, Set.Matches, Set.Name, Set.Nil, Set.Self, Set.Shape, Set.Sum, Set.Words, Set.check, word]
+    candidates: [Counter.AddTwice, Counter.FillTo, Counter.Order, Counter.Rename, Counter.Reset, Counter.add, Counter.limit, Counter.raise, Counter.step, Counter.value, Set.CountIn, Set.Equal, Set.Has, Set.Load, Set.Matches, Set.Name, Set.Nil, Set.Self, Set.Shape, Set.Sum, Set.Words, Set.check, word]
     blockers:
       - selector: Counter.Alias
         code: unsupported_operation
@@ -53,9 +53,6 @@ packages:
       - selector: Set.Boxed
         code: unsupported_operation
         feature: type.struct
-      - selector: Set.CountIn
-        code: unsupported_extraction
-        feature: func.call
       - selector: Set.PokeAny
         code: unsupported_operation
         feature: type.slice

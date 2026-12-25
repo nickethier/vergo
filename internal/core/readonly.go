@@ -15,6 +15,7 @@ import (
 // address. Ordinary lowering checks every other instruction.
 type readOnlyAnalysis struct {
 	skips     *skipSet
+	concrete  map[*ssa.Parameter]types.Type // types behind interface parameters
 	completed map[*ssa.Function]*types.Named
 	active    map[*ssa.Function]bool
 }
@@ -29,7 +30,7 @@ func (a *readOnlyAnalysis) method(f *ssa.Function) (*types.Named, error) {
 	if f.Pkg == nil || f.Parent() != nil || f.Synthetic != "" {
 		return nil, fmt.Errorf("%s: expected a declared read-only pointer method", f)
 	}
-	named, err := methodReceiver(f.Signature)
+	named, err := a.receiver(f)
 	if err != nil {
 		return nil, &instructionError{
 			position: f.Prog.Fset.PositionFor(f.Pos(), false),
@@ -99,12 +100,44 @@ func methodReceiver(sig *types.Signature) (*types.Named, error) {
 	return pointerReceiver(sig.Recv().Type())
 }
 
-// receiverCall resolves a call of a pointer method on recv itself. The receiver
-// may not also be an argument, because the callee would then hold two names
-// for the same struct.
+// receiver returns the struct that f gets through its receiver, or through its
+// first parameter if f borrows that.
+func (a *readOnlyAnalysis) receiver(f *ssa.Function) (*types.Named, error) {
+	switch {
+	case borrowsStruct(f):
+		return pointerReceiver(f.Params[0].Type())
+	case borrowsInterface(f) && len(f.Params) != 0 && a.concrete[f.Params[0]] != nil:
+		return pointerReceiver(a.concrete[f.Params[0]])
+	}
+	return methodReceiver(f.Signature)
+}
+
+// borrows reports whether calls of the ordinary function f lend it a struct.
+func (g *graph) borrows(f *ssa.Function) bool {
+	return borrowsStruct(f) || f.Signature.Recv() == nil && len(f.Params) != 0 && g.readOnly.concrete[f.Params[0]] != nil
+}
+
+// borrowsStruct reports whether f is an ordinary function whose first parameter
+// is a pointer to a struct, as in decode(r *bytes.Reader). A caller that follows
+// the struct can call it like a method. The same checks then hold inside f.
+func borrowsStruct(f *ssa.Function) bool {
+	return ordinaryFunction(f) && structPointer(f.Signature.Params().At(0).Type()) != nil
+}
+
+// ordinaryFunction reports whether f is a plain function with a parameter. Its
+// package may not be built yet.
+func ordinaryFunction(f *ssa.Function) bool {
+	return f.Signature.Recv() == nil && f.Signature.TypeParams().Len() == 0 && !f.Signature.Variadic() && f.Parent() == nil && f.Pkg != nil &&
+		f.Synthetic == "" && f.Signature.Params().Len() != 0
+}
+
+// receiverCall resolves a call of a pointer method on recv itself, or of a
+// function that borrows it. The receiver may not also be another argument,
+// because the callee would then hold two names for the same struct. Only
+// knownInterfaces passes recv to a function that expects an interface.
 func receiverCall(c *ssa.Call, recv ssa.Value) (*ssa.Function, bool) {
 	f := c.Call.StaticCallee()
-	if f == nil || f.Signature.Recv() == nil || c.Call.Args[0] != recv || slices.Contains(c.Call.Args[1:], recv) {
+	if f == nil || f.Signature.Recv() == nil && !borrowsStruct(f) && !borrowsInterface(f) || c.Call.Args[0] != recv || slices.Contains(c.Call.Args[1:], recv) {
 		return nil, false
 	}
 	return f, true

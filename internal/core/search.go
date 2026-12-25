@@ -371,6 +371,14 @@ func (f *folding) constants(c *ssa.CallCommon) []*Expr {
 	return fixed
 }
 
+// replaced reports whether calls of f know its parameter i, so that the model
+// has no input for it or only a position in a table.
+func (g *graph) replaced(f *ssa.Function, i int) bool {
+	x := f.Params[i]
+	fixed := g.fixed[f]
+	return fixed != nil && fixed[i] != nil || g.functions[f][i] != nil || g.statics[x] != nil || g.refs[x] != nil
+}
+
 // fixedCall lowers f for the constants among args. The result has no
 // parameter for them, since its body holds only for those values.
 func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int, rest []*Expr, ok bool, err error) {

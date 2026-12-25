@@ -124,21 +124,39 @@ func (g *graph) fresh() *graph {
 	return &graph{bits: g.bits, program: g.program, errors: g.errors, active: map[*ssa.Function]bool{}}
 }
 
-// root tries the model that describes writes first. It treats pointers as
-// values only for a function that this model rejects.
+// root tries the model that describes writes first. It uses the others only for
+// a function that this model rejects, so that they change no earlier model.
 func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.checked(f, args...)
-	if err == nil || g.pointers || !usesPointers(f) {
+	if err == nil || g.pointers {
 		return p, err
 	}
-	h := g.fresh()
-	h.rule, h.pointers = g.rule, true
-	q, other := h.checked(f, args...)
-	if other == nil {
-		return q, nil
+	if concrete, undo := knownInterfaces(f); concrete != nil {
+		defer undo()
+		h := g.fresh()
+		h.rule, h.readOnly.concrete = g.rule, concrete
+		return h.checked(f, args...)
 	}
-	if g.refused || strings.Contains(other.Error(), changesHeldMap) {
-		return nil, other
+	refused := g.refused
+	if usesPointers(f) {
+		h := g.fresh()
+		h.rule, h.pointers = g.rule, true
+		q, other := h.checked(f, args...)
+		if other == nil {
+			return q, nil
+		}
+		if refused || strings.Contains(other.Error(), changesHeldMap) {
+			err = other
+		}
+	}
+	// This model has no nil. Its report says so, but the result for a rule, or
+	// for a function that looks for nil, would leave out a case that matters.
+	if borrowsStruct(f) && !g.rule && receiverTest(f) == nil {
+		h := g.fresh()
+		h.lends = true
+		if q, other := h.checked(f, args...); other == nil {
+			return q, nil
+		}
 	}
 	return nil, err
 }
@@ -170,6 +188,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 }
 
 type graph struct {
+	lends       bool // the root borrows the struct behind its first parameter
 	frameDepth  int
 	bits        int
 	program     *ssa.Program
@@ -468,7 +487,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if err := l.specialize(sig, typeArgs...); err != nil {
 		return nil, fmt.Errorf("%s: %w", f, err)
 	}
-	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" && !g.pointers {
+	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" && !g.pointers && !g.lends {
 		switch root := l.entryBoundary(sig); {
 		case root.storage && !g.values:
 			p, err := lowerStorage(f, g.bits)
@@ -548,6 +567,17 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		name = t.Obj().Name() + "." + name
 	} else if !borrowReceiver && literal == nil && f.Pkg.Func(name) != f {
 		return nil, fmt.Errorf("%s: expected direct package function", f)
+	} else if (len(g.active) != 0 || g.lends) && !g.pointers && callback == nil && literal == nil && g.borrows(f) && !g.replaced(f, 0) {
+		var err error
+		if writable = writesReceiver(f); writable {
+			snapshot, err = g.readOnly.receiver(f)
+		} else if snapshot, err = g.readOnly.method(f); err == nil && g.nilable && receiverTest(f) != nil {
+			g.refused = true
+			err = l.fail(receiverTest(f), "unsupported receiver use")
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	if g.active[f] || len(g.active) >= 32 {
 		return nil, fmt.Errorf("%s: recursive or excessively deep call", f)
@@ -665,7 +695,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 				t = primitive(code)
 			}
 		}
-		if t == "" && callback == nil && literal == nil && !borrowReceiver {
+		if t == "" && callback == nil && literal == nil && !borrowReceiver && (snapshot == nil || sig.Recv() != nil) {
 			t = l.newResult(i)
 		}
 		if t == "" {
@@ -1262,6 +1292,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		if !handled && slices.Contains(e.Args, nil) {
 			return nil, l.fail(c, "unresolved argument")
 		}
+		if !handled && l.graph.borrows(f) && !l.pointers && local == nil && !l.onReceiver(c) {
+			return nil, l.fail(c, "function called with a pointer to a struct that the caller does not own")
+		}
 		if !handled {
 			id, err = l.bindCallee(target, borrowReceiver, c.Call.IsInvoke(), nil, nil)
 		}
@@ -1838,7 +1871,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					return n, nil
 				}
 			}
-			if closedInterfaceCall(v) {
+			if l.closedInterfaceCall(v) {
 				return l.interfaceCall(env, v, b, j, checks)
 			}
 			e, err := l.call(env, v)

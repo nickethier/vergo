@@ -75,7 +75,8 @@ func (l *lowering) findLocalStructs(loops bool) error {
 	return nil
 }
 
-// structCall returns the pointer method that ref calls on the struct at a.
+// structCall returns the pointer method that ref calls on the struct at a, or
+// the function that borrows it.
 func structCall(ref ssa.Instruction, a ssa.Value) *ssa.Function {
 	c, ok := ref.(*ssa.Call)
 	if !ok {
@@ -85,7 +86,7 @@ func structCall(ref ssa.Instruction, a ssa.Value) *ssa.Function {
 	if !ok {
 		return nil
 	}
-	if _, err := methodReceiver(f.Signature); err != nil {
+	if _, err := methodReceiver(f.Signature); f.Signature.Recv() != nil && err != nil {
 		return nil
 	}
 	return f

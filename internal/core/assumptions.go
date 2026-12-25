@@ -15,6 +15,8 @@ const (
 	MapOrdersAssumption           = "The trailing inputs are synthetic witnesses, one per dynamic traversal of a stable local map, in execution order. The render interface records their number as map_traversals and the key count as map_keys. Each witness selects one of the orders of the keys, numbered lexicographically from 0. A Boolean witness selects the last order when true. A byte witness above the last order number selects the last order, so every witness value is admissible. Quantify over every witness for a guarantee about Go. Local allocation succeeds."
 	WritableReceiverAssumptionKey = "writable_receiver"
 	WritableReceiverAssumption    = "The writable receiver must be non-nil and exclusively accessible for the duration of the call. The result models its final contents."
+	BorrowedStructAssumptionKey   = "borrowed_struct"
+	BorrowedStructAssumption      = "The first argument must be a non-nil pointer, and nothing else may read or change its struct during the call. If the function changes the struct, the result models its final contents."
 	ReadOnlyReceiverAssumptionKey = "read_only_receiver"
 	ReadOnlyReceiverAssumption    = "The read-only receiver must be non-nil, with stable contents for the duration of the call."
 )
@@ -31,6 +33,7 @@ type BoundaryDomain struct {
 	MemoryPair       bool `json:"memory_pair,omitempty"`
 	WritableReceiver bool `json:"writable_receiver,omitempty"`
 	ReadOnlyReceiver bool `json:"read_only_receiver,omitempty"`
+	BorrowedStruct   bool `json:"borrowed_struct,omitempty"`
 	NewStructs       bool `json:"new_structs,omitempty"`
 	NilResults       bool `json:"nil_results,omitempty"`
 	ReturnsReceiver  bool `json:"returns_receiver,omitempty"`
@@ -41,7 +44,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 	return BoundaryDomain{
 		Unwind: p.HasUnwind(), MapOrder: p.MapOrder, MapTraversals: p.MapTraversals, MapKeys: p.MapKeys,
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
-		WritableReceiver: p.WritableReceiver, ReadOnlyReceiver: p.ReadOnlyReceiver,
+		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
 		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(),
 	}
@@ -51,10 +54,20 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 	return BoundaryDomain{
 		Unwind: r.Adapter == UnwindAdapter, MapOrder: r.MapOrder, MapTraversals: r.MapTraversals, MapKeys: r.MapKeys,
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
-		WritableReceiver: r.WritableReceiver, ReadOnlyReceiver: r.ReadOnlyReceiver,
+		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
 		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues,
 	}
+}
+
+// borrowsStruct reports whether p is an ordinary function whose first argument
+// is modeled like the receiver of a method.
+func (p *Program) borrowsStruct() bool {
+	return p.receiverMethod() && !strings.Contains(p.Function, ".")
+}
+
+func (r RenderInterface) borrowsStruct() bool {
+	return (r.ReadOnlyReceiver || r.WritableReceiver) && !strings.Contains(r.Function, ".")
 }
 
 type boundaryRule struct {
@@ -73,6 +86,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{MemoryPairAssumptionKey, MemoryPairAssumption, d.MemoryPair},
 		{WritableReceiverAssumptionKey, WritableReceiverAssumption, d.WritableReceiver},
 		{ReadOnlyReceiverAssumptionKey, ReadOnlyReceiverAssumption, d.ReadOnlyReceiver},
+		{BorrowedStructAssumptionKey, BorrowedStructAssumption, d.BorrowedStruct},
 		{NewStructsAssumptionKey, NewStructsAssumption, d.NewStructs},
 		{NilResultsAssumptionKey, NilResultsAssumption, d.NilResults},
 		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
@@ -227,7 +241,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
 			d.ReturnsReceiver = d.ReturnsReceiver && root
 			// What the root assumes about its receiver covers the methods it calls.
-			d.WritableReceiver, d.ReadOnlyReceiver = d.WritableReceiver && root, d.ReadOnlyReceiver && root
+			d.WritableReceiver, d.ReadOnlyReceiver, d.BorrowedStruct = d.WritableReceiver && root, d.ReadOnlyReceiver && root, d.BorrowedStruct && root
 			d.PointerValues = d.PointerValues && root
 			maps.Insert(out, d.Assumptions())
 		}

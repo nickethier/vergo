@@ -252,7 +252,7 @@ func TestPointerValueUses(t *testing.T) {
 		"Moved":     "where its receiver can be nil",
 		"Numbers":   "store to read-only slice",
 		"Parent":    parent,
-		"Picked":    "unsupported local storage",
+		"Picked":    "unsupported receiver use",
 		"Planned":   "unresolved argument",
 		"Relabeled": "unsupported local storage or address use",
 		"Reversed":  "comparison of two pointers",
