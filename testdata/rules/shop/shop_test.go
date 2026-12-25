@@ -212,3 +212,10 @@ func RuleQueueDefault(name string) bool {
 	_, n := NewQueue(name)
 	return n == 16
 }
+
+func RuleValidStock(stock map[string]int, item string) bool {
+	return !ValidStock(stock) || stock[item] >= 0
+}
+func RuleBusiestHour(orders map[uint8]int, hour uint8) bool {
+	return orders[hour] <= BusiestHour(orders)
+}

@@ -118,7 +118,7 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		return FeatureRecursion
 	case strings.Contains(msg, "irreducible") || strings.Contains(msg, "cycle outside loop header"):
 		return FeatureGoto
-	case strings.Contains(msg, "map iteration"):
+	case strings.Contains(msg, "map iteration"), msg == rangeTwice, msg == rangeOther, msg == rangeInCallee:
 		return FeatureRangeMap
 	case strings.Contains(msg, "closure"), strings.Contains(msg, "capture"), strings.Contains(msg, "callback"):
 		return FeatureClosure

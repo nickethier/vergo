@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: empty
+    package: example.org/vergo/conformance/m78
+    func: Empty
+    contract: verify/Empty.lean
+    proof: verify/EmptyProof.lean
+  - name: positive
+    package: example.org/vergo/conformance/m78
+    func: AllPositive
+    contract: verify/AllPositive.lean
+    proof: verify/AllPositiveProof.lean
+  - name: names
+    package: example.org/vergo/conformance/m78
+    func: Set.Names
+    contract: verify/Names.lean
+    proof: verify/NamesProof.lean

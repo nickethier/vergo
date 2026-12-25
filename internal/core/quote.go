@@ -162,6 +162,9 @@ func (v *view) expression(e *Expr) string {
 		key, elem, m := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type), v.leanType(e.Type)
 		entry := bin("(fun (k : "+key+") (x : "+elem+") => (k, x))", v.expression(e.Args[0]), v.expression(e.Args[1]))
 		return bin("(fun (x : "+par(key)+" × "+par(elem)+") (m : "+m+") => x :: m)", entry, v.expression(e.Args[2]))
+	case "map-key":
+		m := v.leanType(e.Args[0].Type)
+		return bin("(fun (m : "+m+") (i : Int) => (("+v.mapKeys("m")+"[i.toNat]?).getD "+v.zeroTerm(e.Type)+"))", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "map-get", "map-has":
 		m, key := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type)
 		found := "((m.lookup k).getD " + v.zeroTerm(e.Type) + ")"
@@ -241,7 +244,7 @@ func (v *view) expression(e *Expr) string {
 			return un("Int.ofNat", un("Vector.size", x))
 		}
 		if m := e.Args[0].Type; isMap(m) {
-			return un("(fun m : "+v.leanType(m)+" => (((m.map Prod.fst).eraseDups.length : Nat) : Int))", x)
+			return un("(fun m : "+v.leanType(m)+" => (("+v.mapKeys("m")+".length : Nat) : Int))", x)
 		}
 		r := un("List.length", x)
 		if v.signed {

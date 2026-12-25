@@ -225,6 +225,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			d.PointerValues = d.PointerValues && root
 			maps.Insert(out, d.Assumptions())
 		}
+		if len(p.MapVisits) != 0 {
+			out[MapRangeAssumptionKey] = MapRangeAssumption
+		}
 		if p.HasMaps() {
 			if values := p.signature().values(); len(values) == 1 && !scalarType(values[0]) {
 				out["map_result"] = "Origin 0 is nil, 1 and 2 name canonical input slots, and 3 is fresh. Absent payloads are ignored. Allocation succeeds."
