@@ -101,7 +101,7 @@ func Plain(n int) bool { return true }
 	if err := core.Validate(&restored); err != nil || !maps.Equal(rules, core.ModelAssumptions([]*core.Program{&restored})) {
 		t.Fatalf("replay: %v", err)
 	}
-	restored.Callees[0].Erased = 128
+	restored.Callees[0].Erased = 1 << 15
 	if core.Validate(&restored) == nil {
 		t.Fatal("accepted unknown operation")
 	}
@@ -110,14 +110,15 @@ func Plain(n int) bool { return true }
 func TestBoundaryAssumptionUnion(t *testing.T) {
 	roots := []core.RenderInterface{
 		{Adapter: core.UnwindAdapter}, {MapOrder: true}, {MemoryRoots: 4},
-		{MemoryPair: true}, {MemoryTriple: true}, {WritableReceiver: true},
-		{ReadOnlyReceiver: true}, {ReadOnlyReceiver: true},
+		{MemoryPair: true}, {MemoryTriple: true}, {WritableReceiver: true, Function: "T.Set"},
+		{ReadOnlyReceiver: true, Function: "T.Get"}, {ReadOnlyReceiver: true, Function: "T.Size"}, {WritableReceiver: true, Function: "Fill"},
 	}
 	record := map[string]string{
 		"unwind": core.UnwindAssumption, "map_order": core.MapOrderAssumption,
 		"memory_roots": core.MemoryRootsAssumption, "memory_pair": core.MemoryPairAssumption,
 		"memory_triple": core.MemoryTripleAssumption, "writable_receiver": core.WritableReceiverAssumption,
 		"read_only_receiver": core.ReadOnlyReceiverAssumption,
+		"borrowed_struct":    core.BorrowedStructAssumption,
 		"qualified.effect":   "checked separately",
 	}
 	if err := core.CheckBoundaryAssumptions(roots, record); err != nil {

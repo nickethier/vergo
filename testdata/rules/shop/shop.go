@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -152,6 +154,28 @@ func DisplayName(name string) string {
 		return "guest"
 	}
 	return name
+}
+
+// A QuantityError reports a quantity that the shop does not sell.
+type QuantityError struct{ Quantity, Max int }
+
+func (e *QuantityError) Error() string {
+	return fmt.Sprintf("quantity %d is not between 1 and %d", e.Quantity, e.Max)
+}
+
+func CheckQuantity(n int) error {
+	if n < 1 || n > 99 {
+		return &QuantityError{Quantity: n, Max: 99}
+	}
+	return nil
+}
+
+func ParseQuantity(text string) (int, error) {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, err
+	}
+	return n, CheckQuantity(n)
 }
 
 func Contains(xs []string, s string) bool {
@@ -348,6 +372,14 @@ var maxRetries = 5
 
 func CanRetry(n int) bool { return n < maxRetries }
 
+// LinkScheme is what comes before "://" in a link, or "https" without one.
+func LinkScheme(link string) string {
+	if scheme, _, ok := strings.Cut(link, "://"); ok {
+		return scheme
+	}
+	return "https"
+}
+
 func Allowed(perms map[string]bool, p string) bool { return perms[p] }
 
 type Settings struct {
@@ -463,6 +495,39 @@ func ReadID(data []byte) (uint64, error) {
 	return 0, errors.New("order number is too long")
 }
 
+// Wishlist holds each item once.
+type Wishlist []string
+
+func (w *Wishlist) Add(item string) {
+	if !w.Has(item) {
+		*w = append(*w, item)
+	}
+}
+
+func (w *Wishlist) Has(item string) bool {
+	for _, x := range *w {
+		if x == item {
+			return true
+		}
+	}
+	return false
+}
+
+// Trail is a stack of steps.
+type Trail []int
+
+func (t *Trail) Push(step int) { *t = append(*t, step) }
+
+func (t *Trail) Pop() (int, bool) {
+	if len(*t) == 0 {
+		return 0, false
+	}
+	last := len(*t) - 1
+	step := (*t)[last]
+	*t = (*t)[:last]
+	return step, true
+}
+
 // ValidStock reports whether no item has a negative count.
 func ValidStock(stock map[string]int) bool {
 	for _, n := range stock {
@@ -482,4 +547,103 @@ func BusiestHour(orders map[uint8]int) int {
 		}
 	}
 	return most
+}
+
+type Deploy struct {
+	Name     string
+	Replicas int
+	Labels   map[string]string
+}
+
+func (d *Deploy) IsProduction() bool { return d.Labels["env"] == "production" }
+
+func (d *Deploy) Owner() string {
+	if owner, ok := d.Labels["owner"]; ok && owner != "" {
+		return owner
+	}
+	return "nobody"
+}
+
+// Scale changes the number of replicas. Production keeps at least two.
+func (d *Deploy) Scale(n int) {
+	if d.IsProduction() && n < 2 {
+		n = 2
+	}
+	d.Replicas = n
+}
+
+func NewDeploy(name, env string) *Deploy {
+	return &Deploy{Name: name, Replicas: 2, Labels: map[string]string{"env": env}}
+}
+
+// Region is "global" for a missing deployment and for one without a region.
+func Region(d *Deploy) string {
+	if d == nil || d.Labels["region"] == "" {
+		return "global"
+	}
+	return d.Labels["region"]
+}
+
+// Parcel is a box that helpers fill.
+type Parcel struct{ Items, Grams int }
+
+func pack(p *Parcel, items, grams int) {
+	if items <= 0 || grams < 0 {
+		return
+	}
+	p.Items += items
+	p.Grams += grams
+}
+
+// Stamp says which shop took an order.
+type Stamp struct{ Shop, Order uint64 }
+
+func readNumber(r io.ByteReader) (uint64, error) {
+	var x uint64
+	for shift := uint(0); shift < 64; shift += 7 {
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		x |= uint64(b&0x7f) << shift
+		if b < 0x80 {
+			return x, nil
+		}
+	}
+	return 0, errors.New("number is too long")
+}
+
+// ReadStamp decodes a stamp from the start of a message.
+func ReadStamp(data []byte) (Stamp, error) {
+	r := bytes.NewReader(data)
+	shop, err := readNumber(r)
+	if err != nil {
+		return Stamp{}, err
+	}
+	order, err := readNumber(r)
+	return Stamp{shop, order}, err
+}
+
+// Search holds the choices of a customer. A nil field means no choice.
+type Search struct {
+	MinPrice, MaxPrice *int
+	Category           *string
+}
+
+func (s Search) Matches(price int, category string) bool {
+	if s.MinPrice != nil && price < *s.MinPrice {
+		return false
+	}
+	if s.MaxPrice != nil && price > *s.MaxPrice {
+		return false
+	}
+	return s.Category == nil || *s.Category == category
+}
+
+// PageSize reads an optional page size and keeps it in range.
+func PageSize(size *int) int {
+	if size == nil {
+		return 20
+	}
+	return min(max(*size, 1), 100)
 }

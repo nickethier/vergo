@@ -236,6 +236,10 @@ m64_variables:
   shift: {challenges: [other-key]}
   known: {challenges: [other-code]}
   capacity: {challenges: [larger-tier]}
+m67_named:
+  add: {challenges: [adds-twice]}
+  once: {challenges: [forgets]}
+  pop: {challenges: [keeps-last]}
 m69_chain:
   limit: {challenges: [keeps-limit]}
   page: {challenges: [from-one]}
@@ -304,6 +308,10 @@ m78_map_range:
   empty: {challenges: [one-entry]}
   positive: {challenges: [zero-passes]}
   names: {challenges: [skips-empty-name]}
+m79_map_fields:
+  allows: {challenges: [all-hard]}
+  rename: {challenges: [needs-text]}
+  new-dev: {challenges: [always-dev]}
 m80_tally:
   scan: {challenges: [finds-all]}
   fill: {challenges: [skips-first]}
@@ -314,3 +322,20 @@ m80_tally:
 m81_tables:
   parcel: {challenges: [charges-the-free-band]}
   space: {challenges: [trims-underscores]}
+m82_parsing:
+  admit: {challenges: [forgets-a-full-room]}
+  port: {challenges: [accepts-65536]}
+m83_lent:
+  skip: {challenges: [moves-when-short]}
+  ends: {challenges: [swaps-bytes]}
+  number: {challenges: [hides-error]}
+  read: {challenges: [repeats-kind]}
+m84_optional:
+  clamp: {challenges: [ignores-high]}
+  merge: {challenges: [keeps-name]}
+  retries: {challenges: [other-default]}
+  must: {challenges: [off-by-one]}
+  filled: {challenges: [strict-at-zero]}
+m90_texts:
+  absolute: {challenges: [one-slash]}
+  scheme: {challenges: [two-slashes]}

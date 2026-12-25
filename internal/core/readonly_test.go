@@ -37,7 +37,8 @@ func (h *Header) Shared() bool { return h.Same(h) }
 func (h *Header) Same(x *Header) bool { return h.Ready == x.Ready }
 func (h *Header) Address() *Code { return &h.Key }
 func (h *Header) PassAddress() bool { return readAddress(&h.Key) }
-func readAddress(p *Code) bool { return *p == 0 }
+var lastAddress *Code
+func readAddress(p *Code) bool { lastAddress = p; return *p == 0 }
 func (h *Header) Nil() bool { return h == nil }
 func (h *Header) Identity() bool { return &h.Tag == &h.Tag }
 func (h *Header) PointerPhi() bool { p := h; if h.Ready { p = nil }; return p.Ready }

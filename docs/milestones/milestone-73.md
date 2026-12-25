@@ -50,7 +50,7 @@ These stay outside:
 * a function that writes through one pointer and reads through another kind of pointer, or through a pointer field
 * a pointer kept in a loop to a struct that the loop changes
 * linked lists and trees
-* pointers to numbers, strings and slices
+* pointers to slices; pointers to numbers and strings came with [Milestone 84](milestone-84.md)
 * pointers held by an interface or a package variable
 
 The [32-module benchmark](../module-coverage.md) rises from 537 to 590 accepted functions of 5,476, and Lean accepts the models of all 53. The [rules benchmark](../rule-coverage.md) gains three rules about pointers that may be nil, all proved, which makes 35 of 39.

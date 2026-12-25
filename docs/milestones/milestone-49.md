@@ -46,7 +46,7 @@ These stay outside:
 * a loop in the function that owns the struct, or in a method that it calls
 * a method that takes a pointer to a second struct, as in `a.Merge(&b)`
 * a pointer that a function receives, unless it is the receiver
-* a function that also uses a local map
+* a function that also uses a local map (lifted by [Milestone 79](milestone-79.md))
 
 The rules benchmark rises from 6 to 9 settled rules of 21. On the [32-module benchmark](../module-coverage.md), accepted functions rise from 369 to 371 of 5,476. Lean accepts the generated agreement proof for both.
 

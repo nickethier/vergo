@@ -143,13 +143,16 @@ func (p *Program) allowsHelper(q *Program) bool {
 		if p.pointerCalls() && p.FailureState && q.ReadOnlyReceiver {
 			return !s.MayExhaust // The state before the call is the state it fails with.
 		}
-		if p.genericLoop() && p.localStructs() {
-			return !s.MayExhaust // A panic ends the loop, and nothing outlives the struct.
+		if p.genericLoop() {
+			// A panic ends the loop. No code of p runs after it, and the report
+			// says that the model does not describe a receiver after a panic.
+			return !s.MayExhaust
 		}
-		return (p.genericLoop() || p.pointerCalls()) && !s.MayPanic && !s.MayExhaust
+		return p.pointerCalls() && !s.MayPanic && !s.MayExhaust
 	}
-	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && (!s.ReadsMemory || !p.Writable || slices.ContainsFunc(q.Inputs, isMap)) && q.capabilities() == valueIR && q.returnsValues() &&
-		!slices.ContainsFunc(q.Inputs, func(t string) bool { return !q.plainValue(t) && !isMap(t) }) {
+	hasMap := func(t string) bool { return isMap(t) || q.holdsMap(t) }
+	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && (!s.ReadsMemory || !p.Writable || slices.ContainsFunc(q.Inputs, hasMap)) && q.capabilities() == valueIR && q.returnsValues() &&
+		!slices.ContainsFunc(q.Inputs, func(t string) bool { return !q.readableValue(t) }) {
 		return true // A call on values in a loop only computes, and so does a lookup. Its panic ends the loop.
 	}
 	if (s.MayPanic && !q.writerFault()) || s.MayExhaust || s.WritesMemory || s.Allocates {

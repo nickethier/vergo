@@ -35,6 +35,15 @@ func LocalMethod(start uint64) uint64 {
 	return c.N
 }
 
+// LentStruct lets another function change its struct.
+func LentStruct(start uint64) uint64 {
+	c := Counter{N: start}
+	double(&c)
+	return c.N
+}
+
+func double(c *Counter) { c.N *= 2 }
+
 // Go does not say whether c.N is read before or after the call.
 func LocalUnordered(c Counter) uint64 { return c.N + c.Inc() }
 
@@ -50,6 +59,10 @@ type Level uint8
 
 func (l Level) High() bool { return l > 3 }
 func (l *Level) Lower()    { *l-- }
+
+type Grid [4]int
+
+func (g *Grid) Clear() { *g = Grid{} }
 
 // func.closure
 

@@ -34,7 +34,7 @@ func Resize(q Queue) Queue { return append(q[:0],1) }
 func Escape(q Queue,i int) *Ticket { return &q[i] }
 type Small []uint32
 func (s Small) Count() int {return len(s)}
-type Links []*Ticket
+type Links []**Ticket
 func (s Links) Count() int {return len(s)}
 `
 	if err := os.WriteFile(filepath.Join(dir, "queue.go"), []byte(source), 0600); err != nil {

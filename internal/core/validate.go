@@ -79,6 +79,19 @@ func (p *Program) supportedList(t string) bool {
 	return ok && (record || elem == "string" || elem == "bool")
 }
 
+// recordMap reports whether t is a map that a record can hold. Its elements are
+// plain, so that the schema has no cycle.
+func recordMap(p *Program, t string) bool {
+	key, elem, ok := mapType(t)
+	return ok && mapKey(key) && (mapAtom(elem) || plainRecord(p.Records, elem))
+}
+
+// plainRecord reports whether id is a struct of atoms.
+func plainRecord(records map[string]Record, id string) bool {
+	r, ok := records[id]
+	return ok && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !mapAtom(f.Type) })
+}
+
 type recordDetails struct {
 	depth, size int
 	comparable  bool
@@ -108,7 +121,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		named := !r.Pointer && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type)}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -152,7 +165,7 @@ func sliceWindowInputs(inputs []string) bool {
 // input shares, so that every element keeps its value during the call.
 func (p *Program) readsLists() bool {
 	switch p.capabilities() &^ (loopControl | receiverReader) {
-	case valueIR, branchStores, explicitFuel:
+	case valueIR, branchStores, explicitFuel, explicitFuel | branchStores:
 		return true
 	case valueIR | receiverWriter, branchStores | receiverWriter, explicitFuel | receiverWriter:
 		// The receiver must not be an element of a slice. Whether a slice shares
@@ -219,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -339,7 +352,7 @@ func (v *validation) program(p *Program) error {
 		}
 		seen := map[string]bool{}
 		for _, f := range r.Fields {
-			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) {
+			if !token.IsIdentifier(f.Name) || f.Name != "_" && seen[f.Name] || !supportedValueType(p, f.Type) && !p.supportedList(f.Type) && !recordMap(p, f.Type) {
 				return fmt.Errorf("invalid record field %q", f.Name)
 			}
 			seen[f.Name] = true
@@ -411,7 +424,7 @@ func (v *validation) program(p *Program) error {
 		if q.WritableReceiver && !p.WritableReceiver && !p.localStructs() && !p.pointerCalls() {
 			return fmt.Errorf("callee %d: only a writing method can call another", i)
 		}
-		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && !p.pointerCalls() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
+		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && !p.pointerCalls() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {
@@ -855,6 +868,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{t, t}
 	case "index-byte", "count-byte":
 		t, args = "int", []string{"string", "uint8"}
+	case textSearch:
+		if len(e.Args) != 2 || !longerText(e.Args[1]) {
+			return fmt.Errorf("search for a text that is not a constant of two or more bytes")
+		}
+		t, args = "int", []string{"string", "string"}
 	case "concat":
 		t, args = "string", []string{"string", "string"}
 	case "byte-copy":
@@ -1026,6 +1044,9 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}
 		t = "bool"
+		if e.Type == errorFlag && e.Op == "!=" && number(a) {
+			t = errorFlag // An error that was an integer inside the unit.
+		}
 		args = []string{a, a}
 	default:
 		return fmt.Errorf("unknown operation %.32q", e.Op)

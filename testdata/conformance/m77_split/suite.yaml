@@ -17,9 +17,6 @@ packages:
       - selector: Variable
         code: unsupported_callee
         feature: func.call
-      - selector: Longer
-        code: unsupported_callee
-        feature: func.call
 challenges:
   - name: cuts-again
     package: example.org/vergo/conformance/m77

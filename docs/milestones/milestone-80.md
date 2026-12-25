@@ -40,7 +40,7 @@ for shift := uint(0); shift < 35; shift += 7 {
 }
 ```
 
-The reader has to stay in the function that makes it. Passing it to another function is not supported yet.
+[Milestone 83](milestone-83.md) lets a function pass the reader to another function.
 
 ## Why this is sound
 
@@ -62,8 +62,7 @@ A caller of such a function can use its result, as in `!Scan(s)` or `n, err := N
 
 These stay outside:
 
-* a method with its own loop, called on a local struct
-* a local struct whose address is passed to a function, as in `decode(bytes.NewReader(data))`
+* a method with its own loop, called on a local struct, until [Milestone 67](milestone-67.md)
 * a loop that chooses between two structs through a pointer
 * an error that the loop itself compares with nil
 

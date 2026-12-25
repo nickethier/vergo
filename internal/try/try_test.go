@@ -121,7 +121,17 @@ func RuleCopied(s Store) bool {
 	}
 	return s.next == nil || s.next.next == nil
 }
-func RulePointers(s []*int) bool       { return true }
+func RulePointers(s []*[]int) bool     { return true }
+func RuleOptional(p *int) bool         { return p == nil || *p < 5 }
+func RuleOptionalText(s []*string) bool { return len(s) == 0 || s[0] == nil || len(*s[0]) < 2 }
+func RuleTwoOptions(a, b *Celsius) bool { return a == nil || b == nil || *a < 1 || *b < 1 }
+func RuleSetsOption(p *bool) bool {
+	if p != nil && *p {
+		*p = false
+		return false
+	}
+	return true
+}
 func RuleSetting(env map[string]string) bool { return !Dev(env) }
 func RuleNilMap(m map[string]int) bool { return m != nil }
 func RuleEmptyMap(m map[string]int) bool { return m == nil || len(m) > 0 }
@@ -215,6 +225,10 @@ func TestRun(t *testing.T) {
 		"RulePartial":      "RulePartial(s=Store{n: 50})",
 		"RulePointer":      "RulePointer(q=&Quota{used: 5})",
 		"RuleNil":          "RuleNil(n=0, q=nil)",
+		"RuleOptional":     "RuleOptional(p=&[]int{5}[0])",
+		"RuleOptionalText": `RuleOptionalText(s=[]*string{&[]string{"aa"}[0]})`,
+		"RuleTwoOptions":   "RuleTwoOptions(a=&[]Celsius{1}[0], b=&[]Celsius{1}[0])",
+		"RuleSetsOption":   "RuleSetsOption(p=&[]bool{true}[0])",
 		"RuleShared":       "RuleShared(a=&Quota{}, b=a, n=1)",
 		"RuleApart":        "RuleApart(a=&Quota{}, b=&Quota{}, c=&Quota{used: 3})",
 		"RuleKept":         "RuleKept(q=&Quota{used: 3})",

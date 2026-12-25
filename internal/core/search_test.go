@@ -48,3 +48,71 @@ func TestSearchAssumptions(t *testing.T) {
 		})
 	}
 }
+
+const textSearchFixture = "../../testdata/conformance/m90_texts"
+
+// Compare the assumed result of strings.Index with the compiled function, which
+// changes its algorithm with the length of both strings.
+func TestTextSearches(t *testing.T) {
+	checkTexts(t, textSearchFixture, "texts", "TestNativeTexts", map[string]int{
+		"Absolute": 147, "Scheme": 147, "At": 147, "Accented": 147, "Sentence": 147, "Both": 147, "Breaks": 77, "Fields": 77,
+	})
+}
+
+func TestTextSearchAssumptions(t *testing.T) {
+	for _, name := range []string{"Absolute", "Breaks", "Fields"} {
+		p := evalLoad(t, textSearchFixture, ".", name)
+		q, _ := replayModel(t, p)
+		for _, p := range []*core.Program{p, q} {
+			found := 0
+			for key, text := range core.ModelAssumptions([]*core.Program{p}) {
+				if strings.HasSuffix(key, ".strings.Index") && strings.Contains(text, "It assumes that it returns the first position of the text, or -1") {
+					found++
+				}
+			}
+			if found != 1 {
+				t.Errorf("%s names the assumption %d times", name, found)
+			}
+		}
+	}
+}
+
+// Restored IR cannot extend the assumption to a text of another kind.
+func TestTextSearchNeedsLongerText(t *testing.T) {
+	for _, value := range []string{"", "3a", "3a2f2f"} {
+		p := evalLoad(t, textSearchFixture, ".", "Absolute")
+		found := false
+		var visit func(e *core.Expr)
+		visit = func(e *core.Expr) {
+			if e == nil {
+				return
+			}
+			if e.Op == "index-text" {
+				e.Args[1].Value, found = value, true
+			}
+			for _, a := range e.Args {
+				visit(a)
+			}
+		}
+		callee := p
+		for len(callee.Callees) != 0 {
+			callee = callee.Callees[0]
+		}
+		var walk func(n *core.Node)
+		walk = func(n *core.Node) {
+			if n == nil {
+				return
+			}
+			for _, e := range n.Values {
+				visit(e)
+			}
+		}
+		walk(callee.Entry)
+		if !found {
+			t.Fatal("no search")
+		}
+		if err := core.Validate(p); (err == nil) != (len(value) >= 4) {
+			t.Errorf("text %q: %v", value, err)
+		}
+	}
+}

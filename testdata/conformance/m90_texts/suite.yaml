@@ -1,0 +1,36 @@
+name: m90_texts
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, func.call]
+packages:
+  - path: example.org/vergo/conformance/m90
+    candidates: [Absolute, Scheme, Breaks, At, Accented, Sentence, Both, Items, Fields]
+    blockers:
+      - selector: head
+        code: unsupported_callee
+        feature: func.call
+      - selector: Unknown
+        code: unsupported_callee
+        feature: func.call
+      - selector: Replaced
+        code: unsupported_callee
+        feature: func.call
+      - selector: Rune
+        code: unsupported_callee
+        feature: func.call
+challenges:
+  - name: two-slashes
+    package: example.org/vergo/conformance/m90
+    target: scheme
+    func: Scheme
+    file: probes.go
+    old: 'strings.Cut(s, "://")'
+    new: 'strings.Cut(s, "//")'
+    witness: 'scheme, _, _ := Scheme("a://b"); return scheme == "a"'
+  - name: one-slash
+    package: example.org/vergo/conformance/m90
+    target: absolute
+    func: Absolute
+    file: probes.go
+    old: 'strings.Contains(s, "://")'
+    new: 'strings.Contains(s, ":/")'
+    witness: 'return !Absolute("a:/b")'

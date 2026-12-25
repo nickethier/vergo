@@ -37,7 +37,7 @@ packages:
         feature: builtin.delete
       - selector: Settings.Total
         code: unsupported_operation
-        feature: type.map
+        feature: stmt.range_map
 challenges:
   - name: one-entry
     package: example.org/vergo/conformance/m78

@@ -48,7 +48,12 @@ func (l *lowering) record(t types.Type) string {
 			continue
 		}
 		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
-			return "" // Only an argument can be a map.
+			if l.graph == nil || !mapField(f.Type()) {
+				return ""
+			}
+			if l.missedMap = !l.fieldMaps; l.missedMap {
+				return ""
+			}
 		}
 		typ := l.argument(f.Type())
 		if typ == "" {
@@ -95,7 +100,7 @@ func zeroLiteral(t string) *Expr {
 		z = "false"
 	case t == "string":
 		z = ""
-	case isSequence(t):
+	case isSequence(t) || isMap(t):
 		z = "[]"
 	}
 	return &Expr{Op: "const", Type: t, Value: z}
@@ -162,7 +167,7 @@ func (l *lowering) goField(p *Expr, i int) *Expr {
 // An address describes a path into the current root value. Loads snapshot the
 // value at that path when the load executes, even when a store later changes it.
 func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
-	if l.pointers && structPointer(addr.Type()) != nil && !isAddress(addr) {
+	if l.pointers && l.valuePointer(addr.Type()) != nil && !isAddress(addr) {
 		if p := l.value(env, addr); p != nil {
 			return l.field(p, pointerValue)
 		}
@@ -171,10 +176,10 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 	switch a := addr.(type) {
 	case *ssa.Parameter:
 		if a == l.readOnly || l.p.WritableReceiver && a == l.f.Params[0] {
-			return env[a]
+			return l.contents(env, a)
 		}
 	case *ssa.Alloc:
-		return env[a]
+		return l.contents(env, a)
 	case *ssa.Call, *ssa.Extract:
 		if l.structs[a] != 0 {
 			return env[a]
@@ -190,6 +195,14 @@ func (l *lowering) localLoad(env bindings, addr ssa.Value) *Expr {
 		}
 	}
 	return nil
+}
+
+// contents returns what the variable at root holds now.
+func (l *lowering) contents(env bindings, root ssa.Value) *Expr {
+	if e := env[root]; e == nil || wrapped(root) == nil {
+		return e
+	}
+	return l.field(env[root], 0)
 }
 
 func (l *lowering) updateRecord(p *Expr, path []int, val *Expr) *Expr {
@@ -249,7 +262,14 @@ func (l *lowering) localStore(env bindings, addr ssa.Value, val *Expr) bool {
 
 // Capture a store to any receiver field, but never a store to a local copy.
 func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverStore) error {
-	return l.storeField(env, v, v.Addr, l.value(env, v.Val), stores)
+	val := l.value(env, v.Val)
+	if m, ok := v.Val.(*ssa.MakeMap); ok && l.fieldMaps {
+		if !settled(m, v) {
+			return l.fail(v, changesHeldMap)
+		}
+		val = l.newMap(env, m)
+	}
+	return l.storeField(env, v, v.Addr, val, stores)
 }
 
 func (l *lowering) storeField(env bindings, v ssa.Instruction, addr ssa.Value, val *Expr, stores *[]ReceiverStore) error {
@@ -296,9 +316,17 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		// keeps its value between passes has no slot, so planning rejects it.
 		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && (!v.Heap && localAccesses(v, true) || l.shared[v])
 		if l.header != nil && !perPass && l.structs[v] == 0 || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
+			// Only the other model has the address of a number or a string.
+			if l.graph != nil && valuePointer(v.Type()) != nil && structPointer(v.Type()) == nil {
+				l.graph.refused = true
+			}
 			return false
 		}
-		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))
+		if t := l.modelOf(v); l.shared[v] && carried(t) {
+			env[v] = zeroLiteral(t) // A number or string whose address is kept.
+		} else {
+			env[v] = l.zeroRecord(t)
+		}
 		return env[v] != nil
 	case *ssa.FieldAddr:
 		// The address of a whole nested record is also a valid load.

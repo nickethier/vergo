@@ -20,6 +20,7 @@ var plainReasons = []struct{ term, plain string }{
 	{"expected a direct scalar helper", "a function with a loop cannot make this call yet"},
 	{"expected a direct collection access", "an element can only be read or written directly"},
 	{"unsupported use of the address of a local struct", "unsupported use of a pointer to a local struct"},
+	{"unsupported use of the address of a local variable", "unsupported use of a pointer to a local variable"},
 	{"unsupported loop call boundary", loopsAndCalls},
 	{"unsupported SSA instruction", "unsupported operation"},
 	{"incompatible scalar or snapshot helper effects", "a function with a loop makes a call that is not supported there yet, for example because the called function can panic"},

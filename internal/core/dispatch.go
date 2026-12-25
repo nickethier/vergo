@@ -232,12 +232,12 @@ func (l *lowering) dispatch(env bindings, c *ssa.Call) (*ssa.Function, *Expr, er
 
 // Only specialize a direct call when its interface operands have already
 // been resolved. An interface at an exported entry boundary remains open.
-func closedInterfaceCall(c *ssa.Call) bool {
+func (l *lowering) closedInterfaceCall(c *ssa.Call) bool {
 	if _, ok := c.Call.Value.(*ssa.Function); !ok {
 		return false
 	}
 	for _, arg := range c.Call.Args {
-		if boxedInterfaceType(arg.Type()) {
+		if p, ok := arg.(*ssa.Parameter); boxedInterfaceType(arg.Type()) && !(ok && l.graph.readOnly.concrete[p] != nil) {
 			return true
 		}
 	}

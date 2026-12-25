@@ -1,0 +1,88 @@
+name: m83_lent
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.interface, func.call, func.interface_call]
+packages:
+  - path: example.org/vergo/conformance/m83
+    candidates: [Again, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Own, Payload, Read, Skip, advance, left, pair]
+    blockers:
+      - selector: Asserted
+        code: unsupported_callee
+        feature: func.call
+      - selector: Kept
+        code: unsupported_callee
+        feature: func.call
+      - selector: Mixed
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Open
+        code: unsupported_argument
+        feature: type.interface
+      - selector: Second
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Shared
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.call
+      - selector: again
+        code: unsupported_argument
+        feature: type.interface
+      - selector: both
+        code: unsupported_operation
+        feature: type.struct
+      - selector: checked
+        code: unsupported_argument
+        feature: type.interface
+      - selector: header
+        code: unsupported_argument
+        feature: type.interface
+      - selector: keep
+        code: unsupported_operation
+        feature: decl.global
+      - selector: move
+        code: unsupported_operation
+        feature: type.struct
+      - selector: number
+        code: unsupported_argument
+        feature: type.interface
+      - selector: one
+        code: unsupported_argument
+        feature: type.interface
+      - selector: position
+        code: unsupported_argument
+        feature: type.interface
+challenges:
+  - name: moves-when-short
+    package: example.org/vergo/conformance/m83
+    target: skip
+    func: Skip
+    file: probes.go
+    old: "if n < 0 || n > left(c) {\n"
+    new: "if n < 0 || n > left(c) {\n\t\tc.At = 0\n"
+    witness: "c := Cursor{At: 1}; return Skip(&c, 1) || c.At == 1"
+  - name: swaps-bytes
+    package: example.org/vergo/conformance/m83
+    target: ends
+    func: Ends
+    file: probes.go
+    old: "a, b := pair("
+    new: "b, a := pair("
+    witness: "return Ends([]byte{3, 1}) == 2"
+  - name: hides-error
+    package: example.org/vergo/conformance/m83
+    target: number
+    func: Number
+    file: probes.go
+    old: "return 0, err\n\t\t}\n\t\tx |="
+    new: "return 0, nil\n\t\t}\n\t\tx |="
+    witness: "_, err := Number(nil); return err != nil"
+  - name: repeats-kind
+    package: example.org/vergo/conformance/m83
+    target: read
+    func: Read
+    file: probes.go
+    old: "h.Size, err = number(r)"
+    new: "h.Size = h.Kind"
+    witness: "h, _ := Read([]byte{1, 2}); return h.Size == 2"

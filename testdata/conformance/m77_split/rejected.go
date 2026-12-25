@@ -26,6 +26,3 @@ func Behind(xs []int, n int) int {
 
 // Variable splits at a separator that is an input.
 func Variable(s, sep string) []string { return strings.Split(s, sep) }
-
-// Longer splits at two bytes.
-func Longer(s string) []string { return strings.Split(s, ", ") }

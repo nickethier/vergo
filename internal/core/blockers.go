@@ -329,7 +329,7 @@ func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
 	if f.Signature.Recv() != nil && len(f.Params) > 0 {
 		b.recv = f.Params[0]
 	} else {
-		b.skips = rootSkips(f)
+		b.skips = rootSkips(f, true)
 	}
 	b.l.errorf = a.graph.errorfCalls(f, b.l.resolve)
 	b.signature()
@@ -388,7 +388,7 @@ func (b *bodyAudit) add(fix Fix, pos token.Pos, format string, args ...any) {
 
 // pointerFix names what a pointer of type t needs.
 func pointerFix(t types.Type) Fix {
-	if structPointer(t) != nil {
+	if valuePointer(t) != nil {
 		return fixPointerValue
 	}
 	return Fix(FeaturePointer)
@@ -541,8 +541,8 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 		// Unsupported fields matter only to the instructions that use them.
 	default:
 		b.addType(b.inputType(named), recv.Pos(), "receiver of type %s", recv.Type())
-		if pointer {
-			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a non-struct", recv.Type())
+		if _, err := pointerReceiver(recv.Type()); pointer && err != nil {
+			b.add(Fix(FeaturePointer), recv.Pos(), "pointer receiver %s to a type that has no model there", recv.Type())
 		}
 	}
 }
@@ -974,7 +974,8 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		}
 		return
 	}
-	if byteSearchCall(callee) != "" || foldsLoops(callee, new(folding).constants(c), 0) {
+	fixed := new(folding).constants(c)
+	if byteSearchCall(callee) != "" || foldsLoops(callee, fixed, 0) || searchesText(callee, fixed, 0) {
 		return
 	}
 	origin, args := b.l.instance(callee)

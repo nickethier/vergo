@@ -147,7 +147,7 @@ func compareNative(t *testing.T, fixture, test, prefix string, shapes map[string
 								}
 							}
 							got, err := core.ExecuteFuel(p, args, r.Fuel)
-							if err != nil || got.Status != status || !sameValues(got.Results, want) {
+							if err != nil || got.Status != status || !sameValues(append(got.Results, got.PostState...), want) {
 								t.Fatalf("%s: got %+v %v, want %+v", input, got, err, r)
 							}
 						}
@@ -176,19 +176,18 @@ func firstText(items []any) (string, bool) {
 // unsupported.
 func TestMapInputRejections(t *testing.T) {
 	for name, want := range map[string]string{
-		"Set1":         "expected a local or nil map",
-		"SetThenGet":   "expected a local or nil map",
-		"Delete":       "expected a local or nil map",
-		"Clear":        "expected a local or nil map",
-		"IsNil":        "which the model cannot tell from an empty map",
-		"Same":         "unsupported result",
-		"Make":         "unsupported result",
-		"ByPoint":      "unsupported argument",
-		"ByAny":        "unsupported argument",
-		"Lists":        "unsupported argument",
-		"Nested":       "unsupported argument",
-		"Settings.Dev": "field Env of type map[string]string is not modeled",
-		"Deleted":      "unresolved argument",
+		"Set1":       "expected a local or nil map",
+		"SetThenGet": "expected a local or nil map",
+		"Delete":     "expected a local or nil map",
+		"Clear":      "expected a local or nil map",
+		"IsNil":      "which the model cannot tell from an empty map",
+		"Same":       "unsupported result",
+		"Make":       "unsupported result",
+		"ByPoint":    "unsupported argument",
+		"ByAny":      "unsupported argument",
+		"Lists":      "unsupported argument",
+		"Nested":     "unsupported argument",
+		"Deleted":    "unresolved argument",
 	} {
 		if _, err := core.Load(mapInputsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

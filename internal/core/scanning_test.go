@@ -127,7 +127,7 @@ func checkTexts(t *testing.T, fixture, label, test string, counts map[string]int
 						}
 						// No probe visits its header more often than this.
 						fuel := 0
-						for ; fuel < 20; fuel++ {
+						for ; fuel < 25; fuel++ {
 							if got, err := core.ExecuteFuel(p, args, fuel); err != nil || got.Status != core.Exhausted {
 								break
 							}

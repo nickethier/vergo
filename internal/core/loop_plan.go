@@ -170,14 +170,15 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 }
 
 // The liveness at a block starts after its phis, whose operands are read
-// on predecessor edges. Arguments, constants, fixed package variables and the
+// on predecessor edges. Arguments, constants, fixed package variables, values
+// that follow from the constant arguments of a specialized function and the
 // parts of a receiver that the method never changes need no state slots,
 // because every visit computes the same value.
 func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]map[ssa.Value]bool, error) {
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) {
+		if _, ok := v.(ssa.Instruction); ok && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) && l.folded(v) == nil {
 			set[v] = true
 		}
 	}
@@ -249,6 +250,9 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			live[loop.header] = set
 		}
 		for _, phi := range loop.phis {
+			if l.folded(phi) != nil {
+				continue
+			}
 			values = append(values, phi)
 			set[phi] = true
 		}
@@ -346,7 +350,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			return l.fail(v.(ssa.Instruction), "excessive loop state expansion")
 		}
 		l.p.StructSlots[l.structs[v]-1] = loops.tagBits + len(loops.registers)
-		loops.registers = append(loops.registers, l.typ(structPointer(v.Type())))
+		loops.registers = append(loops.registers, l.modelOf(v))
 		for i := range loops.phases {
 			loops.phases[i].slots = append(loops.phases[i].slots, v)
 		}

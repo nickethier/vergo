@@ -7,20 +7,21 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 // A call graph that never writes through a pointer cannot tell two pointers to
-// the same struct from pointers to equal ones, unless it compares them. So the
+// the same variable from pointers to equal ones, unless it compares them. So the
 // model of such a graph treats a pointer as a value: a flag that says whether it
-// is non-nil, and the struct it points to. The struct behind a nil pointer means
+// is non-nil, and what it points to. The value behind a nil pointer means
 // nothing, and Validate checks that no path reads it. Vergo uses this model
 // when it cannot describe the root in any other way.
 
 const (
 	PointerValuesAssumptionKey = "pointer_values"
-	PointerValuesAssumption    = "A pointer to a struct is modeled as two fields, NonNil and Value. Value is the struct that the pointer points to, and means nothing when NonNil is false. No struct that the function can reach through a pointer may change during the call. The model does not say whether two pointers are the same. Allocation succeeds."
+	PointerValuesAssumption    = "A pointer is modeled as two fields, NonNil and Value. Value is what the pointer points to, and means nothing when NonNil is false. Nothing that the function can reach through a pointer may change during the call. The model does not say whether two pointers are the same. Allocation succeeds."
 )
 
 const (
@@ -42,22 +43,51 @@ func (p *Program) pointerValues() bool {
 	return slices.ContainsFunc(p.Callees, (*Program).pointerValues)
 }
 
-// pointerRecord names the schema of a pointer to t.
-func (l *lowering) pointerRecord(t *types.Named) string {
-	key := recordKey(types.NewPointer(t))
-	if _, ok := l.p.Records[key]; ok {
-		return key
+// pointerKey names the schema of a pointer to a value of type t.
+func pointerKey(t string) string { return "record:*" + strings.TrimPrefix(t, "record:") }
+
+// pointerRecord names the schema of a pointer to t. Pointers to different number
+// types with the same model share one.
+func (l *lowering) pointerRecord(t types.Type) string {
+	name := primitive(t)
+	if name == "" {
+		name = t.(*types.Named).Obj().Name()
 	}
+	// The record can be under construction, if a slice in it leads back to it.
 	value := l.typ(t)
 	if value == "" {
 		return ""
 	}
-	l.p.Records[key] = pointerLayout(t.Obj().Name(), value)
+	key := pointerKey(value)
+	if l.p.Records == nil {
+		l.p.Records = make(map[string]Record)
+	}
+	l.p.Records[key] = pointerLayout(strings.ToUpper(name[:1])+name[1:], value)
 	return key
 }
 
+// valuePointer returns what a pointer of type t points to, if the model of
+// pointers as values covers it: a struct, a number, a Boolean or a string. It is
+// nil for any other type.
+func valuePointer(t types.Type) types.Type {
+	if named := structPointer(t); named != nil {
+		return named
+	}
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	if _, ok := types.Unalias(ptr.Elem()).Underlying().(*types.Basic); !ok || primitive(ptr.Elem()) == "" {
+		return nil
+	}
+	return types.Unalias(ptr.Elem())
+}
+
+// valuePointer also handles pointers to type parameters.
+func (l *lowering) valuePointer(t types.Type) types.Type { return valuePointer(l.resolve(t)) }
+
 // usesPointers reports whether f, or a function that it calls, handles a pointer
-// to a struct at all.
+// that is a value at all.
 func usesPointers(f *ssa.Function) bool {
 	return findPointers(f, map[*ssa.Function]bool{})
 }
@@ -95,11 +125,16 @@ func findPointers(f *ssa.Function, seen map[*ssa.Function]bool) bool {
 	return false
 }
 
-// holdsPointer reports whether t is a pointer to a struct, or a struct, slice or
-// array with one.
+// holdsPointer reports whether t is a pointer that can be a value, or a struct,
+// slice or array with one.
 func holdsPointer(t types.Type, seen map[types.Type]bool) bool {
 	t = types.Unalias(t)
-	if structPointer(t) != nil {
+	if ptr, ok := t.(*types.Pointer); ok {
+		if _, ok := types.Unalias(ptr.Elem()).(*types.TypeParam); ok {
+			return true // The type argument decides.
+		}
+	}
+	if valuePointer(t) != nil {
 		return true
 	}
 	switch u := t.Underlying().(type) {
@@ -139,7 +174,7 @@ func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
 	seen[t] = true
 	for f := range st.Fields() {
 		next := types.Unalias(f.Type())
-		if named := structPointer(next); named != nil {
+		if named := valuePointer(next); named != nil {
 			next = named
 		}
 		if reachesStruct(next, to, seen) {
@@ -151,16 +186,16 @@ func reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
 
 // pointerSkips returns the rules for skipped fields in a graph where pointers
 // are values. A field that leads back to its own struct has no finite model.
-func pointerSkips() *skipSet {
-	return &skipSet{values: true, partial: map[string]bool{}}
+func pointerSkips(maps bool) *skipSet {
+	return &skipSet{values: true, maps: maps, partial: map[string]bool{}}
 }
 
 // models reports whether a record for struct holder can have a field of type t.
 func (s *skipSet) models(holder, t types.Type) bool {
-	if named := structPointer(t); named != nil && s.values {
+	if named := valuePointer(t); named != nil && s.values {
 		return !reachesStruct(named, types.Unalias(holder), map[types.Type]bool{})
 	}
-	return modeledField(t, s.pointer)
+	return modeledField(t, s.pointer) || s.maps && mapField(t)
 }
 
 // isAddress reports whether v names a place inside another variable, so it is
@@ -173,13 +208,13 @@ func isAddress(v ssa.Value) bool {
 	return false
 }
 
-// pointerTo returns the model of v if v is a pointer to a struct that ordinary
+// pointerTo returns the model of v if v is a pointer that ordinary
 // lowering does not describe.
 func (l *lowering) pointerTo(env bindings, v ssa.Value) *Expr {
 	if load, ok := v.(*ssa.UnOp); ok && env[v] == nil && l.pointerStable(v) {
 		return l.localLoad(env, load.X)
 	}
-	if !isAddress(v) || structPointer(v.Type()) == nil {
+	if !isAddress(v) || l.valuePointer(v.Type()) == nil {
 		return nil
 	}
 	value := l.localLoad(env, v)
@@ -200,7 +235,7 @@ func (l *lowering) pointerStable(v ssa.Value) bool {
 	for {
 		switch x := v.(type) {
 		case *ssa.Parameter:
-			return steps > 0 && l.locals[x] == "" && structPointer(x.Type()) != nil
+			return steps > 0 && l.locals[x] == "" && l.valuePointer(x.Type()) != nil
 		case *ssa.FieldAddr:
 			v = x.X
 		case *ssa.UnOp:
@@ -222,7 +257,7 @@ func (l *lowering) pointerStep(b *ssa.BasicBlock, j int, env bindings, checks []
 	var followed ssa.Value
 	switch v := inst.(type) {
 	case *ssa.BinOp:
-		if structPointer(v.X.Type()) == nil {
+		if l.valuePointer(v.X.Type()) == nil {
 			return nil, false, nil
 		}
 		x := v.X
@@ -250,7 +285,7 @@ func (l *lowering) pointerStep(b *ssa.BasicBlock, j int, env bindings, checks []
 	default:
 		return nil, false, nil
 	}
-	if structPointer(followed.Type()) == nil || isAddress(followed) {
+	if l.valuePointer(followed.Type()) == nil || isAddress(followed) {
 		return nil, false, nil
 	}
 	p := l.value(env, followed)
@@ -340,7 +375,7 @@ func argumentPart(e *Expr) bool {
 	return e.Op == "arg"
 }
 
-// findAddresses lists the local structs whose address becomes a pointer value.
+// findAddresses lists the local variables whose address becomes a pointer value.
 // The value holds the contents at that moment, so nothing may change them while
 // the pointer is still in use.
 func (l *lowering) findAddresses() error {
@@ -348,17 +383,17 @@ func (l *lowering) findAddresses() error {
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
 			a, ok := inst.(*ssa.Alloc)
-			if !ok || structPointer(a.Type()) == nil || localAccesses(a, true) || boxedLocal(a) {
+			if !ok || l.valuePointer(a.Type()) == nil || localAccesses(a, true) || boxedLocal(a) {
 				continue
 			}
 			var uses, stores []ssa.Instruction
-			if bad := addressUses(a, &uses, &stores); bad != nil {
-				return l.fail(bad, "unsupported use of the address of a local struct")
+			if bad := l.addressUses(a, &uses, &stores); bad != nil {
+				return l.fail(bad, "unsupported use of the address of a local variable")
 			}
 			for _, use := range uses {
 				for _, store := range stores {
 					if follows(store, use) {
-						return l.fail(store, "store to a local struct after its address was used")
+						return l.fail(store, "store to a local variable after its address was used")
 					}
 				}
 			}
@@ -370,8 +405,8 @@ func (l *lowering) findAddresses() error {
 
 // addressUses collects the stores to addr and the instructions that keep a
 // pointer to it. It returns an instruction that it cannot describe.
-func addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) ssa.Instruction {
-	pointer := structPointer(addr.Type()) != nil
+func (l *lowering) addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) ssa.Instruction {
+	pointer := l.valuePointer(addr.Type()) != nil
 	for _, ref := range *addr.Referrers() {
 		switch v := ref.(type) {
 		case *ssa.UnOp:
@@ -380,7 +415,7 @@ func addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) ssa.Instructio
 			}
 			continue
 		case *ssa.FieldAddr:
-			if bad := addressUses(v, uses, stores); bad != nil {
+			if bad := l.addressUses(v, uses, stores); bad != nil {
 				return bad
 			}
 			continue
@@ -388,7 +423,7 @@ func addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) ssa.Instructio
 			if v.X != addr {
 				return v
 			}
-			if bad := addressUses(v, uses, stores); bad != nil {
+			if bad := l.addressUses(v, uses, stores); bad != nil {
 				return bad
 			}
 			continue
@@ -462,7 +497,8 @@ func (b *bodyValidator) validatePointers() error {
 			return fmt.Errorf("invalid pointer record %q", id)
 		}
 		value := r.Fields[pointerValue].Type
-		if s, ok := b.p.Records[value]; !ok || s.Pointer || "record:*"+value[len("record:"):] != id {
+		s, record := b.p.Records[value]
+		if s.Pointer || !record && value != "string" && !scalarType(value) || pointerKey(value) != id {
 			return fmt.Errorf("invalid pointer record %q", id)
 		}
 	}

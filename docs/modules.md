@@ -77,7 +77,9 @@ A Go `uint16` field, including a named type with that representation, uses Lean 
 
 ## Fields without a model
 
-A struct often holds something Vergo cannot model, such as a pointer, a map or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value. It also works in a function or a [Go rule](rules.md), for each struct that it takes by value or keeps in a variable.
+A struct often holds something Vergo cannot model, such as a pointer, a channel or a callback. You can still prove a method on it, as long as neither the method nor anything it calls uses such a field. This works for value and pointer receivers, and for structs nested by value. It also works in a function or a [Go rule](rules.md), for each struct that it takes by value or keeps in a variable.
+
+A map in a field is skipped too, unless the code reads it. Then it gets [a model](#maps-from-the-caller) if its keys and elements allow it.
 
 The skipped fields are absent from the generated Lean structure. `vergo scan`, `vergo explain`, the contract scaffold and the verification report list them under `skipped_fields` with their Go types. Read that list before relying on a proof: it says nothing about what those fields hold. A contract such as `{ h with f_count := h.f_count + 1 }` covers the modeled fields only.
 
@@ -141,11 +143,30 @@ func RuleTakeNeverNegative(balance, n int64) bool {
 Each call takes the current value and gives back the new one, so the statements after it see the change. The contract needs no assumption about exclusive access, because Vergo checks that the address stays inside the function. A pointer such as `a := &Account{}` or `b := &a` works in the same way.
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
-- The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, storing it or capturing it. A function can [return it](#constructors).
-- A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. No method that is called on such a struct can have a loop of its own. [Milestone 80](milestones/milestone-80.md) has examples and proofs.
+- The address can only be used to read or write fields, to copy the struct, to call its methods and to [lend it to a function](#lending-a-struct-to-a-function). Vergo rejects storing it or capturing it. A function can [return it](#constructors).
+- A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. A method with a loop of its own can be called too, if no field of the struct is an array. [Milestone 80](milestones/milestone-80.md) has examples and proofs.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
+
+## Lending a struct to a function
+
+A function can pass the address of its own struct as the first argument of another function, which may change the struct:
+
+```go
+c := Cursor{Data: data}
+if !Skip(&c, 2) {
+	return 0, false
+}
+```
+
+The parameter can also be an interface with methods, as in `readNumber(bytes.NewReader(data))` with `func readNumber(r io.ByteReader) (uint64, error)`. Vergo knows the type of the struct there, so it follows each method call to its Go source.
+
+- The called function has to follow the same rules as a method. It cannot store the pointer, compare it with another one or take the type out of the interface.
+- The pointer has to be the first argument, and the struct cannot be passed twice in one call.
+- If one function gets structs of two types through an interface parameter, Vergo rejects the caller.
+
+`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. A function that takes an open interface still needs a caller that passes a known struct. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
 
 ## Constructors
 
@@ -205,7 +226,7 @@ The model of `Limit` gives the final contents of the receiver, as it does for a 
 
 ## Pointers that may be nil
 
-A function or a [Go rule](rules.md) can read structs through pointers, also through pointer fields:
+A function or a [Go rule](rules.md) can read structs, numbers, Booleans and strings through pointers, also through pointer fields:
 
 ```go
 func (l *Limit) GetMax() int64 {
@@ -218,15 +239,26 @@ func (l *Limit) GetMax() int64 {
 func Max(c *Config) int64 { return c.GetLimit().GetMax() }
 ```
 
-In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, and `f_Value` is the struct that it points to. `f_Value` means nothing when `f_NonNil` is false, so state the nil case separately. Following a nil pointer is a panic.
+In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, and `f_Value` is what it points to. `f_Value` means nothing when `f_NonNil` is false, so state the nil case separately. Following a nil pointer is a panic.
 
-- The function and everything that it calls must change no struct that a pointer can reach. It can fill in a new struct before it keeps a pointer to it.
-- **The caller must keep those structs unchanged during the call.** Reports state this under `pointer_values`.
+- The function and everything that it calls must change nothing that a pointer can reach. It can fill in a new struct or variable before it keeps a pointer to it.
+- **The caller must keep all of that unchanged during the call.** Reports state this under `pointer_values`.
 - Compare pointers only with nil. The model does not say whether two pointers are the same.
 - The function can return such a pointer, and can take slices of them.
 - A pointer field that leads back to its own struct type, as in a linked list, is a [field without a model](#fields-without-a-model).
 
-Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs.
+Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs for structs, and [Milestone 84](milestones/milestone-84.md) for optional numbers and strings:
+
+```go
+func (s *Settings) GetRetries() int64 {
+	if s == nil || s.Retries == nil {
+		return 3
+	}
+	return *s.Retries
+}
+```
+
+Functions that make such pointers have a model too, such as `func Of(n int64) *int64 { return &n }` and generic helpers like `Or[T any](p *T, other T) T`. A pointer to an element of a slice, to a slice or to another pointer has none.
 
 ## Pointer inputs
 
@@ -257,22 +289,29 @@ def Contract : Prop :=
     (failed = true ↔ y = 0) ∧ (failed = false → quotient = x / y)
 ```
 
-Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from two other places:
+Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from three other places:
 
 - **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. Arguments that hold pointers, maps, interfaces, functions or channels are rejected, except for an error that Vergo already models.
 - **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. The report states the assumption that no other package changes it.
+- **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer, and the model says nothing about the fields.
 
-Custom error types, error parameters, `errors.Is` and comparing two errors are not supported yet. [Milestone 45](milestones/milestone-45.md) and [Milestone 52](milestones/milestone-52.md) list the supported uses and the remaining blockers.
+Reading an error, as with its `Error` method, a type assertion or `errors.Is`, is not supported yet, and neither are error parameters. Two errors can be compared only if they are constants of one integer type. [Milestone 45](milestones/milestone-45.md), [Milestone 52](milestones/milestone-52.md) and [Milestone 82](milestones/milestone-82.md) list the supported uses and the remaining blockers.
 
 ## Package variables and calls into other packages
 
-A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, with one exception.
+A call into another package is translated from its Go source, so `utf8.DecodeRuneInString` or `bits.RotateLeft64` works like a function of your own. A function that ends in assembly is rejected, except for searches in a string.
 
-### Search a string for one byte
+### Search a string
 
 Go's searches for one byte are written in assembly on most platforms. Vergo does not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs. Every report about code that uses them states this assumption, and tests compare it with real Go.
 
-With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. A longer text, a text that is an input, and searches from the end such as `strings.LastIndex` are rejected. [Milestone 60](milestones/milestone-60.md) says why.
+With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune` and `IndexAny` work when the text to look for is a constant of one byte, as in `strings.Cut(s, "=")`. `strings.Split`, `SplitN` and `SplitAfter` work with such a separator too ([Milestone 77](milestones/milestone-77.md)). The byte passed to `IndexByte` can also be a variable. [Milestone 60](milestones/milestone-60.md) has the details.
+
+`strings.Contains`, `Index`, `Cut`, `Count` and `Split` also work for a longer constant, as in `strings.Contains(url, "://")`. For these, Vergo assumes that `strings.Index` returns the first position of the text, or -1. Reports state this as a separate assumption, and tests compare it with real Go. A text that is an input is rejected. [Milestone 90](milestones/milestone-90.md) has examples and proofs.
+
+### Parse a number
+
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
 
 ### Read a table
 
@@ -286,7 +325,9 @@ The report names each variable and states the assumption that nothing outside th
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a result that is a map, and a map in a struct field.
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map and a result that is a map.
+
+A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. Vergo rejects a write to a map that a struct holds, because two structs can share one map and the model does not follow that. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
 
 A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made. [Milestone 78](milestones/milestone-78.md) has the details.
 
@@ -370,9 +411,21 @@ type State int
 func (s State) CanEdit() bool { return s == Draft || s == Open }
 ```
 
-The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Pointer receivers such as `func (s *State) Close()`, generic receivers and method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Generic receivers and method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+
+A method can also change the number through a pointer receiver, as in `func (s *State) Close() { *s = Closed }`. The next section describes the model.
 
 ## Named slice methods
+
+A pointer receiver can replace the slice, for example to append to it:
+
+```go
+type Tags []string
+
+func (t *Tags) Add(tag string) { *t = append(*t, tag) }
+```
+
+The model is a struct with the one field `Value`, as if `Tags` were a struct with a slice in it. The caller must meet the same conditions as for [other methods that write](#writable-pointer-methods). A rule or a function can call such methods on its own variables. This also works for numbers, bools and strings. [Milestone 67](milestones/milestone-67.md) has examples and proofs.
 
 A value receiver on a slice copies the header. Writing an element still changes the caller's backing array. Methods such as these use the same model as free functions taking the slice first.
 

@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: add
+    package: example.org/vergo/conformance/m67
+    func: Tags.Add
+    contract: verify/Add.lean
+    proof: verify/AddProof.lean
+  - name: once
+    package: example.org/vergo/conformance/m67
+    func: Once
+    contract: verify/Once.lean
+    proof: verify/OnceProof.lean
+  - name: pop
+    package: example.org/vergo/conformance/m67
+    func: Stack.Pop
+    contract: verify/Pop.lean
+    proof: verify/PopProof.lean

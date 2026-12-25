@@ -85,10 +85,10 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 }
 
 // loopArgument reports whether v is a string, a slice or a struct of values
-// in an ordinary loop, which passes it like a scalar.
+// and maps in an ordinary loop, which passes it like a scalar.
 func (l *lowering) loopArgument(v ssa.Value) bool {
 	t := l.argument(v.Type())
-	return l.p.genericLoop() && (t == "string" || !l.p.hasMemory() && l.p.plainValue(t))
+	return l.p.genericLoop() && (t == "string" || !l.p.hasMemory() && l.p.readableValue(t) && !isMap(t))
 }
 
 // copiedArgument reports whether v is a string or a copy of a struct in a

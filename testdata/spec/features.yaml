@@ -35,11 +35,12 @@ features:
     rejected:
       - {probe: Ring.SharedArray, stage: extraction, code: unsupported_operation, feature: type.array}
   - id: type.pointer
-    note: A function can read structs through pointers that may be nil, follow pointer fields, and return such a pointer, if it changes no struct that a pointer can reach. It can change structs only in fixed shapes, such as nil-checked pointers to one struct type of scalars and strings. A function can call that struct's pointer methods where the pointer is not nil. A function can return a pointer to a struct that it made, or nil beside a non-nil error. A method that changes its receiver can return it. Pointers to numbers and strings are rejected.
-    accepted: [PointerFields, PointerMethod, PointerNew, PointerError, PointerNil]
+    note: A function can read structs, numbers, Booleans and strings through pointers that may be nil, follow pointer fields, and return such a pointer, if it changes nothing that a pointer can reach. It can change structs only in fixed shapes, such as nil-checked pointers to one struct type of scalars and strings. A function can call that struct's pointer methods where the pointer is not nil. A function can return a pointer to a struct that it made, or nil beside a non-nil error. A method that changes its receiver can return it. A write to a number or a string through a pointer is rejected.
+    accepted: [PointerFields, PointerMethod, PointerNew, PointerError, PointerNil, PointerCell, PointerOptional]
     rejected:
-      - {probe: PointerCell, stage: extraction, code: unsupported_extraction}
-      - {probe: PointerEscape, stage: signature, code: unsupported_argument}
+      - {probe: PointerWrite, stage: extraction, code: unsupported_operation}
+      - {probe: PointerEscape, stage: extraction, code: unsupported_operation, feature: decl.global}
+      - {probe: PointerSlice, stage: signature, code: unsupported_argument}
   - id: type.map
     note: Local maps and map parameters that a function only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A comparison of a parameter with nil, a change to it and a map result are rejected.
     accepted: [MapBoolKeyed, MapLocal, MapLookup, MapPassed]
@@ -59,7 +60,7 @@ features:
       - {probe: ErrorVariable, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorReplace, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorFormatMethod, stage: extraction, code: unsupported_operation}
-      - {probe: ErrorEqual, stage: extraction, code: unsupported_extraction}
+      - {probe: ErrorEqual, stage: extraction, code: unsupported_operation}
       - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
   - id: type.chan
@@ -169,15 +170,15 @@ features:
   - id: func.call
     accepted: [DirectCall]
   - id: func.method
-    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct and cannot leave its own methods. A function can call pointer methods on a struct in its own variable. The structs in a function follow the same rule about unsupported fields.
-    accepted: [Level.High, LocalMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Counter.Same, Rect.Area, Square.Area, Bit.Toggle, Session.Open]
+    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct, number, bool, string or slice, and cannot leave its own methods. A function can call pointer methods on its own variable, and pass its address as the first argument of a function that meets the same rules. The structs in a function follow the same rule about unsupported fields.
+    accepted: [Level.High, LocalMethod, LentStruct, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Counter.Same, Rect.Area, Square.Area, Bit.Toggle, Session.Open, Level.Lower]
     rejected:
       - {probe: Session.Last, stage: extraction, code: unsupported_operation, feature: type.pointer}
-      - {probe: Level.Lower, stage: signature, code: unsupported_receiver}
+      - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
-    note: Read-only methods on a closed set of implementations.
-    accepted: [ClosedInterface]
+    note: Read-only methods on a closed set of implementations. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
+    accepted: [ClosedInterface, LentInterface]
     rejected:
       - {probe: InterfaceMutate, stage: extraction, code: unsupported_operation}
       - {probe: OpenInterface, stage: signature, code: unsupported_argument, feature: type.interface}
@@ -203,7 +204,7 @@ features:
     rejected:
       - {probe: Twin, stage: signature, code: unsupported_type_parameters}
   - id: func.no_body
-    note: Go's searches for one byte in a string are the exception. Vergo assumes their results and reports say so.
+    note: Go's searches in a string are the exception. Vergo assumes their results and reports say so.
     rejected:
       - {probe: NoBody, stage: extraction, code: unsupported_callee}
 

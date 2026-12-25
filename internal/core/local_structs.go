@@ -41,9 +41,15 @@ func (l *lowering) findLocalStructs(loops bool) error {
 				if !callsOwnMethod(v) && (len(l.p.NewResults) == 0 || !returned(v)) {
 					continue
 				}
+				if l.p.Writable && wrapped(v) != nil {
+					continue // findScalarLocals lends a number to its methods.
+				}
 			case *ssa.Call, *ssa.Extract:
 				if !newStruct(a) || l.typ(structPointer(a.Type())) == "" {
 					continue // Binding the callee reports why.
+				}
+				if onlyError(a) {
+					continue // Its contents do not matter.
 				}
 			default:
 				continue
@@ -69,7 +75,8 @@ func (l *lowering) findLocalStructs(loops bool) error {
 	return nil
 }
 
-// structCall returns the pointer method that ref calls on the struct at a.
+// structCall returns the pointer method that ref calls on the struct at a, or
+// the function that borrows it.
 func structCall(ref ssa.Instruction, a ssa.Value) *ssa.Function {
 	c, ok := ref.(*ssa.Call)
 	if !ok {
@@ -79,7 +86,7 @@ func structCall(ref ssa.Instruction, a ssa.Value) *ssa.Function {
 	if !ok {
 		return nil
 	}
-	if _, err := methodReceiver(f.Signature); err != nil {
+	if _, err := methodReceiver(f.Signature); f.Signature.Recv() != nil && err != nil {
 		return nil
 	}
 	return f
@@ -107,6 +114,10 @@ func (l *lowering) checkLocalStruct(a ssa.Value) error {
 		case *ssa.Call:
 			if structCall(v, a) == nil {
 				return l.fail(v, "address of a local struct is passed to something other than its own method")
+			}
+		case *ssa.MakeInterface:
+			if !isError(v.Type()) {
+				return l.fail(ref, "unsupported use of the address of a local struct")
 			}
 		case *ssa.Return:
 			// Every pointer result of l.f is new, so the caller takes over.
@@ -268,7 +279,7 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 			e := calls[0]
 			q := b.p.callee(e.ID)
 			calls, *found = calls[1:], true
-			if q.Step != nil || !reflect.DeepEqual(e.Args[0], *state) {
+			if q.Step != nil && !b.p.OwnFuel || !reflect.DeepEqual(e.Args[0], *state) {
 				return fail("calls a method on other contents")
 			}
 			next := *state

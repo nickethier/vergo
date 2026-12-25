@@ -371,9 +371,9 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 		return
 	}
 	if root == (entryBoundary{}) {
-		l.graph = &graph{skips: signatureSkips(sig, resultStructs(sig)...)}
+		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, true, resultStructs(sig)...)}
 		if pointers {
-			l.graph = &graph{skips: pointerSkips(), pointers: true}
+			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true}
 		}
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
@@ -566,7 +566,7 @@ func ruleLimit(p *Program) string {
 	limited := func(t string) bool {
 		return !scalarType(t) && t != "string" && !p.plainValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
 	}
-	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
+	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust && !p.plainValue(p.Inputs[0])) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
 		return ""
 	}
 	return "A rule that has a loop of its own cannot call it yet."

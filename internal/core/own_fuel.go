@@ -2,6 +2,7 @@ package core
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,6 +31,10 @@ func (p *Program) giveOwnFuel() bool {
 	if calls {
 		p.OwnFuel = true
 		p.InlinedLoop = ""
+		if p.programStores() {
+			p.Entry.ReceiverStores, p.ReceiverStores = p.ReceiverStores, nil
+			p.Version = wireVersion(branchStores)
+		}
 		if p.locations.forwarded {
 			p.TypeArgs = nil
 		}
@@ -37,25 +42,88 @@ func (p *Program) giveOwnFuel() bool {
 	return p.takesFuel()
 }
 
+var errOwnFuel = errors.New("own fuel")
+
+// maxFueledSize is the largest number of operations, counted once for each use,
+// that Lean checks within its default limits. ParseUint in strconv for a base
+// that is an input has over 3,300, and Lean gives up on it after a minute.
+const maxFueledSize = 2500
+
+// tooLarge names a function with a loop below and including p whose model is
+// larger than that. Only functions that no version accepted before get here.
+func (p *Program) tooLarge() string {
+	for _, q := range p.Callees {
+		if name := q.tooLarge(); name != "" {
+			return name
+		}
+	}
+	for _, n := range []*Node{p.Entry, p.Step} {
+		if p.Step != nil && n.size() > maxFueledSize {
+			return p.Package + "." + p.Function
+		}
+	}
+	return ""
+}
+
+// size counts the operations below n, and gives up above the limit.
+func (n *Node) size() (total int) {
+	var expr func(*Expr)
+	expr = func(e *Expr) {
+		if total++; e == nil || total > maxFueledSize {
+			return
+		}
+		args := e.Args
+		if e.Op == "lookup" {
+			args = args[:1] // The entries are constants, in a table of their own.
+		}
+		for _, x := range args {
+			expr(x)
+		}
+	}
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n == nil || total > maxFueledSize {
+			return
+		}
+		for _, x := range n.Checks {
+			expr(x)
+		}
+		expr(n.Cond)
+		for _, x := range n.Values {
+			expr(x)
+		}
+		walk(n.Yes)
+		walk(n.No)
+	}
+	walk(n)
+	return total
+}
+
 // validateOwnFuel checks the calls of a program whose callees start with their
 // own fuel. Both sides only compute values. Nothing is left half done when a
 // call panics or runs out of fuel. The callees must be valid already.
 func (p *Program) validateOwnFuel() error {
-	if c := p.capabilities() &^ receiverReader; c != valueIR && c != explicitFuel|loopControl {
-		return fmt.Errorf("own fuel requires a function on values")
+	switch c := p.capabilities() &^ receiverReader; c {
+	case valueIR, explicitFuel | loopControl, explicitFuel | loopControl | receiverWriter, branchStores, branchStores | receiverWriter, explicitFuel | branchStores | loopControl:
+	default:
+		return fmt.Errorf("%w requires a function on values", errOwnFuel)
 	}
 	if len(p.Blocks) != 0 || !slices.ContainsFunc(p.Callees, (*Program).takesFuel) {
-		return fmt.Errorf("own fuel without a call to a loop")
+		return fmt.Errorf("%w without a call to a loop", errOwnFuel)
 	}
 	if !p.returnsValues() {
-		return fmt.Errorf("own fuel requires results that are values")
+		return fmt.Errorf("%w requires results that are values", errOwnFuel)
 	}
 	for i, q := range p.Callees {
 		s := summarizeEffects(q)
 		c := q.capabilities()
-		if c != valueIR && c != explicitFuel|loopControl || s.WritesMemory || s.MayExhaust != q.takesFuel() ||
+		// The state of a struct is a value too. validateReceiverWrites and
+		// validateLocalStructs follow it through the calls.
+		method := (p.WritableReceiver || p.localStructs()) && q.receiverMethod() || p.localStructs() && len(q.NewResults) != 0
+		// A function that writes only to structs of its own computes a value.
+		if !method && !q.localStructs() && (c != valueIR && c != explicitFuel|loopControl || s.WritesMemory) || s.MayExhaust != q.takesFuel() ||
 			!q.returnsValues() {
-			return fmt.Errorf("callee %d: unsupported call beside a loop", i)
+			return fmt.Errorf("%w: callee %d: unsupported call beside a loop", errOwnFuel, i)
 		}
 	}
 	return nil
@@ -73,6 +141,14 @@ func (p *Program) plainValue(t string) bool {
 	r, record := p.Records[t]
 	return carried(t) || t == errorFlag || isSequence(t) ||
 		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
+}
+
+// readableValue is plainValue for an argument, which can also be a map or hold
+// one, because nothing writes to it.
+func (p *Program) readableValue(t string) bool {
+	r, record := p.Records[t]
+	return p.plainValue(t) || isMap(t) ||
+		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.readableValue(f.Type) })
 }
 
 // bindsCalls reports whether the checks of p bind the results of its calls in

@@ -2,6 +2,7 @@ package shop
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
@@ -188,7 +189,15 @@ func RulePlanKeepsQuota(name string, max int) bool {
 	return p.GetQuota().GetMax() == max
 }
 func RuleDisplayNameNotEmpty(name string) bool { return DisplayName(name) != "" }
-func RuleEmptyCodeInvalid(code string) bool    { return code != "" || !ValidCode(code) }
+
+func RuleCheckQuantity(n int) bool { return (CheckQuantity(n) == nil) == (n >= 1 && n <= 99) }
+func RuleParseQuantity(text string) bool {
+	n, err := ParseQuantity(text)
+	return err != nil || n >= 1 && n <= 99
+}
+func RuleLinkSchemeClean(link string) bool { return !strings.Contains(LinkScheme(link), "://") }
+
+func RuleEmptyCodeInvalid(code string) bool { return code != "" || !ValidCode(code) }
 func RuleEmptyMessageFails(data []byte) bool {
 	_, err := ReadID(data)
 	return len(data) != 0 || err != nil
@@ -199,6 +208,15 @@ func RuleCodeCountsEach(code string) bool {
 		c.Add(code[i])
 	}
 	return c.Bad || c.Digits+c.Letters == len(code)
+}
+func RuleWishAdded(w Wishlist, item string) bool {
+	w.Add(item)
+	return w.Has(item)
+}
+func RuleTrailLast(t Trail, step int) bool {
+	t.Push(step)
+	got, ok := t.Pop()
+	return ok && got == step
 }
 
 func RuleFlagWins(flag, env string) bool {
@@ -218,4 +236,37 @@ func RuleValidStock(stock map[string]int, item string) bool {
 }
 func RuleBusiestHour(orders map[uint8]int, hour uint8) bool {
 	return orders[hour] <= BusiestHour(orders)
+}
+
+func RuleOwnerIsSet(d Deploy) bool { return d.Owner() != "" }
+func RuleProductionScale(d Deploy, n int) bool {
+	d.Scale(n)
+	return d.Labels["env"] != "production" || d.Replicas >= 2
+}
+func RuleNoLabels(name string) bool {
+	d := Deploy{Name: name}
+	return !d.IsProduction() && d.Owner() == "nobody"
+}
+func RuleNewDeploy(name, env string) bool {
+	return NewDeploy(name, env).IsProduction() == (env == "production")
+}
+func RuleRegionIsSet(d *Deploy) bool { return Region(d) != "" }
+func RuleEmptyPackNoChange(p Parcel, grams int) bool {
+	before := p
+	pack(&p, 0, grams)
+	return p == before
+}
+func RuleEmptyStampFails(data []byte) bool {
+	_, err := ReadStamp(data)
+	return len(data) != 0 || err != nil
+}
+func RuleEmptySearchMatches(price int, category string) bool {
+	return Search{}.Matches(price, category)
+}
+func RuleSearchKeepsMaxPrice(s Search, price int, category string) bool {
+	return s.MaxPrice == nil || price <= *s.MaxPrice || !s.Matches(price, category)
+}
+func RulePageSizeInRange(size *int) bool {
+	n := PageSize(size)
+	return n >= 1 && n <= 100
 }

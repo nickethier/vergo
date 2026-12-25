@@ -34,7 +34,7 @@ func (v *view) zeroTerm(t string) string {
 	switch c, ok := collectionType(t); {
 	case ok && c.length >= 0:
 		return fmt.Sprintf("(Vector.replicate %d 0)", c.length)
-	case ok, isList(t):
+	case ok, isList(t), isMap(t):
 		return "[]"
 	case t == "bool", t == errorFlag:
 		return "false"
@@ -105,6 +105,8 @@ func (v *view) term(e *Expr) string {
 		return v.term(e.Args[0])
 	case "index-byte", "count-byte":
 		return par(byteSearchDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
+	case textSearch:
+		return par("Vergo.indexText " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case "decode-rune", "next-offset":
 		fn := "Vergo.runeAt"
 		if e.Op == "next-offset" {
