@@ -103,7 +103,9 @@ func Words(names []string) int {
 	return n
 }
 
-// None of these get a rule.
+// None of these get a rule. The first two panic for short inputs.
+func First(s string) byte            { return s[0] }
+func IsHex(s string) bool            { return s[0] == '0' && s[1] == 'x' }
 func Late(t time.Time, n int) bool   { return t.Nanosecond() > n }
 func (q Quota) Limited() uint64      { return q.Limit }
 func Real(x complex128) bool         { return real(x) > 0.5 }
@@ -181,7 +183,7 @@ func TestSuggestedRulesAreReady(t *testing.T) {
 		}
 	}
 	for _, r := range slices.Concat(s.Rules, s.Others) {
-		if slices.Contains([]string{"Quota.Limited", "Real", "Late", "Zero"}, r.Selector) {
+		if slices.Contains([]string{"First", "IsHex", "Quota.Limited", "Real", "Late", "Zero"}, r.Selector) {
 			t.Errorf("unexpected suggestion for %s", r.Selector)
 		}
 	}

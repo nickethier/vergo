@@ -66,9 +66,22 @@ func (d *data) part(i int) *data {
 	return zeroData(t)
 }
 
+// order gives the position of each instruction in its block. The initializer of
+// a package can be one block with a hundred thousand of them.
+type order map[ssa.Instruction]int
+
+func (o order) of(inst ssa.Instruction) int {
+	if _, ok := o[inst]; !ok {
+		for i, x := range inst.Block().Instrs {
+			o[x] = i
+		}
+	}
+	return o[inst]
+}
+
 // declared reads the value that the initializer of a package stores. Go builds a
 // composite literal in memory of its own, and stores its nonzero parts there.
-func declared(val ssa.Value) *data {
+func (o order) declared(val ssa.Value) *data {
 	switch x := val.(type) {
 	case *ssa.Const:
 		if x.Value == nil {
@@ -83,7 +96,7 @@ func declared(val ssa.Value) *data {
 		}
 	case *ssa.UnOp:
 		if local, ok := x.X.(*ssa.Alloc); ok && x.Op == token.MUL {
-			if d := filled(local, x); d != nil {
+			if d := o.filled(local, x); d != nil {
 				return d
 			}
 		}
@@ -92,12 +105,12 @@ func declared(val ssa.Value) *data {
 		if !ok || x.Low != nil || x.High != nil || x.Max != nil || !usedOnce(x) {
 			break
 		}
-		if d := filled(array, x); d != nil {
+		if d := o.filled(array, x); d != nil {
 			d.typ, d.set = x.Type(), true
 			return d
 		}
 	case *ssa.MakeMap:
-		if d := filledMap(x); d != nil {
+		if d := o.filledMap(x); d != nil {
 			return d
 		}
 	}
@@ -117,8 +130,8 @@ func usedOnce(v ssa.Value) bool {
 
 // filled collects the stores that build a composite literal in local, which
 // only end may use. They all have to come before end, in the same block.
-func filled(local *ssa.Alloc, end ssa.Instruction) *data {
-	last := slices.Index(end.Block().Instrs, end)
+func (o order) filled(local *ssa.Alloc, end ssa.Instruction) *data {
+	last := o.of(end)
 	var visit func(d *data, addr ssa.Value) bool
 	visit = func(d *data, addr ssa.Value) bool {
 		inner := func(i int, addr ssa.Value) bool {
@@ -146,10 +159,10 @@ func filled(local *ssa.Alloc, end ssa.Instruction) *data {
 					return false
 				}
 			case *ssa.Store:
-				if x.Addr != addr || x.Block() != end.Block() || slices.Index(x.Block().Instrs, ssa.Instruction(x)) > last || d.set {
+				if x.Addr != addr || x.Block() != end.Block() || o.of(x) > last || d.set {
 					return false
 				}
-				*d = *declared(x.Val)
+				*d = *o.declared(x.Val)
 				d.set = true
 			default:
 				return false
@@ -170,7 +183,7 @@ func unmodeled(t types.Type) bool { return zeroData(t).opaque }
 // equal and NaN is not equal to itself, unlike their bits.
 func floatKey(t types.Type) bool { return float(primitive(t)) }
 
-func filledMap(m *ssa.MakeMap) *data {
+func (o order) filledMap(m *ssa.MakeMap) *data {
 	d := &data{typ: m.Type(), set: true, parts: map[int]*data{}}
 	var end ssa.Instruction
 	last := -1
@@ -182,8 +195,8 @@ func filledMap(m *ssa.MakeMap) *data {
 			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || floatKey(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
 				return nil
 			}
-			last = max(last, slices.Index(x.Block().Instrs, ssa.Instruction(x)))
-			d.parts[len(d.keys)] = declared(x.Value)
+			last = max(last, o.of(x))
+			d.parts[len(d.keys)] = o.declared(x.Value)
 			d.keys = append(d.keys, key)
 		default:
 			if end != nil {
@@ -192,7 +205,7 @@ func filledMap(m *ssa.MakeMap) *data {
 			end = ref
 		}
 	}
-	if end == nil || end.Block() != m.Block() || last > slices.Index(end.Block().Instrs, end) {
+	if end == nil || end.Block() != m.Block() || last > o.of(end) {
 		return nil
 	}
 	d.length = int64(len(d.keys))
@@ -224,8 +237,10 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 	}
 	all, ok := g.errors.variables[v.Pkg]
 	if !ok {
-		all = packageVariables(v.Pkg)
-		g.errors.variables[v.Pkg] = all
+		if all = packageVariables(v.Pkg); all != nil {
+			// The builder can still add bodies for another function of a scan.
+			g.errors.variables[v.Pkg] = all
+		}
 	}
 	x := all[v]
 	if x == nil {
@@ -245,7 +260,7 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 				return nil, x.problem
 			}
 			if x.value == nil {
-				x.value = declared(x.stored)
+				x.value = g.errors.order.declared(x.stored)
 			}
 		case settable(t):
 			x.problem = "its declaration does not set it, but a linker flag or an embed directive could"
