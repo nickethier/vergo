@@ -1,0 +1,78 @@
+name: m84_optional
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.struct, builtin.new, func.generic, func.method]
+packages:
+  - path: example.org/vergo/conformance/m84
+    candidates: [Clamp, Copied, Default, Delay, Doubled, Filled, From, High, Level.High, Limit, Merge, Must, Of, Or, Parsed, Repeated, Settings.GetRetries, Settings.Handler, Settings.LimitRef, Strict, Sum, Title, To, Zero, keep, none, parse]
+    blockers:
+      - selector: Head
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Row
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Same
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Save
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Set
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Smallest
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Stale
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: StaleField
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Swap
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Twice
+        code: unsupported_argument
+        feature: type.pointer
+challenges:
+  - name: ignores-high
+    package: example.org/vergo/conformance/m84
+    target: clamp
+    func: Clamp
+    file: probes.go
+    old: "n > *high"
+    new: "n > *high && low != nil"
+    witness: "high := int64(2); return Clamp(nil, &high, 5) == 2"
+  - name: keeps-name
+    package: example.org/vergo/conformance/m84
+    target: merge
+    func: Merge
+    file: probes.go
+    old: "base.Name = over.Name"
+    new: "base.Name = base.Name"
+    witness: "name := \"b\"; return Merge(Settings{}, Settings{Name: &name}).Name != nil"
+  - name: other-default
+    package: example.org/vergo/conformance/m84
+    target: retries
+    func: Settings.GetRetries
+    file: probes.go
+    old: "return Or(s.Retries, 3)"
+    new: "return Or(s.Retries, 0)"
+    witness: "return new(Settings).GetRetries() == 3"
+  - name: off-by-one
+    package: example.org/vergo/conformance/m84
+    target: must
+    func: Must
+    file: probes.go
+    old: "func Must(p *int64) int64 { return *p }"
+    new: "func Must(p *int64) int64 { return *p - 1 }"
+    witness: "return Must(Of(4)) == 4"
+  - name: strict-at-zero
+    package: example.org/vergo/conformance/m84
+    target: filled
+    func: Filled
+    file: probes.go
+    old: "strict := n > 0"
+    new: "strict := n >= 0"
+    witness: "return !*Filled(0, \"\").Strict"

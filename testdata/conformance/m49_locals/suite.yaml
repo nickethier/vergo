@@ -36,7 +36,7 @@ packages:
         code: unsupported_operation
         feature: func.method
       - selector: helper
-        code: unsupported_argument
+        code: unsupported_operation
         feature: type.pointer
 challenges:
   - name: same-amount

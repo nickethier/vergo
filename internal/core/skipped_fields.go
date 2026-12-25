@@ -609,7 +609,9 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")
 	}
-	if root && strings.Contains(p.Function, ".") && (len(p.Inputs) == 0 || !partial(p.Inputs[0])) {
+	// Where pointers are values, any of them can lead to such a field.
+	pointers := slices.ContainsFunc(slices.Collect(maps.Values(p.Records)), func(r Record) bool { return r.Pointer })
+	if root && !pointers && strings.Contains(p.Function, ".") && (len(p.Inputs) == 0 || !partial(p.Inputs[0])) {
 		for id := range p.Records {
 			if partial(id) {
 				return fmt.Errorf("in a method, only the receiver can have fields that are not modeled")

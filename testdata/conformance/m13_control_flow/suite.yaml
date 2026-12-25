@@ -12,7 +12,7 @@ packages:
         code: unsupported_argument
         feature: func.closure
       - selector: Pointer
-        code: unsupported_argument
+        code: unsupported_operation
         feature: type.pointer
 challenges:
   - name: second-loop

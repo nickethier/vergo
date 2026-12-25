@@ -260,3 +260,13 @@ func RuleEmptyStampFails(data []byte) bool {
 	_, err := ReadStamp(data)
 	return len(data) != 0 || err != nil
 }
+func RuleEmptySearchMatches(price int, category string) bool {
+	return Search{}.Matches(price, category)
+}
+func RuleSearchKeepsMaxPrice(s Search, price int, category string) bool {
+	return s.MaxPrice == nil || price <= *s.MaxPrice || !s.Matches(price, category)
+}
+func RulePageSizeInRange(size *int) bool {
+	n := PageSize(size)
+	return n >= 1 && n <= 100
+}
