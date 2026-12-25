@@ -96,7 +96,6 @@ func (s *Local) Advance() Local {old:=*s;s.X++;return old}
 func (s Local) Escape() *uint64 {return &s.X}
 func (s Local) Loop() Local {return s.Loop()}
 func (s Local) Indirect() Local { fn:=s.Step;return fn() }
-func PointerCall(s *Local) Local {return s.Advance()}
 type AA struct { Z Local; _ Local }
 func Nested(s AA) (AA, bool) { return AA{}, s == AA{Local{7}, Local{9}} }
 func Unsupported(s struct{Memo [][]string}) int {return len(s.Memo)}
@@ -115,7 +114,7 @@ func Unsupported(s struct{Memo [][]string}) int {return len(s.Memo)}
 
 func TestRecordBoundaries(t *testing.T) {
 	dir := recordFixture(t)
-	for _, fn := range []string{"Local.Escape", "Local.Loop", "Local.Indirect", "PointerCall", "Unsupported", "State.Missing", "Step"} {
+	for _, fn := range []string{"Local.Escape", "Local.Loop", "Local.Indirect", "Unsupported", "State.Missing", "Step"} {
 		if _, err := core.Load(dir, ".", fn); err == nil {
 			t.Errorf("accepted %s", fn)
 		}

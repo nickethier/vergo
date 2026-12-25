@@ -424,7 +424,7 @@ func (v *validation) program(p *Program) error {
 		if q.WritableReceiver && !p.WritableReceiver && !p.localStructs() && !p.pointerCalls() {
 			return fmt.Errorf("callee %d: only a writing method can call another", i)
 		}
-		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && !p.pointerCalls() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Package != p.Package || q.Inputs[0] != p.Inputs[0]) {
+		if (q.ReadOnlyReceiver || q.WritableReceiver) && !p.localStructs() && !p.pointerCalls() && (!p.ReadOnlyReceiver && !p.WritableReceiver || q.Inputs[0] != p.Inputs[0]) {
 			return fmt.Errorf("callee %d: incompatible read-only receiver", i)
 		}
 		if q.capabilities() == valueIR|loopControl && !q.scanLoopLayout(q.Slots) && !q.searchLoopLayout(q.Slots) && !q.byteLoopLayout(q.Slots) {

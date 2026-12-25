@@ -251,3 +251,12 @@ func RuleNewDeploy(name, env string) bool {
 	return NewDeploy(name, env).IsProduction() == (env == "production")
 }
 func RuleRegionIsSet(d *Deploy) bool { return Region(d) != "" }
+func RuleEmptyPackNoChange(p Parcel, grams int) bool {
+	before := p
+	pack(&p, 0, grams)
+	return p == before
+}
+func RuleEmptyStampFails(data []byte) bool {
+	_, err := ReadStamp(data)
+	return len(data) != 0 || err != nil
+}

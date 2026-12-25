@@ -39,8 +39,8 @@ packages:
         code: unsupported_operation
         feature: type.pointer
       - selector: Picked
-        code: unsupported_operation
-        feature: type.pointer
+        code: unsupported_callee
+        feature: func.call
       - selector: Planned
         code: unsupported_operation
         feature: func.method

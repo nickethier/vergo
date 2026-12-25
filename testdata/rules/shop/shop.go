@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -581,4 +582,44 @@ func Region(d *Deploy) string {
 		return "global"
 	}
 	return d.Labels["region"]
+}
+
+// Parcel is a box that helpers fill.
+type Parcel struct{ Items, Grams int }
+
+func pack(p *Parcel, items, grams int) {
+	if items <= 0 || grams < 0 {
+		return
+	}
+	p.Items += items
+	p.Grams += grams
+}
+
+// Stamp says which shop took an order.
+type Stamp struct{ Shop, Order uint64 }
+
+func readNumber(r io.ByteReader) (uint64, error) {
+	var x uint64
+	for shift := uint(0); shift < 64; shift += 7 {
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		x |= uint64(b&0x7f) << shift
+		if b < 0x80 {
+			return x, nil
+		}
+	}
+	return 0, errors.New("number is too long")
+}
+
+// ReadStamp decodes a stamp from the start of a message.
+func ReadStamp(data []byte) (Stamp, error) {
+	r := bytes.NewReader(data)
+	shop, err := readNumber(r)
+	if err != nil {
+		return Stamp{}, err
+	}
+	order, err := readNumber(r)
+	return Stamp{shop, order}, err
 }

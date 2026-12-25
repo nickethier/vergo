@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: skip
+    package: example.org/vergo/conformance/m83
+    func: Skip
+    contract: verify/Skip.lean
+    proof: verify/SkipProof.lean
+  - name: ends
+    package: example.org/vergo/conformance/m83
+    func: Ends
+    contract: verify/Ends.lean
+    proof: verify/EndsProof.lean
+  - name: number
+    package: example.org/vergo/conformance/m83
+    func: Number
+    contract: verify/Number.lean
+    proof: verify/NumberProof.lean
+  - name: read
+    package: example.org/vergo/conformance/m83
+    func: Read
+    contract: verify/Read.lean
+    proof: verify/ReadProof.lean

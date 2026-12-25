@@ -49,6 +49,7 @@ func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*
 	}
 	other := g.fresh()
 	other.fieldMaps, other.pointers, other.values, other.rule = true, g.pointers, g.values, g.rule
+	other.lends, other.readOnly.concrete = g.lends, g.readOnly.concrete
 	p, second := other.checked(f, args...)
 	g.refused = g.refused || other.refused
 	if second == nil {

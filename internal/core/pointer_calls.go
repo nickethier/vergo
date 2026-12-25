@@ -23,7 +23,11 @@ func pointerMethod(c *ssa.Call, ptr types.Type) *ssa.Function {
 	if len(c.Call.Args) == 0 || !types.Identical(c.Call.Args[0].Type(), ptr) {
 		return nil
 	}
-	return structCall(c, c.Call.Args[0])
+	f := structCall(c, c.Call.Args[0])
+	if f == nil || f.Signature.Recv() == nil {
+		return nil // Functions that get a pointer have a model of their own.
+	}
+	return f
 }
 
 // findPointerCalls selects the format with a log if f calls such a method. It

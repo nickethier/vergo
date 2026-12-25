@@ -16,20 +16,7 @@ const tallyFixture = "../../testdata/conformance/m80_tally"
 // Compare compiled loops that keep a struct with fresh and restored IR and both
 // Lean definitions.
 func TestLoopStructs(t *testing.T) {
-	t.Setenv("GOOS", "linux")
-	t.Setenv("GOWORK", "off")
-	type row struct {
-		Name  string
-		Arg   []uint64
-		Out   [][]uint64
-		Panic bool
-	}
-	type shape struct {
-		arg     string
-		results []string
-		count   int
-	}
-	shapes := map[string]shape{
+	checkObservations(t, tallyFixture, "TestNativeTally", "tally", map[string]observed{
 		"Scan":      {"text", []string{"bool"}, 9},
 		"Balanced":  {"text", []string{"bool"}, 9},
 		"Two":       {"text", []string{"int"}, 9},
@@ -46,13 +33,37 @@ func TestLoopStructs(t *testing.T) {
 		"Small":     {"text", []string{"bool"}, 6},
 		"Read":      {"text", []string{"word"}, 6},
 		"Total":     {"text", []string{"word"}, 6},
+	}, func(kind string, cells []uint64) (core.Value, string) {
+		fields := []core.Value{coreWord("int", cells[:1]), coreWord("int", cells[1:2]), coreWord("bool", cells[2:])}
+		return core.Value{Fields: fields}, fmt.Sprintf("⟨%s,%s,%s⟩", leanWord("int", cells[:1]), leanWord("int", cells[1:2]), leanWord("bool", cells[2:]))
+	})
+}
+
+// observed describes a function in a fixture: the kinds of its input and results,
+// and how many calls the compiled Go test prints.
+type observed struct {
+	arg     string
+	results []string
+	count   int
+}
+
+// hasLoop reports whether p or a function that it calls has a loop.
+func hasLoop(p *core.Program) bool { return p.Step != nil || slices.ContainsFunc(p.Callees, hasLoop) }
+
+// checkObservations compares compiled Go calls, printed by the fixture's test,
+// with the evaluator and with Lean. record encodes the struct kinds.
+func checkObservations(t *testing.T, fixture, test, tag string, shapes map[string]observed, record func(kind string, cells []uint64) (core.Value, string)) {
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOWORK", "off")
+	type row struct {
+		Name  string
+		Arg   []uint64
+		Out   [][]uint64
+		Panic bool
 	}
 	const fuel = 12
 	encode := func(kind string, cells []uint64) (core.Value, string) {
 		switch kind {
-		case "tally":
-			fields := []core.Value{coreWord("int", cells[:1]), coreWord("int", cells[1:2]), coreWord("bool", cells[2:])}
-			return core.Value{Fields: fields}, fmt.Sprintf("⟨%s,%s,%s⟩", leanWord("int", cells[:1]), leanWord("int", cells[1:2]), leanWord("bool", cells[2:]))
 		case "text":
 			return coreWord("list", cells), leanWord("list", cells)
 		case "list":
@@ -61,15 +72,17 @@ func TestLoopStructs(t *testing.T) {
 				parts[i] = leanWord("int", cells[i:i+1])
 			}
 			return coreWord("list", cells), "[" + strings.Join(parts, ",") + "]"
+		case "word", "int", "bool":
+			return coreWord(kind, cells), leanWord(kind, cells)
 		}
-		return coreWord(kind, cells), leanWord(kind, cells)
+		return record(kind, cells)
 	}
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			rows := map[string][]row{}
-			for line := range strings.SplitSeq(string(runNativeFixture(t, tallyFixture, "TestNativeTally")), "\n") {
-				if data, ok := strings.CutPrefix(line, fmt.Sprintf("tally/%d ", bits)); ok {
+			for line := range strings.SplitSeq(string(runNativeFixture(t, fixture, test)), "\n") {
+				if data, ok := strings.CutPrefix(line, fmt.Sprintf("%s/%d ", tag, bits)); ok {
 					var r row
 					if err := json.Unmarshal([]byte(data), &r); err != nil {
 						t.Fatal(err)
@@ -79,24 +92,28 @@ func TestLoopStructs(t *testing.T) {
 			}
 			for name, shape := range shapes {
 				t.Run(name, func(t *testing.T) {
-					p := evalLoad(t, tallyFixture, ".", name)
+					p := evalLoad(t, fixture, ".", name)
 					q, model := replayModel(t, p)
 					if len(rows[name]) != shape.count {
 						t.Fatalf("%d observations", len(rows[name]))
 					}
+					fueled := hasLoop(p)
 					var probes strings.Builder
 					for _, r := range rows[name] {
 						arg, input := encode(shape.arg, r.Arg)
 						output := ".panic"
 						var want []core.Value
 						if !r.Panic {
-							output = "(.done"
+							var results []string
 							for i, kind := range shape.results {
 								v, lean := encode(kind, r.Out[i])
 								want = append(want, v)
-								output += " " + lean
+								results = append(results, lean)
 							}
-							output += ")"
+							output = "(.done " + strings.Join(results, " ") + ")"
+							if !fueled { // The results are one tuple.
+								output = "(.done (" + strings.Join(results, ", ") + "))"
+							}
 						}
 						for _, p := range []*core.Program{p, q} {
 							got, err := core.ExecuteFuel(p, []core.Value{arg}, fuel)
@@ -109,11 +126,14 @@ func TestLoopStructs(t *testing.T) {
 								}
 								continue
 							}
-							if got.Status != core.Returned || !slices.EqualFunc(got.Results, want, func(x, y core.Value) bool { return fmt.Sprint(x) == fmt.Sprint(y) }) {
+							if got.Status != core.Returned || !slices.EqualFunc(slices.Concat(got.Results, got.PostState), want, func(x, y core.Value) bool { return fmt.Sprint(x) == fmt.Sprint(y) }) {
 								t.Fatalf("%s %s: got %+v, want %+v", name, input, got, want)
 							}
 						}
-						oracleExample(&probes, fmt.Sprintf(" %s %d", input, fuel), output)
+						if fueled {
+							input += fmt.Sprintf(" %d", fuel)
+						}
+						oracleExample(&probes, " "+input, output)
 					}
 					checkOracleLean(t, model, probes.String())
 				})

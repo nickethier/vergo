@@ -197,7 +197,6 @@ func TestPointerMethodUses(t *testing.T) {
 		"Counter.Replace": "fields that are not modeled",
 		"Set.Address":     "receiver field address escapes",
 		"Set.Bound":       "unsupported receiver use",
-		"Set.CountIn":     "helper effects",
 		"Set.Nil":         "unsupported receiver use",
 		"Set.PokeAny":     "store to read-only slice",
 		"Set.Twin":        own,

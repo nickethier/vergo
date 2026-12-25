@@ -170,6 +170,15 @@ func InterfaceEqual(n int64) bool {
 	return s == s
 }
 
+// LentInterface passes its own struct as an interface.
+func LentInterface(n uint64) uint64 {
+	c := Counter{N: n}
+	bump(&c)
+	return c.N
+}
+
+func bump(i interface{ Inc() uint64 }) { i.Inc() }
+
 func OpenInterface(s Shape) int64 { return s.Area() }
 
 func ErrorResult(x uint64) (uint64, error) {

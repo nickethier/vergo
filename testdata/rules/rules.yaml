@@ -74,3 +74,5 @@ rules:
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNewDeploy, topic: maps in structs}
   - {name: RuleRegionIsSet, topic: maps in structs}
+  - {name: RuleEmptyPackNoChange, topic: structs with methods}
+  - {name: RuleEmptyStampFails, topic: structs in loops}

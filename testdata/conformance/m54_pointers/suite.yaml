@@ -3,7 +3,7 @@ name: m54_pointers
 features: [type.pointer, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m54
-    candidates: [Account.Drain, Account.Give, Account.Limit, Account.Merge, Account.Open, Account.Put, Account.Share, Account.Take, Account.Total, Checked, Fresh, Hand, Late, Limits.Width, Move, Part, Ratio, Three, Undo, Value, owns, reset, taken]
+    candidates: [Account.Drain, Account.Give, Account.Limit, Account.Merge, Account.Open, Account.Put, Account.Share, Account.Take, Account.Total, Checked, Fresh, Hand, Late, Limits.Width, Move, Part, Ratio, Three, Unchecked, Undo, Value, owns, reset, taken]
     blockers:
       - selector: Account.Cut
         code: unsupported_operation
@@ -21,9 +21,6 @@ packages:
         code: unsupported_operation
         feature: func.call
       - selector: Repeated
-        code: unsupported_operation
-        feature: func.method
-      - selector: Unchecked
         code: unsupported_operation
         feature: func.method
       - selector: Unordered
