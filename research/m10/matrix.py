@@ -14,4 +14,4 @@ if __name__ == "__main__":
         sys.exit("usage: matrix.py REPORT_DIRECTORY")
     check(Path(sys.argv[1]), baseline=HERE / "m9-models.json", previous=54,
           additions=set(DOMAINS), domains=DOMAINS,
-          excluded={"Pgids.Merge", "Pages.Len", "Pages.Less", "Pages.Swap"})
+          excluded={"Pgids.Merge", "Pages.Swap"})
