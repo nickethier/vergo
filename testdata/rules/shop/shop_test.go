@@ -298,3 +298,12 @@ func RuleSizeUnitNoDigit(size string) bool {
 func RuleMustWarehouse(code string) bool { return code == "" || MustWarehouse(code) == code }
 func RuleShelfHeight(cm int) bool        { return cm < 10 || cm > 300 || SetShelfHeight(cm) == cm }
 func RuleShelfHeightChecked(cm int) bool { return SetShelfHeight(cm) >= 10 }
+func RuleCacheKeyPrefix(tenant, name string) bool {
+	return strings.HasPrefix(CacheKey(tenant, name), tenant+":")
+}
+func RuleCacheKeyDistinct(a, b, c, d string) bool {
+	return a == c && b == d || CacheKey(a, b) != CacheKey(c, d)
+}
+func RuleInvoiceDistinct(year uint16, a, b int) bool {
+	return a == b || InvoiceNumber(year, a) != InvoiceNumber(year, b)
+}

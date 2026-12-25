@@ -101,3 +101,6 @@ rules:
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
+  - {name: RuleCacheKeyPrefix, topic: strings}
+  - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
+  - {name: RuleInvoiceDistinct, topic: strings}

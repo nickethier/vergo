@@ -109,6 +109,7 @@ func Level(n int) int {
 	}
 	return n
 }
+func Label(id int) string { return fmt.Sprintf("order-%d", id) }
 `,
 		"pay_test.go": `package pay
 
@@ -116,6 +117,7 @@ func RuleAbsolute(s string) bool { return !Absolute(s) || len(s) >= 3 }
 func RuleNewline(s string) bool  { return !HasNewline(s) || s != "" }
 func RuleOn(s string) bool       { on, err := On(s); return err == nil || !on }
 func RuleLevel(n int) bool       { return n < 0 || Level(n) == n }
+func RuleLabel(id int) bool      { return Label(id) != "" }
 `,
 	} {
 		writeModuleFile(t, root, name, source)
@@ -129,6 +131,7 @@ func RuleLevel(n int) bool       { return n < 0 || Level(n) == n }
 		"Assumes: Go's searches for one byte in a string return",
 		"Assumes: fmt.Errorf returns a non-nil error",
 		"Assumes: fmt.Sprintf returns and changes nothing",
+		"Assumes: fmt.Sprintf returns the format with every",
 		"Assumes: The Error method of strconv.NumError always returns",
 	} {
 		if strings.Count(text, want) != 1 {

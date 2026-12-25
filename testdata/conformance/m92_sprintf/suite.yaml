@@ -1,0 +1,62 @@
+name: m92_sprintf
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.call, type.string]
+packages:
+  - path: example.org/vergo/conformance/m92
+    candidates: [Key, Label, Page, Widths, Next, Level.String, Number, Constant, Pairs, Same, Both]
+    blockers:
+      - selector: Padded
+        code: unsupported_operation
+        feature: func.call
+      - selector: Quoted
+        code: unsupported_operation
+        feature: func.call
+      - selector: Named
+        code: unsupported_operation
+        feature: func.call
+      - selector: Flag
+        code: unsupported_operation
+        feature: func.call
+      - selector: Mismatch
+        code: unsupported_operation
+        feature: func.call
+      - selector: Missing
+        code: unsupported_operation
+        feature: func.call
+      - selector: Chosen
+        code: unsupported_operation
+        feature: func.call
+      - selector: Failed
+        code: unsupported_operation
+        feature: func.call
+      - selector: shout.Format
+        code: unsupported_argument
+        feature: type.interface
+      - selector: Shouted
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: other-separator
+    package: example.org/vergo/conformance/m92
+    target: key
+    func: Key
+    file: probes.go
+    old: '"%s:%s"'
+    new: '"%s%s"'
+    witness: 'return Key("a", "b") == "a:b"'
+  - name: compares-tens
+    package: example.org/vergo/conformance/m92
+    target: same
+    func: Same
+    file: probes.go
+    old: 'fmt.Sprintf("id-%d", a) =='
+    new: 'fmt.Sprintf("id-%d", a/10*10) =='
+    witness: 'return !Same(11, 10)'
+  - name: skips-one
+    package: example.org/vergo/conformance/m92
+    target: next
+    func: Next
+    file: probes.go
+    old: '"#%d", n+1'
+    new: '"#%d", n+2'
+    witness: 'return Next(41) == "#42"'

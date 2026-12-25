@@ -23,6 +23,7 @@ const (
 	erasedNumError
 	erasedTextSearch
 	erasedSprintf
+	erasedFormat
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

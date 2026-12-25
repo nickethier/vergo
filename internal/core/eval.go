@@ -445,6 +445,12 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		} else {
 			v.Slice = slices.Concat(args[0].Slice, args[1].Slice)
 		}
+	case decimalText:
+		x, err := f.expr(e.Args[0])
+		if err != nil {
+			return Value{}, err
+		}
+		v.Slice = decimalDigits(e.Args[0].Type, f.p.Bits, x.Word)
 	case "concat":
 		args, err := f.values(e.Args)
 		if err != nil {

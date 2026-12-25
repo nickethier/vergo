@@ -10,7 +10,7 @@ packages:
         feature: stmt.for
       - selector: Aligned
         code: unsupported_operation
-        feature: type.interface
+        feature: func.call
       - selector: Quoted
         code: unsupported_callee
         feature: func.call

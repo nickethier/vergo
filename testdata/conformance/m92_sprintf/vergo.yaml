@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: key
+    package: example.org/vergo/conformance/m92
+    func: Key
+    contract: verify/Key.lean
+    proof: verify/KeyProof.lean
+  - name: same
+    package: example.org/vergo/conformance/m92
+    func: Same
+    contract: verify/Same.lean
+    proof: verify/SameProof.lean
+  - name: next
+    package: example.org/vergo/conformance/m92
+    func: Next
+    contract: verify/Next.lean
+    proof: verify/NextProof.lean

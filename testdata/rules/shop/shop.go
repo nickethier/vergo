@@ -696,6 +696,11 @@ func MustWarehouse(code string) string {
 	return code
 }
 
+// CacheKey joins two names. A name that has a colon can make two keys equal.
+func CacheKey(tenant, name string) string { return fmt.Sprintf("%s:%s", tenant, name) }
+
+func InvoiceNumber(year uint16, id int) string { return fmt.Sprintf("%d-%d", year, id) }
+
 // SetShelfHeight panics for a height that no shelf has.
 func SetShelfHeight(cm int) int {
 	if cm < 10 || cm > 300 {

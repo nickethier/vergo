@@ -69,6 +69,8 @@ func trustedCode(assumption string) string {
 		return "fmt.Errorf returns a non-nil error and changes nothing."
 	case strings.HasSuffix(assumption, sprintfTrust):
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
+	case strings.HasSuffix(assumption, FormattedText):
+		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange."
 	}
@@ -188,7 +190,7 @@ func CheckBoundaryAssumptions(roots []RenderInterface, recorded map[string]strin
 
 // String allocation can fail for lack of resources, outside modeled Go panics.
 func (p *Program) stringAllocation() bool {
-	return visitExpressions(p, func(e *Expr) bool { return e.Op == "concat" || e.Op == "byte-copy" })
+	return visitExpressions(p, func(e *Expr) bool { return e.Op == "concat" || e.Op == decimalText || e.Op == "byte-copy" })
 }
 
 // Use qualified instances, not root positions, so reversing a batch yields
@@ -254,6 +256,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedSprintf != 0 {
 		out["erased."+path+".fmt.Sprintf"] = path + sprintfTrust
+	}
+	if p.Erased&erasedFormat != 0 {
+		out["erased."+path+".fmt.Sprintf.text"] = formatAssumption(path)
 	}
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
