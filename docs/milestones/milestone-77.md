@@ -2,7 +2,7 @@
 
 [Go functions](../../testdata/conformance/m77_split/probes.go) · [Rejected functions](../../testdata/conformance/m77_split/rejected.go) · [Contracts and proofs](../../testdata/conformance/m77_split/verify/) · [Conformance suite](../../testdata/conformance/m77_split/suite.yaml) · [Calls](../../internal/core/composition.go) · [Fixed arguments](../../internal/core/search.go) · [Differential test](../../internal/core/splits_test.go)
 
-Code that reads a line of text often starts with `parts := strings.Split(line, ":")`, then looks at `len(parts)` and `parts[0]`. Vergo rejected this. It now accepts `strings.Split`, `SplitN` and `SplitAfter` when the separator is a constant of one byte. The result can be used like any other slice, also in a loop over the parts that splits each part again.
+Code that reads a line of text often starts with `parts := strings.Split(line, ":")`, then looks at `len(parts)` and `parts[0]`. Vergo rejected this. It now accepts `strings.Split`, `SplitN` and `SplitAfter` when the separator is a constant of one byte. [Milestone 90](milestone-90.md) adds longer ones. The result can be used like any other slice, also in a loop over the parts that splits each part again.
 
 More generally, a function can use a slice that a function with a loop made, and a loop can pass slices to the functions that it calls, also when these can panic.
 
@@ -28,7 +28,6 @@ The rules of [Milestone 65](milestone-65.md) and [Milestone 76](milestone-76.md)
 | Both | Two calls that append to the same argument |
 | Lagging, Behind | A read of elements that a later call may have overwritten |
 | Variable | A separator that is an input |
-| Longer | A separator of two bytes |
 
 `strings.Fields` takes a function as an argument inside the library, and `strings.Join` uses a `strings.Builder` in a loop. Neither works yet.
 

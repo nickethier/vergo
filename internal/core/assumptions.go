@@ -190,6 +190,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedSearch != 0 {
 		out["erased."+path+".search"] = searchAssumption(path)
 	}
+	if p.Erased&erasedTextSearch != 0 {
+		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
+	}
 	if p.Erased&erasedNumError != 0 {
 		out["erased."+path+".strconv.NumError"] = path + " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
 	}

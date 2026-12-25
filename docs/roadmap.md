@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-23.** Milestones 1–66, 69–71, 73–77, 80, 81 and 82 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-23.** Milestones 1–66, 69–71, 73–77, 80, 81, 82 and 90 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -91,6 +91,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 80 | Structs whose methods are called in a loop | [M80](milestones/milestone-80.md) |
 | 81 | Package tables and functions passed to other functions, as in `strings.TrimSpace` | [M81](milestones/milestone-81.md) |
 | 82 | Number parsing with `strconv`, and errors of the program's own types | [M82](milestones/milestone-82.md) |
+| 90 | Searches for a longer text in a string | [M90](milestones/milestone-90.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

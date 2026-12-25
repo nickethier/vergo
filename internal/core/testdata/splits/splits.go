@@ -7,6 +7,7 @@ func Fields(s string) []string { return strings.Split(s, ",") }
 func Count(s string) int       { return len(strings.Split(s, ":")) }
 func First(s string) string    { return strings.Split(s, ":")[0] }
 func Lines(s string) []string  { return strings.SplitAfter(s, "\n") }
+func Items(s string) []string  { return strings.Split(s, ", ") }
 
 func Setting(line string) (key, value string, ok bool) {
 	parts := strings.SplitN(line, "=", 2)

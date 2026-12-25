@@ -60,6 +60,7 @@ rules:
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
+  - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleParseQuantity, topic: strings}
   - {name: RuleValidStock, topic: map arguments}
   - {name: RuleBusiestHour, topic: map arguments}

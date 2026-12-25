@@ -2,6 +2,7 @@ package shop
 
 import (
 	"math"
+	"strings"
 	"time"
 )
 
@@ -194,6 +195,7 @@ func RuleParseQuantity(text string) bool {
 	n, err := ParseQuantity(text)
 	return err != nil || n >= 1 && n <= 99
 }
+func RuleLinkSchemeClean(link string) bool { return !strings.Contains(LinkScheme(link), "://") }
 
 func RuleEmptyCodeInvalid(code string) bool { return code != "" || !ValidCode(code) }
 func RuleEmptyMessageFails(data []byte) bool {

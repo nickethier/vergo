@@ -396,6 +396,7 @@ const (
 	supportStepwise
 	supportFloat
 	supportSearch
+	supportTextSearch
 	supportFloatArith
 )
 
@@ -409,6 +410,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return byteSearch(e.Op) }) {
 		needs |= supportSearch
+	}
+	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == textSearch }) {
+		needs |= supportTextSearch
 	}
 	if v.p.calculatesFloats() {
 		needs |= supportFloatArith
