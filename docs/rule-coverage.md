@@ -55,8 +55,8 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleRoomIsBelowQuota` | pointers that may be nil | proved |  |
 | `RulePlanKeepsQuota` | pointers that may be nil | proved |  |
 | `RuleEmptyCodeInvalid` | structs in loops | proved |  |
-| `RuleCodeCountsEach` | structs in loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
-| `RuleEmptyMessageFails` | structs in loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
+| `RuleCodeCountsEach` | structs in loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
+| `RuleEmptyMessageFails` | structs in loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
 | `RuleUserLocal` | struct values | proved |  |
 | `RuleOtherOrgCannotView` | struct values | proved |  |
 | `RuleCancelledIsFinal` | named strings and numbers | proved |  |
@@ -70,7 +70,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleSumEmpty` | slices and loops | proved |  |
 | `RuleContainsFirst` | slices and loops | proved |  |
 | `RuleInStockMeansAll` | slices and loops | proved |  |
-| `RuleTotalNonNegative` | slices and loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
+| `RuleTotalNonNegative` | slices and loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
 | `RuleSameLinesLength` | slices and loops | proved |  |
 | `RuleSameLinesSymmetric` | slices and loops | proved |  |
 | `RuleBackoffCapped` | slices and loops | proved |  |
@@ -98,10 +98,10 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleSalePriceBelowPrice` | floating-point numbers | broken | a small rate can round to no discount |
 | `RulePercentInRange` | floating-point numbers | proved |  |
 | `RuleDisplayNameNotEmpty` | strings | proved |  |
-| `RuleWishAdded` | slices and loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
+| `RuleWishAdded` | slices and loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
 | `RuleTrailLast` | slices and loops | proved |  |
 | `RuleLinkSchemeClean` | strings | proved |  |
-| `RuleParseQuantity` | strings | unproved | Lean ran out of time on this rule. It may still be true. |
+| `RuleParseQuantity` | strings | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
 | `RuleValidStock` | map arguments | proved |  |
 | `RuleBusiestHour` | map arguments | proved |  |
 | `RuleFlagWins` | variadic parameters | proved |  |
@@ -113,13 +113,13 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleNewDeploy` | maps in structs | proved |  |
 | `RuleRegionIsSet` | maps in structs | proved |  |
 | `RuleEmptyPackNoChange` | structs with methods | proved |  |
-| `RuleEmptyStampFails` | structs in loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
+| `RuleEmptyStampFails` | structs in loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
 | `RuleEmptySearchMatches` | optional values | proved |  |
 | `RuleSearchKeepsMaxPrice` | optional values | proved |  |
 | `RulePageSizeInRange` | optional values | proved |  |
 | `RuleFoundUserHasID` | structs in loops | proved |  |
-| `RuleCheapestIsLowest` | structs in loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
-| `RuleGetUserOrError` | structs in loops | unproved | Vergo's automatic proofs do not settle this rule. It may still be true. |
+| `RuleCheapestIsLowest` | structs in loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
+| `RuleGetUserOrError` | structs in loops | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
 
 ## How far to trust these numbers
 
@@ -132,7 +132,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 
 ## Refresh
 
-Run this from the repository root after a change to what rules can do. It needs [Lean](modules.md) and takes under a minute.
+Run this from the repository root after a change to what rules can do. It needs [Lean](modules.md) and takes about ten minutes. Each rule gets up to five minutes, more than the default of `vergo verify`.
 
 ```sh
 go run ./internal/rulebench -write

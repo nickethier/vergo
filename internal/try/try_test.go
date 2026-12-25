@@ -385,6 +385,17 @@ func RuleLate(x uint64) bool {
 	}
 	return x < 1000
 }
+func RuleChecks(p []uint8) bool {
+	if len(p) == 0 {
+		for _, x := range p {
+			if x == 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return len(p) > 0
+}
 `, "external_test.go": `package pay_test
 
 func RuleElsewhere(x bool) bool {
@@ -395,7 +406,7 @@ func RuleElsewhere(x bool) bool {
 }
 `})
 	results := tryAll(t, dir, "example.org/pay")
-	for _, name := range []string{"RuleFinds", "RuleOneOf", "RuleNone"} {
+	for _, name := range []string{"RuleFinds", "RuleOneOf", "RuleNone", "RuleChecks"} {
 		if r := results[name]; r.Status != Passed || r.Early != 0 || r.EarlyAt != nil {
 			t.Errorf("%s: %+v", name, r)
 		}

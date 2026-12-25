@@ -73,7 +73,7 @@ func render(results []result, goVersion string) string {
 	line("")
 
 	line("## Refresh\n")
-	line("Run this from the repository root after a change to what rules can do. It needs [Lean](modules.md) and takes under a minute.\n")
+	line("Run this from the repository root after a change to what rules can do. It needs [Lean](modules.md) and takes about ten minutes. Each rule gets up to five minutes, more than the default of `vergo verify`.\n")
 	line("```sh\ngo run ./internal/rulebench -write\n```\n")
 	line("CI does not run the proofs. It fails if this page lists a rule as blocked that Vergo can now model, or the other way round. To add a rule, write it in the service's test file and list it in [rules.yaml](../testdata/rules/rules.yaml).")
 	return b.String()

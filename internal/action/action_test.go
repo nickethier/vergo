@@ -166,6 +166,7 @@ func TestResult(t *testing.T) {
 	}{
 		{"proved", `{"result":{"rules":[` + rule(proved) + `]}}`, true, true, "Vergo: 1 rule holds for every input", ""},
 		{"unproved", `{"result":{"rules":[` + rule(unproved) + `]},"error":{"code":"rule_not_proved"}}`, false, true, "Vergo: no rule is broken, 1 is not proved yet", "::warning file=x_test.go,line=3,"},
+		{"blocked", `{"result":{"rules":[` + rule(blocked) + `,` + rule(proved) + `]},"error":{"code":"rule_not_proved"}}`, false, true, "Vergo: no rule is broken, 1 is not proved yet", "::warning file=x_test.go,line=3,"},
 		{"broken", `{"result":{"rules":[` + rule(broken) + `,` + rule(unproved) + `]},"error":{"code":"rule_broken"}}`, false, false, "Vergo: 1 rule is broken", "::error file=x_test.go,line=3,"},
 		{"none", `{"result":{"rules":[]}}`, true, true, "Vergo found no rules", ""},
 		{"error", `{"result":{"rules":[],"errors":[{"message":"bad","location":{"file":"a.go","line":1}}]},"error":{"code":"package_load_error","message":"failed"}}`, false, false, "Vergo could not check the rules", "::error file=a.go,line=1,"},

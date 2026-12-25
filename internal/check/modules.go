@@ -70,6 +70,26 @@ type Fallback struct {
 	Library func() (Compiled, error)
 }
 
+// GoRuleOptions says how to prove one Go rule.
+type GoRuleOptions struct {
+	// Fallback, if there is one, is tried when its module fails.
+	Fallback *Fallback
+	// Limit bounds the time that Lean spends on the rule. Waiting for the
+	// fallback's library does not count, because all rules share it. Zero leaves
+	// the general limits of a project.
+	Limit time.Duration
+	// Step, if set, hears the name of each module before Lean starts on it, and
+	// LibraryStep before a wait for the fallback's library.
+	Step func(module string)
+}
+
+// LibraryStep stands for the library of a fallback, which is not a module.
+const LibraryStep = "library"
+
+// proofGrace is the least time left for checking a proof once it is found. A
+// proof is not thrown away because the search for it used all the time.
+const proofGrace = 30 * time.Second
+
 // Compile builds a module that imports only Lean's own library and imports.
 func Compile(m Module, imports ...Compiled) (Compiled, error) {
 	path, err := modulePath(m.Name)
@@ -112,9 +132,16 @@ type project struct {
 	cancel context.CancelFunc
 	dir    string
 	env    []string
+	// left is the rest of the caller's own time limit, if limited is set.
+	limited bool
+	left    time.Duration
 }
 
 func newProject() (*project, error) {
+	return newProjectIn(context.Background(), 10*time.Minute)
+}
+
+func newProjectIn(ctx context.Context, limit time.Duration) (*project, error) {
 	dir, err := os.MkdirTemp("", "vergo-modules-*")
 	if err != nil {
 		return nil, err
@@ -125,7 +152,7 @@ func newProject() (*project, error) {
 			p.env = append(p.env, v)
 		}
 	}
-	p.ctx, p.cancel = context.WithTimeout(context.Background(), 10*time.Minute)
+	p.ctx, p.cancel = context.WithTimeout(ctx, limit)
 	return p, nil
 }
 
@@ -149,11 +176,19 @@ func (p *project) add(c Compiled) error {
 }
 
 func (p *project) run(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(p.ctx, 4*time.Minute)
+	limit := 4 * time.Minute
+	if p.limited {
+		limit = p.left
+		start := time.Now()
+		defer func() { p.left -= time.Since(start) }()
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, lean.Command(), args...)
 	cmd.Dir = p.dir
 	cmd.Env = p.env
+	// A launcher script can leave a child behind that keeps the output open.
+	cmd.WaitDelay = 2 * time.Second
 	b, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
 		err = ctx.Err()
@@ -192,11 +227,11 @@ func (p *project) build(path string, m Module, keep bool) (string, error) {
 // Like Run, this isolates imports and build products, not executable code.
 // All Lean sources must be trusted to run with the caller's permissions.
 func RunModules(ms []Module) (version, output string, err error) {
-	version, output, _, err = runModules(ms, "", nil)
+	version, output, _, err = runModules(context.Background(), ms, "", GoRuleOptions{})
 	return version, output, err
 }
 
-func runModules(ms []Module, ruleCheck string, fallback *Fallback) (version, output string, rule RuleVerdict, err error) {
+func runModules(ctx context.Context, ms []Module, ruleCheck string, opts GoRuleOptions) (version, output string, rule RuleVerdict, err error) {
 	if len(ms) == 0 || ms[len(ms)-1].Name != "Audit" {
 		return "", "", "", errors.New("expected a final Audit module")
 	}
@@ -213,22 +248,39 @@ func runModules(ms []Module, ruleCheck string, fallback *Fallback) (version, out
 		seen[m.Name] = true
 	}
 
-	p, err := newProject()
+	total := 10 * time.Minute
+	if opts.Limit > 0 {
+		// The library can take as long as it needs on top of the limit.
+		total += opts.Limit
+	}
+	p, err := newProjectIn(ctx, total)
 	if err != nil {
 		return "", "", "", err
 	}
 	defer p.close()
+	p.limited, p.left = opts.Limit > 0, opts.Limit
+	step := func(name string) {
+		if opts.Step != nil {
+			opts.Step(name)
+		}
+	}
+	fallback := opts.Fallback
 	version, err = p.version()
 	if err != nil {
 		return version, "", "", err
 	}
 	for i, m := range ms {
 		replaces := fallback != nil && fallback.Module.Name == m.Name
+		step(m.Name)
+		if m.Name == "Audit" {
+			p.left = max(p.left, proofGrace)
+		}
 		if !replaces || fallback.After != "" {
 			output, err = p.build(paths[i], m, i < len(ms)-1)
 			replaces = replaces && err != nil && (strings.Contains(output, fallback.After) || strings.Contains(output, KernelLimit))
 		}
 		if replaces {
+			step(LibraryStep)
 			library, e := fallback.Library()
 			if e == nil {
 				e = p.add(library)
@@ -236,6 +288,7 @@ func runModules(ms []Module, ruleCheck string, fallback *Fallback) (version, out
 			if e != nil {
 				return version, "", "", e
 			}
+			step(m.Name)
 			output, err = p.build(paths[i], fallback.Module, i < len(ms)-1)
 		}
 		if err != nil {

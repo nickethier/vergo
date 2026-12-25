@@ -999,7 +999,7 @@ func RuleStuck(n int) bool {
 			t.Fatal(err)
 		}
 	}
-	report, _, err := verifyRules(dir, []string{"./..."})
+	report, _, err := verifyRules(dir, []string{"./..."}, nil)
 	if err == nil {
 		t.Fatal("a loop that never ends passed")
 	}

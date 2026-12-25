@@ -1,9 +1,13 @@
 package check
 
 import (
+	"context"
+	"errors"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRuleVerdict(t *testing.T) {
@@ -59,11 +63,11 @@ func TestFallback(t *testing.T) {
 	}
 	after := "no quick proof"
 	run := func(proof, library, fallback string) (asked bool, output string, err error) {
-		_, output, _, err = RunAndInspectGoRule([]Module{
+		_, output, _, err = RunAndInspectGoRule(t.Context(), []Module{
 			{"Contract", "def implementation (n : Nat) : Bool := decide (n ≤ n + 1)\ndef Contract.Contract : Prop := ∀ n, implementation n = true\n"},
 			{"Proof", "import Contract\ntheorem proved : Contract.Contract := by " + proof},
 			{"Audit", "import Proof\ntheorem checked : Contract.Contract := proved\n#print axioms checked\n"},
-		}, &Fallback{
+		}, GoRuleOptions{Fallback: &Fallback{
 			After:  after,
 			Module: Module{"Proof", "import Contract\nimport Library\ntheorem proved : Contract.Contract := " + fallback},
 			Library: func() (Compiled, error) {
@@ -74,7 +78,7 @@ func TestFallback(t *testing.T) {
 				}
 				return Compile(Module{"Library", library}, base)
 			},
-		})
+		}})
 		return asked, output, err
 	}
 	const good = "intro n; simp [implementation]"
@@ -104,5 +108,32 @@ func TestFallback(t *testing.T) {
 	}
 	if _, err := Compile(Module{"Library", "theorem wrong : 1 = 2 := rfl\n"}); err == nil {
 		t.Error("compiled a wrong library")
+	}
+}
+
+func TestGoRuleLimit(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean 4.22.0 required")
+	}
+	var steps []string
+	run := func(proof string, limit time.Duration) error {
+		steps = nil
+		_, _, _, err := RunAndInspectGoRule(t.Context(), []Module{
+			{"Contract", "def implementation (n : Nat) : Bool := decide (n ≤ n + 1)\ndef Contract.Contract : Prop := ∀ n, implementation n = true\n"},
+			{"Proof", "import Lean\nimport Contract\ntheorem proved : Contract.Contract := by " + proof},
+			{"Audit", "import Proof\ntheorem checked : Contract.Contract := proved\n#print axioms checked\n"},
+		}, GoRuleOptions{Limit: limit, Step: func(name string) { steps = append(steps, name) }})
+		return err
+	}
+	const good = "intro n; simp [implementation]"
+	if err := run(good, time.Minute); err != nil || !slices.Equal(steps, []string{"Contract", "Proof", "Audit"}) {
+		t.Errorf("%v %v", steps, err)
+	}
+	start := time.Now()
+	if err := run("run_tac (IO.sleep 60000 : IO Unit)\n  "+good, 5*time.Second); !errors.Is(err, context.DeadlineExceeded) || !slices.Equal(steps, []string{"Contract", "Proof"}) {
+		t.Errorf("%v %v", steps, err)
+	}
+	if d := time.Since(start); d > 30*time.Second {
+		t.Errorf("stopped after %s", d)
 	}
 }

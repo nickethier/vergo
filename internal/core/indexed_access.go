@@ -82,6 +82,10 @@ func (l *lowering) fieldArray(env bindings, addr ssa.Value) *Expr {
 	return l.localLoad(env, addr)
 }
 
+// readsList reports whether e reads an element of a slice. After a loop, a kept
+// element is a register instead, which has no arguments.
+func readsList(e *Expr) bool { return len(e.Args) != 0 && isList(e.Args[0].Type) }
+
 // elementField splits an address into an element and the path to a field of it.
 // The path is empty for the element itself. Only a slice that the function
 // writes needs this for a field, because its element can change after Go takes
@@ -89,7 +93,7 @@ func (l *lowering) fieldArray(env bindings, addr ssa.Value) *Expr {
 func (l *lowering) elementField(env bindings, addr ssa.Value) (*ssa.IndexAddr, []int) {
 	root, path := addressPath(addr)
 	a, ok := root.(*ssa.IndexAddr)
-	if !ok || len(path) != 0 && (l.p.Writable || env[a] == nil || !isList(env[a].Args[0].Type) || !storesElement(a.X)) {
+	if !ok || len(path) != 0 && (l.p.Writable || env[a] == nil || !readsList(env[a]) || !storesElement(a.X)) {
 		return nil, nil
 	}
 	return a, path

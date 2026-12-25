@@ -110,9 +110,20 @@ func entryFunction(p *ssa.Package, selector string) *ssa.Function {
 	return nil
 }
 
-func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
+func lowerRoot(f *ssa.Function, sizes types.Sizes, args ...types.Type) (p *Program, err error) {
+	defer blockCrash(&p, &err)
 	return newGraph(f.Prog, sizes).root(f, args...)
 }
+
+// blockCrash turns a crash into an ordinary reason to reject one function, so
+// that it does not end the scan of every other one.
+func blockCrash(p **Program, err *error) {
+	if r := recover(); r != nil {
+		*p, *err = nil, fmt.Errorf("%s (%v)", crashMessage, r)
+	}
+}
+
+const crashMessage = "Vergo crashed on this function, which is an error in Vergo itself"
 
 func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 	g := &graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), program: prog, errors: newErrorSources()}

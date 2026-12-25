@@ -64,13 +64,13 @@ targets:
 		t.Fatal("unexpected evidence")
 	}
 	for _, op := range []string{"list", "check"} {
-		r, _, err := dispatchModule("regress", []string{op, "-target", "counter"})
+		r, _, err := dispatchModule("regress", []string{op, "-target", "counter"}, nil)
 		if err != nil || !r.(regressionReport).Cases[0].Annotated {
 			t.Fatal(r, err)
 		}
 	}
 	t.Setenv("VERGO_REQUIRE_QUINT", "")
-	if _, msg, err := verifyModule(root, nil, false); err != nil || !strings.Contains(msg, "historical, 1 annotated") {
+	if _, msg, err := verifyModule(root, nil, false, nil); err != nil || !strings.Contains(msg, "historical, 1 annotated") {
 		t.Fatal(msg, err)
 	}
 	x, text, err := explainModule(root, []string{"counter"})
@@ -100,7 +100,7 @@ targets:
 	if readModuleFile(t, root, stale().Receipt) != before {
 		t.Fatal("inspection changed the stale receipt")
 	}
-	if _, msg, err := verifyModule(root, nil, false); err == nil || !strings.Contains(msg, "differs") {
+	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "differs") {
 		t.Fatal(msg, err)
 	}
 }

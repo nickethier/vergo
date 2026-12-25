@@ -36,6 +36,7 @@ Add `--json` for output that is easier to parse, and `-run REGEXP` to `rules`, `
 - **`proved`:** done. Pass on any warning, because a proved rule can still say too little.
 - **`broken`:** Vergo found a real input that breaks the rule. Fix the code, and keep the input as a test with `vergo try -run '^RuleXxx$' -save`. If the code is right and the rule is not, ask the person.
 - **`unproved`:** Vergo found no failing input and no proof. This does not mean that the code is wrong. Say so plainly, and never report the rule as proved. The output gives the reason. A small refactor that keeps the behavior, such as moving a decision out of a loop into its own function, can help.
+- **`blocked`:** Vergo cannot model the rule or something it calls, so there was no attempt at a proof. `vergo try` still tests it. Report it like an unproved rule.
 - **A Lean error in a `proof` file:** the message shows the goal that is left. Change the proof, not the contract. Vergo rejects proofs that use `sorry`, `native_decide` or new axioms.
 
 ## Suggest a new rule

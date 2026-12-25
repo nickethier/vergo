@@ -61,7 +61,7 @@ Start with a small decision where a mistake would be expensive: a limit, a permi
 | `vergo try` | Looks for inputs that break them. Add `-save` to keep a failure as a Go test. | No |
 | `vergo verify ./...` | Tries to prove them for every input. You write no Lean. | Yes |
 
-Each rule ends up `proved`, `broken` with a failing input, or `unproved`, which means Vergo could not settle it. Rules with loops and rules that call code Vergo cannot model stay `unproved`, but `vergo try` still tests them. The [guide to Go rules](docs/rules.md) covers these commands and how to avoid a rule that says too little.
+Each rule ends up `proved`, `broken` with a failing input, `unproved` if Vergo found neither, or `blocked` if Vergo cannot model the code it calls. `vergo try` still tests the last two. The [guide to Go rules](docs/rules.md) covers these commands and how to avoid a rule that says too little.
 
 ## Where Vergo fits
 

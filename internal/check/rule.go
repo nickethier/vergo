@@ -1,6 +1,7 @@
 package check
 
 import (
+	"context"
 	_ "embed"
 	"strings"
 )
@@ -28,14 +29,14 @@ const (
 // RunAndInspectRule is RunModules followed, on success, by a look at the
 // module named Contract.
 func RunAndInspectRule(ms []Module) (version, output string, rule RuleVerdict, err error) {
-	return runModules(ms, ruleCheck, nil)
+	return runModules(context.Background(), ms, ruleCheck, GoRuleOptions{})
 }
 
 // RunAndInspectGoRule is RunAndInspectRule for a rule that is itself the
 // modeled Go function. The code it checks is then what the function calls. It
-// tries the fallback, if there is one, when its module fails.
-func RunAndInspectGoRule(ms []Module, fallback *Fallback) (version, output string, rule RuleVerdict, err error) {
-	return runModules(ms, strings.Replace(ruleCheck, "def ruleInGo : Bool := false", "def ruleInGo : Bool := true", 1), fallback)
+// stops when ctx ends.
+func RunAndInspectGoRule(ctx context.Context, ms []Module, opts GoRuleOptions) (version, output string, rule RuleVerdict, err error) {
+	return runModules(ctx, ms, strings.Replace(ruleCheck, "def ruleInGo : Bool := false", "def ruleInGo : Bool := true", 1), opts)
 }
 
 func ruleVerdict(out string) RuleVerdict {
