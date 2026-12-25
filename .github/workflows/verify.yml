@@ -232,22 +232,16 @@ jobs:
           "$RUNNER_TEMP/vergo" verify
           "$RUNNER_TEMP/vergo" status
 
-  # Every test runs once on each Go release, split across runners by
-  # internal/citest. The newest release also replays the stdlib proofs.
-  # When changing the number of shards, change every "i/n" for that release.
+  # Every test, including the stdlib proofs, runs once on the newest Go release,
+  # split across runners by internal/citest. The nightly run covers the older
+  # release. When changing the number of shards, change every "i/n".
   core:
     name: core tests ${{ matrix.shard }} (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {go: "1.26.12", shard: "1/3"}
-          - {go: "1.26.12", shard: "2/3"}
-          - {go: "1.26.12", shard: "3/3"}
-          - {go: "1.27.5", shard: "1/4", tags: stdlib}
-          - {go: "1.27.5", shard: "2/4", tags: stdlib}
-          - {go: "1.27.5", shard: "3/4", tags: stdlib}
-          - {go: "1.27.5", shard: "4/4", tags: stdlib}
+        go: ["1.27.5"]
+        shard: ["1/7", "2/7", "3/7", "4/7", "5/7", "6/7", "7/7"]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -283,11 +277,10 @@ jobs:
         id: tests
         env:
           SHARD: ${{ matrix.shard }}
-          TAGS: ${{ matrix.tags }}
         run: |
           set -eu
           echo "artifact=tests-${{ matrix.go }}-${SHARD%/*}" >> "$GITHUB_OUTPUT"
-          go run ./internal/citest -shard "$SHARD" -tags "$TAGS" -record "$RUNNER_TEMP/ran.txt"
+          go run ./internal/citest -shard "$SHARD" -tags stdlib -record "$RUNNER_TEMP/ran.txt"
 
       - name: Save the list of tests that ran
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -305,10 +298,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ["1.26.12", "1.27.5"]
-        include:
-          - go: "1.27.5"
-            tags: stdlib
+        go: ["1.27.5"]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -335,9 +325,7 @@ jobs:
           path: ${{ runner.temp }}/ran
 
       - name: Require every test exactly once
-        env:
-          TAGS: ${{ matrix.tags }}
-        run: go run ./internal/citest -tags "$TAGS" -check "$RUNNER_TEMP"/ran/*/ran.txt
+        run: go run ./internal/citest -tags stdlib -check "$RUNNER_TEMP"/ran/*/ran.txt
 
   # Changes to emitted Lean must review the frozen digests in the same PR.
   frozen-models:

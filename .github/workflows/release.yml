@@ -50,11 +50,14 @@ jobs:
             echo "$commit is not on main" >&2
             exit 1
           }
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?head_sha=$commit&branch=main&event=push&status=success" --jq .total_count)
-          test "$passed" -gt 0 || {
-            echo "Vergo CI has not passed on main for $commit. Rerun this workflow once it has." >&2
-            exit 1
-          }
+          # Only the nightly run covers the Lean tests on the older Go release.
+          for run in "verify.yml/runs?event=push&:Vergo CI" "nightly.yml/runs?:Vergo Nightly"; do
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${run%%:*}head_sha=$commit&branch=main&status=success" --jq .total_count)
+            test "$passed" -gt 0 || {
+              echo "${run#*:} has not passed on main for $commit. Rerun this workflow once it has." >&2
+              exit 1
+            }
+          done
 
       # Use the newest supported Go. A binary built with an older release may
       # fail to load code for a newer one.
