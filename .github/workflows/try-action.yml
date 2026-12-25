@@ -1,0 +1,45 @@
+name: Try the Vergo action
+# Temporary: follows docs/github-action.md the way another repository would.
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      summary: ${{ steps.vergo.outputs.summary }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: nickethier/vergo@main
+        id: vergo
+        with:
+          working-directory: testdata/action/bad
+  comment:
+    needs: rules
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: nickethier/vergo/comment@main
+        with:
+          summary: ${{ needs.rules.outputs.summary }}
+  # A fork's token can only read. This is the closest a branch here gets to it.
+  comment-read-only:
+    needs: rules
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: nickethier/vergo/comment@main
+        with:
+          summary: ${{ needs.rules.outputs.summary }}

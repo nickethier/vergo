@@ -8,8 +8,8 @@ func RuleCanRefund(paid, refunded, amount uint64) bool {
 	return !CanRefund(paid, refunded, amount) || amount <= paid-refunded
 }
 
-// A fee is never more than the amount.
-func RuleFee(amount uint32) bool { return Fee(amount) <= uint64(amount) }
+// A fee is at most one percent of the amount.
+func RuleFee(amount uint32) bool { return Fee(amount) <= uint64(amount)/100 }
 
 // A discount never raises a price.
 func RuleDiscounted(cents uint32) bool { return Discounted(cents) <= cents }
