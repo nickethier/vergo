@@ -60,7 +60,7 @@ type vergoOutput struct{ID string; Results []string; Post [][]string; Window *ve
 		for i := range args {
 			args[i] = fmt.Sprintf("args[%d]", i)
 		}
-		fmt.Fprintf(&b, "result:=%s(%s)\n", p.Function, strings.Join(args, ","))
+		fmt.Fprintf(&b, "result:=%s(%s)\n", p.Function, arguments(p, args))
 		b.WriteString(`
  cells:=result[:cap(result)]
  w:=&vergoWindow{Length:len(result),Capacity:cap(result)}
@@ -119,7 +119,7 @@ type vergoOutput struct{ID string; Results []string; Post [][]string; Window *ve
 		if len(lhs) > 0 {
 			fmt.Fprintf(&b, "%s:=", strings.Join(lhs, ","))
 		}
-		fmt.Fprintf(&b, "%s(%s)\n", p.Function, strings.Join(args, ","))
+		fmt.Fprintf(&b, "%s(%s)\n", p.Function, arguments(p, args))
 		if len(values) > 0 {
 			fmt.Fprintf(&b, "o.Results=[]string{%s}\n", strings.Join(values, ","))
 		}

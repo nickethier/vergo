@@ -24,7 +24,7 @@ func (v *view) quotedTerm(e *Expr) string {
 		if e.Type == "string" {
 			return byteLiteral(e.Value)
 		}
-		if isMap(e.Type) || isSlice(e.Type) || isList(e.Type) {
+		if isMap(e.Type) || isSequence(e.Type) {
 			return par("[] : " + v.leanType(e.Type))
 		}
 		if fixedSigned(e.Type) {
@@ -164,6 +164,9 @@ func (v *view) expression(e *Expr) string {
 		key, elem, m := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type), v.leanType(e.Type)
 		entry := bin("(fun (k : "+key+") (x : "+elem+") => (k, x))", v.expression(e.Args[0]), v.expression(e.Args[1]))
 		return bin("(fun (x : "+par(key)+" × "+par(elem)+") (m : "+m+") => x :: m)", entry, v.expression(e.Args[2]))
+	case "map-key":
+		m := v.leanType(e.Args[0].Type)
+		return bin("(fun (m : "+m+") (i : Int) => (("+v.mapKeys("m")+"[i.toNat]?).getD "+v.zeroTerm(e.Type)+"))", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "map-get", "map-has":
 		m, key := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type)
 		found := "((m.lookup k).getD " + v.zeroTerm(e.Type) + ")"
@@ -178,6 +181,9 @@ func (v *view) expression(e *Expr) string {
 		return bin("Vergo.read", val(v.tables[e.Value]), v.expression(e.Args[0]))
 	case "convert":
 		src, dst := e.Args[0].Type, e.Type
+		if float(dst) {
+			return un(quoteFloatConvert(e, v.leanType(src)), v.expression(e.Args[0]))
+		}
 		if fixedSigned(src) || fixedSigned(dst) {
 			return un("(id : Int → Int)", v.expression(e.Args[0]))
 		}
@@ -220,6 +226,12 @@ func (v *view) expression(e *Expr) string {
 	switch e.Op {
 	case "!":
 		return un("Bool.not", x)
+	case "truncate":
+		drop := map[string]string{"float32": "Vergo.Float32.truncate", "float64": "Vergo.Float64.truncate"}[e.Args[0].Type]
+		if t := v.leanType(e.Type); t != "Int" {
+			return un("(BitVec.ofInt "+strings.TrimPrefix(t, "BitVec ")+")", un(drop, v.expression(e.Args[0])))
+		}
+		return un(drop, v.expression(e.Args[0]))
 	case "float-bits":
 		return un(fmt.Sprintf("(id : BitVec %[1]d → BitVec %[1]d)", max(floatWidth(e.Type), floatWidth(e.Args[0].Type))), x)
 	case "float-negate":
@@ -234,7 +246,7 @@ func (v *view) expression(e *Expr) string {
 			return un("Int.ofNat", un("Vector.size", x))
 		}
 		if m := e.Args[0].Type; isMap(m) {
-			return un("(fun m : "+v.leanType(m)+" => (((m.map Prod.fst).eraseDups.length : Nat) : Int))", x)
+			return un("(fun m : "+v.leanType(m)+" => (("+v.mapKeys("m")+".length : Nat) : Int))", x)
 		}
 		r := un("List.length", x)
 		if v.signed {
@@ -243,6 +255,9 @@ func (v *view) expression(e *Expr) string {
 		return r
 	}
 	y := v.expression(e.Args[1])
+	if fn := quoteFloatOp[e.Op]; fn != "" {
+		return bin(leanFloat(e.Type)+fn, x, y)
+	}
 	t := "Nat"
 	switch {
 	case v.machine || e.Args[0].Type == "uint16":

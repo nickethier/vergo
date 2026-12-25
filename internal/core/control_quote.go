@@ -291,6 +291,8 @@ func (v *view) quoteChecks(es []*Expr, wrapped map[string]bool) quotedChecks {
 		case "append": // It cannot fail.
 		case "make":
 			guard = makeGuard(e, v.quotedTerm)
+		case "truncate":
+			guard = v.truncateGuard(e, v.quotedTerm)
 		case "substring":
 			guard = v.substringGuard(e, v.quotedTerm)
 		case "<<", ">>":

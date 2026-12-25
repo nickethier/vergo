@@ -36,7 +36,7 @@ func Deeper(s string) bool               { return Deep(s) }
 func Cell(i, j int) int                  { return grid[i][j] }
 func (l Loader) Do(x int) int            { return l.Load(x) }
 func read(r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
-func Half(x float64) float64           { return x * 0.5 }
+func Half(x float64) float64           { return min(x, 1) }
 func Header(data []byte) byte            { return read(bytes.NewReader(data)) }
 func Split(s string) string {
 	parts := strings.Fields(s)

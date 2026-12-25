@@ -4,6 +4,7 @@
 package shop
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strconv"
@@ -344,6 +345,24 @@ func (s *Scanner) Next() (byte, bool) {
 	return b, true
 }
 
+// FirstSet returns the first value that is not empty, as for a flag, a setting
+// and a default.
+func FirstSet(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func NewQueue(name string, size ...int) (string, int) {
+	if len(size) > 0 && size[0] > 0 {
+		return name, size[0]
+	}
+	return name, 16
+}
+
 var limits = map[string]int{"free": 10, "pro": 100}
 
 func Limit(plan string) int { return limits[plan] }
@@ -375,7 +394,7 @@ func LoadSettings(env map[string]string) Settings {
 	return s
 }
 
-// Clamp and HalfOff work on floating-point numbers.
+// Clamp, HalfOff, SalePrice and Percent work on floating-point numbers.
 func Clamp(x, low, high float64) float64 {
 	if x < low {
 		return low
@@ -385,7 +404,14 @@ func Clamp(x, low, high float64) float64 {
 	}
 	return x
 }
-func HalfOff(price float64) float64 { return price * 0.5 }
+func HalfOff(price float64) float64         { return price * 0.5 }
+func SalePrice(price, rate float64) float64 { return price - price*rate }
+func Percent(done, total int) int {
+	if total <= 0 || done < 0 || done > total {
+		return 0
+	}
+	return int(float64(done) / float64(total) * 100)
+}
 
 // Quota limits a plan. A missing quota or plan is a nil pointer.
 type Quota struct {
@@ -422,4 +448,69 @@ func (q *Quota) GetMax() int {
 
 func HasRoom(p *Plan, used int) bool {
 	return p != nil && p.Quota != nil && used < p.Quota.Max
+}
+
+// CodeCheck collects what a coupon code contains.
+type CodeCheck struct {
+	Digits, Letters int
+	Bad             bool
+}
+
+func (c *CodeCheck) Add(b byte) {
+	switch {
+	case '0' <= b && b <= '9':
+		c.Digits++
+	case 'A' <= b && b <= 'Z':
+		c.Letters++
+	default:
+		c.Bad = true
+	}
+}
+
+func (c *CodeCheck) OK() bool { return !c.Bad && c.Digits > 0 && c.Letters > 0 }
+
+func ValidCode(code string) bool {
+	var c CodeCheck
+	for i := 0; i < len(code); i++ {
+		c.Add(code[i])
+	}
+	return c.OK()
+}
+
+// ReadID decodes an order number from the start of a message.
+func ReadID(data []byte) (uint64, error) {
+	r := bytes.NewReader(data)
+	var id uint64
+	for shift := uint(0); shift < 64; shift += 7 {
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		id |= uint64(b&0x7f) << shift
+		if b < 0x80 {
+			return id, nil
+		}
+	}
+	return 0, errors.New("order number is too long")
+}
+
+// ValidStock reports whether no item has a negative count.
+func ValidStock(stock map[string]int) bool {
+	for _, n := range stock {
+		if n < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// BusiestHour returns the most orders of any hour.
+func BusiestHour(orders map[uint8]int) int {
+	most := 0
+	for _, n := range orders {
+		if n > most {
+			most = n
+		}
+	}
+	return most
 }

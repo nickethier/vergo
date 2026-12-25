@@ -118,15 +118,6 @@ func Largest(xs []float64) float64 {
 
 // Rejected operations.
 
-// Fused can round once or twice, depending on the processor.
-func Fused(x, y, z float64) float64 { return x*y + z }
-
-// Widen changes the bits, although the number stays the same.
-func Widen(x float32) float64 { return float64(x) }
-
-// Count rounds large integers.
-func Count(n int64) float64 { return float64(n) }
-
 // Smaller has rules of its own for NaN and -0.
 func Smaller(x, y float64) float64 { return min(x, y) }
 

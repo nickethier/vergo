@@ -304,6 +304,15 @@ func nativeInvoke(b *strings.Builder, name string, plan Plan, p *core.Program) e
 	if len(lhs) > 0 {
 		fmt.Fprintf(b, "%s:=", strings.Join(lhs, ","))
 	}
-	fmt.Fprintf(b, "%s(%s)\no.Results=[]string{%s}\no.Status=%d\nreturn\n}\n", call, strings.Join(args, ","), strings.Join(results, ","), core.Returned)
+	fmt.Fprintf(b, "%s(%s)\no.Results=[]string{%s}\no.Status=%d\nreturn\n}\n", call, arguments(p, args), strings.Join(results, ","), core.Returned)
 	return nil
+}
+
+// arguments writes the arguments of a Go call of p.
+func arguments(p *core.Program, args []string) string {
+	list := strings.Join(args, ",")
+	if p.Variadic {
+		list += "..."
+	}
+	return list
 }

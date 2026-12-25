@@ -27,7 +27,7 @@ Covers SSA lowering, validation, effect classification, render-plan derivation, 
 
 ### Tier 2 — Core Lean Verification & Capability Conformance
 
-Runs on **both** `1.26.12` and `1.27.5` on every PR (`self-verify` and `core` jobs in `.github/workflows/verify.yml`):
+The self-verification runs on **both** `1.26.12` and `1.27.5` on every PR (`self-verify` job in `.github/workflows/verify.yml`). The tests run on **`1.27.5`** on every PR (`core` job) and on **`1.26.12`** every night (`core` job in `.github/workflows/nightly.yml`):
 
 ```sh
 go run ./cmd/vergo verify
@@ -38,12 +38,14 @@ CI splits the tests across runners with `internal/citest`, which runs each test 
 
 ```sh
 go run ./internal/citest                 # every test, one per CPU at a time
-go run ./internal/citest -shard 1/3      # what the first of three runners does
+go run ./internal/citest -shard 1/3      # what the first of three runners would do
 ```
 
 Run it without `quint` in PATH, as the `core` job does. The Quint tests share Apalache's fixed local port, so they must run one at a time (`quint` job).
 
 A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others.
+
+A proof that fails only on the older release shows up in the nightly run, not on the PR. To check a PR that touches release-specific code, start **Vergo Nightly** on its branch from the Actions tab.
 
 Includes Vergo self-verification, core Lean agreement tests, and the **Capability Conformance Suite** (`TestConformance` in `cmd/vergo/conformance_test.go`).
 
@@ -60,8 +62,8 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 ### Tier 4 — Live Stdlib Proofs & Real-World Corpus
 
 - **Live stdlib proofs** (`slices`, `cmp`, `math/bits`, `net/netip`, `image`, `unicode`, `encoding/binary`, `internal/stringslite`) are tagged `//go:build stdlib` in `cmd/vergo/`.
-  - PR-blocking on **latest Go (`1.27.5`)** in `.github/workflows/verify.yml` (the `core` shards for that release pass `-tags stdlib`).
-  - Nightly on **Go `1.26.12`** in `.github/workflows/nightly.yml` (`stdlib-n-minus-1` job).
+  - PR-blocking on **latest Go (`1.27.5`)** in `.github/workflows/verify.yml` (the `core` shards pass `-tags stdlib`).
+  - Nightly on **Go `1.26.12`** in `.github/workflows/nightly.yml` (its `core` shards).
   - Local full replay: `sh scripts/verify.sh` (passes `-tags=stdlib`).
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
 - **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](../research/m3/README.md).

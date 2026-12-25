@@ -108,7 +108,7 @@ func TestHeapWindowIntegration(t *testing.T) {
 	dir := t.TempDir()
 	for name, src := range map[string]string{
 		"go.mod":     testutil.GoMod("example.org/windows"),
-		"windows.go": "package windows\nfunc Tail(x,y []uint64) []uint64 { return y[1:] }\n",
+		"windows.go": "package windows\nfunc Tail(x []uint64, y ...uint64) []uint64 { return y[1:] }\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0600); err != nil {
 			t.Fatal(err)
@@ -127,7 +127,7 @@ func TestHeapWindowIntegration(t *testing.T) {
 
 	// Returning the same range from x instead of y changes only the
 	// backing identity in the distinct case. Shared roots still agree.
-	const mutant = "package windows\nfunc Tail(x,y []uint64) []uint64 { return x[2:3:4] }\n"
+	const mutant = "package windows\nfunc Tail(x []uint64, y ...uint64) []uint64 { return x[2:3:4] }\n"
 	if err := os.WriteFile(filepath.Join(dir, "windows.go"), []byte(mutant), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,9 @@ rules:
   - {name: RuleNilPlanHasNoSeats, topic: pointers that may be nil}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
+  - {name: RuleEmptyCodeInvalid, topic: structs in loops}
+  - {name: RuleCodeCountsEach, topic: structs in loops}
+  - {name: RuleEmptyMessageFails, topic: structs in loops}
   - {name: RuleUserLocal, topic: struct values}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}
@@ -53,6 +56,14 @@ rules:
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
+  - {name: RuleSalePriceNotNegative, topic: floating-point numbers}
+  - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
+  - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleParseQuantity, topic: strings}
+  - {name: RuleValidStock, topic: map arguments}
+  - {name: RuleBusiestHour, topic: map arguments}
+  - {name: RuleFlagWins, topic: variadic parameters}
+  - {name: RuleQueueSize, topic: variadic parameters}
+  - {name: RuleQueueDefault, topic: variadic parameters}

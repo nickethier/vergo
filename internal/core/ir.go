@@ -15,6 +15,7 @@ type Field struct{ Name, Type string }
 // A multi-result call is a transient tuple consumed by extract.
 type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
+	joined            bool      // projectLoopCall made it from two valid programs
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
 	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted
@@ -25,7 +26,9 @@ type Program struct {
 	InlinedLoop       string   `json:"inlined_loop,omitempty"`       // origin of a forwarded loop and its type arguments
 	TypeArgs          []string `json:"type_args,omitempty"`          // ordered Go identities before representation lowering
 	Bits              int
-	MapOrder          bool `json:",omitempty"` // trailing inputs are synthetic map order witnesses
+	Variadic          bool  `json:"variadic,omitempty"`   // a Go call passes the last input with ...
+	MapVisits         []int `json:"map_visits,omitempty"` // map inputs with a range loop, which a run enters at most once
+	MapOrder          bool  `json:",omitempty"`           // trailing inputs are synthetic map order witnesses
 	// Without a traversal count, one final Boolean selects the first key of
 	// a map[bool]. Otherwise each dynamic traversal of a map with MapKeys
 	// constant keys has its own witness, in execution order.
@@ -43,6 +46,9 @@ type Program struct {
 	OwnFuel                bool `json:"own_fuel,omitempty"`
 	Recursive              bool `json:",omitempty"` // direct calls to self use selfCallee
 	Inputs, Results, Slots []string
+	// StructSlots gives the slot in which a loop keeps each local struct, or -1.
+	// A slot belongs to one struct for the whole loop.
+	StructSlots []int `json:"struct_slots,omitempty"`
 	// NewResults lists the results that are pointers to new structs in Go. The
 	// model has their contents.
 	NewResults []int `json:"new_results,omitempty"`
@@ -83,7 +89,7 @@ type Expr struct {
 	// Site distinguishes calls and mutable stores with identical operands.
 	// Numbered from zero in each function, independently of callee ID.
 	Site     int     `json:"site,omitempty"`
-	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, float-bits, float-negate, or Go binary token
+	Op, Type string  // arg, slot, const, len, read, store, call, convert, min/max, !, complement, float-bits, float-negate, float-add, float-sub, float-mul, float-div, or Go binary token
 	ID       int     `json:",omitempty"` // arg/slot/callee/field/result index, or selfCallee
 	Value    string  `json:",omitempty"` // decimal (the bits of a floating-point number) or true/false
 	Args     []*Expr `json:",omitempty"` // len(slice), read(slice,index), lookup(key,key1,value1,...,other), etc

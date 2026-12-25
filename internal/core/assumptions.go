@@ -226,8 +226,13 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			// A caller of p has checked how it uses a new struct.
 			d.NewStructs, d.NilResults = d.NewStructs && root, d.NilResults && root
 			d.ReturnsReceiver = d.ReturnsReceiver && root
+			// What the root assumes about its receiver covers the methods it calls.
+			d.WritableReceiver, d.ReadOnlyReceiver = d.WritableReceiver && root, d.ReadOnlyReceiver && root
 			d.PointerValues = d.PointerValues && root
 			maps.Insert(out, d.Assumptions())
+		}
+		if len(p.MapVisits) != 0 {
+			out[MapRangeAssumptionKey] = MapRangeAssumption
 		}
 		if p.HasMaps() {
 			if values := p.signature().values(); len(values) == 1 && !scalarType(values[0]) {
@@ -269,6 +274,12 @@ func ModelAssumptions(roots []*Program) map[string]string {
 					out[zoneType] = "unique.Handle equality is token equality. The immutable net/netip sentinels z0, z4, z6noz are 0, 1, 2. Other zones have distinct tokens above 2."
 				}
 			}
+		}
+		if root && p.roundsFloats() {
+			out["float_rounding"] = floatRoundingAssumption
+		}
+		if p.truncatesFloats() {
+			out["float_to_integer"] = floatRangeAssumption
 		}
 		if slices.Contains(p.Results, errorFlag) {
 			out[errorFlag] = "An error result is a Bool that is true when the Go error is non-nil and false when it is nil. Its message, type and identity are not modeled. errors.New returns a non-nil error, and integer formatting and error-message concatenation are total."

@@ -41,11 +41,11 @@ It cannot show that for the errors of strconv, because their method quotes the t
 
 `strconv.Itoa`, `FormatInt` and `Quote` fill an array or a slice of bytes, which has no model there yet. They still work inside an error message.
 
-`vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that uses a parser, since that needs the results of several loops. Such a rule is `unproved`, and `vergo try` tests it. A rule about a function that returns its own error type can be proved.
+`vergo verify` has no automatic proof yet for a [Go rule](../rules.md) that uses a parser, because Lean runs out of time on its loops. Such a rule is `unproved`, and `vergo try` tests it. A rule about a function that returns its own error type can be proved.
 
 ## Effect on the benchmarks
 
-On the [32-module benchmark](../module-coverage.md), accepted functions rise from 727 to 751 of 5,476, for example `ParseDuration` in the Prometheus common library and the comparison of pre-release versions in Masterminds/semver. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 24, on both platforms. The [rules benchmark](../rule-coverage.md) has two new rules: one about an error type of its own, which is proved, and one about a parser, which is modeled and not proved yet.
+On the [32-module benchmark](../module-coverage.md), accepted functions rise from 746 to 770 of 5,476, for example `ParseDuration` in the Prometheus common library and the comparison of pre-release versions in Masterminds/semver. None are lost. Lean confirmed that the generated model agrees with the extracted code for all 24, on both platforms. The [rules benchmark](../rule-coverage.md) has two new rules: one about an error type of its own, which is proved, and one about a parser, which is modeled and not proved yet.
 
 ## Checks
 

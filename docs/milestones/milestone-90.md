@@ -35,7 +35,7 @@ Searches from the end, such as `strings.LastIndex`, do not use this assumption.
 
 ## Effect on the benchmarks
 
-The number of accepted functions on the [32-module benchmark](../module-coverage.md) rises from 751 to 752 of 5,476. This search was one of the blockers of about 145 functions, and nearly all of them have others, mostly pointers and fields of unsupported types. The [rules benchmark](../rule-coverage.md) has a new rule about the scheme of a link, which is proved.
+The number of accepted functions on the [32-module benchmark](../module-coverage.md) rises from 770 to 771 of 5,476. This search was one of the blockers of about 145 functions, and nearly all of them have others, mostly pointers and fields of unsupported types. The [rules benchmark](../rule-coverage.md) has a new rule about the scheme of a link, which is proved.
 
 ## Checks
 

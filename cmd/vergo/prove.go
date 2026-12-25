@@ -225,6 +225,12 @@ func (r *provedRule) prove(rule core.Rule) {
 		return
 	}
 	root := interfaces.Functions[0]
+	short := splitsStrings(p)
+	if short {
+		for i := range root.Binders {
+			shortenStrings(&root.Binders[i].Value)
+		}
+	}
 	contract, err := ruleContract(root)
 	if err != nil {
 		r.fail("unsupported_rule", err.Error(), nil)
@@ -235,6 +241,11 @@ func (r *provedRule) prove(rule core.Rule) {
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After, fallback.Library, proof = "", loopModule, loopProof(model, p.FixedPasses())
+		if comparesFolded(p) {
+			fallback.Library = foldModule
+		}
+	} else if calculatesFloats(model) {
+		proof, fallback.Library = floatProof(model, contract)
 	} else {
 		proof = arithmeticProof(model, contract)
 	}
@@ -268,6 +279,9 @@ func (r *provedRule) prove(rule core.Rule) {
 			// author of a rule never sees.
 			assumptions[k] = "Nothing else changes a struct behind a rule's pointer input while the rule runs."
 		}
+	}
+	if short {
+		assumptions["string_length"] = shortStringsAssumption
 	}
 	r.Assumptions = assumptionLines(nil, assumptions)
 	r.variables = p.PackageVariables()
@@ -402,6 +416,9 @@ var floatDefinitions = []string{
 	"Vergo.Float.isNaN", "Vergo.Float.lt", "Vergo.Float.le", "Vergo.Float.eq", "Vergo.Float.rank",
 }
 
+// floatNumbers are what a proof uses to calculate with those bits.
+var floatNumbers = []string{"BitVec.ofNat_eq_ofNat", "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte"}
+
 func usesFloats(model string) bool { return strings.Contains(model, "namespace Vergo.Float\n") }
 
 // Moving a call's result past an if keeps each case of a rule separate.
@@ -432,10 +449,6 @@ func quickProof(model, contract string) string {
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean.
 func arithmeticProof(model, contract string) string {
-	result := "decide_eq_true_eq"
-	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
-		result = "Vergo.Outcome.done.injEq"
-	}
 	searches := ""
 	if searchesText(model) {
 		self := ""
@@ -445,16 +458,28 @@ func arithmeticProof(model, contract string) string {
 		searches = `  | attempt (
       (try simp only [` + self + `ge_iff_le] at *)
       (repeat' search_fact) <;> (try contradiction) <;> (repeat' split_if) <;>
-      (try simp only [` + result + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
+      (try simp only [` + caseResult(model, contract) + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
 `
 	}
-	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+`  | attempt (
-      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
-        List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
-        Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
-      (repeat' split_if) <;> (try simp only [`+result+`] at *) <;> settle)
+	return ruleProofWith(model, contract, "import RuleArithmetic\n", searches+"  | attempt (\n"+splitCases(model, contract, "settle")+`)
   | attempt (simp_all <;> grind; done)
 `)
+}
+
+// caseResult is the lemma that reads the result of a rule in one of its cases.
+func caseResult(model, contract string) string {
+	if strings.Contains(model, "inductive Outcome") && !strings.Contains(contract, "def ruleHolds") {
+		return "Vergo.Outcome.done.injEq"
+	}
+	return "decide_eq_true_eq"
+}
+
+// splitCases splits a rule on each condition and runs settle in every case.
+func splitCases(model, contract, settle string) string {
+	return `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+        List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
+        Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;> ` + settle
 }
 
 func searchesText(model string) bool {
@@ -505,9 +530,13 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	if strings.Contains(model, "Outcome.bindOr") {
 		names, lemmas = append(names, "bindOr_done", "bindOr_panic", "bindOr_ite"), lemmas+failureLemmas
 	}
-	if usesFloats(model) {
-		names = append(names, floatDefinitions...)
-		names = append(names, "BitVec.toNat_add", "BitVec.toNat_ofNat", "Nat.reducePow", "Nat.reduceMod", "Nat.reduceLT", "↓reduceIte")
+	switch {
+	case calculatesFloats(model):
+		// Later steps need to see which operation a number comes from.
+		names = append(names, "Vergo.Float64.sub", "Vergo.Float32.sub")
+		names = append(names, slices.DeleteFunc(slices.Clone(floatDefinitions), func(name string) bool { return name == "Vergo.Float.rank" || name == "Vergo.Float.isNaN" })...)
+	case usesFloats(model):
+		names = append(append(names, floatDefinitions...), floatNumbers...)
 	}
 	if imports != "" && searchesText(model) {
 		facts := []string{}

@@ -90,7 +90,7 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
-- **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops, slices of slices and floating-point arithmetic.
+- **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
 Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Strings that your code mentions, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. Vergo cannot make other pointers, interfaces, functions, channels, or structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
 
@@ -139,7 +139,7 @@ func RuleBackoff(attempt int) bool {
 }
 ```
 
-This works best when the loop compares and adds numbers, or looks at the elements of a slice or string in order. To say something about every element, loop over them or take an index as an input, as in `i < 0 || i >= len(xs) || xs[i] <= max`. A loop proof usually takes 3 to 20 seconds.
+This works best when the loop compares and adds numbers, or looks at the elements of a slice or string in order. To say something about every element, loop over them or take an index as an input, as in `i < 0 || i >= len(xs) || xs[i] <= max`. For a map, take a key, as in `m[k] <= Max(m)`. A loop proof usually takes 3 to 20 seconds.
 
 A rule can also say with its own loop what the answer should be, and compare that with a function that loops:
 
@@ -159,6 +159,44 @@ Vergo follows two loops side by side, one pass each, and looks for facts that li
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
+### Rules that split strings
+
+A parser that uses `strings.Split` or `strings.SplitN` with a fixed one-byte separator is a good place to start with rules. These rules about a parser of `user@host` are proved:
+
+```go
+// The parts give back the input.
+func RuleAddressJoins(s string) bool {
+	a, err := ParseAddress(s)
+	return err != nil || a.User+"@"+a.Host == s
+}
+
+// Accepted input contains the separator.
+func RuleAddressNeedsAt(s string) bool {
+	_, err := ParseAddress(s)
+	return err != nil || strings.Contains(s, "@")
+}
+```
+
+So are rules about the number of parts, about one part, as in `!strings.Contains(Last(path), "/")`, and about reading back text that the rule joins from clean parts. A function can also loop over the parts, but Vergo proves fewer rules about it. `strings.SplitAfter` has no automatic proof yet.
+
+These proofs assume that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. `strings.Split` computes `len(s)+1`, which would wrap around for a string of the greatest length that an `int` can hold. No computer can hold such a string. There is no automatic proof for 32-bit targets.
+
+### Rules that ignore case
+
+Settings are often compared with a constant, as in `strings.EqualFold(s, "false")`. These rules about a function `Off` that does so are proved:
+
+```go
+func RuleOffAcceptsFalse(s string) bool { return s != "False" || Off(s) }
+
+func RuleOffFirstLetter(s string) bool {
+	return !Off(s) || s[0] == 'f' || s[0] == 'F' || s[0] == '0'
+}
+```
+
+The second argument has to be a constant with only ASCII characters. A function can compare with several constants, or call `strings.EqualFold` for each element of a slice. A rule about two unknown strings, as in `strings.EqualFold(a, b) == strings.EqualFold(b, a)`, stays `unproved`, and so does one with the constant first.
+
+Do not write a rule about the length: `strings.EqualFold("fal\u017fe", "false")` is true, because `\u017f` is an old form of the letter s that takes two bytes. The Kelvin sign is a form of k in the same way.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
@@ -173,8 +211,8 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 - A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. The rule stays `unproved` when the method has a loop. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`.
 - A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. An argument can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
-- A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess.
-- A rule can [compare floating-point numbers](milestones/milestone-71.md). It stays `unproved` when it or your code adds, multiplies, rounds or converts them.
+- A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
+- A rule can compare, add, subtract, multiply and divide [floating-point numbers](milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
 - A rule that calls a function that Vergo cannot model stays `unproved`. `vergo try` still tests it.
 - Some rules with several products or quotients of unknown numbers, and most bit tricks beyond masks and shifts, need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.

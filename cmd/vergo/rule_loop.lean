@@ -1,4 +1,5 @@
-import RuleArithmetic
+import RuleSplit
+import RuleFold
 
 /- Automatic proofs for Go rules that contain loops or call functions that do.
 
@@ -167,6 +168,56 @@ theorem together {S R T Q : Type} (M : S → Out S R) (N : T → Out T Q) (C : S
     | done d e' => have := both _ _ c d h; rw [e, e'] at this; exact alone M C K G first rest (this rfl rest.now)
     | next d e' rest' => have := both _ _ c d h; rw [e, e'] at this; exact ih rest' (this rest.now rest'.now)
 
+/-! ### The loop of strings.Split -/
+section
+open RuleSplit
+
+abbrev State := Text × Int × List Text × Int
+
+/-- The loop of Go's `genSplit`. -/
+theorem runs (c : BitVec 8) (big : Nat) (M : State → Out State (List Text))
+    (more : ∀ (s : Text) (i : Nat) (xs : List Text) (m : Int), (s.length : Int) < big → (i : Int) < m → m < big → i < xs.length → c ∈ s →
+      M (s, (i : Int), xs, m) = .next (after c s, ((i + 1 : Nat) : Int), xs.set i (before c s), m))
+    (last : ∀ (s : Text) (i : Nat) (xs : List Text) (m : Int), (s.length : Int) < big → (i : Int) ≤ m → m < big → i < xs.length → ¬ ((i : Int) < m ∧ c ∈ s) →
+      M (s, (i : Int), xs, m) = .done ((xs.set i s).take (i + 1)))
+    (s : Text) (m : Nat) (hs : (s.length : Int) < big) (hm : (m : Int) < big) :
+    Reaches M (fun _ => True) (pieces c m s) (s, 0, List.replicate (m + 1) [], (m : Int)) := by
+  suffices ∀ k s i xs, (s.length : Int) < big → i + k = m → xs.length = m + 1 →
+      Reaches M (fun _ => True) (xs.take i ++ pieces c k s) (s, (i : Int), xs, (m : Int)) by
+    simpa using this m s 0 (List.replicate (m + 1) []) hs (by omega) (by simp)
+  intro k
+  induction k with
+  | zero =>
+    intro s i xs hs hi hx
+    refine .done trivial ?_
+    rw [last s i xs m hs (by omega) hm (by omega) (by omega), List.take_succ]
+    simp [pieces, show i < xs.length by omega, List.take_set_of_le]
+  | succ k ih =>
+    intro s i xs hs hi hx
+    by_cases mem : c ∈ s
+    · refine .next trivial (more s i xs m hs (by omega) hm (by omega) mem) ?_
+      have size := (count_split c s mem).2
+      have := ih (after c s) (i + 1) (xs.set i (before c s)) (by omega) (by omega) (by simpa using hx)
+      rw [List.take_succ] at this
+      simpa [pieces, mem, show i < xs.length by omega, List.take_set_of_le] using this
+    · refine .done trivial ?_
+      rw [last s i xs m hs (by omega) hm (by omega) (by simp [mem]), List.take_succ]
+      simp [pieces, mem, show i < xs.length by omega, List.take_set_of_le]
+
+theorem split_runs (c : BitVec 8) (M : State → Out State (List Text))
+    (more : ∀ (s : Text) (i : Nat) (xs : List Text) (m : Int), (s.length : Int) < 4611686018427387904 → (i : Int) < m →
+      m < 4611686018427387904 → i < xs.length → c ∈ s →
+      M (s, (i : Int), xs, m) = .next (after c s, ((i + 1 : Nat) : Int), xs.set i (before c s), m))
+    (last : ∀ (s : Text) (i : Nat) (xs : List Text) (m : Int), (s.length : Int) < 4611686018427387904 → (i : Int) ≤ m →
+      m < 4611686018427387904 → i < xs.length → ¬ ((i : Int) < m ∧ c ∈ s) →
+      M (s, (i : Int), xs, m) = .done ((xs.set i s).take (i + 1)))
+    (s : Text) (m room : Nat) (limit : Int) (parts : List Text) (short : (s.length : Int) < 4611686018427387904)
+    (small : m ≤ s.length) (hr : room = m + 1) (hl : limit = m) (hp : pieces c m s = parts) :
+    Reaches M (fun _ => True) parts (s, 0, List.replicate room [], limit) := by
+  subst hr hl hp
+  exact runs c 4611686018427387904 M more last s m short (by omega)
+end
+
 /-! ### Facts about elements -/
 
 theorem same_element {α : Type} (l : List α) (d : α) (i j : Nat) :
@@ -180,6 +231,83 @@ theorem same_element_nat {w : Nat} (l : List (BitVec w)) (d : BitVec w) (i j : N
   by_cases h : i = j
   · exact .inr (by rw [h])
   · exact .inl h
+
+/-! ### The keys of a map
+
+A loop over a map visits `(m.map Prod.fst).eraseDups`. A lookup of another key
+finds nothing, or that key is one of these. -/
+
+theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List α}, a ∈ l.eraseDups ↔ a ∈ l
+  | [] => by simp
+  | b :: l => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length :=
+      Nat.lt_succ_of_le (List.length_filter_le _ _)
+    rw [List.eraseDups_cons, List.mem_cons, List.mem_cons, mem_dedup, List.mem_filter]
+    by_cases h : a = b <;> simp [h]
+termination_by l => l.length
+
+theorem dedup_short {α : Type} [BEq α] : ∀ l : List α, l.eraseDups.length ≤ l.length
+  | [] => by simp
+  | b :: l => by
+    have h : (l.filter fun c => !c == b).length ≤ l.length := List.length_filter_le _ _
+    have := dedup_short (l.filter fun c => !c == b)
+    rw [List.eraseDups_cons, List.length_cons, List.length_cons]
+    omega
+termination_by l => l.length
+
+theorem lookup_isSome {α β : Type} [BEq α] [LawfulBEq α] {k : α} :
+    ∀ {m : List (α × β)}, (m.lookup k).isSome = true ↔ k ∈ m.map Prod.fst
+  | [] => by simp
+  | (a, b) :: m => by
+    rw [List.lookup, List.map_cons, List.mem_cons]
+    split
+    · rename_i h; simp [eq_of_beq h]
+    · rename_i h
+      have : k ≠ a := by intro e; simp [e] at h
+      simp [this, lookup_isSome]
+
+theorem keys_short {α β : Type} [BEq α] (m : List (α × β)) :
+    ((m.map Prod.fst).eraseDups.length : Int) ≤ (m.length : Int) := by
+  have := dedup_short (m.map Prod.fst)
+  rw [List.length_map] at this
+  omega
+
+theorem key_present {α β : Type} [BEq α] [LawfulBEq α] (m : List (α × β)) (d : α) (i : Nat) :
+    ¬ i < (m.map Prod.fst).eraseDups.length ∨
+      (m.lookup (((m.map Prod.fst).eraseDups[i]?).getD d)).isSome = true := by
+  by_cases h : i < (m.map Prod.fst).eraseDups.length
+  · refine .inr (lookup_isSome.2 (mem_dedup.1 ?_))
+    rw [List.getElem?_eq_getElem h]
+    exact List.getElem_mem h
+  · exact .inl h
+
+theorem key_cases {α β : Type} [BEq α] [LawfulBEq α] (m : List (α × β)) (k d : α) :
+    m.lookup k = none ∨ ∃ i : Int, 0 ≤ i ∧ i < ((m.map Prod.fst).eraseDups.length : Int) ∧
+      k = ((m.map Prod.fst).eraseDups[i.toNat]?).getD d := by
+  cases e : m.lookup k with
+  | none => exact .inl rfl
+  | some v =>
+    refine .inr ?_
+    have : k ∈ (m.map Prod.fst).eraseDups := mem_dedup.2 (lookup_isSome.1 (by rw [e]; rfl))
+    obtain ⟨i, h, hk⟩ := List.getElem_of_mem this
+    exact ⟨i, by omega, by omega, by simp [List.getElem?_eq_getElem h, hk]⟩
+
+theorem absent_value {α β : Type} [BEq α] {m : List (α × β)} {k : α} (z : β)
+    (h : m.lookup k = none) : (m.lookup k).getD z = z := by rw [h]; rfl
+
+theorem absent {α β : Type} [BEq α] {m : List (α × β)} {k : α}
+    (h : m.lookup k = none) : (m.lookup k).isSome = false := by rw [h]; rfl
+
+theorem present_value {α β γ : Type} [BEq α] {m : List (α × β)} {k k' : α} (f : Option β → γ)
+    (h : k = k') : f (m.lookup k) = f (m.lookup k') := by rw [h]
+
+/-- The map and the position if `e` is a key that a loop visits. -/
+def visitedKey? (e : Expr) : Option (Expr × Expr × Expr) := do
+  let (``Option.getD, #[_, get, d]) := e.getAppFnArgs | none
+  let (``GetElem?.getElem?, #[_, _, _, _, _, keys, i]) := get.getAppFnArgs | none
+  let (``List.eraseDups, #[_, _, fsts]) := keys.getAppFnArgs | none
+  let (``List.map, #[_, _, _, m]) := fsts.getAppFnArgs | none
+  return (m, d, i)
 
 /-- Forget how a loop runs, which only `alone` and `together` can use. -/
 elab "forget_runs" : tactic => do
@@ -204,6 +332,7 @@ elab "same_elements" : tactic => do
     let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := get.getAppFnArgs | continue
     if seen.contains e || e.hasLooseBVars then continue
     let bits ← withMainContext do return (← whnfR (← inferType e)).isAppOf ``BitVec
+    if let some (m, d, i) := visitedKey? e then learn (mkAppM ``key_present #[m, d, i])
     let mut new := true
     for other in seen do
       let get := other.getArg! 1
@@ -217,6 +346,30 @@ elab "same_elements" : tactic => do
           break
         learn (mkAppM (if bits then ``same_element_nat else ``same_element) #[l, d, i, j])
     if new then seen := seen.push e
+
+theorem same_value {α β γ : Type} [BEq α] (m : List (α × β)) (f : Option β → γ) (l : List α) (d : α) (i j : Nat) :
+    ¬ i = j ∨ f (m.lookup ((l[i]?).getD d)) = f (m.lookup ((l[j]?).getD d)) := by
+  by_cases h : i = j
+  · exact .inr (by rw [h])
+  · exact .inl h
+
+/-- Say the same for what a map has for its keys. -/
+elab "value_facts" : tactic => do
+  let mut seen : Array (Expr × Expr × Expr) := #[]
+  for e in ← allTerms do
+    unless e.isAppOfArity ``Option.getD 3 || e.isAppOfArity ``Option.isSome 2 || e.isAppOfArity ``BitVec.toNat 2 do continue
+    let some look := e.find? (·.isAppOfArity ``List.lookup 5) | continue
+    let some (_, d, i) := visitedKey? (look.getArg! 3) | continue
+    let f := e.replace fun x => if x == look then some (.bvar 0) else none
+    if e.hasLooseBVars || e == look then continue
+    for (f', _, j) in seen do
+      if f' == f then
+        learn do
+          let m := look.getArg! 4
+          let keys := ((look.getArg! 3).getArg! 1).getArg! 5
+          let proof ← mkAppM ``same_value #[m, .lam `x (← inferType look) f .default, keys, d, i, j]
+          mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof))
+    seen := seen.push (f, d, i)
 
 /-- Use what is known about Boolean values everywhere. Fails if there is nothing. -/
 elab "boolean_facts" : tactic => do
@@ -257,7 +410,11 @@ macro "loop_facts" : tactic => `(tactic| (
   (try contradiction) <;>
   (try (exfalso; omega)) <;>
   (try add_facts) <;>
+  (try part_facts) <;>
+  (try simp only [RuleSplit.part_empty] at *) <;>
   (try same_elements) <;>
+  (try fold_facts) <;>
+  (try value_facts) <;>
   (try (boolean_facts <;>
     (try simp only [Bool.true_eq_false, Bool.false_eq_true, forall_const, false_implies, not_true_eq_false,
       not_false_eq_true, true_implies, implies_true, decide_true, decide_false, eq_self, false_iff, true_iff,
@@ -286,7 +443,7 @@ elab "within " thousands:num " => " t:tacticSeq : tactic => do
 def closes (goal : Expr) (tactic : Syntax) (thousands : Nat) : TacticM Bool :=
   limited thousands (otherwise := false) do
     let m ← mkFreshExprSyntheticOpaqueMVar goal
-    return (← Tactic.run m.mvarId! (evalTactic tactic)).isEmpty
+    return (← Tactic.run m.mvarId! (Tactic.withoutRecover (evalTactic tactic))).isEmpty
 
 /-- Which of `goals` follow from `hyps` for all values of `vars`. With `hard`,
 goals outside linear arithmetic get a second, slower attempt. -/
@@ -389,6 +546,9 @@ turn that into statements about their bits as numbers. -/
 def floats (n : Name) : Bool :=
   [`Vergo.Float, `Vergo.Float32, `Vergo.Float64].contains n.getPrefix && ["isNaN", "lt", "le", "eq", "neg", "rank"].contains (lastName n)
 
+/-- Whether this is a search in a string. -/
+def searches (n : Name) : Bool := n == `Vergo.indexByte || n == `Vergo.countByte
+
 /-- Whether to replace a definition by what it stands for. -/
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
@@ -401,10 +561,14 @@ def matches_ (n : Name) : Bool :=
   n == `Vergo.Run.bind || n == `Vergo.Outcome.bind || n == `Vergo.Outcome.bindOr || s.startsWith "ran"
 
 /-- Replace all such definitions, also those that depend on a call's result. -/
-partial def openAll (e : Expr) (which : Name → MetaM Bool := fun n => return floats n || (← opens n)) : MetaM Expr :=
+partial def openAll (e : Expr) (which : Name → MetaM Bool := opens) : MetaM Expr :=
   Meta.transform e (pre := fun e => do
     let .const n _ := e.getAppFn | return .continue
-    unless ← which n do return .continue
+    if searches n && e.getAppNumArgs == 2 then
+      let (s, c) := (e.getArg! 0, e.getArg! 1)
+      if n == `Vergo.indexByte then return .visit (mkApp2 (mkConst ``RuleSplit.index) s c)
+      return .visit (← mkAppOptM ``Nat.cast #[mkConst ``Int, none, ← mkAppM ``List.count #[c, s]])
+    unless floats n || (← which n) do return .continue
     match ← delta? e with
     | some e => return .visit e.headBeta
     | none => return .continue)
@@ -421,7 +585,7 @@ partial def reduce (e : Expr) : MetaM (Expr × Option Expr) := do
   if ← isCtor e then return (e, none)
   let .const n _ := e.getAppFn | return (e, none)
   if (← opens n) || matches_ n || lastName n == "implementation" then
-    if let some e' ← delta? e then return ← reduce (← openAll e' (return floats ·))
+    if let some e' ← delta? e then return ← reduce (← openAll e' fun _ => return false)
   if lastName n == "run" then return (e, some e)
   if let some m ← matchMatcherApp? e then
     if m.discrs.size == 1 then
@@ -619,6 +783,8 @@ structure Ran where
   /-- The calls in a pass, and the facts in `C` that follow from their results. -/
   calls : Array Called := #[]
   fromCalls : Array Expr := #[]
+  /-- What was tried for `fromCalls` without a proof. -/
+  unproved : Array Expr := #[]
   view : Expr
   results : Array Expr
   /-- What the model of the run returns, and a proof that it does. -/
@@ -1056,6 +1222,18 @@ def inCases (conds : List Expr) (goal : Expr) (prove : TacticM Expr) : TacticM E
   let dec := (← mkDecide c).appArg!
   return mkAppN (mkConst ``dite [0]) #[goal, c, dec, ← withLocalDeclD `h c side, ← withLocalDeclD `h (mkNot c) side]
 
+/-- Whether `goal` or what is known mentions a search in a string or its parts. -/
+def aboutText (goal : Expr) : TacticM Bool := do
+  let mut types := #[goal]
+  for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
+  return types.any fun t => (t.find? fun x => x.isConstOf ``RuleSplit.pieces || x.isConstOf ``RuleSplit.index).isSome
+
+/-- Whether `goal` or what is known mentions a result of strings.EqualFold. -/
+def aboutFolds (goal : Expr) : TacticM Bool := do
+  let mut types := #[goal]
+  for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
+  return types.any fun t => (t.find? (·.isConstOf ``RuleFold.folds)).isSome
+
 /-- Prove a goal about the results of the runs. Later attempts guess more. The
 search stops after `thousands` of heartbeats. -/
 partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (levels := [(false, 0), (false, 1), (true, 1)]) : TacticM Expr := do
@@ -1063,6 +1241,8 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
     if b.isConstOf ``Bool.true && a.isAppOfArity ``decide 2 then
       return mkApp3 (mkConst ``decide_eq_true) (a.getArg! 0) (a.getArg! 1) (← conclude runs (a.getArg! 0) thousands levels)
   let mut attempts : Array (TacticM Expr) := #[settleFact goal]
+  if ← aboutText goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; search_sizes; plain_sizes; part_facts; text_rule 4)))
+  if ← aboutFolds goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; fold_rule)))
   -- Proving each case of a condition about only the inputs by itself keeps it out
   -- of the facts about the loops.
   let split (rs : Array Ran) (prove : TacticM Expr) : TacticM Expr := do inCases (← decisive rs goal).toList goal prove
@@ -1079,6 +1259,26 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
   throwError "no proof of {goal}"
 
 /-! ### Evaluating a model -/
+
+macro "split_size" : tactic => `(tactic| (
+  (try simp only [List.length_append, List.length_cons, List.length_nil] at *)
+  (try simp (discharger := omega) only [RuleSplit.wrap] at *)
+  (repeat' split_if) <;> omega))
+
+/-- Prove what a pass of the loop in strings.Split does. -/
+macro "split_pass " c:term : tactic => `(tactic| (
+  intro s i xs m h1 h2 h3 h4 h5
+  (try simp only [RuleSplit.index_self])
+  rcases RuleSplit.index_cases $c s with ⟨n, e⟩ | ⟨y, e, l, t, d⟩ <;> first
+  | exact absurd h5 n
+  | (
+    simp only [e]
+    (try simp (discharger := omega) only [RuleSplit.wrap, List.length_set])
+    (try simp only [Int.toNat_natCast, Int.zero_add, Int.toNat_zero, List.drop_zero, List.take_length, List.length_set])
+    (try simp only [RuleSplit.toNat_one_add])
+    (try simp only [t, d])
+    (try simp only [y, and_true] at h5)
+    (repeat' split_if) <;> first | (exfalso; omega) | rfl | (congr 1 <;> omega))))
 
 /-- The first call to a loop in `e` with the fuel `f`. -/
 def loopCall? (f e : Expr) : Option Expr :=
@@ -1125,14 +1325,16 @@ partial def evaluate (f T e : Expr) (runs : Array Ran) (use : Expr → Expr → 
       evaluate f T (put e s r.value) runs fun v p runs => do
         use v (mkAppN (mkConst ``Ends.step) #[part, type, ← onFuel s, r.value, rest, v, r.ends, p]) runs
   let side (branch : Expr) (lemm : Name) (h : Expr) : TacticM Expr := do
-    let impossible := `(tactic| (forget_runs; omega))
+    let searched := (← inferType h).find? (fun x => x.isConstOf ``RuleSplit.index || x.isConstOf ``List.count || x.isAppOfArity ``Min.min 4) |>.isSome
+    let impossible := if searched then `(tactic| (forget_runs; search_sizes; first | omega | split_size)) else `(tactic| (forget_runs; omega))
     if ← closes (mkConst ``False) (← impossible) 5000 then
       return ← mkLambdaFVars #[h] (← mkFalseElim T (← proveBy (mkConst ``False) impossible))
     mkLambdaFVars #[h] <| ← evaluate f T (put e s branch) runs fun v p runs => do
       let same := mkAppN (mkConst lemm [1]) #[c, dec, h, α, a, b]
       use v (mkAppN (mkConst ``Ends.swap) #[part, type, ← onFuel s, ← onFuel branch, rest, v, ← onFuel same, p]) runs
-  return mkAppN (mkConst ``dite [0]) #[T, c, dec, ← withLocalDeclD `h c (side a ``if_pos),
-    ← withLocalDeclD `h (mkNot c) (side b ``if_neg)]
+  let c' ← openAll c
+  return mkAppN (mkConst ``dite [0]) #[T, c, dec, ← withLocalDeclD `h c' (side a ``if_pos),
+    ← withLocalDeclD `h (mkNot c') (side b ``if_neg)]
 where
   /-- Prove `T` with what is known after the loop `s`, a call of a generated `run`. -/
   ranLoop (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
@@ -1146,6 +1348,11 @@ where
     let stepAt (ss : Array Expr) := mkAppN (mkConst (ns ++ `step)) (inputs ++ ss)
     let pass ← withLocalDeclsDND (types.mapIdx fun i t => (Name.mkSimple s!"s{i}", t)) fun ss => do
       mkLambdaFVars ss (← openAll (stepAt ss))
+    if let some r ← splitLoop s Step inputs init types results pass then
+      let (c, k, t) := (r.results[0]!.getArg! 0, r.results[0]!.getArg! 1, r.results[0]!.appArg!)
+      let sizes := if k.isAppOf ``List.count then mkApp2 (mkConst ``RuleSplit.all_sizes) c t else mkApp3 (mkConst ``RuleSplit.some_sizes) c k t
+      return .app (← withLocalDeclD `sizes (← inferType sizes) fun h => do mkLambdaFVars #[h] (← use r runs)) sizes
+    if let some r ← foldLoop s Step then return ← use r runs
     withoutCalls pass runs #[] fun pass same runs calls => do
     if let some r := runs.find? fun r => r.loop.step == pass && r.loop.init == init then return ← use r runs
     let l : Loop := ⟨inputs.filter (· != f), init, pass⟩
@@ -1166,12 +1373,102 @@ where
         let last ← withLocalDeclD `r R fun r => do
           mkLambdaFVars #[r] (mkAppN (mkConst (ctors ++ `done)) (← fields results.size r))
         let r ← { r with ends := ← linkRun r ns Step step run last same }.withBack
-        let r ← afterCalls { r with calls }
+        let r ← afterCalls { r with calls, unproved := runs.flatMap (·.unproved) }
         mkLambdaFVars (rs.push h) (← use r (runs.push r))
     let elim ← withLocalDeclD `r R fun r => withLocalDeclD `h (reaches r) fun h => do
       mkLambdaFVars #[r, h] (known.beta ((← fields results.size r).push h))
     let relation ← withLocalDeclD `r R fun r => mkLambdaFVars #[r] (reaches r)
     return mkAppN (mkConst ``Exists.elim [1]) #[R, relation, T, ended, elim]
+  /-- What the loops of strings.EqualFold return for an ASCII constant, if the
+  generated `run` called by `s` consists of them. -/
+  foldLoop (s Step : Expr) : TacticM (Option Ran) := do
+    let (ns, ctors) := (s.getAppFn.constName.getPrefix, Step.getAppFn.constName)
+    let (types, results) := (← ctorTypes (ctors ++ `next), ← ctorTypes (ctors ++ `done))
+    let args := s.getAppArgs
+    unless types.size == 9 && args.size == 13 do return none
+    let (inputs, init) := (args[:3].toArray, args[4:].toArray)
+    unless inputs[2]! == f && args[3]! == f && results.size == 1 do return none
+    unless results[0]!.isConstOf ``Bool do return none
+    limited 100000 (otherwise := none) do
+      let some (value, ends) ← RuleFold.foldResult? (ns ++ `run) ctors inputs[0]! (← openAll inputs[1]!) (← init.mapM (openAll ·)) | return none
+      return some { (default : Ran) with value := mkApp (mkConst (ctors ++ `done)) value, ends }
+  /-- The result of `e` and the proof of `Ends (fun f => e) result`, if `e` does
+  nothing but call strings.EqualFold. -/
+  foldOnly (e : Expr) : TacticM (Option (Expr × Expr)) := do
+    let type ← inferType e
+    let (e, stuck) ← reduce (← openTuples (← reduce e).1)
+    let some s := stuck | return if e.containsFVar f.fvarId! then none else some (e, mkApp2 (mkConst ``Ends.const) type e)
+    unless lastName s.getAppFn.constName == "run" do return none
+    let part ← inferType s
+    let some r ← foldLoop s part | return none
+    let some (v, p) ← foldOnly (put e s r.value) | return none
+    let rest ← withLocalDeclD `z part fun z => mkLambdaFVars #[z, f] (put e s z)
+    return some (v, mkAppN (mkConst ``Ends.step) #[part, type, ← mkLambdaFVars #[f] s, r.value, rest, v, r.ends, p])
+  /-- What the loop of strings.Split returns, if `s` runs it. -/
+  splitLoop (s Step : Expr) (inputs init types results : Array Expr) (pass : Expr) : TacticM (Option Ran) := do
+    let text := mkConst ``RuleSplit.Text
+    let list := mkApp (mkConst ``List [0]) text
+    let int := mkConst ``Int
+    unless types.size == 4 && results.size == 1 do return none
+    unless ← (types.zip #[text, int, list, int]).allM fun (a, b) => isDefEq a b do return none
+    unless ← isDefEq results[0]! list do return none
+    let some search := pass.find? (·.isAppOfArity ``RuleSplit.index 2) | return none
+    let c := search.appArg!
+    if c.hasLooseBVars then return none
+    let init' ← init.mapM (openAll ·)
+    let (``List.replicate, #[_, room, _]) := init'[2]!.getAppFnArgs | return none
+    let (t, limit) := (init'[0]!, init'[3]!)
+    let (ns, ctors) := (s.getAppFn.constName.getPrefix, Step.getAppFn.constName)
+    let (S, R) := (← product types, ← product results)
+    let view ← viewOf Step S R
+    let M ← withLocalDeclD `s S fun s => do mkLambdaFVars #[s] (view.beta #[pass.beta (← fields 4 s)])
+    let stx (e : Expr) : TacticM Term := Term.exprToSyntax e
+    let (p, c', next, done) := (← stx pass, ← stx c, ← stx (mkConst (ctors ++ `next)), ← stx (mkConst (ctors ++ `done)))
+    let prove (goal : Term) (t : TacticM Syntax) : TacticM Expr := do
+      proveBy (← instantiateMVars (← Core.betaReduce (← instantiateMVars (← Term.elabTermEnsuringType goal (mkSort 0))))) t
+    let more ← prove (← `(∀ (s : RuleSplit.Text) (i : Nat) (xs : List RuleSplit.Text) (m : Int),
+        (s.length : Int) < 4611686018427387904 → (i : Int) < m → m < 4611686018427387904 → i < xs.length → $c' ∈ s →
+        $p s (i : Int) xs m = $next (RuleSplit.after $c' s) ((i + 1 : Nat) : Int) (xs.set i (RuleSplit.before $c' s)) m))
+      `(tactic| split_pass $c')
+    let last ← prove (← `(∀ (s : RuleSplit.Text) (i : Nat) (xs : List RuleSplit.Text) (m : Int),
+        (s.length : Int) < 4611686018427387904 → (i : Int) ≤ m → m < 4611686018427387904 → i < xs.length → ¬ ((i : Int) < m ∧ $c' ∈ s) →
+        $p s (i : Int) xs m = $done ((xs.set i s).take (i + 1))))
+      `(tactic| split_pass $c')
+    let viewed (h : Expr) : TacticM Expr := do
+      forallTelescope (← inferType h) fun xs _ => do mkLambdaFVars xs (← mkCongrArg view (mkAppN h xs))
+    let count ← mkAppM ``List.count #[c, t]
+    let length ← mkAppM ``List.length #[t]
+    -- The number of parts is limited by a constant or by the separators.
+    let mut limits := #[(count, count)]
+    for x in argsFirst limit #[] do
+      if let some k := x.int? then
+        if 1 < k && k ≤ 32 then limits := limits.push (← mkAppM ``min #[toExpr (k.toNat - 1), length], toExpr (k.toNat - 1))
+    for (m, k) in limits do
+      let r? ← limited 100000 (otherwise := none) do
+        let short ← proveBy (← mkAppM ``LT.lt #[← mkAppOptM ``Nat.cast #[int, none, length], toExpr (4611686018427387904 : Int)])
+          `(tactic| split_size)
+        let fact (goal : Expr) : TacticM Expr := do
+          let most := mkApp2 (mkConst ``RuleSplit.count_le) c t
+          return mkApp (← proveBy (← mkArrow (← inferType most) goal) `(tactic| (intro most; split_size))) most
+        let small ← fact (← mkAppM ``LE.le #[m, length])
+        let hr ← fact (← mkEq room (← mkAppM ``HAdd.hAdd #[m, toExpr 1]))
+        let hl ← fact (← mkEq limit (← mkAppOptM ``Nat.cast #[int, none, m]))
+        let parts := mkApp3 (mkConst ``RuleSplit.pieces) c k t
+        let hp ← if m == k then mkEqRefl parts else pure (mkApp3 (mkConst ``RuleSplit.pieces_min) c k t)
+        let proof := mkAppN (mkConst ``split_runs) #[c, M, ← viewed more, ← viewed last, t, m, room, limit, parts, short, small, hr, hl, hp]
+        let l : Loop := ⟨inputs.filter (· != f), init, pass⟩
+        let C ← withLocalDeclD `s S fun s => mkLambdaFVars #[s] (mkConst ``True)
+        let r : Ran := { loop := l, search := default, S, R, M, C, view, proof, results := #[parts]
+                         value := mkApp (mkConst (ctors ++ `done)) parts, ends := default }
+        let step ← withLocalDeclD `x S fun x => do
+          mkLambdaFVars #[f, x] (mkAppN (mkConst (ns ++ `step)) (inputs ++ (← fields 4 x)))
+        let run ← withLocalDeclsDND #[(`k, mkConst ``Nat), (`x, S)] fun xs => do
+          mkLambdaFVars (#[f] ++ xs) (mkAppN s.getAppFn (inputs ++ #[xs[0]!] ++ (← fields 4 xs[1]!)))
+        let last ← withLocalDeclD `r R fun r => mkLambdaFVars #[r] (mkApp (mkConst (ctors ++ `done)) r)
+        let same (s : Expr) : TacticM Expr := do mkAppM ``Ends.const #[pass.beta (← fields 4 s)]
+        return some { r with ends := ← linkRun r ns Step step run last same }
+      if r?.isSome then return r?
+    return none
   /-- Replace the calls in a pass by their results. The rest of the proof also
   gets a proof for each state that the pass is the same with enough fuel. -/
   withoutCalls (pass : Expr) (runs : Array Ran) (calls : Array Called)
@@ -1194,6 +1491,11 @@ where
     unless pass.containsFVar f.fvarId! do
       return ← use pass (fun s => do mkAppM ``Ends.const #[← at_ pass s]) runs calls
     -- The call depends on the pass.
+    let folded ← lambdaTelescope pass fun ss e => do
+      let some call := loopCall? f e | return none
+      let some (v, p) ← foldOnly call | return none
+      return some (← mkLambdaFVars ss call, ← mkLambdaFVars ss v, ← mkLambdaFVars ss p)
+    if let some (call, v, p) := folded then return ← replaced call v p runs calls
     let (call, general, inputs) ← lambdaTelescope pass fun ss e => do
       let some call := loopCall? f e | throwError "cannot evaluate a call in a pass"
       let args := call.getAppArgs
@@ -1269,9 +1571,27 @@ where
       for i in [0:p.conds.size] do
         let conds := p.conds[:i + 1].toArray
         if (resultOf conds.back!).isSome && !open_.contains conds then open_ := open_.push conds
+    -- A statement about the pass, with the facts about the variables that it uses.
+    let statement (conds : Array Expr) : TacticM Expr := do
+      let about (vars : Array Expr) (e : Expr) := vars.filter (e.containsFVar ·.fvarId!)
+      let e ← conds.foldrM (mkArrow · ·) (mkConst ``False)
+      let others := about ss e |>.foldl (fun left x => left.erase x) ss
+      let facts := r.search.facts.map (·.beta ss) |>.filter fun e => (about others e).isEmpty && !(about ss e).isEmpty
+      let e ← facts.foldrM (mkArrow · ·) e
+      mkForallFVars (about ss e) e
+    -- Whether the slower attempt can help: it compares strings or structs, and
+    -- the call reads what else the conditions are about.
+    let related (conds : Array Expr) : TacticM Bool := do
+      let some (c, x) := resultOf conds.back! | return false
+      let own := collectFVars {} c.call |>.fvarIds.filter (· != f.fvarId!)
+      let plain (t : Expr) := (t.find? fun e => e.isConst && !(e.constName! matches ``Int | ``Nat | ``Bool | ``List | ``Prod)).isNone
+      if ← ((own.map Expr.fvar).push x.appArg!).allM fun e => return plain (← instantiateMVars (← inferType e)) then return false
+      if conds.pop.any fun e => (resultOf e).isSome then return true
+      if (resultOf (put conds.back! x (mkConst ``True))).isSome then return true
+      return (conds.pop.push x.appArg!).any fun e => own.any e.containsFVar
     let mut found := #[]
     let mut proofs := #[]
-    -- Strings and structs need the slower attempt.
+    let mut unproved := r.unproved
     for levels in [[(false, 0), (false, 1)], [(true, 1)]] do
       for conds in open_ do
         let (before, last) := (conds.pop, conds.back!)
@@ -1281,12 +1601,18 @@ where
           | _, _ => pure (mkNot last)
         -- Skip what follows an impossible condition and the opposite of an impossible one.
         if found.any fun (cs, _) => cs == conds[:cs.size].toArray || (cs.pop == before && (cs.back! == mkNot last || last == mkNot cs.back!)) then continue
+        if levels.any (·.1) && !(← related conds) then continue
+        -- Another loop with the same calls can have the same conditions.
+        let tried ← statement conds
+        if r.unproved.contains tried then continue
         let proof? ← limited 300000 (otherwise := none) <| some <$> withFacts a.known fun _ =>
           under before.toList opposite (settleCalls levels resultOf ·)
         if let some proof := proof? then
           found := found.push (conds, ← before.foldrM (mkArrow · ·) opposite)
           proofs := proofs.push proof
+        else if levels.any (·.1) || !(← related conds) then unproved := unproved.push tried
     let facts := found.map (·.2)
+    let r := { r with unproved }
     if facts.isEmpty then return r
     let body ← withFacts a.known fun h => do
       let ps := proofs.map fun p => (mkApp p h).headBeta
@@ -1331,8 +1657,78 @@ where
       let proof ← settleCalls levels resultOf (← openTuples (motive.beta #[← tuple v.getAppArgs])) runs
       mkEqMPR (← mkCongrArg motive (← resultIs c x.appArg! v p)) proof
 
+/-- The code in `e` and that of the loops it runs, for their inputs. -/
+partial def allCode (e : Expr) : MetaM (Array Expr) := do
+  let e ← openAll e
+  let mut out := #[e]
+  for x in argsFirst e #[] do
+    let .const n _ := x.getAppFn | continue
+    unless lastName n == "implementation" && (← loops n) do continue
+    for p in ← allPaths x do
+      out := out ++ p.conds
+      let (_, some s) ← reduce p.outcome | continue
+      unless lastName s.getAppFn.constName == "run" do continue
+      let types ← ctorTypes ((← inferType s).getAppFn.constName ++ `next)
+      let inputs := s.getAppArgs[:s.getAppNumArgs - types.size - 1].toArray
+      let pass ← withLocalDeclsDND (types.mapIdx fun i t => (Name.mkSimple s!"s{i}", t)) fun ss => do
+        mkLambdaFVars ss (← openAll (mkAppN (mkConst (s.getAppFn.constName.getPrefix ++ `step)) (inputs ++ ss)))
+      out := out ++ (← allCode pass)
+  return out
+
+/-- The maps that loops go through, each with the value that a loop has in place
+of a key past the end. -/
+def visitedMaps (code : Array Expr) : MetaM (Array (Expr × Expr)) := do
+  let found ← IO.mkRef #[]
+  for e in code do
+    e.forEach fun x => do
+      let some (m, d, _) := visitedKey? x | return
+      if !m.hasLooseBVars && !d.hasLooseBVars && !(← found.get).any (·.1 == m) then found.modify (·.push (m, d))
+  found.get
+
+/-- For every key that the rule looks up in a map that a loop goes through, prove
+the case without it and the case in which the loop gets to it separately. -/
+partial def splitKeys (seen : Array Expr := #[]) : TacticM Unit := do
+  let (``Exists, #[_, .lam _ _ goal _]) := (← instantiateMVars (← getMainTarget)).getAppFnArgs | return
+  let code ← withMainContext do allCode (goal.instantiate1 (mkConst ``Nat.zero))
+  let maps ← withMainContext <| visitedMaps code
+  if seen.isEmpty then
+    for (m, _) in maps do learn (mkAppM ``keys_short #[m])
+  let terms := code.flatMap (argsFirst · #[])
+  let some (look, m, k, d) := terms.findSome? fun e => do
+      let (``List.lookup, #[_, _, _, k, m]) := e.getAppFnArgs | none
+      if seen.contains e || (visitedKey? k).isSome then none
+      let (_, d) ← maps.find? (·.1 == m)
+      return (e, m, k, d)
+    | return
+  let uses := terms.filter fun e =>
+    (e.isAppOfArity ``Option.getD 3 || e.isAppOfArity ``Option.isSome 2) && e.getArg! 1 == look
+  let c ← withMainContext do Term.exprToSyntax (← mkAppM ``key_cases #[m, k, d])
+  evalTactic (← `(tactic| rcases $c:term with h | ⟨i, _, _, h⟩))
+  let [gone, there] ← getGoals | throwError "no cases"
+  let last : TacticM Expr := withMainContext do return (← getLCtx).lastDecl.get!.toExpr
+  setGoals [gone]
+  let h ← last
+  for x in uses do
+    learn (if x.isAppOf ``Option.getD then mkAppM ``absent_value #[x.getArg! 2, h] else mkAppM ``absent #[h])
+  splitKeys (seen.push look)
+  let done ← getGoals
+  setGoals [there]
+  if k.isFVar then evalTactic (← `(tactic| subst h))
+  else
+    let h ← last
+    for x in uses do
+      learn do
+        let f ← withLocalDeclD `x (← inferType look) fun v => mkLambdaFVars #[v] (put x look v)
+        let proof ← mkAppOptM ``present_value #[none, none, none, none, m, none, none, f, h]
+        mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof))
+  splitKeys (seen.push look)
+  setGoals (done ++ (← getGoals))
+
+/-- Prepare for the loops over maps in a rule. -/
+elab "split_keys" : tactic => splitKeys
+
 /-- Prove that a rule returns true for some amount of fuel. -/
-elab "loop_rule" : tactic => do
+elab "one_rule" : tactic => do
   let g ← getMainGoal
   g.withContext do
     let T ← instantiateMVars (← g.getType)
@@ -1341,8 +1737,11 @@ elab "loop_rule" : tactic => do
       let some (α, run, goal) := (eq.instantiate1 f).eq? | throwError "no loop"
       evaluate f T run #[] fun v p runs => do
         unless isOutcome v "done" do return ← mkFalseElim T (← conclude runs (mkConst ``False))
-        let h ← mkCongrArg v.appFn! (← conclude runs (← mkEq v.appArg! goal.appArg!))
+        let h ← mkCongrArg v.appFn! (← conclude runs (← openAll (← mkEq v.appArg! goal.appArg!)))
         return mkAppN (mkConst ``Ends.exists) #[α, ← mkLambdaFVars #[f] run, v, goal, p, h]
   replaceMainGoal []
+
+/-- Prove a rule, in cases if a loop goes through a map. -/
+macro "loop_rule" : tactic => `(tactic| (split_keys <;> one_rule))
 
 end RuleLoop

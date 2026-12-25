@@ -142,7 +142,7 @@ Each call takes the current value and gives back the new one, so the statements 
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
 - The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, storing it or capturing it. A function can [return it](#constructors).
-- The function that owns the struct cannot loop, and it cannot call a method that loops.
+- A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. No method that is called on such a struct can have a loop of its own. [Milestone 80](milestones/milestone-80.md) has examples and proofs.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
@@ -182,7 +182,7 @@ The model returns a zero struct for the nil, so a contract should say what the s
 
 - Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. A function that returns one of its inputs, a variable that can hold different structs, or nil without an error can still have the model for [pointers that may be nil](#pointers-that-may-be-nil).
 - The function can return several structs, and other results beside them. It cannot return one struct twice.
-- The constructor and its caller cannot loop, and they cannot take pointers.
+- A constructor that is called in a function with a loop cannot loop or panic itself. The function must look at the error before the loop. Neither can take pointers.
 - A method with a pointer receiver cannot be a constructor.
 - The struct can have [fields without a model](#fields-without-a-model). The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
 
@@ -293,9 +293,15 @@ The report names each variable and states the assumption that nothing outside th
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a loop over it, a result that is a map, and a map in a struct field.
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a result that is a map, and a map in a struct field.
+
+A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made. [Milestone 78](milestones/milestone-78.md) has the details.
 
 The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
+
+## Variadic parameters
+
+A function can end in a parameter such as `size ...int`. In Lean it is a list, like any other slice parameter, and a call without extra arguments passes `[]`. The extra arguments can be numbers, strings, Booleans and structs. Vergo rejects `...any` and functional options such as `...Option`, because interfaces and functions have no model as elements. [Milestone 68](milestones/milestone-68.md) has the details.
 
 ## Signed inputs and rendering evidence
 

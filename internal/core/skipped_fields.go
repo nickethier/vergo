@@ -234,14 +234,31 @@ func signatureSkips(sig *types.Signature, locals ...types.Type) *skipSet {
 	return newSkipSet(false, locals...)
 }
 
-// localStructs returns the types of the local variables of a function. It leaves
-// out one that only becomes an interface value, such as a new error, because that has
-// no contents in the model.
-func localStructs(f *ssa.Function) (locals []types.Type) {
+// rootSkips also includes the local variables of a function, and of the functions
+// that it calls in its own package.
+func rootSkips(f *ssa.Function) *skipSet {
+	var locals []types.Type
+	if f.Signature.Recv() == nil {
+		locals = localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})
+	}
+	return signatureSkips(f.Signature, locals...)
+}
+
+// localStructTypes leaves out a variable that only becomes an interface value,
+// such as a new error, because that has no contents in the model.
+func localStructTypes(f *ssa.Function, pkg *ssa.Package, seen map[*ssa.Function]bool) []types.Type {
+	if f == nil || f.Pkg != pkg || seen[f] {
+		return nil
+	}
+	seen[f] = true
+	var locals []types.Type
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			if v, ok := inst.(ssa.Value); ok && newStruct(v) {
 				locals = append(locals, structPointer(v.Type()))
+			}
+			if c, ok := inst.(ssa.CallInstruction); ok {
+				locals = append(locals, localStructTypes(c.Common().StaticCallee(), pkg, seen)...)
 			}
 			a, ok := inst.(*ssa.Alloc)
 			if ok && !slices.ContainsFunc(*a.Referrers(), func(ref ssa.Instruction) bool {
@@ -581,8 +598,10 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.WritableReceiver && len(slots) != 0 {
 		slots = slots[:len(slots)-1]
 	}
-	if slices.ContainsFunc(slots, partial) {
-		return fmt.Errorf("a loop variable has fields that are not modeled")
+	for i, slot := range slots {
+		if partial(slot) && !slices.Contains(p.StructSlots, i) {
+			return fmt.Errorf("a loop variable has fields that are not modeled")
+		}
 	}
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")

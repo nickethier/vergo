@@ -112,6 +112,22 @@ func RangeMapParam(m map[bool]uint64) uint64 {
 	}
 	return s
 }
+func RangeMapString(m map[string]int) int {
+	s := 0
+	for _, v := range m {
+		s += v
+	}
+	return s
+}
+func RangeMapTwice(m map[string]int) int {
+	n := 0
+	for range m {
+		for range m {
+			n++
+		}
+	}
+	return n
+}
 
 // stmt.range_func
 

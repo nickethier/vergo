@@ -142,7 +142,7 @@ func (p *Program) outcome(values []Value, err error) (Outcome, error) {
 		return Outcome{Status: Rejected, Cause: err}, nil
 	case ErrFuel:
 		return Outcome{Status: Exhausted, Cause: err}, nil
-	case ErrPanic, ErrNegativeShift, ErrDivideByZero, ErrBounds:
+	case ErrPanic, ErrNegativeShift, ErrDivideByZero, ErrBounds, ErrRange:
 		return Outcome{Status: Panicked, PostState: values, Cause: err}, nil
 	case nil:
 	default:
