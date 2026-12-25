@@ -44,6 +44,7 @@ var wireFeatures = [...]capabilities{
 	43: valueIR | mapOrderWitness,
 	44: recordSnapshots,
 	54: recordSnapshots | branchStores,
+	80: explicitFuel | branchStores,
 }
 
 // Lowering selects a supported combination. Unknown combinations produce
@@ -158,7 +159,7 @@ func (p *Program) checkCapabilities(root bool) error {
 			return fmt.Errorf("typed loops and memory roots require a root function")
 		}
 		return nil
-	case branchStores: // Validate replays the calls on local structs.
+	case branchStores, explicitFuel | branchStores | loopControl: // Validate replays the calls on local structs.
 		return nil
 	case valueIR | receiverWriter, branchStores | receiverWriter:
 		// Validate restricts the caller of a writing method.

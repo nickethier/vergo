@@ -142,7 +142,7 @@ Each call takes the current value and gives back the new one, so the statements 
 
 - The struct can have [fields without a model](#fields-without-a-model) that the code does not use.
 - The address can only be used to read or write fields, to copy the struct and to call its methods. Vergo rejects passing it to a function, storing it or capturing it. A function can [return it](#constructors).
-- The function that owns the struct cannot loop, and it cannot call a method that loops.
+- A loop can change the struct and call its methods, as in `for i := range len(s) { t.Mark(s[i]) }`. A panic in such a method ends the loop and the function. No method that is called on such a struct can have a loop of its own. [Milestone 80](milestones/milestone-80.md) has examples and proofs.
 - Vergo rejects one expression that reads a field and calls a method that changes it, as in `a.balance + a.Withdraw(n)`, because Go does not fix the order. Use two statements.
 
 [Milestone 49](milestones/milestone-49.md) has examples and proofs.
@@ -182,7 +182,7 @@ The model returns a zero struct for the nil, so a contract should say what the s
 
 - Every `return` must name a struct made in the function, or the result of another constructor, or nil beside an error that cannot be nil there. The error must be the last result. A function that returns one of its inputs, a variable that can hold different structs, or nil without an error can still have the model for [pointers that may be nil](#pointers-that-may-be-nil).
 - The function can return several structs, and other results beside them. It cannot return one struct twice.
-- The constructor and its caller cannot loop, and they cannot take pointers.
+- A constructor that is called in a function with a loop cannot loop or panic itself. The function must look at the error before the loop. Neither can take pointers.
 - A method with a pointer receiver cannot be a constructor.
 - The struct can have [fields without a model](#fields-without-a-model). The limits for [a local struct](#pointer-methods-on-a-local-struct) apply too.
 

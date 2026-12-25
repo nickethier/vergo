@@ -4,6 +4,7 @@
 package shop
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strings"
@@ -391,4 +392,48 @@ func (q *Quota) GetMax() int {
 
 func HasRoom(p *Plan, used int) bool {
 	return p != nil && p.Quota != nil && used < p.Quota.Max
+}
+
+// CodeCheck collects what a coupon code contains.
+type CodeCheck struct {
+	Digits, Letters int
+	Bad             bool
+}
+
+func (c *CodeCheck) Add(b byte) {
+	switch {
+	case '0' <= b && b <= '9':
+		c.Digits++
+	case 'A' <= b && b <= 'Z':
+		c.Letters++
+	default:
+		c.Bad = true
+	}
+}
+
+func (c *CodeCheck) OK() bool { return !c.Bad && c.Digits > 0 && c.Letters > 0 }
+
+func ValidCode(code string) bool {
+	var c CodeCheck
+	for i := 0; i < len(code); i++ {
+		c.Add(code[i])
+	}
+	return c.OK()
+}
+
+// ReadID decodes an order number from the start of a message.
+func ReadID(data []byte) (uint64, error) {
+	r := bytes.NewReader(data)
+	var id uint64
+	for shift := uint(0); shift < 64; shift += 7 {
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		id |= uint64(b&0x7f) << shift
+		if b < 0x80 {
+			return id, nil
+		}
+	}
+	return 0, errors.New("order number is too long")
 }

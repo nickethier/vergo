@@ -695,7 +695,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if err := l.findAddresses(); err != nil {
 			return nil, err
 		}
-	} else if err := l.findLocalStructs(); err != nil {
+	} else if l.loops != nil && !l.p.Writable {
+		// findLoop has done it, because loops keep these structs in slots.
+	} else if err := l.findLocalStructs(false); err != nil {
 		return nil, err
 	}
 	l.initLocations()
@@ -886,7 +888,10 @@ func (l *lowering) findLoop() error {
 	if err := l.prepareLocalMaps(); err != nil {
 		return err
 	}
-	if l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
+	if err := l.findLocalStructs(true); err != nil {
+		return err
+	}
+	if l.structs != nil || l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
@@ -1681,7 +1686,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					continue
 				}
 			}
-			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) && !l.onReceiver(v) {
+			if _, builtin := v.Call.Value.(*ssa.Builtin); !builtin && (l.p.genericLoop() || l.p.hasMemory()) && !l.onReceiver(v) && l.callsStruct(v) == nil && !l.makesStruct(v) {
 				e, fault, err := l.composedCheck(env, v)
 				if err != nil {
 					return nil, err
