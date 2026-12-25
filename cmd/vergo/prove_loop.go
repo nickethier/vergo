@@ -88,7 +88,7 @@ theorem proved : Contract := by
 }
 
 // unrollProof follows a loop that a constant ends early, such as one over a
-// fixed package variable. It needs no facts about the loop.
+// fixed package variable or the extra arguments of a call. It needs no facts about the loop.
 const unrollProof = `    | within 1000000 => (
         simp only [UNFOLD]
         repeat' split_if
@@ -100,10 +100,12 @@ const unrollProof = `    | within 1000000 => (
             iterate PASSES all_goals (try (
               rw [run]
               simp only [step]
-              simp (config := { decide := true }) only [Int.reduceAdd, Int.reduceNeg, BitVec.toInt_ofInt, Int.reduceBmod,
-                Nat.reducePow, ↓reduceIte]
+              simp (config := { decide := true }) only [Int.reduceAdd, Int.reduceNeg, BitVec.reduceOfInt, BitVec.reduceToInt,
+                Nat.reducePow, ↓reduceIte, List.length_cons, List.length_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
+                Nat.reduceAdd, Int.reduceToNat, Int.cast_ofNat_Int, Option.getD_some]
               repeat' split_if
               all_goals try simp only []))
             all_goals try subst_vars
-            all_goals first | rfl | (settle; done) | (simp_all; done) | (grind; done)))
+            all_goals try simp only [Step.done.injEq, decide_eq_true_eq]
+            all_goals first | done | rfl | (settle; done) | (simp_all; done) | (grind; done)))
 `

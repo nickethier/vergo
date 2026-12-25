@@ -152,6 +152,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 			return nil, fmt.Errorf("%s: %w", f, err)
 		}
 	}
+	p.Variadic = f.Signature.Variadic()
 	return p, nil
 }
 
@@ -339,10 +340,11 @@ func (l *lowering) argument(t types.Type) string {
 	return "[]" + elem
 }
 
-// result names the types that a function can return. A map can only be an input.
-func (l *lowering) result(t types.Type) string {
-	if typ := l.argument(t); !isMap(typ) {
-		return typ
+// result is argument without maps. A caller could change a map that a function
+// returns.
+func (l *lowering) result(actual types.Type) string {
+	if t := l.argument(actual); !isMap(t) {
+		return t
 	}
 	return ""
 }
@@ -431,7 +433,7 @@ func (g *graph) lower(f *ssa.Function, borrowReceiver bool, typeArgs ...types.Ty
 }
 
 func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, literal *callable, typeArgs ...types.Type) (*Program, error) {
-	if f.Pkg == nil || f.Parent() != nil && literal == nil || f.Signature.Variadic() {
+	if f.Pkg == nil || f.Parent() != nil && literal == nil {
 		return nil, fmt.Errorf("%s: expected direct package function or value method", f)
 	}
 	buildBody(f)
@@ -1112,7 +1114,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if e, handled, err := l.callableCall(env, c); handled {
 		return e, err
 	}
-	e := &Expr{Type: l.argument(c.Type())}
+	e := &Expr{Type: l.result(c.Type())}
 	var borrowed frameSlot
 	for _, a := range c.Call.Args {
 		if l.knownFunction(a) != nil || l.staticArgument(a) != nil {

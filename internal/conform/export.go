@@ -139,7 +139,7 @@ func writeRegressionStep(b *strings.Builder, step int, advance bool, p *core.Pro
 	if len(vars) > 0 {
 		fmt.Fprintf(b, "%s := ", strings.Join(vars, ","))
 	}
-	fmt.Fprintf(b, "%s(%s)\n", call, strings.Join(args, ","))
+	fmt.Fprintf(b, "%s(%s)\n", call, arguments(p, args))
 	values := slices.Concat(want.Results, want.PostState)
 	if post != "" {
 		vars = append(vars, "receiver")

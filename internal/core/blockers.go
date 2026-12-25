@@ -305,7 +305,7 @@ func (a *auditor) function(f *ssa.Function) *functionAudit {
 
 // accepts asks the compiler about a function on its own.
 func (a *auditor) accepts(f *ssa.Function) bool {
-	if f.Pkg == nil || f.Signature.Variadic() {
+	if f.Pkg == nil {
 		return false
 	}
 	prog, err := lowerRoot(f, a.sizes)
@@ -494,9 +494,6 @@ func (b *bodyAudit) elements(elem types.Type, container Feature, add func(Fix), 
 
 func (b *bodyAudit) signature() {
 	sig := b.f.Signature
-	if sig.Variadic() {
-		b.add(Fix(FeatureVariadic), b.f.Pos(), "variadic signature")
-	}
 	if recv := sig.Recv(); recv != nil {
 		b.receiver(recv)
 	}

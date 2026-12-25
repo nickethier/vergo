@@ -357,10 +357,6 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
 		return
-	case sig.Variadic():
-		symbol.block("unsupported_signature", "variadic signatures are unsupported", &symbol.Location)
-		symbol.Blocker.Feature = FeatureVariadic
-		return
 	}
 	l := lowering{p: &Program{}}
 	if err := l.specialize(sig, args...); err != nil {
@@ -403,6 +399,9 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if typ == "" {
 				symbol.block("unsupported_argument", fmt.Sprintf("unsupported argument %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "parameter"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
+				if last := sig.Params().Len() - 1; sig.Variadic() && v == sig.Params().At(last) {
+					symbol.Blocker.Feature = FeatureVariadic
+				}
 				return
 			}
 		}

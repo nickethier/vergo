@@ -322,6 +322,24 @@ func (s *Scanner) Next() (byte, bool) {
 	return b, true
 }
 
+// FirstSet returns the first value that is not empty, as for a flag, a setting
+// and a default.
+func FirstSet(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func NewQueue(name string, size ...int) (string, int) {
+	if len(size) > 0 && size[0] > 0 {
+		return name, size[0]
+	}
+	return name, 16
+}
+
 var limits = map[string]int{"free": 10, "pro": 100}
 
 func Limit(plan string) int { return limits[plan] }

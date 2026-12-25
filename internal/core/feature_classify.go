@@ -192,6 +192,12 @@ func instructionFeature(i ssa.Instruction, msg string) Feature {
 		if i.Comment == "complit" || i.Comment == "slicelit" {
 			return FeatureCompositeLiteral
 		}
+		if i.Comment == "varargs" {
+			array := i.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Array)
+			if types.IsInterface(array.Elem()) {
+				return FeatureInterface // The arguments of a ...any parameter.
+			}
+		}
 		return FeaturePointer
 	case *ssa.Range:
 		return rangeFeature(i.X.Type())

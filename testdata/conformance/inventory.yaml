@@ -263,6 +263,12 @@ m66_maps:
   size: {challenges: [one-is-empty]}
   all: {challenges: [missing-granted]}
   defaults: {challenges: [default-wins]}
+m68_variadic:
+  spread: {challenges: [wrong-default]}
+  total: {challenges: [drops-last]}
+  name: {challenges: [env-first]}
+  within: {challenges: [not-strict]}
+  tail: {challenges: [keeps-first]}
 m73_config:
   clamp: {challenges: [ignores-limit]}
   within: {challenges: [below-limit]}
