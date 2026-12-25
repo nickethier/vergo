@@ -28,7 +28,7 @@ func TestMapRangeRejections(t *testing.T) {
 		"TwoCalls": twice, "TwoLoops": twice, "LoopThenCall": twice, "Repeated": twice, "Nested": twice, "TwoArguments": twice,
 		"Local": other, "LocalFirst": other, "Chosen": other,
 		"Drop":           "expected a local or nil map",
-		"Settings.Total": "field Limits of type map[string]int is not modeled",
+		"Settings.Total": other,
 	} {
 		if _, err := core.Load(mapRangeFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

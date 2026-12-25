@@ -28,9 +28,9 @@ Such a struct can leave a function only through a pointer to a new struct. The r
 
 These stay outside:
 
-* a map or slice that the constructor fills, or that comes from an argument or another function
+* a map or slice that the constructor fills, or that comes from an argument or another function (for a map, partly lifted by [Milestone 79](milestone-79.md))
 * a callback that captures a variable
-* a method that sets such a field, as in `func (c *Cache) Clear() { c.items = nil }`
+* a method that sets such a field, as in `func (c *Cache) Clear() { c.items = nil }` (lifted by [Milestone 79](milestone-79.md))
 * returning such a struct by value
 
 The [32-module benchmark](../module-coverage.md) rises from 445 to 460 accepted functions of 5,476. All 15 are constructors, such as `mux.NewRouter`, `httprouter.New` and `backoff.NewExponentialBackOff`. The [rules benchmark](../rule-coverage.md) rises from 22 to 23 settled rules of 24.

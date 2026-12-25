@@ -34,7 +34,7 @@ func (v *view) zeroTerm(t string) string {
 	switch c, ok := collectionType(t); {
 	case ok && c.length >= 0:
 		return fmt.Sprintf("(Vector.replicate %d 0)", c.length)
-	case ok, isList(t):
+	case ok, isList(t), isMap(t):
 		return "[]"
 	case t == "bool", t == errorFlag:
 		return "false"

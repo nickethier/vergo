@@ -304,6 +304,10 @@ m78_map_range:
   empty: {challenges: [one-entry]}
   positive: {challenges: [zero-passes]}
   names: {challenges: [skips-empty-name]}
+m79_map_fields:
+  allows: {challenges: [all-hard]}
+  rename: {challenges: [needs-text]}
+  new-dev: {challenges: [always-dev]}
 m80_tally:
   scan: {challenges: [finds-all]}
   fill: {challenges: [skips-first]}

@@ -892,6 +892,83 @@ func TestVerifyMapRangeRules(t *testing.T) {
 	}
 }
 
+const mapFieldSource = `package shop
+
+type limit struct {
+	max  int
+	hard bool
+}
+
+type config struct {
+	name   string
+	labels map[string]string
+	limits map[string]limit
+}
+
+func (c config) dev() bool { return c.labels["env"] == "dev" }
+
+func (c *config) allows(name string, n int) bool {
+	l, ok := c.limits[name]
+	return !ok || !l.hard || n <= l.max
+}
+
+func (c *config) rename(name string) {
+	if _, ok := c.labels["frozen"]; !ok {
+		c.name = name
+	}
+}
+
+func load(env map[string]string) config { return config{name: env["NAME"], labels: env} }
+
+func newConfig(name, env string) *config {
+	return &config{name: name, labels: map[string]string{"env": "test", env: "dev"}}
+}
+
+func (c *config) label(k, v string) { c.labels[k] = v }
+
+func stage(c *config) string {
+	if c == nil {
+		return "none"
+	}
+	return c.labels["env"]
+}
+
+func anyDev(cs []*config) bool {
+	for _, c := range cs {
+		if stage(c) == "dev" {
+			return true
+		}
+	}
+	return false
+}
+`
+
+const mapFieldRules = `package shop
+
+func RuleDev(c config) bool               { return c.dev() == (c.labels["env"] == "dev") }
+func RuleNoLabels(name string) bool       { return !config{name: name}.dev() }
+func RuleSoft(c config, s string, n int) bool { return c.limits[s].hard || c.allows(s, n) }
+func RuleRename(c config, name string) bool {
+	before := c.dev()
+	c.rename(name)
+	return c.dev() == before && (len(c.labels) != 0 || c.name == name)
+}
+func RuleLoad(env map[string]string) bool { return load(env).dev() == (env["env"] == "dev") }
+func RuleNew(name, env string) bool       { return newConfig(name, env).dev() == (env == "env") }
+func RuleFalseDev(c config) bool          { return !c.dev() }
+func RuleStage(c *config) bool            { return c == nil || stage(c) == c.labels["env"] }
+func RuleAnyDev(cs []*config) bool        { return !anyDev(cs) || len(cs) > 0 }
+func RuleFalseStage(c *config) bool       { return stage(c) != "" }
+func RuleFalseLen(c config) bool          { return len(c.labels) < 2 }
+func RuleLabel(c config, k string) bool   { c.label(k, "a"); return c.labels[k] == "a" }
+`
+
+func TestVerifyMapFieldRules(t *testing.T) {
+	if proveShopRules(t, mapFieldSource, mapFieldRules, 12, "RuleLabel") {
+		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
+	}
+}
+
 func TestVerifyPointerRules(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")

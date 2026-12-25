@@ -1,0 +1,71 @@
+name: m79_map_fields
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map]
+packages:
+  - path: example.org/vergo/conformance/m79
+    candidates: [Config.Dev, Config.Team, Config.Allows, Config.Rename, Config.Missing, Unlabeled, Load, Loaded, New, NewDev, Jobs, Nested, Swap, Renamed, Stage, Site.Stage, AnyDev, orNil, Staged, AllDev]
+    blockers:
+      - selector: Config.Label
+        code: unsupported_operation
+        feature: type.map
+      - selector: Config.Unlabel
+        code: unsupported_operation
+        feature: builtin.delete
+      - selector: Later
+        code: unsupported_operation
+        feature: type.map
+      - selector: LaterInCall
+        code: unsupported_operation
+        feature: type.map
+      - selector: LaterInLoop
+        code: unsupported_operation
+        feature: type.map
+      - selector: LaterByPointer
+        code: unsupported_operation
+        feature: type.map
+      - selector: LaterInList
+        code: unsupported_operation
+        feature: type.map
+      - selector: LabelInList
+        code: unsupported_operation
+        feature: type.map
+      - selector: Stamp
+        code: unsupported_operation
+        feature: type.map
+      - selector: IsNil
+        code: unsupported_operation
+        feature: type.map
+      - selector: Total
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Tree.Leaf
+        code: unsupported_operation
+        feature: type.map
+      - selector: Lists.Has
+        code: unsupported_operation
+        feature: type.map
+challenges:
+  - name: all-hard
+    package: example.org/vergo/conformance/m79
+    target: allows
+    func: Config.Allows
+    file: probes.go
+    old: "return !ok || !l.Hard || n <= l.Max"
+    new: "return !ok || n <= l.Max"
+    witness: "return (&Config{Limits: map[string]Limit{\"a\": {}}}).Allows(\"a\", 1)"
+  - name: needs-text
+    package: example.org/vergo/conformance/m79
+    target: rename
+    func: Config.Rename
+    file: probes.go
+    old: "if _, ok := c.Labels[\"frozen\"]; !ok {"
+    new: "if c.Labels[\"frozen\"] == \"\" {"
+    witness: "c := Config{Labels: map[string]string{\"frozen\": \"\"}}; c.Rename(\"a\"); return c.Name == \"\""
+  - name: always-dev
+    package: example.org/vergo/conformance/m79
+    target: new-dev
+    func: NewDev
+    file: probes.go
+    old: "\"env\": \"test\", env"
+    new: "\"env\": \"dev\", env"
+    witness: "return !NewDev(\"\", \"\")"

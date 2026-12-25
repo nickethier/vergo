@@ -228,3 +228,17 @@ func RuleValidStock(stock map[string]int, item string) bool {
 func RuleBusiestHour(orders map[uint8]int, hour uint8) bool {
 	return orders[hour] <= BusiestHour(orders)
 }
+
+func RuleOwnerIsSet(d Deploy) bool { return d.Owner() != "" }
+func RuleProductionScale(d Deploy, n int) bool {
+	d.Scale(n)
+	return d.Labels["env"] != "production" || d.Replicas >= 2
+}
+func RuleNoLabels(name string) bool {
+	d := Deploy{Name: name}
+	return !d.IsProduction() && d.Owner() == "nobody"
+}
+func RuleNewDeploy(name, env string) bool {
+	return NewDeploy(name, env).IsProduction() == (env == "production")
+}
+func RuleRegionIsSet(d *Deploy) bool { return Region(d) != "" }

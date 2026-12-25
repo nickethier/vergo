@@ -130,6 +130,14 @@ func (p *Program) plainValue(t string) bool {
 		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
 }
 
+// readableValue is plainValue for an argument, which can also be a map or hold
+// one, because nothing writes to it.
+func (p *Program) readableValue(t string) bool {
+	r, record := p.Records[t]
+	return p.plainValue(t) || isMap(t) ||
+		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.readableValue(f.Type) })
+}
+
 // bindsCalls reports whether the checks of p bind the results of its calls in
 // the order that Go makes them.
 func (p *Program) bindsCalls() bool { return p.OwnFuel || p.catchesPanics() }

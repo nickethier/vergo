@@ -261,6 +261,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}
+		if slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), p.holdsMap) {
+			out["map_fields"] = "A map in a struct field is modeled as a list of its entries, in which the first one with a key counts. They must not change during the call. Nil and empty maps have the same observations. The model does not say which structs share a map."
+		}
 		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {
 			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."
 		}
