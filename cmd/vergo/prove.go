@@ -29,7 +29,7 @@ var ruleArithmetic string
 // arithmeticModule is compiled once for a run, because Lean takes longer to
 // compile it than to prove most rules.
 var arithmeticModule = sync.OnceValues(func() (check.Compiled, error) {
-	return check.Compile(check.Module{Name: "RuleArithmetic", Source: ruleArithmetic})
+	return check.CompileCached(check.Module{Name: "RuleArithmetic", Source: ruleArithmetic})
 })
 
 const (

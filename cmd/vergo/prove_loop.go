@@ -62,7 +62,7 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 		return check.Compiled{}, err
 	}
 	if fold == ruleFold || trim == ruleTrim {
-		if shared, err = check.Compile(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
+		if shared, err = check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
 			return check.Compiled{}, err
 		}
 	}
@@ -70,13 +70,13 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 	var errs [3]error
 	var wg sync.WaitGroup
 	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
-		wg.Go(func() { modules[i], errs[i] = check.Compile(m, shared) })
+		wg.Go(func() { modules[i], errs[i] = check.CompileCached(m, shared) })
 	}
 	wg.Wait()
 	if err := errors.Join(errs[:]...); err != nil {
 		return check.Compiled{}, err
 	}
-	return check.Compile(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
+	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
 }
 
 // runsStrings reports whether p runs the named function of package strings.
