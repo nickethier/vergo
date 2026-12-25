@@ -52,6 +52,8 @@ type Rule struct {
 	// EarlyReturns are the places where the rule returns true without reaching
 	// its end, usually because it does not cover the input.
 	EarlyReturns []EarlyReturn `json:"-"`
+	// Held names types that an interface in the inputs can hold.
+	Held HeldTypes `json:"-"`
 	// Program is the model source of a ready rule.
 	Program *Program `json:"-"`
 }
@@ -137,7 +139,9 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 			}
 			constants[p.ForTest].collect(p)
 		}
+		held := heldTypes(p, ps)
 		for _, rule := range rules {
+			rule.Held = held
 			report.Rules = append(report.Rules, rule)
 			if rule.Status == "" && !slices.Contains(probe, p.ForTest) {
 				probe = append(probe, p.ForTest)
@@ -166,6 +170,105 @@ type Constants struct {
 }
 
 const maxConstants = 256
+
+// HeldTypes lists types for the interfaces in the inputs of the rules of one
+// package, as Go source for a file in that package.
+type HeldTypes struct {
+	Imports   map[string]string // import path to the name that the source uses
+	LookedFor []string          // types in type assertions and type switches
+	Declared  []string          // types with methods of the package under test
+}
+
+// heldTypes collects the types for the rules in p from all variants of the
+// package under test. The source can only name what a file in p could import.
+func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
+	held := HeldTypes{Imports: map[string]string{}}
+	names := map[string]string{} // of the imports
+	looked, declared := map[string]bool{}, map[string]bool{}
+	for _, q := range all {
+		if q.PkgPath != p.ForTest && q != p || q.Types == nil || len(q.Errors) != 0 {
+			continue
+		}
+		add := func(set map[string]bool, t types.Type) {
+			t = types.Unalias(t)
+			if !nameable(t, p.PkgPath) {
+				return
+			}
+			imports := map[string]string{}
+			ok := true
+			name := types.TypeString(t, func(pkg *types.Package) string {
+				path := pkg.Path()
+				if path == p.PkgPath {
+					return ""
+				}
+				ok = ok && (path == p.ForTest || slices.Contains(q.Types.Imports(), pkg))
+				if names[path] == "" {
+					names[path] = fmt.Sprintf("vergo_held%d", len(names))
+				}
+				imports[path] = names[path]
+				return imports[path]
+			})
+			if ok {
+				set[name] = true
+				maps.Copy(held.Imports, imports)
+			}
+		}
+		for _, f := range q.Syntax {
+			ast.Inspect(f, func(n ast.Node) bool {
+				var list []ast.Expr
+				switch n := n.(type) {
+				case *ast.TypeAssertExpr:
+					list = []ast.Expr{n.Type}
+				case *ast.TypeSwitchStmt:
+					for _, c := range n.Body.List {
+						list = append(list, c.(*ast.CaseClause).List...)
+					}
+				}
+				for _, e := range list {
+					if e != nil && q.TypesInfo.Types[e].IsType() {
+						add(looked, q.TypesInfo.Types[e].Type)
+					}
+				}
+				return true
+			})
+		}
+		for _, name := range q.Types.Scope().Names() {
+			obj, ok := q.Types.Scope().Lookup(name).(*types.TypeName)
+			if !ok || obj.IsAlias() || types.IsInterface(obj.Type()) {
+				continue
+			}
+			for _, t := range []types.Type{obj.Type(), types.NewPointer(obj.Type())} {
+				if types.NewMethodSet(t).Len() != 0 {
+					add(declared, t)
+				}
+			}
+		}
+	}
+	held.LookedFor = slices.Sorted(maps.Keys(looked))
+	held.Declared = slices.Sorted(maps.Keys(declared))
+	return held
+}
+
+// nameable reports whether t is a type, other than an interface, that code at
+// the top level of package path can write.
+func nameable(t types.Type, path string) bool {
+	switch t := t.(type) {
+	case *types.Basic:
+		return t.Kind() != types.UnsafePointer
+	case *types.Named:
+		obj := t.Obj()
+		return !types.IsInterface(t) && t.TypeParams().Len() == 0 && obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() && (obj.Exported() || obj.Pkg().Path() == path)
+	case *types.Pointer:
+		return nameable(t.Elem(), path)
+	case *types.Slice:
+		return nameable(t.Elem(), path)
+	case *types.Array:
+		return nameable(t.Elem(), path)
+	case *types.Map:
+		return nameable(t.Key(), path) && nameable(t.Elem(), path)
+	}
+	return false
+}
 
 func (c *Constants) collect(p *packages.Package) {
 	ints, texts := map[uint64]bool{}, map[string]bool{}

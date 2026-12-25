@@ -33,7 +33,8 @@ A rule often calls such a function with a few arguments, as in `Sum(n, 1, 2) == 
 | Probe | Why |
 |---|---|
 | Build | Functional options are functions |
-| Count, Mixed, Text | `...any` takes interfaces |
+| Count, Mixed | `...any` takes interfaces. [Milestone 93](milestone-93.md) added them. |
+| Text | It calls `fmt.Sprint` |
 | Lists | Slices of slices |
 | Clear | A write that the caller could see |
 

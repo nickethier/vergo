@@ -104,3 +104,13 @@ rules:
   - {name: RuleCacheKeyPrefix, topic: strings}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleInvoiceDistinct, topic: strings}
+  - {name: RuleNoMethodNoCard, topic: interfaces}
+  - {name: RuleCardCheckoutHasCard, topic: interfaces}
+  - {name: RuleCoveredNotMore, topic: interfaces}
+  - {name: RuleCashCoversAll, topic: interfaces}
+  - {name: RuleCoveredNotNegative, topic: interfaces, false: a gift card can have a negative balance}
+  - {name: RuleCardCheckoutsInRange, topic: interfaces}
+  - {name: RuleSettingIntKept, topic: interfaces}
+  - {name: RuleSettingFallback, topic: interfaces}
+  - {name: RuleSettingTextOnly, topic: interfaces}
+  - {name: RuleExportEnabled, topic: interfaces}

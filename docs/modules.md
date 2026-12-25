@@ -166,7 +166,7 @@ The parameter can also be an interface with methods, as in `readNumber(bytes.New
 - The pointer has to be the first argument, and the struct cannot be passed twice in one call.
 - If one function gets structs of two types through an interface parameter, Vergo rejects the caller.
 
-`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. A function that takes an open interface still needs a caller that passes a known struct. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
+`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. A function that calls a method of an open interface still needs a caller that passes a known struct. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
 
 ## Constructors
 
@@ -262,6 +262,37 @@ Functions that make such pointers have a model too, such as `func Of(n int64) *i
 
 A loop can keep and return a struct or a pointer ([Milestone 85](milestones/milestone-85.md)), such as the user with an ID or the cheapest item. It can also keep the address of its loop variable, if the module has `go 1.22` or later, or of an element of a slice, if the function and what it calls write to no slice of that type.
 
+## Interfaces and type switches
+
+A function can take, return or store an interface, and look at the type of the value in it:
+
+```go
+func SettingInt(v any, fallback int64) int64 {
+	switch x := v.(type) {
+	case int64:
+		return x
+	case int:
+		return int64(x)
+	}
+	return fallback
+}
+
+func RuleSettingIntKept(n, fallback int64) bool { return SettingInt(n, fallback) == n }
+```
+
+The same works for a struct field that holds one of several types, as protobuf generates for a `oneof`, and for a field such as `r io.Reader` that the function only stores or compares with nil.
+
+In Lean the interface is a structure with a field `Kind` and a field for each type that the code mentions. `Kind` is 0 for nil and n for the nth type. Any other `Kind` is a value of a type that the code does not mention, so a proof covers callers that pass one. The report explains the structure.
+
+Vergo rejects these uses:
+
+- A method call where the type of the value is not known. Call the method inside a case of a type switch that names one type.
+- A type assertion to another interface, or a conversion to one when the type is not known.
+- A comparison of two interfaces. A comparison with nil is fine.
+- A change to a struct or slice after an interface holds it.
+
+[Milestone 93](milestones/milestone-93.md) has examples and proofs.
+
 ## Pointer inputs
 
 A function that changes structs can also take pointers to one struct type and call its pointer methods:
@@ -347,7 +378,7 @@ The report states the assumption that nothing changes the map during the call. [
 
 ## Variadic parameters
 
-A function can end in a parameter such as `size ...int`. In Lean it is a list, like any other slice parameter, and a call without extra arguments passes `[]`. The extra arguments can be numbers, strings, Booleans and structs. Vergo rejects `...any` and functional options such as `...Option`, because interfaces and functions have no model as elements. [Milestone 68](milestones/milestone-68.md) has the details.
+A function can end in a parameter such as `size ...int`. In Lean it is a list, like any other slice parameter, and a call without extra arguments passes `[]`. The extra arguments can be numbers, strings, Booleans, structs and [interfaces](#interfaces-and-type-switches), as in `...any`. Vergo rejects functional options such as `...Option`, because functions have no model as elements. [Milestone 68](milestones/milestone-68.md) has the details.
 
 ## Signed inputs and rendering evidence
 
