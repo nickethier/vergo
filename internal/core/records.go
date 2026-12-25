@@ -295,7 +295,7 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 		// A local declared inside a loop starts at zero on every pass. One that
 		// keeps its value between passes has no slot, so planning rejects it.
 		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && (!v.Heap && localAccesses(v, true) || l.shared[v])
-		if l.header != nil && !perPass || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
+		if l.header != nil && !perPass && l.structs[v] == 0 || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
 			return false
 		}
 		env[v] = l.zeroRecord(l.typ(v.Type().(*types.Pointer).Elem()))

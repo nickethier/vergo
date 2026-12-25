@@ -277,6 +277,16 @@ func (v *validation) program(p *Program) error {
 			// The last slot carries the receiver from one visit to the next.
 			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
+		if p.localStructs() {
+			record := func(t string) bool { _, ok := p.Records[t]; return ok }
+			results = slices.DeleteFunc(slices.Clone(results), record)
+			slots = slices.Clone(slots)
+			for _, i := range p.StructSlots {
+				if i >= 0 && i < len(slots) && record(slots[i]) {
+					slots[i] = "bool" // slotStates checks the rest.
+				}
+			}
+		}
 		if slices.ContainsFunc(slots, func(t string) bool { return !keptInLoop(t) }) ||
 			slices.ContainsFunc(results, func(t string) bool { return !keptInLoop(t) && t != errorFlag }) {
 			return fmt.Errorf("invalid generic loop boundary")
@@ -411,7 +421,7 @@ func (v *validation) program(p *Program) error {
 			continue // validateOwnFuel checks the calls.
 		}
 		if q.takesFuel() {
-			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities()&^receiverReader != valueIR && p.capabilities()&^receiverReader != explicitFuel|loopControl) {
+			if len(v.stack) != 1 || p.sharedCallee() != q || (p.capabilities()&^receiverReader != valueIR && p.capabilities() != branchStores && p.capabilities()&^receiverReader != explicitFuel|loopControl) {
 				return fmt.Errorf("callee %d: incompatible shared budget", i)
 			}
 		} else if (p.genericLoop() || p.hasMemory()) && !p.allowsHelper(q) {
@@ -808,7 +818,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{"tuple"}
 	case "zero-array":
 		c, ok := collectionType(t)
-		if !ok || c.length < 0 || b.p.Step != nil {
+		if !ok || c.length < 0 || b.p.Step != nil && !b.p.localStructs() {
 			return fmt.Errorf("invalid zero array")
 		}
 		if err := b.charge(c.length, d); err != nil {
@@ -884,7 +894,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			break
 		}
 		c, ok := collectionType(container)
-		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && (e.Op == "store" || !b.p.receiverPart(e.Args[0]))) {
+		if !ok || b.p.Step != nil && container != "[]uint64" && (!b.p.genericLoop() || c.length >= 0 && !b.p.WritableReceiver && !b.p.localStructs() && (e.Op == "store" || !b.p.receiverPart(e.Args[0]))) {
 			return fmt.Errorf("invalid collection operand %.32q", container)
 		}
 		switch e.Op {

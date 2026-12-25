@@ -1,0 +1,33 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: scan
+    package: example.org/vergo/conformance/m80
+    func: Scan
+    contract: verify/Scan.lean
+    proof: verify/ScanProof.lean
+  - name: fill
+    package: example.org/vergo/conformance/m80
+    func: Fill
+    contract: verify/Fill.lean
+    proof: verify/FillProof.lean
+  - name: opened
+    package: example.org/vergo/conformance/m80
+    func: Opened
+    contract: verify/Opened.lean
+    proof: verify/OpenedProof.lean
+  - name: votes
+    package: example.org/vergo/conformance/m80
+    func: Votes
+    contract: verify/Votes.lean
+    proof: verify/VotesProof.lean
+  - name: all
+    package: example.org/vergo/conformance/m80
+    func: Tally.All
+    contract: verify/All.lean
+    proof: verify/AllProof.lean
+  - name: read
+    package: example.org/vergo/conformance/m80
+    func: Read
+    contract: verify/Read.lean
+    proof: verify/ReadProof.lean
