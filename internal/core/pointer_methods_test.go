@@ -273,6 +273,15 @@ func TestPointerMethodBoundary(t *testing.T) {
 			t.Errorf("missing %s in %v", key, slices.Sorted(maps.Keys(rules)))
 		}
 	}
+	// A method that writes can call one that only reads the same receiver.
+	p := evalLoad(t, methodsFixture, ".", "Counter.FillTo")
+	_, boundary, err := core.RenderWithInterface(p, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.CheckBoundaryAssumptions([]core.RenderInterface{boundary}, core.ModelAssumptions([]*core.Program{p})); err != nil {
+		t.Error(err)
+	}
 }
 
 // replaceExpr applies change to every matching expression of the entry and step.
