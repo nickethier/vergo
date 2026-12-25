@@ -169,7 +169,17 @@ func RuleClampBelowHigh(x, low, high float64) bool {
 	return !(low <= high) || Clamp(x, low, high) <= high
 }
 func RuleHalfOffNotMore(price float64) bool { return !(price >= 0) || HalfOff(price) <= price }
-func RuleNilPlanHasNoSeats(p *Plan) bool    { return p != nil || p.GetSeats() == 0 }
+func RuleSalePriceNotNegative(price, rate float64) bool {
+	return !(price >= 0 && price < 1e9 && rate >= 0 && rate <= 1) || SalePrice(price, rate) >= 0
+}
+func RuleSalePriceBelowPrice(price, rate float64) bool {
+	return !(price > 0 && price < 1e9 && rate > 0 && rate <= 1) || SalePrice(price, rate) < price
+}
+func RulePercentInRange(done, total int) bool {
+	p := Percent(done, total)
+	return 0 <= p && p <= 100
+}
+func RuleNilPlanHasNoSeats(p *Plan) bool { return p != nil || p.GetSeats() == 0 }
 func RuleRoomIsBelowQuota(p *Plan, used int) bool {
 	return !HasRoom(p, used) || used < p.GetQuota().GetMax()
 }
@@ -201,4 +211,11 @@ func RuleQueueSize(name string, size int) bool {
 func RuleQueueDefault(name string) bool {
 	_, n := NewQueue(name)
 	return n == 16
+}
+
+func RuleValidStock(stock map[string]int, item string) bool {
+	return !ValidStock(stock) || stock[item] >= 0
+}
+func RuleBusiestHour(orders map[uint8]int, hour uint8) bool {
+	return orders[hour] <= BusiestHour(orders)
 }

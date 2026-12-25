@@ -508,6 +508,9 @@ func (v *validation) program(p *Program) error {
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
 	}
+	if p.calculatesFloats() && p.readsFloatBits() {
+		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
+	}
 	if slices.Contains(b.used, false) {
 		return fmt.Errorf("unreachable block")
 	}
@@ -920,6 +923,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid map entry of type %.32q", t)
 		}
 		args = []string{key, elem, t}
+	case "map-key":
+		if len(e.Args) != 2 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map and a position")
+		}
+		key, _, ok := mapType(e.Args[0].Type)
+		// Only the loader sees how often a run goes over a map.
+		if m := e.Args[0]; !ok || m.Op != "const" && (m.Op != "arg" || !slices.Contains(b.p.MapVisits, m.ID)) {
+			return fmt.Errorf("invalid visit of %.32q", e.Args[0].Type)
+		}
+		t, args = key, []string{e.Args[0].Type, "int"}
 	case "map-get", "map-has":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a key")
@@ -945,6 +958,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected floating-point negation")
 		}
 		args = []string{t}
+	case "float-add", "float-sub", "float-mul", "float-div":
+		if !float(t) {
+			return fmt.Errorf("expected floating-point arithmetic")
+		}
+		args = []string{t, t}
+	case "truncate":
+		if len(e.Args) != 1 || e.Args[0] == nil || !truncates(e.Args[0].Type, t, b.p.Bits) {
+			return fmt.Errorf("unsupported conversion of a floating-point number")
+		}
+		args = []string{e.Args[0].Type}
 	case "float-bits":
 		if len(e.Args) != 1 || e.Args[0] == nil || !float(e.Args[0].Type) && !float(t) || floatCarrier(t) == "" || floatCarrier(t) != floatCarrier(e.Args[0].Type) {
 			return fmt.Errorf("invalid floating-point bit cast")
@@ -977,7 +1000,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		args = []string{t}
 	case "convert":
-		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) {
+		if len(e.Args) != 1 || e.Args[0] == nil || !integerConversion(e.Args[0].Type, t, b.p.Bits) && !convertsToFloat(e.Args[0].Type, t, b.p.Bits) {
 			return fmt.Errorf("unsupported numeric conversion")
 		}
 		args = []string{e.Args[0].Type}

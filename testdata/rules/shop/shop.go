@@ -363,7 +363,7 @@ func LoadSettings(env map[string]string) Settings {
 	return s
 }
 
-// Clamp and HalfOff work on floating-point numbers.
+// Clamp, HalfOff, SalePrice and Percent work on floating-point numbers.
 func Clamp(x, low, high float64) float64 {
 	if x < low {
 		return low
@@ -373,7 +373,14 @@ func Clamp(x, low, high float64) float64 {
 	}
 	return x
 }
-func HalfOff(price float64) float64 { return price * 0.5 }
+func HalfOff(price float64) float64         { return price * 0.5 }
+func SalePrice(price, rate float64) float64 { return price - price*rate }
+func Percent(done, total int) int {
+	if total <= 0 || done < 0 || done > total {
+		return 0
+	}
+	return int(float64(done) / float64(total) * 100)
+}
 
 // Quota limits a plan. A missing quota or plan is a nil pointer.
 type Quota struct {
@@ -454,4 +461,25 @@ func ReadID(data []byte) (uint64, error) {
 		}
 	}
 	return 0, errors.New("order number is too long")
+}
+
+// ValidStock reports whether no item has a negative count.
+func ValidStock(stock map[string]int) bool {
+	for _, n := range stock {
+		if n < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// BusiestHour returns the most orders of any hour.
+func BusiestHour(orders map[uint8]int) int {
+	most := 0
+	for _, n := range orders {
+		if n > most {
+			most = n
+		}
+	}
+	return most
 }

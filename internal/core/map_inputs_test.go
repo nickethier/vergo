@@ -134,6 +134,10 @@ func compareNative(t *testing.T, fixture, test, prefix string, shapes map[string
 						}
 						status, output := core.Returned, "("+strings.Join(terms, ",")+")"
 						if shape.loop {
+							// The outcome of a function that can panic holds a tuple.
+							if !strings.Contains(model, "Vergo.Outcome") {
+								output = strings.Join(terms, " ")
+							}
 							output = "(.done " + output + ")"
 						}
 						for _, p := range []*core.Program{p, q} {
@@ -177,7 +181,6 @@ func TestMapInputRejections(t *testing.T) {
 		"Delete":       "expected a local or nil map",
 		"Clear":        "expected a local or nil map",
 		"IsNil":        "which the model cannot tell from an empty map",
-		"Range":        "unsupported live value at loop header",
 		"Same":         "unsupported result",
 		"Make":         "unsupported result",
 		"ByPoint":      "unsupported argument",

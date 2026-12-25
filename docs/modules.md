@@ -286,7 +286,9 @@ The report names each variable and states the assumption that nothing outside th
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a loop over it, a result that is a map, and a map in a struct field.
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map, a result that is a map, and a map in a struct field.
+
+A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made. [Milestone 78](milestones/milestone-78.md) has the details.
 
 The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
 

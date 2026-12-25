@@ -2,7 +2,7 @@
 
 [Go functions](../../testdata/conformance/m71_floats/probes.go) · [Contracts and proofs](../../testdata/conformance/m71_floats/verify/) · [Conformance suite](../../testdata/conformance/m71_floats/suite.yaml) · [Differential test](../../internal/core/floats_test.go) · [Lean definitions](../../internal/core/Float.lean)
 
-Vergo rejected every function or rule with a `float32` or `float64` in it, even one that only compares two prices. It now models floating-point arguments, results, struct fields, read-only slices and constants. It models the six comparisons, a change of sign, and the functions in package `math` that need no more than these, such as `math.IsNaN`, `math.IsInf`, `math.Abs` and `math.Float64bits`. Arithmetic is not included.
+Vergo rejected every function or rule with a `float32` or `float64` in it, even one that only compares two prices. It now models floating-point arguments, results, struct fields, read-only slices and constants. It models the six comparisons, a change of sign, and the functions in package `math` that need no more than these, such as `math.IsNaN`, `math.IsInf`, `math.Abs` and `math.Float64bits`. [Milestone 72](milestone-72.md) adds arithmetic.
 
 ## What the proofs establish
 
@@ -35,8 +35,6 @@ The Go specification does not say that a copy or a change of sign keeps the bits
 
 | Probe | Use |
 |---|---|
-| Fused | Arithmetic. `x*y + z` is rounded once on some processors and twice on others |
-| Widen, Count | Conversions between `float32`, `float64` and integers |
 | Smaller | `min` and `max`, which have rules of their own for NaN and -0 |
 | Same | `==` on structs with floating-point fields |
 | Lookup | Floating-point map keys |

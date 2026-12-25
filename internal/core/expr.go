@@ -34,13 +34,17 @@ func (v *view) zeroTerm(t string) string {
 	switch c, ok := collectionType(t); {
 	case ok && c.length >= 0:
 		return fmt.Sprintf("(Vector.replicate %d 0)", c.length)
-	case ok:
+	case ok, isList(t):
 		return "[]"
 	case t == "bool", t == errorFlag:
 		return "false"
 	}
 	return "0"
 }
+
+// mapKeys lists the keys of a map once each. Entries that an earlier one hides
+// are not part of the Go map.
+func (v *view) mapKeys(m string) string { return "(" + m + ".map Prod.fst).eraseDups" }
 
 func par(s string) string { return "(" + s + ")" }
 func (v *view) relation(e *Expr) string {
@@ -152,6 +156,9 @@ func (v *view) term(e *Expr) string {
 		return par("decide " + par(v.relation(e)))
 	case "convert":
 		src := e.Args[0]
+		if float(e.Type) {
+			return floatConvertTerm(e, v.term(src), v.leanType(src.Type))
+		}
 		if fixedSigned(src.Type) || fixedSigned(e.Type) {
 			// Validation admits only value-preserving signed conversions
 			// involving a fixed-width signed integer.
@@ -200,12 +207,13 @@ func (v *view) term(e *Expr) string {
 		return par(par(x+", "+v.term(e.Args[1])) + " :: " + v.term(e.Args[2]))
 	case "map-get":
 		return "((" + x + ".lookup " + v.term(e.Args[1]) + ").getD " + v.zeroTerm(e.Type) + ")"
+	case "map-key":
+		return "((" + v.mapKeys(x) + "[" + v.term(e.Args[1]) + ".toNat]?).getD " + v.zeroTerm(e.Type) + ")"
 	case "map-has":
 		return "(" + x + ".lookup " + v.term(e.Args[1]) + ").isSome"
 	case "len":
 		if isMap(e.Args[0].Type) {
-			// Entries that an earlier one hides are not part of the Go map.
-			return par("((" + x + ".map Prod.fst).eraseDups.length : Nat) : Int")
+			return par("(" + v.mapKeys(x) + ".length : Nat) : Int")
 		}
 		if c, ok := collectionType(e.Args[0].Type); ok && c.length >= 0 {
 			return fmt.Sprintf("(%d : Int)", c.length)
@@ -216,6 +224,12 @@ func (v *view) term(e *Expr) string {
 		return x + ".length"
 	case "!":
 		return par("!" + x)
+	case "truncate":
+		x := leanFloat(e.Args[0].Type) + ".truncate " + v.term(e.Args[0])
+		if goInteger(e.Type, v.p.Bits).signed {
+			return par(x)
+		}
+		return par(fmt.Sprintf("BitVec.ofInt %d (%s)", v.width(e.Type), x))
 	case "float-bits":
 		return x
 	case "float-negate":
@@ -227,6 +241,9 @@ func (v *view) term(e *Expr) string {
 		return par("~~~" + x)
 	}
 	y := v.term(e.Args[1])
+	if floatArithmetic(e) {
+		return par(leanFloat(e.Type) + "." + strings.TrimPrefix(e.Op, "float-") + " " + x + " " + y)
+	}
 	if e.Op == "store" || e.Op == "put" || e.Op == "read" {
 		if isArray(e.Type) {
 			return par(x + ".setIfInBounds (Int.toNat " + y + ") " + v.term(e.Args[2]))

@@ -153,6 +153,9 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		}
 	}
 	p.Variadic = f.Signature.Variadic()
+	if err := p.checkProducts(); err != nil {
+		return nil, fmt.Errorf("%s: %w", f, err)
+	}
 	return p, nil
 }
 
@@ -223,8 +226,11 @@ type lowering struct {
 	beforeCheck    map[*Expr][]*Expr
 	// Range lowers to a previous-index phi and an unconditional increment.
 	// The normalized slot stores the new index before the length test.
-	increment    map[*ssa.Phi]*ssa.BinOp
-	headerEnv    bindings
+	increment map[*ssa.Phi]*ssa.BinOp
+	headerEnv bindings
+	// visits holds the map inputs that a range loop or a call goes over. It is
+	// nil where the body of a callee becomes part of the program.
+	visits       map[ssa.Instruction][]*ssa.Parameter
 	active, seen map[*ssa.BasicBlock]bool
 }
 
@@ -533,6 +539,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
 	l.increment = map[*ssa.Phi]*ssa.BinOp{}
 	l.locals = map[ssa.Value]string{}
+	l.visits = map[ssa.Instruction][]*ssa.Parameter{}
 	if writable {
 		if err := l.checkReceiverWrites(); err != nil {
 			return nil, err
@@ -747,6 +754,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			p.TypeArgs = slices.Clone(q.TypeArgs)
 			p.locations.forwarded = true
 		}
+	}
+	if err := l.checkMapVisits(); err != nil {
+		return nil, err
 	}
 	p.numberSites()
 	return p, nil
@@ -1222,6 +1232,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	l.finishCall(e, id)
 	callee := l.p.callee(id)
+	if err := l.visitCall(c, callee); err != nil {
+		return nil, err
+	}
 	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
@@ -1457,8 +1470,24 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
 				continue
 			}
+			if m := l.value(env, v.X); m != nil && isMap(m.Type) {
+				if err := l.visit(v, v.X); err != nil {
+					return nil, err
+				}
+				env[v] = &Expr{Op: "const", Type: "int", Value: "0"}
+				continue
+			}
+			if _, ok := v.X.Type().Underlying().(*types.Map); ok {
+				return nil, l.fail(v, rangeOther)
+			}
 		case *ssa.Next:
 			it, ok := v.Iter.(*ssa.Range)
+			if ok && !v.IsString && env[it] != nil {
+				if m := l.value(env, it.X); m != nil && isMap(m.Type) {
+					l.nextEntry(env, v, m)
+					continue
+				}
+			}
 			if !ok || !v.IsString || env[it] == nil {
 				break
 			}
@@ -1481,6 +1510,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 			if _, ok := v.Tuple.(*ssa.Lookup); ok && env[v] != nil {
+				continue
+			}
+			if next, ok := v.Tuple.(*ssa.Next); ok && !next.IsString && env[v] != nil {
 				continue
 			}
 			tuple := env[v.Tuple]
@@ -1645,6 +1677,21 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			if x.Type == "string" && t == "[]uint8" || x.Type == "[]uint8" && t == "string" {
 				env[v] = &Expr{Op: "byte-copy", Type: t, Args: []*Expr{x}}
+				continue
+			}
+			if convertsToFloat(x.Type, t, l.p.Bits) {
+				env[v] = &Expr{Op: "convert", Type: t, Args: []*Expr{x}}
+				continue
+			}
+			if truncates(x.Type, t, l.p.Bits) {
+				e := &Expr{Op: "truncate", Type: t, Args: []*Expr{x}}
+				env[v] = e
+				l.p.locations.checks[e] = l.site(v)
+				checks = append(checks, e)
+				continue
+			}
+			if x.Type == t && float(t) {
+				env[v] = x
 				continue
 			}
 			if !integerConversion(x.Type, t, l.p.Bits) {
