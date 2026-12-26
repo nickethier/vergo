@@ -1,0 +1,79 @@
+name: m98_pieces
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, func.call, expr.conversion, stmt.range_slice]
+packages:
+  - path: example.org/vergo/conformance/m98
+    candidates: [Build, Tag, Pair, Lower, Upper, Join, Slug, Repeat, Words, Squeeze, Runes, Character, Reverse]
+    blockers:
+      - selector: page.Add
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Copied
+        code: unsupported_callee
+        feature: func.call
+      - selector: Two
+        code: unsupported_callee
+        feature: func.call
+      - selector: Later
+        code: unsupported_operation
+        feature: func.call
+      - selector: Used
+        code: unsupported_callee
+        feature: func.call
+      - selector: counted
+        code: unsupported_callee
+        feature: func.call
+      - selector: Result
+        code: unsupported_callee
+        feature: func.call
+      - selector: both
+        code: unsupported_callee
+        feature: func.call
+      - selector: Same
+        code: unsupported_operation
+        feature: func.call
+      - selector: Writer
+        code: unsupported_callee
+        feature: func.variadic
+      - selector: Title
+        code: unsupported_callee
+        feature: func.call
+      - selector: Named
+        code: unsupported_conversion
+        feature: expr.conversion
+      - selector: quote
+        code: unsupported_callee
+        feature: func.call
+challenges:
+  - name: comma
+    package: example.org/vergo/conformance/m98
+    target: build
+    func: Build
+    file: probes.go
+    old: 'WriteByte('';'')'
+    new: 'WriteByte('','')'
+    witness: 'return Build([]string{"a"}) == "a;"'
+  - name: no-space
+    package: example.org/vergo/conformance/m98
+    target: tag
+    func: Tag
+    file: probes.go
+    old: '" %d"'
+    new: '"%d"'
+    witness: 'return Tag("a", 1) == "«a 1»"'
+  - name: swapped
+    package: example.org/vergo/conformance/m98
+    target: pair
+    func: Pair
+    file: probes.go
+    old: 'quote(b, y)'
+    new: 'quote(b, x)'
+    witness: 'return Pair("a", "b") == "\"a\",\"b\""'
+  - name: cut-to-byte
+    package: example.org/vergo/conformance/m98
+    target: character
+    func: Character
+    file: probes.go
+    old: 'string(r) }'
+    new: 'string(rune(byte(r))) }'
+    witness: 'return Character(-1) == "\ufffd"'
