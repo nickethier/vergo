@@ -9,6 +9,7 @@ rules:
   - {name: RuleAllowedMap, topic: map arguments}
   - {name: RuleAmountOffExact, topic: interfaces}
   - {name: RuleBackoffCapped, topic: slices and loops}
+  - {name: RuleBankKeepsTotal, topic: structs in fields}
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBusiestHour, topic: map arguments}
@@ -26,6 +27,7 @@ rules:
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
   - {name: RuleCodeCountsEach, topic: structs in loops}
+  - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleCountAbove, topic: functions as values}
   - {name: RuleCoveredNotMore, topic: interfaces}
@@ -36,6 +38,7 @@ rules:
   - {name: RuleDequeue, topic: slices and loops}
   - {name: RuleDiscountInRange, topic: arithmetic}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
+  - {name: RuleDrawerNeverNegative, topic: structs in fields}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
   - {name: RuleEmptyMessageFails, topic: structs in loops}
   - {name: RuleEmptyPackNoChange, topic: structs with methods}
@@ -94,6 +97,9 @@ rules:
   - {name: RuleReadPair, topic: functions as values}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
+  - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}
+  - {name: RuleRefundCounted, topic: structs in fields}
+  - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
   - {name: RuleRegionIsSet, topic: maps in structs}
   - {name: RuleRemaining, topic: pointer methods}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
@@ -103,6 +109,7 @@ rules:
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
   - {name: RuleSalePriceNotNegative, topic: floating-point numbers}
+  - {name: RuleSaleThenRefund, topic: structs in fields}
   - {name: RuleSameLinesLength, topic: slices and loops}
   - {name: RuleSameLinesSymmetric, topic: slices and loops}
   - {name: RuleScannerNext, topic: slices and loops}
@@ -119,6 +126,7 @@ rules:
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
   - {name: RuleShelfShortens, topic: slices and loops}
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
+  - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleStockFits, topic: changing elements}

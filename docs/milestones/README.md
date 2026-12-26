@@ -54,3 +54,4 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 94 | [Follow functions that code passes as values](milestone-94.md) |
 | 95 | [Write elements of a slice that a struct holds](milestone-95.md) |
 | 96 | [Method calls on sealed interfaces](milestone-96.md) |
+| 97 | [Pointer methods on a struct in a field](milestone-97.md) |

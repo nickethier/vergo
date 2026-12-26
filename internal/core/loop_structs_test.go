@@ -98,6 +98,7 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 						t.Fatalf("%d observations", len(rows[name]))
 					}
 					fueled := hasLoop(p)
+					canPanic := strings.Contains(model, "Outcome")
 					var probes strings.Builder
 					for _, r := range rows[name] {
 						arg, input := encode(shape.arg, r.Arg)
@@ -112,7 +113,10 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 							}
 							output = "(.done " + strings.Join(results, " ") + ")"
 							if !fueled { // The results are one tuple.
-								output = "(.done (" + strings.Join(results, ", ") + "))"
+								output = "(" + strings.Join(results, ", ") + ")"
+								if canPanic {
+									output = "(.done " + output + ")"
+								}
 							}
 						}
 						for _, p := range []*core.Program{p, q} {

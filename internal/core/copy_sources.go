@@ -14,7 +14,7 @@ import (
 // program share it.
 type sourceTable struct {
 	packages map[*types.Package]*packageSource
-	uses     map[*types.Func]bool // see passesFunctions
+	uses     map[*types.Func]copyReason // see reason
 	// The rest is for foreignType.
 	config    packages.Config // how the program was loaded
 	module    []*packages.Package
@@ -31,7 +31,7 @@ type packageSource struct {
 }
 
 func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
-	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]bool{}, config: cfg, foreign: map[string]string{}}
+	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, config: cfg, foreign: map[string]string{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Types != nil && p.TypesInfo != nil && len(p.Syntax) != 0 {
 			t.packages[p.Types] = &packageSource{info: p.TypesInfo, syntax: p.Syntax}
@@ -64,18 +64,26 @@ func (t *sourceTable) declaration(f *types.Func) (*packageSource, *ast.FuncDecl)
 	return src, src.decls[f]
 }
 
-// passesFunctions reports whether f makes a function value or calls a function
-// that takes one. It follows calls inside the module of f.
-func (t *sourceTable) passesFunctions(f *types.Func) bool {
+// copyReason says why a copy of a function can help.
+type copyReason struct {
+	functions bool // It makes a function value or calls a function that takes one.
+	parts     bool // It passes a pointer to a field, see struct_parts.go.
+}
+
+// needsCopy reports whether there is a reason to copy f.
+func (t *sourceTable) needsCopy(f *types.Func) bool { return t.reason(f) != copyReason{} }
+
+// reason looks at f and the functions that it calls in its module.
+func (t *sourceTable) reason(f *types.Func) copyReason {
 	if known, ok := t.uses[f]; ok {
 		return known
 	}
-	t.uses[f] = false // for a function that calls itself
+	t.uses[f] = copyReason{} // for a function that calls itself
 	src, decl := t.declaration(f)
 	if decl == nil {
-		return false
+		return copyReason{}
 	}
-	found := false
+	found, parts := false, false
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -87,6 +95,7 @@ func (t *sourceTable) passesFunctions(f *types.Func) bool {
 			found = found || !called[x]
 		case *ast.CallExpr:
 			fun := ast.Unparen(x.Fun)
+			parts = parts || lendsPart(src.info, x)
 			switch i := fun.(type) {
 			case *ast.IndexExpr:
 				fun = i.X
@@ -99,7 +108,11 @@ func (t *sourceTable) passesFunctions(f *types.Func) bool {
 			}
 			if g := staticFunction(src.info, fun); g != nil {
 				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
-				found = found || takes || sameModule(f.Pkg(), g.Pkg()) && t.passesFunctions(g)
+				found = found || takes
+				if sameModule(f.Pkg(), g.Pkg()) {
+					r := t.reason(g)
+					found, parts = found || r.functions, parts || r.parts
+				}
 			}
 		case *ast.SelectorExpr:
 			if sel := src.info.Selections[x]; sel != nil {
@@ -111,10 +124,10 @@ func (t *sourceTable) passesFunctions(f *types.Func) bool {
 				found = found || !called[x]
 			}
 		}
-		return !found
+		return !found || !parts
 	})
-	t.uses[f] = found
-	return found
+	t.uses[f] = copyReason{found, parts}
+	return t.uses[f]
 }
 
 // staticFunction returns the declared function or method that e names, or nil.
