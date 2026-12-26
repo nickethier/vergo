@@ -22,6 +22,7 @@ func TestLoopStructs(t *testing.T) {
 		"Two":       {"text", []string{"int"}, 9},
 		"Fill":      {"text", []string{"tally"}, 9},
 		"Clean":     {"text", []string{"bool"}, 9},
+		"Whole":     {"text", []string{"bool"}, 9},
 		"First":     {"text", []string{"bool"}, 9},
 		"Built":     {"int", []string{"int"}, 8},
 		"Opened":    {"int", []string{"int", "bool"}, 8},
@@ -51,8 +52,9 @@ type observed struct {
 func hasLoop(p *core.Program) bool { return p.Step != nil || slices.ContainsFunc(p.Callees, hasLoop) }
 
 // checkObservations compares compiled Go calls, printed by the fixture's test,
-// with the evaluator and with Lean. record encodes the struct kinds.
-func checkObservations(t *testing.T, fixture, test, tag string, shapes map[string]observed, record func(kind string, cells []uint64) (core.Value, string)) {
+// with the evaluator and with Lean. record encodes the struct kinds. Lean does not
+// see the functions named in evalOnly.
+func checkObservations(t *testing.T, fixture, test, tag string, shapes map[string]observed, record func(kind string, cells []uint64) (core.Value, string), evalOnly ...string) {
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
 	type row struct {
@@ -128,7 +130,7 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 								t.Fatalf("%s %s: %v", name, input, err)
 							}
 							if r.Panic {
-								if got.Status != core.Panicked || !errors.Is(got.Cause, core.ErrBounds) {
+								if got.Status != core.Panicked || !errors.Is(got.Cause, core.ErrBounds) && !errors.Is(got.Cause, core.ErrDivideByZero) {
 									t.Fatalf("%s %s: got %+v, want a panic", name, input, got)
 								}
 								continue
@@ -147,7 +149,11 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 						}
 						oracleExample(&probes, " "+input, output)
 					}
-					checkOracleLean(t, model, probes.String())
+					if slices.Contains(evalOnly, name) {
+						return
+					}
+					// The kernel alone is faster on the large words of a time.
+					checkOracleLean(t, model, strings.ReplaceAll(probes.String(), "by decide\n", "by decide +kernel\n"))
 				})
 			}
 		})
@@ -162,7 +168,6 @@ func TestLoopStructUses(t *testing.T) {
 		"Late":      "unsupported live value at loop header",
 		"Swapped":   "unsupported use of the address of a local struct",
 		"Unordered": "Go does not order a field read",
-		"Whole":     "method with a loop called on a local struct",
 	} {
 		if _, err := core.LoadMemory(tallyFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

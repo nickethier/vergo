@@ -94,7 +94,7 @@ The [suite](../../testdata/conformance/m12_conditional_mutation/suite.yaml) defi
 | Stats.Accumulate | Smaller signed sum/max/sum example with a by-value peer and distinct sentinels |
 | Second-package Ledger.Apply | Reordered fields, nested condition, early no-write return and repeated writes on the taken path |
 
-The negative cases cover escape, alias, loop, late division, negative-capable shift and a second mutable object. Run with the [supported Go releases](../testing-and-ci.md) and Lean 4.22.0.
+The negative cases cover escape, alias, loop, late division, negative-capable shift and a second mutable object. [Milestone 102](milestone-102.md) later accepted the division and the shift. Run with the [supported Go releases](../testing-and-ci.md) and Lean 4.22.0.
 
 ```sh
 go test -count=1 ./internal/core -run 'Receiver|Record'

@@ -365,7 +365,7 @@ func (v *validation) program(p *Program) error {
 	if p.ReturnsReceiver && (!p.WritableReceiver || len(p.Results) != 1) {
 		return fmt.Errorf("invalid method that returns its receiver")
 	}
-	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
+	if err := p.validateSkipped(details); err != nil {
 		return err
 	}
 	for i, sig := range [][]string{p.Inputs, p.Results, p.Slots} {

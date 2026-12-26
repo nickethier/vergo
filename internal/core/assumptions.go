@@ -373,6 +373,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if root && p.roundsFloats() {
 			out["float_rounding"] = floatRoundingAssumption
 		}
+		if root && p.validTimes {
+			p.timeAssumptions(out)
+		}
 		if p.truncatesFloats() {
 			out["float_to_integer"] = floatRangeAssumption
 		}

@@ -27,8 +27,8 @@ packages:
         code: unsupported_operation
         feature: type.struct
       - selector: Query.Pair
-        code: unsupported_operation
-        feature: type.struct
+        code: unsupported_result
+        feature: type.pointer
       - selector: Query.Saved
         code: unsupported_operation
         feature: decl.global

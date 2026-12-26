@@ -123,6 +123,9 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	if err != nil {
 		return "", RenderInterface{}, err
 	}
+	if p.validTimes {
+		declarations += TimeDefinitions(records[timeRecord].name)
+	}
 	return interpreterFor(plan) + "\n" + declarations + body + later, v.emitted, nil
 }
 
@@ -207,6 +210,9 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	p := v.p
 	if v.encoding == panicResult || p.bindsCalls() {
 		v.callBindings = make(map[int]string)
+	}
+	if p.Shortened() {
+		return v.renderShort(), &v, v.err
 	}
 	var b strings.Builder
 	// Lean's deriving handlers can resolve a constructor against a child

@@ -3,17 +3,11 @@ name: m12_conditional_mutation
 features: [func.method, stmt.for, stmt.if]
 packages:
   - path: example.org/vergo/conformance/m12
-    candidates: [Counter.Alias, Counter.SecondWriter, Counter.Inc, Counter.IncIf, Counter.Adjust, Counter.Loop, Stats.Accumulate]
+    candidates: [Counter.Alias, Counter.SecondWriter, Counter.Inc, Counter.IncIf, Counter.Adjust, Counter.Loop, Stats.Accumulate, Counter.Divide, Counter.Shift]
     blockers:
       - selector: Counter.Escape
         code: unsupported_operation
         feature: type.struct
-      - selector: Counter.Divide
-        code: unsupported_operation
-        feature: expr.int_arith
-      - selector: Counter.Shift
-        code: unsupported_operation
-        feature: expr.int_arith
   - path: example.org/vergo/conformance/m12/ledger
     candidates: [Ledger.Apply]
 challenges:

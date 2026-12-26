@@ -81,13 +81,13 @@ func TestNestedReceiver(t *testing.T) {
 
 func TestNestedReceiverBoundary(t *testing.T) {
 	dir := nestedReceiverFixture(t)
-	for _, name := range []string{"Outer.Indirect", "Outer.Escape", "Outer.EscapeNested", "Outer.Compare", "Bad.Follow", "Bad.Replace", "Anonymous.Read"} {
+	for _, name := range []string{"Outer.Indirect", "Outer.Escape", "Outer.EscapeNested", "Outer.Compare", "Bad.Follow", "Anonymous.Read"} {
 		if _, err := core.LoadMemory(dir, ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
 	// The same structs are fine while their unsupported fields stay unused.
-	for _, name := range []string{"Bad.Value", "Bad.Change", "Anonymous.Valid"} {
+	for _, name := range []string{"Bad.Value", "Bad.Change", "Bad.Replace", "Anonymous.Valid"} {
 		if _, err := core.Load(dir, ".", name); err != nil {
 			t.Error(err)
 		}

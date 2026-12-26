@@ -66,6 +66,7 @@ type RenderValue struct {
 	Element  *RenderValue   `json:"element,omitempty"`
 	Fields   []RenderBinder `json:"fields,omitempty"`
 	Skipped  []SkippedField `json:"skipped,omitempty"` // Go fields without a model
+	Valid    string         `json:"valid,omitempty"`   // a Lean predicate that a rule assumes of its inputs
 }
 
 type planPolicy struct {
@@ -237,6 +238,9 @@ func (v *view) planValues() {
 			value.Element, value.Min, value.Max = &entry, "0", strconv.FormatInt(max, 10)
 		}
 		value.Skipped = v.p.Records[t].Skipped
+		if v.p.validTimes && t == timeRecord {
+			value.Valid = "Vergo.Time.Valid"
+		}
 		for i, f := range v.p.Records[t].Fields {
 			value.Fields = append(value.Fields, RenderBinder{
 				Name: v.records[t].projections[i], Value: resolve(f.Type),

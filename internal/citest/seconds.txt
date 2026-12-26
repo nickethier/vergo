@@ -395,6 +395,8 @@ vergo TestStoringLoopRules 148
 vergo TestStructPartRules 40
 vergo TestTargetModule 6
 vergo TestTextSearchRules 76
+vergo TestTimeRules 90
+vergo TestTimeSource 35
 vergo TestTraceOracleCLI 10
 vergo TestTraceRejectsBadLedger 5
 vergo TestTrimSpaceRules 416

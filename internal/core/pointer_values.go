@@ -210,6 +210,9 @@ func pointerSkips(maps bool) *skipSet {
 // models reports whether a record for struct holder can have a field of type t.
 func (s *skipSet) models(holder, t types.Type) bool {
 	if s.values {
+		if s.rule && isTime(holder) {
+			return primitive(t) != "" // as in the short definitions of times.go
+		}
 		elem := valuePointer(t)
 		if list, ok := t.Underlying().(*types.Slice); ok {
 			elem = valuePointer(list.Elem())

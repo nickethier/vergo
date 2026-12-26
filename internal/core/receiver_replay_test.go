@@ -53,9 +53,9 @@ func TestReceiverReplay(t *testing.T) {
 		"sibling check":            func(p *core.Program) { n := p.Entry; n.No.Checks, n.Yes.Checks = n.Yes.Checks, nil },
 		"unchecked arithmetic":     func(p *core.Program) { p.Entry.Yes.Checks = nil },
 		"panic after prefix":       func(p *core.Program) { p.Entry.No = &core.Node{Kind: "panic"} },
-		"zero divisor": func(p *core.Program) {
+		"unchecked division": func(p *core.Program) {
 			n := p.Entry.Yes
-			for _, a := range []*core.Expr{n.Checks[0], n.ReceiverStores[0].Value, n.Values[2].Args[0]} {
+			for _, a := range []*core.Expr{n.ReceiverStores[0].Value, n.Values[2].Args[0]} {
 				a.Op = "/"
 				a.Args[1] = &core.Expr{Op: "const", Type: "int", Value: "0"}
 			}

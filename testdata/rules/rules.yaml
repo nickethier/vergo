@@ -18,6 +18,7 @@ rules:
   - {name: RuleBestReviewsTies, topic: sorting, false: sort.Slice says nothing about the order of ties}
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleBinOrderReverses, topic: comparing strings}
+  - {name: RuleBlankPassInvalid, topic: times}
   - {name: RuleBlockedStaysOut, topic: generic types}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleByAuthorKeepsReviews, topic: sorting}
@@ -52,6 +53,7 @@ rules:
   - {name: RuleDispatchKeepsReason, topic: errors as values}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
+  - {name: RuleEarlyPollChangesNothing, topic: times}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
   - {name: RuleEmptyMessageFails, topic: structs in loops}
   - {name: RuleEmptyPackNoChange, topic: structs with methods}
@@ -82,6 +84,7 @@ rules:
   - {name: RuleLabelMissing, topic: errors as values}
   - {name: RuleLabeledInRange, topic: interfaces}
   - {name: RuleLastHostWins, topic: functions as values}
+  - {name: RuleLatestEitherOrder, topic: times}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
@@ -99,6 +102,7 @@ rules:
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
   - {name: RuleNewLimiterIsFree, topic: constructors}
+  - {name: RuleNewPassValid, topic: times}
   - {name: RuleNilPlanHasNoSeats, topic: pointers that may be nil}
   - {name: RuleNilPromotionKeeps, topic: interfaces}
   - {name: RuleNoLabels, topic: maps in structs}
@@ -116,6 +120,7 @@ rules:
   - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
+  - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
@@ -139,6 +144,8 @@ rules:
   - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
   - {name: RuleRegionIsSet, topic: maps in structs}
   - {name: RuleRemaining, topic: pointer methods}
+  - {name: RuleReminderSentOnce, topic: times, false: the interval can be zero}
+  - {name: RuleRenewStartsNow, topic: times}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
@@ -181,6 +188,8 @@ rules:
   - {name: RuleTakeNeverNegative, topic: pointer methods}
   - {name: RuleTakeParam, topic: pointer methods}
   - {name: RuleTakeViaPointer, topic: pointer methods}
+  - {name: RuleThrottleKeepsMax, topic: times}
+  - {name: RuleThrottleWaits, topic: times}
   - {name: RuleTicketsDiffer, topic: functions as values}
   - {name: RuleTicketsGrow, topic: functions as values, false: ticket numbers start again at 0 after 65535}
   - {name: RuleTierRateGrows, topic: choices and tables}
@@ -192,9 +201,11 @@ rules:
   - {name: RuleUrgencyHasQueue, topic: choices and tables}
   - {name: RuleUrgentFirst, topic: choices and tables}
   - {name: RuleUserLocal, topic: struct values}
+  - {name: RuleValidPassesFit, topic: times}
   - {name: RuleValidPort, topic: errors}
   - {name: RuleValidStock, topic: map arguments}
   - {name: RuleVanNotOverloaded, topic: functions as values}
+  - {name: RuleVisitKeepsLatest, topic: times}
   - {name: RuleWishAdded, topic: slices and loops}
   - {name: RuleWithTaxLength, topic: slices and loops}
   - {name: RuleWithdrawNeverNegative, topic: pointer methods}

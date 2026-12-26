@@ -68,6 +68,9 @@ type calleePath struct {
 func calleePaths(p *core.Program, prefix string) []calleePath {
 	var out []calleePath
 	for i, q := range p.RenderedCallees() {
+		if q.Shortened() {
+			continue
+		}
 		ns := prefix + core.CalleeNamespace(i)
 		out = append(out, calleePath{q, ns})
 		out = append(out, calleePaths(q, ns+".")...)

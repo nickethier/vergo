@@ -87,12 +87,12 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 
 - **`passed` is not a proof.** It means Vergo did not find a failing input. It cannot tell you that none exists.
 - **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
-- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
+- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule. If the failure needs a monotonic clock reading, the test takes one with `time.Now` and builds its times from it.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
-Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Strings that your code mentions, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. Vergo cannot make other pointers, other interfaces, functions, channels, or structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
+Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Strings that your code mentions, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. Vergo cannot make other pointers, other interfaces, functions, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
 
 The command exits 1 if a rule is broken, skipped or invalid.
 
@@ -338,6 +338,24 @@ func RuleBytesDiffer(h uint64, a, b byte) bool {
 ```
 
 The proof undoes the steps from the last one to the first. It can undo an exclusive or, a sum, a product with an odd constant, a rotation and `x ^= x >> 33`. Two states with two different bytes can have the same hash, so a rule that says otherwise is false. Loops over a whole text are not covered.
+
+### Rules about times
+
+A rule can compare times, subtract them and add durations:
+
+```go
+func RuleNotExpiredAtOnce(user string, now time.Time, ttl time.Duration) bool {
+	return ttl <= 0 || !NewSession(user, now, ttl).Expired(now)
+}
+```
+
+Go's times have a few surprises, and Vergo includes them:
+
+- `t.Add(d).After(t)` is false for a positive `d` if `t` is close to the last time that Go can store. Limit the input, as in `t.Unix() < 0 || t.Unix() > 1<<40`.
+- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`.
+- `==` also compares the locations, which Vergo does not model. Use `Equal`.
+
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both.
 
 ### Rules that say too little
 

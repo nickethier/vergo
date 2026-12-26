@@ -496,6 +496,8 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 func goDomain(name string, v core.RenderValue, depth int) []string {
 	var out []string
 	switch {
+	case v.Valid != "":
+		out = append(out, v.Valid+" "+name)
 	case len(v.Fields) != 0:
 		for _, f := range v.Fields {
 			out = append(out, goDomain(name+"."+f.Name, f.Value, depth)...)
@@ -584,7 +586,7 @@ const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
 func quickProof(model, contract string) string {
-	if readsJoinedTexts(model) {
+	if readsJoinedTexts(model) || usesTimes(model) {
 		// These attempts can take minutes to fail. arithmeticProof has them last.
 		return ruleProofWith(model, contract, "", "")
 	}
@@ -663,6 +665,9 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 `
 	}
 	cases, last := splitCases(model, contract, settle), ""
+	if usesTimes(model) {
+		first = timeCalls(cases) + first
+	}
 	if readsJoinedTexts(model) {
 		last = quickAttempts(model)
 	}
@@ -859,6 +864,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if writesNumbers(model) {
 		lemmas += numberFacts
+	}
+	if imports != "" && usesTimes(model) {
+		lemmas += timeFacts(model)
 	}
 	switch {
 	case calculatesFloats(model):
