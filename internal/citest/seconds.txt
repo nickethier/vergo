@@ -386,3 +386,8 @@
 60 vergo TestConformance/m95_held
 60 vergo TestStoredElementRules
 150 vergo TestStoringLoopRules
+60 vergo TestHashRules
+150 vergo TestNumberTextRules
+60 vergo TestNestedSearchRules
+100 vergo TestKeptElementRules
+40 vergo TestConvertedListRules
