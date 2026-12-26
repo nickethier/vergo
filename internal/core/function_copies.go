@@ -257,6 +257,8 @@ type freeVar struct {
 	byRef bool
 	known *functionVar // its functions, whose captures the literal then keeps
 	state *sharedState // the struct with the variable, whose address the literal keeps
+	// fields are the variables in the struct that the literal uses.
+	fields []types.Object
 }
 
 // functionValue is a known function and what it keeps. Without code it is nil.
@@ -501,15 +503,15 @@ type slot struct {
 }
 
 func (u *copyUnit) bindCopy(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr, *types.Signature) {
-	cp, args := u.copyFor(v, e)
+	cp, args := u.copyFor(v, e, false)
 	cp.emit()
 	id := u.c.use(cp.fn, e.Fun.Pos())
 	return id, args, cp.fn.Signature()
 }
 
 // copyFor finds the copy of the code of v for the functions that e passes, and
-// the arguments for its parameters.
-func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []ast.Expr) {
+// the arguments for its parameters. See value for held.
+func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*functionCopy, []ast.Expr) {
 	code := v.code
 	if code.decl == nil {
 		u.fail(e.Pos(), "a function is passed to "+code.name+", which has no Go source")
@@ -594,12 +596,12 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 			case last && !e.Ellipsis.IsValid():
 				known = &functionVar{list: true, null: len(e.Args) == i}
 				for _, a := range e.Args[i:] {
-					known.elements = append(known.elements, u.mustValue(a, false))
+					known.elements = append(known.elements, u.mustValue(a, held))
 				}
 			case isFunctionList(p.Type()):
 				known = u.mustList(e.Args[i])
 			default:
-				known = &functionVar{elements: []*functionValue{u.mustValue(e.Args[i], false)}}
+				known = &functionVar{elements: []*functionValue{u.mustValue(e.Args[i], held)}}
 			}
 			key += fmt.Sprintf("/%d=%s", i, known.key())
 			keep(known, known.captures(), func(n *copyUnit, known *functionVar) {
