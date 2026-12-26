@@ -49,7 +49,7 @@ func tryModule(root string, args []string) (any, string, error) {
 	pkg := ""
 	for i := range report.Rules {
 		r := &report.Rules[i]
-		if *save && r.Failure != nil && !r.Failure.Hung && !r.Failure.Unrepeatable {
+		if *save && r.Failure != nil && !r.Failure.Hung && !r.Failure.Unrepeatable && !r.Failure.Outside {
 			if err := r.Save(root); err != nil {
 				return report, out.String(), moduleError("save_failed", err)
 			}
@@ -158,6 +158,8 @@ func writeTried(out *strings.Builder, r try.Result) {
 			fmt.Fprintln(out, "    A second call with this input did not fail, so the rule depends on something besides its inputs.")
 		case r.Failure.Hung:
 			fmt.Fprintln(out, "    Not saved as a Go test, because the test would not finish either.")
+		case r.Failure.Outside:
+			fmt.Fprintln(out, "    Not saved as a Go test, because Vergo made up the code behind an interface or function. Write a type that returns these values to repeat it.")
 		case r.Saved != "":
 			fmt.Fprintf(out, "    Saved as a Go test in %s\n", r.Saved)
 		default:

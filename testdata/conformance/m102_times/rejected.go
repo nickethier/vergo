@@ -7,7 +7,6 @@ func Identical(q Query) bool    { return q.Now == q.Token.Issued }
 func Year(q Query) int          { return q.Now.Year() }
 func In(q Query) time.Time      { return q.Now.In(time.UTC) }
 func IsUTC(q Query) bool        { return q.Now.Location() == time.UTC }
-func Now(q Query) bool          { return time.Now().After(q.Now) }
 func Rounded(q Query) time.Time { return q.Now.Round(q.Token.TTL) }
 
 // The next job is read after a function sets it.

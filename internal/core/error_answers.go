@@ -1107,9 +1107,9 @@ func (p *Program) asksOutside() bool {
 }
 
 // trustsErrors reports whether p, as a root, assumes that the methods of errors
-// from outside behave.
+// from outside behave. A call to unknown code can return one too.
 func (p *Program) trustsErrors() bool {
-	return p.asksOutside() && slices.ContainsFunc(p.Inputs, func(t string) bool { return p.leadsTo(t, errorRecord, map[string]bool{}) })
+	return p.asksOutside() && (len(p.UnknownCalls()) != 0 || slices.ContainsFunc(p.Inputs, func(t string) bool { return p.leadsTo(t, errorRecord, map[string]bool{}) }))
 }
 
 // leadsTo reports whether a value of type t contains one of type to.

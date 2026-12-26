@@ -17,7 +17,9 @@ var (
 	ErrNegativeShift = fmt.Errorf("negative shift count: %w (%w)", ErrPanic, ErrInvalid)
 	ErrFuel          = errors.New("loop visit budget exhausted")
 	ErrDivideByZero  = errors.New("integer divide by zero")
-	ErrRange         = errors.New("floating-point number outside the range of the integer type")
+	// The evaluator knows what unknown code returns only from EvalAnswers.
+	ErrUnknownCall = errors.New("call to code from outside")
+	ErrRange       = errors.New("floating-point number outside the range of the integer type")
 )
 
 // Value uses the declared IR type. Word holds a zero-extended unsigned
@@ -47,7 +49,27 @@ func EvalFuel(p *Program, args []Value, fuel int) ([]Value, error) {
 	return p.legacy(ExecuteFuel(p, args, fuel))
 }
 
+// Answer names one part of what a call to unknown code returns. Two calls of one
+// run have different keys.
+type Answer struct {
+	Call string
+	Key  []uint64
+	Part int
+	Type string
+}
+
+// EvalAnswers is EvalFuel for a program with calls to unknown code, whose
+// results come from answer.
+func EvalAnswers(p *Program, args []Value, fuel int, answer func(Answer) Value) ([]Value, error) {
+	r, err := evaluateWith(p, args, &fuel, answer)
+	return p.legacy(r.Outcome, err)
+}
+
 func evaluate(p *Program, args []Value, limit *int) (Execution, error) {
+	return evaluateWith(p, args, limit, nil)
+}
+
+func evaluateWith(p *Program, args []Value, limit *int, answer func(Answer) Value) (Execution, error) {
 	if err := Validate(p); err != nil {
 		return Execution{}, err
 	}
@@ -70,7 +92,7 @@ func evaluate(p *Program, args []Value, limit *int) (Execution, error) {
 	if limit != nil {
 		fuel = uint64(*limit)
 	}
-	return (&frame{p: p, args: args, fuel: &fuel, depth: recursionDepth(p, args)}).invoke()
+	return (&frame{p: p, args: args, fuel: &fuel, answer: answer, depth: recursionDepth(p, args)}).invoke()
 }
 
 func (p *Program) validArgument(t semanticType, a Value) bool {
@@ -188,6 +210,7 @@ type frame struct {
 	depth   uint64
 	fuel    *uint64
 	budget  uint64 // the fuel at the start of the call
+	answer  func(Answer) Value
 }
 
 // A bounded repair pass can scan the window in both directions.
@@ -336,7 +359,7 @@ func (f *frame) call(op operation) (Value, error) {
 		return Value{}, err
 	}
 	q := f.p.callee(op.ID)
-	child := frame{p: q, args: args, fuel: f.fuel, depth: recursionDepth(q, args)}
+	child := frame{p: q, args: args, fuel: f.fuel, answer: f.answer, depth: recursionDepth(q, args)}
 	if op.ID == selfCallee {
 		child.depth = f.depth - 1
 	}
@@ -446,6 +469,24 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			v.Fields = slices.Concat(args[0].Fields, args[1].Fields)
 		} else {
 			v.Slice = slices.Concat(args[0].Slice, args[1].Slice)
+		}
+	case worldOp:
+		w, err := f.expr(e.Args[0])
+		if err != nil {
+			return Value{}, err
+		}
+		v.Slice = append(worldPrefix(e.ID), w.Slice...)
+	case answerOp, timePartOp:
+		w, err := f.expr(e.Args[0])
+		if err != nil {
+			return Value{}, err
+		}
+		if f.answer == nil {
+			return Value{}, fmt.Errorf("%w: %s", ErrUnknownCall, e.Value)
+		}
+		v = f.answer(Answer{Call: e.Value, Key: w.Slice, Part: e.ID, Type: e.Type})
+		if !f.p.validArgument(f.p.resolveType(e.Type), v) {
+			return Value{}, fmt.Errorf("answer of %s is not a %s: %w", e.Value, e.Type, ErrInvalid)
 		}
 	case decimalText:
 		x, err := f.expr(e.Args[0])
@@ -625,7 +666,7 @@ func (f *frame) word(e operation) (uint64, error) {
 			return 0, nil
 		}
 		switch e.Type {
-		case "bool", errorFlag:
+		case "bool", errorFlag, dependencyFlag:
 			return boolWord(e.Value == "true"), nil
 		default:
 			return strconv.ParseUint(e.Value, 10, 64)

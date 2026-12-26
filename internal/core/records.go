@@ -116,7 +116,7 @@ func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
 func zeroLiteral(t string) *Expr {
 	z := "0"
 	switch {
-	case t == "bool":
+	case t == "bool", t == dependencyFlag:
 		z = "false"
 	case t == "string":
 		z = ""

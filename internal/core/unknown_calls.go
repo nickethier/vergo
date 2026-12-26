@@ -1,0 +1,862 @@
+package core
+
+import (
+	"errors"
+	"fmt"
+	"go/token"
+	"go/types"
+	"iter"
+	"maps"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// A function can call code that it gets from outside: a method of an interface,
+// or a function in a parameter or a field. It can also ask for the time. Vergo
+// does not know this code. The model lets each such call return any value of its
+// type, unrelated to what every other call returns, so a proof holds for
+// whatever the code does.
+//
+// The answers come from the world, which is a hidden input. Lean sees them as
+// opaque functions of a key, and no two calls of one run have the same key.
+// threadWorld makes the keys. A dependency itself is only a Bool that is true if
+// it is not nil. The type of a value that the code itself puts into an interface
+// is known, and such a value is never one of these.
+
+// UnknownCallsKey names the assumption about calls to unknown code.
+const UnknownCallsKey = "unknown_calls"
+
+// These texts have everything that Vergo trusts about unknown code.
+const (
+	unknownCallsText  = "These calls run code that Vergo does not know: %s. The proof lets each of them return any value of its type, unrelated to all other calls. Vergo assumes that every such call returns, which excludes a panic, and that it changes nothing that the checked code uses."
+	unknownInputsText = "An interface or function that a rule gets as an input, also inside a struct, is not nil."
+)
+
+// unknownCallsAssumption is the assumption about these calls, and about the
+// inputs of a rule if it has some that can be nil.
+func unknownCallsAssumption(calls []string, inputs bool) string {
+	var parts []string
+	if len(calls) != 0 {
+		parts = append(parts, fmt.Sprintf(unknownCallsText, strings.Join(calls, ", ")))
+	}
+	if inputs {
+		parts = append(parts, unknownInputsText)
+	}
+	return strings.Join(parts, " ")
+}
+
+// parseUnknownCalls reads the text of unknownCallsAssumption.
+func parseUnknownCalls(text string) (calls []string, inputs, ok bool) {
+	text, inputs = strings.CutSuffix(text, unknownInputsText)
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, inputs, inputs
+	}
+	before, after, _ := strings.Cut(unknownCallsText, "%s")
+	text, ok = strings.CutPrefix(text, before)
+	list, rest, found := strings.Cut(text, after)
+	if !ok || !found || rest != "" {
+		return nil, false, false
+	}
+	return strings.Split(list, ", "), inputs, true
+}
+
+const (
+	// dependencyFlag is the type of a value whose code Vergo does not know.
+	dependencyFlag = "dependency.nonNil"
+
+	worldOp  = "world"  // the key for call ID, in front of the key in its argument
+	answerOp = "answer" // part ID of what call Value returns for the key in its argument
+	answers  = "answers"
+
+	// timePartOp is an answer that is a field of a time.Time: wall, or ext in the
+	// next part. A rule about times can use that this time is well formed.
+	timePartOp = "answer-time"
+)
+
+// A Program with one of these reaches a call to unknown code.
+const (
+	worldStart = 1 // the root, whose world is empty at first
+	worldInput = 2 // a function that gets its world as the last input
+)
+
+// isDependency reports whether a value of type t can be a dependency.
+func isDependency(t types.Type) bool {
+	switch u := types.Unalias(t).Underlying().(type) {
+	case *types.Interface:
+		_, parameter := types.Unalias(t).(*types.TypeParam)
+		return !parameter && !isError(t) && u.NumMethods() != 0
+	case *types.Signature:
+		return true
+	}
+	return false
+}
+
+func timeCall(f *ssa.Function) string {
+	if f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "time" && f.Signature.Recv() == nil {
+		switch f.Name() {
+		case "Now", "Since", "Until":
+			return f.Name()
+		}
+	}
+	return ""
+}
+
+// ownCode reports whether f belongs to the module of root, or at least not to
+// the standard library. What the standard library calls is part of Go.
+func ownCode(f, root *ssa.Function) bool {
+	return f.Pkg != nil && root.Pkg != nil && ownPath(f.Pkg.Pkg.Path(), root.Pkg.Pkg.Path())
+}
+
+// ownPath reports whether package path is not in the standard library. Code in
+// package from can use it. A module without a dot in its path has that first
+// element in all its packages.
+func ownPath(path, from string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	own, _, _ := strings.Cut(from, "/")
+	return first == own || strings.Contains(first, ".")
+}
+
+// callsUnknown reports whether f reaches a call to unknown code.
+func callsUnknown(root *ssa.Function) bool {
+	for range unknownCallSites(root) {
+		return true
+	}
+	return false
+}
+
+// answerStructs returns the structs that unknown code returns to f, and to the
+// functions that f calls.
+func answerStructs(f *ssa.Function) (structs []types.Type) {
+	for c := range unknownCallSites(f) {
+		for v := range c.Call.Signature().Results().Variables() {
+			structs = append(structs, v.Type())
+		}
+	}
+	return structs
+}
+
+func unknownCallSites(root *ssa.Function) iter.Seq[*ssa.Call] {
+	return func(yield func(*ssa.Call) bool) { yieldUnknownCalls(root, yield) }
+}
+
+func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
+	seen := map[*ssa.Function]bool{root: true}
+	for pending := []*ssa.Function{root}; len(pending) != 0 && len(seen) < 1<<12; {
+		f := pending[0]
+		pending = pending[1:]
+		if !ownCode(f, root) {
+			continue
+		}
+		buildBody(f)
+		for _, b := range f.Blocks {
+			for _, inst := range b.Instrs {
+				c, ok := inst.(*ssa.Call)
+				if !ok {
+					continue
+				}
+				callee := c.Call.StaticCallee()
+				if callee == nil {
+					if _, builtin := c.Call.Value.(*ssa.Builtin); !builtin && isDependency(c.Call.Value.Type()) && !yield(c) {
+						return
+					}
+					continue
+				}
+				if timeCall(callee) != "" {
+					if !yield(c) {
+						return
+					}
+					continue
+				}
+				if !seen[callee] {
+					seen[callee] = true
+					pending = append(pending, callee)
+				}
+			}
+		}
+	}
+}
+
+// unknownName names what a call runs, for people.
+func (l *lowering) unknownName(c *ssa.Call) string {
+	if c.Call.IsInvoke() {
+		if named, ok := types.Unalias(c.Call.Value.Type()).(*types.Named); ok {
+			return named.Obj().Name() + "." + c.Call.Method.Name()
+		}
+		return c.Call.Method.Name()
+	}
+	if load, ok := c.Call.Value.(*ssa.UnOp); ok && load.Op == token.MUL {
+		if a, ok := load.X.(*ssa.FieldAddr); ok {
+			holder := a.X.Type().Underlying().(*types.Pointer).Elem()
+			name := holder.Underlying().(*types.Struct).Field(a.Field).Name()
+			if named, ok := types.Unalias(holder).(*types.Named); ok {
+				name = named.Obj().Name() + "." + name
+			}
+			return name
+		}
+	}
+	if f, ok := c.Call.Value.(*ssa.Field); ok {
+		name := f.X.Type().Underlying().(*types.Struct).Field(f.Field).Name()
+		if named, ok := types.Unalias(f.X.Type()).(*types.Named); ok {
+			name = named.Obj().Name() + "." + name
+		}
+		return name
+	}
+	if p, ok := c.Call.Value.(*ssa.Parameter); ok {
+		return l.f.Name() + "." + p.Name()
+	}
+	if named, ok := types.Unalias(c.Call.Value.Type()).(*types.Named); ok {
+		return named.Obj().Name()
+	}
+	return "a function value in " + l.f.Name()
+}
+
+// handedOver says why unknown code must not get a value of type t. It returns ""
+// if the value is a copy through which the code can reach nothing else.
+func handedOver(t types.Type) string {
+	if named, ok := types.Unalias(t).(*types.Named); ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "time" && named.Obj().Name() == "Time" {
+		return ""
+	}
+	if isError(t) || isDependency(t) && types.IsInterface(t) {
+		return ""
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		if u.Kind() != types.UnsafePointer {
+			return ""
+		}
+	case *types.Array:
+		return handedOver(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if why := handedOver(f.Type()); why != "" {
+				return why
+			}
+		}
+		return ""
+	case *types.Pointer:
+		return "a pointer"
+	case *types.Slice:
+		return "a slice"
+	case *types.Map:
+		return "a map"
+	case *types.Signature:
+		return "a function"
+	}
+	return "a value of type " + t.String()
+}
+
+// unknownCall lowers a call to code that Vergo does not know. A nil dependency
+// panics before the call.
+func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[]*Expr, stores []ReceiverStore) (n *Node, handled bool, err error) {
+	if v, ok := b.Instrs[j].(*ssa.Extract); ok {
+		if tuple := env[v.Tuple]; tuple != nil && tuple.Op == answers {
+			env[v] = tuple.Args[v.Index]
+			return nil, true, nil
+		}
+		return nil, false, nil
+	}
+	c, ok := b.Instrs[j].(*ssa.Call)
+	if !ok {
+		return nil, false, nil
+	}
+	if f := c.Call.StaticCallee(); f != nil {
+		return nil, timeCall(f) != "", l.timeAnswer(env, c, checks)
+	}
+	if _, builtin := c.Call.Value.(*ssa.Builtin); builtin || l.typ(c.Call.Value.Type()) != dependencyFlag {
+		return nil, false, nil
+	}
+	if _, literal := c.Call.Value.(*ssa.MakeClosure); literal || l.callsCallback(c) || l.functions[c.Call.Value] != nil || l.factoryCode != nil {
+		return nil, false, nil
+	}
+	flag := l.value(env, c.Call.Value)
+	if flag == nil || flag.Type != dependencyFlag {
+		return nil, false, nil
+	}
+	if !l.unknownHere() {
+		return nil, true, l.fail(c, "call to code from outside in a function of the standard library")
+	}
+	if why := refusedExchange(c, l.resolve); why != "" {
+		return nil, true, l.fail(c, why)
+	}
+	for _, a := range c.Call.Args {
+		x := l.value(env, a)
+		if x == nil {
+			return nil, true, l.fail(c, "unresolved argument")
+		}
+		if l.p.sharesMemory(x.Type) {
+			return nil, true, l.fail(c, handsMemory)
+		}
+	}
+	known := &Expr{Op: "!=", Type: "bool", Args: []*Expr{flag, {Op: "const", Type: dependencyFlag, Value: "false"}}}
+	switch {
+	case flag.Op == "const" && flag.Value == "false":
+		n := &Node{Kind: "panic", Checks: *checks, ReceiverStores: stores}
+		l.p.locations.exits[n] = l.site(c)
+		return n, true, nil
+	case !nonNil(l.facts, flag):
+		if !l.work.charge(1, maxIRSize) {
+			return nil, true, l.fail(c, "excessive path expansion")
+		}
+		n, err = walkBranch(&Node{Checks: *checks, ReceiverStores: stores}, known, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+			if edge == 1 {
+				n := &Node{Kind: "panic"}
+				l.p.locations.exits[n] = l.site(c)
+				return n, nil
+			}
+			facts := l.facts
+			defer func() { l.facts = facts }()
+			l.facts = append(slices.Clip(facts), errorFact{flag, true})
+			return l.walkTail(b, j, path, nil, nil)
+		})
+		return n, true, err
+	}
+	env[c], err = l.unknownAnswer(c, l.unknownName(c), c.Type())
+	return nil, true, err
+}
+
+const handsMemory = "call that hands an interface with a pointer or slice in it to code from outside, which could change what it leads to"
+
+// sharesMemory reports whether an interface in a value of type t can hold a
+// pointer or a slice that the code itself put there. Such an interface has a
+// record. That of an error matters only if the model has what the error holds.
+func (p *Program) sharesMemory(t string) bool {
+	r := p.Records[t]
+	_, list := listElem(t)
+	return r.Pointer || list || isSlice(t) || isMap(t) || slices.ContainsFunc(r.Fields, func(f Field) bool { return p.sharesMemory(f.Type) })
+}
+
+// timeAnswer lowers a call that asks for the time. Go documents time.Since(t) as
+// time.Now().Sub(t), and time.Until(t) as t.Sub(time.Now()).
+func (l *lowering) timeAnswer(env bindings, c *ssa.Call, checks *[]*Expr) error {
+	name := timeCall(c.Call.StaticCallee())
+	if name == "" {
+		return nil
+	}
+	if name == "Now" {
+		now, err := l.unknownAnswer(c, "time.Now", c.Type())
+		env[c] = now
+		return err
+	}
+	arg := c.Call.Args[0]
+	now, err := l.unknownAnswer(c, "time.Now", arg.Type())
+	if err != nil {
+		return err
+	}
+	t := l.value(env, arg)
+	sub := l.f.Prog.LookupMethod(arg.Type(), c.Call.StaticCallee().Pkg.Pkg, "Sub")
+	if t == nil || sub == nil {
+		return l.fail(c, "unresolved argument")
+	}
+	e := &Expr{Type: l.typ(c.Type()), Args: []*Expr{now, t}}
+	if name == "Until" {
+		e.Args = []*Expr{t, now}
+	}
+	id, err := l.bindCallee(l.target(sub), false, false, nil, nil)
+	if err != nil {
+		return fmt.Errorf("%w: %w", l.fail(c, "unsupported callee"), err)
+	}
+	l.finishCall(e, id)
+	l.renderSite(e, c.Pos())
+	l.p.locations.checks[e] = l.site(c)
+	*checks = append(*checks, e)
+	env[c] = e
+	return nil
+}
+
+// unknownHere reports whether l.f may call unknown code.
+func (l *lowering) unknownHere() bool {
+	return ownCode(l.f, l.unknown)
+}
+
+func (l *lowering) nextCall() int {
+	l.graph.calls++
+	return l.graph.calls
+}
+
+// unknownAnswer makes the model of what a call returns. All its parts have the same key.
+func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr, error) {
+	if l.p.Writable || l.p.hasMemory() || l.store != nil {
+		return nil, l.fail(c, "call to code from outside in a function that writes a slice or takes several pointers")
+	}
+	if !slices.Contains(l.p.Unknown, name) {
+		l.p.Unknown = append(l.p.Unknown, name)
+		slices.Sort(l.p.Unknown)
+	}
+	// Until threadWorld, the number only keeps what a path knows about one call
+	// apart from what it knows about the others.
+	key := &Expr{Op: worldOp, Type: "string", ID: l.nextCall()}
+	next := 0
+	var part func(t string) *Expr
+	part = func(t string) *Expr {
+		if r, ok := l.p.Records[t]; ok {
+			if r.Variant && t != errorRecord {
+				return nil // Only an error can have any of its values.
+			}
+			e := &Expr{Op: "struct", Type: t}
+			for _, f := range r.Fields {
+				x := part(f.Type)
+				if t == timeRecord && x != nil {
+					x.Op = timePartOp
+				}
+				if x == nil {
+					return nil
+				}
+				e.Args = append(e.Args, x)
+			}
+			return e
+		}
+		if !answerType(t) {
+			return nil
+		}
+		next++
+		return &Expr{Op: answerOp, Type: t, ID: next - 1, Value: name, Args: []*Expr{key}}
+	}
+	make := func(t types.Type) (*Expr, error) {
+		e := part(l.result(t))
+		if e == nil || next > maxIRDepth {
+			return nil, l.fail(c, fmt.Sprintf("result of type %s from code from outside", t))
+		}
+		return e, nil
+	}
+	tuple, ok := t.(*types.Tuple)
+	if !ok {
+		return make(t)
+	}
+	all := &Expr{Op: answers, Type: "tuple"}
+	for v := range tuple.Variables() {
+		e, err := make(v.Type())
+		if err != nil {
+			return nil, err
+		}
+		all.Args = append(all.Args, e)
+	}
+	return all, nil
+}
+
+func isAnswer(e *Expr) bool { return e.Op == answerOp || e.Op == timePartOp }
+
+// answerType reports whether one part of an answer can have type t.
+func answerType(t string) bool { return carried(t) || t == errorFlag }
+
+// trusted returns input x of a rule with each dependency in it known to be
+// there. The report lists this assumption.
+func (l *lowering) trusted(x *Expr) *Expr {
+	if x.Type == dependencyFlag {
+		l.p.NonNilInputs = true
+		return &Expr{Op: "const", Type: dependencyFlag, Value: "true"}
+	}
+	r, ok := l.p.Records[x.Type]
+	if !ok || r.Variant {
+		return x
+	}
+	e := &Expr{Op: "struct", Type: x.Type}
+	same := true
+	for i := range r.Fields {
+		field := l.field(x, i)
+		part := l.trusted(field)
+		same = same && part == field
+		e.Args = append(e.Args, part)
+	}
+	if same {
+		return x
+	}
+	return e
+}
+
+// threadWorld gives each call to unknown code its key, and passes the world on
+// to the functions that need it. A key lists the call, and the calls and visits
+// of a loop that led to it, each by a number that is unique in its function.
+// Only the root starts with an empty world.
+func (p *Program) threadWorld(root bool, done map[*Program]bool) error {
+	if done[p] {
+		return nil
+	}
+	done[p] = true
+	needed := visitExpressions(p, func(e *Expr) bool { return e.Op == worldOp })
+	for _, q := range p.Callees {
+		if err := q.threadWorld(false, done); err != nil {
+			return err
+		}
+		needed = needed || q.World != 0
+	}
+	if !needed || p.World != 0 {
+		return nil
+	}
+	if p.Writable || p.hasMemory() || p.HasUnwind() || p.HasStorage() || p.Recursive || len(p.Blocks) != 0 || p.Step != nil && !p.genericLoop() {
+		return fmt.Errorf("%s: call to code from outside in an unsupported context", p.Function)
+	}
+	base := &Expr{Op: "const", Type: "string"}
+	p.World = worldStart
+	if !root {
+		p.World = worldInput
+		base = &Expr{Op: "arg", Type: "string", ID: len(p.Inputs)}
+		p.Inputs = append(p.Inputs, "string")
+	}
+	w := worldThread{p: p, owner: map[*Expr]*Expr{}, number: 1}
+	if p.Step != nil {
+		w.slot = len(p.Slots)
+		if p.WritableReceiver {
+			w.slot--
+		}
+		p.Slots = slices.Insert(p.Slots, w.slot, "string")
+	}
+	for i := range p.ReceiverStores {
+		if err := w.expr(p.ReceiverStores[i].Value, base); err != nil {
+			return err
+		}
+	}
+	if err := w.node(p.Entry, base); err != nil {
+		return err
+	}
+	return w.node(p.Step, &Expr{Op: "slot", Type: "string", ID: w.slot})
+}
+
+type worldThread struct {
+	p      *Program
+	owner  map[*Expr]*Expr // the world of the part of the function with this expression
+	slot   int
+	number int
+}
+
+func (w *worldThread) node(n *Node, base *Expr) error {
+	if n == nil {
+		return nil
+	}
+	var all []*Expr
+	all = append(all, n.Checks...)
+	for _, state := range n.OnFailure {
+		all = append(all, state...)
+	}
+	all = append(append(all, n.Cond), n.Values...)
+	for _, s := range n.ReceiverStores {
+		all = append(all, s.Value)
+	}
+	for _, e := range all {
+		if err := w.expr(e, base); err != nil {
+			return err
+		}
+	}
+	if n.Kind == "next" {
+		n.Values = slices.Insert(slices.Clone(n.Values), w.slot, &Expr{Op: worldOp, Type: "string", Args: []*Expr{base}})
+	}
+	if err := w.node(n.Yes, base); err != nil {
+		return err
+	}
+	return w.node(n.No, base)
+}
+
+func (w *worldThread) expr(e, base *Expr) error {
+	if e == nil {
+		return nil
+	}
+	asks := e.Op == worldOp || e.Op == "call" && w.p.callee(e.ID).World == worldInput
+	if first, ok := w.owner[e]; ok {
+		if asks && first != base {
+			return fmt.Errorf("%s: a loop reuses the answer of code from outside", w.p.Function)
+		}
+		if first == base {
+			return nil
+		}
+	}
+	_, seen := w.owner[e]
+	w.owner[e] = base
+	for _, a := range e.Args {
+		if err := w.expr(a, base); err != nil {
+			return err
+		}
+	}
+	if seen {
+		return nil
+	}
+	if e.Op == "slot" && e.ID >= w.slot && w.p.Step != nil {
+		e.ID++
+	}
+	if !asks {
+		return nil
+	}
+	key := e
+	if e.Op == "call" {
+		key = &Expr{Op: worldOp, Type: "string"}
+		e.Args = append(slices.Clone(e.Args), key)
+	}
+	key.ID, key.Args = w.number, []*Expr{base}
+	w.number++
+	return nil
+}
+
+// worldPrefix is the part of a key that names one call. No number is a prefix of
+// another, and 0 belongs to the visits of a loop.
+func worldPrefix(id int) []uint64 {
+	out := slices.Repeat([]uint64{255}, id/255)
+	return append(out, uint64(id%255))
+}
+
+// validateWorld checks that two calls of one run can never have the same key.
+func (b *bodyValidator) validateWorld() error {
+	p := b.p
+	if p.joined {
+		return nil // Both parts are valid on their own.
+	}
+	asks := visitExpressions(p, func(e *Expr) bool { return e.Op == worldOp || isAnswer(e) })
+	for _, q := range p.Callees {
+		if q.World == worldStart {
+			return fmt.Errorf("callee starts with a new world")
+		}
+		asks = asks || q.World != 0
+	}
+	if p.World < 0 || p.World > worldInput || asks != (p.World != 0) {
+		return fmt.Errorf("inconsistent calls to code from outside")
+	}
+	if !asks {
+		return nil
+	}
+	if p.Writable || p.hasMemory() || p.HasUnwind() || p.HasStorage() || p.Recursive || len(p.Blocks) != 0 || p.Step != nil && !p.genericLoop() {
+		return fmt.Errorf("call to code from outside in an unsupported context")
+	}
+	entry := &Expr{Op: "const", Type: "string"}
+	if p.World == worldInput {
+		if len(p.Inputs) == 0 || p.Inputs[len(p.Inputs)-1] != "string" {
+			return fmt.Errorf("missing world input")
+		}
+		entry = &Expr{Op: "arg", Type: "string", ID: len(p.Inputs) - 1}
+	}
+	slot := -1
+	if p.Step != nil {
+		slot = p.worldSlot()
+		if slot < 0 || p.Slots[slot] != "string" {
+			return fmt.Errorf("missing world slot")
+		}
+	}
+	names := map[int]string{}
+	var expr func(e, base *Expr) error
+	// key checks a use of the world, which is for the call that who describes.
+	key := func(e, base *Expr, who string) error {
+		if e == nil || e.Op != worldOp || len(e.Args) != 1 || checkKey(e.Args[0]) != checkKey(base) {
+			return fmt.Errorf("world used outside a call")
+		}
+		if (e.ID == 0) != (who == "") {
+			return fmt.Errorf("invalid key of a call")
+		}
+		if other, ok := names[e.ID]; ok && other != who {
+			return fmt.Errorf("two calls with the same key")
+		}
+		names[e.ID] = who
+		return nil
+	}
+	expr = func(e, base *Expr) error {
+		if e == nil {
+			return nil
+		}
+		args := e.Args
+		switch {
+		case e.Op == worldOp:
+			return fmt.Errorf("world used outside a call")
+		case e.Op == "arg" && p.World == worldInput && e.ID == len(p.Inputs)-1, e.Op == "slot" && e.ID == slot:
+			return fmt.Errorf("world read as a value")
+		case isAnswer(e):
+			if !slices.Contains(p.Unknown, e.Value) {
+				return fmt.Errorf("answer of a call that is not listed")
+			}
+			return key(e.Args[0], base, "answer "+e.Value)
+		case e.Op == "call" && p.callee(e.ID).World == worldInput:
+			args = e.Args[:len(e.Args)-1]
+			who := fmt.Sprintf("call %d at %d %s", e.ID, e.Site, checkKey(&Expr{Args: args}))
+			if err := key(e.Args[len(e.Args)-1], base, who); err != nil {
+				return err
+			}
+		}
+		for _, a := range args {
+			if err := expr(a, base); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	var node func(n *Node, base *Expr) error
+	node = func(n *Node, base *Expr) error {
+		if n == nil {
+			return nil
+		}
+		all := append(slices.Clone(n.Checks), n.Cond)
+		for i, e := range n.Values {
+			if n.Kind == "next" && i == slot {
+				if err := key(e, base, ""); err != nil {
+					return err
+				}
+				continue
+			}
+			all = append(all, e)
+		}
+		for _, s := range n.ReceiverStores {
+			all = append(all, s.Value)
+		}
+		for _, e := range all {
+			if err := expr(e, base); err != nil {
+				return err
+			}
+		}
+		if err := node(n.Yes, base); err != nil {
+			return err
+		}
+		return node(n.No, base)
+	}
+	for _, s := range p.ReceiverStores {
+		if err := expr(s.Value, entry); err != nil {
+			return err
+		}
+	}
+	if err := node(p.Entry, entry); err != nil {
+		return err
+	}
+	return node(p.Step, &Expr{Op: "slot", Type: "string", ID: slot})
+}
+
+// worldSlot is the slot in which a loop keeps its world. The receiver of a
+// writing method stays last.
+func (p *Program) worldSlot() int {
+	if p.WritableReceiver {
+		return len(p.Slots) - 2
+	}
+	return len(p.Slots) - 1
+}
+
+// UnknownCalls names the calls to unknown code in the call graph of p, sorted.
+func (p *Program) UnknownCalls() []string {
+	names := map[string]bool{}
+	var visit func(*Program)
+	visit = func(q *Program) {
+		for _, name := range q.Unknown {
+			names[name] = true
+		}
+		for _, c := range q.Callees {
+			visit(c)
+		}
+	}
+	visit(p)
+	return slices.Sorted(maps.Keys(names))
+}
+
+// answerTerm renders a key or an answer. w is the term of its argument.
+func (v *view) answerTerm(e *Expr, w string) string {
+	if e.Op == worldOp {
+		var b strings.Builder
+		for _, x := range worldPrefix(e.ID) {
+			fmt.Fprintf(&b, "%d#8 :: ", x)
+		}
+		return par(b.String() + w)
+	}
+	if e.Op == timePartOp && v.p.timeAnswers {
+		first, field := e.ID, v.records[timeRecord].projections[0]
+		if e.Type == "int64" {
+			first, field = first-1, v.records[timeRecord].projections[1]
+		}
+		return par(fmt.Sprintf("Vergo.Time.answer %s %d", w, first)) + "." + field
+	}
+	name := "Vergo.answerBits " + fmt.Sprint(max(unsignedWidth(e.Type, v.p.Bits), floatWidth(e.Type)))
+	switch {
+	case e.Type == "string":
+		name = "Vergo.answerText"
+	case e.Type == "bool", e.Type == errorFlag, e.Type == dependencyFlag:
+		name = "Vergo.answerBool"
+	case signedWidth(e.Type, v.p.Bits) != 0:
+		name = fmt.Sprintf("Vergo.answerInt%d", signedWidth(e.Type, v.p.Bits))
+	}
+	return par(fmt.Sprintf("%s %s %d", name, w, e.ID))
+}
+
+// moreTelling returns the error that says more about why f has no model: other
+// is from the attempt that gives calls to unknown code a model.
+func moreTelling(f *ssa.Function, err, other error) error {
+	for c := range unknownCallSites(f) {
+		if _, parameter := c.Call.Value.(*ssa.Parameter); parameter && !c.Call.IsInvoke() && c.Parent() != f {
+			continue // The function can be a known one.
+		}
+		if why := refusedExchange(c, types.Unalias); why != "" {
+			if strings.Contains(other.Error(), why) {
+				return other // It also names the calls that lead there.
+			}
+			return (&lowering{f: c.Parent()}).fail(c, why)
+		}
+	}
+	var a, b *instructionError
+	if strings.Contains(other.Error(), handsMemory) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
+		return other
+	}
+	return err
+}
+
+// refusedExchange says what a call to unknown code hands over, or gets, that has
+// no model. A type parameter for which resolve has no type can be anything.
+func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
+	for _, a := range c.Call.Args {
+		t := resolve(a.Type())
+		if _, parameter := t.(*types.TypeParam); parameter {
+			continue
+		}
+		if why := handedOver(t); why != "" {
+			return "call that hands " + why + " to code from outside, which could change what it leads to"
+		}
+	}
+	for v := range c.Call.Signature().Results().Variables() {
+		what := ""
+		actual := resolve(v.Type())
+		if _, parameter := actual.(*types.TypeParam); parameter {
+			continue
+		}
+		switch t := actual.Underlying().(type) {
+		case *types.Slice:
+			what = "a slice"
+		case *types.Map:
+			what = "a map"
+		case *types.Signature:
+			what = "a function"
+		case *types.Interface:
+			if !isError(actual) {
+				what = "an interface"
+			}
+		case *types.Chan:
+			what = "a channel"
+		case *types.Pointer:
+			if _, ok := t.Elem().Underlying().(*types.Struct); !ok {
+				what = "a pointer"
+			}
+		}
+		if what != "" {
+			return "call that gets " + what + " from code from outside"
+		}
+	}
+	return ""
+}
+
+// OnlyForRules returns an error if a root calls unknown code. Its model describes
+// one run, in which the first call has the same key each time. A statement in Lean
+// about two runs could then say that this call returns the same thing in both. A
+// rule in Go is one run itself, so it has no such statement.
+func OnlyForRules(roots []*Program) error {
+	for _, p := range roots {
+		if calls := p.UnknownCalls(); len(calls) != 0 {
+			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(calls, ", "))
+		}
+	}
+	return nil
+}
+
+// UnknownCallsNote is what the report says about calls to unknown code in r and
+// its callees. It is empty if there are none.
+func (r RenderInterface) UnknownCallsNote() string {
+	return unknownCallsAssumption(unknownCallsOf([]RenderInterface{r}))
+}
+
+// unknownCallsOf reads the calls from rendered interfaces, so that a receipt
+// cannot lose them independently of the IR.
+func unknownCallsOf(roots []RenderInterface) (calls []string, inputs bool) {
+	for _, r := range roots {
+		more, some := unknownCallsOf(r.Callees)
+		calls, inputs = append(append(calls, r.UnknownCalls...), more...), inputs || some || r.NonNilInputs
+	}
+	slices.Sort(calls)
+	return slices.Compact(calls), inputs
+}

@@ -41,7 +41,6 @@ func TestLentStructUses(t *testing.T) {
 		"Kept":      "unsupported receiver use: last = c",
 		"Unordered": "Go does not order a field read",
 		"Mixed":     "method call on an interface that can hold values of unknown types: r.ReadByte()",
-		"Open":      "method call on an interface that can hold values of unknown types: r.ReadByte()",
 	} {
 		if _, err := core.Load(lentFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

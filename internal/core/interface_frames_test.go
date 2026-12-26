@@ -59,10 +59,13 @@ func TestInterfaceFrames(t *testing.T) {
 }
 
 func TestInterfaceFramesReject(t *testing.T) {
-	for _, name := range []string{"Open", "TypedNil", "Escape", "Indirect"} {
+	for _, name := range []string{"TypedNil", "Escape", "Indirect"} {
 		if _, err := core.Load(interfaceFrames, ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
+	}
+	if p, err := core.Load(interfaceFrames, ".", "Open"); err != nil || len(p.UnknownCalls()) == 0 {
+		t.Errorf("Open: %v", err)
 	}
 	// A method that changes its struct needs the other model of an interface.
 	if got, err := core.Eval(evalLoad(t, interfaceFrames, ".", "Mutating"), nil); err != nil || len(got) != 1 || got[0].Word != 1 {

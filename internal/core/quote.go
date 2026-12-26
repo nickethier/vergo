@@ -74,6 +74,8 @@ func (v *view) expression(e *Expr) string {
 		return un("(id : List (BitVec 8) → List (BitVec 8))", v.expression(e.Args[0]))
 	case "index-byte", "count-byte":
 		return bin(byteSearchDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case worldOp, answerOp, timePartOp:
+		return un("(fun w => "+v.answerTerm(e, "w")+")", v.expression(e.Args[0]))
 	case decimalText:
 		return v.quotedDecimal(e)
 	case sortedList:
@@ -110,7 +112,7 @@ func (v *view) expression(e *Expr) string {
 	case "extract":
 		source := e.Args[0]
 		r := v.expression(source)
-		if strings.HasPrefix(r, "(.binary (fun f x => f x) ") && (e.Type == "bool" || e.Type == errorFlag) {
+		if strings.HasPrefix(r, "(.binary (fun f x => f x) ") && (e.Type == "bool" || e.Type == errorFlag || e.Type == dependencyFlag) {
 			// A branch expects a Prop. State the type of an applied call's tuple,
 			// or Lean takes Prop for the Bool in it before it reaches the function.
 			r = par(r + " : Vergo.Expr (" + strings.Join(v.types(v.p.Callees[source.ID].Results), " × ") + ")")
@@ -266,7 +268,7 @@ func (v *view) expression(e *Expr) string {
 	switch {
 	case v.machine || e.Args[0].Type == "uint16":
 		t = v.leanType(e.Args[0].Type)
-	case e.Args[0].Type == "bool", e.Args[0].Type == errorFlag:
+	case e.Args[0].Type == "bool", e.Args[0].Type == errorFlag, e.Args[0].Type == dependencyFlag:
 		t = "Bool"
 	case v.words && e.Args[0].Type == "uint64":
 		t = "BitVec 64"

@@ -9,7 +9,7 @@ packages:
         code: unsupported_operation
         feature: type.struct
       - selector: Called
-        code: unsupported_argument
+        code: unsupported_operation
         feature: func.closure
       - selector: Compared
         code: unsupported_operation

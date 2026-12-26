@@ -23,6 +23,7 @@ type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	joined            bool      // projectLoopCall made it from two valid programs
 	short             string    // see shortenTimes
+	timeAnswers       bool      // a rule or a function that it calls gets only valid times from unknown code
 	validTimes        bool      // a rule covers valid times only
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
@@ -34,9 +35,12 @@ type Program struct {
 	InlinedLoop       string   `json:"inlined_loop,omitempty"`       // origin of a forwarded loop and its type arguments
 	TypeArgs          []string `json:"type_args,omitempty"`          // ordered Go identities before representation lowering
 	Bits              int
-	Variadic          bool  `json:"variadic,omitempty"`   // a Go call passes the last input with ...
-	MapVisits         []int `json:"map_visits,omitempty"` // map inputs with a range loop, which a run enters at most once
-	MapOrder          bool  `json:",omitempty"`           // trailing inputs are synthetic map order witnesses
+	Variadic          bool     `json:"variadic,omitempty"`       // a Go call passes the last input with ...
+	Unknown           []string `json:"unknown_calls,omitempty"`  // calls to code from outside in this function, sorted
+	World             int      `json:"world,omitempty"`          // where the answers of such calls come from, see threadWorld
+	NonNilInputs      bool     `json:"non_nil_inputs,omitempty"` // The model leaves out inputs with a nil dependency.
+	MapVisits         []int    `json:"map_visits,omitempty"`     // map inputs with a range loop, which a run enters at most once
+	MapOrder          bool     `json:",omitempty"`               // trailing inputs are synthetic map order witnesses
 	// Without a traversal count, one final Boolean selects the first key of
 	// a map[bool]. Otherwise each dynamic traversal of a map with MapKeys
 	// constant keys has its own witness, in execution order.

@@ -92,7 +92,6 @@ Go code cannot write down a monotonic reading. Such a time is always `time.Now()
 | Identical | `==` on two times, which also compares their locations |
 | Year | A calendar date, which depends on the location |
 | In, IsUTC | `time.UTC` as a value, and reading the location |
-| Now | `time.Now` |
 | Rounded | `Round`, which divides 128-bit numbers in a loop |
 | Job.Follow | Reading a field without a model |
 | Job.link, Linked | A pointer that is stored in such a field, but also read |

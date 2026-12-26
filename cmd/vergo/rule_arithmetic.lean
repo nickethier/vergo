@@ -313,6 +313,12 @@ def bound? (upper : Bool) (x : Expr) (ns : Array Int) : TacticM (Option Expr) :=
 
 def twoPow (k : Nat) : MetaM Expr := mkAppM ``HPow.hPow #[toExpr 2, toExpr k]
 
+/-- The theorem about the range of `e`, if `e` is what a call to unknown code
+returns. The model has both, and this module does not know the model. -/
+def answerRange? (e : Expr) : Option Name := do
+  let (.str (.str .anonymous "Vergo") name, #[_, _]) := e.getAppFnArgs | none
+  if name.startsWith "answerInt" || name == "answerText" then some (.str (.str .anonymous "Vergo") (name ++ "_range")) else none
+
 /-- Whether `e` is an operation that linear arithmetic does not know. -/
 def needsFacts (e : Expr) : Bool :=
   match e.getAppFnArgs with
@@ -323,13 +329,16 @@ def needsFacts (e : Expr) : Bool :=
   | (``HMod.hMod, #[.const ``Nat _, _, _, _, _, _]) | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, _, _])
   | (``HOr.hOr, #[.const ``Nat _, _, _, _, _, _]) => true
   | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, x, y]) => number? x == some 2 && (number? y).isNone
-  | _ => false
+  | _ => (answerRange? e).isSome
 
 /-- Say what linear arithmetic needs to know about `e`, whose arguments have
 been dealt with. Numbers in `ns` are candidate bounds. -/
 def addFacts (e : Expr) (ns : Array Int) : TacticM Unit := withMainContext do
   let zero := toExpr (0 : Int)
   let nonneg (x : Expr) := do linear? (← mkAppM ``LE.le #[zero, x])
+  if let some range := answerRange? e then
+    learn (mkAppM range #[e.appFn!.appArg!, e.appArg!])
+    return
   match e.getAppFnArgs with
   | (``HMul.hMul, #[t, _, _, _, x, y]) =>
     let nat := t.isConstOf ``Nat

@@ -402,6 +402,7 @@ vergo TestTraceRejectsBadLedger 5
 vergo TestTrimSpaceRules 416
 vergo TestTruncationRules 184
 vergo TestTrustedCodeIsReported 26
+vergo TestUnknownCallRules 240
 vergo TestValueMethodCLI 14
 vergo TestVerificationBuiltInContractWithNamedHelper 6
 vergo TestVerificationDetectsEditDuringLaterProof 9
