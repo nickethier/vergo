@@ -3,7 +3,7 @@
 Pushing a version tag publishes a release. The [release workflow](../.github/workflows/release.yml) checks the tag, builds the archives and creates the GitHub release.
 
 1. Write the release notes in `docs/releases/vX.Y.Z.md` and merge them to main. In the same pull request, update the version in the README and `docs`, and remove the notes that say a feature is not released yet: `git grep -n -e "@main" -e "in a release yet" -- "*.md"`. The tag does not exist until step 4, so say which version a feature needs instead of calling it released. Without that file, GitHub generates notes from the merged pull requests.
-2. Wait for Vergo CI to pass on the main commit you want to release. Later merges do not cancel that run.
+2. Wait for [Vergo CI](https://github.com/nickethier/vergo/actions/workflows/verify.yml) to pass on the main commit you want to release. Later merges do not cancel that run once it has started. If a later merge replaced it while it waited, its page says it was cancelled: choose **Re-run all jobs** there. A run started that way is never replaced.
 3. Wait for a [Vergo Nightly](https://github.com/nickethier/vergo/actions/workflows/nightly.yml) run to pass on the same commit. Only that run checks proofs on the older Go release. To start one while the commit is the latest on main, use **Run workflow** on that page. The release workflow refuses a commit that is not on main or is missing either run. If the latest commit is a refresh of the [coverage pages](testing-and-ci.md#coverage-pages), tag that one: the runs of the commit below it count too.
 4. Tag that commit and push the tag.
 
