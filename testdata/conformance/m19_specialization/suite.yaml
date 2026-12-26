@@ -3,14 +3,7 @@ name: m19_specialization
 features: [func.generic]
 packages:
   - path: example.org/vergo/conformance/m19
-    candidates: [At, Mixed, SameWidth, Generic, Plain]
-    blockers:
-      - selector: Narrow
-        code: unsupported_type_parameters
-        feature: func.generic
-      - selector: Forward
-        code: unsupported_type_parameters
-        feature: func.generic
+    candidates: [At, Mixed, SameWidth, Generic, Plain, Narrow, Forward]
 challenges:
   - name: offset
     package: example.org/vergo/conformance/m19

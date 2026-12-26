@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: named
+    package: example.org/vergo/conformance/m101
+    func: "Named"
+    contract: verify/Named.lean
+    proof: verify/NamedProof.lean
+  - name: has
+    package: example.org/vergo/conformance/m101
+    func: "Set[string].Has"
+    contract: verify/Has.lean
+    proof: verify/HasProof.lean
+  - name: popped
+    package: example.org/vergo/conformance/m101
+    func: "Popped"
+    contract: verify/Popped.lean
+    proof: verify/PoppedProof.lean
+  - name: between
+    package: example.org/vergo/conformance/m101
+    func: "Between"
+    contract: verify/Between.lean
+    proof: verify/BetweenProof.lean
+  - name: or-else
+    package: example.org/vergo/conformance/m101
+    func: "Option[string].OrElse"
+    contract: verify/OrElse.lean
+    proof: verify/OrElseProof.lean

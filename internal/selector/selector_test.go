@@ -22,3 +22,14 @@ func TestCompositeSelectors(t *testing.T) {
 		}
 	}
 }
+
+func TestBase(t *testing.T) {
+	for name, want := range map[string]string{
+		"Has": "Has", "Set.Has": "Set.Has", "Contains[[]string,string]": "Contains",
+		"Set[string].Has": "Set.Has", "Pair[Set[int],[]Word].Swap": "Pair.Swap",
+	} {
+		if got := Base(name); got != want {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+}

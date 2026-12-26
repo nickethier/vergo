@@ -56,6 +56,7 @@ core TestFormattingAgainstGo 98
 core TestFormattingAssumptions 8
 core TestFourRootStore 39
 core TestFunctionValues 212
+core TestGenericCopies 100
 core TestHeapSortNativeReplay 75
 core TestHeldSlices 336
 core TestHexadecimalTexts 187
@@ -219,6 +220,7 @@ vergo TestConformErrorResults 18
 vergo TestConformFuzzReplay 5
 vergo TestConformOracle 9
 vergo TestConformance/m100_errors 130
+vergo TestConformance/m101_generics 110
 vergo TestConformance/m11_composition 171
 vergo TestConformance/m12_conditional_mutation 145
 vergo TestConformance/m13_control_flow 94
@@ -312,6 +314,7 @@ vergo TestFloatLoopRules 42
 vergo TestFloatRules 132
 vergo TestFoundRules 427
 vergo TestFunctionValueRules 69
+vergo TestGenericRules 60
 vergo TestHashRules 60
 vergo TestHeapCLIDivergence 7
 vergo TestInspectMBT 7

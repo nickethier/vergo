@@ -200,10 +200,10 @@ features:
     rejected:
       - {probe: VariadicFuncs, stage: signature, code: unsupported_argument}
   - id: func.generic
-    note: Concrete instantiations only. Scan cannot pick a type argument for a generic function itself.
-    accepted: [GenericCall]
+    note: Each model fixes the type arguments. Scan picks some that the constraints allow, but none for a constraint with methods.
+    accepted: [GenericCall, Twin, GenericType]
     rejected:
-      - {probe: Twin, stage: signature, code: unsupported_type_parameters}
+      - {probe: Described, stage: signature, code: unsupported_type_parameters}
   - id: func.no_body
     note: Go's searches in a string are the exception. Vergo assumes their results and reports say so.
     rejected:

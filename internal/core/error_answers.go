@@ -123,7 +123,7 @@ func (l *lowering) asType(c *ssa.Call) types.Type {
 		return l.resolve(derefType(a.Type()))
 	}
 	if errorsFunction(c, "AsType") {
-		return l.resolve(c.Call.StaticCallee().TypeArgs()[0])
+		return l.resolve(c.Call.StaticCallee().Signature.Results().At(0).Type())
 	}
 	return nil
 }
@@ -368,7 +368,7 @@ func (q *errorQuestions) ask(g *graph, inst ssa.Instruction, hold func(types.Typ
 		if a := asTarget(v); a != nil {
 			t = derefType(a.Type())
 		} else if errorsFunction(v, "AsType") {
-			t = v.Call.StaticCallee().TypeArgs()[0]
+			t = v.Call.StaticCallee().Signature.Results().At(0).Type()
 		}
 		if t != nil && !types.IsInterface(t) {
 			t = types.Unalias(t)
