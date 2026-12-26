@@ -355,7 +355,9 @@ func (u *copyUnit) remember(o *types.Var, known *functionVar, again bool, pos to
 // keep evaluates what the functions keep now, for use later.
 func (u *copyUnit) keep(known *functionVar, pos token.Pos) (*functionVar, []ast.Stmt) {
 	var out []ast.Stmt
-	return known.rebuild(func(c capture) capture {
+	// Go 1.26 and 1.27 compile "return f(func() { out = append(out, x) }), out"
+	// wrongly if they inline f: the result then points to the stack.
+	kept := known.rebuild(func(c capture) capture {
 		if c.stable && (c.ref || c.from == nil || u.uses.assigned[u.origin[c.from]] <= 1) {
 			return c
 		}
@@ -363,7 +365,8 @@ func (u *copyUnit) keep(known *functionVar, pos token.Pos) (*functionVar, []ast.
 		u.owned[v] = true
 		out = append(out, &ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(v)}, TokPos: pos, Tok: token.DEFINE, Rhs: []ast.Expr{c.expr()}})
 		return u.captured(v)
-	}), out
+	})
+	return kept, out
 }
 
 // eachFunction writes out a loop over known functions.
