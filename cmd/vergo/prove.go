@@ -304,8 +304,14 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		r.Status = ruleBlocked
 		return
 	}
-	root := interfaces.Functions[0]
-	short := splitsStrings(p)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], splitsStrings(p), 0)
+}
+
+// proveModel looks for a proof of a rule with the given model. If short is set,
+// the proof assumes that no string of the input is longer than any computer can
+// hold. Lean has already spent some of the limit on the rule.
+func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short bool, spent time.Duration) {
+	p, start := rule.Program, time.Now()
 	if short {
 		for i := range root.Binders {
 			shortenStrings(&root.Binders[i].Value)
@@ -335,7 +341,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		return
 	}
 	var at string
-	_, output, verdict, err := check.RunAndInspectGoRule(ctx, ms, check.GoRuleOptions{Fallback: fallback, Limit: limit, Step: func(module string) {
+	_, output, verdict, err := check.RunAndInspectGoRule(ctx, ms, check.GoRuleOptions{Fallback: fallback, Limit: limit - spent, Step: func(module string) {
 		at = module
 		step(module)
 	}})
@@ -351,6 +357,13 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 	}
 	if err != nil {
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
+			// Go panics if an int cannot hold the length of a text that it builds.
+			// Most rules hold without this assumption, so it is only a second attempt.
+			spent := time.Since(start)
+			if !short && spent < limit && p.BuildsText() && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }) {
+				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
+				return
+			}
 			r.fail("no_automatic_proof", "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help.", nil)
 			r.Reason.Step = at
 			return

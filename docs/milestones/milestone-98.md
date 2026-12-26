@@ -63,13 +63,13 @@ func RulePackingListStarts(items []string) bool {
 }
 
 func RulePageAddressHasNoSpace(name string) bool {
-	return len(name) > 1000 || !strings.Contains(PageAddress(name), " ")
+	return !strings.Contains(PageAddress(name), " ")
 }
 
 func RuleEngravingAtMostBytes(text string) bool { return len([]rune(text)) <= len(text) }
 ```
 
-It proves how a text starts and ends, its length, and which bytes it can have. It knows what `Join`, `ToLower`, `ToUpper` and `ReplaceAll` return. [The guide](../rules.md#rules-that-join-replace-or-change-case) says which rules need a limit on the length.
+It proves how a text starts and ends, its length, and which bytes it can have. It knows what `Join`, `ToLower`, `ToUpper` and `ReplaceAll` return. Go panics if an `int` cannot hold the length of a text. If a rule has no proof for every length, Vergo assumes that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. [The guide](../rules.md#rules-that-join-replace-or-change-case) says which rules still need a limit on the length.
 
 It also knows what `Repeat` returns, and that `Fields` returns at most `len(s)` parts, none of them empty or with a space in it. Rules about these functions stay `unproved` for 32-bit targets.
 

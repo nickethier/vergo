@@ -219,6 +219,12 @@ func (p *Program) stringAllocation() bool {
 	return visitExpressions(p, func(e *Expr) bool { return e.Op == "concat" || e.Op == decimalText || e.Op == "byte-copy" })
 }
 
+// BuildsText reports whether p or a function that it calls joins text on a
+// 64-bit target.
+func (p *Program) BuildsText() bool {
+	return p.Bits == 64 && (p.stringAllocation() || slices.ContainsFunc(p.Callees, (*Program).BuildsText))
+}
+
 // Use qualified instances, not root positions, so reversing a batch yields
 // the same evidence. Callee indices distinguish different captured environments.
 func assumptionName(p *Program) string {
