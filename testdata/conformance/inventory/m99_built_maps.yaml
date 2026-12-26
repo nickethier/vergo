@@ -1,0 +1,3 @@
+count: {challenges: [counts-from-one]}
+dedup: {challenges: [forgets-seen]}
+open: {challenges: [left-stays]}

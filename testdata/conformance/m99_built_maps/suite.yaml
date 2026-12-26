@@ -1,0 +1,170 @@
+name: m99_built_maps
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map, builtin.delete, builtin.clear, stmt.range_slice, stmt.range_map]
+packages:
+  - path: example.org/vergo/conformance/m99
+    candidates: [Total.Add, Config.Level, Set.Has, Set.self, Ages, Both, ByName, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Kinds, Levels, Merge, Narrow, NewSet, Open, OrDefaults, Pick, Same, Seen, Sums, Swap, Totals, TwoSum, Until, Wrap, first, generic, level, sized]
+    blockers:
+      - selector: Config.Raise
+        code: unsupported_operation
+        feature: type.map
+      - selector: Address
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: AfterCall
+        code: unsupported_operation
+        feature: type.map
+      - selector: AfterCallInLoop
+        code: unsupported_operation
+        feature: func.call
+      - selector: AfterGeneric
+        code: unsupported_operation
+        feature: type.map
+      - selector: AfterPair
+        code: unsupported_operation
+        feature: type.map
+      - selector: AfterPick
+        code: unsupported_operation
+        feature: type.map
+      - selector: AfterSelf
+        code: unsupported_operation
+        feature: type.map
+      - selector: AfterValue
+        code: unsupported_operation
+        feature: type.map
+      - selector: AfterWrap
+        code: unsupported_operation
+        feature: type.map
+      - selector: Allowed
+        code: unsupported_extraction
+        feature: func.call
+      - selector: ByAge
+        code: unsupported_result
+        feature: type.map
+      - selector: ByTeam
+        code: unsupported_result
+        feature: type.map
+      - selector: Captured
+        code: unsupported_operation
+        feature: func.call
+      - selector: Chosen
+        code: unsupported_operation
+        feature: type.map
+      - selector: Cleared
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Clone
+        code: unsupported_callee
+        feature: func.generic
+      - selector: Converted
+        code: unsupported_operation
+        feature: type.map
+      - selector: Deferred
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Empty
+        code: unsupported_operation
+        feature: builtin.clear
+      - selector: FirstInCall
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: FirstOwn
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: FirstResult
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: InCopy
+        code: unsupported_operation
+        feature: type.map
+      - selector: InInterface
+        code: unsupported_operation
+        feature: type.map
+      - selector: InList
+        code: unsupported_operation
+        feature: expr.composite_literal
+      - selector: InMethodValue
+        code: unsupported_operation
+        feature: type.map
+      - selector: InStruct
+        code: unsupported_operation
+        feature: type.map
+      - selector: InStructLoop
+        code: unsupported_operation
+        feature: type.map
+      - selector: Lazy
+        code: unsupported_operation
+        feature: type.map
+      - selector: MergeSelf
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Most
+        code: unsupported_operation
+        feature: func.call
+      - selector: NilResult
+        code: unsupported_operation
+        feature: type.map
+      - selector: NilSame
+        code: unsupported_operation
+        feature: type.map
+      - selector: Previous
+        code: unsupported_operation
+        feature: type.map
+      - selector: Raised
+        code: unsupported_callee
+        feature: func.method
+      - selector: Remove
+        code: unsupported_operation
+        feature: builtin.delete
+      - selector: Restarted
+        code: unsupported_operation
+        feature: type.map
+      - selector: SameFirst
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Swapped
+        code: unsupported_operation
+        feature: type.map
+      - selector: ThroughStruct
+        code: unsupported_operation
+        feature: type.map
+      - selector: Together
+        code: unsupported_extraction
+        feature: func.call
+      - selector: Write
+        code: unsupported_operation
+        feature: type.map
+      - selector: WriteCopy
+        code: unsupported_operation
+        feature: type.map
+      - selector: WriteResult
+        code: unsupported_operation
+        feature: type.map
+      - selector: WrittenChoice
+        code: unsupported_operation
+        feature: type.map
+challenges:
+  - name: counts-from-one
+    package: example.org/vergo/conformance/m99
+    target: count
+    func: Count
+    file: probes.go
+    old: "\t\tcounts[x]++\n"
+    new: "\t\tcounts[x] = max(1, counts[x])\n"
+    witness: "return Count([]string{\"a\", \"a\"})[\"a\"] == 2"
+  - name: forgets-seen
+    package: example.org/vergo/conformance/m99
+    target: dedup
+    func: Dedup
+    file: probes.go
+    old: "\tvar out []string\n\tfor _, x := range xs {\n\t\tif !seen[x] {\n\t\t\tseen[x] = true\n"
+    new: "\tvar out []string\n\tfor _, x := range xs {\n\t\tif !seen[x] {\n\t\t\tseen[x] = x != \"\"\n"
+    witness: "return len(Dedup([]string{\"\", \"\"})) == 1"
+  - name: left-stays
+    package: example.org/vergo/conformance/m99
+    target: open
+    func: Open
+    file: probes.go
+    old: "\t\tdelete(open, name)\n"
+    new: "\t\topen[name] = false\n"
+    witness: "_, open := Open([]string{\"a\"}, []string{\"a\"})[\"a\"]; return !open"
