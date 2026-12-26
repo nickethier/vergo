@@ -3395,7 +3395,12 @@ def change (old new : Expr) : Change := Id.run do
 /-- Show that a loop ends without a panic, also if it is several in a row. -/
 def analyzeAny (l : Loop) (maps : Bool) : TacticM Search := do
   if maps || (← aboutBuilt) then try return ← analyzePhases l catch _ => pure ()
-  try analyze l catch _ => try analyzePhases l catch _ => analyze l (hard := true)
+  try return ← analyze l catch _ => pure ()
+  try return ← analyzePhases l catch _ => pure ()
+  -- The slower attempt can say more about the results. If it is certain that the
+  -- loop ends, it is not worth minutes.
+  let some plain ← limited 200000 (otherwise := none) (some <$> analyzePlain l) | analyze l (hard := true)
+  limited 200000 (otherwise := plain) (analyze l (hard := true))
 
 /-- Whether this is the type of a map: a list of pairs. -/
 def isMapType (t : Expr) : Bool := t.isAppOfArity ``List 1 && t.appArg!.isAppOfArity ``Prod 2
