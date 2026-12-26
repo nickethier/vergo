@@ -200,6 +200,42 @@ func RuleUpTo(prices []int, limit int) bool {
 
 If the loop appends one element for each element of its argument, Vergo also knows its place, as in `out[i] == users[i].Name`. A rule that no matching element was left out stays `unproved`.
 
+### Rules about texts that a loop builds
+
+A function often builds a text piece by piece, with `append` to a `[]byte` or with `+=`. Vergo learns how such a text starts and ends, how long it is, and which bytes it can have. These rules are proved:
+
+```go
+// Lines ends every line with ";".
+func RuleLinesStart(lines []string) bool {
+	return len(lines) == 0 || strings.HasPrefix(Lines(lines), lines[0])
+}
+
+// Slug writes "-" for each space.
+func RuleSlugNoSpace(s string) bool { return !strings.Contains(Slug(s), " ") }
+
+func RuleRepeatLength(s string, n int) bool {
+	return n < 0 || n > 100 || len(s) > 100 || len(Repeat(s, n)) == n*len(s)
+}
+```
+
+- **Start and end.** Vergo knows what the first pass adds, and what the last pass adds if that does not depend on the pass, such as a separator.
+- **Length.** It is known if every pass adds the same number of bytes.
+- **Bytes.** Each appended byte has to be a constant, or be made from one byte of the input, also with a table such as `"0123456789abcdef"[c>>4]`. If the loop appends whole strings, such as `line`, Vergo does not know which bytes they have.
+- **Elements.** The same works for a function that cuts a string into a `[]string`, as in a rule that no part is empty.
+
+A rule about the end has to limit the length:
+
+```go
+func RuleLinesEnd(lines []string) bool {
+	text := Lines(lines)
+	return len(lines) == 0 || len(text) > 1<<56 || strings.HasSuffix(text, ";")
+}
+```
+
+The strings in a slice can together be longer than an `int` can count, and Vergo's model has no limit for the text that they make. No computer can hold such a text, but without the limit the rule stays `unproved`. A text that gets a fixed number of bytes for each pass, as in `Repeat("-", n)`, needs no limit.
+
+`Upper(Upper(s)) == Upper(s)` also stays `unproved`.
+
 ### Rules about searches
 
 Many functions look for something and return what they found, or shorten a string at a good place. These rules about such functions are proved:
