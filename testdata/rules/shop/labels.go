@@ -40,3 +40,6 @@ func TagLine(tags []string) string { return strings.Join(tags, ", ") }
 
 // Engraving reports how many characters go on a gift, which has a price for each.
 func Engraving(text string) int { return len([]rune(text)) }
+
+// Stars shows a review of 0 to 5 stars.
+func Stars(n int) string { return strings.Repeat("*", min(max(n, 0), 5)) }

@@ -323,6 +323,7 @@ vergo TestErrorRules 80
 vergo TestExportStandaloneRegression 27
 vergo TestFalseRulesAreNotProved 31
 vergo TestFalseSeveralLoopRules 162
+vergo TestFieldsRules 170
 vergo TestFloatLoopRules 42
 vergo TestFloatRules 132
 vergo TestFoundRules 427
@@ -377,6 +378,7 @@ vergo TestProjectHelperDAG 9
 vergo TestProjectModules 6
 vergo TestReadOnlyReceiverVerification 9
 vergo TestRegressWorkflow 9
+vergo TestRepeatRules 291
 vergo TestReplaceRules 62
 vergo TestReplayConformance 6
 vergo TestReplayMapOrderSourceRoles 12

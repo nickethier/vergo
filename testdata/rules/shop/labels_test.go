@@ -23,7 +23,12 @@ func RulePageAddressHasNoSpace(name string) bool {
 func RulePageAddressLength(name string) bool {
 	return len(name) > 1000 || len(PageAddress(name)) == len(name)
 }
+
+// Without a limit, an int may not hold the length of the text in lower case.
 func RuleSearchWordsNotEmpty(query string) bool {
+	if len(query) > 1000 {
+		return true
+	}
 	for _, w := range SearchWords(query) {
 		if w == "" {
 			return false
@@ -49,3 +54,4 @@ func RuleEngravingAtMostBytes(text string) bool { return Engraving(text) <= len(
 func RuleEngravingEmpty(text string) bool {
 	return (Engraving(text) == 0) == (text == "")
 }
+func RuleStarsLength(n int) bool { return n < 0 || n > 5 || len(Stars(n)) == n }
