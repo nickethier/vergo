@@ -24,7 +24,7 @@ You can also write rules as ordinary Go functions and list them with `vergo rule
 
 Substitute a selector from scan. Scan works without Lean. With `--all` it lists candidates for the default profile alongside the first known blocker. Without `--all` it [suggests a few Go rules](rules.md#find-a-place-to-start) and summarizes the rest. `--json` always reports every function and leaves the suggestions out. A candidate cleared extraction and rendering for this build. It has no proof yet. Use `vergo emit -pkg . -func Quota.Take -profile auto` at the module root to see the complete model. For a group use `vergo add . --machine Quota.Take,Quota.Reset --name events`.
 
-To check a particular specialization, run `vergo scan './pkg:Identity[uint16]'` and `vergo explain './pkg:Identity[uint16]'`. Both commands show the concrete selector and its provenance. A bare generic name probes only the built-in default (`uint64` or `[]uint64,uint64`), when available. An explicit selector resolves types in the package. Follow the suggested command if a package shadows a built-in name.
+To check a particular specialization, run `vergo scan './pkg:Identity[uint16]'` and `vergo explain './pkg:Identity[uint16]'`. Both commands show the concrete selector and its provenance. For a method, name the type arguments of its receiver, as in `Set[string].Has`. For a bare generic name, scan picks type arguments that the constraints allow, `uint64` if possible. It has none for a constraint with methods. An explicit selector resolves types in the package. Follow the suggested command if a package shadows a built-in name.
 
 In JSON, look for `concrete_selector` and `provenance` on each scan symbol or explain declaration. The optional `inlined_loop` and `inlined_storage` fields identify forwarded code recorded by the IR. The selected declaration remains the proof target. On failure, `failed_stage` identifies the first blocker on the package or symbol in scan and on the result in explain. A failed default leaves other instantiations untested.
 
@@ -67,7 +67,7 @@ vergo verify page-valid
 
 The model takes a snapshot of the record. **The caller must provide a non-nil receiver and keep its contents stable throughout the call.** The proof does not cover nil dereferences or concurrent changes. Review this assumption at call sites. Vergo shows it in the generated scaffold and verification report. The JSON report records `read_only_receiver` on the interface and the corresponding rule in `model_assumptions`. Changing from a pointer method to a value method invalidates evidence even when the field projections look identical.
 
-The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named and non-generic, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
+The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
 
 Vergo rejects a method that lets its receiver out of sight: passing it to another function, capturing it in a closure or converting it to an interface. A method that returns its receiver, or passes it or another pointer on to be read, can still have the model for [pointers that may be nil](#pointers-that-may-be-nil). A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
@@ -90,6 +90,35 @@ Code can set a skipped field to a constant, a function that captures nothing, or
 `time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. It rejects `==` on two times, because that compares their locations, and methods such as `Year` and `Format`, which read it. [Milestone 102](milestones/milestone-102.md) has examples.
 
 The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results.
+
+## Generic functions and types
+
+Vergo models a generic function once for each set of type arguments. Your code sets them where it calls the function, so there is nothing to write down:
+
+```go
+type Set[T comparable] struct{ m map[T]struct{} }
+
+func (s Set[T]) Has(v T) bool { _, ok := s.m[v]; return ok }
+
+func CanOpen(owner, role string, roles []string, blocked Set[string]) bool {
+	return !blocked.Has(owner) && slices.Contains(roles, role)
+}
+```
+
+A type argument can be a string, a named type, a struct or another generic type. That covers `slices.Contains`, `slices.Index`, `slices.Equal`, `slices.Max`, `min`, `max` and helpers of your own, also with a function as an argument, such as `Filter(users, func(u User) bool { ... })`.
+
+A rule in Go takes the type arguments you give it, as in `func RuleUndo(h History[string], v string) bool`. A rule itself cannot be generic. For Lean, select one instance: `vergo add './pkg:Set[string].Has' --name has`.
+
+A proof covers the type arguments of that model and no others.
+
+These have no model:
+
+- `xs == nil` for a slice. The model does not tell nil from an empty slice.
+- A type declared inside a generic function.
+- Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, and `slices.Concat`, `slices.Insert` and `slices.Compact` for these types.
+- A generic type that refers to itself, if the function reads that field.
+
+[Milestone 101](milestones/milestone-101.md) has examples and proofs.
 
 ## Strings, arrays and slices in a struct
 
@@ -195,7 +224,7 @@ The field can be at any depth, such as `f.decoder.in`, or embedded. The outer st
 - The field must hold the struct itself. Vergo rejects a call through a pointer in the struct, such as `in *bytes.Reader`, because other code could hold the same pointer.
 - A call cannot get two pointers into the same outer struct, as in `b.first.CopyFrom(&b.second)`.
 - The called function cannot store the pointer or set it to something else. The caller cannot keep it in a variable first, as in `c := &d.in`.
-- The methods of generic structs, `strings.Builder` and the types in `sync` are not followed this way. Neither is a deferred call.
+- The methods of `strings.Builder` and the types in `sync` are not followed this way. Neither is a deferred call.
 
 [Milestone 97](milestones/milestone-97.md) has examples and proofs.
 
@@ -405,7 +434,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Write a number and trim a text
 
-`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` does not yet prove rules about these texts by itself. [Milestone 91](milestones/milestone-91.md) has two proofs.
+`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` proves rules [about trimmed texts](rules.md#rules-that-trim-strings) and [about `Itoa` and `FormatInt`](rules.md#rules-about-numbers-in-texts). [Milestone 91](milestones/milestone-91.md) has two proofs.
 
 `panic(fmt.Sprintf("bad name %q", name))` and `panic(err)` work as well. The model records that Go panics, not the message.
 
@@ -517,7 +546,7 @@ type State int
 func (s State) CanEdit() bool { return s == Draft || s == Open }
 ```
 
-The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Generic receivers and method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
+The Lean model takes the number itself, so a contract covers every value of the underlying type, not only the declared constants. Say what should happen to `State(7)` too, or exclude it. Method expressions such as `State.CanEdit` are rejected. [Milestone 50](milestones/milestone-50.md) has examples and proofs.
 
 A method can also change the number through a pointer receiver, as in `func (s *State) Close() { *s = Closed }`. The next section describes the model.
 

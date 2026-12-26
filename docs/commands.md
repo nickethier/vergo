@@ -10,8 +10,8 @@ Most people need `rules`, `try` and `verify`. `vergo help` lists the everyday co
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
 | `vergo try` | Look for inputs that break them, without Lean | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
-| `vergo setup` | Install Lean and write a guide for coding agents | [Setup](setup.md) |
-| `vergo doctor` | Check your Go, Lean and module setup | |
+| `vergo setup` | Install Lean and write a guide for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
+| `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there | |
 | `vergo scan ./...` | [Suggest functions and Go rules](rules.md#find-a-place-to-start) to start with. `--all` lists every function | |
 | `vergo version` | Show the installed version | |
 
@@ -41,11 +41,12 @@ The [native conformance guide](native-conformance.md) covers these.
 
 ### Test a Go service against a Quint model
 
-Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) has the details.
+Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
 
 | Command | What it does |
 | --- | --- |
-| `vergo init-quint` | Create a small example |
+| `vergo init-quint` | Create a small example and show how to run it |
+| `vergo connect` | Write the Go test that [connects your own model](quint-testing.md#connect-your-own-model) to your code |
 | `vergo model` | Sample or check a model on its own |
 | `vergo plan` | Show the settings `verify` would use |
 | `vergo inspect` | Show the settings a test really uses |

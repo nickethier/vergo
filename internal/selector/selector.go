@@ -9,6 +9,15 @@ import (
 
 func ident(s string) bool { return token.IsIdentifier(s) && s != "_" }
 
+// Base removes the type arguments, so Set[string].Has becomes Set.Has.
+func Base(s string) string {
+	name, rest, ok := strings.Cut(s, "[")
+	if i := strings.LastIndex(rest, "]."); ok && i >= 0 {
+		return name + rest[i+1:]
+	}
+	return name
+}
+
 // Parse accepts a package function and an optional concrete type list. Keep
 // the grammar narrower than types.Eval: no expressions, imports or comments.
 func Parse(s string) (string, []string, bool) {

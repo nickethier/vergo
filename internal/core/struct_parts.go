@@ -265,8 +265,8 @@ func (u *copyUnit) follow(pos token.Pos) []ast.Stmt {
 	return out
 }
 
-// partsOnly reports whether pointers to fields are the only reason to copy f.
-func (g *graph) partsOnly(f *ssa.Function) bool {
+// followsFunctions reports whether function values are a reason to copy f.
+func (g *graph) followsFunctions(f *ssa.Function) bool {
 	obj, ok := f.Object().(*types.Func)
-	return ok && g.errors.sources != nil && g.errors.sources.reason(obj) == copyReason{parts: true}
+	return ok && g.errors.sources != nil && g.errors.sources.reason(obj).functions
 }

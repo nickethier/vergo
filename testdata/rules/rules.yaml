@@ -4,6 +4,7 @@
 # fails if Vergo proves one of these, or finds a failing input for any other rule.
 rules:
   - {name: RuleAddressEndsWithHost, topic: functions as values}
+  - {name: RuleAdminOpens, topic: generic types}
   - {name: RuleAllowKeepsLimit, topic: pointer methods}
   - {name: RuleAllowed, topic: map arguments}
   - {name: RuleAllowedMap, topic: map arguments}
@@ -13,6 +14,7 @@ rules:
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
+  - {name: RuleBlockedStaysOut, topic: generic types}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleCacheKeyPrefix, topic: strings}
@@ -24,6 +26,7 @@ rules:
   - {name: RuleCheapestIsLowest, topic: structs in loops}
   - {name: RuleCheckNote, topic: strings}
   - {name: RuleCheckQuantity, topic: errors}
+  - {name: RuleChecksumSeesByte, topic: shifts and bit masks}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
@@ -31,6 +34,7 @@ rules:
   - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleCountAbove, topic: functions as values}
+  - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleCoveredNotMore, topic: interfaces}
   - {name: RuleCoveredNotNegative, topic: interfaces, false: a gift card can have a negative balance}
   - {name: RuleDebugIsOptIn, topic: map arguments}
@@ -54,7 +58,9 @@ rules:
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
   - {name: RuleGetUserOrError, topic: structs in loops}
+  - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
+  - {name: RuleGreetingNamesGuest, topic: generic types}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
   - {name: RuleHalfPrice, topic: changing elements}
   - {name: RuleHighestOffer, topic: functions as values}
@@ -65,7 +71,10 @@ rules:
   - {name: RuleLastHostWins, topic: functions as values}
   - {name: RuleLatestEitherOrder, topic: times}
   - {name: RuleLimitNotNegative, topic: package variables}
+  - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
+  - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLinkSchemeClean, topic: strings}
+  - {name: RuleListedRole, topic: generic types}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
@@ -78,17 +87,21 @@ rules:
   - {name: RuleNilPromotionKeeps, topic: interfaces}
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
+  - {name: RuleNoRolesNoEntry, topic: generic types}
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOrderLabelPrefix, topic: strings}
+  - {name: RuleOrderLabelsDiffer, topic: strings}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleOwnerIsSet, topic: maps in structs}
+  - {name: RuleOwnersLength, topic: generic types}
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RulePageSizeInRange, topic: optional values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
   - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
   - {name: RulePercentInRange, topic: floating-point numbers}
+  - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RulePricesKept, topic: functions as values}
@@ -112,6 +125,8 @@ rules:
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
+  - {name: RuleRoleMissing, topic: generic types}
+  - {name: RuleRolePlace, topic: generic types}
   - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
@@ -119,6 +134,7 @@ rules:
   - {name: RuleSaleThenRefund, topic: structs in fields}
   - {name: RuleSameLinesLength, topic: slices and loops}
   - {name: RuleSameLinesSymmetric, topic: slices and loops}
+  - {name: RuleSameRoles, topic: generic types}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
   - {name: RuleSeatFreed, topic: changing elements}
@@ -126,6 +142,7 @@ rules:
   - {name: RuleSeatsInside, topic: slices and loops}
   - {name: RuleSellKeepsOthers, topic: changing elements}
   - {name: RuleSellNotNegative, topic: changing elements}
+  - {name: RuleSellableHasStock, topic: slices and loops}
   - {name: RuleSettingFallback, topic: interfaces}
   - {name: RuleSettingIntKept, topic: interfaces}
   - {name: RuleSettingTextOnly, topic: interfaces}
@@ -136,6 +153,8 @@ rules:
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleSizeUnitNoDigit, topic: strings}
+  - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
+  - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleTakeLiteralPtr, topic: pointer methods}
@@ -149,6 +168,8 @@ rules:
   - {name: RuleTierRateGrows, topic: choices and tables}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleUndoGivesLatest, topic: generic types}
+  - {name: RuleUndoKeepsRest, topic: generic types}
   - {name: RuleUndoLast, topic: slices and loops}
   - {name: RuleUrgencyHasQueue, topic: choices and tables}
   - {name: RuleUrgentFirst, topic: choices and tables}

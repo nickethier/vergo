@@ -43,7 +43,9 @@ go run ./internal/citest -shard 1/3      # what the first of three runners would
 
 Run it without `quint` in PATH, as the `core` job does. The Quint tests share Apalache's fixed local port, so they must run one at a time (`quint` job).
 
-A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others.
+A new test joins a shard automatically. The `core-complete` job then fails unless every test ran exactly once across the shards. `internal/citest/seconds.txt` holds rough durations that keep the shards even. Update it from the times in the CI log when one shard runs much longer than the others, and give a new test of a minute or more its own line. A test requires the lines to be sorted by name.
+
+Most of the time goes to Lean, and most changes leave most Lean files as they were. So on a PR every test still runs, but Lean does not check the same input twice: `internal/leancache` returns the result of the last run on `main`, or of an earlier run of the same PR. An input is the Lean version, the arguments, the source and every compiled module next to it, so a change that alters any of these runs Lean. The runs on `main` and every night start without earlier results and check everything. They catch what a remembered result can hide on a PR, such as a proof that only just fits the time limit. The end of each shard's log says how many results it reused.
 
 A proof that fails only on the older release shows up in the nightly run, not on the PR. To check a PR that touches release-specific code, start **Vergo Nightly** on its branch from the Actions tab.
 
@@ -70,7 +72,7 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 
 ## The GitHub Action
 
-`.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the two modules in `testdata/action`, one whose rules hold and one with a broken rule. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
+`.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the modules in `testdata/action`: one whose rules hold, one with a broken rule and one whose code differs from its Quint model. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
 
 ## Coverage pages
 

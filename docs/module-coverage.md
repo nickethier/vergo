@@ -134,10 +134,10 @@ A function appears in each row that blocks it. *Only blocker* counts functions w
 
 ## Refresh
 
-Run this from the repository root after a change to what Vergo accepts. It downloads the modules and takes about a minute.
+[CI](../.github/workflows/coverage.yml) refreshes this page on main after each merge. Pull requests leave it alone. To measure a local change, run this from the repository root. It downloads the modules, prints the page and takes a few minutes.
 
 ```sh
-go run ./internal/modbench -write
+go run ./internal/modbench
 ```
 
 Add `-json DIR` to keep each module's full scan. To see the same list for your own code, run `vergo scan --all-blockers ./...`.

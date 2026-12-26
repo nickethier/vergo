@@ -550,9 +550,6 @@ func (b *bodyAudit) receiver(recv *types.Var) {
 	if !ok {
 		return
 	}
-	if named.TypeParams().Len() > 0 {
-		b.add(FixGenericType, recv.Pos(), "generic receiver %s", recv.Type())
-	}
 	switch named.Underlying().(type) {
 	case *types.Struct:
 		// Unsupported fields matter only to the instructions that use them.
@@ -1021,7 +1018,7 @@ func (b *bodyAudit) call(v *ssa.Call) {
 	}
 	origin, args := b.l.instance(callee)
 	for _, t := range args {
-		if !concreteArgument(t) {
+		if !concreteArgument(t) && b.l.argument(t) == "" {
 			b.add(Fix(FeatureGeneric), v.Pos(), "type argument %s for %s", t, origin.Name())
 		}
 	}

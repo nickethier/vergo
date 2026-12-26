@@ -55,6 +55,18 @@ func RuleCanRefund(paid, refunded, amount uint64) bool {
 
 A rule takes at least one input, returns a single `bool`, and lives in a `_test.go` file. Go arithmetic in a rule wraps around like any other, so compare without adding where you can.
 
+## Test a service against a model
+
+For a protocol, a queue or a service that must survive crashes and lost messages, a rule about one function is not enough. A [Quint](https://quint-lang.org) model in a `.qnt` file says which steps can happen and what must stay true. Vergo runs the same steps against the Go code.
+
+- **The person owns the model**, its invariant and the variables that the test compares. Do not weaken them, or remove a coverage requirement, to make a check pass.
+- `vergo setup -quint` installs Quint. Ask the person first.
+- `vergo connect -spec FILE -invariant NAME` writes the Go test for a model and adds both checks to `vergo.yaml`. Fill in each `TODO`. Read the state back from the code, and never compute it in the test.
+- `vergo verify` shows the steps that lead to a difference. Either the code or the model can be wrong. If you think it is the model, ask the person.
+- A pass covers the runs that were tried. It is not a proof. Pass on any action listed as never tested.
+
+More: [Quint testing](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md)
+
 ## If Lean is missing
 
 `vergo setup` installs the version Vergo needs. It is a large download, so ask the person first, then run `vergo setup -yes`.

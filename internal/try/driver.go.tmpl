@@ -428,7 +428,7 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 	if t == vergoTimeType {
 		return ""
 	}
-	if vergo_strings.ContainsAny(t.Name(), "./") {
+	if vergo_strings.ContainsAny(s.localName(t), "./") {
 		return vergo_fmt.Sprintf("cannot generate the generic type %s yet", t)
 	}
 	switch t.Kind() {
@@ -1226,6 +1226,20 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 	return true
 }
 
+// localName is the name of t inside its own package. Type arguments have the
+// path of their package in front, as in Set[example.com/shop.Badge].
+func (s *vergoSearch) localName(t vergo_reflect.Type) string {
+	name, args, generic := vergo_strings.Cut(t.Name(), "[")
+	if !generic || s.cfg.Package == "" {
+		return t.Name()
+	}
+	args = "[" + args
+	for _, before := range []string{"[", "]", ",", "*"} {
+		args = vergo_strings.ReplaceAll(args, before+s.cfg.Package+".", before)
+	}
+	return name + args
+}
+
 func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) string {
 	switch {
 	case t.Name() != "" && t.PkgPath() != "" && t.PkgPath() != s.cfg.Package:
@@ -1233,7 +1247,7 @@ func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) 
 		imports[t.PkgPath()] = name
 		return t.String()
 	case t.Name() != "":
-		return t.Name()
+		return s.localName(t)
 	case t.Kind() == vergo_reflect.Pointer:
 		return "*" + s.typeName(t.Elem(), imports)
 	case t.Kind() == vergo_reflect.Struct:

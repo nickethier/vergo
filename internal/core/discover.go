@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickethier/vergo/internal/selector"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
@@ -280,7 +281,7 @@ func parsePackagePosition(s string) token.Position {
 }
 
 func packageSymbols(dir string, p *packages.Package, selected string) []DiscoveredSymbol {
-	base, _, _ := strings.Cut(selected, "[")
+	base := selector.Base(selected)
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
 	for _, file := range p.Syntax {
@@ -321,7 +322,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 			if selected != "" {
 				requested = selected
 			}
-			symbol.Selection = DescribeSelection(requested, sig.TypeParams().Len())
+			symbol.Selection = describeDeclaration(requested, sig)
 			_, args, err := resolveSelector(p.Types, requested)
 			if err != nil {
 				symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
@@ -342,6 +343,13 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 
 func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type) {
 	other := *symbol
+	if concrete := instantiated(sig, args); concrete != nil {
+		last := *symbol
+		if checkDiscoverySignature(fset, dir, concrete, decl, &last, nil); last.Blocker == nil {
+			*symbol = last
+			return
+		}
+	}
 	checkSignature(fset, dir, sig, decl, symbol, args, false)
 	if symbol.Blocker == nil {
 		return

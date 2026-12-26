@@ -18,8 +18,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/nickethier/vergo/internal/lean"
+	"github.com/nickethier/vergo/internal/quint"
+	"github.com/nickethier/vergo/internal/quint/release"
 )
 
 //go:embed setup/VERGO.md
@@ -43,18 +46,20 @@ var agentFiles = []string{"AGENTS.md", "CLAUDE.md", ".claude/CLAUDE.md"}
 
 // The tests replace these.
 var (
-	leanRelease           = lean.ReleaseFor
-	setupStdin  io.Reader = os.Stdin
-	setupStderr io.Writer = os.Stderr
+	leanRelease            = lean.ReleaseFor
+	quintRelease           = release.For
+	setupStdin   io.Reader = os.Stdin
+	setupStderr  io.Writer = os.Stderr
 )
 
 type setupReport struct {
 	Lean  *setupLean  `json:"lean,omitempty"`
+	Quint *setupQuint `json:"quint,omitempty"`
 	Files []setupFile `json:"files,omitempty"`
 	Notes []string    `json:"notes,omitempty"`
 }
 
-type setupLean struct {
+type setupTool struct {
 	Version string `json:"version"`
 	// Status is present, planned or installed.
 	Status        string `json:"status"`
@@ -63,8 +68,19 @@ type setupLean struct {
 	DownloadBytes int64  `json:"download_bytes,omitempty"`
 	DiskBytes     int64  `json:"disk_bytes,omitempty"`
 
+	dir string
+}
+
+type setupLean struct {
+	setupTool
 	release lean.Release
-	dir     string
+}
+
+type setupQuint struct {
+	setupTool
+	EvaluatorURL string `json:"evaluator_url,omitempty"`
+
+	release release.Release
 }
 
 type setupFile struct {
@@ -76,8 +92,8 @@ type setupFile struct {
 	create bool
 }
 
-// setupModule installs Lean and writes the agent guide. It first says what it
-// will do, and changes nothing until the user agrees.
+// setupModule installs Lean and Quint and writes the agent guide. It first says
+// what it will do, and changes nothing until the user agrees.
 func setupModule(args []string, asJSON bool) (result any, human string, err error) {
 	f := flag.NewFlagSet("setup", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -85,17 +101,23 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	f.BoolVar(&yes, "yes", false, "do not ask")
 	f.BoolVar(&yes, "y", false, "do not ask")
 	withLean := f.Bool("lean", true, "install Lean")
+	withQuint := f.Bool("quint", false, "install Quint")
 	withGuide := f.Bool("guide", true, "write the agent guide")
 	if err := f.Parse(args); err != nil {
 		return nil, "", moduleError("invalid_arguments", err)
 	}
-	if f.NArg() != 0 || !*withLean && !*withGuide {
+	if f.NArg() != 0 || !*withLean && !*withQuint && !*withGuide {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["setup"]))
 	}
 
 	var report setupReport
 	if *withLean {
 		if report.Lean, err = planLean(); err != nil {
+			return nil, "", err
+		}
+	}
+	if *withQuint {
+		if err := planQuint(&report); err != nil {
 			return nil, "", err
 		}
 	}
@@ -111,7 +133,7 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 		}
 		var failure *moduleFailure
 		switch {
-		case errors.As(err, &failure) && failure.Code == "no_module" && *withLean:
+		case errors.As(err, &failure) && failure.Code == "no_module" && (*withLean || *withQuint):
 			report.Notes = append(report.Notes, "This is not a Go module, so there is no place for the agent guide. Run vergo setup again inside your module to add it.")
 		case err != nil:
 			return nil, "", err
@@ -126,8 +148,9 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 		}
 	}
 
-	install := report.Lean != nil && report.Lean.Status == "planned"
-	if !install && len(report.Files) == 0 {
+	installLean := report.Lean != nil && report.Lean.Status == "planned"
+	installQuint := report.Quint != nil && report.Quint.Status == "planned"
+	if !installLean && !installQuint && len(report.Files) == 0 {
 		return report, report.summary(), nil
 	}
 	fmt.Fprint(setupStderr, report.plan())
@@ -155,9 +178,14 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 			return report, "", moduleError("setup_failed", err)
 		}
 	}
-	if install {
+	if installLean {
 		if err := report.Lean.install(); err != nil {
 			return report, report.fileLines(), moduleError("lean_install_failed", err)
+		}
+	}
+	if installQuint {
+		if err := report.Quint.install(); err != nil {
+			return report, report.doneLines(), moduleError("quint_install_failed", err)
 		}
 	}
 	return report, report.summary(), nil
@@ -182,7 +210,7 @@ func planLean() (*setupLean, error) {
 	_, _, leanErr := leanIdentity()
 	if leanErr == nil {
 		found, err := exec.LookPath(command)
-		return &setupLean{Version: lean.Version, Status: "present", Path: found}, err
+		return &setupLean{setupTool: setupTool{Version: lean.Version, Status: "present", Path: found}}, err
 	}
 	if _, err := os.Lstat(dir); err == nil {
 		return nil, moduleError("lean_install_failed", fmt.Errorf("Vergo's own Lean in %s does not work. Remove that directory and run vergo setup again: %w", dir, leanErr))
@@ -194,30 +222,16 @@ func planLean() (*setupLean, error) {
 	if !ok {
 		return nil, moduleError("unsupported_platform", fmt.Errorf("vergo setup cannot install Lean on %s. Install Lean %s yourself and put it on PATH, or run vergo setup -lean=false for the agent guide alone", platform, lean.Version))
 	}
-	return &setupLean{
+	return &setupLean{release: release, setupTool: setupTool{
 		Version: lean.Version, Status: "planned", Path: filepath.Join(dir, "bin", "lean"),
-		URL: release.URL, DownloadBytes: release.Size, DiskBytes: release.Unpacked,
-		release: release, dir: dir,
-	}, nil
+		URL: release.URL, DownloadBytes: release.Size, DiskBytes: release.Unpacked, dir: dir,
+	}}, nil
 }
 
 func (l *setupLean) install() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	fmt.Fprintf(setupStderr, "Downloading Lean %s\n", lean.Version)
-	shown := int64(0)
-	err := l.release.Install(ctx, l.dir, func(n int64) {
-		if tenth := n * 10 / l.release.Size; tenth > shown && tenth <= 10 {
-			shown = tenth
-			fmt.Fprintf(setupStderr, "  %3d%% of %s\n", tenth*10, megabytes(l.release.Size))
-			if tenth == 10 {
-				fmt.Fprintln(setupStderr, "Checking and unpacking")
-			}
-		}
+	err := l.download("Lean", func(ctx context.Context, progress func(int64)) error {
+		return l.release.Install(ctx, l.dir, progress)
 	})
-	if ctx.Err() != nil {
-		return errors.New("stopped. The partial download was removed")
-	}
 	if err != nil {
 		return err
 	}
@@ -227,6 +241,84 @@ func (l *setupLean) install() error {
 	}
 	l.Status = "installed"
 	return nil
+}
+
+// download runs an install that can be interrupted, and shows its progress.
+func (t *setupTool) download(name string, install func(context.Context, func(int64)) error) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	fmt.Fprintf(setupStderr, "Downloading %s %s\n", name, t.Version)
+	shown := int64(0)
+	err := install(ctx, func(n int64) {
+		if tenth := n * 10 / t.DownloadBytes; tenth > shown && tenth <= 10 {
+			shown = tenth
+			fmt.Fprintf(setupStderr, "  %3d%% of %s\n", tenth*10, megabytes(t.DownloadBytes))
+			if tenth == 10 {
+				fmt.Fprintln(setupStderr, "Checking and unpacking")
+			}
+		}
+	})
+	if ctx.Err() != nil {
+		return errors.New("stopped. The partial download was removed")
+	}
+	return err
+}
+
+// planQuint finds a Quint that Vergo can already use, or the release to install.
+func planQuint(report *setupReport) error {
+	dir, err := quint.Bundled()
+	if err != nil {
+		return moduleError("setup_failed", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	bin := quint.BundledRunner(dir).Bin
+	runner, err := quint.Resolve()
+	if err == nil && runner.Bin != bin {
+		var version string
+		if version, err = runner.Version(ctx); err == nil {
+			report.Quint = &setupQuint{setupTool: setupTool{Version: version, Status: "present", Path: runner.Bin}}
+			return nil
+		}
+	}
+	if err != nil && !errors.Is(err, exec.ErrNotFound) {
+		if override := os.Getenv("VERGO_QUINT_BIN"); override != "" && override != bin {
+			return moduleError("quint_install_failed", fmt.Errorf("VERGO_QUINT_BIN selects %s, which does not work. Unset it and run vergo setup -quint again: %w", override, err))
+		}
+		if runner != nil {
+			why := strings.Join(strings.Fields(err.Error()), " ")
+			report.Notes = append(report.Notes, fmt.Sprintf("Vergo runs the quint on PATH first, and %s does not work with it (%.300s). It stays as it is. To use Vergo's own copy instead, set VERGO_QUINT_BIN=%s", runner.Bin, why, bin))
+		}
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		if err := release.Check(ctx, dir); err != nil {
+			return moduleError("quint_install_failed", fmt.Errorf("Vergo's own Quint in %s does not work. Remove that directory and run vergo setup -quint again: %w", dir, err))
+		}
+		report.Quint = &setupQuint{setupTool: setupTool{Version: quint.BundledVersion, Status: "present", Path: bin}}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return moduleError("setup_failed", err)
+	}
+	platform := runtime.GOOS + "/" + runtime.GOARCH
+	r, ok := quintRelease(platform)
+	if !ok {
+		return moduleError("unsupported_platform", fmt.Errorf("vergo setup cannot install Quint on %s. Install Node and run npm install -g @informalsystems/quint@%s yourself", platform, quint.BundledVersion))
+	}
+	report.Quint = &setupQuint{release: r, EvaluatorURL: r.Evaluator.URL, setupTool: setupTool{
+		Version: quint.BundledVersion, Status: "planned", Path: bin,
+		URL: r.CLI.URL, DownloadBytes: r.Size(), DiskBytes: r.Unpacked, dir: dir,
+	}}
+	return nil
+}
+
+func (q *setupQuint) install() error {
+	err := q.download("Quint", func(ctx context.Context, progress func(int64)) error {
+		return q.release.Install(ctx, q.dir, progress)
+	})
+	if err == nil {
+		q.Status = "installed"
+	}
+	return err
 }
 
 // planGuide lists the files to create and the files to add a section to.
@@ -366,6 +458,14 @@ func (r *setupReport) plan() string {
 			fmt.Fprintln(&out, "    Only Vergo uses it. Your PATH does not change.")
 		}
 	}
+	if q := r.Quint; q != nil && q.Status == "planned" {
+		fmt.Fprintf(&out, "\n  Install Quint %s, which Vergo uses to test Go code against a model\n", q.Version)
+		fmt.Fprintf(&out, "    Download  %s from %s\n", megabytes(q.release.CLI.Size), q.URL)
+		fmt.Fprintf(&out, "              %s from %s\n", megabytes(q.release.Evaluator.Size), q.EvaluatorURL)
+		fmt.Fprintf(&out, "    Into      %s (%s on disk)\n", q.dir, megabytes(q.DiskBytes))
+		fmt.Fprintln(&out, "    Vergo checks both files against a known SHA-256 before it runs them.")
+		fmt.Fprintln(&out, "    Only Vergo uses it. Your PATH and ~/.quint do not change.")
+	}
 	if len(r.Files) != 0 {
 		fmt.Fprintln(&out, "\n  Tell coding agents how to work with your rules")
 	}
@@ -396,22 +496,41 @@ func (r *setupReport) fileLines() string {
 	return out.String()
 }
 
-func (r *setupReport) summary() string {
+// doneLines says what is in place, also when a later step has failed.
+func (r *setupReport) doneLines() string {
 	out := r.fileLines()
-	if l := r.Lean; l != nil {
-		if l.Status == "installed" {
-			out += fmt.Sprintf("Installed Lean %s in %s\n", l.Version, l.dir)
-		} else {
-			out += fmt.Sprintf("Lean %s is ready: %s\n", l.Version, l.Path)
+	line := func(name string, t setupTool) {
+		switch t.Status {
+		case "installed":
+			out += fmt.Sprintf("Installed %s %s in %s\n", name, t.Version, t.dir)
+		case "present":
+			out += fmt.Sprintf("%s %s is ready: %s\n", name, t.Version, t.Path)
 		}
 	}
+	if r.Lean != nil {
+		line("Lean", r.Lean.setupTool)
+	}
+	if r.Quint != nil {
+		line("Quint", r.Quint.setupTool)
+	}
+	return out
+}
+
+func (r *setupReport) summary() string {
+	out := r.doneLines()
 	if len(r.Files) == 0 {
 		// The plan was not shown, so the notes were not either.
 		for _, n := range r.Notes {
 			out += "Note: " + n + "\n"
 		}
 	}
-	return out + "\nNext, write a RuleXxx function in a _test.go file and run vergo try. To see an example first, run vergo demo."
+	if r.Lean != nil || r.Quint == nil {
+		out += "\nNext, write a RuleXxx function in a _test.go file and run vergo try. To see an example first, run vergo demo."
+	}
+	if r.Quint != nil {
+		out += "\nTo test Go code against a Quint model, run vergo init-quint in a new Go module. To connect a model you already have, see vergo help connect."
+	}
+	return out
 }
 
 func megabytes(n int64) string { return fmt.Sprintf("%d MB", (n+500_000)/1_000_000) }

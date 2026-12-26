@@ -15,6 +15,7 @@ import (
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
+	"github.com/nickethier/vergo/internal/quint"
 )
 
 const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-func NAME | -machine METHODS)
@@ -39,7 +40,11 @@ func main() {
 		fmt.Println(everydayHelp)
 		return
 	}
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	err := quint.ExportBundled()
+	if err == nil {
+		err = run(os.Args[1:], os.Stdout)
+	}
+	if err != nil {
 		var f *moduleFailure
 		// The text of verify and status already ends with this count.
 		counted := errors.As(err, &f) && (f.Code == "verification_failed" || f.Code == "evidence_incomplete")

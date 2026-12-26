@@ -137,7 +137,6 @@ func TestScalarMethodUses(t *testing.T) {
 		"Expression": "unsupported callee",
 		"Shown":      "unsupported callee: fmt.Sprint(",
 		"Phase.Half": "expected struct, number, bool, string, slice, array or map receiver",
-		"ID.Valid":   "expected a declared value receiver",
 	} {
 		if _, err := core.Load(scalarFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

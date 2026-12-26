@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,6 +225,7 @@ type Report struct {
 	TotalDuration   time.Duration
 	Results         []TraceResult
 	ActionCoverage  map[string]ActionStats
+	UntestedActions []string // Actions with a handler that no replayed trace reached.
 	Coverage        []CoverageResult
 	FirstMismatch   *Mismatch
 	FirstDriverErr  *DriverFailure
@@ -271,6 +273,7 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 	seen := make(map[string]string)
 	var totalSteps, generatedSteps int
 	var saveErr error
+	var bound []string
 	replayOne := func(tr itf.NamedTrace, fromSpec bool) error {
 		saved, err := conformance.CheckBinding(tr.Trace, binding)
 		if err != nil {
@@ -285,6 +288,9 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 			return fmt.Errorf("MBT duplicate saved execution in %q and %q", first, tr.Path)
 		}
 		result := replayTrace(t, tr.Name, tr.Path, report.TracesRun, tr.Trace, cfg)
+		if result.bound != nil {
+			bound = result.bound
+		}
 		replayed = append(replayed, tr.Trace)
 		totalSteps += result.Steps
 		if fromSpec {
@@ -370,6 +376,11 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		return report, errors.New("MBT replayed no traces; supply a spec or a directory with *.itf.json files")
 	}
 
+	for _, action := range bound {
+		if _, ran := report.ActionCoverage[action]; !ran {
+			report.UntestedActions = append(report.UntestedActions, action)
+		}
+	}
 	coveragePassed := true
 	if !cfg.AllowZeroSteps && (totalSteps == 0 || (plan.Traces > 0 && generatedSteps == 0)) {
 		scope := Saved
@@ -467,7 +478,7 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 		runner, err = quint.Resolve()
 		if err != nil {
 			if os.Getenv("VERGO_REQUIRE_QUINT") == "1" || os.Getenv("VERGO_QUINT_BIN") != "" || !errors.Is(err, exec.ErrNotFound) {
-				t.Fatalf("MBT requires Quint: %v (install Quint or set VERGO_QUINT_BIN)", err)
+				t.Fatalf("MBT requires Quint: %v", err)
 			}
 			if cfg.RegressionsDir != "" || cfg.TracesDir != "" {
 				savedCfg := cfg
@@ -483,9 +494,9 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 				if savedErr != nil || savedReport.Status != "conformance_passed" {
 					failCampaign(t, savedReport, savedErr)
 				}
-				t.Skipf("MBT replayed %d saved trace(s), skipped Quint generation: %v (install Quint or set VERGO_QUINT_BIN)", savedReport.TracesRun, err)
+				t.Skipf("MBT replayed %d saved trace(s), skipped Quint generation: %v", savedReport.TracesRun, err)
 			}
-			t.Skipf("MBT requires Quint: %v (install Quint or set VERGO_QUINT_BIN)", err)
+			t.Skipf("MBT requires Quint: %v", err)
 		}
 	}
 	report, err := execute(t, cfg, plan, runner)
@@ -494,6 +505,9 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 	}
 	if err != nil || report.Status != "conformance_passed" {
 		failCampaign(t, report, err)
+	}
+	if len(report.UntestedActions) > 0 {
+		t.Logf("MBT never tested these actions, because no trace reached them: %s", strings.Join(report.UntestedActions, ", "))
 	}
 	return report
 }
@@ -529,6 +543,7 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 		Module:          report.Module,
 		Invariant:       report.Invariant,
 		Observe:         report.Observe,
+		UntestedActions: report.UntestedActions,
 		GeneratedTraces: report.GeneratedTraces,
 		SavedTraces:     report.SavedTraces,
 		AnnotatedTraces: report.AnnotatedTraces,

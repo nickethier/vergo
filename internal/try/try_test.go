@@ -390,6 +390,50 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// Generic types appear in the generated values with their type arguments.
+func TestGenericInputs(t *testing.T) {
+	dir := setup(t, map[string]string{
+		"pay.go": `package pay
+
+type Mark struct{ N uint8 }
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+type Pair[A comparable, B any] struct {
+	first  A
+	second map[A]B
+}
+`,
+		"pay_test.go": `package pay
+
+func RuleShort(s Stack[Mark]) bool { s.Push(Mark{}); return len(s.items) < 2 }
+
+func RuleNoSecond(p Pair[string, Stack[int]]) bool { return len(p.second) == 0 }
+`,
+	})
+	results := tryAll(t, dir, "example.org/pay")
+	for name, want := range map[string]string{
+		"RuleShort":    "RuleShort(s=Stack[Mark]{items: []Mark{Mark{}}})",
+		"RuleNoSecond": `RuleNoSecond(p=Pair[string,Stack[int]]{second: map[string]Stack[int]{"": Stack[int]{}}})`,
+	} {
+		r := results[name]
+		if r == nil || r.Status != Broken || r.Call() != want {
+			t.Errorf("%s: %+v, want %s", name, r, want)
+			continue
+		}
+		if err := r.Save(dir); err != nil {
+			t.Error(err)
+		}
+	}
+	cmd := exec.Command("go", "vet", ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the saved tests do not compile: %s", out)
+	}
+}
+
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
