@@ -541,6 +541,8 @@ elab "each_facts" : tactic => do
       let some b ← assumed (← withMainContext <| mkAppM ``LT.lt #[j, hi]) | continue
       unless ← learnOrClose (mkExpectedTypeHint (mkAppN h #[i, a, b]) (body.instantiate1 i)) do return
 
+macro_rules | `(tactic| seen_facts) => `(tactic| each_facts)
+
 theorem same_value {α β γ : Type} [BEq α] (m : List (α × β)) (f : Option β → γ) (l : List α) (d : α) (i j : Nat) :
     ¬ i = j ∨ f (m.lookup ((l[i]?).getD d)) = f (m.lookup ((l[j]?).getD d)) := by
   by_cases h : i = j
@@ -877,6 +879,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try empty_lists) <;>
   (try same_elements) <;>
   (try number_facts) <;>
+  (try library_facts) <;>
   (try trim_facts) <;>
   (try fold_facts) <;>
   (try fold_trim_facts) <;>
@@ -1018,7 +1021,7 @@ def floats (n : Name) : Bool :=
 def searches (n : Name) : Bool := n == `Vergo.indexByte || n == `Vergo.countByte
 
 /-- The theorem in the proof that says what a function returns. It is there for
-functions that write a number as text. -/
+functions that write a number as text and for those that a library knows. -/
 def result (n : Name) : Name := n.getPrefix ++ `written
 def knowsResult (n : Name) : MetaM Bool := do
   return lastName n == "implementation" && (← getEnv).contains (result n)
@@ -1495,6 +1498,8 @@ structure Ran where
   /-- What the model of the run returns, and a proof that it does. -/
   value : Expr
   ends : Expr
+  /-- For a function that a library knows, a proof that it accepts its input. -/
+  accepts : Option Expr := none
   deriving Inhabited
 
 def product (ts : Array Expr) : MetaM Expr := do
@@ -3039,6 +3044,12 @@ def aboutTrims (goal : Expr) : TacticM Bool := do
   for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
   return types.any fun t => (t.find? (·.isConstOf ``RuleTrim.trim)).isSome
 
+/-- Whether `goal` or what is known mentions a result that a library knows. -/
+def aboutLibraries (goal : Expr) : TacticM Bool := do
+  let mut types := #[goal]
+  for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
+  return types.any fun t => (t.find? fun x => x.isConst && RuleText.fromLibrary x.constName!).isSome
+
 /-- Whether `goal` or what is known mentions the text of a number. -/
 def aboutNumbers (goal : Expr) : TacticM Bool := do
   let mut types := #[goal]
@@ -3064,6 +3075,7 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
   for r in runs do if !r.search.plain && r.built then attempts := attempts.push (fromBuilt r goal)
   if ← aboutText goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; search_sizes; plain_sizes; part_facts; text_rule 4)))
   if ← aboutNumbers goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; number_rule)))
+  if ← aboutLibraries goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; library_rule)))
   if ← aboutFolds goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; fold_rule)))
   if ← (aboutFolds goal <&&> aboutTrims goal) then
     attempts := attempts.push (proveBy goal `(tactic| (forget_runs; trim_start; (try fold_facts); fold_rule)))
@@ -3171,6 +3183,10 @@ partial def evaluate (f T e : Expr) (runs : Array Ran) (use : Expr → Expr → 
       evaluate f T (put e s r.value) runs fun v p runs => do
         use v (mkAppN (mkConst ``Ends.step) #[part, type, ← onFuel s, r.value, rest, v, r.ends, p]) runs
   let side (branch : Expr) (lemm : Name) (h : Expr) : TacticM Expr := do
+    -- The result of a call can be a constant.
+    if let some (_, x, y) := (← inferType h).eq? then
+      if x.isConstOf ``Bool.false && y.isConstOf ``Bool.true then
+        return ← mkLambdaFVars #[h] (← mkFalseElim T (mkApp (mkConst ``Bool.false_ne_true) h))
     let searched := (← inferType h).find? (fun x => x.isConstOf ``RuleSplit.index || x.isConstOf ``List.count || x.isAppOfArity ``Min.min 4) |>.isSome
     let impossible := if searched then `(tactic| (forget_runs; search_sizes; first | linear | split_size)) else `(tactic| (forget_runs; omega))
     if ← closes (mkConst ``False) (← impossible) 5000 then
@@ -3185,8 +3201,9 @@ where
   /-- Prove `T` with what is known after the loop `s`, a call of a generated `run`. -/
   ranLoop (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
     if ← knowsResult s.getAppFn.constName then
-      let some r ← numberText s | throwError "the number may be too large"
-      return ← use r runs
+      let some r ← knownResult s | throwError "the input may be too large"
+      let some fits := r.accepts | return ← use r runs
+      return .app (← withLocalDeclD `fits (← inferType fits) fun h => do mkLambdaFVars #[h] (← use r runs)) fits
     -- Opening a pass of this loop would open Go's tables.
     if let some r ← trimLoop s Step then
       let size := mkApp (mkConst ``RuleTrim.trim_le) (← openAll s.getAppArgs[0]!)
@@ -3257,19 +3274,34 @@ where
       mkLambdaFVars #[r, h] (known.beta ((← fields results.size r).push h))
     let relation ← withLocalDeclD `r R fun r => mkLambdaFVars #[r] (reaches r)
     return mkAppN (mkConst ``Exists.elim [1]) #[R, relation, T, ended, elim]
-  /-- What the function that `s` calls returns, if it writes a number as text. -/
-  numberText (s : Expr) : TacticM (Option Ran) := do
-    let #[n, k] := s.getAppArgs | return none
-    unless k == f do return none
-    let n ← openAll n
-    let known := mkApp (mkConst (result s.getAppFn.constName)) n
+  /-- What the function that `s` calls returns, if a theorem says it. -/
+  knownResult (s : Expr) : TacticM (Option Ran) := do
+    let args := s.getAppArgs
+    unless args.size ≥ 2 && args.back! == f do return none
+    let known := mkAppN (mkConst (result s.getAppFn.constName)) (← args.pop.mapM (openAll ·))
     let .forallE _ range _ _ ← inferType known | return none
     limited 50000 (otherwise := none) do
-      let small ← proveBy range `(tactic| (forget_runs; first | omega | ((try simp only [List.length_append, List.length_cons, List.length_nil]); (try element_ranges); omega)))
+      let small ← proveBy range `(tactic| (forget_runs; first
+        | library_fits
+        | omega
+        | ((try simp only [List.length_append, List.length_cons, List.length_nil]); (try element_ranges); omega)))
       let whole := mkApp known small
       let .forallE _ _ (.forallE _ _ same _) _ ← inferType whole | return none
       let some (_, _, value) := same.eq? | return none
-      return some { (default : Ran) with value, ends := ← mkAppOptM ``Ends.enough #[none, ← mkLambdaFVars #[f] s, value, none, whole] }
+      let ends ← mkAppOptM ``Ends.enough #[none, ← mkLambdaFVars #[f] s, value, none, whole]
+      let (value, ends) ← simpler value ends
+      let accepts := if RuleText.fromLibrary (range.getAppFn.constName?.getD .anonymous) then some small else none
+      return some { (default : Ran) with value, ends, accepts }
+  /-- Make the result of a function simpler, if its input allows it. -/
+  simpler (value ends : Expr) : TacticM (Expr × Expr) := do
+    let env ← getEnv
+    let known := RuleText.simplerResults.filter env.contains
+    if known.isEmpty then return (value, ends)
+    let thms ← known.foldlM (init := ({} : SimpTheorems)) (·.addConst ·)
+    let ctx ← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let (r, _) ← simp value ctx
+    let some same := r.proof? | return (r.expr, ends)
+    return (r.expr, ← mkEqMP (← mkCongrArg (← inferType ends).appFn! same) ends)
   /-- What the loops of strings.EqualFold return for an ASCII constant, if the
   generated `run` called by `s` consists of them. -/
   foldLoop (s Step : Expr) : TacticM (Option Ran) := do
@@ -3305,7 +3337,7 @@ where
     let numbers ← knowsResult s.getAppFn.constName
     unless numbers || lastName s.getAppFn.constName == "run" do return none
     let part ← inferType s
-    let some r ← if numbers then numberText s else foldLoop s part <||> trimLoop s part | return none
+    let some r ← if numbers then knownResult s else foldLoop s part <||> trimLoop s part | return none
     let some (v, p) ← foldOnly (put e s r.value) | return none
     let rest ← withLocalDeclD `z part fun z => mkLambdaFVars #[z, f] (put e s z)
     return some (v, mkAppN (mkConst ``Ends.step) #[part, type, ← mkLambdaFVars #[f] s, r.value, rest, v, r.ends, p])
@@ -3573,7 +3605,7 @@ partial def allCode (e : Expr) : MetaM (Array Expr) := do
   let mut out := #[e]
   for x in argsFirst e #[] do
     let .const n _ := x.getAppFn | continue
-    unless lastName n == "implementation" && (← loops n) do continue
+    unless (← loops n) && !(← knowsResult n) do continue
     for p in ← allPaths x do
       out := out ++ p.conds
       let (_, some s) ← reduce p.outcome | continue

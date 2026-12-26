@@ -1262,7 +1262,6 @@ def keep (part : Name) (goal : Term) (t : TacticM Syntax) : TacticM Term := do
 section
 /-- The callee of a function. The numbers are those of its calls in Go's source. -/
 def callee (n : Name) (i : Nat) : Name := n.str s!"Callee{i}"
-def idents (n : Name) (parts : Array String) : Array Ident := parts.map fun p => mkIdent (`_root_ ++ n ++ p.toName)
 
 macro "one_loop " step:ident run:ident : tactic => `(tactic| exact ⟨
   by intro f a b h; have h' : $step _ = _ := h; rw [$run:ident, h'],

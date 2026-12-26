@@ -1,0 +1,105 @@
+package main
+
+import (
+	_ "embed"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
+)
+
+//go:embed rule_join.lean
+var ruleJoin string
+
+// A textLibrary proves once what a function of package strings returns. The
+// proof of a rule shows that the function in its model is the same, and then
+// uses the result in place of the function's loops.
+type textLibrary struct {
+	functions []string
+	module    string
+	// name is the prefix of its tactics, and of the command that finds the
+	// function in a model.
+	name  string
+	build func() (check.Compiled, error)
+}
+
+var textLibraries = []textLibrary{
+	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin)},
+}
+
+// libraryModule compiles a library when a rule first needs it.
+func libraryModule(name string, source *string) func() (check.Compiled, error) {
+	return sync.OnceValues(func() (check.Compiled, error) {
+		base, err := splitModule()
+		if err != nil {
+			return check.Compiled{}, err
+		}
+		return check.CompileCached(check.Module{Name: name, Source: *source}, base)
+	})
+}
+
+// withLibraries adds what is known about the functions of package strings that p
+// runs to a proof and its library.
+func withLibraries(p *core.Program, proof string, library func() (check.Compiled, error)) (string, func() (check.Compiled, error)) {
+	var used []textLibrary
+	var imports, links strings.Builder
+	for _, l := range textLibraries {
+		found := false
+		for _, ns := range functionNamespaces(p, "", l.functions) {
+			links.WriteString("link_" + l.name + " " + ns + "\n")
+			found = true
+		}
+		if found {
+			used = append(used, l)
+			imports.WriteString("import " + l.module + "\n")
+		}
+	}
+	if len(used) == 0 {
+		return proof, library
+	}
+	// The rule prover uses these tactics in every search.
+	for _, t := range []struct{ name, between string }{{"facts", "; "}, {"fits", " | "}, {"rule", " | "}} {
+		var each []string
+		for _, l := range used {
+			call := l.name + "_" + t.name
+			if t.name == "facts" {
+				call = "(try " + call + ")"
+			}
+			each = append(each, call)
+		}
+		body := strings.Join(each, t.between)
+		if t.between == " | " {
+			body = "first | " + body
+		}
+		links.WriteString("macro_rules | `(tactic| library_" + t.name + ") => `(tactic| (" + body + "))\n")
+	}
+	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\n"+imports.String(), 1)
+	proof = strings.Replace(proof, "\n\n", "\n\n"+links.String()+"\n", 1)
+	return proof, func() (check.Compiled, error) {
+		all, err := library()
+		for _, l := range used {
+			if err != nil {
+				return all, err
+			}
+			var c check.Compiled
+			c, err = l.build()
+			all = all.With(c)
+		}
+		return all, err
+	}
+}
+
+// functionNamespaces lists where the model of p has the named functions of
+// package strings.
+func functionNamespaces(p *core.Program, ns string, names []string) []string {
+	if ns != "" && p.Bits == 64 && p.Package == "strings" && slices.Contains(names, p.Function) {
+		return []string{ns[1:]}
+	}
+	var out []string
+	for i, c := range p.Callees {
+		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), names)...)
+	}
+	return out
+}

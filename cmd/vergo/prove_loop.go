@@ -59,19 +59,36 @@ func loopModuleFor(p *core.Program) func() (check.Compiled, error) {
 	return loopModule
 }
 
+// textModule has what all proofs about texts share, and splitModule also what
+// searches in a string return.
+var (
+	textModule = sync.OnceValues(func() (check.Compiled, error) {
+		shared, err := arithmeticModule()
+		if err != nil {
+			return check.Compiled{}, err
+		}
+		return check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared)
+	})
+	splitModule = sync.OnceValues(func() (check.Compiled, error) {
+		shared, err := textModule()
+		if err != nil {
+			return check.Compiled{}, err
+		}
+		return check.CompileCached(check.Module{Name: "RuleSplit", Source: ruleSplit}, shared)
+	})
+)
+
 func compileLoops(fold, trim string) (check.Compiled, error) {
-	shared, err := arithmeticModule()
+	shared, err := textModule()
 	if err != nil {
-		return check.Compiled{}, err
-	}
-	if shared, err = check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
 		return check.Compiled{}, err
 	}
 	var modules [3]check.Compiled
 	var errs [3]error
 	var wg sync.WaitGroup
-	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
-		wg.Go(func() { modules[i], errs[i] = check.CompileCached(m, shared) })
+	wg.Go(func() { modules[0], errs[0] = splitModule() })
+	for i, m := range []check.Module{{Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
+		wg.Go(func() { modules[i+1], errs[i+1] = check.CompileCached(m, shared) })
 	}
 	wg.Wait()
 	if err := errors.Join(errs[:]...); err != nil {
