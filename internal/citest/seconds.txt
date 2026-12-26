@@ -325,7 +325,7 @@ vergo TestErrorRules 80
 vergo TestExportStandaloneRegression 27
 vergo TestFalseRulesAreNotProved 31
 vergo TestFalseSeveralLoopRules 162
-vergo TestFieldRules 200
+vergo TestFieldsRules 170
 vergo TestFloatLoopRules 42
 vergo TestFloatRules 132
 vergo TestFoundRules 427
@@ -382,6 +382,7 @@ vergo TestProjectHelperDAG 9
 vergo TestProjectModules 6
 vergo TestReadOnlyReceiverVerification 9
 vergo TestRegressWorkflow 9
+vergo TestRepeatRules 291
 vergo TestReplaceRules 62
 vergo TestReplayConformance 6
 vergo TestReplayMapOrderSourceRoles 12
@@ -413,6 +414,7 @@ vergo TestStdlibStringPrefix 12
 vergo TestStdlibUnicodeProofs 74
 vergo TestStoredElementRules 94
 vergo TestStoringLoopRules 148
+vergo TestStructLoopRules 200
 vergo TestStructPartRules 40
 vergo TestTargetModule 6
 vergo TestTextSearchRules 76

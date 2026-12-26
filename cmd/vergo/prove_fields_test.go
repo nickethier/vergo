@@ -2,100 +2,132 @@ package main
 
 import "testing"
 
-// Loops that keep a struct. Each of its fields is a loop variable.
-const fieldSource = `package pay
+const fieldsSource = `package pay
 
-import "bytes"
+import "strings"
 
-type Bid struct{ Who, Price int }
+func Words(s string) []string       { return strings.Fields(s) }
+func SearchWords(q string) []string { return strings.Fields(strings.ToLower(q)) }
+`
 
-func Highest(bids []Bid) *Bid {
-	var top *Bid
-	for i := range bids {
-		if top == nil || bids[i].Price > top.Price {
-			top = &bids[i]
+const fieldsTests = `package pay
+
+import "strings"
+
+func RuleCount(s string) bool  { return len(Words(s)) <= len(s) }
+func RuleNone(s string) bool   { return s != "" || len(Words(s)) == 0 }
+func RuleDirect(s string) bool { return len(strings.Fields(s)) <= len(s) }
+func RuleNotEmpty(s string) bool {
+	for _, f := range Words(s) {
+		if f == "" {
+			return false
 		}
 	}
-	return top
+	return true
 }
-
-type Tally struct{ Up, Down, Flat int }
-
-func (t *Tally) Add(d int) {
-	if d > 0 {
-		t.Up++
-	} else if d < 0 {
-		t.Down++
-	} else {
-		t.Flat++
-	}
-}
-
-func Count(ds []int) Tally {
-	var t Tally
-	for _, d := range ds {
-		t.Add(d)
-	}
-	return t
-}
-
-func Skip(data []byte, n int) (byte, error) {
-	r := bytes.NewReader(data)
-	for i := 0; i < n; i++ {
-		if _, err := r.ReadByte(); err != nil {
-			return 0, err
+func RuleNoSpace(s string) bool {
+	for _, f := range Words(s) {
+		if strings.Contains(f, " ") {
+			return false
 		}
 	}
-	return r.ReadByte()
+	return true
 }
-`
-
-const fieldTests = `package pay
-
-func RuleHighest(bids []Bid, i int) bool {
-	return i < 0 || i >= len(bids) || Highest(bids).Price >= bids[i].Price
-}
-func RuleTally(ds []int) bool { t := Count(ds); return t.Up+t.Down+t.Flat == len(ds) }
-func RuleSkip(data []byte, n int) bool {
-	_, err := Skip(data, n)
-	return n < len(data) || err != nil
-}
-
-func RuleFalseTally(ds []int) bool { t := Count(ds); return t.Up+t.Down <= 5 || t.Flat < 3 }
-`
-
-func TestFieldRules(t *testing.T) {
-	proveRules(t, fieldSource, fieldTests, 4)
-}
-
-// A number that a loop multiplies, and one that is put together from bytes.
-const growthSource = `package pay
-
-func Backoff(try int) int {
-	d := 50
-	for range try {
-		d *= 2
+func RuleNoTab(s string) bool {
+	for _, f := range Words(s) {
+		if strings.Contains(f, "\t") {
+			return false
+		}
 	}
-	return d
+	return true
 }
-
-func Word(b []byte) int {
-	if len(b) < 2 {
-		return 0
+func RuleNoNewline(s string) bool {
+	for _, f := range Words(s) {
+		if strings.Contains(f, "\n") {
+			return false
+		}
 	}
-	return int(b[0])<<8 | int(b[1])
+	return true
 }
+func RuleShort(s string) bool {
+	for _, f := range Words(s) {
+		if len(f) > len(s) {
+			return false
+		}
+	}
+	return true
+}
+func RuleBoth(s string) bool {
+	for _, w := range strings.Fields(s) {
+		if w == "" || strings.Contains(w, " ") {
+			return false
+		}
+	}
+	return true
+}
+func RuleFirst(s string) bool {
+	words := Words(s)
+	return len(words) == 0 || words[0] != "" && !strings.Contains(words[0], " ")
+}
+func RulePart(s string, i int) bool {
+	words := Words(s)
+	return i < 0 || i >= len(words) || words[i] != "" && len(words[i]) <= len(s)
+}
+func RuleByte(s string, i, j int) bool {
+	words := Words(s)
+	return i < 0 || i >= len(words) || j < 0 || j >= len(words[i]) || words[i][j] != ' '
+}
+func RuleSearchWords(q string) bool {
+	if len(q) > 1000 {
+		return true
+	}
+	for _, w := range SearchWords(q) {
+		if w == "" {
+			return false
+		}
+	}
+	return true
+}
+func RuleSearchCount(q string) bool { return len(q) > 1000 || len(SearchWords(q)) <= 4*len(q) }
+
+// Go panics if an int cannot hold the length of the text in lower case.
+func RuleFalseSearchWords(q string) bool {
+	for _, w := range SearchWords(q) {
+		if w == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func RuleFalseCount(s string) bool { return len(Words(s)) < len(s) }
+func RuleFalseSome(s string) bool  { return s == "" || len(Words(s)) > 0 }
+func RuleFalseLong(s string) bool {
+	for _, f := range Words(s) {
+		if len(f) < 2 {
+			return false
+		}
+	}
+	return true
+}
+func RuleFalseNoComma(s string) bool {
+	for _, f := range Words(s) {
+		if strings.Contains(f, ",") {
+			return false
+		}
+	}
+	return true
+}
+func RuleFalseShorter(s string) bool {
+	for _, f := range Words(s) {
+		if len(f) >= len(s) {
+			return false
+		}
+	}
+	return true
+}
+func RuleFalseSearchCount(q string) bool { return len(q) > 1000 || len(SearchWords(q)) < len(q) }
 `
 
-const growthTests = `package pay
-
-func RuleBackoff(n int) bool   { return n < 0 || n > 10 || Backoff(n) >= 50 && Backoff(n) <= 51200 }
-func RuleWord(a, b byte) bool  { return Word([]byte{a, b}) == int(a)*256+int(b) }
-func RuleLowWord(b []byte) bool { return Word(b) >= 0 && Word(b) < 65536 }
-
-func RuleFalseBackoff(n int) bool { return n < 0 || Backoff(n) > 0 }
-`
-
-func TestGrowthRules(t *testing.T) {
-	proveRules(t, growthSource, growthTests, 4)
-}
+// The same as in prove_library_test.go for strings.Fields, for ASCII and other text.
+func TestFieldsRules(t *testing.T) { proveRules(t, fieldsSource, fieldsTests, 21) }

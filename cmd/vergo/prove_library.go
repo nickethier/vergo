@@ -18,6 +18,12 @@ var ruleCase string
 //go:embed rule_replace.lean
 var ruleReplace string
 
+//go:embed rule_fields.lean
+var ruleFields string
+
+//go:embed rule_repeat.lean
+var ruleRepeat string
+
 // A textLibrary proves once what a function of package strings returns. The
 // proof of a rule shows that the function in its model is the same, and then
 // uses the result in place of the function's loops.
@@ -32,9 +38,22 @@ type textLibrary struct {
 
 var textLibraries = []textLibrary{
 	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
+	{[]string{"Repeat"}, "RuleRepeat", "repeat", libraryModule("RuleRepeat", &ruleRepeat, splitModule)},
 	// Before the next one, because a byte of its result can come from that one.
 	{[]string{"Replace"}, "RuleReplace", "replace", libraryModule("RuleReplace", &ruleReplace, splitModule)},
+	// Before the next one too, because a part can come from its result.
+	{[]string{"Fields"}, "RuleFields", "fields", libraryModule("RuleFields", &ruleFields, runeSplitModule)},
 	{[]string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
+}
+
+// runeSplitModule has what a library about both searches and characters imports.
+func runeSplitModule() (check.Compiled, error) {
+	runes, err := runeModule()
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	searches, err := splitModule()
+	return runes.With(searches), err
 }
 
 // libraryModule compiles a library when a rule first needs it.

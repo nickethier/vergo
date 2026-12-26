@@ -71,7 +71,7 @@ func RuleEngravingAtMostBytes(text string) bool { return len([]rune(text)) <= le
 
 It proves how a text starts and ends, its length, and which bytes it can have. It knows what `Join`, `ToLower`, `ToUpper` and `ReplaceAll` return. [The guide](../rules.md#rules-that-join-replace-or-change-case) says which rules need a limit on the length.
 
-Rules about `strings.Fields` and `strings.Repeat` mostly stay `unproved`, and so do rules about these functions for 32-bit targets.
+It also knows what `Repeat` returns, and that `Fields` returns at most `len(s)` parts, none of them empty or with a space in it. Rules about these functions stay `unproved` for 32-bit targets.
 
 ## Remaining rejections
 
