@@ -8,12 +8,12 @@ Vergo checked six Go 1.26.12 standard-library models with Lean 4.22.0. The same 
 
 | Target | Checked property | Proof lines | amd64 | 386 |
 |---|---|---:|---:|---:|
-| [cmp.Less](../examples/ordered/Less.proof) | True exactly for strict unsigned order | 2 | 0.44 s | 0.41 s |
-| [cmp.Compare](../examples/ordered/Compare.proof) | Exact −1, 0 or 1 according to unsigned order | 2 | 0.42 s | 0.41 s |
-| [slices.IsSorted](../examples/ordered/IsSorted.proof) | True exactly when every earlier value is at most every later one | 45 | 1.03 s | 1.05 s |
-| [slices.Compare](../examples/ordered/SliceCompare.proof) | Exact sign of lexicographic order, including proper prefixes | 42 | 1.25 s | 1.17 s |
-| [math/bits.Add64](../examples/ordered/Add64.proof) | For carry-in 0 or 1, carry-out is a bit and sum + 2⁶⁴ × carry-out equals the mathematical total | 10 | 1.20 s | 1.12 s |
-| [slices.BinarySearch](../examples/ordered/BinarySearch.proof) | For sorted inputs, the lower-bound partition and exact membership flag, with a separate universal midpoint identity | 73 | 1.21 s | 1.28 s |
+| [cmp.Less](../stdlib/cmp/Less.proof) | True exactly for strict unsigned order | 2 | 0.44 s | 0.41 s |
+| [cmp.Compare](../stdlib/cmp/Compare.proof) | Exact −1, 0 or 1 according to unsigned order | 2 | 0.42 s | 0.41 s |
+| [slices.IsSorted](../stdlib/slices/IsSorted.proof) | True exactly when every earlier value is at most every later one | 45 | 1.03 s | 1.05 s |
+| [slices.Compare](../stdlib/slices/Compare.proof) | Exact sign of lexicographic order, including proper prefixes | 42 | 1.25 s | 1.17 s |
+| [math/bits.Add64](../stdlib/math/bits/Add64.proof) | For carry-in 0 or 1, carry-out is a bit and sum + 2⁶⁴ × carry-out equals the mathematical total | 10 | 1.20 s | 1.12 s |
+| [slices.BinarySearch](../stdlib/slices/BinarySearch.proof) | For sorted inputs, the lower-bound partition and exact membership flag, with a separate universal midpoint identity | 73 | 1.21 s | 1.28 s |
 
 Times are individual observations from CLI tests, including source fingerprinting and Lean checking. They are indicative and exclude the initial Go build. Counts include tactic files only. Slice checks replay the respective comparator proof as well. All slice lengths must fit a target int. Slice contents must remain stable throughout execution.
 
@@ -23,12 +23,12 @@ Build once in the repository root. Run the following commands with Go and Lean o
 
 ```sh
 go build -o ./vergo ./cmd/vergo
-./vergo check -profile ordered -spec less -pkg cmp -func Less -proof examples/ordered/Less.proof
-./vergo check -profile ordered -spec compare -pkg cmp -func Compare -proof examples/ordered/Compare.proof
-./vergo check -profile ordered -spec sorted -pkg slices -func IsSorted -proof examples/ordered/IsSorted.proof -helper-proof examples/ordered/Less.proof
-./vergo check -profile ordered -spec lex -pkg slices -func Compare -proof examples/ordered/SliceCompare.proof -helper-proof examples/ordered/Compare.proof
-./vergo check -profile ordered -spec add64 -pkg math/bits -func Add64 -proof examples/ordered/Add64.proof
-./vergo check -profile ordered -spec binary -pkg slices -func BinarySearch -proof examples/ordered/BinarySearch.proof -helper-proof examples/ordered/Less.proof
+./vergo check -profile ordered -spec less -pkg cmp -func Less -proof stdlib/cmp/Less.proof
+./vergo check -profile ordered -spec compare -pkg cmp -func Compare -proof stdlib/cmp/Compare.proof
+./vergo check -profile ordered -spec sorted -pkg slices -func IsSorted -proof stdlib/slices/IsSorted.proof -helper-proof stdlib/cmp/Less.proof
+./vergo check -profile ordered -spec lex -pkg slices -func Compare -proof stdlib/slices/Compare.proof -helper-proof stdlib/cmp/Compare.proof
+./vergo check -profile ordered -spec add64 -pkg math/bits -func Add64 -proof stdlib/math/bits/Add64.proof
+./vergo check -profile ordered -spec binary -pkg slices -func BinarySearch -proof stdlib/slices/BinarySearch.proof -helper-proof stdlib/cmp/Less.proof
 ```
 
 Prefix a check with `GOOS=linux GOARCH=386` to change target width. Run `go test -count=1 -v ./cmd/vergo -run '^TestOrderedChecks$'` for the full matrix. The [CLI](../cmd/vergo/ordered.go) uses `-spec` to select the expected signature and lowering for every action. Use `extract` to inspect JSON, `emit` to inspect Lean, or `validate` without proof flags to check model agreement alone.

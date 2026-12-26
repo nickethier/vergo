@@ -43,7 +43,7 @@ func TestMutableReverseCLI(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	proof := "../../examples/slices/Reverse.proof"
+	proof := "../../stdlib/slices/Reverse.proof"
 	args := []string{"-profile", "mutable", "-spec", "reverse", "-pkg", "slices", "-func", "Reverse"}
 	t.Setenv("GOOS", "linux")
 	for _, target := range []struct {
@@ -84,7 +84,7 @@ func TestMutableReverseRangeCLI(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	proof := "../../examples/slices/ReverseRange.proof"
+	proof := "../../stdlib/slices/ReverseRange.proof"
 	args := []string{"-profile", "mutable", "-spec", "reverse-range", "-pkg", "slices", "-func", "reverseRangeOrdered"}
 	t.Setenv("GOOS", "linux")
 	for _, target := range []struct {
@@ -110,7 +110,7 @@ func TestMutableReverseRangeExteriorMutation(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	proof, err := filepath.Abs("../../examples/slices/ReverseRange.proof")
+	proof, err := filepath.Abs("../../stdlib/slices/ReverseRange.proof")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestMutableReverseRenamedAndMutated(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	proof, err := filepath.Abs("../../examples/slices/Reverse.proof")
+	proof, err := filepath.Abs("../../stdlib/slices/Reverse.proof")
 	if err != nil {
 		t.Fatal(err)
 	}

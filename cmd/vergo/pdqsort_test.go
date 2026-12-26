@@ -22,13 +22,13 @@ func pdqSortArgs(pkg string) []string {
 func pdqSortProofArgs(t *testing.T) []string {
 	t.Helper()
 	abs := func(file string) string {
-		path, err := filepath.Abs("../../examples/" + file + ".proof")
+		path, err := filepath.Abs("../../stdlib/" + file + ".proof")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return path
 	}
-	args := []string{"-proof", abs("slices/PdqSort"), "-helper-proof", "less=" + abs("ordered/Less")}
+	args := []string{"-proof", abs("slices/PdqSort"), "-helper-proof", "less=" + abs("cmp/Less")}
 	for _, helper := range []struct{ spec, file string }{
 		{"insertion", "InsertionSort"}, {"heap-sort", "HeapSort"}, {"sift-down", "SiftDown"},
 		{"break-patterns", "BreakPatterns"}, {"choose-pivot", "ChoosePivot"}, {"reverse-range", "ReverseRange"},

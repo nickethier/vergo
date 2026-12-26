@@ -20,7 +20,7 @@ func TestStdlibBinaryProofs(t *testing.T) {
 		t.Skip("Lean required")
 	}
 	t.Setenv("GOOS", "linux")
-	dir := filepath.Join("..", "..", "examples", "binary")
+	dir := filepath.Join("..", "..", "stdlib", "encoding", "binary")
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)

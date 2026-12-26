@@ -30,7 +30,7 @@ func TestStdlibUnicodeProofs(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean required")
 	}
-	examples, err := filepath.Abs("../../examples/unicode")
+	examples, err := filepath.Abs("../../stdlib")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestStdlibUnicodeProofs(t *testing.T) {
 								pkg = unicodeCopyPackage(target, variant)
 							}
 							args := []string{"-profile", "auto", "-pkg", pkg, "-func", target.function}
-							checkUnicodeProof(t, args, examples, target.function, arch.bits, variant == "mutation")
+							checkUnicodeProof(t, args, filepath.Join(examples, target.pkg), target.function, arch.bits, variant == "mutation")
 							if variant == "mutation" {
 								witness := -1
 								for k, r := range inputs {

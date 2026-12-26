@@ -15,7 +15,7 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const partitionProof = "../../examples/slices/Partition.proof"
+const partitionProof = "../../stdlib/slices/Partition.proof"
 
 func TestMutablePartitionCLI(t *testing.T) {
 	testMutablePartitionCLI(t, "partition", "partitionOrdered", partitionProof,

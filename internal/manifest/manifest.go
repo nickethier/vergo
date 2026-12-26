@@ -42,6 +42,8 @@ type Target struct {
 	Contract     string   `yaml:"contract,omitempty" json:"contract,omitempty"`
 	Proof        string   `yaml:"proof,omitempty" json:"proof"`
 	HelperProofs []string `yaml:"helper_proofs,omitempty" json:"helper_proofs,omitempty"`
+	// Platforms replaces those of the file for this target.
+	Platforms []string `yaml:"platforms,omitempty" json:"platforms,omitempty"`
 
 	Module          string   `yaml:"module,omitempty" json:"module,omitempty"`
 	Invariant       string   `yaml:"invariant,omitempty" json:"invariant,omitempty"`
@@ -93,15 +95,8 @@ func Validate(f *File) error {
 	if f.Version != 1 {
 		return fmt.Errorf("expected manifest version 1, got %d", f.Version)
 	}
-	if f.Platforms != nil && len(f.Platforms) == 0 {
-		return errors.New("platforms cannot be empty")
-	}
-	platforms := map[string]bool{}
-	for _, p := range f.Platforms {
-		if !platform.MatchString(p) || platforms[p] {
-			return fmt.Errorf("invalid or duplicate platform %q (expected GOOS/GOARCH)", p)
-		}
-		platforms[p] = true
+	if err := validatePlatforms(f.Platforms); err != nil {
+		return err
 	}
 	targetsByName := make(map[string]Target, len(f.Targets))
 	for _, t := range f.Targets {
@@ -137,6 +132,20 @@ func Validate(f *File) error {
 	return nil
 }
 
+func validatePlatforms(platforms []string) error {
+	if platforms != nil && len(platforms) == 0 {
+		return errors.New("platforms cannot be empty")
+	}
+	seen := map[string]bool{}
+	for _, p := range platforms {
+		if !platform.MatchString(p) || seen[p] {
+			return fmt.Errorf("invalid or duplicate platform %q (expected GOOS/GOARCH)", p)
+		}
+		seen[p] = true
+	}
+	return nil
+}
+
 func (t Target) validateFields(has func(string) bool) error {
 	reject := func(fields ...string) error {
 		for _, field := range fields {
@@ -147,7 +156,7 @@ func (t Target) validateFields(has func(string) bool) error {
 		return nil
 	}
 	if !t.IsPlatformSpecific() {
-		if err := reject("func", "machine", "profile", "contract", "proof", "helper_proofs"); err != nil {
+		if err := reject("func", "machine", "profile", "contract", "proof", "helper_proofs", "platforms"); err != nil {
 			return err
 		}
 	}
@@ -192,7 +201,7 @@ func (t Target) validate() error {
 	fields := map[string]bool{
 		"package": t.Package != "", "func": t.Func != "", "machine": t.Machine != nil,
 		"profile": t.Profile != "", "spec": t.Spec != "", "contract": t.Contract != "",
-		"proof": t.Proof != "", "helper_proofs": t.HelperProofs != nil,
+		"proof": t.Proof != "", "helper_proofs": t.HelperProofs != nil, "platforms": t.Platforms != nil,
 		"module": t.Module != "", "invariant": t.Invariant != "", "observations": t.Observations != nil,
 		"mode": t.Mode != "", "samples": t.Samples != 0, "max_steps": t.MaxSteps != 0,
 		"bmc_max_steps": t.BMCMaxSteps != 0, "bmc_observations": t.BMCObservations != nil, "seed": t.Seed != "",
@@ -274,6 +283,9 @@ func goTestID(name string) bool {
 }
 
 func (t Target) validateLean() error {
+	if err := validatePlatforms(t.Platforms); err != nil {
+		return err
+	}
 	if (t.Func == "") == (len(t.Machine) == 0) {
 		return errors.New("select exactly one of func or machine")
 	}
@@ -369,6 +381,9 @@ func Load(root string) (*File, error) {
 		return nil, fmt.Errorf("%s: %w", Filename, err)
 	}
 	for i, t := range f.Targets {
+		if _, ok := fields.Targets[i]["platforms"]; ok && t.Platforms == nil {
+			return nil, fmt.Errorf("target %q: platforms cannot be null", t.Name)
+		}
 		// YAML drops null entries when decoding a sequence into []string.
 		// Never silently discard a requested witness.
 		if goals, ok := fields.Targets[i]["bmc_observations"]; ok {

@@ -514,7 +514,7 @@ func (v *validation) program(p *Program) error {
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
 	}
-	if p.calculatesFloats() && p.readsFloatBits() {
+	if p.calculatesFloats() && p.readsUnknownBits(slices.Repeat([]bool{true}, len(p.Inputs))) {
 		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
 	}
 	if slices.Contains(b.used, false) {

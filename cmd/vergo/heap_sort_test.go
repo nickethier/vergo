@@ -16,7 +16,7 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const heapProof = "../../examples/slices/HeapSort.proof"
+const heapProof = "../../stdlib/slices/HeapSort.proof"
 
 func heapArgs(pkg string) []string {
 	return []string{"-profile", "mutable", "-spec", "heap-sort", "-pkg", pkg, "-func", "heapSortOrdered"}

@@ -139,7 +139,7 @@ func TestMachineCLI(t *testing.T) {
 
 func TestMachineTransitiveAudit(t *testing.T) {
 	var packet struct{ Modules map[string]string }
-	mutableJSON(t, "obligations", []string{"-machine", "Addr.Next,Addr.Prev", "-pkg", "net/netip", "-contract", "../../examples/netip/Addr.lean"}, &packet)
+	mutableJSON(t, "obligations", []string{"-machine", "Addr.Next,Addr.Prev", "-pkg", "net/netip", "-contract", "../../stdlib/net/netip/Addr.lean"}, &packet)
 	// The two methods reach the same nested helper at different positions.
 	audit := packet.Modules["Audit"]
 	for _, ns := range []string{
