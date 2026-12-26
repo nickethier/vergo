@@ -363,7 +363,7 @@ A rule about the end needs a limit on the length of the result, because an `int`
 
 ### Rules that join, replace or change case
 
-Vergo knows what `strings.Join`, `strings.ToLower`, `strings.ToUpper` and `strings.ReplaceAll` return. These rules are proved:
+Vergo knows what `strings.Join`, `strings.Repeat`, `strings.ToLower`, `strings.ToUpper` and `strings.ReplaceAll` return. These rules are proved:
 
 ```go
 func RuleJoinTwo(x, y string) bool {
@@ -387,7 +387,19 @@ The limits on the length matter. Go panics when an `int` cannot hold the size of
 
 `strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.
 
-The old text for `strings.ReplaceAll` has to be a constant of one byte. Vergo has no such knowledge of `strings.Repeat` yet, so most rules about it stay `unproved`, and so does everything here for 32-bit targets.
+`strings.Repeat` also panics for a negative count, so a rule has to rule that out too:
+
+```go
+func Pad(s string, w int) string { return s + strings.Repeat(" ", w-len(s)) }
+
+func RulePadWidth(s string, w int) bool { return len(s) > w || w > 100 || len(Pad(s, w)) == w }
+
+func RuleRepeatLen(s string, n int) bool {
+	return n < 0 || n > 100 || len(s) > 100 || len(strings.Repeat(s, n)) == n*len(s)
+}
+```
+
+The old text for `strings.ReplaceAll` has to be a constant of one byte. Everything here stays `unproved` for 32-bit targets.
 
 About `strings.Fields(s)`, Vergo knows that there are at most `len(s)` parts, that no part is empty or longer than `s`, and that no part contains a space, a tab or a line break. This needs no limit on the length:
 

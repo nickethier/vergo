@@ -209,6 +209,7 @@ rules:
   - {name: RuleSortedPricesTwice, topic: sorting}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
+  - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}

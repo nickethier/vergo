@@ -54,3 +54,4 @@ func RuleEngravingAtMostBytes(text string) bool { return Engraving(text) <= len(
 func RuleEngravingEmpty(text string) bool {
 	return (Engraving(text) == 0) == (text == "")
 }
+func RuleStarsLength(n int) bool { return n < 0 || n > 5 || len(Stars(n)) == n }
