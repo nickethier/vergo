@@ -32,7 +32,7 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 	for i, f := range skipped {
 		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
 	}
-	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them, and otherwise only sets them in a struct that it made, or copies them with the struct that holds them. So nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
+	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them. It can set them, or copy them with the struct that holds them, but nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
 }
 
 // exchanges reports whether a value of record id goes into or out of p. Only
@@ -146,9 +146,8 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 }
 
 // skipSet holds the structs of one call graph whose unsupported fields are
-// skipped, with the structs they contain by value. They are the type of the
-// root's receiver or, for a function, the types of its parameters and local
-// variables. The type alone decides which fields are skipped, so every function
+// skipped, with the structs they contain by value. They are the types of the
+// root's receiver, parameters, results and local variables. The type alone decides which fields are skipped, so every function
 // in the graph shares one schema.
 type skipSet struct {
 	pointer  bool            // the root has a pointer receiver
@@ -218,13 +217,6 @@ func listElement(t types.Type, outer []types.Type) bool {
 
 // signatureSkips returns the structs that a root with this signature gets.
 func signatureSkips(sig *types.Signature, maps bool, locals ...types.Type) *skipSet {
-	if recv := sig.Recv(); recv != nil {
-		t := types.Unalias(recv.Type())
-		if ptr, ok := t.(*types.Pointer); ok {
-			return newSkipSet(true, maps, ptr.Elem())
-		}
-		return newSkipSet(false, maps, t)
-	}
 	for v := range sig.Params().Variables() {
 		t := v.Type()
 		if s, ok := t.Underlying().(*types.Slice); ok {
@@ -234,17 +226,24 @@ func signatureSkips(sig *types.Signature, maps bool, locals ...types.Type) *skip
 		}
 		locals = append(locals, t)
 	}
-	return newSkipSet(false, maps, locals...)
+	for v := range sig.Results().Variables() {
+		locals = append(locals, v.Type())
+	}
+	pointer := false
+	if recv := sig.Recv(); recv != nil {
+		t := types.Unalias(recv.Type())
+		if ptr, ok := t.(*types.Pointer); ok {
+			t, pointer = ptr.Elem(), true
+		}
+		locals = append(locals, t)
+	}
+	return newSkipSet(pointer, maps, locals...)
 }
 
-// rootSkips also includes the local variables of a function, and of the functions
-// that it calls in its own package.
+// rootSkips also includes the local variables of f, and of the functions that it
+// calls in its own package.
 func rootSkips(f *ssa.Function, maps bool) *skipSet {
-	var locals []types.Type
-	if f.Signature.Recv() == nil {
-		locals = localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})
-	}
-	return signatureSkips(f.Signature, maps, locals...)
+	return signatureSkips(f.Signature, maps, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...)
 }
 
 // localStructTypes leaves out a variable that only becomes an interface value,
@@ -303,11 +302,11 @@ func (l *lowering) inReceiver(addr ssa.Value) bool {
 	return !l.pointers && hasPointerReceiver(l.f.Signature) && len(receiverPath(addr, l.f.Params[0])) != 0
 }
 
-// findInitializers returns the instructions that only set skipped fields of
-// structs in f's own variables, as a constructor does with a map or a lock. They
+// findInitializers returns the instructions that only set skipped fields, as a
+// constructor does with a map or a lock. They
 // have no effect that the model could describe, because nothing reads such a
 // field, and they cannot panic.
-func (s *skipSet) findInitializers(f *ssa.Function) map[ssa.Instruction]bool {
+func (s *skipSet) findInitializers(f *ssa.Function, ignored map[ssa.Value]bool) map[ssa.Instruction]bool {
 	out := map[ssa.Instruction]bool{}
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
@@ -315,13 +314,8 @@ func (s *skipSet) findInitializers(f *ssa.Function) map[ssa.Instruction]bool {
 			if !ok {
 				continue
 			}
-			holder := addr.X.Type().Underlying().(*types.Pointer).Elem()
-			if !s.covers(holder) || s.models(holder, holder.Underlying().(*types.Struct).Field(addr.Field).Type()) {
+			if !s.skips(addr) || !s.settable(f, addr) {
 				continue
-			}
-			root, _ := addressPath(addr)
-			if _, made := root.(*ssa.Alloc); !made && (s.values || !newStruct(root)) {
-				continue // As a value, a pointer that a call returned may be nil.
 			}
 			parts := []ssa.Instruction{addr}
 			for _, ref := range *addr.Referrers() {
@@ -329,6 +323,10 @@ func (s *skipSet) findInitializers(f *ssa.Function) map[ssa.Instruction]bool {
 				if !ok || store.Addr != addr {
 					parts = nil
 					break
+				}
+				if ignored[store.Val] {
+					parts = append(parts, store)
+					continue
 				}
 				made, ok := initialValue(store.Val, store)
 				if !ok {
@@ -501,7 +499,8 @@ func (s *skipSet) check(l *lowering) error {
 	whole := func(i ssa.Instruction, use string, t types.Type) error {
 		return fail(i, FeatureStruct, "%s %s, which has fields that are not modeled", use, t)
 	}
-	l.initializers = s.findInitializers(l.f)
+	l.ignored = s.ignoredValues(l.f, l.graph != nil && len(l.graph.active) == 0)
+	l.initializers = s.findInitializers(l.f, l.ignored)
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
 			if l.initializers[inst] || l.errorStructs[inst] {
@@ -559,7 +558,7 @@ func (s *skipSet) check(l *lowering) error {
 
 // A result can have skipped fields. The report lists them, so that nobody takes
 // the model of a struct for all of it.
-func (p *Program) validateSkipped(details map[string]recordDetails, root bool) error {
+func (p *Program) validateSkipped(details map[string]recordDetails) error {
 	for id, r := range p.Records {
 		names := map[string]bool{}
 		for _, f := range r.Fields {
@@ -577,15 +576,6 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	partial := func(t string) bool { return details[t].partial }
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")
-	}
-	// Where pointers are values, any of them can lead to such a field.
-	pointers := slices.ContainsFunc(slices.Collect(maps.Values(p.Records)), func(r Record) bool { return r.Pointer })
-	if root && !pointers && strings.Contains(p.Function, ".") && (len(p.Inputs) == 0 || !partial(p.Inputs[0])) {
-		for id := range p.Records {
-			if partial(id) {
-				return fmt.Errorf("in a method, only the receiver can have fields that are not modeled")
-			}
-		}
 	}
 	return nil
 }

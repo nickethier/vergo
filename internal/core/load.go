@@ -333,6 +333,7 @@ type lowering struct {
 	structs        map[ssa.Value]int        // local structs whose pointer methods are called
 	facts          []errorFact              // what the path says about errors
 	initializers   map[ssa.Instruction]bool // set skipped fields only
+	ignored        map[ssa.Value]bool       // pointers that go only into skipped fields
 	errorStructs   map[ssa.Instruction]bool // fill structs that only become errors
 	codes          map[ssa.Value]types.Type // errors that are integers inside the unit
 	copies         map[ssa.Instruction]*stringCopy
@@ -699,6 +700,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		l.fold = foldFunction(f, fixed, g.staticConstant)
 	}
 	for i, x := range f.Params {
+		if l.ignored[x] {
+			continue
+		}
 		if fixed != nil && fixed[i] != nil {
 			env[x] = fixed[i]
 			continue
@@ -1315,7 +1319,10 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	e := &Expr{Type: l.result(c.Type())}
 	var borrowed frameSlot
-	for _, a := range c.Call.Args {
+	for i, a := range c.Call.Args {
+		if i != 0 && i == len(c.Call.Args)-1 && l.skips.ignoresLast(c, map[*ssa.Function]bool{l.f: true}) {
+			break
+		}
 		if l.knownFunction(a) != nil || l.staticArgument(a) != nil {
 			e.Args = append(e.Args, nil) // specializedCall removes it.
 			continue
@@ -1586,6 +1593,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		if l.initializers[inst] {
 			continue
 		}
+		if v, ok := inst.(ssa.Value); ok && l.ignored[v] {
+			continue
+		}
 		if skip, err := l.errorPart(env, inst); err != nil {
 			return nil, err
 		} else if skip {
@@ -1840,9 +1850,6 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if e.Type == "string" && v.Op == token.ADD {
 				e.Op = "concat"
 			}
-			if l.p.WritableReceiver && (divisionCheck(e) || signedShiftCheck(e)) {
-				return nil, l.fail(v, "potentially panicking arithmetic in writable receiver method")
-			}
 			env[v] = e
 			recordArithmetic(v, e)
 			continue
@@ -2067,6 +2074,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.If:
+			if l.ignored[v.Cond] {
+				at, _ := emptyBranch(v)
+				return l.walkSegment(b, at, env, checks, stores)
+			}
 			cond := l.value(env, v.Cond)
 			if cond == nil {
 				break
@@ -2162,6 +2173,10 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 		}
 		if pred < 0 {
 			return 0, l.fail(i, "missing predecessor")
+		}
+		if l.ignored[phi] {
+			start++
+			continue
 		}
 		edge := phi.Edges[pred]
 		e := l.frameOperand(prior, edge)

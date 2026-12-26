@@ -411,14 +411,10 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if returnsReceiverType(sig) {
 				break // Only SSA can tell whether it returns the receiver.
 			}
-			named := structPointer(t)
-			if hasPointerReceiver(sig) || pointers {
-				named = nil
-			}
-			if named != nil {
+			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) && !pointers {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.result(t) == "" || named == nil && l.skips.hidden(t) {
+			if l.result(t) == "" {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return

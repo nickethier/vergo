@@ -298,7 +298,6 @@ func TestPointerValueUses(t *testing.T) {
 		"Save":      "kept = c",
 		"Shown":     "unsupported local storage",
 		"Stale":     "store to a local variable after its address was used",
-		"Whole":     "result of type",
 	} {
 		if _, err := core.Load(configFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

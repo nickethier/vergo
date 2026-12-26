@@ -204,19 +204,16 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	return nil
 }
 
-// A failed bounds check makes the whole result a panic, so the model never
+// A failed check, such as a bounds check or a division by zero, makes the whole result a panic, so the model never
 // shows a caller the writes that came before it.
 func receiverCheck(e *Expr) bool {
 	switch operationCheck(e) {
-	case checkRead, checkSubstring, checkCall, checkTruncate:
+	case checkRead, checkSubstring, checkCall, checkTruncate, checkDivisor, checkInt, checkShift:
 		return true
 	case checkWrite:
 		return isArray(e.Type) || e.Op == "put"
 	}
-	if buildsSlice(e) {
-		return true // checkOwnedSlices decides whether it is allowed.
-	}
-	return checkedArithmetic(e) && !divisionCheck(e)
+	return buildsSlice(e) // checkOwnedSlices decides whether it is allowed.
 }
 
 // sharedArray reports whether a store of type t could change what one of the
