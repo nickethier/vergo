@@ -143,3 +143,11 @@ rules:
   - {name: RuleSellNotNegative, topic: changing elements}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleHalfPrice, topic: changing elements}
+  - {name: RuleSaleThenRefund, topic: structs in fields}
+  - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
+  - {name: RuleBankKeepsTotal, topic: structs in fields}
+  - {name: RuleDrawerNeverNegative, topic: structs in fields}
+  - {name: RuleRefundCounted, topic: structs in fields}
+  - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}
+  - {name: RuleShortCode, topic: structs in fields}
+  - {name: RuleCodeValue, topic: structs in fields}

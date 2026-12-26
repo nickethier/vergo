@@ -122,6 +122,10 @@ func (u *copyUnit) index(e ast.Expr) (int64, bool) {
 func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionValue {
 	m := sel.Obj().(*types.Func)
 	recv := m.Signature().Recv().Type()
+	if part := u.part(partMethod(u.src.info, x)); part != nil && m.Signature().RecvTypeParams().Len() == 0 {
+		c := capture{typ: recv, part: part, expr: func() ast.Expr { return u.c.partPointer(part, x.Pos()) }}
+		return &functionValue{code: u.c.declared(m, nil, c.typ, x.Pos()), captures: []capture{c}}
+	}
 	if types.IsInterface(recv) || len(sel.Index()) != 1 || m.Signature().RecvTypeParams().Len() != 0 {
 		return nil
 	}
@@ -140,6 +144,9 @@ func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionVa
 // argument is an ordinary value that a function keeps or gets.
 func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
 	e = ast.Unparen(e)
+	if part := u.passed(e); part != nil {
+		return capture{typ: t, part: part, expr: func() ast.Expr { return u.c.partPointer(part, e.Pos()) }}
+	}
 	if id, ok := e.(*ast.Ident); ok {
 		if _, ok := u.constants[u.src.info.Uses[id]]; ok {
 			return capture{typ: t, stable: true, expr: func() ast.Expr { return u.ident(id) }}

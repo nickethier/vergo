@@ -44,6 +44,7 @@ type copier struct {
 	literals map[literalKey]*functionCode
 	copies   map[string]*functionCopy
 	types    typeutil.Map // see typeKey
+	choices  map[fieldChoice]*types.Selection
 	count    int
 }
 
@@ -69,7 +70,7 @@ func (g *graph) specialized(f *ssa.Function) (out *ssa.Function, err error) {
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
-	if decl == nil || !table.passesFunctions(obj) {
+	if decl == nil || !table.needsCopy(obj) {
 		return nil, nil
 	}
 	c := &copier{
@@ -80,7 +81,7 @@ func (g *graph) specialized(f *ssa.Function) (out *ssa.Function, err error) {
 			Instances: map[*ast.Ident]types.Instance{}, FileVersions: map[*ast.File]string{},
 		},
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
-		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{},
+		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choices: map[fieldChoice]*types.Selection{},
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -233,8 +234,9 @@ type capture struct {
 	typ    types.Type
 	expr   func() ast.Expr
 	stable bool
-	from   *types.Var // the variable that a stable capture reads
-	ref    bool       // the capture is the address of from
+	from   *types.Var  // the variable that a stable capture reads
+	part   *structPart // if it points to a field of a struct
+	ref    bool        // the capture is the address of from
 }
 
 // functionVar is what a variable holds: a function, or a list of them.
@@ -356,7 +358,11 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 	}
 	takes := slices.ContainsFunc(tupleTypes(code.sig.Params()), holdsFunctions)
 	if code.lit == nil && !takes {
-		if len(code.targs) == 0 && code.decl != nil && sameModule(u.pkg.pkg, code.fn.Pkg()) && u.c.table.passesFunctions(code.fn) {
+		if len(code.targs) == 0 && u.lends(v, e) {
+			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
+				return out.fn, out.args, out.sig
+			}
+		} else if len(code.targs) == 0 && code.decl != nil && sameModule(u.pkg.pkg, code.fn.Pkg()) && u.c.table.needsCopy(code.fn) {
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
 			}
@@ -478,11 +484,20 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 	names := parameterNames(code)
 	if code.recv != nil {
 		c := v.captures[0]
-		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
+		if c.part != nil {
+			var from types.Object
 			if names.recv != nil {
-				n.define(code.src.info.Defs[names.recv], p)
+				from = code.src.info.Defs[names.recv]
 			}
-		}})
+			key += u.c.partKey(c.part)
+			slots = append(slots, u.partSlot(c.part, from, code.src, code.decl, e.Pos()))
+		} else {
+			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
+				if names.recv != nil {
+					n.define(code.src.info.Defs[names.recv], p)
+				}
+			}})
+		}
 	}
 	for _, f := range code.free {
 		if f.known != nil {
@@ -545,6 +560,11 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 				tail = append(tail, u.expr(a))
 			}
 			slots = append(slots, slot{typ: p.Type(), set: set, name: name})
+			continue
+		}
+		if part := u.passed(e.Args[i]); part != nil && code.decl != nil && code.lit == nil && structPointer(p.Type()) != nil {
+			key += fmt.Sprintf("/%d", i) + u.c.partKey(part)
+			slots = append(slots, u.partSlot(part, from, code.src, code.decl, e.Pos()))
 			continue
 		}
 		x := u.argument(e.Args[i], p.Type())

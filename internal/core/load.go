@@ -150,7 +150,8 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 		return p, err
 	}
 	other, problem := g.specialized(f)
-	if problem != nil {
+	partsOnly := g.partsOnly(f)
+	if problem != nil && !partsOnly {
 		return nil, problem
 	}
 	if other == nil {
@@ -158,7 +159,17 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 	}
 	h := g.fresh()
 	h.rule, h.copied = g.rule, true
-	return h.direct(other)
+	q, problem := h.direct(other)
+	if problem != nil && partsOnly && !laterLine(err, problem) {
+		return nil, err // The error of the original names the code that the user wrote.
+	}
+	return q, problem
+}
+
+// laterLine reports whether the copy got past the line that stopped the original.
+func laterLine(original, copied error) bool {
+	var a, b *instructionError
+	return errors.As(original, &a) && errors.As(copied, &b) && b.position.Filename == a.position.Filename && b.position.Line > a.position.Line
 }
 
 // direct tries the model that describes writes first. It uses the others only for

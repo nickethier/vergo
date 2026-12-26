@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: next
+    package: example.org/vergo/conformance/m97
+    func: Decoder.Next
+    contract: verify/Next.lean
+    proof: verify/NextProof.lean
+  - name: skip
+    package: example.org/vergo/conformance/m97
+    func: Decoder.Skip
+    contract: verify/Skip.lean
+    proof: verify/SkipProof.lean
+  - name: handed
+    package: example.org/vergo/conformance/m97
+    func: Handed
+    contract: verify/Handed.lean
+    proof: verify/HandedProof.lean
+  - name: deep
+    package: example.org/vergo/conformance/m97
+    func: Deep
+    contract: verify/Deep.lean
+    proof: verify/DeepProof.lean

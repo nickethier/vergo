@@ -152,7 +152,7 @@ func (u *copyUnit) whole(b *ast.BlockStmt) *ast.BlockStmt {
 			break
 		}
 	}
-	out.List = append(first, out.List...)
+	out.List = slices.Concat(first, u.follow(b.Lbrace), out.List)
 	return out
 }
 

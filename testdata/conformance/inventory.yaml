@@ -374,3 +374,8 @@ m96_sealed:
   area-or: {challenges: [negates-other]}
   tag: {challenges: [other-number]}
   paid: {challenges: [cash-of-90]}
+m97_parts:
+  next: {challenges: [counts-nothing]}
+  skip: {challenges: [moves-when-short]}
+  handed: {challenges: [adds-less]}
+  deep: {challenges: [reads-other-cursor]}

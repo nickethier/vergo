@@ -30,7 +30,9 @@ type copyUnit struct {
 	constants map[types.Object]int64 // indexes of loops that are written out
 	labels    map[types.Object]*types.Label
 	owned     map[*types.Var]bool
-	states    map[types.Object]stateRef // see shared_state.go
+	states    map[types.Object]stateRef    // see shared_state.go
+	parts     map[types.Object]*structPart // see struct_parts.go
+	lent      []*structPart
 
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
@@ -46,7 +48,7 @@ func (u *copyUnit) start() {
 	u.vars, u.origin = map[types.Object]*types.Var{}, map[*types.Var]types.Object{}
 	u.refs, u.known = map[types.Object]*types.Var{}, map[types.Object]*functionVar{}
 	u.constants, u.labels = map[types.Object]int64{}, map[types.Object]*types.Label{}
-	u.owned = map[*types.Var]bool{}
+	u.owned, u.parts = map[*types.Var]bool{}, map[types.Object]*structPart{}
 	u.share()
 }
 
@@ -470,6 +472,9 @@ func (u *copyUnit) decide(e ast.Expr) (value, ok bool) {
 		case token.EQL, token.NEQ:
 			for _, pair := range [][2]ast.Expr{{x.X, x.Y}, {x.Y, x.X}} {
 				id, ok := ast.Unparen(pair[1]).(*ast.Ident)
+				if other, isIdent := ast.Unparen(pair[0]).(*ast.Ident); ok && isIdent && u.parts[u.src.info.Uses[other]] != nil && u.src.info.Types[id].IsNil() {
+					return x.Op == token.NEQ, true
+				}
 				if !ok || !holdsFunctions(u.src.info.TypeOf(pair[0])) {
 					continue
 				}
@@ -550,7 +555,7 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		}
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && !slices.ContainsFunc(tupleTypes(v.code.sig.Params()), holdsFunctions)
-			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.table.passesFunctions(v.code.fn) {
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.table.needsCopy(v.code.fn) && !u.lends(v, x) {
 				break // Nothing changes.
 			}
 			return u.call(v, x)
@@ -604,6 +609,9 @@ func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
 	}
 	if u.states[o].state != nil {
 		return u.load(o, id.Pos())
+	}
+	if p := u.parts[o]; p != nil {
+		return u.c.partPointer(p, id.Pos())
 	}
 	if p := u.refs[o]; p != nil {
 		e := u.c.star(u.c.use(p, id.Pos()), derefType(p.Type()), id.Pos())
