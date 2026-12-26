@@ -56,6 +56,7 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 96 | [Method calls on sealed interfaces](milestone-96.md) |
 | 97 | [Pointer methods on a struct in a field](milestone-97.md) |
 | 98 | [Text built in pieces](milestone-98.md) |
+| 99 | [Maps that a function builds](milestone-99.md) |
 | 100 | [Errors as values](milestone-100.md) |
 | 101 | [Generic types and functions](milestone-101.md) |
 | 102 | [Times](milestone-102.md) |
