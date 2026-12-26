@@ -52,7 +52,7 @@ type ownership struct {
 	slots   map[place]*origin
 	reach   map[place]map[place]bool // Inputs whose memory a slot may hold, also when the slot is not owned.
 	full    []bool                   // Slots of slices without spare capacity.
-	grows   []bool                   // Slots of maps whose elements only the map holds, see map_slices.go.
+	grows   []bool                   // Slots of maps that alone hold their elements, see map_slices.go.
 	stale   map[string]bool          // Inputs that some path overwrites.
 	changed bool
 }
@@ -217,7 +217,7 @@ func (o *ownership) analyze() error {
 			o.reach[place{i, path}] = map[place]bool{}
 		}
 		o.full[i] = isSequence(t)
-		if holdsSlices(t) {
+		if p.mapSlices(t) {
 			o.grows[i], o.reach[place{index: i}] = true, map[place]bool{}
 		}
 	}
@@ -288,9 +288,6 @@ func (o *ownership) origin(root *Expr) origin {
 	switch root.Op {
 	case "const", "list", "make", "append", "put", "substring", "byte-copy", sortedList:
 		return origin{owned: true}
-	}
-	if root.Op == "map-get" {
-		return origin{owned: o.growable(root.Args[0])}
 	}
 	base, at := source(root)
 	switch base.Op {
@@ -575,7 +572,7 @@ func (o *ownership) apart(op string, call *Expr, in place, result string, cut bo
 		return err
 	}
 	for i, arg := range call.Args {
-		if holdsSlices(arg.Type) {
+		if o.p.mapSlices(arg.Type) {
 			if err := o.current(arg, after); err != nil {
 				return err
 			}
@@ -636,7 +633,7 @@ func (o *ownership) extend(op string, base *Expr, result string, overwrites bool
 		}
 		return true
 	}
-	if !from.owned || root.Op == "map-get" || op == "put" && !shown() {
+	if !from.owned || op == "put" && !shown() {
 		if op == "put" {
 			op = "store"
 		}
@@ -790,7 +787,7 @@ func (o *ownership) hold(e *Expr, now bool, add func(e, root *Expr, inside bool)
 		}
 		return nil
 	}
-	if holdsSlices(e.Type) {
+	if o.p.mapSlices(e.Type) {
 		return o.holdMap(e, now, add)
 	}
 	if !isSequence(e.Type) {

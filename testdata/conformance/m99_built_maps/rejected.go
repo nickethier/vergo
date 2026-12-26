@@ -350,14 +350,103 @@ func ByAge(ages []float64) map[float64]int {
 	return counts
 }
 
-func Together(xs, ys []string) int { return len(Count(xs)) + len(Count(ys)) }
+// Every slice in a map has a list of its own in the model. In Go an append can
+// write to memory behind the slice that another one has too.
 
-func Allowed(names []string, name string) bool { return NewSet(names...).Has(name) }
+// SharedRoom puts a slice with room for more under two keys.
+func SharedRoom() (int, int) {
+	s := make([]int, 0, 4)
+	groups := map[string][]int{}
+	groups["a"] = s
+	groups["b"] = s
+	groups["a"] = append(groups["a"], 1)
+	groups["b"] = append(groups["b"], 2)
+	return groups["a"][0], groups["b"][0]
+}
 
-func Most(xs []string) int {
-	counts, most := Count(xs), 0
-	for _, x := range xs {
-		most = max(most, counts[x])
+// NotStored extends one group twice.
+func NotStored(users []User, team string) ([]User, []User) {
+	groups := map[string][]User{}
+	for _, u := range users {
+		groups[u.Team] = append(groups[u.Team], u)
 	}
-	return most
+	return append(groups[team], User{Name: "a"}), append(groups[team], User{Name: "b"})
+}
+
+func AppendArgument(groups map[string][]int, key string) []int { return append(groups[key], 1) }
+
+func StoreElement(xs []string, key string) int {
+	at := map[string][]int{}
+	for i, x := range xs {
+		at[x] = append(at[x], i)
+	}
+	first := at[key]
+	first[0] = 7
+	return at[key][0]
+}
+
+// Taken appends to a group that the map can extend too.
+func Taken(xs []string, key string) ([]int, map[string][]int) {
+	at := map[string][]int{}
+	for i, x := range xs {
+		at[x] = append(at[x], i)
+	}
+	var last []int
+	for range xs {
+		last = at[key]
+	}
+	at[key] = append(at[key], -1)
+	last = append(last, -2)
+	return last, at
+}
+
+func groupsOf(xs []string, a, b string) ([]int, []int) {
+	at := map[string][]int{}
+	for i, x := range xs {
+		at[x] = append(at[x], i)
+	}
+	return at[a], at[b]
+}
+
+// SameGroup appends to two results of a call, which are one slice if a is b.
+func SameGroup(xs []string, a, b string) ([]int, []int) {
+	first, second := groupsOf(xs, a, b)
+	first = append(first, -1)
+	second = append(second, -2)
+	return first, second
+}
+
+// TwoMaps has the same slice in two maps, and each map appends to it.
+func TwoMaps(xs []string) (map[string][]int, map[string][]int) {
+	a, b := map[string][]int{}, map[string][]int{}
+	s := append(a[""], 1, 2, 3, 4, 5)
+	a[""] = s
+	b[""] = s
+	for i, x := range xs {
+		if i%2 == 0 {
+			a[x] = append(a[x], i)
+		} else {
+			b[x] = append(b[x], i)
+		}
+	}
+	return a, b
+}
+
+type Order struct{ Items []int }
+
+// Overwritten puts its argument in a map and then writes over it.
+func Overwritten(items, more []int) (map[string]Order, []int) {
+	orders := map[string]Order{}
+	orders["a"] = Order{Items: items}
+	var last []int
+	for _, x := range more {
+		last = append(items[:0], x)
+	}
+	return orders, last
+}
+
+// Overridden has a computed key before a constant one. The compiler adds the
+// constant entry first, but the language does not say which one counts.
+func Overridden(name string) map[string]string {
+	return map[string]string{name: "8080", "port": "80"}
 }

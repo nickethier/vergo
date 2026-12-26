@@ -183,7 +183,6 @@ func TestMapInputRejections(t *testing.T) {
 		"IsNil":      "which the model cannot tell from an empty map",
 		"ByPoint":    "unsupported argument",
 		"ByAny":      "unsupported argument",
-		"Lists":      "unsupported argument",
 		"Nested":     "unsupported argument",
 		"Deleted":    "unresolved argument",
 	} {

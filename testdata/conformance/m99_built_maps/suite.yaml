@@ -1,9 +1,9 @@
 name: m99_built_maps
 # Go features the candidates exercise, from internal/core/features.go.
-features: [type.map, builtin.delete, builtin.clear, stmt.range_slice, stmt.range_map]
+features: [type.map, builtin.append_copy, builtin.delete, builtin.clear, stmt.range_slice, stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m99
-    candidates: [Total.Add, Config.Level, Set.Has, Set.self, Ages, Both, ByName, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Kinds, Levels, Merge, Narrow, NewSet, Open, OrDefaults, Pick, Same, Seen, Sums, Swap, Totals, TwoSum, Until, Wrap, first, generic, level, sized]
+    candidates: [Config.Level, Set.Has, Set.self, Total.Add, Total.Present, Ages, Allowed, Both, ByName, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Group, Kinds, Levels, Merge, Most, Narrow, NewSet, Oldest, Open, OrDefaults, Pick, Positions, Same, Seen, SumOf, Sums, Swap, Together, Totals, TwoSum, Until, Wrap, first, generic, groupsOf, level, sized]
     blockers:
       - selector: Config.Raise
         code: unsupported_operation
@@ -16,7 +16,7 @@ packages:
         feature: type.map
       - selector: AfterCallInLoop
         code: unsupported_operation
-        feature: func.call
+        feature: type.map
       - selector: AfterGeneric
         code: unsupported_operation
         feature: type.map
@@ -35,9 +35,9 @@ packages:
       - selector: AfterWrap
         code: unsupported_operation
         feature: type.map
-      - selector: Allowed
+      - selector: AppendArgument
         code: unsupported_extraction
-        feature: func.call
+        feature: builtin.append_copy
       - selector: ByAge
         code: unsupported_result
         feature: type.map
@@ -55,7 +55,7 @@ packages:
         feature: type.pointer
       - selector: Clone
         code: unsupported_callee
-        feature: func.generic
+        feature: func.call
       - selector: Converted
         code: unsupported_operation
         feature: type.map
@@ -98,15 +98,21 @@ packages:
       - selector: MergeSelf
         code: unsupported_operation
         feature: stmt.range_map
-      - selector: Most
-        code: unsupported_operation
-        feature: func.call
       - selector: NilResult
         code: unsupported_operation
         feature: type.map
       - selector: NilSame
         code: unsupported_operation
         feature: type.map
+      - selector: NotStored
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: Overridden
+        code: unsupported_operation
+        feature: type.map
+      - selector: Overwritten
+        code: unsupported_extraction
+        feature: type.slice
       - selector: Previous
         code: unsupported_operation
         feature: type.map
@@ -122,15 +128,27 @@ packages:
       - selector: SameFirst
         code: unsupported_operation
         feature: stmt.range_map
+      - selector: SameGroup
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: SharedRoom
+        code: unsupported_extraction
+        feature: builtin.append_copy
+      - selector: StoreElement
+        code: unsupported_operation
+        feature: type.slice
       - selector: Swapped
         code: unsupported_operation
         feature: type.map
+      - selector: Taken
+        code: unsupported_extraction
+        feature: builtin.append_copy
       - selector: ThroughStruct
         code: unsupported_operation
         feature: type.map
-      - selector: Together
+      - selector: TwoMaps
         code: unsupported_extraction
-        feature: func.call
+        feature: builtin.append_copy
       - selector: Write
         code: unsupported_operation
         feature: type.map

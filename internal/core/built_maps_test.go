@@ -23,6 +23,9 @@ func TestBuiltMaps(t *testing.T) {
 		"Distinct": tally.Distinct, "TwoSum": tally.TwoSum, "Until": tally.Until, "Kinds": tally.Kinds, "Sums": tally.Sums, "Levels": tally.Levels,
 		"Or": tally.Or, "Chosen": tally.Chosen, "Both": tally.Both, "Swap": tally.Swap, "Narrow": tally.Narrow, "Structs": tally.Structs,
 		"Next": tally.Next, "Totals": tally.Totals, "CountOf": tally.CountOf, "Later": tally.Later,
+		"ByAge": tally.ByAge, "Initials": tally.Initials, "Indexes": tally.Indexes, "Regroup": tally.Regroup, "Last": tally.Last, "Shared": tally.Shared,
+		"Sum": tally.Sum, "Members": tally.Members, "Joined": tally.Joined, "Together": tally.Together, "Allowed": tally.Allowed, "Most": tally.Most,
+		"Opened": tally.Opened, "Rows": tally.Rows,
 	}, func(typ reflect.Type) any {
 		switch typ {
 		case reflect.TypeFor[string]():
@@ -35,6 +38,8 @@ func TestBuiltMaps(t *testing.T) {
 			return [][]tally.User{nil, {{}}, {{Name: "a", Age: 1}, {Name: "b", Age: -2}, {Name: "a", Age: 3}}}
 		case reflect.TypeFor[map[string]int]():
 			return []map[string]int{nil, {"a": 5}, {"": 0, "a": -1, "c": 7}}
+		case reflect.TypeFor[map[string][]int]():
+			return []map[string][]int{nil, {"a": {5, 6}}, {"": {0}, "a": nil, "b": {7, 1, 2}}}
 		case reflect.TypeFor[[]int]():
 			return [][]int{nil, {1}, {2, 1, 2}, {3, 0, -1, 3, 4}}
 		}
@@ -144,16 +149,18 @@ func mapResultExample(probes *strings.Builder, f reflect.Type, input, pattern, s
 func TestBuiltMapBoundary(t *testing.T) {
 	const suite = "../../testdata/conformance/m99_built_maps"
 	const late, local, order, isNil = "map that changes after", "expected a local or nil map", "range over a map that is not a parameter", "cannot tell from an empty map"
-	const storage = "unsupported local storage or address use"
+	const storage, reach = "unsupported local storage or address use", "something else may reach"
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
 		"AfterCall": late, "AfterPick": late, "AfterGeneric": late, "AfterPair": late, "AfterWrap": late, "AfterSelf": late, "AfterValue": late,
-		"AfterCallInLoop": "expected a direct scalar helper", "InStruct": late, "InStructLoop": late, "ThroughStruct": local, "InCopy": local, "InList": storage,
+		"AfterCallInLoop": late, "InStruct": late, "InStructLoop": late, "ThroughStruct": local, "InCopy": local, "InList": storage,
 		"InInterface": late, "InMethodValue": late, "Converted": late, "Chosen": late, "WrittenChoice": local, "Previous": late, "Restarted": local,
 		"Swapped": local, "Lazy": isNil, "Captured": "expected a direct scalar helper", "Deferred": "scalar capture", "Cleared": storage, "Address": storage,
 		"Write": local, "Remove": local, "Empty": local, "WriteCopy": local, "WriteResult": local, "Config.Raise": local, "Raised": local,
 		"FirstOwn": order, "FirstInCall": order, "FirstResult": order, "SameFirst": order, "MergeSelf": "range over more than once",
 		"NilResult": isNil, "NilSame": isNil,
+		"SharedRoom": "two appends to one slice", "NotStored": "does not go back into the map", "AppendArgument": reach, "StoreElement": "store to read-only slice",
+		"Taken": reach, "SameGroup": reach, "TwoMaps": reach, "Overwritten": "may have overwritten", "Overridden": "computed key before a constant one",
 	} {
 		if _, err := core.Load(suite, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)
@@ -211,5 +218,117 @@ func TestBuiltMapValidation(t *testing.T) {
 				t.Error("accepted")
 			}
 		})
+	}
+}
+
+// Validate checks on the IR that no two slices of a map can share memory that
+// an append writes to, see map_slices.go.
+func TestMapSliceValidation(t *testing.T) {
+	const intMap = "map[int][]int"
+	expr := func(op, typ string, args ...*core.Expr) *core.Expr { return &core.Expr{Op: op, Type: typ, Args: args} }
+	constant := func(typ, n string) *core.Expr { return &core.Expr{Op: "const", Type: typ, Value: n} }
+	number := func(n string) *core.Expr { return constant("int", n) }
+	get := func(m, key *core.Expr) *core.Expr { return expr("map-get", "[]int", m, key) }
+	entry := func(m, key, x *core.Expr) *core.Expr { return expr("map-entry", m.Type, key, x, m) }
+	push := func(s *core.Expr, n string) *core.Expr {
+		return expr("append", "[]int", s, expr("list", "[]int", number(n)))
+	}
+	grow := func(m, key *core.Expr, n string) *core.Expr { return entry(m, key, push(get(m, key), n)) }
+	program := func(values ...*core.Expr) *core.Program {
+		p := &core.Program{Version: 1, Package: "probe", Function: "f", Bits: 64, Inputs: []string{intMap, "[]int", "int", "int"}, Entry: &core.Node{Kind: "return", Values: values}}
+		seen := map[*core.Expr]bool{}
+		var visit func(*core.Expr)
+		visit = func(e *core.Expr) {
+			for _, a := range e.Args {
+				visit(a)
+			}
+			if !seen[e] && (e.Op == "make" || e.Op == "append" || e.Op == "put" || e.Op == "substring") {
+				seen[e] = true
+				p.Entry.Checks = append(p.Entry.Checks, e)
+			}
+		}
+		for _, v := range values {
+			visit(v)
+			p.Results = append(p.Results, v.Type)
+		}
+		return p
+	}
+	const shared, unstored = "append to a slice in a map that something else may reach", "does not go back into the map"
+	argument, list := &core.Expr{Op: "arg", Type: intMap}, &core.Expr{Op: "arg", Type: "[]int", ID: 1}
+	k, j := &core.Expr{Op: "arg", Type: "int", ID: 2}, &core.Expr{Op: "arg", Type: "int", ID: 3}
+	empty := constant(intMap, "[]")
+	m := grow(empty, k, "1")
+	spare := expr("make", "[]int", number("1"), number("4"))
+	full := expr("make", "[]int", number("2"), number("2"))
+	for name, tc := range map[string]struct {
+		p    *core.Program
+		want string
+	}{
+		"append":                 {program(grow(m, j, "2")), ""},
+		"append after read":      {program(get(m, j), grow(m, j, "2")), ""},
+		"append without storing": {program(push(get(m, j), "2"), m), ""},
+		"argument with entry":    {program(entry(argument, k, spare)), ""},
+		"shared for reading":     {program(entry(entry(empty, k, spare), j, spare)), ""},
+		"full slice twice":       {program(grow(entry(entry(empty, k, full), j, full), k, "1")), ""},
+		"append after delete":    {program(grow(expr("map-delete", intMap, m, j), k, "2")), ""},
+		"append to argument":     {program(grow(argument, k, "1")), shared},
+		"append to old entry":    {program(grow(entry(argument, j, full), k, "1")), shared},
+		"spare capacity":         {program(grow(entry(empty, k, spare), j, "1")), shared},
+		"input as element":       {program(grow(entry(empty, k, list), j, "1")), shared},
+		"copied element":         {program(grow(entry(m, j, get(m, k)), k, "2")), shared},
+		"stored elsewhere":       {program(grow(entry(m, j, push(get(m, k), "2")), k, "3")), shared},
+		"element of another map": {program(grow(entry(m, k, push(get(empty, k), "2")), k, "3")), unstored},
+		"result twice":           {program(push(get(m, k), "2"), push(get(m, j), "3")), unstored},
+		"result and entry":       {program(push(get(m, k), "2"), grow(m, j, "3")), unstored},
+		"append to part":         {program(push(expr("substring", "[]int", get(m, k), number("0"), number("0")), "2")), "something else may reach"},
+		"store to element":       {program(expr("put", "[]int", get(m, k), number("0"), number("2"))), "something else may reach"},
+		"wrong element":          {program(entry(empty, k, number("1"))), "expected []int"},
+	} {
+		if err := core.Validate(tc.p); tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+
+	// In a loop, every pass has to leave the map as the next one needs it. Last
+	// keeps the slice that it changed last in slot 0 and the map in slot 2.
+	const strMap = "map[string][]int"
+	slot := &core.Expr{Op: "slot", Type: strMap, ID: 2}
+	a := constant("string", "61")
+	for name, tc := range map[string]struct {
+		change func(p *core.Program, entry, next, last []*core.Expr)
+		want   string
+	}{
+		"unchanged": {func(*core.Program, []*core.Expr, []*core.Expr, []*core.Expr) {}, ""},
+		"not stored": {func(_ *core.Program, _, next, _ []*core.Expr) {
+			next[0], next[2] = next[2].Args[1], slot
+		}, unstored},
+		"other key": {func(_ *core.Program, _, next, _ []*core.Expr) { next[2] = entry(slot, a, next[2].Args[1]) }, shared},
+		"copied element": {func(_ *core.Program, _, next, _ []*core.Expr) {
+			next[2] = entry(next[2], a, get(next[2], next[2].Args[0]))
+		}, shared},
+		"argument": {func(p *core.Program, first, _, _ []*core.Expr) {
+			p.Inputs = append(p.Inputs, strMap)
+			first[2] = &core.Expr{Op: "arg", Type: strMap, ID: 1}
+		}, shared},
+		"argument in entry": {func(p *core.Program, first, _, _ []*core.Expr) {
+			p.Inputs = append(p.Inputs, "[]int")
+			first[2] = entry(first[2], a, &core.Expr{Op: "arg", Type: "[]int", ID: 1})
+		}, shared},
+		"two slots": {func(p *core.Program, _, _, _ []*core.Expr) {
+			p.Slots = append(p.Slots, strMap)
+			p.Entry.Values = append(p.Entry.Values, p.Entry.Values[2])
+			p.Step.Yes.Values = append(p.Step.Yes.Values, p.Step.Yes.Values[2])
+		}, shared},
+		// The slot is the slice that the map has too.
+		"append to slot": {func(p *core.Program, _, _, last []*core.Expr) {
+			last[1] = push(last[1], "1")
+			p.Step.No.Checks = append(p.Step.No.Checks, last[1])
+		}, "append to a slice that something else may reach"},
+	} {
+		p := evalLoad(t, "./testdata/tally", ".", "Last")
+		tc.change(p, p.Entry.Values, p.Step.Yes.Values, p.Step.No.Values)
+		if err := core.Validate(p); tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("loop, %s: %v, want %q", name, err, tc.want)
+		}
 	}
 }

@@ -299,3 +299,160 @@ func Later(xs []int) (bool, int) {
 	}
 	return has(2), len(seen)
 }
+
+func ByAge(users []User) map[int][]User {
+	groups := map[int][]User{}
+	for _, u := range users {
+		groups[u.Age] = append(groups[u.Age], u)
+	}
+	return groups
+}
+
+func Initials(xs []string) map[bool][]string {
+	groups := make(map[bool][]string)
+	for _, x := range xs {
+		groups[x == "a"] = append(groups[x == "a"], x)
+	}
+	return groups
+}
+
+func Indexes(xs []string) map[string][]int {
+	at := map[string][]int{}
+	for i, x := range xs {
+		at[x] = append(at[x], i)
+	}
+	return at
+}
+
+// Regroup starts groups again, with and without elements.
+func Regroup(xs []int) (map[int][]int, int) {
+	groups, most := map[int][]int{}, 0
+	for i, x := range xs {
+		switch x {
+		case 0:
+			delete(groups, 3)
+		case 1:
+			groups[x] = nil
+		case 3:
+			groups[2] = []int{i}
+		}
+		groups[x] = append(groups[x], i, x)
+		most = max(most, len(groups[x]))
+	}
+	return groups, most
+}
+
+// Last returns a group that nothing extends any more.
+func Last(xs []string) (map[string][]int, []int) {
+	groups := map[string][]int{}
+	var last []int
+	for i, x := range xs {
+		groups[x] = append(groups[x], i)
+		last = groups[x]
+	}
+	return groups, last
+}
+
+// Shared puts one slice under every key and only reads the map.
+func Shared(xs []int) map[int][]int {
+	m := map[int][]int{}
+	for _, x := range xs {
+		m[x] = xs
+	}
+	return m
+}
+
+// Sum reads a group of the map of a callee.
+func Sum(xs []string, x string) int {
+	sum := 0
+	for _, i := range Indexes(xs)[x] {
+		sum += i
+	}
+	return sum
+}
+
+func Members(groups map[string][]int, name string) (int, bool) {
+	sum := 0
+	for _, n := range groups[name] {
+		sum += n
+	}
+	_, ok := groups[name]
+	return sum, ok
+}
+
+func Joined(a, b map[string][]int) map[string][]int {
+	out := map[string][]int{}
+	for k, xs := range a {
+		out[k] = append(out[k], xs...)
+	}
+	for k, xs := range b {
+		out[k] = append(out[k], xs...)
+	}
+	return out
+}
+
+func Together(xs, ys []string) int { return len(Count(xs)) + len(Count(ys)) }
+
+func Allowed(names []string, name string) bool {
+	_, ok := NewSet(names...)[name]
+	return ok
+}
+
+func Most(xs []string) int {
+	counts, most := Count(xs), 0
+	for _, x := range xs {
+		most = max(most, counts[x])
+	}
+	return most
+}
+
+// open returns a map from a method that changes its receiver.
+func (t *total) open(came, left []string) map[string]bool {
+	open := map[string]bool{}
+	for _, c := range came {
+		if c == "" {
+			clear(open)
+		}
+		open[c] = true
+		t.orders++
+	}
+	for _, c := range left {
+		delete(open, c)
+	}
+	t.customers += len(open)
+	return open
+}
+
+func (t *total) known(open map[string]bool, name string) bool {
+	if open[name] {
+		t.orders++
+	}
+	return open[name]
+}
+
+func Opened(came, left []string, name string) (map[string]bool, bool, int, int) {
+	var t total
+	open := t.open(came, left)
+	known := t.known(open, name)
+	return open, known, t.orders, t.customers
+}
+
+type row struct {
+	seen map[int]int
+	n    int
+}
+
+// Rows puts a map in a struct in each pass.
+func Rows(xs []int) int {
+	var last row
+	n := 0
+	for i, x := range xs {
+		seen := map[int]int{}
+		for _, y := range xs {
+			seen[y] += last.seen[y] + 1
+		}
+		last = row{seen, i}
+		n += last.seen[x] + last.n
+	}
+	return n
+}

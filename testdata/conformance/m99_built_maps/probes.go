@@ -261,3 +261,64 @@ func Narrow(xs []int) map[uint8]int8 {
 	}
 	return m
 }
+
+// Group has the users of each team in their order.
+func Group(users []User) map[string][]User {
+	groups := map[string][]User{}
+	for _, u := range users {
+		groups[u.Team] = append(groups[u.Team], u)
+	}
+	return groups
+}
+
+func Positions(xs []string) map[string][]int {
+	at := map[string][]int{}
+	for i, x := range xs {
+		at[x] = append(at[x], i)
+	}
+	return at
+}
+
+// Oldest reads one group of the map of a callee.
+func Oldest(users []User, team string) int {
+	oldest := 0
+	for _, u := range Group(users)[team] {
+		oldest = max(oldest, u.Age)
+	}
+	return oldest
+}
+
+// SumOf reads a map of slices that it got.
+func SumOf(groups map[string][]int, key string) int {
+	sum := 0
+	for _, n := range groups[key] {
+		sum += n
+	}
+	return sum
+}
+
+func Together(xs, ys []string) int { return len(Count(xs)) + len(Count(ys)) }
+
+func Allowed(names []string, name string) bool { return NewSet(names...).Has(name) }
+
+func Most(xs []string) int {
+	counts, most := Count(xs), 0
+	for _, x := range xs {
+		most = max(most, counts[x])
+	}
+	return most
+}
+
+// Present returns a map and changes its receiver.
+func (t *Total) Present(came, left []string) map[string]bool {
+	present := map[string]bool{}
+	for _, c := range came {
+		t.Orders++
+		present[c] = true
+	}
+	for _, c := range left {
+		delete(present, c)
+	}
+	t.Customers += len(present)
+	return present
+}

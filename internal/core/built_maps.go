@@ -1,7 +1,6 @@
 package core
 
 import (
-
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -95,4 +94,3 @@ func (l *lowering) buildMap(env bindings, inst ssa.Instruction) (handled bool, e
 
 // returnsMap reports whether a value of type t is a map or holds one.
 func (p *Program) returnsMap(t string) bool { return isMap(t) || p.holdsMap(t) }
-

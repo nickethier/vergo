@@ -56,3 +56,37 @@ func TestMapOrder(t *testing.T) {
 		t.Error("every loop has the same order")
 	}
 }
+
+// TestSharedMemory shows an append or a store through another slice.
+func TestSharedMemory(t *testing.T) {
+	if a, b := SharedRoom(); a != 2 || b != 2 {
+		t.Errorf("SharedRoom: got %d, %d", a, b)
+	}
+	users, xs := []User{{}, {}, {}}, []string{"a", "a", "a"}
+	if a, b := NotStored(users, ""); a[3].Name != "b" || b[3].Name != "b" {
+		t.Errorf("NotStored: got %v, %v", a, b)
+	}
+	room := map[string][]int{"a": make([]int, 1, 2)}
+	if AppendArgument(room, "a"); room["a"][:2][1] != 1 {
+		t.Error("AppendArgument does not write behind the slice of the caller")
+	}
+	if got := StoreElement(xs, "a"); got != 7 {
+		t.Errorf("StoreElement: got %d", got)
+	}
+	if last, at := Taken(xs, "a"); last[3] != -2 || at["a"][3] != -2 {
+		t.Errorf("Taken: got %v, %v", last, at)
+	}
+	if a, b := SameGroup(xs, "a", "a"); a[3] != -2 || b[3] != -2 {
+		t.Errorf("SameGroup: got %v, %v", a, b)
+	}
+	if a, b := TwoMaps([]string{"", ""}); a[""][5] != 1 || b[""][5] != 1 {
+		t.Errorf("TwoMaps: got %v, %v", a, b)
+	}
+	if orders, _ := Overwritten([]int{1}, []int{2}); orders["a"].Items[0] != 2 {
+		t.Errorf("Overwritten: got %v", orders)
+	}
+	// The entries in the order of the source would leave "80".
+	if got := Overridden("port")["port"]; got != "8080" {
+		t.Errorf("Overridden: got %s", got)
+	}
+}

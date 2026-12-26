@@ -16,6 +16,7 @@ import (
 //   - The program stores the result of such an append in the map before the next
 //     one and before the loop goes on. Two keys can be equal, so the keys do not
 //     matter here.
+//   - Only one map gets the result, also if two maps were the same before.
 //
 // Slices from elsewhere can go into a map too, but then it is only read.
 
@@ -28,6 +29,13 @@ var (
 func holdsSlices(t string) bool {
 	_, elem, ok := mapType(t)
 	return ok && isSequence(elem)
+}
+
+// mapSlices reports whether t is a map whose elements are slices or have slices
+// in a field.
+func (p *Program) mapSlices(t string) bool {
+	_, elem, ok := mapType(t)
+	return ok && len(p.slicePlaces(elem)) != 0
 }
 
 // mapElement reports whether a map can have elements of type t.
@@ -122,28 +130,43 @@ func storedGrowth(values, grown []*Expr) error {
 // keepMaps finds what the maps in slots hold on the next visit.
 func (o *ownership) keepMaps(values []*Expr) error {
 	held := map[string]int{}
+	drop := func(i int) { o.grows[i], o.changed = false, true }
 	for i, v := range values {
-		if !holdsSlices(v.Type) {
+		if !o.p.mapSlices(v.Type) {
 			continue
 		}
-		from, _ := earlier(v)
-		held[checkKey(from)]++
 		if err := o.reaches(v, o.reach[place{index: i}]); err != nil {
 			return err
 		}
+		from, added := earlier(v)
+		if from.Op == "slot" {
+			held[checkKey(from)]++
+		}
+		if o.grows[i] && !o.growable(v) {
+			drop(i)
+		}
+		if !o.grows[i] {
+			continue // It can have an element of another map, because no append extends its own.
+		}
+		for _, x := range added {
+			if !o.noSpare(x) {
+				held[checkKey(x)]++
+			}
+		}
 	}
 	for i, v := range values {
-		if !holdsSlices(v.Type) || !o.grows[i] {
+		if !o.p.mapSlices(v.Type) || !o.grows[i] {
 			continue
 		}
-		if from, _ := earlier(v); !o.growable(v) || from.Op == "slot" && held[checkKey(from)] > 1 {
-			o.grows[i], o.changed = false, true
+		from, added := earlier(v)
+		if slices.ContainsFunc(append(added, from), func(x *Expr) bool { return held[checkKey(x)] > 1 }) {
+			drop(i)
 		}
 	}
 	return nil
 }
 
-// holdMap is hold for a map whose elements are slices.
+// holdMap is hold for a map whose elements have slices.
 func (o *ownership) holdMap(m *Expr, now bool, add func(e, root *Expr, inside bool)) error {
 	for {
 		if err := o.charge(); err != nil {
