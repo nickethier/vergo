@@ -35,6 +35,7 @@ type RenderInterface struct {
 	InterfaceValues   bool              `json:"interface_values,omitempty"`   // interfaces are Kinds with contents
 	SealedInterfaces  bool              `json:"sealed_interfaces,omitempty"`  // some of them can hold no other type
 	TrustedInterfaces bool              `json:"trusted_interfaces,omitempty"` // for some of them this is an assumption
+	ErrorValues       bool              `json:"error_values,omitempty"`       // errors are Kinds with answers
 	Slots             []RenderValue     `json:"slots,omitempty"`
 	LeanResult        string            `json:"lean_result"`
 	Adapter           string            `json:"adapter"`
@@ -322,7 +323,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}

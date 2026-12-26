@@ -11,6 +11,8 @@ type Record struct {
 	Types   []VariantType  `json:",omitempty"`
 	Sealed  bool           `json:",omitempty"` // Types has every type that the interface can hold
 	Trusted bool           `json:",omitempty"` // Sealed is an assumption about other packages
+	Answers []ErrorAnswer  `json:",omitempty"` // for errors, what they wrap
+	Leaves  int            `json:",omitempty"` // Kinds up to this one wrap nothing
 }
 type Field struct{ Name, Type string }
 

@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: retry
+    package: example.org/vergo/conformance/m100
+    func: Retry
+    contract: verify/Retry.lean
+    proof: verify/RetryProof.lean
+  - name: code-of
+    package: example.org/vergo/conformance/m100
+    func: CodeOf
+    contract: verify/CodeOf.lean
+    proof: verify/CodeOfProof.lean
+  - name: open
+    package: example.org/vergo/conformance/m100
+    func: Open
+    contract: verify/Open.lean
+    proof: verify/OpenProof.lean
+  - name: pass
+    package: example.org/vergo/conformance/m100
+    func: Pass
+    contract: verify/Pass.lean
+    proof: verify/PassProof.lean
