@@ -1,8 +1,8 @@
 import RuleArithmetic
 
 /- What the proofs about strings.EqualFold, strings.TrimSpace and loops over the
-   characters of a string share: how a
-   model reads characters, and how to prove facts about a generated model. -/
+   characters of a string share: how a model reads characters, and how to prove
+   facts about a generated model. -/
 namespace RuleText
 open Lean Meta Elab Tactic RuleArithmetic
 
