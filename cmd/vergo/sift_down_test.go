@@ -16,7 +16,7 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const siftProof = "../../examples/slices/SiftDown.proof"
+const siftProof = "../../stdlib/slices/SiftDown.proof"
 
 func siftArgs(pkg string) []string {
 	return []string{"-profile", "mutable", "-spec", "sift-down", "-pkg", pkg, "-func", "siftDownOrdered"}

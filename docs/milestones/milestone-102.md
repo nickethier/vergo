@@ -34,7 +34,7 @@ def sub (t u : Time) : Int :=
 
 Here `gap` is the difference between two monotonic readings if both times have one, and otherwise the difference between the wall clocks.
 
-* **The definitions are proved.** [A Lean proof](../../cmd/vergo/testdata/time_source.lean) shows that each one gives the same result as the model of Go's source, for every valid time. `TestTimeSource` builds these models from the selected Go release and checks the proof.
+* **The definitions are proved.** [A Lean proof](../../stdlib/time/source.lean) shows that each one gives the same result as the model of Go's source, for every valid time. `TestTimeSource` builds these models from the selected Go release and checks the proof.
 * **They stand for one exact source.** Vergo uses a definition only if the translated function has the digest that the proof is about. Go 1.26.12 and 1.27.5 have the same source. With another source, a rule gets the model of that source, as before. So do 32-bit targets.
 * **The user's Lean does not repeat that proof.** It would take too long for each rule, so the report states it as `time_definitions`.
 * **A time in a rule's input is valid.** Its nanoseconds are below one billion. This is a new assumption, `time_values`, which the report states. Package `time` makes only such times, but damaged binary data can decode to another one, and then `t.Add(d).Sub(t)` can differ from `d`. For other times the definitions return a value that Lean knows nothing about, so a proof cannot use them by accident.

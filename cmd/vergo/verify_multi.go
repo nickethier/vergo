@@ -81,6 +81,9 @@ func checkPlatforms(file *manifest.File, t manifest.Target) []string {
 	case engineConformance:
 		return []string{runtime.GOOS + "/" + runtime.GOARCH}
 	}
+	if t.Platforms != nil {
+		return t.Platforms
+	}
 	return file.Platforms
 }
 

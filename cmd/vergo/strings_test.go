@@ -35,7 +35,7 @@ func TestStdlibCuts(t *testing.T) {
 		t.Skip("Lean required")
 	}
 	t.Setenv("GOOS", "linux")
-	dir := "../../examples/strings/"
+	dir := "../../stdlib/strings/"
 	for _, arch := range []string{"386", "amd64"} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)

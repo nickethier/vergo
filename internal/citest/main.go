@@ -2,6 +2,7 @@
 //
 //	go run ./internal/citest -shard 1/3 -record ran.txt   # run the first of three shards
 //	go run ./internal/citest -check ran-1.txt ran-2.txt   # require every test exactly once
+//	go run ./internal/citest -tags stdlib -only-tagged    # run the tests that only the tag adds
 //
 // Each test runs in its own process, because many tests change the working
 // directory or environment and cannot use t.Parallel. Shards are computed from
@@ -58,6 +59,7 @@ type binary struct{ path, dir string }
 func main() {
 	shard := flag.String("shard", "1/1", "shard to run, as index/count")
 	tags := flag.String("tags", "", "build tags")
+	onlyTagged := flag.Bool("only-tagged", false, "run only the tests that -tags adds")
 	jobs := flag.Int("j", runtime.NumCPU(), "tests to run at once")
 	timeout := flag.Duration("timeout", 30*time.Minute, "limit for each test")
 	record := flag.String("record", "", "write the tests that ran to this file")
@@ -82,7 +84,7 @@ func main() {
 			}
 			defer cleanup()
 		}
-		return runShard(*tags, index, count, max(1, *jobs), *timeout, *record)
+		return runShard(*tags, *onlyTagged, index, count, max(1, *jobs), *timeout, *record)
 	}()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "citest:", err)
@@ -100,12 +102,22 @@ func parseShard(s string) (index, count int, err error) {
 	return index, count, nil
 }
 
-func runShard(tags string, index, count, jobs int, timeout time.Duration, record string) error {
+func runShard(tags string, onlyTagged bool, index, count, jobs int, timeout time.Duration, record string) error {
 	units, binaries, cleanup, err := discover(tags)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
+	if onlyTagged {
+		always, _, cleanup, err := discover("")
+		if err != nil {
+			return err
+		}
+		cleanup()
+		if units = without(units, always); len(units) == 0 {
+			return fmt.Errorf("-tags %q adds no tests", tags)
+		}
+	}
 	seconds, err := parseSeconds(secondsFile)
 	if err != nil {
 		return err
@@ -247,6 +259,11 @@ func unitsIn(pkg, names string) ([]unit, error) {
 		}
 	}
 	return units, nil
+}
+
+// without returns the units that are not in others.
+func without(units, others []unit) []unit {
+	return slices.DeleteFunc(slices.Clone(units), func(u unit) bool { return slices.Contains(others, u) })
 }
 
 // split assigns every unit to one shard, the longest first and each to the

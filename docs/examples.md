@@ -51,7 +51,7 @@ Vergo models comparisons over Go `int`, `int32` (including `rune`) and `int64`, 
 
 ```sh
 go run ./cmd/vergo check -pkg unicode/utf8 -func ValidRune -profile auto \
-  -contract examples/unicode/ValidRune.lean -proof examples/unicode/ValidRuneProof.lean
+  -contract stdlib/unicode/utf8/ValidRune.lean -proof stdlib/unicode/utf8/ValidRuneProof.lean
 ```
 
 The [signed module](../testdata/signed) checks the same decision in a free function, a method, a cross-package call and a tuple. See [binder domains](modules.md#signed-inputs-and-rendering-evidence) and the [Milestone 6 results](milestones/milestone-6-results.md) for the operation limits and negative tests.
@@ -114,7 +114,7 @@ The [standard-library records milestone](stdlib-records.md) covers 19 entry poin
 
 ```sh
 ./vergo check -pkg net/netip -profile auto -func Prefix.Overlaps \
-  -contract examples/netip/Overlaps.lean -proof examples/netip/OverlapsProof.lean
+  -contract stdlib/net/netip/Overlaps.lean -proof stdlib/net/netip/OverlapsProof.lean
 ```
 
 ## Verify a loop
@@ -145,11 +145,11 @@ Vergo reads the installed Go source. The `scan` profile specializes slice elemen
 
 ```sh
 ./vergo validate -profile scan -pkg slices -func Index
-./vergo check -profile scan -pkg slices -func Equal -spec equal -proof examples/slices/Equal.proof
-./vergo check -profile scan -pkg slices -func Index -spec index -proof examples/slices/Index.proof
-./vergo check -profile scan -pkg slices -func Contains -spec contains -proof examples/slices/Contains.proof -helper-proof examples/slices/Index.proof
-./vergo check -profile scan -pkg slices -func Min -spec min -proof examples/slices/Min.proof
-./vergo check -profile scan -pkg slices -func Max -spec max -proof examples/slices/Max.proof
+./vergo check -profile scan -pkg slices -func Equal -spec equal -proof stdlib/slices/Equal.proof
+./vergo check -profile scan -pkg slices -func Index -spec index -proof stdlib/slices/Index.proof
+./vergo check -profile scan -pkg slices -func Contains -spec contains -proof stdlib/slices/Contains.proof -helper-proof stdlib/slices/Index.proof
+./vergo check -profile scan -pkg slices -func Min -spec min -proof stdlib/slices/Min.proof
+./vergo check -profile scan -pkg slices -func Max -spec max -proof stdlib/slices/Max.proof
 ```
 
 For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses that checked first-match result to prove membership. For an empty slice, Index returns −1, Contains returns false and Min and Max panic. The [milestone report](scans.md) describes the proofs, unsupported cases and compiler freeze for Max.
@@ -158,48 +158,48 @@ For `[9, 3, 9]` and key 9, the Index contract requires position 0. Contains uses
 
 ```sh
 ./vergo check -profile mutable -spec reverse -pkg slices -func Reverse \
-  -proof examples/slices/Reverse.proof
+  -proof stdlib/slices/Reverse.proof
 ./vergo check -profile mutable -spec reverse-range -pkg slices -func reverseRangeOrdered \
-  -proof examples/slices/ReverseRange.proof
+  -proof stdlib/slices/ReverseRange.proof
 ```
 
-The [proof](../examples/slices/Reverse.proof) covers the installed Go function specialized to uint64. For every valid window of a representable backing array, it establishes successful return, exact reversal, unchanged length and identical contents on both sides. The [second proof](../examples/slices/ReverseRange.proof) checks the private sorting helper directly with signed bounds and the entire slice. It also proves permutation, including duplicate counts. See [mutable slice semantics and limits](mutation.md).
+The [proof](../stdlib/slices/Reverse.proof) covers the installed Go function specialized to uint64. For every valid window of a representable backing array, it establishes successful return, exact reversal, unchanged length and identical contents on both sides. The [second proof](../stdlib/slices/ReverseRange.proof) checks the private sorting helper directly with signed bounds and the entire slice. It also proves permutation, including duplicate counts. See [mutable slice semantics and limits](mutation.md).
 
 ## Verify insertion sort on a subrange
 
 ```sh
 ./vergo check -profile mutable -spec insertion -pkg slices -func insertionSortOrdered \
-  -helper-proof examples/ordered/Less.proof -proof examples/slices/InsertionSort.proof
+  -helper-proof stdlib/cmp/Less.proof -proof stdlib/slices/InsertionSort.proof
 ```
 
-Vergo extracts the private helper in the installed Go standard library and its call to `cmp.Less`. The [proof](../examples/slices/InsertionSort.proof) establishes successful completion, a sorted window, preservation of multiplicities and unchanged contents outside the window. The [contract](../internal/contracts/insertion.lean) requires valid bounds, a representable slice length and a representable initial index `lo+1`.
+Vergo extracts the private helper in the installed Go standard library and its call to `cmp.Less`. The [proof](../stdlib/slices/InsertionSort.proof) establishes successful completion, a sorted window, preservation of multiplicities and unchanged contents outside the window. The [contract](../internal/contracts/insertion.lean) requires valid bounds, a representable slice length and a representable initial index `lo+1`.
 
 ## Verify partial insertion sort
 
 ```sh
 ./vergo check -profile mutable -spec partial-insertion -pkg slices -func partialInsertionSortOrdered \
-  -helper-proof examples/ordered/Less.proof -proof examples/slices/PartialInsertion.proof
+  -helper-proof stdlib/cmp/Less.proof -proof stdlib/slices/PartialInsertion.proof
 ```
 
-The [proof](../examples/slices/PartialInsertion.proof) assumes a valid nonempty window. If the window starts after index zero, the preceding value must be a lower bound for the window. A true result guarantees sortedness. Both outcomes preserve the lower bound, multiplicities and exterior elements. A false result can leave a fully sorted window after the fifth repair. See the [contract and counterexamples](mutation.md#partial-insertion-sort).
+The [proof](../stdlib/slices/PartialInsertion.proof) assumes a valid nonempty window. If the window starts after index zero, the preceding value must be a lower bound for the window. A true result guarantees sortedness. Both outcomes preserve the lower bound, multiplicities and exterior elements. A false result can leave a fully sorted window after the fifth repair. See the [contract and counterexamples](mutation.md#partial-insertion-sort).
 
 ## Verify the equal-pivot partition
 
 ```sh
 ./vergo check -profile mutable -spec partition-equal -pkg slices -func partitionEqualOrdered \
-  -helper-proof examples/ordered/Less.proof -proof examples/slices/PartitionEqual.proof
+  -helper-proof stdlib/cmp/Less.proof -proof stdlib/slices/PartitionEqual.proof
 ```
 
-For a valid nonempty window with a minimum pivot, the [proof](../examples/slices/PartitionEqual.proof) checks both the returned split and the updated slice. The first region is nonempty and contains only copies of the original pivot. Every remaining value in the window is strictly greater. The whole slice remains a permutation with an unchanged exterior. See [why the pivot assumption matters](mutation.md#equal-pivot-partition).
+For a valid nonempty window with a minimum pivot, the [proof](../stdlib/slices/PartitionEqual.proof) checks both the returned split and the updated slice. The first region is nonempty and contains only copies of the original pivot. Every remaining value in the window is strictly greater. The whole slice remains a permutation with an unchanged exterior. See [why the pivot assumption matters](mutation.md#equal-pivot-partition).
 
 ## Verify the ordinary partition
 
 ```sh
 ./vergo check -profile mutable -spec partition -pkg slices -func partitionOrdered \
-  -helper-proof examples/ordered/Less.proof -proof examples/slices/Partition.proof
+  -helper-proof stdlib/cmp/Less.proof -proof stdlib/slices/Partition.proof
 ```
 
-Choose any pivot inside a valid nonempty window. The [proof](../examples/slices/Partition.proof) places the pivot between strictly smaller values on the left and greater-or-equal values on the right, preserving multiplicities and the exterior. It also characterizes `alreadyPartitioned`. For example, on `[1,0]` with pivot index 0, the flag is true and the output is `[0,1]`. The initial scans crossed without an interior swap, but final pivot placement still changed the slice.
+Choose any pivot inside a valid nonempty window. The [proof](../stdlib/slices/Partition.proof) places the pivot between strictly smaller values on the left and greater-or-equal values on the right, preserving multiplicities and the exterior. It also characterizes `alreadyPartitioned`. For example, on `[1,0]` with pivot index 0, the flag is true and the output is `[0,1]`. The initial scans crossed without an interior swap, but final pivot placement still changed the slice.
 
 ## Verify public `slices.Sort`
 
@@ -212,7 +212,7 @@ The `ordered` profile loads the installed `slices.BinarySearch` and its actual `
 ```sh
 ./vergo validate -profile ordered -spec binary -pkg slices -func BinarySearch
 ./vergo check -profile ordered -spec binary -pkg slices -func BinarySearch \
-  -proof examples/ordered/BinarySearch.proof -helper-proof examples/ordered/Less.proof
+  -proof stdlib/slices/BinarySearch.proof -helper-proof stdlib/cmp/Less.proof
 ```
 
 Searching for 3 in `[1, 3, 3, 9]` must return `(1, true)`. Searching for 10 must return `(4, false)` without reading position 4. The [ordered verification report](ordered.md) includes the other five standard-library checks, supported SSA forms and negative controls.

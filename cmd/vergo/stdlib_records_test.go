@@ -17,17 +17,17 @@ func TestStdlibRecordProofs(t *testing.T) {
 	t.Setenv("GOOS", "linux")
 
 	examples := []struct {
-		name, pkg, dir, selector, roots string
+		name, pkg, selector, roots string
 	}{
-		{"Point", "image", "geometry", "-machine", "Point.Add,Point.Sub,Point.Mul"},
-		{"Rectangle", "image", "geometry", "-machine", "Rectangle.Canon,Rectangle.Intersect,Rectangle.Union"},
-		{"Uint128", "net/netip", "netip", "-machine", "uint128.and,uint128.or,uint128.xor,uint128.addOne,uint128.not,uint128.subOne"},
-		{"Masks", "net/netip", "netip", "-func", "mask6"},
-		{"MasksClear", "net/netip", "netip", "-func", "uint128.bitsClearedFrom"},
-		{"MasksSet", "net/netip", "netip", "-func", "uint128.bitsSetFrom"},
-		{"Addr", "net/netip", "netip", "-machine", "Addr.Next,Addr.Prev"},
-		{"Contains", "net/netip", "netip", "-func", "Prefix.Contains"},
-		{"Overlaps", "net/netip", "netip", "-func", "Prefix.Overlaps"},
+		{"Point", "image", "-machine", "Point.Add,Point.Sub,Point.Mul"},
+		{"Rectangle", "image", "-machine", "Rectangle.Canon,Rectangle.Intersect,Rectangle.Union"},
+		{"Uint128", "net/netip", "-machine", "uint128.and,uint128.or,uint128.xor,uint128.addOne,uint128.not,uint128.subOne"},
+		{"Masks", "net/netip", "-func", "mask6"},
+		{"MasksClear", "net/netip", "-func", "uint128.bitsClearedFrom"},
+		{"MasksSet", "net/netip", "-func", "uint128.bitsSetFrom"},
+		{"Addr", "net/netip", "-machine", "Addr.Next,Addr.Prev"},
+		{"Contains", "net/netip", "-func", "Prefix.Contains"},
+		{"Overlaps", "net/netip", "-func", "Prefix.Overlaps"},
 	}
 	for _, target := range []struct {
 		arch string
@@ -37,7 +37,7 @@ func TestStdlibRecordProofs(t *testing.T) {
 			t.Setenv("GOARCH", target.arch)
 			for _, example := range examples {
 				t.Run(example.name, func(t *testing.T) {
-					dir := filepath.Join("..", "..", "examples", example.dir)
+					dir := filepath.Join("..", "..", "stdlib", example.pkg)
 					args := []string{"check", "-profile", "auto", "-pkg", example.pkg, example.selector, example.roots,
 						"-contract", filepath.Join(dir, example.name+".lean"),
 						"-proof", filepath.Join(dir, example.name+"Proof.lean")}

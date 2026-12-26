@@ -19,7 +19,7 @@ func TestStrict(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	for _, bad := range []string{"machine: [S.M]", "engine: quint", "bogus: 1", "profile: something", "helper_proofs: [P.lean]"} {
+	for _, bad := range []string{"machine: [S.M]", "engine: quint", "bogus: 1", "profile: something", "helper_proofs: [P.lean]", "platforms: []", "platforms: null", "platforms: [linux]", "platforms: [linux/386, linux/386]"} {
 		raw := strings.Replace(header+target, "}", ", "+bad+"}", 1)
 		if err := os.WriteFile(filepath.Join(root, Filename), []byte(raw), 0644); err != nil {
 			t.Fatal(err)
@@ -42,6 +42,7 @@ func TestEngineValidation(t *testing.T) {
 	for _, tc := range []struct{ name, target string }{
 		{"implicit Lean", lean},
 		{"explicit Lean", lean + ", engine: lean"},
+		{"Lean on other platforms", lean + ", platforms: [linux/arm]"},
 		{"Quint defaults", quint},
 		{"Quint sim", quint + ", mode: sim, module: Counter, observations: [size, _count], samples: 5, max_steps: 10, seed: '42'"},
 		{"Quint bmc", quint + ", mode: bmc, bmc_max_steps: 20"},
@@ -59,8 +60,8 @@ func TestEngineValidation(t *testing.T) {
 		fields []string
 	}{
 		{lean, []string{"engine: other", "module: Q", "invariant: safe", "observations: [size]", "mode: ''", "samples: 0", "max_steps: 1", "bmc_max_steps: 2", "seed: '42'", "tests: []", "race: false", "require_quint: false", "links: [q]"}},
-		{quint, []string{"package: ''", "func: F", "machine: []", "profile: auto", "contract: C.lean", "proof: P.lean", "helper_proofs: [P.lean]", "tests: [TestCounter]", "race: false", "require_quint: true", "links: [q]", "module: bad-name", "observations: ['']", "observations: [foo.bar]", "observations: [size, size]", "mode: other", "samples: -1", "max_steps: -1", "mode: both, bmc_max_steps: -1", "mode: bmc, samples: 0", "mode: bmc, seed: '42'", "bmc_max_steps: 0"}},
-		{conformance, []string{"func: F", "machine: [S.M]", "profile: auto", "spec: M.qnt", "contract: C.lean", "proof: P.lean", "helper_proofs: [P.lean]", "module: M", "invariant: safe", "observations: [size]", "mode: bmc", "samples: 1", "max_steps: 1", "bmc_max_steps: 1", "seed: '42'", "links: [missing]", "links: [go-target]", "links: [quint-target, quint-target]}\n  - {" + quint}},
+		{quint, []string{"package: ''", "func: F", "machine: []", "profile: auto", "contract: C.lean", "proof: P.lean", "helper_proofs: [P.lean]", "tests: [TestCounter]", "race: false", "require_quint: true", "links: [q]", "platforms: [linux/386]", "module: bad-name", "observations: ['']", "observations: [foo.bar]", "observations: [size, size]", "mode: other", "samples: -1", "max_steps: -1", "mode: both, bmc_max_steps: -1", "mode: bmc, samples: 0", "mode: bmc, seed: '42'", "bmc_max_steps: 0"}},
+		{conformance, []string{"func: F", "machine: [S.M]", "profile: auto", "spec: M.qnt", "contract: C.lean", "proof: P.lean", "helper_proofs: [P.lean]", "platforms: [linux/386]", "module: M", "invariant: safe", "observations: [size]", "mode: bmc", "samples: 1", "max_steps: 1", "bmc_max_steps: 1", "seed: '42'", "links: [missing]", "links: [go-target]", "links: [quint-target, quint-target]}\n  - {" + quint}},
 	} {
 		for _, field := range group.fields {
 			assertInvalidTargets(t, group.target+", "+field)

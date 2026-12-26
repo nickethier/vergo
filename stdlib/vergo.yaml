@@ -1,0 +1,218 @@
+# Proofs about Go's own library. Each target is a function of the Go release that
+# is active when `vergo verify` runs here. See README.md.
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: cmp-compare
+    package: cmp
+    func: Compare
+    profile: ordered
+    spec: compare
+    proof: cmp/Compare.proof
+  - name: cmp-less
+    package: cmp
+    func: Less
+    profile: ordered
+    spec: less
+    proof: cmp/Less.proof
+  - name: binary-little16
+    package: encoding/binary
+    func: littleEndian.Uint16
+    contract: encoding/binary/Little16.lean
+    proof: encoding/binary/Proof.lean
+  - name: binary-little32
+    package: encoding/binary
+    func: littleEndian.Uint32
+    contract: encoding/binary/Little32.lean
+    proof: encoding/binary/Proof.lean
+  - name: binary-little64
+    package: encoding/binary
+    func: littleEndian.Uint64
+    contract: encoding/binary/Little64.lean
+    proof: encoding/binary/Proof.lean
+  - name: binary-big16
+    package: encoding/binary
+    func: bigEndian.Uint16
+    contract: encoding/binary/Big16.lean
+    proof: encoding/binary/Proof.lean
+  - name: binary-big32
+    package: encoding/binary
+    func: bigEndian.Uint32
+    contract: encoding/binary/Big32.lean
+    proof: encoding/binary/Proof.lean
+  - name: binary-big64
+    package: encoding/binary
+    func: bigEndian.Uint64
+    contract: encoding/binary/Big64.lean
+    proof: encoding/binary/Proof.lean
+  - name: image-point
+    package: image
+    machine: [Point.Add, Point.Sub, Point.Mul]
+    contract: image/Point.lean
+    proof: image/PointProof.lean
+  - name: image-rectangle
+    package: image
+    machine: [Rectangle.Canon, Rectangle.Intersect, Rectangle.Union]
+    contract: image/Rectangle.lean
+    proof: image/RectangleProof.lean
+  - name: bits-add64
+    package: math/bits
+    func: Add64
+    profile: ordered
+    spec: add64
+    proof: math/bits/Add64.proof
+  - name: netip-uint128
+    package: net/netip
+    machine: [uint128.and, uint128.or, uint128.xor, uint128.addOne, uint128.not, uint128.subOne]
+    contract: net/netip/Uint128.lean
+    proof: net/netip/Uint128Proof.lean
+  - name: netip-mask6
+    package: net/netip
+    func: mask6
+    contract: net/netip/Masks.lean
+    proof: net/netip/MasksProof.lean
+  - name: netip-bits-cleared
+    package: net/netip
+    func: uint128.bitsClearedFrom
+    contract: net/netip/MasksClear.lean
+    proof: net/netip/MasksClearProof.lean
+  - name: netip-bits-set
+    package: net/netip
+    func: uint128.bitsSetFrom
+    contract: net/netip/MasksSet.lean
+    proof: net/netip/MasksSetProof.lean
+  - name: netip-addr
+    package: net/netip
+    machine: [Addr.Next, Addr.Prev]
+    contract: net/netip/Addr.lean
+    proof: net/netip/AddrProof.lean
+  - name: netip-contains
+    package: net/netip
+    func: Prefix.Contains
+    contract: net/netip/Contains.lean
+    proof: net/netip/ContainsProof.lean
+  - name: netip-overlaps
+    package: net/netip
+    func: Prefix.Overlaps
+    contract: net/netip/Overlaps.lean
+    proof: net/netip/OverlapsProof.lean
+  - name: slices-binary-search
+    package: slices
+    func: BinarySearch
+    profile: ordered
+    spec: binary
+    proof: slices/BinarySearch.proof
+    helper_proofs:
+      - cmp/Less.proof
+  - name: slices-compare
+    package: slices
+    func: Compare
+    profile: ordered
+    spec: lex
+    proof: slices/Compare.proof
+    helper_proofs:
+      - cmp/Compare.proof
+  - name: slices-contains
+    package: slices
+    func: Contains
+    profile: scan
+    spec: contains
+    proof: slices/Contains.proof
+    helper_proofs:
+      - slices/Index.proof
+  - name: slices-equal
+    package: slices
+    func: Equal
+    profile: scan
+    spec: equal
+    proof: slices/Equal.proof
+  - name: slices-index
+    package: slices
+    func: Index
+    profile: scan
+    spec: index
+    proof: slices/Index.proof
+  - name: slices-max
+    package: slices
+    func: Max
+    profile: scan
+    spec: max
+    proof: slices/Max.proof
+  - name: slices-min
+    package: slices
+    func: Min
+    profile: scan
+    spec: min
+    proof: slices/Min.proof
+  - name: slices-is-sorted
+    package: slices
+    func: IsSorted
+    profile: ordered
+    spec: sorted
+    proof: slices/IsSorted.proof
+    helper_proofs:
+      - cmp/Less.proof
+  - name: slices-reverse
+    package: slices
+    func: Reverse
+    profile: mutable
+    spec: reverse
+    proof: slices/Reverse.proof
+  - name: slices-sort
+    package: slices
+    func: Sort
+    profile: mutable
+    spec: sort
+    proof: slices/Sort.proof
+    helper_proofs:
+      - pdqsort=slices/PdqSort.proof
+      - less=cmp/Less.proof
+      - insertion=slices/InsertionSort.proof
+      - heap-sort=slices/HeapSort.proof
+      - sift-down=slices/SiftDown.proof
+      - break-patterns=slices/BreakPatterns.proof
+      - choose-pivot=slices/ChoosePivot.proof
+      - reverse-range=slices/ReverseRange.proof
+      - partial-insertion=slices/PartialInsertion.proof
+      - partition-equal=slices/PartitionEqual.proof
+      - partition=slices/Partition.proof
+  - name: strings-cut-prefix
+    package: strings
+    func: CutPrefix
+    contract: strings/CutPrefix.lean
+    proof: strings/CutPrefixProof.lean
+  - name: strings-cut-suffix
+    package: strings
+    func: CutSuffix
+    contract: strings/CutSuffix.lean
+    proof: strings/CutSuffixProof.lean
+  - name: utf16-is-surrogate
+    package: unicode/utf16
+    func: IsSurrogate
+    contract: unicode/utf16/IsSurrogate.lean
+    proof: unicode/utf16/IsSurrogateProof.lean
+  - name: utf8-valid-rune
+    package: unicode/utf8
+    func: ValidRune
+    contract: unicode/utf8/ValidRune.lean
+    proof: unicode/utf8/ValidRuneProof.lean
+  # Go's own Go code for these three. It runs on processors for which Go has no
+  # assembly, such as these two. One has a 64-bit uint and one a 32-bit uint.
+  - name: math-ceil
+    package: math
+    func: Ceil
+    platforms: [linux/mips64le, linux/arm]
+    contract: math/Ceil.lean
+    proof: math/CeilProof.lean
+  - name: math-floor
+    package: math
+    func: Floor
+    platforms: [linux/mips64le, linux/arm]
+    contract: math/Floor.lean
+    proof: math/FloorProof.lean
+  - name: math-trunc
+    package: math
+    func: Trunc
+    platforms: [linux/mips64le, linux/arm]
+    contract: math/Trunc.lean
+    proof: math/TruncProof.lean

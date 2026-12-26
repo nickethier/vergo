@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,13 @@ func TestCompareReportsGaps(t *testing.T) {
 		if tc.want == "" && err != nil || tc.want != "" && (err == nil || err.Error() != tc.want) {
 			t.Errorf("%q: got %v, want %q", tc.ran, err, tc.want)
 		}
+	}
+}
+
+func TestWithout(t *testing.T) {
+	a, b, c := unit{"p", "TestA"}, unit{"p", "TestB"}, unit{"q", "TestA"}
+	if got := without([]unit{a, b, c}, []unit{a}); !slices.Equal(got, []unit{b, c}) {
+		t.Errorf("got %v", got)
 	}
 }
 

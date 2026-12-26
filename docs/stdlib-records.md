@@ -7,11 +7,11 @@
 | Stage | Compiler or proof work | Exit criterion | Result |
 |---|---|---|---|
 | 1 | Combine four netip word operations | All finite traces agree with a single 128-bit reference word | Included in the six-operation proof |
-| 2 | Unsigned complement and borrow | Extend the trace with complement and decrement, including wraparound | [Uint128](../examples/netip/Uint128.lean) |
-| 3 | Variable shifts and partial calls | Prove every bit of each mask and require panic on invalid lengths | [Mask generation](../examples/netip/Masks.lean), [clear](../examples/netip/MasksClear.lean), [set](../examples/netip/MasksSet.lean) |
-| 4 | Nested records and local updates | Verify points and rectangles across finite histories | [Geometry](../examples/geometry/README.md) |
-| 5 | Address identity and 32-bit narrowing | Verify successor and predecessor on packed addresses with zones | [Address traces](../examples/netip/Addr.lean) |
-| 6 | Error nilness and shared CIDR lemmas | Show membership and existence of a common address for overlapping networks | [Contains](../examples/netip/Contains.lean), [Overlaps](../examples/netip/Overlaps.lean) |
+| 2 | Unsigned complement and borrow | Extend the trace with complement and decrement, including wraparound | [Uint128](../stdlib/net/netip/Uint128.lean) |
+| 3 | Variable shifts and partial calls | Prove every bit of each mask and require panic on invalid lengths | [Mask generation](../stdlib/net/netip/Masks.lean), [clear](../stdlib/net/netip/MasksClear.lean), [set](../stdlib/net/netip/MasksSet.lean) |
+| 4 | Nested records and local updates | Verify points and rectangles across finite histories | [Geometry](../stdlib/README.md) |
+| 5 | Address identity and 32-bit narrowing | Verify successor and predecessor on packed addresses with zones | [Address traces](../stdlib/net/netip/Addr.lean) |
+| 6 | Error nilness and shared CIDR lemmas | Show membership and existence of a common address for overlapping networks | [Contains](../stdlib/net/netip/Contains.lean), [Overlaps](../stdlib/net/netip/Overlaps.lean) |
 
 Nine Lean contract/proof pairs cover nineteen selected standard-library entry points. Four pairs use `-machine` to check arbitrary finite histories. The other five check functions with individual inputs and explicit outcomes. The tests load Go source from the selected GOROOT, including unexported methods. No copy of the algorithm is substituted for the Go source.
 
@@ -46,4 +46,4 @@ python3 -B research/m3/replay.py
 
 The [CLI matrix](../cmd/vergo/stdlib_records_test.go) checks the selected package, target width, agreement and audit for every pair on linux/386 and linux/amd64. The [native comparisons](../internal/core/netip_test.go) encode Go values through public methods. For each target they compare 30 successor and predecessor calls, 195 calls to `Addr.Prefix`, 255 membership checks and 289 overlap checks. Both targets use a host-native Go oracle. The 386 check selects its Go sources and ABI for extraction without executing a separate 386 binary.
 
-See [netip replay commands](../examples/netip/README.md) and [geometry replay commands](../examples/geometry/README.md) for individual examples.
+The [proofs about Go's own library](../stdlib/README.md) include these. That page has the commands to check them.

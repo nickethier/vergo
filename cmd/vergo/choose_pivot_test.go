@@ -17,7 +17,7 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const choosePivotProof = "../../examples/slices/ChoosePivot.proof"
+const choosePivotProof = "../../stdlib/slices/ChoosePivot.proof"
 
 func choosePivotArgs(pkg string) []string {
 	return []string{"-profile", "ordered", "-spec", "choose-pivot", "-pkg", pkg, "-func", "choosePivotOrdered"}

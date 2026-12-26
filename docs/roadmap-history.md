@@ -10,7 +10,7 @@ The goal is for an agent to take a Go function and a reviewed contract, identify
 
 - [Scalar verification](phase-1.md) checks acyclic Boolean and uint64 code and can verify concrete counterexamples.
 - [Loop verification](phase-2.md) covers byte loops, inline lower bound and a lower-bound caller with a separately proved midpoint helper.
-- [The first standard-library proof](../examples/slices/Index.proof) covers `slices.Index[[]uint64, uint64]` on 32-bit and 64-bit targets. The original frontend recognized a specific SSA shape. Milestone 1 retired that matcher. Inline slice and byte-loop certificates compare the generated Lean model with an interpreter for quoted IR. Extraction, specialization, normalization, quotation and interpreter semantics remain trusted. The helper path still trusts call lowering.
+- [The first standard-library proof](../stdlib/slices/Index.proof) covers `slices.Index[[]uint64, uint64]` on 32-bit and 64-bit targets. The original frontend recognized a specific SSA shape. Milestone 1 retired that matcher. Inline slice and byte-loop certificates compare the generated Lean model with an interpreter for quoted IR. Extraction, specialization, normalization, quotation and interpreter semantics remain trusted. The helper path still trusts call lowering.
 
 Use Go 1.26.12 and Lean 4.22.0 as the initial replay baseline. Start with uint64 elements, stable inputs and no concurrent writers. Record the exact specialization and target with each result. A proof for integers makes no claim about floating-point NaNs, arbitrary comparable types or compiled binaries.
 
@@ -74,7 +74,7 @@ The [first writable region](mutation.md) has explicit before/after contents and 
 |---|---|---|
 | `slices.Reverse` (proved) | Simultaneous swaps, two moving indices and visible writes. Prove exact reversal, preserved length and unchanged memory outside the view. | Cover empty, odd, even and offset views. A sequential overwrite must fail. |
 | `slices.reverseRangeOrdered` (proved) | Pass signed subrange arguments to a writable function. Reuse the reversal invariant with offset mirror positions. | Prove the helper directly on the full slice and check an unchanged exterior. |
-| `slices.insertionSortOrdered` (proved) | [Nested-loop proof](../examples/slices/InsertionSort.proof) with the actual comparator, a decreasing measure and a preserved exterior. | Keep both target widths, reversed comparator and broken header transfer in the gate. |
+| `slices.insertionSortOrdered` (proved) | [Nested-loop proof](../stdlib/slices/InsertionSort.proof) with the actual comparator, a decreasing measure and a preserved exterior. | Keep both target widths, reversed comparator and broken header transfer in the gate. |
 | `slices.partitionEqualOrdered` (proved) | [Minimum-pivot partition](mutation.md#equal-pivot-partition) with a split index, updated slice, permutation and frame. | Establish the predecessor bound on every path to the duplicate branch in pdqsortOrdered. |
 | `slices.partitionOrdered` (proved) | [Ordinary partition](mutation.md#ordinary-partition) with arbitrary pivot, exact flag semantics, permutation and frame. | Preserve the two subranges' predecessor bounds across other helper calls and recursion. |
 | `slices.partialInsertionSortOrdered` (proved) | [Four-header proof](mutation.md#partial-insertion-sort) with a bounded repair counter, sortedness on success, permutation and frame on either return. | At the call site establish the predecessor bound. Continue with the returned memory on false. |
@@ -85,7 +85,7 @@ The [first writable region](mutation.md) has explicit before/after contents and 
 | `slices.pdqsortOrdered` (proved) | Prove the range theorem by induction on window width. | Compose helper frames and predecessor bounds through both recursion orders and the fallback. |
 | `slices.Sort` (proved) | Check the `bits.Len` budget and apply the range theorem to the whole slice. | [Replay both widths](mutation.md#sorting-replay) with all helper bindings and reject a one-off start index. |
 
-The [public theorem](../examples/slices/Sort.proof) for `slices.Sort[[]uint64, uint64]` proves termination, nondecreasing order and preservation of multiplicities under `2 * xs.length < Target.intLimit`. This explicit signed-index bound, inherited from sift-down, holds for every allocatable slice of eight-byte elements on 32- and 64-bit Go. Stability, complexity, other element types and the machine-code backend remain outside the theorem.
+The [public theorem](../stdlib/slices/Sort.proof) for `slices.Sort[[]uint64, uint64]` proves termination, nondecreasing order and preservation of multiplicities under `2 * xs.length < Target.intLimit`. This explicit signed-index bound, inherited from sift-down, holds for every allocatable slice of eight-byte elements on 32- and 64-bit Go. Stability, complexity, other element types and the machine-code backend remain outside the theorem.
 
 ## 5. Adopt Vergo in existing modules (complete)
 

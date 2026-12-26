@@ -22,7 +22,7 @@ var orderedTargets = []target{
 	{"cmp", "Less", "less", "Less", ""},
 	{"cmp", "Compare", "compare", "Compare", ""},
 	{"slices", "IsSorted", "sorted", "IsSorted", "Less"},
-	{"slices", "Compare", "lex", "SliceCompare", "Compare"},
+	{"slices", "Compare", "lex", "Compare", "Compare"},
 	{"math/bits", "Add64", "add64", "Add64", ""},
 	{"slices", "BinarySearch", "binary", "BinarySearch", "Less"},
 }
@@ -30,9 +30,9 @@ var orderedTargets = []target{
 func (c target) args(action string) []string {
 	a := []string{action, "-profile", "ordered", "-spec", c.kind, "-pkg", c.pkg, "-func", c.fn}
 	if action == "check" {
-		a = append(a, "-proof", "../../examples/ordered/"+c.proof+".proof")
+		a = append(a, "-proof", "../../stdlib/"+c.pkg+"/"+c.proof+".proof")
 		if c.helper != "" {
-			a = append(a, "-helper-proof", "../../examples/ordered/"+c.helper+".proof")
+			a = append(a, "-helper-proof", "../../stdlib/cmp/"+c.helper+".proof")
 		}
 	}
 	return a
@@ -78,7 +78,7 @@ func TestOrderedBindings(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
-		{"check", "-profile", "ordered", "-pkg", "slices", "-func", "IsSorted", "-spec", "sorted", "-proof", "../../examples/ordered/IsSorted.proof"},
+		{"check", "-profile", "ordered", "-pkg", "slices", "-func", "IsSorted", "-spec", "sorted", "-proof", "../../stdlib/slices/IsSorted.proof"},
 		{"extract", "-profile", "ordered", "-pkg", "slices", "-func", "Compare", "-spec", "sorted"},
 		{"extract", "-profile", "ordered", "-pkg", "cmp", "-func", "Less", "-spec", "compare"},
 		{"emit", "-profile", "ordered", "-pkg", "cmp", "-func", "Less", "-spec", "less", "-helper-proof", "unused"},
