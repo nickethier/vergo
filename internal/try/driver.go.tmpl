@@ -73,6 +73,8 @@ type vergoResult struct {
 	// Same gives the 1-based number of the earlier input that holds the same
 	// pointer, or 0.
 	Same         []int
+	// Clock says that an input is a time relative to the current one.
+	Clock        bool
 	Imports      map[string]string
 	Zeroed       []string
 	Panic        string
@@ -125,12 +127,176 @@ type vergoSearch struct {
 	// words holds strings already drawn for the current inputs. A rule about a
 	// map uses them again, so that a lookup often finds something.
 	words   []string
+	// times holds times already drawn, because rules are mostly about how far
+	// apart two of them are.
+	times   []vergo_time.Time
 	maps    bool
 	// zero holds struct fields that the driver cannot make. They stay zero.
 	zero    map[vergoField]bool
 	// held lists the types to put into each interface type.
 	held    map[vergo_reflect.Type][]vergo_reflect.Type
+	clock   bool // literal has written a time relative to vergoNow
 	current vergo_atomic.Pointer[vergoCall]
+}
+
+var vergoTimeType = vergo_reflect.TypeFor[vergo_time.Time]()
+
+// Only time.Now makes a time with a reading of the monotonic clock. All inputs
+// with one are relative to vergoNow. The others shrink towards vergoDay.
+var (
+	vergoNow = vergo_time.Now()
+	vergoDay = vergo_time.Date(2000, 1, 1, 0, 0, 0, 0, vergo_time.UTC)
+)
+
+// vergoTime reads a time, also from an unexported field.
+func vergoTime(v vergo_reflect.Value) vergo_time.Time {
+	if v.CanInterface() {
+		return v.Interface().(vergo_time.Time)
+	}
+	if v.CanAddr() {
+		return vergoSettable(v).Interface().(vergo_time.Time)
+	}
+	// The element of a map in an unexported field.
+	c := vergo_reflect.New(vergoTimeType).Elem()
+	for i := range v.NumField() {
+		to, from := vergoSettable(c.Field(i)), v.Field(i)
+		switch {
+		case vergoSigned(from.Kind()):
+			to.SetInt(from.Int())
+		case vergoIsInt(from.Kind()):
+			to.SetUint(from.Uint())
+		case from.Kind() == vergo_reflect.Pointer:
+			to.Set(vergo_reflect.NewAt(to.Type().Elem(), from.UnsafePointer()))
+		}
+	}
+	return c.Interface().(vergo_time.Time)
+}
+
+func vergoMonotonic(t vergo_time.Time) bool { return t != t.Round(0) }
+
+// vergoPlain gives a time without a monotonic reading the location UTC, which is
+// how literal writes it.
+func vergoPlain(t vergo_time.Time) vergo_time.Time {
+	if vergoMonotonic(t) {
+		return t
+	}
+	return t.UTC()
+}
+
+// vergoOffset returns how far t is from the time that it shrinks towards.
+func vergoOffset(t vergo_time.Time) (from vergo_time.Time, d vergo_time.Duration, ok bool) {
+	from = vergoDay
+	if vergoMonotonic(t) {
+		from = vergoNow
+	}
+	d = t.Sub(from)
+	return from, d, vergoPlain(from.Add(d)) == t
+}
+
+// time makes a time that is often close to an earlier one.
+func (s *vergoSearch) time(try int) vergo_time.Time {
+	units := []vergo_time.Duration{1, vergo_time.Millisecond, vergo_time.Second, vergo_time.Minute, vergo_time.Hour, 24 * vergo_time.Hour}
+	d := vergo_time.Duration(s.rand.IntN(33)-16) * units[s.rand.IntN(len(units))]
+	if s.rand.IntN(3) == 0 {
+		d = vergo_time.Duration(s.integer(64, true, try))
+	}
+	var t vergo_time.Time
+	switch mode := s.rand.IntN(8); {
+	case mode < 4 && len(s.times) != 0:
+		t = s.times[s.rand.IntN(len(s.times))]
+		if mode != 0 {
+			t = t.Add(d)
+			s.recent = append(s.recent, uint64(d))
+		}
+	case mode < 4:
+		t = vergoNow.Add(d)
+	case mode == 4: // The zero time.
+	case mode == 5:
+		edges := []vergo_time.Time{
+			vergo_time.Unix(0, 0), vergo_time.Unix(0, -1), vergo_time.Time{}.Add(-1), vergo_time.Unix(1<<31, 0),
+			vergo_time.Date(1884, 12, 31, 23, 59, 59, 999999999, vergo_time.UTC), vergo_time.Date(9999, 12, 31, 23, 59, 59, 999999999, vergo_time.UTC),
+			vergo_time.Unix(1<<62, 999999999), vergo_time.Unix(-1<<63, 0), vergo_time.Unix(1<<63-1, 0),
+		}
+		t = edges[s.rand.IntN(len(edges))]
+	default:
+		t = vergoDay.Add(d)
+	}
+	t = vergoPlain(t)
+	s.times = append(s.times, t)
+	return t
+}
+
+// vergoSimplifyTime applies the nth simplification to t. The zero time is the
+// simplest, then come times without a monotonic reading. After that, a time
+// closer to vergoDay or vergoNow is simpler.
+func vergoSimplifyTime(t vergo_time.Time, n int) (vergo_time.Time, bool) {
+	if t == (vergo_time.Time{}) {
+		return t, false
+	}
+	from, d, ok := vergoOffset(t)
+	simpler := make([]vergo_time.Time, 1)
+	if vergoMonotonic(t) {
+		simpler = append(simpler, vergoPlain(vergoDay.Add(d)))
+	}
+	if !ok {
+		simpler = append(simpler, from)
+	}
+	if n < len(simpler) {
+		return simpler[n], true
+	}
+	n -= len(simpler)
+	if !ok || d == 0 {
+		return t, false
+	}
+	// Whole units are easier to read than a slightly smaller number.
+	for _, unit := range []vergo_time.Duration{24 * vergo_time.Hour, vergo_time.Hour, vergo_time.Minute, vergo_time.Second, vergo_time.Millisecond} {
+		if whole := d.Truncate(unit); whole != d {
+			if n == 0 {
+				return vergoPlain(from.Add(whole)), true
+			}
+			n--
+		}
+	}
+	size := uint64(d)
+	if d < 0 {
+		size = -size
+	}
+	if n > 63 || size>>n == 0 {
+		return t, false
+	}
+	step := vergo_time.Duration(size >> n)
+	if d < 0 {
+		return vergoPlain(from.Add(d + step)), true
+	}
+	return vergoPlain(from.Add(d - step)), true
+}
+
+func vergoDuration(d vergo_time.Duration) string {
+	names := []string{"Hour", "Minute", "Second", "Millisecond"}
+	for i, unit := range []vergo_time.Duration{vergo_time.Hour, vergo_time.Minute, vergo_time.Second, vergo_time.Millisecond} {
+		if d%unit == 0 {
+			return vergo_fmt.Sprintf("%d*time.%s", d/unit, names[i])
+		}
+	}
+	return vergo_strconv.FormatInt(int64(d), 10)
+}
+
+func (s *vergoSearch) timeLiteral(t vergo_time.Time, imports map[string]string) string {
+	imports["time"] = "time"
+	if t == (vergo_time.Time{}) {
+		return "time.Time{}"
+	}
+	if vergoMonotonic(t) {
+		s.clock = true
+		if d := t.Sub(vergoNow); d != 0 {
+			return "time.Now().Add(" + vergoDuration(d) + ")"
+		}
+		return "time.Now()"
+	}
+	if year := t.Year(); year < 1 || year > 9999 {
+		return vergo_fmt.Sprintf("time.Unix(%d, %d).UTC()", t.Unix(), t.Nanosecond())
+	}
+	return vergo_fmt.Sprintf("time.Date(%d, %d, %d, %d, %d, %d, %d, time.UTC)", t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond())
 }
 
 type vergoField struct {
@@ -196,7 +362,7 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 		if i%64 == 0 && i != 0 && vergo_time.Now().After(deadline) {
 			break
 		}
-		s.recent, s.words = s.recent[:0], s.words[:0]
+		s.recent, s.words, s.times = s.recent[:0], s.words[:0], s.times[:0]
 		args := make([]vergo_reflect.Value, typ.NumIn())
 		for j := range args {
 			args[j] = vergo_reflect.New(typ.In(j)).Elem()
@@ -247,6 +413,8 @@ func (s *vergoSearch) describe(res *vergoResult, args []vergo_reflect.Value) {
 	for i, a := range args {
 		res.Inputs[i], res.Same[i] = s.literal(a, res.Imports), vergoSame(args[:i+1])+1
 	}
+	res.Clock = s.clock
+	{	}
 }
 
 // unsupported says why the driver cannot make a value of type t. A struct is
@@ -257,6 +425,9 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 	}
 	seen[t] = ""
 	defer func() { seen[t] = why }()
+	if t == vergoTimeType {
+		return ""
+	}
 	if vergo_strings.ContainsAny(t.Name(), "./") {
 		return vergo_fmt.Sprintf("cannot generate the generic type %s yet", t)
 	}
@@ -380,6 +551,10 @@ func vergoSame(args []vergo_reflect.Value) int {
 
 func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 	v = vergoSettable(v)
+	if v.Type() == vergoTimeType {
+		v.Set(vergo_reflect.ValueOf(s.time(try)))
+		return
+	}
 	switch v.Kind() {
 	case vergo_reflect.Bool:
 		v.SetBool(s.rand.IntN(2) == 0)
@@ -625,6 +800,9 @@ func vergoHeld(v vergo_reflect.Value) vergo_reflect.Value {
 
 // vergoDetach replaces every slice, map and pointer inside v with a copy.
 func vergoDetach(v vergo_reflect.Value) {
+	if v.Type() == vergoTimeType {
+		return // Nothing changes the location that it points to.
+	}
 	v = vergoSettable(v)
 	switch v.Kind() {
 	case vergo_reflect.Map:
@@ -746,6 +924,10 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 	var walk func(vergo_reflect.Value)
 	walk = func(v vergo_reflect.Value) {
 		v = vergoSettable(v)
+		if v.Type() == vergoTimeType {
+			leaves = append(leaves, v)
+			return
+		}
 		switch v.Kind() {
 		case vergo_reflect.Struct:
 			for i := range v.NumField() {
@@ -792,6 +974,9 @@ func vergoIsBasic(k vergo_reflect.Kind) bool {
 }
 
 func vergoLower(a, b vergo_reflect.Value, shift int) bool {
+	if a.Type() == vergoTimeType && b.Type() == vergoTimeType {
+		return vergoCloser(a, b, shift)
+	}
 	if !vergoIsInt(a.Kind()) || !vergoIsInt(b.Kind()) {
 		return false
 	}
@@ -805,6 +990,34 @@ func vergoLower(a, b vergo_reflect.Value, shift int) bool {
 	}
 	vergoSetInt(a, x-step)
 	vergoSetInt(b, y-step)
+	return true
+}
+
+// vergoCloser moves two times by the same amount towards the time that they
+// shrink towards, which keeps the time between them.
+func vergoCloser(a, b vergo_reflect.Value, shift int) bool {
+	if s, t := vergoTime(a), vergoTime(b); shift == 63 && vergoMonotonic(s) && vergoMonotonic(t) {
+		// Neither may need the monotonic clock if the other does not have it.
+		_, x, _ := vergoOffset(s)
+		_, y, _ := vergoOffset(t)
+		a.Set(vergo_reflect.ValueOf(vergoPlain(vergoDay.Add(x))))
+		b.Set(vergo_reflect.ValueOf(vergoPlain(vergoDay.Add(y))))
+		return true
+	}
+	from, x, ok := vergoOffset(vergoTime(a))
+	other, y, too := vergoOffset(vergoTime(b))
+	if !ok || !too || from != other || (x < 0) != (y < 0) || shift == 63 {
+		return false
+	}
+	step := min(x, y) >> shift
+	if x < 0 {
+		step = max(x, y) / (1 << shift)
+	}
+	if step == 0 {
+		return false
+	}
+	a.Set(vergo_reflect.ValueOf(vergoPlain(vergoTime(a).Add(-step))))
+	b.Set(vergo_reflect.ValueOf(vergoPlain(vergoTime(b).Add(-step))))
 	return true
 }
 
@@ -834,6 +1047,13 @@ func vergoMove(a, b vergo_reflect.Value, shift int) bool {
 // vergoSimplify applies the nth simplification to v, or reports false when
 // there are no more.
 func vergoSimplify(v vergo_reflect.Value, n int) bool {
+	if v.Type() == vergoTimeType {
+		t, ok := vergoSimplifyTime(vergoTime(v), n)
+		if ok {
+			v.Set(vergo_reflect.ValueOf(t))
+		}
+		return ok
+	}
 	switch v.Kind() {
 	case vergo_reflect.Bool:
 		if n > 0 || !v.Bool() {
@@ -1048,6 +1268,9 @@ func vergoFloatLiteral(v vergo_reflect.Value, fromMath func(string) string) stri
 
 // literal writes v as Go source that can be passed to the rule.
 func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) string {
+	if v.Type() == vergoTimeType {
+		return s.timeLiteral(vergoTime(v), imports)
+	}
 	switch v.Kind() {
 	case vergo_reflect.Bool:
 		return vergo_strconv.FormatBool(v.Bool())
@@ -1083,7 +1306,7 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 		if v.IsNil() {
 			return "nil"
 		}
-		if vergoIsBasic(v.Type().Elem().Kind()) {
+		if vergoIsBasic(v.Type().Elem().Kind()) || v.Type().Elem() == vergoTimeType {
 			// new takes a value only from Go 1.26 on.
 			return "&[]" + s.typeName(v.Type().Elem(), imports) + "{" + s.literal(v.Elem(), imports) + "}[0]"
 		}

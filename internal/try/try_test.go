@@ -39,9 +39,11 @@ func Max(p []int) int {
 type Store struct {
 	names      map[string]int
 	next, prev *Store
-	at         time.Time
+	at         *time.Location
 	n          uint8
 }
+
+type Span struct{ from, till time.Time }
 
 func Dev(env map[string]string) bool { return env["DEV"] == "1" }
 
@@ -106,6 +108,7 @@ import (
 	"math"
 	"os"
 	"testing"
+	"math/big"
 	"time"
 )
 
@@ -162,8 +165,8 @@ func RuleKept(q *Quota) bool {
 	return q == nil || q.limit < 3
 }
 func RuleInner(p **int) bool           { return true }
-func RuleForeign(t time.Time) bool     { return true }
-func RulePartial(s Store) bool         { return s.at.IsZero() && s.n < 50 }
+func RuleForeign(x big.Int) bool       { return true }
+func RulePartial(s Store) bool         { return s.at == nil && s.n < 50 }
 func RuleNested(s *Store) bool         { return s == nil || s.next == nil || s.next.prev == nil || s.next.n < 9 }
 func RuleEach(p []*Quota) bool         { return len(p) < 2 || p[1] == nil || p[1].used < 3 }
 func RuleCopied(s Store) bool {
@@ -223,6 +226,25 @@ func RuleShapeKept(s Shape) bool {
 }
 func RuleStringer(s interface{ String() string }) bool { return true }
 func RuleReader(r io.Reader) bool                      { return true }
+func RuleTimeOrder(a, b time.Time) bool { return !a.Before(b) }
+func RuleTimeGap(a, b time.Time) bool   { return b.Sub(a) < 90*time.Second || b.Sub(a) > time.Hour }
+func RuleTimeEqual(a, b time.Time) bool { return a.Equal(b) || a.Unix() != b.Unix() }
+func RuleTimeZero(t time.Time) bool     { return !t.IsZero() }
+func RuleTimeFar(t time.Time) bool      { return t.Year() < 9999 }
+func RuleTimeClock(a, b time.Time) bool {
+	return a.Round(0) == a || b.Round(0) == b || a.Sub(b) != 5*time.Second
+}
+func RuleTimeText(name string, t time.Time) bool { return name != "start" || t.Round(0) == t }
+func RuleSpans(m map[string]Span) bool {
+	for _, s := range m {
+		if !s.from.IsZero() && s.till.Before(s.from) {
+			return false
+		}
+	}
+	return true
+}
+func RuleTimeList(ts []*time.Time) bool { return len(ts) < 2 || ts[1] == nil || ts[1].IsZero() }
+func RuleTimeHeld(v any) bool           { t, ok := v.(time.Time); return !ok || t.IsZero() }
 func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
 `,
 	"external_test.go": `package pay_test
@@ -324,6 +346,15 @@ func TestRun(t *testing.T) {
 		"RuleAnyList":      `RuleAnyList(vs=[]any{nil, "a"})`,
 		"RuleAnyOther":     "RuleAnyOther(v=0)",
 		"RuleTime":         "RuleTime(v=time.Duration(0))",
+		"RuleTimeOrder":    "RuleTimeOrder(a=time.Time{}, b=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))",
+		"RuleTimeGap":      "RuleTimeGap(a=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), b=time.Date(2000, 1, 1, 0, 1, 30, 0, time.UTC))",
+		"RuleTimeZero":     "RuleTimeZero(t=time.Time{})",
+		"RuleTimeFar":      "RuleTimeFar(t=time.Unix(9223372036854775807, 0).UTC())",
+		"RuleTimeClock":    "RuleTimeClock(a=time.Now(), b=time.Now().Add(-5*time.Second))",
+		"RuleTimeText":     `RuleTimeText(name="start", t=time.Now())`,
+		"RuleSpans":        `RuleSpans(m=map[string]Span{"": Span{from: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}})`,
+		"RuleTimeList":     "RuleTimeList(ts=[]*time.Time{nil, &[]time.Time{time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}[0]})",
+		"RuleTimeHeld":     "RuleTimeHeld(v=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))",
 		"RuleShape":        "RuleShape(s=Square{Side: 8})",
 		"RuleShapeNil":     "RuleShapeNil(s=nil)",
 		"RuleShapeType":    "RuleShapeType(s=&Rect{})",
@@ -345,6 +376,9 @@ func TestRun(t *testing.T) {
 	if r := results["RuleFloat"]; r.Status != Broken {
 		t.Errorf("float: %+v", r)
 	}
+	if r := results["RuleTimeEqual"]; r.Status != Broken || r.Failure.Unrepeatable {
+		t.Errorf("times in one second: %+v", r)
+	}
 	if r := results["RuleUnrepeatable"]; r.Status != Broken || !r.Failure.Unrepeatable {
 		t.Errorf("unrepeatable: %+v", r)
 	}
@@ -359,7 +393,7 @@ func TestRun(t *testing.T) {
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], pay["RuleTimeGap"], pay["RuleTimeClock"], pay["RuleTimeText"], pay["RuleSpans"], pay["RuleTimeHeld"], pay["RuleTimeList"], pay["RuleTimeFar"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)
