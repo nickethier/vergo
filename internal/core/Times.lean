@@ -20,6 +20,10 @@ def wall (n : Int) : TIME := ⟨BitVec.ofNat 64 (n % 1000000000).toNat, n / 1000
 def reading (n ext : Int) : TIME :=
   ⟨BitVec.ofNat 64 (2^63 + (n / 1000000000 - 59453308800).toNat * 2^30 + (n % 1000000000).toNat), ext⟩
 
+-- A time that unknown code returns. See Answers.lean.
+opaque rawAnswer (key : List (BitVec 8)) (part : Nat) : { t : TIME // Valid t } := ⟨⟨0, 0⟩, by decide⟩
+def answer (key : List (BitVec 8)) (part : Nat) : TIME := (rawAnswer key part).val
+
 -- What a function returns for a time that is not valid. Lean cannot look inside
 -- an opaque definition, so a proof that uses one holds whatever it returns.
 instance : Inhabited TIME := ⟨⟨0, 0⟩⟩

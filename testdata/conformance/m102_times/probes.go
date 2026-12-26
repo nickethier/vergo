@@ -53,6 +53,9 @@ func UTC(q Query) time.Time   { return q.Now.UTC() }
 func Local(q Query) time.Time { return q.Now.Local() }
 func Stamp(q Query) time.Time { return time.Unix(int64(q.Token.TTL), int64(q.Token.TTL)) }
 
+// Now has a model for rules only, because it asks for the time.
+func Now(q Query) bool { return time.Now().After(q.Now) }
+
 // Renew stores a time in the struct that its caller holds.
 func (q *Query) Renew() { q.Token.Issued = q.Now }
 

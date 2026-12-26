@@ -36,7 +36,7 @@ func (v *view) zeroTerm(t string) string {
 		return fmt.Sprintf("(Vector.replicate %d 0)", c.length)
 	case ok, isList(t), isMap(t):
 		return "[]"
-	case t == "bool", t == errorFlag:
+	case t == "bool", t == errorFlag, t == dependencyFlag:
 		return "false"
 	}
 	return "0"
@@ -107,6 +107,8 @@ func (v *view) term(e *Expr) string {
 		return v.sortTerm(e)
 	case "index-byte", "count-byte":
 		return par(byteSearchDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
+	case worldOp, answerOp, timePartOp:
+		return v.answerTerm(e, v.term(e.Args[0]))
 	case decimalText:
 		return v.decimalTerm(e)
 	case textSearch:

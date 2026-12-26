@@ -65,7 +65,6 @@ func TestGenericUses(t *testing.T) {
 		"Absent":     "comparison of a slice with nil",
 		"Concat":     "unsupported local storage",
 		"Declared":   "unsupported local storage",
-		"Keep":       "unsupported argument",
 		"Tree.Depth": "field left",
 		"Turned":     "slices.Reverse",
 	} {

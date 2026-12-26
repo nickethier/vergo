@@ -42,7 +42,7 @@ type Box[T any] struct{ value T }
 
 func (b Box[T]) Get() T { return b.value }
 
-func Apply(x uint64, f func(uint64) uint64) uint64 { return f(x) }
+func Apply(x []uint64, f func([]uint64) uint64) uint64 { return f(x) }
 
 var errBig = errors.New("big")
 

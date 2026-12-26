@@ -66,6 +66,10 @@ def makeTime (e : Expr) (build : MetaM Expr) : TacticM Unit := do
   evalTactic (← `(tactic| repeat' time_cases))
   prune
 
+/-- The call to unknown code that returned the time `e`. -/
+def answer? (e : Expr) : Option (Expr × Expr) :=
+  (e.find? (·.isAppOfArity ``Vergo.Time.answer 2)).map fun a => (a.appFn!.appArg!, a.appArg!)
+
 /-- Deal with one call whose arguments are known times. -/
 elab "time_step" : tactic => do
   for e in ← allTerms do
@@ -85,6 +89,7 @@ elab "time_step" : tactic => do
       let m ← inRange m
       return ← makeTime e (mkAppM ``fromMilli_facts #[m])
     | (`TIME.mk, #[_, _]) =>
+      if let some (key, part) := answer? e then return ← makeTime e (mkAppM ``answer_facts #[key, part])
       if e.hasFVar then continue
       return ← makeTime e do
         let valid ← mkDecideProof (mkApp (mkConst ``Vergo.Time.Valid) e)

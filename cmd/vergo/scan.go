@@ -229,6 +229,9 @@ func writeSymbols(out *strings.Builder, report core.DiscoveryReport, one bool) {
 				for _, rule := range s.Assumptions() {
 					fmt.Fprintf(out, "    %s\n", rule)
 				}
+				if s.UnknownCalls != "" {
+					fmt.Fprintf(out, "    %s\n", s.UnknownCalls)
+				}
 				for _, rule := range s.SkippedFields {
 					fmt.Fprintf(out, "    %s\n", rule)
 				}

@@ -3,15 +3,12 @@ name: m83_lent
 features: [type.pointer, type.interface, func.call, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m83
-    candidates: [Again, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Own, Payload, Read, Skip, advance, left, pair, Asserted, position]
+    candidates: [Again, Asserted, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Open, Own, Payload, Read, Skip, advance, checked, header, left, number, one, pair, position]
     blockers:
       - selector: Kept
         code: unsupported_callee
         feature: func.call
       - selector: Mixed
-        code: unsupported_callee
-        feature: func.call
-      - selector: Open
         code: unsupported_callee
         feature: func.call
       - selector: Second
@@ -29,24 +26,12 @@ packages:
       - selector: both
         code: unsupported_operation
         feature: type.struct
-      - selector: checked
-        code: unsupported_callee
-        feature: func.call
-      - selector: header
-        code: unsupported_callee
-        feature: func.call
       - selector: keep
         code: unsupported_operation
         feature: decl.global
       - selector: move
         code: unsupported_operation
         feature: type.struct
-      - selector: number
-        code: unsupported_operation
-        feature: func.interface_call
-      - selector: one
-        code: unsupported_operation
-        feature: func.interface_call
 challenges:
   - name: moves-when-short
     package: example.org/vergo/conformance/m83

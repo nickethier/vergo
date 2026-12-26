@@ -3,7 +3,7 @@ name: m101_generics
 features: [func.generic, func.method, type.map, type.struct]
 packages:
   - path: example.org/vergo/conformance/m101
-    candidates: [Stack.Len, Stack.Pop, Stack.Push, List.First, Option.OrElse, Pair.Swap, Set.Has, Alike, Between, Copied, Found, Highest, Kept, Least, Middle, Named, None, Opened, Place, Popped, Some, Swapped, Total, Wrapped, Written, Page.Write, entries, words]
+    candidates: [Stack.Len, Stack.Pop, Stack.Push, List.First, Option.OrElse, Pair.Swap, Set.Has, Alike, Between, Copied, Found, Highest, Kept, Least, Middle, Named, None, Opened, Place, Popped, Some, Swapped, Total, Wrapped, Written, Page.Write, entries, words, Keep]
     blockers:
       - selector: Tree.Depth
         code: unsupported_operation
@@ -20,9 +20,6 @@ packages:
       - selector: Declared
         code: unsupported_callee
         feature: func.generic
-      - selector: Keep
-        code: unsupported_argument
-        feature: func.closure
       - selector: Turned
         code: unsupported_callee
         feature: func.call

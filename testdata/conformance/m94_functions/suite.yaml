@@ -3,11 +3,8 @@ name: m94_functions
 features: [func.closure, func.variadic, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m94
-    candidates: [Above, Again, Collected, Copied, Counted, Default, Filled, Find, First, Has, Hidden, Highest, Host, Last, Late, Limit, Listed, Nested, Order, Passes, Pick, Plain, Rebound, Sentence, Shared, Shifted, Stepped, Sum, Trimmed, Twice, Valid, Weighted, counter.next, counter.plus, halved, notEmpty]
+    candidates: [Above, Absent, Again, Collected, Copied, Counted, Default, Filled, Find, First, Has, Hidden, Highest, Host, Last, Late, Limit, Listed, Nested, Order, Passes, Pick, Plain, Rebound, Sentence, Shared, Shifted, Stepped, Sum, Trimmed, Twice, Valid, Weighted, apply, combine, counter.next, counter.plus, decode, each, filter, halved, notEmpty]
     blockers:
-      - selector: Absent
-        code: unsupported_operation
-        feature: func.closure
       - selector: Chosen
         code: unsupported_operation
         feature: func.closure
@@ -44,27 +41,12 @@ packages:
       - selector: WithRegion
         code: unsupported_result
         feature: func.closure
-      - selector: apply
-        code: unsupported_argument
-        feature: func.closure
       - selector: atMost
         code: unsupported_result
-        feature: func.closure
-      - selector: combine
-        code: unsupported_argument
         feature: func.closure
       - selector: convert
         code: unsupported_argument
         feature: type.slice
-      - selector: decode
-        code: unsupported_argument
-        feature: func.closure
-      - selector: each
-        code: unsupported_argument
-        feature: func.closure
-      - selector: filter
-        code: unsupported_argument
-        feature: func.closure
       - selector: numbers
         code: unsupported_result
         feature: func.closure
@@ -72,7 +54,7 @@ packages:
         code: unsupported_result
         feature: func.closure
       - selector: orDouble
-        code: unsupported_argument
+        code: unsupported_operation
         feature: func.closure
       - selector: settings
         code: unsupported_argument

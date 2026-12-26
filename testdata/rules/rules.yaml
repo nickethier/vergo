@@ -5,6 +5,9 @@
 rules:
   - {name: RuleAddressEndsWithHost, topic: functions as values}
   - {name: RuleAdminOpens, topic: generic types}
+  - {name: RuleAlarmKeepsTime, topic: unknown dependencies}
+  - {name: RuleAlarmRingsOnce, topic: unknown dependencies, false: the interval can be zero}
+  - {name: RuleAlarmWaits, topic: unknown dependencies}
   - {name: RuleAllowKeepsLimit, topic: pointer methods}
   - {name: RuleAllowed, topic: map arguments}
   - {name: RuleAllowedMap, topic: map arguments}
@@ -108,6 +111,7 @@ rules:
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
   - {name: RuleNoRolesNoEntry, topic: generic types}
+  - {name: RuleOfferInRange, topic: unknown dependencies}
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOrderLabelPrefix, topic: strings}
@@ -136,6 +140,7 @@ rules:
   - {name: RulePromotionNotMore, topic: interfaces}
   - {name: RuleQueueDefault, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
+  - {name: RuleQuoteInRange, topic: unknown dependencies}
   - {name: RuleReadPair, topic: functions as values}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
@@ -146,6 +151,9 @@ rules:
   - {name: RuleRemaining, topic: pointer methods}
   - {name: RuleReminderSentOnce, topic: times, false: the interval can be zero}
   - {name: RuleRenewStartsNow, topic: times}
+  - {name: RuleReserveNotMore, topic: unknown dependencies}
+  - {name: RuleReserveRetryNotMore, topic: unknown dependencies}
+  - {name: RuleReserveSame, topic: unknown dependencies, false: the stock can change between two calls}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
@@ -183,6 +191,8 @@ rules:
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStockFits, topic: changing elements}
+  - {name: RuleStockedError, topic: unknown dependencies}
+  - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleTakeLiteralPtr, topic: pointer methods}
   - {name: RuleTakeNeverNegative, topic: pointer methods}
@@ -195,6 +205,8 @@ rules:
   - {name: RuleTierRateGrows, topic: choices and tables}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleTurnstileAllowsNew, topic: unknown dependencies}
+  - {name: RuleTurnstileNeverNegative, topic: unknown dependencies}
   - {name: RuleUndoGivesLatest, topic: generic types}
   - {name: RuleUndoKeepsRest, topic: generic types}
   - {name: RuleUndoLast, topic: slices and loops}

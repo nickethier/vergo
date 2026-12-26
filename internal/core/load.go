@@ -140,12 +140,28 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, active: map[*ssa.Function]bool{}}
 }
 
-// root tries the function as it is, then a copy without function values, and
-// then one that has no generic functions either.
+// root models calls to unknown code only in a function that has no other model,
+// so that this changes no earlier one.
 func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
+	p, err := g.known(f, args...)
+	if err == nil || g.unknown != nil || g.pointers || g.values || g.copied || !callsUnknown(f) {
+		return p, err
+	}
+	h := g.fresh()
+	h.rule, h.unknown = g.rule, f
+	q, other := h.known(f, args...)
+	if other == nil {
+		return q, nil
+	}
+	return nil, moreTelling(f, err, other)
+}
+
+// known tries the function as it is, then a copy without function values, and
+// then one that has no generic functions either.
+func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.direct(f, args...)
 	if err == nil || g.pointers || g.values || g.copied {
 		return p, err
@@ -258,6 +274,9 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 
 func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.lower(f, false, args...)
+	if err == nil && g.unknown != nil {
+		err = p.threadWorld(true, map[*Program]bool{})
+	}
 	if err != nil {
 		return g.withMapFields(f, err, args...)
 	}
@@ -295,8 +314,10 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 }
 
 type graph struct {
-	copied      bool // the root is a copy made by specialized
-	lends       bool // the root borrows the struct behind its first parameter
+	copied      bool          // the root is a copy made by specialized
+	unknown     *ssa.Function // the root, if calls to unknown code have a model
+	calls       int           // how many calls have a number until the tree is complete
+	lends       bool          // the root borrows the struct behind its first parameter
 	frameDepth  int
 	bits        int
 	program     *ssa.Program
@@ -488,6 +509,9 @@ func (l *lowering) typ(t types.Type) string {
 	if l.graph != nil && l.variants.covers(actual) {
 		return l.variantRecord(actual)
 	}
+	if l.graph != nil && l.unknown != nil && isDependency(actual) {
+		return dependencyFlag
+	}
 	return l.record(actual)
 }
 
@@ -646,14 +670,14 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	if len(g.active) == 0 {
-		g.skips = rootSkips(f, g.fieldMaps)
+		g.skips = rootSkips(f, g.fieldMaps, g.unknown != nil)
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
-			g.skips.variants, g.skips.rule = g.variants, g.rule
+			g.skips.variants, g.skips.unknown, g.skips.rule = g.variants, g.unknown != nil, g.rule
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
-		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldMaps, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
+		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldMaps, g.unknown != nil, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
 	}
 	g.missedMap = g.missedMap || g.skips != nil && g.skips.missed
 	g.readOnly.skips = g.skips
@@ -805,6 +829,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		p.Inputs = append(p.Inputs, t)
 		env[x] = &Expr{Op: "arg", Type: t, ID: len(p.Inputs) - 1}
+		if g.rule && g.unknown != nil && len(g.active) == 1 {
+			env[x] = l.trusted(env[x])
+		}
 		if g.lentPart(x) {
 			l.lentText = env[x]
 			env[x] = asBytes(env[x])
@@ -1042,7 +1069,7 @@ func intLiteral(v ssa.Value, n int64) bool {
 // Preserve the published byte and read-only scan layouts. All other
 // scalar loops use the same live-value planner as multi-header control.
 func (l *lowering) legacyLoop(h *ssa.BasicBlock) bool {
-	if l.graph.rule || l.pointers || slices.ContainsFunc(l.p.Inputs, isList) {
+	if l.graph.rule || l.pointers || l.unknown != nil || slices.ContainsFunc(l.p.Inputs, isList) {
 		return false
 	}
 	var slots []string
@@ -1222,8 +1249,14 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	if e := l.folded(v); v != nil && e != nil {
 		return e
 	}
+	if f, ok := v.(*ssa.Function); ok && l.graph != nil && l.unknown != nil && timeCall(f) == "Now" {
+		return &Expr{Op: "const", Type: dependencyFlag, Value: "true"} // Its calls are unknown code.
+	}
 	if c, ok := v.(*ssa.Const); ok && c.Value == nil {
 		typ := l.argument(c.Type())
+		if typ == dependencyFlag {
+			return &Expr{Op: "const", Type: dependencyFlag, Value: "false"}
+		}
 		if typ == errorFlag {
 			return &Expr{Op: "const", Type: errorFlag, Value: "false"}
 		}
@@ -1352,6 +1385,9 @@ func (l *lowering) bindCallee(target callable, borrow, invoke bool, callback, li
 
 func (l *lowering) finishCall(e *Expr, id int) {
 	e.Op, e.ID = "call", id
+	if l.unknown != nil {
+		e.Site = l.nextCall() // Two equal calls can return different things. numberSites makes it final.
+	}
 	if len(l.p.callee(id).Results) != 1 {
 		e.Type = "tuple"
 	}
@@ -1636,6 +1672,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		if l.initializers[inst] {
 			continue
+		}
+		if l.unknown != nil {
+			if n, handled, err := l.unknownCall(b, j, env, &checks, stores); n != nil || err != nil {
+				return n, err
+			} else if handled {
+				continue
+			}
 		}
 		if v, ok := inst.(ssa.Value); ok && l.ignored[v] {
 			continue
@@ -2067,7 +2110,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					return n, nil
 				}
 			}
-			if l.closedInterfaceCall(v) {
+			if l.closedInterfaceCall(env, v) {
 				return l.interfaceCall(env, v, b, j, checks)
 			}
 			e, err := l.call(env, v)
