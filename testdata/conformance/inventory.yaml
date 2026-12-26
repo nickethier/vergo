@@ -368,4 +368,4 @@ m94_functions:
 m95_held:
   add: {challenges: [other-bit]}
   set-qty: {challenges: [keeps-negative]}
-  clear: {challenges: [clears-first]}
+  clear: {challenges: [numbers-items]}
