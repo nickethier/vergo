@@ -1018,6 +1018,12 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	} else if err := l.findLocalStructs(false); err != nil {
 		return nil, err
 	}
+	if err := l.checkElementOrder(); err != nil {
+		return nil, err
+	}
+	if err := l.checkByteArrayOrder(); err != nil {
+		return nil, err
+	}
 	l.initLocations()
 	if callback == nil && !p.Writable && l.header == nil && l.loops == nil &&
 		sig.Recv() == nil && sig.TypeParams().Len() == 0 && len(p.Results) == 1 && scalarTypes(p.Results) {
