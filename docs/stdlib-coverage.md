@@ -61,7 +61,6 @@ The [oracle](../internal/core/stdlib_cuts_test.go) compares target-native Go, fr
 | slices.Compact | Too many live values at the loop header (k) | — |
 | strings.Count | Loop-carried string s | — |
 | slices.Grow | cap(s) | — |
-| strings.Repeat | Live Builder at the loop header | — |
 | slices.Repeat | Live make S at the loop header | — |
 | slices.IndexFunc | Callback argument func(E) bool | [Three byte-slice wrappers](milestones/milestone-44-indexfunc.md) with known predicates |
 | slices.Delete | Three-index slice | [One private-copy wrapper](milestones/milestone-44-delete.md) with explicit bounds |

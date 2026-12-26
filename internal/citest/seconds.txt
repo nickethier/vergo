@@ -125,6 +125,8 @@ core TestPartitionEqualOrderedNativeReplay 22
 core TestPartitionEqualShortWindows 5
 core TestPartitionOrderedNativeReplay 31
 core TestPdqSortNativeReplay 325
+core TestPieces 300
+core TestPiecesAgainstGo 15
 core TestPointerCalls 79
 core TestPointerMethodBoundary 11
 core TestPointerMethodUses 15
@@ -206,6 +208,9 @@ vergo TestAutoCLI 14
 vergo TestBitRules 90
 vergo TestBreakPatternsCLI 54
 vergo TestBreakPatternsSourceMutation 65
+vergo TestBuiltByteRules 56
+vergo TestBuiltEndRules 53
+vergo TestBuiltListRules 70
 vergo TestBuiltSliceRules 216
 vergo TestByteCLI 13
 vergo TestCLI 22
@@ -301,10 +306,12 @@ vergo TestConformance/m94_functions 162
 vergo TestConformance/m95_held 71
 vergo TestConformance/m96_sealed 86
 vergo TestConformance/m97_parts 60
+vergo TestConformance/m98_pieces 129
 vergo TestConversionRules 142
 vergo TestConvertedListRules 40
 vergo TestDeclarationIsolation 6
 vergo TestDemo 18
+vergo TestDirectLibraryRules 18
 vergo TestDiscoverySelection 24
 vergo TestDomainCLI 5
 vergo TestEqualFoldRules 307
@@ -321,6 +328,7 @@ vergo TestHashRules 60
 vergo TestHeapCLIDivergence 7
 vergo TestInspectMBT 7
 vergo TestInterfaceRules 93
+vergo TestJoinRules 39
 vergo TestJoinedTextRules 251
 vergo TestKeptElementRules 100
 vergo TestKernelLimit 18
@@ -328,6 +336,7 @@ vergo TestLargestElementRules 53
 vergo TestListRules 173
 vergo TestLoopRules 207
 vergo TestLowerBound 14
+vergo TestLowerRules 131
 vergo TestMachineCLI 20
 vergo TestModelClaimScope 11
 vergo TestModuleQuota 10
@@ -363,6 +372,7 @@ vergo TestProjectHelperDAG 9
 vergo TestProjectModules 6
 vergo TestReadOnlyReceiverVerification 9
 vergo TestRegressWorkflow 9
+vergo TestReplaceRules 62
 vergo TestReplayConformance 6
 vergo TestReplayMapOrderSourceRoles 12
 vergo TestReturnCoverage 102
@@ -417,3 +427,4 @@ vergo TestVerifyRules 64
 vergo TestVerifyVariableRules 75
 vergo TestVerifyVariadicRules 73
 vergo TestWorkspaceRoot 17
+vergo TestWriterRules 45

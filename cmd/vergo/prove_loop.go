@@ -18,6 +18,9 @@ var ruleLoop string
 //go:embed rule_split.lean
 var ruleSplit string
 
+//go:embed rule_built.lean
+var ruleBuilt string
+
 //go:embed rule_fold.lean
 var ruleFold string
 
@@ -29,6 +32,9 @@ var ruleTrim string
 
 //go:embed rule_notrim.lean
 var ruleNoTrim string
+
+//go:embed rule_rune.lean
+var ruleRune string
 
 //go:embed rule_text.lean
 var ruleText string
@@ -53,15 +59,38 @@ func loopModuleFor(p *core.Program) func() (check.Compiled, error) {
 	return module.(func() (check.Compiled, error))
 }
 
-func (n loopNeeds) compile() (check.Compiled, error) {
-	shared, err := arithmeticModule()
+// textModule has what all proofs about texts share, and splitModule also what
+// searches in a string return.
+var (
+	textModule = sync.OnceValues(func() (check.Compiled, error) {
+		shared, err := arithmeticModule()
+		if err != nil {
+			return check.Compiled{}, err
+		}
+		return check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared)
+	})
+	splitModule = sync.OnceValues(func() (check.Compiled, error) {
+		shared, err := textModule()
+		if err != nil {
+			return check.Compiled{}, err
+		}
+		return check.CompileCached(check.Module{Name: "RuleSplit", Source: ruleSplit}, shared)
+	})
+)
+
+// runeModule knows how Go decodes a character.
+var runeModule = sync.OnceValues(func() (check.Compiled, error) {
+	shared, err := textModule()
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	if n.fold || n.trim {
-		if shared, err = check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
-			return check.Compiled{}, err
-		}
+	return check.CompileCached(check.Module{Name: "RuleRune", Source: ruleRune}, shared)
+})
+
+func (n loopNeeds) compile() (check.Compiled, error) {
+	shared, err := textModule()
+	if err != nil {
+		return check.Compiled{}, err
 	}
 	choose := func(needed bool, full, empty string) string {
 		if needed {
@@ -72,19 +101,31 @@ func (n loopNeeds) compile() (check.Compiled, error) {
 	var modules [4]check.Compiled
 	var errs [4]error
 	var wg sync.WaitGroup
-	for i, m := range []check.Module{
-		{Name: "RuleSplit", Source: ruleSplit},
-		{Name: "RuleFold", Source: choose(n.fold, ruleFold, ruleNoFold)},
-		{Name: "RuleTrim", Source: choose(n.trim, ruleTrim, ruleNoTrim)},
-		{Name: "RuleSort", Source: choose(n.sort, ruleSort, ruleNoSort)},
-	} {
-		wg.Go(func() { modules[i], errs[i] = check.CompileCached(m, shared) })
-	}
+	wg.Go(func() { modules[0], errs[0] = splitModule() })
+	wg.Go(func() {
+		modules[1], errs[1] = check.CompileCached(check.Module{Name: "RuleFold", Source: choose(n.fold, ruleFold, ruleNoFold)}, shared)
+	})
+	wg.Go(func() {
+		base := shared
+		if n.trim {
+			if base, errs[2] = runeModule(); errs[2] != nil {
+				return
+			}
+		}
+		modules[2], errs[2] = check.CompileCached(check.Module{Name: "RuleTrim", Source: choose(n.trim, ruleTrim, ruleNoTrim)}, base)
+	})
+	wg.Go(func() {
+		modules[3], errs[3] = check.CompileCached(check.Module{Name: "RuleSort", Source: choose(n.sort, ruleSort, ruleNoSort)}, shared)
+	})
 	wg.Wait()
 	if err := errors.Join(errs[:]...); err != nil {
 		return check.Compiled{}, err
 	}
-	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
+	built, err := check.CompileCached(check.Module{Name: "RuleBuilt", Source: ruleBuilt}, modules[0])
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, append(modules[:], built)...)
 }
 
 // sortModule proves what rules without loops say about sorted slices.

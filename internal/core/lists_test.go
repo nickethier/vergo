@@ -176,7 +176,7 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 								break
 							}
 						}
-						if panics && !errors.Is(err, core.ErrInvalid) || !panics && (err != nil || !sameValues(got, want)) {
+						if panics && !errors.Is(err, core.ErrInvalid) && !errors.Is(err, core.ErrPanic) || !panics && (err != nil || !sameValues(got, want)) {
 							t.Fatalf("%s%s: got %v, %v, want %s", name, lean, got, err, result)
 						}
 					}
@@ -189,7 +189,8 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 						oracleExample(&probes, fmt.Sprintf("%s %d", lean, fuel-1), ".exhausted")
 					}
 				}
-				checkOracleLean(t, model, probes.String())
+				// A long table takes Lean many steps to look up.
+				checkOracleLean(t, model, "set_option maxRecDepth 4096\n"+probes.String())
 			})
 		}
 	}

@@ -322,6 +322,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
 		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
+		proof, fallback.Library = withLibraries(p, proof, fallback.Library)
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
 	} else {
@@ -719,8 +720,9 @@ func sortedParts(model, result string) string {
 `
 }
 
-// cutTexts is an attempt for a rule about how a joined text starts or ends, as
-// with strings.HasSuffix and strings.TrimSuffix.
+// cutTexts are attempts for a rule about how a joined text starts or ends, as
+// with strings.HasSuffix and strings.TrimSuffix. The second one is for code that
+// joins the text under a condition.
 func cutTexts(model, cases string) string {
 	if !readsJoinedTexts(model) {
 		return ""
@@ -729,6 +731,10 @@ func cutTexts(model, cases string) string {
       (try simp only [Int.toNat_zero, List.drop_zero] at *)
       cut_texts
 ` + cases + `)
+  | attempt (
+      (try simp only [Int.toNat_zero, List.drop_zero] at *)
+      (repeat' split_if) <;> (try cut_texts) <;> (
+` + cases + `))
 `
 }
 

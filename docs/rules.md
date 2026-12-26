@@ -215,6 +215,42 @@ func RuleUpTo(prices []int, limit int) bool {
 
 If the loop appends one element for each element of its argument, Vergo also knows its place, as in `out[i] == users[i].Name`. A rule that no matching element was left out stays `unproved`.
 
+### Rules about texts that a loop builds
+
+A function often builds a text piece by piece, with `append` to a `[]byte` or with `+=`. Vergo learns how such a text starts and ends, how long it is, and which bytes it can have. These rules are proved:
+
+```go
+// Lines ends every line with ";".
+func RuleLinesStart(lines []string) bool {
+	return len(lines) == 0 || strings.HasPrefix(Lines(lines), lines[0])
+}
+
+// Slug writes "-" for each space.
+func RuleSlugNoSpace(s string) bool { return !strings.Contains(Slug(s), " ") }
+
+func RuleRepeatLength(s string, n int) bool {
+	return n < 0 || n > 100 || len(s) > 100 || len(Repeat(s, n)) == n*len(s)
+}
+```
+
+- **Start and end.** Vergo knows what the first pass adds, and what the last pass adds if that does not depend on the pass, such as a separator.
+- **Length.** It is known if every pass adds the same number of bytes.
+- **Bytes.** Each appended byte has to be a constant, or be made from one byte of the input, also with a table such as `"0123456789abcdef"[c>>4]`. If the loop appends whole strings, such as `line`, Vergo does not know which bytes they have.
+- **Elements.** The same works for a function that cuts a string into a `[]string`, as in a rule that no part is empty.
+
+A rule about the end has to limit the length:
+
+```go
+func RuleLinesEnd(lines []string) bool {
+	text := Lines(lines)
+	return len(lines) == 0 || len(text) > 1<<56 || strings.HasSuffix(text, ";")
+}
+```
+
+The strings in a slice can together be longer than an `int` can count, and Vergo's model has no limit for the text that they make. No computer can hold such a text, but without the limit the rule stays `unproved`. A text that gets a fixed number of bytes for each pass, as in `Repeat("-", n)`, needs no limit.
+
+`Upper(Upper(s)) == Upper(s)` also stays `unproved`.
+
 ### Rules about searches
 
 Many functions look for something and return what they found, or shorten a string at a good place. These rules about such functions are proved:
@@ -305,6 +341,51 @@ func RuleUnitNoDigit(size string) bool {
 ```
 
 The same goes for your own loop that shortens a string or a slice, as in `for len(s) > 0 && s[0] == '0' { s = s[1:] }`. A rule stays `unproved` if it trims a result again, as in `Unit(Unit(size)) == Unit(size)`, or if it says how the result of `strings.Trim` ends.
+
+### Rules that build a text
+
+A loop often puts a text together from pieces, with a `strings.Builder` or with `s += piece`. These rules about a function that writes `"- "`, the item and a line break for each item are proved:
+
+```go
+func RuleListStarts(items []string) bool {
+	return len(items) == 0 || strings.HasPrefix(List(items), "- "+items[0])
+}
+
+func RuleListEnds(items []string) bool {
+	list := List(items)
+	return len(items) == 0 || len(list) > 1<<20 || strings.HasSuffix(list, "\n")
+}
+```
+
+A rule about the end needs a limit on the length of the result, because an `int` has to hold it. Rules about the length of the text, and about bytes that it cannot have, are proved too.
+
+### Rules that join, replace or change case
+
+Vergo knows what `strings.Join`, `strings.ToLower`, `strings.ToUpper` and `strings.ReplaceAll` return. These rules are proved:
+
+```go
+func RuleJoinTwo(x, y string) bool {
+	return len(x) > 1000 || len(y) > 1000 || strings.Join([]string{x, y}, ",") == x+","+y
+}
+
+func RuleSlugNoSpace(s string) bool { return len(s) > 1000 || !strings.Contains(Slug(s), " ") }
+
+func RuleSlugNoCapital(s string, i int) bool {
+	if len(s) > 1000 {
+		return true
+	}
+	t := Slug(s)
+	return i < 0 || i >= len(t) || t[i] < 'A' || t[i] > 'Z'
+}
+```
+
+Here `Slug` returns `strings.ReplaceAll(strings.ToLower(s), " ", "-")`.
+
+The limits on the length matter. Go panics when an `int` cannot hold the size of the result, or the memory that it asks for, so the rules are not true without a limit. Any limit that is small enough works. For `strings.Join` of a slice, limit the number of elements and the length of each one. Two cases need no limit: text that the rule knows to be ASCII, and a replacement of at most one byte in a string that is an input.
+
+`strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.
+
+The old text for `strings.ReplaceAll` has to be a constant of one byte. Vergo has no such knowledge of `strings.Repeat` and `strings.Fields` yet, so most rules about them stay `unproved`, and so does everything here for 32-bit targets.
 
 ### Rules about numbers in texts
 

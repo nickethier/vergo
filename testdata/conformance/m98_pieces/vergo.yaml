@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: build
+    package: example.org/vergo/conformance/m98
+    func: Build
+    contract: verify/Build.lean
+    proof: verify/BuildProof.lean
+  - name: tag
+    package: example.org/vergo/conformance/m98
+    func: Tag
+    contract: verify/Tag.lean
+    proof: verify/TagProof.lean
+  - name: pair
+    package: example.org/vergo/conformance/m98
+    func: Pair
+    contract: verify/Pair.lean
+    proof: verify/PairProof.lean
+  - name: character
+    package: example.org/vergo/conformance/m98
+    func: Character
+    contract: verify/Character.lean
+    proof: verify/CharacterProof.lean

@@ -14,6 +14,12 @@ func IntArith(a, b int64) int64 {
 func IntConversion(x int16) uint8      { return uint8(x) }
 func StringConversion(b []byte) string { return string(b) }
 func IntToString(r rune) string        { return string(r) }
+func StringToRunes(s string) []rune    { return []rune(s) }
+func RunesToString(r []rune) string    { return string(r) }
+
+type label string
+
+func IntToLabel(r rune) label { return label(r) }
 
 // builtin.min_max, builtin.len
 

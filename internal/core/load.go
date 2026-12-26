@@ -292,6 +292,9 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if p.overwritesElement(g.elements, map[*Program]bool{}) {
 		return nil, fmt.Errorf("%s: %s", f, elementOverwritten)
 	}
+	if g.rule {
+		p.keepKnownLoop()
+	}
 	if err := Validate(p); err != nil {
 		if !p.giveOwnFuel() {
 			return nil, fmt.Errorf("%s: %w", f, err)

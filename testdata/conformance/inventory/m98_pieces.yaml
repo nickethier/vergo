@@ -1,0 +1,4 @@
+build: {challenges: [comma]}
+tag: {challenges: [no-space]}
+pair: {challenges: [swapped]}
+character: {challenges: [cut-to-byte]}

@@ -812,8 +812,8 @@ theorem take_joined {s x y : List α} {n : Nat} (same : s = x ++ y) (size : n = 
 
 /-- Settle where a part of a joined text starts. -/
 macro "joined_size" : tactic => `(tactic| (
-  (try simp only [List.length_append, List.length_cons, List.length_nil])
-  (repeat rw [toInt_wrap _ _ (by decide) (by omega) (by omega)])
+  (try simp only [List.length_append, List.length_cons, List.length_nil]) <;>
+  (repeat rw [toInt_wrap _ _ (by decide) (by omega) (by omega)]) <;>
   omega))
 
 /-- The parts of a joined text, from left to right. A constant has one part for
