@@ -1999,6 +1999,8 @@ def atIndex (sizes indexes : Array Expr) (guess : Expr) : MetaM (Array Expr) := 
     unless (guess.find? (· == n)).isSome && (← inferType n).isConstOf ``Int do continue
     -- A guess for the elements before an index already compares with it.
     if guess.isArrow && guess.bindingDomain!.getAppArgs.contains n then continue
+    -- The place of an element is not a size either.
+    if (guess.find? fun e => (element? e).any fun (_, i) => (i.find? (· == n)).isSome).isSome then continue
     for i in indexes do
       unless (← inferType i).isConstOf ``Int do continue
       for v in [i, ← mkAppM ``HAdd.hAdd #[i, toExpr (1 : Int)]] do out := out.push (put guess n v)
