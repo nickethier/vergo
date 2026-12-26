@@ -29,6 +29,7 @@ type function struct {
 	Results []types.Type
 	// Texts and Words are constants that appear in it, as Go source.
 	Texts, Words []string
+	Inputs       [][]string // the arguments of each call, as Go source
 }
 
 // call is what one call of a compiled function did.
@@ -197,20 +198,26 @@ func (f function) literals(ts []types.Type, r *rand.Rand) []string {
 
 func pick[T any](r *rand.Rand, xs []T) T { return xs[r.IntN(len(xs))] }
 
-// writeDriver adds a test to the package that calls each function on random
-// inputs. The inputs depend only on the seed and the name of the function.
-func writeDriver(dir, pkg string, fs []function, inputs int, seed uint64) error {
+// randomInputs depend only on the seed and on the name and constants of f.
+func (f function) randomInputs(n int, seed uint64) [][]string {
+	r := rand.New(rand.NewPCG(seed, nameSeed(f.Name)))
+	if len(f.Params) == 0 {
+		n = 1
+	}
+	var out [][]string
+	for range n {
+		out = append(out, f.literals(f.Params, r))
+	}
+	return out
+}
+
+// writeDriver adds a test to the package that calls each function on its inputs.
+func writeDriver(dir, pkg string, fs []function) error {
 	var b strings.Builder
 	b.WriteString(strings.Replace(nativeDriver, "package driver", "package "+pkg, 1))
 	b.WriteString("\nvar huntCalls = []huntCall{\n")
 	for i, f := range fs {
-		r := rand.New(rand.NewPCG(seed, nameSeed(f.Name)))
-		n := inputs
-		if len(f.Params) == 0 {
-			n = 1
-		}
-		for c := range n {
-			args := f.literals(f.Params, r)
+		for c, args := range f.Inputs {
 			var names, dump, results []string
 			for j := range args {
 				names = append(names, fmt.Sprintf("a%d", j))

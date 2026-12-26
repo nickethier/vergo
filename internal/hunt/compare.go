@@ -20,7 +20,8 @@ type model struct {
 	platform  string
 	route     string // direct or rule
 	refused   string // why there is no model
-	line      int    // of the refusal, in the file of the function, or 0
+	file      string // of the refusal, or empty
+	line      int
 	program   *core.Program
 	lean      string
 	abi       core.RenderInterface
@@ -35,6 +36,7 @@ type mismatch struct {
 	by        string // eval or lean
 	call      call
 	got, want string
+	results   []core.Value // of the model in Go, if it returned
 }
 
 func (m *model) observed(p probe, by, got string) {
@@ -44,7 +46,7 @@ func (m *model) observed(p probe, by, got string) {
 	case "exhausted":
 		m.endless++
 	default:
-		m.wrong = append(m.wrong, mismatch{by, p.call, got, p.want})
+		m.wrong = append(m.wrong, mismatch{by: by, call: p.call, got: got, want: p.want})
 	}
 }
 
@@ -121,39 +123,49 @@ func hasFloat(t types.Type) bool {
 
 // loadModels asks Vergo for both models of each function, for the platform in
 // the environment. The rules must already be in the directory.
-func loadModels(dir string, fs []function) ([]*model, error) {
+func loadModels(dir string, fs []function, routes ...string) ([]*model, error) {
 	platform := os.Getenv("GOARCH")
 	names := make([]string, len(fs))
 	for i, f := range fs {
 		names[i] = f.Name
 	}
 	var out []*model
-	add := func(f *function, route string, p *core.Program, refused string, line int) {
-		m := &model{function: f, platform: platform, route: route, refused: refused, line: line, program: p, equal: map[string]int{}}
+	add := func(f *function, route string, p *core.Program, refused string) *model {
+		m := &model{function: f, platform: platform, route: route, refused: refused, program: p, equal: map[string]int{}}
 		if refused == "" && len(p.UnknownCalls()) != 0 {
 			m.refused = "calls unknown code"
 		}
 		if m.refused == "" {
-			var err error
 			// A model that does not render was not accepted.
-			if _, m.abi, err = core.RenderWithInterface(p, "auto"); err != nil {
+			err := core.Validate(p)
+			if err == nil {
+				_, m.abi, err = core.RenderWithInterface(p, "auto")
+			}
+			if err != nil {
 				m.refused = err.Error()
 			} else if m.lean, m.abi, err = core.RenderBody(p, "auto"); err != nil {
 				m.leanError = err.Error()
 			}
 		}
 		out = append(out, m)
+		return m
 	}
-	roots, errs, err := core.LoadEach(dir, ".", names)
-	if err != nil {
-		return nil, err
-	}
-	for i := range fs {
-		if errs[i] != nil {
-			add(&fs[i], "direct", nil, errs[i].Error(), errorLine(errs[i].Error()))
-			continue
+	if slices.Contains(routes, "direct") {
+		roots, errs, err := core.LoadEach(dir, ".", names)
+		if err != nil {
+			return nil, err
 		}
-		add(&fs[i], "direct", roots[i], "", 0)
+		for i := range fs {
+			if errs[i] != nil {
+				m := add(&fs[i], "direct", nil, errs[i].Error())
+				m.file, m.line = errorLine(m.refused)
+				continue
+			}
+			add(&fs[i], "direct", roots[i], "")
+		}
+	}
+	if !slices.Contains(routes, "rule") {
+		return out, nil
 	}
 	report, _, err := core.LoadRules(dir, nil, ".")
 	if err != nil {
@@ -165,26 +177,31 @@ func loadModels(dir string, fs []function) ([]*model, error) {
 			continue
 		}
 		if r.Status != core.RuleReady {
-			line := 0
+			m := add(&fs[i], "rule", nil, r.Issue.Message)
 			if at := r.Issue.Location; at != nil && !strings.HasPrefix(filepath.Base(at.File), "zz_") {
-				line = at.Line
+				m.file, m.line = filepath.Base(at.File), at.Line
+			} else if at := laterPosition.FindStringSubmatch(m.refused); at != nil {
+				m.file = at[1]
+				fmt.Sscan(at[2], &m.line)
 			}
-			add(&fs[i], "rule", nil, r.Issue.Message, line)
 			continue
 		}
-		add(&fs[i], "rule", r.Program, "", 0)
+		add(&fs[i], "rule", r.Program, "")
 	}
 	return out, nil
 }
 
-var errorPosition = regexp.MustCompile(`^(\S+)\.go:(\d+):\d+: `)
+var (
+	errorPosition = regexp.MustCompile(`^(\S+)\.go:(\d+):\d+: `)
+	laterPosition = regexp.MustCompile(`\((\w+\.go):(\d+)\)$`)
+)
 
-func errorLine(msg string) int {
-	var n int
+func errorLine(msg string) (file string, line int) {
 	if m := errorPosition.FindStringSubmatch(msg); m != nil {
-		fmt.Sscan(m[2], &n)
+		file = m[1] + ".go"
+		fmt.Sscan(m[2], &line)
 	}
-	return n
+	return file, line
 }
 
 // probes returns the calls that a model can be compared on.
@@ -243,7 +260,7 @@ func checkEval(p probe) {
 		want = fmt.Sprint(p.call.Out)
 	}
 	p.want = plain(want)
-	got, err := core.ExecuteFuel(m.program, p.call.Args, fuel)
+	got, err := core.ExecuteValid(m.program, p.call.Args, fuel)
 	var text string
 	switch {
 	case errors.Is(err, core.ErrFuel) || err == nil && got.Status == core.Exhausted:
@@ -257,7 +274,11 @@ func checkEval(p probe) {
 	default:
 		text = fmt.Sprintf("status %v", got.Status)
 	}
+	before := len(m.wrong)
 	m.observed(p, "eval", text)
+	if len(m.wrong) > before && got.Status == core.Returned {
+		m.wrong[before].results = got.Results
+	}
 }
 
 func plain(s string) string { return strings.ReplaceAll(s, "<nil>", "[]") }

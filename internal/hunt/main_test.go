@@ -1,0 +1,161 @@
+package main
+
+import (
+	"math/rand/v2"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nickethier/vergo/internal/lean"
+)
+
+func TestGenerate(t *testing.T) {
+	srcs := roundSources(7, 40)
+	if !slices.Equal(srcs, roundSources(7, 40)) {
+		t.Fatal("two runs with one seed differ")
+	}
+	if slices.Equal(srcs, roundSources(8, 40)) {
+		t.Fatal("two seeds give the same functions")
+	}
+	srcs, err := newChecker().settle(srcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, _ := compact(srcs)
+	if len(full) < 30 {
+		t.Fatalf("only %d of 40 functions are left", len(full))
+	}
+	for _, arch := range platforms {
+		dir := t.TempDir()
+		if err := writePackage(dir, full); err != nil {
+			t.Fatal(err)
+		}
+		build := exec.Command("go", "build", ".")
+		build.Dir = dir
+		build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", arch, err, out)
+		}
+	}
+}
+
+// Every family is used, and no rule names a variable out of its scope.
+func TestGrammarTypes(t *testing.T) {
+	c := newChecker()
+	families := map[string]int{}
+	for seed := range uint64(3) {
+		trees, _, err := c.check(roundSources(seed, 200))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range trees {
+			for _, e := range x.errs {
+				if strings.Contains(e.msg, "undefined: ") {
+					t.Fatalf("%s in\n%s", e.msg, x.src)
+				}
+			}
+			for _, m := range familyComment.FindAllStringSubmatch(x.src, -1) {
+				for f := range strings.SplitSeq(m[1], ",") {
+					families[f]++
+				}
+			}
+		}
+	}
+	for _, f := range rules.families {
+		if families[f] == 0 {
+			t.Errorf("no statement of family %s", f)
+		}
+	}
+}
+
+func function1(body string) string {
+	return "func F0" + signature + " {\n" + body + "\n}\n"
+}
+
+func TestRepair(t *testing.T) {
+	src := function1("n := x + 3\nslices.Reverse(xs)\nn += y\nreturn n, sum(xs), s")
+	got, err := (hunt{}).repair(newChecker(), []string{src}, rand.New(rand.NewPCG(1, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || strings.Contains(got[0], "Reverse") {
+		t.Fatalf("the refused statement is still there: %q", got)
+	}
+}
+
+// A result that differs is found, made smaller and reported.
+func TestShrink(t *testing.T) {
+	h := hunt{inputs: 6, jobs: 1, seed: 1, tamper: func(f *function, c *call) {
+		if slices.Contains(f.Words, "12345") && c.Panic == "" {
+			c.Out[0].Word++
+		}
+	}}
+	srcs := []string{
+		function1("n := x\nif y > 2 {\nn += 12345\nx++\n}\nfor i := range 3 {\ny += i\n}\nreturn n + sum(xs), y, s"),
+		rename(function1("return x + 1, y, s"), "F1"),
+	}
+	ms, err := h.compareSources(srcs, "amd64", comparison{routes: []string{"direct"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := differences(ms)
+	if len(found) != 1 || found["F0"] == nil {
+		t.Fatalf("got findings %v, want one for F0", found)
+	}
+	f := found["F0"]
+	f.src = srcs[0]
+	if err := h.shrink(newChecker(), []*finding{f}); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(f.src, "\n"); n > 5 || !strings.Contains(f.src, "12345") {
+		t.Errorf("not minimal:\n%s", f.src)
+	}
+	s := &summary{seeds: []uint64{1}, calls: map[string]int{}, findings: []*finding{f}}
+	if s.exitCode() != 1 {
+		t.Error("a finding does not change the exit code")
+	}
+	dir := t.TempDir()
+	if err := s.write(dir); err != nil {
+		t.Fatal(err)
+	}
+	report, err := os.ReadFile(filepath.Join(dir, "report.md"))
+	if err != nil || !strings.Contains(string(report), "## Wrong model 1") || !strings.Contains(string(report), "The model returns ") {
+		t.Errorf("report: %v\n%s", err, report)
+	}
+	build := exec.Command("go", "vet", ".")
+	build.Dir = filepath.Join(dir, "wrong1")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Errorf("the function of the report: %v\n%s", err, out)
+	}
+}
+
+// One function that breaks the tool does not hide the others.
+func TestBrokenFunction(t *testing.T) {
+	h := hunt{inputs: 2, jobs: 1, seed: 1}
+	ms, err := h.compareSources([]string{
+		function1("return x, y, s"),
+		rename(function1("return undefined, y, s"), "F1"),
+	}, "amd64", comparison{routes: []string{"direct"}})
+	if err == nil || len(ms) != 1 || ms[0].equal["eval"] != 2 {
+		t.Errorf("got %d models and error %v, want one model and an error", len(ms), err)
+	}
+}
+
+func TestLean(t *testing.T) {
+	if _, err := exec.LookPath(lean.Command()); err != nil {
+		t.Skip("lean is not on PATH")
+	}
+	h := hunt{inputs: 6, leanInputs: 2, jobs: 2, seed: 1}
+	ms, err := h.compareSources([]string{function1("for i := range 3 {\nx += i * y\n}\nreturn x, at(xs, 1), s")}, "amd64", comparison{routes: routes, leanOneOf: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.equal["lean"] != 2 || len(m.wrong) != 0 {
+			t.Errorf("%s: %d equal calls in Lean, %v wrong %s", m.route, m.equal["lean"], m.wrong, m.leanError)
+		}
+	}
+}
