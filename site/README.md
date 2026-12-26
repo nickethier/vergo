@@ -5,4 +5,4 @@ This folder is the site at <https://nickethier.github.io/vergo/>. It is plain HT
 - `index.html` says what Vergo is. `guide.html` is the walkthrough.
 - [`pages.yml`](../.github/workflows/pages.yml) publishes the folder when a change to it reaches main.
 - `TestSite` in [`cmd/vergo/site_test.go`](../cmd/vergo/site_test.go) runs the guide's example and compares the output with the page. It also checks links within the site and to files in this repository.
-- When a release makes `vergo setup` and the GitHub Action available, replace `@main` in the guide and remove its note.
+- The guide names the release of the GitHub Action. Update it after each release, as in [Release Vergo](../docs/releasing.md).
