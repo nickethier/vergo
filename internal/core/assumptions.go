@@ -108,6 +108,7 @@ type BoundaryDomain struct {
 	NilResults        bool `json:"nil_results,omitempty"`
 	ReturnsReceiver   bool `json:"returns_receiver,omitempty"`
 	PointerValues     bool `json:"pointer_values,omitempty"`
+	LinkedValues      bool `json:"linked_values,omitempty"`
 	InterfaceValues   bool `json:"interface_values,omitempty"`
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
@@ -120,7 +121,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
 	}
 }
 
@@ -130,7 +131,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues,
 	}
 }
 
@@ -165,6 +166,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{NilResultsAssumptionKey, NilResultsAssumption, d.NilResults},
 		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
 		{PointerValuesAssumptionKey, PointerValuesAssumption, d.PointerValues},
+		{LinkedValuesAssumptionKey, LinkedValuesAssumption, d.LinkedValues},
 		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
@@ -339,7 +341,7 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			d.ReturnsReceiver = d.ReturnsReceiver && root
 			// What the root assumes about its receiver covers the methods it calls.
 			d.WritableReceiver, d.ReadOnlyReceiver, d.BorrowedStruct = d.WritableReceiver && root, d.ReadOnlyReceiver && root, d.BorrowedStruct && root
-			d.PointerValues = d.PointerValues && root
+			d.PointerValues, d.LinkedValues = d.PointerValues && root, d.LinkedValues && root
 			maps.Insert(out, d.Assumptions())
 		}
 		if len(p.MapVisits) != 0 {
@@ -380,6 +382,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}
 		if root && slices.ContainsFunc(p.Results, isMap) {
 			out[BuiltMapsAssumptionKey] = BuiltMapsAssumption
+		}
+		if p.callsItself() {
+			out[RecursionAssumptionKey] = RecursionAssumption
 		}
 		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {
 			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."

@@ -7,6 +7,7 @@ type Record struct {
 	Fields  []Field
 	Skipped []SkippedField `json:",omitempty"` // Go fields without a model, absent from Fields
 	Pointer bool           `json:",omitempty"` // a pointer, as a nil flag and the contents
+	Linked  bool           `json:",omitempty"` // a pointer in a list or tree. Fields is empty, see linked.go
 	Variant bool           `json:",omitempty"` // an interface, as a Kind and a field for each of Types
 	Types   []VariantType  `json:",omitempty"`
 	Sealed  bool           `json:",omitempty"` // Types has every type that the interface can hold

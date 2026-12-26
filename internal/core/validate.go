@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"go/token"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -298,8 +299,8 @@ func (v *validation) program(p *Program) error {
 	if len(p.Results) == 0 && (p.Step != nil && !p.genericLoop() || p.Writable || p.WritableReceiver) || (p.Step == nil) != (len(p.Slots) == 0) {
 		return fmt.Errorf("missing result or inconsistent loop slots")
 	}
-	if p.Recursive && !sliceTransformer(p) {
-		return fmt.Errorf("recursive call requires a writable slice transformer with a loop")
+	if p.Recursive && !sliceTransformer(p) && !p.callsItself() {
+		return fmt.Errorf("unsupported recursive function")
 	}
 	if p.Writable {
 		// A writable function returns its Go result (if any), then the
@@ -347,7 +348,7 @@ func (v *validation) program(p *Program) error {
 			}
 			seen[f.Name] = true
 		}
-		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || prev.Variant != r.Variant || prev.Sealed != r.Sealed || prev.Trusted != r.Trusted || !slices.Equal(prev.Types, r.Types) || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || prev.Linked != r.Linked || prev.Variant != r.Variant || prev.Sealed != r.Sealed || prev.Trusted != r.Trusted || !slices.Equal(prev.Types, r.Types) || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
 			return fmt.Errorf("inconsistent record schema %q", id)
 		}
 		v.records[id] = r
@@ -766,7 +767,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 				return err
 			}
 		}
-		if !literalOK(t, e.Value, b.p.Bits) {
+		if !literalOK(t, e.Value, b.p.Bits) && !(b.p.Records[t].Linked && e.Value == "nil") {
 			return fmt.Errorf("invalid %.32q constant %.24q", t, e.Value)
 		}
 	case "call":
@@ -794,7 +795,10 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		if !ok {
 			return fmt.Errorf("unknown record type")
 		}
-		for _, f := range r.Fields {
+		if r.Linked && (len(e.Args) == 0 || !reflect.DeepEqual(e.Args[0], boolLiteral(true))) {
+			return fmt.Errorf("a node behind a pointer that may be nil")
+		}
+		for _, f := range b.p.fields(t) {
 			args = append(args, f.Type)
 		}
 	case "field":
@@ -802,7 +806,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected record operand")
 		}
 		id := e.Args[0].Type
-		fields := b.p.Records[id].Fields
+		fields := b.p.fields(id)
 		if e.ID < 0 || e.ID >= len(fields) {
 			return fmt.Errorf("invalid field index")
 		}
@@ -813,14 +817,14 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected a tuple call")
 		}
 		id := e.Args[0].ID
-		if id < 0 || id >= len(b.p.Callees) {
+		if (id != selfCallee || !b.p.callsItself()) && (id < 0 || id >= len(b.p.Callees)) {
 			return fmt.Errorf("invalid tuple callee")
 		}
-		results := b.p.Callees[id].Results
+		results := b.p.callee(id).Results
 		if len(results) < 2 || e.ID < 0 || e.ID >= len(results) {
 			return fmt.Errorf("invalid result index")
 		}
-		if slices.Contains(b.p.Callees[id].NilResults, e.ID) && !b.p.localStructs() {
+		if slices.Contains(b.p.callee(id).NilResults, e.ID) && !b.p.localStructs() {
 			return fmt.Errorf("struct that may be nil used outside a local struct")
 		}
 		t = results[e.ID]
@@ -867,7 +871,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		b.params = []string{sequenceElem(t), sequenceElem(t)}
 		args = []string{t}
 		if sorters[e.Value].order != "sort" {
-			args = append(args, b.p.Callees[e.ID].Inputs...)
+			args = append(args, b.p.callee(e.ID).Inputs...)
 		}
 	case "append":
 		if !isSequence(t) {

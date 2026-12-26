@@ -512,6 +512,9 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 func goDomain(name string, v core.RenderValue, depth int) []string {
 	var out []string
 	switch {
+	case v.Linked:
+		// Their number is what makes the length of a list fit an int.
+		out = append(out, fmt.Sprintf("%[1]s.«Valid» ∧ %[1]s.«nodes» ≤ %[2]s", name, v.Max))
 	case v.Valid != "":
 		out = append(out, v.Valid+" "+name)
 	case len(v.Fields) != 0:

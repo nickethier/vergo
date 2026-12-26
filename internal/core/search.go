@@ -435,7 +435,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	for i, a := range fixed {
 		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
 	}
-	if !special && (len(rest) == len(args) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f) && !l.graph.computesArray(f, fixed, 0)) {
+	if !special && (len(rest) == len(args) || callsDirectly(f, f) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f) && !l.graph.computesArray(f, fixed, 0)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {

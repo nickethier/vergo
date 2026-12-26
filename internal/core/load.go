@@ -140,7 +140,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, active: map[*ssa.Function]bool{}}
 }
 
 // root models calls to unknown code only in a function that has no other model,
@@ -240,6 +240,21 @@ func laterLine(original, copied error) bool {
 // direct tries the model that describes writes first. It uses the others only for
 // a function that this model rejects, so that they change no earlier model.
 func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
+	p, err := g.unlinked(f, args...)
+	if err == nil || g.linked || g.pointers || !usesLinked(f) {
+		return p, err
+	}
+	h := g.fresh()
+	h.rule, h.copied, h.linked = g.rule, g.copied, true
+	q, other := h.unlinked(f, args...)
+	if other != nil && !strings.Contains(err.Error(), "is not modeled") {
+		return nil, err
+	}
+	return q, other
+}
+
+// unlinked is direct without another attempt that gives lists and trees a model.
+func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.checked(f, args...)
 	if err == nil || g.pointers {
 		return p, err
@@ -375,6 +390,7 @@ type graph struct {
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	linked      bool                     // Pointers can lead to lists and trees, see linked.go.
 	values      bool                     // Model slices of uint64 as values, without their storage.
 	pointers    bool                     // Pointers are values.
 	variants    *variantSet              // Interfaces are values. Only with pointers.
@@ -707,7 +723,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.skips = rootSkips(f, g.fieldMaps, g.unknown != nil)
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
-			g.skips.variants, g.skips.unknown, g.skips.rule = g.variants, g.unknown != nil, g.rule
+			g.skips.variants, g.skips.unknown, g.skips.rule, g.skips.linked = g.variants, g.unknown != nil, g.rule, g.linked
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
@@ -1518,7 +1534,12 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return nil, l.fail(c, "recursive call changes type arguments")
 		}
 		if !sliceTransformer(l.p) || l.header == nil {
-			return nil, l.fail(c, "recursive call requires a writable slice transformer with a loop")
+			if problem := l.recursionProblem(); problem != "" {
+				return nil, l.fail(c, problem)
+			}
+			if slices.Contains(e.Args, nil) {
+				return nil, l.fail(c, "recursive call with a function or a fixed table as argument")
+			}
 		}
 		l.p.Recursive = true
 	} else {

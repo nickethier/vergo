@@ -50,7 +50,10 @@ func (p *Program) holdsRecord(types []string, id string) bool {
 		} else if _, elem, ok := mapType(t); ok {
 			t = elem
 		}
-		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return within(f.Type) })
+		if p.Records[t].Linked {
+			t = pointed(t)
+		}
+		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return !pointsTo(f.Type, t) && within(f.Type) })
 	}
 	return slices.ContainsFunc(types, within)
 }
@@ -71,7 +74,11 @@ func (p *Program) skippedAssumptions() []string {
 }
 
 func (v RenderValue) skippedAssumptions(yield func(string, string) bool) bool {
-	if len(v.Skipped) != 0 && !yield(skippedAssumption(v.GoType, v.Skipped)) {
+	of := v.GoType
+	if v.Linked {
+		of = pointed(of)
+	}
+	if len(v.Skipped) != 0 && !yield(skippedAssumption(of, v.Skipped)) {
 		return false
 	}
 	if v.Element != nil && !v.Element.skippedAssumptions(yield) {
@@ -161,6 +168,7 @@ type skipSet struct {
 	unknown  bool            // dependencies have a model, see isDependency
 	variants *variantSet     // interfaces with a model
 	rule     bool            // the root is a Go rule
+	linked   bool            // lists and trees have a model, see linked.go
 	missed   bool            // a map field is skipped that could have one
 	partial  map[string]bool // whether each struct has a skipped field at any depth
 }
@@ -459,6 +467,9 @@ func (s *skipSet) visit(t types.Type) bool {
 		if !s.models(t, f.Type()) {
 			partial = true
 			s.missed = s.missed || mapField(f.Type())
+			continue
+		}
+		if s.linked && leadsBack(t, f.Type()) {
 			continue
 		}
 		part := f.Type()

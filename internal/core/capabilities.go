@@ -135,8 +135,8 @@ func (p *Program) checkCapabilities(root bool) error {
 	if p.FailureState && !p.hasMemory() {
 		return fmt.Errorf("failure snapshots require memory roots")
 	}
-	if p.Recursive && !c.has(sliceWriter|loopControl) {
-		return fmt.Errorf("recursive call requires a writable slice transformer with a loop")
+	if p.Recursive && !c.has(sliceWriter|loopControl) && !p.OwnFuel {
+		return fmt.Errorf("recursive call without fuel")
 	}
 	if p.programStores() != (len(p.ReceiverStores) > 0) {
 		return fmt.Errorf("inconsistent writable receiver effect")

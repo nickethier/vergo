@@ -53,6 +53,9 @@ func (l *lowering) pointerRecord(t types.Type) string {
 	if name == "" {
 		name = t.(*types.Named).Obj().Name()
 	}
+	if l.skips.linkedStruct(t) {
+		return l.linkedPointer(t, name)
+	}
 	// The record can be under construction, if a slice in it leads back to it.
 	value := l.typ(t)
 	if value == "" {
@@ -213,6 +216,9 @@ func (s *skipSet) models(holder, t types.Type) bool {
 		if s.rule && isTime(holder) {
 			return primitive(t) != "" // as in the short definitions of times.go
 		}
+		if s.linkedStruct(holder) {
+			return leadsBack(holder, t) || nodeField(t, nil)
+		}
 		elem := valuePointer(t)
 		if list, ok := t.Underlying().(*types.Slice); ok {
 			elem = valuePointer(list.Elem())
@@ -251,7 +257,7 @@ func (l *lowering) pointerTo(env bindings, v ssa.Value) *Expr {
 	}
 	value := l.localLoad(env, v)
 	t := l.typ(v.Type())
-	if value == nil || t == "" || value.Type != l.p.Records[t].Fields[pointerValue].Type {
+	if value == nil || t == "" || value.Type != l.p.fields(t)[pointerValue].Type {
 		return nil
 	}
 	return &Expr{Op: "struct", Type: t, Args: []*Expr{boolLiteral(true), value}}
@@ -435,7 +441,8 @@ func (l *lowering) findAddresses() error {
 			}
 			for _, use := range uses {
 				for _, store := range stores {
-					if follows(store, use, a.Block()) {
+					// n.Next = n makes a list without an end.
+					if follows(store, use, a.Block()) || store == use && l.skips != nil && l.skips.linked {
 						return l.fail(store, "store to a local variable after its address was used")
 					}
 				}
@@ -581,13 +588,19 @@ func (b *bodyValidator) validatePointers() error {
 			}
 			continue
 		}
-		if r.Sealed || r.Trusted || len(r.Types) != 0 {
+		if r.Sealed || r.Trusted || len(r.Types) != 0 || r.Linked && !r.Pointer {
 			return fmt.Errorf("invalid record %q", id)
 		}
 		if !r.Pointer {
 			continue
 		}
 		found = true
+		if r.Linked {
+			if err := b.p.validateLinked(id, r); err != nil {
+				return err
+			}
+			continue
+		}
 		if len(r.Fields) != 2 || len(r.Skipped) != 0 || r.Fields[pointerFlag] != (Field{"NonNil", "bool"}) || r.Fields[pointerValue].Name != "Value" {
 			return fmt.Errorf("invalid pointer record %q", id)
 		}

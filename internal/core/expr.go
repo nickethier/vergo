@@ -25,6 +25,9 @@ func byteLiteral(s string) string {
 // first, so no result depends on it.
 func (v *view) zeroTerm(t string) string {
 	if r, ok := v.p.Records[t]; ok {
+		if r.Linked {
+			return par(v.records[t].name + ".null")
+		}
 		fields := make([]string, len(r.Fields))
 		for i, f := range r.Fields {
 			fields[i] = v.zeroTerm(f.Type)
@@ -63,6 +66,9 @@ func (v *view) term(e *Expr) string {
 	}
 	switch e.Op {
 	case "const":
+		if v.p.Records[e.Type].Linked {
+			return par(v.records[e.Type].name + ".null")
+		}
 		if e.Type == "string" {
 			return v.text(e.Value)
 		}
@@ -125,6 +131,9 @@ func (v *view) term(e *Expr) string {
 		c, _ := collectionType(e.Type)
 		return fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type))
 	case "struct":
+		if v.p.Records[e.Type].Linked {
+			return par(v.records[e.Type].name + ".«of» " + v.term(e.Args[1]))
+		}
 		fields := make([]string, len(e.Args))
 		for i, x := range e.Args {
 			fields[i] = v.term(x)
@@ -134,7 +143,7 @@ func (v *view) term(e *Expr) string {
 		return v.term(e.Args[0]) + "." + v.records[e.Args[0].Type].projections[e.ID]
 	case "extract":
 		r := v.term(e.Args[0]) + strings.Repeat(".2", e.ID)
-		if e.ID+1 < len(v.p.Callees[e.Args[0].ID].Results) {
+		if e.ID+1 < len(v.p.callee(e.Args[0].ID).Results) {
 			r += ".1"
 		}
 		return r
