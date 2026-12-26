@@ -332,7 +332,7 @@ macro "plain_maps" : tactic => `(tactic| ((try simp only [at_push] at *) <;> try
   at_append, at_one, at_nil, Int.toNat_natCast, Int.reduceToNat, Int.toNat_zero, List.replicate_zero, List.length_append, List.length_cons, List.length_nil, Int.natCast_add,
   ne_eq, Classical.not_not, Classical.not_imp, not_or, Classical.not_and_iff_not_or_not, not_each, not_among, not_keys, not_pairs,
   gt_iff_lt, ge_iff_le, Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_false, Bool.not_eq_true,
-  absent_not_has, Bool.true_eq_false, Bool.false_eq_true, eq_self, not_true_eq_false, not_false_eq_true,
+  absent_not_has, Bool.true_eq_false, Bool.false_eq_true, eq_self, if_true, if_false, not_true_eq_false, not_false_eq_true,
   true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, forall_const,
   Prod.mk.injEq] at *))
 
@@ -381,6 +381,8 @@ def simply? (p : Expr) : TacticM (Option Expr) := withMainContext do
         Omega.omega (if facts.contains own then facts else facts.push own).toList g
       return some (← instantiateMVars m))
     (fun _ => do saved.restore; return none)
+
+def dedupeTerms (es : Array Expr) : Array Expr := es.foldl (fun out e => if out.contains e then out else out.push e) #[]
 
 /-- Use what is known for all keys and indexes for those that are mentioned. With
 `near`, leave out facts about other lists and maps than those that are mentioned
@@ -516,6 +518,17 @@ def useKnown (given : Array Name) (ends : Array Expr) (near deep : Bool) : Tacti
     let mut new := false
     let terms := (← allTerms).filter (!·.hasLooseBVars)
     let places := terms.filterMap fun e => if e.isAppOfArity ``GetElem?.getElem? 7 then some (e.getArg! 5, e.getArg! 6) else none
+    -- An index of the list that a map has for a key is also one of the list for an equal key.
+    let groups := dedupeTerms (terms.filter fun e => e.isAppOfArity ``Option.getD 3 && e.appFn!.appFn!.appArg!.isAppOf ``List && (e.getArg! 1).isAppOfArity ``List.lookup 5)
+    let mut places := places
+    if groups.size > 1 then
+      for (l, i) in places do
+        unless groups.contains l do continue
+        let (m, k) := ((l.getArg! 1).getArg! 4, (l.getArg! 1).getArg! 3)
+        for l' in groups do
+          let (m', k') := ((l'.getArg! 1).getArg! 4, (l'.getArg! 1).getArg! 3)
+          if l' == l || m' != m || places.contains (l', i) then continue
+          if (← simply? (← withMainContext <| mkEq k k')).isSome || (← simply? (← withMainContext <| mkEq k' k)).isSome then places := places.push (l', i)
     let last ← withMainContext <| ends.mapM fun l => return (l, ← mkAppM ``List.length #[l])
     let looks := terms.filterMap fun e => if e.isAppOfArity ``List.lookup 5 then some (e.getArg! 4, e.getArg! 3) else none
     -- Those that give nothing new come first, because they decide the conditions of the others.
@@ -560,7 +573,9 @@ def useKnown (given : Array Name) (ends : Array Expr) (near deep : Bool) : Tacti
           | (``Pairs, #[hi, Q]) => return mkImp (← mkAppM ``LT.lt #[xs[0]!, xs[1]!]) (mkImp (← mkAppM ``LT.lt #[← int xs[1]!, hi]) (Q.beta xs))
           | _ => throwError "no fact"
         opposite.set k.opposite
-        add 12 k.guard fact p (if exists_ k.fact then age + 1 else age)
+        -- A fact about a list that a map has for some key gives nothing new before it is used for an index.
+        let still := k.fact.isAppOf ``Keys && fact.isAppOf ``Each
+        add 12 k.guard fact p (if exists_ k.fact && !still then age + 1 else age)
     unless new do break
   clearFacts fun d => do
     let t ← instantiateMVars d.type
@@ -673,6 +688,15 @@ partial def splitCases (fuel : Nat) : TacticM Unit := do
     match t.find? (fun e => e.isAppOfArity ``ite 5 && !e.hasLooseBVars) with
     | some e => some (.ok (e.getArg! 1))
     | none => none
+  -- Which list a map has for some key, in a fact about all of its elements.
+  let case? ← if case?.isSome then pure case? else withMainContext do
+    let types ← (← getLCtx).decls.toArray.reduceOption.mapM fun d => do
+      if d.isImplementationDetail then return none else return some (← instantiateMVars d.type)
+    return types.findSome? fun t => do
+      let t ← t
+      guard (quantified t)
+      let e ← t.find? fun e => e.isAppOfArity ``ite 5 && (e.getArg! 0).isAppOf ``List && !e.hasLooseBVars
+      return .ok (e.getArg! 1)
   -- An index that can be the one that the pass looks at.
   let case? ← if case?.isSome then pure case? else do
     let terms := (← allTerms).filterMap fun e => if e.isAppOfArity ``GetElem?.getElem? 7 && !e.hasLooseBVars then some (e.getArg! 5, e.getArg! 6) else none
@@ -737,8 +761,8 @@ def closeMaps (deep : Bool) : TacticM Unit := do
   -- What is true for one of several loops can say what a variable is.
   evalTactic (← `(tactic| try ((simp only [forall_const, true_implies, false_implies, Bool.true_eq_false, Bool.false_eq_true] at *); try subst_vars)))
   if (← getGoals).isEmpty then return
-  let ends ← appended
   evalTactic (← `(tactic| unwrap_places))
+  let ends ← appended
   splitCases 5
   -- Gives none if there is nothing more to try, and otherwise whether it worked.
   let attempt (g : MVarId) (near deep : Bool) : TacticM (Option Bool) := do
