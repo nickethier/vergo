@@ -60,7 +60,7 @@ func (u *copyUnit) typ(t types.Type, pos token.Pos) types.Type {
 	}
 	out := substitute(t, u.subst)
 	if out == nil {
-		u.fail(pos, "unsupported generic type "+t.String()+" beside function values")
+		u.fail(pos, "unsupported generic type "+t.String())
 	}
 	return out
 }
@@ -138,6 +138,9 @@ func (u *copyUnit) body(b *ast.BlockStmt) *ast.BlockStmt {
 }
 
 func (u *copyUnit) block(list []ast.Stmt) []ast.Stmt {
+	if out := u.clone(list); out != nil {
+		return out
+	}
 	out := []ast.Stmt{}
 	for _, s := range list {
 		done := u.stmt(s)
@@ -553,9 +556,12 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if u.src.info.Types[x.Fun].IsType() {
 			break
 		}
+		if out := u.choose(x); out != nil {
+			return out
+		}
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && !slices.ContainsFunc(tupleTypes(v.code.sig.Params()), holdsFunctions)
-			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.table.needsCopy(v.code.fn) && !u.lends(v, x) {
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.c.table.needsCopy(v.code.fn, u.c.generic) && !u.lends(v, x) {
 				break // Nothing changes.
 			}
 			return u.call(v, x)
@@ -683,6 +689,9 @@ func (u *copyUnit) selection(sel *types.Selection, pos token.Pos) *types.Selecti
 			}
 		}
 	}
-	u.fail(pos, "unsupported generic field or method beside function values")
+	if field, ok := sel.Obj().(*types.Var); ok {
+		return u.c.fieldOf(recv, field, sel.Index(), pos)
+	}
+	u.fail(pos, "unsupported generic method "+sel.Obj().Name())
 	return nil
 }

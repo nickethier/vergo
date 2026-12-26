@@ -386,3 +386,6 @@
 60 vergo TestConformance/m95_held
 60 vergo TestStoredElementRules
 150 vergo TestStoringLoopRules
+100 core TestGenericCopies
+110 vergo TestConformance/m101_generics
+60 vergo TestGenericRules

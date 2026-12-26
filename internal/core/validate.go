@@ -118,7 +118,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
+		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(recordBase(id), "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer && !r.Variant, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
 			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type)}

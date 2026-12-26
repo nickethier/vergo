@@ -4,6 +4,7 @@
 # fails if Vergo proves one of these, or finds a failing input for any other rule.
 rules:
   - {name: RuleAddressEndsWithHost, topic: functions as values}
+  - {name: RuleAdminOpens, topic: generic types}
   - {name: RuleAllowKeepsLimit, topic: pointer methods}
   - {name: RuleAllowed, topic: map arguments}
   - {name: RuleAllowedMap, topic: map arguments}
@@ -12,6 +13,7 @@ rules:
   - {name: RuleBankKeepsTotal, topic: structs in fields}
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleBinOrderReverses, topic: comparing strings}
+  - {name: RuleBlockedStaysOut, topic: generic types}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleCacheKeyPrefix, topic: strings}
@@ -52,7 +54,9 @@ rules:
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
   - {name: RuleGetUserOrError, topic: structs in loops}
+  - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
+  - {name: RuleGreetingNamesGuest, topic: generic types}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
   - {name: RuleHalfPrice, topic: changing elements}
   - {name: RuleHighestOffer, topic: functions as values}
@@ -62,7 +66,10 @@ rules:
   - {name: RuleLabeledInRange, topic: interfaces}
   - {name: RuleLastHostWins, topic: functions as values}
   - {name: RuleLimitNotNegative, topic: package variables}
+  - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
+  - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLinkSchemeClean, topic: strings}
+  - {name: RuleListedRole, topic: generic types}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
@@ -74,11 +81,13 @@ rules:
   - {name: RuleNilPromotionKeeps, topic: interfaces}
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
+  - {name: RuleNoRolesNoEntry, topic: generic types}
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOrderLabelPrefix, topic: strings}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleOwnerIsSet, topic: maps in structs}
+  - {name: RuleOwnersLength, topic: generic types}
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RulePageSizeInRange, topic: optional values}
   - {name: RuleParsePort, topic: errors}
@@ -105,6 +114,8 @@ rules:
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
+  - {name: RuleRoleMissing, topic: generic types}
+  - {name: RuleRolePlace, topic: generic types}
   - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
@@ -112,6 +123,7 @@ rules:
   - {name: RuleSaleThenRefund, topic: structs in fields}
   - {name: RuleSameLinesLength, topic: slices and loops}
   - {name: RuleSameLinesSymmetric, topic: slices and loops}
+  - {name: RuleSameRoles, topic: generic types}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
   - {name: RuleSeatFreed, topic: changing elements}
@@ -140,6 +152,8 @@ rules:
   - {name: RuleTierRateGrows, topic: choices and tables}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleUndoGivesLatest, topic: generic types}
+  - {name: RuleUndoKeepsRest, topic: generic types}
   - {name: RuleUndoLast, topic: slices and loops}
   - {name: RuleUrgencyHasQueue, topic: choices and tables}
   - {name: RuleUrgentFirst, topic: choices and tables}

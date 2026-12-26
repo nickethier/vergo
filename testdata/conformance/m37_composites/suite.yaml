@@ -3,16 +3,7 @@ name: m37_composites
 features: [func.generic, type.array]
 packages:
   - path: example.org/vergo/conformance/m37
-    candidates: [Energy]
-    blockers:
-      - selector: Phantom
-        feature: func.generic
-      - selector: Dot
-        code: unsupported_type_parameters
-        feature: func.generic
-      - selector: Norm
-        code: unsupported_type_parameters
-        feature: func.generic
+    candidates: [Energy, Phantom, Dot, Norm]
 challenges:
   - name: wrong-lane
     package: example.org/vergo/conformance/m37

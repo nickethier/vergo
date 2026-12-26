@@ -143,14 +143,24 @@ func (g *graph) fresh() *graph {
 	return &graph{bits: g.bits, program: g.program, errors: g.errors, active: map[*ssa.Function]bool{}}
 }
 
-// root tries the function as it is, and then a copy without function values.
+// root tries the function as it is, then a copy without function values, and
+// then one that has no generic functions either.
 func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.direct(f, args...)
-	if err == nil || g.pointers || g.values || g.copied || len(args) != 0 {
+	if err == nil || g.pointers || g.values || g.copied {
 		return p, err
 	}
-	other, problem := g.specialized(f)
-	partsOnly := g.partsOnly(f)
+	if p, err = g.copyRoot(f, err); err == nil {
+		return p, nil
+	}
+	return g.copyGeneric(f, err, args)
+}
+
+// copyRoot lowers a copy of f without function values. err says why f itself
+// has no model.
+func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
+	other, problem := g.specialized(f, false, nil)
+	partsOnly := !g.followsFunctions(f)
 	if problem != nil && !partsOnly {
 		return nil, problem
 	}
@@ -375,7 +385,10 @@ func (l *lowering) specialize(sig *types.Signature, ts ...types.Type) error {
 		if n == 0 {
 			return nil
 		}
-		ts = specialize(n)
+		ts = defaultArguments(sig)
+		if ts == nil {
+			ts = specialize(n)
+		}
 	}
 	if ts == nil {
 		return fmt.Errorf("unsupported type parameters")
@@ -548,7 +561,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 
 func valueReceiver(recv types.Type) (*types.Named, error) {
 	t, ok := types.Unalias(recv).(*types.Named)
-	if !ok || t.TypeParams().Len() != 0 {
+	if !ok || !packageType(t) && t.TypeParams().Len() != 0 {
 		return nil, fmt.Errorf("expected a declared value receiver")
 	}
 	switch t.Underlying().(type) {

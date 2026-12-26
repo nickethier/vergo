@@ -113,10 +113,7 @@ func TestSpecializedMapDiscovery(t *testing.T) {
 			for _, s := range report.Packages[0].Symbols {
 				got[s.Selector] = s
 			}
-			if b := got["Narrow"].Blocker; b == nil || b.Code != "unsupported_type_parameters" {
-				t.Fatalf("invalid default: %+v", b)
-			}
-			for _, name := range []string{"Generic", "Plain"} {
+			for _, name := range []string{"Generic", "Plain", "Narrow"} {
 				if s := got[name]; s.Status != "candidate" || !s.MemoryPair {
 					t.Fatalf("%s: %+v", name, s.Blocker)
 				}
