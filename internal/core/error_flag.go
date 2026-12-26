@@ -24,6 +24,7 @@ const (
 	erasedTextSearch
 	erasedSprintf
 	erasedFormat
+	erasedOutside
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
@@ -98,11 +99,13 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 		l.p.Erased |= erasedItoa
 	case standardCall(c, "errors", "New") && l.messageInput(env, c.Call.Args[0]):
 		l.p.Erased |= erasedNew
-		env[c] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+		env[c] = l.newError()
 	case errorConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]):
 		// errorfPart has already accepted the other arguments.
 		l.p.Erased |= erasedErrorf
-		env[c] = &Expr{Op: "const", Type: errorFlag, Value: "true"}
+		if env[c] == nil { // errorStep has done it if the error can wrap another.
+			env[c] = l.newError()
+		}
 	case textConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]) && l.messageOnly(c):
 		l.p.Erased |= erasedSprintf
 	default:

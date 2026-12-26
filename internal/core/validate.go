@@ -232,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {

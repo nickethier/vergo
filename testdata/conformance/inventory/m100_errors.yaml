@@ -1,0 +1,4 @@
+retry: {challenges: [retries-gone]}
+code-of: {challenges: [loses-value]}
+open: {challenges: [forgets-cause]}
+pass: {challenges: [hides-gone]}

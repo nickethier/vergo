@@ -133,7 +133,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Apply", []Fix{FixCallback}},
 		{"Check", nil},
 		{"Handles", nil},
-		{"Accepts", []Fix{Fix(FeatureError)}},
+		{"Accepts", nil},
 		{"small", nil},
 		{"Same", []Fix{Fix(FeatureError)}},
 		{"Carried", []Fix{Fix(FeatureError)}},

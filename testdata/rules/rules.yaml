@@ -26,6 +26,7 @@ rules:
   - {name: RuleChecksumSeesByte, topic: shifts and bit masks}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleClampInRange, topic: floating-point numbers}
+  - {name: RuleClosedDepot, topic: errors as values}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
   - {name: RuleCodeCountsEach, topic: structs in loops}
   - {name: RuleCodeValue, topic: structs in fields}
@@ -39,6 +40,7 @@ rules:
   - {name: RuleDefaultPort, topic: map arguments}
   - {name: RuleDequeue, topic: slices and loops}
   - {name: RuleDiscountInRange, topic: arithmetic}
+  - {name: RuleDispatchKeepsReason, topic: errors as values}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
@@ -47,9 +49,12 @@ rules:
   - {name: RuleEmptySearchMatches, topic: optional values}
   - {name: RuleEmptyStampFails, topic: structs in loops}
   - {name: RuleEvensShortens, topic: slices and loops}
+  - {name: RuleEveryFailureRetried, topic: errors as values, false: a parcel that does not exist is not retried}
   - {name: RuleExpiredAtDeadline, topic: standard library types}
   - {name: RuleExportEnabled, topic: interfaces}
   - {name: RuleFieldFits, topic: shifts and bit masks}
+  - {name: RuleFindParcelError, topic: errors as values}
+  - {name: RuleFirstFailure, topic: errors as values}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
@@ -57,17 +62,23 @@ rules:
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
   - {name: RuleHalfPrice, topic: changing elements}
+  - {name: RuleHiddenNeverMissing, topic: errors as values, false: HideMissing keeps an error that wraps ErrNoParcel}
+  - {name: RuleHideMissing, topic: errors as values}
   - {name: RuleHighestOffer, topic: functions as values}
   - {name: RuleInStockMeansAll, topic: slices and loops}
   - {name: RuleInvoiceDistinct, topic: strings}
   - {name: RuleLabelFileOrder, topic: strings}
+  - {name: RuleLabelMissing, topic: errors as values}
   - {name: RuleLabeledInRange, topic: interfaces}
   - {name: RuleLastHostWins, topic: functions as values}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLinkSchemeClean, topic: strings}
+  - {name: RuleLostInRange, topic: errors as values}
+  - {name: RuleLostSkipsDelivered, topic: errors as values}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
+  - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
@@ -84,6 +95,7 @@ rules:
   - {name: RuleOwnerIsSet, topic: maps in structs}
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RulePageSizeInRange, topic: optional values}
+  - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
   - {name: RulePercentInRange, topic: floating-point numbers}
@@ -157,4 +169,7 @@ rules:
   - {name: RuleWishAdded, topic: slices and loops}
   - {name: RuleWithTaxLength, topic: slices and loops}
   - {name: RuleWithdrawNeverNegative, topic: pointer methods}
+  - {name: RuleWrapKeepsRetry, topic: errors as values}
+  - {name: RuleWrongFieldNamed, topic: errors as values}
+  - {name: RuleWrongFieldWrapped, topic: errors as values}
   - {name: RuleZigZagRoundTrip, topic: shifts and bit masks}

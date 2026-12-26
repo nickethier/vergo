@@ -21,17 +21,15 @@ func TestErrorValues(t *testing.T) {
 func TestErrorValuesRejections(t *testing.T) {
 	const harmless = " method of %s, which Vergo cannot show to be harmless"
 	for name, want := range map[string]string{
-		"Disguised": strings.ReplaceAll(harmless, "%s", "*strconv.NumError"),
+		"Disguised": strings.ReplaceAll(harmless, "%s", "parsing.counting"),
 		"Based":     "the model of internal/strconv.ParseUint is too large for Lean to check",
 		"Counts":    strings.ReplaceAll(harmless, "%s", "parsing.counting"),
 		"Spins":     strings.ReplaceAll(harmless, "%s", "*parsing.spinning"),
 		"Passed":    strings.ReplaceAll(harmless, "%s", "parsing.counting"),
-		"Same":      "comparison of two errors",
 		"Computed":  "comparison of two errors",
 		"Kept":      "unsupported local storage or address use",
-		"Text":      "unresolved interface receiver",
-		"Asserted":  "expected a closed comma-ok assertion",
-		"Is":        "unsupported callee: errors.Is",
+		"Text":      "message of an error, which is not modeled",
+		"Is":        "errors.Is with a target that is no known package variable",
 	} {
 		if _, err := core.Load(parsingFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", name, err)

@@ -365,7 +365,7 @@ The proof covers nil and pointers to the same struct. A contract for an ordinary
 
 ## Error results
 
-A Go `error` result becomes a Lean `Bool` that is `true` when the error is non-nil and `false` when it is nil. The message, the dynamic type and the identity of the error are not modeled. State both cases in the contract, as in this one for `Divide(x, y uint64) (uint64, error)`.
+A Go `error` result becomes a Lean `Bool` that is `true` when the error is non-nil and `false` when it is nil. This is enough for most functions. Code that asks which error it has gets [a larger model](#look-at-an-error). State both cases in the contract, as in this one for `Divide(x, y uint64) (uint64, error)`.
 
 ```lean
 def Contract : Prop :=
@@ -377,9 +377,39 @@ Errors can come from `nil`, `errors.New` or the error result of a helper, includ
 
 - **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. Arguments that hold pointers, maps, interfaces, functions or channels are rejected, except for an error that Vergo already models.
 - **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. The report states the assumption that no other package changes it.
-- **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer, and the model says nothing about the fields.
+- **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer. The model has the fields only if the code [looks for them](#look-at-an-error).
 
-Reading an error, as with its `Error` method, a type assertion or `errors.Is`, is not supported yet, and neither are error parameters. Two errors can be compared only if they are constants of one integer type. [Milestone 45](milestones/milestone-45.md), [Milestone 52](milestones/milestone-52.md) and [Milestone 82](milestones/milestone-82.md) list the supported uses and the remaining blockers.
+[Milestone 45](milestones/milestone-45.md), [Milestone 52](milestones/milestone-52.md) and [Milestone 82](milestones/milestone-82.md) have more about these.
+
+### Look at an error
+
+A function can take an error, keep it in a struct or a slice, and ask which one it is:
+
+```go
+func WrongField(err error) string {
+	var wrong *FieldError
+	if errors.As(err, &wrong) {
+		return wrong.Field
+	}
+	return ""
+}
+```
+
+`errors.Is` works with a package variable such as `ErrNoParcel` or `io.EOF`. `errors.As` and `errors.AsType` work with a type that is not an interface. You can also write `err == ErrNoParcel`, and use a type assertion or a type switch. An error that `fmt.Errorf` wraps with `%w` is found, and so is one in your own struct if its `Unwrap` method just returns a field.
+
+In Lean such an error is a structure, like any other [interface](#interfaces-and-type-switches). `Kind` is 0 for nil and n for the nth of the error variables and types that the code looks for. The fields that start with `Is`, `As` and `In` say what `errors.Is` and `errors.As` find in the errors that it wraps. A parameter can have any values there, so a proof covers every error that a caller can pass. `vergo explain` shows the structure.
+
+If such an error comes from outside the checked code, `errors.Is`, `errors.As` and `fmt.Errorf` can call methods that Vergo has not seen. Vergo assumes that they always return, change nothing and answer the same each time. The report says so where it matters.
+
+Vergo rejects:
+
+- The message of an error as a text, as in `return err.Error()`. It can be part of another error or a panic.
+- A comparison of two errors if neither is a package variable. Two constants of one integer type can be compared.
+- `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
+- A method that sets a field of type `error` in its receiver.
+- A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
+
+[Milestone 100](milestones/milestone-100.md) has examples and proofs.
 
 ## Package variables and calls into other packages
 

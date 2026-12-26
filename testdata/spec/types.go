@@ -297,6 +297,27 @@ func ErrorEqual(x, y uint64) bool   { return ErrorOnly(x) == ErrorOnly(y) }
 func ErrorFlag(err error) bool      { return err != nil }
 func ErrorMessage(err error) string { return err.Error() }
 
+func ErrorIs(err error) bool            { return errors.Is(err, errZero) }
+func ErrorVariableEqual(err error) bool { return err == errZero }
+
+type codeError struct{ code uint64 }
+
+func (codeError) Error() string { return "code" }
+
+func ErrorAs(err error) uint64 {
+	var c codeError
+	if errors.As(err, &c) {
+		return c.code
+	}
+	return 0
+}
+
+func ErrorType(err error) bool { _, ok := err.(codeError); return ok }
+
+type outcome struct{ err error }
+
+func ErrorField(o outcome) bool { return errors.Is(o.err, errZero) }
+
 // type.chan
 
 func ChanParam(c chan int) int { return len(c) }

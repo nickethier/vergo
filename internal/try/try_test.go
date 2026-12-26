@@ -99,6 +99,112 @@ func depth(e Expr) int {
 	return 0
 }
 `,
+	"errors/errors.go": "package errors\n\nimport \"errors\"\n\nvar ErrLimit = errors.New(\"limit\")\n\nvar errHidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return errHidden }\n",
+	"fail.go": `package pay
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+
+	limits "example.org/pay/errors"
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	errBusy     = errors.New("busy")
+	errLast     error // nil at the start
+	errList     error = Problems{"a"} // cannot be compared
+)
+
+type Problems []string
+
+func (Problems) Error() string { return "problems" }
+
+type ValidationError struct {
+	Field string
+	cause error
+}
+
+func (e *ValidationError) Error() string { return "invalid " + e.Field }
+func (e *ValidationError) Unwrap() error { return e.cause }
+
+type Code int8
+
+func (Code) Error() string { return "code" }
+
+func class(err error) int {
+	var invalid *ValidationError
+	var path *fs.PathError
+	switch {
+	case err == nil:
+		return 0
+	case err == ErrNotFound, err == errBusy:
+		return 1
+	case errors.Is(err, ErrNotFound):
+		return 2
+	case errors.Is(err, io.EOF):
+		return 3
+	case errors.Is(err, limits.ErrLimit):
+		return 4
+	case errors.As(err, &invalid) && invalid != nil && invalid.Field == "id":
+		return 5
+	case errors.As(err, &path):
+		return 6
+	}
+	return 7
+}
+
+type Outcome struct {
+	n   int
+	err error
+}
+`,
+	"fail_test.go": `package pay
+
+import (
+	"errors"
+	"io"
+	"reflect"
+)
+
+func RuleErrNil(err error) bool       { return err != nil }
+func RuleErrAny(err error) bool       { return err == nil }
+func RuleErrBusy(err error) bool      { return err != errBusy }
+func RuleErrWrapped(err error) bool   { return class(err) != 2 }
+func RuleErrEOF(err error) bool       { return class(err) != 3 }
+func RuleErrLimit(err error) bool     { return class(err) != 4 }
+func RuleErrInvalid(err error) bool   { return class(err) != 5 }
+func RuleErrPath(err error) bool      { return class(err) != 6 }
+func RuleErrUnknown(err error) bool {
+	if err == nil {
+		return true
+	}
+	return err.Error() != "some error"
+}
+func RuleErrCode(err error) bool {
+	var c Code
+	return !errors.As(err, &c) || c < 3
+}
+func RuleErrCause(err error) bool {
+	e, ok := err.(*ValidationError)
+	return !ok || e == nil || !errors.Is(e.cause, io.EOF)
+}
+func RuleErrField(o Outcome) bool     { return o.n < 3 || class(o.err) != 2 }
+func RuleErrList(errs []error) bool   { return len(errs) < 2 || errs[1] != ErrNotFound }
+func RuleErrMap(m map[string]Outcome) bool { return m[""].err != ErrNotFound }
+func RuleErrBoth(a, b error) bool     { return class(a) != 4 || class(b) != 7 || errors.Is(b, errLast) }
+func RuleErrDistinct(a, b error) bool { return !unknown(a) || !unknown(b) || a != b }
+func unknown(err error) bool          { return reflect.TypeOf(err) == reflect.TypeOf(errBusy) && class(err) == 7 }
+func RuleErrKept(err error) bool {
+	var e *ValidationError
+	if errors.As(err, &e) && e != nil && e.Field == "id" {
+		e.Field = ""
+		return false
+	}
+	return true
+}
+`,
 	"pay_test.go": `package pay
 
 import (
@@ -234,6 +340,7 @@ import (
 
 func RuleRange(r ids.Range) bool  { return r.Lo <= r.Hi }
 func RuleSquare(s pay.Shape) bool { _, ok := s.(pay.Square); return !ok }
+func RuleOutside(err error) bool  { return err != pay.ErrNotFound }
 `,
 }
 
@@ -353,6 +460,64 @@ func TestRun(t *testing.T) {
 	}
 	if again := tryAll(t, dir, "example.org/pay"); again["RuleOverflow"].Call() != results["RuleOverflow"].Call() {
 		t.Errorf("same seed gave %s and %s", results["RuleOverflow"].Call(), again["RuleOverflow"].Call())
+	}
+}
+
+func TestErrors(t *testing.T) {
+	dir := setup(t, nil)
+	results := tryAll(t, dir, "example.org/pay")
+	for name, want := range map[string]string{
+		"RuleErrNil":     "err=nil",
+		"RuleErrAny":     "err=ErrNotFound",
+		"RuleErrBusy":    "err=errBusy",
+		"RuleErrWrapped": `err=fmt.Errorf("wrapped: %w", ErrNotFound)`,
+		"RuleErrEOF":     "err=io.EOF",
+		"RuleErrLimit":   "err=errors.ErrLimit",
+		"RuleErrInvalid": `err=&ValidationError{Field: "id"}`,
+		"RuleErrPath":    "err=&fs.PathError{}",
+		"RuleErrUnknown": `err=errors.New("some error")`,
+		"RuleErrCode":    "err=Code(3)",
+		"RuleErrCause":   "err=&ValidationError{cause: io.EOF}",
+		"RuleErrField":   `o=Outcome{n: 3, err: fmt.Errorf("wrapped: %w", ErrNotFound)}`,
+		"RuleErrList":    "errs=[]error{nil, ErrNotFound}",
+		"RuleErrMap":     `m=map[string]Outcome{"": Outcome{err: ErrNotFound}}`,
+		// Two packages called errors need two names.
+		"RuleErrBoth": `a=errors.ErrLimit, b=errors2.New("some error")`,
+		"RuleErrKept": `err=&ValidationError{Field: "id"}`,
+	} {
+		r := results[name]
+		if want = name + "(" + want + ")"; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
+			t.Errorf("%s: %+v %+v, want %s", name, r, r.Failure, want)
+			continue
+		}
+		if err := r.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := results["RuleErrDistinct"]; r.Status != Passed {
+		t.Errorf("two unknown errors: %+v %+v", r, r.Failure)
+	}
+	outside := tryAll(t, dir, "example.org/pay_test")["RuleOutside"]
+	if outside.Status != Broken || outside.Call() != "RuleOutside(err=pay.ErrNotFound)" {
+		t.Fatalf("external: %+v", outside)
+	}
+	if err := outside.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The saved tests reproduce the failures.
+	if err := os.Remove(filepath.Join(dir, "pay_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "test", ".")
+	cmd.Dir = dir
+	out, _ := cmd.CombinedOutput()
+	for name, r := range results {
+		if r.Saved != "" && !strings.Contains(string(out), "FAIL: Test"+name+"_") {
+			t.Errorf("no failure for %s: %s", name, out)
+		}
+	}
+	if !strings.Contains(string(out), "FAIL: TestRuleOutside_") {
+		t.Errorf("no failure for RuleOutside: %s", out)
 	}
 }
 
