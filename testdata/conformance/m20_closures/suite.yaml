@@ -3,12 +3,9 @@ name: m20_closures
 features: [func.closure]
 packages:
   - path: example.org/vergo/conformance/m20
-    candidates: [Sort3, Ascending3, Divide, Both, Rebound]
+    candidates: [Sort3, Ascending3, Divide, Both, Rebound, Mutable]
     blockers:
       - selector: Nil
-        code: unsupported_operation
-        feature: func.closure
-      - selector: Mutable
         code: unsupported_operation
         feature: func.closure
       - selector: Unknown
