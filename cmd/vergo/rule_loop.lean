@@ -2211,12 +2211,27 @@ def getAt (l i : Expr) : MetaM Expr := mkAppM ``GetElem?.getElem? #[l, i]
 
 def Store.place (s : Store) : Expr := mkApp (mkConst ``Int.toNat) s.index
 
+theorem read_back {α : Type} {l : List α} {i : Nat} (a d : α) (h : i < l.length) : ((l.set i a)[i]?).getD d = a := by
+  simp [h]
+
+/-- `e` with the value that a pass has just stored at the index in place of each
+time that it reads this back, as in `xs[i] = a; xs[i] += b`. -/
+partial def readBack (list place e : Expr) : Expr := e.replace fun x => do
+  guard (x.isAppOfArity ``Option.getD 3)
+  let (l, i) ← element? (x.getArg! 1)
+  guard (l != list && i == place)
+  last? l
+where
+  /-- The value that is there after all stores in `l`. -/
+  last? (l : Expr) : Option Expr := do
+    guard (l.isAppOfArity ``List.set 4 && l.getArg! 2 == place)
+    guard (l.getArg! 1 == list || (last? (l.getArg! 1)).isSome)
+    return readBack list place l.appArg!
+
 /-- What a pass that turns the list into `e` stores at the index: nothing, or a
 value. Gives none if the pass does something else. -/
 def Store.stored? (list place e : Expr) : Option (Option Expr) :=
-  if e == list then some none
-  else if e.isAppOfArity ``List.set 4 && e.getArg! 1 == list && e.getArg! 2 == place then some (some e.appArg!)
-  else none
+  if e == list then some none else (readBack.last? list place e).map some
 
 /-- The lists that a loop goes through and changes on the way up. -/
 def At.stores (a : At) : TacticM (Array Store) := do
@@ -2229,9 +2244,9 @@ def At.stores (a : At) : TacticM (Array Store) := do
     for k in [0:now.size] do
       let (l, l₀) := (now[k]!, first[k]!)
       let some (α, v) := after.findSome? fun xs => do
-          let (``List.set, #[α, l', i, _]) := xs[k]!.getAppFnArgs | none
+          let (``List.set, #[α, _, i, _]) := xs[k]!.getAppFnArgs | none
           let (``Int.toNat, #[v]) := i.getAppFnArgs | none
-          if l' == l then some (α, v) else none
+          if (readBack.last? l i xs[k]!).isSome then some (α, v) else none
         | continue
       let place := mkApp (mkConst ``Int.toNat) v
       unless after.all fun xs => (Store.stored? l place xs[k]!).isSome do continue
@@ -2246,7 +2261,7 @@ def At.stores (a : At) : TacticM (Array Store) := do
         let (new, j') := (← getAt l₀ j, ← mkAppOptM ``Nat.cast #[mkConst ``Int, none, j])
         -- The same about the index `j`, if it says nothing about other loop variables.
         let general (e : Expr) : Option Expr :=
-          let e := (put (put (put e old new) place j) v j').replaceFVars (fixed.map (·.1)) (fixed.map (·.2))
+          let e := (put (put (put (readBack l place e) old new) place j) v j').replaceFVars (fixed.map (·.1)) (fixed.map (·.2))
           if a.states.any (e.containsFVar ·.fvarId!) then none else some e
         let mut cases := #[]
         for (p, xs) in next.zip after do
@@ -2299,8 +2314,17 @@ def At.keepsStore (a : At) (s : Store) (h : Expr) (args : Array Expr) : TacticM 
   let q ← proveBy (← mkArrow same (← openFields (s.Q.beta #[s.place, value])))
     `(tactic| (intro same; use_equation same; forget_runs; first | stored | (loop_facts <;> first | stored | loop_close)))
   let q ← mkExpectedTypeHint q (← mkArrow same (s.Q.beta #[s.place, value]))
-  if y.isNone then mkAppM ``Wrote.keep #[h, up, q] else
-  mkAppM ``Wrote.set #[h, up, ← settleFact (← mkAppM ``LT.lt #[s.index, ← lengthOf s.list]), q]
+  if y.isNone then return ← mkAppM ``Wrote.keep #[h, up, q]
+  let inside ← settleFact (← mkAppM ``LT.lt #[s.index, ← lengthOf s.list])
+  let once ← mkAppM ``Wrote.set #[h, up, inside, q]
+  let (now, l) := (← mkAppM ``List.set #[s.list, s.place, value], (← leaves args[s.state]!)[s.leaf]!)
+  if l == now then return once
+  -- The pass stored something there more than once.
+  let same ← proveBy (← mkArrow (← mkAppM ``LT.lt #[s.place, ← mkAppM ``List.length #[s.list]]) (← mkEq now l))
+    `(tactic| (intro h; simp only [List.set_set, read_back _ _ h]))
+  let same := mkApp same (← settleFact (← mkAppM ``LT.lt #[s.place, ← mkAppM ``List.length #[s.list]]))
+  let motive ← withLocalDeclD `l (← inferType s.list) fun l => do mkLambdaFVars #[l] (s.wrote (s.index.replaceFVars a.states args) l)
+  mkEqMP (← mkCongrArg motive same) (← mkExpectedTypeHint once (motive.beta #[now]))
 
 /-- The proof of `Wrote` before the first pass. -/
 def At.startsStore (a : At) (s : Store) : TacticM Expr := outside a.states do
