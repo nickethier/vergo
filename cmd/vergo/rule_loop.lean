@@ -874,6 +874,11 @@ elab "known_flags" : tactic => do
     replaceMainGoal left
   unless found do throwError "no flags"
 
+/-- Say that a part of a list is empty by its length. -/
+elab "empty_parts" : tactic => do
+  unless (← allTerms).any (·.isAppOf ``RuleSplit.pieces) do throwError "no parts"
+  evalTactic (← `(tactic| simp only [RuleSplit.part_empty] at *))
+
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
   flag_facts
@@ -901,7 +906,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try element_ranges) <;>
   (try add_facts) <;>
   (try part_facts) <;>
-  (try simp only [RuleSplit.part_empty] at *) <;>
+  (try empty_parts) <;>
   (try each_facts) <;>
   (try wrapped_facts) <;>
   (try grown_facts) <;>
@@ -949,12 +954,21 @@ def closes (goal : Expr) (tactic : Syntax) (thousands : Nat) : TacticM Bool :=
     let m ← mkFreshExprSyntheticOpaqueMVar goal
     return (← Tactic.run m.mvarId! (Tactic.withoutRecover (evalTactic tactic))).isEmpty
 
+/-- The answers of `follow` so far. Paths through a pass start with the same
+conditions, so the same questions come up again. A proof does not depend on these
+answers: it is checked in full later. -/
+initialize answers : IO.Ref (Std.HashMap (Expr × Array FVarId) (Array Bool)) ← IO.mkRef {}
+
 /-- Which of `goals` follow from `hyps` for all values of `vars`. With `hard`,
 goals outside linear arithmetic get a second, slower attempt. -/
 def follow (hard : Bool) (vars hyps goals : Array Expr) : TacticM (Array Bool) := do
   if goals.isEmpty then return #[]
   let tags := goals.mapIdx fun i g => mkApp2 (mkConst ``Goal) (toExpr i) g
   let all ← mkForallFVars vars (← (hyps ++ tags).foldrM (mkArrow · ·) (mkConst ``False))
+  -- What else is known can help, too.
+  let known := (← getLCtx).decls.toArray.reduceOption.filter (!·.isImplementationDetail) |>.map (·.fvarId)
+  let question := (mkApp (toExpr hard) all, known)
+  if let some answer := (← answers.get)[question]? then return answer
   let start ← Tactic.saveState
   let result ← limited 400000 (otherwise := goals.map fun _ => false) do
     let mut ok := goals.map fun _ => true
@@ -976,6 +990,10 @@ def follow (hard : Bool) (vars hyps goals : Array Expr) : TacticM (Array Bool) :
           ok := ok.set! i good
     return ok
   start.restore
+  -- An answer near the end of a limit can be no only because of that.
+  let around ← readThe Core.Context
+  if around.maxHeartbeats == 0 || (← IO.getNumHeartbeats) + 400000000 < around.maxHeartbeats + around.initHeartbeats then
+    answers.modify (·.insert question result)
   return result
 
 /-! ### Reading the loop -/
@@ -3879,17 +3897,22 @@ def Ran.withMaps (r : Ran) (a : At) : TacticM Ran := do
       g := g[1:].toArray
     unless g.isEmpty do left := left.push g
   let mut proofs := #[]
+  -- What follows from itself does so again after another guess was wrong.
+  let mut alone : Std.HashMap (Nat × Expr) (Option Proved) := {}
   repeat
     let before := left.map (·[0]!)
     let mut ok := left.map fun _ => true
     proofs := #[]
-    for p in a.next do
+    for (p, k) in a.next.zipIdx do
       let along ← a.along p
       for i in [0:left.size] do
         if ok[i]! then
           let goal := before[i]!.replaceFVars a.states (a.after p)
           -- Most facts follow from themselves.
-          let proof? ← mapsProve? a.states (a.facts ++ #[before[i]!] ++ along) goal
+          let proof? ← match alone[(k, before[i]!)]? with
+            | some proof? => pure proof?
+            | none => mapsProve? a.states (a.facts ++ #[before[i]!] ++ along) goal
+          alone := alone.insert (k, before[i]!) proof?
           let proof? ← if proof?.isSome then pure proof? else mapsProve? a.states (a.facts ++ before ++ along) goal
           match proof? with
           | some p => proofs := proofs.push p
@@ -4365,6 +4388,48 @@ macro "split_size" : tactic => `(tactic| (
   (try simp (discharger := omega) only [RuleSplit.wrap] at *)
   (repeat' split_if) <;> omega))
 
+theorem either_way {α : Type} (c : Prop) [Decidable c] (a b : α) : (c ∧ (if c then a else b) = a) ∨ (¬c ∧ (if c then a else b) = b) := by
+  by_cases h : c <;> simp [h]
+theorem wraps (x : Int) : ((BitVec.ofInt 64 x).toInt = x ∧ -9223372036854775808 ≤ x ∧ x < 9223372036854775808) ∨
+    x < -9223372036854775808 ∨ 9223372036854775808 ≤ x := by
+  by_cases h : -9223372036854775808 ≤ x ∧ x < 9223372036854775808
+  · exact .inl ⟨RuleSplit.wrap x h, h⟩
+  · omega
+
+/-- Close the goal if what is known about sizes and searches cannot be true. This
+runs for every branch, and most of them are possible. So it adds what linear
+arithmetic needs about each term, and does not split any case itself. -/
+elab "sizes_clash" : tactic => do
+  evalTactic (← `(tactic| (forget_runs; search_sizes)))
+  let mut seen : Std.HashSet Expr := {}
+  for _ in [0:4] do
+    let terms := (← allTerms).filter fun e => !e.hasLooseBVars && !seen.contains e
+    if terms.isEmpty then break
+    for e in terms do
+      seen := seen.insert e
+      let fact? : Option (MetaM Expr) := match e.getAppFnArgs with
+        | (``BitVec.toInt, #[_, x]) => match x.getAppFnArgs with
+          | (``BitVec.ofInt, #[n, x]) => if n.nat? == some 64 then some (mkAppM ``wraps #[x]) else none
+          | _ => none
+        | (``ite, #[α, c, dec, a, b]) =>
+          if b.isAppOfArity ``RuleSplit.index 2 then some do
+            let proof ← mkAppM ``RuleSplit.index_self #[b.getArg! 0, b.getArg! 1]
+            let some (_, same, _) := (← inferType proof).eq? | throwError "another theorem"
+            unless ← isDefEq same e do return mkAppN (mkConst ``either_way) #[α, c, dec, a, b]
+            mkExpectedTypeHint proof (← mkEq e b)
+          else if α.isConstOf ``Int || α.isConstOf ``Nat then some (return mkAppN (mkConst ``either_way) #[α, c, dec, a, b])
+          else none
+        | (``List.length, #[_, l]) => match l.getAppFnArgs with
+          | (``List.cons, #[_, x, l]) => some (mkAppM ``List.length_cons #[x, l])
+          | (``List.nil, #[α]) => some (mkAppOptM ``List.length_nil #[α])
+          | (``HAppend.hAppend, #[_, _, _, _, a, b]) => some (mkAppM ``List.length_append #[a, b])
+          | (``List.take, #[_, n, l]) => some (mkAppM ``List.length_take #[n, l])
+          | (``List.drop, #[_, n, l]) => some (mkAppM ``List.length_drop #[n, l])
+          | _ => none
+        | _ => none
+      if let some fact := fact? then learn fact
+  evalTactic (← `(tactic| linear))
+
 /-- Prove what a pass of the loop in strings.Split does. -/
 macro "split_pass " c:term : tactic => `(tactic| (
   intro s i xs m h1 h2 h3 h4 h5
@@ -4460,7 +4525,7 @@ partial def evaluate (f T e : Expr) (runs : Array Ran) (use : Expr → Expr → 
       if x.isConstOf ``Bool.false && y.isConstOf ``Bool.true then
         return ← mkLambdaFVars #[h] (← mkFalseElim T (mkApp (mkConst ``Bool.false_ne_true) h))
     let searched := (← inferType h).find? (fun x => x.isConstOf ``RuleSplit.index || x.isConstOf ``List.count || x.isAppOfArity ``Min.min 4) |>.isSome
-    let impossible := if searched then `(tactic| (forget_runs; search_sizes; first | linear | split_size)) else `(tactic| (forget_runs; omega))
+    let impossible := if searched then `(tactic| sizes_clash) else `(tactic| (forget_runs; omega))
     if ← closes (mkConst ``False) (← impossible) 5000 then
       return ← mkLambdaFVars #[h] (← mkFalseElim T (← proveBy (mkConst ``False) impossible))
     mkLambdaFVars #[h] (← decided branch lemm h)
@@ -5111,15 +5176,62 @@ elab "ends_rule" : tactic => do
         return mkAppN (mkConst ``Exists.intro [1]) #[R, relation, ← tuple v.getAppArgs, p]
     g.assign proof
 
+/-- The greatest length that the inputs of a rule can have, if it is known. -/
+def lengthLimit? : TacticM (Option Expr) := do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let (``LE.le, #[_, _, n, most]) := (← instantiateMVars d.type).getAppFnArgs | continue
+    let (``Nat.cast, #[_, _, size]) := n.getAppFnArgs | continue
+    if size.isAppOf ``List.length && most.int?.isSome then return some most
+  return none
+
+/-- `T`, which says that a call ends, for any lists in place of those that the
+call gets, such as a part of a text. Whether a call ends hardly ever depends on
+which part it is. Also returns what gives `T` from that. -/
+def forAnyLists (T : Expr) : TacticM (Expr × Array Expr) := do
+  let (``Exists, #[_, .lam _ _ (.app (.app _ (.lam _ _ call _)) _) _]) := T.getAppFnArgs | throwError "no call"
+  let some most ← lengthLimit? | throwError "no limit"
+  let lists ← (dedupe call.getAppArgs).filterM fun x => do
+    if x.hasLooseBVars || !x.hasFVar then return false
+    return (← whnfR (← inferType x)).isAppOfArity ``List 1
+  if lists.isEmpty then throwError "no lists"
+  let short (x : Expr) : TacticM Expr := do mkAppM ``LE.le #[← lengthOf x, most]
+  let proofs ← lists.mapM fun x => do
+    proveBy (← short x) `(tactic| ((try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil]); omega))
+  let any ← withLocalDeclsDND (← lists.mapIdxM fun i x => return (Name.mkSimple s!"part{i}", ← inferType x)) fun xs => do
+    let sizes ← xs.mapM short
+    let goal := (lists.zip xs).foldl (fun e (x, y) => put e x y) T
+    mkForallFVars xs (← sizes.foldrM (mkArrow · ·) goal)
+  if any.hasFVar || any.hasMVar then throwError "it depends on other inputs"
+  return (any, lists ++ proofs)
+
 /-- Prove a rule that is true for any results of the functions with loops, which
-is much less work. Then it is left to show that these functions end. -/
+is much less work. Then it is left to show that these functions end. A call of
+the same function with another list needs no new proof. -/
 elab "any_rule" : tactic => do
   let any (t : TacticM Syntax) : TacticM Unit := do
     withTheReader Core.Context (fun c => { c with options := c.options.setBool `vergo.any_results true }) (do evalTactic (← t))
   unless ← limited 100000 (do any `(tactic| one_rule); return true) false do throwError "the results matter"
+  let mut proved : Array (Expr × Expr) := #[]
   repeat
-    if (← getGoals).isEmpty then break
-    any `(tactic| ends_rule)
+    let g :: rest ← getGoals | break
+    let general? ← g.withContext do
+      try some <$> forAnyLists (← instantiateMVars (← g.getType)) catch _ => pure none
+    let some (general, args) := general? | any `(tactic| ends_rule)
+    if let some (_, proof) := proved.find? (·.1 == general) then
+      g.assign (mkAppN proof args)
+      setGoals rest
+      continue
+    let done ← observing? do
+      let proof ← withLCtx {} {} <| mkFreshExprSyntheticOpaqueMVar general
+      setGoals [(← proof.mvarId!.intros).2]
+      any `(tactic| ends_rule)
+      g.assign (mkAppN proof args)
+      setGoals ((← getGoals) ++ rest)
+      return proof
+    match done with
+    | some proof => proved := proved.push (general, proof)
+    | none => any `(tactic| ends_rule)
 
 /-- Prove a rule, in cases if a loop goes through a map. -/
 macro "loop_rule" : tactic => `(tactic| (split_keys <;> (learn_sets; first | within 1000000 => any_rule | one_rule)))
