@@ -1,0 +1,4 @@
+move: {challenges: [loses-balance]}
+ordered: {challenges: [wrong-boundary]}
+slot: {challenges: [one-write]}
+spend: {challenges: [same-amount]}

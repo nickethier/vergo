@@ -1,0 +1,7 @@
+cents: {challenges: [cuts-off]}
+discount: {challenges: [rounds-once]}
+gap: {challenges: [keeps-sign]}
+pay: {challenges: [overdraws]}
+share: {challenges: [divides-by-zero]}
+tenths: {challenges: [exact-decimal]}
+total: {challenges: [subtracts]}

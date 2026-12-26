@@ -1,0 +1,4 @@
+open: {challenges: [higher-limit]}
+spend: {challenges: [forgets-debt]}
+must: {challenges: [keeps-owner]}
+pay: {challenges: [pays-twice]}

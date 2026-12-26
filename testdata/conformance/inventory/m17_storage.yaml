@@ -1,0 +1,4 @@
+grow: {gap: "Growth capacity is runtime dependent. A policy-independent content mutant remains open."}
+merge: {challenges: [order, ownership]}
+shift: {challenges: [overlap]}
+spare: {gap: "The returned spare tail needs a witness with initialized cells beyond length."}

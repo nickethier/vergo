@@ -1,0 +1,3 @@
+add: {challenges: [other-bit]}
+set-qty: {challenges: [keeps-negative]}
+clear: {challenges: [numbers-items]}

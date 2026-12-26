@@ -1,0 +1,2 @@
+late: {challenges: [reversed-writes]}
+risky: {challenges: [different-committed-value]}

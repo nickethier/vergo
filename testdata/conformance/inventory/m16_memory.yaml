@@ -1,0 +1,6 @@
+late: {challenges: [reversed-before-nil]}
+choose: {challenges: [selected-reference]}
+copy: {challenges: [nil, reverse]}
+field: {gap: "The record copy challenges leave single-field frame preservation unchallenged."}
+same: {challenges: [identity]}
+update: {challenges: [alias]}

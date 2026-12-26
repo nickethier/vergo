@@ -1,0 +1,5 @@
+add-twice: {challenges: [loses-total]}
+has: {challenges: [any-bit]}
+rename: {challenges: [writes-first]}
+reset: {challenges: [leaves-hits]}
+sum: {challenges: [joins-bits]}

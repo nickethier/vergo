@@ -1,0 +1,6 @@
+advance: {challenges: [advances-twice]}
+climb: {challenges: [climbs-twice]}
+next: {challenges: [skips-open]}
+raise: {challenges: [wraps-around]}
+retry: {challenges: [extra-try]}
+share: {challenges: [rejects-one]}

@@ -1,0 +1,5 @@
+find: {challenges: [more-seats]}
+weekday: {challenges: [other-day]}
+shift: {challenges: [other-key]}
+known: {challenges: [other-code]}
+capacity: {challenges: [larger-tier]}

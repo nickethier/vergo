@@ -1,0 +1,3 @@
+before: {challenges: [non-strict]}
+copy: {challenges: [reversed-concatenation]}
+find: {challenges: [inverted-match]}

@@ -50,11 +50,24 @@ jobs:
             echo "$commit is not on main" >&2
             exit 1
           }
+          # A refresh of the generated pages gets no CI run of its own, so the
+          # commit below it counts too.
+          commits=$commit
+          while git diff --quiet "$commit^" "$commit" -- . \
+            ':!docs/language-coverage.md' ':!docs/module-coverage.md' \
+            ':!docs/rule-coverage.md' ':!docs/milestones/README.md'; do
+            commit=$(git rev-parse "$commit^")
+            commits="$commits $commit"
+          done
           # Only the nightly run covers the Lean tests on the older Go release.
           for run in "verify.yml/runs?event=push&:Vergo CI" "nightly.yml/runs?:Vergo Nightly"; do
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${run%%:*}head_sha=$commit&branch=main&status=success" --jq .total_count)
+            passed=0
+            for commit in $commits; do
+              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${run%%:*}head_sha=$commit&branch=main&status=success" --jq .total_count)
+              passed=$((passed + found))
+            done
             test "$passed" -gt 0 || {
-              echo "${run#*:} has not passed on main for $commit. Rerun this workflow once it has." >&2
+              echo "${run#*:} has not passed on main for any of: $commits. Rerun this workflow once it has." >&2
               exit 1
             }
           done

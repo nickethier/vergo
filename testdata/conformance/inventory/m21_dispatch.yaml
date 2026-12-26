@@ -1,0 +1,3 @@
+first: {challenges: [wrong_method]}
+invoke: {gap: "Dispatch challenges do not directly select Invoke."}
+size: {challenges: [wrong_nil]}
