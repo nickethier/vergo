@@ -1,0 +1,70 @@
+name: m102_times
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.struct, type.pointer, func.call, func.method]
+packages:
+  - path: example.org/vergo/conformance/m102
+    candidates: [Job.Reset, Limiter.Allow, Meter.Mean, Query.Renew, Token.Deadline, Chained, Expired, Extended, Later, Left, Local, Order, Periods, Same, Stamp, UTC, Unset]
+    blockers:
+      - selector: Job.Follow
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Job.after
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Job.link
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Identical
+        code: unsupported_operation
+        feature: type.struct
+      - selector: In
+        code: unsupported_operation
+        feature: decl.global
+      - selector: IsUTC
+        code: unsupported_callee
+        feature: func.method
+      - selector: Linked
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Now
+        code: unsupported_callee
+        feature: func.call
+      - selector: Rounded
+        code: unsupported_callee
+        feature: func.call
+      - selector: Year
+        code: unsupported_callee
+        feature: func.method
+challenges:
+  - name: keeps-old-time
+    package: example.org/vergo/conformance/m102
+    target: renew
+    func: Query.Renew
+    file: probes.go
+    old: "q.Token.Issued = q.Now }"
+    new: "q.Now = q.Token.Issued }"
+    witness: "q := Query{Now: Stamp(Query{Token: Token{TTL: 1}})}; q.Renew(); return !Unset(q)"
+  - name: takes-other-time
+    package: example.org/vergo/conformance/m102
+    target: utc
+    func: UTC
+    file: probes.go
+    old: "return q.Now.UTC() }"
+    new: "return q.Token.Issued.UTC() }"
+    witness: "now := Stamp(Query{Token: Token{TTL: 1}}); return Same(Query{Now: UTC(Query{Now: now}), Token: Token{Issued: now}})"
+  - name: divides-old-sum
+    package: example.org/vergo/conformance/m102
+    target: mean
+    func: Meter.Mean
+    file: probes.go
+    old: "m.Sum++; return m.Sum / m.Count }"
+    new: "m.Sum++; return (m.Sum - 1) / m.Count }"
+    witness: "m := Meter{Sum: 7, Count: 2}; return m.Mean() == 4"
+  - name: counts-twice
+    package: example.org/vergo/conformance/m102
+    target: chained
+    func: Chained
+    file: probes.go
+    old: "\ta.after(nil)\n"
+    new: "\ta.after(nil)\n\ta.after(nil)\n"
+    witness: "return Chained(1) == 4"

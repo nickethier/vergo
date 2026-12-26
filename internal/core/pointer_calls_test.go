@@ -119,7 +119,7 @@ func TestPointerCalls(t *testing.T) {
 
 func TestPointerCallUses(t *testing.T) {
 	for name, want := range map[string]string{
-		"Divided":   "potentially panicking arithmetic in writable receiver method",
+		"Divided":   "method that can panic, loops or returns a slice or array called through a pointer input",
 		"Drained":   "loops or returns a slice or array called through a pointer input",
 		"Merged":    "unsupported argument of a pointer method",
 		"Mixed":     "called next to a pointer method",

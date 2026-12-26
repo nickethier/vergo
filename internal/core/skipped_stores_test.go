@@ -111,7 +111,6 @@ func TestSkippedStoreUses(t *testing.T) {
 		"Huge":     wake,
 		"Kept":     "changes after a struct holds it",
 		"Sized":    wake,
-		"Value":    "result of type",
 	} {
 		if _, err := core.LoadMemory(cacheFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
@@ -119,11 +118,11 @@ func TestSkippedStoreUses(t *testing.T) {
 	}
 }
 
-// Only a pointer to a new struct can leave the function with skipped fields.
+// The report lists the skipped fields of a new struct behind a pointer.
 func TestSkippedStoreBoundary(t *testing.T) {
 	p, _ := replayModel(t, evalLoad(t, cacheFixture, ".", "New"))
 	p.NewResults = nil
-	if err := core.Validate(p); err == nil || !strings.Contains(err.Error(), "result has fields") {
+	if err := core.Validate(p); err == nil || !strings.Contains(err.Error(), "no method is called on a local struct") {
 		t.Fatalf("got %v", err)
 	}
 	p = evalLoad(t, cacheFixture, ".", "New")

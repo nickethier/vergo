@@ -106,3 +106,59 @@ func TestRulesLoadErrors(t *testing.T) {
 		t.Fatal("missing package accepted")
 	}
 }
+
+func TestHeldErrors(t *testing.T) {
+	dir := rulesModule(t, map[string]string{
+		"codes/codes.go": "package codes\n\nimport \"errors\"\n\nvar ErrOld, errOwn = errors.New(\"old\"), errors.New(\"own\")\n\nfunc Own() error { return errOwn }\n",
+		"fail.go": `package pay
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+
+	"example.org/pay/codes"
+)
+
+var ErrGone, errBusy = errors.New("gone"), codes.Own()
+var count int
+
+type Late struct{}
+
+func (Late) Error() string { return "late" }
+
+func class(err error) bool {
+	var path *fs.PathError
+	local := io.EOF
+	_, late := errors.AsType[Late](err)
+	return errors.As(err, &path) || late || err == local || err == codes.ErrOld
+}
+`,
+		"pay_test.go":      "package pay\n\nfunc RuleIn(err error) bool { return class(err) }\n",
+		"external_test.go": "package pay_test\n\nfunc RuleOut(err error) bool { return err == nil }\n",
+	})
+	report, _, err := FindRules(dir, nil)
+	if err != nil || len(report.Rules) != 2 {
+		t.Fatalf("%+v %v", report, err)
+	}
+	for i, want := range [][]string{
+		{"example.org/pay ErrGone", "example.org/pay errBusy", "example.org/pay/codes ErrOld", "io EOF"},
+		{"example.org/pay ErrGone", "example.org/pay/codes ErrOld", "io EOF"},
+	} {
+		held := report.Rules[i].Held
+		var got []string
+		for _, e := range held.Errors {
+			got = append(got, e.Path+" "+e.Name)
+			if source := strings.TrimPrefix(held.Imports[e.Path]+"."+e.Name, "."); e.Source != source {
+				t.Errorf("source %s, want %s", e.Source, source)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", report.Rules[i].Name, got, want)
+		}
+		if len(held.LookedFor) != 2 || !strings.HasSuffix(held.LookedFor[0], "PathError") && !strings.HasSuffix(held.LookedFor[1], "PathError") {
+			t.Errorf("types: %q", held.LookedFor)
+		}
+	}
+}

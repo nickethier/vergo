@@ -68,6 +68,8 @@ type TraceResult struct {
 	Duration  time.Duration
 	Mismatch  *Mismatch
 	DriverErr *DriverFailure
+
+	bound []string
 }
 
 func (r TraceResult) OK() bool { return r.Mismatch == nil && r.DriverErr == nil }
@@ -168,6 +170,9 @@ func replay[S any](parent context.Context, result *TraceResult, tr *itf.Trace, c
 	if err := driver.Reset(ctx); err != nil {
 		fail("reset", err)
 		return
+	}
+	if d, ok := driver.(interface{ Bound() []string }); ok {
+		result.bound = d.Bound()
 	}
 	for step, state = range tr.States {
 		if step > 0 {

@@ -3,6 +3,8 @@ package mbt
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/nickethier/vergo/pkg/itf"
 )
@@ -55,6 +57,10 @@ func Actions(bindings ...Binding) Dispatcher {
 	}
 	return d
 }
+
+// Bound lists the actions that have a handler. A campaign uses it to report
+// the ones that never ran.
+func (d Dispatcher) Bound() []string { return slices.Sorted(maps.Keys(d.actions)) }
 
 // Step decodes the picks and calls exactly one handler for a known action.
 func (d Dispatcher) Step(ctx context.Context, action string, picks itf.Picks) error {

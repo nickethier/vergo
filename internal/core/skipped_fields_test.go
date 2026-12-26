@@ -104,14 +104,11 @@ func TestSkippedFieldUses(t *testing.T) {
 		"Cache.Last":        "field next of type *",
 		"Cache.Logged":      "field log of type [][]string",
 		"Cache.Nested":      "Cache).Last: field next of type *",
-		"Cache.Unlink":      "field next of type *",
 		"Cache.Evict":       "field onEvict of type func(uint64)",
 		"Cache.Unlock":      "field lock of type chan struct{}",
 		"Cache.Addr":        "field watch of type *uint64",
 		"Cache.Clear":       "assignment of",
-		"Cache.ClearStats":  "assignment of",
 		"Version.Pre":       "field pre of type [1]string",
-		"Version.Bump":      "result of type",
 		"Version.Same":      "comparison of",
 		"Version.Boxed":     "conversion to an interface of",
 		"Version.Indirect":  "field pre of type [1]string",
@@ -126,7 +123,7 @@ func TestSkippedFieldUses(t *testing.T) {
 // Validate must reject the same uses in serialized IR, where the Go source and
 // the frontend's checks are gone.
 func TestSkippedFieldBoundary(t *testing.T) {
-	const cache, stats, version = "record:example.org/vergo/conformance/m46.Cache", "record:example.org/vergo/conformance/m46.Stats", "record:example.org/vergo/conformance/m46.Version"
+	const version = "record:example.org/vergo/conformance/m46.Version"
 	arg := func(typ string, id int) *core.Expr { return &core.Expr{Op: "arg", Type: typ, ID: id} }
 	skip := func(p *core.Program, id string, change func(*core.Record)) {
 		r := p.Records[id]
@@ -143,19 +140,7 @@ func TestSkippedFieldBoundary(t *testing.T) {
 			p.Results = []string{"bool"}
 			p.Entry.Values = []*core.Expr{{Op: "==", Type: "bool", Args: []*core.Expr{arg(version, 0), arg(version, 0)}}}
 		}},
-		"result": {"Version.minor", "result has fields", func(p *core.Program) {
-			p.Results = []string{version}
-			p.Entry.Values = []*core.Expr{arg(version, 0)}
-		}},
-		"whole store": {"Cache.Reset", "store 0 has fields", func(p *core.Program) {
-			value := &core.Expr{Op: "field", Type: stats, ID: 2, Args: []*core.Expr{arg(cache, 0)}}
-			p.ReceiverStores[0] = core.ReceiverStore{Field: 2, Value: value}
-		}},
-		"access by Go index": {"Version.minor", "invalid field index", func(p *core.Program) { p.Entry.Values[0].ID = 2 }},
-		"other argument": {"Version.minor", "only the receiver", func(p *core.Program) {
-			p.Inputs = []string{"uint64", version}
-			replaceExpr(p, func(e *core.Expr) bool { return e.Op == "arg" }, func(e *core.Expr) { e.ID = 1 })
-		}},
+		"access by Go index":   {"Version.minor", "invalid field index", func(p *core.Program) { p.Entry.Values[0].ID = 2 }},
 		"index out of range":   {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[1].Index = 4 }) }},
 		"repeated index":       {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[1].Index = 2 }) }},
 		"name of a real field": {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[0].Name = "Major" }) }},

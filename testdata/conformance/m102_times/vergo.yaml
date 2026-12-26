@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: renew
+    package: example.org/vergo/conformance/m102
+    func: Query.Renew
+    contract: verify/Renew.lean
+    proof: verify/RenewProof.lean
+  - name: utc
+    package: example.org/vergo/conformance/m102
+    func: UTC
+    contract: verify/UTC.lean
+    proof: verify/UTCProof.lean
+  - name: mean
+    package: example.org/vergo/conformance/m102
+    func: Meter.Mean
+    contract: verify/Mean.lean
+    proof: verify/MeanProof.lean
+  - name: chained
+    package: example.org/vergo/conformance/m102
+    func: Chained
+    contract: verify/Chained.lean
+    proof: verify/ChainedProof.lean

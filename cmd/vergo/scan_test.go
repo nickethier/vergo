@@ -285,6 +285,7 @@ func checkDiscoverySelection(t *testing.T) {
  func Identity[T any](x T) T {return x}
  func Bad[T any](x T) T {println("log"); return x}
  func Triple[A,B,C any](a A,b B,c C) A {return a}
+ func Custom[T interface{ID() int}](x T) int {return x.ID()}
  func Delete(x,low,high []uint64) []uint64 {
  y:=make([]uint64,len(x)); copy(y,x); return slices.Delete(y,len(low),len(high))
  }
@@ -293,7 +294,8 @@ func checkDiscoverySelection(t *testing.T) {
 		{"Identity", "Identity[uint64]", "default", "", ""},
 		{"Identity[Count]", "Identity[Count]", "explicit", "", ""},
 		{"Identity[Missing]", "Identity[Missing]", "explicit", "signature", ""},
-		{"Triple", "", "requires_type_arguments", "signature", ""},
+		{"Triple", "Triple[uint64,uint64,uint64]", "default", "", ""},
+		{"Custom", "", "requires_type_arguments", "signature", ""},
 		{"Bad", "Bad[uint64]", "default", "extraction", ""},
 		{"Delete", "Delete", "declaration", "", "slices.Delete"},
 	} {
@@ -311,11 +313,12 @@ func checkDiscoverySelection(t *testing.T) {
 				t.Fatal(s.NextAction)
 			}
 			var buf bytes.Buffer
+			// Without types, explain cannot tell that uint64 lacks the method of Custom.
 			err = run([]string{"explain", target, "--json"}, &buf)
 			var e struct {
 				Result authorReport `json:"result"`
 			}
-			if json.Unmarshal(buf.Bytes(), &e) != nil || (err != nil) != (tc.stage != "") || e.Result.FailedStage != tc.stage || len(e.Result.GoDeclarations) != 1 || e.Result.GoDeclarations[0].Selection != s.Selection {
+			if json.Unmarshal(buf.Bytes(), &e) != nil || (err != nil) != (tc.stage != "") || e.Result.FailedStage != tc.stage || len(e.Result.GoDeclarations) != 1 || e.Result.GoDeclarations[0].Selection != s.Selection && tc.name != "Custom" {
 				t.Fatalf("%v %s", err, buf.String())
 			}
 			if tc.name != "Bad" && tc.name != "Identity[Count]" {

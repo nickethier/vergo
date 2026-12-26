@@ -270,12 +270,12 @@ func besideNames(p *plain, xs []string) int { if p == nil { return 0 }; p.inc();
 func swap(xs, ys []string, b bool) int { if b { xs = ys }; return len(xs) }
 `)
 	// A pointer can be written, but not beside a slice that may hold its target.
-	for _, name := range []string{"item.sum", "through", "result", "grow", "part", "carried"} {
+	for _, name := range []string{"item.sum", "item.sumPriced", "through", "result", "grow", "part", "carried"} {
 		if _, err := core.Load(".", ".", name); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "isNil", "cyclic", "pointers", "nested", "complexes", "rate", "same", "item.sumPriced", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
+	for _, name := range []string{"item.add", "set", "setLoop", "setField", "setTag", "bump", "address", "isNil", "cyclic", "pointers", "nested", "complexes", "rate", "same", "plain.first", "beside", "besideCall", "besideStore", "besideNames"} {
 		if _, err := core.LoadMemory(".", ".", name); err == nil {
 			t.Errorf("%s: unexpectedly modeled", name)
 		} else {

@@ -1,0 +1,61 @@
+package {{.Package}}
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+{{if .UsesITF}}	"github.com/nickethier/vergo/pkg/itf"
+{{end}}	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+// {{.State}} is what the model and your code must agree on after every step.
+// To leave out a variable that only the model needs, remove its field and list
+// the others in Observe below.
+type {{.State}} struct {
+{{range .Vars}}	{{.Field}} {{.Type}} {{.Tag}} {{with .Comment}}// {{.}}{{end}}
+{{end}}}
+
+{{range .Records}}// {{.Go}} is the model's {{.Name}}.
+type {{.Go}} {{.Type}}
+
+{{end}}// {{.Driver}} runs the steps that the model chooses against your code.
+type {{.Driver}} struct {
+	mbt.Dispatcher
+	// TODO: add the service under test.
+}
+
+// Reset starts a fresh service for each trace, in the state of the model's init.
+func (d *{{.Driver}}) Reset(ctx context.Context) error {
+	// TODO: start the service.
+	d.Dispatcher = mbt.Actions(
+{{range .Actions}}		mbt.Bind({{printf "%q" .Name}}, func(ctx context.Context, {{if .Picks}}in struct {
+{{range .Picks}}			{{.Field}} {{.Type}} {{.Tag}} {{with .Comment}}// {{.}}{{end}}
+{{end}}		}{{else}}_ struct{}{{end}}) error {
+			return errors.New("TODO: call your code for {{.Name}}")
+		}),
+{{end}}	)
+	return nil
+}
+
+// Snapshot reads the state from your code. Do not compute it from the actions,
+// because then the test would compare the model with itself.
+func (d *{{.Driver}}) Snapshot(ctx context.Context) ({{.State}}, error) {
+	return {{.State}}{}, errors.New("TODO: read the state from your code")
+}
+
+// Close stops everything that Reset or an action started.
+func (d *{{.Driver}}) Close() error { return nil }
+
+func {{.Test}}(t *testing.T) {
+	mbt.Run(t, mbt.Config[{{.State}}]{
+		Spec: {{printf "%q" .Spec}}, Module: {{printf "%q" .Module}}, Invariant: {{printf "%q" .Invariant}},
+		Traces: 50, MaxSteps: 25, Seed: "1",
+{{if .Observe}}		Observe: []string{ {{range .Observe}}{{printf "%q" .}}, {{end}} },
+{{end}}		NewDriver: func() mbt.Driver[{{.State}}] { return &{{.Driver}}{} },
+		// The test fails if the model never takes one of these steps.
+		Require: map[string]mbt.CoverageGate{
+{{range .Actions}}			{{printf "%q" .Name}}: mbt.Action({{printf "%q" .Name}}).AtLeast(1),
+{{end}}		},
+	})
+}

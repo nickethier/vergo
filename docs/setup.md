@@ -8,16 +8,23 @@ You need Vergo v0.2.0 or newer. `vergo version` shows yours, and `go install git
 vergo setup
 ```
 
-It does two things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
+By default it does two things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
 
 1. **Installs Lean 4.22.0**, the version Vergo uses to prove rules. `vergo demo`, `vergo scan`, `vergo rules` and `vergo try` work without it.
 2. **Writes a guide for coding agents** into the module.
 
+With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](distributed.md). To install only Quint, in any directory, run:
+
+```sh
+vergo setup -quint -lean=false -guide=false
+```
+
 | Option | Effect |
 | --- | --- |
 | `-yes` | Does not ask. Without it, setup changes nothing when it cannot ask, for example in CI or with `--json`. |
-| `-guide=false` | Installs Lean only. Use this in CI. |
-| `-lean=false` | Writes the guide only. |
+| `-quint` | Also installs Quint 0.35.0. |
+| `-guide=false` | Leaves out the guide. Use this in CI. |
+| `-lean=false` | Leaves out Lean. |
 
 Running it again is safe. It does only what is still missing.
 
@@ -37,6 +44,25 @@ Running it again is safe. It does only what is still missing.
 
 On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
 
+## The Quint install
+
+Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option is newer than Vergo v0.2.0.
+
+| Platform | Download | On disk |
+| --- | --- | --- |
+| Linux amd64 | 136 MB | 137 MB |
+| Linux arm64 | 137 MB | 138 MB |
+| macOS amd64 | 112 MB | 113 MB |
+| macOS arm64 | 100 MB | 101 MB |
+
+- **Location.** Quint goes to `.vergo/quint-0.35.0` in your home directory, or below `VERGO_HOME`. The directory holds the Quint command and its evaluator, which runs simulations. To uninstall, delete the directory.
+- **Your own Quint stays as it is.** Setup does not touch `PATH`, `~/.quint` or `QUINT_HOME`. Vergo looks at `VERGO_QUINT_BIN` first, then for a `quint` on `PATH`, and then for its own copy. If one of the first two is Quint 0.35, setup uses it and downloads nothing.
+- **Another version on `PATH`.** Vergo does not silently skip it. It reports the version and stops. Setup still installs its own copy and prints the `VERGO_QUINT_BIN` setting that selects it.
+- **Integrity.** Both files come from the [official Quint releases](https://github.com/quint-co/quint/releases/tag/v0.35.0). Their sizes and SHA-256 are fixed in [Vergo's source](../internal/quint/release/release.go), and Vergo refuses anything else before running it. A failed or cancelled install leaves nothing behind.
+- **Java.** Simulation and tests of Go code do not need Java. The bounded check (`mode: bmc` or `both`) and `vergo temporal` need Java 21. The first bounded check also makes Quint download its model checker, Apalache. Vergo's own copy keeps it in the same directory.
+
+On other platforms, install Node and run `npm install -g @informalsystems/quint@0.35.0`.
+
 ## The guide for coding agents
 
 Setup creates `VERGO.md` in the module root. It tells an agent which commands to run, what each result means, and who owns what: **you own the rules, the agent owns the proof, and a rule is never weakened to make it pass.** Commit it with your code.
@@ -55,4 +81,13 @@ Update the version, sizes and digests in [`internal/lean`](../internal/lean). Gi
 
 ```sh
 gh api repos/leanprover/lean4/releases/tags/v4.22.0 --jq '.assets[] | [.name, .size, .digest] | @tsv'
+```
+
+## For maintainers: changing the Quint version
+
+Update the versions in [`internal/quint/bundle.go`](../internal/quint/bundle.go) and the sizes and digests in [`internal/quint/release`](../internal/quint/release/release.go). The evaluator version must be the one that the Quint release asks for, `QUINT_EVALUATOR_VERSION` in its source. Compare the digests with GitHub's:
+
+```sh
+gh api repos/quint-co/quint/releases/tags/v0.35.0 --jq '.assets[] | [.name, .size, .digest] | @tsv'
+gh api repos/quint-co/quint/releases/tags/evaluator/v0.8.0 --jq '.assets[] | [.name, .size, .digest] | @tsv'
 ```

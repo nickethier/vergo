@@ -27,6 +27,7 @@ type pointerTree struct {
 	Items   []pointerTree
 	Kind    *int // of an interface, with a value for each type that it can hold
 	Alts    []pointerTree
+	Any     *pointerTree // means nothing, so only the shape of the value counts
 }
 
 func (x pointerTree) word() uint64 {
@@ -38,6 +39,8 @@ func (x pointerTree) word() uint64 {
 // holds junk, so that the results show whether anything reads it.
 func (x pointerTree) input(junk bool) core.Value {
 	switch {
+	case x.Any != nil:
+		return x.Any.input(true)
 	case x.Bool != nil && (junk || *x.Bool):
 		return core.Value{Word: 1}
 	case x.Bool != nil:
@@ -90,6 +93,8 @@ func (x pointerTree) input(junk bool) core.Value {
 // behind a nil pointer.
 func (x pointerTree) lean(v core.Value, any bool) (string, bool) {
 	switch {
+	case x.Any != nil:
+		return x.Any.lean(v, true)
 	case x.Bool != nil:
 		return strconv.FormatBool(v.Word == 1), any || *x.Bool == (v.Word == 1)
 	case x.Int != nil:
@@ -298,7 +303,6 @@ func TestPointerValueUses(t *testing.T) {
 		"Save":      "kept = c",
 		"Shown":     "unsupported local storage",
 		"Stale":     "store to a local variable after its address was used",
-		"Whole":     "result of type",
 	} {
 		if _, err := core.Load(configFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

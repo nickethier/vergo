@@ -172,14 +172,14 @@ func (b *bodyValidator) validateLocalStructs() error {
 		}
 		return nil
 	}
+	states, err := b.p.slotStates()
+	if err != nil {
+		return err
+	}
 	if err := b.replayStructs(b.p.Entry, nil, &found, 0, final); err != nil {
 		return err
 	}
 	if b.p.Step != nil {
-		states, err := b.p.slotStates()
-		if err != nil {
-			return err
-		}
 		if err := b.replayStructs(b.p.Step, states, &found, 0, final); err != nil {
 			return fmt.Errorf("step: %w", err)
 		}

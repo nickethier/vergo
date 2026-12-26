@@ -1,0 +1,5 @@
+named: {challenges: [ignores-second]}
+has: {challenges: [negates]}
+popped: {challenges: [empties-stack]}
+between: {challenges: [swaps-min-and-max]}
+or-else: {challenges: [flips-test]}

@@ -69,6 +69,7 @@ type Artifact struct {
 	Module          string                 `json:"module,omitempty"`
 	Invariant       string                 `json:"invariant,omitempty"`
 	Observe         []string               `json:"observe,omitempty"`
+	UntestedActions []string               `json:"untested_actions,omitempty"`
 	MaxSamples      int                    `json:"max_samples,omitempty"`
 	MaxSteps        int                    `json:"max_steps,omitempty"`
 	GeneratedTraces int                    `json:"generated_traces,omitempty"`

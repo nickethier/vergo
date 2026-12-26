@@ -1,20 +1,15 @@
 package lean
 
 import (
-	"archive/tar"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/nickethier/vergo/internal/install"
 )
 
 // Release is an archive of Version for one platform.
@@ -64,50 +59,28 @@ func ReleaseFor(platform string) (Release, bool) {
 }
 
 // Install downloads r, checks it against its digest and unpacks it to dir,
-// which must not exist. It replaces nothing: dir appears only once the new
-// Lean has run, and a failed or cancelled install leaves no files behind.
-// If another install puts a working Lean in dir in the meantime, that one stays.
-// The progress function gets the number of bytes downloaded so far.
-func (r Release) Install(ctx context.Context, dir string, progress func(int64)) (err error) {
-	if err := os.MkdirAll(filepath.Dir(dir), 0755); err != nil {
-		return err
-	}
-	// The same file system is needed for the final rename.
-	work, err := os.MkdirTemp(filepath.Dir(dir), ".installing-*")
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
-
-	archive, err := os.Create(filepath.Join(work, "lean.tar.zst"))
-	if err != nil {
-		return err
-	}
-	defer archive.Close()
-	if err := r.download(ctx, archive, progress); err != nil {
-		return fmt.Errorf("download %s: %w", r.URL, err)
-	}
-	if runs(ctx, dir) == nil {
-		return nil
-	}
-	if _, err := archive.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	unpacked := filepath.Join(work, "lean")
-	if err := os.Mkdir(unpacked, 0755); err != nil {
-		return err
-	}
-	if err := unpack(ctx, archive, unpacked); err != nil {
-		return fmt.Errorf("unpack Lean: %w", err)
-	}
-	if err := runs(ctx, unpacked); err != nil {
-		return fmt.Errorf("the downloaded Lean %w", err)
-	}
-	err = os.Rename(unpacked, dir)
-	if err != nil && runs(ctx, dir) == nil {
-		return nil
-	}
-	return err
+// which must not exist. It keeps the promises of install.Into. The progress
+// function gets the number of bytes downloaded so far.
+func (r Release) Install(ctx context.Context, dir string, progress func(int64)) error {
+	const name = "lean.tar.zst"
+	return install.Into(dir, install.Steps{
+		Fetch: func(work string) error {
+			file := install.File{URL: r.URL, Size: r.Size, SHA256: r.SHA256}
+			return file.Download(ctx, filepath.Join(work, name), 0600, progress)
+		},
+		Build: func(work, dir string) error {
+			if err := unpack(ctx, filepath.Join(work, name), dir); err != nil {
+				return fmt.Errorf("unpack Lean: %w", err)
+			}
+			return nil
+		},
+		Check: func(dir string) error {
+			if err := runs(ctx, dir); err != nil {
+				return fmt.Errorf("the downloaded Lean %w", err)
+			}
+			return nil
+		},
+	})
 }
 
 // runs checks that the Lean in dir starts and has the right version.
@@ -124,100 +97,16 @@ func runs(ctx context.Context, dir string) error {
 	return nil
 }
 
-func (r Release) download(ctx context.Context, w io.Writer, progress func(int64)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, r.URL, nil)
+func unpack(ctx context.Context, path, dir string) error {
+	archive, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return errors.New(resp.Status)
-	}
-	sum := sha256.New()
-	// One byte more than expected is enough to notice a longer file.
-	n, err := io.Copy(io.MultiWriter(w, sum, &counter{report: progress}), io.LimitReader(resp.Body, r.Size+1))
-	if err != nil {
-		return err
-	}
-	if n != r.Size {
-		return fmt.Errorf("the size is wrong, so nothing was installed: expected %d bytes, got %d", r.Size, n)
-	}
-	if got := hex.EncodeToString(sum.Sum(nil)); got != r.SHA256 {
-		return fmt.Errorf("the checksum is wrong, so nothing was installed: expected SHA-256 %s, got %s", r.SHA256, got)
-	}
-	return nil
-}
-
-type counter struct {
-	n      int64
-	report func(int64)
-}
-
-func (c *counter) Write(b []byte) (int, error) {
-	c.n += int64(len(b))
-	if c.report != nil {
-		c.report(c.n)
-	}
-	return len(b), nil
-}
-
-// unpack writes a tar.zst archive to dir without its top directory. The root
-// refuses to write outside dir.
-func unpack(ctx context.Context, archive io.Reader, dir string) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
+	defer archive.Close()
 	z, err := zstd.NewReader(archive)
 	if err != nil {
 		return err
 	}
 	defer z.Close()
-	for t := tar.NewReader(z); ; {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		h, err := t.Next()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		_, name, _ := strings.Cut(strings.TrimPrefix(h.Name, "./"), "/")
-		name = strings.TrimSuffix(name, "/")
-		if name == "" {
-			continue
-		}
-		if err := root.MkdirAll(filepath.Dir(name), 0755); err != nil {
-			return err
-		}
-		switch h.Typeflag {
-		case tar.TypeDir:
-			err = root.MkdirAll(name, 0755)
-		case tar.TypeSymlink:
-			err = root.Symlink(h.Linkname, name)
-		case tar.TypeReg:
-			err = writeFile(root, name, h.FileInfo().Mode().Perm()&0755|0600, t)
-		default:
-			err = fmt.Errorf("%s has an unexpected type %q", h.Name, h.Typeflag)
-		}
-		if err != nil {
-			return err
-		}
-	}
-}
-
-func writeFile(root *os.Root, name string, mode os.FileMode, r io.Reader) error {
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, r)
-	return errors.Join(err, f.Close())
+	return install.Untar(ctx, z, dir, true)
 }

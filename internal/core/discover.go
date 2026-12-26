@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickethier/vergo/internal/selector"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
@@ -280,7 +281,7 @@ func parsePackagePosition(s string) token.Position {
 }
 
 func packageSymbols(dir string, p *packages.Package, selected string) []DiscoveredSymbol {
-	base, _, _ := strings.Cut(selected, "[")
+	base := selector.Base(selected)
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
 	for _, file := range p.Syntax {
@@ -321,7 +322,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 			if selected != "" {
 				requested = selected
 			}
-			symbol.Selection = DescribeSelection(requested, sig.TypeParams().Len())
+			symbol.Selection = describeDeclaration(requested, sig)
 			_, args, err := resolveSelector(p.Types, requested)
 			if err != nil {
 				symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
@@ -342,6 +343,13 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 
 func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type) {
 	other := *symbol
+	if concrete := instantiated(sig, args); concrete != nil {
+		last := *symbol
+		if checkDiscoverySignature(fset, dir, concrete, decl, &last, nil); last.Blocker == nil {
+			*symbol = last
+			return
+		}
+	}
 	checkSignature(fset, dir, sig, decl, symbol, args, false)
 	if symbol.Blocker == nil {
 		return
@@ -373,7 +381,7 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	if root == (entryBoundary{}) {
 		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, true, resultStructs(sig)...)}
 		if pointers {
-			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true, variants: &variantSet{open: true}}
+			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
 			l.graph.skips.variants = l.graph.variants
 		}
 		if recv := sig.Recv(); recv != nil {
@@ -411,14 +419,10 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if returnsReceiverType(sig) {
 				break // Only SSA can tell whether it returns the receiver.
 			}
-			named := structPointer(t)
-			if hasPointerReceiver(sig) || pointers {
-				named = nil
-			}
-			if named != nil {
+			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) && !pointers {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.argument(t) == "" || named == nil && l.skips.hidden(t) {
+			if l.argument(t) == "" {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return

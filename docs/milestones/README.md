@@ -55,3 +55,7 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 95 | [Write elements of a slice that a struct holds](milestone-95.md) |
 | 96 | [Method calls on sealed interfaces](milestone-96.md) |
 | 97 | [Pointer methods on a struct in a field](milestone-97.md) |
+| 100 | [Errors as values](milestone-100.md) |
+| 101 | [Generic types and functions](milestone-101.md) |
+| 102 | [Times](milestone-102.md) |
+| 104 | [Sorting](milestone-104.md) |

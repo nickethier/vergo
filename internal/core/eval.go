@@ -399,6 +399,8 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		if err != nil {
 			return Value{}, err
 		}
+	case sortedList:
+		return f.sort(e)
 	case "byte-copy":
 		// Converted bytes are immutable within this model. Return boundaries
 		// already copy strings and writable slice results are disallowed.

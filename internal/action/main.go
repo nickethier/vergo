@@ -57,7 +57,25 @@ func main() {
 func run() error {
 	file := flag.String("report", "", "output of vergo verify --json")
 	allowUnproved := flag.Bool("allow-unproved", false, "pass when rules are not proved but none is broken")
+	models := flag.String("models", "", "output of vergo verify --json --full for the Quint checks")
+	list := flag.Bool("list-models", false, "print the names of the Quint checks in vergo.yaml, then exit")
 	flag.Parse()
+
+	if *list {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		root, err := moduleRoot(cwd)
+		if err != nil {
+			return nil // the check of the rules reports this
+		}
+		ids, err := modelTargets(root)
+		for _, id := range ids {
+			fmt.Println(id)
+		}
+		return err
+	}
 
 	var s summary
 	s.allowUnproved = *allowUnproved
@@ -76,6 +94,13 @@ func run() error {
 	if err != nil {
 		root = cwd // vergo has reported this
 	}
+	if *models != "" {
+		if err := s.readModels(*models); err != nil {
+			return err
+		}
+	} else if ids, err := modelTargets(root); err == nil {
+		s.modelsSkipped = len(ids) != 0
+	}
 	s.compare(repository{root})
 	if s.prefix == "" {
 		// Without git, paths can still be found from the workspace.
@@ -90,6 +115,9 @@ func run() error {
 	text := s.markdown()
 	fmt.Print(s.annotations())
 	fmt.Println(s.headline())
+	if s.models != nil {
+		fmt.Println(s.modelHeadline())
+	}
 	var errs []error
 	errs = append(errs, appendTo("GITHUB_STEP_SUMMARY", text))
 	end := rand.Text()
@@ -120,6 +148,10 @@ func (s *summary) compare(repo repository) {
 	if err != nil {
 		s.compareErr = err
 		return
+	}
+	if s.models != nil {
+		// The rules below report a repository that cannot be compared.
+		s.modelFiles, _ = repo.changedModelFiles(base)
 	}
 	before, err := repo.rules(base)
 	if err != nil {

@@ -35,6 +35,7 @@ type RenderInterface struct {
 	InterfaceValues   bool              `json:"interface_values,omitempty"`   // interfaces are Kinds with contents
 	SealedInterfaces  bool              `json:"sealed_interfaces,omitempty"`  // some of them can hold no other type
 	TrustedInterfaces bool              `json:"trusted_interfaces,omitempty"` // for some of them this is an assumption
+	ErrorValues       bool              `json:"error_values,omitempty"`       // errors are Kinds with answers
 	Slots             []RenderValue     `json:"slots,omitempty"`
 	LeanResult        string            `json:"lean_result"`
 	Adapter           string            `json:"adapter"`
@@ -65,6 +66,7 @@ type RenderValue struct {
 	Element  *RenderValue   `json:"element,omitempty"`
 	Fields   []RenderBinder `json:"fields,omitempty"`
 	Skipped  []SkippedField `json:"skipped,omitempty"` // Go fields without a model
+	Valid    string         `json:"valid,omitempty"`   // a Lean predicate that a rule assumes of its inputs
 }
 
 type planPolicy struct {
@@ -236,6 +238,9 @@ func (v *view) planValues() {
 			value.Element, value.Min, value.Max = &entry, "0", strconv.FormatInt(max, 10)
 		}
 		value.Skipped = v.p.Records[t].Skipped
+		if v.p.validTimes && t == timeRecord {
+			value.Valid = "Vergo.Time.Valid"
+		}
 		for i, f := range v.p.Records[t].Fields {
 			value.Fields = append(value.Fields, RenderBinder{
 				Name: v.records[t].projections[i], Value: resolve(f.Type),
@@ -252,6 +257,12 @@ func (v *view) planValues() {
 	for t := range v.p.Records {
 		resolve(t)
 	}
+	visitExpressions(v.p, func(e *Expr) bool {
+		if e.Op == sortedList {
+			resolve(sequenceElem(e.Type))
+		}
+		return false
+	})
 	for _, q := range v.p.Callees {
 		for _, types := range [][]string{q.Inputs, q.Results} {
 			for _, t := range types {
@@ -318,7 +329,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}
@@ -402,6 +413,7 @@ const (
 	supportTextSearch
 	supportFloatArith
 	supportDecimal
+	supportSort
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -417,6 +429,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == textSearch }) {
 		needs |= supportTextSearch
+	}
+	if v.p.usesSort() {
+		needs |= supportSort
 	}
 	if v.p.writesNumbers() {
 		needs |= supportDecimal

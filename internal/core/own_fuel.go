@@ -135,19 +135,17 @@ func (p *Program) returnsValues() bool {
 }
 
 // plainValue reports whether t is a scalar, a string, an error, a slice of values
-// or a struct of those. A struct behind a pointer can also have fields without a
-// model, because no code that has such a pointer reads them. Two copies of a slice
-// can share memory, which checkOwnedSlices looks at.
+// or a struct of those. It can have fields without a model, because nothing in the
+// call graph reads them. Two copies of a slice can share memory, which
+// checkOwnedSlices looks at.
 func (p *Program) plainValue(t string) bool {
 	r, record := p.Records[t]
 	if r.Pointer {
 		t = r.Fields[pointerValue].Type
-		if r, record = p.Records[t]; record {
-			r.Skipped = nil
-		}
+		r, record = p.Records[t]
 	}
 	return carried(t) || t == errorFlag || isSequence(t) ||
-		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
+		record && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.plainValue(f.Type) })
 }
 
 // readableValue is plainValue for an argument, which can also be a map or hold
@@ -155,7 +153,7 @@ func (p *Program) plainValue(t string) bool {
 func (p *Program) readableValue(t string) bool {
 	r, record := p.Records[t]
 	return p.plainValue(t) || isMap(t) ||
-		record && len(r.Skipped) == 0 && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.readableValue(f.Type) })
+		record && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.readableValue(f.Type) })
 }
 
 // bindsCalls reports whether the checks of p bind the results of its calls in

@@ -14,4 +14,5 @@ targets:
     engine: go-conformance
     package: ./quintstarter
     tests: [TestDeadlineMBT]
+    race: false # The race detector needs a C compiler on Linux.
     implements: [deadline-model]

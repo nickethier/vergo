@@ -184,6 +184,8 @@ func describeCall(c *ssa.CallCommon, from *ssa.Function, depth int) string {
 		name = describeValue(c.Value, depth) + "." + c.Method.Name()
 	case f != nil && f.Signature.Recv() != nil && len(args) != 0:
 		name, args = describeValue(args[0], depth)+"."+f.Name(), args[1:]
+	case standsFor(f) != "":
+		name = standsFor(f)
 	case f != nil && f.Parent() == nil && from != nil && from.Pkg != nil:
 		name = f.RelString(from.Pkg.Pkg)
 	default:

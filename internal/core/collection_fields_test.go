@@ -236,7 +236,7 @@ func Selves(s Self) int { return len(s) }
 	for _, s := range report.Packages[0].Symbols {
 		accepted[s.Selector] = s.Blocker == nil
 	}
-	want := map[string]bool{"TreeN": true, "ListN": true, "Copy": false, "Kids": false, "Lefts": false, "Selves": false}
+	want := map[string]bool{"TreeN": true, "ListN": true, "Copy": true, "Kids": false, "Lefts": false, "Selves": false}
 	if !maps.Equal(accepted, want) {
 		t.Errorf("accepted %v, want %v", accepted, want)
 	}

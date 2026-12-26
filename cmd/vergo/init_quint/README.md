@@ -1,15 +1,22 @@
 # Find and fix a missed deadline
 
-Run these commands from the Go module root with Go 1.26+, a race-capable
-toolchain, Quint 0.35 and Vergo on PATH. The starter deliberately contains
-an off-by-one error in Go. The scaffold left your go.mod untouched.
+Run these commands from the root of your Go module. You need Go 1.26 or
+newer, Vergo and Quint 0.35. The starter contains an off-by-one error in its
+Go code on purpose. The scaffold left your go.mod untouched.
 
-## Set up the dependency
+## Set up the tools
 
-Use the same Vergo checkout as the CLI. Set VERGO_SRC to its absolute path.
+If you have no Quint, install it for Vergo. It needs neither Node nor npm.
 
 ```sh
-go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
+vergo setup -quint -lean=false -guide=false
+```
+
+Then add the Vergo library that matches your `vergo` command, and run the
+checks.
+
+```sh
+go get github.com/nickethier/vergo@latest
 go mod tidy
 vergo plan
 vergo inspect -target deadline-go -test TestDeadlineMBT
@@ -52,3 +59,9 @@ vergo status
 Commit the new regression with the repair. The generated coverage gates
 still require fresh witnesses. Replay and promotion alone issue no passing
 receipt. Successful verification covers sampled model and Go executions.
+
+## Use it for your own service
+
+The starter sets `race: false` in vergo.yaml because its code starts no
+goroutines. Leave that line out for a service that does. The tests then run
+with Go's race detector, which needs a C compiler on Linux.

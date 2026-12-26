@@ -118,7 +118,7 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
+		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(recordBase(id), "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer && !r.Variant, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
 			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type)}
@@ -232,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -365,7 +365,7 @@ func (v *validation) program(p *Program) error {
 	if p.ReturnsReceiver && (!p.WritableReceiver || len(p.Results) != 1) {
 		return fmt.Errorf("invalid method that returns its receiver")
 	}
-	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
+	if err := p.validateSkipped(details); err != nil {
 		return err
 	}
 	for i, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
@@ -737,7 +737,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && e.Op != sortedList && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -851,6 +851,21 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("store in %.32q", t)
 		}
 		args = []string{t, "int", sequenceElem(t)}
+	case sortedList:
+		// The elements that the comparison gets are the only parameters.
+		if b.p.Step != nil || len(e.Args) == 0 {
+			return fmt.Errorf("sort in an unsupported place")
+		}
+		if err := b.p.checkSort(e); err != nil {
+			return err
+		}
+		old := b.params
+		defer func() { b.params = old }()
+		b.params = []string{sequenceElem(t), sequenceElem(t)}
+		args = []string{t}
+		if sorters[e.Value].order != "sort" {
+			args = append(args, b.p.Callees[e.ID].Inputs...)
+		}
 	case "append":
 		if !isSequence(t) {
 			return fmt.Errorf("append to %.32q", t)

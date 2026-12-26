@@ -3,13 +3,10 @@ name: m54_pointers
 features: [type.pointer, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m54
-    candidates: [Account.Drain, Account.Give, Account.Limit, Account.Merge, Account.Open, Account.Put, Account.Share, Account.Take, Account.Total, Checked, Fresh, Hand, Late, Limits.Width, Move, Part, Ratio, Three, Unchecked, Undo, Value, owns, reset, taken]
+    candidates: [Account.Drain, Account.Give, Account.Limit, Account.Merge, Account.Open, Account.Put, Account.Share, Account.Take, Account.Total, Checked, Fresh, Hand, Late, Limits.Width, Move, Part, Ratio, Three, Unchecked, Undo, Value, owns, reset, taken, Account.Cut]
     blockers:
-      - selector: Account.Cut
-        code: unsupported_operation
-        feature: expr.int_arith
       - selector: Divided
-        code: unsupported_callee
+        code: unsupported_operation
         feature: func.method
       - selector: Drained
         code: unsupported_operation

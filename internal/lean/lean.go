@@ -3,13 +3,14 @@ package lean
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/nickethier/vergo/internal/home"
 )
 
 const (
@@ -19,29 +20,13 @@ const (
 	Toolchain = "leanprover/lean4:v" + Version
 )
 
-// Home is the directory where Vergo keeps its own tools: $VERGO_HOME, or
-// .vergo in the user's home directory.
-func Home() (string, error) {
-	if home := os.Getenv("VERGO_HOME"); home != "" {
-		if !filepath.IsAbs(home) {
-			return "", errors.New("VERGO_HOME must be an absolute path")
-		}
-		return filepath.Clean(home), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".vergo"), nil
-}
-
 // Dir is where Vergo installs Version.
 func Dir() (string, error) {
-	home, err := Home()
+	root, err := home.Dir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "lean-"+Version), nil
+	return filepath.Join(root, "lean-"+Version), nil
 }
 
 // Command names the lean executable to run: the one that Vergo installed, if

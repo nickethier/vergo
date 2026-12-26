@@ -1450,4 +1450,297 @@ macro_rules | `(tactic| single_bits $[$l]?) => `(tactic| simp only [shift_within
   BitVec.getLsbD_and, BitVec.getLsbD_xor, BitVec.getLsbD_not, get_one_bit, zero_bit, Bool.false_or, Bool.false_and,
   Bool.and_false, Bool.or_false] $[$l]?)
 
+/-! ### Undoing the steps of a hash
+
+A step such as `x * 31`, `x ^ (x >> 33)` or `x + c` gives different results for
+different x, as long as numbers wrap around at a power of two. So two equal
+results of the same steps have equal inputs. Each lemma undoes one step. A
+modulus of zero stands for numbers that do not wrap around. -/
+
+theorem mix_start {a b : Nat} (h : a = b) : a % 0 = b % 0 := by simpa using h
+theorem mix_end {a b : Nat} (h : a % 0 = b % 0) : a = b := by simpa using h
+
+theorem mix_mod_same {m x y : Nat} (h : (x % m) % m = (y % m) % m) : x % m = y % m := by simpa using h
+theorem mix_mod_zero {m x y : Nat} (h : (x % m) % 0 = (y % m) % 0) : x % m = y % m := by simpa using h
+theorem mix_mod_small {m n x y : Nat} (d : m % n = 0) (h : (x % n) % m = (y % n) % m) : x % n = y % n := by
+  have := congrArg (· % n) h
+  simpa [Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero d)] using this
+theorem mix_mod_large {m n x y : Nat} (d : n % m = 0) (h : (x % n) % m = (y % n) % m) : x % m = y % m := by
+  simpa [Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero d)] using h
+
+theorem mix_add {m x y z : Nat} (h : (x + z) % m = (y + z) % m) : x % m = y % m := by
+  have h' := congrArg (Nat.cast (R := Int)) h
+  simp only [Int.natCast_emod, Int.natCast_add] at h'
+  have := Int.emod_add_cancel_right (z : Int) |>.mp h'
+  exact Int.ofNat.inj (by simpa only [Int.ofNat_eq_coe, Int.natCast_emod] using this)
+theorem mix_add' {m x y z : Nat} (h : (z + x) % m = (z + y) % m) : x % m = y % m := by
+  rw [Nat.add_comm z x, Nat.add_comm z y] at h; exact mix_add h
+
+theorem mix_mul {m x y c : Nat} (d : Nat) (e : c * d % m = 1 % m) (h : (x * c) % m = (y * c) % m) : x % m = y % m := by
+  have h' : x * c * d % m = y * c * d % m := by rw [Nat.mul_mod (x * c), h, ← Nat.mul_mod]
+  rw [Nat.mul_assoc, Nat.mul_assoc, Nat.mul_mod x, Nat.mul_mod y, e, ← Nat.mul_mod, ← Nat.mul_mod, Nat.mul_one, Nat.mul_one] at h'
+  exact h'
+theorem mix_mul' {m x y c : Nat} (d : Nat) (e : c * d % m = 1 % m) (h : (c * x) % m = (c * y) % m) : x % m = y % m := by
+  rw [Nat.mul_comm c x, Nat.mul_comm c y] at h; exact mix_mul d e h
+
+theorem mix_xor {k x y z : Nat} (h : (x ^^^ z) % 2 ^ k = (y ^^^ z) % 2 ^ k) : x % 2 ^ k = y % 2 ^ k := by
+  rw [Nat.xor_mod_two_pow, Nat.xor_mod_two_pow] at h
+  have := congrArg (· ^^^ z % 2 ^ k) h
+  simpa only [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] using this
+theorem mix_xor' {k x y z : Nat} (h : (z ^^^ x) % 2 ^ k = (z ^^^ y) % 2 ^ k) : x % 2 ^ k = y % 2 ^ k := by
+  rw [Nat.xor_comm z x, Nat.xor_comm z y] at h; exact mix_xor h
+theorem mix_xor_zero {x y z : Nat} (h : (x ^^^ z) % 0 = (y ^^^ z) % 0) : x % 0 = y % 0 := by
+  rw [Nat.mod_zero, Nat.mod_zero] at h ⊢
+  have := congrArg (· ^^^ z) h
+  simpa only [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] using this
+theorem mix_xor_zero' {x y z : Nat} (h : (z ^^^ x) % 0 = (z ^^^ y) % 0) : x % 0 = y % 0 := by
+  rw [Nat.xor_comm z x, Nat.xor_comm z y] at h; exact mix_xor_zero h
+
+/-- A number and its high bits, as in `x ^= x >> 33`. -/
+theorem mix_shift {k x y : Nat} (pos : 0 < k) (h : (x ^^^ x >>> k) % 0 = (y ^^^ y >>> k) % 0) : x % 0 = y % 0 := by
+  rw [Nat.mod_zero, Nat.mod_zero] at h ⊢
+  have all : ∀ n x y : Nat, x < n → y < n → x ^^^ x >>> k = y ^^^ y >>> k → x = y := by
+    intro n
+    induction n with
+    | zero => intro x y h; omega
+    | succ n ih =>
+      intro x y hx hy h
+      have less (z : Nat) (hz : z < n + 1) : z >>> k < n ∨ z = 0 := by
+        rw [Nat.shiftRight_eq_div_pow]
+        have : 1 < 2 ^ k := Nat.one_lt_two_pow (by omega)
+        by_cases zero : z = 0
+        · exact .inr zero
+        · exact .inl (Nat.lt_of_lt_of_le (Nat.div_lt_self (by omega) this) (by omega))
+      have high : x >>> k = y >>> k := by
+        have h' := congrArg (· >>> k) h
+        simp only [Nat.shiftRight_xor_distrib] at h'
+        rcases less x hx with a | a <;> rcases less y hy with b | b
+        · exact ih _ _ a b h'
+        · subst b; exact ih _ _ a (by rw [Nat.zero_shiftRight]; exact Nat.lt_of_le_of_lt (Nat.zero_le _) a) h'
+        · subst a; exact ih _ _ (by rw [Nat.zero_shiftRight]; exact Nat.lt_of_le_of_lt (Nat.zero_le _) b) b h'
+        · rw [a, b]
+      rw [high] at h
+      have := congrArg (· ^^^ y >>> k) h
+      simpa only [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] using this
+  exact all (x + y + 1) x y (by omega) (by omega) h
+theorem mix_shift' {k x y : Nat} (pos : 0 < k) (h : (x >>> k ^^^ x) % 0 = (y >>> k ^^^ y) % 0) : x % 0 = y % 0 := by
+  rw [Nat.xor_comm, Nat.xor_comm (y >>> k)] at h; exact mix_shift pos h
+
+theorem mix_small {m x y : Nat} (hx : x < m) (hy : y < m) (h : x % m = y % m) : x % 0 = y % 0 := by
+  rwa [Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy, ← Nat.mod_zero x, ← Nat.mod_zero y] at h
+
+theorem word_add {x y z : BitVec w} (h : x + z = y + z) : x = y := BitVec.add_right_inj z |>.mp (by rw [BitVec.add_comm z, BitVec.add_comm z]; exact h)
+theorem word_add' {x y z : BitVec w} (h : z + x = z + y) : x = y := BitVec.add_right_inj z |>.mp h
+theorem word_mul {x y c : BitVec w} (d : BitVec w) (e : c * d = 1#w) (h : x * c = y * c) : x = y := by
+  have h' := congrArg (· * d) h
+  simpa only [BitVec.mul_assoc, e, BitVec.mul_one] using h'
+theorem word_mul' {x y c : BitVec w} (d : BitVec w) (e : c * d = 1#w) (h : c * x = c * y) : x = y :=
+  word_mul d e (by rw [BitVec.mul_comm x, BitVec.mul_comm y]; exact h)
+theorem word_xor {x y z : BitVec w} (h : x ^^^ z = y ^^^ z) : x = y := by
+  have h' := congrArg (· ^^^ z) h
+  simpa only [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero] using h'
+theorem word_xor' {x y z : BitVec w} (h : z ^^^ x = z ^^^ y) : x = y := by
+  rw [BitVec.xor_comm z, BitVec.xor_comm z] at h; exact word_xor h
+theorem word_shift {k : Nat} {x y : BitVec w} (pos : 0 < k) (h : x ^^^ x >>> k = y ^^^ y >>> k) : x = y := by
+  have h' := congrArg BitVec.toNat h
+  rw [BitVec.toNat_xor, BitVec.toNat_xor, BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight] at h'
+  exact BitVec.eq_of_toNat_eq (mix_end (mix_shift pos (mix_start h')))
+theorem word_shift' {k : Nat} {x y : BitVec w} (pos : 0 < k) (h : x >>> k ^^^ x = y >>> k ^^^ y) : x = y := by
+  rw [BitVec.xor_comm, BitVec.xor_comm (y >>> k)] at h; exact word_shift pos h
+
+section Mixing
+
+open Lean Meta Elab Tactic RuleArithmetic Search
+
+theorem below_mod {x n m : Nat} (pos : 0 < n) (h : n ≤ m) : x % n < m := Nat.lt_of_lt_of_le (Nat.mod_lt _ pos) h
+theorem below_shift {x k m : Nat} (h : x < m) : x >>> k < m := Nat.lt_of_le_of_lt (Nat.shiftRight_le x k) h
+
+/-- A proof of `e < 2 ^ w`. -/
+partial def below? (w : Nat) (e : Expr) : TacticM (Option Expr) := do
+  let limit := mkNatLit (2 ^ w)
+  let both (rule : Name) (a b : Expr) : TacticM (Option Expr) := do
+    let (some h, some k) := (← below? w a, ← below? w b) | return none
+    let power ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit w]
+    let on (x h : Expr) : MetaM Expr := do mkExpectedTypeHint h (← mkAppM ``LT.lt #[x, power])
+    mkExpectedTypeHint (← mkAppM rule #[← on a h, ← on b k]) (← mkAppM ``LT.lt #[e, limit])
+  match e.getAppFnArgs with
+  | (``HMod.hMod, #[_, _, _, _, x, n]) =>
+    let some k := n.nat? | linear? (← mkAppM ``LT.lt #[e, limit])
+    if k == 0 || k > 2 ^ w then return ← linear? (← mkAppM ``LT.lt #[e, limit])
+    return some (← mkAppOptM ``below_mod #[x, n, limit, ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit 0, n]), ← mkDecideProof (← mkAppM ``LE.le #[n, limit])])
+  | (``HXor.hXor, #[_, _, _, _, a, b]) => both ``Nat.xor_lt_two_pow a b
+  | (``HOr.hOr, #[_, _, _, _, a, b]) => both ``Nat.or_lt_two_pow a b
+  | (``HShiftRight.hShiftRight, #[_, _, _, _, a, k]) =>
+    let some h ← below? w a | return none
+    return some (← mkAppOptM ``below_shift #[a, k, limit, h])
+  | _ => linear? (← mkAppM ``LT.lt #[e, limit])
+
+/-- The inverse of an odd number modulo `2 ^ w`. -/
+def inverse (c w : Nat) : Nat := Id.run do
+  let m : Int := 2 ^ w
+  let mut d : Int := c
+  for _ in [0:w.log2 + 1] do d := d * (2 - c * d) % m
+  return d.toNat
+
+/-- Undo the steps in `h : a % m = b % m` and return the equation that is left. -/
+partial def unmix (h : Expr) : TacticM Expr := do
+  let some (_, l, r) := (← instantiateMVars (← inferType h)).eq? | return h
+  let (``HMod.hMod, #[_, _, _, _, a, m]) := l.getAppFnArgs | return h
+  let (``HMod.hMod, #[_, _, _, _, b, _]) := r.getAppFnArgs | return h
+  let some n := m.nat? | return h
+  let w := n.log2
+  unless n == 0 || n == 2 ^ w do return h
+  let isZero (n k : Nat) : MetaM Expr := do mkDecideProof (← mkEq (← mkAppM ``HMod.hMod #[mkNatLit n, mkNatLit k]) (mkNatLit 0))
+  -- `h` with the modulus as a power of two, which the rules for `^` need
+  let power : MetaM Expr := do
+    let p ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit w]
+    mkExpectedTypeHint h (← mkEq (← mkAppM ``HMod.hMod #[a, p]) (← mkAppM ``HMod.hMod #[b, p]))
+  let plain (h : Expr) : MetaM Expr := do
+    let some (_, l, r) := (← instantiateMVars (← inferType h)).eq? | return h
+    let (x, y) := (l.getArg! 4, r.getArg! 4)
+    mkExpectedTypeHint h (← mkEq (← mkAppM ``HMod.hMod #[x, m]) (← mkAppM ``HMod.hMod #[y, m]))
+  match a.getAppFnArgs, b.getAppFnArgs with
+  | (``HMod.hMod, #[_, _, _, _, _, p]), (``HMod.hMod, #[_, _, _, _, _, q]) =>
+    let (some p, some q) := (p.nat?, q.nat?) | return h
+    unless p == q && p != 0 do return h
+    if n == 0 then unmix (← mkAppM ``mix_mod_zero #[h])
+    else if p == n then unmix (← mkAppM ``mix_mod_same #[h])
+    else if n % p == 0 then unmix (← mkAppM ``mix_mod_small #[← isZero n p, h])
+    else if p % n == 0 then unmix (← mkAppM ``mix_mod_large #[← isZero p n, h])
+    else return h
+  | (``HAdd.hAdd, #[_, _, _, _, x, z]), (``HAdd.hAdd, #[_, _, _, _, x', z']) =>
+    if z == z' then unmix (← mkAppM ``mix_add #[h])
+    else if x == x' then unmix (← mkAppM ``mix_add' #[h])
+    else return h
+  | (``HMul.hMul, #[_, _, _, _, x, z]), (``HMul.hMul, #[_, _, _, _, x', z']) =>
+    let (c, rule) := if z == z' then (z.nat?, ``mix_mul) else if x == x' then (x.nat?, ``mix_mul') else (none, ``mix_mul)
+    let some c := c | return h
+    unless n != 0 && c % 2 == 1 do return h
+    let d := mkNatLit (inverse c w)
+    let one ← mkAppM ``HMod.hMod #[mkNatLit 1, m]
+    let e ← mkExpectedTypeHint (← mkEqRefl one) (← mkEq (← mkAppM ``HMod.hMod #[← mkAppM ``HMul.hMul #[mkNatLit c, d], m]) one)
+    unmix (← mkAppM rule #[d, e, h])
+  | (``HXor.hXor, #[_, _, _, _, x, z]), (``HXor.hXor, #[_, _, _, _, x', z']) =>
+    let shifted (x z : Expr) : Option Expr := match z.getAppFnArgs with
+      | (``HShiftRight.hShiftRight, #[_, _, _, _, y, k]) => if y == x then some k else none
+      | _ => none
+    let mut found := none
+    for (x, z, x', z', rule) in [(x, z, x', z', ``mix_shift), (z, x, z', x', ``mix_shift')] do
+      if let (some k, some k') := (shifted x z, shifted x' z') then if k == k' then found := some (k, rule)
+    if let some (k, rule) := found then
+      let pos ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit 0, k])
+      if n == 0 then return ← unmix (← mkAppM rule #[pos, h])
+      let (some s, some t) := (← below? w a, ← below? w b) | return h
+      return ← unmix (← mkAppM rule #[pos, ← mkAppM ``mix_small #[s, t, h]])
+    if z == z' then unmix (← if n == 0 then mkAppM ``mix_xor_zero #[h] else do plain (← mkAppM ``mix_xor #[← power]))
+    else if x == x' then unmix (← if n == 0 then mkAppM ``mix_xor_zero' #[h] else do plain (← mkAppM ``mix_xor' #[← power]))
+    else return h
+  | _, _ => return h
+
+/-- Undo the steps in `h : a = b`, where `a` and `b` are words. -/
+partial def unmixWords (h : Expr) : TacticM Expr := do
+  let some (α, a, b) := (← instantiateMVars (← inferType h)).eq? | return h
+  let some w := (α.getArg! 0).nat? | return h
+  match a.getAppFnArgs, b.getAppFnArgs with
+  | (``HAdd.hAdd, #[_, _, _, _, x, z]), (``HAdd.hAdd, #[_, _, _, _, x', z']) =>
+    if z == z' then unmixWords (← mkAppM ``word_add #[h])
+    else if x == x' then unmixWords (← mkAppM ``word_add' #[h])
+    else return h
+  | (``HMul.hMul, #[_, _, _, _, x, z]), (``HMul.hMul, #[_, _, _, _, x', z']) =>
+    let (c, rule) := if z == z' then (z, ``word_mul) else (x, ``word_mul')
+    unless z == z' || x == x' do return h
+    let some ⟨_, v⟩ ← getBitVecValue? c | return h
+    unless v.toNat % 2 == 1 do return h
+    let d := toExpr (BitVec.ofNat w (inverse v.toNat w))
+    let e ← mkDecideProof (← mkEq (← mkAppM ``HMul.hMul #[c, d]) (toExpr (BitVec.ofNat w 1)))
+    unmixWords (← mkAppM rule #[d, e, h])
+  | (``HXor.hXor, #[_, _, _, _, x, z]), (``HXor.hXor, #[_, _, _, _, x', z']) =>
+    let shifted (x z : Expr) : Option Nat := do
+      let (``HShiftRight.hShiftRight, #[_, _, _, _, y, k]) := z.getAppFnArgs | none
+      if y == x then k.nat? else none
+    for (x, z, x', z', rule) in [(x, z, x', z', ``word_shift), (z, x, z', x', ``word_shift')] do
+      if let some k := shifted x z then
+        if k != 0 && shifted x' z' == some k then
+          return ← unmixWords (← mkAppM rule #[← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit 0, mkNatLit k]), h])
+    if z == z' then unmixWords (← mkAppM ``word_xor #[h])
+    else if x == x' then unmixWords (← mkAppM ``word_xor' #[h])
+    else return h
+  | _, _ => return h
+
+/-- Undo the steps of a hash in each equation that is known, and forget them. -/
+elab "unmix" : tactic => do
+  let mut found := false
+  for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
+    if d.isImplementationDetail then continue
+    let some (α, _, _) := (← withMainContext do instantiateMVars d.type).eq? | continue
+    let word := α.isAppOfArity ``BitVec 1
+    unless word || α.isConstOf ``Nat do continue
+    let h ← withMainContext do if word then unmixWords d.toExpr else do
+      let start ← mkAppM ``mix_start #[d.toExpr]
+      let h ← unmix start
+      if h == start then return d.toExpr
+      let some (_, l, _) := (← instantiateMVars (← inferType h)).eq? | return h
+      if (l.getArg! 5).nat? == some 0 then mkAppM ``mix_end #[h] else return h
+    if h == d.toExpr then continue
+    found := true
+    learn (pure h)
+    replaceMainGoal [← (← getMainGoal).tryClear d.fvarId]
+  unless found do throwError "no steps to undo"
+
+theorem or_parts {k x y : Nat} (hx : x % 2 ^ k = 0) (hy : y < 2 ^ k) : x ||| y = x + y := by
+  have := Nat.shiftLeft_add_eq_or_of_lt hy (x >>> k)
+  rw [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero hx)] at this
+  exact this.symm
+
+theorem or_parts' {k x y : Nat} (hx : x % 2 ^ k = 0) (hy : y < 2 ^ k) : y ||| x = x + y := by
+  rw [Nat.or_comm]; exact or_parts hx hy
+
+/-- Write `a << 32 | b` as a sum when `b` has only the low bits. -/
+elab "join_parts" : tactic => do
+  let place (x : Expr) : Option Nat := do
+    let x := if x.isAppOfArity ``HMod.hMod 6 then x.getArg! 4 else x
+    let (``HShiftLeft.hShiftLeft, #[_, _, _, _, _, k]) := x.getAppFnArgs | none
+    k.nat?
+  let mut found := false
+  for _ in [0:8] do
+    let mut proof? := none
+    for e in ← allTerms do
+      if proof?.isSome || e.hasLooseBVars then continue
+      let (``HOr.hOr, #[α, _, _, _, a, b]) := e.getAppFnArgs | continue
+      unless α.isConstOf ``Nat do continue
+      for (x, y, rule) in [(a, b, ``or_parts), (b, a, ``or_parts')] do
+        if proof?.isSome then continue
+        let some k := place x | continue
+        let small? ← withMainContext do below? k y
+        let some small := small? | continue
+        let power ← withMainContext <| mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit k]
+        let goal ← withMainContext do mkEq (← mkAppM ``HMod.hMod #[x, power]) (mkNatLit 0)
+        let m ← withMainContext <| mkFreshExprSyntheticOpaqueMVar goal
+        let rest ← try Tactic.run m.mvarId! (evalTactic (← `(tactic| (simp only [Nat.shiftLeft_eq, Nat.reducePow]; omega)))) catch _ => continue
+        unless rest.isEmpty do continue
+        proof? := some (← withMainContext do
+          mkAppM rule #[← instantiateMVars m, ← mkExpectedTypeHint small (← mkAppM ``LT.lt #[y, power])])
+    let some proof := proof? | break
+    replaceBy (pure proof)
+    found := true
+  unless found do throwError "no parts"
+
+/-- Write an equation between results of machine arithmetic with whole numbers. -/
+macro "plain_steps" : tactic => `(tactic| simp only [BitVec.toNat_eq, BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_xor,
+  BitVec.toNat_or, BitVec.toNat_and, BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.ofNat_eq_ofNat,
+  BitVec.toNat_ofInt, Int.cast_ofNat_Int, Nat.reducePow, Nat.reduceMod, Nat.reduceLT, ↓reduceIte] at *)
+
+/-- Prove that a hash differs: if it did not, the inputs would be equal. -/
+macro "mixed" : tactic => `(tactic| (
+  intro same
+  (try unmix)
+  (try plain_steps)
+  (try join_parts)
+  first
+  | (simp only [Nat.shiftLeft_eq, BitVec.toNat_ofInt, BitVec.toNat_ofNat, Nat.reducePow, Int.reducePow] at * <;> omega)
+  | omega
+  | bits))
+
+end Mixing
+
 end RuleBits

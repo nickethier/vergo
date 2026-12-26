@@ -313,3 +313,90 @@ esac
 		}
 	}
 }
+
+func TestModels(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, map[string]string{
+		"go.mod":              "module example.org/x\n",
+		"vergo.yaml":          "version: 1\ntargets:\n  - {name: m, engine: quint, spec: svc/m.qnt, module: m, invariant: safe}\n  - {name: g, engine: go-conformance, package: ./svc, tests: [TestM], implements: [m]}\n  - {name: other, package: ./p, func: F, profile: scalar, contract: C.lean, proof: P.lean}\n",
+		"svc/m.qnt":           "module m {}",
+		"svc/m_test.go":       "package svc\n",
+		"svc/m.go":            "package svc\n",
+		"other/o_test.go":     "package other\n",
+		"other/unchanged.qnt": "module u {}",
+	})
+	if ids, err := modelTargets(root); err != nil || strings.Join(ids, " ") != "g m" {
+		t.Fatal(ids, err)
+	}
+	if ids, err := modelTargets(t.TempDir()); err != nil || ids != nil {
+		t.Fatal(ids, err)
+	}
+
+	git(t, root, "init", "-q")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-qm", "base")
+	write(t, root, map[string]string{
+		"svc/m.qnt": "module m { }", "svc/m_test.go": "package svc // changed\n",
+		"svc/m.go": "package svc // changed\n", "other/o_test.go": "package other // changed\n",
+	})
+	git(t, root, "commit", "-qam", "change")
+	files, err := repository{root}.changedModelFiles("HEAD^")
+	if err != nil || strings.Join(files, " ") != "svc/m.qnt svc/m_test.go" {
+		t.Fatal(files, err)
+	}
+
+	read := func(data string) *summary {
+		t.Helper()
+		name := filepath.Join(t.TempDir(), "models.json")
+		if err := os.WriteFile(name, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+		s := &summary{}
+		if err := s.readModels(name); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		name, data string
+		passed     bool
+		want       []string
+	}{
+		{"pass", `{"result":{"checks":[{"target":"m","engine":"quint","status":"simulated"},{"target":"g","engine":"go-conformance","status":"conformance_passed","report":{"artifacts":[{"status":"conformance_passed","untested_actions":["grow"]}]}}]}}`, true,
+			[]string{"✅ Vergo: 2 model checks pass", "random runs of the model", "Never tested, because no run reached them: grow"}},
+		{"mismatch", "{\"result\":{\"checks\":[{\"target\":\"g\",\"engine\":\"go-conformance\",\"error_code\":\"conformance_failed\",\"error\":\"long log\",\"rerun\":\"vergo verify g\",\"report\":{\"artifacts\":[{\"status\":\"mismatch\",\"error\":\"x: want 1, got ``` @nick\",\"timeline\":[{\"step\":1,\"action\":\"add\",\"picks\":\"{}\",\"mismatch\":true}]}]}}]},\"error\":{\"message\":\"failed\"}}", false,
+			[]string{"❌ Vergo: 1 model check fails", "````text\nx: want 1, got ``` @nick", `1  "add"  picks {}  <-- mismatch`, "run `vergo verify g`"}},
+		{"no evidence", `{"result":{"checks":[{"target":"m","engine":"quint","error_code":"tool_missing","error":"Quint not found"}]},"error":{"message":"failed"}}`, false,
+			[]string{"### `m`", "Quint not found"}},
+		{"bad manifest", `{"error":{"message":"invalid manifest"}}`, false, []string{"could not run the model checks", "invalid manifest"}},
+		{"crash", ``, false, []string{"ended without a result"}},
+		{"nothing", `{"result":{}}`, false, []string{"ended without a result"}},
+	} {
+		s := read(tc.data)
+		text := s.markdown()
+		if s.passed() != tc.passed || strings.Contains(text, "found no rules") {
+			t.Errorf("%s: passed %v\n%s", tc.name, s.passed(), text)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: no %q in\n%s", tc.name, want, text)
+			}
+		}
+		if failed := strings.Contains(s.annotations(), "::error"); failed == tc.passed {
+			t.Errorf("%s: annotations %q", tc.name, s.annotations())
+		}
+	}
+
+	s := &summary{modelsSkipped: true}
+	if text := s.markdown(); !s.passed() || !strings.Contains(text, "checks that use a Quint model, which did not run here") {
+		t.Error(text)
+	}
+	var checks []string
+	for i := range 200 {
+		checks = append(checks, fmt.Sprintf(`{"target":"g%d","error_code":"x","error":%q}`, i, strings.Repeat("long ", 2000)))
+	}
+	s = read(`{"result":{"checks":[` + strings.Join(checks, ",") + `]},"error":{"message":"failed"}}`)
+	if text := s.markdown(); len(text) > maxSummary || !strings.Contains(text, "more failed checks") {
+		t.Errorf("%d bytes", len(text))
+	}
+}

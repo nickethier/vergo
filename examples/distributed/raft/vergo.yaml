@@ -1,0 +1,18 @@
+version: 1
+targets:
+    - name: raft-model
+      engine: quint
+      spec: raft.qnt
+      module: raft
+      invariant: safe
+      mode: sim
+      samples: 3000
+      max_steps: 80
+      seed: "1"
+    - name: raft-go
+      engine: go-conformance
+      package: .
+      tests:
+        - TestRaftMBT
+      implements:
+        - raft-model

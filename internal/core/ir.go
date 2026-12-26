@@ -11,6 +11,8 @@ type Record struct {
 	Types   []VariantType  `json:",omitempty"`
 	Sealed  bool           `json:",omitempty"` // Types has every type that the interface can hold
 	Trusted bool           `json:",omitempty"` // Sealed is an assumption about other packages
+	Answers []ErrorAnswer  `json:",omitempty"` // for errors, what they wrap
+	Leaves  int            `json:",omitempty"` // Kinds up to this one wrap nothing
 }
 type Field struct{ Name, Type string }
 
@@ -20,6 +22,8 @@ type Field struct{ Name, Type string }
 type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	joined            bool      // projectLoopCall made it from two valid programs
+	short             string    // see shortenTimes
+	validTimes        bool      // a rule covers valid times only
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
 	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted

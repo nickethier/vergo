@@ -320,7 +320,8 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
-		fallback.After, fallback.Library, proof = "", loopModuleFor(p), loopProof(model, p.FixedPasses())
+		fallback.After = ""
+		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
 	} else {
@@ -495,6 +496,8 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 func goDomain(name string, v core.RenderValue, depth int) []string {
 	var out []string
 	switch {
+	case v.Valid != "":
+		out = append(out, v.Valid+" "+name)
 	case len(v.Fields) != 0:
 		for _, f := range v.Fields {
 			out = append(out, goDomain(name+"."+f.Name, f.Value, depth)...)
@@ -583,7 +586,7 @@ const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
 func quickProof(model, contract string) string {
-	if readsJoinedTexts(model) {
+	if readsJoinedTexts(model) || usesTimes(model) {
 		// These attempts can take minutes to fail. arithmeticProof has them last.
 		return ruleProofWith(model, contract, "", "")
 	}
@@ -635,8 +638,19 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 		imports, library = imports+"import RuleBits\n", bitsModule
 		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | bits | settle"
 	}
+	if sortsLists(model) {
+		imports, library = imports+"import RuleSort\n", withSorts(library)
+		first = sortedLists(model, contract) + first
+	}
 	if strings.Contains(model, ".set ") {
 		first = changedList(model, contract, settle) + first
+	}
+	if mixesNumbers(model) {
+		first += `  | attempt (
+      (try simp only [↓reduceIte, Nat.reduceLT] at *)
+      (try open_structs)
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `, decide_eq_true_eq, ne_eq] at *) <;> (try open_structs) <;> first | omega | mixed)
+`
 	}
 	searches := ""
 	if searchesText(model) {
@@ -651,12 +665,54 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 `
 	}
 	cases, last := splitCases(model, contract, settle), ""
+	if usesTimes(model) {
+		first = timeCalls(cases) + first
+	}
 	if readsJoinedTexts(model) {
 		last = quickAttempts(model)
 	}
 	return ruleProofWith(model, contract, imports, first+searches+cutTexts(model, cases)+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)
 `+writtenLists(model, cases)+last), library
+}
+
+// sortsLists reports whether the modeled functions call a sort function of Go.
+func sortsLists(model string) bool { return strings.Contains(model, "namespace Vergo.Sort\n") }
+
+func withSorts(library func() (check.Compiled, error)) func() (check.Compiled, error) {
+	return func() (check.Compiled, error) {
+		sorts, err := sortModule()
+		if err != nil {
+			return sorts, err
+		}
+		others, err := library()
+		return others.With(sorts), err
+	}
+}
+
+// sortedLists is an attempt for a rule about sorted slices. It first puts what
+// is known about them in place of the comparison that sorts them.
+func sortedLists(model, contract string) string {
+	result := caseResult(model, contract) + ", decide_eq_true_eq"
+	return `  | attempt (
+      sort_start
+      (try simp only [` + result + `] at *)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
+` + sortedParts(model, result)
+}
+
+// sortedParts is an attempt for a rule about a part of a sorted slice, such as
+// the first ten elements. It reads the elements of the part in the whole slice.
+func sortedParts(model, result string) string {
+	if !strings.Contains(model, "List.take") && !strings.Contains(model, "List.drop") {
+		return ""
+	}
+	return `  | attempt (
+      sort_start
+      (try simp only [Int.toNat_zero, List.drop_zero, List.getElem?_take, List.getElem?_drop, List.length_take, List.length_drop, Nat.min_def] at *)
+      (try simp only [` + result + `] at *)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
+`
 }
 
 // cutTexts is an attempt for a rule about how a joined text starts or ends, as
@@ -715,6 +771,12 @@ func changedList(model, contract, settle string) string {
 }
 
 var bitOperation = regexp.MustCompile(` (&&&|\|\|\||\^\^\^|<<<|>>>) |~~~`)
+
+// mixesNumbers reports whether the modeled functions combine numbers as a hash
+// does, with an exclusive or or by joining shifted numbers.
+func mixesNumbers(model string) bool {
+	return strings.Contains(model, " ^^^ ") || strings.Contains(model, " ||| ") && strings.Contains(model, " <<< ")
+}
 
 // usesBits reports whether the modeled functions shift or combine bits.
 func usesBits(model string) bool {
@@ -802,6 +864,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if writesNumbers(model) {
 		lemmas += numberFacts
+	}
+	if imports != "" && usesTimes(model) {
+		lemmas += timeFacts(model)
 	}
 	switch {
 	case calculatesFloats(model):

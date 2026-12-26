@@ -88,7 +88,7 @@ func sliceRoot(e *Expr) *Expr {
 
 func sharesBase(e *Expr) bool {
 	switch e.Op {
-	case "append", "put", "substring":
+	case "append", "put", "substring", sortedList:
 		return e.Args[0].Op != "const"
 	}
 	return false
@@ -281,7 +281,7 @@ func (o *ownership) charge() error {
 // origin returns the origin of a slice that sliceRoot returned.
 func (o *ownership) origin(root *Expr) origin {
 	switch root.Op {
-	case "const", "list", "make", "append", "put", "substring", "byte-copy":
+	case "const", "list", "make", "append", "put", "substring", "byte-copy", sortedList:
 		return origin{owned: true}
 	}
 	base, at := source(root)
@@ -520,12 +520,15 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 			}
 		}
 		for in, cut := range s.extends {
-			result := checkKey(e) + strconv.Itoa(in.index) + in.path
-			if err := o.apart(e, in, result, cut, *past); err != nil {
+			result, op := checkKey(e)+strconv.Itoa(in.index)+in.path, "append"
+			if o.p.callee(e.ID).sorts() {
+				op = "put"
+			}
+			if err := o.apart(op, e, in, result, cut, *past); err != nil {
 				return err
 			}
 			// The callee may append to this argument.
-			if err := o.extend("append", o.p.part(e.Args[in.index], in.path), result, cut, past); err != nil {
+			if err := o.extend(op, o.p.part(e.Args[in.index], in.path), result, cut, past); err != nil {
 				return err
 			}
 		}
@@ -535,7 +538,7 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 		return nil
 	}
 	switch e.Op {
-	case "append", "put":
+	case "append", "put", sortedList:
 		return o.extend(e.Op, e.Args[0], checkKey(e), false, past)
 	case "substring":
 		o.bounds = o.bounds || !withinLength(e) && !o.noSpare(e.Args[0])
@@ -545,9 +548,9 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 
 // apart checks that a call may append to the argument at in without changing its
 // other arguments. The callee was checked as if they shared nothing.
-func (o *ownership) apart(call *Expr, in place, result string, cut bool, past history) error {
+func (o *ownership) apart(op string, call *Expr, in place, result string, cut bool, past history) error {
 	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}}
-	if err := o.extend("append", o.p.part(call.Args[in.index], in.path), result, cut, &after); err != nil {
+	if err := o.extend(op, o.p.part(call.Args[in.index], in.path), result, cut, &after); err != nil {
 		return err
 	}
 	for i, arg := range call.Args {
@@ -618,9 +621,9 @@ func (o *ownership) extend(op string, base *Expr, result string, overwrites bool
 		// it first writes over its elements.
 		return nil
 	}
-	overwrites = overwrites || op == "put" || shortened(base)
+	overwrites = overwrites || op == "put" || op == sortedList || shortened(base)
 	for in, cut := range from.from {
-		if op == "put" {
+		if op == "put" || op == sortedList {
 			o.writes[in] = true
 		}
 		merge(o.sliceSummary.extends, in, cut || overwrites)

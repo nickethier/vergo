@@ -69,6 +69,8 @@ func trustedCode(assumption string) string {
 		return "fmt.Errorf returns a non-nil error and changes nothing."
 	case strings.HasSuffix(assumption, sprintfTrust):
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
+	case strings.HasSuffix(assumption, sortTrust):
+		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order."
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
@@ -97,6 +99,7 @@ type BoundaryDomain struct {
 	InterfaceValues   bool `json:"interface_values,omitempty"`
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
+	ErrorValues       bool `json:"error_values,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -105,7 +108,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
 	}
 }
 
@@ -115,7 +118,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues,
 	}
 }
 
@@ -153,6 +156,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
+		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues},
 	}
 }
 
@@ -275,6 +279,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedTextSearch != 0 {
 		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
 	}
+	if p.usesSort() {
+		out["erased."+path+".sort"] = path + sortTrust
+	}
 	if p.Erased&erasedNumError != 0 {
 		out["erased."+path+".strconv.NumError"] = path + numErrorTrust
 	}
@@ -363,8 +370,14 @@ func ModelAssumptions(roots []*Program) map[string]string {
 				}
 			}
 		}
+		if root && p.trustsErrors() {
+			out[TrustedErrorsKey] = TrustedErrors
+		}
 		if root && p.roundsFloats() {
 			out["float_rounding"] = floatRoundingAssumption
+		}
+		if root && p.validTimes {
+			p.timeAssumptions(out)
 		}
 		if p.truncatesFloats() {
 			out["float_to_integer"] = floatRangeAssumption
