@@ -176,7 +176,7 @@ func (p *project) add(c Compiled) error {
 }
 
 func (p *project) run(args ...string) (string, error) {
-	limit := 4 * time.Minute
+	limit := 8 * time.Minute // A proof of one minute has taken four on a busy CI runner.
 	if p.limited {
 		limit = p.left
 		start := time.Now()

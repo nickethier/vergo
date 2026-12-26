@@ -157,7 +157,7 @@ func (v *view) resolveLeanType(t string) string {
 			return "List " + elem
 		}
 		switch t {
-		case errorFlag:
+		case errorFlag, dependencyFlag:
 			return "Bool"
 		case zoneType:
 			return "Nat"
@@ -184,7 +184,7 @@ func (v *view) resolveLeanType(t string) string {
 		return "Nat"
 	case "uint8", "uint32", "uint", "uintptr":
 		return "Nat"
-	case "bool", errorFlag:
+	case "bool", errorFlag, dependencyFlag:
 		return "Bool"
 	case "[]uint64":
 		return "List Nat"

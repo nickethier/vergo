@@ -227,7 +227,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 			return !s.reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
 		}
 	}
-	return modeledField(t, s.pointer) || s.maps && mapField(t)
+	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t)
 }
 
 // isAddress reports whether v names a place inside another variable, so it is
@@ -379,7 +379,7 @@ func learnPointer(facts []errorFact, cond *Expr, yes bool) []errorFact {
 	if _, _, ok := kindFact(cond); ok {
 		return append(slices.Clip(facts), errorFact{cond, yes})
 	}
-	if cond == nil || cond.Type != "bool" || cond.Op != "field" || cond.ID != pointerFlag {
+	if cond == nil || cond.Type != "bool" || cond.Op != answerOp && (cond.Op != "field" || cond.ID != pointerFlag) {
 		return facts
 	}
 	return append(slices.Clip(facts), errorFact{cond, yes})

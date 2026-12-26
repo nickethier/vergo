@@ -33,7 +33,11 @@ const (
 // RuleAssumptions collects what the proofs of Go rules assume, for people. It
 // leaves out lines about one input or one call, which only tools need, but
 // never the Go code that Vergo trusts instead of translating.
-type RuleAssumptions struct{ lines, variables []string }
+type RuleAssumptions struct {
+	lines, variables []string
+	calls            []string // to unknown code
+	nonNil           bool     // inputs with such code are not nil
+}
 
 // Add takes the assumptions of a rule and the package variables that it reads.
 // The rule is named as in the paths of its assumptions, such as pkg.RuleX.
@@ -41,6 +45,10 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 	for _, a := range assumptions {
 		if strings.HasPrefix(a, rule) {
 			a = trustedCode(a)
+		}
+		if calls, inputs, ok := parseUnknownCalls(a); ok {
+			r.calls, r.nonNil = append(r.calls, calls...), r.nonNil || inputs
+			continue
 		}
 		if a != "" && !slices.Contains(r.lines, a) {
 			r.lines = append(r.lines, a)
@@ -50,11 +58,15 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 }
 
 func (r *RuleAssumptions) Lines() []string {
+	lines := slices.Clone(r.lines)
+	if text := unknownCallsAssumption(slices.Compact(slices.Sorted(slices.Values(r.calls))), r.nonNil); text != "" {
+		lines = append(lines, text)
+	}
 	if len(r.variables) == 0 {
-		return r.lines
+		return lines
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
-	return append(slices.Clone(r.lines), fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(names, ", ")))
+	return append(lines, fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(names, ", ")))
 }
 
 // trustedCode restates an assumption about trusted Go code without the path of
@@ -183,6 +195,10 @@ func CheckBoundaryAssumptions(roots []RenderInterface, recorded map[string]strin
 		if strings.HasPrefix(key, skippedFieldsKey) && skipped[key] != text {
 			return fmt.Errorf("inconsistent %s assumption", key)
 		}
+	}
+	calls, inputs := unknownCallsOf(roots)
+	if recorded[UnknownCallsKey] != unknownCallsAssumption(calls, inputs) {
+		return fmt.Errorf("inconsistent %s assumption", UnknownCallsKey)
 	}
 	for key := range skipped {
 		if _, present := recorded[key]; !present {
@@ -393,9 +409,16 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			visit(child, fmt.Sprintf("%s/%s/%s", path, CalleeNamespace(i), assumptionName(child)), p.lent(child) || lent && child.receiverMethod())
 		}
 	}
+	var calls []string
+	inputs := false
 	for _, p := range roots {
 		root = true
 		visit(p, assumptionName(p), false)
+		calls, inputs = append(calls, p.UnknownCalls()...), inputs || p.NonNilInputs
+	}
+	slices.Sort(calls)
+	if text := unknownCallsAssumption(slices.Compact(calls), inputs); text != "" {
+		out[UnknownCallsKey] = text
 	}
 	return out
 }

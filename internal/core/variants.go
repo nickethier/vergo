@@ -225,6 +225,12 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 			seal()
 		}
 	}
+	if g.unknown != nil {
+		// Nothing is known about these, so a call of their methods is unknown code.
+		maps.DeleteFunc(s.types, func(key string, held []types.Type) bool {
+			return len(held) == 0 && !s.sealed[key] && key != anyInterface && key != errorRecord
+		})
+	}
 	if len(s.types) == 0 || work < 0 || answers && !asked {
 		return nil
 	}

@@ -177,16 +177,14 @@ features:
       - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
-    note: Read-only methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
-    accepted: [ClosedInterface, LentInterface, SealedInterface]
+    note: Read-only methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. For any other interface, the method can return any value, and it cannot get or return a slice, map or function. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
+    accepted: [ClosedInterface, LentInterface, OpenInterface, SealedInterface]
     rejected:
       - {probe: InterfaceMutate, stage: extraction, code: unsupported_callee}
-      - {probe: OpenInterface, stage: extraction, code: unsupported_operation}
   - id: func.closure
-    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that depends on a branch, or that a struct holds, is not followed.
-    accepted: [ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions]
+    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that comes from outside, in a parameter or a field, can return any value. One that depends on a branch is not followed.
+    accepted: [ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions, ClosureUnknown]
     rejected:
-      - {probe: ClosureUnknown, stage: signature, code: unsupported_argument}
       - {probe: ClosureResult, stage: extraction, code: unsupported_operation}
   - id: func.recursion
     note: Fuelled tail recursion and writable slice transformers only.

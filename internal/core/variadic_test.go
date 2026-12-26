@@ -21,7 +21,7 @@ func TestVariadic(t *testing.T) {
 
 func TestVariadicRejections(t *testing.T) {
 	for name, want := range map[string]string{
-		"Build": "unsupported argument",
+		"Build": "call that hands a pointer to code from outside",
 		"Lists": "unsupported argument",
 		"Text":  "unsupported callee: fmt.Sprint(",
 		"Clear": "writable function requires a leading integer slice argument",

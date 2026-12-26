@@ -187,7 +187,9 @@ func (p *Program) describe(e *Expr) string {
 		return "^(" + p.describe(e.Args[0]) + ")"
 	case "substring":
 		return p.describe(e.Args[0]) + "[" + p.describe(e.Args[1]) + ":" + p.describe(e.Args[2]) + "]"
-	case "make", "list", sortedList, "append", "concat", "next-offset", "decode-rune", "store", "put", "len", "min", "max", "!", "byte-table", "lookup", "map-get", "map-has", "map-entry", "map-delete", "map-key", "index-byte", "count-byte", textSearch, decimalText, "float-bits", "float-add", "float-sub", "float-mul", "float-div":
+	case answerOp, timePartOp:
+		return "result " + strconv.Itoa(e.ID+1) + " of " + e.Value
+	case "make", "list", sortedList, "append", "concat", "next-offset", "decode-rune", "store", "put", "len", "min", "max", "!", "byte-table", "lookup", "map-get", "map-has", "map-entry", "map-delete", "map-key", "index-byte", "count-byte", textSearch, decimalText, worldOp, "float-bits", "float-add", "float-sub", "float-mul", "float-div":
 		return e.Op + "(" + p.arguments(e.Args) + ")"
 	default:
 		return "(" + p.describe(e.Args[0]) + " " + e.Op + " " + p.describe(e.Args[1]) + ")"

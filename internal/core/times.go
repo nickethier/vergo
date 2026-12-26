@@ -80,6 +80,7 @@ func (p *Program) shortenTimes() {
 	p.validTimes = true
 	var visit func(*Program)
 	visit = func(q *Program) {
+		q.timeAnswers = true
 		if q.short = ShortTime(q); q.Shortened() {
 			return
 		}
@@ -87,6 +88,7 @@ func (p *Program) shortenTimes() {
 			visit(callee)
 		}
 	}
+	p.timeAnswers = true
 	for _, callee := range p.Callees {
 		visit(callee)
 	}
@@ -140,15 +142,25 @@ func (p *Program) usesShortTimes() bool {
 	return p.Shortened() || slices.ContainsFunc(p.Callees, (*Program).usesShortTimes)
 }
 
+// asksForTimes reports whether p, or a function that it calls, gets a time from
+// unknown code.
+func (p *Program) asksForTimes() bool {
+	return visitExpressions(p, func(e *Expr) bool { return e.Op == timePartOp }) || slices.ContainsFunc(p.Callees, (*Program).asksForTimes)
+}
+
 const (
-	timeValuesAssumption = "Every time.Time in the input is well formed: its nanosecond part is below one billion, as in every time that package time makes. Only decoding damaged data, or unsafe code, gives another one."
-	shortTimesAssumption = "Go's time functions are replaced by shorter definitions that compute the same. Vergo's own tests prove that in Lean, from the source of each function. vergo verify checks that your Go has the same source, but does not repeat that proof."
-	timeValuesKey        = "time_values"
-	timeDefinitionsKey   = "time_definitions"
+	timeValuesAssumption  = "Every time.Time in the input is well formed: its nanosecond part is below one billion, as in every time that package time makes. Only decoding damaged data, or unsafe code, gives another one."
+	timeAnswersAssumption = "Every time.Time in the input, and every one that a call to unknown code returns, is well formed: its nanosecond part is below one billion, as in every time that package time makes. Only decoding damaged data, or unsafe code, gives another one."
+	shortTimesAssumption  = "Go's time functions are replaced by shorter definitions that compute the same. Vergo's own tests prove that in Lean, from the source of each function. vergo verify checks that your Go has the same source, but does not repeat that proof."
+	timeValuesKey         = "time_values"
+	timeDefinitionsKey    = "time_definitions"
 )
 
 func (p *Program) timeAssumptions(out map[string]string) {
-	if p.holdsRecord(p.Inputs, timeRecord) {
+	switch inputs := p.holdsRecord(p.Inputs, timeRecord); {
+	case p.asksForTimes():
+		out[timeValuesKey] = timeAnswersAssumption
+	case inputs:
 		out[timeValuesKey] = timeValuesAssumption
 	}
 	if p.usesShortTimes() {

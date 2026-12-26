@@ -31,19 +31,19 @@ func TestSealedInterfaces(t *testing.T) {
 }
 
 func TestSealedInterfaceUses(t *testing.T) {
-	const unknown = "method call on an interface that can hold values of unknown types"
-	for name, want := range map[string]string{
-		"ExportedField":      "another package adds a type to, example.org/vergo/conformance/m96/cheap.Road",
-		"GenericType":        unknown,
-		"LocalType":          unknown,
-		"MethodValue":        "type assertion to an interface",
-		"NoUnexportedMethod": unknown,
-		"Promoted":           "interface method that a type gets from a field",
-		"Recursive":          "field x of type",
-		"UnnamedType":        unknown,
-	} {
-		if _, err := core.Load(sealedFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: want %q, got %v", name, want, err)
+	if _, err := core.Load(sealedFixture, ".", "MethodValue"); err == nil || !strings.Contains(err.Error(), "type assertion to an interface") {
+		t.Errorf("MethodValue: %v", err)
+	}
+	// Vergo does not know all types of these interfaces, or cannot follow one of
+	// them. The model then lets a call return anything, and claims no list.
+	for _, name := range []string{"ExportedField", "GenericType", "LocalType", "NoUnexportedMethod", "Promoted", "Recursive", "UnnamedType"} {
+		p, err := core.Load(sealedFixture, ".", name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if d := p.BoundaryDomain(); len(p.UnknownCalls()) == 0 || d.SealedInterfaces || d.TrustedInterfaces {
+			t.Errorf("%s: calls %v, %+v", name, p.UnknownCalls(), d)
 		}
 	}
 }

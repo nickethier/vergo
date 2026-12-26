@@ -201,7 +201,7 @@ The parameter can also be an interface with methods, as in `readNumber(bytes.New
 - The pointer has to be the first argument, and the struct cannot be passed twice in one call.
 - If one function gets structs of two types through an interface parameter, Vergo rejects the caller.
 
-`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. A function that calls a method of an open interface still needs a caller that passes a known struct. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
+`vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
 
 ## Pointer methods on a struct in a field
 
@@ -346,12 +346,45 @@ In Lean the interface is a structure with a field `Kind` and a field for each ty
 
 Vergo rejects these uses:
 
-- A method call where the type of the value is not known. Give the interface an unexported method, as below, or call the method inside a case of a type switch that names one type.
+- A method call on an interface whose type the same code also looks up in a type switch or assertion. Call the method inside a case that names one type, or give the interface an unexported method, as below. Without such a lookup, the method is [code that Vergo does not know](#calls-to-code-that-vergo-does-not-know).
 - A type assertion to another interface, or a conversion to one when the type is not known.
 - A comparison of two interfaces. A comparison with nil is fine.
 - A change to a struct or slice after an interface holds it.
 
 [Milestone 93](milestones/milestone-93.md) has examples and proofs.
+
+### Calls to code that Vergo does not know
+
+Services get a store, a client or a clock from outside, as an interface or a function:
+
+```go
+type Service struct {
+	Store Store
+	Now   func() int64
+}
+
+func (s Service) Balance(id int) (int, error) {
+	n, err := s.Store.Get(id)
+	if err != nil {
+		return 0, err
+	}
+	return max(n, 0), nil
+}
+
+func RuleBalance(s Service, id int) bool { n, _ := s.Balance(id); return n >= 0 }
+```
+
+Vergo cannot know what `Get` does, so the model lets it return any `int` with any error. Two calls are unrelated, even with the same arguments and also in a loop. A proof therefore covers every store that keeps to the assumptions in the report:
+
+- Every such call returns. It does not panic or run forever.
+- It changes nothing that the checked code uses.
+- An interface or function in the input of a rule is not nil. If your code leaves one out, as in `Service{}`, a call still counts as a panic.
+
+`time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract.
+
+The arguments have to be copies, such as numbers, strings, errors, interfaces, and structs and arrays of these. A result can be a number, a string, a Boolean, an error, a struct of these or a pointer to one. Vergo rejects a call that hands over a pointer, slice, map or function, because the code behind it could change what they lead to. It also rejects a result that is a slice, array, map, interface or function, and such calls in a function that writes to a slice.
+
+This works in rules only. `vergo add` and `vergo conform` refuse a function with such calls, because a Lean contract has no way to say what a call returned. `vergo try` [writes the missing code itself](rules.md#code-from-outside). [Milestone 105](milestones/milestone-105.md) has the details.
 
 ### Methods of a sealed interface
 

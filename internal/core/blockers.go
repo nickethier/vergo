@@ -335,7 +335,7 @@ func (a *auditor) inspect(f *ssa.Function, out *functionAudit) {
 	if f.Signature.Recv() != nil && len(f.Params) > 0 {
 		b.recv = f.Params[0]
 	} else {
-		b.skips = rootSkips(f, true)
+		b.skips = rootSkips(f, true, false)
 	}
 	b.l.errorf = a.graph.errorfCalls(f, b.l.resolve)
 	b.signature()

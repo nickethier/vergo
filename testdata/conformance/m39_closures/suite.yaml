@@ -3,7 +3,7 @@ name: m39_closures
 features: [func.closure]
 packages:
   - path: example.org/vergo/conformance/m39
-    candidates: [Observe, Adjust]
+    candidates: [Adjust, Observe, use]
     blockers:
       - selector: Escape
         code: unsupported_result
@@ -31,9 +31,6 @@ packages:
         feature: func.closure
       - selector: branch
         code: unsupported_operation
-        feature: func.closure
-      - selector: use
-        code: unsupported_argument
         feature: func.closure
       - selector: split
         code: unsupported_result

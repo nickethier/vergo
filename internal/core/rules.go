@@ -178,6 +178,7 @@ type HeldTypes struct {
 	Imports   map[string]string // import path to the name that the source uses
 	LookedFor []string          // types in type assertions, type switches and errors.As
 	Declared  []string          // types with methods of the package under test
+	Fakes     []Fake            // interfaces for which vergo try can write a type
 	Errors    []HeldError       // error variables that the package under test mentions
 }
 
@@ -285,6 +286,7 @@ func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
 			}
 		}
 	}
+	held.findFakes(p, names)
 	held.LookedFor = slices.Sorted(maps.Keys(looked))
 	held.Declared = slices.Sorted(maps.Keys(declared))
 	for _, source := range slices.Sorted(maps.Keys(found)) {

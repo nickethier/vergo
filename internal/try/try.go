@@ -72,10 +72,13 @@ type Failure struct {
 	Panic string `json:"panic,omitempty"`
 	Hung  bool   `json:"hung,omitempty"`
 	// Unrepeatable reports that calling the rule again gave another answer.
-	Unrepeatable bool              `json:"unrepeatable,omitempty"`
-	imports      map[string]string // import path to package name
-	clock        bool              // an input is a time relative to the current one
-	pkg          string
+	Unrepeatable bool `json:"unrepeatable,omitempty"`
+	// Outside reports that an input is code that vergo try made up, which the
+	// values describe in words.
+	Outside bool              `json:"outside,omitempty"`
+	imports map[string]string // import path to package name
+	clock   bool              // an input is a time relative to the current one
+	pkg     string
 }
 
 type Input struct {
@@ -167,7 +170,8 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			Early                        []int
 			Inputs, Zeroed               []string
 			Imports                      map[string]string
-			Unrepeatable, Hung, Clock    bool
+			Unrepeatable, Hung           bool
+			Clock, Outside               bool
 			Same                         []int
 		}
 		if err := dec.Decode(&row); err != nil {
@@ -191,7 +195,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			}
 		}
 		if row.Status == Broken {
-			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName}
+			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, Outside: row.Outside, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName}
 			for j, value := range row.Inputs {
 				in := Input{Name: rules[i].Inputs[j], Value: value}
 				if j < len(row.Same) && row.Same[j] > 0 {

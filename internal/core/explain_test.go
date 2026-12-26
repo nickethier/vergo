@@ -22,7 +22,7 @@ import (
 )
 
 type Loader struct {
-	Load func(int) int
+	Load func([]int) int
 	Max  int
 }
 
@@ -34,7 +34,7 @@ func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }
 func Deeper(s string) bool               { return Deep(s) }
 func Cell(i, j int) int                  { return grid[i][j] }
-func (l Loader) Do(x int) int            { return l.Load(x) }
+func (l Loader) Do(x int) int            { return l.Load(nil) }
 func read(n int, r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
 func Half(x float64) float64           { return min(x, 1) }
 func Header(data []byte) byte            { return read(1, bytes.NewReader(data)) }
@@ -84,7 +84,7 @@ func RuleAny(n int) bool {
 		"RuleDeep":    `unsupported callee: Deep(s), which leads to open(s): unsupported result chan int (code.go:18)`,
 		"RuleDeeper":  `unsupported callee: Deeper(s), which leads to open(s): unsupported result chan int (code.go:18)`,
 		"RuleCell":    `unsupported callee: Cell(i, j): an element can only be read or written directly: grid[i][j] (code.go:21)`,
-		"RuleDo":      `unsupported callee: l.Do(x): field Load of type func(int) int is not modeled: l.Load (code.go:22)`,
+		"RuleDo":      `unsupported callee: l.Do(x): call that hands a slice to code from outside, which could change what it leads to: l.Load(nil) (code.go:22)`,
 		"RuleLibrary": "", // The reason may change with language support, but not its form.
 		"RuleHeader":  "",
 		"RuleHalf":    "",

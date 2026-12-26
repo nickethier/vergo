@@ -288,6 +288,11 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 			return fmt.Errorf("receiver stores disagree with final snapshot")
 		}
 		return nil
+	case "panic":
+		if r.p.World != 0 {
+			return nil // A dependency is nil. The report says that the final receiver is unknown.
+		}
+		fallthrough
 	default:
 		return fmt.Errorf("unsupported receiver terminator %q", n.Kind)
 	}

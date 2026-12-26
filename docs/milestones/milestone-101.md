@@ -57,7 +57,6 @@ A proof covers the type arguments of its model and no others. For a generic func
 | Turned | `slices.Reverse` on a slice of strings |
 | Declared, wrap | A type declared inside a generic function |
 | Tree.Depth | A generic type that refers to itself |
-| Keep | A generic function by itself that takes a function. A call such as the one in Kept is accepted. |
 
 The packages `sync`, `sync/atomic`, `unique` and `iter` are not copied.
 

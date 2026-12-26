@@ -628,6 +628,10 @@ grind_pattern Vergo.decimal_length => Vergo.decimal n
 grind_pattern decimal_injective => Vergo.decimal m, Vergo.decimal n
 `
 
+// answerKinds are the functions that stand for what unknown code returns and
+// whose results have a range that their type does not say.
+var answerKinds = []string{"answerInt8", "answerInt16", "answerInt32", "answerInt64", "answerText"}
+
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean. For a rule with
 // shifts or masks it also uses rule_bits.lean, first without splitting. It
@@ -864,6 +868,11 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if writesNumbers(model) {
 		lemmas += numberFacts
+	}
+	for _, kind := range answerKinds {
+		if strings.Contains(model, "(Vergo."+kind+" ") {
+			lemmas += "grind_pattern Vergo." + kind + "_range => Vergo." + kind + " key part\n"
+		}
 	}
 	if imports != "" && usesTimes(model) {
 		lemmas += timeFacts(model)

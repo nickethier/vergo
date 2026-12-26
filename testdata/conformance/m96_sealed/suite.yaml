@@ -3,35 +3,11 @@ name: m96_sealed
 features: [type.interface, type.pointer, type.string, type.struct, func.call, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m96
-    candidates: [Card.Cents, Card.isPaid, dot.Area, dot.Name, rect.Area, rect.Name, Cash.Cents, Cash.isPaid, Plan.Price, Plan.isPlan, base.run, duty1.Duty, duty1.isDuty, fee.Amount, fee.isFee, lit.eval, marker.isShape, part.Cost, rent1.Rent, rent1.isRent, square.Area, square.Name, tax1.Tax, tax1.isTax, toll1.Toll, toll1.isToll, Area, AreaOr, ExportedAlias, ExportedInterface, ExportedType, Four, Known, Larger, Largest, Name, NewSquare, Paid, Tag, Total, Wide, newDuty, list1.Len, list1.isList]
+    candidates: [Area, AreaOr, Card.Cents, Card.isPaid, Cash.Cents, Cash.isPaid, ExportedAlias, ExportedField, ExportedInterface, ExportedType, Four, GenericType, Known, Larger, Largest, LocalType, Name, NewSquare, NoUnexportedMethod, Paid, Plan.Price, Plan.isPlan, Promoted, Recursive, Tag, Total, UnnamedType, Wide, base.run, dot.Area, dot.Name, duty1.Duty, duty1.isDuty, fee.Amount, fee.isFee, lit.eval, marker.isShape, neg.eval, newDuty, part.Cost, rect.Area, rect.Name, rent1.Rent, rent1.isRent, square.Area, square.Name, tax1.Tax, tax1.isTax, toll1.Toll, toll1.isToll, list1.Len, list1.isList]
     blockers:
-      - selector: neg.eval
-        code: unsupported_operation
-        feature: type.interface
-      - selector: ExportedField
-        code: unsupported_operation
-        feature: func.interface_call
-      - selector: GenericType
-        code: unsupported_operation
-        feature: func.interface_call
-      - selector: LocalType
-        code: unsupported_operation
-        feature: func.interface_call
       - selector: MethodValue
         code: unsupported_operation
         feature: type.interface
-      - selector: NoUnexportedMethod
-        code: unsupported_operation
-        feature: func.interface_call
-      - selector: Promoted
-        code: unsupported_operation
-        feature: func.interface_call
-      - selector: Recursive
-        code: unsupported_callee
-        feature: func.interface_call
-      - selector: UnnamedType
-        code: unsupported_operation
-        feature: func.interface_call
   - path: example.org/vergo/conformance/m96/cheap
     candidates: [Road.Toll]
     blockers:
