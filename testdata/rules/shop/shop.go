@@ -331,6 +331,49 @@ func (s Seats) Taken(n uint64) bool {
 	return w < uint64(len(s.words)) && s.words[w]&(1<<(n&63)) != 0
 }
 
+func NewSeats(rows int) *Seats { return &Seats{words: make([]uint64, rows)} }
+func (s *Seats) Take(n uint64) { s.words[n>>6] |= 1 << (n & 63) }
+func (s *Seats) Free(n uint64) { s.words[n>>6] &^= 1 << (n & 63) }
+
+// Line is how many of one product are on the shelf.
+type Line struct {
+	Product string
+	Count   int
+}
+
+type Stock struct {
+	Lines []Line
+	Sales int
+}
+
+// Sell takes n products off line i, if there are enough.
+func (s *Stock) Sell(i, n int) bool {
+	if i < 0 || i >= len(s.Lines) || n < 0 || n > s.Lines[i].Count {
+		return false
+	}
+	s.Lines[i].Count -= n
+	s.Sales++
+	return true
+}
+
+// Limit takes away what does not fit on the shelf.
+func (s *Stock) Limit(most int) {
+	for i := range s.Lines {
+		if s.Lines[i].Count > most {
+			s.Lines[i].Count = most
+		}
+	}
+}
+
+// HalfPrices returns half of every price, rounded down.
+func HalfPrices(cents []int32) []int32 {
+	half := make([]int32, len(cents))
+	for i, c := range cents {
+		half[i] = c / 2
+	}
+	return half
+}
+
 // Scanner reads a barcode one byte at a time.
 type Scanner struct {
 	Data []byte

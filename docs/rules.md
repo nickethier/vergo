@@ -162,6 +162,28 @@ Vergo follows two loops side by side, one pass each, and looks for facts that li
 
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
+A loop can also change a list, one element after the other, in a method or in a function that fills a new slice. These rules are proved:
+
+```go
+// Clamp lowers the quantity of every item that has more than most.
+func RuleClamp(c Cart, most, i int) bool {
+	if i < 0 || i >= len(c.Items) {
+		return true
+	}
+	old := c.Items[i]
+	c.Clamp(most)
+	return c.Items[i].Qty <= most && c.Items[i].Name == old.Name
+}
+
+// Double makes a slice with two times each number.
+func RuleDouble(xs []int32, i int) bool {
+	ys := Double(xs)
+	return len(ys) == len(xs) && (i < 0 || i >= len(xs) || ys[i] == 2*int64(xs[i]))
+}
+```
+
+The loop has to go up by one and store at the index that it is at. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
+
 ### Rules about searches
 
 Many functions look for something and return what they found, or shorten a string at a good place. These rules about such functions are proved:
@@ -265,8 +287,8 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
 
-- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. The rule stays `unproved` when the method has a loop. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`.
-- A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). An argument can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
+- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`.
+- A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice, or a copy that `append([]int(nil), xs...)` makes, with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). A method can change an element of a slice in a field, as in `s.words[i>>6] |= bit` ([details](milestones/milestone-95.md)). An argument that is not in a struct can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
 - A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
 - A rule can compare, add, subtract, multiply and divide [floating-point numbers](milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
 - A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.

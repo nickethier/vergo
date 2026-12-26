@@ -76,7 +76,7 @@ func indexedRead(base, index *Expr) *Expr {
 // struct is an element that a store may have changed.
 func (l *lowering) fieldArray(env bindings, addr ssa.Value) *Expr {
 	root, _ := addressPath(addr)
-	if a, ok := root.(*ssa.IndexAddr); ok && (env[a] == nil || storesElement(a.X) && env[a.X] != env[a].Args[0]) {
+	if a, ok := root.(*ssa.IndexAddr); ok && (env[a] == nil || l.heldIn(a.X).stored || storesElement(a.X) && env[a.X] != env[a].Args[0]) {
 		return nil
 	}
 	return l.localLoad(env, addr)
@@ -93,7 +93,7 @@ func readsList(e *Expr) bool { return len(e.Args) != 0 && isList(e.Args[0].Type)
 func (l *lowering) elementField(env bindings, addr ssa.Value) (*ssa.IndexAddr, []int) {
 	root, path := addressPath(addr)
 	a, ok := root.(*ssa.IndexAddr)
-	if !ok || len(path) != 0 && (l.p.Writable || env[a] == nil || !readsList(env[a]) || !storesElement(a.X)) {
+	if !ok || len(path) != 0 && (l.p.Writable || env[a] == nil || !readsList(env[a]) || !storesElement(a.X) && !l.heldIn(a.X).stored) {
 		return nil, nil
 	}
 	return a, path
@@ -121,6 +121,13 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 			}
 			base = env[nil]
 		}
+		held := l.heldIn(v.X).stored
+		if held {
+			// Other names for the same memory see the stores so far.
+			if now := l.localLoad(env, heldBy(v.X)); sameMemory(now, base) {
+				base = now
+			}
+		}
 		check := indexedRead(base, intIndex(l.value(env, v.Index), l.p.Bits))
 		written := storesElement(v.X)
 		if check == nil || !localAccesses(v, isList(check.Args[0].Type)) {
@@ -128,7 +135,7 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 				return nil, true, l.fail(v, "expected a direct collection access")
 			}
 		}
-		if written && !l.p.Writable && isSequence(check.Args[0].Type) {
+		if written && !held && !l.p.Writable && isSequence(check.Args[0].Type) {
 			if !l.makes(v.X) {
 				return nil, true, l.fail(v, "store to read-only slice")
 			}
@@ -162,7 +169,10 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 	// Immutable slices retain the checked value. Only an exclusive slice
 	// (the nil binding) or a nonescaping stack array can change versions.
 	var owner ssa.Value
-	if !l.p.Writable {
+	held := l.heldIn(address.X).stored
+	if held {
+		owner = heldBy(address.X)
+	} else if !l.p.Writable {
 		if isArray(checked.Args[0].Type) {
 			switch address.X.(type) {
 			case *ssa.Alloc, *ssa.FieldAddr:
@@ -177,7 +187,12 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 	}
 	current := env[owner]
 	_, field := owner.(*ssa.FieldAddr)
-	if field {
+	if held {
+		current = l.localLoad(env, owner)
+		if current == nil || !sameMemory(current, checked.Args[0]) && !l.heldIn(address.X).kept {
+			return nil, true, l.fail(inst, "use of an element after its slice was replaced")
+		}
+	} else if field {
 		current = l.fieldArray(env, owner)
 	}
 	index := checked.Args[1]
@@ -212,11 +227,18 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 		if value == nil {
 			return nil, true, l.fail(inst, "invalid collection store value")
 		}
-		env[owner] = &Expr{Op: "put", Type: current.Type, Args: []*Expr{current, index, value}}
-		return append(checks, env[owner]), true, nil
+		update := &Expr{Op: "put", Type: current.Type, Args: []*Expr{current, index, value}}
+		if held {
+			if err := l.storeField(env, inst, owner, update, stores); err != nil {
+				return nil, true, err
+			}
+		} else {
+			env[owner] = update
+		}
+		return append(checks, update), true, nil
 	}
 	if load != nil {
-		if current == checked.Args[0] || field && reflect.DeepEqual(current, checked.Args[0]) {
+		if current == checked.Args[0] || (field || held) && reflect.DeepEqual(current, checked.Args[0]) {
 			env[load] = checked
 			return nil, true, nil
 		}
@@ -234,8 +256,8 @@ func (l *lowering) indexedAccess(env bindings, inst ssa.Instruction, stores *[]R
 	if !l.p.Writable && isSequence(current.Type) {
 		update.Op = "put"
 	}
-	if field {
-		// The store replaces the whole array, which is one field of its owner.
+	if field || held {
+		// The store replaces the whole array or slice, which is one field of its owner.
 		if err := l.storeField(env, inst, owner, update, stores); err != nil {
 			return nil, true, err
 		}

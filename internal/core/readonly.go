@@ -163,7 +163,8 @@ func (l *lowering) receiverStable(v ssa.Value) bool {
 }
 
 // receiverRead returns the address from which v reads a part of the receiver
-// that the method never changes. Reading it again gives the same value.
+// that the method never changes, or a slice of which it changes only elements.
+// Reading it again gives the same value.
 func (l *lowering) receiverRead(v ssa.Value) ssa.Value {
 	load, ok := v.(*ssa.UnOp)
 	if !ok || load.Op != token.MUL {
@@ -174,6 +175,9 @@ func (l *lowering) receiverRead(v ssa.Value) ssa.Value {
 	}
 	if l.readOnly == nil && !l.p.WritableReceiver {
 		return nil
+	}
+	if l.heldIn(v).kept {
+		return load.X // Its elements can change, and then every use sees them.
 	}
 	path := receiverPath(load.X, l.f.Params[0])
 	if len(path) == 0 || slices.ContainsFunc(l.receiverStores, func(store []int) bool { return overlaps(path, store) }) {

@@ -323,6 +323,7 @@ type lowering struct {
 	byteArrays     map[*ssa.Alloc]bool
 	lentText       *Expr                   // the input for a part of a local array of the caller
 	shared         map[*ssa.Alloc]bool     // local structs whose address becomes a pointer value
+	heldSlices     map[string]heldSlice    // see held
 	kept           map[*ssa.IndexAddr]bool // elements whose address becomes a pointer value
 	entryFacts     []errorFact             // what every way into a loop says about the arguments
 	inStep         bool
@@ -1138,6 +1139,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		if p := l.pointerTo(env, v); p != nil {
 			return p
 		}
+	}
+	if h := l.heldIn(v); h.stored && h.kept {
+		return l.localLoad(env, heldBy(v)) // The same memory, with the stores so far.
 	}
 	if e := env[v]; e != nil {
 		if e.Op == "asserted-pointer" || e.Op == "map-history" || e.Op == "box" || e.Op == "nil-interface" {

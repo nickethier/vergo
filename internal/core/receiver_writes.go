@@ -78,7 +78,7 @@ func receiverWrites(f *ssa.Function, seen map[*ssa.Function]bool) [][]int {
 				continue
 			}
 			addr := v.Addr
-			if element, ok := addr.(*ssa.IndexAddr); ok {
+			if element := storedElement(v); element != nil {
 				addr = element.X
 				if load, ok := addr.(*ssa.UnOp); ok && load.Op == token.MUL {
 					addr = load.X

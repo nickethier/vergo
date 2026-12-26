@@ -125,3 +125,9 @@ rules:
   - {name: RulePricesKept, topic: functions as values}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
+  - {name: RuleSeatTaken, topic: changing elements}
+  - {name: RuleSeatFreed, topic: changing elements}
+  - {name: RuleSellKeepsOthers, topic: changing elements}
+  - {name: RuleSellNotNegative, topic: changing elements}
+  - {name: RuleStockFits, topic: changing elements}
+  - {name: RuleHalfPrice, topic: changing elements}

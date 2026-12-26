@@ -32,6 +32,8 @@ type sliceSummary struct {
 	// own them, and the call counts as an append to each. An input maps to true
 	// when an append may overwrite its elements.
 	extends map[place]bool
+	// writes lists the inputs in extends whose elements the program may store to.
+	writes map[place]bool
 	// bounds means that the program or a callee may take s[a:b] with b past the
 	// length. The model then panics, but Go allows it up to the capacity.
 	bounds bool
@@ -161,7 +163,12 @@ func (p *Program) sliceAssumptions(out map[string]string) {
 	for at, cut := range s.extends {
 		input := p.describe(p.part(&Expr{Op: "arg", Type: p.Inputs[at.index], ID: at.index}, at.path))
 		text := name + " may append to " + input + " in place. No other slice may reach the memory between its length and its capacity."
-		if cut {
+		if s.writes[at] {
+			text = name + " may change elements of " + input + " in place. No other slice may use its memory."
+			if !p.receiverPlace(at) {
+				text += " The model does not show the change to the caller."
+			}
+		} else if cut {
 			text = name + " may append to " + input + " after shortening it, which overwrites its elements. No other slice may use its memory. The model does not show the change to the caller."
 		}
 		out["append."+name+"."+input] = text
@@ -176,7 +183,7 @@ func (p *Program) sliceSummary(known map[*Program]*sliceSummary) (*sliceSummary,
 		return s, nil
 	}
 	o := &ownership{p: p, known: known, budget: 1 << 20, slots: map[place]*origin{}, reach: map[place]map[place]bool{}, stale: map[string]bool{}, full: make([]bool, len(p.Slots)),
-		sliceSummary: sliceSummary{results: map[place]*origin{}, extends: map[place]bool{}}}
+		sliceSummary: sliceSummary{results: map[place]*origin{}, extends: map[place]bool{}, writes: map[place]bool{}}}
 	extends := false
 	for _, q := range p.Callees {
 		s, err := q.sliceSummary(known)
@@ -245,7 +252,7 @@ func (o *ownership) analyze() error {
 	}
 	for at := range o.extends {
 		if o.sharesArray(at) {
-			return fmt.Errorf("append to a slice that may share an array of the same struct")
+			return fmt.Errorf("append or store to a slice that may share an array of the same struct")
 		}
 	}
 	return nil
@@ -507,6 +514,11 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 		if s == nil {
 			return nil
 		}
+		for in := range s.writes {
+			for from := range o.origin(sliceRoot(o.p.part(e.Args[in.index], in.path))).from {
+				o.writes[from] = true
+			}
+		}
 		for in, cut := range s.extends {
 			result := checkKey(e) + strconv.Itoa(in.index) + in.path
 			if err := o.apart(e, in, result, cut, *past); err != nil {
@@ -577,12 +589,25 @@ func shortened(e *Expr) bool {
 	return false
 }
 
+// receiverPlace reports whether at is in the receiver of a method that changes it.
+func (p *Program) receiverPlace(at place) bool { return p.WritableReceiver && at.index == 0 }
+
 // extend checks an append or store to base and adds it to the path. Overwrites
 // means that a callee may also change elements of base.
 func (o *ownership) extend(op string, base *Expr, result string, overwrites bool, past *history) error {
 	root := sliceRoot(base)
 	from := o.origin(root)
-	if !from.owned || op == "put" && len(from.from) != 0 {
+	// The caller sees a store to the elements of an argument. Only the final
+	// state of a receiver shows it.
+	shown := func() bool {
+		for in := range from.from {
+			if !o.p.receiverPlace(in) {
+				return false
+			}
+		}
+		return true
+	}
+	if !from.owned || op == "put" && !shown() {
 		if op == "put" {
 			op = "store"
 		}
@@ -595,6 +620,9 @@ func (o *ownership) extend(op string, base *Expr, result string, overwrites bool
 	}
 	overwrites = overwrites || op == "put" || shortened(base)
 	for in, cut := range from.from {
+		if op == "put" {
+			o.writes[in] = true
+		}
 		merge(o.sliceSummary.extends, in, cut || overwrites)
 		if cut || overwrites {
 			o.stale[checkKey(o.p.part(&Expr{Op: "arg", Type: o.p.Inputs[in.index], ID: in.index}, in.path))] = true

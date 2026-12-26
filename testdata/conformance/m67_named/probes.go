@@ -41,6 +41,9 @@ func Once(tag string) int {
 
 type Stack []int
 
+// First changes the element at the bottom.
+func (s *Stack) First(x int) { (*s)[0] = x }
+
 func (s *Stack) Push(x int) { *s = append(*s, x) }
 
 func (s *Stack) Pop() (int, bool) {

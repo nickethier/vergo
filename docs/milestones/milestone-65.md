@@ -40,7 +40,7 @@ Only the function that is verified assumes this. When it calls another function 
 - A field of a struct that also contains an array of the same element type cannot be extended. The slice could be part of that array, as after `b.data = b.small[:0]`.
 - A method cannot write its receiver while it has a slice whose elements may contain the receiver.
 
-Writes such as `out[i] = x` still need a slice that the function made, because the caller sees them.
+Writes such as `out[i] = x` to an argument are still rejected, because the caller sees them. [Milestone 95](milestone-95.md) later added writes to a slice in a field.
 
 ## Remaining rejections
 

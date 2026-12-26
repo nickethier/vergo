@@ -30,7 +30,7 @@ A write changes memory, but the model of a slice is the list of its elements. Th
 | Overlap, Copied, Both, Either | A write after a second name for the memory exists |
 | Hidden | A write after a method stored the slice in a struct |
 
-Writes to an argument are also rejected, except for slices of numbers. So are writes to an element of an array inside an element.
+Writes to an argument are also rejected, except for slices of numbers and [slices that a struct holds](milestone-95.md). So are writes to an element of an array inside an element.
 
 ## Effect on the benchmarks
 

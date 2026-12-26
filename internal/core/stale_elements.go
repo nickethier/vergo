@@ -18,14 +18,20 @@ import (
 // checkElementReads rejects such a function.
 func (l *lowering) checkElementReads() error {
 	var writes []*ssa.Call
+	var stores []*ssa.Store // to an element of a slice that a struct holds
 	for _, b := range l.f.Blocks {
 		for _, inst := range b.Instrs {
 			if c, ok := inst.(*ssa.Call); ok {
 				writes = append(writes, c)
 			}
+			if s, ok := inst.(*ssa.Store); ok {
+				if a := storedElement(s); a != nil && heldBy(a.X) != nil {
+					stores = append(stores, s)
+				}
+			}
 		}
 	}
-	if len(writes) == 0 {
+	if len(writes)+len(stores) == 0 {
 		return nil
 	}
 	known := map[types.Type]*elementWrites{}
@@ -40,6 +46,15 @@ func (l *lowering) checkElementReads() error {
 				continue
 			}
 			for _, read := range addressReads(a, nil) {
+				for _, w := range stores {
+					to := storedElement(w)
+					if heldKey(to.X) == heldKey(a.X) || !types.Identical(to.X.Type().Underlying(), s) {
+						continue // indexedAccess reads the current element.
+					}
+					if runsAfter(w, a, a) && runsAfter(read, w, a) {
+						return l.fail(read, "read through the address of an element that a store may have overwritten")
+					}
+				}
 				for _, w := range writes {
 					if !runsAfter(w, a, a) || !runsAfter(read, w, a) {
 						continue
