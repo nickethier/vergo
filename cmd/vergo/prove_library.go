@@ -2,7 +2,6 @@ package main
 
 import (
 	_ "embed"
-	"slices"
 	"strings"
 	"sync"
 
@@ -13,26 +12,30 @@ import (
 //go:embed rule_join.lean
 var ruleJoin string
 
+//go:embed rule_case.lean
+var ruleCase string
+
 // A textLibrary proves once what a function of package strings returns. The
 // proof of a rule shows that the function in its model is the same, and then
 // uses the result in place of the function's loops.
 type textLibrary struct {
 	functions []string
 	module    string
-	// name is the prefix of its tactics, and of the command that finds the
-	// function in a model.
+	// name is the prefix of its tactics. For each function it also has a command
+	// such as link_join, which finds the function in a model.
 	name  string
 	build func() (check.Compiled, error)
 }
 
 var textLibraries = []textLibrary{
-	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin)},
+	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
+	{[]string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
 }
 
 // libraryModule compiles a library when a rule first needs it.
-func libraryModule(name string, source *string) func() (check.Compiled, error) {
+func libraryModule(name string, source *string, imported func() (check.Compiled, error)) func() (check.Compiled, error) {
 	return sync.OnceValues(func() (check.Compiled, error) {
-		base, err := splitModule()
+		base, err := imported()
 		if err != nil {
 			return check.Compiled{}, err
 		}
@@ -47,9 +50,11 @@ func withLibraries(p *core.Program, proof string, library func() (check.Compiled
 	var imports, links strings.Builder
 	for _, l := range textLibraries {
 		found := false
-		for _, ns := range functionNamespaces(p, "", l.functions) {
-			links.WriteString("link_" + l.name + " " + ns + "\n")
-			found = true
+		for _, name := range l.functions {
+			for _, ns := range functionNamespaces(p, "", name) {
+				links.WriteString("link_" + strings.ToLower(name) + " " + ns + "\n")
+				found = true
+			}
 		}
 		if found {
 			used = append(used, l)
@@ -91,15 +96,15 @@ func withLibraries(p *core.Program, proof string, library func() (check.Compiled
 	}
 }
 
-// functionNamespaces lists where the model of p has the named functions of
+// functionNamespaces lists where the model of p has the named function of
 // package strings.
-func functionNamespaces(p *core.Program, ns string, names []string) []string {
-	if ns != "" && p.Bits == 64 && p.Package == "strings" && slices.Contains(names, p.Function) {
+func functionNamespaces(p *core.Program, ns string, name string) []string {
+	if ns != "" && p.Bits == 64 && p.Package == "strings" && p.Function == name {
 		return []string{ns[1:]}
 	}
 	var out []string
 	for i, c := range p.Callees {
-		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), names)...)
+		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), name)...)
 	}
 	return out
 }

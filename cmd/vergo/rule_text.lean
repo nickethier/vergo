@@ -84,15 +84,24 @@ macro_rules
 constant length. -/
 def simplerResults : Array Name := #[`RuleJoin.join_nil, `RuleJoin.join_one, `RuleJoin.join_two, `RuleJoin.join_split]
 
-/-- Whether a library uses `n` to say what such a function returns or accepts. -/
-def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits].contains n
+/-- Whether a library uses `n` to say what such a function returns, or what it
+accepts, if that helps to prove rules. -/
+def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper].contains n
+
+/-- Theorems about how long a result is. -/
+def resultSizes : Array (Name × Name) := #[(`RuleCase.lower, `RuleCase.lower_size), (`RuleCase.upper, `RuleCase.upper_size)]
+
+/-- For what a function accepts, a theorem that says what is in a list that it
+does not accept, and where. The library then also proves the theorem `refuses`,
+which says that the function panics. -/
+def refusals : Array (Name × Name) := #[(`RuleCase.Fits, `RuleCase.refused)]
 
 /-- Run commands that show that the function `n` is the one that a library knows.
 If one of them fails, the proof of the rule has to follow the function itself. -/
 def linkFunction (commands : Array Syntax) : Command.CommandElabM Unit := do
   let saved ← get
   try
-    Command.withScope (fun s => { s with opts := (Elab.async.set s.opts false).setNat `maxHeartbeats 400000 }) do
+    Command.withScope (fun s => { s with opts := ((Elab.async.set s.opts false).setNat `maxHeartbeats 400000).setNat `maxRecDepth 20000 }) do
       for c in commands do
         Command.elabCommand c
         if (← get).messages.hasErrors then throwError "another function"

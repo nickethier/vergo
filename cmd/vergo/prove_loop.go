@@ -33,6 +33,9 @@ var ruleTrim string
 //go:embed rule_notrim.lean
 var ruleNoTrim string
 
+//go:embed rule_rune.lean
+var ruleRune string
+
 //go:embed rule_text.lean
 var ruleText string
 
@@ -78,6 +81,15 @@ var (
 	})
 )
 
+// runeModule knows how Go decodes a character.
+var runeModule = sync.OnceValues(func() (check.Compiled, error) {
+	shared, err := textModule()
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	return check.CompileCached(check.Module{Name: "RuleRune", Source: ruleRune}, shared)
+})
+
 func compileLoops(fold, trim string) (check.Compiled, error) {
 	shared, err := textModule()
 	if err != nil {
@@ -87,9 +99,18 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 	var errs [3]error
 	var wg sync.WaitGroup
 	wg.Go(func() { modules[0], errs[0] = splitModule() })
-	for i, m := range []check.Module{{Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
-		wg.Go(func() { modules[i+1], errs[i+1] = check.CompileCached(m, shared) })
-	}
+	wg.Go(func() {
+		modules[1], errs[1] = check.CompileCached(check.Module{Name: "RuleFold", Source: fold}, shared)
+	})
+	wg.Go(func() {
+		base := shared
+		if trim == ruleTrim {
+			if base, errs[2] = runeModule(); errs[2] != nil {
+				return
+			}
+		}
+		modules[2], errs[2] = check.CompileCached(check.Module{Name: "RuleTrim", Source: trim}, base)
+	})
 	wg.Wait()
 	if err := errors.Join(errs[:]...); err != nil {
 		return check.Compiled{}, err

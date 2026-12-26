@@ -2688,6 +2688,17 @@ def At.constants (a : At) : MetaM (Array Expr) := do
         unless out.contains e do out := out.push e
   return out
 
+/-- The results that some end of the loop gives without the loop variables, but not
+as a constant, such as whether two texts are equal that the loop does not change. -/
+def At.settled (a : At) : MetaM (Array Expr) := do
+  let mut out := #[]
+  for p in a.done do
+    for r in a.ran.results, v in p.outcome.getAppArgs do
+      if v.hasFVar && (← inferType r).isConstOf ``Bool && !a.states.any (v.containsFVar ·.fvarId!) then
+        let e ← mkEq r v
+        unless out.contains e do out := out.push e
+  return out
+
 /-- What a walk says about the results, with proofs. -/
 def At.walked (a : At) (w : Walk) : TacticM (Array (Expr × Expr)) := do
   let r := a.ran
@@ -2704,7 +2715,14 @@ def At.walked (a : At) (w : Walk) : TacticM (Array (Expr × Expr)) := do
   if w.up then ends := ends ++ (← sizes r.loop.inputs).filter (!ends.contains ·) else ends := ends.push (toExpr (-1 : Int))
   let mut intEnds := #[]
   for e in ends do if (← inferType e).isConstOf ``Int then intEnds := intEnds.push e
-  let guards := #[none] ++ (← a.constants).map some
+  let mut guards := #[none] ++ (← a.constants).map some
+  -- An end with another result than a constant one.
+  let settled ← a.settled
+  for g in ← a.constants do
+    let some (_, r, v) := g.eq? | continue
+    unless settled.any (·.appFn!.appArg! == r) do continue
+    if v.isConstOf ``Bool.true then guards := guards.push (some (← mkEq r (mkConst ``Bool.false)))
+    if v.isConstOf ``Bool.false then guards := guards.push (some (← mkEq r (mkConst ``Bool.true)))
   let goal (guard : Option Expr) (e : Expr) : MetaM Expr := do
     let order ← if w.up then mkAppM ``LE.le #[e, w.index] else mkAppM ``LE.le #[w.index, e]
     match guard with | some g => mkArrow g order | none => return order
@@ -2775,6 +2793,7 @@ def At.found (a : At) : TacticM (Array (Expr × Expr)) := do
       for c in p.conds do
         let c := put c v x
         if c.containsFVar x.fvarId! && !plain c && !a.states.any (c.containsFVar ·.fvarId!) then facts := facts.push (← other c)
+  for e in ← a.settled do facts := facts.push (← other e)
   let mut out := #[]
   if !limits.isEmpty then
     facts := facts[limits.size:].toArray
@@ -3202,8 +3221,14 @@ where
   ranLoop (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
     if ← knowsResult s.getAppFn.constName then
       let some r ← knownResult s | throwError "the input may be too large"
-      let some fits := r.accepts | return ← use r runs
-      return .app (← withLocalDeclD `fits (← inferType fits) fun h => do mkLambdaFVars #[h] (← use r runs)) fits
+      let mut known := r.accepts.toArray.map (`fits, ·)
+      for (result, size) in RuleText.resultSizes do
+        if let some e := r.value.find? (fun e => e.isAppOf result && !e.hasLooseBVars) then
+          known := known.push (`size, mkAppN (mkConst size) e.getAppArgs)
+      let rec withKnown (left : List (Name × Expr)) : TacticM Expr := do
+        let (name, proof) :: left := left | use r runs
+        return .app (← withLocalDeclD name (← inferType proof) fun h => do mkLambdaFVars #[h] (← withKnown left)) proof
+      return ← withKnown known.toList
     -- Opening a pass of this loop would open Go's tables.
     if let some r ← trimLoop s Step then
       let size := mkApp (mkConst ``RuleTrim.trim_le) (← openAll s.getAppArgs[0]!)
@@ -3225,10 +3250,13 @@ where
     if let some r ← foldLoop s Step then return ← use r runs
     -- The size of a list that the loop changes may not be the size of any input.
     let given := inputs.filter (· != f) ++
-      if (pass.find? (·.isConstOf ``List.set)).isSome then init.filter fun x => (number? x).isNone else #[]
+      if (pass.find? (·.isConstOf ``List.set)).isSome then init.filter fun x => (number? x).isNone
+      else init.filter (RuleText.fromLibrary <| ·.getAppFn.constName?.getD .anonymous)
     withoutCalls pass runs #[] fun pass same runs calls => do
     if let some r := runs.find? fun r => r.loop.step == pass && r.loop.init == init then return ← use r runs
-    let l : Loop := ⟨given, init, pass⟩
+    -- A loop that never makes a call that panics is done at such a place at the latest.
+    let stops := (← getLCtx).decls.toArray.reduceOption.filter (·.userName == `stops) |>.map (·.toExpr)
+    let l : Loop := ⟨given ++ stops, init, pass⟩
     let stepOf ← withLocalDeclD `x (← product types) fun x => do mkLambdaFVars #[f, x] (stepAt (← fields slots x))
     let runOf ← withLocalDeclsDND #[(`k, mkConst ``Nat), (`x, ← product types)] fun xs => do
       mkLambdaFVars (#[f] ++ xs) (mkAppN s.getAppFn (inputs ++ #[xs[0]!] ++ (← fields slots xs[1]!)))
@@ -3274,10 +3302,30 @@ where
       mkLambdaFVars #[r, h] (known.beta ((← fields results.size r).push h))
     let relation ← withLocalDeclD `r R fun r => mkLambdaFVars #[r] (reaches r)
     return mkAppN (mkConst ``Exists.elim [1]) #[R, relation, T, ended, elim]
+  /-- A proof of `p` that is one of the hypotheses. -/
+  assumed? (p : Expr) : TacticM (Option Expr) := do
+    return (← getLCtx).decls.toArray.reduceOption.findSome? fun d => if !d.isImplementationDetail && d.type == p then some d.toExpr else none
+  /-- What the input of `call` has to be for the function not to panic, and the
+  theorem that says so. -/
+  refuses? (call : Expr) : TacticM (Option (Expr × Expr)) := do
+    let n := call.getAppFn.constName.getPrefix ++ `refuses
+    unless (← getEnv).contains n && call.getAppNumArgs ≥ 2 && call.appArg! == f do return none
+    let known := mkAppN (mkConst n) (← call.getAppArgs.pop.mapM (openAll ·))
+    let .forallE _ no _ _ ← inferType known | return none
+    let some range := no.not? | return none
+    return some (range, known)
   /-- What the function that `s` calls returns, if a theorem says it. -/
   knownResult (s : Expr) : TacticM (Option Ran) := do
     let args := s.getAppArgs
     unless args.size ≥ 2 && args.back! == f do return none
+    if let some (range, known) ← refuses? s then
+      if let some no ← assumed? (mkNot range) then
+        let known := mkApp known no
+        let .forallE _ most _ _ ← inferType known | return none
+        let whole := mkApp known (← proveBy most `(tactic| (forget_runs; omega)))
+        let .forallE _ _ (.forallE _ _ same _) _ ← inferType whole | return none
+        let some (_, _, value) := same.eq? | return none
+        return some { (default : Ran) with value, ends := ← mkAppOptM ``Ends.enough #[none, ← mkLambdaFVars #[f] s, value, none, whole] }
     let known := mkAppN (mkConst (result s.getAppFn.constName)) (← args.pop.mapM (openAll ·))
     let .forallE _ range _ _ ← inferType known | return none
     limited 50000 (otherwise := none) do
@@ -3292,6 +3340,28 @@ where
       let (value, ends) ← simpler value ends
       let accepts := if RuleText.fromLibrary (range.getAppFn.constName?.getD .anonymous) then some small else none
       return some { (default : Ran) with value, ends, accepts }
+  /-- A pass can call a function that panics for some input that the loop is never
+  done with. So if the input of `call` may be one, prove `T` for both cases. -/
+  refusal (call : Expr) (prove : TacticM Expr) : TacticM (Option Expr) := do
+    let some (range, _) ← refuses? call | return none
+    let some (_, place) := RuleText.refusals.find? (some ·.1 == range.getAppFn.constName?) | return none
+    if (← assumed? range).isSome || (← assumed? (mkNot range)).isSome || (← knownResult call).isSome then return none
+    let yes ← withLocalDeclD `fits range fun h => do mkLambdaFVars #[h] (← prove)
+    let no ← withLocalDeclD `refused (mkNot range) fun h => do
+      let found := mkAppN (mkConst place) (range.getAppArgs.push h)
+      let .forallE _ most _ _ ← inferType found | throwError "another theorem"
+      let found := mkApp found (← proveBy most `(tactic| (forget_runs; omega)))
+      let (``Exists, #[α, P]) := (← inferType found).getAppFnArgs | throwError "another theorem"
+      let rest ← withLocalDeclD `stops α fun i => do
+        withLocalDeclD `seen (P.beta #[i]) fun h => do
+          let rec each (h : Expr) : TacticM Expr := do
+            let some (a, b) := (← inferType h).and? | prove
+            let first ← withLocalDeclD `seen a fun x => do
+              withLocalDeclD `seen b fun y => do mkLambdaFVars #[x, y] (← each y)
+            return mkAppN first #[mkApp3 (mkConst ``And.left) a b h, mkApp3 (mkConst ``And.right) a b h]
+          mkLambdaFVars #[i, h] (← each h)
+      mkLambdaFVars #[h] (mkAppN (mkConst ``Exists.elim [1]) #[α, P, T, found, rest])
+    return some (mkAppN (mkConst ``Or.elim) #[range, mkNot range, T, mkApp (mkConst ``Classical.em) range, yes, no])
   /-- Make the result of a function simpler, if its input allows it. -/
   simpler (value ends : Expr) : TacticM (Expr × Expr) := do
     let env ← getEnv
@@ -3424,6 +3494,7 @@ where
             ← at_ pass' s, ← at_ p s, ← same s]) runs calls
     let always (e : Expr) : TacticM Expr := lambdaTelescope pass fun ss _ => mkLambdaFVars ss e
     if let some call := loopCall? f pass then
+      if let some r ← refusal call (withoutCalls pass runs calls use) then return r
       return ← evaluate f T call runs fun v p runs => do replaced (← always call) (← always v) (← always p) runs calls
     unless pass.containsFVar f.fvarId! do
       return ← use pass (fun s => do mkAppM ``Ends.const #[← at_ pass s]) runs calls
