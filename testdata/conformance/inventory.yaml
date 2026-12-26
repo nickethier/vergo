@@ -368,7 +368,7 @@ m94_functions:
 m95_held:
   add: {challenges: [other-bit]}
   set-qty: {challenges: [keeps-negative]}
-  clear: {challenges: [clears-first]}
+  clear: {challenges: [numbers-items]}
 m96_sealed:
   area: {challenges: [doubles-side]}
   area-or: {challenges: [negates-other]}

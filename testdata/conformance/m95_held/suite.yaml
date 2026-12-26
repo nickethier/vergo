@@ -61,11 +61,11 @@ challenges:
     old: 'max(qty, 0)'
     new: 'qty'
     witness: 'c := Cart{Items: []Item{{"a", 1}}}; c.SetQty(0, -1); return c.Items[0].Qty == 0'
-  - name: clears-first
+  - name: numbers-items
     package: example.org/vergo/conformance/m95
     target: clear
     func: Cart.Clear
     file: probes.go
     old: 'c.Items[i].Qty = 0'
-    new: 'c.Items[i/2].Qty = 0'
+    new: 'c.Items[i].Qty = i'
     witness: 'c := Cart{Items: []Item{{"a", 1}, {"b", 2}}}; c.Clear(); return c.Items[1].Qty == 0'
