@@ -55,6 +55,16 @@ func (t *Tally) Record(n uint64) {
 	t.Seen.Add(n)
 }
 
+// ElementMethod changes a struct in a slice.
+func ElementMethod(n uint64) uint64 {
+	cs := make([]Counter, 2)
+	cs[1].Add(n)
+	return cs[1].N
+}
+
+// ArgumentElement changes a struct that belongs to its caller.
+func ArgumentElement(cs []Counter) { cs[0].Add(1) }
+
 // Go does not say whether c.N is read before or after the call.
 func LocalUnordered(c Counter) uint64 { return c.N + c.Inc() }
 

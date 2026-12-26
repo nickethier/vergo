@@ -17,36 +17,55 @@ import (
 // The method gets a pointer into d. The copy of ReadByte gets d itself instead,
 // and uses d.in wherever the original uses its receiver. Vergo then sees one
 // struct that one function lends to another. A function that gets &d.in as an
-// argument works in the same way.
+// argument works in the same way. On the way there can also be an element of a
+// slice, see slice_elements.go.
 
-// structPart is a pointer to a field at any depth of a struct.
+// structPart is a pointer to a field at any depth of a struct, or to an element
+// of a slice in it.
 type structPart struct {
-	owner  capture      // a pointer to the struct
-	fields []*types.Var // from the struct to the part
+	owner capture // a pointer to the struct
+	path  []partStep
 }
 
-func (p *structPart) typ() types.Type { return types.NewPointer(p.fields[len(p.fields)-1].Type()) }
+// partStep leads to a field of a struct or to an element of a slice.
+type partStep struct {
+	field *types.Var
+	elem  types.Type // the type of the element, without a field
+	at    ast.Expr   // the index in the source
+	index capture    // the index in the copy
+}
 
-// fieldPath splits an expression such as d.a.b into the variable and the fields.
-// It fails if a pointer other than the variable leads to the last field, or if
-// that is no struct.
-func fieldPath(info *types.Info, e ast.Expr) (*ast.Ident, []*types.Var) {
+func (s partStep) typ() types.Type {
+	if s.field != nil {
+		return s.field.Type()
+	}
+	return s.elem
+}
+
+func (p *structPart) typ() types.Type { return types.NewPointer(p.path[len(p.path)-1].typ()) }
+
+// partPath splits an expression such as d.a.b[i] into the variable and the steps
+// from there. It fails if a pointer other than the variable leads to the last
+// step, or if d is neither a struct nor a slice.
+func partPath(info *types.Info, e ast.Expr) (*ast.Ident, []partStep) {
 	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
 		if v, ok := info.Uses[x].(*types.Var); ok && !v.IsField() && ownerType(v.Type()) != nil {
 			return x, nil
 		}
+	case *ast.IndexExpr:
+		return elementPath(info, x)
 	case *ast.SelectorExpr:
 		sel := info.Selections[x]
 		if sel == nil || sel.Kind() != types.FieldVal {
 			return nil, nil
 		}
-		root, fields := fieldPath(info, x.X)
+		root, path := partPath(info, x.X)
 		if root == nil {
 			return nil, nil
 		}
-		if fields = appendFields(fields, info.TypeOf(x.X), sel.Index(), len(fields) == 0); fields != nil {
-			return root, fields
+		if path = appendFields(path, info.TypeOf(x.X), sel.Index(), len(path) == 0); path != nil {
+			return root, path
 		}
 	}
 	return nil, nil
@@ -54,20 +73,20 @@ func fieldPath(info *types.Info, e ast.Expr) (*ast.Ident, []*types.Var) {
 
 // appendFields follows the field numbers in index from a struct of type t, or
 // from a pointer to one if that is allowed.
-func appendFields(fields []*types.Var, t types.Type, index []int, pointer bool) []*types.Var {
+func appendFields(path []partStep, t types.Type, index []int, pointer bool) []partStep {
 	if ptr, ok := t.Underlying().(*types.Pointer); ok && pointer {
 		t = ptr.Elem()
 	}
-	fields = slices.Clone(fields)
+	path = slices.Clone(path)
 	for _, i := range index {
 		s, ok := t.Underlying().(*types.Struct)
 		if !ok {
 			return nil
 		}
-		fields = append(fields, s.Field(i))
+		path = append(path, partStep{field: s.Field(i)})
 		t = s.Field(i).Type()
 	}
-	return fields
+	return path
 }
 
 // ownerType returns the declared struct type of a variable of type t, or of what
@@ -87,8 +106,8 @@ func ownerType(t types.Type) *types.Named {
 }
 
 // partMethod splits the receiver of the method x, if it is a pointer to a part.
-// The part of a call c.step() is c itself, so fields is then empty.
-func partMethod(info *types.Info, x *ast.SelectorExpr) (*ast.Ident, []*types.Var) {
+// The part of a call c.step() is c itself, so the path is then empty.
+func partMethod(info *types.Info, x *ast.SelectorExpr) (*ast.Ident, []partStep) {
 	sel := info.Selections[x]
 	if sel == nil || sel.Kind() != types.MethodVal {
 		return nil, nil
@@ -97,18 +116,18 @@ func partMethod(info *types.Info, x *ast.SelectorExpr) (*ast.Ident, []*types.Var
 	if structPointer(recv) == nil || modeledElsewhere(ownerType(recv)) {
 		return nil, nil
 	}
-	root, fields := fieldPath(info, x.X)
+	root, path := partPath(info, x.X)
 	if root == nil {
 		return nil, nil
 	}
 	embedded := sel.Index()[:len(sel.Index())-1]
 	if len(embedded) != 0 {
-		fields = appendFields(fields, info.TypeOf(x.X), embedded, len(fields) == 0)
+		path = appendFields(path, info.TypeOf(x.X), embedded, len(path) == 0)
 	}
-	if len(fields) == 0 || !types.Identical(types.NewPointer(fields[len(fields)-1].Type()), recv) {
+	if len(path) == 0 || !types.Identical(types.NewPointer(path[len(path)-1].typ()), recv) {
 		return root, nil
 	}
-	return root, fields
+	return root, path
 }
 
 // modeledElsewhere reports whether lowering has its own model of the methods of
@@ -120,7 +139,7 @@ func modeledElsewhere(t *types.Named) bool {
 // lendsPart reports whether a call passes a pointer to a part of a struct.
 func lendsPart(info *types.Info, c *ast.CallExpr) bool {
 	if x, ok := ast.Unparen(c.Fun).(*ast.SelectorExpr); ok {
-		if _, fields := partMethod(info, x); fields != nil {
+		if _, path := partMethod(info, x); path != nil {
 			return true
 		}
 	}
@@ -129,8 +148,8 @@ func lendsPart(info *types.Info, c *ast.CallExpr) bool {
 		if !ok {
 			return false
 		}
-		_, fields := fieldPath(info, a)
-		return fields != nil && ownerType(info.TypeOf(a)) != nil && !modeledElsewhere(ownerType(info.TypeOf(a)))
+		_, path := partPath(info, a)
+		return path != nil && ownerType(info.TypeOf(a)) != nil && !modeledElsewhere(ownerType(info.TypeOf(a)))
 	})
 }
 
@@ -143,24 +162,33 @@ func partAddress(e ast.Expr) (ast.Expr, bool) {
 	return a.X, true
 }
 
-// part returns the pointer to these fields of root in the copy, or nil if Vergo
-// does not follow it. Without fields, root has to be such a pointer already.
-func (u *copyUnit) part(root *ast.Ident, fields []*types.Var) *structPart {
+// part returns the pointer to the end of a path from root in the copy, or nil if
+// Vergo does not follow it. Without a path, root has to be such a pointer already.
+func (u *copyUnit) part(root *ast.Ident, path []partStep) *structPart {
 	if root == nil {
 		return nil
 	}
 	v, ok := u.src.info.Uses[root].(*types.Var)
-	if !ok {
+	if !ok || !u.followsIndexes(path) {
 		return nil
 	}
 	if p := u.parts[v]; p != nil {
-		return &structPart{p.owner, slices.Concat(p.fields, fields)}
+		return u.oneElement(root, &structPart{p.owner, slices.Concat(p.path, u.indexed(path))})
 	}
-	if len(fields) == 0 || len(u.subst) != 0 || u.known[v] != nil || u.states[v].state != nil || !u.around(v) {
+	if len(path) == 0 || len(u.subst) != 0 || u.known[v] != nil || !u.around(v) {
 		return nil
+	}
+	if ref := u.states[v]; ref.state != nil {
+		if path[0].field != nil || u.unfollowed {
+			return nil
+		}
+		first := partStep{field: ref.state.fields[v]}
+		return u.oneElement(root, &structPart{u.stateAddress(ref, root.Pos()), slices.Concat([]partStep{first}, u.indexed(path))})
 	}
 	var owner capture
 	switch {
+	case path[0].field == nil:
+		return nil // share did not move the slice to a struct.
 	case !isPointerType(v.Type()):
 		owner = u.address(root, types.NewPointer(v.Type()))
 	case u.refs[v] != nil:
@@ -169,7 +197,7 @@ func (u *copyUnit) part(root *ast.Ident, fields []*types.Var) *structPart {
 		p := u.variable(v)
 		owner = capture{typ: p.Type(), stable: !u.uses.shared[v], from: p, expr: func() ast.Expr { return u.c.use(p, root.Pos()) }}
 	}
-	return &structPart{owner, fields}
+	return u.oneElement(root, &structPart{owner, u.indexed(path)})
 }
 
 // passed returns the part that the argument e points to, or nil.
@@ -181,11 +209,11 @@ func (u *copyUnit) passed(e ast.Expr) *structPart {
 	if !ok || modeledElsewhere(ownerType(u.src.info.TypeOf(x))) || isPointerType(u.src.info.TypeOf(x)) {
 		return nil
 	}
-	root, fields := fieldPath(u.src.info, x)
-	if len(fields) == 0 {
+	root, path := partPath(u.src.info, x)
+	if len(path) == 0 {
 		return nil
 	}
-	return u.part(root, fields)
+	return u.part(root, path)
 }
 
 // lends reports whether a call in the copy passes a part.
@@ -194,16 +222,39 @@ func (u *copyUnit) lends(v *functionValue, e *ast.CallExpr) bool {
 		(len(v.captures) != 0 && v.captures[0].part != nil || slices.ContainsFunc(e.Args, func(a ast.Expr) bool { return u.passed(a) != nil }))
 }
 
-// address is &owner.a.b.
+// partPointer is &owner.a.b, or &owner.a[i] for an element.
 func (c *copier) partPointer(p *structPart, pos token.Pos) ast.Expr {
 	x, t := p.owner.expr(), p.owner.typ
-	for _, f := range p.fields {
-		e := &ast.SelectorExpr{X: x, Sel: c.use(f, pos)}
-		c.info.Types[e] = types.TypeAndValue{Type: f.Type()}
-		c.info.Selections[e] = c.chooseField(t, f)
-		x, t = e, f.Type()
+	for _, s := range p.path {
+		if s.field == nil {
+			x = &ast.IndexExpr{X: x, Lbrack: pos, Index: s.index.expr(), Rbrack: pos}
+		} else {
+			e := &ast.SelectorExpr{X: x, Sel: c.use(s.field, pos)}
+			c.info.Selections[e] = c.chooseField(t, s.field)
+			x = e
+		}
+		t = s.typ()
+		tv := c.addressable()
+		tv.Type = t
+		c.info.Types[x] = tv
 	}
 	return c.unary(token.AND, x, p.typ(), pos)
+}
+
+// addressable is what the type checker says about a variable or a part of one.
+// The SSA builder then loads only that part.
+func (c *copier) addressable() types.TypeAndValue {
+	if c.variable.Type == nil {
+		pkg := types.NewPackage("copy", "copy")
+		pkg.Scope().Insert(types.NewVar(token.NoPos, pkg, "x", types.Typ[types.Int]))
+		e := ast.NewIdent("x")
+		info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+		if err := types.CheckExpr(c.fset, pkg, token.NoPos, e, info); err != nil {
+			panic(err)
+		}
+		c.variable = info.Types[e]
+	}
+	return c.variable
 }
 
 type fieldChoice struct {
@@ -232,31 +283,48 @@ func (c *copier) chooseField(t types.Type, field *types.Var) *types.Selection {
 // partKey names the part in the key of a copy.
 func (c *copier) partKey(p *structPart) string {
 	key := "/part=" + c.typeKey(p.owner.typ)
-	for _, f := range p.fields {
-		key += "." + f.Name()
+	for _, s := range p.path {
+		if s.field != nil {
+			key += "." + s.field.Name()
+		} else {
+			key += "[" + c.typeKey(s.index.typ) + "]"
+		}
 	}
 	return key
 }
 
-// partSlot is the parameter of a copy that gets the owner of p instead of p.
-// from is the parameter in the source, or nil if it has no name.
-func (u *copyUnit) partSlot(p *structPart, from types.Object, src *packageSource, decl *ast.FuncDecl, pos token.Pos) slot {
+// partSlots are the parameters of a copy that gets the owner of p instead of p,
+// and the index of an element. from is the parameter in the source, or nil if it
+// has no name.
+func (u *copyUnit) partSlots(p *structPart, from types.Object, src *packageSource, decl *ast.FuncDecl, pos token.Pos) []slot {
 	if from != nil {
 		if uses := src.variableUses(decl); uses.assigned[from] > 1 || uses.shared[from] || uses.captured[from] {
 			u.fail(pos, "a pointer to a field that the called function changes or shares")
 		}
 	}
-	return slot{typ: p.owner.typ, expr: p.owner.expr, stable: p.owner.stable, name: "owner", set: func(n *copyUnit, v *types.Var) {
-		inside := &structPart{n.captured(v), p.fields}
+	inside := &structPart{path: slices.Clone(p.path)}
+	out := []slot{{typ: p.owner.typ, expr: p.owner.expr, stable: p.owner.stable, name: "owner", set: func(n *copyUnit, v *types.Var) {
+		inside.owner = n.captured(v)
 		if from != nil {
 			n.parts[from] = inside
 		}
 		n.lent = append(n.lent, inside)
-	}}
+	}}}
+	for i, s := range p.path {
+		if s.field == nil {
+			if !u.c.element.IsValid() {
+				u.c.element = pos
+			}
+			out = append(out, slot{typ: s.index.typ, expr: s.index.expr, name: "at", set: func(n *copyUnit, v *types.Var) {
+				inside.path[i].index = n.captured(v)
+			}})
+		}
+	}
+	return out
 }
 
 // follow returns the statement _ = &owner.a.b for each part. Go panics for a nil
-// owner before the call, even if the called function does not use the part.
+// owner, or an index out of range, before the call, even if the called function does not use the part.
 func (u *copyUnit) follow(pos token.Pos) []ast.Stmt {
 	var out []ast.Stmt
 	for _, p := range u.lent {

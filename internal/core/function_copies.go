@@ -51,6 +51,9 @@ type copier struct {
 	generic   bool                     // also copy generic functions, see generic_copies.go
 	templates map[string]*textTemplate // see text_builders.go
 	runes     *types.Package           // see text_runes.go
+	element   token.Pos                // the first call that gets a pointer to an element
+	refused   *copyError               // why it does not follow a pointer to an element
+	variable  types.TypeAndValue       // see addressable
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -71,15 +74,17 @@ type copyError struct {
 // values. It returns nil without an error if f has nothing to do with them. If
 // generic is set, the copy has no type parameters and calls no generic function
 // either, and args are the type arguments of f.
-func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (out *ssa.Function, err error) {
+//
+// about says what the copies do with pointers to elements of a slice.
+func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (out *ssa.Function, about elementCalls, err error) {
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || !generic && len(typeParameters(obj)) != 0 {
-		return nil, nil
+		return nil, about, nil
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
 	if decl == nil || !table.needsCopy(obj, generic) {
-		return nil, nil
+		return nil, about, nil
 	}
 	c := &copier{
 		table: table, fset: f.Prog.Fset, generic: generic,
@@ -91,13 +96,22 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
 		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
 	}
+	explain := func(problem copyError) *instructionError {
+		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
+	}
+	defer func() {
+		if about.first = c.element; c.refused != nil {
+			about.refused = explain(*c.refused)
+			about.refused.feature = FeatureSlice
+		}
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			problem, ok := r.(copyError)
 			if !ok {
 				panic(r)
 			}
-			out, err = nil, &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
+			out, err = nil, explain(problem)
 		}
 	}()
 	root := c.root(src, decl, obj, args)
@@ -107,10 +121,10 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	for _, p := range c.order {
 		if !builds(f.Prog.Package(p.pkg)) {
 			// Report what stopped the original.
-			return nil, nil
+			return nil, about, nil
 		}
 	}
-	return f.Prog.FuncValue(root), nil
+	return f.Prog.FuncValue(root), about, nil
 }
 
 // builds reports whether p has a complete body for each function. The builder
@@ -494,6 +508,7 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 			u.fail(e.Pos(), "the results of one call are the arguments of a call that uses functions")
 		}
 	}
+	u.checkElements(v, e)
 	var slots []slot
 	setups := []func(*copyUnit){}
 	key := fmt.Sprint(code.id)
@@ -523,7 +538,7 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 				from = code.src.info.Defs[names.recv]
 			}
 			key += u.c.partKey(c.part)
-			slots = append(slots, u.partSlot(c.part, from, code.src, code.decl, e.Pos()))
+			slots = append(slots, u.partSlots(c.part, from, code.src, code.decl, e.Pos())...)
 		} else {
 			slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: names.recvName(), set: func(n *copyUnit, p *types.Var) {
 				if names.recv != nil {
@@ -602,7 +617,7 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 		}
 		if part := u.passed(e.Args[i]); part != nil && code.decl != nil && code.lit == nil && structPointer(p.Type()) != nil {
 			key += fmt.Sprintf("/%d", i) + u.c.partKey(part)
-			slots = append(slots, u.partSlot(part, from, code.src, code.decl, e.Pos()))
+			slots = append(slots, u.partSlots(part, from, code.src, code.decl, e.Pos())...)
 			continue
 		}
 		x := u.argument(e.Args[i], p.Type())

@@ -255,12 +255,7 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 		case f.known != nil:
 			v.captures = append(v.captures, f.known.captures()...)
 		case f.state != nil:
-			from := f.from.(*types.Var)
-			if isPointerType(from.Type()) {
-				v.captures = append(v.captures, u.captured(from))
-			} else {
-				v.captures = append(v.captures, u.addressOf(from, lit.Pos()))
-			}
+			v.captures = append(v.captures, u.stateAddress(stateRef{f.state, f.from.(*types.Var)}, lit.Pos()))
 		case u.refs[f.from] != nil:
 			v.captures = append(v.captures, u.captured(u.refs[f.from]))
 		case f.byRef:

@@ -13,7 +13,8 @@ import (
 //	each(xs, func(x int) { total += x })
 //
 // The copy keeps such variables in one local struct, and the literal gets its
-// address. Vergo follows a struct that a function lends to others.
+// address. Vergo follows a struct that a function lends to others. A slice whose
+// elements have pointer methods goes there too, see slice_elements.go.
 
 // sharedState is the struct for the variables of one copy.
 type sharedState struct {
@@ -38,13 +39,14 @@ type stateRef struct {
 // share finds the variables of this copy that belong in a struct.
 func (u *copyUnit) share() {
 	u.states = map[types.Object]stateRef{}
-	if len(u.uses.changed) == 0 {
+	elements := u.elementSlices()
+	if len(u.uses.changed)+len(elements) == 0 {
 		return
 	}
 	info := u.src.info
 	var shared []*types.Var
 	add := func(id *ast.Ident) {
-		if o, ok := info.Defs[id].(*types.Var); ok && u.uses.changed[o] && !holdsFunctions(o.Type()) {
+		if o, ok := info.Defs[id].(*types.Var); ok && (u.uses.changed[o] || elements[o].IsValid()) && !holdsFunctions(o.Type()) {
 			if _, ok := u.typ(o.Type(), o.Pos()).Underlying().(*types.Struct); !ok {
 				shared = append(shared, o)
 			}
@@ -126,6 +128,14 @@ func (u *copyUnit) source() ([]*ast.Field, *ast.BlockStmt) {
 	return params, u.decl.Body
 }
 
+// stateAddress is the address of the struct with a variable.
+func (u *copyUnit) stateAddress(ref stateRef, pos token.Pos) capture {
+	if isPointerType(ref.from.Type()) {
+		return u.captured(ref.from)
+	}
+	return u.addressOf(ref.from, pos)
+}
+
 func (u *copyUnit) reach(state *sharedState, from *types.Var) {
 	for o := range state.fields {
 		u.states[o] = stateRef{state, from}
@@ -169,7 +179,9 @@ func (u *copyUnit) load(o types.Object, pos token.Pos) ast.Expr {
 	ref := u.states[o]
 	field := ref.state.fields[o]
 	e := &ast.SelectorExpr{X: u.c.use(ref.from, pos), Sel: u.c.use(field, pos)}
-	u.c.info.Types[e] = types.TypeAndValue{Type: field.Type()}
+	tv := u.c.addressable()
+	tv.Type = field.Type()
+	u.c.info.Types[e] = tv
 	u.c.info.Selections[e] = ref.state.choose(u.c.fset, field, isPointerType(ref.from.Type()))
 	return e
 }

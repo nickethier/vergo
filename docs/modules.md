@@ -161,7 +161,7 @@ def Contract : Prop :=
     implementation h v = { h with f_root := v }
 ```
 
-Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported. The exception is a field that holds [a struct with pointer methods](#pointer-methods-on-a-struct-in-a-field).
+Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported. The exceptions are a field that holds [a struct with pointer methods](#pointer-methods-on-a-struct-in-a-field), and [an element of a slice](#pointer-methods-on-an-element-of-a-slice).
 
 ## Pointer methods on a local struct
 
@@ -227,6 +227,37 @@ The field can be at any depth, such as `f.decoder.in`, or embedded. The outer st
 - The methods of the types in `sync` are not followed this way. A `strings.Builder` has to be [a local variable](#build-a-text), not a field. Neither is a deferred call.
 
 [Milestone 97](milestones/milestone-97.md) has examples and proofs.
+
+## Pointer methods on an element of a slice
+
+A struct can hold a slice of other structs whose pointer methods change them:
+
+```go
+type Bank struct {
+	accounts []Account
+	refused  int
+}
+
+func (b *Bank) Withdraw(i, n int) bool {
+	if !b.accounts[i].Take(n) {
+		b.refused++
+		return false
+	}
+	return true
+}
+```
+
+The slice can be a field at any depth of a struct, as above, or a local variable that holds a slice made in the function. A function can also get the address of the element, as in `charge(&b.accounts[i], 2)`, and the method can belong to a field of the element, as in `b.accounts[i].limits.Raise()`. Go panics if the index is out of range, and so does the model, even if the method never uses its receiver.
+
+- The index can be a variable, a field or arithmetic. An index that calls a function, as in `b.accounts[b.find(id)].Add(n)`, needs a variable first.
+- The call cannot get anything else that leads to the slice: the struct that holds it, a pointer to another element, a function or an interface.
+- An argument cannot call a function that could replace the slice, as in `b.accounts[i].Add(b.grow())`, because Go does not order the two. Put the call in a statement of its own. A call such as `b.accounts[j].Draw(n)` is fine, because it only changes elements.
+- The caller cannot keep the pointer in a variable first, as in `a := &b.accounts[i]`, and cannot defer the call.
+- A method cannot change an element of a slice that the function got as an argument. A method that only reads it can be called.
+- After the call, another slice that may share the memory cannot be read.
+- Elements that are pointers, slices in elements of slices, and arrays are not followed this way.
+
+[Milestone 103](milestones/milestone-103.md) has examples and proofs.
 
 ## Constructors
 

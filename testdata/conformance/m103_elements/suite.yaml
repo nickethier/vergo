@@ -1,0 +1,130 @@
+name: m103_elements
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.slice, type.struct, func.call, func.method]
+packages:
+  - path: example.org/vergo/conformance/m103
+    candidates: [Account.Add, Account.Take, Account.from, Account.limit, Bank.Charge, Bank.Deposit, Bank.Limit, Bank.Withdraw, Bank.count, Bank.grow, Pair, fee]
+    blockers:
+      - selector: Account.after
+        code: unsupported_argument
+        feature: func.closure
+      - selector: Account.first
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Account.keep
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Account.move
+        code: unsupported_operation
+        feature: expr.composite_literal
+      - selector: Account.replace
+        code: unsupported_argument
+        feature: type.pointer
+      - selector: Account.whole
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Bank.Address
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Bank.Appended
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Bumped
+        code: unsupported_operation
+        feature: func.call
+      - selector: Bank.Counted
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Deferred
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Grown
+        code: unsupported_operation
+        feature: func.method
+      - selector: Bank.Indexed
+        code: unsupported_operation
+        feature: func.method
+      - selector: Bank.Kept
+        code: unsupported_callee
+        feature: type.slice
+      - selector: Bank.Literal
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Bank.Moved
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Slice
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Two
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Unordered
+        code: unsupported_operation
+        feature: func.call
+      - selector: Bank.Value
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bank.Whole
+        code: unsupported_operation
+        feature: func.method
+      - selector: Linked.Deposit
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Nested.Deposit
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Node.clear
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Tree.Clear
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Argument
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Copy
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Other
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Struct
+        code: unsupported_operation
+        feature: type.slice
+      - selector: bump
+        code: unsupported_operation
+        feature: type.pointer
+challenges:
+  - name: first-account
+    package: example.org/vergo/conformance/m103
+    target: deposit
+    func: Bank.Deposit
+    file: probes.go
+    old: "b.Accounts[i].Add(n)"
+    new: "b.Accounts[0].Add(n)"
+    witness: "b := Bank{Accounts: []Account{{}, {}}}; b.Deposit(1, 5); return b.Accounts[1].Balance == 5"
+  - name: takes-first
+    package: example.org/vergo/conformance/m103
+    target: withdraw
+    func: Bank.Withdraw
+    file: probes.go
+    old: "if n < 0 || n > a.Balance {\n\t\treturn false\n\t}\n\ta.Balance -= n"
+    new: "a.Balance -= n\n\tif n < 0 || a.Balance < 0 {\n\t\treturn false\n\t}"
+    witness: "b := Bank{Accounts: []Account{{Balance: 1}}}; return b.Withdraw(0, 2) || b.Accounts[0].Balance == 1"
+  - name: charges-first
+    package: example.org/vergo/conformance/m103
+    target: charge
+    func: Bank.Charge
+    file: probes.go
+    old: "fee(&b.Accounts[i], 1)"
+    new: "fee(&b.Accounts[0], 1)"
+    witness: "b := Bank{Accounts: []Account{{Balance: 3}, {Balance: 3}}}; b.Charge(1); return b.Accounts[1].Balance == 2"
+  - name: same-account
+    package: example.org/vergo/conformance/m103
+    target: pair
+    func: Pair
+    file: probes.go
+    old: "as[1].Add(y)"
+    new: "as[0].Add(y)"
+    witness: "_, y := Pair(1, 2); return y == 2"

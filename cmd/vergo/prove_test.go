@@ -343,8 +343,15 @@ func proveRules(t *testing.T, source, tests string, n int) {
 // Lean's kernel cannot follow every proof that a tactic finds about the sign bit
 // of a floating-point number. That is no error in Vergo.
 func TestKernelLimit(t *testing.T) {
-	proveRules(t, "package pay\n\nfunc Refund(x float64) []float64 { return []float64{x, -x} }\n",
-		"package pay\n\nfunc RuleFalseRefund(x float64) bool { return x != x || Refund(x)[1] == -x && Refund(x)[0] == x }\n", 1)
+	proveRules(t, `package pay
+
+func Refund(x float64) []float64          { return []float64{x, -x} }
+func Flip(x float64) (float64, float64) { return -x, x }
+`, `package pay
+
+func RuleRefund(x float64) bool    { return x != x || Refund(x)[1] == -x && Refund(x)[0] == x }
+func RuleFalseFlip(x float64) bool { a, b := Flip(x); return x != x || a == -b }
+`, 2)
 }
 
 func TestVerifyRulesWithoutLean(t *testing.T) {

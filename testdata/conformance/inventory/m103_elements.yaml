@@ -1,0 +1,4 @@
+deposit: {challenges: [first-account]}
+withdraw: {challenges: [takes-first]}
+charge: {challenges: [charges-first]}
+pair: {challenges: [same-account]}
