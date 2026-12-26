@@ -154,12 +154,18 @@ func runsStrings(p *core.Program, name string) bool {
 // limit no rule about it is true.
 const (
 	longestString          = "72057594037927935" // 1<<56 - 1
-	shortStringsAssumption = "Strings are shorter than 2^56 bytes, which is far more than a computer can hold. Vergo assumes this only for rules that split strings, because strings.Split computes len(s)+1."
+	shortStringsAssumption = "Strings are shorter than 2^56 bytes, which is far more than a computer can hold. Vergo assumes this only for rules that split strings, or that build text and have no proof for longer strings, because an int has to hold lengths such as len(s)+1."
 )
 
 // splitsStrings reports whether p runs the loop of strings.Split.
 func splitsStrings(p *core.Program) bool {
 	return p.Bits == 64 && (p.Package == "strings" && p.Function == "genSplit" || slices.ContainsFunc(p.Callees, splitsStrings))
+}
+
+// hasString reports whether a rule's input holds a string.
+func hasString(v core.RenderValue) bool {
+	return v.GoType == "string" || v.Element != nil && hasString(*v.Element) ||
+		slices.ContainsFunc(v.Fields, func(f core.RenderBinder) bool { return hasString(f.Value) })
 }
 
 // shortenStrings limits the length of each string in a rule's input.

@@ -156,7 +156,7 @@ func TestSplitRules(t *testing.T) {
 	proveRules(t, splitSource, splitTests, 14)
 }
 
-// Only rules that split strings assume more than that a length fits an int.
+// Rules that split strings always assume more than that a length fits an int.
 func TestSplitAssumption(t *testing.T) {
 	split := core.RenderValue{GoType: "string", Max: "9223372036854775807"}
 	list := core.RenderValue{GoType: "[]string", Max: "9223372036854775807", Element: &split}

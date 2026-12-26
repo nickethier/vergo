@@ -90,8 +90,9 @@ func RuleSearchWords(q string) bool {
 }
 func RuleSearchCount(q string) bool { return len(q) > 1000 || len(SearchWords(q)) <= 4*len(q) }
 
-// Go panics if an int cannot hold the length of the text in lower case.
-func RuleFalseSearchWords(q string) bool {
+// Go panics if an int cannot hold the length of the text in lower case. No
+// computer can hold such a text.
+func RuleSearchWordsNoLimit(q string) bool {
 	for _, w := range SearchWords(q) {
 		if w == "" {
 			return false

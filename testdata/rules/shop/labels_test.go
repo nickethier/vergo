@@ -16,19 +16,14 @@ func RuleShelfStartsWithName(name string, count int) bool {
 	return strings.HasPrefix(ShelfLabel(name, count), name)
 }
 func RulePageAddressHasNoSpace(name string) bool {
-	return len(name) > 1000 || !strings.Contains(PageAddress(name), " ")
+	return !strings.Contains(PageAddress(name), " ")
 }
 
 // The lower case of some letters has another number of bytes.
 func RulePageAddressLength(name string) bool {
 	return len(name) > 1000 || len(PageAddress(name)) == len(name)
 }
-
-// Without a limit, an int may not hold the length of the text in lower case.
 func RuleSearchWordsNotEmpty(query string) bool {
-	if len(query) > 1000 {
-		return true
-	}
 	for _, w := range SearchWords(query) {
 		if w == "" {
 			return false

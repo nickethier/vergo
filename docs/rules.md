@@ -249,7 +249,7 @@ func RuleLinesEnd(lines []string) bool {
 }
 ```
 
-The strings in a slice can together be longer than an `int` can count, and Vergo's model has no limit for the text that they make. No computer can hold such a text, but without the limit the rule stays `unproved`. A text that gets a fixed number of bytes for each pass, as in `Repeat("-", n)`, needs no limit.
+The strings in a slice can together be longer than an `int` can count, and Vergo's model has no limit for the text that they make. No computer can hold such a text, and one string is assumed to be [shorter than that](#rules-that-join-replace-or-change-case) if it has to be. Vergo assumes nothing about all strings of a slice together, so without the limit the rule stays `unproved`. A text that gets a fixed number of bytes for each pass, as in `Repeat("-", n)`, needs no limit.
 
 `Upper(Upper(s)) == Upper(s)` also stays `unproved`.
 
@@ -297,7 +297,7 @@ func RuleAddressNeedsAt(s string) bool {
 
 So are rules about the number of parts, about one part, as in `!strings.Contains(Last(path), "/")`, and about reading back text that the rule joins from clean parts. A function can also loop over the parts, but Vergo proves fewer rules about it. `strings.SplitAfter` has no automatic proof yet.
 
-These proofs assume that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. `strings.Split` computes `len(s)+1`, which would wrap around for a string of the greatest length that an `int` can hold. No computer can hold such a string. There is no automatic proof for 32-bit targets.
+These proofs always assume that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. `strings.Split` computes `len(s)+1`, which would wrap around for a string of the greatest length that an `int` can hold. No computer can hold such a string. There is no automatic proof for 32-bit targets.
 
 ### Rules that ignore case
 
@@ -367,15 +367,12 @@ Vergo knows what `strings.Join`, `strings.Repeat`, `strings.ToLower`, `strings.T
 
 ```go
 func RuleJoinTwo(x, y string) bool {
-	return len(x) > 1000 || len(y) > 1000 || strings.Join([]string{x, y}, ",") == x+","+y
+	return strings.Join([]string{x, y}, ",") == x+","+y
 }
 
-func RuleSlugNoSpace(s string) bool { return len(s) > 1000 || !strings.Contains(Slug(s), " ") }
+func RuleSlugNoSpace(s string) bool { return !strings.Contains(Slug(s), " ") }
 
 func RuleSlugNoCapital(s string, i int) bool {
-	if len(s) > 1000 {
-		return true
-	}
 	t := Slug(s)
 	return i < 0 || i >= len(t) || t[i] < 'A' || t[i] > 'Z'
 }
@@ -383,11 +380,13 @@ func RuleSlugNoCapital(s string, i int) bool {
 
 Here `Slug` returns `strings.ReplaceAll(strings.ToLower(s), " ", "-")`.
 
-The limits on the length matter. Go panics when an `int` cannot hold the size of the result, or the memory that it asks for, so the rules are not true without a limit. Any limit that is small enough works. For `strings.Join` of a slice, limit the number of elements and the length of each one. Two cases need no limit: text that the rule knows to be ASCII, and a replacement of at most one byte in a string that is an input.
+Go panics when an `int` cannot hold the size of the result, or the memory that it asks for. So these rules are not true for a string that is almost as long as an `int` can count. If Vergo finds no proof for every length, it tries again and assumes that strings are shorter than 2<sup>56</sup> bytes, which is far more than a computer can hold. `vergo verify` then says so.
+
+Two kinds of rules still have to limit the length. For `strings.Join` of a slice, limit the number of elements and the length of each one, because a slice can hold one long string many times. For `strings.Repeat`, limit the count. Any limit that is small enough works.
 
 `strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.
 
-`strings.Repeat` also panics for a negative count, so a rule has to rule that out too:
+`strings.Repeat` also panics for a negative count, so a rule has to rule that out:
 
 ```go
 func Pad(s string, w int) string { return s + strings.Repeat(" ", w-len(s)) }
@@ -395,7 +394,7 @@ func Pad(s string, w int) string { return s + strings.Repeat(" ", w-len(s)) }
 func RulePadWidth(s string, w int) bool { return len(s) > w || w > 100 || len(Pad(s, w)) == w }
 
 func RuleRepeatLen(s string, n int) bool {
-	return n < 0 || n > 100 || len(s) > 100 || len(strings.Repeat(s, n)) == n*len(s)
+	return n < 0 || n > 100 || len(strings.Repeat(s, n)) == n*len(s)
 }
 ```
 

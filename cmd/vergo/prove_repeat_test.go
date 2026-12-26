@@ -68,8 +68,8 @@ func RuleMaskHides(s string, i int) bool { return i < 0 || i >= len(s)-4 || Mask
 
 // Go panics for a negative count, or if an int cannot hold the length.
 func RuleFalseNegative(s string, n int) bool { return n > 100 || len(s) > 100 || len(Rep(s, n)) == n*len(s) }
-func RuleFalseLong(s string, n int) bool     { return n < 0 || n > 100 || len(Rep(s, n)) == n*len(s) }
-func RuleFalseTwiceLong(s string) bool       { return Rep(s, 2) == s+s }
+func RuleRepeatNoLimit(s string, n int) bool     { return n < 0 || n > 100 || len(Rep(s, n)) == n*len(s) }
+func RuleTwiceNoLimit(s string) bool       { return Rep(s, 2) == s+s }
 func RuleFalsePadShort(s string, w int) bool { return w > 100 || len(Pad(s, w)) == w }
 
 func RuleFalseLen(s string, n int) bool {

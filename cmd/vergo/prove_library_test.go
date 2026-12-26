@@ -43,9 +43,10 @@ func RulePiece(xs []string, i int) bool {
 }
 func RuleAgain(s string) bool { return Again(s) == s }
 
-// Go panics if the joined text is too long for an int.
-func RuleFalseTwo(x, y string) bool      { return Line([]string{x, y}) == x+","+y }
-func RuleFalseTwoShort(x, y string) bool { return len(x) > 1000 || Line([]string{x, y}) == x+","+y }
+// Go panics if the joined text is too long for an int. No computer can hold two
+// strings for which it is, but a slice can hold one long string many times.
+func RuleTwoNoLimit(x, y string) bool      { return Line([]string{x, y}) == x+","+y }
+func RuleTwoShortNoLimit(x, y string) bool { return len(x) > 1000 || Line([]string{x, y}) == x+","+y }
 func RuleFalseLen(xs []string) bool      { return len(Line(xs)) >= len(xs)-1 }
 
 func RuleFalseTwoOther(x, y string) bool { return len(x) > 1000 || len(y) > 1000 || Line([]string{x, y}) == x+";"+y }
@@ -128,8 +129,8 @@ func RuleBoth(s string, i int) bool {
 func RuleKeyMost(s string) bool { return len(s) > 1000 || len(Key(s)) <= 4*len(s)+2 }
 
 // strings.Map asks for four bytes more than the string has, and Go panics if an
-// int cannot hold their number.
-func RuleFalseLong(s string, i int) bool {
+// int cannot hold their number. No computer can hold such a string.
+func RuleLowerByteNoLimit(s string, i int) bool {
 	t := Lower(s)
 	return i < 0 || i >= len(t) || t[i] < 'A' || t[i] > 'Z'
 }
@@ -188,7 +189,7 @@ func RuleWith(s, t string) bool {
 func RuleFirst(s string) bool { return len(First(s)) == len(s) }
 
 // Go panics if an int cannot hold the length of the result.
-func RuleFalseWide(s string) bool     { return !strings.Contains(Wide(s), "\t") }
+func RuleWideNoLimit(s string) bool { return !strings.Contains(Wide(s), "\t") }
 
 func RuleFalseDash(s string) bool     { return !strings.Contains(Dash(s), "-") }
 func RuleFalseDashSame(s string) bool { return Dash(s) == s }
@@ -196,6 +197,7 @@ func RuleFalseStripLen(s string) bool { return len(Strip(s)) == len(s) }
 func RuleFalseWith(s, t string) bool {
 	return len(s) > 1000 || len(t) > 1000 || !strings.Contains(With(s, t), " ")
 }
+func RuleSlugNoLimit(s string) bool { return !strings.Contains(Slug(s), " ") }
 func RuleFalseSlug(s string) bool { return len(s) > 1000 || len(Slug(s)) == len(s) }
 func RuleSlugByte(s string, i int) bool {
 	if len(s) > 1000 {
@@ -221,7 +223,7 @@ func RuleFalseSlugDash(s string, i int) bool {
 `
 
 // The same for strings.ReplaceAll, for an old text of one byte.
-func TestReplaceRules(t *testing.T) { proveRules(t, replaceSource, replaceTests, 22) }
+func TestReplaceRules(t *testing.T) { proveRules(t, replaceSource, replaceTests, 23) }
 
 const directTests = `package pay
 
