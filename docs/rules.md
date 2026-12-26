@@ -385,7 +385,22 @@ The limits on the length matter. Go panics when an `int` cannot hold the size of
 
 `strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.
 
-The old text for `strings.ReplaceAll` has to be a constant of one byte. Vergo has no such knowledge of `strings.Repeat` and `strings.Fields` yet, so most rules about them stay `unproved`, and so does everything here for 32-bit targets.
+The old text for `strings.ReplaceAll` has to be a constant of one byte. Vergo has no such knowledge of `strings.Repeat` yet, so most rules about it stay `unproved`, and so does everything here for 32-bit targets.
+
+About `strings.Fields(s)`, Vergo knows that there are at most `len(s)` parts, that no part is empty or longer than `s`, and that no part contains a space, a tab or a line break. This needs no limit on the length:
+
+```go
+func RuleWordsNotEmpty(s string) bool {
+	for _, w := range strings.Fields(s) {
+		if w == "" || strings.Contains(w, " ") {
+			return false
+		}
+	}
+	return true
+}
+```
+
+It does not know which parts `s` has, so a rule such as `len(strings.Fields("go "+s)) > 0` stays `unproved`.
 
 ### Rules about numbers in texts
 
