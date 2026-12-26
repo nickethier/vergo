@@ -36,6 +36,10 @@ which happens first when a reply arrives at the exact read deadline.
 The [stream experiment](../research/stream32c/) covers partial reads and
 blocked writers separately.
 
+The [raft example](../examples/distributed/raft/) tests code that Vergo's
+authors did not write. It runs three servers of the hashicorp/raft library and
+decides when each message arrives, is lost or comes late.
+
 The [fenced lease](../examples/distributed/fenced/) shows when an expired
 writer can still act. Follow the lease through issuer recovery, reorder
 datagrams and check every causal order of a delayed write. The example

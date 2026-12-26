@@ -85,6 +85,18 @@ with the steps that led to it, and saved so that you can
   action name comes with different inputs, because a Go handler could not tell
   those steps apart.
 
+### Code with goroutines and timers
+
+Each generated run happens in a [`testing/synctest`](https://pkg.go.dev/testing/synctest)
+bubble. Its clock moves only when every goroutine waits, so a sleep in your
+code costs no real time. Vergo also lets all goroutines settle before it calls
+`Snapshot`.
+
+For code that talks over a network, give each server a transport that holds
+every message until an action delivers or loses it. Then the model decides the
+order. The [raft example](../examples/distributed/raft/) does this for an
+existing library, without changing it.
+
 ## Inspect a campaign before verification
 
 Use `vergo plan` for a static view. If you trust the checkout, inspect one
