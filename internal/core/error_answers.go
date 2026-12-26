@@ -176,8 +176,8 @@ func (g *graph) errorData(v ssa.Value, depth int) *data {
 			return g.errorData(ret.Results[0], depth+1)
 		}
 	case *ssa.MakeInterface:
-		// Formatting such an error must be harmless too.
-		if t := x.X.Type(); types.Comparable(t) && !types.IsInterface(t) && !wraps(t) && g.fresh().boxedProblem(t) == "" {
+		// Formatting such an error must be harmless too. NaN is not equal to itself.
+		if t := x.X.Type(); types.Comparable(t) && !holdsFloat(t) && !types.IsInterface(t) && !wraps(t) && g.fresh().boxedProblem(t) == "" {
 			return &data{typ: x.Type(), err: true, origin: &errorOrigin{made: x}}
 		}
 	}
@@ -191,15 +191,15 @@ func wraps(t types.Type) bool {
 }
 
 // declaredChain follows what an error in a declaration wraps. It returns the
-// variables and types in the chain, without the error itself.
-func (g *graph) declaredChain(made ssa.Value, depth int) (vars []*ssa.Global, held []types.Type, ok bool) {
+// errors in the chain, without the error itself.
+func (g *graph) declaredChain(made ssa.Value, depth int) (chain []*errorOrigin, ok bool) {
 	c, call := made.(*ssa.Call)
 	if !call || standardCall(c, "errors", "New") {
-		return nil, nil, true // errorData accepts only values that wrap nothing.
+		return nil, true // errorData accepts only values that wrap nothing.
 	}
 	args, ok := wrappedArguments(c)
 	if !ok || depth > 8 {
-		return nil, nil, false
+		return nil, false
 	}
 	for _, a := range args {
 		if x, ok := a.(*ssa.ChangeInterface); ok {
@@ -207,28 +207,132 @@ func (g *graph) declaredChain(made ssa.Value, depth int) (vars []*ssa.Global, he
 		}
 		if x, ok := a.(*ssa.MakeInterface); ok && !isError(x.Type()) {
 			if wraps(x.X.Type()) {
-				return nil, nil, false
+				return nil, false
 			}
-			held = append(held, x.X.Type())
+			chain = append(chain, &errorOrigin{made: x})
 			continue
 		}
 		d := g.errorData(a, depth+1)
 		if d.origin == nil {
-			return nil, nil, false
+			return nil, false
 		}
-		if d.origin.variable != nil {
-			vars = append(vars, d.origin.variable)
-		}
-		if x, ok := d.origin.made.(*ssa.MakeInterface); ok {
-			held = append(held, x.X.Type())
-		}
-		more, types, ok := g.declaredChain(d.origin.made, depth+1)
+		more, ok := g.declaredChain(d.origin.made, depth+1)
 		if !ok {
-			return nil, nil, false
+			return nil, false
 		}
-		vars, held = append(vars, more...), append(held, types...)
+		chain = append(append(chain, d.origin), more...)
 	}
-	return vars, held, true
+	return chain, true
+}
+
+// held is the type of the value that o turns into an error, or nil if a call
+// makes o.
+func (o *errorOrigin) held() types.Type {
+	if box, ok := o.made.(*ssa.MakeInterface); ok {
+		return box.X.Type()
+	}
+	return nil
+}
+
+// canEqual reports whether two errors from different declarations can be equal
+// in Go, which compares the values that they hold. Two calls of errors.New never
+// return the same pointer, and neither do two of &T{}, unless T has no size.
+func (g *graph) canEqual(a, b *errorOrigin) bool {
+	s, t := a.held(), b.held()
+	if s == nil || t == nil || !types.Identical(s, t) {
+		return false
+	}
+	x, y := a.made.(*ssa.MakeInterface).X, b.made.(*ssa.MakeInterface).X
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		_, newX := x.(*ssa.Alloc)
+		_, newY := y.(*ssa.Alloc)
+		return !(newX && newY && !sizeless(p.Elem()) || newX && nilConstant(y) || newY && nilConstant(x))
+	}
+	return !g.errors.order.declared(x).differs(g.errors.order.declared(y))
+}
+
+// sizeless reports whether values of type t take no memory. Go does not say
+// whether pointers to two of them are equal.
+func sizeless(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !sizeless(f.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return u.Len() == 0 || sizeless(u.Elem())
+	}
+	return false
+}
+
+// differs reports whether two values of the same type are known to be unequal.
+func (d *data) differs(e *data) bool {
+	if d.opaque || e.opaque {
+		return false
+	}
+	switch u := d.typ.Underlying().(type) {
+	case *types.Basic:
+		if holdsFloat(u) {
+			return false // Two constants can round to the same number.
+		}
+		if d.value == nil && e.value == nil {
+			return false
+		}
+		zero := func(v constant.Value) bool {
+			return v == nil || v.Kind() == constant.Int && constant.Sign(v) == 0 || v.Kind() == constant.Bool && !constant.BoolVal(v) || v.Kind() == constant.String && constant.StringVal(v) == ""
+		}
+		if d.value == nil || e.value == nil {
+			return zero(d.value) != zero(e.value)
+		}
+		return !constant.Compare(d.value, token.EQL, e.value)
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if u.Field(i).Name() != "_" && d.part(i).differs(e.part(i)) {
+				return true
+			}
+		}
+	case *types.Array:
+		for _, parts := range []map[int]*data{d.parts, e.parts} {
+			for i := range parts {
+				if d.part(i).differs(e.part(i)) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// alike explains why the model, which knows an error by its variable, cannot
+// tell what o is. Another variable that the code asks about can hold an equal
+// value, or one that is equal to what o wraps.
+func (g *graph) alike(o *errorOrigin) string {
+	q := g.variants.errors
+	find := func(o *errorOrigin, among []*ssa.Global) *ssa.Global {
+		for _, x := range among {
+			if d, _ := g.variable(x); x != o.variable && d != nil && d.origin != nil && g.canEqual(o, d.origin) {
+				return x
+			}
+		}
+		return nil
+	}
+	name := "an error in a package variable"
+	if o.variable != nil {
+		name = "error variable " + o.variable.Name()
+	}
+	if x := find(o, q.vars); x != nil {
+		return fmt.Sprintf("%s can be equal to %s, because both hold a %s, and the model would tell them apart", name, x.Name(), types.TypeString(o.held(), (*types.Package).Name))
+	}
+	chain, _ := g.declaredChain(o.made, 0)
+	for _, inner := range chain {
+		if x := find(inner, q.is); x != nil {
+			return fmt.Sprintf("%s wraps an error that can be equal to %s, and the model would tell them apart", name, x.Name())
+		}
+	}
+	return ""
 }
 
 // wrappedArguments returns the arguments of a call of fmt.Errorf that the error
@@ -469,7 +573,7 @@ func (l *lowering) answerFields(r *Record, used map[string]bool) {
 				continue
 			}
 			d, _ := l.variable(y)
-			if chain, _, _ := l.declaredChain(d.origin.made, 0); slices.Contains(chain, x) {
+			if chain, _ := l.declaredChain(d.origin.made, 0); wrapsVariable(chain, x) {
 				a.Kinds = append(a.Kinds, i+1)
 			}
 		}
@@ -499,15 +603,16 @@ func (g *graph) checkQuestions() string {
 		if d == nil {
 			return fmt.Sprintf("error variable %s: %s", x.Name(), problem)
 		}
-		_, held, ok := g.declaredChain(d.origin.made, 0)
+		chain, ok := g.declaredChain(d.origin.made, 0)
 		if !ok {
 			return fmt.Sprintf("error variable %s wraps an error that Vergo cannot find", x.Name())
 		}
-		if box, ok := d.origin.made.(*ssa.MakeInterface); ok {
-			held = append(held, box.X.Type())
+		if problem := g.alike(d.origin); problem != "" {
+			return problem
 		}
-		for _, t := range held {
-			if slices.ContainsFunc(g.variants.types[errorRecord], func(x types.Type) bool { return types.Identical(x, t) }) {
+		for _, o := range append(chain, d.origin) {
+			t := o.held()
+			if t != nil && slices.ContainsFunc(g.variants.types[errorRecord], func(x types.Type) bool { return types.Identical(x, t) }) {
 				return fmt.Sprintf("error variable %s holds or wraps a %s, which the code also looks for", x.Name(), types.TypeString(t, (*types.Package).Name))
 			}
 		}
@@ -546,22 +651,24 @@ func (l *lowering) declaredError(d *data) *Expr {
 		e.Args[variantKind] = kindLiteral(i + 1)
 		return e
 	}
-	vars, held, ok := l.declaredChain(d.origin.made, 0)
-	if box, isBox := d.origin.made.(*ssa.MakeInterface); isBox {
-		held = append(held, box.X.Type())
+	chain, ok := l.declaredChain(d.origin.made, 0)
+	for _, o := range append(slices.Clip(chain), d.origin) {
+		t := o.held()
+		ok = ok && (t == nil || l.variants.index(types.Universe.Lookup("error").Type(), t) == 0)
 	}
-	for _, t := range held {
-		ok = ok && l.variants.index(types.Universe.Lookup("error").Type(), t) == 0
-	}
-	if !ok {
+	if !ok || l.alike(d.origin) != "" {
 		return nil // The model would need the contents of a value.
 	}
 	for i, x := range q.is {
-		if slices.Contains(vars, x) {
+		if wrapsVariable(chain, x) {
 			e.Args[l.p.Records[e.Type].Answers[i].Field] = boolLiteral(true)
 		}
 	}
 	return e
+}
+
+func wrapsVariable(chain []*errorOrigin, x *ssa.Global) bool {
+	return slices.ContainsFunc(chain, func(o *errorOrigin) bool { return o.variable == x })
 }
 
 // boxedError is the model of value x of type held as an error.
@@ -1077,6 +1184,12 @@ func (l *lowering) formatsError(env bindings, c *ssa.Call) (*Expr, error) {
 			x = l.value(env, a.X)
 		case *ssa.MakeInterface:
 			held := l.resolve(a.X.Type())
+			for _, v := range l.variants.errors.is {
+				d, _ := l.variable(v)
+				if t := d.origin.held(); t != nil && types.Identical(t, held) && (!types.Identical(held, a.X.Type()) || l.canEqual(&errorOrigin{made: a}, d.origin)) {
+					return nil, l.fail(c, fmt.Sprintf("fmt.Errorf that wraps an error that can be equal to the variable %s", v.Name()))
+				}
+			}
 			of := types.Universe.Lookup("error").Type()
 			value := l.value(env, a.X)
 			if x = l.newError(); l.variants.index(of, held) != 0 {

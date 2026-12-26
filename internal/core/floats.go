@@ -503,7 +503,7 @@ func (l *lowering) floatProblem(v *ssa.BinOp) string {
 func holdsFloat(t types.Type) bool {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return u.Info()&types.IsFloat != 0
+		return u.Info()&(types.IsFloat|types.IsComplex) != 0
 	case *types.Array:
 		return holdsFloat(u.Elem())
 	case *types.Struct:
