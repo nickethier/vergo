@@ -22,6 +22,7 @@ func TestLoopStructs(t *testing.T) {
 		"Two":       {"text", []string{"int"}, 9},
 		"Fill":      {"text", []string{"tally"}, 9},
 		"Clean":     {"text", []string{"bool"}, 9},
+		"Whole":     {"text", []string{"bool"}, 9},
 		"First":     {"text", []string{"bool"}, 9},
 		"Built":     {"int", []string{"int"}, 8},
 		"Opened":    {"int", []string{"int", "bool"}, 8},
@@ -159,7 +160,6 @@ func TestLoopStructUses(t *testing.T) {
 		"Late":      "unsupported live value at loop header",
 		"Swapped":   "unsupported use of the address of a local struct",
 		"Unordered": "Go does not order a field read",
-		"Whole":     "method with a loop called on a local struct",
 	} {
 		if _, err := core.LoadMemory(tallyFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
