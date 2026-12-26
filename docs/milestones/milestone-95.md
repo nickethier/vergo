@@ -82,6 +82,10 @@ A slice of the caller that is not in a struct can have its elements written only
 
 Rules about a loop that goes down, or that moves elements to other places, stay unproved.
 
+## Effect on the benchmarks
+
+In the [module benchmark](../module-coverage.md), scan accepts 1,010 of 5,476 functions instead of 1,007. The three new ones are methods of a bit set. In the [rules benchmark](../rule-coverage.md), all six new rules about changing elements are proved. Two rules about loops that were unproved before are proved now too, one of them about a slice that `append` builds. Vergo settles 119 of 128 rules, and proves 113.
+
 ## Checks
 
 The oracle compares 19 compiled Go functions with fresh and JSON-restored evaluation, then with executable and interpreted Lean, on linux/386 and linux/amd64. They call methods that swap, fill, add up and reverse elements, keep addresses, and replace the slice. Thirteen functions that read the memory under another name are rejected. Each target has a source challenge that the frozen contract rejects. Eleven true rules are proved automatically and four false ones are not.
