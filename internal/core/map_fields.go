@@ -78,7 +78,7 @@ func settled(m *ssa.MakeMap, at ssa.Instruction) bool {
 		switch w := ref.(type) {
 		case *ssa.MapUpdate:
 		case *ssa.Call:
-			if _, builtin := w.Call.Value.(*ssa.Builtin); !builtin {
+			if b, builtin := w.Call.Value.(*ssa.Builtin); !builtin || b.Name() == "len" {
 				continue
 			}
 		default:

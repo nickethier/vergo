@@ -166,6 +166,9 @@ func (v *view) expression(e *Expr) string {
 		key, elem, m := v.leanType(e.Args[0].Type), v.leanType(e.Args[1].Type), v.leanType(e.Type)
 		entry := bin("(fun (k : "+key+") (x : "+elem+") => (k, x))", v.expression(e.Args[0]), v.expression(e.Args[1]))
 		return bin("(fun (x : "+par(key)+" × "+par(elem)+") (m : "+m+") => x :: m)", entry, v.expression(e.Args[2]))
+	case "map-delete":
+		m, key := v.leanType(e.Type), v.leanType(e.Args[1].Type)
+		return bin("(fun (m : "+m+") (k : "+key+") => m.filter fun entry => !(entry.1 == k))", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "map-key":
 		m := v.leanType(e.Args[0].Type)
 		return bin("(fun (m : "+m+") (i : Int) => (("+v.mapKeys("m")+"[i.toNat]?).getD "+v.zeroTerm(e.Type)+"))", v.expression(e.Args[0]), v.expression(e.Args[1]))

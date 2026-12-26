@@ -508,6 +508,12 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			return Value{}, err
 		}
 		v.Fields = append([]Value{{Fields: args[:2:2]}}, args[2].Fields...)
+	case "map-delete":
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		v.Fields = slices.DeleteFunc(slices.Clone(args[0].Fields), func(entry Value) bool { return equalValue(entry.Fields[0], args[1]) })
 	case "map-key":
 		args, err := f.values(e.Args)
 		if err != nil {

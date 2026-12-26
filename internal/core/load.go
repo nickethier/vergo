@@ -308,6 +308,7 @@ type lowering struct {
 	tailRoot    *ssa.Function
 	callback    *callable
 	projection  map[*ssa.MakeMap]ssa.Value
+	keepsMap    bool // A loop keeps the contents of a map, see builtMap.
 	boxes       map[*Expr]interfaceBox
 	outer       []string // the structs around the one whose fields record looks at
 	*graph
@@ -473,15 +474,6 @@ func (l *lowering) argument(t types.Type) string {
 		return ""
 	}
 	return "[]" + elem
-}
-
-// result is argument without maps. A caller could change a map that a function
-// returns.
-func (l *lowering) result(actual types.Type) string {
-	if t := l.argument(actual); !isMap(t) {
-		return t
-	}
-	return ""
 }
 
 func primitive(actual types.Type) string {
@@ -783,7 +775,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			break // The final receiver follows.
 		}
 		v := sig.Results().At(i)
-		t := l.result(v.Type())
+		t := l.argument(v.Type())
 		if ref := l.refResult(); ref != nil && callback == nil && literal == nil && !borrowReceiver {
 			t = "int"
 			if g.refResults == nil {
@@ -1073,7 +1065,7 @@ func (l *lowering) findLoop() error {
 	if err := l.findLocalStructs(true); err != nil {
 		return err
 	}
-	if l.structs != nil || l.projection != nil || len(headers) > 1 || !l.p.Writable && (l.callback != nil || l.hasByteArrays() || !l.legacyLoop(headers[0])) {
+	if l.structs != nil || l.projection != nil || l.keepsMap || len(headers) > 1 || !l.p.Writable && (l.callback != nil || l.hasByteArrays() || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
 	}
 	h := headers[0]
@@ -1313,7 +1305,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	if e, handled, err := l.callableCall(env, c); handled {
 		return e, err
 	}
-	e := &Expr{Type: l.result(c.Type())}
+	e := &Expr{Type: l.argument(c.Type())}
 	var borrowed frameSlot
 	for _, a := range c.Call.Args {
 		if l.knownFunction(a) != nil || l.staticArgument(a) != nil {
@@ -1431,7 +1423,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		return nil, err
 	}
 	for _, a := range c.Call.Args {
-		if m, ok := a.(*ssa.MakeMap); ok && slices.ContainsFunc(callee.Results, callee.holdsMap) && !settled(m, c) {
+		if m, ok := a.(*ssa.MakeMap); ok && slices.ContainsFunc(callee.Results, callee.returnsMap) && !settled(m, c) {
 			return nil, l.fail(c, changesHeldMap)
 		}
 	}

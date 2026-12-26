@@ -346,6 +346,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), p.holdsMap) {
 			out["map_fields"] = "A map in a struct field is modeled as a list of its entries, in which the first one with a key counts. They must not change during the call. Nil and empty maps have the same observations. The model does not say which structs share a map."
 		}
+		if root && slices.ContainsFunc(p.Results, isMap) {
+			out[BuiltMapsAssumptionKey] = BuiltMapsAssumption
+		}
 		if p.WritableReceiver && !lent && summarizeEffects(p).MayPanic {
 			out["receiver_panic"] = "If the method panics, the model does not describe the fields it had already written. A caller that recovers must not rely on them."
 		}
