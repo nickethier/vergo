@@ -130,7 +130,7 @@ In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` 
 On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed.
 
 ```yaml
-      - uses: nickethier/vergo@v0.2.0
+      - uses: nickethier/vergo@v0.3.0
 ```
 
 The [guide](docs/github-action.md) has the whole workflow. It needs no secrets and only read access, so it is safe on pull requests from forks.

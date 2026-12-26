@@ -46,7 +46,7 @@ On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
 
 ## The Quint install
 
-Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option is newer than Vergo v0.2.0.
+Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option needs Vergo v0.3.0 or newer.
 
 | Platform | Download | On disk |
 | --- | --- | --- |

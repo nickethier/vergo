@@ -15,8 +15,8 @@ vergo setup -quint -lean=false -guide=false
 ```
 
 [`vergo setup -quint`](setup.md#the-quint-install) shows what it downloads and
-asks first. It uses a Quint 0.35 that you already have. The `-quint` option is
-newer than Vergo v0.2.0. Then create the starter.
+asks first. It uses a Quint 0.35 that you already have. The `-quint` option
+and `vergo connect` need Vergo v0.3.0 or newer. Then create the starter.
 
 ```sh
 mkdir deadline && cd deadline
