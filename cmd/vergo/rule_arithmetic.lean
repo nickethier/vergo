@@ -171,6 +171,21 @@ theorem lookup_keys {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} {m 
   | nil => cases h
   | cons a m => simp [List.eraseDups_cons]
 
+theorem look_cons {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (b : β) (m : List (α × β)) (k : α) :
+    ((a, b) :: m).lookup k = if k = a then some b else m.lookup k := by
+  simp only [List.lookup]; split <;> rename_i h <;> simp_all
+
+theorem look_filter {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) :
+    (m.filter fun e => !(e.1 == a)).lookup k = if k = a then none else m.lookup k := by
+  induction m with
+  | nil => simp
+  | cons e m ih =>
+    obtain ⟨x, y⟩ := e
+    by_cases h : x = a
+    · subst h; simp only [List.filter, beq_self_eq_true, Bool.not_true, ih, look_cons]; split <;> simp_all
+    · have : (x == a) = false := by simp [h]
+      simp only [List.filter, this, Bool.not_false, look_cons, ih]; split <;> simp_all
+
 /-! ### The order of strings
 
 Linear arithmetic knows nothing about strings. The strings that a rule compares

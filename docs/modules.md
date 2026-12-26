@@ -413,9 +413,34 @@ Vergo cannot know what `Get` does, so the model lets it return any `int` with an
 
 `time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract.
 
-The arguments have to be copies, such as numbers, strings, errors, interfaces, and structs and arrays of these. A result can be a number, a string, a Boolean, an error, a struct of these or a pointer to one. Vergo rejects a call that hands over a pointer, slice, map or function, because the code behind it could change what they lead to. It also rejects a result that is a slice, array, map, interface or function, and such calls in a function that writes to a slice.
+The arguments have to be copies, such as numbers, strings, errors, interfaces, and structs and arrays of these, or [a pointer to a struct that the code is done with](#change-a-struct-from-a-store). A result can be a number, a string, a Boolean, an error, a struct of these or a pointer to one. Vergo rejects a call that hands over any other pointer, a slice, a map or a function, because the code behind it could change what they lead to. It also rejects a result that is a slice, array, map, interface or function, and such calls in a function that writes to a slice.
 
 This works in rules only. `vergo add` and `vergo conform` refuse a function with such calls, because a Lean contract has no way to say what a call returned. `vergo try` [writes the missing code itself](rules.md#code-from-outside). [Milestone 105](milestones/milestone-105.md) has the details.
+
+#### Change a struct from a store
+
+A service often loads a struct, changes it and hands it back:
+
+```go
+func (s *Service) Promote(id int) error {
+	u, err := s.Store.Load(id)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return errMissing
+	}
+	u.Role = "admin"
+	return s.Store.Save(u)
+}
+```
+
+The store can keep the pointer, change what it leads to, and return the same pointer again. So Vergo accepts this only under two rules, which it checks in every function that the code calls:
+
+- After a write to a struct from outside, the code reads it only through the same variable. It cannot read another struct of that type that it had before.
+- After the code hands a pointer over, it reads nothing that the pointer leads to. Read what you need first, or load the struct again.
+
+A rule can check what the code returns. It cannot check what the store got, because the model does not record it. [Milestone 106](milestones/milestone-106.md) lists what is rejected.
 
 ### Methods of a sealed interface
 
@@ -578,11 +603,45 @@ A function can take a map that it only reads, such as `env map[string]string`. I
 
 In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map and a result that is a map.
 
-A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. Vergo rejects a write to a map that a struct holds, because two structs can share one map and the model does not follow that. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
+A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. A pointer method [can write to the map](#maps-that-a-method-changes) if nothing else uses it. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
 
 A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made. [Milestone 78](milestones/milestone-78.md) has the details.
 
 The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
+
+### Maps that a method changes
+
+A pointer method can write to a map in a field of its struct, also under a lock:
+
+```go
+type Cache struct {
+	mu    sync.Mutex
+	items map[string]int
+}
+
+func (c *Cache) Put(key string, v int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.items == nil {
+		c.items = map[string]int{}
+	}
+	c.items[key] = v
+}
+
+func (c *Cache) Get(key string) int { c.mu.Lock(); defer c.mu.Unlock(); return c.items[key] }
+
+func RuleCache(c Cache, key string, v int) bool { c.Put(key, v); return c.Get(key) == v }
+```
+
+The method can also call `delete` and `clear`, replace the map, and compare the field with nil. A write to a nil map counts as a panic, so a rule about `Put` without the `if` is broken until it says that the map is not nil. In Lean such a field has two parts: `Made` is false for a nil map, and `Entries` is the list of pairs.
+
+A write shows under every name of a map. Vergo therefore rejects the write if the map may have a second name, as after `m := c.items` in code that uses both, `d := c`, or `Cache{items: m}` with a map from the caller. It also rejects a method with a value receiver that writes, two structs from the caller with maps of the same type, and a loop over a map that the code writes to.
+
+### Locks
+
+A model describes one run without other goroutines, so `Lock` and `Unlock` have no effect on it, and Vergo leaves them out. This works for a `sync.Mutex` or `sync.RWMutex` in a field, also with `defer`. Vergo checks that the code never takes a lock that it holds and gives back every lock that it takes, on every path. It rejects code that copies or replaces a lock while it holds it.
+
+The report states the assumption that each lock is free when the code starts. A proof says nothing about [data races](https://go.dev/doc/articles/race_detector), such as a method that forgot its lock.
 
 ## Variadic parameters
 

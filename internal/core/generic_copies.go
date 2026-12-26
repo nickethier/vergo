@@ -191,6 +191,10 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 		args = defaultArguments(obj.Signature())
 	}
 	other, elements, problem := g.specialized(f, true, args)
+	var held lockError
+	if errors.As(problem, &held) {
+		return nil, problem
+	}
 	var op *instructionError
 	if errors.As(problem, &op) && op.feature == FeatureSlice {
 		return nil, problem // The original gives no reason that is about the sort.
@@ -210,6 +214,9 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	}
 	if err := elements.check(p, f.Prog.Fset); err != nil {
 		return nil, err
+	}
+	if elements.locks {
+		p.Erased |= erasedLocks
 	}
 	if len(args) != 0 {
 		p.TypeArgs = typeNames(args)

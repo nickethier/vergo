@@ -178,7 +178,7 @@ func (l *lowering) liveAfterPhis(blocks []*ssa.BasicBlock) (map[*ssa.BasicBlock]
 	budget := maxIRSize
 	live := make(map[*ssa.BasicBlock]map[ssa.Value]bool, len(blocks))
 	add := func(set map[ssa.Value]bool, v ssa.Value) {
-		if _, ok := v.(ssa.Instruction); (ok || v != nil && l.isByteArray(v)) && !l.receiverStable(v) && !l.pointerStable(v) && !l.fixed(v) && l.folded(v) == nil {
+		if _, ok := v.(ssa.Instruction); (ok || v != nil && l.isByteArray(v)) && !l.receiverStable(v) && !l.pointerStable(v) && l.unchangedCopy(v) == nil && !l.fixed(v) && l.folded(v) == nil {
 			set[v] = true
 		}
 	}
@@ -383,6 +383,7 @@ func (l *lowering) loopStep(args bindings) (*Node, error) {
 	for i := range l.loops.phases {
 		loop := &l.loops.phases[i]
 		env := maps.Clone(args)
+		l.bindCopies(env)
 		for j, v := range loop.slots {
 			if v != nil {
 				env[v] = &Expr{Op: "slot", Type: l.loops.registers[j], ID: l.loops.tagBits + j}

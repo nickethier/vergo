@@ -85,6 +85,8 @@ rules:
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleGreetingNamesGuest, topic: generic types}
+  - {name: RuleGuestGreetedOnce, topic: objects with a lock or a map}
+  - {name: RuleGuestsApart, topic: objects with a lock or a map}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
   - {name: RuleHalfPrice, topic: changing elements}
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
@@ -94,6 +96,8 @@ rules:
   - {name: RuleHighestBidIsHighest, topic: structs in loops}
   - {name: RuleHighestOffer, topic: functions as values}
   - {name: RuleInStockMeansAll, topic: slices and loops}
+  - {name: RuleInsistNever, topic: unknown dependencies}
+  - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInvoiceDistinct, topic: strings}
   - {name: RuleLabelFileOrder, topic: strings}
   - {name: RuleLabelMissing, topic: errors as values}
@@ -166,6 +170,10 @@ rules:
   - {name: RuleQueueDefault, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQuoteInRange, topic: unknown dependencies}
+  - {name: RuleRackAlwaysHangs, topic: objects with a lock or a map, false: the map of a rack can be nil}
+  - {name: RuleRackFinds, topic: objects with a lock or a map}
+  - {name: RuleRackKeepsOthers, topic: objects with a lock or a map}
+  - {name: RuleRackReturnsOnce, topic: objects with a lock or a map}
   - {name: RuleReadPair, topic: functions as values}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
@@ -178,6 +186,7 @@ rules:
   - {name: RuleRemaining, topic: pointer methods}
   - {name: RuleReminderSentOnce, topic: times, false: the interval can be zero}
   - {name: RuleRenewStartsNow, topic: times}
+  - {name: RuleRenumbered, topic: unknown dependencies}
   - {name: RuleReserveNotMore, topic: unknown dependencies}
   - {name: RuleReserveRetryNotMore, topic: unknown dependencies}
   - {name: RuleReserveSame, topic: unknown dependencies, false: the stock can change between two calls}
@@ -188,6 +197,9 @@ rules:
   - {name: RuleRolePlace, topic: generic types}
   - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
+  - {name: RuleSafeNotNegative, topic: objects with a lock or a map}
+  - {name: RuleSafePaysAll, topic: objects with a lock or a map, false: the cash can be negative}
+  - {name: RuleSafePaysExactly, topic: objects with a lock or a map}
   - {name: RuleSalePriceBelowPrice, topic: floating-point numbers, false: a small rate can round to no discount}
   - {name: RuleSalePriceNotNegative, topic: floating-point numbers}
   - {name: RuleSaleThenRefund, topic: structs in fields}
@@ -217,6 +229,8 @@ rules:
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleSizeUnitNoDigit, topic: strings}
+  - {name: RuleSlipFirstLine, topic: structs in loops}
+  - {name: RuleSlipKeepsLines, topic: structs in loops}
   - {name: RuleSortedPricesTwice, topic: sorting}
   - {name: RuleSpanCovers, topic: structs in loops}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
@@ -248,6 +262,8 @@ rules:
   - {name: RuleUndoKeepsRest, topic: generic types}
   - {name: RuleUndoLast, topic: slices and loops}
   - {name: RuleUnitsNotNegative, topic: maps that a function builds}
+  - {name: RuleUpgradeFailsEmpty, topic: unknown dependencies}
+  - {name: RuleUpgradeNotGold, topic: unknown dependencies, false: the store can return a member without a level}
   - {name: RuleUrgencyHasQueue, topic: choices and tables}
   - {name: RuleUrgentFirst, topic: choices and tables}
   - {name: RuleUserLocal, topic: struct values}

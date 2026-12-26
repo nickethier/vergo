@@ -112,6 +112,7 @@ type BoundaryDomain struct {
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
 	ErrorValues       bool `json:"error_values,omitempty"`
+	FreeLocks         bool `json:"free_locks,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -120,7 +121,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), FreeLocks: p.takesLocks(),
 	}
 }
 
@@ -130,7 +131,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, FreeLocks: r.FreeLocks,
 	}
 }
 
@@ -169,6 +170,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
 		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues},
+		{FreeLocksAssumptionKey, FreeLocksAssumption, d.FreeLocks},
 	}
 }
 
@@ -274,6 +276,9 @@ func (p *Program) accessAssumptions(out map[string]string, path string, lent boo
 }
 
 func (p *Program) erasedAssumptions(out map[string]string, path string) {
+	if p.Erased&erasedHandover != 0 {
+		out[HandoversAssumptionKey] = HandoversAssumption
+	}
 	if p.Erased&erasedItoa != 0 {
 		out["erased."+path+".strconv.Itoa"] = path + " assumes strconv.Itoa is total."
 	}
@@ -372,8 +377,11 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		}) {
 			out["slice_fields"] = "A slice field is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
 		}
-		if slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), p.holdsMap) {
+		if slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), p.holdsMap) && !p.hasHeldMaps() {
 			out["map_fields"] = "A map in a struct field is modeled as a list of its entries, in which the first one with a key counts. They must not change during the call. Nil and empty maps have the same observations. The model does not say which structs share a map."
+		}
+		if root && p.hasHeldMaps() {
+			out[HeldMapsAssumptionKey] = HeldMapsAssumption
 		}
 		if slices.ContainsFunc(p.Inputs, holdsSlices) {
 			out["map_slices"] = "A slice in a map from the caller is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."

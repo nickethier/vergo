@@ -34,7 +34,7 @@ packages:
         feature: type.struct
       - selector: Guarded.Try
         code: unsupported_operation
-        feature: type.struct
+        feature: func.method
       - selector: Holder.Next
         code: unsupported_callee
         feature: func.method

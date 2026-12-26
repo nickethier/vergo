@@ -136,9 +136,11 @@ func Left(t time.Time) time.Duration { return time.Until(t) }
 func Plain(n int) int                { return n + 1 }
 func HasStore(s Store, n int) bool   { return n > 0 }
 
+// Fill hands over a new struct and does not look at it again.
+func Fill(s Store) error { var x Item; return s.Fill(&x) }
+
 // No model.
 func Raw(s Store) int         { return len(s.Raw()) }
-func Fill(s Store) error      { var x Item; return s.Fill(&x) }
 func Send(s Store) error      { return s.Send([]int{1}) }
 func Map(s Store)             { s.Map(nil) }
 func Each(s Store)            { s.Each(func(int) {}) }

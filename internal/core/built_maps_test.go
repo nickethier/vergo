@@ -148,15 +148,16 @@ func mapResultExample(probes *strings.Builder, f reflect.Type, input, pattern, s
 // name. A list also has an order that Go does not promise.
 func TestBuiltMapBoundary(t *testing.T) {
 	const suite = "../../testdata/conformance/m99_built_maps"
+	const second = "may have a second name while the code writes to it"
 	const late, local, order, isNil = "map that changes after", "expected a local or nil map", "range over a map that is not a parameter", "cannot tell from an empty map"
 	const storage, reach = "unsupported local storage or address use", "something else may reach"
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
 		"AfterCall": late, "AfterPick": late, "AfterGeneric": late, "AfterPair": late, "AfterWrap": late, "AfterSelf": late, "AfterValue": late,
-		"AfterCallInLoop": late, "InStruct": late, "InStructLoop": late, "ThroughStruct": local, "InCopy": local, "InList": storage,
+		"AfterCallInLoop": late, "InStruct": late, "InStructLoop": late, "ThroughStruct": second, "InCopy": second, "InList": storage,
 		"InInterface": late, "InMethodValue": late, "Converted": late, "Chosen": late, "WrittenChoice": local, "Previous": late, "Restarted": local,
 		"Swapped": local, "Lazy": isNil, "Captured": "expected a direct scalar helper", "Deferred": "scalar capture", "Cleared": storage, "Address": storage,
-		"Write": local, "Remove": local, "Empty": local, "WriteCopy": local, "WriteResult": local, "Config.Raise": local, "Raised": local,
+		"Write": local, "Remove": local, "Empty": local, "WriteCopy": local, "WriteResult": local, "Raised": second,
 		"FirstOwn": order, "FirstInCall": order, "FirstResult": order, "SameFirst": order, "MergeSelf": "range over more than once",
 		"NilResult": isNil, "NilSame": isNil,
 		"SharedRoom": "two appends to one slice", "NotStored": "does not go back into the map", "AppendArgument": reach, "StoreElement": "store to read-only slice",

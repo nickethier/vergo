@@ -9,6 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+const writesOtherMap = "expected a local or nil map"
+
 func mapAtom(t string) bool { return t == "string" || scalarType(t) }
 
 // A loop needs a finite representation even after arbitrarily many inserts.
@@ -222,7 +224,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 	m, made := root.(*ssa.MakeMap)
 	c, constant := root.(*ssa.Const)
 	if !made && !(constant && c.IsNil()) {
-		return nil, l.fail(i, "expected a local or nil map")
+		return nil, l.fail(i, writesOtherMap)
 	}
 	elem := l.typ(mt.Elem())
 	zero := l.zeroRecord(elem)

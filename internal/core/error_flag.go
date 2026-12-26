@@ -25,6 +25,8 @@ const (
 	erasedSprintf
 	erasedFormat
 	erasedOutside
+	erasedLocks
+	erasedHandover
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
