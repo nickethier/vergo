@@ -35,6 +35,8 @@ Unknown and nil functions, mutable or escaping cells, pointer environments,
 method values, and general higher-order arguments are outside this rule.
 Callback and helper boundaries are scalar. Faults still propagate through
 the call graph, as tested with division by a captured zero.
+[Milestone 94](milestone-94.md) later added method values and literals that
+change a variable, as in `Mutable`.
 
 ## Replay
 

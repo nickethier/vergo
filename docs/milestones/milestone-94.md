@@ -114,9 +114,11 @@ The [rules benchmark](../rule-coverage.md) has 11 new rules about functions as v
 
 The [32-module benchmark](../module-coverage.md) rises only from 929 to 930 of 5,476 functions. Its functions that use function values mostly take a function that their caller chooses, so they have nothing to follow until someone calls them. The gain is for rules and for code that calls such functions. Scan takes as long as before on the three modules that we timed.
 
+Rules about joined texts and about literals that change variables came later, with seven more rules in the benchmark. Vergo proves six and finds the failing input for the false one. The number of accepted functions in the 32 modules did not change: the functions there that change a variable from a literal also use something else that Vergo rejects.
+
 ## Checks
 
-The oracle compares 346 compiled Go observations of 22 functions per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Each target has a source challenge that the frozen contract rejects. Ten true rules are proved automatically and four false ones are not.
+The oracle compares 445 compiled Go observations of 32 functions per architecture with fresh and JSON-restored evaluation, then with executable and interpreted Lean. Each target has a source challenge that the frozen contract rejects. Three groups of rules, with 26 true and 10 false ones, are proved or rejected automatically.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 
