@@ -14,6 +14,8 @@
 150 vergo TestShorteningRules
 60 vergo TestConformance/m92_sprintf
 60 core TestSprintfAgainstGo
+60 vergo TestJoinedTextRules
+45 vergo TestSharedVariableRules
 20 vergo TestSprintfRules
 80 vergo TestConformance/m94_functions
 170 core TestFunctionValues

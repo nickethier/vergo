@@ -3,7 +3,7 @@ name: m94_functions
 features: [func.closure, func.variadic, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m94
-    candidates: [counter.next, counter.plus, Above, Copied, Default, Filled, Find, First, Has, Host, Last, Late, Limit, Listed, Order, Pick, Plain, Rebound, Shared, Shifted, Trimmed, Twice, Valid, Weighted, notEmpty]
+    candidates: [Above, Again, Collected, Copied, Counted, Default, Filled, Find, First, Has, Hidden, Highest, Host, Last, Late, Limit, Listed, Nested, Order, Passes, Pick, Plain, Rebound, Sentence, Shared, Shifted, Stepped, Sum, Trimmed, Twice, Valid, Weighted, counter.next, counter.plus, halved, notEmpty]
     blockers:
       - selector: Absent
         code: unsupported_operation
@@ -17,6 +17,9 @@ packages:
       - selector: Local
         code: unsupported_result
         feature: func.closure
+      - selector: Mixed
+        code: unsupported_operation
+        feature: func.call
       - selector: Numbers
         code: unsupported_operation
         feature: func.closure
@@ -26,7 +29,7 @@ packages:
       - selector: Several
         code: unsupported_operation
         feature: func.closure
-      - selector: Sum
+      - selector: Total
         code: unsupported_operation
         feature: func.closure
       - selector: Unknown

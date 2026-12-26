@@ -115,3 +115,10 @@ rules:
   - {name: RulePricesKept, topic: functions as values}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
+  - {name: RuleAddressEndsWithHost, topic: functions as values}
+  - {name: RuleLabelFileOrder, topic: strings}
+  - {name: RuleHighestOffer, topic: functions as values}
+  - {name: RuleCountAbove, topic: functions as values}
+  - {name: RuleVanNotOverloaded, topic: functions as values}
+  - {name: RuleTicketsDiffer, topic: functions as values}
+  - {name: RuleTicketsGrow, topic: functions as values, false: ticket numbers start again at 0 after 65535}

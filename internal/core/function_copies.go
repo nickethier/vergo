@@ -149,7 +149,7 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func) *
 	if decl.Recv != nil {
 		out.Recv = u.copied(decl.Recv).(*ast.FieldList)
 	}
-	out.Body = u.body(decl.Body)
+	out.Body = u.whole(decl.Body)
 	c.add(p, src, decl, out)
 	return fn
 }
@@ -217,6 +217,7 @@ type freeVar struct {
 	from  types.Object
 	byRef bool
 	known *functionVar // its functions, whose captures the literal then keeps
+	state *sharedState // the struct with the variable, whose address the literal keeps
 }
 
 // functionValue is a known function and what it keeps. Without code it is nil.
@@ -493,7 +494,9 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 		c := v.captures[next]
 		next++
 		slots = append(slots, slot{typ: c.typ, expr: c.expr, stable: c.stable, name: f.from.Name(), set: func(n *copyUnit, p *types.Var) {
-			if f.byRef {
+			if f.state != nil {
+				n.reach(f.state, p)
+			} else if f.byRef {
 				n.refs[f.from] = p
 			} else {
 				n.define(f.from, p)
@@ -680,7 +683,7 @@ func (cp *functionCopy) emit() {
 	if slices.ContainsFunc(cp.results, func(v *types.Var) bool { return holdsFunctions(v.Type()) }) {
 		cp.unit.fail(cp.unit.node.Pos(), "a function that is returned is used in a way that Vergo does not follow")
 	}
-	cp.declare(cp.unit.body(body))
+	cp.declare(cp.unit.whole(body))
 }
 
 func (cp *functionCopy) declare(body *ast.BlockStmt) {

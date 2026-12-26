@@ -29,7 +29,7 @@ func RuleLabelDistinct(a, b int) bool { return a == b || Label(a) != Label(b) }
 
 It also finds a failing input for the rule that two cache keys are always different: the names `":"` and `""` give the same key as `""` and `":"`.
 
-A rule that ends in `strings.HasSuffix(Key(t, n), n)` stays unproved, because the model lets the joined text be longer than Go allows.
+A rule that ends in `strings.HasSuffix(Key(t, n), n)` first stayed unproved, because the model lets the joined text be longer than Go allows. It is proved now. See [milestone 94](milestone-94.md#rules-about-joined-texts).
 
 ## How it works
 
