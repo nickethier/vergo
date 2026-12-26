@@ -459,14 +459,13 @@ def useKnown (given : Array Name) (ends : Array Expr) (near deep : Bool) : Tacti
         add fuel guard body p age
       replaceMainGoal [← (← getMainGoal).tryClear h.fvarId!]
       return
-    | (``Exists, #[α, P]) =>
+    | (``Exists, #[_, P]) =>
       unless isTrue guard do return
       learn (pure proof)
       let d := (← getMainDecl).lctx.lastDecl.get!
       let #[s] ← (← getMainGoal).cases d.fvarId | return
       replaceMainGoal [s.mvarId]
       let (x, h) := (s.fields[0]!, s.fields[1]!)
-      discard <| pure α
       ages.modify (·.push (x, age))
       add fuel guard (P.beta #[x]) h age
       return
