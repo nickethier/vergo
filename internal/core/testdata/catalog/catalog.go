@@ -273,3 +273,19 @@ func Long(xs []string, n int) []string {
 func KeysOf[K interface{ ~int | ~string }, V any](m map[K]V) []K { return slices.Sorted(maps.Keys(m)) }
 
 func StateKeys(m map[State]string) []State { return KeysOf(m) }
+
+// A clone in a field is nil if the argument is. Vergo has no model of that.
+type Holder struct{ Items map[string]int }
+
+func HeldClone(m map[string]int) bool {
+	out := maps.Clone(m)
+	h := Holder{Items: out}
+	return h.Items == nil
+}
+
+func HeldCopy(m map[string]int) bool {
+	out := map[string]int{}
+	maps.Copy(out, m)
+	h := Holder{Items: out}
+	return h.Items == nil
+}

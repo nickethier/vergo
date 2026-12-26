@@ -10,3 +10,4 @@ __pycache__/
 /testdata/signed/.vergo/
 /testdata/action/model/.vergo/
 /examples/distributed/raft/.vergo/
+/stdlib/.vergo/

@@ -214,6 +214,9 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	if out, ok := u.textStmt(s); ok {
 		return out
 	}
+	if out := u.unlocked(s); out != nil {
+		return one(out)
+	}
 	if out := u.sorted(s); out != nil {
 		return one(out)
 	}

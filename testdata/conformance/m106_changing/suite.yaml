@@ -1,0 +1,101 @@
+name: m106_changing
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map, type.pointer, type.struct, func.method, builtin.delete, stmt.defer]
+packages:
+  - path: example.org/vergo/conformance/m106
+    candidates: [Cache.Drop, Cache.Put, Cache.grow, Counter.Get, Counter.Take, Counter.with]
+    blockers:
+      - selector: Counter.Copy
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.InCall
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Move
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.NotHeld
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Stays
+        code: unsupported_operation
+        feature: func.method
+      - selector: Counter.Twice
+        code: unsupported_operation
+        feature: func.method
+      - selector: Pair.Both
+        code: unsupported_operation
+        feature: type.map
+      - selector: Pair.Swap
+        code: unsupported_operation
+        feature: type.map
+      - selector: Cache.Value
+        code: unsupported_operation
+        feature: type.map
+      - selector: After
+        code: unsupported_operation
+        feature: type.map
+      - selector: ByValue
+        code: unsupported_operation
+        feature: type.map
+      - selector: Captured
+        code: unsupported_operation
+        feature: type.map
+      - selector: Copied
+        code: unsupported_operation
+        feature: type.map
+      - selector: Given
+        code: unsupported_operation
+        feature: type.map
+      - selector: Global
+        code: unsupported_operation
+        feature: type.map
+      - selector: InBoth
+        code: unsupported_operation
+        feature: type.map
+      - selector: InSlice
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Kept
+        code: unsupported_operation
+        feature: type.map
+      - selector: Old
+        code: unsupported_operation
+        feature: type.map
+      - selector: Phi
+        code: unsupported_operation
+        feature: type.map
+      - selector: Ranged
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Shared
+        code: unsupported_operation
+        feature: type.map
+      - selector: Unordered
+        code: unsupported_callee
+        feature: func.method
+challenges:
+  - name: ignores-max
+    package: example.org/vergo/conformance/m106
+    target: put
+    func: Cache.Put
+    file: probes.go
+    old: "if len(c.items) >= c.max {"
+    new: "if len(c.items) > c.max {"
+    witness: "c := Cache{items: map[string]int{}}; return !c.Put(\"a\", 1)"
+  - name: drops-all
+    package: example.org/vergo/conformance/m106
+    target: drop
+    func: Cache.Drop
+    file: probes.go
+    old: "delete(c.items, k)"
+    new: "clear(c.items)"
+    witness: "c := Cache{items: map[string]int{\"a\": 1, \"b\": 2}}; c.Drop(\"a\"); return c.items[\"b\"] == 2"
+  - name: takes-first
+    package: example.org/vergo/conformance/m106
+    target: take
+    func: Counter.Take
+    file: probes.go
+    old: "if k < 0 || k > c.n {\n\t\treturn false\n\t}\n\tc.n -= k"
+    new: "c.n -= k\n\tif k < 0 || c.n < 0 {\n\t\treturn false\n\t}"
+    witness: "c := Counter{n: 1}; return c.Take(2) || c.n == 1"

@@ -16,7 +16,7 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const partialInsertionProof = "../../examples/slices/PartialInsertion.proof"
+const partialInsertionProof = "../../stdlib/slices/PartialInsertion.proof"
 const partialInsertionFunction = "partialInsertionSortOrdered"
 
 func partialInsertionArgs(pkg string) []string {

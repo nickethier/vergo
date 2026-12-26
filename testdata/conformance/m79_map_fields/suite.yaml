@@ -3,14 +3,8 @@ name: m79_map_fields
 features: [type.map]
 packages:
   - path: example.org/vergo/conformance/m79
-    candidates: [Config.Dev, Config.Team, Config.Allows, Config.Rename, Config.Missing, Unlabeled, Load, Loaded, New, NewDev, Jobs, Nested, Swap, Renamed, Stage, Site.Stage, AnyDev, orNil, Staged, AllDev]
+    candidates: [IsNil, Config.Unlabel, Config.Label, Config.Dev, Config.Team, Config.Allows, Config.Rename, Config.Missing, Unlabeled, Load, Loaded, New, NewDev, Jobs, Nested, Swap, Renamed, Stage, Site.Stage, AnyDev, orNil, Staged, AllDev]
     blockers:
-      - selector: Config.Label
-        code: unsupported_operation
-        feature: type.map
-      - selector: Config.Unlabel
-        code: unsupported_operation
-        feature: builtin.delete
       - selector: Later
         code: unsupported_operation
         feature: type.map
@@ -30,9 +24,6 @@ packages:
         code: unsupported_operation
         feature: type.map
       - selector: Stamp
-        code: unsupported_operation
-        feature: type.map
-      - selector: IsNil
         code: unsupported_operation
         feature: type.map
       - selector: Total

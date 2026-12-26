@@ -162,6 +162,7 @@ type skipSet struct {
 	variants *variantSet     // interfaces with a model
 	rule     bool            // the root is a Go rule
 	missed   bool            // a map field is skipped that could have one
+	outside  map[string]bool // structs that code from outside returns, whose slices and maps have no model
 	partial  map[string]bool // whether each struct has a skipped field at any depth
 }
 
@@ -458,7 +459,7 @@ func (s *skipSet) visit(t types.Type) bool {
 	for f := range st.Fields() {
 		if !s.models(t, f.Type()) {
 			partial = true
-			s.missed = s.missed || mapField(f.Type())
+			s.missed = s.missed || mapField(f.Type()) && !s.outside[key]
 			continue
 		}
 		part := f.Type()

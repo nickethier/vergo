@@ -1,0 +1,3 @@
+put: {challenges: [ignores-max]}
+drop: {challenges: [drops-all]}
+take: {challenges: [takes-first]}

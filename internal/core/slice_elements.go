@@ -31,6 +31,7 @@ import (
 type elementCalls struct {
 	first   token.Pos         // the first call that gets one, if any
 	refused *instructionError // why a copy still has such a pointer, or nil
+	locks   bool              // The copies leave out calls of Lock and Unlock.
 }
 
 // check rejects a model that changes elements of a slice argument. Code that

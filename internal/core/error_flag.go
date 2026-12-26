@@ -25,6 +25,8 @@ const (
 	erasedSprintf
 	erasedFormat
 	erasedOutside
+	erasedLocks
+	erasedHandover
 	erasedMapClone // not translated, see cloneTrust
 )
 

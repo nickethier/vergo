@@ -32,7 +32,7 @@ func TestSliceEvidence(t *testing.T) {
 			args := []string{tc.action, "-profile", tc.profile, "-pkg", tc.pkg, "-func", tc.name}
 			want := "translation_validated"
 			if tc.action == "check" {
-				args = append(args, "-proof", "../../examples/slices/Index.proof")
+				args = append(args, "-proof", "../../stdlib/slices/Index.proof")
 				want = "model_proved"
 			}
 			var b bytes.Buffer
@@ -80,7 +80,7 @@ func TestScanComposition(t *testing.T) {
  func Zero(x []uint64)uint64{if len(x)<1{panic("empty")};m:=uint64(0);for i:=1;i<len(x);i++{m=min(m,x[i])};return m}
  `
 	write("scans.go", base)
-	proofs, e := filepath.Abs("../../examples/slices")
+	proofs, e := filepath.Abs("../../stdlib/slices")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -121,9 +121,9 @@ func TestScanContracts(t *testing.T) {
 		t.Setenv("GOARCH", arch)
 		for _, name := range []string{"Equal", "Contains", "Min", "Max"} {
 			t.Run(name+arch, func(t *testing.T) {
-				args := []string{"-profile", "scan", "-pkg", "slices", "-func", name, "-spec", strings.ToLower(name), "-proof", "../../examples/slices/" + name + ".proof"}
+				args := []string{"-profile", "scan", "-pkg", "slices", "-func", name, "-spec", strings.ToLower(name), "-proof", "../../stdlib/slices/" + name + ".proof"}
 				if name == "Contains" {
-					args = append(args, "-helper-proof", "../../examples/slices/Index.proof")
+					args = append(args, "-helper-proof", "../../stdlib/slices/Index.proof")
 				}
 				r := replayCheck(t, "model_proved", args...)
 				if r.Translation != "slice_ir_model_agreement" || len(r.Certificate) != 64 {

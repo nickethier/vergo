@@ -22,7 +22,7 @@ func sortArgs(pkg string) []string {
 
 func sortProofArgs(t *testing.T) []string {
 	t.Helper()
-	path, err := filepath.Abs("../../examples/slices/Sort.proof")
+	path, err := filepath.Abs("../../stdlib/slices/Sort.proof")
 	if err != nil {
 		t.Fatal(err)
 	}

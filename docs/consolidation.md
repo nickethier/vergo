@@ -149,7 +149,7 @@ The proof file hash covers the original bytes. The Proof module hash includes ge
 
 ## Regression gate
 
-Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet and the uncached Go tests. The standard-library matrix covers 42 entry points on each width. Nine record proofs cover 19 of them, including multi-method traces. [Replay public Sort](mutation.md#sorting-replay) to check its contract and all transitive bindings.
+Run `sh scripts/verify.sh` from the repository root with Go 1.26.12 and Lean 4.22.0. The script requires Lean and runs vet, the [proofs about Go's own library](../stdlib/README.md) and the uncached Go tests. The standard-library matrix covers 42 entry points on each width. Nine record proofs cover 19 of them, including multi-method traces. [Replay public Sort](mutation.md#sorting-replay) to check its contract and all transitive bindings.
 
 | Proof group | linux/amd64 | linux/386 |
 |---|---:|---:|

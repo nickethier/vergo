@@ -65,10 +65,11 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 
 ### Tier 4 — Live Stdlib Proofs & Real-World Corpus
 
-- **Live stdlib proofs** (`slices`, `cmp`, `math/bits`, `net/netip`, `image`, `unicode`, `encoding/binary`, `internal/stringslite`) are tagged `//go:build stdlib` in `cmd/vergo/`.
-  - PR-blocking on **latest Go (`1.27.5`)** in `.github/workflows/verify.yml` (the `core` shards pass `-tags stdlib`).
-  - Nightly on **Go `1.26.12`** in `.github/workflows/nightly.yml` (its `core` shards).
-  - Local full replay: `sh scripts/verify.sh` (passes `-tags=stdlib`).
+- **Proofs about Go's own library** are in [`stdlib/`](../stdlib/README.md). `scripts/verify-stdlib.sh` checks all of them for one Go release. Tests that change the source or a proof and require Lean to notice have the build tag `stdlib` in `cmd/vergo/`.
+  - Both run every night on **both** Go releases (`.github/workflows/stdlib.yml`, which `nightly.yml` calls). [Releasing](releasing.md) needs a nightly run that passes on the same commit, so these proofs gate every release.
+  - A PR runs them on **latest Go (`1.27.5`)** only if it changes `stdlib/` or `internal/contracts/`. A change to the prover or the translation can therefore break one and still merge. The nightly run then fails. To check such a PR first, start **Go library proofs** on its branch from the Actions tab.
+  - Every PR checks that `stdlib/vergo.yaml` lists every proof (`TestStdlibManifest`).
+  - Local full replay: `sh scripts/verify.sh`. Only the tagged tests: `go run ./internal/citest -tags stdlib -only-tagged`.
 - **Frozen `bbolt` benchmark** (57 targets / 114 checks) and a **Go `tip` canary** (allow-failure) run in `.github/workflows/nightly.yml` (and on-demand via `workflow_dispatch`).
 - **Frozen M3 and M6 models** run on every PR (`frozen-models` job) and nightly. A PR that changes emitted Lean must review and update the digests, following the [M6 steps](../research/m6/README.md) and [M3 notes](../research/m3/README.md).
 

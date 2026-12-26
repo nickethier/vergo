@@ -119,3 +119,17 @@ func TestTableAndMapBoundary(t *testing.T) {
 		}
 	}
 }
+
+// The model of a map in a field says whether it is nil. A clone can be.
+func TestClonedMapInField(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	if !catalog.HeldClone(nil) || catalog.HeldCopy(nil) {
+		t.Fatal("Go changed")
+	}
+	if _, err := core.Load("./testdata/catalog", ".", "HeldClone"); err == nil || !strings.Contains(err.Error(), "needs a new map or nil") {
+		t.Errorf("clone: %v", err)
+	}
+	if _, err := core.Load("./testdata/catalog", ".", "HeldCopy"); err != nil {
+		t.Errorf("copy: %v", err)
+	}
+}

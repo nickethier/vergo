@@ -109,6 +109,7 @@ const (
 var libraryNames = strings.NewReplacer(
 	sortPackage+"."+copyKeys, "maps.Keys", sortPackage+"."+sortKeys, "maps.Keys",
 	sortPackage+"."+copyValues, "maps.Values", sortPackage+"."+sortValues, "maps.Values",
+	sortPackage+"."+sameEntries, "maps.Clone",
 	sortPackage+"."+copyEntries, "maps.Copy", sortPackage+"."+fillMade, "maps.Copy", sortPackage+"."+fillClone, "maps.Copy",
 )
 

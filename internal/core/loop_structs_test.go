@@ -165,7 +165,7 @@ func TestLoopStructUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Ignored":   unchecked,
 		"Kept":      "address of a local struct is stored",
-		"Late":      "unsupported live value at loop header",
+		"Late":      unchecked,
 		"Swapped":   "unsupported use of the address of a local struct",
 		"Unordered": "Go does not order a field read",
 	} {
