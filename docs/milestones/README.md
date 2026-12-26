@@ -59,3 +59,4 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 101 | [Generic types and functions](milestone-101.md) |
 | 102 | [Times](milestone-102.md) |
 | 104 | [Sorting](milestone-104.md) |
+| 105 | [Calls to code that Vergo does not know](milestone-105.md) |
