@@ -245,3 +245,53 @@ func RuleFalseLower(s string) bool { return strings.ToLower(s) == s }
 func TestDirectLibraryRules(t *testing.T) {
 	proveRules(t, "package pay\n\nimport \"strings\"\n\nfunc Path(x, y string) string { return strings.Join([]string{x, y}, \"/\") }\n", directTests, 6)
 }
+
+const writerSource = `package pay
+
+import (
+	"fmt"
+	"strings"
+)
+
+func Bullets(items []string) string {
+	var b strings.Builder
+	for _, item := range items {
+		b.WriteString("- ")
+		b.WriteString(item)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func Label(name string, count int) string {
+	var b strings.Builder
+	b.WriteString(name)
+	if count > 0 {
+		fmt.Fprintf(&b, " (%d)", count)
+	}
+	return b.String()
+}
+`
+
+const writerTests = `package pay
+
+import "strings"
+
+func RuleBulletsStart(items []string) bool {
+	return len(items) == 0 || strings.HasPrefix(Bullets(items), "- "+items[0])
+}
+func RuleBulletsEmpty(items []string) bool { return (Bullets(items) == "") == (len(items) == 0) }
+func RuleBulletsEnd(items []string) bool {
+	b := Bullets(items)
+	return len(items) == 0 || len(b) > 1000 || strings.HasSuffix(b, "\n")
+}
+func RuleLabelStart(name string, count int) bool { return strings.HasPrefix(Label(name, count), name) }
+func RuleLabelOnly(name string) bool             { return Label(name, 0) == name }
+
+func RuleFalseBulletsStart(items []string) bool {
+	return len(items) == 0 || strings.HasPrefix(Bullets(items), "-"+items[0])
+}
+func RuleFalseLabelStart(name string, count int) bool { return strings.HasPrefix(Label(name, count), name+" ") }
+`
+
+func TestWriterRules(t *testing.T) { proveRules(t, writerSource, writerTests, 7) }

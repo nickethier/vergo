@@ -21,7 +21,7 @@ func TestPieces(t *testing.T) {
 		"Upper": pieces.Upper, "Slug": pieces.Slug, "Replaced": pieces.Replaced, "Repeated": pieces.Repeated,
 		"Words": pieces.Words, "Squeezed": pieces.Squeezed, "Letters": pieces.Letters, "Runes": pieces.Runes,
 		"Text": pieces.Text, "Character": pieces.Character, "Letter": pieces.Letter, "Wide": pieces.Wide,
-		"Reversed": pieces.Reversed, "Short": pieces.Short,
+		"Reversed": pieces.Reversed, "Short": pieces.Short, "SameNames": pieces.SameNames,
 	}
 	compareFunctions(t, "./testdata/pieces", functions, func(typ reflect.Type) any {
 		switch typ {

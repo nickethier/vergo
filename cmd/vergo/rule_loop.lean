@@ -895,6 +895,10 @@ macro "loop_facts" : tactic => `(tactic| (
 
 macro "loop_close" : tactic => `(tactic| first | known | linear | (same_lists; done) | grind)
 
+/-- Allow as much recursion as at the start. The search for loops is deep already. -/
+def deeper (prove : TacticM α) : TacticM α :=
+  withTheReader Core.Context (fun c => { c with maxRecDepth := c.currRecDepth + defaultMaxRecDepth }) prove
+
 /-- Run a search that may fail or take longer than `thousands` of heartbeats, or
 than what is left of the limit around it. -/
 def limited (thousands : Nat) (search : TacticM α) (otherwise : α) : TacticM α := do
@@ -904,7 +908,7 @@ def limited (thousands : Nat) (search : TacticM α) (otherwise : α) : TacticM �
   let thousands := if around.maxHeartbeats == 0 then thousands else max 1 (min thousands left)
   tryCatchRuntimeEx
     (withCurrHeartbeats <| withTheReader Core.Context ({ · with maxHeartbeats := thousands * 1000 })
-      (Term.withoutErrToSorry search))
+      (Term.withoutErrToSorry (deeper search)))
     (fun _ => do saved.restore; return otherwise)
 
 /-- Run a tactic as `limited` does. Failing or taking too long is an ordinary
@@ -1115,7 +1119,7 @@ partial def onPaths (goal : Expr → MetaM Expr) (leaf : Expr → TacticM Expr) 
 /-- Prove `goal` with a tactic or fail. -/
 def proveBy (goal : Expr) (t : TacticM Syntax) : TacticM Expr := do
   let m ← mkFreshExprSyntheticOpaqueMVar goal
-  let rest ← Tactic.run m.mvarId! (Tactic.withoutRecover do evalTactic (← t))
+  let rest ← deeper <| Tactic.run m.mvarId! (Tactic.withoutRecover do evalTactic (← t))
   unless rest.isEmpty do throwError "open goals for {goal}"
   instantiateMVars m
 
@@ -3261,10 +3265,6 @@ def aboutNumbers (goal : Expr) : TacticM Bool := do
   for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
   return types.any fun t => (t.find? fun x => x.isApp && lastName (x.getAppFn.constName?.getD .anonymous) == "decimal").isSome
 
-/-- Allow as much recursion as at the start. The search for loops is deep already. -/
-def deeper (prove : TacticM α) : TacticM α :=
-  withTheReader Core.Context (fun c => { c with maxRecDepth := c.currRecDepth + defaultMaxRecDepth }) prove
-
 /-- Prove a goal separately for each special result of a loop, such as -1 for an
 element that is not there. -/
 elab "number_cases" : tactic => do
@@ -3302,8 +3302,8 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
   if ← aboutNumbers goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; number_rule)))
   if ← aboutLibraries goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; library_rule)))
   if ← aboutSorts goal then
-    attempts := attempts.push (deeper (proveBy goal `(tactic| (forget_runs; number_cases <;> loop_facts <;> (try sort_members) <;> (try sort_places) <;>
-      (try (exfalso; linear)) <;> (try each_facts) <;> (try sort_facts) <;> (repeat' apply And.intro) <;> (try intros) <;> loop_close))))
+    attempts := attempts.push (proveBy goal `(tactic| (forget_runs; number_cases <;> loop_facts <;> (try sort_members) <;> (try sort_places) <;>
+      (try (exfalso; linear)) <;> (try each_facts) <;> (try sort_facts) <;> (repeat' apply And.intro) <;> (try intros) <;> loop_close)))
   if ← aboutFolds goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; fold_rule)))
   if ← (aboutFolds goal <&&> aboutTrims goal) then
     attempts := attempts.push (proveBy goal `(tactic| (forget_runs; trim_start; (try fold_facts); fold_rule)))

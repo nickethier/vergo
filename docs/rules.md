@@ -342,6 +342,23 @@ func RuleUnitNoDigit(size string) bool {
 
 The same goes for your own loop that shortens a string or a slice, as in `for len(s) > 0 && s[0] == '0' { s = s[1:] }`. A rule stays `unproved` if it trims a result again, as in `Unit(Unit(size)) == Unit(size)`, or if it says how the result of `strings.Trim` ends.
 
+### Rules that build a text
+
+A loop often puts a text together from pieces, with a `strings.Builder` or with `s += piece`. These rules about a function that writes `"- "`, the item and a line break for each item are proved:
+
+```go
+func RuleListStarts(items []string) bool {
+	return len(items) == 0 || strings.HasPrefix(List(items), "- "+items[0])
+}
+
+func RuleListEnds(items []string) bool {
+	list := List(items)
+	return len(items) == 0 || len(list) > 1<<20 || strings.HasSuffix(list, "\n")
+}
+```
+
+A rule about the end needs a limit on the length of the result, because an `int` has to hold it. Rules about the length of the text, and about bytes that it cannot have, are proved too.
+
 ### Rules that join, replace or change case
 
 Vergo knows what `strings.Join`, `strings.ToLower`, `strings.ToUpper` and `strings.ReplaceAll` return. These rules are proved:
