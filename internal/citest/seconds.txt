@@ -36,6 +36,7 @@ core TestCutSourceMutations 6
 core TestDeleteBounds 26
 core TestDeleteStorage 20
 core TestDispatchOracle 9
+core TestDurations 251
 core TestErrorAnswerBoundary 16
 core TestErrorAnswerUses 20
 core TestErrorAnswers 160
@@ -203,6 +204,7 @@ core TestVariableValidation 9
 core TestVariables 57
 core TestVariadic 116
 core TestVerifyZonePackageSynthetic 5
+core TestWholeNumberOracle 74
 core TestWideNumberTexts 167
 core TestWriterOracle 14
 try TestHang 6
@@ -323,6 +325,7 @@ vergo TestDemo 18
 vergo TestDirectLibraryRules 18
 vergo TestDiscoverySelection 24
 vergo TestDomainCLI 5
+vergo TestDurationRules 110
 vergo TestEqualFoldRules 307
 vergo TestErrorRules 80
 vergo TestExportStandaloneRegression 27
@@ -379,6 +382,7 @@ vergo TestOrderedChecks 67
 vergo TestOrderedNative 18
 vergo TestParseRules 220
 vergo TestPartitionCaller 45
+vergo TestPathRules 380
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
 vergo TestProjectHelperDAG 9
@@ -442,5 +446,6 @@ vergo TestVerifyPointerRules 50
 vergo TestVerifyRules 64
 vergo TestVerifyVariableRules 75
 vergo TestVerifyVariadicRules 73
+vergo TestWholeNumberRules 60
 vergo TestWorkspaceRoot 17
 vergo TestWriterRules 45

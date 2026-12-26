@@ -87,6 +87,7 @@ rules:
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
+  - {name: RuleFullStockIsAll, topic: standard library parsing}
   - {name: RuleGetUserOrError, topic: structs in loops}
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
@@ -249,6 +250,9 @@ rules:
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
+  - {name: RuleStockPercentGrows, topic: standard library parsing}
+  - {name: RuleStockPercentInRange, topic: standard library parsing}
+  - {name: RuleStockPercentsAddUp, topic: standard library parsing, false: two halves round up}
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
   - {name: RuleSumEmpty, topic: slices and loops}
