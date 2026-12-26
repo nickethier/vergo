@@ -1,0 +1,5 @@
+clamp: {challenges: [ignores-high]}
+merge: {challenges: [keeps-name]}
+retries: {challenges: [other-default]}
+must: {challenges: [off-by-one]}
+filled: {challenges: [strict-at-zero]}

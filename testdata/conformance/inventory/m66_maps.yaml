@@ -1,0 +1,7 @@
+from-env: {challenges: [empty-port]}
+get: {challenges: [zero-missing]}
+has: {challenges: [empty-name]}
+can: {challenges: [level-zero]}
+size: {challenges: [one-is-empty]}
+all: {challenges: [missing-granted]}
+defaults: {challenges: [default-wins]}

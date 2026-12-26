@@ -1,0 +1,5 @@
+find: {challenges: [first-item]}
+latest: {challenges: [earliest]}
+element: {challenges: [other-element]}
+smallest: {challenges: [largest]}
+get: {challenges: [no-error]}

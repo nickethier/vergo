@@ -1,0 +1,4 @@
+next: {challenges: [counts-nothing]}
+skip: {challenges: [moves-when-short]}
+handed: {challenges: [adds-less]}
+deep: {challenges: [reads-other-cursor]}

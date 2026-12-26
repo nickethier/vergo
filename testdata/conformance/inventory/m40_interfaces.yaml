@@ -1,0 +1,5 @@
+alias: {gap: "Pointer comparison needs distinct addresses with equal contents."}
+assert: {gap: "A failed comma-ok assertion needs a witness checking the zero payload."}
+dispatch: {challenges: [stale-snapshot]}
+equal: {gap: "Value equality across different dynamic types lacks a dedicated mutant."}
+switch: {challenges: [typed-nil]}
