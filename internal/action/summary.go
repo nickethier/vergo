@@ -35,6 +35,11 @@ type summary struct {
 	changes       []ruleChange
 	compareErr    error
 
+	models        *modelResponse // nil if the Quint checks did not run
+	modelsCrashed bool
+	modelsSkipped bool
+	modelFiles    []string // changed files that decide what a check compares
+
 	out strings.Builder
 }
 
@@ -48,7 +53,9 @@ func (s *summary) with(status string) []rule {
 	return out
 }
 
-func (s *summary) passed() bool {
+func (s *summary) passed() bool { return s.rulesPassed() && s.modelsPassed() }
+
+func (s *summary) rulesPassed() bool {
 	switch {
 	case s.crashed:
 		return false
@@ -86,9 +93,13 @@ func count(n int, one, many string) string {
 }
 
 func (s *summary) markdown() string {
+	s.out.WriteString(s.modelSection())
+	if s.models != nil && s.checked() && len(s.Result.Rules) == 0 && len(s.changes) == 0 && s.compareErr == nil {
+		return s.out.String() // a module that uses only models needs no advice on rules
+	}
 	icon := "✅"
 	switch {
-	case !s.passed():
+	case !s.rulesPassed():
 		icon = "❌"
 	case len(s.with(unproved))+len(s.with(blocked)) != 0 || len(s.Result.Rules) == 0:
 		icon = "⚠️"
@@ -359,6 +370,7 @@ func (s *summary) annotations() string {
 		}
 		fmt.Fprintf(&out, "::%s %stitle=%s::%s\n", level, place, property.Replace(title), command.Replace(message))
 	}
+	s.annotateModels(add)
 	if s.crashed {
 		add("error", "Vergo", "Vergo ended without a result", nil)
 	} else if !s.checked() {
@@ -415,11 +427,12 @@ func fence(language, s string) string {
 	return mark + language + "\n" + s + "\n" + mark + "\n\n"
 }
 
-func shorten(s string) string {
-	if len(s) <= maxValue {
+func shorten(s string) string { return shortenTo(s, maxValue) }
+
+func shortenTo(s string, n int) string {
+	if len(s) <= n {
 		return s
 	}
-	n := maxValue
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}

@@ -70,7 +70,7 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 
 ## The GitHub Action
 
-`.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the two modules in `testdata/action`, one whose rules hold and one with a broken rule. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
+`.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the modules in `testdata/action`: one whose rules hold, one with a broken rule and one whose code differs from its Quint model. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
 
 ## Coverage pages
 

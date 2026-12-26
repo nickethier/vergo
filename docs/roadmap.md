@@ -27,7 +27,7 @@ The standard proofs cover sums, products, quotients, wrapping, bit masks, consta
 
 ### Distributed services and Quint
 
-[Test a Go service against a Quint model](quint-testing.md) is the user guide. Phases 1–3.5a are merged. They cover the model runner, reverse trace validation, fault simulation with causal monitors, deterministic clocks and datagram deadlines, regression scaffolding, campaign inspection, a fenced lease, DNS and TURN pilots and bounded reachability witnesses at the safety depth, and structured bounded witnesses for fenced resource recovery. [How far does the fenced lease check reach?](deeper-schedules.md) records the current schedule depth limits.
+[Test a Go service against a Quint model](quint-testing.md) is the user guide. Phases 1–3.5a are merged. They cover the model runner, reverse trace validation, fault simulation with causal monitors, deterministic clocks and datagram deadlines, regression scaffolding, campaign inspection, a fenced lease, DNS and TURN pilots and bounded reachability witnesses at the safety depth, and structured bounded witnesses for fenced resource recovery. Since then, `vergo setup -quint` installs Quint, [`vergo connect`](quint-testing.md#connect-your-own-model) writes the Go test for a model, and results name actions that were never tested. [How far does the fenced lease check reach?](deeper-schedules.md) records the current schedule depth limits.
 
 ### Semantic consolidation
 

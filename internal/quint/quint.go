@@ -25,8 +25,12 @@ import (
 type Runner struct {
 	Bin      string
 	JavaHome string
+	// Home replaces QUINT_HOME unless it is empty.
+	Home string
 }
 
+// Resolve finds Quint through VERGO_QUINT_BIN, then on PATH, then where vergo
+// setup installs it. The error is exec.ErrNotFound if it is in none of these.
 func Resolve() (*Runner, error) {
 	var bin string
 	var err error
@@ -38,7 +42,10 @@ func Resolve() (*Runner, error) {
 	} else {
 		bin, err = exec.LookPath("quint")
 		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("Quint not found on PATH (install Quint or set VERGO_QUINT_BIN): %w", exec.ErrNotFound)
+			bin, err = findBundled()
+		}
+		if errors.Is(err, exec.ErrNotFound) {
+			return nil, fmt.Errorf("Quint not found. Run vergo setup -quint to install it, or set VERGO_QUINT_BIN: %w", exec.ErrNotFound)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("resolve Quint: %w", err)
@@ -48,6 +55,16 @@ func Resolve() (*Runner, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve Quint path: %w", err)
 	}
+	r := &Runner{Bin: bin, JavaHome: JavaHome()}
+	// VERGO_QUINT_BIN can name this copy too.
+	if dir, err := Bundled(); err == nil && BundledRunner(dir).Bin == bin {
+		r.Home = BundledRunner(dir).Home
+	}
+	return r, nil
+}
+
+// JavaHome finds a Java for Apalache and TLC. It is empty for the one on PATH.
+func JavaHome() string {
 	javaHome := os.Getenv("VERGO_JAVA_HOME")
 	if javaHome == "" {
 		envJava := os.Getenv("JAVA_HOME")
@@ -64,7 +81,7 @@ func Resolve() (*Runner, error) {
 			}
 		}
 	}
-	return &Runner{Bin: bin, JavaHome: javaHome}, nil
+	return javaHome
 }
 
 func findJava21Home() string {
@@ -466,6 +483,9 @@ func (r *Runner) command(ctx context.Context, dir string, args ...string) (*exec
 	}
 	// Bin comes from trusted runner configuration, not from the spec or its options.
 	cmd := exec.CommandContext(ctx, r.Bin, args...)
+	if r.Home != "" {
+		cmd.Env = append(cmd.Environ(), "QUINT_HOME="+r.Home)
+	}
 	if dir != "" {
 		// Resolve relative executable paths before changing the working directory.
 		if cmd.Err == nil {

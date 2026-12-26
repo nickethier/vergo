@@ -7,32 +7,83 @@ independently, or validate a history produced by the service.
 
 ## Start in a fresh module
 
-With Go 1.26 or newer, a working race detector and Quint 0.35.0 installed,
-run these commands from a Vergo checkout. The first verification deliberately
-fails on the second busy poll.
+You need Go 1.26 or newer and nothing else. Install Vergo and Quint.
 
 ```sh
-export VERGO_SRC="$PWD"
-demo=$(mktemp -d)
-go build -o "$demo/vergo" ./cmd/vergo
-export PATH="$demo:$PATH"
-cd "$demo"
+go install github.com/nickethier/vergo/cmd/vergo@latest
+vergo setup -quint -lean=false -guide=false
+```
+
+[`vergo setup -quint`](setup.md#the-quint-install) shows what it downloads and
+asks first. It uses a Quint 0.35 that you already have. The `-quint` option is
+newer than Vergo v0.2.0. Then create the starter.
+
+```sh
+mkdir deadline && cd deadline
 go mod init example.org/deadline
 vergo init-quint
-go mod edit -replace=github.com/nickethier/vergo="$VERGO_SRC"
+```
+
+It prints the commands to run next, with the library version that matches your
+`vergo` command in place of VERSION. The verification fails on purpose, on the
+second busy poll.
+
+```sh
+go get github.com/nickethier/vergo@VERSION
 go mod tidy
-vergo plan
-vergo inspect -target deadline-go -test TestDeadlineMBT
 vergo verify
 ```
+
+If you built Vergo from a checkout, no published library matches it. The
+printed command is then `go mod edit -replace`, which links your checkout.
 
 Run `vergo explain deadline-go` to inspect the mismatch. Follow the generated
 [walkthrough](../cmd/vergo/init_quint/README.md#inspect-the-expected-failure)
 to replay the failing ITF, fix the Go boundary condition, promote the
 case and recheck both targets. The starter counts scheduling steps in polls.
 It makes no promise about elapsed time or eventual scheduling.
-`init-quint` refuses an existing `vergo.yaml` or `quintstarter/`. It leaves
-dependency selection to the caller.
+`init-quint` refuses an existing `vergo.yaml` or `quintstarter/`. It does not
+change `go.mod`.
+
+## Connect your own model
+
+Write the model first. Give every step a named action, and add a `val` that
+must be true in every state, such as `val safe = balance >= 0`. Then let Vergo
+write the Go side. Run this at the module root.
+
+```sh
+vergo connect -spec orders/verify/orders.qnt -invariant safe
+```
+
+The command reads the model and creates `orders/orders_mbt_test.go`. The file
+has a struct with the model's variables, one function for each action with its
+inputs already typed, and a test that runs them. It also adds two checks to
+`vergo.yaml`. One samples the model by itself and one runs the Go test. Nothing
+existing is overwritten.
+
+Fill in each `TODO`:
+
+1. Start your service in `Reset`, in the same state as the model's `init`.
+2. Call your code from each action.
+3. Read the state back from your code in `Snapshot`. Use `itf.SetOf` where the
+   order does not matter.
+
+Then run `vergo verify`. A step where your code and the model disagree is shown
+with the steps that led to it, and saved so that you can
+[replay it](#replay-reduce-and-keep-a-regression).
+
+- The generated test requires every action to run at least once. If one never
+  does, raise `MaxSteps` or check the condition that guards it. A test without
+  such a requirement still passes, but `vergo verify` lists each action as
+  "never tested". Only actions bound with `mbt.Bind` can be listed.
+- The Go check uses the race detector, which needs a C compiler on Linux. Add
+  `race: false` to the Go target if your code runs no goroutines.
+- For a module with constants, name the instance with `-module`. Your test can
+  use short names such as `free` for `pool2::pool::free`, unless two variables
+  end in the same name.
+- `vergo connect` refuses a model if a step has no action name, or if one
+  action name comes with different inputs, because a Go handler could not tell
+  those steps apart.
 
 ## Inspect a campaign before verification
 
@@ -127,14 +178,15 @@ verification to refresh those receipts.
 
 ## Try a campaign
 
-From the repository root, use the Go toolchain in `go.mod`, Node with npm,
-and a working race detector. Install Java 21 for Apalache and the Lean version
-in `lean-toolchain` for the full manifest. Use the same verifier binary for
-verification and status.
+These examples are part of the Vergo repository, so run them from the root of
+a checkout. Use the Go toolchain in `go.mod`. The race detector needs a C
+compiler on Linux. `./vergo setup -quint -guide=false` installs Lean and
+Quint. The bounded check also needs Java 21. Simulation does not. Use the same
+verifier binary for verification and status.
 
 ```sh
-npm install -g @informalsystems/quint@0.35.0
 go build -o ./vergo ./cmd/vergo
+./vergo setup -quint -guide=false
 ./vergo plan outbox-protocol outbox-conformance
 VERGO_REQUIRE_QUINT=1 go test -race -count=1 -v ./examples/distributed/outbox -run '^TestOutboxMBT$'
 ./vergo verify outbox-kernel outbox-protocol outbox-conformance
@@ -149,8 +201,10 @@ the model simulation samples 300 paths up to 28 steps, the bounded check
 examines seven steps, and the Go campaign replays one saved trace plus 64
 generated traces up to 30 steps each. Those are three different budgets.
 
-Quint downloads the Rust evaluator and Apalache on first use. Set
-`VERGO_QUINT_BIN` and `VERGO_JAVA_HOME` to override discovery. Vergo targets
+Vergo uses `VERGO_QUINT_BIN` if it is set, then a `quint` on `PATH`, then the
+one from `vergo setup -quint`. Set `VERGO_JAVA_HOME` to choose the Java. Quint
+downloads Apalache at the first bounded check, and an npm install of Quint also
+downloads its evaluator at the first simulation. Vergo targets
 Quint 0.35.x. A missing optional CLI skips generation after checking saved
 traces and saved-only gates. A broken explicit override or
 `VERGO_REQUIRE_QUINT=1` makes missing Quint an error. Use `-count=1` to
@@ -158,6 +212,9 @@ avoid reusing Go test results. Serialize Apalache test packages with
 `-p 1` when sharing the default server port.
 
 ## Write a first model and adapter
+
+This section writes both files by hand to show what each part does. For your
+own model, start with [`vergo connect`](#connect-your-own-model).
 
 In a module depending on this version of Vergo, create `counter.qnt`
 beside the Go test. The model chooses a positive increment once per step.
