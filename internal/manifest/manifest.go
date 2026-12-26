@@ -417,18 +417,27 @@ func Init(root string) error {
 	return errors.Join(err, out.Close())
 }
 
-// Preserve comments and omitted host defaults when add appends a target.
+// Preserve comments and omitted host defaults when add appends targets.
 func appendYAML(f *File) ([]byte, error) {
-	n := len(f.Targets) - 1
-	if n < 0 || len(f.original) == 0 {
+	var old File
+	if err := yaml.Unmarshal(f.original, &old); err != nil {
+		return nil, err
+	}
+	n := len(old.Targets)
+	if len(f.Targets) <= n || len(f.original) == 0 {
 		return nil, errors.New("append requires a loaded manifest and a new target")
 	}
-	var doc, item yaml.Node
+	var doc yaml.Node
 	if err := yaml.Unmarshal(f.original, &doc); err != nil {
 		return nil, err
 	}
-	if err := item.Encode(f.Targets[n]); err != nil {
-		return nil, err
+	var items []*yaml.Node
+	for _, t := range f.Targets[n:] {
+		var item yaml.Node
+		if err := item.Encode(t); err != nil {
+			return nil, err
+		}
+		items = append(items, &item)
 	}
 	m := doc.Content[0]
 	for i, k := range m.Content {
@@ -440,17 +449,17 @@ func appendYAML(f *File) ([]byte, error) {
 			return nil, errors.New("expected a targets list")
 		}
 		seq.Style = 0
-		seq.Content = append(seq.Content, &item)
+		seq.Content = append(seq.Content, items...)
 		return yaml.Marshal(&doc)
 	}
 	if n > 0 {
 		return nil, errors.New("cannot append to inherited targets")
 	}
-	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "targets"}, &yaml.Node{Kind: yaml.SequenceNode, Content: []*yaml.Node{&item}})
+	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "targets"}, &yaml.Node{Kind: yaml.SequenceNode, Content: items})
 	return yaml.Marshal(&doc)
 }
 
-// SaveAppend atomically installs the single new target appended after Load.
+// SaveAppend atomically installs the new targets appended after Load.
 func SaveAppend(root string, f *File) error {
 	if err := Validate(f); err != nil {
 		return err

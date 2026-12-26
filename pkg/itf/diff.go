@@ -3,6 +3,7 @@ package itf
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"reflect"
 	"sort"
@@ -27,6 +28,15 @@ func (d FieldDiff) String() string {
 	default:
 		return fmt.Sprintf("%s: want %s, got %s", d.Path, d.Want, d.Got)
 	}
+}
+
+// SetOf makes a set for a snapshot. A plain slice is an ordered list.
+func SetOf[T any](elements ...T) Set {
+	s := Set{Elements: make([]any, len(elements))}
+	for i, e := range elements {
+		s.Elements[i] = e
+	}
+	return s
 }
 
 func FormatDiffs(diffs []FieldDiff) string {
@@ -295,8 +305,46 @@ func appendElements(b *strings.Builder, values []any) {
 	b.WriteByte(']')
 }
 
+// Var looks up a variable by its name in the model. A trace of a module
+// instance qualifies names, as in main::instance::x. The last part is enough
+// when it is unambiguous.
+func (s State) Var(name string) (any, bool) { return lookupVar(s.Vars, name) }
+
+func lookupVar(vars map[string]any, name string) (any, bool) {
+	if v, ok := vars[name]; ok {
+		return v, true
+	}
+	full, ok := shortVars(vars)[name]
+	return vars[full], ok
+}
+
+// shortVars maps the last part of each qualified name to the whole name. It
+// leaves out parts that several variables share.
+func shortVars(vars map[string]any) map[string]string {
+	short := make(map[string]string)
+	for _, full := range sortedKeys(vars) {
+		i := strings.LastIndex(full, "::")
+		if i < 0 {
+			continue
+		}
+		name := full[i+2:]
+		if _, shared := short[name]; shared {
+			short[name] = ""
+			continue
+		}
+		short[name] = full
+	}
+	for name, full := range short {
+		if _, taken := vars[name]; taken || full == "" {
+			delete(short, name)
+		}
+	}
+	return short
+}
+
 // DiffState compares decoded model variables (want) with a Go snapshot (got).
 // Observe selects top-level names; an empty selection compares all fields.
+// Names can leave out the module path as in State.Var.
 func DiffState(modelVars map[string]any, snapshot any, observe []string) ([]FieldDiff, error) {
 	want := modelVars
 	var fields map[string]bool
@@ -304,7 +352,7 @@ func DiffState(modelVars map[string]any, snapshot any, observe []string) ([]Fiel
 		fields = make(map[string]bool, len(observe))
 		want = make(map[string]any, len(observe))
 		for _, name := range observe {
-			v, ok := modelVars[name]
+			v, ok := lookupVar(modelVars, name)
 			if !ok {
 				return nil, fmt.Errorf("observed variable %q is missing from model state", name)
 			}
@@ -318,6 +366,15 @@ func DiffState(modelVars map[string]any, snapshot any, observe []string) ([]Fiel
 	got, ok := value.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("snapshot must canonicalize to a string-keyed map, got %T", value)
+	}
+	if short := shortVars(modelVars); len(observe) == 0 && len(short) > 0 {
+		want = maps.Clone(modelVars)
+		for name, full := range short {
+			if _, exact := got[full]; !exact {
+				want[name] = want[full]
+				delete(want, full)
+			}
+		}
 	}
 	var diffs []FieldDiff
 	diffMap(&diffs, "", want, got, fieldPath)

@@ -160,7 +160,7 @@ func TestReleases(t *testing.T) {
 
 func TestHomeMustBeAbsolute(t *testing.T) {
 	t.Setenv("VERGO_HOME", "tools")
-	if _, err := Home(); err == nil || Command() != "lean" {
+	if _, err := Dir(); err == nil || Command() != "lean" {
 		t.Fatal("accepted a relative VERGO_HOME")
 	}
 }

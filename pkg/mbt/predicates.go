@@ -101,7 +101,7 @@ func Reaches(pred func(itf.State) bool) Predicate {
 // A Quint observation declaration alone is not included in an ITF state.
 // Record the flag as a model variable, or use Reaches for a derived predicate.
 func Observation(name string) Predicate {
-	return Reaches(func(s itf.State) bool { return s.Vars[name] == true })
+	return Reaches(func(s itf.State) bool { v, _ := s.Var(name); return v == true })
 }
 
 // Transition matches an adjacent pair of states. The action and picks that
