@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: deposit
+    package: example.org/vergo/conformance/m103
+    func: Bank.Deposit
+    contract: verify/Deposit.lean
+    proof: verify/DepositProof.lean
+  - name: withdraw
+    package: example.org/vergo/conformance/m103
+    func: Bank.Withdraw
+    contract: verify/Withdraw.lean
+    proof: verify/WithdrawProof.lean
+  - name: charge
+    package: example.org/vergo/conformance/m103
+    func: Bank.Charge
+    contract: verify/Charge.lean
+    proof: verify/ChargeProof.lean
+  - name: pair
+    package: example.org/vergo/conformance/m103
+    func: Pair
+    contract: verify/Pair.lean
+    proof: verify/PairProof.lean

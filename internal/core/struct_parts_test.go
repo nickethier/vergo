@@ -53,7 +53,7 @@ func TestStructPartUses(t *testing.T) {
 		"Decoder.Chosen":  field,
 		"Decoder.Kept":    field,
 		"Decoder.Whole":   field,
-		"Element":         "expected a direct collection access",
+		"Element":         "a slice argument, which belongs to the caller",
 		"Guarded.Try":     field,
 		"Holder.Next":     local,
 		"Text.Add":        field,

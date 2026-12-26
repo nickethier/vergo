@@ -96,6 +96,65 @@ func RuleExternal(paid, refunded, req uint64) bool {
 	}
 }
 
+// Near has the constants that a rule reaches through functions, methods,
+// interfaces and variables, also from an external test package.
+func TestRuleConstants(t *testing.T) {
+	dir := rulesModule(t, map[string]string{
+		"key.go": `package pay
+
+const colon = ':'
+
+var limits = map[string]int{"gold": 700}
+
+type Namer interface{ Name() string }
+type Shop struct{}
+
+func (Shop) Name() string { return "shop" }
+
+func Key(n Namer, s string) string {
+	if len(s) > limits["silver"] {
+		return Key(n, "long")
+	}
+	return n.Name() + string(colon) + s
+}
+func Price(x float64) float64 { return x * 0.25 }
+func Far() string             { return "far" }
+`,
+		"near_test.go": "package pay\n\nfunc RuleNear(s string) bool { return Key(Shop{}, s) != \"here\" }\n",
+		"external_test.go": `package pay_test
+
+import "example.org/pay"
+
+func RuleExternal(s string, x float64) bool { return pay.Key(pay.Shop{}, s) != "" && pay.Price(x) <= x }
+`,
+	})
+	report, constants, err := FindRules(dir, regexp.MustCompile("Near|External"))
+	if err != nil || len(report.Rules) != 2 {
+		t.Fatalf("%+v %v", report, err)
+	}
+	for _, r := range report.Rules {
+		want := Constants{[]uint64{58, 700}, nil, []string{":", "gold", "here", "long", "shop", "silver"}}
+		if r.Name == "RuleExternal" {
+			want = Constants{want.Ints, []float64{0.25}, []string{"", ":", "gold", "long", "shop", "silver"}}
+		}
+		if !slices.Equal(r.Near.Ints, want.Ints) || !slices.Equal(r.Near.Floats, want.Floats) || !slices.Equal(r.Near.Strings, want.Strings) {
+			t.Errorf("%s: %+v, want %+v", r.Name, r.Near, want)
+		}
+	}
+	if all := constants["example.org/pay"]; !slices.Contains(all.Strings, "far") {
+		t.Errorf("constants of the package: %+v", all)
+	}
+
+	// A package with only external tests still has the constants of its code.
+	if err := os.Remove(filepath.Join(dir, "near_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	_, constants, err = FindRules(dir, regexp.MustCompile("External"))
+	if err != nil || !slices.Contains(constants["example.org/pay"].Strings, "far") {
+		t.Errorf("only external tests: %+v %v", constants["example.org/pay"], err)
+	}
+}
+
 func TestRulesLoadErrors(t *testing.T) {
 	dir := rulesModule(t, map[string]string{"pay_test.go": "package pay\n\nfunc broken() int { return \"\" }\n"})
 	report, err := Rules(dir, nil)

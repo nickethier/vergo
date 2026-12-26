@@ -641,7 +641,7 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 	imports, first, settle, library := "import RuleArithmetic\n", "", "settle", arithmeticModule
 	if usesBits(model) {
 		imports, library = imports+"import RuleBits\n", bitsModule
-		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | bits | settle"
+		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | signed_shifts | bits | settle"
 	}
 	if sortsLists(model) {
 		imports, library = imports+"import RuleSort\n", withSorts(library)
@@ -738,26 +738,34 @@ func cutTexts(model, cases string) string {
 `
 }
 
-var writtenList = regexp.MustCompile(`\(\[[^\]]+\] : List`)
+var (
+	writtenList = regexp.MustCompile(`\(\[[^\]]+\] : List`)
+	// writtenValues is one with a value that is not a constant.
+	writtenValues = regexp.MustCompile(`\(\[[^\]]*[A-Za-z][^\]]*\] : List`)
+)
 
-// writtenLists is an attempt for a rule that builds a slice from single values,
-// such as the input of a reader. It looks the elements up before it splits the
-// rule into cases, because their positions are known then.
+// writtenLookups looks up elements of a slice that a rule builds from single
+// values, such as the input of a reader. Their positions are known, so a proof
+// does this while it unfolds the functions. Later, each result that depends on an
+// element would be there once for every way to get it.
+var writtenLookups = []string{
+	"List.length_cons", "List.length_nil", "List.getElem?_cons_zero", "List.getElem?_cons_succ", "Option.getD_some",
+	"Int.toNat_zero", "Int.toNat_one", "Int.reduceToNat", "Nat.reduceAdd", "Int.reduceAdd", "Int.cast_ofNat_Int", "ge_iff_le",
+	"Int.reduceLE", "Int.reduceLT", "Nat.reduceLT", "BitVec.reduceOfInt", "BitVec.reduceToInt", "ne_eq", "not_false_eq_true", "not_true_eq_false",
+	"and_true", "true_and", "and_self", "Bool.true_eq_false", "Bool.false_eq_true", "Bool.not_true", "Bool.not_false", "reduceCtorEq", "↓reduceIte",
+}
+
+// writtenLists is an attempt for a rule with a slice of constants, such as a
+// text. It looks the elements up before it splits the rule into cases.
 func writtenLists(model, cases string) string {
-	if !writtenList.MatchString(model) {
+	if !writtenList.MatchString(model) || writtenValues.MatchString(model) {
 		return ""
 	}
 	bind := ""
 	if strings.Contains(model, "def Outcome.bind") {
 		bind = ", bind_done"
 	}
-	return `  | attempt (
-      simp only [List.length_cons, List.length_nil, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-        Int.toNat_zero, Int.toNat_one, Int.reduceToNat, Nat.reduceAdd, Int.reduceAdd, Int.cast_ofNat_Int, ge_iff_le,
-        Int.reduceLE, Int.reduceLT, BitVec.reduceOfInt, BitVec.reduceToInt, ne_eq, not_false_eq_true, not_true_eq_false,
-        and_true, true_and, and_self, Bool.true_eq_false, Bool.false_eq_true, reduceCtorEq, ↓reduceIte` + bind + `]
-` + cases + `)
-`
+	return "  | attempt (\n      simp only [" + strings.Join(writtenLookups, ", ") + bind + "]\n" + cases + ")\n"
 }
 
 // changedList is an attempt for rules about a list in which the code changes
@@ -890,6 +898,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 		names = append(names, slices.DeleteFunc(slices.Clone(floatDefinitions), func(name string) bool { return name == "Vergo.Float.rank" || name == "Vergo.Float.isNaN" })...)
 	case usesFloats(model):
 		names = append(append(names, floatDefinitions...), floatNumbers...)
+	}
+	if writtenValues.MatchString(model) {
+		names = append(names, writtenLookups...)
 	}
 	if imports != "" && searchesText(model) {
 		facts := []string{}

@@ -175,8 +175,11 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 // copyRoot lowers a copy of f without function values. err says why f itself
 // has no model.
 func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
-	other, problem := g.specialized(f, false, nil)
+	other, elements, problem := g.specialized(f, false, nil)
 	partsOnly := !g.followsFunctions(f)
+	if partsOnly && elements.refused != nil && stopsAtElement(err) && sameLine(err, elements.refused) {
+		err = elements.refused // It says why the address of an element is unsupported.
+	}
 	if problem != nil && !partsOnly {
 		return nil, problem
 	}
@@ -186,10 +189,46 @@ func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 	h := g.fresh()
 	h.rule, h.copied = g.rule, true
 	q, problem := h.direct(other)
+	if problem == nil {
+		if err := elements.check(q, f.Prog.Fset); err != nil {
+			return nil, err
+		}
+	}
 	if problem != nil && partsOnly && !laterLine(err, problem) {
+		if elements.refused == nil && stopsAtElement(err) {
+			return nil, atElement(err, problem) // The copy got past the address of the element.
+		}
 		return nil, err // The error of the original names the code that the user wrote.
 	}
 	return q, problem
+}
+
+// stopsAtElement reports whether the root itself has an address of an element
+// that Vergo does not follow.
+func stopsAtElement(err error) bool {
+	var a *instructionError
+	return errors.As(err, &a) && strings.Contains(a.message, "expected a direct collection access")
+}
+
+// atElement gives the problem of a copy the place of the original error, if it
+// has none.
+func atElement(original, problem error) error {
+	var a, b *instructionError
+	if errors.As(problem, &b) || !errors.As(original, &a) {
+		return problem
+	}
+	_, msg, ok := strings.Cut(problem.Error(), ": ")
+	if !ok {
+		return original
+	}
+	e := *a
+	e.message = msg
+	return &e
+}
+
+func sameLine(a, b error) bool {
+	var x, y *instructionError
+	return errors.As(a, &x) && errors.As(b, &y) && x.position.Filename == y.position.Filename && x.position.Line == y.position.Line
 }
 
 // laterLine reports whether the copy got past the line that stopped the original.

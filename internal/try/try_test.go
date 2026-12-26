@@ -440,7 +440,7 @@ func TestRun(t *testing.T) {
 		"RuleNilMap":       "RuleNilMap(m=nil)",
 		"RuleEmptyMap":     "RuleEmptyMap(m=map[string]int{})",
 		"RuleMapWrites":    `RuleMapWrites(m=map[string]int{"": 0, "a": 0})`,
-		"RuleSet":          "RuleSet(s=map[uint8]struct{}{8: struct{}{}}, x=8)",
+		"RuleSet":          "RuleSet(s=map[uint8]struct{}{0: struct{}{}}, x=0)",
 		"RuleStructs":      "RuleStructs(m=map[int8]Quota{3: Quota{used: 9}})",
 		"RuleArray":        "RuleArray(p=[3]bool{false, true, false})",
 		"RuleNaN":          "RuleNaN(x=math.NaN())",
@@ -512,7 +512,7 @@ func TestErrors(t *testing.T) {
 		"RuleErrUnknown": `err=errors.New("some error")`,
 		"RuleErrCode":    "err=Code(3)",
 		"RuleErrCause":   "err=&ValidationError{cause: io.EOF}",
-		"RuleErrField":   `o=Outcome{n: 3, err: fmt.Errorf("wrapped: %w", ErrNotFound)}`,
+		"RuleErrField":   "o=Outcome{n: 3, err: &ValidationError{cause: ErrNotFound}}",
 		"RuleErrList":    "errs=[]error{nil, ErrNotFound}",
 		"RuleErrMap":     `m=map[string]Outcome{"": Outcome{err: ErrNotFound}}`,
 		// Two packages called errors need two names.

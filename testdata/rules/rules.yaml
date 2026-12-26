@@ -84,6 +84,8 @@ rules:
   - {name: RuleGreetingNamesGuest, topic: generic types}
   - {name: RuleHalfOffNotMore, topic: floating-point numbers}
   - {name: RuleHalfPrice, topic: changing elements}
+  - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
+  - {name: RuleHandKeepsTotal, topic: changing elements}
   - {name: RuleHiddenNeverMissing, topic: errors as values, false: HideMissing keeps an error that wraps ErrNoParcel}
   - {name: RuleHideMissing, topic: errors as values}
   - {name: RuleHighestOffer, topic: functions as values}
@@ -138,6 +140,9 @@ rules:
   - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
+  - {name: RulePayInCounted, topic: changing elements}
+  - {name: RulePayInOnlyThatPurse, topic: changing elements}
+  - {name: RulePayOutNeverNegative, topic: changing elements}
   - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}

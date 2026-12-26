@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -55,6 +56,9 @@ type Rule struct {
 	EarlyReturns []EarlyReturn `json:"-"`
 	// Held names types that an interface in the inputs can hold.
 	Held HeldTypes `json:"-"`
+	// Near holds the constants in the rule and in the code that it can reach
+	// within the package under test.
+	Near Constants `json:"-"`
 	// Program is the model source of a ready rule.
 	Program *Program `json:"-"`
 }
@@ -138,7 +142,13 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 			if constants[p.ForTest] == nil {
 				constants[p.ForTest] = &Constants{}
 			}
-			constants[p.ForTest].collect(p)
+			// The tests in an external _test package do not hold the code.
+			for _, q := range ps {
+				if q == p || q.PkgPath == p.ForTest && len(q.Errors) == 0 {
+					constants[p.ForTest].collect(q)
+				}
+			}
+			findNear(p, ps, rules)
 		}
 		held := heldTypes(p, ps)
 		for _, rule := range rules {
@@ -167,7 +177,8 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 // mark the boundaries of a decision.
 type Constants struct {
 	Ints    []uint64 // two's complement for negative values
-	Strings []string
+	Floats  []float64
+	Strings []string // also characters such as ':'
 }
 
 const maxConstants = 256
@@ -339,35 +350,161 @@ func nameable(t types.Type, path string) bool {
 }
 
 func (c *Constants) collect(p *packages.Package) {
-	ints, texts := map[uint64]bool{}, map[string]bool{}
+	set := c.set()
+	for e, v := range p.TypesInfo.Types {
+		set.add(e, v.Value)
+	}
+	*c = set.sorted()
+}
+
+// constantSet collects constants without repeats.
+type constantSet struct {
+	ints   map[uint64]bool
+	floats map[float64]bool
+	texts  map[string]bool
+}
+
+func (c *Constants) set() constantSet {
+	set := constantSet{map[uint64]bool{}, map[float64]bool{}, map[string]bool{}}
 	for _, v := range c.Ints {
-		ints[v] = true
+		set.ints[v] = true
+	}
+	for _, v := range c.Floats {
+		set.floats[v] = true
 	}
 	for _, v := range c.Strings {
-		texts[v] = true
+		set.texts[v] = true
 	}
-	for _, v := range p.TypesInfo.Types {
-		if v.Value == nil {
-			continue
+	return set
+}
+
+// add records the value of e, which is nil if e is not constant.
+func (s constantSet) add(e ast.Expr, value constant.Value) {
+	if value == nil {
+		return
+	}
+	switch value.Kind() {
+	case constant.Int:
+		if x, ok := constant.Uint64Val(value); ok {
+			s.ints[x] = true
+		} else if x, ok := constant.Int64Val(value); ok {
+			s.ints[uint64(x)] = true
 		}
-		switch v.Value.Kind() {
-		case constant.Int:
-			if x, ok := constant.Uint64Val(v.Value); ok {
-				ints[x] = true
-			} else if x, ok := constant.Int64Val(v.Value); ok {
-				ints[uint64(x)] = true
+		if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.CHAR {
+			if x, ok := constant.Int64Val(value); ok {
+				s.texts[string(rune(x))] = true
 			}
-		case constant.String:
-			if x := constant.StringVal(v.Value); len(x) <= 64 {
-				texts[x] = true
-			}
+		}
+	case constant.Float:
+		if x, _ := constant.Float64Val(value); !math.IsInf(x, 0) {
+			s.floats[x] = true
+		}
+	case constant.String:
+		if x := constant.StringVal(value); len(x) <= 64 {
+			s.texts[x] = true
 		}
 	}
-	// Sort before truncating so that the same source always gives the same set.
-	c.Ints = slices.Sorted(maps.Keys(ints))
-	c.Strings = slices.Sorted(maps.Keys(texts))
+}
+
+// sorted sorts before truncating so that the same source always gives the same
+// constants.
+func (s constantSet) sorted() Constants {
+	c := Constants{slices.Sorted(maps.Keys(s.ints)), slices.Sorted(maps.Keys(s.floats)), slices.Sorted(maps.Keys(s.texts))}
 	c.Ints = c.Ints[:min(len(c.Ints), maxConstants)]
+	c.Floats = c.Floats[:min(len(c.Floats), maxConstants)]
 	c.Strings = c.Strings[:min(len(c.Strings), maxConstants)]
+	return c
+}
+
+// findNear fills Near for the rules in p. It follows the names of functions,
+// methods, variables and constants, in p and in the package under test. A call
+// through an interface reaches every method with that name.
+func findNear(p *packages.Package, all []*packages.Package, rules []Rule) {
+	type declaration struct {
+		node ast.Node
+		info *types.Info
+	}
+	declared := map[string]declaration{}
+	methods := map[string][]string{} // keys of declared by method name
+	key := func(obj types.Object) string {
+		switch obj := obj.(type) {
+		case *types.Func:
+			return obj.Origin().FullName()
+		case *types.Var, *types.Const:
+			if obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() {
+				return obj.Pkg().Path() + "." + obj.Name()
+			}
+		}
+		return ""
+	}
+	index := func(q *packages.Package) {
+		add := func(name *ast.Ident, node ast.Node) {
+			k := key(q.TypesInfo.Defs[name])
+			if _, ok := declared[k]; ok || k == "" {
+				return
+			}
+			declared[k] = declaration{node, q.TypesInfo}
+			if f, ok := node.(*ast.FuncDecl); ok && f.Recv != nil {
+				methods[name.Name] = append(methods[name.Name], k)
+			}
+		}
+		for _, file := range q.Syntax {
+			for _, d := range file.Decls {
+				switch d := d.(type) {
+				case *ast.FuncDecl:
+					add(d.Name, d)
+				case *ast.GenDecl:
+					for _, spec := range d.Specs {
+						if v, ok := spec.(*ast.ValueSpec); ok {
+							for _, name := range v.Names {
+								add(name, v)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	index(p)
+	for _, q := range all {
+		if q != p && q.PkgPath == p.ForTest && len(q.Errors) == 0 {
+			index(q)
+		}
+	}
+	for i := range rules {
+		set := (&Constants{}).set()
+		start := p.PkgPath + "." + rules[i].Name
+		seen := map[string]bool{start: true}
+		var visit func(k string)
+		visit = func(k string) {
+			d := declared[k]
+			if d.node == nil {
+				return
+			}
+			ast.Inspect(d.node, func(n ast.Node) bool {
+				if e, ok := n.(ast.Expr); ok {
+					set.add(e, d.info.Types[e].Value)
+				}
+				id, ok := n.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				next := []string{key(d.info.Uses[id])}
+				if f, ok := d.info.Uses[id].(*types.Func); ok && f.Signature().Recv() != nil && types.IsInterface(f.Signature().Recv().Type()) {
+					next = methods[id.Name]
+				}
+				for _, k := range next {
+					if !seen[k] {
+						seen[k] = true
+						visit(k)
+					}
+				}
+				return true
+			})
+		}
+		visit(start)
+		rules[i].Near = set.sorted()
+	}
 }
 
 // addErrors skips issues already reported by another variant of the package.

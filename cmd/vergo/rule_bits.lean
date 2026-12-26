@@ -1743,4 +1743,36 @@ macro "mixed" : tactic => `(tactic| (
 
 end Mixing
 
+/-- A shift to the left multiplies a signed number. -/
+theorem toInt_shiftLeft (w n : Nat) (x : BitVec w) : (x <<< n).toInt = (BitVec.ofInt w (x.toInt * (2 ^ n : Nat))).toInt := by
+  congr 1
+  rw [BitVec.ofInt_mul, BitVec.ofInt_toInt, BitVec.shiftLeft_eq_mul_twoPow, BitVec.ofInt_natCast]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  simp [BitVec.toNat_twoPow]
+
+/-- Joining a shifted number with one that fits below it adds them, as in
+`int(b[0])<<8 | int(b[1])`. -/
+theorem or_low (w n : Nat) (x y : BitVec w) (h : y.toNat < 2 ^ n) : x <<< n ||| y = x <<< n + y := by
+  have apart : (x <<< n) &&& y = 0#w := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    by_cases hn : i < n
+    · simp [hn]
+    · have : y.getLsbD i = false := by
+        rw [BitVec.getLsbD]
+        exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by decide) (by omega)))
+      simp [this]
+  exact (BitVec.add_eq_or_of_and_eq_zero _ _ apart).symm
+
+theorem or_low_left (w n : Nat) (x y : BitVec w) (h : y.toNat < 2 ^ n) : y ||| x <<< n = x <<< n + y := by
+  rw [BitVec.or_comm, or_low w n x y h]
+
+set_option linter.unusedSimpArgs false in
+/-- Prove a goal that compares shifts of signed numbers with products. -/
+macro "signed_shifts" : tactic => `(tactic| (
+  (try simp (disch := (simp only [BitVec.toNat_ofNat]; omega)) only [BitVec.ofInt_toInt, or_low, or_low_left] at *)
+  simp only [toInt_shiftLeft, BitVec.toInt_add, Nat.reducePow, Int.cast_ofNat_Int] at *
+  settle))
+
 end RuleBits

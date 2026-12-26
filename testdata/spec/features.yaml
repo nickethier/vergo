@@ -170,12 +170,13 @@ features:
   - id: func.call
     accepted: [DirectCall]
   - id: func.method
-    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct, number, bool, string or slice, and cannot leave its own methods. A function can call pointer methods on its own variable, and pass its address as the first argument of a function that meets the same rules. It can do both with a struct in a field. The structs in a function follow the same rule about unsupported fields.
-    accepted: [Level.High, LocalMethod, LentStruct, Tally.Record, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Counter.Same, Rect.Area, Square.Area, Bit.Toggle, Session.Open, Level.Lower]
+    note: A receiver may have fields of unsupported types while no reachable code uses them. A pointer receiver must point to a struct, number, bool, string or slice, and cannot leave its own methods. A function can call pointer methods on its own variable, and pass its address as the first argument of a function that meets the same rules. It can do both with a struct in a field, and with an element of a slice in a struct or in a variable of the function. The structs in a function follow the same rule about unsupported fields.
+    accepted: [Level.High, LocalMethod, LentStruct, Tally.Record, ElementMethod, Counter.Value, Counter.Add, Counter.Inc, Counter.AddAll, Counter.Shape, Counter.Reset, Counter.Same, Rect.Area, Square.Area, Bit.Toggle, Session.Open, Level.Lower]
     rejected:
       - {probe: Session.Last, stage: extraction, code: unsupported_operation, feature: type.pointer}
       - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
+      - {probe: ArgumentElement, stage: extraction, code: unsupported_operation, feature: type.slice}
   - id: func.interface_call
     note: Read-only methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. For any other interface, the method can return any value, and it cannot get or return a slice, map or function. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
     accepted: [ClosedInterface, LentInterface, OpenInterface, SealedInterface]
