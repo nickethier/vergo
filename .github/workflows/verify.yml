@@ -9,11 +9,16 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request replaces its older run. Each commit on main keeps
-# its own run, because a release tag needs a passing run for its exact commit.
+# A new push to a pull request replaces its older run. On main one run goes at a
+# time, and a merge that waits replaces an older one that is still waiting. The
+# newest commit contains the replaced one, so its run checks both. A run that is
+# started again by hand waits for nothing and is never replaced, because a
+# release tag needs a passing run for its exact commit.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'push'
+    && github.run_attempt > 1 && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   fast:
