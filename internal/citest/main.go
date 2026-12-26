@@ -62,6 +62,7 @@ func main() {
 	timeout := flag.Duration("timeout", 30*time.Minute, "limit for each test")
 	record := flag.String("record", "", "write the tests that ran to this file")
 	check := flag.Bool("check", false, "require the record files in the arguments to cover every test exactly once")
+	results := flag.String("lean-results", "", "directory for remembered results of Lean, see internal/leancache")
 	flag.Parse()
 	err := func() error {
 		if *check {
@@ -73,6 +74,13 @@ func main() {
 		index, count, err := parseShard(*shard)
 		if err != nil {
 			return err
+		}
+		if *results != "" {
+			cleanup, err := rememberLean(*results)
+			if err != nil {
+				return err
+			}
+			defer cleanup()
 		}
 		return runShard(*tags, index, count, max(1, *jobs), *timeout, *record)
 	}()
@@ -268,22 +276,95 @@ func split(units []unit, seconds map[string]int, count int) [][]unit {
 	return shards
 }
 
-// parseSeconds reads "seconds package test" lines.
+// parseSeconds reads "package test seconds" lines, which must be sorted.
 func parseSeconds(text string) (map[string]int, error) {
 	seconds := make(map[string]int)
+	last := ""
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		n, name, _ := strings.Cut(line, " ")
-		value, err := strconv.Atoi(n)
-		if err != nil || len(strings.Fields(name)) != 2 {
+		words := strings.Fields(line)
+		if len(words) != 3 {
 			return nil, fmt.Errorf("seconds.txt: invalid line %q", line)
 		}
-		seconds[name] = value
+		value, err := strconv.Atoi(words[2])
+		if err != nil {
+			return nil, fmt.Errorf("seconds.txt: invalid line %q", line)
+		}
+		name := words[0] + " " + words[1]
+		if name <= last {
+			return nil, fmt.Errorf("seconds.txt: %q must come before %q, and only once", name, last)
+		}
+		seconds[name], last = value, name
 	}
 	return seconds, nil
+}
+
+// rememberLean puts internal/leancache in front of Lean in PATH. The returned
+// function reports how much it helped.
+func rememberLean(dir string) (cleanup func(), err error) {
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	lean, err := exec.LookPath("lean")
+	if err != nil {
+		return nil, err
+	}
+	// Go straight to the toolchain if this is elan's launcher.
+	if elan, err := exec.LookPath("elan"); err == nil {
+		out, err := command(elan, "which", "lean")
+		if err != nil {
+			return nil, err
+		}
+		lean = strings.TrimSpace(out)
+	}
+	version, err := command(lean, "--version")
+	if err != nil {
+		return nil, err
+	}
+	bin, err := os.MkdirTemp("", "citest-lean")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := command("go", "build", "-o", filepath.Join(bin, "lean"), "./internal/leancache"); err != nil {
+		os.RemoveAll(bin)
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	for name, value := range map[string]string{
+		"VERGO_LEANCACHE_LEAN":    lean,
+		"VERGO_LEANCACHE_VERSION": version,
+		"VERGO_LEANCACHE_DIR":     dir,
+		"PATH":                    bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+	} {
+		if err := os.Setenv(name, value); err != nil {
+			return nil, err
+		}
+	}
+	return func() {
+		os.RemoveAll(bin)
+		log, _ := os.ReadFile(filepath.Join(dir, "log"))
+		fmt.Println(leanSummary(string(log)))
+	}, nil
+}
+
+// leanSummary counts the lines "outcome seconds" that leancache logs.
+func leanSummary(log string) string {
+	count, seconds := map[string]int{}, map[string]float64{}
+	for line := range strings.Lines(log) {
+		outcome, text, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if n, err := strconv.ParseFloat(text, 64); err == nil {
+			count[outcome]++
+			seconds[outcome] += n
+		}
+	}
+	return fmt.Sprintf("Lean checked %d modules in %.0f process minutes and reused %d results",
+		count["checked"], seconds["checked"]/60, count["reused"])
 }
 
 func checkRecords(tags string, files []string) error {
