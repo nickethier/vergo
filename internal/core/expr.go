@@ -103,6 +103,8 @@ func (v *view) term(e *Expr) string {
 		return par(v.term(e.Args[0]) + " ++ " + v.term(e.Args[1]))
 	case "byte-copy":
 		return v.term(e.Args[0])
+	case sortedList:
+		return v.sortTerm(e)
 	case "index-byte", "count-byte":
 		return par(byteSearchDefinitions[e.Op] + " " + v.term(e.Args[0]) + " " + v.term(e.Args[1]))
 	case decimalText:

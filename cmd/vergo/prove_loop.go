@@ -33,43 +33,51 @@ var ruleNoTrim string
 //go:embed rule_text.lean
 var ruleText string
 
-// These modules prove rules with loops. Only some know what strings.EqualFold or
-// strings.TrimSpace returns, and those take longer to compile.
-var (
-	loopModule     = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold, ruleNoTrim) })
-	foldModule     = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold, ruleNoTrim) })
-	trimModule     = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleNoFold, ruleTrim) })
-	foldTrimModule = sync.OnceValues(func() (check.Compiled, error) { return compileLoops(ruleFold, ruleTrim) })
-)
+//go:embed rule_sort.lean
+var ruleSort string
 
-// loopModuleFor returns the module that knows the functions that p runs.
+//go:embed rule_nosort.lean
+var ruleNoSort string
+
+// loopNeeds are the functions of which a proof about loops needs the results.
+// The modules that know them take longer to compile than most proofs.
+type loopNeeds struct{ fold, trim, sort bool }
+
+var loopModules sync.Map // from loopNeeds to func() (check.Compiled, error)
+
+// loopModuleFor returns the module that proves rules with loops and knows the
+// functions that p runs.
 func loopModuleFor(p *core.Program) func() (check.Compiled, error) {
-	fold, trim := runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace")
-	switch {
-	case fold && trim:
-		return foldTrimModule
-	case fold:
-		return foldModule
-	case trim:
-		return trimModule
-	}
-	return loopModule
+	needs := loopNeeds{runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace"), p.Sorts()}
+	module, _ := loopModules.LoadOrStore(needs, sync.OnceValues(needs.compile))
+	return module.(func() (check.Compiled, error))
 }
 
-func compileLoops(fold, trim string) (check.Compiled, error) {
+func (n loopNeeds) compile() (check.Compiled, error) {
 	shared, err := arithmeticModule()
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	if fold == ruleFold || trim == ruleTrim {
+	if n.fold || n.trim {
 		if shared, err = check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
 			return check.Compiled{}, err
 		}
 	}
-	var modules [3]check.Compiled
-	var errs [3]error
+	choose := func(needed bool, full, empty string) string {
+		if needed {
+			return full
+		}
+		return empty
+	}
+	var modules [4]check.Compiled
+	var errs [4]error
 	var wg sync.WaitGroup
-	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
+	for i, m := range []check.Module{
+		{Name: "RuleSplit", Source: ruleSplit},
+		{Name: "RuleFold", Source: choose(n.fold, ruleFold, ruleNoFold)},
+		{Name: "RuleTrim", Source: choose(n.trim, ruleTrim, ruleNoTrim)},
+		{Name: "RuleSort", Source: choose(n.sort, ruleSort, ruleNoSort)},
+	} {
 		wg.Go(func() { modules[i], errs[i] = check.CompileCached(m, shared) })
 	}
 	wg.Wait()
@@ -78,6 +86,15 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 	}
 	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
 }
+
+// sortModule proves what rules without loops say about sorted slices.
+var sortModule = sync.OnceValues(func() (check.Compiled, error) {
+	arithmetic, err := arithmeticModule()
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	return check.CompileCached(check.Module{Name: "RuleSort", Source: ruleSort}, arithmetic)
+})
 
 // runsStrings reports whether p runs the named function of package strings.
 func runsStrings(p *core.Program, name string) bool {

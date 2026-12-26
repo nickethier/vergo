@@ -148,6 +148,9 @@ func interpreterFor(plans ...*renderPlan) string {
 	if needs&supportTextSearch != 0 {
 		support += "\n" + textSearchSupport
 	}
+	if needs&supportSort != 0 {
+		support += "\n" + sortSupport
+	}
 	if needs&supportDecimal != 0 {
 		support += "\n" + decimalSupport
 	}

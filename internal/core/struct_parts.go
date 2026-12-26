@@ -223,7 +223,7 @@ func (c *copier) chooseField(t types.Type, field *types.Var) *types.Selection {
 	e := &ast.SelectorExpr{X: ast.NewIdent("owner"), Sel: ast.NewIdent(field.Name())}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	if err := types.CheckExpr(c.fset, pkg, token.NoPos, e, info); err != nil || info.Selections[e] == nil || info.Selections[e].Obj() != field {
-		panic(copyError{field.Pos(), "unsupported field " + field.Name()})
+		panic(copyError{pos: field.Pos(), msg: "unsupported field " + field.Name()})
 	}
 	c.choices[key] = info.Selections[e]
 	return info.Selections[e]

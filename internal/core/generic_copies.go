@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -73,7 +74,7 @@ func (c *copier) fieldOf(t types.Type, field *types.Var, index []int, pos token.
 	e := &ast.SelectorExpr{X: ast.NewIdent("owner"), Sel: ast.NewIdent(field.Name())}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	if err := types.CheckExpr(c.fset, pkg, token.NoPos, e, info); err != nil || info.Selections[e] == nil || !slices.Equal(info.Selections[e].Index(), index) {
-		panic(copyError{pos, "unsupported generic field " + field.Name()})
+		panic(copyError{pos: pos, msg: "unsupported generic field " + field.Name()})
 	}
 	return info.Selections[e]
 }
@@ -190,6 +191,10 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 		args = defaultArguments(obj.Signature())
 	}
 	other, problem := g.specialized(f, true, args)
+	var op *instructionError
+	if errors.As(problem, &op) && op.feature == FeatureSlice {
+		return nil, problem // The original gives no reason that is about the sort.
+	}
 	if other == nil || problem != nil {
 		return nil, err
 	}
@@ -197,7 +202,8 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	h.rule, h.copied = g.rule, true
 	p, problem := h.direct(other)
 	if problem != nil {
-		if op, ok := err.(*instructionError); ok && op.feature != FeatureGeneric && !laterLine(err, problem) {
+		var sort sortError
+		if op, ok := err.(*instructionError); ok && !errors.As(problem, &sort) && op.feature != FeatureGeneric && !laterLine(err, problem) {
 			return nil, err
 		}
 		return nil, problem

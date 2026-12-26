@@ -33,6 +33,9 @@ type copyUnit struct {
 	states    map[types.Object]stateRef    // see shared_state.go
 	parts     map[types.Object]*structPart // see struct_parts.go
 	lent      []*structPart
+	elements  map[*ast.IndexExpr]*ast.Ident // see functionCode
+	// comparisons are arguments of a sort function that are already known.
+	comparisons map[ast.Expr]*functionValue
 
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
@@ -52,7 +55,7 @@ func (u *copyUnit) start() {
 	u.share()
 }
 
-func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos, msg}) }
+func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos: pos, msg: msg}) }
 
 func (u *copyUnit) typ(t types.Type, pos token.Pos) types.Type {
 	if len(u.subst) == 0 || t == nil {
@@ -191,6 +194,9 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	info := u.src.info
 	if out, ok := u.declares(s); ok {
 		return out
+	}
+	if out := u.sorted(s); out != nil {
+		return one(out)
 	}
 	switch x := s.(type) {
 	case *ast.AssignStmt:
@@ -535,6 +541,10 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		return list[0]
 	case *ast.Ident:
 		return u.ident(x)
+	case *ast.IndexExpr:
+		if i := u.elements[x]; i != nil {
+			return u.c.use(u.variable(u.src.info.Uses[i].(*types.Var)), x.Pos())
+		}
 	case *ast.BinaryExpr:
 		if v, ok := u.decide(x); ok {
 			return u.boolean(v, x)

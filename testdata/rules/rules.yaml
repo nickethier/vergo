@@ -9,12 +9,19 @@ rules:
   - {name: RuleAllowed, topic: map arguments}
   - {name: RuleAllowedMap, topic: map arguments}
   - {name: RuleAmountOffExact, topic: interfaces}
+  - {name: RuleAuthorNamesSorted, topic: sorting}
   - {name: RuleBackoffCapped, topic: slices and loops}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
+  - {name: RuleBestReviewFirst, topic: sorting}
+  - {name: RuleBestReviewsLimit, topic: sorting}
+  - {name: RuleBestReviewsOrder, topic: sorting}
+  - {name: RuleBestReviewsTies, topic: sorting, false: sort.Slice says nothing about the order of ties}
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlockedStaysOut, topic: generic types}
   - {name: RuleBusiestHour, topic: map arguments}
+  - {name: RuleByAuthorKeepsReviews, topic: sorting}
+  - {name: RuleByAuthorOrder, topic: sorting}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleCacheKeyPrefix, topic: strings}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}
@@ -72,9 +79,11 @@ rules:
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
+  - {name: RuleLowestPriceFirst, topic: sorting}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
+  - {name: RuleMedianIsAPrice, topic: sorting}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
@@ -99,6 +108,9 @@ rules:
   - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePriceAbove, topic: functions as values}
+  - {name: RulePriceBoardArranged, topic: sorting}
+  - {name: RulePricesInOrder, topic: sorting}
+  - {name: RulePricesInOrderAnywhere, topic: sorting}
   - {name: RulePricesKept, topic: functions as values}
   - {name: RulePricesUpTo, topic: functions as values}
   - {name: RuleProductName, topic: functions as values}
@@ -127,6 +139,8 @@ rules:
   - {name: RuleSaleThenRefund, topic: structs in fields}
   - {name: RuleSameLinesLength, topic: slices and loops}
   - {name: RuleSameLinesSymmetric, topic: slices and loops}
+  - {name: RuleSamePriceCounts, topic: sorting}
+  - {name: RuleSamePrices, topic: sorting}
   - {name: RuleSameRoles, topic: generic types}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
@@ -146,6 +160,7 @@ rules:
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleSizeUnitNoDigit, topic: strings}
+  - {name: RuleSortedPricesTwice, topic: sorting}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStockFits, topic: changing elements}

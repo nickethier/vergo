@@ -1,0 +1,4 @@
+sort-ints: {challenges: [sorts-down]}
+ranking: {challenges: [turns-order]}
+settled: {challenges: [forgets-ties]}
+table-sort: {challenges: [ignores-place]}

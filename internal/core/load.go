@@ -836,6 +836,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if p.WritableReceiver {
 		p.Results = append(p.Results, p.Inputs[0])
 	}
+	if name := standsFor(f); name != "" {
+		return l.sortBody(name)
+	}
 	// Effects determine whether to append a post-state. A void result alone
 	// does not imply mutation, and a scalar return does not exclude it.
 	direct := len(l.lentParameters()) == 0 && l.storesToSlice()

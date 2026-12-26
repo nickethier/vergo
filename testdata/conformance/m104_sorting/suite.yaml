@@ -1,0 +1,67 @@
+name: m104_sorting
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.call, func.closure, type.slice, type.struct]
+packages:
+  - path: example.org/vergo/conformance/m104
+    candidates: [Table.Sort, Board, Letters, Lowest, Near, Numbers, Ranked, Ranking, Settled, SortInts, Ties, Words, byPoints, places, points, rowsOf]
+    blockers:
+      - selector: ByCompare
+        code: unsupported_callee
+        feature: func.call
+      - selector: Caller
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Changing
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Floats
+        code: unsupported_callee
+        feature: func.call
+      - selector: Other
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Part
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Reversed
+        code: unsupported_operation
+        feature: func.call
+      - selector: Shared
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Shares
+        code: unsupported_callee
+        feature: func.call
+challenges:
+  - name: sorts-down
+    package: example.org/vergo/conformance/m104
+    target: sort-ints
+    func: "SortInts"
+    file: probes.go
+    old: "slices.Sort(ys)"
+    new: "slices.SortFunc(ys, func(a, b int) int { return b - a })"
+    witness: "return SortInts([]int{2, 1})[0] == 1"
+  - name: turns-order
+    package: example.org/vergo/conformance/m104
+    target: ranking
+    func: "Ranking"
+    file: probes.go
+    old: "return out[i].Points > out[j].Points"
+    new: "return out[i].Points < out[j].Points"
+    witness: "return Ranking([]Row{{1, 0}, {2, 1}})[0].Points == 2"
+  - name: forgets-ties
+    package: example.org/vergo/conformance/m104
+    target: settled
+    func: "Settled"
+    file: probes.go
+    old: "slices.SortStableFunc(out, func(a, b Row) int { return cmp.Compare(b.Points, a.Points) })"
+    new: "slices.SortFunc(out, func(a, b Row) int { return cmp.Compare(b.Points, a.Points) })"
+    witness: "s := \"dededededededededededededededededede\"; got := places(Settled(rowsOf(s))); for i := 1; i < len(s)/2; i++ { if got[i] < got[i-1] { return false } }; return true"
+  - name: ignores-place
+    package: example.org/vergo/conformance/m104
+    target: table-sort
+    func: "Table.Sort"
+    file: probes.go
+    old: "return t.rows[i].Place < t.rows[j].Place"
+    new: "return false"
+    witness: "t := Table{[]Row{{1, 1}, {1, 0}}}; t.Sort(); return t.rows[0].Place == 0"

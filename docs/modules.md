@@ -109,7 +109,7 @@ These have no model:
 
 - `xs == nil` for a slice. The model does not tell nil from an empty slice.
 - A type declared inside a generic function.
-- Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, and `slices.Concat`, `slices.Insert` and `slices.Compact` for these types.
+- Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, unless they only [sort it](#sort-a-slice). `slices.Concat`, `slices.Insert` and `slices.Compact` have no model for these types either.
 - A generic type that refers to itself, if the function reads that field.
 
 [Milestone 101](milestones/milestone-101.md) has examples and proofs.
@@ -441,6 +441,22 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it. It cannot change a named result, or a variable from the header of a loop or `if`.
 
 A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. Functions in struct fields, functions that depend on a branch, and functions that keep a count between calls are rejected. [Milestone 94](milestones/milestone-94.md) has examples and proofs.
+
+### Sort a slice
+
+Vergo models `slices.Sort`, `slices.SortFunc`, `slices.SortStableFunc`, `sort.Slice`, `sort.SliceStable`, `sort.Ints` and `sort.Strings`:
+
+```go
+func ByPrice(items []Item) []Item {
+	out := slices.Clone(items)
+	sort.Slice(out, func(i, j int) bool { return out[i].Price < out[j].Price })
+	return out
+}
+```
+
+It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
+
+The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
 
 ### Read a table
 

@@ -44,7 +44,7 @@ func (p *Program) keptInLoop(t string) bool {
 }
 
 func buildsSlice(e *Expr) bool {
-	return e.Op == "make" || e.Op == "list" || e.Op == "append" || e.Op == "put"
+	return e.Op == "make" || e.Op == "list" || e.Op == "append" || e.Op == "put" || e.Op == sortedList
 }
 
 func (p *Program) buildsSlices() bool { return visitExpressions(p, buildsSlice) }

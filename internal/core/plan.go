@@ -252,6 +252,12 @@ func (v *view) planValues() {
 	for t := range v.p.Records {
 		resolve(t)
 	}
+	visitExpressions(v.p, func(e *Expr) bool {
+		if e.Op == sortedList {
+			resolve(sequenceElem(e.Type))
+		}
+		return false
+	})
 	for _, q := range v.p.Callees {
 		for _, types := range [][]string{q.Inputs, q.Results} {
 			for _, t := range types {
@@ -402,6 +408,7 @@ const (
 	supportTextSearch
 	supportFloatArith
 	supportDecimal
+	supportSort
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -417,6 +424,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == textSearch }) {
 		needs |= supportTextSearch
+	}
+	if v.p.usesSort() {
+		needs |= supportSort
 	}
 	if v.p.writesNumbers() {
 		needs |= supportDecimal

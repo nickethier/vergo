@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: sort-ints
+    package: example.org/vergo/conformance/m104
+    func: "SortInts"
+    contract: verify/SortInts.lean
+    proof: verify/SortIntsProof.lean
+  - name: ranking
+    package: example.org/vergo/conformance/m104
+    func: "Ranking"
+    contract: verify/Ranking.lean
+    proof: verify/RankingProof.lean
+  - name: settled
+    package: example.org/vergo/conformance/m104
+    func: "Settled"
+    contract: verify/Settled.lean
+    proof: verify/SettledProof.lean
+  - name: table-sort
+    package: example.org/vergo/conformance/m104
+    func: "Table.Sort"
+    contract: verify/TableSort.lean
+    proof: verify/TableSortProof.lean

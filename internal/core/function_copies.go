@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -59,8 +60,9 @@ type copyPackage struct {
 
 // copyError explains why there is no copy.
 type copyError struct {
-	pos token.Pos
-	msg string
+	pos     token.Pos
+	msg     string
+	feature Feature // FeatureClosure if empty
 }
 
 // specialized returns a copy of f that neither takes nor makes function
@@ -93,7 +95,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 			if !ok {
 				panic(r)
 			}
-			out, err = nil, &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: FeatureClosure}
+			out, err = nil, &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 		}
 	}()
 	root := c.root(src, decl, obj, args)
@@ -208,6 +210,9 @@ type functionCode struct {
 	free  []freeVar    // what the literal keeps, in the order of the captures
 	sig   *types.Signature
 	keeps int // the number of captures
+	// elements are the reads of the two elements that a comparison gets as
+	// parameters in place of their indexes. See sorts.go.
+	elements map[*ast.IndexExpr]*ast.Ident
 }
 
 type literalKey struct {
@@ -330,13 +335,13 @@ func (c *copier) declared(fn *types.Func, targs []types.Type, recv types.Type, p
 		if s := substitute(types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic()), subst); s != nil {
 			sig = s.(*types.Signature)
 		} else {
-			panic(copyError{pos, "unsupported type arguments of " + fn.Name()})
+			panic(copyError{pos: pos, msg: "unsupported type arguments of " + fn.Name()})
 		}
 		sig = types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
 	} else if len(targs) != 0 {
 		t, err := types.Instantiate(nil, sig, targs, false)
 		if err != nil {
-			panic(copyError{pos, "unsupported type arguments: " + err.Error()})
+			panic(copyError{pos: pos, msg: "unsupported type arguments: " + err.Error()})
 		}
 		sig = t.(*types.Signature)
 	}
@@ -619,7 +624,7 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 	}
 	n := &copyUnit{c: u.c, src: code.src, decl: code.decl, node: code.decl, pkg: pkg, name: pkg.unique(code.name)}
 	if code.lit != nil {
-		n.node, n.subst = code.lit, code.unit.subst
+		n.node, n.subst, n.elements = code.lit, code.unit.subst, code.elements
 	} else {
 		n.subst = code.subst
 	}

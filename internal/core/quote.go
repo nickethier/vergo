@@ -76,6 +76,8 @@ func (v *view) expression(e *Expr) string {
 		return bin(byteSearchDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case decimalText:
 		return v.quotedDecimal(e)
+	case sortedList:
+		return v.quotedSort(e)
 	case textSearch:
 		return bin("Vergo.indexText", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "decode-rune":

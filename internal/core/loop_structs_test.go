@@ -61,7 +61,6 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 		Out   [][]uint64
 		Panic bool
 	}
-	const fuel = 12
 	encode := func(kind string, cells []uint64) (core.Value, string) {
 		switch kind {
 		case "text":
@@ -102,6 +101,10 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 					var probes strings.Builder
 					for _, r := range rows[name] {
 						arg, input := encode(shape.arg, r.Arg)
+						fuel := 12
+						if len(r.Arg) > 10 {
+							fuel = 3 * len(r.Arg)
+						}
 						output := ".panic"
 						var want []core.Value
 						if !r.Panic {
@@ -136,6 +139,11 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 						}
 						if fueled {
 							input += fmt.Sprintf(" %d", fuel)
+						}
+						if strings.Contains(model, "Vergo.Sort.") {
+							// Proofs cannot compute what a sort that Vergo trusts returns. Lean can run it.
+							fmt.Fprintf(&probes, "\n#guard implementation %s = %s\n#guard interpreted %s = %s\n", input, output, input, output)
+							continue
 						}
 						oracleExample(&probes, " "+input, output)
 					}

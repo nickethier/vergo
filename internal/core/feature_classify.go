@@ -78,6 +78,7 @@ var builtinFeatures = map[string]Feature{
 	"cap":            FeatureCap,
 	"append":         FeatureAppendCopy,
 	"put":            FeatureSlice,
+	sortedList:       FeatureSlice,
 	"copy":           FeatureAppendCopy,
 	"clear":          FeatureClear,
 	"delete":         FeatureDelete,
