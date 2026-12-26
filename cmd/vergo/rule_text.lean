@@ -82,11 +82,13 @@ macro_rules
 
 /-- Theorems that make a result simpler for some inputs, such as a list of
 constant length. -/
-def simplerResults : Array Name := #[`RuleJoin.join_nil, `RuleJoin.join_one, `RuleJoin.join_two, `RuleJoin.join_split]
+def simplerResults : Array Name := #[`RuleJoin.join_nil, `RuleJoin.join_one, `RuleJoin.join_two, `RuleJoin.join_split,
+  `RuleRepeat.repeats_zero, `RuleRepeat.repeats_one, `RuleRepeat.repeats_two, `RuleRepeat.repeats_three]
 
 /-- Whether a library uses `n` to say what such a function returns, or what it
 accepts, if that helps to prove rules. -/
-def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper, `RuleReplace.replace].contains n
+def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper, `RuleReplace.replace,
+  `RuleRepeat.repeats, `RuleRepeat.Fits].contains n
 
 /-- Theorems about how long a result is. -/
 def resultSizes : Array (Name × Name) := #[(`RuleCase.lower, `RuleCase.lower_size), (`RuleCase.upper, `RuleCase.upper_size)]

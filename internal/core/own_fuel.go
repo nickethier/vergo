@@ -44,7 +44,7 @@ func (p *Program) giveOwnFuel() bool {
 
 // knownLoops are the functions of package strings whose results the rule prover
 // knows without looking at their loops.
-var knownLoops = []string{"Join", "Replace", "ToLower", "ToUpper"}
+var knownLoops = []string{"Join", "Repeat", "Replace", "ToLower", "ToUpper"}
 
 // keepKnownLoop gives the only loop that a rule runs its own fuel if it is in
 // one of knownLoops. Merged into the rule, it would no longer be recognizable.
