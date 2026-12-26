@@ -25,6 +25,7 @@ rules:
   - {name: RuleCheapestIsLowest, topic: structs in loops}
   - {name: RuleCheckNote, topic: strings}
   - {name: RuleCheckQuantity, topic: errors}
+  - {name: RuleChecksumSeesByte, topic: shifts and bit masks}
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
@@ -32,6 +33,7 @@ rules:
   - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleCountAbove, topic: functions as values}
+  - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleCoveredNotMore, topic: interfaces}
   - {name: RuleCoveredNotNegative, topic: interfaces, false: a gift card can have a negative balance}
   - {name: RuleDebugIsOptIn, topic: map arguments}
@@ -85,6 +87,7 @@ rules:
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOrderLabelPrefix, topic: strings}
+  - {name: RuleOrderLabelsDiffer, topic: strings}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleOwnerIsSet, topic: maps in structs}
   - {name: RuleOwnersLength, topic: generic types}
@@ -93,6 +96,7 @@ rules:
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
   - {name: RulePercentInRange, topic: floating-point numbers}
+  - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RulePricesKept, topic: functions as values}
@@ -131,6 +135,7 @@ rules:
   - {name: RuleSeatsInside, topic: slices and loops}
   - {name: RuleSellKeepsOthers, topic: changing elements}
   - {name: RuleSellNotNegative, topic: changing elements}
+  - {name: RuleSellableHasStock, topic: slices and loops}
   - {name: RuleSettingFallback, topic: interfaces}
   - {name: RuleSettingIntKept, topic: interfaces}
   - {name: RuleSettingTextOnly, topic: interfaces}
@@ -141,6 +146,8 @@ rules:
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleSizeUnitNoDigit, topic: strings}
+  - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
+  - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleTakeLiteralPtr, topic: pointer methods}

@@ -50,6 +50,8 @@ def Ends {α : Type} (run : Nat → α) (x : α) : Prop := ∃ n, ∀ f, n ≤ f
 
 theorem Ends.const {α : Type} (x : α) : Ends (fun _ => x) x := ⟨0, fun _ _ => rfl⟩
 
+theorem Ends.enough {α : Type} {run : Nat → α} {x : α} {n : Nat} (h : ∀ f, n ≤ f → run f = x) : Ends run x := ⟨n, h⟩
+
 theorem Ends.step {α β : Type} {a : Nat → α} {x : α} (C : α → Nat → β) {y : β}
     (h : Ends a x) (k : Ends (fun f => C x f) y) : Ends (fun f => C (a f) f) y := by
   obtain ⟨n, hn⟩ := h
@@ -771,10 +773,79 @@ elab "wrapped_facts" : tactic => do
   unless (← allTerms).any fun e => e.isAppOfArity ``BitVec.toInt 2 && !e.hasLooseBVars do throwError "no such numbers"
   evalTactic (← `(tactic| ((try element_ranges); add_facts)))
 
+/-- The numbers whose texts occur in the goal or in what is known. Each comes with
+the namespace of `decimal`, which is in the model or in rule_number.lean. -/
+def numberTexts : TacticM (Array (Name × Expr)) := do
+  let mut out := #[]
+  for e in ← allTerms do
+    let .app (.const (.str ns "decimal") _) n := e | continue
+    if !n.hasLooseBVars && !out.contains (ns, n) then out := out.push (ns, n)
+  return out
+
+/-- Add that a number has at least one digit, and that different numbers have
+different texts. -/
+elab "number_facts" : tactic => do
+  let all ← numberTexts
+  if all.isEmpty then throwError "no number"
+  for h : i in [0:all.size] do
+    let (ns, n) := all[i]
+    learn (mkAppM (ns ++ `decimal_length) #[n])
+    for (_, m) in all[:i].toArray do learn (mkAppM (ns ++ `decimal_inj) #[m, n])
+
+/-- Prove a goal about texts that contain numbers. -/
+elab "number_rule" : tactic => do
+  let some (ns, _) := (← numberTexts)[0]? | throwError "no number"
+  let same := mkIdent (ns ++ `decimal_inj)
+  evalTactic (← `(tactic| (
+    apply Classical.byContradiction
+    intro wrong
+    (try simp only [$same:ident, List.append_cancel_left_eq, List.append_cancel_right_eq, List.append_eq, List.cons_append, List.nil_append,
+      List.cons.injEq, List.length_append, List.length_cons, List.length_nil, List.take_left, Int.toNat_natCast, true_and,
+      ne_eq, Classical.not_not, decide_eq_false_iff_not, decide_eq_true_eq] at *)
+    (try number_facts)
+    first
+      | omega
+      | (simp_all; done)
+      | (simp_all; omega)
+      | grind)))
+
+theorem index_place (c : BitVec 8) (s : List (BitVec 8)) :
+    (RuleSplit.index s c < 0 ∧ Each 0 s.length (fun j => (s[j]?).getD 0 ≠ c)) ∨
+      (0 ≤ RuleSplit.index s c ∧ RuleSplit.index s c < s.length ∧ (s[(RuleSplit.index s c).toNat]?).getD 0 = c ∧
+        Each 0 (RuleSplit.index s c) (fun j => (s[j]?).getD 0 ≠ c)) := by
+  by_cases h : c ∈ s
+  · have ⟨e, n⟩ := RuleSplit.cut c s h
+    have i := RuleSplit.index_append c _ (RuleSplit.after c s) n
+    generalize RuleSplit.before c s = a at *
+    generalize RuleSplit.after c s = b at *
+    subst e
+    rw [i]
+    refine .inr ⟨by omega, by simp; omega, by simp, fun j _ k e => n ?_⟩
+    rw [List.getElem?_append_left (by omega), List.getElem?_eq_getElem (by omega), Option.getD_some] at e
+    exact e ▸ List.getElem_mem _
+  · refine .inl ⟨by rw [RuleSplit.index_missing]; exact h, fun j _ k e => h ?_⟩
+    rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at e
+    exact e ▸ List.getElem_mem _
+
+/-- Say what a search for one byte found when loops have looked at the same bytes. -/
+elab "search_places" : tactic => do
+  let seen ← withMainContext do
+    return (← getLCtx).any fun d => !d.isImplementationDetail && (d.type.find? (·.isConstOf ``Each)).isSome
+  unless seen do throwError "no such facts"
+  evalTactic (← `(tactic| try simp only [RuleSplit.index_self, Int.toNat_natCast, List.take_length] at *))
+  let mut done := #[]
+  for e in ← allTerms do
+    if e.isAppOfArity ``RuleSplit.index 2 && !e.hasLooseBVars && !done.contains e then done := done.push e
+  if done.isEmpty then throwError "no search"
+  for e in done do
+    let (s, c) ← withMainContext do return (← Term.exprToSyntax (e.getArg! 0), ← Term.exprToSyntax (e.getArg! 1))
+    evalTactic (← `(tactic| all_goals rcases index_place $c $s with ⟨_, _⟩ | ⟨_, _, _, _⟩))
+
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
   (try subst_vars)
   byte_sets
+  (try search_places) <;>
   whole_lists <;>
   (repeat' split_if) <;>
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
@@ -797,6 +868,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try wrapped_facts) <;>
   (try empty_lists) <;>
   (try same_elements) <;>
+  (try number_facts) <;>
   (try trim_facts) <;>
   (try fold_facts) <;>
   (try fold_trim_facts) <;>
@@ -937,10 +1009,16 @@ def floats (n : Name) : Bool :=
 /-- Whether this is a search in a string. -/
 def searches (n : Name) : Bool := n == `Vergo.indexByte || n == `Vergo.countByte
 
+/-- The theorem in the proof that says what a function returns. It is there for
+functions that write a number as text. -/
+def result (n : Name) : Name := n.getPrefix ++ `written
+def knowsResult (n : Name) : MetaM Bool := do
+  return lastName n == "implementation" && (← getEnv).contains (result n)
+
 /-- Whether to replace a definition by what it stands for. -/
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
-  if s == "implementation" then return !(← loops n) && !(← knownSets).any (·.1 == n)
+  if s == "implementation" then return !(← loops n) && !(← knowsResult n) && !(← knownSets).any (·.1 == n)
   return s == "entry" || s == "step" || s == "indexLimit" || s.startsWith "block"
 
 /-- A call result that is matched on: these definitions are a `match`. -/
@@ -972,6 +1050,7 @@ partial def reduce (e : Expr) : MetaM (Expr × Option Expr) := do
   if e.isAppOfArity ``ite 5 then return (e, some e)
   if ← isCtor e then return (e, none)
   let .const n _ := e.getAppFn | return (e, none)
+  if ← knowsResult n then return (e, some e)
   if (← opens n) || matches_ n || lastName n == "implementation" then
     if let some e' ← delta? e then return ← reduce (← openAll e' fun _ => return false)
   if lastName n == "run" then return (e, some e)
@@ -1149,6 +1228,22 @@ theorem Wrote.parts {α : Type} {lo i : Int} {first l : List α} {d : α} {Q : N
     Each 0 lo (fun j => (l[j]?).getD d = (first[j]?).getD d) ∧ l.length = first.length ∧
       Each lo hi (fun j => Q j ((l[j]?).getD d)) ∧ Each hi first.length (fun j => (l[j]?).getD d = (first[j]?).getD d) :=
   ⟨fun j x y => congrArg (·.getD d) ((h.2.2 j).2 (by omega)), h.all hi a b⟩
+
+/-- A loop that appends elements has made `l` from a list with `lo` elements, and
+`Q` is true for each new one and its place. -/
+def Grew {α : Type} (lo : Nat) (l : List α) (d : α) (Q : Nat → α → Prop) : Prop :=
+  lo ≤ l.length ∧ Each lo l.length (fun j => Q j ((l[j]?).getD d))
+
+theorem Grew.start {α : Type} (l : List α) (d : α) (Q : Nat → α → Prop) : Grew l.length l d Q :=
+  ⟨Nat.le_refl _, fun _ _ _ => by omega⟩
+
+theorem Grew.next {α : Type} {lo : Nat} {l : List α} {d x : α} {Q : Nat → α → Prop} (h : Grew lo l d Q) (q : Q l.length x) :
+    Grew lo (l ++ [x]) d Q := by
+  refine ⟨by have := h.1; simp; omega, fun j a b => ?_⟩
+  by_cases c : j < l.length
+  · simp only [List.getElem?_append_left c]; exact h.2 j a (by omega)
+  · have : j = l.length := by simp at b; omega
+    subst this; simpa using q
 
 /-! ### Guessing -/
 
@@ -1937,6 +2032,191 @@ def At.written (a : At) (s : Store) (final : Expr) (place : Nat) (fields_ : Arra
     let pass ← onTuple r.S a.states.size (← mkLambdaFVars a.states body)
     return some (G, mkAppN (mkConst ``alone) #[r.S, r.R, r.M, r.C, ← tuple a.init, ← tuple r.results, I, G, pass, r.proof, ← a.startsStore s])
 
+/-- Whether this is a list without elements, as `make([]int, 0, n)` gives. -/
+def startsEmpty (l : Expr) : MetaM Bool := do
+  if l.isAppOf ``List.nil then return true
+  let (``List.replicate, #[_, n, _]) := l.getAppFnArgs | return false
+  if n.hasFVar || n.hasMVar then return false
+  return (← whnf n).nat? == some 0 || (← whnf n).rawNatLit? == some 0
+
+/-- The indexes of the elements that `e` reads. -/
+def elementsIn (e : Expr) : Array Expr := Id.run do
+  let mut out := #[]
+  let mut todo := #[e]
+  while !todo.isEmpty do
+    let e := todo.back!
+    todo := todo.pop
+    if let (``GetElem?.getElem?, #[_, _, _, _, _, _, i]) := e.getAppFnArgs then
+      if !i.hasLooseBVars && !out.contains i then out := out.push i
+    todo := todo ++ (e.getAppArgs.push e.getAppFn).filter (·.isApp)
+  return out
+
+/-- A list that a loop builds by appending elements: it is the list number `leaf`
+in the loop variable `state` and was `first`. `Q` is true for each new element
+and its place, and `zero` is the value of a read outside the list. If every pass
+appends one, `link` says how the length follows from the loop's index, and
+`places` are the indexes that a pass uses for the place of the new element. -/
+structure Growth where
+  state : Nat
+  leaf : Nat
+  type : Expr
+  list : Expr
+  first : Expr
+  zero : Expr
+  Q : Expr
+  link : Expr
+  places : Array Expr
+
+/-- The element that `e` adds to the list `l`. -/
+def added? (l e : Expr) : Option Expr := do
+  let (``HAppend.hAppend, #[_, _, _, _, l', ys]) := e.getAppFnArgs | none
+  let (``List.cons, #[_, y, rest]) := ys.getAppFnArgs | none
+  if l' == l && rest.isAppOf ``List.nil then some y else none
+
+/-- The lists that a loop builds, as in a function that keeps or converts the
+elements of its argument. -/
+def At.growths (a : At) : TacticM (Array Growth) := do
+  let next := a.next
+  let fixed := (a.states.zipIdx.filter fun (_, i) => next.all fun p => (a.after p)[i]! == a.states[i]!).map fun (s, i) => (s, a.init[i]!)
+  let mut out := #[]
+  for i in [0:a.states.size] do
+    let (now, first) := (← leaves a.states[i]!, ← leaves a.init[i]!)
+    let after ← next.mapM fun p => leaves (a.after p)[i]!
+    for k in [0:now.size] do
+      let (l, l₀) := (now[k]!, first[k]!)
+      unless after.any (fun xs => (added? l xs[k]!).isSome) && after.all (fun xs => xs[k]! == l || (added? l xs[k]!).isSome) do continue
+      let (``List, #[α]) := (← whnfR (← inferType l)).getAppFnArgs | continue
+      let some d ← zero? α | continue
+      -- If every pass appends one element, its place follows from the loop's index.
+      let mut link? := none
+      if after.all fun xs => xs[k]! != l then
+        for (v, v₀) in a.states.zip a.init do
+          unless ← isDefEq (← inferType v) (mkConst ``Int) do continue
+          let some start := v₀.int? | continue
+          let up ← next.allM fun p => do
+            return (← follow false a.states (a.facts ++ (← a.along p)) #[← mkEq (v.replaceFVars a.states (a.after p)) (← mkAppM ``HAdd.hAdd #[v, toExpr (1 : Int)])])[0]!
+          if up && (← startsEmpty l₀) then
+            link? := some (← mkEq (← lengthOf l) (← mkAppM ``HAdd.hAdd #[v, toExpr (-start)]))
+            break
+      let link := link?.getD (mkConst ``True)
+      -- The indexes that are the place of the new element.
+      let mut places := #[]
+      if link?.isSome then
+        for e in (next.zip after).flatMap fun (p, xs) => p.conds ++ ((added? l xs[k]!).map (#[·])).getD #[] do
+          for t in elementsIn e do
+            if places.contains t || !a.states.any (t.containsFVar ·.fvarId!) then continue
+            let same ← mkEq t (← mkAppM ``List.length #[l])
+            let ok ← next.allM fun p => do return (← follow false a.states (a.facts ++ #[link] ++ (← a.along p)) #[same])[0]!
+            if ok then places := places.push t
+      -- What each path that appends says about the new element.
+      let Q? ← withLocalDeclsDND #[(`j, mkConst ``Nat), (`x, α)] fun ys => do
+        let #[j, x] := ys | throwError "no variables"
+        let mut cases := #[]
+        for (p, xs) in next.zip after do
+          let some y := added? l xs[k]! | continue
+          let general (e : Expr) : Option Expr :=
+            let e := (places.foldl (fun e t => put e t j) e).replaceFVars (fixed.map (·.1)) (fixed.map (·.2))
+            if a.states.any (e.containsFVar ·.fvarId!) then none else some e
+          let mut facts := (p.conds.filterMap fun c => general (put c y x)).filter (·.containsFVar x.fvarId!)
+          for (part, z) in (← leaves x).zip (← leaves y) do
+            if let some z := general z then facts := facts.push (← mkEq part z)
+          let fact := if facts.isEmpty then mkConst ``True else conj facts
+          unless cases.contains fact do cases := cases.push fact
+        if cases.contains (mkConst ``True) then return none
+        return some (← mkLambdaFVars ys (cases.pop.foldr mkOr cases.back!))
+      if let some Q := Q? then out := out.push ⟨i, k, α, l, l₀, d, Q, link, places⟩
+  return out
+
+/-- What is true before each pass if the list is `l`. -/
+def Growth.grew (g : Growth) (l : Expr) : MetaM Expr := do
+  return mkAnd (mkAppN (mkConst ``Grew) #[g.type, ← mkAppM ``List.length #[g.first], l, g.zero, g.Q]) g.link
+
+/-- What this says about each element of the list `l`. -/
+def Growth.says (g : Growth) (l : Expr) : MetaM Expr := do
+  let start ← if ← startsEmpty g.first then pure (toExpr (0 : Int)) else lengthOf g.first
+  let each ← withLocalDeclD `j (mkConst ``Nat) fun j => do
+    mkLambdaFVars #[j] (← openFields (g.Q.beta #[j, ← mkAppM ``Option.getD #[← getAt l j, g.zero]]))
+  return mkApp3 (mkConst ``Each) start (← lengthOf l) each
+
+/-- Prove `grew` after a pass that goes on with the loop variables `args`, from
+the proof `h` of what it says before that. -/
+def At.keepsGrowth (a : At) (g : Growth) (h : Expr) (args : Array Expr) : TacticM Expr := do
+  let linked ← settleFact (g.link.replaceFVars a.states args)
+  let h ← mkAppM ``And.left #[h]
+  let some y := added? g.list (← leaves args[g.state]!)[g.leaf]! | mkAppM ``And.intro #[h, linked]
+  let size ← mkAppM ``List.length #[g.list]
+  let (goal, goal') := (g.Q.beta #[size, y], ← openFields (g.Q.beta #[size, y]))
+  let same ← (g.places.filter fun t => (goal'.find? (· == t)).isSome).mapM fun t => do settleFact (← mkEq t size)
+  let q ← proveBy (← (← same.mapM (inferType ·)).foldrM (mkArrow · ·) goal')
+    `(tactic| (repeat (intro same; use_equation same)) <;> (forget_runs; first | stored | (loop_facts <;> first | stored | loop_close)))
+  mkAppM ``And.intro #[← mkAppM ``Grew.next #[h, ← mkExpectedTypeHint (mkAppN q same) goal], linked]
+
+/-- The proof of `grew` before the first pass. -/
+def At.startsGrowth (a : At) (g : Growth) : TacticM Expr := outside a.states do
+  mkAppM ``And.intro #[← mkAppM ``Grew.start #[g.first, g.zero, g.Q], ← settleFact (g.link.replaceFVars a.states a.init)]
+
+/-- What the loop says about each element of the result `final`, which is number
+`place` of the results and their fields, with a proof. -/
+def At.grown (a : At) (g : Growth) (final : Expr) (place : Nat) : TacticM (Option (Expr × Expr)) := do
+  let r := a.ran
+  limited 100000 (otherwise := none) do
+    let G ← g.says final
+    let motive ← withLocalDeclD `l (← inferType g.list) fun l => do mkLambdaFVars #[l] (← g.says l)
+    let grew ← g.grew g.list
+    let I ← forStates r.S a.states grew
+    let part ← withLocalDeclD `x r.R fun x => do
+      mkLambdaFVars #[x] (← (← fields r.results.size x).flatMapM (leaves ·))[place]!
+    let body ← withFacts a.known fun _ => withFacts grew fun h =>
+      onPaths (fun e => do return mkAppN (mkConst ``Keeps) #[r.S, r.R, r.C, ← tuple r.results, I, G, r.view.beta #[e]])
+        (fun x => do
+          let args := x.getAppArgs
+          if isOutcome x "next" then withFacts (a.known args) fun _ => a.keepsGrowth g h args
+          else if isOutcome x "done" then withFacts (← mkEq (← tuple args) (← tuple r.results)) fun same => do
+            let same ← mkExpectedTypeHint (← mkCongrArg part same) (← mkEq g.list final)
+            mkEqMP (← mkCongrArg motive same) (← mkExpectedTypeHint (← mkAppM ``And.right #[← mkAppM ``And.left #[h]]) (motive.beta #[g.list]))
+          else return mkConst ``True.intro) (r.loop.step.beta a.states)
+    let pass ← onTuple r.S a.states.size (← mkLambdaFVars a.states body)
+    return some (G, mkAppN (mkConst ``alone) #[r.S, r.R, r.M, r.C, ← tuple a.init, ← tuple r.results, I, G, pass, r.proof, ← a.startsGrowth g])
+
+/-- What is known about the lists that the loop builds and returns, with proofs,
+and the other lists that it builds. -/
+def At.allGrown (a : At) : TacticM (Array (Expr × Expr) × Array Growth) := do
+  let results ← a.ran.results.flatMapM (leaves ·)
+  let mut (out, rest) := (#[], #[])
+  for g in ← a.growths do
+    let mut returned := false
+    for (final, place) in results.zipIdx do
+      unless ← isDefEq (← inferType final) (← inferType g.list) do continue
+      let values ← a.done.mapM fun p => p.outcome.getAppArgs.flatMapM (leaves ·)
+      unless values.all (·[place]! == g.list) do continue
+      if let some fact ← a.grown g final place then
+        out := out.push fact
+        returned := true
+    unless returned do rest := rest.push g
+  return (out, rest)
+
+/-- Add what is known about a list that the loop builds to the facts that hold
+before every pass. -/
+def Ran.withGrowth (r : Ran) (a : At) (g : Growth) : TacticM Ran := do
+  let (grew, G, result) := (← g.grew g.list, mkConst ``True, ← tuple r.results)
+  let says := mkAnd (← g.says g.list) g.link
+  let (I, P) := (← forStates r.S a.states grew, ← forStates r.S a.states says)
+  let body ← withFacts a.known fun _ => withFacts grew fun h => do
+    let proof ← onPaths (fun e => do return mkAppN (mkConst ``Keeps) #[r.S, r.R, r.C, result, I, G, r.view.beta #[e]])
+      (fun x => do
+        let args := x.getAppArgs
+        if isOutcome x "next" then withFacts (a.known args) fun _ => a.keepsGrowth g h args
+        else if isOutcome x "done" then withFacts (← mkEq (← tuple args) result) fun _ => return mkConst ``True.intro
+        else return mkConst ``True.intro) (r.loop.step.beta a.states)
+    mkAppM ``Keeps.next #[proof]
+  let pass ← onTuple r.S a.states.size (← mkLambdaFVars a.states body)
+  let parts ← withFacts grew fun h => do
+    mkExpectedTypeHint (← mkAppM ``And.intro #[← mkAppM ``And.right #[← mkAppM ``And.left #[h]], ← mkAppM ``And.right #[h]]) says
+  let parts ← onTuple r.S a.states.size (← mkLambdaFVars a.states parts)
+  let proof := mkAppN (mkConst ``kept) #[r.S, r.R, r.M, r.C, ← tuple a.init, result, I, P, pass, parts, r.proof, ← a.startsGrowth g]
+  let C ← withLocalDeclD `x r.S fun x => mkLambdaFVars #[x] (mkAnd (r.C.beta #[x]) (P.beta #[x]))
+  return { r with C, proof, stored := #[← mkLambdaFVars a.states says] }
+
 /-- What the loop stored in lists that it returns, with proofs, and the other
 lists that it changes. -/
 def At.allWritten (a : At) : TacticM (Array (Expr × Expr) × Array Store) := do
@@ -2135,7 +2415,10 @@ def Ran.learned (r : Ran) : TacticM (Ran × Array (Expr × Expr)) := do
     let (written, rest) ← a.allWritten
     if let some s := rest[0]? then
       ran.set (← limited 100000 (otherwise := r) (r.withStore a s))
-    let mut all := written
+    let (grown, others) ← a.allGrown
+    if rest.isEmpty then if let some g := others[0]? then
+      ran.set (← limited 100000 (otherwise := r) (r.withGrowth a g))
+    let mut all := written ++ grown
     unless walks.isEmpty do
       all := all ++ (← a.found)
       for w in walks do
@@ -2170,6 +2453,24 @@ def fromOne (hard : Bool) (level : Nat) (r : Ran) (goal : Expr) : TacticM Expr :
   let (I, pass) ← a.proveKeeps facts goal
   let first ← outside a.states <| settleFact (conj (facts.map (·.replaceFVars a.states a.init)))
   return mkAppN (mkConst ``alone) #[r.S, r.R, r.M, r.C, ← tuple a.init, ← tuple r.results, I, goal, pass, r.proof, first]
+
+/-- A list that has an element for each or some of the elements of another list is as
+long, or not longer. The code after the loop needs that when it reads the new list. -/
+def Ran.short (r : Ran) (facts : Array (Expr × Expr)) : TacticM (Array (Expr × Expr)) := do
+  let mut out := #[]
+  let added ← (← r.loop.init.flatMapM (leaves ·)).anyM (startsEmpty ·)
+  unless added do return out
+  for (fact, _) in facts do
+    let (``Each, #[_, size, _]) := fact.getAppFnArgs | continue
+    unless (← r.results.flatMapM (leaves ·)).any fun x => size.occurs x || x.occurs size do continue
+    for n in ← sizes r.loop.inputs do
+      unless n.isAppOf ``Nat.cast && n != size do continue
+      if out.any fun (p, _) => (p.find? (· == size)).isSome then break
+      for goal in #[← mkEq size n, ← mkAppM ``LE.le #[size, n]] do
+        if let some proof ← limited 100000 (otherwise := none) (some <$> fromOne false 0 r goal) then
+          out := out.push (goal, proof)
+          break
+  return out
 
 /-- Guesses for two loops that both go on until `goal` has to hold. -/
 def guessBoth (level : Nat) (inputs : Array Expr) (a b : At) (goal : Expr) : MetaM (Array Expr) := do
@@ -2305,6 +2606,12 @@ def aboutTrims (goal : Expr) : TacticM Bool := do
   for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
   return types.any fun t => (t.find? (·.isConstOf ``RuleTrim.trim)).isSome
 
+/-- Whether `goal` or what is known mentions the text of a number. -/
+def aboutNumbers (goal : Expr) : TacticM Bool := do
+  let mut types := #[goal]
+  for d in ← getLCtx do types := types.push (← instantiateMVars d.type)
+  return types.any fun t => (t.find? fun x => x.isApp && lastName (x.getAppFn.constName?.getD .anonymous) == "decimal").isSome
+
 /-- Prove a goal about the results of the runs. Later attempts guess more. The
 search stops after `thousands` of heartbeats. -/
 partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (levels := [(false, 0), (false, 1), (true, 1)]) : TacticM Expr := do
@@ -2320,6 +2627,7 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
         | loop_close
         ))))
   if ← aboutText goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; search_sizes; plain_sizes; part_facts; text_rule 4)))
+  if ← aboutNumbers goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; number_rule)))
   if ← aboutFolds goal then attempts := attempts.push (proveBy goal `(tactic| (forget_runs; fold_rule)))
   if ← (aboutFolds goal <&&> aboutTrims goal) then
     attempts := attempts.push (proveBy goal `(tactic| (forget_runs; trim_start; (try fold_facts); fold_rule)))
@@ -2440,6 +2748,9 @@ partial def evaluate (f T e : Expr) (runs : Array Ran) (use : Expr → Expr → 
 where
   /-- Prove `T` with what is known after the loop `s`, a call of a generated `run`. -/
   ranLoop (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
+    if ← knowsResult s.getAppFn.constName then
+      let some r ← numberText s | throwError "the number may be too large"
+      return ← use r runs
     -- Opening a pass of this loop would open Go's tables.
     if let some r ← trimLoop s Step then
       let size := mkApp (mkConst ``RuleTrim.trim_le) (← openAll s.getAppArgs[0]!)
@@ -2498,6 +2809,7 @@ where
         let r ← if search.plain then pure r else r.withBack
         let r ← afterCalls { r with calls, unproved := runs.flatMap (·.unproved) }
         let (r, facts) ← r.learned
+        let facts := facts ++ (← r.short facts)
         let rec learning (facts : List (Expr × Expr)) : TacticM Expr := do
           let (type, proof) :: facts := facts | use r (runs.push r)
           if let (``Exists, #[α, P]) := type.getAppFnArgs then
@@ -2509,6 +2821,19 @@ where
       mkLambdaFVars #[r, h] (known.beta ((← fields results.size r).push h))
     let relation ← withLocalDeclD `r R fun r => mkLambdaFVars #[r] (reaches r)
     return mkAppN (mkConst ``Exists.elim [1]) #[R, relation, T, ended, elim]
+  /-- What the function that `s` calls returns, if it writes a number as text. -/
+  numberText (s : Expr) : TacticM (Option Ran) := do
+    let #[n, k] := s.getAppArgs | return none
+    unless k == f do return none
+    let n ← openAll n
+    let known := mkApp (mkConst (result s.getAppFn.constName)) n
+    let .forallE _ range _ _ ← inferType known | return none
+    limited 50000 (otherwise := none) do
+      let small ← proveBy range `(tactic| (forget_runs; first | omega | ((try simp only [List.length_append, List.length_cons, List.length_nil]); (try element_ranges); omega)))
+      let whole := mkApp known small
+      let .forallE _ _ (.forallE _ _ same _) _ ← inferType whole | return none
+      let some (_, _, value) := same.eq? | return none
+      return some { (default : Ran) with value, ends := ← mkAppOptM ``Ends.enough #[none, ← mkLambdaFVars #[f] s, value, none, whole] }
   /-- What the loops of strings.EqualFold return for an ASCII constant, if the
   generated `run` called by `s` consists of them. -/
   foldLoop (s Step : Expr) : TacticM (Option Ran) := do
@@ -2536,14 +2861,15 @@ where
     let some (value, ends) ← RuleTrim.trimResult? (ns ++ `run) (← openAll args[0]!) (← args[3:].toArray.mapM (openAll ·)) short | return none
     return some { (default : Ran) with value := mkApp (mkConst (ctors ++ `done)) value, ends }
   /-- The result of `e` and the proof of `Ends (fun f => e) result`, if `e` does
-  nothing but call strings.EqualFold and strings.TrimSpace. -/
+  nothing but call strings.EqualFold and strings.TrimSpace or write numbers. -/
   foldOnly (e : Expr) : TacticM (Option (Expr × Expr)) := do
     let type ← inferType e
     let (e, stuck) ← reduce (← openTuples (← reduce e).1)
     let some s := stuck | return if e.containsFVar f.fvarId! then none else some (e, mkApp2 (mkConst ``Ends.const) type e)
-    unless lastName s.getAppFn.constName == "run" do return none
+    let numbers ← knowsResult s.getAppFn.constName
+    unless numbers || lastName s.getAppFn.constName == "run" do return none
     let part ← inferType s
-    let some r ← foldLoop s part <||> trimLoop s part | return none
+    let some r ← if numbers then numberText s else foldLoop s part <||> trimLoop s part | return none
     let some (v, p) ← foldOnly (put e s r.value) | return none
     let rest ← withLocalDeclD `z part fun z => mkLambdaFVars #[z, f] (put e s z)
     return some (v, mkAppN (mkConst ``Ends.step) #[part, type, ← mkLambdaFVars #[f] s, r.value, rest, v, r.ends, p])

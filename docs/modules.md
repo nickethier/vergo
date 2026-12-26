@@ -428,7 +428,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Write a number and trim a text
 
-`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` does not yet prove rules about these texts by itself. [Milestone 91](milestones/milestone-91.md) has two proofs.
+`strconv.Itoa`, `FormatInt`, `FormatUint` and `AppendInt` are translated from their Go source too, for a constant base, so `"v" + strconv.Itoa(n)` works. So do `strings.TrimLeft`, `TrimRight` and `Trim` with a constant set of ASCII characters, as in `strings.TrimLeft(size, "0123456789")`. `vergo verify` proves rules [about trimmed texts](rules.md#rules-that-trim-strings) and [about `Itoa` and `FormatInt`](rules.md#rules-about-numbers-in-texts). [Milestone 91](milestones/milestone-91.md) has two proofs.
 
 `panic(fmt.Sprintf("bad name %q", name))` and `panic(err)` work as well. The model records that Go panics, not the message.
 

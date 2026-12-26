@@ -183,3 +183,39 @@ func TestObserveSkipsUnsupportedFields(t *testing.T) {
 		}
 	}
 }
+
+func TestQualifiedVariables(t *testing.T) {
+	vars := map[string]any{"main::pool::free": big.NewInt(2), "main::a::up": true, "main::b::up": false}
+	state := State{Vars: vars}
+	if v, ok := state.Var("free"); !ok || v != vars["main::pool::free"] {
+		t.Fatal(v, ok)
+	}
+	if _, ok := state.Var("up"); ok {
+		t.Fatal("resolved an ambiguous name")
+	}
+	type snapshot struct {
+		Free int
+		A    bool `json:"main::a::up"`
+		B    bool `json:"main::b::up"`
+	}
+	for _, tc := range []struct {
+		got     any
+		observe []string
+		diffs   int
+	}{
+		{snapshot{2, true, false}, nil, 0},
+		{snapshot{3, true, false}, nil, 1},
+		{snapshot{2, true, false}, []string{"free"}, 0},
+		{snapshot{3, true, false}, []string{"free", "main::b::up"}, 1},
+		{map[string]any{"main::pool::free": 2, "main::a::up": true, "main::b::up": false}, nil, 0},
+		{map[string]any{"free": 2, "up": true}, nil, 3},
+	} {
+		diffs, err := DiffState(vars, tc.got, tc.observe)
+		if err != nil || len(diffs) != tc.diffs {
+			t.Errorf("%v observing %v: got %v, %v", tc.got, tc.observe, diffs, err)
+		}
+	}
+	if _, err := DiffState(vars, snapshot{}, []string{"up"}); err == nil {
+		t.Fatal("observed an ambiguous name")
+	}
+}

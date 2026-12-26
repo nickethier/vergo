@@ -182,7 +182,23 @@ func RuleDouble(xs []int32, i int) bool {
 }
 ```
 
-The loop has to go up by one and store at the index that it is at. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
+This loop has to go up by one and store at the index that it is at. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
+
+A function can also keep some elements and leave out others. Vergo learns from the conditions around `append` what every kept element has in common:
+
+```go
+// UpTo appends each price that is not more than limit to a new slice.
+func RuleUpTo(prices []int, limit int) bool {
+	for _, p := range UpTo(prices, limit) {
+		if p > limit {
+			return false
+		}
+	}
+	return true
+}
+```
+
+If the loop appends one element for each element of its argument, Vergo also knows its place, as in `out[i] == users[i].Name`. A rule that no matching element was left out stays `unproved`.
 
 ### Rules about searches
 
@@ -206,7 +222,7 @@ Vergo learns from a loop what it found, and that the elements that it passed did
 
 A rule can call the same function as your code, as in `Valid(s) == (len(s) < 100 && utf8.ValidString(s))`. Vergo then uses that both calls return the same result, and does not need to know what a function as long as `utf8.ValidString` does. It only has to show that the function ends without a panic.
 
-A rule that searches the result of another search stays `unproved`, such as one that says that the last part of a path has no `/`, if the function finds that part with `strings.LastIndexByte`.
+A rule can search the result of a search. If `Base` returns what comes after the last `/`, Vergo proves `!strings.Contains(Base(s), "/")` and `Base(Base(s)) == Base(s)`. A third search in the same rule, as in the extension of a base name, usually takes too long.
 
 ### Rules that split strings
 
@@ -275,6 +291,34 @@ func RuleUnitNoDigit(size string) bool {
 
 The same goes for your own loop that shortens a string or a slice, as in `for len(s) > 0 && s[0] == '0' { s = s[1:] }`. A rule stays `unproved` if it trims a result again, as in `Unit(Unit(size)) == Unit(size)`, or if it says how the result of `strings.Trim` ends.
 
+### Rules about numbers in texts
+
+Vergo knows what `strconv.Itoa(n)` and `strconv.FormatInt(n, 10)` return: a minus sign for a negative number, and its digits without a zero in front. It proves rules such as these:
+
+```go
+func Key(shop, id int) string { return strconv.Itoa(shop) + ":" + strconv.Itoa(id) }
+
+func RuleKeysDiffer(shop, a, b int) bool {
+	return a == b || Key(shop, a) != Key(shop, b)
+}
+```
+
+It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md).
+
+### Rules about hashes
+
+A hash that mixes a number into a state should give different results for different numbers. Vergo proves this for one step, and for a struct whose fields are packed into one word:
+
+```go
+func Mix(h uint64, b byte) uint64 { return (h ^ uint64(b)) * 0x100000001b3 }
+
+func RuleBytesDiffer(h uint64, a, b byte) bool {
+	return a == b || Mix(h, a) != Mix(h, b)
+}
+```
+
+The proof undoes the steps from the last one to the first. It can undo an exclusive or, a sum, a product with an odd constant, a rotation and `x ^= x >> 33`. Two states with two different bytes can have the same hash, so a rule that says otherwise is false. Loops over a whole text are not covered.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
@@ -293,5 +337,5 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 - A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
 - A rule can compare, add, subtract, multiply and divide [floating-point numbers](milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
 - A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.
-- Vergo proves most rules that shift, mask, add and compare whole numbers, such as packing fields into a word and reading them back, or setting bit `i`. Some rules with several products or quotients of unknown numbers, or with bits that mix many inputs, such as a hash, need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
+- Vergo proves most rules that shift, mask, add and compare whole numbers, such as packing fields into a word and reading them back, or setting bit `i`. Some rules with several products or quotients of unknown numbers, or with bits that mix many inputs, such as [a hash of a whole text](#rules-about-hashes), need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.

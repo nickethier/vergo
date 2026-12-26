@@ -320,7 +320,8 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 	proof := ""
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
-		fallback.After, fallback.Library, proof = "", loopModuleFor(p), loopProof(model, p.FixedPasses())
+		fallback.After = ""
+		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
 	} else {
@@ -638,6 +639,13 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 	if strings.Contains(model, ".set ") {
 		first = changedList(model, contract, settle) + first
 	}
+	if mixesNumbers(model) {
+		first += `  | attempt (
+      (try simp only [↓reduceIte, Nat.reduceLT] at *)
+      (try open_structs)
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `, decide_eq_true_eq, ne_eq] at *) <;> (try open_structs) <;> first | omega | mixed)
+`
+	}
 	searches := ""
 	if searchesText(model) {
 		self := ""
@@ -715,6 +723,12 @@ func changedList(model, contract, settle string) string {
 }
 
 var bitOperation = regexp.MustCompile(` (&&&|\|\|\||\^\^\^|<<<|>>>) |~~~`)
+
+// mixesNumbers reports whether the modeled functions combine numbers as a hash
+// does, with an exclusive or or by joining shifted numbers.
+func mixesNumbers(model string) bool {
+	return strings.Contains(model, " ^^^ ") || strings.Contains(model, " ||| ") && strings.Contains(model, " <<< ")
+}
 
 // usesBits reports whether the modeled functions shift or combine bits.
 func usesBits(model string) bool {

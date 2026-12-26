@@ -486,6 +486,9 @@ func (p *plannedCheck) collectGoInputs(root string, prior *verificationInputs, p
 	}
 	build, err := evidence.CollectTest(root, t.Package, t.RaceEnabled())
 	if err != nil {
+		if t.RaceEnabled() && cgoDisabled(root) {
+			err = errors.New("the race detector needs a C compiler such as gcc, and cgo turned on. Install one, or add race: false to this target in vergo.yaml if the code runs no goroutines")
+		}
 		return nil, "", "build_error", err
 	}
 	if len(build.Targets) != 1 || build.GOOS+"/"+build.GOARCH != p.check.Platform {
@@ -607,6 +610,14 @@ func conformanceTestFiles(root, pattern string) ([]string, string, error) {
 	}
 	slices.Sort(names)
 	return slices.Compact(names), filepath.Join(root, rel), nil
+}
+
+// cgoDisabled is also true if Go found no C compiler.
+func cgoDisabled(root string) bool {
+	cmd := exec.Command("go", "env", "CGO_ENABLED")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	return err == nil && strings.TrimSpace(string(out)) == "0"
 }
 
 func (p *plannedCheck) runConformance(root string) {
@@ -1224,6 +1235,9 @@ func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 			}
 			for _, gate := range a.Coverage {
 				fmt.Fprintf(out, "\n    %s (%s) reached=%d required=%d", gate.Name, gate.Scope, gate.ReachedTraces, gate.MinTraces)
+			}
+			if len(a.UntestedActions) > 0 && a.Status == "conformance_passed" {
+				fmt.Fprintf(out, "\n    ⚠ never tested, because no trace reached them: %s", strings.Join(a.UntestedActions, ", "))
 			}
 		case "linearizability":
 			fmt.Fprintf(out, " operations=%d segments=%d max_overlap=%d", a.Ops, a.Segments, a.MaxOverlap)

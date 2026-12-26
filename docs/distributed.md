@@ -4,8 +4,11 @@ Vergo can check a Go service against a Quint model. The model chooses the order 
 
 ## Quint testing
 
-In a fresh Go module, run [`vergo init-quint`](quint-testing.md#start-in-a-fresh-module)
+Run `vergo setup -quint -lean=false -guide=false` to [install Quint](setup.md#the-quint-install)
+for Vergo. In a fresh Go module, run [`vergo init-quint`](quint-testing.md#start-in-a-fresh-module)
 to reproduce a missed deadline, repair it and save the reviewed execution.
+If you have a model already, [`vergo connect`](quint-testing.md#connect-your-own-model)
+writes the Go test that runs it against your code.
 In a trusted checkout, [`vergo inspect -target ID -test NAME`](quint-testing.md#inspect-a-campaign-before-verification)
 runs the selected Go test to show MBT settings and linked model differences.
 Use `vergo explain ID` to compare a model or test plan with its last run.
@@ -49,7 +52,8 @@ replies against client deadlines and checks that retries reuse existing
 allocations. Each pilot has its own Go module and verification manifest.
 
 The repository's root manifest includes all three distributed examples. Full self-verification
-requires Quint 0.35.0 and Java 21 in addition to Go and Lean. Install the CLI
-with `npm install -g @informalsystems/quint@0.35.0`. Quint downloads its Rust
-evaluator and Apalache on first use. To run just the existing Lean targets,
+requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint`
+installs Lean, Quint and Quint's evaluator. Java is for the bounded checks and
+temporal checks, and you install it yourself. Quint downloads Apalache at the
+first bounded check. To run just the existing Lean targets,
 use `vergo verify evaluator-bool matrix`.

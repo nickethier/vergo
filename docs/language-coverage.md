@@ -14,7 +14,9 @@ Feature IDs are defined in [internal/core/features.go](../internal/core/features
 
 ## Keeping this page current
 
-CI fails when a probe's outcome changes, when a new conformance suite declares no features, or when this page is stale. A milestone that lifts a restriction therefore moves the affected probe from `rejected` to `accepted` in features.yaml, adds probes for any new shape it supports, lists the features its suite exercises, and regenerates this page, so the diff of this page shows exactly which rows moved. A new rejection that scan cannot attribute to a feature is classified in [internal/core/feature_classify.go](../internal/core/feature_classify.go). To regenerate the page, run:
+CI fails when a probe's outcome changes or when a new conformance suite declares no features. A milestone that lifts a restriction therefore moves the affected probe from `rejected` to `accepted` in features.yaml, adds probes for any new shape it supports, and lists the features its suite exercises. A new rejection that scan cannot attribute to a feature is classified in [internal/core/feature_classify.go](../internal/core/feature_classify.go).
+
+[CI](../.github/workflows/coverage.yml) regenerates this page on main after each merge. Pull requests leave it alone. To see it for a local change, run:
 
 ```sh
 go test ./cmd/vergo -run TestLanguageCoverage -update-coverage
