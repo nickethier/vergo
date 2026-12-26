@@ -51,9 +51,9 @@ The search for types covers named types, types inside functions and structs with
 
 ## Effect on the benchmarks
 
-The [32-module benchmark](../module-coverage.md) rises by one function, from 1007 to 1008 of 5,476. Its modules are mostly libraries with interfaces that anyone can implement, or with types that hold their own interface again. The gain is for application code.
+The [32-module benchmark](../module-coverage.md) rises by one function, from 1010 to 1011 of 5,476. Its modules are mostly libraries with interfaces that anyone can implement, or with types that hold their own interface again. The gain is for application code.
 
-The [rules benchmark](../rule-coverage.md) gains five rules about a promotion that is one of several types. Four are proved, and `vergo try` finds an input that breaks the fifth, which is false on purpose. That makes 116 of 127.
+The [rules benchmark](../rule-coverage.md) gains five rules about a promotion that is one of several types. Four are proved, and `vergo try` finds an input that breaks the fifth, which is false on purpose. That makes 131 of 140.
 
 ## Checks
 
