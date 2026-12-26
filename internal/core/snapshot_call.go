@@ -151,7 +151,8 @@ func (p *Program) allowsHelper(q *Program) bool {
 		return p.pointerCalls() && !s.MayPanic && !s.MayExhaust
 	}
 	hasMap := func(t string) bool { return isMap(t) || q.holdsMap(t) }
-	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && (!s.ReadsMemory || !p.Writable || slices.ContainsFunc(q.Inputs, hasMap)) && q.capabilities() == valueIR && q.returnsValues() &&
+	// With branchStores, q calls pointer methods on its own variables.
+	if p.genericLoop() && !p.hasMemory() && !(s.MayPanic && (p.Writable || p.WritableReceiver)) && !s.MayExhaust && (!s.ReadsMemory || !p.Writable || slices.ContainsFunc(q.Inputs, hasMap)) && (q.capabilities() == valueIR || q.capabilities() == branchStores) && q.returnsValues() &&
 		!slices.ContainsFunc(q.Inputs, func(t string) bool { return !q.readableValue(t) }) {
 		return true // A call on values in a loop only computes, and so does a lookup. Its panic ends the loop.
 	}

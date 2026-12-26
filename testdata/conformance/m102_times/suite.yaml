@@ -3,7 +3,7 @@ name: m102_times
 features: [type.struct, type.pointer, func.call, func.method]
 packages:
   - path: example.org/vergo/conformance/m102
-    candidates: [Job.Reset, Limiter.Allow, Meter.Mean, Query.Renew, Token.Deadline, Chained, Expired, Extended, Later, Left, Local, Order, Same, Stamp, UTC, Unset]
+    candidates: [Job.Reset, Limiter.Allow, Meter.Mean, Query.Renew, Token.Deadline, Chained, Expired, Extended, Later, Left, Local, Order, Periods, Same, Stamp, UTC, Unset]
     blockers:
       - selector: Job.Follow
         code: unsupported_operation

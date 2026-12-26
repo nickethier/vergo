@@ -36,6 +36,18 @@ func Later(q Query) time.Time {
 // Extended returns a struct that holds a time.
 func Extended(q Query) Token { q.Token.TTL += time.Hour; return q.Token }
 
+// Periods counts how often the token could have been used up, at most three times.
+func Periods(q Query) int {
+	n, end := 0, q.Token.Issued
+	for range 3 {
+		if q.Now.After(end) {
+			n++
+			end = end.Add(q.Token.TTL)
+		}
+	}
+	return n
+}
+
 // UTC and Stamp only choose a location.
 func UTC(q Query) time.Time   { return q.Now.UTC() }
 func Local(q Query) time.Time { return q.Now.Local() }

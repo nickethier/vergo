@@ -146,6 +146,16 @@ func Open(user string, now time.Time, ttl time.Duration) (*Session, error) {
 	return &Session{User: user, Until: now.Add(ttl)}, nil
 }
 
+func Ended(times []time.Time, now time.Time) int {
+	n := 0
+	for _, t := range times {
+		if t.Before(now) {
+			n++
+		}
+	}
+	return n
+}
+
 func Seconds(t time.Time) int64 { return t.Unix() }
 
 func FromSeconds(s int64) time.Time { return time.Unix(s, 0) }
@@ -208,9 +218,11 @@ func RuleFalseUTCKeepsOrder(t, u time.Time) bool { return t.UTC().Before(u.UTC()
 func RuleZeroStaysZero(t time.Time) bool { return t.IsZero() == t.UTC().IsZero() }
 
 
+func RuleEndedFits(times []time.Time, now time.Time) bool { return Ended(times, now) <= len(times) }
+
 func RuleMilliseconds(t time.Time) bool {
 	return Seconds(t) < longAgo || Seconds(t) > farAhead || t.UnixMilli()/1000 == t.Unix()
 }
 `
 
-func TestTimeRules(t *testing.T) { proveRules(t, timeSource, timeTests, 14) }
+func TestTimeRules(t *testing.T) { proveRules(t, timeSource, timeTests, 15) }

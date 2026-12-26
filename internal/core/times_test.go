@@ -60,12 +60,13 @@ func TestTimes(t *testing.T) {
 		"Token.Deadline": {"token", []string{"time"}, pairs},
 		"Expired":        {"query", []string{"bool"}, pairs},
 		"Left":           {"query", []string{"int"}, pairs},
+		"Periods":        {"query", []string{"int"}, pairs},
 		"Query.Renew":    {"query", []string{"query"}, pairs},
 		"Limiter.Allow":  {"limiter", []string{"bool", "limiter"}, pairs},
 		"Meter.Mean":     {"meter", []string{"int", "meter"}, 3},
 		"Job.Reset":      {"job", []string{"job"}, 3},
 		"Chained":        {"int", []string{"int"}, 3},
-	}, timeRecord, "Expired", "Left", "Token.Deadline", "Limiter.Allow")
+	}, timeRecord, "Expired", "Left", "Periods", "Token.Deadline", "Limiter.Allow")
 }
 
 // Every function here depends on something that the model of a time leaves out.
@@ -77,7 +78,7 @@ func TestTimeUses(t *testing.T) {
 		"Job.Follow": "field next of type",
 		"Linked":     "unsupported local storage or address use",
 		"Now":        "missing SSA body",
-		"Rounded":    "incompatible shared budget",
+		"Rounded":    "too large for Lean to check",
 		"Year":       "unresolved return",
 	} {
 		if _, err := core.Load(timesFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

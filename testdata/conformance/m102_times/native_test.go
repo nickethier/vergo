@@ -86,6 +86,7 @@ func TestNativeTimes(t *testing.T) {
 			for name, f := range map[string]any{
 				"Expired": Expired, "Left": Left, "Unset": Unset, "Order": Order, "Same": Same, "Later": Later,
 				"Extended": Extended, "UTC": UTC, "Local": Local, "Stamp": Stamp,
+				"Periods": Periods,
 			} {
 				observe(name, f, q)
 			}
