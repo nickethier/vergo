@@ -163,6 +163,16 @@ jobs:
           grep -q '^--- SKIP: TestOutboxMBT ' "$log"
           grep -q '^--- SKIP: TestOutboxMonitor ' "$log"
 
+      - name: Compare hashicorp/raft with its model
+        if: matrix.quint == 'required'
+        run: |
+          set -eu
+          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
+          cd examples/distributed/raft
+          go mod verify
+          go vet ./...
+          "$RUNNER_TEMP/vergo" verify
+
       - name: Check the isolated external UDP pilots
         shell: bash
         run: |

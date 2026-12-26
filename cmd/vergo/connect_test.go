@@ -49,6 +49,49 @@ func TestConnectNames(t *testing.T) {
 	}
 }
 
+// A record type that the model names becomes one Go type.
+func TestConnectRecords(t *testing.T) {
+	integer := quint.Type{Kind: "int"}
+	record := func(fields ...quint.RowField) quint.Type {
+		return quint.Type{Kind: "rec", Fields: &quint.Row{Kind: "row", Fields: fields}}
+	}
+	entry := record(quint.RowField{Name: "term_no", Type: integer}, quint.RowField{Name: "company", Type: integer})
+	call := record(quint.RowField{Name: "entries", Type: quint.Type{Kind: "list", Elem: &entry}})
+	model := &quint.Outline{
+		Module: "log",
+		Vars: []quint.OutlineVar{
+			{Name: "entries", Type: quint.Type{Kind: "list", Elem: &entry}},
+			{Name: "calls", Type: quint.Type{Kind: "set", Elem: &call}},
+		},
+		Actions: []quint.OutlineAction{
+			{Name: "send", Picks: []quint.OutlineVar{{Name: "call", Type: call}}},
+			{Name: "other", Picks: []quint.OutlineVar{{Name: "x", Type: record(quint.RowField{Name: "n", Type: integer})}}},
+		},
+		// State clashes with the type for the model's state.
+		Records: []quint.OutlineVar{{Name: "Call", Type: call}, {Name: "State", Type: entry}, {Name: "Unused", Type: record()}},
+	}
+	f, err := connectDriver(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, v := range append(append(f.Vars, f.Actions[0].Picks...), f.Actions[1].Picks...) {
+		got = append(got, strings.TrimSpace(v.Field+" "+v.Type+" // "+v.Comment))
+	}
+	for _, r := range f.Records {
+		got = append(got, r.Go+" "+r.Type)
+	}
+	want := []string{
+		"Entries []logState_ // List[State]", "Calls itf.Set // Set[Call]", "Call logCall //",
+		"X struct {\nN int\n} // { n: int }",
+		"logCall struct {\nEntries []logState_\n}",
+		"logState_ struct {\nTermNo int `json:\"term_no\" quint:\"term_no\"`\nCompany int\n}",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // Names that need no tag must survive the round trip through pkg/itf.
 func TestConnectPlainNames(t *testing.T) {
 	for _, name := range []string{"id", "x", "nextID", "poolA", "up2", "n1"} {

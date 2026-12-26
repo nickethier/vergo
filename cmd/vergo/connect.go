@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -39,10 +40,14 @@ type connectAction struct {
 	Picks []connectField
 }
 
+// connectRecord is a Go type for a record type that the model names.
+type connectRecord struct{ Name, Go, Type, Quint string }
+
 type connectFile struct {
 	Package, State, Driver, Test string
 	Spec, Module, Invariant      string
 	Vars                         []connectField
+	Records                      []connectRecord
 	Actions                      []connectAction
 	Observe                      []string
 	UsesITF                      bool
@@ -312,11 +317,20 @@ func writeConnection(root, name string, code []byte, targets []manifest.Target) 
 	return nil
 }
 
+var anyType = regexp.MustCompile(`\bany\b`)
+
 // connectDriver chooses Go names and types for a model.
 func connectDriver(model *quint.Outline) (*connectFile, error) {
 	base := goName(model.Module)
 	lower := strings.ToLower(base[:1]) + base[1:]
 	file := &connectFile{State: lower + "State", Driver: lower + "Driver", Test: "Test" + base + "MBT", Module: model.Module}
+	names := map[string]bool{file.State: true, file.Driver: true}
+	for _, r := range model.Records {
+		if file.record(r.Type) == nil {
+			file.Records = append(file.Records, connectRecord{Name: r.Name, Go: uniqueName(lower+goName(r.Name), names), Quint: r.Type.String()})
+		}
+	}
+	used := map[string]bool{}
 	shared := map[string]int{}
 	for _, v := range model.Vars {
 		shared[quint.ShortName(v.Name)]++
@@ -324,14 +338,14 @@ func connectDriver(model *quint.Outline) (*connectFile, error) {
 	fields := map[string]bool{}
 	for _, v := range model.Vars {
 		name := quint.ShortName(v.Name)
-		field := connectField{Name: name, Field: uniqueName(goName(name), fields), Type: goType(v.Type, "json")}
+		field := connectField{Name: name, Field: uniqueName(goName(name), fields), Type: file.goType(v.Type, "json", used)}
 		switch {
 		case shared[name] > 1:
 			field.Tag = fmt.Sprintf("`json:%q`", v.Name)
 		case field.Field != goName(name) || !plainName(name):
 			field.Tag = fmt.Sprintf("`json:%q`", name)
 		}
-		field.Comment = typeComment(v.Type)
+		field.Comment = file.typeComment(v.Type)
 		file.UsesITF = file.UsesITF || strings.Contains(field.Type, "itf.")
 		file.Vars = append(file.Vars, field)
 	}
@@ -339,40 +353,82 @@ func connectDriver(model *quint.Outline) (*connectFile, error) {
 		action := connectAction{Name: a.Name}
 		fields := map[string]bool{}
 		for _, p := range a.Picks {
-			field := connectField{Name: p.Name, Field: uniqueName(goName(p.Name), fields), Type: goType(p.Type, "quint")}
+			field := connectField{Name: p.Name, Field: uniqueName(goName(p.Name), fields), Type: file.goType(p.Type, "quint", used)}
 			tag := ""
 			if field.Field != goName(p.Name) || !plainName(p.Name) {
 				tag = p.Name
 			}
 			if p.Type.Kind == "set" && p.Type.Elem != nil {
-				field.Type, tag = "[]"+goType(*p.Type.Elem, "quint"), p.Name+",set"
+				field.Type, tag = "[]"+file.goType(*p.Type.Elem, "quint", used), p.Name+",set"
 			}
-			if strings.Contains(field.Type, "any") {
+			// Without named records, the whole type is in view.
+			if anyType.MatchString(new(connectFile).goType(p.Type, "quint", nil)) {
 				return nil, fmt.Errorf("action %q: Quint gives nondet %s no definite type", a.Name, p.Name)
 			}
 			if tag != "" {
 				field.Tag = fmt.Sprintf("`quint:%q`", tag)
 			}
-			field.Comment = typeComment(p.Type)
+			field.Comment = file.typeComment(p.Type)
 			file.UsesITF = file.UsesITF || strings.Contains(field.Type, "itf.")
 			action.Picks = append(action.Picks, field)
 		}
 		file.Actions = append(file.Actions, action)
 	}
+	// A record can use another one, which is then needed too.
+	for done := false; !done; {
+		done = true
+		for i := range file.Records {
+			r := &file.Records[i]
+			if r.Type != "" || !used[r.Go] {
+				continue
+			}
+			for _, m := range model.Records {
+				if m.Name == r.Name && m.Type.String() == r.Quint {
+					r.Type = file.recordType(m.Type, "", used)
+					done = false
+				}
+			}
+		}
+	}
+	file.Records = slices.DeleteFunc(file.Records, func(r connectRecord) bool { return r.Type == "" })
+	for _, r := range file.Records {
+		file.UsesITF = file.UsesITF || strings.Contains(r.Type, "itf.")
+	}
 	return file, nil
 }
 
-func typeComment(t quint.Type) string {
+// record finds the Go type for a record type that the model names.
+func (file *connectFile) record(t quint.Type) *connectRecord {
+	for i := range file.Records {
+		if file.Records[i].Quint == t.String() {
+			return &file.Records[i]
+		}
+	}
+	return nil
+}
+
+// typeComment shows a type as the model writes it.
+func (file *connectFile) typeComment(t quint.Type) string {
 	switch t.Kind {
 	case "int", "bool", "str":
 		return ""
 	}
-	return t.String()
+	if t.Kind == "rec" && file.record(t) != nil {
+		return ""
+	}
+	text := t.String()
+	// A record that holds another one is longer, so it goes first.
+	records := slices.SortedFunc(slices.Values(file.Records), func(a, b connectRecord) int { return len(b.Quint) - len(a.Quint) })
+	for _, r := range records {
+		text = strings.ReplaceAll(text, r.Quint, r.Name)
+	}
+	return text
 }
 
 // goType names a Go type that pkg/itf converts to and from t. Tags in structs
-// use key, which is json for a snapshot and quint for picks.
-func goType(t quint.Type, key string) string {
+// use key, which is json for a snapshot, quint for picks and empty for both.
+// It records the named types that it used.
+func (file *connectFile) goType(t quint.Type, key string, used map[string]bool) string {
 	switch t.Kind {
 	case "int", "bool":
 		return t.Kind
@@ -386,32 +442,44 @@ func goType(t quint.Type, key string) string {
 		return "itf.Variant"
 	case "list":
 		if t.Elem != nil {
-			return "[]" + goType(*t.Elem, key)
+			return "[]" + file.goType(*t.Elem, key, used)
 		}
 	case "fun":
 		if t.Arg != nil && t.Res != nil {
 			switch t.Arg.Kind {
 			case "str", "int", "bool":
-				return "map[" + goType(*t.Arg, key) + "]" + goType(*t.Res, key)
+				return "map[" + file.goType(*t.Arg, key, used) + "]" + file.goType(*t.Res, key, used)
 			}
 			return "itf.Map"
 		}
 	case "rec":
-		var b strings.Builder
-		b.WriteString("struct {\n")
-		seen := map[string]bool{}
-		for _, f := range t.Fields.All() {
-			field := uniqueName(goName(f.Name), seen)
-			fmt.Fprintf(&b, "%s %s", field, goType(f.Type, key))
-			if field != goName(f.Name) || !plainName(f.Name) {
-				fmt.Fprintf(&b, " `%s:%q`", key, f.Name)
-			}
-			b.WriteString("\n")
+		if r := file.record(t); r != nil {
+			used[r.Go] = true
+			return r.Go
 		}
-		b.WriteString("}")
-		return b.String()
+		return file.recordType(t, key, used)
 	}
 	return "any"
+}
+
+func (file *connectFile) recordType(t quint.Type, key string, used map[string]bool) string {
+	var b strings.Builder
+	b.WriteString("struct {\n")
+	seen := map[string]bool{}
+	for _, f := range t.Fields.All() {
+		field := uniqueName(goName(f.Name), seen)
+		fmt.Fprintf(&b, "%s %s", field, file.goType(f.Type, key, used))
+		if field != goName(f.Name) || !plainName(f.Name) {
+			if key == "" {
+				fmt.Fprintf(&b, " `json:%q quint:%q`", f.Name, f.Name)
+			} else {
+				fmt.Fprintf(&b, " `%s:%q`", key, f.Name)
+			}
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("}")
+	return b.String()
 }
 
 // goName makes an exported Go name.

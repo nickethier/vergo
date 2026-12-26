@@ -16,7 +16,10 @@ type {{.State}} struct {
 {{range .Vars}}	{{.Field}} {{.Type}} {{.Tag}} {{with .Comment}}// {{.}}{{end}}
 {{end}}}
 
-// {{.Driver}} runs the steps that the model chooses against your code.
+{{range .Records}}// {{.Go}} is the model's {{.Name}}.
+type {{.Go}} {{.Type}}
+
+{{end}}// {{.Driver}} runs the steps that the model chooses against your code.
 type {{.Driver}} struct {
 	mbt.Dispatcher
 	// TODO: add the service under test.
