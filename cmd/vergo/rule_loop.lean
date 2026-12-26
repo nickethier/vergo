@@ -4468,6 +4468,181 @@ def linkRun (r : Ran) (ns : Name) (Step step run last : Expr) (same : Expr → T
     ← unfold ``Out.next r.S fun b k y => run.beta #[b, k, y], ← unfold ``Out.done r.R fun _ _ y => last.beta #[y],
     r.C, ← tuple r.loop.init, ← tuple r.results, r.proof]
 
+/-! ### Loops with a constant number of passes
+
+A loop such as `for i := 0; i < 4; i++` needs no facts: following it pass by pass
+gives its result. The counter is a number that is known in each pass, and the
+other loop variables can depend on the input. -/
+
+theorem wrap_add (w : Nat) (a b : Int) : BitVec.ofInt w ((BitVec.ofInt w a).toInt + b) = BitVec.ofInt w (a + b) := by
+  apply BitVec.eq_of_toInt_eq; simp [BitVec.toInt_ofInt]
+theorem wrap_add' (w : Nat) (a b : Int) : BitVec.ofInt w (b + (BitVec.ofInt w a).toInt) = BitVec.ofInt w (b + a) := by
+  rw [Int.add_comm, wrap_add, Int.add_comm]
+
+/-- The value of a number or Bool without variables. The kernel checks that it is the same. -/
+def literal? (e : Expr) : MetaM (Option Expr) := do
+  if e.hasFVar || e.hasMVar || e.hasLooseBVars || (number? e).isSome || e.isConstOf ``Bool.true || e.isConstOf ``Bool.false then return none
+  let type ← whnfR (← inferType e)
+  try
+    let v ← match type with
+      | .const ``Int _ => pure (toExpr (← unsafe evalExpr Int type e))
+      | .const ``Nat _ => pure (toExpr (← unsafe evalExpr Nat type e))
+      | .const ``Bool _ => pure (toExpr (← unsafe evalExpr Bool type e))
+      | _ => return none
+    return if (Kernel.isDefEqGuarded (← getEnv) {} e v) then some v else none
+  catch _ => return none
+
+/-- `e` with the values of its parts that have no variables. It stays the same by
+evaluation. -/
+partial def literals (e : Expr) : MetaM Expr := do
+  if !e.isApp || e.hasLooseBVars then return e
+  if let some v ← literal? e then return v
+  if (number? e).isSome then return e
+  let args ← e.getAppArgs.mapM literals
+  return mkAppN e.getAppFn args
+
+/-- The inputs that are known to be a constant, with proofs. -/
+def knownInputs : MetaM (Array (Expr × Expr × Expr)) := do
+  (← getLCtx).foldlM (init := #[]) fun out d => do
+    if d.isImplementationDetail then return out
+    let type ← instantiateMVars d.type
+    let same? := match type.eq? with
+      | some (_, x, v) => some (x, v)
+      | none => match type.not?.map (fun p : Expr => p.getAppFnArgs) with
+        | some (``Ne, #[_, x, v]) => some (x, v)
+        | _ => none
+    let some (x, v) := same? | return out
+    unless x.isFVar && (number? v).isSome do return out
+    let h ← if type.isAppOf ``Not then mkAppM ``Decidable.of_not_not #[d.toExpr] else pure d.toExpr
+    return out.push (x, v, h)
+
+/-- What simplifies a value in a loop with a constant number of passes. -/
+def unrollLemmas : Array Name := #[``wrap_add, ``wrap_add', ``List.length_cons, ``List.length_nil, ``List.length_set, ``List.length_append,
+  ``List.length_replicate, ``List.getElem?_cons_zero, ``List.getElem?_cons_succ, ``List.getElem?_nil, ``Option.getD_some, ``Option.getD_none,
+  ``List.set_cons_zero, ``List.set_cons_succ, ``List.set_nil, ``List.replicate_succ, ``List.replicate_zero, ``List.nil_append, ``List.cons_append,
+  ``List.append_nil, ``BitVec.ofInt_toInt]
+
+/-- A simpler form of a value, and a proof that they are equal unless the kernel sees it. -/
+def simpler? (inputs : Array (Expr × Expr × Expr)) (e : Expr) : MetaM (Expr × Option Expr) := do
+  let mut now := e
+  let mut proof : Option Expr := none
+  let add (proof : Option Expr) (h : Expr) : MetaM (Option Expr) := match proof with
+    | some p => some <$> mkEqTrans p h
+    | none => return some h
+  for (x, v, h) in inputs do
+    if now.containsFVar x.fvarId! then
+      let f ← withLocalDeclD `x (← inferType x) fun z => mkLambdaFVars #[z] (now.replaceFVar x z)
+      let next := now.replaceFVar x v
+      proof ← add proof (← mkExpectedTypeHint (← mkCongrArg f h) (← mkEq now next))
+      now := next
+  now ← literals now
+  -- Only lists and sums that wrap around need more.
+  if (now.find? fun x => x.isAppOfArity ``BitVec.ofInt 2 || x.isAppOf ``List.length || x.isAppOf ``GetElem?.getElem? || x.isAppOf ``List.set ||
+      x.isAppOf ``HAppend.hAppend || x.isAppOf ``List.replicate).isSome then
+    let thms ← unrollLemmas.foldlM (init := ({} : SimpTheorems)) (·.addConst ·)
+    let ctx ← Simp.mkContext (simpTheorems := #[thms]) (congrTheorems := ← getSimpCongrTheorems)
+    let (r, _) ← simp now ctx (simprocs := #[← Simp.getSimprocs])
+    if let some h := r.proof? then proof ← add proof (← mkExpectedTypeHint h (← mkEq now r.expr))
+    now ← literals r.expr
+  if let some h := proof then return (now, some (← mkExpectedTypeHint h (← mkEq e now)))
+  return (now, none)
+
+/-- Replace each of `xs` by a simpler form, with a proof about the tuples. -/
+def simplerTuple (inputs : Array (Expr × Expr × Expr)) (xs : Array Expr) : MetaM (Array Expr × Option Expr) := do
+  let mut now := xs
+  let mut proof : Option Expr := none
+  for i in [0:xs.size] do
+    let (y, h?) ← simpler? inputs now[i]!
+    if let some h := h? then
+      let f ← withLocalDeclD `x (← inferType y) fun z => do mkLambdaFVars #[z] (← tuple (now.set! i z))
+      let h ← mkExpectedTypeHint (← mkCongrArg f h) (← mkEq (← tuple now) (← tuple (now.set! i y)))
+      proof ← match proof with
+        | some p => some <$> mkEqTrans p h
+        | none => pure (some h)
+    now := now.set! i y
+  return (now, proof)
+
+/-- Whether a condition of the pass is decided by the values that loop variables have now. -/
+def countsUp (pass : Expr) (init : Array Expr) : Bool :=
+  (body pass |>.find? fun e => e.isAppOfArity ``ite 5 && (e.getArg! 1).hasLooseBVars && !((e.getArg! 1).instantiateRev init).hasFVar).isSome
+where body : Expr → Expr | .lam _ _ b _ => body b | e => e
+
+/-- How many passes `unroll` follows, and between how many cases it distinguishes. -/
+def mostPasses : Nat := 64
+def mostCases : Nat := 12
+
+/-- A case at the end of `unroll`: the goal and the results with the proof that the loop gets to them. -/
+structure Unrolled where
+  goal : MVarId
+  results : Array Expr
+  proof : Expr
+
+/-- Prove `T` by following the loop pass by pass, if it ends soon by itself. The
+cases that are left get the results of the loop. -/
+partial def unroll (T S R view M C : Expr) (pass : Expr) (init : Array Expr) : TacticM (Option (Expr × Array Unrolled)) := do
+  unless countsUp pass init do return none
+  let passes ← IO.mkRef 0
+  let cases ← IO.mkRef 1
+  let ended ← IO.mkRef #[]
+  let trivial_ := mkConst ``True.intro
+  -- `before` has the loop variables of the passes so far with what each one does,
+  -- and `same` proves that the pass from `now`, which is `first`, is `e`.
+  let rec through (now : Array Expr) (before : List (Array Expr × Expr)) (first same e : Expr) : TacticM Expr := do
+    let (e, stuck) ← reduce e
+    if let some s := stuck then
+      let (``ite, #[α, c, dec, a, b]) := s.getAppFnArgs | throwError "another call"
+      let take (branch : Expr) (lemm : Name) (h : Expr) : TacticM Expr := do
+        let step := mkAppN (mkConst lemm [1]) #[c, dec, h, α, a, b]
+        let f ← withLocalDeclD `z α fun z => mkLambdaFVars #[z] (put e s z)
+        let next := put e s branch
+        let step ← mkExpectedTypeHint (← mkCongrArg f step) (← mkEq e next)
+        through now before first (← mkEqTrans (← mkExpectedTypeHint same (← mkEq first e)) step) next
+      let inputs ← knownInputs
+      let (value, proof?) ← simpler? inputs (mkApp2 (mkConst ``Decidable.decide) c dec)
+      let known (v : Name) (lemm : Name) : MetaM Expr := do
+        let h := (← proof?.mapM pure).getD (← mkEqRefl (mkConst v))
+        return mkApp3 (mkConst lemm) c dec (← mkExpectedTypeHint h (← mkEq (mkApp2 (mkConst ``Decidable.decide) c dec) (mkConst v)))
+      if value.isConstOf ``Bool.true then return ← take a ``if_pos (← known ``Bool.true ``of_decide_eq_true)
+      if value.isConstOf ``Bool.false then return ← take b ``if_neg (← known ``Bool.false ``of_decide_eq_false)
+      let c' ← literals (← openParts (← openAll c))
+      let linear? (p : Expr) : TacticM (Option Expr) := limited 2000 (otherwise := none) do
+        some <$> proveBy p `(tactic| (forget_runs; omega))
+      if let some h ← linear? c' then return ← take a ``if_pos h
+      if let some h ← linear? (mkNot c') then return ← take b ``if_neg h
+      if (← cases.get) ≥ mostCases then throwError "too many cases"
+      cases.modify (· + 1)
+      return mkAppN (mkConst ``dite [0]) #[T, c, dec,
+        ← withLocalDeclD `h c' fun h => do mkLambdaFVars #[h] (← take a ``if_pos h),
+        ← withLocalDeclD `h (mkNot c') fun h => do mkLambdaFVars #[h] (← take b ``if_neg h)]
+    unless isOutcome e "next" || isOutcome e "done" do throwError "it may panic"
+    let ends := isOutcome e "done"
+    let args ← outcomeArgs e
+    let (args', proof?) ← simplerTuple (← knownInputs) args
+    let ctor := mkApp2 (mkConst (if ends then ``Out.done else ``Out.next)) S R
+    let does ← mkExpectedTypeHint (← mkCongrArg view same) (← mkEq (mkApp M (← tuple now)) (mkApp ctor (← tuple args)))
+    let does ← match proof? with
+      | some h => mkEqTrans does (← mkCongrArg ctor h)
+      | none => mkExpectedTypeHint does (← mkEq (mkApp M (← tuple now)) (mkApp ctor (← tuple args')))
+    unless ends do
+      if (← passes.get) ≥ mostPasses then throwError "too many passes"
+      passes.modify (· + 1)
+      let next := pass.beta args'
+      return ← through args' ((now, does) :: before) next (← mkEqRefl next) next
+    let r ← tuple args'
+    let mut proof := mkAppN (mkConst ``Reaches.done) #[S, R, M, C, r, ← tuple now, trivial_, does]
+    let mut after ← tuple now
+    for (s, does) in before do
+      let s ← tuple s
+      proof := mkAppN (mkConst ``Reaches.next) #[S, R, M, C, r, s, after, trivial_, does, proof]
+      after := s
+    let goal ← mkFreshExprSyntheticOpaqueMVar T
+    ended.modify (·.push ⟨goal.mvarId!, args', proof⟩)
+    return goal
+  limited 200000 (otherwise := none) do
+    let first := pass.beta init
+    let all ← through init [] first (← mkEqRefl first) first
+    return some (all, ← ended.get)
+
 /-- Prove `T` by evaluating `e`, which may use the fuel `f`. The rest of the
 proof gets a value `v`, a proof of `Ends (fun f => e) v` and the loops that ran. -/
 partial def evaluate (f T e : Expr) (runs : Array Ran) (use : Expr → Expr → Array Ran → TacticM Expr) :
@@ -4607,6 +4782,18 @@ where
         return some { r with ends := ← linkRun r ns Step stepOf runOf lastOf same }
       if let some r := r? then return ← use r runs
     let quick ← anyResults
+    if !quick then
+      let (S, R) := (← product types, ← product results)
+      let view ← viewOf Step S R
+      let M ← withLocalDeclD `s S fun s => do mkLambdaFVars #[s] (view.beta #[pass.beta (← fields slots s)])
+      let C ← withLocalDeclD `s S fun s => mkLambdaFVars #[s] (mkConst ``True)
+      if let some (all, cases) ← unroll T S R view M C pass init then
+        for c in cases do
+          c.goal.withContext do
+            let r : Ran := { loop := l, search := default, S, R, M, C, view, proof := c.proof, results := c.results
+                             value := mkAppN (mkConst (ctors ++ `done)) (← fromLeaves returned c.results), ends := default }
+            c.goal.assign (← use { r with ends := ← linkRun r ns Step stepOf runOf lastOf same } runs)
+        return ← instantiateMVars all
     let search ← if ← pure quick <||> l.long then analyzePlain l else analyzeAny l (types.any isMapType)
     let (S, R) := (← product types, ← product results)
     let view ← viewOf Step S R
