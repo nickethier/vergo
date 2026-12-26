@@ -97,6 +97,7 @@ type BoundaryDomain struct {
 	InterfaceValues   bool `json:"interface_values,omitempty"`
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
+	ErrorValues       bool `json:"error_values,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -105,7 +106,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
 	}
 }
 
@@ -115,7 +116,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues,
 	}
 }
 
@@ -153,6 +154,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
+		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues},
 	}
 }
 
@@ -359,6 +361,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 					out[zoneType] = "unique.Handle equality is token equality. The immutable net/netip sentinels z0, z4, z6noz are 0, 1, 2. Other zones have distinct tokens above 2."
 				}
 			}
+		}
+		if root && p.trustsErrors() {
+			out[TrustedErrorsKey] = TrustedErrors
 		}
 		if root && p.roundsFloats() {
 			out["float_rounding"] = floatRoundingAssumption

@@ -3,7 +3,7 @@ name: m52_wrapping
 features: [type.error, decl.global]
 packages:
   - path: example.org/vergo/conformance/m52
-    candidates: [Account.Withdraw, Account.Audit, ParsePort, Wrap, Share, Drain, Eof, State.String]
+    candidates: [Account.Withdraw, Account.Audit, ParsePort, Wrap, Share, Drain, Eof, State.String, Is]
     blockers:
       - selector: Counts
         code: unsupported_operation
@@ -56,9 +56,6 @@ packages:
       - selector: ReadOwn
         code: unsupported_operation
         feature: decl.global
-      - selector: Is
-        code: unsupported_operation
-        feature: type.error
 challenges:
   - name: pays-anyway
     package: example.org/vergo/conformance/m52

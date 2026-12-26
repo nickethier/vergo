@@ -593,8 +593,10 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 	if p.WritableReceiver && len(results) != 0 {
 		results = results[:len(results)-1]
 	}
+	// The report lists the fields behind a pointer or in an error.
+	reported := func(t string) bool { return p.Records[t].Pointer || t == errorRecord }
 	complete := func(i int) bool {
-		return !partial(results[i]) || p.Records[results[i]].Pointer || slices.Contains(p.NewResults, i)
+		return !partial(results[i]) || reported(results[i]) || slices.Contains(p.NewResults, i)
 	}
 	for i := range results {
 		if !complete(i) {
@@ -606,7 +608,7 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 		slots = slots[:len(slots)-1]
 	}
 	for i, slot := range slots {
-		if partial(slot) && !p.Records[slot].Pointer && !slices.Contains(p.StructSlots, i) {
+		if partial(slot) && !reported(slot) && !slices.Contains(p.StructSlots, i) {
 			return fmt.Errorf("a loop variable has fields that are not modeled")
 		}
 	}

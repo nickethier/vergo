@@ -55,14 +55,13 @@ features:
       - {probe: InterfaceSame, stage: extraction, code: unsupported_operation}
       - {probe: TypeSwitch, stage: extraction, code: unsupported_operation}
   - id: type.error
-    note: Error results only. The model records whether the error is nil, not its message or identity. Errors come from nil, `errors.New`, `fmt.Errorf`, a helper's result or a package variable that only its declaration sets.
-    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel]
+    note: An error can be a parameter, a result, a field or an element. Code can compare it with nil or with an error variable, ask `errors.Is` and `errors.As`, and assert a concrete type. Errors come from nil, `errors.New`, `fmt.Errorf`, a value with an `Error` method, a caller or a package variable that only its declaration sets. The message is not modeled.
+    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel, ErrorFlag, ErrorIs, ErrorAs, ErrorVariableEqual, ErrorType, ErrorField]
     rejected:
       - {probe: ErrorVariable, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorReplace, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorFormatMethod, stage: extraction, code: unsupported_operation}
       - {probe: ErrorEqual, stage: extraction, code: unsupported_operation}
-      - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
   - id: type.chan
     rejected:

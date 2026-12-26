@@ -21,8 +21,9 @@ type data struct {
 	typ    types.Type
 	value  constant.Value // a number, Boolean or string, or nil for zero
 	opaque bool
-	err    bool // a non-nil error
-	set    bool // a nonzero array, struct, slice or map
+	err    bool         // a non-nil error
+	origin *errorOrigin // where this error comes from
+	set    bool         // a nonzero array, struct, slice or map
 	length int64
 	parts  map[int]*data // fields or elements, or the values of keys, by position
 	keys   []*ssa.Const  // the keys of a map
@@ -92,7 +93,7 @@ func (o order) declared(val ssa.Value) *data {
 		return d
 	case *ssa.Call:
 		if makesError(x) {
-			return &data{typ: x.Type(), err: true}
+			return &data{typ: x.Type(), err: true, origin: &errorOrigin{made: x}}
 		}
 	case *ssa.UnOp:
 		if local, ok := x.X.(*ssa.Alloc); ok && x.Op == token.MUL {
@@ -259,7 +260,13 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 			if x.value, x.problem = g.pointerVariable(v, x.stored); x.problem != "" {
 				return nil, x.problem
 			}
-			if x.value == nil {
+			if x.value == nil && isError(t) {
+				d := *g.errorData(x.stored, 0)
+				if d.origin != nil && d.origin.variable == nil {
+					d.origin = &errorOrigin{variable: v, made: d.origin.made}
+				}
+				x.value = &d
+			} else if x.value == nil {
 				x.value = g.errors.order.declared(x.stored)
 			}
 		case settable(t):
@@ -307,6 +314,9 @@ func packageVariables(pkg *ssa.Package) map[*ssa.Global]*packageVariable {
 	}
 	start := pkg.Func("init")
 	for _, f := range packageFunctions(pkg) {
+		if f.Pkg != nil && f.Pkg != pkg {
+			continue // A method of a type that pkg gives another name.
+		}
 		if decl, ok := f.Syntax().(*ast.FuncDecl); ok && decl.Body != nil && len(f.Blocks) == 0 {
 			return nil // The SSA builder failed, so a write could go unseen.
 		}
@@ -675,6 +685,8 @@ func (l *lowering) literal(d *data) *Expr {
 	switch {
 	case d.opaque || typ == "":
 		return nil
+	case typ == errorRecord:
+		return l.declaredError(d)
 	case typ == errorFlag:
 		return &Expr{Op: "const", Type: typ, Value: strconv.FormatBool(d.err)}
 	case d.value != nil:
@@ -871,6 +883,11 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 func (l *lowering) readsConstants(v *ssa.Global) {
 	if isError(derefType(v.Type())) {
 		l.p.Erased |= erasedVariable
+		if d, _ := l.variable(v); d != nil && d.origin != nil {
+			for _, from := range d.origin.through {
+				l.readsConstants(from)
+			}
+		}
 	} else {
 		l.p.Erased |= erasedTable
 	}
