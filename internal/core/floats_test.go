@@ -162,7 +162,7 @@ func TestFloatRejections(t *testing.T) {
 		"Smaller": "expected integer min/max",
 		"Same":    "comparison of values that contain floating-point numbers",
 		"Lookup":  "unsupported local map type",
-		"Boxed":   "unsupported dynamic type",
+		"Boxed":   "comparison of two interfaces",
 	} {
 		if _, err := core.Load(floatFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

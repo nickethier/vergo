@@ -49,10 +49,11 @@ features:
       - {probe: MapNil, stage: extraction, code: unsupported_operation}
       - {probe: MapResult, stage: signature, code: unsupported_result}
   - id: type.interface
-    note: Closed sets of implementations only. Open interface parameters are rejected.
-    accepted: [ClosedInterface, InterfaceEqual]
+    note: Type assertions and type switches to concrete types, comparisons with nil, and interfaces in parameters, results, fields and slices. The model lists the types that the code mentions and treats every other type as one unknown. Comparisons of two interfaces need values of known types. Assertions to another interface are rejected.
+    accepted: [ClosedInterface, InterfaceEqual, TypeAssertion, InterfaceNil, VariadicAny]
     rejected:
-      - {probe: OpenInterface, stage: signature, code: unsupported_argument}
+      - {probe: InterfaceSame, stage: extraction, code: unsupported_operation}
+      - {probe: TypeSwitch, stage: extraction, code: unsupported_operation}
   - id: type.error
     note: Error results only. The model records whether the error is nil, not its message or identity. Errors come from nil, `errors.New`, `fmt.Errorf`, a helper's result or a package variable that only its declaration sets.
     accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel]
@@ -178,11 +179,11 @@ features:
       - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
-    note: Read-only methods on a closed set of implementations. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
+    note: Read-only methods, where the type of the value is known. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
     accepted: [ClosedInterface, LentInterface]
     rejected:
-      - {probe: InterfaceMutate, stage: extraction, code: unsupported_operation}
-      - {probe: OpenInterface, stage: signature, code: unsupported_argument, feature: type.interface}
+      - {probe: InterfaceMutate, stage: extraction, code: unsupported_callee}
+      - {probe: OpenInterface, stage: extraction, code: unsupported_operation}
   - id: func.closure
     note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read the variables around it, and change a struct but not a number. A function that depends on a branch, or that a struct holds, is not followed.
     accepted: [ClosureCapture, ClosureMethod, ClosureOptions]
@@ -195,10 +196,10 @@ features:
     rejected:
       - {probe: Fib, stage: extraction, code: unsupported_operation}
   - id: func.variadic
-    note: The extra arguments follow the rules for slices, so numbers, strings, Booleans and structs work. Functions work when the call names them, as in `New(WithName("x"))`. Interfaces, as in `...any`, do not.
-    accepted: [Variadic, VariadicCall]
+    note: The extra arguments follow the rules for slices, so numbers, strings, Booleans, structs and interfaces, as in `...any`, work. Functions work when the call names them, as in `New(WithName("x"))`.
+    accepted: [Variadic, VariadicCall, VariadicAny]
     rejected:
-      - {probe: VariadicAny, stage: signature, code: unsupported_argument}
+      - {probe: VariadicFuncs, stage: signature, code: unsupported_argument}
   - id: func.generic
     note: Concrete instantiations only. Scan cannot pick a type argument for a generic function itself.
     accepted: [GenericCall]

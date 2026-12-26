@@ -12,8 +12,8 @@ packages:
         code: unsupported_callee
         feature: func.call
       - selector: Shown
-        code: unsupported_operation
-        feature: type.interface
+        code: unsupported_callee
+        feature: func.variadic
       - selector: Phase.Half
         code: unsupported_receiver
         feature: func.method

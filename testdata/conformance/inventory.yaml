@@ -354,6 +354,12 @@ m92_sprintf:
   key: {challenges: [other-separator]}
   same: {challenges: [compares-tens]}
   next: {challenges: [skips-one]}
+m93_interfaces:
+  or: {challenges: [negates-other]}
+  must: {challenges: [adds-one]}
+  get-text: {challenges: [other-types]}
+  cost: {challenges: [off-by-one]}
+  classes: {challenges: [swaps-types]}
 m94_functions:
   host: {challenges: [keeps-default-region]}
   limit: {challenges: [negative-limit]}

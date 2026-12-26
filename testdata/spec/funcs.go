@@ -131,6 +131,8 @@ func Fib(n uint8) uint64 {
 func Variadic(xs ...uint64) int { return len(xs) }
 func VariadicCall(x int) int    { return variadicFirst(x, 2) }
 func VariadicAny(xs ...any) int { return len(xs) }
+
+func VariadicFuncs(fs ...func()) int { return len(fs) }
 func variadicFirst(xs ...int) int {
 	if len(xs) == 0 {
 		return 0

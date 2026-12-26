@@ -32,6 +32,7 @@ type RenderInterface struct {
 	NilResults       []int             `json:"nil_results,omitempty"`      // those that can be nil with an error
 	ReturnsReceiver  bool              `json:"returns_receiver,omitempty"` // the Go result is the receiver, so Results leaves it out
 	PointerValues    bool              `json:"pointer_values,omitempty"`   // pointers to structs are nil flags with contents
+	InterfaceValues  bool              `json:"interface_values,omitempty"` // interfaces are Kinds with contents
 	Slots            []RenderValue     `json:"slots,omitempty"`
 	LeanResult       string            `json:"lean_result"`
 	Adapter          string            `json:"adapter"`
@@ -315,7 +316,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(),
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}

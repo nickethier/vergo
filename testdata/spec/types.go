@@ -207,6 +207,25 @@ func bump(i interface{ Inc() uint64 }) { i.Inc() }
 
 func OpenInterface(s Shape) int64 { return s.Area() }
 
+// TypeSwitch also looks for Shape, an interface that types of any package match.
+func TypeSwitch(v any) int {
+	switch x := v.(type) {
+	case nil:
+		return -1
+	case string:
+		return len(x)
+	case Shape:
+		return 1
+	}
+	return 0
+}
+
+func TypeAssertion(v any) (int64, bool) { n, ok := v.(int64); return n, ok }
+
+func InterfaceNil(s Shape) bool { return s == nil }
+
+func InterfaceSame(a, b any) bool { return a == b }
+
 func ErrorResult(x uint64) (uint64, error) {
 	if x == 0 {
 		return 0, errors.New("zero")

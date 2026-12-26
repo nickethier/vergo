@@ -683,7 +683,7 @@ func (l *lowering) literal(d *data) *Expr {
 		return l.zeroField(typ, map[string]*Expr{})
 	}
 	r, ok := l.p.Records[typ]
-	if !ok || len(r.Skipped) != 0 {
+	if !ok || len(r.Skipped) != 0 || r.Variant {
 		return nil // An array or slice with elements has no constant expression.
 	}
 	e := &Expr{Op: "struct", Type: typ}
@@ -704,7 +704,7 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 		return l.literal(c.other)
 	}
 	if r, ok := l.p.Records[typ]; ok {
-		if len(r.Skipped) != 0 || r.Pointer {
+		if len(r.Skipped) != 0 || r.Pointer || r.Variant {
 			return nil // What a pointer in a declaration leads to is unknown.
 		}
 		e := &Expr{Op: "struct", Type: typ}

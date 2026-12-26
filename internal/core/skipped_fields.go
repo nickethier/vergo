@@ -151,11 +151,12 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 // variables. The type alone decides which fields are skipped, so every function
 // in the graph shares one schema.
 type skipSet struct {
-	pointer bool            // the root has a pointer receiver
-	values  bool            // pointers are values, so every struct in the graph counts
-	maps    bool            // map fields have a model, see mapField
-	missed  bool            // a map field is skipped that could have one
-	partial map[string]bool // whether each struct has a skipped field at any depth
+	pointer  bool            // the root has a pointer receiver
+	values   bool            // pointers are values, so every struct in the graph counts
+	maps     bool            // map fields have a model, see mapField
+	variants *variantSet     // interfaces with a model
+	missed   bool            // a map field is skipped that could have one
+	partial  map[string]bool // whether each struct has a skipped field at any depth
 }
 
 func recordKey(t types.Type) string {
@@ -523,7 +524,7 @@ func (s *skipSet) check(l *lowering) error {
 				if ptr, ok := t.(*types.Pointer); ok {
 					t = ptr.Elem()
 				}
-				if s.hidden(t) {
+				if s.hidden(t) && s.variants == nil { // The report lists the fields.
 					return whole(v, "conversion to an interface of", v.X.Type())
 				}
 			case *ssa.Store:

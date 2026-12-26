@@ -3,20 +3,17 @@ name: m83_lent
 features: [type.pointer, type.interface, func.call, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m83
-    candidates: [Again, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Own, Payload, Read, Skip, advance, left, pair]
+    candidates: [Again, Checked, Cursor.ReadByte, Cursor.take, Drain, Empty, Ends, Number, Odd, Own, Payload, Read, Skip, advance, left, pair, Asserted, position]
     blockers:
-      - selector: Asserted
-        code: unsupported_callee
-        feature: func.call
       - selector: Kept
         code: unsupported_callee
         feature: func.call
       - selector: Mixed
-        code: unsupported_operation
-        feature: type.interface
+        code: unsupported_callee
+        feature: func.call
       - selector: Open
-        code: unsupported_argument
-        feature: type.interface
+        code: unsupported_callee
+        feature: func.call
       - selector: Second
         code: unsupported_operation
         feature: type.pointer
@@ -27,17 +24,17 @@ packages:
         code: unsupported_operation
         feature: func.call
       - selector: again
-        code: unsupported_argument
+        code: unsupported_operation
         feature: type.interface
       - selector: both
         code: unsupported_operation
         feature: type.struct
       - selector: checked
-        code: unsupported_argument
-        feature: type.interface
+        code: unsupported_callee
+        feature: func.call
       - selector: header
-        code: unsupported_argument
-        feature: type.interface
+        code: unsupported_callee
+        feature: func.call
       - selector: keep
         code: unsupported_operation
         feature: decl.global
@@ -45,14 +42,11 @@ packages:
         code: unsupported_operation
         feature: type.struct
       - selector: number
-        code: unsupported_argument
-        feature: type.interface
+        code: unsupported_operation
+        feature: func.interface_call
       - selector: one
-        code: unsupported_argument
-        feature: type.interface
-      - selector: position
-        code: unsupported_argument
-        feature: type.interface
+        code: unsupported_operation
+        feature: func.interface_call
 challenges:
   - name: moves-when-short
     package: example.org/vergo/conformance/m83
