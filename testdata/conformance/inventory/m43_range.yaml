@@ -1,0 +1,5 @@
+first: {gap: "Either key may occur first. A fixed native witness cannot refute one order universally."}
+order: {gap: "Every order is permitted. A native run fixes one order, so no source mutant has a deterministic witness."}
+sum: {challenges: [repeated-payload]}
+sum3: {challenges: [third-payload]}
+twice: {gap: "Independent traversals may agree or differ natively. The Lean proof refutes a reused choice instead."}

@@ -1,0 +1,5 @@
+or: {challenges: [negates-other]}
+must: {challenges: [adds-one]}
+get-text: {challenges: [other-types]}
+cost: {challenges: [off-by-one]}
+classes: {challenges: [swaps-types]}

@@ -1,0 +1,4 @@
+full: {challenges: [ignores-overuse]}
+newer: {challenges: [skips-major]}
+remaining: {challenges: [reads-used]}
+take: {challenges: [loses-hit]}

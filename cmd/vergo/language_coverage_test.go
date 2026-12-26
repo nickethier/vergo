@@ -87,7 +87,7 @@ type specScanOutput struct {
 }
 
 // TestLanguageCoverage scans one probe per Go language feature and checks
-// that docs/language-coverage.md is generated from the current outcomes.
+// the outcomes that features.yaml lists.
 func TestLanguageCoverage(t *testing.T) {
 	var spec specManifestFile
 	readConformance(t, specManifest, &spec)
@@ -109,18 +109,11 @@ func TestLanguageCoverage(t *testing.T) {
 
 	evidence := loadSuiteEvidence(t, core.Features())
 	doc := renderLanguageCoverage(spec, outcomes, evidence)
+	// The committed page may be older. CI refreshes it on main after a merge.
 	if *updateCoverage {
 		if err := os.WriteFile(languageCoverage, []byte(doc), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		return
-	}
-	committed, err := os.ReadFile(languageCoverage)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(committed) != doc {
-		t.Fatal("docs/language-coverage.md is stale; run go test ./cmd/vergo -run TestLanguageCoverage -update-coverage")
 	}
 }
 
@@ -388,11 +381,12 @@ func renderLanguageCoverage(spec specManifestFile, outcomes map[string]specOutco
 	b.WriteString("Feature IDs are defined in [internal/core/features.go](../internal/core/features.go). ")
 	b.WriteString("For blockers by feature in real code, see [Standard library coverage](stdlib-coverage.md#blockers-by-go-feature).\n\n")
 	b.WriteString("## Keeping this page current\n\n")
-	b.WriteString("CI fails when a probe's outcome changes, when a new conformance suite declares no features, or when this page is stale. ")
+	b.WriteString("CI fails when a probe's outcome changes or when a new conformance suite declares no features. ")
 	b.WriteString("A milestone that lifts a restriction therefore moves the affected probe from `rejected` to `accepted` in features.yaml, ")
-	b.WriteString("adds probes for any new shape it supports, lists the features its suite exercises, and regenerates this page, ")
-	b.WriteString("so the diff of this page shows exactly which rows moved. A new rejection that scan cannot attribute to a feature is ")
-	b.WriteString("classified in [internal/core/feature_classify.go](../internal/core/feature_classify.go). To regenerate the page, run:\n\n")
+	b.WriteString("adds probes for any new shape it supports, and lists the features its suite exercises. ")
+	b.WriteString("A new rejection that scan cannot attribute to a feature is ")
+	b.WriteString("classified in [internal/core/feature_classify.go](../internal/core/feature_classify.go).\n\n")
+	b.WriteString("[CI](../.github/workflows/coverage.yml) regenerates this page on main after each merge. Pull requests leave it alone. To see it for a local change, run:\n\n")
 	b.WriteString("```sh\ngo test ./cmd/vergo -run TestLanguageCoverage -update-coverage\n```\n\n")
 	fmt.Fprintf(&b, "**Summary:** %d features: %d supported, %d partial, %d rejected.\n",
 		len(spec.Features), counts["✅ supported"], counts["🟡 partial"], counts["❌ rejected"])

@@ -1,0 +1,5 @@
+count: {challenges: [ignored-observation]}
+nil: {challenges: [nil-write]}
+remove: {challenges: [missing-clear]}
+tags: {challenges: [wrong-tag]}
+words: {challenges: [wrong-key]}

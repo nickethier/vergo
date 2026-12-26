@@ -1,0 +1,6 @@
+big: {challenges: [short-input]}
+byteat: {challenges: [offset]}
+little: {challenges: [endian]}
+replace: {challenges: [copy]}
+single: {gap: "The Replace challenge does not exercise zero initialization of a local array."}
+wordat: {challenges: [truncate]}

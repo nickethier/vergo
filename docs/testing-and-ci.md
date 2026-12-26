@@ -74,16 +74,20 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 
 `.github/workflows/action.yml` runs the [Vergo action](github-action.md) from the checkout on the two modules in `testdata/action`, one whose rules hold and one with a broken rule. It runs when the action or something it depends on changes. `internal/action` writes the summary, and its tests cover changed rules, hostile text and the comment script without GitHub.
 
-## Benchmarks run on demand
+## Coverage pages
 
-Two generated pages measure Vergo on ordinary code. Refresh them when a compiler change widens what they cover.
+Four pages are generated. The **Vergo Coverage** workflow (`.github/workflows/coverage.yml`) refreshes them on main after a merge and commits the result. Pull requests leave them alone, so that they do not conflict with each other.
 
 | Page | Command | Needs |
 |---|---|---|
-| [Real module coverage](module-coverage.md) | `go run ./internal/modbench -write` | Network |
-| [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench -write` | Lean |
+| [Go language coverage](language-coverage.md) | `go test ./cmd/vergo -run TestLanguageCoverage -update-coverage` | |
+| [Real module coverage](module-coverage.md) | `go run ./internal/modbench` | Network |
+| [Rule coverage](rule-coverage.md) | `go run ./internal/rulebench` | Lean |
+| [Milestones](milestones/README.md) | `sh scripts/refresh-coverage.sh`, which refreshes all four | Network, Lean |
 
-CI does not run either benchmark. The Go-only tier does check that the rule page agrees with `vergo rules` on which rules are blocked.
+The two benchmarks print their page, so you can measure a local change without editing it. On a pull request, CI checks the outcomes of the language probes and that every benchmark rule is listed, but proves none of the benchmark rules. A rule that Vergo no longer settles therefore shows up after the merge: the refresh still commits the new page, then fails and names the rule. It also fails if Vergo proves a rule that is false.
+
+A refresh commit has no CI run of its own. [Releasing](releasing.md) accepts the run of the commit below it.
 
 ## Adding a Capability Conformance Suite (Milestones 12–22)
 
@@ -106,7 +110,7 @@ testdata/conformance/m12_conditional_mutation/
 
 ### Reviewing mutation coverage
 
-Update [the independent inventory](../testdata/conformance/inventory.yaml) alongside a suite or manifest change. Each suite ID matches its directory. Each manifest target must list its sorted challenge IDs or explain the remaining gap. For example, the stable map range suite challenges the sum and records why a single native run cannot establish which key comes first. A gap never counts as a challenge. Review removals explicitly, especially when replacing a challenge with a gap.
+Update [the independent inventory](../testdata/conformance/inventory) alongside a suite or manifest change. It has one file per suite, named after the suite's directory, so that pull requests with different suites do not conflict. It is kept outside the suite so that removing a challenge takes a second, visible change. Each manifest target must list its sorted challenge IDs or explain the remaining gap. For example, the stable map range suite challenges the sum and records why a single native run cannot establish which key comes first. A gap never counts as a challenge. Review removals explicitly, especially when replacing a challenge with a gap.
 
 The starting inventory contains 32 suites, 103 targets and 82 source challenges across 72 targets. The remaining 31 entries identify missing direct source challenges. The Go-only tier reconciles identities and checks mutation metadata even when running one suite. Lean runs also require a passing native witness test before and after mutation, stale evidence, validated mutant translation and a frozen proof rejection on each width. Missing witness runs, host timeouts, errors outside the Proof module and recognized Lean resource, import, identifier or syntax failures are inconclusive and fail the test. The diagnostic filter is specific to the pinned Lean release. A rejected proof script is evidence that the script failed on the mutant. The separate native witness establishes the behavioral difference.
 

@@ -1,0 +1,14 @@
+at: {gap: "Read uses guarded bounds. A direct indexing fault needs its own witness."}
+balances-credit: {gap: "The cross-package baseline lacks a receiver-only credit challenge."}
+count: {gap: "Only length is observed. A dedicated length mutant is still missing."}
+deposit: {gap: "A separate helper-call challenge is needed for the cross-package deposit path."}
+flip: {gap: "The poststate challenge leaves the Flip XOR mask untested."}
+inc: {challenges: [poststate]}
+mask: {gap: "The scalar baseline has no bit-clear operator challenge."}
+narrow: {gap: "Conversion coverage lacks a source challenge at the truncation boundary."}
+pair: {gap: "Split mutates tuple order but leaves the mixed-width identity tuple unchallenged."}
+read: {challenges: [bounds, signedness]}
+split: {challenges: [tuple]}
+sum: {gap: "The arithmetic baseline has no overflowing int32 source challenge."}
+word: {gap: "Pointer-width wrap needs an architecture-dependent MaxUintptr witness."}
+zero: {gap: "Inc checks a slice update but does not exercise zeroing a nonzero element."}

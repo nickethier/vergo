@@ -1,12 +1,17 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 )
 
 func render(results []result, goVersion string) string {
+	results = slices.Clone(results)
+	slices.SortFunc(results, func(a, b result) int {
+		return cmp.Or(cmp.Compare(a.Topic, b.Topic), cmp.Compare(a.Name, b.Name))
+	})
 	statuses := []string{proved, broken, unproved, blocked}
 	counts := map[string]int{}
 	byTopic := map[string]map[string]int{}
@@ -73,8 +78,8 @@ func render(results []result, goVersion string) string {
 	line("")
 
 	line("## Refresh\n")
-	line("Run this from the repository root after a change to what rules can do. It needs [Lean](modules.md) and takes about ten minutes. Each rule gets up to five minutes, more than the default of `vergo verify`.\n")
-	line("```sh\ngo run ./internal/rulebench -write\n```\n")
-	line("CI does not run the proofs. It fails if this page lists a rule as blocked that Vergo can now model, or the other way round. To add a rule, write it in the service's test file and list it in [rules.yaml](../testdata/rules/rules.yaml).")
+	line("The [coverage workflow](../.github/workflows/coverage.yml) refreshes this page on main after each merge, so pull requests leave it alone. The refresh fails if a rule that was proved or broken no longer is. To see the effect of a change before it merges, print the report from the repository root. This needs [Lean](modules.md) and takes about ten minutes. Each rule gets up to five minutes, more than the default of `vergo verify`.\n")
+	line("```sh\ngo run ./internal/rulebench\n```\n")
+	line("To add a rule, write it in one of the service's test files and list it by name in [rules.yaml](../testdata/rules/rules.yaml).")
 	return b.String()
 }

@@ -2,14 +2,15 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/nickethier/vergo/internal/core"
 )
 
-// TestReportIsCurrent checks everything on the page that does not need Lean.
-func TestReportIsCurrent(t *testing.T) {
+// TestPinsMatchRules checks that every rule of the service is listed, without Lean.
+func TestPinsMatchRules(t *testing.T) {
 	t.Chdir("../..")
 	for name, value := range buildContext {
 		t.Setenv(name, value)
@@ -22,23 +23,60 @@ func TestReportIsCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := os.ReadFile(reportFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(found.Rules) != len(pins) {
-		t.Errorf("%s has %d rules, but %s lists %d", serviceDir, len(found.Rules), pinFile, len(pins))
-	}
-	models := map[string]string{}
-	for _, r := range found.Rules {
-		models[r.Name] = r.Status
-	}
+	listed := map[string]bool{}
 	for _, p := range pins {
-		_, row, ok := strings.Cut(string(page), "\n| `"+p.Name+"` | "+p.Topic+" | ")
-		status, _, _ := strings.Cut(row, " |")
-		if !ok || (status == blocked) != (models[p.Name] == core.RuleBlocked) {
-			t.Errorf("%s is %q in %s, but vergo rules says %q. Run go run ./internal/rulebench -write", p.Name, status, reportFile, models[p.Name])
+		listed[p.Name] = true
+	}
+	for _, r := range found.Rules {
+		if !listed[r.Name] {
+			t.Errorf("%s is in %s but not in %s", r.Name, serviceDir, pinFile)
 		}
+		delete(listed, r.Name)
+	}
+	for name := range listed {
+		t.Errorf("%s is in %s but not in %s", name, pinFile, serviceDir)
+	}
+}
+
+func TestReadPins(t *testing.T) {
+	const a, b = "  - {name: RuleA, topic: t}\n", "  - {name: RuleB, topic: t}\n"
+	for rules, want := range map[string]string{
+		a + b: "", b + a: "must come before", a + a: "repeated",
+		"  - {name: RuleA}\n": "missing", "  - {name: RuleA, topic: t, note: x}\n": "note",
+	} {
+		name := filepath.Join(t.TempDir(), "rules.yaml")
+		if err := os.WriteFile(name, []byte("rules:\n"+rules), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readPins(name)
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: got %v, want %q", rules, err, want)
+		}
+	}
+}
+
+func TestRegressions(t *testing.T) {
+	rule := func(name, topic, status string) result {
+		return result{pin: pin{Name: name, Topic: topic}, status: status, reason: "why"}
+	}
+	previous := render([]result{
+		rule("RuleLost", "b", proved), rule("RuleStuck", "a", broken), rule("RuleKept", "b", proved),
+		rule("RuleGained", "a", unproved), rule("RuleHard", "a", blocked), rule("RuleRemoved", "a", proved),
+	}, "go1")
+	if strings.Index(previous, "`RuleStuck` |") > strings.Index(previous, "`RuleKept` |") {
+		t.Error("rules are not grouped by topic")
+	}
+	now := []result{
+		rule("RuleLost", "b", unproved), rule("RuleStuck", "a", blocked), rule("RuleKept", "b", proved),
+		rule("RuleGained", "a", proved), rule("RuleHard", "a", unproved), rule("RuleNew", "a", unproved),
+	}
+	err := regressions(previous, now)
+	want := "RuleLost was proved and is now unproved: why\nRuleStuck was broken and is now blocked: why"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if err := regressions("", now); err != nil {
+		t.Errorf("a first page has nothing to compare with: %v", err)
 	}
 }
 

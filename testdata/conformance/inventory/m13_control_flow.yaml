@@ -1,0 +1,6 @@
+backedges: {challenges: [continue-stride]}
+countdown: {gap: "Loop challenges target control flow. A countdown accumulator mutation remains open."}
+early: {challenges: [exit]}
+nested: {challenges: [inner-bound]}
+sequential: {challenges: [second-loop]}
+spin: {gap: "The distinguishing nontermination case cannot run as a terminating native witness."}

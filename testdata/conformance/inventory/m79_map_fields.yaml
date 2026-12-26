@@ -1,0 +1,3 @@
+allows: {challenges: [all-hard]}
+rename: {challenges: [needs-text]}
+new-dev: {challenges: [always-dev]}

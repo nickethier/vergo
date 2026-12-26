@@ -1,0 +1,5 @@
+mark: {challenges: [counts-twice]}
+next: {challenges: [skips-byte]}
+retag: {challenges: [first-entry]}
+same: {challenges: [compares-copy]}
+top: {challenges: [reads-bottom]}

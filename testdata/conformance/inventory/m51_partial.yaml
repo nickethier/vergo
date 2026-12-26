@@ -1,0 +1,3 @@
+keeps: {challenges: [strict]}
+share: {challenges: [same-limiter]}
+twice: {challenges: [other-copy]}

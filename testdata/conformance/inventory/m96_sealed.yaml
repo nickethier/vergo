@@ -1,0 +1,4 @@
+area: {challenges: [doubles-side]}
+area-or: {challenges: [negates-other]}
+tag: {challenges: [other-number]}
+paid: {challenges: [cash-of-90]}

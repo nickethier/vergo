@@ -1,0 +1,4 @@
+page: {challenges: [adds-first]}
+pop: {challenges: [keeps-top]}
+remove: {challenges: [removes-two]}
+replace: {challenges: [pushes-old]}

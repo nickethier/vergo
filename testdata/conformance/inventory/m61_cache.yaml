@@ -1,0 +1,4 @@
+new: {challenges: [spare-room]}
+open: {challenges: [allows-empty]}
+fits: {challenges: [ignores-use]}
+reset: {challenges: [loses-use]}
