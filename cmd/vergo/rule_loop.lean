@@ -2868,6 +2868,32 @@ def At.groups (a : At) (phases : Array (Array Expr)) (m first α γ none_ : Expr
         (e.conds.map (·.beta #[j])).foldrM implies (← amongOf (← size q) fun i => do mkEq (← at_ q i) (v.beta #[j])))]
   return out
 
+/-- The guesses about numbers that a loop takes from a map that it only reads, such
+as the greatest one: what is known for all values of the map. -/
+def At.taken (a : At) : TacticM (Array (Array Expr)) := do
+  let mut out := #[]
+  for i in [0:a.states.size] do
+    let (s, first) := (a.states[i]!, a.init[i]!)
+    unless first.isFVar && a.next.all fun p => (a.after p)[i]! == s do continue
+    unless isMapType (← whnfR (← inferType s)) do continue
+    let mut takes := #[]
+    for j in [0:a.states.size] do
+      let t := a.states[j]!
+      unless (← inferType t).isConstOf ``Int do continue
+      if a.next.any fun p => ((a.after p)[j]!.find? fun e => e.isAppOfArity ``List.lookup 5 && e.appArg! == s).isSome then takes := takes.push t
+    if takes.isEmpty then continue
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let (``Keys, #[_, .lam _ _ body _]) := (← instantiateMVars d.type).getAppFnArgs | continue
+      for part in conjuncts body do
+        unless part.isAppOf ``LE.le || part.isAppOf ``LT.lt do continue
+        let some value := part.find? fun e => e.isAppOfArity ``Option.getD 3 && (e.getArg! 1).isAppOfArity ``List.lookup 5 &&
+          (e.getArg! 1).getArg! 3 == .bvar 0 && (e.getArg! 1).appArg! == first | continue
+        for t in takes do
+          let guess := put part value t
+          unless guess.hasLooseBVars do out := out.push #[guess]
+  return out
+
 /-- The guesses about the maps and lists that a loop builds. Each is a list of
 facts, the one that says most first. -/
 def At.built (a : At) : TacticM (Array (Array Expr)) := do
@@ -2901,6 +2927,7 @@ def At.built (a : At) : TacticM (Array (Array Expr)) := do
     unless shared.isEmpty do
       for (ph, hi) in e.ends phases do
         out := out.push #[← under ph (← eachOf hi fun j => return conj (shared.map (·.beta #[j])))]
+  out := out ++ (← a.taken)
   let empty (e : Expr) : MetaM Bool := do return e.isAppOf ``List.nil || (e.isAppOf ``List.replicate && (← whnf e).isAppOf ``List.nil)
   let tallies (phases : Array (Array Expr)) (ph : Array Expr) (q : Expr) (es : Array (Entry × Expr)) : MetaM Expr := do
     let mut sum : Option Expr := none
