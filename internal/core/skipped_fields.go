@@ -38,6 +38,11 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 // exchanges reports whether a value of record id goes into or out of p. Only
 // then can a contract, or a caller, hold a value with skipped fields.
 func (p *Program) exchanges(id string) bool {
+	return p.holdsRecord(p.Inputs, id) || p.holdsRecord(p.Results, id)
+}
+
+// holdsRecord reports whether a value of one of the types holds one of record id.
+func (p *Program) holdsRecord(types []string, id string) bool {
 	var within func(string) bool
 	within = func(t string) bool {
 		if elem, ok := listElem(t); ok {
@@ -47,7 +52,7 @@ func (p *Program) exchanges(id string) bool {
 		}
 		return t == id || slices.ContainsFunc(p.Records[t].Fields, func(f Field) bool { return within(f.Type) })
 	}
-	return slices.ContainsFunc(p.Inputs, within) || slices.ContainsFunc(p.Results, within)
+	return slices.ContainsFunc(types, within)
 }
 
 // skippedAssumptions lists the rules of p and its callees by struct name.
@@ -154,6 +159,7 @@ type skipSet struct {
 	values   bool            // pointers are values, so every struct in the graph counts
 	maps     bool            // map fields have a model, see mapField
 	variants *variantSet     // interfaces with a model
+	rule     bool            // the root is a Go rule
 	missed   bool            // a map field is skipped that could have one
 	partial  map[string]bool // whether each struct has a skipped field at any depth
 }
@@ -256,6 +262,9 @@ func localStructTypes(f *ssa.Function, pkg *ssa.Package, seen map[*ssa.Function]
 	var locals []types.Type
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
+			if v, ok := inst.(ssa.Value); ok && isTime(v.Type()) {
+				locals = append(locals, v.Type()) // Another package may have made it.
+			}
 			if v, ok := inst.(ssa.Value); ok && newStruct(v) {
 				locals = append(locals, structPointer(v.Type()))
 			}

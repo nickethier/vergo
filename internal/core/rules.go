@@ -523,6 +523,7 @@ func modelRule(known *errorSources, f *ssa.Function, sizes types.Sizes) (prog *P
 	g.rule = true
 	prog, err = g.root(f)
 	if err == nil {
+		prog.shortenTimes()
 		_, err = Render(prog, "auto")
 	}
 	return prog, err

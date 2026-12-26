@@ -78,6 +78,11 @@ theorem tdiv_any {x y : Int} (hy : 0 < y) :
   · exact .inl ⟨hx, tdiv_pos hx hy⟩
   · exact .inr ⟨by omega, tdiv_neg (by omega) hy⟩
 
+theorem tdiv_small {x y : Int} (hy : 0 < y) (h : x < y) : x.tdiv y ≤ 0 := by
+  by_cases hx : 0 ≤ x
+  · rw [Int.tdiv_eq_zero_of_lt hx h]; exact Int.le_refl 0
+  · exact (tdiv_neg (by omega) hy).2.2.1
+
 theorem tdiv_scale {a b w : Int} (ha : 0 ≤ a) (hb : 0 ≤ b) (h : b ≤ w) : (a * b).tdiv w ≤ a := by
   by_cases hw : w = 0
   · simp [hw, ha]
@@ -348,6 +353,7 @@ def addFacts (e : Expr) (ns : Array Int) : TacticM Unit := withMainContext do
   | (``Int.tmod, #[x, y]) => replaceBy (mkAppM ``Int.tmod_def #[x, y])
   | (``Int.tdiv, #[x, y]) =>
     let some hy ← linear? (← mkAppM ``LT.lt #[zero, y]) | return
+    if let some h ← linear? (← mkAppM ``LT.lt #[x, y]) then learn (mkAppM ``tdiv_small #[hy, h])
     if let some hx ← nonneg x then learn (mkAppM ``tdiv_pos #[hx, hy])
     else if let some hx ← linear? (← mkAppM ``LE.le #[x, zero]) then learn (mkAppM ``tdiv_neg #[hx, hy])
     else learn (mkAppOptM ``tdiv_any #[x, y, hy])

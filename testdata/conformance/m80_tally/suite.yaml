@@ -3,7 +3,7 @@ name: m80_tally
 features: [type.struct, func.method, stmt.for]
 packages:
   - path: example.org/vergo/conformance/m80
-    candidates: [Balanced, Built, Clean, Countdown, Fill, First, New, Number, Open, Opened, Read, Rows, Scan, Small, Sum, Tally.All, Tally.Failed, Tally.Mark, Tally.Next, Total, Two, Votes, cursor.next, level.down, level.up, pick, votes.add]
+    candidates: [Balanced, Built, Clean, Countdown, Fill, First, New, Number, Open, Opened, Read, Rows, Scan, Small, Sum, Tally.All, Tally.Failed, Tally.Mark, Tally.Next, Total, Two, Votes, Whole, cursor.next, level.down, level.up, pick, votes.add]
     blockers:
       - selector: Ignored
         code: unsupported_operation
@@ -18,9 +18,6 @@ packages:
         code: unsupported_operation
         feature: type.pointer
       - selector: Unordered
-        code: unsupported_operation
-        feature: func.method
-      - selector: Whole
         code: unsupported_operation
         feature: func.method
 challenges:

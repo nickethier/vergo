@@ -589,6 +589,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
+	if g.rule && g.pointers && len(g.active) != 0 && hasShortTime(f) {
+		return g.lowerTime(f)
+	}
 	l := lowering{graph: g, f: f}
 	sig := f.Signature
 	if err := l.specialize(sig, typeArgs...); err != nil {
@@ -621,7 +624,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.skips = rootSkips(f, g.fieldMaps)
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
-			g.skips.variants = g.variants
+			g.skips.variants, g.skips.rule = g.variants, g.rule
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {

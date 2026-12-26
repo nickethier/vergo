@@ -273,7 +273,7 @@ func (t *Tally) All(s string) {
 	}
 }
 
-// Whole calls a method with its own loop.
+// Whole calls a method with its own loop. Its struct has a field without a model.
 func Whole(s string) bool {
 	var t Tally
 	for range 2 {

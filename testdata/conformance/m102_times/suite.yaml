@@ -30,7 +30,7 @@ packages:
         code: unsupported_callee
         feature: func.call
       - selector: Rounded
-        code: unsupported_extraction
+        code: unsupported_callee
         feature: func.call
       - selector: Year
         code: unsupported_callee

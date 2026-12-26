@@ -20,6 +20,8 @@ type Field struct{ Name, Type string }
 type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	joined            bool      // projectLoopCall made it from two valid programs
+	short             string    // see shortenTimes
+	validTimes        bool      // a rule covers valid times only
 	Version           int
 	Erased            erasedOperations  `json:"erased_operations,omitempty"`
 	Variables         []string          `json:"variables,omitempty"` // package variables read as constants, sorted

@@ -319,6 +319,24 @@ func RuleBytesDiffer(h uint64, a, b byte) bool {
 
 The proof undoes the steps from the last one to the first. It can undo an exclusive or, a sum, a product with an odd constant, a rotation and `x ^= x >> 33`. Two states with two different bytes can have the same hash, so a rule that says otherwise is false. Loops over a whole text are not covered.
 
+### Rules about times
+
+A rule can compare times, subtract them and add durations:
+
+```go
+func RuleNotExpiredAtOnce(user string, now time.Time, ttl time.Duration) bool {
+	return ttl <= 0 || !NewSession(user, now, ttl).Expired(now)
+}
+```
+
+Go's times have a few surprises, and Vergo includes them:
+
+- `t.Add(d).After(t)` is false for a positive `d` if `t` is close to the last time that Go can store. Limit the input, as in `t.Unix() < 0 || t.Unix() > 1<<40`.
+- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`.
+- `==` also compares the locations, which Vergo does not model. Use `Equal`.
+
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both.
+
 ### Rules that say too little
 
 A proved rule can still say too little. Vergo warns when a rule calls none of your code, when it is true whatever that code does, and when its own arithmetic can wrap around.
