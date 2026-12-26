@@ -18,6 +18,9 @@ var ruleLoop string
 //go:embed rule_split.lean
 var ruleSplit string
 
+//go:embed rule_built.lean
+var ruleBuilt string
+
 //go:embed rule_fold.lean
 var ruleFold string
 
@@ -61,10 +64,8 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 	if err != nil {
 		return check.Compiled{}, err
 	}
-	if fold == ruleFold || trim == ruleTrim {
-		if shared, err = check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
-			return check.Compiled{}, err
-		}
+	if shared, err = check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared); err != nil {
+		return check.Compiled{}, err
 	}
 	var modules [3]check.Compiled
 	var errs [3]error
@@ -76,7 +77,11 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 	if err := errors.Join(errs[:]...); err != nil {
 		return check.Compiled{}, err
 	}
-	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, modules[:]...)
+	built, err := check.CompileCached(check.Module{Name: "RuleBuilt", Source: ruleBuilt}, modules[0])
+	if err != nil {
+		return check.Compiled{}, err
+	}
+	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, append(modules[:], built)...)
 }
 
 // runsStrings reports whether p runs the named function of package strings.
