@@ -386,6 +386,39 @@ def element? (e : Expr) : Option (Expr × Expr) := do
   let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := e.getAppFnArgs | none
   return (l, i)
 
+theorem read_back {α : Type} {l : List α} {i : Nat} (a d : α) (h : i < l.length) : ((l.set i a)[i]?).getD d = a := by
+  simp [h]
+
+/-- `e` with the value that a pass has just stored at the index in place of each
+time that it reads this back, as in `xs[i] = a; xs[i] += b`. -/
+partial def readBack (list place e : Expr) : Expr := e.replace fun x => do
+  guard (x.isAppOfArity ``Option.getD 3)
+  let (l, i) ← element? (x.getArg! 1)
+  guard (l != list && i == place)
+  last? l
+where
+  /-- The value that is there after all stores in `l`. -/
+  last? (l : Expr) : Option Expr := do
+    guard (l.isAppOfArity ``List.set 4 && l.getArg! 2 == place)
+    guard (l.getArg! 1 == list || (last? (l.getArg! 1)).isSome)
+    return readBack list place l.appArg!
+
+/-- Use the value that a pass has just stored where it reads this back. -/
+elab "read_backs" : tactic => do
+  let mut seen : Array Expr := #[]
+  repeat
+    let some e := (← allTerms).find? fun e =>
+        !e.hasLooseBVars && !seen.contains e && e.isAppOfArity ``Option.getD 3 &&
+          match element? (e.getArg! 1) with
+          | some (l, i) => l.isAppOfArity ``List.set 4 && l.getArg! 2 == i
+          | none => false
+      | break
+    seen := seen.push e
+    let some (l, i) := element? (e.getArg! 1) | break
+    let small ← withMainContext <| mkAppM ``LT.lt #[i, ← mkAppM ``List.length #[l.getArg! 1]]
+    if let some h ← linear? small then
+      replaceBy (mkAppM ``read_back #[l.appArg!, e.appArg!, h])
+
 /-- Add what `build` proves as `learn` does, or close the goal if the opposite is
 known. Gives false in that case. -/
 def learnOrClose (build : MetaM Expr) : TacticM Bool := do
@@ -898,6 +931,7 @@ macro "loop_facts" : tactic => `(tactic| (
     implies_true, not_true_eq_false, not_false_eq_true, eq_self, true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false] at *))) <;>
   (try clash) <;>
   (try (exfalso; linear)) <;>
+  (try read_backs) <;>
   (try element_ranges) <;>
   (try add_facts) <;>
   (try part_facts) <;>
@@ -2210,23 +2244,6 @@ def lengthOf (l : Expr) : MetaM Expr := do toInteger (← mkAppM ``List.length #
 def getAt (l i : Expr) : MetaM Expr := mkAppM ``GetElem?.getElem? #[l, i]
 
 def Store.place (s : Store) : Expr := mkApp (mkConst ``Int.toNat) s.index
-
-theorem read_back {α : Type} {l : List α} {i : Nat} (a d : α) (h : i < l.length) : ((l.set i a)[i]?).getD d = a := by
-  simp [h]
-
-/-- `e` with the value that a pass has just stored at the index in place of each
-time that it reads this back, as in `xs[i] = a; xs[i] += b`. -/
-partial def readBack (list place e : Expr) : Expr := e.replace fun x => do
-  guard (x.isAppOfArity ``Option.getD 3)
-  let (l, i) ← element? (x.getArg! 1)
-  guard (l != list && i == place)
-  last? l
-where
-  /-- The value that is there after all stores in `l`. -/
-  last? (l : Expr) : Option Expr := do
-    guard (l.isAppOfArity ``List.set 4 && l.getArg! 2 == place)
-    guard (l.getArg! 1 == list || (last? (l.getArg! 1)).isSome)
-    return readBack list place l.appArg!
 
 /-- What a pass that turns the list into `e` stores at the index: nothing, or a
 value. Gives none if the pass does something else. -/
