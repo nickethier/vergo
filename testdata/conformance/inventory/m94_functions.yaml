@@ -1,0 +1,4 @@
+host: {challenges: [keeps-default-region]}
+limit: {challenges: [negative-limit]}
+order: {challenges: [other-order]}
+copied: {challenges: [late-receiver]}

@@ -1,0 +1,3 @@
+doubled: {challenges: [writes-behind]}
+rest: {challenges: [skips-one-more]}
+swapped: {challenges: [loses-first]}

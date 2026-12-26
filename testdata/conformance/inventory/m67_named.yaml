@@ -1,0 +1,3 @@
+add: {challenges: [adds-twice]}
+once: {challenges: [forgets]}
+pop: {challenges: [keeps-last]}

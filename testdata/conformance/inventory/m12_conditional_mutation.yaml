@@ -1,0 +1,7 @@
+accumulate: {challenges: [depth, suffix]}
+adjust: {gap: "IncIf does not exercise the decrement branch or the pair of results."}
+apply: {gap: "Stats challenges do not cover the imported ledger update."}
+inc: {gap: "IncIf covers the conditional update. The unconditional receiver remains unchallenged."}
+incif: {challenges: [disabled-frame, returned-value]}
+alias: {challenges: [alias-read]}
+second-writer: {challenges: [receiver-before-nil]}

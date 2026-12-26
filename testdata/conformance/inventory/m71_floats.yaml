@@ -1,0 +1,6 @@
+clamp: {challenges: [forgets-nan]}
+finite: {challenges: [allows-infinity]}
+grade: {challenges: [rounded-constant]}
+largest: {challenges: [starts-at-zero]}
+magnitude: {challenges: [keeps-minus-zero]}
+raise: {challenges: [raises-for-nan]}

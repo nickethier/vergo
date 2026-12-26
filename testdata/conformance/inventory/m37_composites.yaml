@@ -1,0 +1,3 @@
+dot: {challenges: [wrong-lane]}
+energy: {challenges: [forwarded-product]}
+named: {gap: "The named Block instance needs a separate specialization witness."}

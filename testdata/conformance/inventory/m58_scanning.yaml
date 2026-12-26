@@ -1,0 +1,4 @@
+ascending: {challenges: [any-length]}
+chunks: {challenges: [skips-negative]}
+cut: {challenges: [other-separator]}
+trim: {challenges: [trims-commas]}

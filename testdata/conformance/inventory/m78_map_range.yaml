@@ -1,0 +1,3 @@
+empty: {challenges: [one-entry]}
+positive: {challenges: [zero-passes]}
+names: {challenges: [skips-empty-name]}

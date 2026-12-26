@@ -1,0 +1,3 @@
+increment: {challenges: [count]}
+observe: {challenges: [present]}
+remove: {challenges: [delete]}

@@ -102,7 +102,14 @@ func run(write bool) error {
 	}
 	page := render(results, strings.TrimSpace(string(goVersion)))
 	if write {
-		return os.WriteFile(reportFile, []byte(page), 0o644)
+		previous, err := os.ReadFile(reportFile)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := os.WriteFile(reportFile, []byte(page), 0o644); err != nil {
+			return err
+		}
+		return regressions(string(previous), results)
 	}
 	_, err = os.Stdout.WriteString(page)
 	return err
@@ -121,14 +128,34 @@ func readPins(name string) ([]pin, error) {
 	if err := decoder.Decode(&file); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	seen := map[string]bool{}
+	last := ""
 	for _, p := range file.Rules {
-		if p.Name == "" || p.Topic == "" || seen[p.Name] {
+		if p.Name == "" || p.Topic == "" || p.Name == last {
 			return nil, fmt.Errorf("%s: missing name or topic, or repeated rule, at %q", name, p.Name)
 		}
-		seen[p.Name] = true
+		if p.Name < last {
+			return nil, fmt.Errorf("%s: %s must come before %s, because the rules are sorted by name", name, p.Name, last)
+		}
+		last = p.Name
 	}
 	return file.Rules, nil
+}
+
+// regressions names the rules that the previous page settled and results do not.
+func regressions(previous string, results []result) error {
+	var errs []error
+	for _, r := range results {
+		_, row, _ := strings.Cut(previous, "\n| `"+r.Name+"` | ")
+		row, _, _ = strings.Cut(row, "\n")
+		cells := strings.Split(row, " | ")
+		if len(cells) < 2 || r.status == proved || r.status == broken {
+			continue
+		}
+		if was := cells[1]; was == proved || was == broken {
+			errs = append(errs, fmt.Errorf("%s was %s and is now %s: %s", r.Name, was, r.status, r.reason))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // verdict is the part of a rule in `vergo verify --json` that the report uses.

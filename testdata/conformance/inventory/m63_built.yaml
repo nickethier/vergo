@@ -1,0 +1,4 @@
+evens: {challenges: [keeps-odd]}
+flags: {challenges: [starts-empty]}
+keep: {challenges: [drops-equal]}
+split: {challenges: [keeps-separator]}

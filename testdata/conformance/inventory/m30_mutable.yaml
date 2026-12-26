@@ -1,0 +1,3 @@
+advance: {challenges: [early-return]}
+bump: {challenges: [double-increment]}
+cycle: {challenges: [wrong-key]}

@@ -1,0 +1,6 @@
+scan: {challenges: [finds-all]}
+fill: {challenges: [skips-first]}
+opened: {challenges: [hides-error]}
+votes: {challenges: [drops-count]}
+read: {challenges: [skips-byte]}
+all: {challenges: [marks-more]}

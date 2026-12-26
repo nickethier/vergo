@@ -1,0 +1,6 @@
+audit: {challenges: [accepts-debt]}
+drain: {challenges: [lost-stop]}
+parse-port: {challenges: [swallows-error]}
+share: {challenges: [moves-divisor]}
+withdraw: {challenges: [pays-anyway]}
+wrap: {challenges: [keeps-nil]}

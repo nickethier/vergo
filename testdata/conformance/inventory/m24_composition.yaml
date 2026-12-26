@@ -1,0 +1,4 @@
+repeat: {challenges: [helper-body]}
+score: {challenges: [inverted-byte-test]}
+tick: {challenges: [double-increment]}
+update: {challenges: [alias-observation]}

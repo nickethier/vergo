@@ -1,0 +1,3 @@
+lines: {challenges: [counts-last-line]}
+multiline: {challenges: [other-character]}
+setting: {challenges: [other-separator]}
