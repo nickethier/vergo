@@ -2774,7 +2774,7 @@ def Ran.returned (r : Ran) : TacticM (Array (Expr × Expr)) := do
           let some (_, has, _) := c.eq? | continue
           unless has.isAppOfArity ``Option.isSome 2 && has.appArg!.isAppOfArity ``List.lookup 5 && has.appArg!.appFn!.appArg! == .bvar 0 do continue
           let body := (body.lowerLooseBVars 1 1).replace fun e => if e.isAppOfArity ``And 2 && open_ e.appArg! && !open_ e.appFn!.appArg! then some e.appFn!.appArg! else none
-          unless open_ body do keys := keys.push (has.appArg!.appArg!, body)
+          unless open_ body || values.contains has.appArg!.appArg! do keys := keys.push (has.appArg!.appArg!, body)
       let without (fact : Expr) : Expr := fact.replace fun e => do
         let (_, x, t) ← e.eq?
         guard (t.isConstOf ``Bool.true)
