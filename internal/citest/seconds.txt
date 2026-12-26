@@ -18,6 +18,7 @@ core TestAppends 60
 core TestAutomaticRenderer 8
 core TestBitsLenTargets 5
 core TestBreakPatternsNativeReplay 66
+core TestBuiltMaps 200
 core TestBuiltSlices 201
 core TestCallFrames 94
 core TestChoosePivotNativeReplay 23
@@ -211,6 +212,7 @@ vergo TestBreakPatternsSourceMutation 65
 vergo TestBuiltByteRules 56
 vergo TestBuiltEndRules 53
 vergo TestBuiltListRules 70
+vergo TestBuiltMapRules 400
 vergo TestBuiltSliceRules 216
 vergo TestByteCLI 13
 vergo TestCLI 22
@@ -220,6 +222,7 @@ vergo TestCaseRules 72
 vergo TestChangeReplay 6
 vergo TestChoosePivotCLI 25
 vergo TestChoosePivotSourceMutation 28
+vergo TestCollectedListRules 300
 vergo TestComposedCLI 7
 vergo TestConformCLI 11
 vergo TestConformErrorResults 18
@@ -307,6 +310,7 @@ vergo TestConformance/m95_held 71
 vergo TestConformance/m96_sealed 86
 vergo TestConformance/m97_parts 60
 vergo TestConformance/m98_pieces 129
+vergo TestConformance/m99_built_maps 60
 vergo TestConversionRules 142
 vergo TestConvertedListRules 40
 vergo TestDeclarationIsolation 6
@@ -324,6 +328,7 @@ vergo TestFloatRules 132
 vergo TestFoundRules 427
 vergo TestFunctionValueRules 69
 vergo TestGenericRules 60
+vergo TestGroupRules 300
 vergo TestHashRules 60
 vergo TestHeapCLIDivergence 7
 vergo TestInspectMBT 7

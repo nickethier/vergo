@@ -48,10 +48,11 @@ The proofs assume that no other goroutine changes the map during the call. Repor
 |---|---|
 | Set1, SetThenGet, Delete, Clear | The caller would see the change |
 | IsNil | The model cannot tell a nil map from an empty one |
-| Same, Make | A map as a result |
 | ByPoint, ByAny | Keys that are structs or interfaces |
-| Lists, Nested | Elements that are slices or maps |
+| Nested | Elements that are maps |
 | Deleted | A new map that lost an entry before the call |
+
+[Milestone 99](milestone-99.md) added maps as results, as in Same and Make, and slices as elements, as in Lists.
 
 `vergo conform` cannot make maps yet and reports such a target as incomplete.
 

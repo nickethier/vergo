@@ -13,7 +13,7 @@ import (
 // never read the map, and a constructor can fill it in ways that have no model.
 // So the field is skipped at first, and gets a model only if that fails.
 
-const changesHeldMap = "map that changes after a struct holds it"
+const changesHeldMap = "map that changes after something else can hold it"
 
 // mapField reports whether a struct field of type t can have the model of a map.
 // Its elements are atoms or structs of atoms.
@@ -76,18 +76,19 @@ func (p *Program) holdsMap(t string) bool {
 
 // settled reports whether no write to the local map m can come after at. Until
 // then a struct that holds m would see the write, and its model would not.
+// A loop that comes back to the instruction that made m gets another map.
 func settled(m *ssa.MakeMap, at ssa.Instruction) bool {
 	for _, ref := range *m.Referrers() {
 		switch w := ref.(type) {
 		case *ssa.MapUpdate:
 		case *ssa.Call:
-			if _, builtin := w.Call.Value.(*ssa.Builtin); !builtin {
+			if b, builtin := w.Call.Value.(*ssa.Builtin); !builtin || b.Name() == "len" {
 				continue
 			}
 		default:
 			continue
 		}
-		if follows(ref, at, nil) {
+		if follows(ref, at, m.Block()) {
 			return false
 		}
 	}

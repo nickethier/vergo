@@ -51,10 +51,14 @@ rules:
   - {name: RuleDebugIsOptIn, topic: map arguments}
   - {name: RuleDedupeShortens, topic: slices and loops}
   - {name: RuleDefaultPort, topic: map arguments}
+  - {name: RuleDefaultsStay, topic: maps that a function builds}
   - {name: RuleDequeue, topic: slices and loops}
   - {name: RuleDiscountInRange, topic: arithmetic}
   - {name: RuleDispatchKeepsReason, topic: errors as values}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
+  - {name: RuleDistinctKeepsAll, topic: maps that a function builds}
+  - {name: RuleDistinctNoRepeats, topic: maps that a function builds}
+  - {name: RuleDistinctSameLength, topic: maps that a function builds, false: a SKU can repeat}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
   - {name: RuleEarlyPollChangesNothing, topic: times}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
@@ -89,6 +93,8 @@ rules:
   - {name: RuleLabelMissing, topic: errors as values}
   - {name: RuleLabeledInRange, topic: interfaces}
   - {name: RuleLastHostWins, topic: functions as values}
+  - {name: RuleLastSaleHasSKU, topic: maps that a function builds}
+  - {name: RuleLastSaleIsLast, topic: maps that a function builds}
   - {name: RuleLatestEitherOrder, topic: times}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
@@ -102,6 +108,7 @@ rules:
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
   - {name: RuleMedianIsAPrice, topic: sorting}
+  - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleNewAccountInCredit, topic: constructors}
@@ -154,7 +161,9 @@ rules:
   - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}
   - {name: RuleRefundCounted, topic: structs in fields}
   - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
+  - {name: RuleRegionGroups, topic: maps that a function builds}
   - {name: RuleRegionIsSet, topic: maps in structs}
+  - {name: RuleRegionKeepsSales, topic: maps that a function builds}
   - {name: RuleRemaining, topic: pointer methods}
   - {name: RuleReminderSentOnce, topic: times, false: the interval can be zero}
   - {name: RuleRenewStartsNow, topic: times}
@@ -188,6 +197,7 @@ rules:
   - {name: RuleSettingFallback, topic: interfaces}
   - {name: RuleSettingIntKept, topic: interfaces}
   - {name: RuleSettingTextOnly, topic: interfaces}
+  - {name: RuleSettingsWin, topic: maps that a function builds}
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
   - {name: RuleShelfShortens, topic: slices and loops}
@@ -209,6 +219,8 @@ rules:
   - {name: RuleTakeNeverNegative, topic: pointer methods}
   - {name: RuleTakeParam, topic: pointer methods}
   - {name: RuleTakeViaPointer, topic: pointer methods}
+  - {name: RuleTallyCounts, topic: maps that a function builds}
+  - {name: RuleTallyOnlySold, topic: maps that a function builds}
   - {name: RuleThrottleKeepsMax, topic: times}
   - {name: RuleThrottleWaits, topic: times}
   - {name: RuleTicketsDiffer, topic: functions as values}
@@ -221,6 +233,7 @@ rules:
   - {name: RuleUndoGivesLatest, topic: generic types}
   - {name: RuleUndoKeepsRest, topic: generic types}
   - {name: RuleUndoLast, topic: slices and loops}
+  - {name: RuleUnitsNotNegative, topic: maps that a function builds}
   - {name: RuleUrgencyHasQueue, topic: choices and tables}
   - {name: RuleUrgentFirst, topic: choices and tables}
   - {name: RuleUserLocal, topic: struct values}

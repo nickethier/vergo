@@ -383,7 +383,7 @@ func (v *validation) program(p *Program) error {
 				continue
 			}
 			if key, elem, ok := mapType(t); ok {
-				if _, record := p.Records[elem]; i != 0 || !p.readsLists() || !mapKey(key) || !mapAtom(elem) && !record {
+				if i == 2 && !p.genericLoop() || !p.readsLists() || !mapKey(key) || !p.mapElement(elem) {
 					return fmt.Errorf("unsupported map boundary %.32q", t)
 				}
 				continue
@@ -960,10 +960,16 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{"bool"}
 	case "map-entry":
 		key, elem, ok := mapType(t)
-		if _, record := b.p.Records[elem]; !ok || !mapKey(key) || !mapAtom(elem) && !record {
+		if !ok || !mapKey(key) || !b.p.mapElement(elem) {
 			return fmt.Errorf("invalid map entry of type %.32q", t)
 		}
 		args = []string{key, elem, t}
+	case "map-delete":
+		key, _, ok := mapType(t)
+		if !ok || !mapKey(key) {
+			return fmt.Errorf("invalid deletion from %.32q", t)
+		}
+		args = []string{t, key}
 	case "map-key":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a position")

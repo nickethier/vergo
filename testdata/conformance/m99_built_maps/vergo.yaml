@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: count
+    package: example.org/vergo/conformance/m99
+    func: Count
+    contract: verify/Count.lean
+    proof: verify/CountProof.lean
+  - name: dedup
+    package: example.org/vergo/conformance/m99
+    func: Dedup
+    contract: verify/Dedup.lean
+    proof: verify/DedupProof.lean
+  - name: open
+    package: example.org/vergo/conformance/m99
+    func: Open
+    contract: verify/Open.lean
+    proof: verify/OpenProof.lean

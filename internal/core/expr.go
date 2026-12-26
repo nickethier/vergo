@@ -213,6 +213,8 @@ func (v *view) term(e *Expr) string {
 	switch e.Op {
 	case "map-entry":
 		return par(par(x+", "+v.term(e.Args[1])) + " :: " + v.term(e.Args[2]))
+	case "map-delete":
+		return "(" + x + ".filter fun entry => !(entry.1 == " + v.term(e.Args[1]) + "))"
 	case "map-get":
 		return "((" + x + ".lookup " + v.term(e.Args[1]) + ").getD " + v.zeroTerm(e.Type) + ")"
 	case "map-key":

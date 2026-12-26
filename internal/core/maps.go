@@ -107,6 +107,9 @@ func (l *lowering) lowerMaps(elem string, count int) (*Program, error) {
 				if v.Reserve != nil || !types.Identical(v.Type().Underlying(), f.Params[0].Type().Underlying()) {
 					return nil, l.fail(v, "unsupported map allocation")
 				}
+				if err := l.checkLiteral(v); err != nil {
+					return nil, err
+				}
 				allocations = append(allocations, v)
 			case *ssa.Range:
 				return nil, l.fail(inst, "map iteration order is unspecified")

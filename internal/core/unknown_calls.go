@@ -415,7 +415,7 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 		return &Expr{Op: answerOp, Type: t, ID: next - 1, Value: name, Args: []*Expr{key}}
 	}
 	make := func(t types.Type) (*Expr, error) {
-		e := part(l.result(t))
+		e := part(l.argument(t))
 		if e == nil || next > maxIRDepth {
 			return nil, l.fail(c, fmt.Sprintf("result of type %s from code from outside", t))
 		}

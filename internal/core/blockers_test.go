@@ -78,6 +78,15 @@ func Caller(x uint64, m map[string]bool, done chan int) bool {
 	return helper(float64(x)) && m != nil
 }
 
+func Tally(xs []string, done chan int) map[string]int {
+	m := map[string]int{}
+	for _, x := range xs {
+		m[x]++
+	}
+	delete(m, "")
+	return m
+}
+
 func Plain(x uint64) bool { return x > 3 }
 `
 
@@ -138,6 +147,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Same", []Fix{Fix(FeatureError)}},
 		{"Carried", []Fix{Fix(FeatureError)}},
 		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloatArith), Fix(FeatureMap)}},
+		{"Tally", []Fix{Fix(FeatureChan)}},
 		{"Plain", nil},
 	} {
 		s, ok := symbols[tc.selector]

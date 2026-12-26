@@ -464,7 +464,7 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) && !pointers {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.result(t) == "" {
+			if l.argument(t) == "" {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
@@ -624,7 +624,7 @@ func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
 func ruleLimit(p *Program) string {
 	receiver := p.ReadOnlyReceiver || p.WritableReceiver // The rule keeps the struct in a variable.
 	limited := func(t string) bool {
-		return !scalarType(t) && t != "string" && !p.plainValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
+		return !p.readableValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
 	}
 	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust && !p.plainValue(p.Inputs[0])) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
 		return ""

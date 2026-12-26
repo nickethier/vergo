@@ -20,7 +20,10 @@ func (l *lowering) prepareLocalMaps() error {
 		for _, i := range b.Instrs {
 			if m, ok := i.(*ssa.MakeMap); ok {
 				if err := l.projectMap(m); err != nil {
-					return err
+					if l.p.Writable || !isMap(l.argument(m.Type())) {
+						return err
+					}
+					l.keepsMap = true
 				}
 			}
 		}
@@ -126,6 +129,9 @@ func (l *lowering) newMap(env bindings, v ssa.Value) *Expr {
 	if h == nil {
 		return &Expr{Op: "const", Type: typ, Value: "[]"}
 	}
+	if h.Op != "map-history" {
+		return h // See builtMap.
+	}
 	var entries []*Expr
 	for ; h != nil; h = h.Args[2] {
 		if h.Args[1] == nil {
@@ -173,6 +179,16 @@ func (l *lowering) mapInput(env bindings, v *ssa.Lookup) bool {
 // Resume after the access, retaining checks exactly once before any split.
 func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	i := b.Instrs[j]
+	if m, ok := i.(*ssa.MakeMap); ok {
+		if err := l.checkLiteral(m); err != nil {
+			return nil, err
+		}
+	}
+	if handled, err := l.buildMap(env, i); err != nil {
+		return nil, err
+	} else if handled {
+		return l.walkTail(b, j+1, env, checks, stores)
+	}
 	if l.p.WritableReceiver || l.p.Writable || l.p.hasMemory() || !l.work.charge(len(b.Instrs)-j, maxMapWork) {
 		return nil, l.fail(i, "unsupported local map context or excessive expansion")
 	}

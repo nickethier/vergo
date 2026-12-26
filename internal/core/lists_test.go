@@ -49,6 +49,9 @@ func encodeValue(v reflect.Value) (core.Value, string) {
 			open = "#v["
 		}
 		return out, open + strings.Join(elems, ", ") + "]"
+	case reflect.Map:
+		entries, terms := mapEntries(v)
+		return core.Value{Fields: entries}, "[" + strings.Join(terms, ", ") + "]"
 	}
 	if v.CanInt() {
 		return word(uint64(v.Int()), fmt.Sprintf("(%d)", v.Int()))
@@ -143,6 +146,9 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 					lean := ""
 					for _, x := range in {
 						v, text := encodeValue(x)
+						if x.Kind() == reflect.Map {
+							v, text = mapInput(x)
+						}
 						args, lean = append(args, v), lean+" "+text
 					}
 					var want []core.Value
@@ -167,7 +173,11 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 					if optional {
 						result = strings.NewReplacer(".panic", "none", ".done", "some").Replace(result)
 					}
-					fuel := 0
+					fuel, hasMap := 0, returnsMap(f.Type())
+					same := sameValues
+					if hasMap {
+						same = func(got, want []core.Value) bool { return sameResults(f.Type(), got, want) }
+					}
 					for _, q := range []*core.Program{p, restored} {
 						var got []core.Value
 						var err error
@@ -176,15 +186,29 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 								break
 							}
 						}
-						if panics && !errors.Is(err, core.ErrInvalid) && !errors.Is(err, core.ErrPanic) || !panics && (err != nil || !sameValues(got, want)) {
+						if panics && !errors.Is(err, core.ErrInvalid) && !errors.Is(err, core.ErrPanic) || !panics && (err != nil || !same(got, want)) {
 							t.Fatalf("%s%s: got %v, %v, want %s", name, lean, got, err, result)
 						}
 					}
+					input := lean
+					if !acyclic {
+						input = fmt.Sprintf("%s %d", lean, fuel)
+					}
+					switch {
+					case !hasMap || panics:
+						oracleExample(&probes, input, result)
+					case !acyclic:
+						mapResultExample(&probes, f.Type(), input, ".done %s", " ", texts)
+					case total:
+						mapResultExample(&probes, f.Type(), input, "(%s)", ", ", texts)
+					case optional:
+						mapResultExample(&probes, f.Type(), input, "some (%s)", ", ", texts)
+					default:
+						mapResultExample(&probes, f.Type(), input, ".done (%s)", ", ", texts)
+					}
 					if acyclic {
-						oracleExample(&probes, lean, result)
 						continue
 					}
-					oracleExample(&probes, fmt.Sprintf("%s %d", lean, fuel), result)
 					if fuel != 0 {
 						oracleExample(&probes, fmt.Sprintf("%s %d", lean, fuel-1), ".exhausted")
 					}

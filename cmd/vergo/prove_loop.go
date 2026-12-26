@@ -15,6 +15,9 @@ import (
 //go:embed rule_loop.lean
 var ruleLoop string
 
+//go:embed rule_maps.lean
+var ruleMaps string
+
 //go:embed rule_split.lean
 var ruleSplit string
 
@@ -98,8 +101,8 @@ func (n loopNeeds) compile() (check.Compiled, error) {
 		}
 		return empty
 	}
-	var modules [4]check.Compiled
-	var errs [4]error
+	var modules [5]check.Compiled
+	var errs [5]error
 	var wg sync.WaitGroup
 	wg.Go(func() { modules[0], errs[0] = splitModule() })
 	wg.Go(func() {
@@ -116,6 +119,9 @@ func (n loopNeeds) compile() (check.Compiled, error) {
 	})
 	wg.Go(func() {
 		modules[3], errs[3] = check.CompileCached(check.Module{Name: "RuleSort", Source: choose(n.sort, ruleSort, ruleNoSort)}, shared)
+	})
+	wg.Go(func() {
+		modules[4], errs[4] = check.CompileCached(check.Module{Name: "RuleMaps", Source: ruleMaps}, shared)
 	})
 	wg.Wait()
 	if err := errors.Join(errs[:]...); err != nil {

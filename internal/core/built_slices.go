@@ -40,7 +40,7 @@ func sequenceElem(t string) string {
 // pointer. slotStates checks those that the function changes in place.
 func (p *Program) keptInLoop(t string) bool {
 	_, record := p.Records[t]
-	return carried(t) || isSequence(t) || record
+	return carried(t) || isSequence(t) || isMap(t) || record
 }
 
 func buildsSlice(e *Expr) bool {

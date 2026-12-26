@@ -52,6 +52,7 @@ type ownership struct {
 	slots   map[place]*origin
 	reach   map[place]map[place]bool // Inputs whose memory a slot may hold, also when the slot is not owned.
 	full    []bool                   // Slots of slices without spare capacity.
+	grows   []bool                   // Slots of maps that alone hold their elements, see map_slices.go.
 	stale   map[string]bool          // Inputs that some path overwrites.
 	changed bool
 }
@@ -67,6 +68,7 @@ type history struct {
 	extended []extension
 	stale    map[string]bool
 	lost     map[string]bool
+	grown    []*Expr // Appends to an element of a map.
 }
 
 // merge adds what is known about one input.
@@ -182,7 +184,7 @@ func (p *Program) sliceSummary(known map[*Program]*sliceSummary) (*sliceSummary,
 	if s := known[p]; s != nil {
 		return s, nil
 	}
-	o := &ownership{p: p, known: known, budget: 1 << 20, slots: map[place]*origin{}, reach: map[place]map[place]bool{}, stale: map[string]bool{}, full: make([]bool, len(p.Slots)),
+	o := &ownership{p: p, known: known, budget: 1 << 20, slots: map[place]*origin{}, reach: map[place]map[place]bool{}, stale: map[string]bool{}, full: make([]bool, len(p.Slots)), grows: make([]bool, len(p.Slots)),
 		sliceSummary: sliceSummary{results: map[place]*origin{}, extends: map[place]bool{}, writes: map[place]bool{}}}
 	extends := false
 	for _, q := range p.Callees {
@@ -215,6 +217,9 @@ func (o *ownership) analyze() error {
 			o.reach[place{i, path}] = map[place]bool{}
 		}
 		o.full[i] = isSequence(t)
+		if p.mapSlices(t) {
+			o.grows[i], o.reach[place{index: i}] = true, map[place]bool{}
+		}
 	}
 	for i, t := range p.Results {
 		for _, path := range p.slicePlaces(t) {
@@ -358,6 +363,11 @@ func (o *ownership) exits(n *Node) error {
 			o.full[i], o.changed = false, true
 		}
 	}
+	if n.Kind == "next" {
+		if err := o.keepMaps(n.Values); err != nil {
+			return err
+		}
+	}
 	for i, e := range n.Values {
 		for _, path := range o.p.slicePlaces(e.Type) {
 			s := state[place{i, path}]
@@ -433,7 +443,7 @@ func (o *ownership) appends(n *Node, past history) error {
 	if n == nil {
 		return nil
 	}
-	past = history{slices.Clone(past.extended), maps.Clone(past.stale), maps.Clone(past.lost)}
+	past = history{slices.Clone(past.extended), maps.Clone(past.stale), maps.Clone(past.lost), slices.Clone(past.grown)}
 	// The checks are in the order in which Go runs them.
 	for _, e := range n.Checks {
 		if err := o.visit(e, &past, true); err != nil {
@@ -450,6 +460,11 @@ func (o *ownership) appends(n *Node, past history) error {
 	}
 	for _, e := range n.Values {
 		if err := o.current(e, past); err != nil {
+			return err
+		}
+	}
+	if n.Kind == "next" {
+		if err := storedGrowth(n.Values, past.grown); err != nil {
 			return err
 		}
 	}
@@ -539,6 +554,9 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 	}
 	switch e.Op {
 	case "append", "put", sortedList:
+		if e.Op == "append" && e.Args[0].Op == "map-get" {
+			return o.grow(e, past)
+		}
 		return o.extend(e.Op, e.Args[0], checkKey(e), false, past)
 	case "substring":
 		o.bounds = o.bounds || !withinLength(e) && !o.noSpare(e.Args[0])
@@ -549,11 +567,16 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 // apart checks that a call may append to the argument at in without changing its
 // other arguments. The callee was checked as if they shared nothing.
 func (o *ownership) apart(op string, call *Expr, in place, result string, cut bool, past history) error {
-	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}}
+	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}, slices.Clone(past.grown)}
 	if err := o.extend(op, o.p.part(call.Args[in.index], in.path), result, cut, &after); err != nil {
 		return err
 	}
 	for i, arg := range call.Args {
+		if o.p.mapSlices(arg.Type) {
+			if err := o.current(arg, after); err != nil {
+				return err
+			}
+		}
 		for _, path := range o.p.slicePlaces(arg.Type) {
 			if (place{i, path}) == in {
 				continue
@@ -763,6 +786,9 @@ func (o *ownership) hold(e *Expr, now bool, add func(e, root *Expr, inside bool)
 			}
 		}
 		return nil
+	}
+	if o.p.mapSlices(e.Type) {
+		return o.holdMap(e, now, add)
 	}
 	if !isSequence(e.Type) {
 		return o.holdAll(e.Args, now, add)

@@ -49,7 +49,7 @@ func TestOpenInterfaceUses(t *testing.T) {
 		"StaleAppend": "use of elements that an earlier append or store may have overwritten",
 		"StaleCall":   "unsupported receiver use",
 		"StaleList":   "store to a slice that something else may read",
-		"StaleMap":    "value of a type that has no model",
+		"StaleMap":    "changes after something else can hold it",
 		"Stringer":    "type assertion to an interface",
 		"Widen":       "conversion of an interface " + unknown,
 		"Write":       "unsupported local storage",

@@ -134,9 +134,13 @@ func Different(xs []byte,x,y byte)uint16{m:=make(map[byte]uint16);for _,k:=range
 func Present(xs []byte,x byte)bool{m:=make(map[byte]uint16);for _,k:=range xs{m[k]++};_,ok:=m[x];return ok}
 func Partial(k int,x uint16)uint16{m:=make(map[int]uint16);m[k]=1/x;clear(m);return m[k]}
 `)
-	for _, name := range []string{"Opaque", "Different", "Present"} {
-		if _, err := core.Load(".", ".", name); err == nil {
-			t.Fatalf("accepted %s", name)
+	// Milestone 99 follows the contents of a map that a variable or a loop keeps.
+	for name, in := range map[string][]core.Value{
+		"Opaque": {{Word: 1}, {}}, "Different": {{Slice: []uint64{3, 4, 3}}, {Word: 3}, {Word: 4}}, "Present": {{Slice: []uint64{3}}, {Word: 3}},
+	} {
+		want := map[string]uint64{"Opaque": 0, "Different": 3, "Present": 1}[name]
+		if got, err := core.EvalFuel(evalLoad(t, ".", ".", name), in, 9); err != nil || got[0].Word != want {
+			t.Fatalf("%s: got %+v %v", name, got, err)
 		}
 	}
 	p := evalLoad(t, ".", ".", "Alias")

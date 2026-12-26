@@ -28,7 +28,7 @@ Such a struct can leave a function only through a pointer to a new struct. The r
 
 These stay outside:
 
-* a map or slice that the constructor fills, or that comes from an argument or another function (for a map, partly lifted by [Milestone 79](milestone-79.md))
+* a map or slice that the constructor fills, or that comes from an argument or another function (for a map, partly lifted by [Milestone 79](milestone-79.md) and [Milestone 99](milestone-99.md))
 * a callback that captures a variable
 * a method that sets such a field, as in `func (c *Cache) Clear() { c.items = nil }` (lifted by [Milestone 79](milestone-79.md))
 * returning such a struct by value

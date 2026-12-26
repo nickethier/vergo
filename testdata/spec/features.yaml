@@ -42,12 +42,11 @@ features:
       - {probe: PointerEscape, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: PointerSlice, stage: signature, code: unsupported_argument}
   - id: type.map
-    note: Local maps and map parameters that a function only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A comparison of a parameter with nil, a change to it and a map result are rejected.
-    accepted: [MapBoolKeyed, MapLocal, MapLookup, MapPassed]
+    note: Maps that a function makes, fills and returns, and map parameters that it only reads. Keys are numbers, Booleans or strings, and elements are those or structs. A comparison of a parameter with nil and a change to it are rejected.
+    accepted: [MapBoolKeyed, MapLocal, MapLookup, MapPassed, MapResult]
     rejected:
       - {probe: MapStore, stage: extraction, code: unsupported_operation}
       - {probe: MapNil, stage: extraction, code: unsupported_operation}
-      - {probe: MapResult, stage: signature, code: unsupported_result}
   - id: type.interface
     note: Type assertions and type switches to concrete types, comparisons with nil, and interfaces in parameters, results, fields and slices. The model lists the types that the code mentions and treats every other type as one unknown. Comparisons of two interfaces need values of known types. Assertions to another interface are rejected.
     accepted: [ClosedInterface, InterfaceEqual, TypeAssertion, InterfaceNil, VariadicAny]

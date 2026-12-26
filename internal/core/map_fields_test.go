@@ -23,11 +23,11 @@ func TestMapFields(t *testing.T) {
 // The model has no memory for a map that two values share, so no write may
 // reach one that a struct holds.
 func TestMapFieldRejections(t *testing.T) {
-	const late, local = "changes after a struct holds it", "expected a local or nil map"
+	const late, local = "changes after something else can hold it", "expected a local or nil map"
 	for name, want := range map[string]string{
 		"Config.Label": local, "Config.Unlabel": local, "Later": late, "LaterInCall": late, "Stamp": local, "LaterInList": late, "LabelInList": local,
 		"LaterByPointer": late,
-		"LaterInLoop":    "unsupported loop map payload",
+		"LaterInLoop":    late,
 		"IsNil":          "comparison of a map with nil",
 		"Total":          "not a parameter of the function",
 		"Tree.Leaf":      "field Kids of type",

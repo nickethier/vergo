@@ -109,8 +109,7 @@ func TestSkippedStoreUses(t *testing.T) {
 		"Early":    "used where its error may be non-nil",
 		"Emptied":  "unsupported argument",
 		"Huge":     wake,
-		"Kept":     "changes after a struct holds it",
-		"Made":     "unsupported result",
+		"Kept":     "changes after something else can hold it",
 		"Sized":    wake,
 	} {
 		if _, err := core.LoadMemory(cacheFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

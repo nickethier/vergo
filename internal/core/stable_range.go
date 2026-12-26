@@ -64,6 +64,9 @@ func (l *lowering) stableRange(env bindings, m *ssa.MakeMap, it *ssa.Range) (*Pr
 				if v != m {
 					return nil, l.fail(v, "expected one local map")
 				}
+				if err := l.checkLiteral(v); err != nil {
+					return nil, err
+				}
 			case *ssa.MapUpdate:
 				if initialized || b != it.Block() || v.Map != m {
 					return nil, l.fail(v, "mutation during map iteration")

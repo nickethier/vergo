@@ -161,9 +161,10 @@ func (p *Program) validateOwnFuel() error {
 	return nil
 }
 
-// returnsValues reports whether p returns only values. Its records must be valid.
+// returnsValues reports whether p returns only values. A map is one, because the
+// caller cannot write to it. Its records must be valid.
 func (p *Program) returnsValues() bool {
-	return !slices.ContainsFunc(p.Results, func(t string) bool { return !p.plainValue(t) })
+	return !slices.ContainsFunc(p.Results, func(t string) bool { return !p.readableValue(t) })
 }
 
 // plainValue reports whether t is a scalar, a string, an error, a slice of values
