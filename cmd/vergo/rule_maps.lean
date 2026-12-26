@@ -54,6 +54,9 @@ theorem some_each {G : Prop} {lo hi : Int} {Q : Nat → Prop} (h : G → Among l
   · exact ⟨0, fun g' => absurd g' g⟩
 theorem some_either {G a b : Prop} (h : G → a ∨ b) : ∃ c : Prop, (c → a) ∧ (G ∧ ¬ c → b) :=
   ⟨a, id, fun h' => (h h'.1).resolve_left h'.2⟩
+theorem of_not_not' {a : Prop} (h : ¬ ¬ a) : a := Classical.not_not.1 h
+theorem either_of_implies {a b : Prop} (h : a → b) : ¬ a ∨ b := by by_cases c : a <;> simp [c, h]
+theorem either_of_not_and {a b : Prop} (h : ¬ (a ∧ b)) : ¬ a ∨ ¬ b := by by_cases c : a <;> simp_all
 theorem or_imp' {a b : Prop} : (a ∨ b) = (¬ a → b) := by by_cases h : a <;> simp [h]
 
 /-! ### What a map has after a write -/
@@ -190,6 +193,40 @@ theorem place_cast (v : Int) : (0 ≤ v ∧ ((v.toNat : Nat) : Int) = v) ∨ (v 
 
 theorem places (i j : Nat) : i = j ∨ i < j ∨ j < i := by omega
 
+/-! ### Counting -/
+
+open Classical in
+/-- How many of the first `n` indexes satisfy `ok` and have the key `k`. -/
+noncomputable def tallyUpTo {α : Type} (key : Nat → α) (ok : Nat → Prop) (k : α) : Nat → Int
+  | 0 => 0
+  | n + 1 => tallyUpTo key ok k n + if ok n ∧ key n = k then 1 else 0
+
+/-- How many of the indexes up to `hi` satisfy `ok` and have the key `k`. -/
+noncomputable def tally {α : Type} (hi : Int) (key : Nat → α) (ok : Nat → Prop) (k : α) : Int := tallyUpTo key ok k hi.toNat
+
+theorem tally_range {α : Type} (hi : Int) (key : Nat → α) (ok : Nat → Prop) (k : α) :
+    0 ≤ tally hi key ok k ∧ (tally hi key ok k ≤ hi ∨ hi < 0) ∧ (0 < hi ∨ tally hi key ok k = 0) := by
+  have h : ∀ n : Nat, 0 ≤ tallyUpTo key ok k n ∧ tallyUpTo key ok k n ≤ n := by
+    intro n
+    induction n with
+    | zero => simp [tallyUpTo]
+    | succ n ih => simp only [tallyUpTo]; split <;> omega
+  have := h hi.toNat
+  unfold tally
+  refine ⟨this.1, by omega, ?_⟩
+  by_cases c : 0 < hi
+  · exact .inl c
+  · right; omega
+
+theorem tally_up {α : Type} {hi hi' : Int} (key : Nat → α) (ok : Nat → Prop) (k : α) (h : 0 ≤ hi ∧ hi' = hi + 1) :
+    ((ok hi.toNat ∧ key hi.toNat = k) ∧ tally hi' key ok k = tally hi key ok k + 1) ∨
+      (¬ (ok hi.toNat ∧ key hi.toNat = k) ∧ tally hi' key ok k = tally hi key ok k) := by
+  have e : hi'.toNat = hi.toNat + 1 := by omega
+  simp only [tally, e, tallyUpTo]
+  by_cases c : ok hi.toNat ∧ key hi.toNat = k <;> simp [c]
+
+theorem tally_same {α : Type} {hi hi' : Int} (key : Nat → α) (ok : Nat → Prop) (k : α) (h : hi = hi') :
+    tally hi key ok k = tally hi' key ok k := by rw [h]
 /-! ### Search -/
 
 /-- The map and the position if `e` is a key that a loop visits. -/
@@ -290,7 +327,7 @@ def appended : TacticM (Array Expr) := do
   return out
 
 macro "plain_maps" : tactic => `(tactic| ((try simp only [at_push] at *) <;> try simp only [has_cons, has_filter, has_nil, get_cons, get_filter, get_nil, size_cons, size_filter, size_nil,
-  at_append, at_one, at_nil, Int.reduceToNat, Int.toNat_zero, List.replicate_zero, List.length_append, List.length_cons, List.length_nil, Int.natCast_add,
+  at_append, at_one, at_nil, Int.toNat_natCast, Int.reduceToNat, Int.toNat_zero, List.replicate_zero, List.length_append, List.length_cons, List.length_nil, Int.natCast_add,
   ne_eq, Classical.not_not, Classical.not_imp, not_or, Classical.not_and_iff_not_or_not, not_each, not_among, not_keys, not_pairs,
   gt_iff_lt, ge_iff_le, Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_false, Bool.not_eq_true,
   Option.not_isSome, Bool.true_eq_false, Bool.false_eq_true, eq_self, not_true_eq_false, not_false_eq_true,
@@ -345,8 +382,10 @@ def simply? (p : Expr) : TacticM (Option Expr) := withMainContext do
 
 /-- Use what is known for all keys and indexes for those that are mentioned. With
 `near`, leave out facts about other lists and maps than those that are mentioned
-and facts that say that something exists. Says whether it left out any. -/
-def useKnown (given : Array Name) (ends : Array Expr) (near : Bool) : TacticM Bool := do
+and facts that say that something exists. With `deep`, use these also for what others
+of them gave. Says whether it left out any. -/
+def useKnown (given : Array Name) (ends : Array Expr) (near deep : Bool) : TacticM Bool := do
+  let skipped ← IO.mkRef false
   let known ← IO.mkRef (#[] : Array Known)
   let used ← IO.mkRef (#[] : Array Expr)
   let count ← IO.mkRef 0
@@ -433,8 +472,20 @@ def useKnown (given : Array Name) (ends : Array Expr) (near : Bool) : TacticM Bo
       return
     | (``Each, _) | (``Keys, _) | (``Pairs, _) => do let o ← opposite.get; known.modify (·.push ⟨guard, fact, proof, age, o⟩)
     | _ =>
+      let turn (lemma_ : Expr → MetaM Expr) : TacticM Unit := do
+        let p ← withMainContext <| under guard fun h => do lemma_ (app proof h)
+        let type ← withMainContext <| instantiateMVars (← inferType p)
+        add fuel guard (if isTrue guard then type else type.bindingBody!) p age
+      if let some x := fact.not? then
+        match x.getAppFnArgs with
+        | (``Each, _) => return ← turn fun h => do mkEqMP (← mkAppOptM ``not_each (x.getAppArgs.map some)) h
+        | (``Among, _) => return ← turn fun h => do mkEqMP (← mkAppOptM ``not_among (x.getAppArgs.map some)) h
+        | (``And, _) => return ← turn fun h => mkAppM ``either_of_not_and #[h]
+        | (``Not, _) => return ← turn fun h => mkAppM ``of_not_not' #[h]
+        | _ => return
       let .forallE _ c rest _ := fact | return
-      if rest.hasLooseBVars || quantified c then return
+      if rest.hasLooseBVars then return
+      if quantified c then return ← turn fun h => mkAppM ``either_of_implies #[h]
       if isTrue guard then return ← add fuel c rest proof age
       let both := mkAnd guard c
       let p ← withMainContext <| withLocalDeclD `h both fun h => do
@@ -490,7 +541,10 @@ def useKnown (given : Array Name) (ends : Array Expr) (near : Bool) : TacticM Bo
         let mut age := k.age
         for x in xs do age := max age (← ageOf x)
         -- A fact that says that something exists gives new indexes, which could go on forever.
-        if age > (if !exists_ k.fact then 2 else if k.opposite then 1 else 0) then continue
+        let most := if !exists_ k.fact then 2 else if k.opposite then 1 else 0
+        if age > (if deep then most + 1 else most) then
+          skipped.set true
+          continue
         used.modify (·.push id)
         count.modify (· + 1)
         new := true
@@ -510,7 +564,8 @@ def useKnown (given : Array Name) (ends : Array Expr) (near : Bool) : TacticM Bo
   clearFacts fun d => do
     let t ← instantiateMVars d.type
     return (← isProp t) && (quantified t || t.isAppOf ``Exists || (t.isForall && !t.isArrow))
-  return all
+  if near then return all
+  return !(← skipped.get)
 
 /-- Take apart what is known at once. -/
 elab "split_known" : tactic => do
@@ -652,7 +707,29 @@ partial def splitCases (fuel : Nat) : TacticM Unit := do
     left := left ++ (← getGoals)
   setGoals left
 
-def closeMaps : TacticM Unit := do
+/-- Say how the counts differ that are mentioned: how much one more index adds. -/
+def tallyFacts : TacticM Unit := do
+  let mut seen : Array Expr := #[]
+  for e in ← allTerms do
+    if e.isAppOfArity ``tally 5 && !e.hasLooseBVars && !seen.contains e then seen := seen.push e
+  let plainly (h : MetaM Expr) : MetaM Expr := do
+    let h ← h
+    mkExpectedTypeHint h (← Core.betaReduce (← instantiateMVars (← inferType h)))
+  for e in seen do learn (mkAppM ``tally_range (e.getAppArgs[1:].toArray))
+  for a in seen do
+    for b in seen do
+      if a == b || a.getArg! 2 != b.getArg! 2 || a.getArg! 3 != b.getArg! 3 then continue
+      let (x, y, rest) := (a.getArg! 1, b.getArg! 1, #[a.getArg! 2, a.getArg! 3])
+      if seen.idxOf a < seen.idxOf b then
+        if let some h ← simply? (← withMainContext <| mkEq x y) then
+          learn (mkAppM ``tally_same (rest ++ #[a.appArg!, h]))
+          continue
+      let zero := toExpr (0 : Int)
+      if let some h ← linear? (← withMainContext do return mkAnd (← mkAppM ``LE.le #[zero, x]) (← mkEq y (← mkAppM ``HAdd.hAdd #[x, toExpr (1 : Int)]))) then
+        for k in if a.appArg! == b.appArg! then #[a.appArg!] else #[a.appArg!, b.appArg!] do learn (plainly (mkAppM ``tally_up (rest ++ #[k, h])))
+elab "tally_facts" : tactic => tallyFacts
+
+def closeMaps (deep : Bool) : TacticM Unit := do
   evalTactic (← `(tactic| intros))
   let given ← withMainContext do return (← getLCtx).decls.toArray.reduceOption.map (·.userName)
   evalTactic (← `(tactic| (refine Classical.byContradiction fun wrong => ?_; flag_facts; try subst_vars)))
@@ -662,23 +739,36 @@ def closeMaps : TacticM Unit := do
   let ends ← appended
   evalTactic (← `(tactic| unwrap_places))
   splitCases 5
-  for g in ← getGoals do
+  -- Gives none if there is nothing more to try, and otherwise whether it worked.
+  let attempt (g : MVarId) (near deep : Bool) : TacticM (Option Bool) := do
     setGoals [g]
     let saved ← saveState
+    let all ← try useKnown given ends near deep catch _ => pure near
+    -- If this uses all that is known, there is no second attempt.
+    if near && all then
+      restoreState saved
+      return some false
     let done ← try
-      -- If this uses all that is known, there is no second attempt.
-      if ← useKnown given ends true then restoreState saved; pure false else
-      evalTactic (← `(tactic| (plain_maps <;> unwrap_values <;> ground_facts <;> first | (exfalso; omega) | grind +splitImp (splits := 24) only)))
-      pure true
-    catch _ => restoreState saved; pure false
-    unless done do
-      discard <| useKnown given ends false
-      evalTactic (← `(tactic| (plain_maps <;> unwrap_values <;> ground_facts <;> first
-        | (exfalso; omega)
-        | grind +splitImp (splits := 24) only
-        | ((try element_ranges); add_facts; first | (exfalso; omega) | grind +splitImp (splits := 24) only))))
+        evalTactic (← if near then `(tactic| (plain_maps <;> tally_facts <;> unwrap_values <;> ground_facts <;> first | (exfalso; omega) | grind +splitImp (splits := 24) only))
+          else `(tactic| (plain_maps <;> tally_facts <;> unwrap_values <;> ground_facts <;> first
+            | (exfalso; omega)
+            | grind +splitImp (splits := 24) only
+            | ((try element_ranges); add_facts; first | (exfalso; omega) | grind +splitImp (splits := 24) only))))
+        pure true
+      catch _ => pure false
+    if done then return some true
+    restoreState saved
+    return if !near && all then none else some false
+  for g in ← getGoals do
+    if (← attempt g true false) == some true then continue
+    match ← attempt g false false with
+    | some true => continue
+    | none => throwError "the maps do not say this"
+    | _ => unless deep && (← attempt g false true) == some true do throwError "the maps do not say this"
   setGoals []
 
 /-- Prove a fact about maps and lists from others. -/
-elab "map_rule" : tactic => closeMaps
+elab "map_rule" : tactic => closeMaps false
+/-- The same with a longer search. -/
+elab "map_rule_deep" : tactic => closeMaps true
 end RuleLoop
