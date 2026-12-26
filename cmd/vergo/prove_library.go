@@ -32,8 +32,9 @@ type textLibrary struct {
 
 var textLibraries = []textLibrary{
 	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
-	{[]string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
+	// Before the next one, because a byte of its result can come from that one.
 	{[]string{"Replace"}, "RuleReplace", "replace", libraryModule("RuleReplace", &ruleReplace, splitModule)},
+	{[]string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
 }
 
 // libraryModule compiles a library when a rule first needs it.

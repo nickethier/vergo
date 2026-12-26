@@ -327,6 +327,34 @@ func RuleUnitNoDigit(size string) bool {
 
 The same goes for your own loop that shortens a string or a slice, as in `for len(s) > 0 && s[0] == '0' { s = s[1:] }`. A rule stays `unproved` if it trims a result again, as in `Unit(Unit(size)) == Unit(size)`, or if it says how the result of `strings.Trim` ends.
 
+### Rules that join, replace or change case
+
+Vergo knows what `strings.Join`, `strings.ToLower`, `strings.ToUpper` and `strings.ReplaceAll` return. These rules are proved:
+
+```go
+func RuleJoinTwo(x, y string) bool {
+	return len(x) > 1000 || len(y) > 1000 || strings.Join([]string{x, y}, ",") == x+","+y
+}
+
+func RuleSlugNoSpace(s string) bool { return len(s) > 1000 || !strings.Contains(Slug(s), " ") }
+
+func RuleSlugNoCapital(s string, i int) bool {
+	if len(s) > 1000 {
+		return true
+	}
+	t := Slug(s)
+	return i < 0 || i >= len(t) || t[i] < 'A' || t[i] > 'Z'
+}
+```
+
+Here `Slug` returns `strings.ReplaceAll(strings.ToLower(s), " ", "-")`.
+
+The limits on the length matter. Go panics when an `int` cannot hold the size of the result, or the memory that it asks for, so the rules are not true without a limit. Any limit that is small enough works. For `strings.Join` of a slice, limit the number of elements and the length of each one. Two cases need no limit: text that the rule knows to be ASCII, and a replacement of at most one byte in a string that is an input.
+
+`strings.ToLower` keeps the length of ASCII text only. Some other letters become longer or shorter: the Kelvin sign takes three bytes, and its lower case is the ASCII letter k.
+
+The old text for `strings.ReplaceAll` has to be a constant of one byte. Vergo has no such knowledge of `strings.Repeat` and `strings.Fields` yet, so most rules about them stay `unproved`, and so does everything here for 32-bit targets.
+
 ### Rules about numbers in texts
 
 Vergo knows what `strconv.Itoa(n)` and `strconv.FormatInt(n, 10)` return: a minus sign for a negative number, and its digits without a zero in front. It proves rules such as these:

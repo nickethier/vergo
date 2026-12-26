@@ -197,10 +197,31 @@ func RuleFalseWith(s, t string) bool {
 	return len(s) > 1000 || len(t) > 1000 || !strings.Contains(With(s, t), " ")
 }
 func RuleFalseSlug(s string) bool { return len(s) > 1000 || len(Slug(s)) == len(s) }
+func RuleSlugByte(s string, i int) bool {
+	if len(s) > 1000 {
+		return true
+	}
+	t := Slug(s)
+	return i < 0 || i >= len(t) || t[i] < 'A' || t[i] > 'Z'
+}
+func RuleFalseSlugByte(s string, i int) bool {
+	if len(s) > 1000 {
+		return true
+	}
+	t := Slug(s)
+	return i < 0 || i >= len(t) || t[i] < 'a' || t[i] > 'z'
+}
+func RuleFalseSlugDash(s string, i int) bool {
+	if len(s) > 1000 {
+		return true
+	}
+	t := Slug(s)
+	return i < 0 || i >= len(t) || t[i] != '-'
+}
 `
 
 // The same for strings.ReplaceAll, for an old text of one byte.
-func TestReplaceRules(t *testing.T) { proveRules(t, replaceSource, replaceTests, 19) }
+func TestReplaceRules(t *testing.T) { proveRules(t, replaceSource, replaceTests, 22) }
 
 const directTests = `package pay
 

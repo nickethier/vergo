@@ -193,6 +193,27 @@ theorem replace_at {c : BitVec 8} {new : Text} (h : c ∉ new) (s : Text) (i : N
   have m := List.getElem_mem k
   rw [BitVec.eq_of_toNat_eq e] at m
   exact replace_free h s m
+
+/-- Where a byte of the result comes from. -/
+noncomputable def origin (c : BitVec 8) (new s : Text) (i : Nat) : Nat :=
+  open Classical in if h : ∃ j, j < s.length ∧ (s[j]?).getD 0 = ((replace c new s)[i]?).getD 0 then h.choose else 0
+
+/-- A byte of the result is one of the string or of the new text. -/
+theorem replace_from {c : BitVec 8} {new : Text} {P : Nat → Prop} (all : ∀ b ∈ new, P b.toNat) (s : Text) (i : Nat) :
+    i < (replace c new s).length → P (((replace c new s)[i]?).getD 0).toNat ∨
+      (origin c new s i < s.length ∧ ((s[origin c new s i]?).getD 0).toNat = (((replace c new s)[i]?).getD 0).toNat) := by
+  intro k
+  have e : ((replace c new s)[i]?).getD 0 = (replace c new s)[i] := by rw [List.getElem?_eq_getElem k, Option.getD_some]
+  have m := List.getElem_mem k
+  rw [← e, mem_replace] at m
+  rcases m with ⟨m, _⟩ | ⟨m, _⟩
+  · right
+    have ⟨j, l, h⟩ := List.mem_iff_getElem.mp m
+    have h : ∃ j, j < s.length ∧ (s[j]?).getD 0 = ((replace c new s)[i]?).getD 0 :=
+      ⟨j, l, by rw [List.getElem?_eq_getElem l, Option.getD_some, h]⟩
+    rw [origin, dif_pos h]
+    exact ⟨h.choose_spec.1, congrArg _ h.choose_spec.2⟩
+  · exact .inl (all _ m)
 theorem replace_same (c : BitVec 8) (s : Text) : replace c [c] s = s := by
   by_cases h : c ∈ s
   · unfold replace
@@ -247,15 +268,30 @@ elab "replace_facts" : tactic => do
       let some (_, bytes) := new.listLit? | return proof
       let size ← mkAppM ``List.length #[new]
       mkExpectedTypeHint proof (type.replace fun x => if x == size then some (toExpr bytes.length) else none)
-    let absent (t : Expr) : MetaM Expr := return mkNot (← mkAppM ``Membership.mem #[t, c])
     let all ← allTerms
-    if ← tryLearn (absent new) `(tactic| byte_missing) then
-      let some clean := (← withMainContext getLCtx).lastDecl | continue
-      learn (return mkApp4 (mkConst ``replace_free) c new clean.toExpr s)
+    let bytesOf (t : Expr) (use : Expr → TacticM Unit) : TacticM Unit := do
       for x in all do
         let (``Option.getD, #[_, get, _]) := x.getAppFnArgs | continue
         let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := get.getAppFnArgs | continue
-        if l == e && !i.hasLooseBVars then learn (return mkAppN (mkConst ``replace_at) #[c, new, clean.toExpr, s, i])
+        if l == t && !i.hasLooseBVars then use i
+    if let some (_, bytes) := new.listLit? then
+      let values ← withMainContext do bytes.filterMapM fun b => return (← getBitVecValue? b).map (·.2.toNat)
+      if values.length == bytes.length && values.length ≤ 8 then
+        -- The byte is one of the new text, as a number, or one of the string.
+        let values := values.eraseDups
+        let numbers ← withMainContext do withLocalDeclD `n (mkConst ``Nat) fun n => do
+          let each ← values.mapM fun v => mkEq n (toExpr v)
+          mkLambdaFVars #[n] (match each.reverse with | [] => mkConst ``False | last :: rest => rest.foldl (fun p q => mkOr q p) last)
+        bytesOf e fun i => learn do
+          let source := mkAppN (mkConst ``replace_from) #[c, new, numbers]
+          let all ← mkDecideProof (← Core.betaReduce (← inferType source).bindingDomain!)
+          let proof := mkAppN source #[all, s, i]
+          mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof))
+    let absent (t : Expr) : MetaM Expr := return mkNot (← mkAppM ``Membership.mem #[t, c])
+    if ← tryLearn (absent new) `(tactic| byte_missing) then
+      let some clean := (← withMainContext getLCtx).lastDecl | continue
+      learn (return mkApp4 (mkConst ``replace_free) c new clean.toExpr s)
+      bytesOf e fun i => learn (return mkAppN (mkConst ``replace_at) #[c, new, clean.toExpr, s, i])
   unless found do throwError "no result"
 
 /-- Prove that an int can hold the size of the result. -/
