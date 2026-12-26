@@ -101,6 +101,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 93 | Interface values, type assertions and type switches | [M93](milestones/milestone-93.md) |
 | 94 | Functions passed as values, such as options and methods | [M94](milestones/milestone-94.md) |
 | 95 | Writes to elements of a slice that a struct holds | [M95](milestones/milestone-95.md) |
+| 96 | Method calls on interfaces with a complete list of types | [M96](milestones/milestone-96.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).
 

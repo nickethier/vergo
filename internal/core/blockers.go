@@ -124,7 +124,7 @@ func newAuditor(dir string, prog *ssa.Program, ps []*packages.Package) *auditor 
 		a.sizes = p.TypesSizes
 	}
 	a.graph = newGraph(prog, a.sizes)
-	a.known = sourcesOf(ps)
+	a.known = sourcesOf(ps, packageConfig(dir))
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Module != nil && p.Module.Main {
 			a.local[p.Types] = true

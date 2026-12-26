@@ -12,36 +12,38 @@ import (
 type RenderInterface struct {
 	// Guards contains the executable Lean predicates for legacy index and
 	// storage checks, local to this function. They may be path conditional.
-	Guards           []string          `json:"guards,omitempty"`
-	InlinedStorage   string            `json:"inlined_storage,omitempty"`
-	InlinedLoop      string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
-	TypeArgs         []string          `json:"type_args,omitempty"`
-	MapOrder         bool              `json:"map_order,omitempty"`
-	MapTraversals    int               `json:"map_traversals,omitempty"`
-	MapKeys          int               `json:"map_keys,omitempty"`
-	MemoryRoots      int               `json:"memory_roots,omitempty"`
-	MemoryTriple     bool              `json:"memory_triple,omitempty"`
-	MemoryPair       bool              `json:"memory_pair,omitempty"`
-	WritableReceiver bool              `json:"writable_receiver,omitempty"`
-	ReadOnlyReceiver bool              `json:"read_only_receiver,omitempty"`
-	Function         string            `json:"function"`
-	Declaration      string            `json:"declaration"`
-	Binders          []RenderBinder    `json:"binders"`
-	Results          []RenderValue     `json:"results"`
-	NewResults       []int             `json:"new_results,omitempty"`      // results that are pointers to new structs
-	NilResults       []int             `json:"nil_results,omitempty"`      // those that can be nil with an error
-	ReturnsReceiver  bool              `json:"returns_receiver,omitempty"` // the Go result is the receiver, so Results leaves it out
-	PointerValues    bool              `json:"pointer_values,omitempty"`   // pointers to structs are nil flags with contents
-	InterfaceValues  bool              `json:"interface_values,omitempty"` // interfaces are Kinds with contents
-	Slots            []RenderValue     `json:"slots,omitempty"`
-	LeanResult       string            `json:"lean_result"`
-	Adapter          string            `json:"adapter"`
-	Bits             int               `json:"bits"`
-	MayPanic         bool              `json:"may_panic"`
-	MayExhaust       bool              `json:"may_exhaust"`
-	MayReject        bool              `json:"may_reject"`
-	Writable         bool              `json:"writable"`
-	Callees          []RenderInterface `json:"callees,omitempty"`
+	Guards            []string          `json:"guards,omitempty"`
+	InlinedStorage    string            `json:"inlined_storage,omitempty"`
+	InlinedLoop       string            `json:"inlined_loop,omitempty"` // origin of a forwarded loop and its type arguments
+	TypeArgs          []string          `json:"type_args,omitempty"`
+	MapOrder          bool              `json:"map_order,omitempty"`
+	MapTraversals     int               `json:"map_traversals,omitempty"`
+	MapKeys           int               `json:"map_keys,omitempty"`
+	MemoryRoots       int               `json:"memory_roots,omitempty"`
+	MemoryTriple      bool              `json:"memory_triple,omitempty"`
+	MemoryPair        bool              `json:"memory_pair,omitempty"`
+	WritableReceiver  bool              `json:"writable_receiver,omitempty"`
+	ReadOnlyReceiver  bool              `json:"read_only_receiver,omitempty"`
+	Function          string            `json:"function"`
+	Declaration       string            `json:"declaration"`
+	Binders           []RenderBinder    `json:"binders"`
+	Results           []RenderValue     `json:"results"`
+	NewResults        []int             `json:"new_results,omitempty"`        // results that are pointers to new structs
+	NilResults        []int             `json:"nil_results,omitempty"`        // those that can be nil with an error
+	ReturnsReceiver   bool              `json:"returns_receiver,omitempty"`   // the Go result is the receiver, so Results leaves it out
+	PointerValues     bool              `json:"pointer_values,omitempty"`     // pointers to structs are nil flags with contents
+	InterfaceValues   bool              `json:"interface_values,omitempty"`   // interfaces are Kinds with contents
+	SealedInterfaces  bool              `json:"sealed_interfaces,omitempty"`  // some of them can hold no other type
+	TrustedInterfaces bool              `json:"trusted_interfaces,omitempty"` // for some of them this is an assumption
+	Slots             []RenderValue     `json:"slots,omitempty"`
+	LeanResult        string            `json:"lean_result"`
+	Adapter           string            `json:"adapter"`
+	Bits              int               `json:"bits"`
+	MayPanic          bool              `json:"may_panic"`
+	MayExhaust        bool              `json:"may_exhaust"`
+	MayReject         bool              `json:"may_reject"`
+	Writable          bool              `json:"writable"`
+	Callees           []RenderInterface `json:"callees,omitempty"`
 }
 
 type RenderBinder struct {
@@ -316,7 +318,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,
 	}

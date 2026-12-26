@@ -369,3 +369,8 @@ m95_held:
   add: {challenges: [other-bit]}
   set-qty: {challenges: [keeps-negative]}
   clear: {challenges: [numbers-items]}
+m96_sealed:
+  area: {challenges: [doubles-side]}
+  area-or: {challenges: [negates-other]}
+  tag: {challenges: [other-number]}
+  paid: {challenges: [cash-of-90]}

@@ -1,0 +1,79 @@
+name: m96_sealed
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.interface, type.pointer, type.string, type.struct, func.call, func.interface_call]
+packages:
+  - path: example.org/vergo/conformance/m96
+    candidates: [Card.Cents, Card.isPaid, dot.Area, dot.Name, rect.Area, rect.Name, Cash.Cents, Cash.isPaid, Plan.Price, Plan.isPlan, base.run, duty1.Duty, duty1.isDuty, fee.Amount, fee.isFee, lit.eval, marker.isShape, part.Cost, rent1.Rent, rent1.isRent, square.Area, square.Name, tax1.Tax, tax1.isTax, toll1.Toll, toll1.isToll, Area, AreaOr, ExportedAlias, ExportedInterface, ExportedType, Four, Known, Larger, Largest, Name, NewSquare, Paid, Tag, Total, Wide, newDuty]
+    blockers:
+      - selector: list1.Len
+        code: unsupported_receiver
+        feature: func.method
+      - selector: list1.isList
+        code: unsupported_receiver
+        feature: func.method
+      - selector: neg.eval
+        code: unsupported_operation
+        feature: type.interface
+      - selector: ExportedField
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: GenericType
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: LocalType
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: MethodValue
+        code: unsupported_operation
+        feature: type.interface
+      - selector: NoUnexportedMethod
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: Promoted
+        code: unsupported_operation
+        feature: func.interface_call
+      - selector: Recursive
+        code: unsupported_callee
+        feature: func.interface_call
+      - selector: UnnamedType
+        code: unsupported_operation
+        feature: func.interface_call
+  - path: example.org/vergo/conformance/m96/cheap
+    candidates: [Road.Toll]
+    blockers:
+      - selector: Free
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: doubles-side
+    package: example.org/vergo/conformance/m96
+    target: area
+    func: Area
+    file: probes.go
+    old: "return s.Side * s.Side"
+    new: "return s.Side + s.Side"
+    witness: "return Area(square{Side: 3}) == 9"
+  - name: negates-other
+    package: example.org/vergo/conformance/m96
+    target: area-or
+    func: AreaOr
+    file: probes.go
+    old: "\t\treturn other\n"
+    new: "\t\treturn -other\n"
+    witness: "return AreaOr(nil, 5) == 5"
+  - name: other-number
+    package: example.org/vergo/conformance/m96
+    target: tag
+    func: Tag
+    file: probes.go
+    old: "return 3\n"
+    new: "return 5\n"
+    witness: "return Tag(&dot{}) == 3"
+  - name: cash-of-90
+    package: example.org/vergo/conformance/m96
+    target: paid
+    func: Paid
+    file: trusted.go
+    old: "return 100 "
+    new: "return 90 "
+    witness: "return Paid(Cash{}) == 100"

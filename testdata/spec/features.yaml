@@ -179,8 +179,8 @@ features:
       - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
-    note: Read-only methods, where the type of the value is known. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
-    accepted: [ClosedInterface, LentInterface]
+    note: Read-only methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
+    accepted: [ClosedInterface, LentInterface, SealedInterface]
     rejected:
       - {probe: InterfaceMutate, stage: extraction, code: unsupported_callee}
       - {probe: OpenInterface, stage: extraction, code: unsupported_operation}

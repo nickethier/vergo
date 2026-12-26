@@ -23,7 +23,16 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	} else if f == nil {
 		f = l.functions[c.Call.Value]
 	}
-	if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !isMap(l.argument(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) && l.staticArgument(c.Call.Args[0]) == nil {
+	if c.Call.IsInvoke() && l.variants != nil && l.p.genericLoop() {
+		method, receiver, err := l.dispatch(env, c)
+		if err != nil {
+			return nil, err
+		}
+		if t := receiver.Type; !scalarType(t) && t != "string" && !l.p.readableValue(t) {
+			return nil, l.fail(c, "expected a direct scalar helper")
+		}
+		f = method
+	} else if f == nil || !l.callsCallback(c) && f.Parent() != nil || f.Signature.Recv() != nil && !scalarType(primitive(f.Signature.Recv().Type())) && !isMap(l.argument(f.Signature.Recv().Type())) && !l.copiedArgument(c.Call.Args[0]) && !l.loopArgument(c.Call.Args[0]) && l.staticArgument(c.Call.Args[0]) == nil {
 		return nil, l.fail(c, "expected a direct scalar helper")
 	}
 	// An ordinary loop can use every result that is a value.

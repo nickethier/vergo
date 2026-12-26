@@ -347,7 +347,7 @@ func (v *validation) program(p *Program) error {
 			}
 			seen[f.Name] = true
 		}
-		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || prev.Variant != r.Variant || !slices.Equal(prev.Types, r.Types) || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || prev.Variant != r.Variant || prev.Sealed != r.Sealed || prev.Trusted != r.Trusted || !slices.Equal(prev.Types, r.Types) || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
 			return fmt.Errorf("inconsistent record schema %q", id)
 		}
 		v.records[id] = r

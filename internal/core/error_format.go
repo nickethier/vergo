@@ -40,10 +40,10 @@ func (e *errorSources) next() *errorSources {
 	return n
 }
 
-// sourcesOf also knows the syntax of ps and what they import.
-func sourcesOf(ps []*packages.Package) *errorSources {
+// sourcesOf also knows the syntax of ps, which cfg loaded, and what they import.
+func sourcesOf(ps []*packages.Package, cfg packages.Config) *errorSources {
 	e := newErrorSources()
-	e.sources = newSourceTable(ps)
+	e.sources = newSourceTable(ps, cfg)
 	return e
 }
 

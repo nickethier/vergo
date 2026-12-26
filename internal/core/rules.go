@@ -479,7 +479,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 		return fmt.Errorf("load Go packages: %w", err)
 	}
 	_, src := ssautil.AllPackages(ps, 0)
-	known := sourcesOf(ps)
+	known := sourcesOf(ps, cfg)
 	for i, p := range ps {
 		// The external test package has its own path, so ForTest and the path
 		// together identify a variant.

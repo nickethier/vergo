@@ -134,7 +134,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 	})
 
 	_, src := ssautil.AllPackages(ps, 0)
-	known := sourcesOf(ps)
+	known := sourcesOf(ps, cfg)
 	built := map[*packages.Package]bool{}
 	used := map[string]bool{}
 	for _, d := range drafts {

@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: area
+    package: example.org/vergo/conformance/m96
+    func: Area
+    contract: verify/Area.lean
+    proof: verify/AreaProof.lean
+  - name: area-or
+    package: example.org/vergo/conformance/m96
+    func: AreaOr
+    contract: verify/AreaOr.lean
+    proof: verify/AreaOrProof.lean
+  - name: tag
+    package: example.org/vergo/conformance/m96
+    func: Tag
+    contract: verify/Tag.lean
+    proof: verify/TagProof.lean
+  - name: paid
+    package: example.org/vergo/conformance/m96
+    func: Paid
+    contract: verify/Paid.lean
+    proof: verify/PaidProof.lean
