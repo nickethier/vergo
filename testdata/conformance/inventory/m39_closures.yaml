@@ -1,0 +1,2 @@
+adjust: {challenges: [adjust-boundary]}
+observe: {challenges: [lost-step, wrong-cell]}

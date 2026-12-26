@@ -1,0 +1,5 @@
+spread: {challenges: [wrong-default]}
+total: {challenges: [drops-last]}
+name: {challenges: [env-first]}
+within: {challenges: [not-strict]}
+tail: {challenges: [keeps-first]}

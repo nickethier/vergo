@@ -1,0 +1,5 @@
+byteat: {gap: "The offset mutant selects the Word instance only."}
+lookup: {gap: "The named map instance lacks its own presence or payload mutant."}
+lookup-word: {gap: "The wider map instance needs an independent typed payload witness."}
+mixed: {challenges: [nested-helper]}
+wordat: {challenges: [offset]}

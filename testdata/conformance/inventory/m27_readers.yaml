@@ -1,0 +1,3 @@
+inspect: {challenges: [wrong-key]}
+observe: {challenges: [wrong-pointer]}
+sized: {challenges: [wrong-length]}

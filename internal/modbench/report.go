@@ -279,8 +279,8 @@ func render(results []moduleResult, goVersion string) string {
 	line("- %d of the functions are `init` functions or blank declarations, which can never be selected.", unselectable)
 	line("")
 	line("## Refresh\n")
-	line("Run this from the repository root after a change to what Vergo accepts. It downloads the modules and takes about a minute.\n")
-	line("```sh\ngo run ./internal/modbench -write\n```\n")
+	line("[CI](../.github/workflows/coverage.yml) refreshes this page on main after each merge. Pull requests leave it alone. To measure a local change, run this from the repository root. It downloads the modules, prints the page and takes a few minutes.\n")
+	line("```sh\ngo run ./internal/modbench\n```\n")
 	line("Add `-json DIR` to keep each module's full scan. To see the same list for your own code, run `vergo scan --all-blockers ./...`.")
 	return b.String()
 }

@@ -97,8 +97,7 @@ func TestConformance(t *testing.T) {
 	if len(suites) == 0 {
 		t.Fatal("no conformance suites found under testdata/conformance")
 	}
-	var inventory map[string]map[string]targetCoverage
-	readConformance(t, "../../testdata/conformance/inventory.yaml", &inventory)
+	inventory := readInventory(t, "../../testdata/conformance/inventory")
 	if len(inventory) != len(suites) {
 		t.Fatalf("discovered %d suites, expected %d from inventory", len(suites), len(inventory))
 	}
@@ -113,7 +112,11 @@ func TestConformance(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := reconcileSuite(suite, file, inventory[suite.Name]); err != nil {
+		coverage, ok := inventory[suite.Name]
+		if !ok {
+			t.Fatalf("%s: no inventory file for this suite", suitePath)
+		}
+		if err := reconcileSuite(suite, file, coverage); err != nil {
 			t.Fatalf("%s: %v", suitePath, err)
 		}
 		t.Run(suite.Name, func(t *testing.T) {
@@ -128,6 +131,26 @@ func TestConformance(t *testing.T) {
 			})
 		})
 	}
+}
+
+// readInventory reads one file per suite, named after the suite.
+func readInventory(t *testing.T, dir string) map[string]map[string]targetCoverage {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory := map[string]map[string]targetCoverage{}
+	for _, entry := range entries {
+		suite, ok := strings.CutSuffix(entry.Name(), ".yaml")
+		if !ok {
+			t.Fatalf("%s: unexpected file %s", dir, entry.Name())
+		}
+		var targets map[string]targetCoverage
+		readConformance(t, filepath.Join(dir, entry.Name()), &targets)
+		inventory[suite] = targets
+	}
+	return inventory
 }
 
 func runConformanceScan(t *testing.T, suiteDir string, suite conformanceSuite) {

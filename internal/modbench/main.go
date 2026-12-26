@@ -5,8 +5,9 @@
 //	go run ./internal/modbench -write     # rewrite docs/module-coverage.md
 //	go run ./internal/modbench -json DIR  # also save each module's scan
 //
-// It downloads modules through the Go module proxy, so it runs on demand and
-// not in CI. Scanning type checks the modules but never runs their code.
+// It downloads modules through the Go module proxy. CI runs it on main after a
+// merge, not on pull requests. Scanning type checks the modules but never runs
+// their code.
 package main
 
 import (

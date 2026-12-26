@@ -1,0 +1,7 @@
+allowed: {challenges: [inverted-nil]}
+divide: {challenges: [lost-error]}
+drain: {challenges: [lost-exit-error]}
+first: {challenges: [spurious-error]}
+nonzero: {challenges: [wrong-element]}
+percent: {challenges: [lost-propagation]}
+validate: {challenges: [accepts-equal]}

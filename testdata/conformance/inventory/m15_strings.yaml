@@ -1,0 +1,3 @@
+decode: {challenges: [surrogate, truncated]}
+prefix: {challenges: [equal-length]}
+window: {challenges: [wrong-bound]}

@@ -1,0 +1,2 @@
+cleanup: {challenges: [cleanup]}
+recover: {challenges: [recovery]}

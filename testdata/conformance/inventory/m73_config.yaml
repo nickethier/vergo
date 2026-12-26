@@ -1,0 +1,5 @@
+clamp: {challenges: [ignores-limit]}
+within: {challenges: [below-limit]}
+strict: {challenges: [hides-nil]}
+default: {challenges: [other-limit]}
+counted: {challenges: [drops-count]}
