@@ -20,7 +20,7 @@ packages:
       - selector: LateFault
         code: unsupported_extraction
         feature: stmt.panic
-      - selector: RuneToString
+      - selector: RuneToName
         code: unsupported_conversion
         feature: expr.conversion
   - path: example.org/vergo/conformance/m11/ledger

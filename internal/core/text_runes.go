@@ -53,8 +53,11 @@ func runeFunction(info *types.Info, e ast.Expr) string {
 	if !ok || !info.Types[x.Fun].IsType() || len(x.Args) != 1 || info.Types[x].Value != nil {
 		return ""
 	}
-	to, from := info.TypeOf(x), info.TypeOf(x.Args[0])
-	if to == nil || from == nil {
+	return runeConversion(info.TypeOf(x.Args[0]), info.TypeOf(x))
+}
+
+func runeConversion(from, to types.Type) string {
+	if from == nil || to == nil {
 		return ""
 	}
 	text, list := types.Typ[types.String], runeSlice
