@@ -160,6 +160,7 @@ core TestSignedWideningAgreement 8
 core TestSkippedFields 11
 core TestSkippedStoreUses 6
 core TestSkippedStores 59
+core TestSliceElements 120
 core TestSmallNumberTexts 125
 core TestSortNativeReplay 400
 core TestSorts 60
@@ -230,6 +231,7 @@ vergo TestConformFuzzReplay 5
 vergo TestConformOracle 9
 vergo TestConformance/m100_errors 130
 vergo TestConformance/m101_generics 110
+vergo TestConformance/m103_elements 60
 vergo TestConformance/m104_sorting 90
 vergo TestConformance/m11_composition 171
 vergo TestConformance/m12_conditional_mutation 145
@@ -323,12 +325,14 @@ vergo TestErrorRules 80
 vergo TestExportStandaloneRegression 27
 vergo TestFalseRulesAreNotProved 31
 vergo TestFalseSeveralLoopRules 162
+vergo TestFieldRules 200
 vergo TestFloatLoopRules 42
 vergo TestFloatRules 132
 vergo TestFoundRules 427
 vergo TestFunctionValueRules 69
 vergo TestGenericRules 60
 vergo TestGroupRules 300
+vergo TestGrowthRules 60
 vergo TestHashRules 60
 vergo TestHeapCLIDivergence 7
 vergo TestInspectMBT 7
@@ -370,6 +374,7 @@ vergo TestNumberTextRules 150
 vergo TestOrderedCertificateMutations 16
 vergo TestOrderedChecks 67
 vergo TestOrderedNative 18
+vergo TestParseRules 220
 vergo TestPartitionCaller 45
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
@@ -393,6 +398,7 @@ vergo TestShrinkCall 7
 vergo TestShrinkTrace 12
 vergo TestSignedMatrixModule 56
 vergo TestSite 42
+vergo TestSliceElementRules 60
 vergo TestSliceEvidence 16
 vergo TestSlowLoopRules 23
 vergo TestSortCLI 716

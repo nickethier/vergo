@@ -27,10 +27,10 @@ func TestTryCommand(t *testing.T) {
 func RuleGood(x uint8) bool      { return x == x }
 func RuleBad(x, y uint64) bool   { return x+y >= x }
 func RuleNarrow(x uint64) bool {
-	if x != 5 {
+	if x/3 != 5 {
 		return true
 	}
-	return x == 5
+	return x/3 == 5
 }
 func RuleClosed(x uint64) bool {
 	if x == x {

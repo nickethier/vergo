@@ -148,14 +148,14 @@ func Page(total, size, page int) (start, end int) {
 example.com/shop
   broken   RulePage
 
-    RulePage(total=0, size=280839212060, page=33555792)
+    RulePage(total=0, size=2, page=4611686018427387904)
     = false
 
     page_test.go:15:6
     Save it as a Go test with vergo try -run '^RulePage$' -save
 
 0 passed, 1 broken, 0 not tried</code></pre>
-<p>With numbers that large, <code>page*size</code> does not fit in an <code>int</code>. It wraps around to a negative number, and <code>min</code> keeps it. The rule did not have to mention overflow for Vergo to find it.</p>
+<p>With a page number that large, <code>page*size</code> does not fit in an <code>int</code>. It wraps around to a negative number, and <code>min</code> keeps it. The rule did not have to mention overflow for Vergo to find it.</p>
 <p>This version checks that the page exists before it multiplies.</p>
 <p class="name">page.go</p>
 <div class="block"><pre id="page-final" tabindex="0"><code data-lang="go">package shop
@@ -171,11 +171,11 @@ func Page(total, size, page int) (start, end int) {
 }</code></pre></div>
 <pre id="try-final" class="out" tabindex="0"><code data-lang="console">$ vergo try
 example.com/shop
-  passed   RulePage (10000 inputs, 6003 ended at an early return true)
+  passed   RulePage (10000 inputs, 6088 ended at an early return true)
 
 1 passed, 0 broken, 0 not tried
 Passed means no failing input was found, not that none exists.</code></pre>
-<p>Now 10,000 inputs pass. The rule returned early for 6,003 of them, because it leaves negative inputs out. That is good evidence, but an <code>int</code> has far more values than anyone can try.</p>
+<p>Now 10,000 inputs pass. The rule returned early for 6,088 of them, because it leaves negative inputs out. That is good evidence, but an <code>int</code> has far more values than anyone can try.</p>
 </section>
 
 <section id="prove">

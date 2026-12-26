@@ -103,9 +103,13 @@ func Run(ctx context.Context, root string, rules []core.Rule, constants *core.Co
 	for i, r := range rules {
 		results[i] = Result{Package: r.Package, Name: r.Name, Location: r.Location}
 	}
+	near := map[string]core.Constants{}
+	for _, r := range rules {
+		near[r.Name] = r.Near
+	}
 	config := map[string]any{
 		"Package": rules[0].Package, "Tries": opts.Tries, "Seed": opts.Seed, "Budget": opts.Budget, "CallLimit": callLimit,
-		"Ints": constants.Ints, "Strings": constants.Strings, "Out": filepath.Join(tmp, "results.json"),
+		"Constants": constants, "Near": near, "Out": filepath.Join(tmp, "results.json"),
 	}
 	data, err := json.Marshal(config)
 	if err != nil {

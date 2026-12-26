@@ -197,6 +197,8 @@ set_option linter.unusedSimpArgs false
 
 -- The search has a smaller limit of its own.
 set_option maxHeartbeats 4000000
+-- Its tactics are long chains, and each step in a chain is one level deeper.
+set_option maxRecDepth 2048
 
 theorem proved : Contract := by
   unfold Contract

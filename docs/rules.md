@@ -92,7 +92,7 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
-Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Strings that your code mentions, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). It cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
+Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Numbers, strings and characters in the rule and in the functions of its package that it calls, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. Some inputs also depend on each other: two structs that differ in one field, a sorted list, or the texts `"a:"`, `"b"` and `"a"`, `":b"` when your code mentions `":"`. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). It cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
 
 The command exits 1 if a rule is broken, skipped or invalid.
 
@@ -216,6 +216,23 @@ func RuleUpTo(prices []int, limit int) bool {
 ```
 
 If the loop appends one element for each element of its argument, Vergo also knows its place, as in `out[i] == users[i].Name`. A rule that no matching element was left out stays `unproved`.
+
+A loop can also keep a struct, change it through its methods, or read from a `bytes.Reader`. Vergo then follows each field on its own. These rules are proved:
+
+```go
+// HighestBid returns a pointer to one of the bids, or nil.
+func RuleHighestBidIsHighest(bids []Bid, i int) bool {
+	return i < 0 || i >= len(bids) || HighestBid(bids).Cents >= bids[i].Cents
+}
+
+// TrendOf counts how often a price went up, down, or stayed the same.
+func RuleTrendCountsAll(changes []int) bool {
+	t := TrendOf(changes)
+	return t.Up+t.Down+t.Same == len(changes)
+}
+```
+
+For a loop that multiplies a number on each pass, as in `delay *= 2`, say how many passes there can be: `n < 0 || n > 10 || Delay(n) <= time.Hour`. Vergo then knows how large the number can get. Without a limit on `n` such a number wraps around, and the rule is usually false.
 
 ### Rules about texts that a loop builds
 
@@ -402,6 +419,8 @@ func RuleKeysDiffer(shop, a, b int) bool {
 ```
 
 It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md).
+
+Vergo also proves rules about code that reads a number with `strconv.Atoi` or `strconv.ParseInt` and then checks it, such as `n, err := ParseQuantity(text); return err != nil || n >= 1 && n <= 99`. The proof shows that these functions return without a panic, and takes about 45 seconds. A rule that depends on which texts are numbers, or on which number a text stands for, stays `unproved`.
 
 ### Rules about sorted lists
 
