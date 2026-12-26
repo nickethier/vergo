@@ -696,6 +696,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
+	if boolToNumber(f) {
+		return nil, fmt.Errorf("%s: the compiler replaces the body of this function", f)
+	}
 	if g.rule && g.pointers && len(g.active) != 0 && hasShortTime(f) {
 		return g.lowerTime(f)
 	}
@@ -1542,6 +1545,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	target := l.target(f)
 	f = target.fn
+	if err := l.checkCarry(env, f, c); err != nil {
+		return nil, err
+	}
 	borrowReceiver := false
 	local := l.callsStruct(c)
 	if f.Signature.Recv() != nil && !l.pointers && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil && l.staticArgument(c.Call.Args[0]) == nil {
@@ -1839,6 +1845,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		if c, ok := inst.(*ssa.Call); ok {
 			if e := l.searchCall(env, c); e != nil {
+				env[c] = e
+				continue
+			}
+			if e := l.numberOfBool(env, c); e != nil {
 				env[c] = e
 				continue
 			}

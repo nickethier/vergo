@@ -412,6 +412,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if root && p.trustsErrors() {
 			out[TrustedErrorsKey] = TrustedErrors
 		}
+		if root && p.Package == "math/bits" && slices.Contains(carryFunctions, p.Function) {
+			out[carryKey] = carryAssumption
+		}
 		if root && p.roundsFloats() {
 			out["float_rounding"] = floatRoundingAssumption
 		}
