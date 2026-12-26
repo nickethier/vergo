@@ -14,24 +14,54 @@ type Selection struct {
 	InlinedStorage   string `json:"inlined_storage,omitempty"`
 }
 
+// DescribeSelection says which instance of a declaration is probed. It knows only
+// how many type parameters a function has, not what they allow.
 func DescribeSelection(name string, arity int) Selection {
-	if strings.Contains(name, "[") {
-		return Selection{ConcreteSelector: name, Provenance: "explicit"}
+	if strings.Contains(name, "[") || arity == 0 {
+		return describeInstance(name, nil)
 	}
-	if arity == 0 {
-		return Selection{ConcreteSelector: name, Provenance: "declaration"}
+	if args := specialize(arity); args != nil {
+		return describeInstance(name, typeNames(args))
 	}
-	args := specialize(arity)
-	if args == nil {
+	return Selection{Provenance: "requires_type_arguments"}
+}
+
+// describeDeclaration is DescribeSelection for a declaration whose
+// signature is known.
+func describeDeclaration(name string, sig *types.Signature) Selection {
+	args := defaultArguments(sig)
+	if args == nil && len(signatureParameters(sig)) != 0 && !strings.Contains(name, "[") {
 		return Selection{Provenance: "requires_type_arguments"}
 	}
+	return describeInstance(name, typeNames(args))
+}
+
+func typeNames(args []types.Type) []string {
 	var names []string
 	for _, arg := range args {
 		names = append(names, types.TypeString(arg, nil))
 	}
-	return Selection{ConcreteSelector: name + "[" + strings.Join(names, ",") + "]", Provenance: "default"}
+	return names
 }
 
+func describeInstance(name string, args []string) Selection {
+	if strings.Contains(name, "[") {
+		return Selection{ConcreteSelector: name, Provenance: "explicit"}
+	}
+	if len(args) == 0 {
+		return Selection{ConcreteSelector: name, Provenance: "declaration"}
+	}
+	name, method, isMethod := strings.Cut(name, ".")
+	if isMethod {
+		method = "." + method
+	}
+	return Selection{ConcreteSelector: name + "[" + strings.Join(args, ",") + "]" + method, Provenance: "default"}
+}
+
+// RecordOrigins adds what lowering found out about the function.
 func (s *Selection) RecordOrigins(p *Program) {
 	s.InlinedLoop, s.InlinedStorage = p.InlinedLoop, p.InlinedStorage
+	if s.Provenance != "explicit" && len(p.TypeArgs) != 0 && p.InlinedLoop == "" && p.InlinedStorage == "" {
+		*s = describeInstance(p.Function, p.TypeArgs)
+	}
 }

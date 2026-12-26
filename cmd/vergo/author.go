@@ -20,6 +20,7 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/internal/selector"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -487,7 +488,7 @@ func loadAuthorDeclarations(root string, pkg *packages.Package, names []string, 
 				}
 				fn = n.Name + "." + fn
 			}
-			i := slices.IndexFunc(names, func(name string) bool { base, _, _ := strings.Cut(name, "["); return base == fn })
+			i := slices.IndexFunc(names, func(name string) bool { return selector.Base(name) == fn })
 			if i < 0 {
 				continue
 			}

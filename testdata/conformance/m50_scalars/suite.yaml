@@ -3,7 +3,7 @@ name: m50_scalars
 features: [func.method]
 packages:
   - path: example.org/vergo/conformance/m50
-    candidates: [State.CanEdit, State.Next, State.Close, Level.Raise, Climb, Cents.Share, Cents.Per, Access.Or, Job.Retry, Job.Advance]
+    candidates: [State.CanEdit, State.Next, State.Close, Level.Raise, Climb, Cents.Share, Cents.Per, Access.Or, Job.Retry, Job.Advance, ID.Valid]
     blockers:
       - selector: Level.Down
         code: unsupported_operation
@@ -15,9 +15,6 @@ packages:
         code: unsupported_callee
         feature: func.variadic
       - selector: Phase.Half
-        code: unsupported_receiver
-        feature: func.method
-      - selector: ID.Valid
         code: unsupported_receiver
         feature: func.method
 challenges:

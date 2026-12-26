@@ -161,7 +161,7 @@ func validateSnapshot(p *Program, details map[string]recordDetails, kind string)
 	if !found { // A function that borrows the struct can be in another package.
 		name, method = record.Name, p.Function
 	}
-	if !ok || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || found && id != "record:"+p.Package+"."+name {
+	if !ok || record.Name != name || !token.IsIdentifier(method) || p.Package == "" || found && recordBase(id) != "record:"+p.Package+"."+name {
 		return fmt.Errorf("invalid %s receiver identity", kind)
 	}
 	if !details[id].receiver {
