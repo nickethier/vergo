@@ -102,6 +102,7 @@ rules:
   - {name: RuleLastSaleHasSKU, topic: maps that a function builds}
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
   - {name: RuleLatestEitherOrder, topic: times}
+  - {name: RuleLimitDiscountsInRange, topic: slices and loops}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
@@ -209,6 +210,8 @@ rules:
   - {name: RuleSettingIntKept, topic: interfaces}
   - {name: RuleSettingTextOnly, topic: interfaces}
   - {name: RuleSettingsWin, topic: maps that a function builds}
+  - {name: RuleShareBillEqual, topic: slices and loops, false: some people pay a cent more}
+  - {name: RuleShareBillFair, topic: slices and loops}
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
   - {name: RuleShelfShortens, topic: slices and loops}
@@ -221,6 +224,7 @@ rules:
   - {name: RuleSpanCovers, topic: structs in loops}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
+  - {name: RuleStampsForFifty, topic: slices and loops}
   - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleStockedError, topic: unknown dependencies}
