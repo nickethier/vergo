@@ -143,6 +143,13 @@ rules:
   - {name: RuleSellNotNegative, topic: changing elements}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleHalfPrice, topic: changing elements}
+  - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
+  - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
+  - {name: RuleChecksumSeesByte, topic: shifts and bit masks}
+  - {name: RuleOrderLabelsDiffer, topic: strings}
+  - {name: RulePhotoNameHasNoSlash, topic: strings}
+  - {name: RuleSellableHasStock, topic: slices and loops}
+  - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleSaleThenRefund, topic: structs in fields}
   - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
