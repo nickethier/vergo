@@ -60,5 +60,6 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 100 | [Errors as values](milestone-100.md) |
 | 101 | [Generic types and functions](milestone-101.md) |
 | 102 | [Times](milestone-102.md) |
+| 103 | [Pointer methods on slice elements, and more proofs](milestone-103.md) |
 | 104 | [Sorting](milestone-104.md) |
 | 105 | [Calls to code that Vergo does not know](milestone-105.md) |
