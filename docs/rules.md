@@ -135,7 +135,7 @@ You do not write any Lean. Vergo tries a set of standard proofs that handle comp
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **Each result appears when it is ready**, so the order can differ between runs. While you wait, a line on standard error says which rules are still running.
-- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof.
+- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof. The first run with a new version of Vergo also builds [its proof library](setup.md#the-lean-install), which takes a minute or two and does not count.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
 - **It runs your code**, because it looks for a failing input before it tries a proof.
 - **One platform.** Results are for the active Go platform. The size of `int` can change them.

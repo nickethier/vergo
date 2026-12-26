@@ -9,7 +9,6 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -26,24 +25,14 @@ var ruleProof string
 //go:embed rule_arithmetic.lean
 var ruleArithmetic string
 
-// arithmeticModule is compiled once for a run, because Lean takes longer to
-// compile it than to prove most rules.
-var arithmeticModule = sync.OnceValues(func() (check.Compiled, error) {
-	return check.CompileCached(check.Module{Name: "RuleArithmetic", Source: ruleArithmetic})
-})
-
 //go:embed rule_bits.lean
 var ruleBits string
 
-// bitsModule proves what rules say about shifts and masks. Only rules with such
-// operations need it.
-var bitsModule = sync.OnceValues(func() (check.Compiled, error) {
-	arithmetic, err := arithmeticModule()
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	return check.CompileCached(check.Module{Name: "RuleBits", Source: ruleBits}, arithmetic)
-})
+var (
+	arithmeticModule = newLibrary("RuleArithmetic", &ruleArithmetic)
+	// bitsModule proves what rules say about shifts and masks.
+	bitsModule = newLibrary("RuleBits", &ruleBits, arithmeticModule)
+)
 
 const (
 	ruleProved   = "proved"
@@ -149,7 +138,22 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, min(4, max(1, runtime.NumCPU()-1)))
+	slots := make(chan struct{}, check.Parallel())
+	// Lean needs a minute or more for the libraries if this version of Vergo has
+	// not run here yet, so it starts now. Rules without loops may not need any.
+	var early libraries
+	for _, rule := range found.Rules {
+		if rule.Status == core.RuleReady && rule.Program.Loops() {
+			early = append(early, loopLibraries(rule.Program)...)
+		}
+	}
+	var building sync.WaitGroup
+	defer building.Wait()
+	defer cancel()
+	if len(early) != 0 {
+		// A rule that needs a library reports an error in it.
+		building.Go(func() { early.compile(ctx) })
+	}
 	// A failing input is quicker to find than a proof, and much clearer than
 	// a proof that does not work.
 	tryErr := tryPackages(root, found.Rules, constants, try.Options{Tries: 10000, Seed: 42, Budget: 5 * time.Second}, func(pkg string) {
@@ -185,7 +189,21 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 				}
 				defer func() { <-slots }()
 				running := progress.begin(r.Name)
-				r.proveWithin(ctx, *limit, rule, func(step string) { progress.step(running, step) })
+				waiting := false
+				r.proveWithin(ctx, *limit, rule, func(step string) {
+					// Other rules can go on while this one waits for the library.
+					if step == check.LibraryStep {
+						waiting = true
+						<-slots
+					} else if waiting {
+						waiting = false
+						slots <- struct{}{}
+					}
+					progress.step(running, step)
+				})
+				if waiting { // The library failed.
+					slots <- struct{}{}
+				}
 				progress.end(running)
 				if ctx.Err() != nil {
 					return
@@ -304,14 +322,15 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		r.Status = ruleBlocked
 		return
 	}
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], splitsStrings(p), 0)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], splitsStrings(p), new(time.Duration))
 }
 
 // proveModel looks for a proof of a rule with the given model. If short is set,
 // the proof assumes that no string of the input is longer than any computer can
-// hold. Lean has already spent some of the limit on the rule.
-func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short bool, spent time.Duration) {
-	p, start := rule.Program, time.Now()
+// hold. It adds the time that Lean spends on the rule to spent, which counts
+// towards the limit.
+func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule core.Rule, step func(string), model string, root core.RenderInterface, short bool, spent *time.Duration) {
+	p := rule.Program
 	if short {
 		for i := range root.Binders {
 			shortenStrings(&root.Binders[i].Value)
@@ -322,18 +341,19 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
 	}
-	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof, Library: arithmeticModule}
-	proof := ""
+	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
+	var proof string
+	var library libraries
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
-		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
-		proof, fallback.Library = withLibraries(p, proof, fallback.Library)
+		proof, library = withTexts(p, withNumbers(p, model, loopProof(model, p.FixedPasses()))), loopLibraries(p)
 	} else if calculatesFloats(model) {
-		proof, fallback.Library = floatProof(model, contract)
+		proof, library = floatProof(model, contract)
 	} else {
-		proof, fallback.Library = arithmeticProof(model, contract)
+		proof, library = arithmeticProof(model, contract)
 	}
+	fallback.Library = func() (check.Compiled, error) { return library.compile(ctx) }
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
 	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)
 	if err != nil {
@@ -341,10 +361,17 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		return
 	}
 	var at string
-	_, output, verdict, err := check.RunAndInspectGoRule(ctx, ms, check.GoRuleOptions{Fallback: fallback, Limit: limit - spent, Step: func(module string) {
+	_, output, verdict, err := check.RunAndInspectGoRule(ctx, ms, check.GoRuleOptions{Fallback: fallback, Limit: limit - *spent, Spent: spent, Step: func(module string) {
 		at = module
 		step(module)
 	}})
+	if at == check.LibraryStep && err != nil {
+		// Its time does not count as time for the rule.
+		r.fail("check_error", "Vergo could not build its proof library. Add --json for the details.", nil)
+		r.Reason.Step = at
+		r.Reason.Details = shorten(err.Error())
+		return
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		r.fail("timeout", fmt.Sprintf("Lean %s when the limit of %s was over. The rule may still be true. A longer -timeout allows more time.", stepNames(at), shortDuration(limit)), nil)
 		r.Reason.Step = at
@@ -359,8 +386,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
 			// Go panics if an int cannot hold the length of a text that it builds.
 			// Most rules hold without this assumption, so it is only a second attempt.
-			spent := time.Since(start)
-			if !short && spent < limit && p.BuildsText() && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }) {
+			if !short && *spent < limit && p.BuildsText() && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }) {
 				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 				return
 			}
@@ -408,8 +434,6 @@ func stepNames(module string) string {
 		return "was still looking for a proof"
 	case "Audit":
 		return "was still checking the proof"
-	case check.LibraryStep:
-		return "was still building Vergo's proof library"
 	}
 	return "was still checking the model of the code, before any proof,"
 }
@@ -650,14 +674,14 @@ var answerKinds = []string{"answerInt8", "answerInt16", "answerInt32", "answerIn
 // products, quotients and bit masks in rule_arithmetic.lean. For a rule with
 // shifts or masks it also uses rule_bits.lean, first without splitting. It
 // returns the modules that the proof imports, too.
-func arithmeticProof(model, contract string) (string, func() (check.Compiled, error)) {
-	imports, first, settle, library := "import RuleArithmetic\n", "", "settle", arithmeticModule
+func arithmeticProof(model, contract string) (string, libraries) {
+	imports, first, settle, library := "import RuleArithmetic\n", "", "settle", libraries{arithmeticModule}
 	if usesBits(model) {
-		imports, library = imports+"import RuleBits\n", bitsModule
+		imports, library = imports+"import RuleBits\n", append(library, bitsModule)
 		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | signed_shifts | bits | settle"
 	}
 	if sortsLists(model) {
-		imports, library = imports+"import RuleSort\n", withSorts(library)
+		imports, library = imports+"import RuleSort\n", append(library, sortModule)
 		first = sortedLists(model, contract) + first
 	}
 	if strings.Contains(model, ".set ") {
@@ -696,17 +720,6 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 
 // sortsLists reports whether the modeled functions call a sort function of Go.
 func sortsLists(model string) bool { return strings.Contains(model, "namespace Vergo.Sort\n") }
-
-func withSorts(library func() (check.Compiled, error)) func() (check.Compiled, error) {
-	return func() (check.Compiled, error) {
-		sorts, err := sortModule()
-		if err != nil {
-			return sorts, err
-		}
-		others, err := library()
-		return others.With(sorts), err
-	}
-}
 
 // sortedLists is an attempt for a rule about sorted slices. It first puts what
 // is known about them in place of the comparison that sorts them.
