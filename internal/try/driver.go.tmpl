@@ -7,7 +7,9 @@ package {{.PackageName}}
 
 import (
 	vergo_cmp "cmp"
+	vergo_context "context"
 	vergo_json "encoding/json"
+	vergo_errors "errors"
 	vergo_fmt "fmt"
 	vergo_math "math"
 	vergo_rand "math/rand/v2"
@@ -16,6 +18,7 @@ import (
 	vergo_slices "slices"
 	vergo_strconv "strconv"
 	vergo_strings "strings"
+	vergo_sync "sync"
 	vergo_atomic "sync/atomic"
 	vergo_time "time"
 	vergo_unsafe "unsafe"
@@ -27,10 +30,13 @@ type vergoRule struct {
 	name  string
 	fn    any
 	early int // number of early returns
+	// known says whether nonNil tells if the rule leaves out inputs with a nil
+	// interface or function.
+	known, nonNil bool
 }
 
 var vergoRules = []vergoRule{ {{- range .Rules}}
-	{"{{.Name}}", {{.Name}}, {{len .EarlyReturns}}},{{end}}
+	{"{{.Name}}", {{.Name}}, {{len .EarlyReturns}}, {{with .Program}}true, {{.NonNilInputs}}{{else}}false, false{{end}}},{{end}}
 }
 
 // vergoLookedFor holds the types that the code looks for in interfaces.
@@ -41,6 +47,295 @@ var vergoLookedFor = []vergo_reflect.Type{ {{- range .Held.LookedFor}}
 // vergoDeclared holds the types with methods of the package under test.
 var vergoDeclared = []vergo_reflect.Type{ {{- range .Held.Declared}}
 	vergo_reflect.TypeFor[{{.}}](),{{end}}
+}
+
+// vergoFakes holds the types below by the interface that they stand for.
+var vergoFakes = map[vergo_reflect.Type]vergo_reflect.Type{ {{- range $i, $f := .Held.Fakes}}
+	vergo_reflect.TypeFor[{{$f.Type}}](): vergo_reflect.TypeFor[vergoFake{{$i}}](),{{end}}
+}
+{{range $i, $f := .Held.Fakes}}
+type vergoFake{{$i}} struct{ script *vergoScript }
+{{range $f.Methods}}
+func (f vergoFake{{$i}}) {{.Name}}({{.Params}}) ({{.Results}}) {
+	{{if .Results}}f.script.answer("{{.Name}}"{{range $n, $_ := .Outs}}, &r{{$n}}{{end}}){{end}}
+	return
+}
+{{end}}{{end}}
+// A vergoScript is code from outside. It returns random values. The rows hold
+// what the calls so far returned, so that the rule can run again.
+type vergoScript struct {
+	search *vergoSearch
+	rows   []vergoRow
+	next   int
+	seen   int          // number of rows that the last run used
+	copied *vergoScript // gets the rows of a run too
+}
+
+type vergoRow struct {
+	method string
+	out    []vergo_reflect.Value
+}
+
+const vergoMostRows = 1 << 16
+
+func (c *vergoScript) answer(method string, results ...any) {
+	types := make([]vergo_reflect.Type, len(results))
+	for i, r := range results {
+		types[i] = vergo_reflect.TypeOf(r).Elem()
+	}
+	for i, v := range c.row(method, types) {
+		vergo_reflect.ValueOf(results[i]).Elem().Set(v)
+	}
+}
+
+// row returns the results of the next call. A row for another method can only
+// come from a changed input, and is replaced.
+func (c *vergoScript) row(method string, types []vergo_reflect.Type) []vergo_reflect.Value {
+	c.search.lock.Lock()
+	defer c.search.lock.Unlock()
+	if c.next < len(c.rows) && c.rows[c.next].method != method {
+		c.rows = c.rows[:c.next]
+	}
+	if c.next == vergoMostRows {
+		// Do not use up the memory. A rule that asks this often does not end soon.
+		out := make([]vergo_reflect.Value, len(types))
+		for i, t := range types {
+			out[i] = vergo_reflect.Zero(t)
+		}
+		return out
+	}
+	if c.next == len(c.rows) {
+		row := vergoRow{method: method}
+		for _, t := range types {
+			v := vergo_reflect.New(t).Elem()
+			c.search.result(v)
+			row.out = append(row.out, v)
+		}
+		c.rows = append(c.rows, row)
+	}
+	row := c.rows[c.next]
+	c.next++
+	if c.copied != nil {
+		c.copied.rows = append(c.copied.rows[:min(len(c.copied.rows), c.next-1)], row.copy())
+		c.copied.seen = c.next
+	}
+	return row.copy().out
+}
+
+func (r vergoRow) copy() vergoRow {
+	out := make([]vergo_reflect.Value, len(r.out))
+	for i, v := range r.out {
+		out[i] = vergo_reflect.New(v.Type()).Elem()
+		out[i].Set(v)
+		if v.Type() != vergo_reflect.TypeFor[error]() {
+			vergoDetach(out[i])
+		}
+	}
+	return vergoRow{r.method, out}
+}
+
+// result fills one result of a call.
+func (s *vergoSearch) result(v vergo_reflect.Value) {
+	if v.Type() != vergo_reflect.TypeFor[error]() || s.rand.IntN(2) == 0 {
+		s.fill(v, s.rand.IntN(8), 1)
+	}
+}
+
+// vergoScripts holds the scripts of the functions that vergo try makes.
+var vergoScripts vergo_sync.Map
+
+func vergoCode(f vergo_reflect.Value) vergo_unsafe.Pointer {
+	v := vergo_reflect.New(f.Type())
+	v.Elem().Set(f)
+	return *(*vergo_unsafe.Pointer)(v.UnsafePointer())
+}
+
+func vergoFunc(t vergo_reflect.Type, script *vergoScript) vergo_reflect.Value {
+	types := make([]vergo_reflect.Type, t.NumOut())
+	for i := range types {
+		types[i] = t.Out(i)
+	}
+	f := vergo_reflect.MakeFunc(t, func([]vergo_reflect.Value) []vergo_reflect.Value { return script.row("", types) })
+	vergoScripts.Store(vergoCode(f), script)
+	return f
+}
+
+// vergoScriptOf returns the script behind an interface or function, or nil.
+func vergoScriptOf(v vergo_reflect.Value) *vergoScript {
+	if v.CanAddr() {
+		v = vergoSettable(v)
+	} else if !v.CanInterface() {
+		return nil
+	}
+	switch v.Kind() {
+	case vergo_reflect.Interface:
+		if v.IsNil() || vergoFakes[v.Type()] != v.Elem().Type() {
+			return nil
+		}
+		c := vergo_reflect.New(v.Elem().Type())
+		c.Elem().Set(v.Elem())
+		return *(**vergoScript)(c.UnsafePointer())
+	case vergo_reflect.Func:
+		if !v.IsNil() {
+			if script, ok := vergoScripts.Load(vergoCode(v)); ok {
+				return script.(*vergoScript)
+			}
+		}
+	}
+	return nil
+}
+
+func vergoSetScript(v vergo_reflect.Value, script *vergoScript) {
+	if v.Kind() == vergo_reflect.Func {
+		v.Set(vergoFunc(v.Type(), script))
+		return
+	}
+	fake := vergo_reflect.New(vergoFakes[v.Type()])
+	*(**vergoScript)(fake.UnsafePointer()) = script
+	v.Set(fake.Elem())
+}
+
+// vergoForget starts to count the used rows again for each script in v.
+func vergoForget(v vergo_reflect.Value) {
+	if script := vergoScriptOf(v); script != nil {
+		script.seen = 0
+		return
+	}
+	switch v.Kind() {
+	case vergo_reflect.Struct:
+		for i := range v.NumField() {
+			vergoForget(v.Field(i))
+		}
+	case vergo_reflect.Slice, vergo_reflect.Array:
+		for i := range v.Len() {
+			vergoForget(v.Index(i))
+		}
+	case vergo_reflect.Map:
+		for _, key := range v.MapKeys() {
+			vergoForget(v.MapIndex(key))
+		}
+	case vergo_reflect.Pointer, vergo_reflect.Interface:
+		if !v.IsNil() {
+			vergoForget(v.Elem())
+		}
+	}
+}
+
+// used returns the rows of the last run. Others say nothing about it.
+func (c *vergoScript) used() []vergoRow { return c.rows[:min(c.seen, len(c.rows))] }
+
+// text describes a script for people.
+func (c *vergoScript) text(s *vergoSearch, t vergo_reflect.Type, imports map[string]string) string {
+	name := "a function"
+	if t.Kind() == vergo_reflect.Interface || t.Name() != "" {
+		name = s.typeName(t, imports)
+	}
+	const most = 12
+	var calls []string
+	for i, row := range c.used() {
+		if i == most {
+			calls = append(calls, vergo_fmt.Sprintf("%d more calls", len(c.used())-most))
+			break
+		}
+		values := make([]string, len(row.out))
+		for i, v := range row.out {
+			if v.Type() == vergo_reflect.TypeFor[error]() && !v.IsNil() && vergoIsUnknown(v.Interface().(error)) {
+				values[i] = "an error"
+			} else {
+				values[i] = s.literal(v, imports)
+			}
+		}
+		call := "returns " + vergo_strings.Join(values, ", ")
+		if row.method != "" {
+			call = row.method + " " + call
+		}
+		calls = append(calls, call)
+	}
+	if len(calls) == 0 {
+		return "any " + vergo_strings.TrimPrefix(name, "a ")
+	}
+	if t.Kind() == vergo_reflect.Func {
+		name += " that "
+	} else {
+		name += " whose "
+	}
+	return name + vergo_strings.Join(calls, ", then ")
+}
+
+// vergoError is an error variable that the package under test mentions.
+type vergoError struct {
+	value                   error
+	path, packageName, name string
+}
+
+// vergoErrors holds the variables that have a value. The driver sets it when
+// all of them are initialized.
+var vergoErrors []vergoError
+
+func vergoFindErrors() {
+	for _, e := range []vergoError{ {{- range .Held.Errors}}
+		{ {{- .Source}}, "{{.Path}}", "{{.PackageName}}", "{{.Name}}"},{{end}}
+	} {
+		// Some variables are other names for the same error, as in package os.
+		if e.value != nil && vergo_reflect.ValueOf(e.value).Comparable() && vergoKnown(e.value) == len(vergoErrors) {
+			vergoErrors = append(vergoErrors, e)
+		}
+	}
+}
+
+// vergoKnown returns the index of the variable that holds err, or the number
+// of variables if none does.
+func vergoKnown(err error) int {
+	if vergo_reflect.ValueOf(err).Comparable() {
+		for i, e := range vergoErrors {
+			if e.value == err {
+				return i
+			}
+		}
+	}
+	return len(vergoErrors)
+}
+
+// vergoUnknown makes an error that the code has never seen.
+func vergoUnknown() error { return vergo_errors.New("some error") }
+
+func vergoIsUnknown(err error) bool {
+	return vergo_reflect.TypeOf(err) == vergo_reflect.TypeOf(vergoUnknown()) && vergoKnown(err) == len(vergoErrors)
+}
+
+const vergoWrapFormat = "wrapped: %w"
+
+func vergoWrap(err error) error { return vergo_fmt.Errorf(vergoWrapFormat, err) }
+
+// vergoWrapped returns, as an interface that can be changed, the error inside
+// one that vergoWrap made.
+func vergoWrapped(err error) (inner vergo_reflect.Value, ok bool) {
+	if vergo_reflect.TypeOf(err) != vergo_reflect.TypeOf(vergoWrap(vergoUnknown())) || vergoKnown(err) != len(vergoErrors) {
+		return inner, false
+	}
+	inner = vergo_reflect.New(vergo_reflect.TypeFor[error]()).Elem()
+	inner.Set(vergo_reflect.ValueOf(vergo_errors.Unwrap(err)))
+	return inner, true
+}
+
+type vergoNoError struct{ error }
+
+// vergoSetHeld puts x into interface v. Rules may assume that errors.Is and
+// errors.As work, but some errors, such as a nil *fs.PathError, make them
+// panic. An unknown error takes the place of these.
+func vergoSetHeld(v, x vergo_reflect.Value) {
+	v.Set(x)
+	if v.Type() != vergo_reflect.TypeFor[error]() {
+		return
+	}
+	defer func() {
+		if recover() != nil {
+			v.Set(vergo_reflect.ValueOf(vergoUnknown()))
+		}
+	}()
+	err := v.Interface().(error)
+	vergo_errors.Is(err, vergoUnknown())
+	vergo_errors.As(err, new(vergoNoError))
 }
 
 // vergoSite is 1 plus the number of the last early return, or 0.
@@ -73,11 +368,14 @@ type vergoResult struct {
 	// Same gives the 1-based number of the earlier input that holds the same
 	// pointer, or 0.
 	Same         []int
+	// Clock says that an input is a time relative to the current one.
+	Clock        bool
 	Imports      map[string]string
 	Zeroed       []string
 	Panic        string
 	Hung         bool
 	Unrepeatable bool
+	Outside      bool
 }
 
 // The driver runs during package initialization and exits before main, so
@@ -101,6 +399,7 @@ func init() {
 		vergo_fmt.Fprintln(vergo_os.Stderr, err)
 		vergo_os.Exit(3)
 	}
+	vergoFindErrors()
 	enc := vergo_json.NewEncoder(out)
 	for _, rule := range vergoRules {
 		// A crash such as a stack overflow leaves this record as the last one.
@@ -125,12 +424,197 @@ type vergoSearch struct {
 	// words holds strings already drawn for the current inputs. A rule about a
 	// map uses them again, so that a lookup often finds something.
 	words   []string
+	// times holds times already drawn, because rules are mostly about how far
+	// apart two of them are.
+	times   []vergo_time.Time
 	maps    bool
 	// zero holds struct fields that the driver cannot make. They stay zero.
 	zero    map[vergoField]bool
 	// held lists the types to put into each interface type.
 	held    map[vergo_reflect.Type][]vergo_reflect.Type
+	// noNil says that interfaces and functions with a fake are never nil.
+	noNil   bool
+	missing string // why some interface or function in a struct is always nil
+	outside bool // literal has described code from outside
+	rule    vergoRule
+	lock    vergo_sync.Mutex
+	clock   bool // literal has written a time relative to vergoNow
 	current vergo_atomic.Pointer[vergoCall]
+}
+
+// The search tries two values of this type: the background context, and one that
+// is already canceled.
+var vergoContextType = vergo_reflect.TypeFor[vergo_context.Context]()
+
+var vergoCanceled = func() vergo_context.Context {
+	ctx, cancel := vergo_context.WithCancel(vergo_context.Background())
+	cancel()
+	return ctx
+}()
+
+func vergoIsCanceled(v vergo_reflect.Value) bool {
+	ctx, ok := v.Interface().(vergo_context.Context)
+	return ok && ctx.Err() != nil
+}
+
+var vergoTimeType = vergo_reflect.TypeFor[vergo_time.Time]()
+
+// Only time.Now makes a time with a reading of the monotonic clock. All inputs
+// with one are relative to vergoNow. The others shrink towards vergoDay.
+var (
+	vergoNow = vergo_time.Now()
+	vergoDay = vergo_time.Date(2000, 1, 1, 0, 0, 0, 0, vergo_time.UTC)
+)
+
+// vergoTime reads a time, also from an unexported field.
+func vergoTime(v vergo_reflect.Value) vergo_time.Time {
+	if v.CanInterface() {
+		return v.Interface().(vergo_time.Time)
+	}
+	if v.CanAddr() {
+		return vergoSettable(v).Interface().(vergo_time.Time)
+	}
+	// The element of a map in an unexported field.
+	c := vergo_reflect.New(vergoTimeType).Elem()
+	for i := range v.NumField() {
+		to, from := vergoSettable(c.Field(i)), v.Field(i)
+		switch {
+		case vergoSigned(from.Kind()):
+			to.SetInt(from.Int())
+		case vergoIsInt(from.Kind()):
+			to.SetUint(from.Uint())
+		case from.Kind() == vergo_reflect.Pointer:
+			to.Set(vergo_reflect.NewAt(to.Type().Elem(), from.UnsafePointer()))
+		}
+	}
+	return c.Interface().(vergo_time.Time)
+}
+
+func vergoMonotonic(t vergo_time.Time) bool { return t != t.Round(0) }
+
+// vergoPlain gives a time without a monotonic reading the location UTC, which is
+// how literal writes it.
+func vergoPlain(t vergo_time.Time) vergo_time.Time {
+	if vergoMonotonic(t) {
+		return t
+	}
+	return t.UTC()
+}
+
+// vergoOffset returns how far t is from the time that it shrinks towards.
+func vergoOffset(t vergo_time.Time) (from vergo_time.Time, d vergo_time.Duration, ok bool) {
+	from = vergoDay
+	if vergoMonotonic(t) {
+		from = vergoNow
+	}
+	d = t.Sub(from)
+	return from, d, vergoPlain(from.Add(d)) == t
+}
+
+// time makes a time that is often close to an earlier one.
+func (s *vergoSearch) time(try int) vergo_time.Time {
+	units := []vergo_time.Duration{1, vergo_time.Millisecond, vergo_time.Second, vergo_time.Minute, vergo_time.Hour, 24 * vergo_time.Hour}
+	d := vergo_time.Duration(s.rand.IntN(33)-16) * units[s.rand.IntN(len(units))]
+	if s.rand.IntN(3) == 0 {
+		d = vergo_time.Duration(s.integer(64, true, try))
+	}
+	var t vergo_time.Time
+	switch mode := s.rand.IntN(8); {
+	case mode < 4 && len(s.times) != 0:
+		t = s.times[s.rand.IntN(len(s.times))]
+		if mode != 0 {
+			t = t.Add(d)
+			s.recent = append(s.recent, uint64(d))
+		}
+	case mode < 4:
+		t = vergoNow.Add(d)
+	case mode == 4: // The zero time.
+	case mode == 5:
+		edges := []vergo_time.Time{
+			vergo_time.Unix(0, 0), vergo_time.Unix(0, -1), vergo_time.Time{}.Add(-1), vergo_time.Unix(1<<31, 0),
+			vergo_time.Date(1884, 12, 31, 23, 59, 59, 999999999, vergo_time.UTC), vergo_time.Date(9999, 12, 31, 23, 59, 59, 999999999, vergo_time.UTC),
+			vergo_time.Unix(1<<62, 999999999), vergo_time.Unix(-1<<63, 0), vergo_time.Unix(1<<63-1, 0),
+		}
+		t = edges[s.rand.IntN(len(edges))]
+	default:
+		t = vergoDay.Add(d)
+	}
+	t = vergoPlain(t)
+	s.times = append(s.times, t)
+	return t
+}
+
+// vergoSimplifyTime applies the nth simplification to t. The zero time is the
+// simplest, then come times without a monotonic reading. After that, a time
+// closer to vergoDay or vergoNow is simpler.
+func vergoSimplifyTime(t vergo_time.Time, n int) (vergo_time.Time, bool) {
+	if t == (vergo_time.Time{}) {
+		return t, false
+	}
+	from, d, ok := vergoOffset(t)
+	simpler := make([]vergo_time.Time, 1)
+	if vergoMonotonic(t) {
+		simpler = append(simpler, vergoPlain(vergoDay.Add(d)))
+	}
+	if !ok {
+		simpler = append(simpler, from)
+	}
+	if n < len(simpler) {
+		return simpler[n], true
+	}
+	n -= len(simpler)
+	if !ok || d == 0 {
+		return t, false
+	}
+	// Whole units are easier to read than a slightly smaller number.
+	for _, unit := range []vergo_time.Duration{24 * vergo_time.Hour, vergo_time.Hour, vergo_time.Minute, vergo_time.Second, vergo_time.Millisecond} {
+		if whole := d.Truncate(unit); whole != d {
+			if n == 0 {
+				return vergoPlain(from.Add(whole)), true
+			}
+			n--
+		}
+	}
+	size := uint64(d)
+	if d < 0 {
+		size = -size
+	}
+	if n > 63 || size>>n == 0 {
+		return t, false
+	}
+	step := vergo_time.Duration(size >> n)
+	if d < 0 {
+		return vergoPlain(from.Add(d + step)), true
+	}
+	return vergoPlain(from.Add(d - step)), true
+}
+
+func vergoDuration(d vergo_time.Duration) string {
+	names := []string{"Hour", "Minute", "Second", "Millisecond"}
+	for i, unit := range []vergo_time.Duration{vergo_time.Hour, vergo_time.Minute, vergo_time.Second, vergo_time.Millisecond} {
+		if d%unit == 0 {
+			return vergo_fmt.Sprintf("%d*time.%s", d/unit, names[i])
+		}
+	}
+	return vergo_strconv.FormatInt(int64(d), 10)
+}
+
+func (s *vergoSearch) timeLiteral(t vergo_time.Time, imports map[string]string) string {
+	imports["time"] = "time"
+	if t == (vergo_time.Time{}) {
+		return "time.Time{}"
+	}
+	if vergoMonotonic(t) {
+		s.clock = true
+		if d := t.Sub(vergoNow); d != 0 {
+			return "time.Now().Add(" + vergoDuration(d) + ")"
+		}
+		return "time.Now()"
+	}
+	if year := t.Year(); year < 1 || year > 9999 {
+		return vergo_fmt.Sprintf("time.Unix(%d, %d).UTC()", t.Unix(), t.Nanosecond())
+	}
+	return vergo_fmt.Sprintf("time.Date(%d, %d, %d, %d, %d, %d, %d, time.UTC)", t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), t.Nanosecond())
 }
 
 type vergoField struct {
@@ -145,7 +629,7 @@ type vergoCall struct {
 
 func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	res := vergoResult{Name: rule.name, Status: "passed", Early: make([]int, rule.early)}
-	s := &vergoSearch{cfg: cfg, fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}}
+	s := &vergoSearch{cfg: cfg, rule: rule, noNil: rule.nonNil, fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}}
 	// Seed by name so that a rule sees the same inputs whichever others run.
 	hash := uint64(14695981039346656037)
 	for _, b := range []byte(rule.name) {
@@ -196,12 +680,15 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 		if i%64 == 0 && i != 0 && vergo_time.Now().After(deadline) {
 			break
 		}
-		s.recent, s.words = s.recent[:0], s.words[:0]
+		s.recent, s.words, s.times = s.recent[:0], s.words[:0], s.times[:0]
+		vergoScripts.Clear()
 		args := make([]vergo_reflect.Value, typ.NumIn())
 		for j := range args {
 			args[j] = vergo_reflect.New(typ.In(j)).Elem()
 			if i != 0 { // The first try is all zero values.
 				s.input(args[:j+1], i)
+			} else {
+				s.dependencies(args[j])
 			}
 		}
 		res.Tried++
@@ -213,6 +700,15 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 				res.Early[site-1]++
 			}
 			continue
+		}
+		if !s.rule.known && !s.noNil && vergo_strings.Contains(why, "nil pointer") && s.nilDependency(args) {
+			s.noNil = true // Callers do not pass nil for code that the rule calls.
+			continue
+		}
+		if !s.rule.known && s.missing != "" && vergo_strings.Contains(why, "nil pointer") {
+			// The nil can be code that the driver could not make up.
+			res.Status, res.Message = "unsupported", s.missing
+			return res
 		}
 		res.Status, res.Panic = "broken", why
 		if again, _ := s.fails(args); !again {
@@ -231,6 +727,9 @@ func (s *vergoSearch) run(res vergoResult) vergoResult {
 // own copy because it may change slices.
 func (s *vergoSearch) fails(args []vergo_reflect.Value) (bad bool, why string) {
 	in := vergoCopy(args)
+	for _, v := range args {
+		vergoForget(v)
+	}
 	s.current.Store(&vergoCall{args, vergo_time.Now()})
 	defer s.current.Store(nil)
 	defer func() {
@@ -243,10 +742,13 @@ func (s *vergoSearch) fails(args []vergo_reflect.Value) (bad bool, why string) {
 
 func (s *vergoSearch) describe(res *vergoResult, args []vergo_reflect.Value) {
 	res.Imports = map[string]string{}
+	defer func() { res.Outside = s.outside }()
 	res.Inputs, res.Same = make([]string, len(args)), make([]int, len(args))
 	for i, a := range args {
 		res.Inputs[i], res.Same[i] = s.literal(a, res.Imports), vergoSame(args[:i+1])+1
 	}
+	res.Clock = s.clock
+	{	}
 }
 
 // unsupported says why the driver cannot make a value of type t. A struct is
@@ -257,7 +759,10 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 	}
 	seen[t] = ""
 	defer func() { seen[t] = why }()
-	if vergo_strings.ContainsAny(t.Name(), "./") {
+	if t == vergoTimeType || t == vergoContextType {
+		return ""
+	}
+	if vergo_strings.ContainsAny(s.localName(t), "./") {
 		return vergo_fmt.Sprintf("cannot generate the generic type %s yet", t)
 	}
 	switch t.Kind() {
@@ -285,9 +790,20 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 		}
 		return s.unsupported(t.Elem(), seen, zeroed)
 	case vergo_reflect.Interface:
+		if fake := vergoFakes[t]; fake != nil && (s.rule.nonNil || !s.rule.known) {
+			why := ""
+			for i := range t.NumMethod() {
+				why = vergo_cmp.Or(why, s.results(t.Method(i).Type, seen, zeroed))
+			}
+			if why == "" {
+				s.held[t] = append(s.held[t], fake)
+			}
+		}
 		if s.hold(t, seen, zeroed) {
 			return ""
 		}
+	case vergo_reflect.Func:
+		return s.results(t, seen, zeroed)
 	case vergo_reflect.Struct:
 		if t.Name() == "" && t.NumField() == 0 {
 			return ""
@@ -303,7 +819,13 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 		}
 		for i := range t.NumField() {
 			f := t.Field(i)
-			if s.unsupported(f.Type, seen, zeroed) != "" {
+			if why := s.unsupported(f.Type, seen, zeroed); why != "" {
+				if f.Type.Kind() == vergo_reflect.Func || f.Type.Kind() == vergo_reflect.Interface && f.Type.NumMethod() != 0 && f.Type != vergo_reflect.TypeFor[error]() {
+					if s.rule.nonNil {
+						return why
+					}
+					s.missing = vergo_cmp.Or(s.missing, why)
+				}
 				s.zero[vergoField{t, i}] = true
 				*zeroed = append(*zeroed, t.Name()+"."+f.Name)
 			}
@@ -313,12 +835,71 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 	return vergo_fmt.Sprintf("cannot generate values of type %s yet", t)
 }
 
+// results says why the driver cannot make a result of function type t.
+func (s *vergoSearch) results(t vergo_reflect.Type, seen map[vergo_reflect.Type]string, zeroed *[]string) string {
+	for i := range t.NumOut() {
+		if why := s.unsupported(t.Out(i), seen, zeroed); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
+// dependencies puts code from outside where nil would mean only that the caller
+// forgot something.
+func (s *vergoSearch) dependencies(v vergo_reflect.Value) {
+	v = vergoSettable(v)
+	if v.Type() == vergoContextType {
+		v.Set(vergo_reflect.ValueOf(vergo_context.Background()))
+		return
+	}
+	switch v.Kind() {
+	case vergo_reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).Name != "_" && !s.zero[vergoField{v.Type(), i}] {
+				s.dependencies(v.Field(i))
+			}
+		}
+	case vergo_reflect.Interface, vergo_reflect.Func:
+		if v.Kind() == vergo_reflect.Func || s.noNil && vergoFakes[v.Type()] != nil || len(s.held[v.Type()]) == 1 && vergoFakes[v.Type()] == s.held[v.Type()][0] {
+			vergoSetScript(v, &vergoScript{search: s})
+		}
+	}
+}
+
+// nilDependency reports whether args have a nil interface that a fake could be.
+func (s *vergoSearch) nilDependency(args []vergo_reflect.Value) bool {
+	found := false
+	var walk func(v vergo_reflect.Value)
+	walk = func(v vergo_reflect.Value) {
+		switch v.Kind() {
+		case vergo_reflect.Struct:
+			for i := range v.NumField() {
+				walk(v.Field(i))
+			}
+		case vergo_reflect.Pointer:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case vergo_reflect.Interface:
+			t := v.Type()
+			if v.IsNil() && vergoFakes[t] != nil && !vergo_slices.ContainsFunc(vergoLookedFor, func(x vergo_reflect.Type) bool { return x.Implements(t) }) {
+				found = true
+			}
+		}
+	}
+	for _, v := range args {
+		walk(v)
+	}
+	return found
+}
+
 // hold picks the types to put into interface t, and reports whether there are
-// any. The model of an error says only whether it is nil, so it has none.
+// any. An error can always be one that has no type of its own.
 func (s *vergoSearch) hold(t vergo_reflect.Type, seen map[vergo_reflect.Type]string, zeroed *[]string) bool {
 	pool := vergo_slices.Clone(vergoLookedFor)
 	switch {
-	case t == vergo_reflect.TypeFor[error](), t.Name() == "" && t.NumMethod() != 0:
+	case t.Name() == "" && t.NumMethod() != 0:
 		return false
 	case t.NumMethod() == 0:
 		pool = append(pool, vergo_reflect.TypeFor[bool](), vergo_reflect.TypeFor[int](), vergo_reflect.TypeFor[int64](),
@@ -331,7 +912,7 @@ func (s *vergoSearch) hold(t vergo_reflect.Type, seen map[vergo_reflect.Type]str
 			s.held[t] = append(s.held[t], x)
 		}
 	}
-	return len(s.held[t]) != 0
+	return len(s.held[t]) != 0 || t == vergo_reflect.TypeFor[error]()
 }
 
 // vergoSettable gives write access to unexported fields. unsupported limits
@@ -380,6 +961,18 @@ func vergoSame(args []vergo_reflect.Value) int {
 
 func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 	v = vergoSettable(v)
+	if v.Type() == vergoContextType {
+		ctx := vergo_context.Background()
+		if s.rand.IntN(4) == 0 {
+			ctx = vergoCanceled
+		}
+		v.Set(vergo_reflect.ValueOf(ctx))
+		return
+	}
+	if v.Type() == vergoTimeType {
+		v.Set(vergo_reflect.ValueOf(s.time(try)))
+		return
+	}
 	switch v.Kind() {
 	case vergo_reflect.Bool:
 		v.SetBool(s.rand.IntN(2) == 0)
@@ -420,18 +1013,51 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 	case vergo_reflect.Interface:
 		// Deeper values are more often nil, so that an expression tree ends.
 		held := s.held[v.Type()]
-		if s.rand.IntN(8) <= depth || len(held) == 0 {
+		isError := v.Type() == vergo_reflect.TypeFor[error]()
+		if fake := vergoFakes[v.Type()]; fake != nil && len(held) != 0 && held[0] == fake {
+			nilToo := !s.noNil && len(held) > 1
+			if !nilToo || s.rand.IntN(2) == 0 {
+				vergoSetScript(v, &vergoScript{search: s})
+				return
+			}
+		}
+		if s.rand.IntN(8) <= depth || len(held) == 0 && !isError {
 			v.SetZero()
 			return
 		}
+		if isError {
+			// Whatever it is, sometimes wrap it once or twice.
+			defer func() {
+				for range 2 {
+					if s.rand.IntN(4) == 0 {
+						v.Set(vergo_reflect.ValueOf(vergoWrap(v.Interface().(error))))
+					}
+				}
+			}()
+			n := s.rand.IntN(len(vergoErrors) + 1 + len(held))
+			if n < len(vergoErrors) {
+				v.Set(vergo_reflect.ValueOf(vergoErrors[n].value))
+				return
+			}
+			if n == len(vergoErrors) {
+				v.Set(vergo_reflect.ValueOf(vergoUnknown()))
+				return
+			}
+		}
 		x := vergo_reflect.New(held[s.rand.IntN(len(held))]).Elem()
+		if x.Type() == vergoFakes[v.Type()] {
+			vergoSetScript(v, &vergoScript{search: s})
+			return
+		}
 		if x.Kind() != vergo_reflect.Pointer {
 			s.fill(x, try, depth+1)
 		} else if s.rand.IntN(8) != 0 {
 			x.Set(vergo_reflect.New(x.Type().Elem()))
 			s.fill(x.Elem(), try, depth+1)
 		}
-		v.Set(x)
+		vergoSetHeld(v, x)
+	case vergo_reflect.Func:
+		vergoSetScript(v, &vergoScript{search: s})
 	case vergo_reflect.Map:
 		n := 0
 		if depth < 4 {
@@ -616,16 +1242,40 @@ func vergoElem(m, key vergo_reflect.Value) vergo_reflect.Value {
 }
 
 // vergoHeld returns a copy of the value in an interface that can be changed.
+// An error variable and an unknown error stay the same, because errors.Is
+// compares them. A wrapped error is wrapped again, around a copy.
 func vergoHeld(v vergo_reflect.Value) vergo_reflect.Value {
 	c := vergo_reflect.New(v.Elem().Type()).Elem()
 	c.Set(v.Elem())
+	if err, ok := v.Interface().(error); ok {
+		if inner, ok := vergoWrapped(err); ok {
+			vergoDetach(inner)
+			c.Set(vergo_reflect.ValueOf(vergoWrap(inner.Interface().(error))))
+			return c
+		}
+		if vergoIsUnknown(err) || vergoKnown(err) < len(vergoErrors) {
+			return c
+		}
+	}
 	vergoDetach(c)
 	return c
 }
 
 // vergoDetach replaces every slice, map and pointer inside v with a copy.
 func vergoDetach(v vergo_reflect.Value) {
+	if v.Type() == vergoTimeType || v.Type() == vergoContextType {
+		return // Nothing changes them, nor the location of a time.
+	}
 	v = vergoSettable(v)
+	if script := vergoScriptOf(v); script != nil {
+		c := &vergoScript{search: script.search, copied: script}
+		for _, row := range script.used() {
+			c.rows = append(c.rows, row.copy())
+		}
+		c.seen = len(c.rows)
+		vergoSetScript(v, c)
+		return
+	}
 	switch v.Kind() {
 	case vergo_reflect.Map:
 		if v.IsNil() {
@@ -746,6 +1396,18 @@ func (s *vergoSearch) leaves(args []vergo_reflect.Value) []vergo_reflect.Value {
 	var walk func(vergo_reflect.Value)
 	walk = func(v vergo_reflect.Value) {
 		v = vergoSettable(v)
+		if script := vergoScriptOf(v); script != nil {
+			for _, row := range script.used() {
+				for _, out := range row.out {
+					walk(out)
+				}
+			}
+			return
+		}
+		if v.Type() == vergoTimeType {
+			leaves = append(leaves, v)
+			return
+		}
 		switch v.Kind() {
 		case vergo_reflect.Struct:
 			for i := range v.NumField() {
@@ -792,6 +1454,9 @@ func vergoIsBasic(k vergo_reflect.Kind) bool {
 }
 
 func vergoLower(a, b vergo_reflect.Value, shift int) bool {
+	if a.Type() == vergoTimeType && b.Type() == vergoTimeType {
+		return vergoCloser(a, b, shift)
+	}
 	if !vergoIsInt(a.Kind()) || !vergoIsInt(b.Kind()) {
 		return false
 	}
@@ -805,6 +1470,34 @@ func vergoLower(a, b vergo_reflect.Value, shift int) bool {
 	}
 	vergoSetInt(a, x-step)
 	vergoSetInt(b, y-step)
+	return true
+}
+
+// vergoCloser moves two times by the same amount towards the time that they
+// shrink towards, which keeps the time between them.
+func vergoCloser(a, b vergo_reflect.Value, shift int) bool {
+	if s, t := vergoTime(a), vergoTime(b); shift == 63 && vergoMonotonic(s) && vergoMonotonic(t) {
+		// Neither may need the monotonic clock if the other does not have it.
+		_, x, _ := vergoOffset(s)
+		_, y, _ := vergoOffset(t)
+		a.Set(vergo_reflect.ValueOf(vergoPlain(vergoDay.Add(x))))
+		b.Set(vergo_reflect.ValueOf(vergoPlain(vergoDay.Add(y))))
+		return true
+	}
+	from, x, ok := vergoOffset(vergoTime(a))
+	other, y, too := vergoOffset(vergoTime(b))
+	if !ok || !too || from != other || (x < 0) != (y < 0) || shift == 63 {
+		return false
+	}
+	step := min(x, y) >> shift
+	if x < 0 {
+		step = max(x, y) / (1 << shift)
+	}
+	if step == 0 {
+		return false
+	}
+	a.Set(vergo_reflect.ValueOf(vergoPlain(vergoTime(a).Add(-step))))
+	b.Set(vergo_reflect.ValueOf(vergoPlain(vergoTime(b).Add(-step))))
 	return true
 }
 
@@ -834,6 +1527,23 @@ func vergoMove(a, b vergo_reflect.Value, shift int) bool {
 // vergoSimplify applies the nth simplification to v, or reports false when
 // there are no more.
 func vergoSimplify(v vergo_reflect.Value, n int) bool {
+	if v.Kind() == vergo_reflect.Func || vergoScriptOf(v) != nil {
+		return false
+	}
+	if v.Type() == vergoContextType {
+		if n > 0 || !vergoIsCanceled(v) {
+			return false
+		}
+		v.Set(vergo_reflect.ValueOf(vergo_context.Background()))
+		return true
+	}
+	if v.Type() == vergoTimeType {
+		t, ok := vergoSimplifyTime(vergoTime(v), n)
+		if ok {
+			v.Set(vergo_reflect.ValueOf(t))
+		}
+		return ok
+	}
 	switch v.Kind() {
 	case vergo_reflect.Bool:
 		if n > 0 || !v.Bool() {
@@ -886,6 +1596,36 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 			v.SetZero()
 			return true
 		}
+		if v.Type() == vergo_reflect.TypeFor[error]() {
+			err := v.Interface().(error)
+			// A variable is simpler than any other error, and an earlier one
+			// is simpler than a later one.
+			known := vergoKnown(err)
+			if n <= known {
+				v.Set(vergo_reflect.ValueOf(vergoErrors[n-1].value))
+				return true
+			}
+			if known < len(vergoErrors) || vergoIsUnknown(err) {
+				return false
+			}
+			if n -= known; n == 1 {
+				v.Set(vergo_reflect.ValueOf(vergoUnknown()))
+				return true
+			}
+			n--
+			if inner, ok := vergoWrapped(err); ok {
+				// The first step of an interface is nil, so removing the
+				// wrapping takes its place here.
+				if n > 1 {
+					if !vergoSimplify(inner, n-1) {
+						return false
+					}
+					inner.Set(vergo_reflect.ValueOf(vergoWrap(inner.Interface().(error))))
+				}
+				v.Set(inner)
+				return true
+			}
+		}
 		held := vergoHeld(v)
 		part := held
 		if held.Kind() == vergo_reflect.Pointer {
@@ -897,7 +1637,7 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 		if !vergoSimplify(part, n-1) {
 			return false
 		}
-		v.Set(held)
+		vergoSetHeld(v, held)
 	case vergo_reflect.Struct: // The element of a map or an interface.
 		if v.IsZero() {
 			return false
@@ -1006,14 +1746,47 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 	return true
 }
 
+// vergoImport adds a package to imports and returns the name to use for it. A
+// package of your own can also be called errors, and a saved test uses testing.
+func vergoImport(path, name string, imports map[string]string) string {
+	if used := imports[path]; used != "" {
+		return used
+	}
+	free := name
+	for i := 2; ; i++ {
+		taken := free == "testing"
+		for _, used := range imports {
+			taken = taken || used == free
+		}
+		if !taken {
+			imports[path] = free
+			return free
+		}
+		free = vergo_fmt.Sprint(name, i)
+	}
+}
+
+// localName is the name of t inside its own package. Type arguments have the
+// path of their package in front, as in Set[example.com/shop.Badge].
+func (s *vergoSearch) localName(t vergo_reflect.Type) string {
+	name, args, generic := vergo_strings.Cut(t.Name(), "[")
+	if !generic || s.cfg.Package == "" {
+		return t.Name()
+	}
+	args = "[" + args
+	for _, before := range []string{"[", "]", ",", "*"} {
+		args = vergo_strings.ReplaceAll(args, before+s.cfg.Package+".", before)
+	}
+	return name + args
+}
+
 func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) string {
 	switch {
 	case t.Name() != "" && t.PkgPath() != "" && t.PkgPath() != s.cfg.Package:
 		name, _, _ := vergo_strings.Cut(t.String(), ".")
-		imports[t.PkgPath()] = name
-		return t.String()
+		return vergoImport(t.PkgPath(), name, imports) + "." + t.Name()
 	case t.Name() != "":
-		return t.Name()
+		return s.localName(t)
 	case t.Kind() == vergo_reflect.Pointer:
 		return "*" + s.typeName(t.Elem(), imports)
 	case t.Kind() == vergo_reflect.Struct:
@@ -1046,8 +1819,26 @@ func vergoFloatLiteral(v vergo_reflect.Value, fromMath func(string) string) stri
 	return vergo_strconv.FormatFloat(x, 'g', -1, v.Type().Bits())
 }
 
-// literal writes v as Go source that can be passed to the rule.
+// literal writes v as Go source that can be passed to the rule. It reads
+// interfaces in unexported fields, so v has to be addressable.
 func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) string {
+	if script := vergoScriptOf(v); script != nil {
+		s.outside = true
+		return script.text(s, v.Type(), imports)
+	}
+	if v.Type() == vergoContextType {
+		if v.IsNil() {
+			return "nil"
+		}
+		name := vergoImport("context", "context", imports)
+		if vergoIsCanceled(v) {
+			return "func() " + name + ".Context { ctx, cancel := " + name + ".WithCancel(" + name + ".Background()); cancel(); return ctx }()"
+		}
+		return name + ".Background()"
+	}
+	if v.Type() == vergoTimeType {
+		return s.timeLiteral(vergoTime(v), imports)
+	}
 	switch v.Kind() {
 	case vergo_reflect.Bool:
 		return vergo_strconv.FormatBool(v.Bool())
@@ -1055,7 +1846,7 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 		return vergo_strconv.Quote(v.String())
 	case vergo_reflect.Float32, vergo_reflect.Float64:
 		return vergoFloatLiteral(v, func(text string) string {
-			imports["math"] = "math"
+			text = vergoImport("math", "math", imports) + vergo_strings.TrimPrefix(text, "math")
 			if v.Type().Name() == "float64" && v.Type().PkgPath() == "" {
 				return text
 			}
@@ -1067,7 +1858,7 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 		}
 		var parts []string
 		for _, key := range vergoKeys(v) {
-			parts = append(parts, s.literal(key, imports)+": "+s.literal(v.MapIndex(key), imports))
+			parts = append(parts, s.literal(key, imports)+": "+s.literal(vergoElem(v, key), imports))
 		}
 		return s.typeName(v.Type(), imports) + "{" + vergo_strings.Join(parts, ", ") + "}"
 	case vergo_reflect.Slice, vergo_reflect.Array:
@@ -1083,7 +1874,7 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 		if v.IsNil() {
 			return "nil"
 		}
-		if vergoIsBasic(v.Type().Elem().Kind()) {
+		if vergoIsBasic(v.Type().Elem().Kind()) || v.Type().Elem() == vergoTimeType {
 			// new takes a value only from Go 1.26 on.
 			return "&[]" + s.typeName(v.Type().Elem(), imports) + "{" + s.literal(v.Elem(), imports) + "}[0]"
 		}
@@ -1092,12 +1883,28 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 		if v.IsNil() {
 			return "nil"
 		}
-		return s.typedLiteral(v.Elem(), imports)
+		if v.Type() == vergo_reflect.TypeFor[error]() {
+			err := v.Interface().(error)
+			if i := vergoKnown(err); i < len(vergoErrors) {
+				e := vergoErrors[i]
+				if e.path == s.cfg.Package {
+					return e.name
+				}
+				return vergoImport(e.path, e.packageName, imports) + "." + e.name
+			}
+			if vergoIsUnknown(err) {
+				return vergoImport("errors", "errors", imports) + ".New(" + vergo_strconv.Quote(err.Error()) + ")"
+			}
+			if inner, ok := vergoWrapped(err); ok {
+				return vergoImport("fmt", "fmt", imports) + ".Errorf(" + vergo_strconv.Quote(vergoWrapFormat) + ", " + s.literal(inner, imports) + ")"
+			}
+		}
+		return s.typedLiteral(vergoHeld(v), imports)
 	case vergo_reflect.Struct:
 		var parts []string
 		for i := range v.NumField() {
 			if name := v.Type().Field(i).Name; name != "_" && !v.Field(i).IsZero() {
-				parts = append(parts, name+": "+s.literal(v.Field(i), imports))
+				parts = append(parts, name+": "+s.literal(vergoSettable(v.Field(i)), imports))
 			}
 		}
 		return s.typeName(v.Type(), imports) + "{" + vergo_strings.Join(parts, ", ") + "}"

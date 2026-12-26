@@ -164,6 +164,14 @@ type Octet uint8
 
 func GenericCall(x Octet) uint8 { return uint8(Twin(x)) }
 
+type few[T comparable] []T
+
+func (f few[T]) has(x T) bool { return len(f) > 0 && f[0] == x }
+
+func GenericType(s string) bool { return few[string]{s}.has("a") }
+
+func Described[T interface{ Size() int }](x T) int { return x.Size() }
+
 // func.no_body
 
 func compare(a, b string) int

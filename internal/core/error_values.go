@@ -40,13 +40,14 @@ func onlyError(v ssa.Value) bool {
 
 // errorStructs returns the instructions that make and fill structs which only
 // become errors. Nothing reads such a struct, so filling it has no effect that
-// the model could describe, and it cannot panic.
-func errorStructs(f *ssa.Function) map[ssa.Instruction]bool {
+// the model could describe, and it cannot panic. It leaves out a struct whose
+// contents answer a question about the error.
+func (g *graph) errorStructs(f *ssa.Function) map[ssa.Instruction]bool {
 	out := map[ssa.Instruction]bool{}
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			a, ok := inst.(*ssa.Alloc)
-			if !ok || structPointer(a.Type()) == nil {
+			if !ok || structPointer(a.Type()) == nil || g.keepsError(a.Type()) {
 				continue
 			}
 			parts, boxed := []ssa.Instruction{a}, false
@@ -163,7 +164,7 @@ func (g *graph) errorCode(v ssa.Value, depth int) (code types.Type, null bool) {
 	case *ssa.MakeInterface:
 		c, ok := v.X.(*ssa.Const)
 		named, isNamed := types.Unalias(v.X.Type()).(*types.Named)
-		if ok && isNamed && c.Value != nil && c.Value.Kind() == constant.Int && constant.Sign(c.Value) != 0 && number(primitive(named)) {
+		if ok && isNamed && !g.keepsError(named) && c.Value != nil && c.Value.Kind() == constant.Int && constant.Sign(c.Value) != 0 && number(primitive(named)) {
 			return named, false
 		}
 	case *ssa.Phi:

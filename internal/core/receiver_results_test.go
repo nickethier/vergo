@@ -117,7 +117,7 @@ func TestReceiverResultUses(t *testing.T) {
 		"Query.Last":  other,
 		"Query.Maybe": other,
 		"Query.Next":  other,
-		"Query.Pair":  "result of type",
+		"Query.Pair":  "which may not be the receiver on every path",
 		"Query.Same":  "from a method that does not change its receiver",
 		"Query.Saved": "unsupported writable receiver use",
 		"Twice":       "address of a local struct returned twice",

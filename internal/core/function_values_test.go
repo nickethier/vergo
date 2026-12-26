@@ -28,15 +28,19 @@ func TestUnknownFunctionValues(t *testing.T) {
 		"Mixed":     "Go does not order",
 		"Numbers":   "keeps a variable which changes between calls",
 		"Chosen":    "depends on a branch or a loop",
-		"Unknown":   "cannot tell which function this is",
 		"Kept":      "in a way that Vergo does not follow",
 		"Recursive": "a function variable that is assigned again",
 		"Several":   "returned beside another result",
-		"Absent":    "a call of a nil function",
 		"Unordered": "Go does not order a field read",
 	} {
 		if _, err := core.Load(functionsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
+		}
+	}
+	// These have a model of a call to code from outside.
+	for _, name := range []string{"Unknown", "Absent"} {
+		if p, err := core.Load(functionsFixture, ".", name); err != nil || len(p.UnknownCalls()) != 1 {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

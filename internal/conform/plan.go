@@ -119,6 +119,9 @@ func validateValues(fs []Field, vs []string) error {
 }
 
 func basePlan(t manifest.Target, platform string, p *core.Program) (Plan, error) {
+	if err := core.OnlyForRules([]*core.Program{p}); err != nil {
+		return Plan{}, err
+	}
 	if p == nil || t.Name == "" || t.Package == "" || t.Func == "" || len(t.Machine) > 0 || t.Func != p.Function {
 		return Plan{}, fmt.Errorf("expected a matching single function target %q", t.Name)
 	}

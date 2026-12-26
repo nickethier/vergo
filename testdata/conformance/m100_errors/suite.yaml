@@ -1,0 +1,106 @@
+name: m100_errors
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.error, type.interface, func.call, decl.global]
+packages:
+  - path: example.org/vergo/conformance/m100
+    candidates: [Both, CodeOf, Count, Direct, First, Hide, Kept, Lost, Missing, NameOf, Open, Pass, Path, pick, Quoted, Retry, Same, StepOf, Switch, Try.Failed, Wrap, open, Code.Error, Entry.Error, Entry.Unwrap, Field.Error, Step.Error, Step.Unwrap, Sum, Match.Error, Match.Is, Op.Unwrap]
+    blockers:
+      - selector: Alike
+        code: unsupported_operation
+        feature: type.error
+      - selector: Branch
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Cause
+        code: unsupported_operation
+        feature: type.error
+      - selector: Equal
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Holds
+        code: unsupported_operation
+        feature: type.error
+      - selector: Joined
+        code: unsupported_callee
+        feature: func.variadic
+      - selector: Late
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Loud.Error
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Matches
+        code: unsupported_operation
+        feature: type.interface
+      - selector: Reset
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Set
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Shows
+        code: unsupported_operation
+        feature: type.error
+      - selector: Swapped
+        code: unsupported_operation
+        feature: func.variadic
+      - selector: Text
+        code: unsupported_operation
+        feature: type.error
+      - selector: Timeout
+        code: unsupported_operation
+        feature: func.call
+      - selector: Endless.Error
+        code: unsupported_operation
+        feature: func.call
+      - selector: Op.Error
+        code: unsupported_operation
+        feature: func.call
+      - selector: Forever
+        code: unsupported_operation
+        feature: type.error
+      - selector: Inside
+        code: unsupported_operation
+        feature: type.error
+      - selector: Panics
+        code: unsupported_operation
+        feature: type.error
+      - selector: Last
+        code: unsupported_operation
+        feature: expr.conversion
+      - selector: Wrong
+        code: unsupported_operation
+        feature: func.call
+challenges:
+  - name: retries-gone
+    package: example.org/vergo/conformance/m100
+    target: retry
+    func: Retry
+    file: probes.go
+    old: "!errors.Is(err, ErrGone) && "
+    new: "errors.Is(err, ErrGone) && "
+    witness: "return !Retry(ErrGone)"
+  - name: loses-value
+    package: example.org/vergo/conformance/m100
+    target: code-of
+    func: CodeOf
+    file: probes.go
+    old: "return int32(c)\n\t}\n\treturn -1"
+    new: "return -int32(c)\n\t}\n\treturn -1"
+    witness: "return CodeOf(&Step{1, Code(4)}) == 4"
+  - name: forgets-cause
+    package: example.org/vergo/conformance/m100
+    target: open
+    func: Open
+    file: probes.go
+    old: "return &Step{N: n, Err: ErrBusy}"
+    new: "return &Step{N: n}"
+    witness: "_, _, busy := Open(0); return busy"
+  - name: hides-gone
+    package: example.org/vergo/conformance/m100
+    target: pass
+    func: Pass
+    file: probes.go
+    old: "busy && !errors.Is(err, ErrGone)"
+    new: "busy && errors.Is(err, ErrGone)"
+    witness: "return Pass(ErrGone, true) == ErrGone"

@@ -258,6 +258,10 @@ func (a request) execute(w io.Writer, replay func(map[string]any) error) error {
 		r["status"] = "unsupported"
 		return fail(err)
 	}
+	if err := core.OnlyForRules(roots); err != nil && a.action != "extract" {
+		r["status"] = "unsupported"
+		return fail(err)
+	}
 	p := roots[0]
 	if checking && !slices.Equal(manifest.Targets, []string{p.Package}) {
 		return fail(errors.New("source manifest and frontend package disagree"))

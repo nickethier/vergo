@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/constant"
@@ -46,6 +47,8 @@ type copier struct {
 	types     typeutil.Map // see typeKey
 	choices   map[fieldChoice]*types.Selection
 	count     int
+	choosers  map[string]*types.Func
+	generic   bool                     // also copy generic functions, see generic_copies.go
 	templates map[string]*textTemplate // see text_builders.go
 	runes     *types.Package           // see text_runes.go
 }
@@ -59,31 +62,34 @@ type copyPackage struct {
 
 // copyError explains why there is no copy.
 type copyError struct {
-	pos token.Pos
-	msg string
+	pos     token.Pos
+	msg     string
+	feature Feature // FeatureClosure if empty
 }
 
 // specialized returns a copy of f that neither takes nor makes function
-// values. It returns nil without an error if f has nothing to do with them.
-func (g *graph) specialized(f *ssa.Function) (out *ssa.Function, err error) {
+// values. It returns nil without an error if f has nothing to do with them. If
+// generic is set, the copy has no type parameters and calls no generic function
+// either, and args are the type arguments of f.
+func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (out *ssa.Function, err error) {
 	obj, ok := f.Object().(*types.Func)
-	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || f.Signature.TypeParams().Len() != 0 || f.Signature.RecvTypeParams().Len() != 0 {
+	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || !generic && len(typeParameters(obj)) != 0 {
 		return nil, nil
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
-	if decl == nil || !table.needsCopy(obj) {
+	if decl == nil || !table.needsCopy(obj, generic) {
 		return nil, nil
 	}
 	c := &copier{
-		table: table, fset: f.Prog.Fset,
+		table: table, fset: f.Prog.Fset, generic: generic,
 		info: &types.Info{
 			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 			Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 			Instances: map[*ast.Ident]types.Instance{}, FileVersions: map[*ast.File]string{},
 		},
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
-		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choices: map[fieldChoice]*types.Selection{},
+		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -91,10 +97,10 @@ func (g *graph) specialized(f *ssa.Function) (out *ssa.Function, err error) {
 			if !ok {
 				panic(r)
 			}
-			out, err = nil, &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: FeatureClosure}
+			out, err = nil, &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 		}
 	}()
-	root := c.root(src, decl, obj)
+	root := c.root(src, decl, obj, args)
 	for _, p := range c.order {
 		f.Prog.CreatePackage(p.pkg, p.files, c.info, false)
 	}
@@ -136,10 +142,10 @@ func (c *copier) add(p *copyPackage, src *packageSource, from *ast.FuncDecl, dec
 
 // root copies the function under proof. It keeps its name, receiver and
 // parameters.
-func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func) *types.Func {
+func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, args []types.Type) *types.Func {
 	p := c.packageOf(obj.Pkg())
 	p.names[obj.Name()]++
-	u := &copyUnit{c: c, src: src, decl: decl, node: decl, pkg: p, name: obj.Name()}
+	u := &copyUnit{c: c, src: src, decl: decl, node: decl, pkg: p, name: obj.Name(), subst: substitution(typeParameters(obj), args)}
 	u.start()
 	old := obj.Signature()
 	var recv *types.Var
@@ -198,13 +204,17 @@ type functionCode struct {
 	name string
 
 	fn    *types.Func  // the declared function or method, or nil
-	targs []types.Type // its type arguments
+	targs []types.Type // its type arguments, or those of its receiver
+	subst map[*types.TypeParam]types.Type
 	recv  types.Type   // the type of the receiver that a method value keeps
 	lit   *ast.FuncLit // the literal, or nil
 	unit  *copyUnit    // the copy with the literal
 	free  []freeVar    // what the literal keeps, in the order of the captures
 	sig   *types.Signature
 	keeps int // the number of captures
+	// elements are the reads of the two elements that a comparison gets as
+	// parameters in place of their indexes. See sorts.go.
+	elements map[*ast.IndexExpr]*ast.Ident
 }
 
 type literalKey struct {
@@ -307,7 +317,10 @@ func (c *copier) typeKey(t types.Type) string {
 }
 
 func (c *copier) declared(fn *types.Func, targs []types.Type, recv types.Type, pos token.Pos) *functionCode {
-	key := fmt.Sprintf("%p", fn)
+	if recv != nil {
+		targs = receiverArguments(recv)
+	}
+	key := fmt.Sprintf("%p", fn.Origin())
 	for _, t := range targs {
 		key += "," + c.typeKey(t)
 	}
@@ -318,17 +331,23 @@ func (c *copier) declared(fn *types.Func, targs []types.Type, recv types.Type, p
 		return code
 	}
 	src, decl := c.table.declaration(fn)
-	sig := fn.Signature()
+	sig := fn.Origin().Signature()
+	subst := substitution(typeParameters(fn), targs)
 	if recv != nil {
+		if s := substitute(types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic()), subst); s != nil {
+			sig = s.(*types.Signature)
+		} else {
+			panic(copyError{pos: pos, msg: "unsupported type arguments of " + fn.Name()})
+		}
 		sig = types.NewSignatureType(nil, nil, nil, sig.Params(), sig.Results(), sig.Variadic())
 	} else if len(targs) != 0 {
 		t, err := types.Instantiate(nil, sig, targs, false)
 		if err != nil {
-			panic(copyError{pos, "unsupported type arguments: " + err.Error()})
+			panic(copyError{pos: pos, msg: "unsupported type arguments: " + err.Error()})
 		}
 		sig = t.(*types.Signature)
 	}
-	code := &functionCode{id: len(c.codes) + len(c.literals) + 1, src: src, decl: decl, name: fn.Name(), fn: fn, targs: targs, recv: recv, sig: sig}
+	code := &functionCode{id: len(c.codes) + len(c.literals) + 1, src: src, decl: decl, name: fn.Name(), fn: fn, targs: targs, subst: subst, recv: recv, sig: sig}
 	if recv != nil {
 		code.keeps = 1
 	}
@@ -360,7 +379,11 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 	}
 	takes := slices.ContainsFunc(tupleTypes(code.sig.Params()), holdsFunctions)
 	if code.lit == nil && !takes {
-		if len(code.targs) == 0 && u.lends(v, e) {
+		if u.c.instantiates(code) {
+			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
+				return out.fn, out.args, out.sig
+			}
+		} else if len(code.targs) == 0 && u.lends(v, e) {
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
 			}
@@ -381,7 +404,7 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 // copies reports whether to call a copy of f instead of f.
 func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
-		return u.c.table.needsCopy(f)
+		return u.c.table.needsCopy(f, u.c.generic)
 	}
 	return inStrings(f.Pkg()) && u.c.table.reason(f).texts
 }
@@ -433,7 +456,7 @@ func (u *copyUnit) reference(v *functionValue, pos token.Pos) ast.Expr {
 		return id
 	}
 	sel := types.NewMethodSet(code.recv).Lookup(code.fn.Pkg(), code.fn.Name())
-	if sel == nil || sel.Obj() != code.fn {
+	if sel == nil || sel.Obj().(*types.Func).Origin() != code.fn.Origin() {
 		u.fail(pos, "unsupported method value")
 	}
 	e := &ast.SelectorExpr{X: v.captures[0].expr(), Sel: u.c.use(code.fn, pos)}
@@ -616,12 +639,9 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 	}
 	n := &copyUnit{c: u.c, src: code.src, decl: code.decl, node: code.decl, pkg: pkg, name: pkg.unique(code.name)}
 	if code.lit != nil {
-		n.node, n.subst = code.lit, code.unit.subst
-	} else if len(code.targs) != 0 {
-		n.subst = map[*types.TypeParam]types.Type{}
-		for i, t := range code.targs {
-			n.subst[code.fn.Signature().TypeParams().At(i)] = t
-		}
+		n.node, n.subst, n.elements = code.lit, code.unit.subst, code.elements
+	} else {
+		n.subst = code.subst
 	}
 	n.start()
 	cp.unit = n

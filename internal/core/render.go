@@ -23,6 +23,9 @@ var floatArithSupport string
 // their arithmetic.
 func FloatDefinitions() string { return floatSupport + "\n" + floatArithSupport }
 
+//go:embed Answers.lean
+var answerSupport string
+
 //go:embed Panic.lean
 var panicSupport string
 
@@ -102,7 +105,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	// Generic loops use machine integers even without records or typed slices.
 	// Select the representation before planning children so total helpers
 	// receive the same signed and BitVec domains as their caller.
-	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || p.usesFloats()) && projection == autoProjection
+	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || p.usesFloats() || p.World != 0) && projection == autoProjection
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		// Named contracts prove representability of intermediate indices.
@@ -122,6 +125,9 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	body, v, err := emitUnit(plan)
 	if err != nil {
 		return "", RenderInterface{}, err
+	}
+	if p.validTimes {
+		declarations += TimeDefinitions(records[timeRecord].name)
 	}
 	return interpreterFor(plan) + "\n" + declarations + body + later, v.emitted, nil
 }
@@ -148,8 +154,14 @@ func interpreterFor(plans ...*renderPlan) string {
 	if needs&supportTextSearch != 0 {
 		support += "\n" + textSearchSupport
 	}
+	if needs&supportSort != 0 {
+		support += "\n" + sortSupport
+	}
 	if needs&supportDecimal != 0 {
 		support += "\n" + decimalSupport
+	}
+	if needs&supportAnswers != 0 {
+		support += "\n" + answerSupport
 	}
 	if needs&supportRun != 0 {
 		support += "\n" + fuelSupport
@@ -204,6 +216,9 @@ func emitUnit(plan *renderPlan) (string, *view, error) {
 	p := v.p
 	if v.encoding == panicResult || p.bindsCalls() {
 		v.callBindings = make(map[int]string)
+	}
+	if p.Shortened() {
+		return v.renderShort(), &v, v.err
 	}
 	var b strings.Builder
 	// Lean's deriving handlers can resolve a constructor against a child

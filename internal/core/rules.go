@@ -18,6 +18,7 @@ import (
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // RuleReport lists the Go rules found in a set of packages.
@@ -171,12 +172,20 @@ type Constants struct {
 
 const maxConstants = 256
 
-// HeldTypes lists types for the interfaces in the inputs of the rules of one
-// package, as Go source for a file in that package.
+// HeldTypes lists types and errors for the interfaces in the inputs of the
+// rules of one package, as Go source for a file in that package.
 type HeldTypes struct {
 	Imports   map[string]string // import path to the name that the source uses
-	LookedFor []string          // types in type assertions and type switches
+	LookedFor []string          // types in type assertions, type switches and errors.As
 	Declared  []string          // types with methods of the package under test
+	Fakes     []Fake            // interfaces for which vergo try can write a type
+	Errors    []HeldError       // error variables that the package under test mentions
+}
+
+// HeldError is a package-level variable of type error.
+type HeldError struct {
+	Source                  string // names the variable in the file
+	Path, PackageName, Name string
 }
 
 // heldTypes collects the types for the rules in p from all variants of the
@@ -185,9 +194,21 @@ func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
 	held := HeldTypes{Imports: map[string]string{}}
 	names := map[string]string{} // of the imports
 	looked, declared := map[string]bool{}, map[string]bool{}
+	found := map[string]HeldError{}
 	for _, q := range all {
 		if q.PkgPath != p.ForTest && q != p || q.Types == nil || len(q.Errors) != 0 {
 			continue
+		}
+		// qualify returns the name to use for a package, which is empty for p.
+		qualify := func(pkg *types.Package) (name string, ok bool) {
+			path := pkg.Path()
+			if path == p.PkgPath {
+				return "", true
+			}
+			if names[path] == "" {
+				names[path] = fmt.Sprintf("vergo_held%d", len(names))
+			}
+			return names[path], path == p.ForTest || slices.Contains(q.Types.Imports(), pkg)
 		}
 		add := func(set map[string]bool, t types.Type) {
 			t = types.Unalias(t)
@@ -197,26 +218,47 @@ func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
 			imports := map[string]string{}
 			ok := true
 			name := types.TypeString(t, func(pkg *types.Package) string {
-				path := pkg.Path()
-				if path == p.PkgPath {
-					return ""
+				name, can := qualify(pkg)
+				ok = ok && can
+				if name != "" {
+					imports[pkg.Path()] = name
 				}
-				ok = ok && (path == p.ForTest || slices.Contains(q.Types.Imports(), pkg))
-				if names[path] == "" {
-					names[path] = fmt.Sprintf("vergo_held%d", len(names))
-				}
-				imports[path] = names[path]
-				return imports[path]
+				return name
 			})
 			if ok {
 				set[name] = true
 				maps.Copy(held.Imports, imports)
 			}
 		}
+		addError := func(id *ast.Ident) {
+			v, ok := q.TypesInfo.ObjectOf(id).(*types.Var)
+			if !ok || v.Pkg() == nil || v.Pkg().Scope().Lookup(v.Name()) != v || !types.Identical(v.Type(), types.Universe.Lookup("error").Type()) {
+				return
+			}
+			path, source := v.Pkg().Path(), v.Name()
+			if !v.Exported() && path != p.PkgPath {
+				return
+			}
+			name, ok := qualify(v.Pkg())
+			if !ok {
+				return
+			}
+			if name != "" {
+				held.Imports[path] = name
+				source = name + "." + source
+			}
+			found[source] = HeldError{source, path, v.Pkg().Name(), v.Name()}
+		}
 		for _, f := range q.Syntax {
 			ast.Inspect(f, func(n ast.Node) bool {
 				var list []ast.Expr
 				switch n := n.(type) {
+				case *ast.Ident:
+					addError(n)
+				case *ast.CallExpr:
+					if t := errorTarget(q.TypesInfo, n); t != nil {
+						add(looked, t)
+					}
 				case *ast.TypeAssertExpr:
 					list = []ast.Expr{n.Type}
 				case *ast.TypeSwitchStmt:
@@ -244,9 +286,35 @@ func heldTypes(p *packages.Package, all []*packages.Package) HeldTypes {
 			}
 		}
 	}
+	held.findFakes(p, names)
 	held.LookedFor = slices.Sorted(maps.Keys(looked))
 	held.Declared = slices.Sorted(maps.Keys(declared))
+	for _, source := range slices.Sorted(maps.Keys(found)) {
+		held.Errors = append(held.Errors, found[source])
+	}
 	return held
+}
+
+// errorTarget returns T for errors.As(err, &x), where x is a T, and for
+// errors.AsType[T](err). It returns nil for other calls.
+func errorTarget(info *types.Info, call *ast.CallExpr) types.Type {
+	f, ok := typeutil.Callee(info, call).(*types.Func)
+	if !ok || f.Pkg() == nil || f.Pkg().Path() != "errors" {
+		return nil
+	}
+	switch f.Name() {
+	case "As":
+		if len(call.Args) == 2 {
+			if p, ok := types.Unalias(info.TypeOf(call.Args[1])).(*types.Pointer); ok {
+				return p.Elem()
+			}
+		}
+	case "AsType":
+		if results, ok := info.TypeOf(call).(*types.Tuple); ok {
+			return results.At(0).Type()
+		}
+	}
+	return nil
 }
 
 // nameable reports whether t is a type, other than an interface, that code at
@@ -523,6 +591,7 @@ func modelRule(known *errorSources, f *ssa.Function, sizes types.Sizes) (prog *P
 	g.rule = true
 	prog, err = g.root(f)
 	if err == nil {
+		prog.shortenTimes()
 		_, err = Render(prog, "auto")
 	}
 	return prog, err

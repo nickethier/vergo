@@ -76,6 +76,11 @@ var platform = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9]+$`)
 var quintID = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 func methodSelector(s string) bool {
+	// A method of a generic type is written as Set[string].Has.
+	if i := strings.LastIndex(s, "]."); i >= 0 {
+		_, _, ok := selector.Parse(s[:i+1])
+		return ok && token.IsIdentifier(s[i+2:]) && s[i+2:] != "_"
+	}
 	a, b, ok := strings.Cut(s, ".")
 	return token.IsIdentifier(a) && a != "_" && ok && token.IsIdentifier(b) && b != "_"
 }

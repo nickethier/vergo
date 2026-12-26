@@ -44,7 +44,6 @@ func TestOpenInterfaceUses(t *testing.T) {
 	const unknown = "that can hold values of unknown types"
 	for name, want := range map[string]string{
 		"Equal":       "comparison of two interfaces",
-		"Open":        "method call on an interface " + unknown,
 		"Recursive":   "field L of type",
 		"Stale":       "store to a local variable after its address was used",
 		"StaleAppend": "use of elements that an earlier append or store may have overwritten",

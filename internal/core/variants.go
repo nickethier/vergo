@@ -53,12 +53,16 @@ type variantSet struct {
 	// For some of them this is an assumption.
 	trusted map[string]bool
 	foreign map[string]string // types of other packages that break it
+	errors  *errorQuestions   // nil if an error is only a flag
 }
 
 // variantKey names the record of an interface type. It is empty for a type
 // without one.
 func variantKey(t types.Type) string {
 	t = types.Unalias(t)
+	if isError(t) {
+		return errorRecord
+	}
 	if !boxedInterfaceType(t) {
 		return ""
 	}
@@ -88,13 +92,18 @@ func (s *variantSet) covers(t types.Type) bool {
 	}
 	key := variantKey(t)
 	_, ok := s.types[key]
-	return key != "" && (ok || s.open)
+	return key != "" && (ok || s.open) && (key != errorRecord || s.errors != nil)
 }
 
 // index returns the Kind of a value of type held in interface t, or 0 if held is
 // not one of the listed types.
 func (s *variantSet) index(t, held types.Type) int {
-	return 1 + slices.IndexFunc(s.types[variantKey(t)], func(x types.Type) bool { return types.Identical(x, held) })
+	key := variantKey(t)
+	i := slices.IndexFunc(s.types[key], func(x types.Type) bool { return types.Identical(x, held) })
+	if i < 0 {
+		return 0
+	}
+	return s.kindsBefore(key) + 1 + i
 }
 
 // variantWork bounds how many instructions the search for interfaces looks at.
@@ -102,14 +111,23 @@ const variantWork = 1 << 18
 
 // interfaceTypes finds the interfaces that f, and the functions that it calls,
 // use as values. The result is nil if there are none. If trust is set, interfaces
-// whose methods are called hold only types of their own package.
-func interfaceTypes(f *ssa.Function, src *sourceTable, trust bool) *variantSet {
+// whose methods are called hold only types of their own package. If answers is
+// set, errors are records too, and the result is nil if no code asks about one.
+func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet {
+	src := g.errors.sources
 	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}}
+	if answers {
+		s.errors = &errorQuestions{}
+	}
+	asked := false
 	seen := map[*ssa.Function]bool{}
 	work := variantWork
 	interfaces := map[string]types.Type{}
 	add := func(t types.Type) string {
 		key := variantKey(listed(t))
+		if key == errorRecord && !answers {
+			return ""
+		}
 		if _, ok := s.types[key]; !ok && key != "" {
 			s.types[key], interfaces[key] = nil, listed(t)
 		}
@@ -124,7 +142,7 @@ func interfaceTypes(f *ssa.Function, src *sourceTable, trust bool) *variantSet {
 	var invoked []*ssa.CallCommon
 	var visit func(*ssa.Function)
 	visit = func(f *ssa.Function) {
-		if f == nil || f.Pkg == nil || seen[f] || work < 0 || f.Pkg.Pkg.Path() == "fmt" {
+		if f == nil || f.Pkg == nil || seen[f] || work < 0 || f.Pkg.Pkg.Path() == "fmt" || answers && f.Pkg.Pkg.Path() == "errors" {
 			return
 		}
 		seen[f] = true
@@ -132,6 +150,7 @@ func interfaceTypes(f *ssa.Function, src *sourceTable, trust bool) *variantSet {
 		buildBody(f)
 		for _, p := range f.Params {
 			add(p.Type())
+			asked = asked || holdsError(p.Type(), map[types.Type]bool{})
 		}
 		for v := range f.Signature.Results().Variables() {
 			add(v.Type())
@@ -139,9 +158,12 @@ func interfaceTypes(f *ssa.Function, src *sourceTable, trust bool) *variantSet {
 		for _, b := range f.Blocks {
 			work -= len(b.Instrs)
 			for _, inst := range b.Instrs {
+				if answers && s.errors.ask(g, inst, func(t types.Type) { hold(types.Universe.Lookup("error").Type(), t) }) {
+					asked = true
+				}
 				switch v := inst.(type) {
 				case *ssa.MakeInterface:
-					if !panicOnly(v) && !variadicPlumbing(v) {
+					if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
 						hold(v.Type(), v.X.Type())
 					}
 					continue
@@ -203,8 +225,20 @@ func interfaceTypes(f *ssa.Function, src *sourceTable, trust bool) *variantSet {
 			seal()
 		}
 	}
-	if len(s.types) == 0 || work < 0 {
+	if g.unknown != nil {
+		// Nothing is known about these, so a call of their methods is unknown code.
+		maps.DeleteFunc(s.types, func(key string, held []types.Type) bool {
+			return len(held) == 0 && !s.sealed[key] && key != anyInterface && key != errorRecord
+		})
+	}
+	if len(s.types) == 0 || work < 0 || answers && !asked {
 		return nil
+	}
+	if answers {
+		held := s.types[errorRecord]
+		chains := slices.DeleteFunc(slices.Clone(held), func(t types.Type) bool { return !wraps(t) })
+		leaves := slices.DeleteFunc(slices.Clone(held), wraps)
+		s.types[errorRecord], s.errors.leaves = slices.Concat(leaves, chains), len(leaves)
 	}
 	return s
 }
@@ -248,6 +282,12 @@ func (l *lowering) variantRecord(t types.Type) string {
 	if named, ok := types.Unalias(t).(*types.Named); ok {
 		r.Name = named.Obj().Name()
 	}
+	if key == errorRecord {
+		r.Name = "Error"
+		for _, v := range l.variants.errors.vars {
+			r.Types = append(r.Types, VariantType{Type: "var " + globalName(v)})
+		}
+	}
 	used := map[string]bool{"Kind": true}
 	for _, held := range l.variants.types[key] {
 		alt := VariantType{Type: types.TypeString(held, (*types.Package).Path)}
@@ -262,6 +302,9 @@ func (l *lowering) variantRecord(t types.Type) string {
 			r.Fields = append(r.Fields, Field{name, typ})
 		}
 		r.Types = append(r.Types, alt)
+	}
+	if key == errorRecord {
+		l.answerFields(&r, used)
 	}
 	if l.p.Records == nil {
 		l.p.Records = make(map[string]Record)
@@ -475,12 +518,18 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 			n := &Node{Kind: "panic", Checks: checks, ReceiverStores: stores}
 			l.p.locations.exits[n] = l.site(v)
 			return n, true, nil
+		} else if x.Type == errorRecord && v.Call.Method.Name() == "Error" && l.messageOnly(v) {
+			n, err := l.messageStep(b, j, v, x, known, env, checks, stores)
+			return n, true, err
 		}
 		if l.p.Records[x.Type].Sealed {
 			n, err := l.sealedStep(b, j, v, x, env, checks, stores)
 			return n, n != nil || err != nil, err
 		}
 		if kind, _ := l.heldType(l.resolve(v.Call.Value.Type()), x); kind == 0 {
+			if x.Type == errorRecord {
+				return nil, true, l.fail(v, "message of an error, which is not modeled")
+			}
 			if other := l.variants.foreign[variantKey(l.resolve(v.Call.Value.Type()))]; other != "" {
 				return nil, true, l.fail(v, "method call on an interface that another package adds a type to, "+other)
 			}
@@ -500,9 +549,11 @@ func negate(e *Expr) *Expr {
 // heldType returns the listed type that the path knows to be in x, whose
 // interface type is t, and its Kind. The Kind is 0 if the path does not know.
 func (l *lowering) heldType(t types.Type, x *Expr) (int, types.Type) {
-	for i, held := range l.variants.types[variantKey(t)] {
-		if is, known := l.knownKind(x, i+1); known && is {
-			return i + 1, held
+	key := variantKey(t)
+	for i, held := range l.variants.types[key] {
+		kind := l.variants.kindsBefore(key) + i + 1
+		if is, known := l.knownKind(x, kind); known && is {
+			return kind, held
 		}
 	}
 	return 0, nil
@@ -637,8 +688,8 @@ func (p *Program) hasSealed(trusted bool) bool {
 
 // hasVariants reports whether the call graph of p has interfaces as values.
 func (p *Program) hasVariants() bool {
-	for _, r := range p.Records {
-		if r.Variant {
+	for id, r := range p.Records {
+		if r.Variant && id != errorRecord {
 			return true
 		}
 	}
@@ -660,6 +711,10 @@ func validateVariant(id string, r Record) error {
 			}
 			next++
 		}
+	}
+	next, err := r.validateAnswers(id, next)
+	if err != nil {
+		return err
 	}
 	if r.Pointer || r.Trusted && !r.Sealed || len(r.Skipped) != 0 || len(r.Types) > maxVariants || len(r.Fields) != next || r.Fields[variantKind] != (Field{"Kind", "uint8"}) {
 		return fmt.Errorf("invalid interface record %q", id)

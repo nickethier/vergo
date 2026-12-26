@@ -1,0 +1,69 @@
+name: m101_generics
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.generic, func.method, type.map, type.struct]
+packages:
+  - path: example.org/vergo/conformance/m101
+    candidates: [Stack.Len, Stack.Pop, Stack.Push, List.First, Option.OrElse, Pair.Swap, Set.Has, Alike, Between, Copied, Found, Highest, Kept, Least, Middle, Named, None, Opened, Place, Popped, Some, Swapped, Total, Wrapped, Written, Page.Write, entries, words, Keep]
+    blockers:
+      - selector: Tree.Depth
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Absent
+        code: unsupported_callee
+        feature: func.call
+      - selector: Bare
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Concat
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Declared
+        code: unsupported_callee
+        feature: func.generic
+      - selector: Turned
+        code: unsupported_callee
+        feature: func.call
+      - selector: wrap
+        code: unsupported_operation
+        feature: expr.composite_literal
+challenges:
+  - name: ignores-second
+    package: example.org/vergo/conformance/m101
+    target: named
+    func: "Named"
+    file: probes.go
+    old: "s.Has(a) && s.Has(b)"
+    new: "s.Has(a) && s.Has(a)"
+    witness: "return !Named(Set[string]{map[string]struct{}{\"x\": {}}}, \"x\", \"y\")"
+  - name: negates
+    package: example.org/vergo/conformance/m101
+    target: has
+    func: "Set[string].Has"
+    file: probes.go
+    old: "return ok }\n\n// Named"
+    new: "return !ok }\n\n// Named"
+    witness: "return !Set[string]{}.Has(\"x\")"
+  - name: empties-stack
+    package: example.org/vergo/conformance/m101
+    target: popped
+    func: "Popped"
+    file: probes.go
+    old: "s.items = s.items[:last]"
+    new: "s.items = s.items[:0]"
+    witness: "_, _, n := Popped(\"a\"); return n == 1"
+  - name: swaps-min-and-max
+    package: example.org/vergo/conformance/m101
+    target: between
+    func: "Between"
+    file: probes.go
+    old: "max(low, min(x, high))"
+    new: "min(low, max(x, high))"
+    witness: "return Between(\"c\") == \"b\""
+  - name: flips-test
+    package: example.org/vergo/conformance/m101
+    target: or-else
+    func: "Option[string].OrElse"
+    file: probes.go
+    old: "if o.ok {"
+    new: "if !o.ok {"
+    witness: "return Some(\"x\").OrElse(\"y\") == \"x\""

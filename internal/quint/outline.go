@@ -19,6 +19,8 @@ type Outline struct {
 	Vars []OutlineVar `json:"vars"`
 	// Actions are the steps that a trace can record, in the order of the model.
 	Actions []OutlineAction `json:"actions"`
+	// Records are the record types that the model names.
+	Records []OutlineVar `json:"records,omitempty"`
 	// Predicates and Observations can be checked by name. Quint leaves out the
 	// unused ones of an instance.
 	Predicates   []string `json:"predicates"`
@@ -172,6 +174,7 @@ type outlineDef struct {
 	Kind, Name, Qualifier string
 	TypeAnnotation        *Type
 	Expr                  *outlineExpr
+	Type                  *Type
 }
 
 func readOutline(data []byte) (*Outline, error) {
@@ -206,6 +209,8 @@ func readOutline(data []byte) (*Outline, error) {
 		for i := range m.Declarations {
 			d := &m.Declarations[i]
 			switch {
+			case d.Kind == "typedef" && d.Type != nil && d.Type.Kind == "rec":
+				o.Records = append(o.Records, OutlineVar{ShortName(d.Name), *d.Type})
 			case d.Kind == "var" && d.TypeAnnotation != nil:
 				o.Vars = append(o.Vars, OutlineVar{d.Name, *d.TypeAnnotation})
 			case d.Kind == "def" && d.Expr != nil:

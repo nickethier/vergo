@@ -72,9 +72,13 @@ type Failure struct {
 	Panic string `json:"panic,omitempty"`
 	Hung  bool   `json:"hung,omitempty"`
 	// Unrepeatable reports that calling the rule again gave another answer.
-	Unrepeatable bool              `json:"unrepeatable,omitempty"`
-	imports      map[string]string // import path to package name
-	pkg          string
+	Unrepeatable bool `json:"unrepeatable,omitempty"`
+	// Outside reports that an input is code that vergo try made up, which the
+	// values describe in words.
+	Outside bool              `json:"outside,omitempty"`
+	imports map[string]string // import path to package name
+	clock   bool              // an input is a time relative to the current one
+	pkg     string
 }
 
 type Input struct {
@@ -167,6 +171,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			Inputs, Zeroed               []string
 			Imports                      map[string]string
 			Unrepeatable, Hung           bool
+			Clock, Outside               bool
 			Same                         []int
 		}
 		if err := dec.Decode(&row); err != nil {
@@ -190,7 +195,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 			}
 		}
 		if row.Status == Broken {
-			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, imports: row.Imports, pkg: rules[i].PackageName}
+			r.Failure = &Failure{Panic: row.Panic, Hung: row.Hung, Unrepeatable: row.Unrepeatable, Outside: row.Outside, clock: row.Clock, imports: row.Imports, pkg: rules[i].PackageName}
 			for j, value := range row.Inputs {
 				in := Input{Name: rules[i].Inputs[j], Value: value}
 				if j < len(row.Same) && row.Same[j] > 0 {
@@ -308,7 +313,18 @@ func (r *Result) arguments() (declare, args string) {
 		}
 		values[i] = name
 	}
-	return declare, strings.Join(values, ", ")
+	args = strings.Join(values, ", ")
+	if r.Failure.clock {
+		// Two calls of time.Now would change the time between the inputs.
+		const call = "time.Now()"
+		name := "start"
+		for regexp.MustCompile(`\b` + name + `\b`).MatchString(source + declare) {
+			name += "Time"
+		}
+		declare = name + " := " + call + "\n" + strings.ReplaceAll(declare, call, name)
+		args = strings.ReplaceAll(args, call, name)
+	}
+	return declare, args
 }
 
 // Save writes the failure as an ordinary Go test next to the rule and returns

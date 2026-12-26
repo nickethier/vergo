@@ -3,13 +3,10 @@ name: m20_closures
 features: [func.closure]
 packages:
   - path: example.org/vergo/conformance/m20
-    candidates: [Sort3, Ascending3, Divide, Both, Rebound, Mutable]
+    candidates: [Ascending3, Both, Divide, Mutable, Rebound, Sort3, Unknown]
     blockers:
       - selector: Nil
         code: unsupported_operation
-        feature: func.closure
-      - selector: Unknown
-        code: unsupported_argument
         feature: func.closure
 challenges:
   - name: ordering

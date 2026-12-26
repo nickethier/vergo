@@ -76,6 +76,7 @@ func TestNativeTally(t *testing.T) {
 		observe("Two", Two, s)
 		observe("Fill", Fill, s)
 		observe("Clean", Clean, s)
+		observe("Whole", Whole, s)
 		observe("First", First, s)
 	}
 	for _, n := range []int64{math.MinInt64, -1, 0, 1, 2, 3, 4, math.MaxInt64} {

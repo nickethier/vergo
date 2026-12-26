@@ -20,6 +20,7 @@ type errorSources struct {
 	computed  map[string][]*data // results of functions on constant arguments
 	order     order
 	loops     map[fixedCall]bool
+	quiet     map[*ssa.Function]quietNotes
 	sources   *sourceTable // nil if the caller has only SSA
 }
 
@@ -27,7 +28,7 @@ func newErrorSources() *errorSources {
 	return &errorSources{
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
 		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
-		map[string][]*data{}, order{}, map[fixedCall]bool{}, nil,
+		map[string][]*data{}, order{}, map[fixedCall]bool{}, map[*ssa.Function]quietNotes{}, nil,
 	}
 }
 
@@ -38,6 +39,13 @@ func (e *errorSources) next() *errorSources {
 	n.variables, n.tables, n.computed, n.order, n.loops = e.variables, e.tables, e.computed, e.order, e.loops
 	n.sources = e.sources
 	return n
+}
+
+// withAnswers drops what depends on whether errors are only flags.
+func (e *errorSources) withAnswers() *errorSources {
+	n := *e
+	n.calls = map[*ssa.Function]*errorfCalls{}
+	return &n
 }
 
 // sourcesOf also knows the syntax of ps, which cfg loaded, and what they import.
@@ -55,6 +63,7 @@ func sourcesOf(ps []*packages.Package, cfg packages.Config) *errorSources {
 type errorfCalls struct {
 	parts   map[ssa.Instruction]*ssa.Call
 	refused map[ssa.Instruction]string // The first part of a call or the call, and why.
+	notes   quietNotes
 }
 
 // errorConstructor recognizes fmt.Errorf itself, not a function that wraps it.
@@ -73,9 +82,15 @@ func textConstructor(f *ssa.Function) bool {
 // they contain. That code could loop forever or change a variable.
 func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type) *errorfCalls {
 	if done := g.errors.calls[f]; done != nil {
+		g.note(done.notes)
 		return done
 	}
-	out := &errorfCalls{map[ssa.Instruction]*ssa.Call{}, map[ssa.Instruction]string{}}
+	out := &errorfCalls{parts: map[ssa.Instruction]*ssa.Call{}, refused: map[ssa.Instruction]string{}}
+	defer func(outside, panicky bool) {
+		out.notes = quietNotes{outside: g.outsideError, panics: g.panickyError}
+		g.note(quietNotes{outside: outside, panics: panicky})
+	}(g.outsideError, g.panickyError)
+	g.outsideError, g.panickyError = false, false
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			c, ok := inst.(*ssa.Call)
@@ -89,7 +104,7 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 			}
 			problem := ""
 			for _, box := range boxes {
-				if problem = g.formatProblem(resolve(box), map[types.Type]bool{}); problem != "" {
+				if problem = g.argumentProblem(resolve(box)); problem != "" {
 					break
 				}
 			}
@@ -185,6 +200,10 @@ func (g *graph) formatProblem(t types.Type, seen map[types.Type]bool) string {
 	if seen[t] {
 		return fmt.Sprintf("fmt.Errorf argument of the recursive type %s", name)
 	}
+	if isError(t) && g.answers() {
+		g.outsideError = true
+		return ""
+	}
 	seen[t] = true
 	defer delete(seen, t)
 	if problem := g.methodProblem(t); problem != "" {
@@ -213,7 +232,7 @@ func (g *graph) formatProblem(t types.Type, seen map[types.Type]bool) string {
 func (g *graph) methodProblem(t types.Type) string {
 	methods := types.NewMethodSet(t)
 	for _, method := range []string{"Error", "String", "GoString", "Format"} {
-		if sel := methods.Lookup(nil, method); sel != nil && !g.pureMethod(sel) {
+		if sel := methods.Lookup(nil, method); sel != nil && !g.pureMethod(sel) && !(g.answers() && g.quietMethod(sel)) {
 			return fmt.Sprintf("fmt.Errorf may call the %s method of %s, which Vergo cannot show to be harmless", method, types.TypeString(types.Unalias(t), (*types.Package).Name))
 		}
 	}
@@ -239,6 +258,8 @@ func numError(v *ssa.MakeInterface) bool {
 	return types.TypeString(derefType(v.X.Type()), nil) == "strconv.NumError"
 }
 
+const unknownError = "fmt.Errorf argument that is an error whose type Vergo cannot find"
+
 // errorProblem explains why formatting v, an error with a model, may do more
 // than build a string. The Error methods of what errors.New and fmt.Errorf
 // return only read a stored string, so this follows v to other types.
@@ -248,8 +269,12 @@ func (g *graph) errorProblem(v ssa.Value, trace *errorTrace) string {
 	}
 	trace.seen[v] = true
 	switch v := v.(type) {
-	case *ssa.Const, *ssa.UnOp:
-		return "" // Only variables that hold such an error have a model.
+	case *ssa.Const:
+		return ""
+	case *ssa.UnOp:
+		if !g.answers() || g.choice(v) != nil {
+			return "" // Only variables that hold such an error have a model.
+		}
 	case *ssa.Phi:
 		for _, e := range v.Edges {
 			if problem := g.errorProblem(e, trace); problem != "" {
@@ -315,7 +340,16 @@ func (g *graph) errorProblem(v ssa.Value, trace *errorTrace) string {
 		}
 		return ""
 	}
-	return "fmt.Errorf argument that is an error whose type Vergo cannot find"
+	return unknownError
+}
+
+// argumentProblem is formatProblem for an argument of fmt.Errorf. A pointer to a
+// struct with an Error method is an error too.
+func (g *graph) argumentProblem(t types.Type) string {
+	if structPointer(t) != nil && types.NewMethodSet(t).Lookup(nil, "Error") != nil {
+		return g.boxedProblem(t)
+	}
+	return g.formatProblem(t, map[types.Type]bool{})
 }
 
 // boxedProblem is formatProblem for a type that a function made into an error.
@@ -355,6 +389,11 @@ func (g *graph) pureMethod(sel *types.Selection) bool {
 	return status == "pure"
 }
 
+func (g *graph) quietMethod(sel *types.Selection) bool {
+	obj, ok := sel.Obj().(*types.Func)
+	return ok && g.quietFunction(g.program.FuncValue(obj))
+}
+
 func plainResult(p *Program) bool {
 	s := summarizeEffects(p)
 	if s.MayPanic || s.MayExhaust || s.WritesMemory {
@@ -384,11 +423,7 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 	if c == nil {
 		return false, nil
 	}
-	refuse := func(problem string) error {
-		err := l.fail(inst, problem)
-		err.message, err.feature = problem, FeatureError
-		return err
-	}
+	refuse := func(problem string) error { return l.errorFail(inst, problem) }
 	if problem := l.errorf.refused[inst]; problem != "" {
 		return false, refuse(problem)
 	}
@@ -401,18 +436,32 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 			return false, refuse(formatter(c) + " argument that has no model")
 		}
 	case *ssa.ChangeInterface:
-		if x := l.value(env, v.X); x == nil || x.Type != errorFlag {
+		if x := l.value(env, v.X); x == nil || x.Type != errorFlag && x.Type != errorRecord {
 			return false, refuse(formatter(c) + " argument that is an error of another type")
 		}
-		trace := &errorTrace{root: l.f, seen: map[ssa.Value]bool{}, args: map[*ssa.Parameter][]ssa.Value{}}
-		if problem := l.errorProblem(v.X, trace); problem != "" {
+		if problem := l.formattedError(v.X); problem != "" {
 			return false, refuse(strings.Replace(problem, "fmt.Errorf", formatter(c), 1))
-		}
-		if trace.numError {
-			l.p.Erased |= erasedNumError
 		}
 	}
 	return true, nil
+}
+
+// formattedError explains why the Error method of v may do more than build a
+// string. It records what the answer rests on.
+func (l *lowering) formattedError(v ssa.Value) string {
+	trace := &errorTrace{root: l.f, seen: map[ssa.Value]bool{}, args: map[*ssa.Parameter][]ssa.Value{}}
+	problem := l.errorProblem(v, trace)
+	if problem == unknownError && l.answers() {
+		// The method is trusted if the error comes from outside. checked looks at
+		// the methods of the errors that the graph makes.
+		l.p.Erased |= erasedOutside
+		l.graph.outsideError = true
+		return ""
+	}
+	if trace.numError {
+		l.p.Erased |= erasedNumError
+	}
+	return problem
 }
 
 func makesError(v ssa.Value) bool {

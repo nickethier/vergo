@@ -497,6 +497,8 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 func goDomain(name string, v core.RenderValue, depth int) []string {
 	var out []string
 	switch {
+	case v.Valid != "":
+		out = append(out, v.Valid+" "+name)
 	case len(v.Fields) != 0:
 		for _, f := range v.Fields {
 			out = append(out, goDomain(name+"."+f.Name, f.Value, depth)...)
@@ -585,7 +587,7 @@ const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
 func quickProof(model, contract string) string {
-	if readsJoinedTexts(model) {
+	if readsJoinedTexts(model) || usesTimes(model) {
 		// These attempts can take minutes to fail. arithmeticProof has them last.
 		return ruleProofWith(model, contract, "", "")
 	}
@@ -627,6 +629,10 @@ grind_pattern Vergo.decimal_length => Vergo.decimal n
 grind_pattern decimal_injective => Vergo.decimal m, Vergo.decimal n
 `
 
+// answerKinds are the functions that stand for what unknown code returns and
+// whose results have a range that their type does not say.
+var answerKinds = []string{"answerInt8", "answerInt16", "answerInt32", "answerInt64", "answerText"}
+
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean. For a rule with
 // shifts or masks it also uses rule_bits.lean, first without splitting. It
@@ -636,6 +642,10 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 	if usesBits(model) {
 		imports, library = imports+"import RuleBits\n", bitsModule
 		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | bits | settle"
+	}
+	if sortsLists(model) {
+		imports, library = imports+"import RuleSort\n", withSorts(library)
+		first = sortedLists(model, contract) + first
 	}
 	if strings.Contains(model, ".set ") {
 		first = changedList(model, contract, settle) + first
@@ -660,12 +670,54 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 `
 	}
 	cases, last := splitCases(model, contract, settle), ""
+	if usesTimes(model) {
+		first = timeCalls(cases) + first
+	}
 	if readsJoinedTexts(model) {
 		last = quickAttempts(model)
 	}
 	return ruleProofWith(model, contract, imports, first+searches+cutTexts(model, cases)+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)
 `+writtenLists(model, cases)+last), library
+}
+
+// sortsLists reports whether the modeled functions call a sort function of Go.
+func sortsLists(model string) bool { return strings.Contains(model, "namespace Vergo.Sort\n") }
+
+func withSorts(library func() (check.Compiled, error)) func() (check.Compiled, error) {
+	return func() (check.Compiled, error) {
+		sorts, err := sortModule()
+		if err != nil {
+			return sorts, err
+		}
+		others, err := library()
+		return others.With(sorts), err
+	}
+}
+
+// sortedLists is an attempt for a rule about sorted slices. It first puts what
+// is known about them in place of the comparison that sorts them.
+func sortedLists(model, contract string) string {
+	result := caseResult(model, contract) + ", decide_eq_true_eq"
+	return `  | attempt (
+      sort_start
+      (try simp only [` + result + `] at *)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
+` + sortedParts(model, result)
+}
+
+// sortedParts is an attempt for a rule about a part of a sorted slice, such as
+// the first ten elements. It reads the elements of the part in the whole slice.
+func sortedParts(model, result string) string {
+	if !strings.Contains(model, "List.take") && !strings.Contains(model, "List.drop") {
+		return ""
+	}
+	return `  | attempt (
+      sort_start
+      (try simp only [Int.toNat_zero, List.drop_zero, List.getElem?_take, List.getElem?_drop, List.length_take, List.length_drop, Nat.min_def] at *)
+      (try simp only [` + result + `] at *)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
+`
 }
 
 // cutTexts is an attempt for a rule about how a joined text starts or ends, as
@@ -817,6 +869,14 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	}
 	if writesNumbers(model) {
 		lemmas += numberFacts
+	}
+	for _, kind := range answerKinds {
+		if strings.Contains(model, "(Vergo."+kind+" ") {
+			lemmas += "grind_pattern Vergo." + kind + "_range => Vergo." + kind + " key part\n"
+		}
+	}
+	if imports != "" && usesTimes(model) {
+		lemmas += timeFacts(model)
 	}
 	switch {
 	case calculatesFloats(model):

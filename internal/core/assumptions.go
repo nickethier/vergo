@@ -33,7 +33,11 @@ const (
 // RuleAssumptions collects what the proofs of Go rules assume, for people. It
 // leaves out lines about one input or one call, which only tools need, but
 // never the Go code that Vergo trusts instead of translating.
-type RuleAssumptions struct{ lines, variables []string }
+type RuleAssumptions struct {
+	lines, variables []string
+	calls            []string // to unknown code
+	nonNil           bool     // inputs with such code are not nil
+}
 
 // Add takes the assumptions of a rule and the package variables that it reads.
 // The rule is named as in the paths of its assumptions, such as pkg.RuleX.
@@ -41,6 +45,10 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 	for _, a := range assumptions {
 		if strings.HasPrefix(a, rule) {
 			a = trustedCode(a)
+		}
+		if calls, inputs, ok := parseUnknownCalls(a); ok {
+			r.calls, r.nonNil = append(r.calls, calls...), r.nonNil || inputs
+			continue
 		}
 		if a != "" && !slices.Contains(r.lines, a) {
 			r.lines = append(r.lines, a)
@@ -50,11 +58,15 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 }
 
 func (r *RuleAssumptions) Lines() []string {
+	lines := slices.Clone(r.lines)
+	if text := unknownCallsAssumption(slices.Compact(slices.Sorted(slices.Values(r.calls))), r.nonNil); text != "" {
+		lines = append(lines, text)
+	}
 	if len(r.variables) == 0 {
-		return r.lines
+		return lines
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
-	return append(slices.Clone(r.lines), fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(names, ", ")))
+	return append(lines, fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(names, ", ")))
 }
 
 // trustedCode restates an assumption about trusted Go code without the path of
@@ -69,6 +81,8 @@ func trustedCode(assumption string) string {
 		return "fmt.Errorf returns a non-nil error and changes nothing."
 	case strings.HasSuffix(assumption, sprintfTrust):
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
+	case strings.HasSuffix(assumption, sortTrust):
+		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order."
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
@@ -97,6 +111,7 @@ type BoundaryDomain struct {
 	InterfaceValues   bool `json:"interface_values,omitempty"`
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
+	ErrorValues       bool `json:"error_values,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -105,7 +120,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
 	}
 }
 
@@ -115,7 +130,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues,
 	}
 }
 
@@ -153,6 +168,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
+		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues},
 	}
 }
 
@@ -179,6 +195,10 @@ func CheckBoundaryAssumptions(roots []RenderInterface, recorded map[string]strin
 		if strings.HasPrefix(key, skippedFieldsKey) && skipped[key] != text {
 			return fmt.Errorf("inconsistent %s assumption", key)
 		}
+	}
+	calls, inputs := unknownCallsOf(roots)
+	if recorded[UnknownCallsKey] != unknownCallsAssumption(calls, inputs) {
+		return fmt.Errorf("inconsistent %s assumption", UnknownCallsKey)
 	}
 	for key := range skipped {
 		if _, present := recorded[key]; !present {
@@ -275,6 +295,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedTextSearch != 0 {
 		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
 	}
+	if p.usesSort() {
+		out["erased."+path+".sort"] = path + sortTrust
+	}
 	if p.Erased&erasedNumError != 0 {
 		out["erased."+path+".strconv.NumError"] = path + numErrorTrust
 	}
@@ -360,8 +383,14 @@ func ModelAssumptions(roots []*Program) map[string]string {
 				}
 			}
 		}
+		if root && p.trustsErrors() {
+			out[TrustedErrorsKey] = TrustedErrors
+		}
 		if root && p.roundsFloats() {
 			out["float_rounding"] = floatRoundingAssumption
+		}
+		if root && p.validTimes {
+			p.timeAssumptions(out)
 		}
 		if p.truncatesFloats() {
 			out["float_to_integer"] = floatRangeAssumption
@@ -374,9 +403,16 @@ func ModelAssumptions(roots []*Program) map[string]string {
 			visit(child, fmt.Sprintf("%s/%s/%s", path, CalleeNamespace(i), assumptionName(child)), p.lent(child) || lent && child.receiverMethod())
 		}
 	}
+	var calls []string
+	inputs := false
 	for _, p := range roots {
 		root = true
 		visit(p, assumptionName(p), false)
+		calls, inputs = append(calls, p.UnknownCalls()...), inputs || p.NonNilInputs
+	}
+	slices.Sort(calls)
+	if text := unknownCallsAssumption(slices.Compact(calls), inputs); text != "" {
+		out[UnknownCallsKey] = text
 	}
 	return out
 }

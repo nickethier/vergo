@@ -20,6 +20,7 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 	"github.com/nickethier/vergo/internal/evidence"
 	"github.com/nickethier/vergo/internal/manifest"
+	"github.com/nickethier/vergo/internal/selector"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -399,6 +400,9 @@ func inspectAuthor(root string, t manifest.Target, dir *os.Root) (*authorReport,
 		r.GoDeclarations[i].RecordOrigins(root)
 	}
 	r.FailedStage = "rendering"
+	if err := core.OnlyForRules(roots); err != nil && dir != nil {
+		return r, moduleError("unsupported_target", err)
+	}
 	p := roots[0]
 	r.IntBits, r.ModelAssumptions = p.Bits, core.ModelAssumptions(roots)
 	kind, err := contractKind(t.Profile, t.Spec, p)
@@ -487,7 +491,7 @@ func loadAuthorDeclarations(root string, pkg *packages.Package, names []string, 
 				}
 				fn = n.Name + "." + fn
 			}
-			i := slices.IndexFunc(names, func(name string) bool { base, _, _ := strings.Cut(name, "["); return base == fn })
+			i := slices.IndexFunc(names, func(name string) bool { return selector.Base(name) == fn })
 			if i < 0 {
 				continue
 			}
@@ -565,6 +569,9 @@ func authorDomain(boundary core.RenderInterface, function string) []string {
 	}
 	for _, rule := range boundary.BoundaryDomain().Assumptions() {
 		out = append(out, rule)
+	}
+	if note := boundary.UnknownCallsNote(); note != "" {
+		out = append(out, note)
 	}
 	if boundary.WritableReceiver && len(boundary.Results) > 1 {
 		out = append(out, "The model returns the Go results in declaration order followed by the final receiver. The first input is the original receiver.")

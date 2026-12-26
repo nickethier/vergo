@@ -69,7 +69,7 @@ func number(t string) bool {
 
 func supportedValueType(p *Program, t string) bool {
 	_, record := p.Records[t]
-	return scalarType(t) || isCollection(t) || t == zoneType || record
+	return scalarType(t) || isCollection(t) || t == zoneType || t == dependencyFlag || record
 }
 
 // supportedList reports whether t is a slice of strings, Booleans or structs.
@@ -118,10 +118,10 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		}
 		active[id] = true
 		r := records[id]
-		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(id, "."+r.Name)
+		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(recordBase(id), "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer && !r.Variant, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
 		for _, f := range r.Fields {
-			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type), snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type)}
+			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type) && f.Type != dependencyFlag, snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type) || f.Type == dependencyFlag}
 			if _, ok := records[f.Type]; ok {
 				var err error
 				member, err = visit(f.Type, depth+1)
@@ -220,7 +220,7 @@ func scalarType(t string) bool { return t == "bool" || number(t) || float(t) }
 
 // carried reports whether an ordinary loop can keep a value of type t from one
 // visit to the next. A string never changes, so it works like a number.
-func carried(t string) bool { return t == "string" || scalarType(t) }
+func carried(t string) bool { return t == "string" || t == dependencyFlag || scalarType(t) }
 
 func (v *validation) program(p *Program) error {
 	if err := p.checkCapabilities(len(v.stack) == 0); err != nil {
@@ -232,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -365,7 +365,7 @@ func (v *validation) program(p *Program) error {
 	if p.ReturnsReceiver && (!p.WritableReceiver || len(p.Results) != 1) {
 		return fmt.Errorf("invalid method that returns its receiver")
 	}
-	if err := p.validateSkipped(details, len(v.stack) == 1); err != nil {
+	if err := p.validateSkipped(details); err != nil {
 		return err
 	}
 	for i, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
@@ -507,6 +507,9 @@ func (v *validation) program(p *Program) error {
 	// The representations that these share with older proofs have no floats.
 	if (p.Writable || p.HasUnwind() || p.HasMaps() || p.MapOrder) && p.usesFloats() {
 		return fmt.Errorf("unsupported floating-point number beside slice writes, maps or recover")
+	}
+	if err := b.validateWorld(); err != nil {
+		return err
 	}
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
@@ -704,7 +707,7 @@ func literalOK(t, s string, bits int) bool {
 		return s == "[]"
 	}
 	switch t {
-	case "bool", errorFlag:
+	case "bool", errorFlag, dependencyFlag:
 		return s == "true" || s == "false"
 	case zoneType:
 		return s == "0" || s == "1" || s == "2"
@@ -737,7 +740,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -851,11 +854,33 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("store in %.32q", t)
 		}
 		args = []string{t, "int", sequenceElem(t)}
+	case sortedList:
+		// The elements that the comparison gets are the only parameters.
+		if b.p.Step != nil || len(e.Args) == 0 {
+			return fmt.Errorf("sort in an unsupported place")
+		}
+		if err := b.p.checkSort(e); err != nil {
+			return err
+		}
+		old := b.params
+		defer func() { b.params = old }()
+		b.params = []string{sequenceElem(t), sequenceElem(t)}
+		args = []string{t}
+		if sorters[e.Value].order != "sort" {
+			args = append(args, b.p.Callees[e.ID].Inputs...)
+		}
 	case "append":
 		if !isSequence(t) {
 			return fmt.Errorf("append to %.32q", t)
 		}
 		args = []string{t, t}
+	case worldOp:
+		t, args = "string", []string{"string"}
+	case answerOp, timePartOp:
+		if !answerType(t) || e.Value == "" || e.Op == timePartOp && !(t == "uint64" || t == "int64" && e.ID > 0) {
+			return fmt.Errorf("invalid answer")
+		}
+		args = []string{"string"}
 	case "index-byte", "count-byte":
 		t, args = "int", []string{"string", "uint8"}
 	case textSearch:
@@ -1037,7 +1062,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		}
 		a := e.Args[0].Type
 		equality := e.Op == "==" || e.Op == "!="
-		nilError := a == errorFlag && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
+		nilError := (a == errorFlag || a == dependencyFlag) && slices.ContainsFunc(e.Args, func(x *Expr) bool { return x != nil && x.Op == "const" && x.Value == "false" })
 		if !number(a) && !float(a) && a != "string" && !(equality && (nilError || a == "bool" || a == zoneType || b.details[a].comparable)) {
 			return fmt.Errorf("invalid comparison type %.32q", a)
 		}

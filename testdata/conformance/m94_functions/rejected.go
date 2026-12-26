@@ -31,7 +31,8 @@ func Chosen(up bool, x int) int {
 	return f(x)
 }
 
-// Unknown gets a function from its caller.
+// Unknown gets a function from its caller. Its model is that of a call to code
+// from outside.
 func Unknown(f func(int) int, x int) int { return apply(f, x) }
 
 type job struct {
@@ -68,7 +69,7 @@ func Several(n int) int {
 	return f(1)
 }
 
-// Absent calls a nil function.
+// Absent calls a nil function, which panics.
 func Absent(x int) int { return apply(nil, x) }
 
 // Unordered reads a field beside a call that changes it. Go leaves the order open.

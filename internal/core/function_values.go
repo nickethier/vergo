@@ -30,6 +30,9 @@ func (u *copyUnit) mustList(e ast.Expr) *functionVar {
 // value returns the function that e always is, or nil. A held value outlives
 // the call or statement that it is a part of.
 func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
+	if v := u.comparisons[e]; v != nil {
+		return v
+	}
 	info := u.src.info
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -122,14 +125,16 @@ func (u *copyUnit) index(e ast.Expr) (int64, bool) {
 func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionValue {
 	m := sel.Obj().(*types.Func)
 	recv := m.Signature().Recv().Type()
-	if part := u.part(partMethod(u.src.info, x)); part != nil && m.Signature().RecvTypeParams().Len() == 0 {
+	if part := u.part(partMethod(u.src.info, x)); part != nil && (u.c.generic || !genericReceiver(m)) {
+		recv := u.typ(recv, x.Pos())
 		c := capture{typ: recv, part: part, expr: func() ast.Expr { return u.c.partPointer(part, x.Pos()) }}
 		return &functionValue{code: u.c.declared(m, nil, c.typ, x.Pos()), captures: []capture{c}}
 	}
-	if types.IsInterface(recv) || len(sel.Index()) != 1 || m.Signature().RecvTypeParams().Len() != 0 {
+	if types.IsInterface(recv) || len(sel.Index()) != 1 || !u.c.generic && genericReceiver(m) || m.Signature().TypeParams().Len() != 0 {
 		return nil
 	}
-	from := u.src.info.TypeOf(x.X)
+	recv = u.typ(recv, x.Pos())
+	from := u.typ(u.src.info.TypeOf(x.X), x.Pos())
 	c := u.argument(x.X, from)
 	switch want, have := isPointerType(recv), isPointerType(from); {
 	case want && !have:
@@ -202,6 +207,9 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 	var free []freeVar
 	seen := map[types.Object]bool{}
 	ast.Inspect(lit, func(n ast.Node) bool {
+		if x, ok := n.(*ast.IndexExpr); ok && u.elements[x] != nil {
+			return false
+		}
 		id, ok := n.(*ast.Ident)
 		if !ok {
 			return true

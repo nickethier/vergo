@@ -245,3 +245,14 @@ func TestBMCObservations(t *testing.T) {
 		assertInvalidTargets(t, model+", mode: bmc, bmc_observations: "+bad)
 	}
 }
+
+func TestGenericMethodSelectors(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Set.Has": true, "Set[string].Has": true, "Pair[Set[int],[]Word].Swap": true,
+		"Set[].Has": false, "Set[string].": false, "Set[string]._": false, "Set[p.T].Has": false, "[string].Has": false, "Set[string].Has.Len": false,
+	} {
+		if got := methodSelector(name); got != want {
+			t.Errorf("%s: %t", name, got)
+		}
+	}
+}

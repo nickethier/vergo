@@ -1,0 +1,4 @@
+renew: {challenges: [keeps-old-time]}
+utc: {challenges: [takes-other-time]}
+mean: {challenges: [divides-old-sum]}
+chained: {challenges: [counts-twice]}

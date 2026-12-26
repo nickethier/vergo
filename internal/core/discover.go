@@ -14,7 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickethier/vergo/internal/selector"
 	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/ssa/ssautil"
 )
 
@@ -73,6 +75,11 @@ type DiscoveredSymbol struct {
 	// SkippedFields states, for each struct of a candidate method, which Go
 	// fields have no model and what that means for a proof.
 	SkippedFields []string `json:"skipped_fields,omitempty"`
+	// UnknownCalls states what the model of a candidate says about calls to code
+	// that Vergo does not know.
+	UnknownCalls string `json:"unknown_calls,omitempty"`
+
+	refused *DiscoveryIssue // the signature needs the model of calls to unknown code
 	// Generated marks a function in a file with a "Code generated" comment.
 	Generated bool `json:"generated,omitempty"`
 	// RuleLimit says which rules cannot call a candidate yet, if any.
@@ -280,7 +287,7 @@ func parsePackagePosition(s string) token.Position {
 }
 
 func packageSymbols(dir string, p *packages.Package, selected string) []DiscoveredSymbol {
-	base, _, _ := strings.Cut(selected, "[")
+	base := selector.Base(selected)
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
 	for _, file := range p.Syntax {
@@ -321,7 +328,7 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 			if selected != "" {
 				requested = selected
 			}
-			symbol.Selection = DescribeSelection(requested, sig.TypeParams().Len())
+			symbol.Selection = describeDeclaration(requested, sig)
 			_, args, err := resolveSelector(p.Types, requested)
 			if err != nil {
 				symbol.block("unsupported_type_parameters", err.Error(), &symbol.Location)
@@ -341,18 +348,58 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 }
 
 func checkDiscoverySignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type) {
-	other := *symbol
-	checkSignature(fset, dir, sig, decl, symbol, args, false)
+	first := *symbol
+	other := first
+	if concrete := instantiated(sig, args); concrete != nil {
+		last := *symbol
+		if checkDiscoverySignature(fset, dir, concrete, decl, &last, nil); last.Blocker == nil {
+			*symbol = last
+			return
+		}
+	}
+	checkSignature(fset, dir, sig, decl, symbol, args, false, false)
 	if symbol.Blocker == nil {
 		return
 	}
 	// Only SSA can tell whether pointers can be values.
-	if checkSignature(fset, dir, sig, decl, &other, args, true); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
+	if checkSignature(fset, dir, sig, decl, &other, args, true, false); other.Blocker == nil || symbol.Blocker.Feature == FeaturePointer {
 		*symbol = other
+	}
+	if symbol.Blocker == nil || !callsParameter(decl) {
+		return
+	}
+	for _, pointers := range []bool{false, true} {
+		next := first
+		if checkSignature(fset, dir, sig, decl, &next, args, pointers, true); next.Blocker == nil {
+			next.refused = symbol.Blocker
+			*symbol = next
+			return
+		}
 	}
 }
 
-func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers bool) {
+// callsParameter reports whether the function calls a function that it gets.
+func callsParameter(decl *ast.FuncDecl) bool {
+	names := map[string]bool{}
+	for _, field := range decl.Type.Params.List {
+		for _, name := range field.Names {
+			names[name.Name] = true
+		}
+	}
+	found := false
+	if decl.Body != nil {
+		ast.Inspect(decl.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+				found = found || ok && names[id.Name]
+			}
+			return !found
+		})
+	}
+	return found
+}
+
+func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl *ast.FuncDecl, symbol *DiscoveredSymbol, args []types.Type, pointers, unknown bool) {
 	switch {
 	case sig.Recv() == nil && (decl.Name.Name == "init" || decl.Name.Name == "_"):
 		symbol.block("unselectable_declaration", "this declaration cannot be called as an entry point", &symbol.Location)
@@ -371,10 +418,13 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 		return
 	}
 	if root == (entryBoundary{}) {
-		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, true, resultStructs(sig)...)}
+		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, true, false, resultStructs(sig)...)}
 		if pointers {
-			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true, variants: &variantSet{open: true}}
+			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
 			l.graph.skips.variants = l.graph.variants
+		}
+		if unknown {
+			l.graph.unknown = &ssa.Function{} // Only SSA can tell which calls it has.
 		}
 		if recv := sig.Recv(); recv != nil {
 			location := discoveryLocation(dir, fset.PositionFor(decl.Recv.Pos(), false), "receiver")
@@ -411,14 +461,10 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 			if returnsReceiverType(sig) {
 				break // Only SSA can tell whether it returns the receiver.
 			}
-			named := structPointer(t)
-			if hasPointerReceiver(sig) || pointers {
-				named = nil
-			}
-			if named != nil {
+			if named := structPointer(t); named != nil && !hasPointerReceiver(sig) && !pointers {
 				t = named // Only SSA can tell whether the struct is always new.
 			}
-			if l.result(t) == "" || named == nil && l.skips.hidden(t) {
+			if l.result(t) == "" {
 				symbol.block("unsupported_result", fmt.Sprintf("unsupported result %s", v.Type()), discoveryLocation(dir, fset.PositionFor(v.Pos(), false), "result"))
 				symbol.Blocker.Feature = typeFeature(v.Type())
 				return
@@ -498,6 +544,9 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			prog, err := lowerNext(known, f, ps[index].TypesSizes, args...)
 			if err != nil {
 				s.explain(explainBlocker(dir, f.String(), err, "unsupported_extraction", &s.Location))
+				if s.refused != nil && s.Blocker.Code == "unsupported_extraction" {
+					s.FailedStage, s.SignatureSupported, s.Blocker = "signature", false, s.refused
+				}
 				continue
 			}
 			s.RecordOrigins(prog)
@@ -510,6 +559,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 			s.Status = discoveryCandidate
 			s.BoundaryDomain = prog.BoundaryDomain()
 			s.SkippedFields = prog.skippedAssumptions()
+			s.UnknownCalls = unknownCallsAssumption(prog.UnknownCalls(), prog.NonNilInputs)
 			s.RuleLimit = ruleLimit(prog)
 			if s.RuleLimit != "" && prog.hasMemory() && usesPointers(f) {
 				// A rule with a loop uses the model with pointers as values.

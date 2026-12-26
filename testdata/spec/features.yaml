@@ -55,14 +55,13 @@ features:
       - {probe: InterfaceSame, stage: extraction, code: unsupported_operation}
       - {probe: TypeSwitch, stage: extraction, code: unsupported_operation}
   - id: type.error
-    note: Error results only. The model records whether the error is nil, not its message or identity. Errors come from nil, `errors.New`, `fmt.Errorf`, a helper's result or a package variable that only its declaration sets.
-    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel]
+    note: An error can be a parameter, a result, a field or an element. Code can compare it with nil or with an error variable, ask `errors.Is` and `errors.As`, and assert a concrete type. Errors come from nil, `errors.New`, `fmt.Errorf`, a value with an `Error` method, a caller or a package variable that only its declaration sets. The message is not modeled.
+    accepted: [ErrorResult, ErrorOnly, ErrorSlice, ErrorLoop, ErrorNil, ErrorFormat, ErrorSentinel, ErrorFlag, ErrorIs, ErrorAs, ErrorVariableEqual, ErrorType, ErrorField]
     rejected:
       - {probe: ErrorVariable, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorReplace, stage: extraction, code: unsupported_operation, feature: decl.global}
       - {probe: ErrorFormatMethod, stage: extraction, code: unsupported_operation}
       - {probe: ErrorEqual, stage: extraction, code: unsupported_operation}
-      - {probe: ErrorFlag, stage: extraction, code: unsupported_extraction}
       - {probe: ErrorMessage, stage: extraction, code: unsupported_operation}
   - id: type.chan
     rejected:
@@ -179,16 +178,14 @@ features:
       - {probe: Grid.Clear, stage: signature, code: unsupported_receiver}
       - {probe: LocalUnordered, stage: extraction, code: unsupported_operation}
   - id: func.interface_call
-    note: Read-only methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
-    accepted: [ClosedInterface, LentInterface, SealedInterface]
+    note: Read-only methods, where the type of the value is known or the interface has an unexported method, so that its package has all types for it. For any other interface, the method can return any value, and it cannot get or return a slice, map or function. A function can also pass a pointer to its own struct as the first argument of a function that takes an interface, and that function can call methods that change the struct.
+    accepted: [ClosedInterface, LentInterface, OpenInterface, SealedInterface]
     rejected:
       - {probe: InterfaceMutate, stage: extraction, code: unsupported_callee}
-      - {probe: OpenInterface, stage: extraction, code: unsupported_operation}
   - id: func.closure
-    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that depends on a branch, or that a struct holds, is not followed.
-    accepted: [ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions]
+    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that comes from outside, in a parameter or a field, can return any value. One that depends on a branch is not followed.
+    accepted: [ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions, ClosureUnknown]
     rejected:
-      - {probe: ClosureUnknown, stage: signature, code: unsupported_argument}
       - {probe: ClosureResult, stage: extraction, code: unsupported_operation}
   - id: func.recursion
     note: Fuelled tail recursion and writable slice transformers only.
@@ -201,10 +198,10 @@ features:
     rejected:
       - {probe: VariadicFuncs, stage: signature, code: unsupported_argument}
   - id: func.generic
-    note: Concrete instantiations only. Scan cannot pick a type argument for a generic function itself.
-    accepted: [GenericCall]
+    note: Each model fixes the type arguments. Scan picks some that the constraints allow, but none for a constraint with methods.
+    accepted: [GenericCall, Twin, GenericType]
     rejected:
-      - {probe: Twin, stage: signature, code: unsupported_type_parameters}
+      - {probe: Described, stage: signature, code: unsupported_type_parameters}
   - id: func.no_body
     note: Go's searches in a string are the exception. Vergo assumes their results and reports say so.
     rejected:

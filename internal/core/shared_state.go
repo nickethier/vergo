@@ -189,7 +189,7 @@ func (s *sharedState) choose(fset *token.FileSet, field *types.Var, pointer bool
 	e := &ast.SelectorExpr{X: ast.NewIdent("state"), Sel: ast.NewIdent(field.Name())}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	if err := types.CheckExpr(fset, pkg, token.NoPos, e, info); err != nil || info.Selections[e] == nil {
-		panic(copyError{field.Pos(), "unsupported variable that a function literal changes: " + field.Name()})
+		panic(copyError{pos: field.Pos(), msg: "unsupported variable that a function literal changes: " + field.Name()})
 	}
 	s.choices[key] = info.Selections[e]
 	return s.choices[key]

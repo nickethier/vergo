@@ -3,14 +3,11 @@ name: m93_interfaces
 features: [type.interface, type.pointer, type.string, type.struct, func.call, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m93
-    candidates: [First, Block.Ready, Message.GetBody, Message.GetNumber, Message.GetText, Number.body, Rect.Area, Text.body, Add.expr, Empty.body, Lit.expr, Square.Area, Area, Class, Classes, Cost, Known, Last, Literal, Must, NewBlock, NewText, NilCall, Or, Pick, Picked, Reads, Size, Texts, wrap]
+    candidates: [Add.expr, Area, Block.Ready, Class, Classes, Cost, Empty.body, First, Known, Last, Lit.expr, Literal, Message.GetBody, Message.GetNumber, Message.GetText, Must, NewBlock, NewText, NilCall, Number.body, Open, Or, Pick, Picked, Reads, Rect.Area, Size, Square.Area, Text.body, Texts, wrap]
     blockers:
       - selector: Equal
         code: unsupported_operation
         feature: type.interface
-      - selector: Open
-        code: unsupported_operation
-        feature: func.interface_call
       - selector: Recursive
         code: unsupported_operation
         feature: type.interface

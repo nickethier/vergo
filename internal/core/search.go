@@ -399,7 +399,7 @@ func (g *graph) replaced(f *ssa.Function, i int) bool {
 // fixedCall lowers f for the constants among args. The result has no
 // parameter for them, since its body holds only for those values.
 func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int, rest []*Expr, ok bool, err error) {
-	fixed := make([]*Expr, len(args))
+	fixed := make([]*Expr, max(len(args), len(f.Params))) // The last argument can be left out.
 	key := f.String()
 	functions, statics, refs := map[int]*ssa.Function{}, map[int]*staticArg{}, map[int]*staticRef{}
 	codes, lent := map[int]types.Type{}, map[int]bool{}

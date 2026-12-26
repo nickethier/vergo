@@ -3,14 +3,11 @@ name: m40_interfaces
 features: [type.interface, func.interface_call]
 packages:
   - path: example.org/vergo/conformance/m40
-    candidates: [Alias, Assert, Cell.Read, Dispatch, Equal, Switch, Value.Read, Writer.Read, Deref, Must, NilCall]
+    candidates: [Alias, Assert, Cell.Read, Deref, Dispatch, Equal, Must, NilCall, Open, Switch, Value.Read, Writer.Read]
     blockers:
       - selector: ZeroSize
         code: unsupported_operation
         feature: expr.composite_literal
-      - selector: Open
-        code: unsupported_operation
-        feature: func.interface_call
       - selector: Write
         code: unsupported_callee
         feature: func.interface_call

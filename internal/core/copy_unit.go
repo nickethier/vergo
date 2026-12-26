@@ -33,9 +33,12 @@ type copyUnit struct {
 	states    map[types.Object]stateRef    // see shared_state.go
 	parts     map[types.Object]*structPart // see struct_parts.go
 	lent      []*structPart
-	texts     map[types.Object]*textVar // see text_builders.go
-	returns   bool                      // The copy returns a text and whether there is one, see outlined_switch.go.
-	gives     []*types.Var              // the builders that the copy returns, see text_calls.go
+	texts     map[types.Object]*textVar     // see text_builders.go
+	returns   bool                          // The copy returns a text and whether there is one, see outlined_switch.go.
+	gives     []*types.Var                  // the builders that the copy returns, see text_calls.go
+	elements  map[*ast.IndexExpr]*ast.Ident // see functionCode
+	// comparisons are arguments of a sort function that are already known.
+	comparisons map[ast.Expr]*functionValue
 
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
@@ -56,7 +59,7 @@ func (u *copyUnit) start() {
 	u.findTexts()
 }
 
-func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos, msg}) }
+func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos: pos, msg: msg}) }
 
 func (u *copyUnit) typ(t types.Type, pos token.Pos) types.Type {
 	if len(u.subst) == 0 || t == nil {
@@ -64,7 +67,7 @@ func (u *copyUnit) typ(t types.Type, pos token.Pos) types.Type {
 	}
 	out := substitute(t, u.subst)
 	if out == nil {
-		u.fail(pos, "unsupported generic type "+t.String()+" beside function values")
+		u.fail(pos, "unsupported generic type "+t.String())
 	}
 	return out
 }
@@ -146,6 +149,9 @@ func (u *copyUnit) body(b *ast.BlockStmt) *ast.BlockStmt {
 }
 
 func (u *copyUnit) block(list []ast.Stmt) []ast.Stmt {
+	if out := u.clone(list); out != nil {
+		return out
+	}
 	out := []ast.Stmt{}
 	for _, s := range list {
 		done := u.stmt(s)
@@ -199,6 +205,9 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	}
 	if out, ok := u.textStmt(s); ok {
 		return out
+	}
+	if out := u.sorted(s); out != nil {
+		return one(out)
 	}
 	switch x := s.(type) {
 	case *ast.AssignStmt:
@@ -555,6 +564,10 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		return list[0]
 	case *ast.Ident:
 		return u.ident(x)
+	case *ast.IndexExpr:
+		if i := u.elements[x]; i != nil {
+			return u.c.use(u.variable(u.src.info.Uses[i].(*types.Var)), x.Pos())
+		}
 	case *ast.BinaryExpr:
 		if e := u.textExpr(x); e != nil {
 			return e
@@ -585,9 +598,12 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if u.src.info.Types[x.Fun].IsType() {
 			break
 		}
+		if out := u.choose(x); out != nil {
+			return out
+		}
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && !slices.ContainsFunc(tupleTypes(v.code.sig.Params()), holdsFunctions)
-			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.copies(v.code.fn) && !u.lends(v, x) {
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) {
 				break // Nothing changes.
 			}
 			return u.call(v, x)
@@ -715,6 +731,9 @@ func (u *copyUnit) selection(sel *types.Selection, pos token.Pos) *types.Selecti
 			}
 		}
 	}
-	u.fail(pos, "unsupported generic field or method beside function values")
+	if field, ok := sel.Obj().(*types.Var); ok {
+		return u.c.fieldOf(recv, field, sel.Index(), pos)
+	}
+	u.fail(pos, "unsupported generic method "+sel.Obj().Name())
 	return nil
 }

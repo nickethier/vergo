@@ -16,7 +16,7 @@ func TestCompositeSpecialization(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for _, bad := range []string{
 		"Dot[[3]uint8,uint8]", "Dot[[2]uint8,uint16]", "Dot[Block[uint32],uint32]",
-		"Phantom[uint16]", "Dot[Block,uint8]", "Dot[Block[uint8,uint16],uint8]", "Dot[[16385]uint8,uint8]",
+		"Dot[Block,uint8]", "Dot[Block[uint8,uint16],uint8]", "Dot[[16385]uint8,uint8]",
 	} {
 		if _, err := core.Load(compositeFixture, ".", bad); err == nil {
 			t.Errorf("accepted %s", bad)

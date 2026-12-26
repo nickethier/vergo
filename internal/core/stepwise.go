@@ -24,13 +24,18 @@ func (p *Program) stepwise() bool {
 
 // Normally Lean's kernel unfolds both sides and compares them. It then
 // counts down from a literal in a sum or a product, and evaluates a shift count
-// computed from one, so with these it runs out of stack.
+// computed from one, so with these it runs out of stack. Where one call asks
+// about the error that another returns, it compares the inner call again for
+// each use, which grows with every level.
 func (p *Program) needsStepwise() bool {
 	return visitExpressions(p, func(e *Expr) bool {
 		switch e.Op {
 		case "+", "*":
 			return slices.ContainsFunc(e.Args, largeLiteral)
 		case "call":
+			if e.ID >= 0 && p.hasErrors() && slices.ContainsFunc(e.Args, func(a *Expr) bool { return a.Op == "call" && a.Type == errorRecord }) {
+				return true
+			}
 			return e.ID >= 0 && slices.ContainsFunc(e.Args, func(a *Expr) bool { return a.Op == "const" }) && p.Callees[e.ID].usesUint()
 		}
 		return false

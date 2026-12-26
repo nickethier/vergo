@@ -19,6 +19,9 @@ func (p *Program) sharedCallee() *Program {
 // RenderedCallees are the separate definitions on the checked Lean
 // boundary. An inlined frame retains its own ordinary calls.
 func (p *Program) RenderedCallees() []*Program {
+	if p.Shortened() {
+		return nil
+	}
 	if q := p.sharedCallee(); q != nil {
 		return q.Callees
 	}

@@ -32,7 +32,7 @@ A copy in a local variable or a value argument is allowed, because the same rule
 
 ## Model boundary
 
-Only the receiver of the selected method, and structs it contains by value, can have skipped fields. The same type is accepted as a value argument of that method. The following stay outside:
+Only the receiver of the selected method, and structs it contains by value, can have skipped fields. The same type is accepted as a value argument of that method. The following stay outside. [Milestone 102](milestone-102.md) later accepted results, whole assignments to a receiver field, and other structs with such fields.
 
 * functions without a receiver, such as `Free(v Version)`, until [Milestone 51](milestone-51.md)
 * methods with a second pointer to the receiver's type

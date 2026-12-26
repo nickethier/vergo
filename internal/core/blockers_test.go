@@ -42,7 +42,7 @@ type Box[T any] struct{ value T }
 
 func (b Box[T]) Get() T { return b.value }
 
-func Apply(x uint64, f func(uint64) uint64) uint64 { return f(x) }
+func Apply(x []uint64, f func([]uint64) uint64) uint64 { return f(x) }
 
 var errBig = errors.New("big")
 
@@ -129,11 +129,11 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Version.Pre", nil},
 		{"Level.High", nil},
 		{"Level.Lower", nil},
-		{"Box.Get", []Fix{FixGenericType}},
+		{"Box.Get", nil},
 		{"Apply", []Fix{FixCallback}},
 		{"Check", nil},
 		{"Handles", nil},
-		{"Accepts", []Fix{Fix(FeatureError)}},
+		{"Accepts", nil},
 		{"small", nil},
 		{"Same", []Fix{Fix(FeatureError)}},
 		{"Carried", []Fix{Fix(FeatureError)}},

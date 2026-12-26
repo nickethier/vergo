@@ -5,18 +5,38 @@ import (
 	"go/types"
 	"slices"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
 
+// packageType reports whether a package declares t. An instance such as
+// Set[string] counts if that is so for its type arguments too.
 func packageType(t *types.Named) bool {
 	obj := t.Obj()
-	return t.TypeParams().Len() == 0 && obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope()
+	if t.TypeParams().Len() != t.TypeArgs().Len() || obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() {
+		return false
+	}
+	for arg := range t.TypeArgs().Types() {
+		if !plainType(arg) {
+			return false
+		}
+	}
+	return true
 }
 
-// plainType is true for a type without type parameters, also one that a function
+// recordBase is a record key without type arguments.
+func recordBase(key string) string {
+	if !strings.HasSuffix(key, "]") {
+		return key // The key of a memory record can start with map[.
+	}
+	base, _, _ := strings.Cut(key, "[")
+	return base
+}
+
+// declaredType is true for a type without type parameters, also one that a function
 // declares.
-func plainType(t *types.Named) bool { return packageType(t) || localType(t) }
+func declaredType(t *types.Named) bool { return packageType(t) || localType(t) }
 
 // localType is true for a type that a function declares, unless the function has
 // type parameters: such a type could mean something else in each instance.
@@ -105,8 +125,8 @@ func (l *lowering) record(t types.Type) string {
 		skips = l.skips
 	}
 	if named, ok := t.(*types.Named); ok {
-		if !plainType(named) {
-			return ""
+		if !declaredType(named) || l.graph != nil && len(l.types) != 0 && named.TypeArgs().Len() != 0 {
+			return "" // A copy without type parameters has a model for it.
 		}
 		r.Name = named.Obj().Name()
 	}
@@ -166,7 +186,7 @@ func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
 func zeroLiteral(t string) *Expr {
 	z := "0"
 	switch {
-	case t == "bool":
+	case t == "bool", t == dependencyFlag:
 		z = "false"
 	case t == "string":
 		z = ""

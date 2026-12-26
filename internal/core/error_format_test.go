@@ -150,7 +150,6 @@ func TestErrorFormatRejections(t *testing.T) {
 		"ReadNever":     "",
 		"ReadAlias":     "",
 		"ReadOwn":       "",
-		"Is":            "",
 	} {
 		if _, err := core.Load(wrappingFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

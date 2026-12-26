@@ -3,7 +3,7 @@ name: m61_cache
 features: [type.struct, type.pointer, type.error, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m61
-    candidates: [Apart, Cache.Add, Fits, Local, New, Open, Reset, fixed.size, ignore, Cache.Clear, Cleared, Copy, Filled, Given, Moved, Read, Reserved, Shared]
+    candidates: [Apart, Cache.Add, Fits, Local, New, Open, Reset, fixed.size, ignore, Cache.Clear, Cleared, Copy, Filled, Given, Moved, Read, Reserved, Shared, Value]
     blockers:
       - selector: Address
         code: unsupported_result
@@ -32,9 +32,6 @@ packages:
       - selector: Sized
         code: unsupported_operation
         feature: type.chan
-      - selector: Value
-        code: unsupported_result
-        feature: type.struct
       - selector: items
         code: unsupported_result
         feature: type.map

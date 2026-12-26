@@ -39,9 +39,11 @@ func Max(p []int) int {
 type Store struct {
 	names      map[string]int
 	next, prev *Store
-	at         time.Time
+	at         *time.Location
 	n          uint8
 }
+
+type Span struct{ from, till time.Time }
 
 func Dev(env map[string]string) bool { return env["DEV"] == "1" }
 
@@ -99,6 +101,112 @@ func depth(e Expr) int {
 	return 0
 }
 `,
+	"errors/errors.go": "package errors\n\nimport \"errors\"\n\nvar ErrLimit = errors.New(\"limit\")\n\nvar errHidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return errHidden }\n",
+	"fail.go": `package pay
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+
+	limits "example.org/pay/errors"
+)
+
+var (
+	ErrNotFound = errors.New("not found")
+	errBusy     = errors.New("busy")
+	errLast     error // nil at the start
+	errList     error = Problems{"a"} // cannot be compared
+)
+
+type Problems []string
+
+func (Problems) Error() string { return "problems" }
+
+type ValidationError struct {
+	Field string
+	cause error
+}
+
+func (e *ValidationError) Error() string { return "invalid " + e.Field }
+func (e *ValidationError) Unwrap() error { return e.cause }
+
+type Code int8
+
+func (Code) Error() string { return "code" }
+
+func class(err error) int {
+	var invalid *ValidationError
+	var path *fs.PathError
+	switch {
+	case err == nil:
+		return 0
+	case err == ErrNotFound, err == errBusy:
+		return 1
+	case errors.Is(err, ErrNotFound):
+		return 2
+	case errors.Is(err, io.EOF):
+		return 3
+	case errors.Is(err, limits.ErrLimit):
+		return 4
+	case errors.As(err, &invalid) && invalid != nil && invalid.Field == "id":
+		return 5
+	case errors.As(err, &path):
+		return 6
+	}
+	return 7
+}
+
+type Outcome struct {
+	n   int
+	err error
+}
+`,
+	"fail_test.go": `package pay
+
+import (
+	"errors"
+	"io"
+	"reflect"
+)
+
+func RuleErrNil(err error) bool       { return err != nil }
+func RuleErrAny(err error) bool       { return err == nil }
+func RuleErrBusy(err error) bool      { return err != errBusy }
+func RuleErrWrapped(err error) bool   { return class(err) != 2 }
+func RuleErrEOF(err error) bool       { return class(err) != 3 }
+func RuleErrLimit(err error) bool     { return class(err) != 4 }
+func RuleErrInvalid(err error) bool   { return class(err) != 5 }
+func RuleErrPath(err error) bool      { return class(err) != 6 }
+func RuleErrUnknown(err error) bool {
+	if err == nil {
+		return true
+	}
+	return err.Error() != "some error"
+}
+func RuleErrCode(err error) bool {
+	var c Code
+	return !errors.As(err, &c) || c < 3
+}
+func RuleErrCause(err error) bool {
+	e, ok := err.(*ValidationError)
+	return !ok || e == nil || !errors.Is(e.cause, io.EOF)
+}
+func RuleErrField(o Outcome) bool     { return o.n < 3 || class(o.err) != 2 }
+func RuleErrList(errs []error) bool   { return len(errs) < 2 || errs[1] != ErrNotFound }
+func RuleErrMap(m map[string]Outcome) bool { return m[""].err != ErrNotFound }
+func RuleErrBoth(a, b error) bool     { return class(a) != 4 || class(b) != 7 || errors.Is(b, errLast) }
+func RuleErrDistinct(a, b error) bool { return !unknown(a) || !unknown(b) || a != b }
+func unknown(err error) bool          { return reflect.TypeOf(err) == reflect.TypeOf(errBusy) && class(err) == 7 }
+func RuleErrKept(err error) bool {
+	var e *ValidationError
+	if errors.As(err, &e) && e != nil && e.Field == "id" {
+		e.Field = ""
+		return false
+	}
+	return true
+}
+`,
 	"pay_test.go": `package pay
 
 import (
@@ -106,6 +214,7 @@ import (
 	"math"
 	"os"
 	"testing"
+	"math/big"
 	"time"
 )
 
@@ -162,8 +271,8 @@ func RuleKept(q *Quota) bool {
 	return q == nil || q.limit < 3
 }
 func RuleInner(p **int) bool           { return true }
-func RuleForeign(t time.Time) bool     { return true }
-func RulePartial(s Store) bool         { return s.at.IsZero() && s.n < 50 }
+func RuleForeign(x big.Int) bool       { return true }
+func RulePartial(s Store) bool         { return s.at == nil && s.n < 50 }
 func RuleNested(s *Store) bool         { return s == nil || s.next == nil || s.next.prev == nil || s.next.n < 9 }
 func RuleEach(p []*Quota) bool         { return len(p) < 2 || p[1] == nil || p[1].used < 3 }
 func RuleCopied(s Store) bool {
@@ -223,6 +332,25 @@ func RuleShapeKept(s Shape) bool {
 }
 func RuleStringer(s interface{ String() string }) bool { return true }
 func RuleReader(r io.Reader) bool                      { return true }
+func RuleTimeOrder(a, b time.Time) bool { return !a.Before(b) }
+func RuleTimeGap(a, b time.Time) bool   { return b.Sub(a) < 90*time.Second || b.Sub(a) > time.Hour }
+func RuleTimeEqual(a, b time.Time) bool { return a.Equal(b) || a.Unix() != b.Unix() }
+func RuleTimeZero(t time.Time) bool     { return !t.IsZero() }
+func RuleTimeFar(t time.Time) bool      { return t.Year() < 9999 }
+func RuleTimeClock(a, b time.Time) bool {
+	return a.Round(0) == a || b.Round(0) == b || a.Sub(b) != 5*time.Second
+}
+func RuleTimeText(name string, t time.Time) bool { return name != "start" || t.Round(0) == t }
+func RuleSpans(m map[string]Span) bool {
+	for _, s := range m {
+		if !s.from.IsZero() && s.till.Before(s.from) {
+			return false
+		}
+	}
+	return true
+}
+func RuleTimeList(ts []*time.Time) bool { return len(ts) < 2 || ts[1] == nil || ts[1].IsZero() }
+func RuleTimeHeld(v any) bool           { t, ok := v.(time.Time); return !ok || t.IsZero() }
 func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
 `,
 	"external_test.go": `package pay_test
@@ -234,6 +362,7 @@ import (
 
 func RuleRange(r ids.Range) bool  { return r.Lo <= r.Hi }
 func RuleSquare(s pay.Shape) bool { _, ok := s.(pay.Square); return !ok }
+func RuleOutside(err error) bool  { return err != pay.ErrNotFound }
 `,
 }
 
@@ -324,6 +453,15 @@ func TestRun(t *testing.T) {
 		"RuleAnyList":      `RuleAnyList(vs=[]any{nil, "a"})`,
 		"RuleAnyOther":     "RuleAnyOther(v=0)",
 		"RuleTime":         "RuleTime(v=time.Duration(0))",
+		"RuleTimeOrder":    "RuleTimeOrder(a=time.Time{}, b=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))",
+		"RuleTimeGap":      "RuleTimeGap(a=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), b=time.Date(2000, 1, 1, 0, 1, 30, 0, time.UTC))",
+		"RuleTimeZero":     "RuleTimeZero(t=time.Time{})",
+		"RuleTimeFar":      "RuleTimeFar(t=time.Unix(9223372036854775807, 0).UTC())",
+		"RuleTimeClock":    "RuleTimeClock(a=time.Now(), b=time.Now().Add(-5*time.Second))",
+		"RuleTimeText":     `RuleTimeText(name="start", t=time.Now())`,
+		"RuleSpans":        `RuleSpans(m=map[string]Span{"": Span{from: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}})`,
+		"RuleTimeList":     "RuleTimeList(ts=[]*time.Time{nil, &[]time.Time{time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)}[0]})",
+		"RuleTimeHeld":     "RuleTimeHeld(v=time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC))",
 		"RuleShape":        "RuleShape(s=Square{Side: 8})",
 		"RuleShapeNil":     "RuleShapeNil(s=nil)",
 		"RuleShapeType":    "RuleShapeType(s=&Rect{})",
@@ -345,6 +483,9 @@ func TestRun(t *testing.T) {
 	if r := results["RuleFloat"]; r.Status != Broken {
 		t.Errorf("float: %+v", r)
 	}
+	if r := results["RuleTimeEqual"]; r.Status != Broken || r.Failure.Unrepeatable {
+		t.Errorf("times in one second: %+v", r)
+	}
 	if r := results["RuleUnrepeatable"]; r.Status != Broken || !r.Failure.Unrepeatable {
 		t.Errorf("unrepeatable: %+v", r)
 	}
@@ -356,10 +497,112 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestErrors(t *testing.T) {
+	dir := setup(t, nil)
+	results := tryAll(t, dir, "example.org/pay")
+	for name, want := range map[string]string{
+		"RuleErrNil":     "err=nil",
+		"RuleErrAny":     "err=ErrNotFound",
+		"RuleErrBusy":    "err=errBusy",
+		"RuleErrWrapped": `err=fmt.Errorf("wrapped: %w", ErrNotFound)`,
+		"RuleErrEOF":     "err=io.EOF",
+		"RuleErrLimit":   "err=errors.ErrLimit",
+		"RuleErrInvalid": `err=&ValidationError{Field: "id"}`,
+		"RuleErrPath":    "err=&fs.PathError{}",
+		"RuleErrUnknown": `err=errors.New("some error")`,
+		"RuleErrCode":    "err=Code(3)",
+		"RuleErrCause":   "err=&ValidationError{cause: io.EOF}",
+		"RuleErrField":   `o=Outcome{n: 3, err: fmt.Errorf("wrapped: %w", ErrNotFound)}`,
+		"RuleErrList":    "errs=[]error{nil, ErrNotFound}",
+		"RuleErrMap":     `m=map[string]Outcome{"": Outcome{err: ErrNotFound}}`,
+		// Two packages called errors need two names.
+		"RuleErrBoth": `a=errors.ErrLimit, b=errors2.New("some error")`,
+		"RuleErrKept": `err=&ValidationError{Field: "id"}`,
+	} {
+		r := results[name]
+		if want = name + "(" + want + ")"; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
+			t.Errorf("%s: %+v %+v, want %s", name, r, r.Failure, want)
+			continue
+		}
+		if err := r.Save(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := results["RuleErrDistinct"]; r.Status != Passed {
+		t.Errorf("two unknown errors: %+v %+v", r, r.Failure)
+	}
+	outside := tryAll(t, dir, "example.org/pay_test")["RuleOutside"]
+	if outside.Status != Broken || outside.Call() != "RuleOutside(err=pay.ErrNotFound)" {
+		t.Fatalf("external: %+v", outside)
+	}
+	if err := outside.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The saved tests reproduce the failures.
+	if err := os.Remove(filepath.Join(dir, "pay_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "test", ".")
+	cmd.Dir = dir
+	out, _ := cmd.CombinedOutput()
+	for name, r := range results {
+		if r.Saved != "" && !strings.Contains(string(out), "FAIL: Test"+name+"_") {
+			t.Errorf("no failure for %s: %s", name, out)
+		}
+	}
+	if !strings.Contains(string(out), "FAIL: TestRuleOutside_") {
+		t.Errorf("no failure for RuleOutside: %s", out)
+	}
+}
+
+// Generic types appear in the generated values with their type arguments.
+func TestGenericInputs(t *testing.T) {
+	dir := setup(t, map[string]string{
+		"pay.go": `package pay
+
+type Mark struct{ N uint8 }
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+type Pair[A comparable, B any] struct {
+	first  A
+	second map[A]B
+}
+`,
+		"pay_test.go": `package pay
+
+func RuleShort(s Stack[Mark]) bool { s.Push(Mark{}); return len(s.items) < 2 }
+
+func RuleNoSecond(p Pair[string, Stack[int]]) bool { return len(p.second) == 0 }
+`,
+	})
+	results := tryAll(t, dir, "example.org/pay")
+	for name, want := range map[string]string{
+		"RuleShort":    "RuleShort(s=Stack[Mark]{items: []Mark{Mark{}}})",
+		"RuleNoSecond": `RuleNoSecond(p=Pair[string,Stack[int]]{second: map[string]Stack[int]{"": Stack[int]{}}})`,
+	} {
+		r := results[name]
+		if r == nil || r.Status != Broken || r.Call() != want {
+			t.Errorf("%s: %+v, want %s", name, r, want)
+			continue
+		}
+		if err := r.Save(dir); err != nil {
+			t.Error(err)
+		}
+	}
+	cmd := exec.Command("go", "vet", ".")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("the saved tests do not compile: %s", out)
+	}
+}
+
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], pay["RuleTimeGap"], pay["RuleTimeClock"], pay["RuleTimeText"], pay["RuleSpans"], pay["RuleTimeHeld"], pay["RuleTimeList"], pay["RuleTimeFar"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)

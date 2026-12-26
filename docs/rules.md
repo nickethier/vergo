@@ -87,14 +87,29 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 
 - **`passed` is not a proof.** It means Vergo did not find a failing input. It cannot tell you that none exists.
 - **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
-- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule.
+- **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule. If the failure needs a monotonic clock reading, the test takes one with `time.Now` and builds its times from it.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
-Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Strings that your code mentions, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. Vergo cannot make other pointers, other interfaces, functions, channels, or structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
+Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Strings that your code mentions, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). It cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
 
 The command exits 1 if a rule is broken, skipped or invalid.
+
+### Code from outside
+
+If a rule gets an interface with methods or a function, `vergo try` makes one up that returns random values. The failure lists what it returned, in the order of the calls:
+
+```console
+  broken   RuleReserveSame
+
+    RuleReserveSame(w=Warehouse whose Units returns 0, nil, then Units returns 1, nil, sku="", want=1)
+    = false
+```
+
+Here the rule expected two calls to return the same. A rule that needs this can call once and keep the result. `-save` does not write a Go test for such a failure, because the test would need a type with these methods. `vergo try` skips a rule if it cannot make a result of some method, and does not make up an interface of the standard library that gets a pointer or a slice, such as `io.Reader`. A `context.Context` is `context.Background()` or one that is already canceled.
+
+`vergo verify` proves rules about such code [for whatever it returns](modules.md#calls-to-code-that-vergo-does-not-know). The report names the calls.
 
 ## Prove a rule
 
@@ -369,6 +384,26 @@ func RuleKeysDiffer(shop, a, b int) bool {
 
 It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md).
 
+### Rules about sorted lists
+
+Two rules say what a function that sorts should do: the result is in order, and it has the same elements.
+
+```go
+func RuleSorted(items []Item, i int) bool {
+	out := ByPrice(items)
+	return i <= 0 || i >= len(out) || out[i-1].Price <= out[i].Price
+}
+
+func RuleSameItems(items []Item, x Item) bool {
+	return len(ByPrice(items)) == len(items) &&
+		slices.Contains(ByPrice(items), x) == slices.Contains(items, x)
+}
+```
+
+A loop over the result, `slices.IsSorted` and `slices.IsSortedFunc` work too. So do rules about the first element, and about the first few elements as in `out[:n]`. Vergo [trusts Go's sort functions](modules.md#sort-a-slice), and the report says so.
+
+A rule about elements that compare as equal stays `unproved` after `sort.Slice` and `slices.SortFunc`, because Go can put them in any order. If their order matters, compare a second field, or use a stable sort.
+
 ### Rules about hashes
 
 A hash that mixes a number into a state should give different results for different numbers. Vergo proves this for one step, and for a struct whose fields are packed into one word:
@@ -382,6 +417,24 @@ func RuleBytesDiffer(h uint64, a, b byte) bool {
 ```
 
 The proof undoes the steps from the last one to the first. It can undo an exclusive or, a sum, a product with an odd constant, a rotation and `x ^= x >> 33`. Two states with two different bytes can have the same hash, so a rule that says otherwise is false. Loops over a whole text are not covered.
+
+### Rules about times
+
+A rule can compare times, subtract them and add durations:
+
+```go
+func RuleNotExpiredAtOnce(user string, now time.Time, ttl time.Duration) bool {
+	return ttl <= 0 || !NewSession(user, now, ttl).Expired(now)
+}
+```
+
+Go's times have a few surprises, and Vergo includes them:
+
+- `t.Add(d).After(t)` is false for a positive `d` if `t` is close to the last time that Go can store. Limit the input, as in `t.Unix() < 0 || t.Unix() > 1<<40`.
+- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`.
+- `==` also compares the locations, which Vergo does not model. Use `Equal`.
+
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both.
 
 ### Rules that say too little
 
@@ -397,8 +450,11 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 - A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`.
 - A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice, or a copy that `append([]int(nil), xs...)` makes, with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). A method can change an element of a slice in a field, as in `s.words[i>>6] |= bit` ([details](milestones/milestone-95.md)). An argument that is not in a struct can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
+- A rule can use your [generic functions and types](modules.md#generic-functions-and-types), `slices.Contains`, `slices.Index`, `slices.Equal` and `slices.Clone`. The rule itself cannot be generic: write one for each type that matters.
 - A rule can [contain a loop](#rules-with-loops), call functions with loops, or do both. It stays `unproved` when a proof has to link three loops at once, when two loops go through the elements in different orders, when a loop uses the result of such a call as an index, when loops are nested directly in one function, and when the proof needs a fact about the loops that Vergo does not guess. A rule that can loop over the same map twice is `blocked`, because Go can change the order in between.
 - A rule can compare, add, subtract, multiply and divide [floating-point numbers](milestones/milestone-72.md), and convert between them and integers. The report states the assumption that Go rounds each result to the nearest value. A conversion to an integer type that cannot hold the number counts as a panic, because Go returns an unpredictable value. The rule stays `unproved` when the proof needs a fact about a floating-point sum in a loop. A NaN or an infinity makes many rules false, so say which inputs the rule is about, as in `!(price >= 0 && price < 1e9) || ...`.
+- A rule can get [interfaces and functions whose code Vergo does not know](modules.md#calls-to-code-that-vergo-does-not-know), as in `func RuleFetch(s Store, id int) bool`, and your code can call `time.Now()`. A proof holds whatever these calls return. It cannot use that two calls return the same, or that a clock only goes forward. A rule that passes its own type for such an interface is `blocked`, unless Vergo can follow the call to that type.
+- A rule can take an error, and use `errors.Is`, `errors.As` and `err == ErrNotFound` ([details](modules.md#look-at-an-error)). The proof covers errors that your code has never seen. A rule about the message of an error is `blocked`.
 - A rule that calls a function that Vergo cannot model is `blocked`. `vergo try` still tests it.
 - Vergo proves most rules that shift, mask, add and compare whole numbers, such as packing fields into a word and reading them back, or setting bit `i`. Some rules with several products or quotients of unknown numbers, or with bits that mix many inputs, such as [a hash of a whole text](#rules-about-hashes), need a proof written by hand. To write one, put the rule in an ordinary Go file and [register it as a target](modules.md#first-property) with a Lean contract.
 - Results are not stored, so `vergo status` does not show them.

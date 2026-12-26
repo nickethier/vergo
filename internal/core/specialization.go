@@ -14,6 +14,14 @@ func resolveSelector(pkg *types.Package, s string) (string, []types.Type, error)
 	if !strings.Contains(s, "[") {
 		return s, nil, nil
 	} // includes methods
+	// Set[string].Has is the method Has with these type arguments of Set.
+	method := ""
+	if i := strings.LastIndex(s, "]."); i >= 0 {
+		s, method = s[:i+1], s[i+1:]
+		if !token.IsIdentifier(method[1:]) {
+			return "", nil, fmt.Errorf("invalid function selector %q", s+method)
+		}
+	}
 	name, names, ok := selector.Parse(s)
 	if !ok {
 		return "", nil, fmt.Errorf("invalid function selector %q", s)
@@ -29,7 +37,7 @@ func resolveSelector(pkg *types.Package, s string) (string, []types.Type, error)
 		}
 		args[i] = tv.Type
 	}
-	return name, args, nil
+	return name + method, args, nil
 }
 
 // Check the full identity tree before lowering to a representation. A

@@ -25,6 +25,9 @@ func mapField(t types.Type) bool {
 	if mapAtom(primitive(m.Elem())) {
 		return true
 	}
+	if empty, ok := types.Unalias(m.Elem()).(*types.Struct); ok && empty.NumFields() == 0 {
+		return true // a set
+	}
 	named, ok := types.Unalias(m.Elem()).(*types.Named)
 	if !ok || !packageType(named) {
 		return false

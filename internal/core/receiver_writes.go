@@ -204,19 +204,16 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	return nil
 }
 
-// A failed bounds check makes the whole result a panic, so the model never
-// shows a caller the writes that came before it.
+// A failed check, such as a bounds check or a division by zero, makes the whole
+// result a panic, so the model never shows a caller the writes that came before it.
 func receiverCheck(e *Expr) bool {
 	switch operationCheck(e) {
-	case checkRead, checkSubstring, checkCall, checkTruncate:
+	case checkRead, checkSubstring, checkCall, checkTruncate, checkDivisor, checkInt, checkShift:
 		return true
 	case checkWrite:
 		return isArray(e.Type) || e.Op == "put"
 	}
-	if buildsSlice(e) {
-		return true // checkOwnedSlices decides whether it is allowed.
-	}
-	return checkedArithmetic(e) && !divisionCheck(e)
+	return buildsSlice(e) // checkOwnedSlices decides whether it is allowed.
 }
 
 // sharedArray reports whether a store of type t could change what one of the
@@ -291,6 +288,11 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 			return fmt.Errorf("receiver stores disagree with final snapshot")
 		}
 		return nil
+	case "panic":
+		if r.p.World != 0 {
+			return nil // A dependency is nil. The report says that the final receiver is unknown.
+		}
+		fallthrough
 	default:
 		return fmt.Errorf("unsupported receiver terminator %q", n.Kind)
 	}
@@ -377,9 +379,6 @@ func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, calls []*Exp
 		}
 		if r.p.sharedArray(store.Value.Type) {
 			return nil, fmt.Errorf("receiver store %d changes an array that a slice may share", i)
-		}
-		if r.details[store.Value.Type].partial {
-			return nil, fmt.Errorf("receiver store %d has fields that are not modeled", i)
 		}
 		if _, nested := r.p.Records[store.Value.Type]; nested && r.p.programStores() {
 			if store.Value.Op != "arg" || store.Value.ID == 0 {

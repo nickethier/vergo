@@ -105,5 +105,5 @@ func ReadNever() error   { return errNever }
 func ReadAlias() error   { return errAlias }
 func ReadOwn() error     { return errOwn }
 
-// Is compares two errors, which needs their identity.
+// Is compares with an error variable, which Vergo models since milestone 100.
 func Is(p int) bool { return validPort(p) == errClosed }

@@ -223,7 +223,7 @@ func (c *copier) chooseField(t types.Type, field *types.Var) *types.Selection {
 	e := &ast.SelectorExpr{X: ast.NewIdent("owner"), Sel: ast.NewIdent(field.Name())}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	if err := types.CheckExpr(c.fset, pkg, token.NoPos, e, info); err != nil || info.Selections[e] == nil || info.Selections[e].Obj() != field {
-		panic(copyError{field.Pos(), "unsupported field " + field.Name()})
+		panic(copyError{pos: field.Pos(), msg: "unsupported field " + field.Name()})
 	}
 	c.choices[key] = info.Selections[e]
 	return info.Selections[e]
@@ -265,8 +265,8 @@ func (u *copyUnit) follow(pos token.Pos) []ast.Stmt {
 	return out
 }
 
-// partsOnly reports whether pointers to fields are the only reason to copy f.
-func (g *graph) partsOnly(f *ssa.Function) bool {
+// followsFunctions reports whether function values are a reason to copy f.
+func (g *graph) followsFunctions(f *ssa.Function) bool {
 	obj, ok := f.Object().(*types.Func)
-	return ok && g.errors.sources != nil && g.errors.sources.reason(obj) == copyReason{parts: true}
+	return ok && g.errors.sources != nil && g.errors.sources.reason(obj).functions
 }

@@ -3,16 +3,13 @@ name: m45_errors
 features: [type.error]
 packages:
   - path: example.org/vergo/conformance/m45
-    candidates: [Allowed, Divide, Percent, Window.Validate, First, Drain, Nonzero, Formatted, Sentinel, Each]
+    candidates: [Allowed, Divide, Percent, Window.Validate, First, Drain, Nonzero, Formatted, Sentinel, Each, Accepts]
     blockers:
       - selector: Same
         code: unsupported_operation
         feature: type.error
       - selector: Text
         code: unsupported_operation
-        feature: type.error
-      - selector: Accepts
-        code: unsupported_extraction
         feature: type.error
       - selector: Carried
         code: unsupported_operation
