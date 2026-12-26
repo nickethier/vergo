@@ -636,6 +636,10 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 		imports, library = imports+"import RuleBits\n", bitsModule
 		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | bits | settle"
 	}
+	if sortsLists(model) {
+		imports, library = imports+"import RuleSort\n", withSorts(library)
+		first = sortedLists(model, contract) + first
+	}
 	if strings.Contains(model, ".set ") {
 		first = changedList(model, contract, settle) + first
 	}
@@ -665,6 +669,45 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 	return ruleProofWith(model, contract, imports, first+searches+cutTexts(model, cases)+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)
 `+writtenLists(model, cases)+last), library
+}
+
+// sortsLists reports whether the modeled functions call a sort function of Go.
+func sortsLists(model string) bool { return strings.Contains(model, "namespace Vergo.Sort\n") }
+
+func withSorts(library func() (check.Compiled, error)) func() (check.Compiled, error) {
+	return func() (check.Compiled, error) {
+		sorts, err := sortModule()
+		if err != nil {
+			return sorts, err
+		}
+		others, err := library()
+		return others.With(sorts), err
+	}
+}
+
+// sortedLists is an attempt for a rule about sorted slices. It first puts what
+// is known about them in place of the comparison that sorts them.
+func sortedLists(model, contract string) string {
+	result := caseResult(model, contract) + ", decide_eq_true_eq"
+	return `  | attempt (
+      sort_start
+      (try simp only [` + result + `] at *)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
+` + sortedParts(model, result)
+}
+
+// sortedParts is an attempt for a rule about a part of a sorted slice, such as
+// the first ten elements. It reads the elements of the part in the whole slice.
+func sortedParts(model, result string) string {
+	if !strings.Contains(model, "List.take") && !strings.Contains(model, "List.drop") {
+		return ""
+	}
+	return `  | attempt (
+      sort_start
+      (try simp only [Int.toNat_zero, List.drop_zero, List.getElem?_take, List.getElem?_drop, List.length_take, List.length_drop, Nat.min_def] at *)
+      (try simp only [` + result + `] at *)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> sort_rule)
+`
 }
 
 // cutTexts is an attempt for a rule about how a joined text starts or ends, as

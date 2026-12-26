@@ -20,6 +20,7 @@ type sourceTable struct {
 	module    []*packages.Package
 	moduleErr error
 	foreign   map[string]string
+	sorts     *types.Package // see sorts.go
 }
 
 type packageSource struct {
@@ -116,7 +117,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			if g := staticFunction(src.info, fun); g != nil {
 				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
 				found = found || takes
-				generic = generic || copiedGeneric(g)
+				generic = generic || copiedGeneric(g) || sorterOf(g) != ""
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
 					found, parts, generic = found || r.functions, parts || r.parts, generic || r.generic

@@ -737,7 +737,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && e.Op != sortedList && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -851,6 +851,21 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("store in %.32q", t)
 		}
 		args = []string{t, "int", sequenceElem(t)}
+	case sortedList:
+		// The elements that the comparison gets are the only parameters.
+		if b.p.Step != nil || len(e.Args) == 0 {
+			return fmt.Errorf("sort in an unsupported place")
+		}
+		if err := b.p.checkSort(e); err != nil {
+			return err
+		}
+		old := b.params
+		defer func() { b.params = old }()
+		b.params = []string{sequenceElem(t), sequenceElem(t)}
+		args = []string{t}
+		if sorters[e.Value].order != "sort" {
+			args = append(args, b.p.Callees[e.ID].Inputs...)
+		}
 	case "append":
 		if !isSequence(t) {
 			return fmt.Errorf("append to %.32q", t)

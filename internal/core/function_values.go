@@ -30,6 +30,9 @@ func (u *copyUnit) mustList(e ast.Expr) *functionVar {
 // value returns the function that e always is, or nil. A held value outlives
 // the call or statement that it is a part of.
 func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
+	if v := u.comparisons[e]; v != nil {
+		return v
+	}
 	info := u.src.info
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -204,6 +207,9 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 	var free []freeVar
 	seen := map[types.Object]bool{}
 	ast.Inspect(lit, func(n ast.Node) bool {
+		if x, ok := n.(*ast.IndexExpr); ok && u.elements[x] != nil {
+			return false
+		}
 		id, ok := n.(*ast.Ident)
 		if !ok {
 			return true

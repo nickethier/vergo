@@ -305,6 +305,26 @@ func RuleKeysDiffer(shop, a, b int) bool {
 
 It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md).
 
+### Rules about sorted lists
+
+Two rules say what a function that sorts should do: the result is in order, and it has the same elements.
+
+```go
+func RuleSorted(items []Item, i int) bool {
+	out := ByPrice(items)
+	return i <= 0 || i >= len(out) || out[i-1].Price <= out[i].Price
+}
+
+func RuleSameItems(items []Item, x Item) bool {
+	return len(ByPrice(items)) == len(items) &&
+		slices.Contains(ByPrice(items), x) == slices.Contains(items, x)
+}
+```
+
+A loop over the result, `slices.IsSorted` and `slices.IsSortedFunc` work too. So do rules about the first element, and about the first few elements as in `out[:n]`. Vergo [trusts Go's sort functions](modules.md#sort-a-slice), and the report says so.
+
+A rule about elements that compare as equal stays `unproved` after `sort.Slice` and `slices.SortFunc`, because Go can put them in any order. If their order matters, compare a second field, or use a stable sort.
+
 ### Rules about hashes
 
 A hash that mixes a number into a state should give different results for different numbers. Vergo proves this for one step, and for a struct whose fields are packed into one word:

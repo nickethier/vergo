@@ -69,6 +69,8 @@ func trustedCode(assumption string) string {
 		return "fmt.Errorf returns a non-nil error and changes nothing."
 	case strings.HasSuffix(assumption, sprintfTrust):
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
+	case strings.HasSuffix(assumption, sortTrust):
+		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order."
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
@@ -276,6 +278,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedTextSearch != 0 {
 		out["erased."+path+".strings.Index"] = textSearchAssumption(path)
+	}
+	if p.usesSort() {
+		out["erased."+path+".sort"] = path + sortTrust
 	}
 	if p.Erased&erasedNumError != 0 {
 		out["erased."+path+".strconv.NumError"] = path + numErrorTrust
