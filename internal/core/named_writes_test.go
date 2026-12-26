@@ -43,8 +43,8 @@ func TestNamedWriteBoundary(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	for name, want := range map[string]string{
 		"Codes.Put": "expected a struct, number, bool, string or slice receiver", "Grid.Put": "expected a struct, number, bool, string or slice receiver",
-		"Stack.First": "store to read-only slice", "Stack.Fork": "two appends to one slice",
-		"Order": "Go does not order a field read", "Leak": "unsupported result", "Shared": "unsupported argument",
+		"Stack.Fork": "two appends to one slice",
+		"Order":      "Go does not order a field read", "Leak": "unsupported result", "Shared": "unsupported argument",
 		"Delayed": "append to a slice that something else may reach",
 	} {
 		if _, err := core.Load("../../testdata/conformance/m67_named", ".", name); err == nil || !strings.Contains(err.Error(), want) {

@@ -15,11 +15,11 @@ packages:
         code: unsupported_operation
         feature: type.slice
       - selector: Buffer.Poke
-        code: unsupported_operation
+        code: unsupported_extraction
         feature: type.slice
       - selector: Buffer.Push
         code: unsupported_extraction
-        feature: builtin.append_copy
+        feature: type.slice
       - selector: Buffer.Put
         code: unsupported_operation
         feature: type.array

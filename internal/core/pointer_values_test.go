@@ -284,7 +284,7 @@ func TestPointerValueUses(t *testing.T) {
 		"Both":      "unsupported local storage",
 		"Depth":     parent,
 		"Equal":     "comparison of",
-		"First":     "store to read-only slice",
+		"First":     "unsupported local storage or address use",
 		"Kept":      "Save can change it",
 		"Kids":      "field Kids of type",
 		"Looped":    "unsupported live value at loop header",

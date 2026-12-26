@@ -137,3 +137,9 @@ rules:
   - {name: RuleVanNotOverloaded, topic: functions as values}
   - {name: RuleTicketsDiffer, topic: functions as values}
   - {name: RuleTicketsGrow, topic: functions as values, false: ticket numbers start again at 0 after 65535}
+  - {name: RuleSeatTaken, topic: changing elements}
+  - {name: RuleSeatFreed, topic: changing elements}
+  - {name: RuleSellKeepsOthers, topic: changing elements}
+  - {name: RuleSellNotNegative, topic: changing elements}
+  - {name: RuleStockFits, topic: changing elements}
+  - {name: RuleHalfPrice, topic: changing elements}

@@ -140,6 +140,46 @@ func RuleShelfShortens(label string) bool {
 func RuleSeatsInside(s Seats, n uint64) bool {
 	return !s.Taken(n) || n>>6 < uint64(len(s.words))
 }
+func RuleSeatTaken(a, b uint64) bool {
+	if a >= 128 || b >= 128 {
+		return true
+	}
+	s := NewSeats(2)
+	s.Take(a)
+	return s.Taken(b) == (a == b)
+}
+func RuleSeatFreed(s Seats, a, b uint64) bool {
+	if a>>6 >= uint64(len(s.words)) {
+		return true
+	}
+	taken := s.Taken(b)
+	s.Free(a)
+	return s.Taken(b) == (taken && a != b)
+}
+func RuleSellKeepsOthers(s Stock, i, j, n int) bool {
+	if j < 0 || j >= len(s.Lines) || i == j {
+		return true
+	}
+	old := s.Lines[j]
+	s.Sell(i, n)
+	return s.Lines[j] == old
+}
+func RuleSellNotNegative(s Stock, i, n int) bool {
+	return !s.Sell(i, n) || s.Lines[i].Count >= 0
+}
+func RuleStockFits(s Stock, most int) bool {
+	s.Limit(most)
+	for _, l := range s.Lines {
+		if l.Count > most {
+			return false
+		}
+	}
+	return true
+}
+func RuleHalfPrice(cents []int32, i int) bool {
+	half := HalfPrices(cents)
+	return i < 0 || i >= len(cents) || cents[i] < 0 || half[i] >= 0 && half[i] <= cents[i]
+}
 func RuleScannerNext(data []byte) bool {
 	s := Scanner{Data: data}
 	b, ok := s.Next()

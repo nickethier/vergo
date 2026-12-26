@@ -365,6 +365,10 @@ m94_functions:
   limit: {challenges: [negative-limit]}
   order: {challenges: [other-order]}
   copied: {challenges: [late-receiver]}
+m95_held:
+  add: {challenges: [other-bit]}
+  set-qty: {challenges: [keeps-negative]}
+  clear: {challenges: [clears-first]}
 m96_sealed:
   area: {challenges: [doubles-side]}
   area-or: {challenges: [negates-other]}

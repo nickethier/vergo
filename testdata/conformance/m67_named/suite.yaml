@@ -3,7 +3,7 @@ name: m67_named
 features: [func.method, type.pointer, type.slice, builtin.append_copy]
 packages:
   - path: example.org/vergo/conformance/m67
-    candidates: [Tags.Has, Tags.Add, Tags.AddAll, Tags.Len, Tags.Reset, Once, Stack.Push, Stack.Pop, Stack.drop, Reverse, Count.Inc, Count.Take, Mode.Set, Tally.Note, contains]
+    candidates: [Tags.Has, Tags.Add, Tags.AddAll, Tags.Len, Tags.Reset, Once, Stack.Push, Stack.Pop, Stack.drop, Reverse, Count.Inc, Count.Take, Mode.Set, Tally.Note, contains, Stack.First]
     blockers:
       - selector: Codes.Put
         code: unsupported_receiver
@@ -11,9 +11,6 @@ packages:
       - selector: Grid.Put
         code: unsupported_receiver
         feature: func.method
-      - selector: Stack.First
-        code: unsupported_operation
-        feature: type.slice
       - selector: Stack.Fork
         code: unsupported_extraction
         feature: builtin.append_copy

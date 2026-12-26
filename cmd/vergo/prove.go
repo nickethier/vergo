@@ -564,6 +564,8 @@ const outcomeLemmas = `theorem bind_done (x : α) (f : α → Vergo.Outcome β) 
 theorem bind_panic (f : α → Vergo.Outcome β) : Vergo.Outcome.panic.bind f = .panic := rfl
 theorem bind_ite {c : Prop} [Decidable c] (a b : Vergo.Outcome α) (f : α → Vergo.Outcome β) :
     (if c then a else b).bind f = if c then a.bind f else b.bind f := by split <;> rfl
+theorem ite_result {c : Prop} [Decidable c] (a b x : Vergo.Outcome α) :
+    ((if c then a else b) = x) = (if c then a = x else b = x) := by split <;> rfl
 `
 
 const failureLemmas = `theorem bindOr_done (x : β) (f : β → α) (g : α) : (Vergo.Outcome.done x).bindOr f g = f x := rfl
@@ -633,6 +635,9 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 		imports, library = imports+"import RuleBits\n", bitsModule
 		first, settle = "  | attempt ((try simp only ["+caseResult(model, contract)+"]); bits)\n", "first | omega | bits | settle"
 	}
+	if strings.Contains(model, ".set ") {
+		first = changedList(model, contract, settle) + first
+	}
 	searches := ""
 	if searchesText(model) {
 		self := ""
@@ -686,6 +691,26 @@ func writtenLists(model, cases string) string {
         Int.reduceLE, Int.reduceLT, BitVec.reduceOfInt, BitVec.reduceToInt, ne_eq, not_false_eq_true, not_true_eq_false,
         and_true, true_and, and_self, Bool.true_eq_false, Bool.false_eq_true, reduceCtorEq, ↓reduceIte` + bind + `]
 ` + cases + `)
+`
+}
+
+// changedList is an attempt for rules about a list in which the code changes
+// elements, or bits of them, such as a set of numbers. It looks up what each
+// store left behind before it splits the rule into its cases.
+func changedList(model, contract, settle string) string {
+	result := caseResult(model, contract) + ", decide_eq_true_eq"
+	if strings.Contains(model, "def Outcome.bind") {
+		result = "ite_result, reduceCtorEq, " + result
+	}
+	if !usesBits(model) {
+		return `  | attempt (
+      (try simp only [` + result + `]) <;> (try read_stores) <;> (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> settle)
+`
+	}
+	return `  | attempt (
+      (try simp only [` + result + `])
+      (try read_stores) <;> (try single_bits) <;> (repeat' split_if) <;> (try simp only [` + result + `] at *) <;>
+        (try plain_indexes at *) <;> (try single_bits at *) <;> first | contradiction | ` + strings.TrimPrefix(settle, "first | ") + `)
 `
 }
 

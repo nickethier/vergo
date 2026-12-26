@@ -379,3 +379,7 @@
 5 vergo TestTryCommand
 4 core TestBitsLenTargets
 4 core TestVariableAssumptions
+300 core TestHeldSlices
+60 vergo TestConformance/m95_held
+60 vergo TestStoredElementRules
+150 vergo TestStoringLoopRules

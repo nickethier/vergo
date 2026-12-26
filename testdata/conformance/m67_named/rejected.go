@@ -8,9 +8,6 @@ type Grid [4]int
 
 func (g *Grid) Put(i, v int) { g[i] = v }
 
-// First writes an element that other slices may share.
-func (s *Stack) First(x int) { (*s)[0] = x }
-
 // Fork keeps a slice that a later append writes to.
 func (s *Stack) Fork(a, b int) Stack {
 	old := *s
