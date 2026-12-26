@@ -325,12 +325,14 @@ vergo TestErrorRules 80
 vergo TestExportStandaloneRegression 27
 vergo TestFalseRulesAreNotProved 31
 vergo TestFalseSeveralLoopRules 162
+vergo TestFieldRules 200
 vergo TestFloatLoopRules 42
 vergo TestFloatRules 132
 vergo TestFoundRules 427
 vergo TestFunctionValueRules 69
 vergo TestGenericRules 60
 vergo TestGroupRules 300
+vergo TestGrowthRules 60
 vergo TestHashRules 60
 vergo TestHeapCLIDivergence 7
 vergo TestInspectMBT 7

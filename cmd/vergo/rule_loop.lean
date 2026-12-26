@@ -3078,7 +3078,7 @@ def At.found (a : At) (held := false) : TacticM (Array (Expr × Expr)) := do
   for (s, i) in a.states.zipIdx do
     unless a.next.all fun p => (a.after p)[i]! == s do continue
     for (x, k) in r.results.zipIdx do
-      if a.done.all fun p => p.outcome.getAppArgs[k]! == s then kept := kept.push (← mkEq x a.init[i]!)
+      if !a.done.isEmpty && a.done.all fun p => p.outcome.getAppArgs[k]! == s then kept := kept.push (← mkEq x a.init[i]!)
   if held && kept.isEmpty then return #[]
   let constants ← a.constants
   let other (e : Expr) : TacticM Expr := return constants.foldr mkOr e
@@ -4286,6 +4286,25 @@ elab "number_cases" : tactic => do
     evalTactic (← `(tactic| all_goals (rcases Decidable.em $c with special | normal <;>
       (try simp only [special, normal, true_or, false_or, true_implies, false_implies, forall_const] at *))))
 
+/-- If `goal` can only follow from a contradiction, as where `r >= 1 && r <= 9`
+is false because of its first half: what the last conditions about the results
+have to contradict, and how that proves the goal. -/
+def impossible (runs : Array Ran) (goal : Expr) : TacticM (Array (Expr × (Expr → TacticM Expr))) := do
+  let absurd := goal.isConstOf ``False || match goal.eq? with
+    | some (_, a, b) => a.isConstOf ``Bool.false && b.isConstOf ``Bool.true || a.isConstOf ``Bool.true && b.isConstOf ``Bool.false
+    | none => false
+  unless absurd do return #[]
+  let results := runs.flatMap (·.results) |>.filter (·.isFVar)
+  let mut out := #[]
+  for d in (← getLCtx).decls.toArray.reduceOption.reverse do
+    if d.isImplementationDetail || out.size == 2 then continue
+    let type ← instantiateMVars d.type
+    let (p, no) := match type.not? with | some p => (p, true) | none => (type, false)
+    unless plain p && results.any (p.containsFVar ·.fvarId!) do continue
+    let close (h : Expr) : TacticM Expr := mkFalseElim goal (if no then mkApp d.toExpr h else mkApp h d.toExpr)
+    out := out.push (if no then p else mkNot p, close)
+  return out
+
 /-- Prove a goal about the results of the runs. Later attempts guess more. The
 search stops after `thousands` of heartbeats. -/
 partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (levels := [(false, 0), (false, 1), (true, 1)]) : TacticM Expr := do
@@ -4322,8 +4341,11 @@ partial def conclude (runs : Array Ran) (goal : Expr) (thousands := 900000) (lev
   let split (rs : Array Ran) (prove : TacticM Expr) : TacticM Expr := do inCases (← decisive rs goal).toList goal prove
   -- A pass that is too long to read with all of its conditions is of no use.
   let runs := runs.filter (!·.search.plain)
+  let wrong ← impossible runs goal
   for (hard, level) in levels do
     for r in runs.reverse do attempts := attempts.push (split #[r] (fromOne hard level r goal))
+    for (p, close) in wrong do
+      for r in runs.reverse do attempts := attempts.push (do close (← fromOne hard level r p))
     for h : i in [0:runs.size] do
       for r in runs[:i].toArray.reverse do attempts := attempts.push (split #[r, runs[i]] (fromTwo hard level r runs[i] goal))
   let start ← IO.getNumHeartbeats

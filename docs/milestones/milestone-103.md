@@ -101,11 +101,26 @@ func RuleHandKeepsTotal(b Branch, from, to, cents int) bool {
 
 Two more say that a payment is counted once, and that paying out never leaves a purse below zero. A fifth is false on purpose, and `vergo try` finds an input that breaks it.
 
-Rules about a slice of structs that the function made with `make` stay unproved, also when it writes the elements without a method.
+A rule about each element stays unproved if a loop calls a method on every element of a slice that the function made with `make`. It is proved if the loop writes the field itself.
 
 ## More proofs
 
-TODO
+Vergo already accepted the code of some rules that it could not prove. It now proves these too, without a new assumption. Lean checks each proof as before.
+
+* **Structs in loops.** The search for facts about a loop looked at a struct as one value. It now treats each field as a loop variable, also in structs inside structs, and also the fields of a result. So it can guess that three counters add up to the index, or that a flag is set after the first pass. This proves rules about the highest bid, a tally with three counters, and code that reads from a `bytes.Reader`.
+* **Numbers that grow.** For a loop such as `delay *= 2` that counts its passes, the search tries the limit `start * 2^i`, where `i` is the number of passes so far. If the rule limits the passes, the product cannot wrap around.
+* **Number parsers.** `strconv.Atoi` has two loops with many ways through a pass. For a rule that checks the number afterwards, any result will do. So Vergo proves only that the call ends without a panic, and then the rule for every result that the call could have. If that fails, it goes on as before.
+* **Numbers from bytes.** `int(b[0])<<8 | int(b[1])` is `int(b[0])*256 + int(b[1])`, because the second byte fits below the first.
+
+[These rules](../../testdata/rules/shop/auctions_test.go) are examples. A rule about a pause that triples with each try is false without a limit, and `vergo verify` shows a number of tries for which it wraps around.
+
+`vergo try` and `vergo verify` also find more inputs that break a rule. Some tries now have parts that depend on each other: two structs that differ in one field, a sorted list, or two groups of texts that are equal once they are joined. Numbers and texts from the code that the rule reaches are used more often. This breaks a rule that says that two different pairs of a tenant and a name never have the same key `tenant + ":" + name`.
+
+Some rules stay unproved:
+
+* which number a text stands for, or which texts are numbers
+* how large a number gets that a loop multiplies by another variable
+* three or more bytes that are joined with `|` into a signed number
 
 ## Checks
 

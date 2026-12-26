@@ -217,6 +217,23 @@ func RuleUpTo(prices []int, limit int) bool {
 
 If the loop appends one element for each element of its argument, Vergo also knows its place, as in `out[i] == users[i].Name`. A rule that no matching element was left out stays `unproved`.
 
+A loop can also keep a struct, change it through its methods, or read from a `bytes.Reader`. Vergo then follows each field on its own. These rules are proved:
+
+```go
+// HighestBid returns a pointer to one of the bids, or nil.
+func RuleHighestBidIsHighest(bids []Bid, i int) bool {
+	return i < 0 || i >= len(bids) || HighestBid(bids).Cents >= bids[i].Cents
+}
+
+// TrendOf counts how often a price went up, down, or stayed the same.
+func RuleTrendCountsAll(changes []int) bool {
+	t := TrendOf(changes)
+	return t.Up+t.Down+t.Same == len(changes)
+}
+```
+
+For a loop that multiplies a number on each pass, as in `delay *= 2`, say how many passes there can be: `n < 0 || n > 10 || Delay(n) <= time.Hour`. Vergo then knows how large the number can get. Without a limit on `n` such a number wraps around, and the rule is usually false.
+
 ### Rules about texts that a loop builds
 
 A function often builds a text piece by piece, with `append` to a `[]byte` or with `+=`. Vergo learns how such a text starts and ends, how long it is, and which bytes it can have. These rules are proved:

@@ -19,6 +19,8 @@ rules:
   - {name: RuleBestReviewsLimit, topic: sorting}
   - {name: RuleBestReviewsOrder, topic: sorting}
   - {name: RuleBestReviewsTies, topic: sorting, false: sort.Slice says nothing about the order of ties}
+  - {name: RuleBidPauseInRange, topic: slices and loops}
+  - {name: RuleBidPausePositive, topic: slices and loops, false: the pause wraps around after many tries}
   - {name: RuleBinOrderChains, topic: comparing strings}
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
@@ -26,6 +28,7 @@ rules:
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleByAuthorKeepsReviews, topic: sorting}
   - {name: RuleByAuthorOrder, topic: sorting}
+  - {name: RuleByteAfterNeedsData, topic: structs in loops}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleCacheKeyPrefix, topic: strings}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}
@@ -88,6 +91,7 @@ rules:
   - {name: RuleHandKeepsTotal, topic: changing elements}
   - {name: RuleHiddenNeverMissing, topic: errors as values, false: HideMissing keeps an error that wraps ErrNoParcel}
   - {name: RuleHideMissing, topic: errors as values}
+  - {name: RuleHighestBidIsHighest, topic: structs in loops}
   - {name: RuleHighestOffer, topic: functions as values}
   - {name: RuleInStockMeansAll, topic: slices and loops}
   - {name: RuleInvoiceDistinct, topic: strings}
@@ -105,6 +109,7 @@ rules:
   - {name: RuleListedRole, topic: generic types}
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
+  - {name: RuleLotNumber, topic: shifts and bit masks}
   - {name: RuleLowestPriceFirst, topic: sorting}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
@@ -119,6 +124,7 @@ rules:
   - {name: RuleNewPassValid, topic: times}
   - {name: RuleNilPlanHasNoSeats, topic: pointers that may be nil}
   - {name: RuleNilPromotionKeeps, topic: interfaces}
+  - {name: RuleNoBidNoWinner, topic: structs in loops}
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
   - {name: RuleNoRolesNoEntry, topic: generic types}
@@ -140,10 +146,10 @@ rules:
   - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
+  - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
   - {name: RulePayInCounted, topic: changing elements}
   - {name: RulePayInOnlyThatPurse, topic: changing elements}
   - {name: RulePayOutNeverNegative, topic: changing elements}
-  - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
@@ -212,6 +218,7 @@ rules:
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSortedPricesTwice, topic: sorting}
+  - {name: RuleSpanCovers, topic: structs in loops}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStockFits, topic: changing elements}
@@ -233,6 +240,7 @@ rules:
   - {name: RuleTierRateGrows, topic: choices and tables}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleTrendCountsAll, topic: structs in loops}
   - {name: RuleTurnstileAllowsNew, topic: unknown dependencies}
   - {name: RuleTurnstileNeverNegative, topic: unknown dependencies}
   - {name: RuleUndoGivesLatest, topic: generic types}
