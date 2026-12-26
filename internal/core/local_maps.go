@@ -129,6 +129,9 @@ func (l *lowering) newMap(env bindings, v ssa.Value) *Expr {
 	if h == nil {
 		return &Expr{Op: "const", Type: typ, Value: "[]"}
 	}
+	if h.Op != "map-history" {
+		return h // See builtMap.
+	}
 	var entries []*Expr
 	for ; h != nil; h = h.Args[2] {
 		if h.Args[1] == nil {
@@ -176,6 +179,11 @@ func (l *lowering) mapInput(env bindings, v *ssa.Lookup) bool {
 // Resume after the access, retaining checks exactly once before any split.
 func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
 	i := b.Instrs[j]
+	if m, ok := i.(*ssa.MakeMap); ok {
+		if err := l.checkLiteral(m); err != nil {
+			return nil, err
+		}
+	}
 	if handled, err := l.buildMap(env, i); err != nil {
 		return nil, err
 	} else if handled {

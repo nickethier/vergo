@@ -435,7 +435,7 @@ func (l *lowering) findAddresses() error {
 			}
 			for _, use := range uses {
 				for _, store := range stores {
-					if follows(store, use, a) {
+					if follows(store, use, a.Block()) {
 						return l.fail(store, "store to a local variable after its address was used")
 					}
 				}
@@ -543,7 +543,7 @@ func (l *lowering) addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) 
 // follows reports whether store can run after use. If a is not nil, store writes
 // to the variable that a makes. Each run of a makes a new one, so a later pass of
 // a loop that runs a again does not count.
-func follows(store, use ssa.Instruction, a *ssa.Alloc) bool {
+func follows(store, use ssa.Instruction, made *ssa.BasicBlock) bool {
 	from := use.Block()
 	if _, phi := use.(*ssa.Phi); !phi && from == store.Block() &&
 		slices.Index(from.Instrs, store) > slices.Index(from.Instrs, use) {
@@ -557,7 +557,7 @@ func follows(store, use ssa.Instruction, a *ssa.Alloc) bool {
 	for len(pending) != 0 {
 		b := pending[len(pending)-1]
 		pending = pending[:len(pending)-1]
-		if seen[b] || a != nil && b == a.Block() {
+		if seen[b] || b == made {
 			continue
 		}
 		if b == store.Block() {

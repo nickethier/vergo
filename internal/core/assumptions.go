@@ -353,6 +353,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if slices.ContainsFunc(append(slices.Clone(p.Inputs), p.Results...), p.holdsMap) {
 			out["map_fields"] = "A map in a struct field is modeled as a list of its entries, in which the first one with a key counts. They must not change during the call. Nil and empty maps have the same observations. The model does not say which structs share a map."
 		}
+		if slices.ContainsFunc(p.Inputs, holdsSlices) {
+			out["map_slices"] = "A slice in a map from the caller is modeled as a copy of its elements. They must not change during the call. Nil and empty slices have the same observations."
+		}
 		if root && slices.ContainsFunc(p.Results, isMap) {
 			out[BuiltMapsAssumptionKey] = BuiltMapsAssumption
 		}

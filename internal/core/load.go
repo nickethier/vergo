@@ -503,8 +503,8 @@ func (l *lowering) argument(t types.Type) string {
 	case *types.Slice:
 		elem = l.typ(u.Elem())
 	case *types.Map:
-		key, elem := l.typ(u.Key()), l.typ(u.Elem())
-		if _, record := l.p.Records[elem]; !mapKey(key) || !mapAtom(elem) && !record {
+		key, elem := l.typ(u.Key()), l.argument(u.Elem())
+		if !mapKey(key) || !l.p.mapElement(elem) {
 			return ""
 		}
 		return "map[" + key + "]" + elem

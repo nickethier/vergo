@@ -176,7 +176,7 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	}
 	for i, types := range [][]string{p.Inputs[1:], values} {
 		for _, t := range types {
-			if !receiverLeaf(t) && !b.details[t].receiver && (i == 0 || t != errorFlag) {
+			if !receiverLeaf(t) && !isMap(t) && !b.details[t].receiver && (i == 0 || t != errorFlag) {
 				return fmt.Errorf("invalid writable receiver value type %q", t)
 			}
 		}

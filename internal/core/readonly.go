@@ -189,7 +189,7 @@ func (l *lowering) receiverRead(v ssa.Value) ssa.Value {
 // pureBuiltin accepts the builtins that lowering turns into expressions.
 func pureBuiltin(c *ssa.Call) bool {
 	b, ok := c.Call.Value.(*ssa.Builtin)
-	return ok && (b.Name() == "len" || b.Name() == "min" || b.Name() == "max")
+	return ok && (b.Name() == "len" || b.Name() == "min" || b.Name() == "max" || b.Name() == "delete" || b.Name() == "clear")
 }
 
 // snapshotOperand accepts immutable values: scalars, strings, arrays and the

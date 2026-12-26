@@ -578,7 +578,7 @@ func (s *DiscoveredSymbol) explain(issue DiscoveryIssue) {
 func ruleLimit(p *Program) string {
 	receiver := p.ReadOnlyReceiver || p.WritableReceiver // The rule keeps the struct in a variable.
 	limited := func(t string) bool {
-		return !scalarType(t) && t != "string" && !p.plainValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
+		return !p.readableValue(t) && !(receiver && (t == p.Inputs[0] || isArray(t)))
 	}
 	if !p.hasMemory() && !(receiver && summarizeEffects(p).MayExhaust && !p.plainValue(p.Inputs[0])) && !slices.ContainsFunc(slices.Concat(p.Inputs, p.Results), limited) {
 		return ""

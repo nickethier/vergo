@@ -38,7 +38,7 @@ func (l *lowering) compositionCall(env bindings, c *ssa.Call) (*Expr, error) {
 	// An ordinary loop can use every result that is a value.
 	values := l.p.genericLoop() && !l.p.hasMemory() && f.Signature.Results().Len() != 0
 	for r := range f.Signature.Results().Variables() {
-		values = values && l.p.plainValue(l.argument(r.Type()))
+		values = values && l.p.readableValue(l.argument(r.Type()))
 	}
 	element := l.p.genericLoop() && !l.p.hasMemory() && returnsElement(f)
 	if !values && !element && (f.Signature.Results().Len() != 1 || !scalarType(l.typ(c.Type()))) {
