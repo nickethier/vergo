@@ -20,6 +20,7 @@ type sourceTable struct {
 	module    []*packages.Package
 	moduleErr error
 	foreign   map[string]string
+	builder   *bool // see knowsBuilder
 }
 
 type packageSource struct {
@@ -68,12 +69,14 @@ func (t *sourceTable) declaration(f *types.Func) (*packageSource, *ast.FuncDecl)
 type copyReason struct {
 	functions bool // It makes a function value or calls a function that takes one.
 	parts     bool // It passes a pointer to a field, see struct_parts.go.
+	texts     bool // It writes to a strings.Builder or converts characters, see text_builders.go and text_runes.go.
 }
 
 // needsCopy reports whether there is a reason to copy f.
 func (t *sourceTable) needsCopy(f *types.Func) bool { return t.reason(f) != copyReason{} }
 
-// reason looks at f and the functions that it calls in its module.
+// reason looks at f and the functions that it calls in its module. It also looks
+// at functions of package strings that write to a builder.
 func (t *sourceTable) reason(f *types.Func) copyReason {
 	if known, ok := t.uses[f]; ok {
 		return known
@@ -83,7 +86,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 	if decl == nil {
 		return copyReason{}
 	}
-	found, parts := false, false
+	found, parts, texts := false, false, false
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -96,6 +99,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		case *ast.CallExpr:
 			fun := ast.Unparen(x.Fun)
 			parts = parts || lendsPart(src.info, x)
+			texts = texts || runeFunction(src.info, x) != ""
 			switch i := fun.(type) {
 			case *ast.IndexExpr:
 				fun = i.X
@@ -109,9 +113,12 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 			if g := staticFunction(src.info, fun); g != nil {
 				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
 				found = found || takes
+				texts = texts || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
-					found, parts = found || r.functions, parts || r.parts
+					found, parts, texts = found || r.functions, parts || r.parts, texts || r.texts
+				} else if inStrings(g.Pkg()) {
+					texts = texts || t.reason(g).texts
 				}
 			}
 		case *ast.SelectorExpr:
@@ -124,9 +131,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !called[x]
 			}
 		}
-		return !found || !parts
+		return !found || !parts || !texts
 	})
-	t.uses[f] = copyReason{found, parts}
+	t.uses[f] = copyReason{found, parts, texts}
 	return t.uses[f]
 }
 

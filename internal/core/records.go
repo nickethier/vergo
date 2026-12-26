@@ -4,6 +4,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -11,6 +12,75 @@ import (
 func packageType(t *types.Named) bool {
 	obj := t.Obj()
 	return t.TypeParams().Len() == 0 && obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope()
+}
+
+// plainType is true for a type without type parameters, also one that a function
+// declares.
+func plainType(t *types.Named) bool { return packageType(t) || localType(t) }
+
+// localType is true for a type that a function declares, unless the function has
+// type parameters: such a type could mean something else in each instance.
+func localType(t *types.Named) bool {
+	obj := t.Obj()
+	if t.TypeParams().Len() != 0 || obj.Pkg() == nil || obj.Parent() == nil || obj.Parent() == obj.Pkg().Scope() {
+		return false
+	}
+	for s := obj.Parent(); s != nil; s = s.Parent() {
+		for _, name := range s.Names() {
+			if o, ok := s.Lookup(name).(*types.TypeName); ok {
+				if _, param := o.Type().(*types.TypeParam); param {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// localKey tells the types in t that functions declare from others with the same
+// name. It counts them in the order of the source.
+func localKey(t types.Type) string {
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		if localType(t) {
+			return "#" + strconv.Itoa(localNumber(t.Obj()))
+		}
+	case *types.Struct:
+		key := ""
+		for f := range t.Fields() {
+			key += localKey(f.Type())
+		}
+		return key
+	case *types.Slice:
+		return localKey(t.Elem())
+	case *types.Array:
+		return localKey(t.Elem())
+	case *types.Pointer:
+		return localKey(t.Elem())
+	case *types.Map:
+		return localKey(t.Key()) + localKey(t.Elem())
+	}
+	return ""
+}
+
+func localNumber(obj *types.TypeName) int {
+	n := 0
+	var visit func(*types.Scope) bool
+	visit = func(s *types.Scope) bool {
+		for child := range s.Children() {
+			if o, ok := child.Lookup(obj.Name()).(*types.TypeName); ok && o.Parent() == child {
+				if n++; o == obj {
+					return true
+				}
+			}
+			if visit(child) {
+				return true
+			}
+		}
+		return false
+	}
+	visit(obj.Pkg().Scope())
+	return n
 }
 
 // Keep type identities separate across packages, even for equal layouts.
@@ -35,7 +105,7 @@ func (l *lowering) record(t types.Type) string {
 		skips = l.skips
 	}
 	if named, ok := t.(*types.Named); ok {
-		if !packageType(named) {
+		if !plainType(named) {
 			return ""
 		}
 		r.Name = named.Obj().Name()

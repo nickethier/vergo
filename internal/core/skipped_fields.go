@@ -160,7 +160,7 @@ type skipSet struct {
 }
 
 func recordKey(t types.Type) string {
-	return "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() })
+	return "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() }) + localKey(t)
 }
 
 // modeledField reports whether a record can have a field of type t.
@@ -168,7 +168,7 @@ func modeledField(t types.Type, pointer bool) bool {
 	t = types.Unalias(t)
 	if _, ok := t.Underlying().(*types.Struct); ok && !zoneHandle(t) {
 		named, ok := t.(*types.Named)
-		return ok && packageType(named) || !ok && !pointer
+		return ok && plainType(named) || !ok && !pointer
 	}
 	if isError(t) {
 		return false
@@ -196,7 +196,7 @@ func listElement(t types.Type, outer []types.Type) bool {
 	if !ok {
 		return primitive(t) == "string" || primitive(t) == "bool"
 	}
-	if !packageType(named) {
+	if !plainType(named) {
 		return false
 	}
 	outer = append(outer, t)

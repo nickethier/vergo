@@ -35,17 +35,19 @@ const (
 )
 
 type copier struct {
-	table    *sourceTable
-	fset     *token.FileSet
-	info     *types.Info
-	packages map[*types.Package]*copyPackage
-	order    []*copyPackage
-	codes    map[string]*functionCode
-	literals map[literalKey]*functionCode
-	copies   map[string]*functionCopy
-	types    typeutil.Map // see typeKey
-	choices  map[fieldChoice]*types.Selection
-	count    int
+	table     *sourceTable
+	fset      *token.FileSet
+	info      *types.Info
+	packages  map[*types.Package]*copyPackage
+	order     []*copyPackage
+	codes     map[string]*functionCode
+	literals  map[literalKey]*functionCode
+	copies    map[string]*functionCopy
+	types     typeutil.Map // see typeKey
+	choices   map[fieldChoice]*types.Selection
+	count     int
+	templates map[string]*textTemplate // see text_builders.go
+	runes     *types.Package           // see text_runes.go
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -362,7 +364,7 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
 			}
-		} else if len(code.targs) == 0 && code.decl != nil && sameModule(u.pkg.pkg, code.fn.Pkg()) && u.c.table.needsCopy(code.fn) {
+		} else if len(code.targs) == 0 && code.decl != nil && u.copies(code.fn) {
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
 			}
@@ -374,6 +376,14 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 		return u.reference(v, e.Fun.Pos()), args, code.sig
 	}
 	return u.bindCopy(v, e)
+}
+
+// copies reports whether to call a copy of f instead of f.
+func (u *copyUnit) copies(f *types.Func) bool {
+	if sameModule(u.pkg.pkg, f.Pkg()) {
+		return u.c.table.needsCopy(f)
+	}
+	return inStrings(f.Pkg()) && u.c.table.reason(f).texts
 }
 
 // attempt makes an optional copy: the caller can call the function itself.
@@ -562,6 +572,11 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 			slots = append(slots, slot{typ: p.Type(), set: set, name: name})
 			continue
 		}
+		if v := u.text(e.Args[i]); v != nil {
+			key += fmt.Sprintf("/%d=text", i)
+			slots = append(slots, u.textSlot(v, from, code, e.Pos()))
+			continue
+		}
 		if part := u.passed(e.Args[i]); part != nil && code.decl != nil && code.lit == nil && structPointer(p.Type()) != nil {
 			key += fmt.Sprintf("/%d", i) + u.c.partKey(part)
 			slots = append(slots, u.partSlot(part, from, code.src, code.decl, e.Pos()))
@@ -626,6 +641,9 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr) (*functionCopy, []
 			continue
 		}
 		cp.results = append(cp.results, types.NewVar(r.Pos(), pkg.pkg, "", r.Type()))
+	}
+	for range n.gives {
+		cp.results = append(cp.results, types.NewVar(n.node.Pos(), pkg.pkg, "", byteSlice))
 	}
 	sig := types.NewSignatureType(nil, nil, nil, types.NewTuple(cp.params...), types.NewTuple(cp.results...), variadic)
 	cp.fn = types.NewFunc(n.node.Pos(), pkg.pkg, n.name, sig)
@@ -703,7 +721,11 @@ func (cp *functionCopy) emit() {
 	if slices.ContainsFunc(cp.results, func(v *types.Var) bool { return holdsFunctions(v.Type()) }) {
 		cp.unit.fail(cp.unit.node.Pos(), "a function that is returned is used in a way that Vergo does not follow")
 	}
-	cp.declare(cp.unit.whole(body))
+	out := cp.unit.whole(body)
+	if len(cp.unit.gives) != 0 {
+		out.List = append(out.List, cp.unit.giveTexts(body.Rbrace))
+	}
+	cp.declare(out)
 }
 
 func (cp *functionCopy) declare(body *ast.BlockStmt) {
