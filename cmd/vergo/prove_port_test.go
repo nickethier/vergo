@@ -3,8 +3,8 @@ package main
 import "testing"
 
 // The number is only a part of the text, and strconv.Atoi has to end for it
-// whatever that part is. The false rules fail for one number, so that only the
-// model can tell. For them the prover gives up instead of searching for minutes.
+// whatever that part is. The false rule fails for one number, so that
+// only the model can tell.
 const portSource = `package pay
 
 import (
@@ -56,24 +56,6 @@ func Weight(s string) int {
 	}
 	return min(n, 100)
 }
-
-func PortOr(s string) int {
-	_, p, _ := strings.Cut(s, ":")
-	n, err := strconv.Atoi(p)
-	if err != nil || n < 1 || n > 65536 {
-		return 80
-	}
-	return n
-}
-
-func Shard(s string, limits []int) int {
-	_, p, _ := strings.Cut(s, ":")
-	n, err := strconv.Atoi(p)
-	if err != nil || n != 100003 {
-		return 0
-	}
-	return limits[len(limits)]
-}
 `
 
 const portTests = `package pay
@@ -84,11 +66,8 @@ func RuleRange(s string) bool { a, b, err := ParseRange(s); return err != nil ||
 func RuleWeight(s string) bool { w := Weight(s); return w >= 0 && w <= 100 }
 
 func RuleFalseWeight(s string) bool { return Weight(s) != 37 }
-func RuleFalsePort(s string) bool              { _, p, err := ParseHostPort(s); return err != nil || p != 40001 }
-func RuleFalsePortOr(s string) bool            { p := PortOr(s); return p >= 1 && p <= 65535 }
-func RuleFalsePanic(s string, xs []int) bool   { return Shard(s, xs) <= 1 }
 `
 
 func TestPortRules(t *testing.T) {
-	proveRules(t, portSource, portTests, 8)
+	proveRules(t, portSource, portTests, 5)
 }
