@@ -322,6 +322,10 @@ var handRules = []handRule{
 	{"FalseInsertContains", []string{"Contains", "Insert"}, treeParam + " (v w : Int)", `FUN1(t v; m => FUN0(m w; r => (.done r)))`},
 }
 
+// handAudit checks a proof. These models are not translated from Go, so there is
+// nothing that they agree with.
+const handAudit = "import Proof\ntheorem checked : Contract.Contract := Proof.proved\n#print axioms checked\n"
+
 // narrow turns a model for 64 bits into one for 32 bits.
 var narrow = strings.NewReplacer("ofInt 64", "ofInt 32", "9223372036854775808", "2147483648", "9223372036854775807", "2147483647", "72057594037927936", "268435456")
 
@@ -391,8 +395,7 @@ func TestRecursionRules(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			// These models are not translated from Go, so there is nothing that they agree with.
-			ms[len(ms)-1].Source = "import Proof\ntheorem checked : Contract.Contract := Proof.proved\n#print axioms checked\n"
+			ms[len(ms)-1].Source = handAudit
 			_, output, _, err := check.RunAndInspectGoRule(context.Background(), ms, check.GoRuleOptions{Limit: ruleTimeLimit, Fallback: &check.Fallback{
 				Module:  check.Module{Name: "Proof", Source: proofSource(proof, "")},
 				Library: func() (check.Compiled, error) { return compiled, nil },
@@ -409,4 +412,40 @@ func TestRecursionRules(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// TestLinkedRules proves rules about linked types without a loop or a self call,
+// which have no fuel.
+func TestLinkedRules(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	const outcome = "inductive Outcome where\n  | done (r : Bool)\n  | panic\n  deriving DecidableEq\n"
+	for _, c := range []struct{ name, types, result, body, want string }{
+		{"PushValue", "", "Bool", `decide ((GoRecords.«NodePointer».«of» (GoRecords.«Node».mk v l)).«f_Value».«f_Val» = v)`, "true"},
+		{"PushNotNil", "", "Bool", `(GoRecords.«NodePointer».«of» (GoRecords.«Node».mk v l)).«f_NonNil»`, "true"},
+		{"Next", outcome, "Outcome", `(if (!l.«f_NonNil») then .done true else (if l.«f_NonNil» then .done (decide (l.«f_Value».«f_Val» ≤ 9223372036854775807)) else .panic))`, ".done true"},
+		{"FalseNotNil", "", "Bool", `l.«f_NonNil»`, "true"},
+		{"FalsePanic", outcome, "Outcome", `(if l.«f_NonNil» then .done true else .panic)`, ".done true"},
+	} {
+		params := nodeParam + " (v : Int)"
+		model := handSupport + handTypes + c.types + "set_option linter.unusedVariables false in\ndef implementation " + params + " : " + c.result + " :=\n  " + c.body + "\n"
+		contract := "import Model\n\ndef Contract : Prop :=\n  ∀ " + params + ",\n  (l.«Valid» ∧ l.«nodes» < 72057594037927936) →\n" +
+			"  (-9223372036854775808 ≤ v ∧ v ≤ 9223372036854775807) →\n  implementation l v = " + c.want + "\n"
+		proof, library := arithmeticProof(model, contract)
+		proof, library = withLinkedTypes(model, proof, library)
+		ms, err := project(64, model, contract, quickProof(model, contract), nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms[len(ms)-1].Source = handAudit
+		start := time.Now()
+		_, output, _, err := check.RunAndInspectGoRule(context.Background(), ms, check.GoRuleOptions{Limit: ruleTimeLimit, Fallback: &check.Fallback{
+			After: noProof, Module: check.Module{Name: "Proof", Source: proofSource(proof, "")}, Library: library,
+		}})
+		if proved := err == nil; proved == strings.HasPrefix(c.name, "False") || !proved && !strings.Contains(output, noProof) {
+			t.Errorf("%s: %v\n%s", c.name, err, shorten(output))
+		}
+		t.Logf("%s in %s", c.name, time.Since(start).Round(time.Second/10))
+	}
 }

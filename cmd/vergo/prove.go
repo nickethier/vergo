@@ -334,6 +334,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		proof, fallback.Library = floatProof(model, contract)
 	} else {
 		proof, fallback.Library = arithmeticProof(model, contract)
+		proof, fallback.Library = withLinkedTypes(model, proof, fallback.Library)
 	}
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
 	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)

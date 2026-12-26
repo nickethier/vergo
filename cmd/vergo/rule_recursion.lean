@@ -1303,6 +1303,8 @@ elab "recursion_calculate" : tactic => do
   unless constant || (← fewValues?).isSome do throwError "nothing to calculate"
   calculateAll (← IO.mkRef {})
 
+theorem constant_run {α : Type} {x y : α} (h : ∃ _ : Nat, x = y) : x = y := h.elim fun _ h => h
+
 /-- A rule in one of its cases: the inputs, what is known and what is to be proved. -/
 structure Case where
   vars : Array Expr
@@ -1344,23 +1346,28 @@ def Case.prove (c : Case) : TacticM Expr := do
     if let some proof ← limited 400000 (otherwise := none) (some <$> attempt) then return proof
   throwError "no proof of {c.goal}"
 
-/-- Prove that a rule returns true, if it runs only functions that are known. -/
+/-- Prove that a rule returns true, if it runs only functions that are known.
+The goal is `∃ fuel, rule fuel = .done true`, or `rule = true` without fuel. -/
 elab "recursion_rule" : tactic => do
   let g ← popMainGoal
   g.withContext do
     let T ← instantiateMVars (← g.getType)
-    let (``Exists, #[nat, .lam _ _ eq _]) := T.getAppFnArgs | throwError "no fuel"
     let mut vars := #[]
     let mut hyps := #[]
     for d in ← getLCtx do
       if d.isImplementationDetail then continue
       if ← isProp d.type then hyps := hyps.push (← instantiateMVars d.type, d.toExpr) else vars := vars.push d.toExpr
-    g.assign <| ← withLocalDeclD `vergo_fuel nat fun f => do
-      let some (α, run, goal) := (eq.instantiate1 f).eq? | throwError "no fuel"
+    let (fuel, eq) := match T.getAppFnArgs with
+      | (``Exists, #[_, .lam _ _ eq _]) => (true, eq)
+      | _ => (false, T)
+    g.assign <| ← withLocalDeclD `vergo_fuel (mkConst ``Nat) fun f => do
+      let some (α, run, goal) := (eq.instantiate1 f).eq? | throwError "no result"
       cases f T run vars hyps fun v p hyps => do
         let prove (goal : Expr) := Case.prove { vars, hyps, goal }
-        unless isOutcome v "done" do return ← mkFalseElim T (← prove (mkConst ``False))
-        let h ← mkCongrArg v.appFn! (← prove (← mkEq (← openTerm v.appArg!) goal.appArg!))
-        return mkAppN (mkConst ``Ends.exists) #[α, ← mkLambdaFVars #[f] run, v, goal, p, h]
+        let h ← if ← withReducible <| isDefEq α (mkConst ``Bool) then prove (← mkEq (← openTerm v) goal)
+          else if v.getAppFn == goal.getAppFn && v.isApp then mkCongrArg v.appFn! (← prove (← mkEq (← openTerm v.appArg!) goal.appArg!))
+          else return ← mkFalseElim T (← prove (mkConst ``False))
+        let all := mkAppN (mkConst ``Ends.exists) #[α, ← mkLambdaFVars #[f] run, v, goal, p, h]
+        return if fuel then all else mkAppN (mkConst ``constant_run) #[α, run, goal, all]
 
 end RuleRecursion
