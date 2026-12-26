@@ -723,7 +723,7 @@ elab "wrapped_facts" : tactic => do
   evalTactic (← `(tactic| ((try element_ranges); add_facts)))
 
 /-- The numbers whose texts occur in the goal or in what is known. Each comes with
-the namespace of `decimal`, which is in the model or in rule_number.lean. -/
+the namespace of `decimal`, which is in the model or in DecimalText.lean. -/
 def numberTexts : TacticM (Array (Name × Expr)) := do
   let mut out := #[]
   for e in ← allTerms do

@@ -32,7 +32,7 @@ func contractProjection(p *Program, spec string) (proofProjection, bool) {
 	loop, calls := p.Step != nil, len(p.Callees)
 	scan := slices.Equal(p.Slots, []string{"int"}) || slices.Equal(p.Slots, []string{"int", "uint64"})
 	search := slices.Equal(p.Slots, []string{"int", "int"})
-	switch spec {
+	switch strings.TrimSuffix(spec, "-by-key") {
 	case "sort":
 		return indexProjection, p.Writable && !loop && sig("[]uint64", "[]uint64")
 	case "pdqsort":
@@ -68,6 +68,9 @@ func contractProjection(p *Program, spec string) (proofProjection, bool) {
 	case "sequence":
 		return poolProjection, !loop && calls == 1 && transferShape(p) && sig(p.Inputs[0]+",uint64,uint64", p.Inputs[0]+",bool,bool")
 	case "less":
+		if spec != "less" {
+			return plainProjection, !loop && sig("uint64,uint64", "int")
+		}
 		return plainProjection, !loop && sig("uint64,uint64", "bool")
 	case "compare":
 		return plainProjection, !loop && sig("uint64,uint64", "int")

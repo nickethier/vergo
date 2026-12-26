@@ -319,7 +319,11 @@ func appendSupportModules(ms []check.Module, header string) []check.Module {
 			}
 			name := fields[1]
 			seen[name] = true
-			if src, found := contracts.Support(name); found {
+			src, found := contracts.Support(name)
+			if !found {
+				src, found = core.TrustedModule(name)
+			}
+			if found {
 				deps, _ := splitImports(src)
 				visit(deps)
 				ms = append(ms, check.Module{Name: name, Source: src})

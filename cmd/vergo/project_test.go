@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -155,6 +157,21 @@ func TestProjectSupportDiamond(t *testing.T) {
 	want := []string{"Partition", "Heap", "Ordinary", "InsertionStep", "PartialStep", "InsertionFuel", "BitsLen"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("support DAG order: got %v, want %v", names, want)
+	}
+}
+
+// A proof about Go's own search code uses the definitions that Vergo trusts for
+// the assembly, not a copy of them.
+func TestProjectTrustedModules(t *testing.T) {
+	for name, file := range map[string]string{"Search": "Search.lean", "TextSearch": "TextSearch.lean"} {
+		want, err := os.ReadFile(filepath.Join("..", "..", "internal", "core", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms := appendSupportModules(nil, "import Model\nimport "+name+"\n")
+		if len(ms) != 1 || ms[0].Name != name || ms[0].Source != string(want) {
+			t.Errorf("import %s: got %d modules", name, len(ms))
+		}
 	}
 }
 

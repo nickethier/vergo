@@ -145,6 +145,12 @@ The `choose-pivot` adapter and its enclosing `pdqsort` and `sort` proofs require
 
 The [CLI regression](../cmd/vergo/sort_test.go) changes the Go call to begin at index 1. The mutant passes `validate`, rejects the unchanged proof and leaves `[2, 1]` unsorted. Lean proves the negation of the contract on that mutant. A separate [renderer regression](../internal/core/sort_test.go) changes only the executable model and fails agreement.
 
+### Public `slices.SortFunc`
+
+The proofs in [stdlib/slices/sortfunc](../stdlib/slices/sortfunc) cover `slices.SortFunc` on `[]uint64` with a comparison of the upper 32 bits, so elements that differ can compare as equal. The contracts end in `-by-key` and state order about the [keys](../internal/contracts/SortKey.lean) of the list, and length, permutation and exterior about the list itself. The lemma libraries are the same, applied to the list of keys. Reversing, breaking patterns and choosing a pivot need no proof of their own, because their statements do not mention the order. [stdlib/README.md](../stdlib/README.md#sorting-other-types) explains why this covers other types and comparisons.
+
+The [mutation test](../cmd/vergo/sort_func_test.go) stops the insertion sort one element early, turns the comparison around and lets it look at the wrong half. The proofs reject all three.
+
 ### Sorting replay
 
 From the repository root with Go 1.26.12 and Lean 4.22.0:
