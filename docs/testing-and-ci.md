@@ -23,6 +23,8 @@ go vet ./...
 go test -count=1 ./...   # without lean in PATH
 ```
 
+CI runs the same tests with `go run ./internal/citest`, which runs several at a time.
+
 Covers SSA lowering, validation, effect classification, render-plan derivation, blocker diagnostics (`TestConformance/*/scan`), native Go vs. IR evaluator differential tests (`linux/amd64` and `linux/386`), and CLI/evidence workflows.
 
 ### Tier 2 — Core Lean Verification & Capability Conformance
