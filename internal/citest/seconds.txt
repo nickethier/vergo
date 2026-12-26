@@ -92,6 +92,7 @@ core TestMachineHistories 6
 core TestMachineIntComposition 6
 core TestMapBranchComposition 6
 core TestMapFields 71
+core TestMapHelpers 60
 core TestMapInputRejections 8
 core TestMapInputValidation 8
 core TestMapInputs 94
@@ -185,6 +186,7 @@ core TestStructParts 60
 core TestSuggestLimitAndBrokenTests 5
 core TestSuggestedRulesAreReady 5
 core TestTables 44
+core TestTablesOfSlices 60
 core TestTailRecursionOracle 16
 core TestTextSearches 517
 core TestTransferModels 7
@@ -233,6 +235,7 @@ vergo TestConformance/m100_errors 130
 vergo TestConformance/m101_generics 110
 vergo TestConformance/m103_elements 60
 vergo TestConformance/m104_sorting 90
+vergo TestConformance/m107_tables 90
 vergo TestConformance/m11_composition 171
 vergo TestConformance/m12_conditional_mutation 145
 vergo TestConformance/m13_control_flow 94
@@ -416,6 +419,7 @@ vergo TestStoredElementRules 94
 vergo TestStoringLoopRules 148
 vergo TestStructLoopRules 200
 vergo TestStructPartRules 40
+vergo TestTableRules 200
 vergo TestTargetModule 6
 vergo TestTextSearchRules 76
 vergo TestTimeRules 90

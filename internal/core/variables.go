@@ -27,6 +27,7 @@ type data struct {
 	length int64
 	parts  map[int]*data // fields or elements, or the values of keys, by position
 	keys   []*ssa.Const  // the keys of a map
+	tuples []*data       // the keys of a map if they are structs, see tupleLookup
 }
 
 func zeroData(t types.Type) *data {
@@ -184,6 +185,25 @@ func unmodeled(t types.Type) bool { return zeroData(t).opaque }
 // equal and NaN is not equal to itself, unlike their bits.
 func floatKey(t types.Type) bool { return float(primitive(t)) }
 
+// tuple returns a key that is a struct of constants, or nil. No field can be a
+// floating-point number, see floatKey.
+func (o order) tuple(key ssa.Value) *data {
+	st, ok := key.Type().Underlying().(*types.Struct)
+	if !ok || st.NumFields() == 0 {
+		return nil
+	}
+	d := o.declared(key)
+	if d.opaque {
+		return nil
+	}
+	for i := range st.NumFields() {
+		if f := d.part(i); st.Field(i).Name() == "_" || f.opaque || unmodeled(f.typ) || floatKey(f.typ) || !mapKey(primitive(f.typ)) {
+			return nil
+		}
+	}
+	return d
+}
+
 func (o order) filledMap(m *ssa.MakeMap) *data {
 	d := &data{typ: m.Type(), set: true, parts: map[int]*data{}}
 	var end ssa.Instruction
@@ -192,6 +212,16 @@ func (o order) filledMap(m *ssa.MakeMap) *data {
 		switch x := ref.(type) {
 		case *ssa.DebugRef:
 		case *ssa.MapUpdate:
+			if x.Map != m && x.Value == m && end == nil {
+				end = ref // It is an element of another map.
+				continue
+			}
+			if tuple := o.tuple(x.Key); tuple != nil && x.Map == m && x.Block() == m.Block() && !slices.ContainsFunc(d.tuples, func(k *data) bool { return k.key() == tuple.key() }) {
+				last = max(last, o.of(x))
+				d.parts[len(d.tuples)] = o.declared(x.Value)
+				d.tuples = append(d.tuples, tuple)
+				continue
+			}
 			key, ok := x.Key.(*ssa.Const)
 			if x.Map != m || !ok || key.Value == nil || unmodeled(key.Type()) || floatKey(key.Type()) || x.Block() != m.Block() || slices.ContainsFunc(d.keys, func(k *ssa.Const) bool { return constant.Compare(k.Value, token.EQL, key.Value) }) {
 				return nil
@@ -209,7 +239,7 @@ func (o order) filledMap(m *ssa.MakeMap) *data {
 	if end == nil || end.Block() != m.Block() || last > o.of(end) {
 		return nil
 	}
-	d.length = int64(len(d.keys))
+	d.length = int64(len(d.keys) + len(d.tuples))
 	return d
 }
 
@@ -382,30 +412,6 @@ func readsVariable(inst ssa.Instruction, v *ssa.Global) bool {
 	return false
 }
 
-// onlyReadsAt reports whether an address inside a variable is used only to read.
-func onlyReadsAt(addr ssa.Value) bool {
-	for _, ref := range *addr.Referrers() {
-		switch x := ref.(type) {
-		case *ssa.DebugRef:
-		case *ssa.UnOp:
-			if x.Op != token.MUL || !onlyReads(x) {
-				return false
-			}
-		case *ssa.IndexAddr:
-			if x.X != addr || !onlyReadsAt(x) {
-				return false
-			}
-		case *ssa.FieldAddr:
-			if !onlyReadsAt(x) {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 // shares reports whether a copy of a value of type t still leads to memory that
 // a variable holds. Pointers and interfaces do not count, because what they
 // lead to has no model.
@@ -432,43 +438,6 @@ func shares(t types.Type) bool {
 			}
 		}
 		return false
-	}
-	return true
-}
-
-// onlyReads reports whether nothing can write a variable through a value that
-// was read from it.
-func onlyReads(v ssa.Value) bool { return onlyReadsTo(v, 0) }
-
-func onlyReadsTo(v ssa.Value, depth int) bool {
-	if !shares(v.Type()) {
-		return true
-	}
-	for _, ref := range *v.Referrers() {
-		ok := false
-		switch x := ref.(type) {
-		case *ssa.DebugRef, *ssa.BinOp:
-			ok = true
-		case *ssa.Lookup:
-			ok = x.X == v && onlyReads(x)
-		case *ssa.IndexAddr:
-			ok = x.X == v && onlyReadsAt(x)
-		case *ssa.Index:
-			ok = onlyReads(x)
-		case *ssa.Field:
-			ok = onlyReads(x)
-		case *ssa.Extract:
-			ok = onlyReads(x)
-		case *ssa.Range:
-			m, isMap := x.X.Type().Underlying().(*types.Map)
-			ok = isMap && !shares(m.Elem())
-		case *ssa.Call:
-			b, builtin := x.Call.Value.(*ssa.Builtin)
-			ok = builtin && (b.Name() == "len" || b.Name() == "cap") || !builtin && readsParameter(x, v, depth)
-		}
-		if !ok {
-			return false
-		}
 	}
 	return true
 }
@@ -656,26 +625,11 @@ func (g *graph) elementChoice(from, index ssa.Value) *choice {
 
 // lookupChoice returns the value that a map lookup finds and whether it does.
 func (g *graph) lookupChoice(x *ssa.Lookup) (value, found *choice) {
-	t, ok := x.X.Type().Underlying().(*types.Map)
 	c := g.choice(x.X)
-	if !ok || c == nil || c.key != nil || c.other.opaque || len(c.other.keys) > maxChoice {
+	if c == nil || c.key != nil {
 		return nil, nil
 	}
-	truth := func(b bool) *data { return constantData(constant.MakeBool(b), types.Typ[types.Bool]) }
-	value, found = &choice{key: x.Index, other: zeroData(t.Elem())}, &choice{key: x.Index, other: truth(false)}
-	for i, key := range c.other.keys {
-		value.keys, value.cases = append(value.keys, key.Value), append(value.cases, c.other.parts[i])
-		found.keys, found.cases = append(found.keys, key.Value), append(found.cases, truth(true))
-	}
-	if key, ok := x.Index.(*ssa.Const); ok && key.Value != nil {
-		for i, k := range value.keys {
-			if constant.Compare(k, token.EQL, key.Value) {
-				return &choice{other: value.cases[i]}, &choice{other: truth(true)}
-			}
-		}
-		return &choice{other: value.other}, &choice{other: truth(false)}
-	}
-	return value, found
+	return lookupIn(c.other, x.Index)
 }
 
 // literal is the constant expression for a part of a variable, or nil if the
@@ -714,6 +668,9 @@ func (l *lowering) choose(env bindings, c *choice) *Expr {
 	typ := l.typ(c.other.typ)
 	if c.key == nil {
 		return l.literal(c.other)
+	}
+	if _, ok := c.other.typ.Underlying().(*types.Slice); ok {
+		return l.pickSlice(env, c)
 	}
 	if r, ok := l.p.Records[typ]; ok {
 		if len(r.Skipped) != 0 || r.Pointer || r.Variant {
@@ -807,6 +764,22 @@ func (p *Program) FixedPasses() int {
 	return n
 }
 
+// ReadsTable reports whether p looks up a slice in a package variable.
+func (p *Program) ReadsTable() bool {
+	found := false
+	visitExpressions(p, func(e *Expr) bool {
+		if e.Op == "map-get" && isSequence(e.Type) {
+			m := e.Args[0]
+			for m.Op == "map-entry" && m.Args[0].Op == "const" {
+				m = m.Args[2]
+			}
+			found = found || m != e.Args[0] && m.Op == "const"
+		}
+		return false
+	})
+	return found || slices.ContainsFunc(p.Callees, (*Program).ReadsTable)
+}
+
 // fixed reports whether every visit of a loop reads the same v from package
 // variables.
 func (l *lowering) fixed(v ssa.Value) bool {
@@ -828,9 +801,12 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 	if look, ok := inst.(*ssa.Lookup); ok && look.CommaOk {
 		// The parts of the result are lowered where they are extracted.
 		c, _ = l.lookupChoice(look)
-		if c == nil || l.value(env, look.Index) == nil {
-			return false, nil, nil
+		if c == nil {
+			return l.tableLookup(env, look), nil, nil
 		}
+		return l.value(env, look.Index) != nil, nil, nil
+	}
+	if look, ok := inst.(*ssa.Lookup); ok && c == nil && l.tableLookup(env, look) {
 		return true, nil, nil
 	}
 	if c == nil {
@@ -863,6 +839,17 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 	}
 	switch v.(type) {
 	case *ssa.IndexAddr, *ssa.FieldAddr:
+		return true, check, nil
+	}
+	_, slice := v.Type().Underlying().(*types.Slice)
+	if slice && c.key != nil && l.typ(v.Type()) == "" {
+		if e := l.pickSlice(env, c); e != nil {
+			env[v] = e
+		}
+		return true, check, nil
+	}
+	if e := l.passedTable(v, c); e != nil {
+		env[v] = e
 		return true, check, nil
 	}
 	if len(*v.Referrers()) == 0 || l.typ(v.Type()) == "" {

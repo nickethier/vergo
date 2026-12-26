@@ -3,7 +3,7 @@ name: m99_built_maps
 features: [type.map, builtin.append_copy, builtin.delete, builtin.clear, stmt.range_slice, stmt.range_map]
 packages:
   - path: example.org/vergo/conformance/m99
-    candidates: [Config.Level, Set.Has, Set.self, Total.Add, Total.Present, Ages, Allowed, Both, ByName, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Group, Kinds, Levels, Merge, Most, Narrow, NewSet, Oldest, Open, OrDefaults, Pick, Positions, Same, Seen, SumOf, Sums, Swap, Together, Totals, TwoSum, Until, Wrap, first, generic, groupsOf, level, sized]
+    candidates: [Config.Level, Set.Has, Set.self, Total.Add, Total.Present, Ages, Allowed, Both, ByName, Clone, Count, CountOf, Dedup, DedupInts, Defaults, Distinct, Group, Kinds, Levels, Merge, Most, Narrow, NewSet, Oldest, Open, OrDefaults, Pick, Positions, Same, Seen, SumOf, Sums, Swap, Together, Totals, TwoSum, Until, Wrap, first, generic, groupsOf, level, sized]
     blockers:
       - selector: Config.Raise
         code: unsupported_operation
@@ -53,9 +53,6 @@ packages:
       - selector: Cleared
         code: unsupported_operation
         feature: type.pointer
-      - selector: Clone
-        code: unsupported_callee
-        feature: func.call
       - selector: Converted
         code: unsupported_operation
         feature: type.map

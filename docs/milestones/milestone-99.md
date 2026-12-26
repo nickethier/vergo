@@ -137,9 +137,8 @@ The [rules benchmark](../rule-coverage.md) gets seven functions and 13 rules in 
 | Overwritten | A slice that changes after a map holds it |
 | Overridden | A map literal with a computed key before a constant one |
 | ByTeam, ByAge | Elements that are maps, and keys that can be NaN |
-| Clone | `maps.Clone`, which compares its argument with nil |
 
-The last two rows are sound code without a model.
+The last row is sound code without a model. [Milestone 107](milestone-107.md) adds `maps.Clone`, and with it the function **Clone**.
 
 A map from a function with a loop can go on to another call, as in **Allowed**. A function can make several such calls, as in **Together**, or have a loop of its own, as in **Most**. A method that writes to its receiver can fill, read and return maps too, as in **Present**.
 

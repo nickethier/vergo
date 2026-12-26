@@ -25,6 +25,7 @@ const (
 const (
 	textSearchTrust = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
 	searchTrust     = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
+	cloneTrust      = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
 	errorfTrust     = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
 	sprintfTrust    = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
 	numErrorTrust   = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
@@ -83,6 +84,8 @@ func trustedCode(assumption string) string {
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
 	case strings.HasSuffix(assumption, sortTrust):
 		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order."
+	case strings.HasSuffix(assumption, cloneTrust):
+		return "maps.Clone returns a new map with the same entries, or nil for nil. Vergo did not translate it, because its code is part of Go's runtime."
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
@@ -303,6 +306,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.usesSort() {
 		out["erased."+path+".sort"] = path + sortTrust
+	}
+	if p.Erased&erasedMapClone != 0 {
+		out["erased."+path+".maps.Clone"] = path + cloneTrust
 	}
 	if p.Erased&erasedNumError != 0 {
 		out["erased."+path+".strconv.NumError"] = path + numErrorTrust

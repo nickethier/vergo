@@ -568,6 +568,16 @@ The function must sort its own slice, such as a copy that it made, or a slice in
 
 A function can read a package variable that only its declaration sets, such as `var maxRetries = 5` or `var limits = map[string]int{"free": 10, "pro": 100}`. The variable can hold numbers, Booleans, strings and errors, and arrays, structs, slices and maps of them, with up to 1,024 elements or 128 keys. It can go to functions that only read it, [including a pointer to a table](milestones/milestone-81.md) such as the ones in the unicode package. A missing key gives the zero value, and an index outside a slice panics, as in Go.
 
+A table can also hold slices, more tables and structs with slices, and its keys can be structs:
+
+```go
+var grants = map[Role][]string{"admin": {"read", "write"}, "viewer": {"read"}}
+
+func Can(role Role, action string) bool { return slices.Contains(grants[role], action) }
+```
+
+The slices of one table can have up to 1,024 elements together. The code can read them, copy them and pass them to functions that only read them. [Milestone 107](milestones/milestone-107.md) has examples and proofs.
+
 Nothing else in the package can write the variable, take its address, or return or pass on a slice or map from it. If something does, the message names the function. A string needs an initial value, because a linker flag could set it otherwise.
 
 The report names each variable and states the assumption that nothing outside the Go code of its package changes it. Check that yourself for an exported variable, and for a string that your build sets with `-ldflags -X`. [Milestone 64](milestones/milestone-64.md) lists what is rejected, and [Milestone 56](milestones/milestone-56.md) covers tables of bytes.
@@ -576,11 +586,33 @@ The report names each variable and states the assumption that nothing outside th
 
 A function can take a map that it only reads, such as `env map[string]string`. It can look up a key, test it with `v, ok := env["PORT"]`, and call `len`. Keys can be numbers, Booleans and strings, and elements can be those or structs. Methods of a named map type work too. A caller, such as a Go rule, can pass its own map, the literal `map[string]string{"DEV": "1"}` or `nil`.
 
-In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map and a result that is a map.
+In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` finds the first pair with that key. A contract over all lists therefore covers every map. A nil map and an empty map are both `[]`, so Vergo rejects the comparison `m == nil` for a map from the caller. It also rejects a write to that map. The function can fill and return [a map of its own](milestones/milestone-99.md).
 
 A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. Vergo rejects a write to a map that a struct holds, because two structs can share one map and the model does not follow that. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
 
-A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made. [Milestone 78](milestones/milestone-78.md) has the details.
+A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made, unless the loop goes over [its sorted keys](#copy-a-map-and-sort-its-keys). [Milestone 78](milestones/milestone-78.md) has the details.
+
+### Copy a map and sort its keys
+
+A function can work on a copy of a map, and list its keys in order:
+
+```go
+func Settings(user map[string]string) map[string]string {
+	out := maps.Clone(defaults)
+	maps.Copy(out, user)
+	return out
+}
+
+func Names(m map[string]int) []string { return slices.Sorted(maps.Keys(m)) }
+```
+
+Vergo also follows `maps.Values`, `maps.All`, `slices.Collect`, `slices.SortedFunc`, loops over these, and a loop that collects the keys before the next statement sorts them. A sorted list of keys is the same for every order in which Go visits the map, so this works for a map that the function made, too. An unsorted list counts as a loop over the map.
+
+The code of `maps.Clone` is part of Go's runtime. Vergo does not translate it. It assumes that the function copies the entries, and reports say so.
+
+`maps.Clone` returns nil for a nil map, and a write to a nil map panics. The model cannot tell nil from empty, so Vergo rejects such a write. Add the check that the code needs anyway, `if out == nil { out = map[string]string{} }`, or fill a new map with `maps.Copy`. `maps.DeleteFunc`, `maps.Insert` and `maps.Collect` have no model.
+
+[Milestone 107](milestones/milestone-107.md) has examples and proofs.
 
 The report states the assumption that nothing changes the map during the call. [Milestone 66](milestones/milestone-66.md) has the details. Maps with Boolean keys and `uint64` elements keep the older [model with shared memory](milestones/milestone-18.md), which allows writes.
 

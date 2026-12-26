@@ -123,24 +123,29 @@ func standsFor(f *ssa.Function) string {
 	return ""
 }
 
-// sortFunctions returns the declarations in sortSource.
+// sortFunctions returns the declarations in sortSource and mapSource.
 func (t *sourceTable) sortFunctions(fset *token.FileSet) *types.Package {
 	if t.sorts != nil {
 		return t.sorts
 	}
-	file, err := parser.ParseFile(fset, "vergo-sort.go", sortSource, parser.SkipObjectResolution)
-	if err != nil {
-		panic(err)
+	var files []*ast.File
+	for name, source := range map[string]string{"vergo-sort.go": sortSource, "vergo-maps.go": mapSource} {
+		file, err := parser.ParseFile(fset, name, source, parser.SkipObjectResolution)
+		if err != nil {
+			panic(err)
+		}
+		files = append(files, file)
 	}
 	info := &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 		Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
 		Instances: map[*ast.Ident]types.Instance{}, FileVersions: map[*ast.File]string{},
 	}
-	if t.sorts, err = (&types.Config{}).Check(sortPackage, fset, []*ast.File{file}, info); err != nil {
+	var err error
+	if t.sorts, err = (&types.Config{}).Check(sortPackage, fset, files, info); err != nil {
 		panic(err)
 	}
-	t.packages[t.sorts] = &packageSource{info: info, syntax: []*ast.File{file}}
+	t.packages[t.sorts] = &packageSource{info: info, syntax: files}
 	return t.sorts
 }
 
