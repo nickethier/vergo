@@ -16,8 +16,8 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const partitionEqualProof = "../../examples/slices/PartitionEqual.proof"
-const partitionHelperProof = "../../examples/ordered/Less.proof"
+const partitionEqualProof = "../../stdlib/slices/PartitionEqual.proof"
+const partitionHelperProof = "../../stdlib/cmp/Less.proof"
 
 func partitionEqualArgs(pkg, fn string) []string {
 	return []string{"-profile", "mutable", "-spec", "partition-equal", "-pkg", pkg, "-func", fn}

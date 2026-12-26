@@ -2,9 +2,9 @@
 
 [Roadmap](../roadmap.md) · [Conformance suite](../../testdata/conformance/m14_typed_collections/) · [Testing and CI](../testing-and-ci.md)
 
-Vergo checks the six unsigned integer readers in Go's `encoding/binary` package. For example, [Big32](../../examples/binary/Big32.lean) specifies the result by concatenating the first four bytes in order. The reader can ignore any suffix. With fewer than four bytes it must panic, even when the missing bytes would all have been zero.
+Vergo checks the six unsigned integer readers in Go's `encoding/binary` package. For example, [Big32](../../stdlib/encoding/binary/Big32.lean) specifies the result by concatenating the first four bytes in order. The reader can ignore any suffix. With fewer than four bytes it must panic, even when the missing bytes would all have been zero.
 
-The [shared proof](../../examples/binary/Proof.lean) splits on the available prefix, discharges the bounds checks and connects concatenation to the shifts and bitwise ORs in Go. [The live checks](../../cmd/vergo/binary_test.go) load the concrete littleEndian and bigEndian methods from the selected Go installation. They cover Uint16, Uint32 and Uint64 on linux/386 and linux/amd64. Dispatch through the ByteOrder interface stays outside the proof.
+The [shared proof](../../stdlib/encoding/binary/Proof.lean) splits on the available prefix, discharges the bounds checks and connects concatenation to the shifts and bitwise ORs in Go. [The live checks](../../cmd/vergo/binary_test.go) load the concrete littleEndian and bigEndian methods from the selected Go installation. They cover Uint16, Uint32 and Uint64 on linux/386 and linux/amd64. Dispatch through the ByteOrder interface stays outside the proof.
 
 ## Collection semantics
 

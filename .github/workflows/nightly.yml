@@ -13,8 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Pull requests run no proofs about Go's own library, except in changes to them.
+  # Releases need them, because a release needs a passing run of this workflow.
+  stdlib:
+    name: stdlib
+    uses: ./.github/workflows/stdlib.yml
+
   # Pull requests run these tests only on the newest Go release, so this is
-  # the only run of the Lean tests and stdlib proofs on the older one.
+  # the only run of the Lean tests on the older one.
   core:
     name: core tests ${{ matrix.shard }} (go ${{ matrix.go }})
     strategy:
@@ -53,14 +59,14 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
-      - name: Run this shard of the Lean, conformance and stdlib tests
+      - name: Run this shard of the Lean and conformance tests
         id: tests
         env:
           SHARD: ${{ matrix.shard }}
         run: |
           set -eu
           echo "artifact=tests-${{ matrix.go }}-${SHARD%/*}" >> "$GITHUB_OUTPUT"
-          go run ./internal/citest -shard "$SHARD" -tags stdlib -record "$RUNNER_TEMP/ran.txt"
+          go run ./internal/citest -shard "$SHARD" -record "$RUNNER_TEMP/ran.txt"
 
       - name: Save the list of tests that ran
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -105,7 +111,7 @@ jobs:
           path: ${{ runner.temp }}/ran
 
       - name: Require every test exactly once
-        run: go run ./internal/citest -tags stdlib -check "$RUNNER_TEMP"/ran/*/ran.txt
+        run: go run ./internal/citest -check "$RUNNER_TEMP"/ran/*/ran.txt
 
   bbolt:
     name: bbolt benchmark (go 1.27.5)

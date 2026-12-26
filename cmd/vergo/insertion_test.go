@@ -16,8 +16,8 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const insertionProof = "../../examples/slices/InsertionSort.proof"
-const insertionHelperProof = "../../examples/ordered/Less.proof"
+const insertionProof = "../../stdlib/slices/InsertionSort.proof"
+const insertionHelperProof = "../../stdlib/cmp/Less.proof"
 
 func insertionArgs(pkg, fn string) []string {
 	return []string{"-profile", "mutable", "-spec", "insertion", "-pkg", pkg, "-func", fn}

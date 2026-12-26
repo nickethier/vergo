@@ -6,7 +6,7 @@
 
 ## Insertion sort proof experiment
 
-The [standalone Lean model](Insertion.lean) proves that insertion sort on a valid half-open interval finishes, orders all in-range pairs, preserves multiplicities and leaves every exterior index unchanged. It uses natural indices and values. This handwritten prototype shares lemmas with the [source-derived proof](../../examples/slices/InsertionSort.proof). Only the source-derived proof counts toward the standard-library matrix.
+The [standalone Lean model](Insertion.lean) proves that insertion sort on a valid half-open interval finishes, orders all in-range pairs, preserves multiplicities and leaves every exterior index unchanged. It uses natural indices and values. This handwritten prototype shares lemmas with the [source-derived proof](../../stdlib/slices/InsertionSort.proof). Only the source-derived proof counts toward the standard-library matrix.
 
 Run the axiom audit and the earlier private-helper frame experiment from the repository root.
 
@@ -47,7 +47,7 @@ Run `python3 research/m4/partition_probe.py` using Go 1.26.12. The [probe](parti
 
 The flag was true in 40,630 cases. Of these, 16,847 changed the slice. For example, choosing index 0 on `[1,0]` returns index 1 and true with output `[0,1]`. Treating the flag as evidence of unchanged contents would be unsound.
 
-The SSA for this toolchain has four headers. The first pair scans left and then right, with one signed phi each. A crossing returns immediately. Otherwise a swap transfers control to the nested pair with two outer phis and one inner phi, the shape used by equal-pivot partitioning. The [source-derived proof](../../examples/slices/Partition.proof) checks the partition and flag properties. A [downstream theorem](OrdinaryCaller.lean) derives the exact rank, strict shrinkage and both predecessor bounds on the interpreted result. Replay it with `go test -count=1 ./cmd/vergo -run '^TestPartitionCaller$/ordinary'`.
+The SSA for this toolchain has four headers. The first pair scans left and then right, with one signed phi each. A crossing returns immediately. Otherwise a swap transfers control to the nested pair with two outer phis and one inner phi, the shape used by equal-pivot partitioning. The [source-derived proof](../../stdlib/slices/Partition.proof) checks the partition and flag properties. A [downstream theorem](OrdinaryCaller.lean) derives the exact rank, strict shrinkage and both predecessor bounds on the interpreted result. Replay it with `go test -count=1 ./cmd/vergo -run '^TestPartitionCaller$/ordinary'`.
 
 ## Partial insertion sort
 

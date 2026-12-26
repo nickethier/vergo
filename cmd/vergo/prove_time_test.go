@@ -15,7 +15,7 @@ import (
 // definitions. It does not need the certificates that relate a model to the IR.
 var certificate = regexp.MustCompile(`(?s)-- Agreement certificate.*?\ntheorem implementation_eq_interpreted[^\n]*\n`)
 
-// timeNamespaces holds the models under the names that time_source.lean uses. Sub
+// timeNamespaces holds the models under the names that stdlib/time/source.lean uses. Sub
 // calls Add, Before and Equal, so its model has theirs.
 var timeNamespaces = map[string]string{
 	"Time.Sub": "Sub", "Time.After": "After", "Time.Compare": "Compare", "Time.IsZero": "IsZero",
@@ -92,7 +92,7 @@ func TestTimeSource(t *testing.T) {
 	if t.Failed() {
 		return
 	}
-	proof, err := os.ReadFile("testdata/time_source.lean")
+	proof, err := os.ReadFile("../../stdlib/time/source.lean")
 	if err != nil {
 		t.Fatal(err)
 	}

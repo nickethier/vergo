@@ -590,7 +590,7 @@ A function can end in a parameter such as `size ...int`. In Lean it is a list, l
 
 ## Signed inputs and rendering evidence
 
-Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../examples/unicode/ValidRune.lean).
+Use `vergo explain` to inspect a function before writing its contract. A signed predicate can have Lean `Int` arguments even when Go accepts only a finite interval. For a signed input of width w the inclusive bounds are −2^(w−1) through 2^(w−1)−1. Use the selected platform for `int`. A `rune` always has width 32 and can be negative. Include the bounds as hypotheses when the claim needs them. A proof for every Lean integer is stronger, as in [ValidRune](../stdlib/unicode/utf8/ValidRune.lean).
 
 The new acyclic interface accepts comparisons and signed conversions that preserve value on the entire input type. For example, `int64(i)` for an `int` works on both widths. Converting an `int64` to `int` narrows on 386. The new interface rejects unsupported arithmetic, shifts and conversions even if a contract restricts the inputs. Existing checked index and word adapters have their own operation rules.
 
@@ -615,7 +615,7 @@ targets:
     proof: verify/take/Proof.lean
 ```
 
-Omit platforms to use the active Go target. Each unique name selects one package by local path or import path and exactly one function or ordered machine list. Add records the resolved import path. Engine defaults to lean. Profile defaults to auto. Machines require auto. For existing advanced targets use `--profile`, `--spec` and repeated `--helper-proof` flags (manifest keys profile, spec and helper_proofs). Ordered, scan and mutable profiles use built-in specs. Move, sequence, lower-bound and slice-index provide the contract. See [existing examples](examples.md) for supported combinations. Unknown fields and engines fail.
+Omit platforms to use the active Go target. A Lean target can have `platforms` of its own, which replace those of the file. That helps with a function that has Go code only for some processors. Each unique name selects one package by local path or import path and exactly one function or ordered machine list. Add records the resolved import path. Engine defaults to lean. Profile defaults to auto. Machines require auto. For existing advanced targets use `--profile`, `--spec` and repeated `--helper-proof` flags (manifest keys profile, spec and helper_proofs). Ordered, scan and mutable profiles use built-in specs. Move, sequence, lower-bound and slice-index provide the contract. See [existing examples](examples.md) for supported combinations. Unknown fields and engines fail.
 
 ## CI and review
 

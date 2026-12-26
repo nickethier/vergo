@@ -17,7 +17,7 @@ The new acyclic path covers signed comparisons and value-preserving conversions 
 | Property | Positive test | Deliberate error and witness |
 |---|---|---|
 | [Matrix acceptance](../../testdata/signed) | 8/8 platform checks. Moving a comparison into another package preserved the proof. Editing the input invalidated saved evidence. | Admitting zero changed the result at all-zero counts. Agreement still passed on the new program and the old contract failed. |
-| [UTF-8 scalar](../../examples/unicode/ValidRune.lean) and [UTF-16 surrogate](../../examples/unicode/IsSurrogate.lean) | Both installed functions and equivalent rewrites proved on both widths against a [shared specification](../../internal/contracts/UnicodeScalar.lean) for every Lean Int. | Admitting U+D800 as a scalar or excluding it from surrogates failed the corresponding proof on both widths. |
+| [UTF-8 scalar](../../stdlib/unicode/utf8/ValidRune.lean) and [UTF-16 surrogate](../../stdlib/unicode/utf16/IsSurrogate.lean) | Both installed functions and equivalent rewrites proved on both widths against a [shared specification](../../internal/contracts/UnicodeScalar.lean) for every Lean Int. | Admitting U+D800 as a scalar or excluding it from surrogates failed the corresponding proof on both widths. |
 
 The [signed oracle](../../internal/core/signed_differential_test.go) compared 204 observations per width across eight functions. The [Unicode experiment](../../cmd/vergo/unicode_test.go) compared 68 inputs × two functions × three versions × two widths. Native Go, the Go IR evaluator, executable Lean and interpreted quoted Lean agreed. The samples include extrema, boundary neighbors and deterministic random values.
 
