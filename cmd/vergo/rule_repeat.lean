@@ -288,6 +288,10 @@ theorem repeats_two (s : Text) : repeats s 2 = s ++ s := by
 theorem repeats_three (s : Text) : repeats s 3 = s ++ s ++ s := by
   show copies s 3 = _
   rw [copies_succ, copies_succ, copies_one, List.append_assoc]
+/-- One copy more. -/
+theorem repeats_next (s : Text) {n : Int} (h : 0 ≤ n) : repeats s (1 + n) = s ++ repeats s n := by
+  rw [repeats, show (1 + n).toNat = n.toNat + 1 by omega]; exact copies_succ ..
+theorem repeats_next' (s : Text) {n : Int} (h : 0 ≤ n) : repeats s (n + 1) = s ++ repeats s n := by rw [Int.add_comm, repeats_next s h]
 theorem repeats_empty (n : Int) : repeats [] n = [] := copies_empty _
 
 theorem repeats_length (s : Text) {n : Int} (h : 0 ≤ n) : ((repeats s n).length : Int) = s.length * n := by
@@ -295,9 +299,16 @@ theorem repeats_length (s : Text) {n : Int} (h : 0 ≤ n) : ((repeats s n).lengt
 theorem size_most {s : Text} {n a b : Int} (low : 0 ≤ n) (ha : (s.length : Int) ≤ a) (hb : n ≤ b) :
     0 ≤ (s.length : Int) * n ∧ (s.length : Int) * n ≤ a * b :=
   ⟨Int.mul_nonneg (by omega) low, Int.mul_le_mul ha hb low (by omega)⟩
+theorem size_least (s : Text) {n : Int} (h : 1 ≤ n) : (s.length : Int) ≤ s.length * n := by
+  have := Int.mul_le_mul_of_nonneg_left h (Int.natCast_nonneg s.length)
+  rwa [Int.mul_one] at this
 theorem fits_few {s : Text} {n a b : Int} (low : 0 ≤ n) (ha : (s.length : Int) ≤ a) (hb : n ≤ b)
     (limit : b ≤ 9223372036854775807 ∧ a * b ≤ 9223372036854775807) : Fits s n :=
   ⟨low, by omega, Int.le_trans (size_most low ha hb).2 limit.2⟩
+
+theorem fits_none {s : Text} {n : Int} (h : n = 0) : Fits s n := by subst h; exact ⟨by decide, by decide, by simp⟩
+theorem fits_once {s : Text} {n : Int} (h : n = 1) (most : (s.length : Int) ≤ 9223372036854775807) : Fits s n := by
+  subst h; exact ⟨by decide, by decide, by rwa [Int.mul_one]⟩
 
 theorem mem_repeats (c : BitVec 8) (s : Text) (n : Int) : c ∈ repeats s n ↔ 0 < n ∧ c ∈ s := by
   simp only [repeats, copies, List.mem_flatten, List.mem_replicate]
@@ -325,19 +336,33 @@ theorem repeats_at (s : Text) (n : Int) (i : Nat) : i < (repeats s n).length →
   rw [repeats, copies_length] at h
   refine ⟨Nat.mod_lt _ (Nat.pos_of_ne_zero fun e => by rw [e] at h; omega), ?_⟩
   rw [repeats, copies_at _ _ _ h]
+theorem repeats_tmod {s : Text} {n i : Int} (low : 0 ≤ i) (high : i < (repeats s n).length) (some : (s.length : Int) ≤ 9223372036854775807) :
+    ((repeats s n)[i.toNat]?).getD 0 = (s[(BitVec.ofInt 64 (i.tmod (s.length : Int))).toInt.toNat]?).getD 0 := by
+  obtain ⟨i, rfl⟩ := Int.eq_ofNat_of_zero_le low
+  have ⟨h, e⟩ := repeats_at s n i (by omega)
+  rw [show (i : Int).tmod (s.length : Int) = ((i % s.length : Nat) : Int) from rfl]
+  generalize i % s.length = j at *
+  rw [wrap j (by omega), Int.toNat_natCast, Int.toNat_natCast]
+  exact (BitVec.eq_of_toNat_eq e).symm
 
 /-- What a result of at least one copy starts and ends with. -/
 theorem repeats_ends (s : Text) {n : Int} (h : 0 < n) : (∃ t, repeats s n = s ++ t) ∧ ∃ t, repeats s n = t ++ s := by
   obtain ⟨k, e⟩ : ∃ k, n.toNat = k + 1 := ⟨n.toNat - 1, by omega⟩
   rw [repeats, e]
   exact ⟨⟨_, copies_succ s k⟩, ⟨_, by rw [copies_add, copies_one]⟩⟩
+theorem last_part (t x : Text) (n : Nat) (h : n = t.length) : (t ++ x).drop n = x := by rw [h, List.drop_left]
+
+/-- Numbers that can be a limit for a length or a count. An int can hold the
+product of any two of them that are not above the last one here. -/
+def limits : TacticM (Array Int) := do
+  let numbers := (← allTerms).filterMap number? |>.filter fun n => 0 ≤ n && n < 4611686018427387904
+  return ((numbers.push 2147483648).foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).qsort (· < ·)
 
 /-- Add what is known about each result. -/
 elab "repeat_facts" : tactic => do
   evalTactic (← `(tactic| try simp only [repeats_zero, repeats_one, repeats_two, repeats_three, repeats_empty, List.length_append, List.length_nil] at *))
   let all ← allTerms
-  let numbers := all.filterMap number? |>.filter fun n => 0 ≤ n && n < 4611686018427387904
-  let numbers := (numbers.foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).qsort (· < ·)
+  let numbers ← limits
   let mut found := false
   for e in all do
     let (``repeats, #[s, n]) := e.getAppFnArgs | continue
@@ -354,6 +379,7 @@ elab "repeat_facts" : tactic => do
       if fixed.isNone then
         let size ← withMainContext do mkAppOptM ``Nat.cast #[mkConst ``Int, none, size]
         learn (mkAppM ``Int.mul_comm #[n, size])
+        if let some one ← linear? (← withMainContext <| mkAppM ``LE.le #[toExpr (1 : Int), n]) then learn (return mkApp3 (mkConst ``size_least) s n one)
         if let (some a, some b) := (← bound? true size numbers, ← bound? true n numbers) then learn (mkAppM ``size_most #[low, a, b])
     for x in all do
       let (``Option.getD, #[_, get, _]) := x.getAppFnArgs | continue
@@ -376,14 +402,16 @@ elab "repeat_facts" : tactic => do
 elab "repeat_fits" : tactic => do
   let (``Fits, #[s, n]) := (← instantiateMVars (← getMainTarget)).getAppFnArgs | throwError "another goal"
   try
-    evalTactic (← `(tactic| (
+    evalTactic (← `(tactic| first
+    | exact fits_none (by omega)
+    | exact fits_once (by omega) (by omega)
+    | (
       refine ⟨?_, ?_, ?_⟩ <;> (try simp only [List.length_cons, List.length_nil]) <;> (try simp (discharger := omega) only [wrap]) <;> omega)))
     return
   catch _ => pure ()
   evalTactic (← `(tactic| try simp (discharger := omega) only [wrap] at *))
   let (``Fits, #[s, n]) := (← instantiateMVars (← getMainTarget)).getAppFnArgs | throwError "another goal {s} {n}"
-  let numbers := (← allTerms).filterMap number? |>.filter fun n => 0 ≤ n && n < 4611686018427387904
-  let numbers := (numbers.foldl (fun ns n => if ns.contains n then ns else ns.push n) #[]).qsort (· < ·)
+  let numbers ← limits
   let size ← withMainContext do mkAppOptM ``Nat.cast #[mkConst ``Int, none, ← mkAppM ``List.length #[s]]
   let (some a, some b) := (← bound? true size numbers, ← bound? true n numbers) | throwError "no limit"
   let (a, b) ← withMainContext do return (← Term.exprToSyntax a, ← Term.exprToSyntax b)
@@ -391,7 +419,19 @@ elab "repeat_fits" : tactic => do
 
 /-- Prove a goal about the bytes of a result or about how it starts or ends. -/
 elab "repeat_rule" : tactic => do
+  -- What the rule asks can make a count a constant.
+  for e in ← allTerms do
+    let (``repeats, #[s, n]) := e.getAppFnArgs | continue
+    if e.hasLooseBVars || (number? n).isSome then continue
+    for k in [0, 1, 2, 3] do
+      if (← linear? (← withMainContext <| mkEq n (toExpr (Int.ofNat k)))).isSome then
+        let (s, n) ← withMainContext do return (← Term.exprToSyntax s, ← Term.exprToSyntax n)
+        evalTactic (← `(tactic| (
+          have same : repeats $s $n = repeats $s $(quote k) := congrArg _ (by omega)
+          simp only [same] at *)))
+        break
   evalTactic (← `(tactic| try simp only [repeats_zero, repeats_one, repeats_two, repeats_three, repeats_empty] at *))
+  evalTactic (← `(tactic| try simp (discharger := omega) only [wrap, repeats_next, repeats_next'] at *))
   evalTactic (← `(tactic| try simp only [RuleSplit.index_self, RuleSplit.index_found, RuleSplit.index_missing, RuleSplit.index_is_missing,
     mem_repeats, List.mem_append, ge_iff_le, gt_iff_lt, ne_eq, Classical.not_not, Bool.not_eq_true', Bool.not_eq_false', decide_eq_true_eq,
     decide_eq_false_iff_not, Bool.not_eq_true, Bool.not_eq_false] at *))
@@ -405,14 +445,37 @@ elab "repeat_rule" : tactic => do
       | grind))
     return
   catch _ => saved.restore
+  try
+    evalTactic (← `(tactic| (
+      (try simp only [List.length_append] at *)
+      first
+      | (repeat_facts; (try simp (discharger := omega) only [wrap] at *); omega)
+      | (exfalso; repeat_facts; omega))))
+    return
+  catch _ => saved.restore
+  try
+    evalTactic (← `(tactic| (
+      -- The byte is in the result or in a text before or after it.
+      refine BitVec.eq_of_toNat_eq ?_
+      simp only [List.getElem?_append, List.length_append] at *
+      repeat' split
+      all_goals (try repeat_facts)
+      all_goals (try simp only [BitVec.reduceToNat] at *)
+      all_goals first | omega | (rename_i seen; exact seen (by omega)))))
+    return
+  catch _ => saved.restore
   let some e := (← allTerms).find? fun e => e.isAppOfArity ``repeats 2 && !e.hasLooseBVars | throwError "no result"
   let (s, n) ← withMainContext do return (← Term.exprToSyntax (e.getArg! 0), ← Term.exprToSyntax e.appArg!)
   evalTactic (← `(tactic| (
-    have ⟨⟨t, h⟩, ⟨u, k⟩⟩ := repeats_ends $s (n := $n) (by omega)
+    (try repeat_facts)
+    (try simp (discharger := omega) only [wrap, Int.toNat_zero, Int.toNat_natCast, List.drop_zero, List.take_length] at *)
     first
-    | (rw [h]; simp; done)
-    | (rw [k]; simp; done)
-    | (rw [h] at *; simp_all; done))))
+    | exact repeats_tmod (by omega) (by omega) (by omega)
+    | (have ⟨⟨t, h⟩, ⟨u, k⟩⟩ := repeats_ends $s (n := $n) (by omega)
+       generalize repeats $s $n = text at *
+       first
+       | (rw [h]; simp; done)
+       | (subst k; apply last_part; simp only [List.length_append]; omega)))))
 
 /-! ### Finding the function in a generated model -/
 
