@@ -27,7 +27,7 @@ func TestMapFieldRejections(t *testing.T) {
 	for name, want := range map[string]string{
 		"Config.Label": local, "Config.Unlabel": local, "Later": late, "LaterInCall": late, "Stamp": local, "LaterInList": late, "LabelInList": local,
 		"LaterByPointer": late,
-		"LaterInLoop":    "unsupported loop map payload",
+		"LaterInLoop":    late,
 		"IsNil":          "comparison of a map with nil",
 		"Total":          "not a parameter of the function",
 		"Tree.Leaf":      "field Kids of type",

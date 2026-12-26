@@ -26,7 +26,7 @@ For functions with loops, the frontend checks all uses of each allocation before
 
 Both reductions are trusted Go SSA lowering steps. The IR and Lean proofs start after allocation and map operations have been reduced to ordinary values, branches and loop transitions. Assume allocations and growth succeed and all represented sizes fit the target. Make's optional size hint does not affect the initial contents. The model erases the hint after evaluation and makes no resource or allocation-failure claim. No map internals or hash iteration order are exposed.
 
-General map parameters and escapes remain outside this subset. [Milestone 18](milestone-18.md) still handles caller-visible Boolean-keyed snapshots. The probes reject order-sensitive range and a count that reads one key to update another.
+General map parameters and escapes remain outside this subset. [Milestone 18](milestone-18.md) still handles caller-visible Boolean-keyed snapshots. The probes reject an order-sensitive range. [Milestone 99](milestone-99.md) later accepted Cross, a loop that reads one key to update another.
 
 ## Replay
 

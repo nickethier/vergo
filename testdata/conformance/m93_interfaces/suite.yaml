@@ -28,7 +28,7 @@ packages:
         feature: type.slice
       - selector: StaleMap
         code: unsupported_operation
-        feature: type.interface
+        feature: type.map
       - selector: Stringer
         code: unsupported_operation
         feature: type.interface

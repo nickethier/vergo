@@ -110,7 +110,6 @@ func TestSkippedStoreUses(t *testing.T) {
 		"Emptied":  "unsupported argument",
 		"Huge":     wake,
 		"Kept":     "changes after a struct holds it",
-		"Made":     "unsupported result",
 		"Sized":    wake,
 		"Value":    "result of type",
 	} {

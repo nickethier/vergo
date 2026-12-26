@@ -181,8 +181,6 @@ func TestMapInputRejections(t *testing.T) {
 		"Delete":     "expected a local or nil map",
 		"Clear":      "expected a local or nil map",
 		"IsNil":      "which the model cannot tell from an empty map",
-		"Same":       "unsupported result",
-		"Make":       "unsupported result",
 		"ByPoint":    "unsupported argument",
 		"ByAny":      "unsupported argument",
 		"Lists":      "unsupported argument",

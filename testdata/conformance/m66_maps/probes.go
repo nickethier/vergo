@@ -147,3 +147,9 @@ func (p Params) ByName(key string) string {
 	}
 	return ""
 }
+
+// Same and Make return a map, which Milestone 99 added.
+
+func Same(m map[string]int) map[string]int { return m }
+
+func Make(key string) map[string]int { return map[string]int{key: 1} }
