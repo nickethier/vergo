@@ -329,6 +329,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		fallback.After = ""
 		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
 		proof, fallback.Library = withLibraries(p, proof, fallback.Library)
+		proof, fallback.Library = withRecursion(model, proof, fallback.Library)
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
 	} else {

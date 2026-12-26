@@ -57,7 +57,10 @@ var loopModules sync.Map // from loopNeeds to func() (check.Compiled, error)
 // loopModuleFor returns the module that proves rules with loops and knows the
 // functions that p runs.
 func loopModuleFor(p *core.Program) func() (check.Compiled, error) {
-	needs := loopNeeds{runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace"), p.Sorts()}
+	return loopModuleNamed(loopNeeds{runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace"), p.Sorts()})
+}
+
+func loopModuleNamed(needs loopNeeds) func() (check.Compiled, error) {
 	module, _ := loopModules.LoadOrStore(needs, sync.OnceValues(needs.compile))
 	return module.(func() (check.Compiled, error))
 }

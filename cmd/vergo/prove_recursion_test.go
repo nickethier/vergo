@@ -1,0 +1,380 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nickethier/vergo/internal/check"
+)
+
+// Models of functions that call themselves, and of loops over linked lists,
+// written by hand in the shape that the compiler gives them. FUN(i, args; x => e)
+// calls function number i of a rule, and SELF(args; x => e) is a self call.
+type handModel struct {
+	// name is the Go function, params its Lean binders and types their types.
+	name, params, types, result string
+	// body is the function, or one pass of its loop if state is set.
+	body string
+	// state has the types of the loop variables, and entry their first values.
+	state, entry string
+}
+
+const handSupport = `namespace Vergo
+inductive Run (α : Type) where
+  | done (value : α)
+  | panic
+  | exhausted
+  deriving DecidableEq, Repr
+
+def Run.bind (result : Run α) (next : α → β) (panic exhausted : β) : β :=
+  match result with
+  | .done x => next x
+  | .panic => panic
+  | .exhausted => exhausted
+end Vergo
+
+`
+
+// handTypes are type Node struct { Val int; Next *Node } and
+// type Tree struct { Left, Right *Tree; V int }.
+const handTypes = `inductive GoRecords.«NodePointer» where
+  | null
+  | node («f_Val» : Int) («f_Next» : GoRecords.«NodePointer»)
+  deriving DecidableEq, Repr
+structure GoRecords.«Node» where
+  «f_Val» : Int
+  «f_Next» : GoRecords.«NodePointer»
+  deriving DecidableEq, Repr
+def GoRecords.«NodePointer».«f_NonNil» : GoRecords.«NodePointer» → Bool
+  | .null => false
+  | .node .. => true
+def GoRecords.«NodePointer».«f_Value» : GoRecords.«NodePointer» → GoRecords.«Node»
+  | .null => ⟨0, .null⟩
+  | .node a b => ⟨a, b⟩
+def GoRecords.«NodePointer».«of» (value : GoRecords.«Node») : GoRecords.«NodePointer» := .node value.«f_Val» value.«f_Next»
+def GoRecords.«NodePointer».«nodes» : GoRecords.«NodePointer» → Nat
+  | .null => 0
+  | .node _ b => 1 + b.«nodes»
+def GoRecords.«NodePointer».«Valid» : GoRecords.«NodePointer» → Prop
+  | .null => True
+  | .node a b => (-9223372036854775808 ≤ a ∧ a ≤ 9223372036854775807) ∧ b.«Valid»
+
+inductive GoRecords.«TreePointer» where
+  | null
+  | node («f_Left» : GoRecords.«TreePointer») («f_Right» : GoRecords.«TreePointer») («f_V» : Int)
+  deriving DecidableEq, Repr
+structure GoRecords.«Tree» where
+  «f_Left» : GoRecords.«TreePointer»
+  «f_Right» : GoRecords.«TreePointer»
+  «f_V» : Int
+  deriving DecidableEq, Repr
+def GoRecords.«TreePointer».«f_NonNil» : GoRecords.«TreePointer» → Bool
+  | .null => false
+  | .node .. => true
+def GoRecords.«TreePointer».«f_Value» : GoRecords.«TreePointer» → GoRecords.«Tree»
+  | .null => ⟨.null, .null, 0⟩
+  | .node a b c => ⟨a, b, c⟩
+def GoRecords.«TreePointer».«of» (value : GoRecords.«Tree») : GoRecords.«TreePointer» := .node value.«f_Left» value.«f_Right» value.«f_V»
+def GoRecords.«TreePointer».«nodes» : GoRecords.«TreePointer» → Nat
+  | .null => 0
+  | .node a b _ => 1 + a.«nodes» + b.«nodes»
+def GoRecords.«TreePointer».«Valid» : GoRecords.«TreePointer» → Prop
+  | .null => True
+  | .node a b c => a.«Valid» ∧ b.«Valid» ∧ (-9223372036854775808 ≤ c ∧ c ≤ 9223372036854775807)
+
+`
+
+const (
+	intType  = "Int"
+	nodeType = "GoRecords.«NodePointer»"
+	treeType = "GoRecords.«TreePointer»"
+)
+
+func wrapInt(e string) string { return "(BitVec.ofInt 64 (" + e + ")).toInt" }
+
+var handModels = []handModel{
+	// if n <= 1 { return 1 }; return n * Fact(n-1)
+	{name: "Fact", params: "(n : Int)", types: intType, result: intType,
+		body: `(if n ≤ 1 then (.done 1) else SELF(` + wrapInt("n - 1") + `; r => (.done ` + wrapInt("n * r") + `)))`},
+	{name: "Fib", params: "(n : Int)", types: intType, result: intType,
+		body: `(if n < 2 then (.done n) else SELF(` + wrapInt("n - 1") + `; r => SELF(` + wrapInt("n - 2") + `; q => (.done ` + wrapInt("r + q") + `))))`},
+	// if b == 0 { return a }; return GCD(b, a%b)
+	{name: "GCD", params: "(a b : Int)", types: intType + " → " + intType, result: intType,
+		body: `(if b = 0 then (.done a) else (if b ≠ 0 then SELF(b ` + wrapInt("Int.tmod a b") + `; r => (.done r)) else .panic))`},
+	// if n <= 0 { return 0 }; return n + SumTo(n-1)
+	{name: "Down", params: "(n : Int)", types: intType, result: intType,
+		body: `(if n = 0 then (.done 0) else SELF(` + wrapInt("n - 1") + `; r => (.done r)))`},
+	{name: "Size", params: "(t : " + treeType + ")", types: treeType, result: intType,
+		body: `(if (!t.«f_NonNil») then (.done 0) else SELF(t.«f_Value».«f_Left»; r => SELF(t.«f_Value».«f_Right»; q => (.done ` + wrapInt(wrapInt("1 + r")+" + q") + `))))`},
+	{name: "Depth", params: "(t : " + treeType + ")", types: treeType, result: intType,
+		body: `(if (!t.«f_NonNil») then (.done 0) else SELF(t.«f_Value».«f_Left»; r => SELF(t.«f_Value».«f_Right»; q => (if r > q then (.done ` + wrapInt("1 + r") + `) else (.done ` + wrapInt("1 + q") + `)))))`},
+	{name: "Sum", params: "(t : " + treeType + ")", types: treeType, result: intType,
+		body: `(if (!t.«f_NonNil») then (.done 0) else SELF(t.«f_Value».«f_Left»; r => SELF(t.«f_Value».«f_Right»; q => (.done ` + wrapInt(wrapInt("t.«f_Value».«f_V» + r")+" + q") + `))))`},
+	{name: "Contains", params: "(t : " + treeType + ") (v : Int)", types: treeType + " → " + intType, result: "Bool",
+		body: `(if (!t.«f_NonNil») then (.done false) else (if v = t.«f_Value».«f_V» then (.done true) else (if v < t.«f_Value».«f_V» then SELF(t.«f_Value».«f_Left» v; r => (.done r)) else SELF(t.«f_Value».«f_Right» v; r => (.done r)))))`},
+	{name: "Insert", params: "(t : " + treeType + ") (v : Int)", types: treeType + " → " + intType, result: treeType,
+		body: `(if (!t.«f_NonNil») then (.done (GoRecords.«TreePointer».«of» (GoRecords.«Tree».mk .null .null v))) else ` +
+			`(if v < t.«f_Value».«f_V» then SELF(t.«f_Value».«f_Left» v; r => (.done (GoRecords.«TreePointer».«of» (GoRecords.«Tree».mk r t.«f_Value».«f_Right» t.«f_Value».«f_V»)))) else ` +
+			`(if v > t.«f_Value».«f_V» then SELF(t.«f_Value».«f_Right» v; r => (.done (GoRecords.«TreePointer».«of» (GoRecords.«Tree».mk t.«f_Value».«f_Left» r t.«f_Value».«f_V»)))) else (.done t))))`},
+	// if n == nil { return 0 }; return 1 + n.Next.Length()
+	{name: "Length", params: "(l : " + nodeType + ")", types: nodeType, result: intType,
+		body: `(if (!l.«f_NonNil») then (.done 0) else SELF(l.«f_Value».«f_Next»; r => (.done ` + wrapInt("1 + r") + `)))`},
+	{name: "Append", params: "(l : " + nodeType + ") (v : Int)", types: nodeType + " → " + intType, result: nodeType,
+		body: `(if (!l.«f_NonNil») then (.done (GoRecords.«NodePointer».«of» (GoRecords.«Node».mk v .null))) else SELF(l.«f_Value».«f_Next» v; r => (.done (GoRecords.«NodePointer».«of» (GoRecords.«Node».mk l.«f_Value».«f_Val» r)))))`},
+	// for n := l; n != nil; n = n.Next { c++ }
+	{name: "Len", params: "(l : " + nodeType + ")", types: nodeType, result: intType, state: nodeType + "; " + intType, entry: "l 0",
+		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» ` + wrapInt("1 + s1") + `) else (.done s1))`},
+	{name: "Has", params: "(l : " + nodeType + ") (v : Int)", types: nodeType + " → " + intType, result: "Bool", state: nodeType, entry: "l",
+		body: `(if s0.«f_NonNil» then (if s0.«f_Value».«f_Val» = v then (.done true) else (.next s0.«f_Value».«f_Next»)) else (.done false))`},
+	{name: "Total", params: "(l : " + nodeType + ")", types: nodeType, result: intType, state: nodeType + "; " + intType, entry: "l 0",
+		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» ` + wrapInt("s0.«f_Value».«f_Val» + s1") + `) else (.done s1))`},
+	{name: "Reverse", params: "(l : " + nodeType + ")", types: nodeType, result: nodeType, state: nodeType + "; " + nodeType, entry: "l .null",
+		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» (GoRecords.«NodePointer».«of» (GoRecords.«Node».mk s0.«f_Value».«f_Val» s1))) else (.done s1))`},
+	// return &Node{v, l}
+	{name: "Push", params: "(l : " + nodeType + ") (v : Int)", types: nodeType + " → " + intType, result: nodeType,
+		body: `(GoRecords.«NodePointer».«of» (GoRecords.«Node».mk v l))`},
+}
+
+// expandCalls writes out the calls that start with the name in s.
+func expandCalls(s, name string, call func(args string) string) string {
+	for {
+		at := strings.Index(s, name+"(")
+		if at < 0 {
+			return s
+		}
+		depth, sep, end := 0, 0, 0
+		for i := at + len(name); end == 0; i++ {
+			switch s[i] {
+			case '(':
+				depth++
+			case ')':
+				if depth--; depth == 0 {
+					end = i
+				}
+			case ';':
+				if depth == 1 && sep == 0 {
+					sep = i
+				}
+			}
+		}
+		v, rest, _ := strings.Cut(strings.TrimSpace(s[sep+1:end]), " => ")
+		s = s[:at] + "(Vergo.Run.bind (" + call(s[at+len(name)+1:sep]) + ") (fun " + v + " => " + rest + ") .panic .exhausted)" + s[end+1:]
+	}
+}
+
+const handStep = `inductive Step where
+  | next%s
+  | done (r : %s)
+  | invalid | panic | exhausted
+  deriving DecidableEq, Repr
+
+`
+
+func (m handModel) render() string {
+	names := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(m.params))
+	var args []string
+	for i := 0; i < len(names); i++ {
+		if names[i] == ":" {
+			i++ // the type
+			continue
+		}
+		args = append(args, names[i])
+	}
+	call := strings.Join(args, " ")
+	head := "set_option linter.unusedVariables false in\n"
+	if m.state == "" && !strings.Contains(m.body, "SELF(") {
+		return head + "def implementation " + m.params + " : " + m.result + " :=\n  " + m.body + "\n"
+	}
+	ran := func(name string) string {
+		return "def " + name + " : Step → Vergo.Run (" + m.result + ")\n  | .done r0 => .done r0\n  | .panic => .panic\n  | _ => .exhausted\n\n"
+	}
+	if m.state == "" {
+		body := expandCalls(m.body, "SELF", func(args string) string { return "ranSelf (recur " + args + ")" })
+		blanks := strings.Repeat(", _", len(args))
+		return fmt.Sprintf(handStep, "", m.result) + ran("ranSelf") +
+			head + "def invoke (recur : " + m.types + " → Step) " + m.params + " (fuel : Nat) : Step :=\n  " + body + "\n\n" +
+			"def runRec : Nat → " + m.types + " → Step\n  | 0" + blanks + " => .exhausted\n  | d+1, " + strings.Join(args, ", ") + " => invoke (runRec d) " + call + " (d+1)\n\n" +
+			head + "def implementation " + m.params + " (fuel : Nat) : Step := runRec fuel " + call + "\n"
+	}
+	var fields, states, next, types string
+	for i, t := range strings.Split(m.state, "; ") {
+		fields += fmt.Sprintf(" (s%d : %s)", i, t)
+		states += fmt.Sprintf(", s%d", i)
+		next += fmt.Sprintf(" a%d", i)
+		types += t + " → "
+	}
+	return fmt.Sprintf(handStep, fields, m.result) +
+		head + "def step " + m.params + fields + " : Step :=\n  " + m.body + "\n\n" +
+		head + "def entry " + m.params + " : Step :=\n  (.next " + m.entry + ")\n\n" +
+		"def run " + m.params + " : Nat → " + types + "Step\n  | 0" + strings.Repeat(", _", strings.Count(m.state, ";")+1) + " => .exhausted\n" +
+		"  | f+1" + states + " =>\n    match step " + call + strings.ReplaceAll(states, ",", "") + " with\n    | .next" + next + " => run " + call + " f" + next + "\n    | other => other\n\n" +
+		head + "def implementation " + m.params + " (fuel : Nat) : Step :=\n  match entry " + call + " with\n  | .next" + next + " => run " + call + " fuel" + next + "\n  | other => other\n"
+}
+
+// A handRule is a rule about the functions in calls.
+type handRule struct {
+	name   string
+	calls  []string
+	params string
+	body   string
+}
+
+func (r handRule) render() (model, contract string) {
+	var out strings.Builder
+	out.WriteString(handSupport)
+	for i, name := range r.calls {
+		for _, m := range handModels {
+			if m.name != name {
+				continue
+			}
+			if i == 0 {
+				out.WriteString(handTypes)
+			}
+			fmt.Fprintf(&out, "namespace Callee%d\ndef indexLimit : Int := 9223372036854775808\n%s\nend Callee%[1]d\n\n", i, m.render())
+		}
+	}
+	out.WriteString("def indexLimit : Int := 9223372036854775808\n" + fmt.Sprintf(handStep, "", "Bool"))
+	body := r.body
+	for i, name := range r.calls {
+		for _, m := range handModels {
+			if m.name == name && (m.state != "" || strings.Contains(m.body, "SELF(")) {
+				fmt.Fprintf(&out, "def ran%d : Callee%[1]d.Step → Vergo.Run (%s)\n  | .done r0 => .done r0\n  | .panic => .panic\n  | _ => .exhausted\n\n", i, m.result)
+			}
+		}
+		fun := fmt.Sprintf("FUN%d", i)
+		body = expandCalls(body, fun, func(args string) string { return fmt.Sprintf("ran%d (Callee%[1]d.implementation %s fuel)", i, args) })
+	}
+	out.WriteString("set_option linter.unusedVariables false in\ndef implementation " + r.params + " (fuel : Nat) : Step :=\n  " + body + "\n")
+	var domain, names strings.Builder
+	for _, p := range strings.Split(strings.Trim(r.params, "()"), ") (") {
+		vars, t, _ := strings.Cut(p, " : ")
+		for _, v := range strings.Fields(vars) {
+			names.WriteString(" " + v)
+			if t == intType {
+				fmt.Fprintf(&domain, "  (-9223372036854775808 ≤ %s ∧ %[1]s ≤ 9223372036854775807) →\n", v)
+			} else {
+				fmt.Fprintf(&domain, "  (%s.«Valid» ∧ %[1]s.«nodes» < 72057594037927936) →\n", v)
+			}
+		}
+	}
+	return out.String(), "import Model\n\ndef Contract : Prop :=\n  ∀ " + r.params + ",\n" + domain.String() + "  ∃ fuel, implementation" + names.String() + " fuel = .done true\n"
+}
+
+const (
+	treeParam = "(t : " + treeType + ")"
+	nodeParam = "(l : " + nodeType + ")"
+)
+
+var handRules = []handRule{
+	{"Fact5", []string{"Fact"}, "(z : Int)", `FUN0(5; r => (.done (decide (r = 120))))`},
+	{"FactPositive", []string{"Fact"}, "(n : Int)", `(if n < 0 then (.done true) else (if n > 20 then (.done true) else FUN0(n; r => (.done (decide (r ≥ 1))))))`},
+	{"FactEnds", []string{"Fact"}, "(n : Int)", `FUN0(n; r => FUN0(n; q => (.done (decide (r = q)))))`},
+	{"FalseFactPositive", []string{"Fact"}, "(n : Int)", `(if n < 0 then (.done true) else FUN0(n; r => (.done (decide (r ≥ 1)))))`},
+	{"Fib10", []string{"Fib"}, "(z : Int)", `FUN0(10; r => (.done (decide (r = 55))))`},
+	{"FibPositive", []string{"Fib"}, "(n : Int)", `(if n < 0 then (.done true) else (if n > 15 then (.done true) else FUN0(n; r => (.done (decide (r ≥ 0))))))`},
+	{"FibEnds", []string{"Fib"}, "(n : Int)", `FUN0(n; r => (.done (decide (r = r))))`},
+	{"GCDPositive", []string{"GCD"}, "(a b : Int)", `(if b ≤ 0 then (.done true) else (if a < 0 then (.done true) else FUN0(a b; r => (.done (decide (r ≥ 1))))))`},
+	{"GCDSmall", []string{"GCD"}, "(a b : Int)", `(if b ≤ 0 then (.done true) else (if a < 0 then (.done true) else FUN0(a b; r => (.done (decide (r ≤ b))))))`},
+	{"FalseGCD", []string{"GCD"}, "(a b : Int)", `(if b ≤ 0 then (.done true) else (if a < 0 then (.done true) else FUN0(a b; r => (.done (decide (r < b))))))`},
+	{"DownEnds", []string{"Down"}, "(n : Int)", `(if n < 0 then (.done true) else FUN0(n; r => (.done (decide (r = 0)))))`},
+	{"SizePositive", []string{"Size"}, treeParam, `FUN0(t; r => (.done (decide (r ≥ 0))))`},
+	{"SizeZero", []string{"Size"}, treeParam, `FUN0(t; r => (.done (decide ((decide (r = 0)) = (!t.«f_NonNil»)))))`},
+	{"DepthSize", []string{"Depth", "Size"}, treeParam, `FUN0(t; r => FUN1(t; q => (.done (decide (r ≤ q)))))`},
+	{"FalseSizeDepth", []string{"Size", "Depth"}, treeParam, `FUN0(t; r => FUN1(t; q => (.done (decide (r = q)))))`},
+	{"ContainsNil", []string{"Contains"}, "(v : Int)", `FUN0(.null v; r => (.done (!r)))`},
+	{"SumEqual", []string{"Sum"}, "(t u : " + treeType + ")", `(if t = u then FUN0(t; r => FUN0(u; q => (.done (decide (r = q))))) else (.done true))`},
+	{"LenPositive", []string{"Len"}, nodeParam, `FUN0(l; r => (.done (decide (r ≥ 0))))`},
+	{"LenZero", []string{"Len"}, nodeParam, `FUN0(l; r => (.done (decide ((decide (r = 0)) = (!l.«f_NonNil»)))))`},
+	{"PushLen", []string{"Len", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = ` + wrapInt("1 + q") + `)))))`},
+	{"FalsePushLen", []string{"Len", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = q)))))`},
+	{"LengthLen", []string{"Length", "Len"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide (r = q)))))`},
+	{"PushHas", []string{"Has", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v) v; r => (.done r))`},
+	{"PushTotal", []string{"Total", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = ` + wrapInt("q + v") + `)))))`},
+	{"ReverseLen", []string{"Len", "Reverse"}, nodeParam, `FUN1(l; m => FUN0(m; r => FUN0(l; q => (.done (decide (r = q))))))`},
+	{"AppendLength", []string{"Length", "Append"}, nodeParam + " (v : Int)", `FUN1(l v; m => FUN0(m; r => FUN0(l; q => (.done (decide (r = ` + wrapInt("1 + q") + `))))))`},
+	{"AppendHas", []string{"Has", "Append"}, nodeParam + " (v : Int)", `FUN1(l v; m => FUN0(m v; r => (.done r)))`},
+	{"InsertContains", []string{"Contains", "Insert"}, treeParam + " (v : Int)", `FUN1(t v; m => FUN0(m v; r => (.done r)))`},
+	{"InsertKeeps", []string{"Contains", "Insert"}, treeParam + " (v w : Int)", `FUN1(t v; m => FUN0(t w; r => (if r then FUN0(m w; q => (.done q)) else (.done true))))`},
+	{"InsertSize", []string{"Size", "Insert"}, treeParam + " (v : Int)", `FUN1(t v; m => FUN0(m; r => FUN0(t; q => (.done (decide (r ≤ ` + wrapInt("1 + q") + `))))))`},
+	{"FalseInsertSize", []string{"Size", "Insert"}, treeParam + " (v : Int)", `FUN1(t v; m => FUN0(m; r => FUN0(t; q => (.done (decide (r = ` + wrapInt("1 + q") + `))))))`},
+	{"FalseInsertContains", []string{"Contains", "Insert"}, treeParam + " (v w : Int)", `FUN1(t v; m => FUN0(m w; r => (.done r)))`},
+}
+
+// TestHandModels writes the models to the directory in VERGO_HAND_MODELS.
+func TestHandModels(t *testing.T) {
+	dir := os.Getenv("VERGO_HAND_MODELS")
+	if dir == "" {
+		t.Skip("VERGO_HAND_MODELS is not set")
+	}
+	for _, r := range handRules {
+		model, contract := r.render()
+		proof, _ := withRecursion(model, loopProof(model, 0), nil)
+		ms, err := project(64, model, contract, "import Contract\n", nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := filepath.Join(dir, r.name)
+		if err := os.MkdirAll(at, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range map[string]string{"Model.lean": model, "Contract.lean": ms[2].Source, "Proof.lean": proofSource(proof, "")} {
+			if err := os.WriteFile(filepath.Join(at, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestRecursionRules(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	only := os.Getenv("VERGO_HAND_RULE")
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 2)
+	for _, r := range handRules {
+		if only != "" && only != r.name {
+			continue
+		}
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			model, contract := r.render()
+			proof, library := withRecursion(model, loopProof(model, 0), loopModuleNamed(loopNeeds{}))
+			compiled, err := library()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			start := time.Now()
+			ms, err := project(64, model, contract, "import Contract\n", nil, false)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			// These models are not translated from Go, so there is nothing that they agree with.
+			ms[len(ms)-1].Source = "import Proof\ntheorem checked : Contract.Contract := Proof.proved\n#print axioms checked\n"
+			_, output, _, err := check.RunAndInspectGoRule(context.Background(), ms, check.GoRuleOptions{Limit: ruleTimeLimit, Fallback: &check.Fallback{
+				Module:  check.Module{Name: "Proof", Source: proofSource(proof, "")},
+				Library: func() (check.Compiled, error) { return compiled, nil },
+			}})
+			took := time.Since(start).Round(time.Second / 10)
+			switch proved := err == nil; {
+			case proved == strings.HasPrefix(r.name, "False"):
+				t.Errorf("%s: proved %v after %s\n%s", r.name, proved, took, shorten(output))
+			case !proved && !strings.Contains(output, noProof):
+				t.Errorf("%s after %s: %v\n%s", r.name, took, err, output)
+			default:
+				t.Logf("%s: proved %v in %s", r.name, proved, took)
+			}
+		})
+	}
+	wg.Wait()
+}
