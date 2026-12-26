@@ -378,9 +378,6 @@ func (r *receiverReplay) apply(state *Expr, stores []ReceiverStore, calls []*Exp
 		if r.p.sharedArray(store.Value.Type) {
 			return nil, fmt.Errorf("receiver store %d changes an array that a slice may share", i)
 		}
-		if r.details[store.Value.Type].partial {
-			return nil, fmt.Errorf("receiver store %d has fields that are not modeled", i)
-		}
 		if _, nested := r.p.Records[store.Value.Type]; nested && r.p.programStores() {
 			if store.Value.Op != "arg" || store.Value.ID == 0 {
 				return nil, fmt.Errorf("expected direct record argument in store %d", i)

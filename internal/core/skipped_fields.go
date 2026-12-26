@@ -32,7 +32,7 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 	for i, f := range skipped {
 		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
 	}
-	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them, and sets them only in a struct that it made. So nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
+	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them, and otherwise only sets them in a struct that it made, or copies them with the struct that holds them. So nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
 }
 
 // exchanges reports whether a value of record id goes into or out of p. Only
@@ -297,6 +297,12 @@ func inLocal(addr ssa.Value) bool {
 	return local || newStruct(root)
 }
 
+// inReceiver reports whether addr is in the struct behind the receiver of a method
+// whose model has the receiver that the method leaves.
+func (l *lowering) inReceiver(addr ssa.Value) bool {
+	return !l.pointers && hasPointerReceiver(l.f.Signature) && len(receiverPath(addr, l.f.Params[0])) != 0
+}
+
 // findInitializers returns the instructions that only set skipped fields of
 // structs in f's own variables, as a constructor does with a map or a lock. They
 // have no effect that the model could describe, because nothing reads such a
@@ -529,27 +535,8 @@ func (s *skipSet) check(l *lowering) error {
 				}
 			case *ssa.Store:
 				// A copy in a local variable is subject to these same rules.
-				if s.hidden(v.Val.Type()) && !inLocal(v.Addr) {
+				if s.hidden(v.Val.Type()) && !inLocal(v.Addr) && !l.inReceiver(v.Addr) {
 					return whole(v, "assignment of", v.Val.Type())
-				}
-			case *ssa.Return:
-				for i, r := range v.Results {
-					t := types.Unalias(r.Type())
-					if ptr, ok := t.(*types.Pointer); ok {
-						if s.values {
-							continue // The report lists the fields behind the pointer.
-						}
-						if returnsReceiverType(l.f.Signature) {
-							continue // It must be the receiver, which the caller has already.
-						}
-						if ok, _ := returnsNew(l.f, i); ok {
-							continue // The caller follows the same rules.
-						}
-						t = ptr.Elem()
-					}
-					if s.hidden(t) {
-						return whole(v, "result of type", r.Type())
-					}
 				}
 			}
 			if holder == nil || !s.covers(holder) {
@@ -570,9 +557,8 @@ func (s *skipSet) check(l *lowering) error {
 	return nil
 }
 
-// Results leave the function, so a contract could mistake a struct that lost
-// its skipped fields for one that kept them. Only a new struct behind a pointer
-// can have them, and the report then lists them.
+// A result can have skipped fields. The report lists them, so that nobody takes
+// the model of a struct for all of it.
 func (p *Program) validateSkipped(details map[string]recordDetails, root bool) error {
 	for id, r := range p.Records {
 		names := map[string]bool{}
@@ -589,27 +575,6 @@ func (p *Program) validateSkipped(details map[string]recordDetails, root bool) e
 		}
 	}
 	partial := func(t string) bool { return details[t].partial }
-	results := p.Results
-	if p.WritableReceiver && len(results) != 0 {
-		results = results[:len(results)-1]
-	}
-	complete := func(i int) bool {
-		return !partial(results[i]) || p.Records[results[i]].Pointer || slices.Contains(p.NewResults, i)
-	}
-	for i := range results {
-		if !complete(i) {
-			return fmt.Errorf("a result has fields that are not modeled")
-		}
-	}
-	slots := p.Slots
-	if p.WritableReceiver && len(slots) != 0 {
-		slots = slots[:len(slots)-1]
-	}
-	for i, slot := range slots {
-		if partial(slot) && !p.Records[slot].Pointer && !slices.Contains(p.StructSlots, i) {
-			return fmt.Errorf("a loop variable has fields that are not modeled")
-		}
-	}
 	if p.hasMemory() && slices.ContainsFunc(p.Inputs, partial) {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")
 	}
