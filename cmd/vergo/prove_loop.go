@@ -15,6 +15,9 @@ import (
 //go:embed rule_loop.lean
 var ruleLoop string
 
+//go:embed rule_maps.lean
+var ruleMaps string
+
 //go:embed rule_split.lean
 var ruleSplit string
 
@@ -66,10 +69,10 @@ func compileLoops(fold, trim string) (check.Compiled, error) {
 			return check.Compiled{}, err
 		}
 	}
-	var modules [3]check.Compiled
-	var errs [3]error
+	var modules [4]check.Compiled
+	var errs [4]error
 	var wg sync.WaitGroup
-	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}} {
+	for i, m := range []check.Module{{Name: "RuleSplit", Source: ruleSplit}, {Name: "RuleFold", Source: fold}, {Name: "RuleTrim", Source: trim}, {Name: "RuleMaps", Source: ruleMaps}} {
 		wg.Go(func() { modules[i], errs[i] = check.CompileCached(m, shared) })
 	}
 	wg.Wait()
