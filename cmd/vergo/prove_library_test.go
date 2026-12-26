@@ -148,3 +148,79 @@ func RuleFalseUpper(s string) bool { return !ASCII(s) || Upper(s) == Lower(s) }
 
 // The same for strings.ToLower and strings.ToUpper, for ASCII and other text.
 func TestLowerRules(t *testing.T) { proveRules(t, caseSource, caseTests, 17) }
+
+const replaceSource = `package pay
+
+import "strings"
+
+func Slug(s string) string  { return strings.ReplaceAll(strings.ToLower(s), " ", "-") }
+func Dash(s string) string  { return strings.ReplaceAll(s, " ", "-") }
+func Strip(s string) string { return strings.ReplaceAll(s, " ", "") }
+func Wide(s string) string  { return strings.ReplaceAll(s, "\t", "    ") }
+func Html(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "&", "&amp;"), "<", "&lt;")
+}
+func With(s, t string) string { return strings.ReplaceAll(s, " ", t) }
+func First(s string) string   { return strings.Replace(s, " ", "-", -1) }
+`
+
+const replaceTests = `package pay
+
+import "strings"
+
+func RuleDash(s string) bool     { return !strings.Contains(Dash(s), " ") }
+func RuleDashLen(s string) bool  { return len(Dash(s)) == len(s) }
+func RuleStrip(s string) bool    { return !strings.Contains(Strip(s), " ") }
+func RuleStripLen(s string) bool { return len(Strip(s)) <= len(s) }
+func RuleWide(s string) bool     { return len(s) > 1000 || !strings.Contains(Wide(s), "\t") }
+func RuleWideLen(s string) bool  { return len(s) > 1000 || len(Wide(s)) <= 4*len(s) }
+func RuleEscape(s string) bool     { return len(s) > 1000 || !strings.Contains(Html(s), "<") }
+func RuleSlug(s string) bool     { return len(s) > 1000 || !strings.Contains(Slug(s), " ") }
+func RuleDashByte(s string, i int) bool {
+	t := Dash(s)
+	return i < 0 || i >= len(t) || t[i] != ' '
+}
+func RuleDashSame(s string) bool  { return strings.Contains(s, " ") || Dash(s) == s }
+func RuleDashTwice(s string) bool { return Dash(Dash(s)) == Dash(s) }
+func RuleWith(s, t string) bool {
+	return len(s) > 1000 || len(t) > 1000 || strings.Contains(t, " ") || !strings.Contains(With(s, t), " ")
+}
+func RuleFirst(s string) bool { return len(First(s)) == len(s) }
+
+// Go panics if an int cannot hold the length of the result.
+func RuleFalseWide(s string) bool     { return !strings.Contains(Wide(s), "\t") }
+
+func RuleFalseDash(s string) bool     { return !strings.Contains(Dash(s), "-") }
+func RuleFalseDashSame(s string) bool { return Dash(s) == s }
+func RuleFalseStripLen(s string) bool { return len(Strip(s)) == len(s) }
+func RuleFalseWith(s, t string) bool {
+	return len(s) > 1000 || len(t) > 1000 || !strings.Contains(With(s, t), " ")
+}
+func RuleFalseSlug(s string) bool { return len(s) > 1000 || len(Slug(s)) == len(s) }
+`
+
+// The same for strings.ReplaceAll, for an old text of one byte.
+func TestReplaceRules(t *testing.T) { proveRules(t, replaceSource, replaceTests, 19) }
+
+const directTests = `package pay
+
+import "strings"
+
+func RuleJoin(x, y string) bool {
+	return len(x) > 1000 || len(y) > 1000 || len(strings.Join([]string{x, y}, ",")) == len(x)+len(y)+1
+}
+func RuleJoinInside(x, y string) bool { return len(x) > 1000 || len(y) > 1000 || Path(x, y) == x+"/"+y }
+func RuleLower(s string) bool         { return len(s) > 1000 || len(strings.ToLower(s)) <= 4*len(s) }
+func RuleReplace(s string) bool       { return !strings.Contains(strings.ReplaceAll(s, " ", "-"), " ") }
+
+func RuleFalseJoin(x, y string) bool {
+	return len(x) > 1000 || len(y) > 1000 || len(strings.Join([]string{x, y}, ",")) == len(x)+len(y)
+}
+func RuleFalseLower(s string) bool { return strings.ToLower(s) == s }
+`
+
+// A rule that runs only one loop usually has it in its own model. These functions
+// stay separate, so that the proof can recognize them.
+func TestDirectLibraryRules(t *testing.T) {
+	proveRules(t, "package pay\n\nimport \"strings\"\n\nfunc Path(x, y string) string { return strings.Join([]string{x, y}, \"/\") }\n", directTests, 6)
+}

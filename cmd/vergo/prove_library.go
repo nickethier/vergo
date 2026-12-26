@@ -15,6 +15,9 @@ var ruleJoin string
 //go:embed rule_case.lean
 var ruleCase string
 
+//go:embed rule_replace.lean
+var ruleReplace string
+
 // A textLibrary proves once what a function of package strings returns. The
 // proof of a rule shows that the function in its model is the same, and then
 // uses the result in place of the function's loops.
@@ -30,6 +33,7 @@ type textLibrary struct {
 var textLibraries = []textLibrary{
 	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
 	{[]string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
+	{[]string{"Replace"}, "RuleReplace", "replace", libraryModule("RuleReplace", &ruleReplace, splitModule)},
 }
 
 // libraryModule compiles a library when a rule first needs it.

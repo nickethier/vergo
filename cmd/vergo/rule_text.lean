@@ -86,7 +86,7 @@ def simplerResults : Array Name := #[`RuleJoin.join_nil, `RuleJoin.join_one, `Ru
 
 /-- Whether a library uses `n` to say what such a function returns, or what it
 accepts, if that helps to prove rules. -/
-def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper].contains n
+def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper, `RuleReplace.replace].contains n
 
 /-- Theorems about how long a result is. -/
 def resultSizes : Array (Name × Name) := #[(`RuleCase.lower, `RuleCase.lower_size), (`RuleCase.upper, `RuleCase.upper_size)]
