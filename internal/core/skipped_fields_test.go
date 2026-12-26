@@ -140,7 +140,7 @@ func TestSkippedFieldBoundary(t *testing.T) {
 			p.Results = []string{"bool"}
 			p.Entry.Values = []*core.Expr{{Op: "==", Type: "bool", Args: []*core.Expr{arg(version, 0), arg(version, 0)}}}
 		}},
-		"access by Go index": {"Version.minor", "invalid field index", func(p *core.Program) { p.Entry.Values[0].ID = 2 }},
+		"access by Go index":   {"Version.minor", "invalid field index", func(p *core.Program) { p.Entry.Values[0].ID = 2 }},
 		"index out of range":   {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[1].Index = 4 }) }},
 		"repeated index":       {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[1].Index = 2 }) }},
 		"name of a real field": {"Version.minor", "invalid skipped field", func(p *core.Program) { skip(p, version, func(r *core.Record) { r.Skipped[0].Name = "Major" }) }},

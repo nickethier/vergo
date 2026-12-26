@@ -147,8 +147,8 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 
 // skipSet holds the structs of one call graph whose unsupported fields are
 // skipped, with the structs they contain by value. They are the types of the
-// root's receiver, parameters, results and local variables. The type alone decides which fields are skipped, so every function
-// in the graph shares one schema.
+// root's receiver, parameters, results and local variables. The type alone decides
+// which fields are skipped, so every function in the graph shares one schema.
 type skipSet struct {
 	pointer  bool            // the root has a pointer receiver
 	values   bool            // pointers are values, so every struct in the graph counts
@@ -303,9 +303,8 @@ func (l *lowering) inReceiver(addr ssa.Value) bool {
 }
 
 // findInitializers returns the instructions that only set skipped fields, as a
-// constructor does with a map or a lock. They
-// have no effect that the model could describe, because nothing reads such a
-// field, and they cannot panic.
+// constructor does with a map or a lock. They have no effect that the model could
+// describe, because nothing reads such a field, and they cannot panic.
 func (s *skipSet) findInitializers(f *ssa.Function, ignored map[ssa.Value]bool) map[ssa.Instruction]bool {
 	out := map[ssa.Instruction]bool{}
 	for _, b := range f.Blocks {

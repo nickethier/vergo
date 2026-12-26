@@ -51,8 +51,9 @@ type observed struct {
 func hasLoop(p *core.Program) bool { return p.Step != nil || slices.ContainsFunc(p.Callees, hasLoop) }
 
 // checkObservations compares compiled Go calls, printed by the fixture's test,
-// with the evaluator and with Lean. record encodes the struct kinds.
-func checkObservations(t *testing.T, fixture, test, tag string, shapes map[string]observed, record func(kind string, cells []uint64) (core.Value, string)) {
+// with the evaluator and with Lean. record encodes the struct kinds. Lean does not
+// see the functions named in evalOnly.
+func checkObservations(t *testing.T, fixture, test, tag string, shapes map[string]observed, record func(kind string, cells []uint64) (core.Value, string), evalOnly ...string) {
 	t.Setenv("GOOS", "linux")
 	t.Setenv("GOWORK", "off")
 	type row struct {
@@ -125,7 +126,7 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 								t.Fatalf("%s %s: %v", name, input, err)
 							}
 							if r.Panic {
-								if got.Status != core.Panicked || !errors.Is(got.Cause, core.ErrBounds) {
+								if got.Status != core.Panicked || !errors.Is(got.Cause, core.ErrBounds) && !errors.Is(got.Cause, core.ErrDivideByZero) {
 									t.Fatalf("%s %s: got %+v, want a panic", name, input, got)
 								}
 								continue
@@ -139,7 +140,11 @@ func checkObservations(t *testing.T, fixture, test, tag string, shapes map[strin
 						}
 						oracleExample(&probes, " "+input, output)
 					}
-					checkOracleLean(t, model, probes.String())
+					if slices.Contains(evalOnly, name) {
+						return
+					}
+					// The kernel alone is faster on the large words of a time.
+					checkOracleLean(t, model, strings.ReplaceAll(probes.String(), "by decide\n", "by decide +kernel\n"))
 				})
 			}
 		})

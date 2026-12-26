@@ -136,6 +136,23 @@ func (s *skipSet) settable(f *ssa.Function, addr *ssa.FieldAddr) bool {
 	if s.values {
 		return false // As a value, a pointer that a call returned may be nil.
 	}
-	// The model describes a writing method only for a receiver that is not nil.
-	return newStruct(root) || hasPointerReceiver(f.Signature) && root == f.Params[0]
+	// The model describes a writing method only for a receiver that is not nil. It
+	// needs a write that it can show.
+	return newStruct(root) || hasPointerReceiver(f.Signature) && root == f.Params[0] && s.writesModeled(f)
+}
+
+// writesModeled reports whether the method f stores to a receiver field that is
+// not skipped.
+func (s *skipSet) writesModeled(f *ssa.Function) bool {
+	return slices.ContainsFunc(receiverWrites(f, map[*ssa.Function]bool{}), func(path []int) bool {
+		t := f.Signature.Recv().Type().Underlying().(*types.Pointer).Elem()
+		for _, i := range path {
+			field := t.Underlying().(*types.Struct).Field(i).Type()
+			if s.covers(t) && !s.models(t, field) {
+				return false
+			}
+			t = field
+		}
+		return true
+	})
 }

@@ -107,17 +107,19 @@ func TestPartialStructs(t *testing.T) {
 
 // Each message names the field, or the struct that would carry it out.
 func TestPartialStructUses(t *testing.T) {
+	for _, name := range []string{"Give", "Limiter.Room", "Made"} { // copies and results
+		if _, err := core.LoadMemory(partialFixture, ".", name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 	for name, want := range map[string]string{
-		"Boxed":        "conversion to an interface of",
-		"Converted":    "conversion of",
-		"Full":         "field onFull of type func()",
-		"Give":         "result of type",
-		"Last":         "field last of type *uint64",
-		"Made":         "result of type",
-		"Notes":        "field names of type map[string]uint64",
-		"Saved":        "assignment of",
-		"Waits":        "field wake of type chan struct{}",
-		"Limiter.Room": "unsupported argument",
+		"Boxed":     "conversion to an interface of",
+		"Converted": "conversion of",
+		"Full":      "field onFull of type func()",
+		"Last":      "field last of type *uint64",
+		"Notes":     "field names of type map[string]uint64",
+		"Saved":     "assignment of",
+		"Waits":     "field wake of type chan struct{}",
 	} {
 		if _, err := core.LoadMemory(partialFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
@@ -125,7 +127,7 @@ func TestPartialStructUses(t *testing.T) {
 	}
 }
 
-// Validate must reject serialized IR that returns, compares or forgets fields
+// Validate must reject serialized IR that compares or forgets fields
 // that have no model.
 func TestPartialStructBoundary(t *testing.T) {
 	const limiter = "record:example.org/vergo/conformance/m51.Limiter"
@@ -134,10 +136,6 @@ func TestPartialStructBoundary(t *testing.T) {
 		load, want string
 		change     func(*core.Program)
 	}{
-		"result": {"Spare", "result has fields", func(p *core.Program) {
-			p.Results = []string{limiter}
-			p.Entry = &core.Node{Kind: "return", Values: []*core.Expr{arg}}
-		}},
 		"comparison": {"Spare", "invalid comparison type", func(p *core.Program) {
 			p.Results = []string{"bool"}
 			p.Entry = &core.Node{Kind: "return", Values: []*core.Expr{{Op: "==", Type: "bool", Args: []*core.Expr{arg, arg}}}}

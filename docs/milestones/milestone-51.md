@@ -28,9 +28,9 @@ The report lists the skipped fields of each struct that goes into or out of a fu
 
 These stay outside:
 
-* a function that returns such a struct, including a constructor that a rule calls ([Milestone 61](milestone-61.md) lifts this for pointers to new structs)
+* a function that returns such a struct, including a constructor that a rule calls ([Milestone 61](milestone-61.md) lifts this for pointers to new structs, and [Milestone 102](milestone-102.md) for all)
 * setting a skipped field in a struct literal, as in `Limiter{max: 5, names: map[string]uint64{}}` (lifted by Milestone 61)
-* a method that takes a second struct type with skipped fields, as in `Limiter.Room`
+* a method that takes a second struct type with skipped fields, as in `Limiter.Room` (lifted by Milestone 102)
 * a local struct with skipped fields inside a function that the rule calls, unless the rule also uses that type
 
 The [rules benchmark](../rule-coverage.md) rises from 11 to 14 settled rules of 21. One of the three is about `time.Time`, whose time zone pointer is now skipped. `Before`, `After` and `Equal` never read it. On the [32-module benchmark](../module-coverage.md), accepted functions rise from 390 to 392 of 5,476. Lean accepts the generated agreement proof for both.

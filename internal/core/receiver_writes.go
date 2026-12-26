@@ -204,8 +204,8 @@ func (b *bodyValidator) validateReceiverWrites() error {
 	return nil
 }
 
-// A failed check, such as a bounds check or a division by zero, makes the whole result a panic, so the model never
-// shows a caller the writes that came before it.
+// A failed check, such as a bounds check or a division by zero, makes the whole
+// result a panic, so the model never shows a caller the writes that came before it.
 func receiverCheck(e *Expr) bool {
 	switch operationCheck(e) {
 	case checkRead, checkSubstring, checkCall, checkTruncate, checkDivisor, checkInt, checkShift:

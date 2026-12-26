@@ -83,7 +83,13 @@ A map in a field is skipped too, unless the code reads it. Then it gets [a model
 
 The skipped fields are absent from the generated Lean structure. `vergo scan`, `vergo explain`, the contract scaffold and the verification report list them under `skipped_fields` with their Go types. Read that list before relying on a proof: it says nothing about what those fields hold. A contract such as `{ h with f_count := h.f_count + 1 }` covers the modeled fields only.
 
-Vergo rejects code that reads or takes the address of a skipped field. It also rejects comparing, converting or returning a whole struct that has one, or storing it outside the function's own variables, because each of those uses every field. A function can set a skipped field only in a struct that it made, and only to a constant, a function that captures nothing, or a new empty map, channel or variable that nothing else holds. So [a constructor](#constructors) can end with `return &Cache{max: max, items: map[string]int64{}}`. The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors.
+A struct with skipped fields can be an input, a result, a loop variable or a value in another struct, and code can copy it as a whole. Nothing that your code decides may depend on a skipped field, so Vergo rejects code that reads one, and code that compares or converts a whole struct that has one.
+
+Code can set a skipped field to a constant, a function that captures nothing, or a new empty map, channel or variable that nothing else holds. So [a constructor](#constructors) can end with `return &Cache{max: max, items: map[string]int64{}}`. It can also set the field to a pointer that it only tests, such as a parameter or a package variable. Vergo leaves out such a pointer parameter if it is the last one of a function that your function calls.
+
+`time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. It rejects `==` on two times, because that compares their locations, and methods such as `Year` and `Format`, which read it. [Milestone 102](milestones/milestone-102.md) has examples.
+
+The message names the field or the struct. Adding, removing or retyping a skipped field makes existing evidence stale. [Milestone 46](milestones/milestone-46.md) explains why this is sound, and [Milestone 51](milestones/milestone-51.md) and [Milestone 61](milestones/milestone-61.md) extend it to functions and constructors. [Milestone 102](milestones/milestone-102.md) extends it to results.
 
 ## Strings, arrays and slices in a struct
 
