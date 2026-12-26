@@ -677,12 +677,12 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 			b.add(Fix(FeatureSlice), v.Pos(), "make of %s", v.Type())
 		}
 	case *ssa.MakeMap:
-		if !special {
+		if !special && !b.ownMap(v) {
 			b.add(Fix(FeatureMap), v.Pos(), "map literal or make of %s", v.Type())
 		}
 		return
 	case *ssa.MapUpdate:
-		if !special {
+		if !special && !b.ownMap(v.Map) {
 			b.add(Fix(FeatureMap), v.Pos(), "write to %s", v.Map.Type())
 		}
 		return
@@ -956,6 +956,13 @@ func madeHere(v ssa.Value, seen map[ssa.Value]bool) bool {
 	return false
 }
 
+// ownMap reports whether m is a map that the function makes, and that it can
+// fill. See builtMap.
+func (b *bodyAudit) ownMap(m ssa.Value) bool {
+	made, ok := m.(*ssa.MakeMap)
+	return ok && !b.writes() && isMap(b.l.argument(made.Type()))
+}
+
 func (b *bodyAudit) call(v *ssa.Call) {
 	c := &v.Call
 	if builtin, ok := c.Value.(*ssa.Builtin); ok {
@@ -966,6 +973,9 @@ func (b *bodyAudit) call(v *ssa.Call) {
 				b.add(Fix(FeatureFloatArith), v.Pos(), "%s on %s", name, v.Type())
 			}
 		case "append", "copy", "cap", "clear", "delete":
+			if (name == "clear" || name == "delete") && b.ownMap(c.Args[0]) {
+				break
+			}
 			if b.root == (entryBoundary{}) && !(name == "append" && !b.writes() && madeHere(c.Args[0], map[ssa.Value]bool{})) {
 				b.add(Fix(builtinFeatures[name]), v.Pos(), "%s on %s", name, c.Args[0].Type())
 			}
