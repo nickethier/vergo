@@ -27,8 +27,8 @@ packages:
         code: unsupported_operation
         feature: type.error
       - selector: Passed
-        code: unsupported_argument
-        feature: type.slice
+        code: unsupported_operation
+        feature: type.error
       - selector: Counter.Order
         code: unsupported_operation
         feature: func.method

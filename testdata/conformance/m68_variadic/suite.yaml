@@ -3,20 +3,14 @@ name: m68_variadic
 features: [func.variadic]
 packages:
   - path: example.org/vergo/conformance/m68
-    candidates: [Buffer, Sum, FirstSet, Allowed, Rest, Level.In, Plain, Sized, Spread, Total, Name, Within, Tail, High, Hottest]
+    candidates: [Buffer, Sum, FirstSet, Allowed, Rest, Level.In, Plain, Sized, Spread, Total, Name, Within, Tail, High, Hottest, Count, Mixed]
     blockers:
       - selector: Build
         code: unsupported_argument
         feature: func.variadic
-      - selector: Count
-        code: unsupported_argument
-        feature: func.variadic
-      - selector: Mixed
-        code: unsupported_operation
-        feature: type.interface
       - selector: Text
-        code: unsupported_operation
-        feature: type.interface
+        code: unsupported_callee
+        feature: func.variadic
       - selector: Clear
         code: unsupported_extraction
         feature: type.slice

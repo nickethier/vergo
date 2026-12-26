@@ -813,7 +813,7 @@ func RuleCount(n int) bool          { return count(n) == 1 }
 `
 
 func TestVerifyVariadicRules(t *testing.T) {
-	if proveShopRules(t, variadicSource, variadicRules, 10, "RuleCount") {
+	if proveShopRules(t, variadicSource, variadicRules, 10, "") {
 		moduleJSON(t, "rule_broken", "verify", "-run", "^RuleFalse")
 	}
 }

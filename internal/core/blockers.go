@@ -19,7 +19,9 @@ type Fix string
 
 const (
 	// fixPointerValue is FeaturePointer for a pointer that could be a value.
-	fixPointerValue     Fix = "pointer.value"
+	fixPointerValue Fix = "pointer.value"
+	// fixInterfaceValue is FeatureInterface for an interface that could be one.
+	fixInterfaceValue   Fix = "interface.value"
 	FixUnselectable     Fix = "decl.unselectable"
 	FixUntagged         Fix = "untagged"
 	FixReceiverShape    Fix = "receiver.shape"
@@ -374,9 +376,12 @@ func (b *bodyAudit) defaults(params *types.TypeParamList) {
 }
 
 func (b *bodyAudit) add(fix Fix, pos token.Pos, format string, args ...any) {
-	value := fix == fixPointerValue || fix == FixReceiverShape
-	if fix == fixPointerValue {
+	value := fix == fixPointerValue || fix == fixInterfaceValue || fix == FixReceiverShape
+	switch fix {
+	case fixPointerValue:
 		fix = Fix(FeaturePointer)
+	case fixInterfaceValue:
+		fix = Fix(FeatureInterface)
 	}
 	if !pos.IsValid() {
 		pos = b.f.Pos()
@@ -394,6 +399,14 @@ func pointerFix(t types.Type) Fix {
 		return fixPointerValue
 	}
 	return Fix(FeaturePointer)
+}
+
+// interfaceFix names what an interface of type t needs.
+func interfaceFix(t types.Type) Fix {
+	if variantKey(t) != "" {
+		return fixInterfaceValue
+	}
+	return Fix(FeatureInterface)
 }
 
 func (b *bodyAudit) addType(t types.Type, pos token.Pos, format string, args ...any) {
@@ -414,7 +427,7 @@ func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ..
 // inputType looks through a slice that no struct field can have, because its
 // elements then decide what is missing.
 func (b *bodyAudit) inputType(t types.Type) types.Type {
-	if s, ok := t.Underlying().(*types.Slice); ok && isList(b.l.argument(t)) {
+	if s, ok := t.Underlying().(*types.Slice); ok && (isList(b.l.argument(t)) || variantKey(s.Elem()) != "") {
 		return s.Elem()
 	}
 	if m, ok := t.Underlying().(*types.Map); ok && isMap(b.l.argument(t)) {
@@ -478,7 +491,9 @@ func (b *bodyAudit) typeFixes(t types.Type) []Fix {
 				add(FixGenericType)
 			}
 		default:
-			if f := typeFeature(t); f != "" {
+			if f := typeFeature(t); f == FeatureInterface {
+				add(interfaceFix(t))
+			} else if f != "" {
 				add(Fix(f))
 			}
 		}
@@ -683,7 +698,11 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 	case *ssa.Next:
 		return
 	case *ssa.TypeAssert:
-		b.add(Fix(FeatureInterface), v.Pos(), "type assertion to %s", v.AssertedType)
+		fix := Fix(FeatureInterface)
+		if !types.IsInterface(v.AssertedType) {
+			fix = interfaceFix(b.l.resolve(v.X.Type()))
+		}
+		b.add(fix, v.Pos(), "type assertion to %s", v.AssertedType)
 	case *ssa.UnOp:
 		if v.Op == token.ARROW {
 			b.add(Fix(FeatureChanOps), v.Pos(), "channel receive")
@@ -868,6 +887,10 @@ func (b *bodyAudit) binary(v *ssa.BinOp) {
 		if b.root == (entryBoundary{}) {
 			if f == FeaturePointer && (nilConstant(v.X) || nilConstant(v.Y)) {
 				b.add(pointerFix(x), v.Pos(), "%s on %s", v.Op, x)
+				return
+			}
+			if f == FeatureInterface && (nilConstant(v.X) || nilConstant(v.Y)) {
+				b.add(interfaceFix(x), v.Pos(), "%s on %s", v.Op, x)
 				return
 			}
 			b.add(Fix(f), v.Pos(), "%s on %s", v.Op, x)

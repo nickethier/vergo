@@ -1,0 +1,28 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: or
+    package: example.org/vergo/conformance/m93
+    func: Or
+    contract: verify/Or.lean
+    proof: verify/OrProof.lean
+  - name: must
+    package: example.org/vergo/conformance/m93
+    func: Must
+    contract: verify/Must.lean
+    proof: verify/MustProof.lean
+  - name: get-text
+    package: example.org/vergo/conformance/m93
+    func: Message.GetText
+    contract: verify/GetText.lean
+    proof: verify/GetTextProof.lean
+  - name: cost
+    package: example.org/vergo/conformance/m93
+    func: Cost
+    contract: verify/Cost.lean
+    proof: verify/CostProof.lean
+  - name: classes
+    package: example.org/vergo/conformance/m93
+    func: Classes
+    contract: verify/Classes.lean
+    proof: verify/ClassesProof.lean

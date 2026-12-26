@@ -207,7 +207,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 
 func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, error) {
 	var src bytes.Buffer
-	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": rules}); err != nil {
+	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": rules, "Held": rules[0].Held}); err != nil {
 		return "", err
 	}
 	file := filepath.Join(tmp, "driver.go")

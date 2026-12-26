@@ -6,7 +6,7 @@ packages:
     candidates: [First, Size, Invoke]
     blockers:
       - selector: Write
-        code: unsupported_operation
+        code: unsupported_callee
         feature: func.interface_call
       - selector: Equal
         code: unsupported_operation

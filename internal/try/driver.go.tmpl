@@ -19,6 +19,8 @@ import (
 	vergo_atomic "sync/atomic"
 	vergo_time "time"
 	vergo_unsafe "unsafe"
+{{- range $path, $name := .Held.Imports}}
+	{{$name}} "{{$path}}"{{end}}
 )
 
 type vergoRule struct {
@@ -29,6 +31,16 @@ type vergoRule struct {
 
 var vergoRules = []vergoRule{ {{- range .Rules}}
 	{"{{.Name}}", {{.Name}}, {{len .EarlyReturns}}},{{end}}
+}
+
+// vergoLookedFor holds the types that the code looks for in interfaces.
+var vergoLookedFor = []vergo_reflect.Type{ {{- range .Held.LookedFor}}
+	vergo_reflect.TypeFor[{{.}}](),{{end}}
+}
+
+// vergoDeclared holds the types with methods of the package under test.
+var vergoDeclared = []vergo_reflect.Type{ {{- range .Held.Declared}}
+	vergo_reflect.TypeFor[{{.}}](),{{end}}
 }
 
 // vergoSite is 1 plus the number of the last early return, or 0.
@@ -116,6 +128,8 @@ type vergoSearch struct {
 	maps    bool
 	// zero holds struct fields that the driver cannot make. They stay zero.
 	zero    map[vergoField]bool
+	// held lists the types to put into each interface type.
+	held    map[vergo_reflect.Type][]vergo_reflect.Type
 	current vergo_atomic.Pointer[vergoCall]
 }
 
@@ -131,7 +145,7 @@ type vergoCall struct {
 
 func vergoTry(cfg vergoConfig, rule vergoRule) vergoResult {
 	res := vergoResult{Name: rule.name, Status: "passed", Early: make([]int, rule.early)}
-	s := &vergoSearch{cfg: cfg, fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}}
+	s := &vergoSearch{cfg: cfg, fn: vergo_reflect.ValueOf(rule.fn), zero: map[vergoField]bool{}, held: map[vergo_reflect.Type][]vergo_reflect.Type{}}
 	// Seed by name so that a rule sees the same inputs whichever others run.
 	hash := uint64(14695981039346656037)
 	for _, b := range []byte(rule.name) {
@@ -270,6 +284,10 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 			return why
 		}
 		return s.unsupported(t.Elem(), seen, zeroed)
+	case vergo_reflect.Interface:
+		if s.hold(t, seen, zeroed) {
+			return ""
+		}
 	case vergo_reflect.Struct:
 		if t.Name() == "" && t.NumField() == 0 {
 			return ""
@@ -293,6 +311,27 @@ func (s *vergoSearch) unsupported(t vergo_reflect.Type, seen map[vergo_reflect.T
 		return ""
 	}
 	return vergo_fmt.Sprintf("cannot generate values of type %s yet", t)
+}
+
+// hold picks the types to put into interface t, and reports whether there are
+// any. The model of an error says only whether it is nil, so it has none.
+func (s *vergoSearch) hold(t vergo_reflect.Type, seen map[vergo_reflect.Type]string, zeroed *[]string) bool {
+	pool := vergo_slices.Clone(vergoLookedFor)
+	switch {
+	case t == vergo_reflect.TypeFor[error](), t.Name() == "" && t.NumMethod() != 0:
+		return false
+	case t.NumMethod() == 0:
+		pool = append(pool, vergo_reflect.TypeFor[bool](), vergo_reflect.TypeFor[int](), vergo_reflect.TypeFor[int64](),
+			vergo_reflect.TypeFor[float64](), vergo_reflect.TypeFor[string]())
+	default:
+		pool = append(pool, vergoDeclared...)
+	}
+	for _, x := range pool {
+		if x.Implements(t) && !vergo_slices.Contains(s.held[t], x) && s.unsupported(x, seen, zeroed) == "" {
+			s.held[t] = append(s.held[t], x)
+		}
+	}
+	return len(s.held[t]) != 0
 }
 
 // vergoSettable gives write access to unexported fields. unsupported limits
@@ -378,6 +417,21 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 		}
 		v.Set(vergo_reflect.New(v.Type().Elem()))
 		s.fill(v.Elem(), try, depth+1)
+	case vergo_reflect.Interface:
+		// Deeper values are more often nil, so that an expression tree ends.
+		held := s.held[v.Type()]
+		if s.rand.IntN(8) <= depth || len(held) == 0 {
+			v.SetZero()
+			return
+		}
+		x := vergo_reflect.New(held[s.rand.IntN(len(held))]).Elem()
+		if x.Kind() != vergo_reflect.Pointer {
+			s.fill(x, try, depth+1)
+		} else if s.rand.IntN(8) != 0 {
+			x.Set(vergo_reflect.New(x.Type().Elem()))
+			s.fill(x.Elem(), try, depth+1)
+		}
+		v.Set(x)
 	case vergo_reflect.Map:
 		n := 0
 		if depth < 4 {
@@ -561,6 +615,14 @@ func vergoElem(m, key vergo_reflect.Value) vergo_reflect.Value {
 	return c
 }
 
+// vergoHeld returns a copy of the value in an interface that can be changed.
+func vergoHeld(v vergo_reflect.Value) vergo_reflect.Value {
+	c := vergo_reflect.New(v.Elem().Type()).Elem()
+	c.Set(v.Elem())
+	vergoDetach(c)
+	return c
+}
+
 // vergoDetach replaces every slice, map and pointer inside v with a copy.
 func vergoDetach(v vergo_reflect.Value) {
 	v = vergoSettable(v)
@@ -594,6 +656,10 @@ func vergoDetach(v vergo_reflect.Value) {
 		c.Elem().Set(v.Elem())
 		vergoDetach(c.Elem())
 		v.Set(c)
+	case vergo_reflect.Interface:
+		if !v.IsNil() {
+			v.Set(vergoHeld(v))
+		}
 	case vergo_reflect.Struct:
 		for i := range v.NumField() {
 			vergoDetach(v.Field(i))
@@ -812,7 +878,27 @@ func vergoSimplify(v vergo_reflect.Value, n int) bool {
 			return false
 		}
 		v.SetZero()
-	case vergo_reflect.Struct: // The element of a map.
+	case vergo_reflect.Interface:
+		if v.IsNil() {
+			return false
+		}
+		if n == 0 {
+			v.SetZero()
+			return true
+		}
+		held := vergoHeld(v)
+		part := held
+		if held.Kind() == vergo_reflect.Pointer {
+			if held.IsNil() {
+				return false
+			}
+			part = held.Elem()
+		}
+		if !vergoSimplify(part, n-1) {
+			return false
+		}
+		v.Set(held)
+	case vergo_reflect.Struct: // The element of a map or an interface.
 		if v.IsZero() {
 			return false
 		}
@@ -932,6 +1018,8 @@ func (s *vergoSearch) typeName(t vergo_reflect.Type, imports map[string]string) 
 		return "*" + s.typeName(t.Elem(), imports)
 	case t.Kind() == vergo_reflect.Struct:
 		return "struct{}"
+	case t.Kind() == vergo_reflect.Interface:
+		return "any"
 	case t.Kind() == vergo_reflect.Map:
 		return "map[" + s.typeName(t.Key(), imports) + "]" + s.typeName(t.Elem(), imports)
 	case t.Kind() == vergo_reflect.Slice:
@@ -1000,6 +1088,11 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 			return "&[]" + s.typeName(v.Type().Elem(), imports) + "{" + s.literal(v.Elem(), imports) + "}[0]"
 		}
 		return "&" + s.literal(v.Elem(), imports)
+	case vergo_reflect.Interface:
+		if v.IsNil() {
+			return "nil"
+		}
+		return s.typedLiteral(v.Elem(), imports)
 	case vergo_reflect.Struct:
 		var parts []string
 		for i := range v.NumField() {
@@ -1013,4 +1106,17 @@ func (s *vergoSearch) literal(v vergo_reflect.Value, imports map[string]string) 
 		return vergo_strconv.FormatInt(v.Int(), 10)
 	}
 	return vergo_strconv.FormatUint(v.Uint(), 10)
+}
+
+// typedLiteral writes v as Go source that has the type of v on its own.
+func (s *vergoSearch) typedLiteral(v vergo_reflect.Value, imports map[string]string) string {
+	text := s.literal(v, imports)
+	name := s.typeName(v.Type(), imports)
+	switch k := v.Kind(); {
+	case text == "nil" && k == vergo_reflect.Pointer:
+		return "(" + name + ")(nil)"
+	case text != "nil" && !vergoIsBasic(k), name == "bool", name == "string", name == "int":
+		return text
+	}
+	return name + "(" + text + ")"
 }

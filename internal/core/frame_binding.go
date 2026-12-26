@@ -54,6 +54,9 @@ type frameContinuation[Store, Outcome any] func(after Store, outcome Outcome, de
 // Interface tokens can cross a phi or an inlined return, but they must
 // never become ordinary value operands in the serialized program.
 func (l *lowering) frameOperand(env bindings, v ssa.Value) *Expr {
+	if l.variants.covers(v.Type()) {
+		return l.value(env, v)
+	}
 	if nilInterface(v) {
 		return &Expr{Op: "nil-interface"}
 	}

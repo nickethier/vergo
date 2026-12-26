@@ -49,9 +49,60 @@ type Celsius float32
 
 func Special(x int) bool { return x == 48211 }
 `,
+	"shape.go": `package pay
+
+func width(v any) int {
+	switch x := v.(type) {
+	case string:
+		return len(x)
+	case []int32:
+		return len(x) - 1
+	}
+	return 0
+}
+
+type Shape interface{ sides() int }
+type Square struct{ Side int8 }
+type Rect struct{ W, H int8 }
+type list[T any] []T
+
+func (Square) sides() int  { return 4 }
+func (*Rect) sides() int   { return 4 }
+func (list[T]) sides() int { return 1 }
+
+func area(s Shape) int {
+	switch s := s.(type) {
+	case Square:
+		return int(s.Side) * int(s.Side)
+	case *Rect:
+		return 7
+	}
+	return 0
+}
+
+type Drawing struct {
+	name  string
+	shape Shape
+}
+
+type Expr interface{ expr() }
+type Lit int
+type Neg struct{ X Expr }
+
+func (Lit) expr()  {}
+func (*Neg) expr() {}
+
+func depth(e Expr) int {
+	if n, ok := e.(*Neg); ok && n != nil {
+		return 1 + depth(n.X)
+	}
+	return 0
+}
+`,
 	"pay_test.go": `package pay
 
 import (
+	"io"
 	"math"
 	"os"
 	"testing"
@@ -152,13 +203,37 @@ func RuleSharedMap(a, b map[string]int) bool {
 	return len(b) == n
 }
 func RuleAnyKey(m map[any]int) bool    { return true }
+func RuleAny(v any) bool               { _, list := v.([]int32); return list || width(v) < 3 }
+func RuleAnyNumber(v any) bool         { n, ok := v.(int64); return !ok || n < 1000 }
+func RuleAnyList(vs []any) bool        { return len(vs) < 2 || vs[1] != any("a") }
+func RuleAnyOther(v any) bool          { return v == nil || width(v) != 0 }
+func RuleTime(v any) bool              { _, ok := v.(time.Duration); return !ok }
+func RuleShape(s Shape) bool           { return area(s) < 50 }
+func RuleShapeNil(s Shape) bool        { return s != nil }
+func RuleShapeType(s Shape) bool       { _, ok := s.(*Rect); return !ok }
+func RuleDrawing(d Drawing) bool       { return area(d.shape) != 7 }
+func RuleTree(e Expr) bool             { return depth(e) < 3 }
+func RuleShapeKept(s Shape) bool {
+	r, ok := s.(*Rect)
+	if ok && r != nil && r.W == 3 {
+		r.W = 4
+		return false
+	}
+	return true
+}
+func RuleStringer(s interface{ String() string }) bool { return true }
+func RuleReader(r io.Reader) bool                      { return true }
 func RuleUnrepeatable(x int) bool      { calls++; return calls != 5 }
 `,
 	"external_test.go": `package pay_test
 
-import "example.org/pay/ids"
+import (
+	"example.org/pay"
+	"example.org/pay/ids"
+)
 
-func RuleRange(r ids.Range) bool { return r.Lo <= r.Hi }
+func RuleRange(r ids.Range) bool  { return r.Lo <= r.Hi }
+func RuleSquare(s pay.Shape) bool { _, ok := s.(pay.Square); return !ok }
 `,
 }
 
@@ -207,7 +282,7 @@ func TestRun(t *testing.T) {
 	dir := setup(t, nil)
 	results := tryAll(t, dir, "example.org/pay")
 	for name, want := range map[string]string{
-		"RuleHolds": Passed, "RuleInner": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleAnyKey": Unsupported, "RuleSharedMap": Passed, "RuleOverflow": Broken,
+		"RuleHolds": Passed, "RuleInner": Unsupported, "RuleForeign": Unsupported, "RulePointers": Unsupported, "RuleAnyKey": Unsupported, "RuleStringer": Unsupported, "RuleReader": Unsupported, "RuleSharedMap": Passed, "RuleOverflow": Broken,
 	} {
 		if r := results[name]; r.Status != want {
 			t.Errorf("%s: %+v, want %s", name, r, want)
@@ -244,6 +319,17 @@ func TestRun(t *testing.T) {
 		"RuleNegativeZero": "RuleNegativeZero(x=math.Copysign(0, -1))",
 		"RuleNested":       "RuleNested(s=&Store{next: &Store{prev: &Store{}, n: 9}})",
 		"RuleEach":         "RuleEach(p=[]*Quota{nil, &Quota{used: 3}})",
+		"RuleAny":          `RuleAny(v="aaa")`,
+		"RuleAnyNumber":    "RuleAnyNumber(v=int64(1000))",
+		"RuleAnyList":      `RuleAnyList(vs=[]any{nil, "a"})`,
+		"RuleAnyOther":     "RuleAnyOther(v=0)",
+		"RuleTime":         "RuleTime(v=time.Duration(0))",
+		"RuleShape":        "RuleShape(s=Square{Side: 8})",
+		"RuleShapeNil":     "RuleShapeNil(s=nil)",
+		"RuleShapeType":    "RuleShapeType(s=&Rect{})",
+		"RuleShapeKept":    "RuleShapeKept(s=&Rect{W: 3})",
+		"RuleDrawing":      "RuleDrawing(d=Drawing{shape: &Rect{}})",
+		"RuleTree":         "RuleTree(e=&Neg{X: &Neg{X: &Neg{}}})",
 		"RuleCopied":       "RuleCopied(s=Store{next: &Store{next: &Store{}}})",
 	} {
 		if r := results[name]; r.Status != Broken || r.Failure.Unrepeatable || r.Call() != want {
@@ -273,7 +359,7 @@ func TestRun(t *testing.T) {
 func TestSave(t *testing.T) {
 	dir := setup(t, nil)
 	pay, external := tryAll(t, dir, "example.org/pay"), tryAll(t, dir, "example.org/pay_test")
-	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
+	saved := []*Result{pay["RuleOverflow"], pay["RuleLoop"], pay["RuleShared"], pay["RuleSetting"], pay["RuleSet"], pay["RuleInfinite"], pay["RuleTime"], pay["RuleTree"], pay["RuleAnyList"], external["RuleSquare"], external["RuleRange"], tryAll(t, dir, "example.org/pay/ids")["RuleSmall"]}
 	for _, r := range saved {
 		if err := r.Save(dir); err != nil {
 			t.Fatal(err)

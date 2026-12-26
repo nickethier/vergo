@@ -3,11 +3,8 @@ name: m51_partial
 features: [func.method, func.call, type.struct]
 packages:
   - path: example.org/vergo/conformance/m51
-    candidates: [Indirect, Keeps, Last, Limiter.Allow, Limiter.Free, Limiter.Room, Named, Names, Share, Spare, Twice, Zero]
+    candidates: [Indirect, Keeps, Last, Limiter.Allow, Limiter.Free, Limiter.Room, Named, Names, Share, Spare, Twice, Zero, Boxed]
     blockers:
-      - selector: Boxed
-        code: unsupported_operation
-        feature: type.struct
       - selector: Converted
         code: unsupported_operation
         feature: type.struct

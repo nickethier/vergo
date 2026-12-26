@@ -24,8 +24,8 @@ packages:
         code: unsupported_operation
         feature: type.error
       - selector: Passed
-        code: unsupported_argument
-        feature: type.slice
+        code: unsupported_operation
+        feature: type.error
       - selector: Alias
         code: unsupported_operation
         feature: type.pointer

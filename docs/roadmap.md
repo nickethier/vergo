@@ -1,6 +1,6 @@
 # Vergo roadmap
 
-**Status on 2026-12-23.** Milestones 1–66, 69–71, 73–77, 80–85, 90–92 and 94 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
+**Status on 2026-12-23.** Milestones 1–66, 69–71, 73–77, 80–85 and 90–94 are complete. Two of the four Milestone 44 standard-library targets remain blocked at runtime or assembly boundaries. Since Milestone 44, work has moved to three tracks: semantic consolidation, native conformance and Quint model-based testing of distributed Go services. The original plan and acceptance targets for Milestones 1–44 are kept in the [roadmap history](roadmap-history.md).
 
 The goal is unchanged. An agent should be able to take a Go function and a reviewed contract, identify the remaining proof obligations, supply Lean proofs and replay them after a source change. For distributed code, an agent should be able to check a Go service against a Quint model under fault schedules and keep every counterexample as a regression.
 
@@ -98,6 +98,7 @@ The [consolidation checkpoint](consolidation.md) and [semantic path inventory](s
 | 90 | Searches for a longer text in a string | [M90](milestones/milestone-90.md) |
 | 91 | Numbers as text, trimmed texts and panics with a formatted message | [M91](milestones/milestone-91.md) |
 | 92 | Texts from `fmt.Sprintf` | [M92](milestones/milestone-92.md) |
+| 93 | Interface values, type assertions and type switches | [M93](milestones/milestone-93.md) |
 | 94 | Functions passed as values, such as options and methods | [M94](milestones/milestone-94.md) |
 
 Other reports: [value records](records.md), [standard-library records](stdlib-records.md) in net/netip and image, [multi-transition machines](machines.md) and [invariants over finite traces](invariants.md).

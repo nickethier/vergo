@@ -3,14 +3,11 @@ name: m73_config
 features: [type.pointer, type.struct, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m73
-    candidates: [Built, Busy, ByValue, Clamp, Config.GetLimit, Config.GetN, Copy, Counted, Counter.Add, Counter.Count, Default, Either, FirstMax, Known, Late, Leaf, Listed, Limit.GetMax, Max, Maybe, Next, Present, Spare, Strict, Total, Unchecked, Unguarded, Unit, Updated, Within, maybe, open, pick, Labels]
+    candidates: [Built, Busy, ByValue, Clamp, Config.GetLimit, Config.GetN, Copy, Counted, Counter.Add, Counter.Count, Default, Either, FirstMax, Known, Late, Leaf, Listed, Limit.GetMax, Max, Maybe, Next, Present, Spare, Strict, Total, Unchecked, Unguarded, Unit, Updated, Within, maybe, open, pick, Labels, Boxed]
     blockers:
       - selector: Both
         code: unsupported_operation
         feature: type.struct
-      - selector: Boxed
-        code: unsupported_result
-        feature: type.interface
       - selector: Depth
         code: unsupported_operation
         feature: type.pointer
