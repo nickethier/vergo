@@ -1,5 +1,5 @@
 name: Vergo
-description: Prove the Go rules in your module and say which hold, which broke and which changed
+description: Prove the Go rules in your module, test it against Quint models, and say what holds and what broke
 
 # This action runs the pull request's own code. It uses no secret and no
 # token, and refuses events that would give that code more than a pull request
@@ -13,6 +13,9 @@ inputs:
     default: "./..."
   allow-unproved:
     description: Set to true to pass when rules are unproved or blocked. A broken rule always fails
+    default: "false"
+  quint:
+    description: Set to true to also run the checks in vergo.yaml that use a Quint model
     default: "false"
 
 outputs:
@@ -32,6 +35,7 @@ runs:
       env:
         ALLOW_UNPROVED: ${{ inputs.allow-unproved }}
         DIRECTORY: ${{ inputs.working-directory }}
+        QUINT: ${{ inputs.quint }}
       run: |
         set -euo pipefail
         case "$GITHUB_EVENT_NAME" in
@@ -42,6 +46,10 @@ runs:
         case "$ALLOW_UNPROVED" in
           true | false) ;;
           *) echo "::error title=Vergo::allow-unproved must be true or false"; exit 1 ;;
+        esac
+        case "$QUINT" in
+          true | false) ;;
+          *) echo "::error title=Vergo::quint must be true or false"; exit 1 ;;
         esac
         if ! command -v go > /dev/null; then
           echo "::error title=Vergo::Go is not installed. Add actions/setup-go before Vergo."
@@ -105,6 +113,16 @@ runs:
         path: ${{ steps.check.outputs.lean-dir }}
         key: vergo-lean-${{ steps.check.outputs.lean }}-${{ runner.os }}-${{ runner.arch }}
 
+    # Vergo checks the download against a fixed SHA-256.
+    - name: Install Quint
+      if: inputs.quint == 'true'
+      shell: bash
+      env:
+        VERGO: ${{ steps.check.outputs.bin }}/vergo
+      run: |
+        set -euo pipefail
+        "$VERGO" setup -yes -quint -lean=false -guide=false
+
     - name: Check the rules
       id: verify
       shell: bash
@@ -122,6 +140,31 @@ runs:
         # The next step decides whether the result is a failure.
         "$BIN/vergo" verify --json "${packages[@]}" > "$report" || true
 
+    - name: Check the models
+      id: models
+      if: inputs.quint == 'true'
+      shell: bash
+      env:
+        BIN: ${{ steps.check.outputs.bin }}
+        DIRECTORY: ${{ inputs.working-directory }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_WORKSPACE/$DIRECTORY"
+        names=$("$BIN/action" -list-models)
+        if [ -z "$names" ]; then
+          echo "::warning title=Vergo::quint is true, but vergo.yaml has no check that uses a Quint model"
+          exit 0
+        fi
+        # A bounded check needs Java 21, which GitHub's runners have.
+        java="${JAVA_HOME_21_X64:-${JAVA_HOME_21_ARM64:-}}"
+        if [ -z "${VERGO_JAVA_HOME:-}" ] && [ -n "$java" ]; then export VERGO_JAVA_HOME="$java"; fi
+        report=$(mktemp "$RUNNER_TEMP/vergo-models.XXXXXX")
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        # A name in vergo.yaml has no spaces or wildcards. The next step decides
+        # whether the result is a failure.
+        # shellcheck disable=SC2086
+        "$BIN/vergo" verify --json --full $names > "$report" || true
+
     - name: Report
       id: report
       shell: bash
@@ -130,8 +173,9 @@ runs:
         DIRECTORY: ${{ inputs.working-directory }}
         ALLOW_UNPROVED: ${{ inputs.allow-unproved }}
         REPORT: ${{ steps.verify.outputs.report }}
+        MODELS: ${{ steps.models.outputs.report }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
       run: |
         set -euo pipefail
         cd "$GITHUB_WORKSPACE/$DIRECTORY"
-        "$BIN/action" -report "$REPORT" -allow-unproved="$ALLOW_UNPROVED"
+        "$BIN/action" -report "$REPORT" -allow-unproved="$ALLOW_UNPROVED" -models="$MODELS"

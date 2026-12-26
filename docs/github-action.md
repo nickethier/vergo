@@ -1,6 +1,6 @@
 # Run Vergo on pull requests
 
-The Vergo action checks your [Go rules](rules.md) on every pull request and explains the result on the run's summary page. Add `.github/workflows/vergo.yml` to your repository:
+The Vergo action checks your [Go rules](rules.md) on every pull request, can [test your code against Quint models](#test-against-quint-models), and explains the result on the run's summary page. Add `.github/workflows/vergo.yml` to your repository:
 
 ```yaml
 name: Vergo
@@ -53,11 +53,30 @@ The comment above each rule is shown with its result, so write it for the people
 | --- | --- | --- |
 | `working-directory` | `.` | Directory of the Go module |
 | `packages` | `./...` | Package patterns to check, separated by spaces |
+| `quint` | `false` | `true` also runs the checks in `vergo.yaml` that use a Quint model |
 | `allow-unproved` | `false` | `true` passes when rules are unproved or blocked. A broken rule still fails |
 
 The outputs are `summary`, the summary as Markdown, and `report`, the path of the JSON result.
 
-The action needs Go 1.26 or newer and a Linux or macOS runner. It is tested on Linux only. It checks Go rules, not the targets in `vergo.yaml`. For those, see [Run in CI](../README.md#run-in-ci).
+The action needs Go 1.26 or newer and a Linux or macOS runner. It is tested on Linux only. It checks Go rules and, with `quint`, the targets in `vergo.yaml` that use a Quint model. For the other targets, see [Run in CI](../README.md#run-in-ci).
+
+## Test against Quint models
+
+This option is newer than v0.2.0. Until the next release, use a full commit SHA of the main branch instead of the tag.
+
+```yaml
+      - uses: nickethier/vergo@FULL_COMMIT_SHA
+        with:
+          quint: true
+```
+
+The action installs Quint and runs each `quint` and `go-conformance` target in `vergo.yaml`, with the targets they need. [`vergo connect`](quint-testing.md#connect-your-own-model) creates these targets for a model.
+
+- When your code and the model disagree, the summary shows the steps that led there. The check fails, also with `allow-unproved`.
+- Model actions that no run reached are listed as never tested. This does not fail the check.
+- If a pull request changes a model, `vergo.yaml` or a test that drives your code, the summary names the file. A weaker model is easier to pass.
+
+The runs are the same each time if the seed is fixed, as it is in what `vergo connect` writes. The race detector needs a C compiler and a bounded check needs Java 21. GitHub's Linux runners have both.
 
 ## Pull requests from forks
 

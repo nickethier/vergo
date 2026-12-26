@@ -8,11 +8,18 @@ on:
       - comment/**
       - internal/action/**
       - internal/core/**
+      - internal/conformance/**
+      - internal/install/**
       - internal/lean/**
+      - internal/manifest/**
+      - internal/quint/**
       - internal/try/**
       - cmd/vergo/prove*.go
       - cmd/vergo/*.lean
       - cmd/vergo/setup.go
+      - cmd/vergo/verify*.go
+      - pkg/itf/**
+      - pkg/mbt/**
       - testdata/action/**
       - lean-toolchain
       - go.mod
@@ -60,11 +67,21 @@ jobs:
           working-directory: testdata/action/bad
           allow-unproved: true
 
+      - name: Check a module whose code differs from its Quint model
+        id: model
+        continue-on-error: true
+        uses: ./
+        with:
+          working-directory: testdata/action/model
+          quint: true
+
       - name: Compare the results
         env:
           GOOD: ${{ steps.good.outputs.summary }}
           BAD: ${{ steps.bad.outputs.summary }}
           OUTCOME: ${{ steps.bad.outcome }}
+          MODEL: ${{ steps.model.outputs.summary }}
+          MODEL_OUTCOME: ${{ steps.model.outcome }}
         run: |
           set -eu
           expect() {
@@ -78,6 +95,10 @@ jobs:
           expect "$BAD" "**1 broken, 0 unproved, 1 blocked, 1 proved**"
           expect "$BAD" "RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)"
           expect "$BAD" "A refund never exceeds what is left of the payment."
+          test "$MODEL_OUTCOME" = failure
+          expect "$MODEL" "1 model check fails"
+          expect "$MODEL" "pending: want false, got true"
+          expect "$MODEL" "**deadline-model**: random runs of the model found no violation"
           for summary in "$GOOD" "$BAD"; do
             case "$summary" in *"Changed rules are not shown"*) echo "no comparison with the base branch" >&2; exit 1 ;; esac
           done
