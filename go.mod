@@ -2,8 +2,7 @@ module github.com/nickethier/vergo
 
 go 1.26.0
 
-// A map literal with a computed key before an equal constant key had the wrong
-// value in the model, so a false rule could be reported as proved.
+// These versions can report a false rule as proved. See the notes for v0.3.0.
 retract [v0.1.0, v0.2.0]
 
 require (
