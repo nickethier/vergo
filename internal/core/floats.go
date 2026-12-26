@@ -49,7 +49,48 @@ func (p *Program) roundsFloats() bool {
 	return p.floatOp(func(e *Expr) bool { return floatArithmetic(e) || floatConversion(e) })
 }
 
-func (p *Program) calculatesFloats() bool { return p.roundsFloats() || p.truncatesFloats() }
+func (p *Program) calculatesFloats() bool {
+	return p.roundsFloats() || p.truncatesFloats() || p.floatOp(func(e *Expr) bool { return wholeOp(e.Op) })
+}
+
+// wholeOps are the functions of package math that return a whole number, as a
+// floating-point number, and their names in FloatArith.lean.
+//
+// For Round, stdlib/math/round.lean proves that the source of Go's math.Round
+// returns the same as the definition, which TestRoundSource checks. A NaN needs
+// the definition: the source reads the bits of its argument. On some processors the
+// compiler uses an instruction in place of the source, as it does for functions
+// of math/bits, and Vergo relies on the compiler there. Go writes the other three
+// in assembly, so Vergo assumes that they do what their documentation says.
+var wholeOps = map[string]string{"float-floor": "floor", "float-ceil": "ceil", "float-trunc": "trunc", "float-round": "round"}
+
+func wholeOp(op string) bool { return wholeOps[op] != "" }
+
+const wholeNumberAssumption = "math.Floor, math.Ceil and math.Trunc return the whole numbers that their documentation describes. Vergo did not translate them, because Go writes them in assembly for most processors."
+
+// trustsWholeNumbers reports whether p uses a function that Go writes in assembly.
+func (p *Program) trustsWholeNumbers() bool {
+	return p.floatOp(func(e *Expr) bool { return wholeOp(e.Op) && e.Op != "float-round" })
+}
+
+// wholeNumber runs the operation on the host. A NaN keeps its bits, as in the
+// model. What Go returns for a NaN can have other bits, see readsUnknownBits.
+func wholeNumber(op string, x uint64) uint64 {
+	f := math.Float64frombits(x)
+	switch {
+	case f != f:
+		return x
+	case op == "float-floor":
+		f = math.Floor(f)
+	case op == "float-ceil":
+		f = math.Ceil(f)
+	case op == "float-trunc":
+		f = math.Trunc(f)
+	default:
+		f = math.Round(f)
+	}
+	return math.Float64bits(f)
+}
 
 // convertsToFloat reports whether Vergo models a conversion from src to dst. On
 // 32-bit processors Go converts a 64-bit integer to float32 with code of its
@@ -489,13 +530,31 @@ func bitCast(f *ssa.Function) bool {
 	return false
 }
 
-func (l *lowering) floatBits(env bindings, c *ssa.Call) *Expr {
-	if !bitCast(c.Call.StaticCallee()) {
-		return nil
+// wholeCall returns the operation for a call of one of wholeOps. Package math
+// itself calls the functions, because their source is under proof too.
+func wholeCall(c *ssa.Call) string {
+	f := c.Call.StaticCallee()
+	if f == nil || f.Pkg == nil || f.Pkg.Pkg.Path() != "math" || f.Pkg.Func(f.Name()) != f || c.Parent().Pkg == nil || c.Parent().Pkg.Pkg.Path() == "math" {
+		return ""
+	}
+	switch f.Name() {
+	case "Floor", "Ceil", "Trunc", "Round":
+		return "float-" + strings.ToLower(f.Name())
+	}
+	return ""
+}
+
+func (l *lowering) floatCall(env bindings, c *ssa.Call) *Expr {
+	op := wholeCall(c)
+	if op == "" {
+		if !bitCast(c.Call.StaticCallee()) {
+			return nil
+		}
+		op = "float-bits"
 	}
 	x := l.value(env, c.Call.Args[0])
 	if x == nil {
 		return nil
 	}
-	return &Expr{Op: "float-bits", Type: l.typ(c.Type()), Args: []*Expr{x}}
+	return &Expr{Op: op, Type: l.typ(c.Type()), Args: []*Expr{x}}
 }

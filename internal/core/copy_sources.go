@@ -126,7 +126,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
 					found, parts, texts, generic = found || r.functions, parts || r.parts, texts || r.texts, generic || r.generic
-				} else if inStrings(g.Pkg()) {
+				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				}
 			}

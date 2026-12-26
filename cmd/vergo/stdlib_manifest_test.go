@@ -23,8 +23,8 @@ func TestStdlibManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// TestTimeSource checks this one on every pull request.
-	used := []string{"time/source.lean"}
+	// TestTimeSource and TestRoundSource check these on every pull request.
+	used := []string{"time/source.lean", "math/round.lean"}
 	for _, target := range f.Targets {
 		used = append(used, target.Contract, target.Proof)
 		for _, helper := range target.HelperProofs {

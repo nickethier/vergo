@@ -304,7 +304,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		r.Status = ruleBlocked
 		return
 	}
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], splitsStrings(p), 0)
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], needsShortStrings(p, interfaces.Functions[0]), 0)
 }
 
 // proveModel looks for a proof of a rule with the given model. If short is set,
@@ -328,6 +328,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
 		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
+		proof, fallback.Library = withDurations(p, proof, fallback.Library)
 		proof, fallback.Library = withLibraries(p, proof, fallback.Library)
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)

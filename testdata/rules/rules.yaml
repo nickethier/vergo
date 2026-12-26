@@ -14,6 +14,7 @@ rules:
   - {name: RuleAmountOffExact, topic: interfaces}
   - {name: RuleAuthorNamesSorted, topic: sorting}
   - {name: RuleBackoffCapped, topic: slices and loops}
+  - {name: RuleBadHoldTimeIsZero, topic: standard library parsing}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
   - {name: RuleBestReviewFirst, topic: sorting}
   - {name: RuleBestReviewsLimit, topic: sorting}
@@ -62,6 +63,11 @@ rules:
   - {name: RuleDistinctKeepsAll, topic: maps that a function builds}
   - {name: RuleDistinctNoRepeats, topic: maps that a function builds}
   - {name: RuleDistinctSameLength, topic: maps that a function builds, false: a SKU can repeat}
+  - {name: RuleDownloadPathLength, topic: standard library parsing}
+  - {name: RuleDownloadPathNoDots, topic: standard library parsing, false: a name can hold two dots}
+  - {name: RuleDownloadPathNoParent, topic: standard library parsing}
+  - {name: RuleDownloadPathOneSlash, topic: standard library parsing}
+  - {name: RuleDownloadPathRooted, topic: standard library parsing}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
   - {name: RuleEarlyPollChangesNothing, topic: times}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
@@ -93,6 +99,10 @@ rules:
   - {name: RuleHideMissing, topic: errors as values}
   - {name: RuleHighestBidIsHighest, topic: structs in loops}
   - {name: RuleHighestOffer, topic: functions as values}
+  - {name: RuleHoldTimeHasEnd, topic: standard library parsing, false: 2562047h47m16.854775807s is the longest duration}
+  - {name: RuleHoldTimeNotNegative, topic: standard library parsing, false: a duration can have a minus sign}
+  - {name: RuleHoldTimePositive, topic: standard library parsing}
+  - {name: RuleHoldTimeReads, topic: standard library parsing}
   - {name: RuleInStockMeansAll, topic: slices and loops}
   - {name: RuleInvoiceDistinct, topic: strings}
   - {name: RuleLabelFileOrder, topic: strings}
@@ -152,6 +162,7 @@ rules:
   - {name: RulePayOutNeverNegative, topic: changing elements}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}
+  - {name: RulePhotoStaysInside, topic: standard library parsing, false: a product named .. leads out of the photos}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RulePriceBoardArranged, topic: sorting}
@@ -167,6 +178,7 @@ rules:
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQuoteInRange, topic: unknown dependencies}
   - {name: RuleReadPair, topic: functions as values}
+  - {name: RuleReceiptFileNoParent, topic: standard library parsing}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
   - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}

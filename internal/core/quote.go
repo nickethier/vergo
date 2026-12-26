@@ -243,6 +243,14 @@ func (v *view) expression(e *Expr) string {
 		return un(drop, v.expression(e.Args[0]))
 	case "float-bits":
 		return un(fmt.Sprintf("(id : BitVec %[1]d → BitVec %[1]d)", max(floatWidth(e.Type), floatWidth(e.Args[0].Type))), x)
+	case "float-floor":
+		return un("Vergo.Float64.floor", x)
+	case "float-ceil":
+		return un("Vergo.Float64.ceil", x)
+	case "float-trunc":
+		return un("Vergo.Float64.trunc", x)
+	case "float-round":
+		return un("Vergo.Float64.round", x)
 	case "float-negate":
 		return un(leanFloat(e.Type)+".neg", x)
 	case "complement":

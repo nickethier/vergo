@@ -1,0 +1,36 @@
+name: m108_path
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, func.call]
+packages:
+  - path: example.org/vergo/conformance/m108
+    candidates: [Absolute, Base, Clean, Dir, Extension, FileBase, FileClean, FileDir, FileJoin, Join, Safe, SafeFile, Slashes, Split, Upload]
+    blockers:
+      - selector: Copied
+        code: unsupported_callee
+        feature: func.method
+      - selector: Here
+        code: unsupported_callee
+        feature: func.call
+      - selector: Links
+        code: unsupported_callee
+        feature: func.call
+      - selector: buffer.append
+        code: unsupported_operation
+        feature: type.slice
+challenges:
+  - name: no-root
+    package: example.org/vergo/conformance/m108
+    target: safe
+    func: Safe
+    file: probes.go
+    old: 'return path.Clean("/" + p)'
+    new: 'return path.Clean(p)'
+    witness: 'return Safe("../a") == "/a"'
+  - name: no-file-root
+    package: example.org/vergo/conformance/m108
+    target: file
+    func: SafeFile
+    file: probes.go
+    old: 'return filepath.Clean("/" + p)'
+    new: 'return filepath.Clean(p)'
+    witness: 'return SafeFile("../a") == "/a"'
