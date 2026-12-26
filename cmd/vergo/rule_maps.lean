@@ -93,6 +93,8 @@ theorem get_nil {α β : Type} [BEq α] (k : α) (z : β) : (([] : List (α × �
 theorem get_absent {α β : Type} [BEq α] (m : List (α × β)) (k : α) (z : β) :
     (m.lookup k).isSome = true ∨ (m.lookup k).getD z = z := by cases m.lookup k <;> simp
 
+theorem absent_not_has {α : Type} (x : Option α) : x.isNone = !x.isSome := by cases x <;> rfl
+
 theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List α}, a ∈ l.eraseDups ↔ a ∈ l
   | [] => by simp
   | b :: l => by
@@ -330,7 +332,7 @@ macro "plain_maps" : tactic => `(tactic| ((try simp only [at_push] at *) <;> try
   at_append, at_one, at_nil, Int.toNat_natCast, Int.reduceToNat, Int.toNat_zero, List.replicate_zero, List.length_append, List.length_cons, List.length_nil, Int.natCast_add,
   ne_eq, Classical.not_not, Classical.not_imp, not_or, Classical.not_and_iff_not_or_not, not_each, not_among, not_keys, not_pairs,
   gt_iff_lt, ge_iff_le, Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_false, Bool.not_eq_true,
-  Option.not_isSome, Bool.true_eq_false, Bool.false_eq_true, eq_self, not_true_eq_false, not_false_eq_true,
+  absent_not_has, Bool.true_eq_false, Bool.false_eq_true, eq_self, not_true_eq_false, not_false_eq_true,
   true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, forall_const,
   Prod.mk.injEq] at *))
 
