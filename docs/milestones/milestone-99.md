@@ -1,6 +1,6 @@
 # Milestone 99 — Maps that a function builds
 
-[Go functions](../../testdata/conformance/m99_built_maps/probes.go) · [Rejected functions](../../testdata/conformance/m99_built_maps/rejected.go) · [Contracts and proofs](../../testdata/conformance/m99_built_maps/verify/) · [Conformance suite](../../testdata/conformance/m99_built_maps/suite.yaml) · [Lowering](../../internal/core/built_maps.go) · [Differential test](../../internal/core/built_maps_test.go)
+[Go functions](../../testdata/conformance/m99_built_maps/probes.go) · [Rejected functions](../../testdata/conformance/m99_built_maps/rejected.go) · [Contracts and proofs](../../testdata/conformance/m99_built_maps/verify/) · [Conformance suite](../../testdata/conformance/m99_built_maps/suite.yaml) · [Lowering](../../internal/core/built_maps.go) · [Slices in maps](../../internal/core/map_slices.go) · [Differential test](../../internal/core/built_maps_test.go)
 
 Most Go code that makes a map fills it in a loop:
 
@@ -49,9 +49,38 @@ A loop keeps the list from one pass to the next, like a number or a string.
 
 A contract should say what a lookup in the result gives, or which keys it has. The list itself has the order of the writes and can repeat a key, so two lists can stand for the same map.
 
-Keys are numbers, Booleans and strings, and elements are those or structs of them.
+Keys are numbers, Booleans and strings. Elements are those, structs or slices.
 
-<!-- Grouping: maps whose elements are slices, as in m[k] = append(m[k], x). To be added. -->
+## Grouping
+
+A map can hold slices, which is how Go code groups things:
+
+```go
+func Group(users []User) map[string][]User {
+	groups := map[string][]User{}
+	for _, u := range users {
+		groups[u.Team] = append(groups[u.Team], u)
+	}
+	return groups
+}
+```
+
+Each element is a list, and the append writes a longer list for the key. A list has no memory behind it, but a Go slice does. Two slices can have the same memory, and an append to one can then write to the other. So Vergo accepts an append to an element only if nothing else can reach that memory:
+
+* The function made the map, and no slice with spare capacity went into it from elsewhere. An append to a slice without spare capacity copies it.
+* The result of the append goes back under the same key, before the next append to an element and before the loop goes on. Two keys can be equal, so this holds for all keys together.
+* If appends extend the elements of two maps, a result goes into only one of them.
+* A slice that the code read from a map is only for reading. No append or store can go to it, also after a call returned it.
+
+A map that holds other slices is fine as long as no append extends its elements. The slices must not be overwritten while the map is in use, also if they are in a struct in the map.
+
+Another function can read the groups, as in **Oldest** and **SumOf**. The validator checks these rules again on the IR.
+
+## Map literals
+
+`map[string]string{name: "8080", "port": "80"}` has two entries for one key if `name` is `"port"`. The language does not say which one counts. The Go compiler adds the constant entries first, so `"8080"` stays, and the order in the source would leave `"80"`.
+
+Vergo rejects a literal with a computed key before a constant one. With the constant keys first, as in **Defaults**, both orders are the same. This check also covers the local maps of [Milestone 34](milestone-34.md) and the map arguments of [Milestone 66](milestone-66.md).
 
 ## Why a list is enough
 
@@ -62,6 +91,8 @@ A list has no identity, but a Go map does. After `b := a`, a write to `a` shows 
 **No write after a second name.** A map can get another name when the function returns it, converts it, puts it in a struct or an interface, or chooses between two maps. A call can also return it, alone, as one of several results or in a struct. No write to the map can come after any of these, also not in a later pass of the same loop.
 
 **Passing it on.** A function that only reads the map can get it between two writes, because it cannot keep it.
+
+**A new map in each pass.** A map that the loop makes can go into a struct in that pass. The next pass makes another map, so its writes do not count.
 
 The order needs its own check. Go picks a new order for every loop over a map, and the list has the order of the writes. A loop over a map that a function made or that a call returned is therefore rejected, also if the loop is in a function that gets the map. A loop over a map argument is allowed [once per run](milestone-78.md), and can fill another map, as in **Merge**.
 
@@ -82,22 +113,30 @@ The report states what the model leaves out: the order of the entries, whether t
 | FirstOwn, FirstInCall, FirstResult | The order of a map that the function made |
 | SameFirst, MergeSelf | Two loops over one map, which can have different orders |
 | NilResult, NilSame, Lazy | The model cannot tell a nil map from an empty one |
+| SharedRoom, TwoMaps | One slice under two keys or in two maps, with an append to each |
+| NotStored | An append to an element that does not go back into the map |
+| Taken, SameGroup | An append to a slice that came out of a map |
+| StoreElement | A store to an element of a slice in a map |
+| AppendArgument | An append to a slice in a map of the caller |
+| Overwritten | A slice that changes after a map holds it |
+| Overridden | A map literal with a computed key before a constant one |
 | ByTeam, ByAge | Elements that are maps, and keys that can be NaN |
-| Clone | `maps.Clone`, which has no Go body |
-| Allowed, Together, Most | A map from a function with a loop that goes on to another call, two such calls, or such a call in a function with a loop |
+| Clone | `maps.Clone`, which compares its argument with nil |
 
 The last two rows are sound code without a model.
 
-This milestone also accepts five functions that earlier ones rejected, in the suites of Milestones [34](milestone-34.md), [61](milestone-61.md) and [66](milestone-66.md).
+A map from a function with a loop can go on to another call, as in **Allowed**. A function can make several such calls, as in **Together**, or have a loop of its own, as in **Most**. A method that writes to its receiver can fill, read and return maps too, as in **Present**.
+
+This milestone also accepts functions that earlier ones rejected, in the suites of Milestones [34](milestone-34.md), [61](milestone-61.md) and [66](milestone-66.md).
 
 ## Checks
 
-The oracle compares 28 compiled Go functions with fresh and JSON-restored evaluation, then with executable and interpreted Lean, on linux/386 and linux/amd64. A map in a result is compared by its lookups and the number of its keys. Every map argument has an extra entry with a repeated key, which must not count. The rejected functions run in Go too, where the write shows under the second name and the order of a loop changes. Forged IR with a wrong map or key type in `map-delete` fails validation. Each target has a source challenge that the frozen contract rejects.
+The oracle compares compiled Go functions with fresh and JSON-restored evaluation, then with executable and interpreted Lean, on linux/386 and linux/amd64. A map in a result is compared by its lookups and the number of its keys. Every map argument has an extra entry with a repeated key, which must not count. The rejected functions run in Go too, where the write shows under the second name or in the other slice, and the order of a loop changes. Forged IR with a wrong map or key type in `map-delete` fails validation, and so does IR that breaks a rule about slices in maps. Each target has a source challenge that the frozen contract rejects.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 
 ```sh
-go test -count=1 ./internal/core -run TestBuiltMap
+go test -count=1 ./internal/core -run 'TestBuiltMap|TestMapSlice'
 go test -count=1 ./cmd/vergo -run 'TestConformance$/m99'
 (cd testdata/conformance/m99_built_maps && go test -count=1 .)
 ```

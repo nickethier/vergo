@@ -44,7 +44,7 @@ A local map can have a size hint that is not constant, as in `make(map[string]in
 | Total | A loop over a map in a field |
 | Tree.Leaf, Lists.Has | An element that contains a map or a slice |
 
-A method that writes to its receiver cannot take a map argument yet. A rule that links a loop to a lookup inside the function that it calls can stay unproved.
+A method that writes to its receiver cannot take a map argument. [Milestone 99](milestone-99.md) later lifted this. A rule that links a loop to a lookup inside the function that it calls can stay unproved.
 
 ## Effect on the benchmarks
 
