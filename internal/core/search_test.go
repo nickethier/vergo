@@ -53,9 +53,16 @@ const textSearchFixture = "../../testdata/conformance/m90_texts"
 
 // Compare the assumed result of strings.Index with the compiled function, which
 // changes its algorithm with the length of both strings.
+// The searches are two tests, because CI cannot split one across runners.
 func TestTextSearches(t *testing.T) {
 	checkTexts(t, textSearchFixture, "texts", "TestNativeTexts", map[string]int{
-		"Absolute": 147, "Scheme": 147, "At": 147, "Accented": 147, "Sentence": 147, "Both": 147, "Breaks": 77, "Fields": 77,
+		"Absolute": 147, "Scheme": 147, "At": 147, "Accented": 147,
+	})
+}
+
+func TestLongerTextSearches(t *testing.T) {
+	checkTexts(t, textSearchFixture, "texts", "TestNativeTexts", map[string]int{
+		"Sentence": 147, "Both": 147, "Breaks": 77, "Fields": 77,
 	})
 }
 
