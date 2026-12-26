@@ -37,8 +37,6 @@ def fields (s : Text) : List Text := (spans s s.length 0 none).map (slice s)
 
 /-! ### Facts about the parts -/
 
-theorem nth_drop' (s : Text) (i j : Nat) : nth (s.drop i) j = nth s (i + j) := nth_drop s i j
-
 /-- Only a character of one byte has an ASCII byte. -/
 theorem decode_ascii_byte (s : Text) (h : 0 < s.length) (j : Nat) (hj : j < (decode s).2) (small : nth s j < 128) : j = 0 ∧ decode s = (nth s 0, 1) := by
   rw [decode_nth s h] at hj ⊢
@@ -79,7 +77,7 @@ theorem spans_facts (s : Text) (n i : Nat) (st : Option Nat) (hi : i ≤ s.lengt
       · have := ih (i + (decode (s.drop i)).2) none (by omega) (by omega) (by simp) (by
           intro e; simp [close]; omega)
         cases st with
-        | none => 
+        | none =>
           simp only [close, List.nil_append, Option.isSome_none, Bool.false_eq_true, if_false] at this ⊢
           exact ⟨by omega, this.2⟩
         | some b =>
