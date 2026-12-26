@@ -147,6 +147,9 @@ var handModels = []handModel{
 	// if n == nil { return 0 }; return n.Val + Added(n.Next)
 	{name: "Added", params: "(l : " + nodeType + ")", types: nodeType, result: intType,
 		body: `(if (!l.«f_NonNil») then (.done 0) else SELF(l.«f_Value».«f_Next»; r => (.done ` + wrapInt("l.«f_Value».«f_Val» + r") + `)))`},
+	// for n := l; n != nil; n = n.Next { out = append(out, n.Val) }
+	{name: "Values", params: "(l : " + nodeType + ")", types: nodeType, result: "List Int", state: nodeType + "; List Int", entry: "l []",
+		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» (s1 ++ [s0.«f_Value».«f_Val»])) else (.done s1))`},
 	// return &Node{v, l}
 	{name: "Push", params: "(l : " + nodeType + ") (v : Int)", types: nodeType + " → " + intType, result: nodeType,
 		body: `(GoRecords.«NodePointer».«of» (GoRecords.«Node».mk v l))`},
@@ -310,6 +313,7 @@ var handRules = []handRule{
 	{"PushTotal", []string{"Total", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = ` + wrapInt("q + v") + `)))))`},
 	{"FalsePushTotal", []string{"Total", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = q)))))`},
 	{"AddedTotal", []string{"Added", "Total"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide (r = q)))))`},
+	{"ValuesLen", []string{"Values", "Len"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide ((r.length : Int) = q)))))`},
 	{"GuardedPositive", []string{"Guarded"}, nodeParam, `FUN0(l; r => (.done (decide (r ≥ 0))))`},
 	{"GuardedLen", []string{"Guarded", "Len"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide (r = q)))))`},
 	{"ReverseLen", []string{"Len", "Reverse"}, nodeParam, `FUN1(l; m => FUN0(m; r => FUN0(l; q => (.done (decide (r = q))))))`},

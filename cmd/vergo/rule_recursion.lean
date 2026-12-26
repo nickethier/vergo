@@ -586,7 +586,7 @@ def guesses (args rs : Array Expr) (constants : Array Int) : MetaM (Array Expr) 
   if let some sum ← s.sum then
     against := against ++ #[sum, ← add sum (int 1)]
     if s.nodes.size > 1 then against := against ++ s.nodes
-    for x in s.ints do against := against.push (← add x sum)
+    for x in s.ints ++ s.others do against := against.push (← add x sum)
   for c in constants do unless c == 0 || c == 1 do against := against.push (int c)
   let mut out := #[]
   for r in ← rs.flatMapM leaves do
