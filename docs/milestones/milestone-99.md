@@ -98,7 +98,23 @@ The order needs its own check. Go picks a new order for every loop over a map, a
 
 The report states what the model leaves out: the order of the entries, whether the result is one of the arguments, and whether it is nil or empty.
 
-<!-- Rules: which rules vergo verify proves by itself about these functions. To be added. -->
+## Rules
+
+`vergo verify` proves rules about these functions by itself, in up to about a minute each:
+
+* The count for a key is the number of matching elements, as a loop in the rule counts them, and there is a key for each element and no other.
+* A list without duplicates repeats nothing and keeps everything.
+* What one list has and another lacks is in the first and not in the second.
+* The last write for a key wins, and settings win over the defaults that they are merged with.
+* The elements in a group belong there, and each group has as many elements as the list has for that key.
+
+The prover learns what is true of a map after each pass: which keys it has, what holds for each pair, and how a count relates to the part of the list that is done. The [proof library](../../cmd/vergo/rule_maps.lean) has the facts about maps.
+
+It does not prove rules about sums per key, such as `units[s.SKU] += s.Units`, about counts that go down, or about code that keeps positions in a group and later uses them as indexes into the list.
+
+### Effect on the benchmarks
+
+The [rules benchmark](../rule-coverage.md) gets seven functions and 13 rules in [`baskets_test.go`](../../testdata/rules/shop/baskets_test.go). Vergo proves 11 of them. One is false on purpose, and one is about a sum per key and stays unproved.
 
 ## Remaining rejections
 
@@ -138,5 +154,6 @@ With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 ```sh
 go test -count=1 ./internal/core -run 'TestBuiltMap|TestMapSlice'
 go test -count=1 ./cmd/vergo -run 'TestConformance$/m99'
+go test -count=1 ./cmd/vergo -run 'TestBuiltMapRules|TestBuiltListRules|TestGroupRules'
 (cd testdata/conformance/m99_built_maps && go test -count=1 .)
 ```
