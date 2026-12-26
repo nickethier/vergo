@@ -2810,6 +2810,90 @@ def mergeEntries (es : Array Entry) : Array Entry := Id.run do
     es := (es.zipIdx.filter fun (_, k) => k != i && k != j).map (·.1) |>.push a
   return es
 
+/-- What a pass appends to the list that the map `m` has for the key `k`, if it
+writes `v` there. -/
+def appendedAt? (m k v : Expr) : Option Expr := do
+  guard (v.isAppOfArity ``HAppend.hAppend 6)
+  let (``Option.getD, #[_, look, none_]) := (v.getArg! 4).getAppFnArgs | none
+  guard (none_.isAppOf ``List.nil && look.isAppOfArity ``List.lookup 5 && look.getArg! 3 == k && look.getArg! 4 == m)
+  let (``List.cons, #[_, x, rest]) := (v.getArg! 5).getAppFnArgs | none
+  guard (rest.isAppOf ``List.nil)
+  return x
+
+/-- The guesses about a map from `α` to lists of `γ` in which every pass appends
+its element to the list for some key: which elements each list has, that every
+element is in the list for its key, and how long the lists are. -/
+def At.groups (a : At) (phases : Array (Array Expr)) (m first α γ none_ : Expr) (changes : Array (Path × Change))
+    (tallies : Array (Array Expr) → Array Expr → Expr → Array (Entry × Expr) → MetaM Expr) : TacticM (Array (Array Expr)) := do
+  unless first.isAppOf ``List.nil do return #[]
+  let some z ← zero? γ | return #[]
+  let mut adds := #[]
+  for (p, c) in changes do
+    match c with
+    | .keep => pure ()
+    | .put k v =>
+      let some x := appendedAt? m k v | return #[]
+      let some e ← a.entries p k x | return #[]
+      adds := adds.push e
+    | _ => return #[]
+  adds := mergeEntries adds
+  if adds.isEmpty then return #[]
+  let under (ph : Array Expr) (e : Expr) : MetaM Expr := if phases.size ≤ 1 then return e else ph.foldrM implies e
+  let group (q : Expr) : MetaM Expr := do mkAppM ``Option.getD #[← lookupIn m q, none_]
+  let size (q : Expr) : MetaM Expr := do lengthOf (← group q)
+  let at_ (q i : Expr) : MetaM Expr := do mkAppM ``Option.getD #[← getAt (← group q) i, z]
+  let mut out := #[]
+  for ph in phases do
+    -- Some element so far that has the key `q`, and for which `more` is true.
+    let some_ (q : Expr) (more : Entry → Expr → MetaM (Array Expr)) : MetaM Expr := do
+      let parts ← adds.filterMapM fun e => do
+        let some hi := e.end? phases ph | return none
+        some <$> amongOf hi fun j => return conj ((e.conds.map (·.beta #[j])).push (← mkEq (e.key.beta #[j]) q) ++ (← more e j))
+      return if parts.isEmpty then mkConst ``False else parts.pop.foldr mkOr parts.back!
+    out := out.push #[← under ph (← keysOf α fun q => do eachOf (← size q) fun i => some_ q fun e j => do
+      return (← e.value?.mapM fun v => do mkEq (v.beta #[j]) (← at_ q i)).toArray)]
+    out := out.push #[← under ph (← keysOf α fun q => do
+      mkArrow (← mkAppM ``LT.lt #[toExpr (0 : Int), ← size q]) (← some_ q fun _ _ => return #[]))]
+    out := out.push #[← under ph (← keysOf α fun q => do mkEq (← size q) (← tallies phases ph q (adds.map fun e => (e, e.key))))]
+    let ends := adds.filterMap fun e => (e.end? phases ph).map (e.phase, ·)
+    let ends := ends.foldl (fun out x => if out.contains x then out else out.push x) #[]
+    if let some (_, first) := ends[0]? then
+      let most ← ends[1:].toArray.foldlM (fun x (_, y) => mkAppM ``HAdd.hAdd #[x, y]) first
+      out := out.push #[← under ph (← keysOf α fun q => do mkAppM ``LE.le #[← size q, most])]
+  for e in adds do
+    let some v := e.value? | continue
+    for (ph, hi) in e.ends phases do
+      out := out.push #[← under ph (← eachOf hi fun j => do
+        let q := e.key.beta #[j]
+        (e.conds.map (·.beta #[j])).foldrM implies (← amongOf (← size q) fun i => do mkEq (← at_ q i) (v.beta #[j])))]
+  return out
+
+/-- The guesses about numbers that a loop takes from a map that it only reads, such
+as the greatest one: what is known for all values of the map. -/
+def At.taken (a : At) : TacticM (Array (Array Expr)) := do
+  let mut out := #[]
+  for i in [0:a.states.size] do
+    let (s, first) := (a.states[i]!, a.init[i]!)
+    unless first.isFVar && a.next.all fun p => (a.after p)[i]! == s do continue
+    unless isMapType (← whnfR (← inferType s)) do continue
+    let mut takes := #[]
+    for j in [0:a.states.size] do
+      let t := a.states[j]!
+      unless (← inferType t).isConstOf ``Int do continue
+      if a.next.any fun p => ((a.after p)[j]!.find? fun e => e.isAppOfArity ``List.lookup 5 && e.appArg! == s).isSome then takes := takes.push t
+    if takes.isEmpty then continue
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let (``Keys, #[_, .lam _ _ body _]) := (← instantiateMVars d.type).getAppFnArgs | continue
+      for part in conjuncts body do
+        unless part.isAppOf ``LE.le || part.isAppOf ``LT.lt do continue
+        let some value := part.find? fun e => e.isAppOfArity ``Option.getD 3 && (e.getArg! 1).isAppOfArity ``List.lookup 5 &&
+          (e.getArg! 1).getArg! 3 == .bvar 0 && (e.getArg! 1).appArg! == first | continue
+        for t in takes do
+          let guess := put part value t
+          unless guess.hasLooseBVars do out := out.push #[guess]
+  return out
+
 /-- The guesses about the maps and lists that a loop builds. Each is a list of
 facts, the one that says most first. -/
 def At.built (a : At) : TacticM (Array (Array Expr)) := do
@@ -2843,6 +2927,7 @@ def At.built (a : At) : TacticM (Array (Array Expr)) := do
     unless shared.isEmpty do
       for (ph, hi) in e.ends phases do
         out := out.push #[← under ph (← eachOf hi fun j => return conj (shared.map (·.beta #[j])))]
+  out := out ++ (← a.taken)
   let empty (e : Expr) : MetaM Bool := do return e.isAppOf ``List.nil || (e.isAppOf ``List.replicate && (← whnf e).isAppOf ``List.nil)
   let tallies (phases : Array (Array Expr)) (ph : Array Expr) (q : Expr) (es : Array (Entry × Expr)) : MetaM Expr := do
     let mut sum : Option Expr := none
@@ -2979,6 +3064,8 @@ def At.built (a : At) : TacticM (Array (Array Expr)) := do
           for (ph, hi) in e.ends phases do
             out := out.push #[← under ph (← keysOf α fun q => do return mkAnd (← mkAppM ``LE.le #[zero, ← value q]) (← mkAppM ``LE.le #[← value q, hi]))]
         out := (out.push #[low]).push #[← keysOf α fun q => do mkArrow (← hasKey m q) (← mkAppM ``LT.lt #[zero, ← value q])]
+    if let (some z, (``List, #[γ])) := (zero, (← whnfR β).getAppFnArgs) then
+      out := out ++ (← a.groups phases m first α γ z changes tallies)
     -- How many keys there are, if anyone asks.
     let size ← sizeOfMap m
     if a.paths.any fun p => (p.conds.push p.outcome).any fun e => (e.find? (· == size)).isSome then
@@ -3664,6 +3751,27 @@ where
       return (← init.mapM (openAll ·)).push (pass.abstract ss)
   /-- Prove `T` with what is known after the loop `s`, a call of a generated `run`. -/
   ranLoop (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
+    let sizes ← groupSizes s.getAppArgs
+    sizes.foldr (init := ranLoop' s Step runs use) fun (type, proof) rest => do
+      return .app (← withLocalDeclD `size type fun h => do mkLambdaFVars #[h] (← rest)) proof
+  /-- How long the lists are that the loop starts with, if they are from a map
+  that another loop has filled, with proofs. -/
+  groupSizes (args : Array Expr) : TacticM (Array (Expr × Expr)) := do
+    let mut out := #[]
+    for d in ← getLCtx do
+      if d.isImplementationDetail then continue
+      let (``Keys, #[_, P]) := (← instantiateMVars d.type).getAppFnArgs | continue
+      let .lam _ _ (.app (.app (.app (.app (.const ``LE.le _) _) _) small) _) _ := P | continue
+      -- `((m.lookup k).getD []).length` for every key `k`
+      let (``List.length, #[_, group]) := small.appArg!.getAppFnArgs | continue
+      let (``Option.getD, #[_, look, _]) := group.getAppFnArgs | continue
+      unless look.isAppOfArity ``List.lookup 5 && look.getArg! 3 == .bvar 0 do continue
+      for e in dedupe ((← args.mapM (openAll ·)).flatMap (argsFirst · #[])) do
+        unless e.isAppOfArity ``List.lookup 5 && e.getArg! 4 == look.getArg! 4 && !e.hasLooseBVars do continue
+        let type := P.beta #[e.getArg! 3]
+        unless out.any (·.1 == type) do out := out.push (type, mkApp d.toExpr (e.getArg! 3))
+    return out
+  ranLoop' (s Step : Expr) (runs : Array Ran) (use : Ran → Array Ran → TacticM Expr) : TacticM Expr := do
     if ← knowsResult s.getAppFn.constName then
       let some r ← numberText s | throwError "the number may be too large"
       return ← use r runs

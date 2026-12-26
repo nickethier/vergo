@@ -144,7 +144,7 @@ func RuleBackoff(attempt int) bool {
 
 This works best when the loop compares and adds numbers, or looks at the elements of a slice or string in order. To say something about every element, loop over them or take an index as an input, as in `i < 0 || i >= len(xs) || xs[i] <= max`. For a map, take a key, as in `m[k] <= Max(m)`. A loop proof usually takes 3 to 20 seconds.
 
-A function can also build a map in a loop, or use one to build a slice, as in functions that remove duplicates, index structs by a field, merge two maps or count. Vergo guesses which keys the map has, where its values come from, how many elements had each key, and which elements the slice has. Take a key or an index as an input, as in `i < 0 || j <= i || j >= len(out) || out[i] != out[j]`. Such a proof can take a minute.
+A function can also build a map in a loop, or use one to build a slice, as in functions that remove duplicates, index structs by a field, group them by one, merge two maps or count. Vergo guesses which keys the map has, where its values come from, how many elements had each key, which elements each group has, and which elements the slice has. Take a key or an index as an input, as in `i < 0 || j <= i || j >= len(out) || out[i] != out[j]`. Such a proof can take a minute.
 
 A rule can also say with its own loop what the answer should be, and compare that with a function that loops:
 

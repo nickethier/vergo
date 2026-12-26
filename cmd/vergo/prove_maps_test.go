@@ -245,10 +245,148 @@ func RuleFalseUnique(xs []int) bool { return len(Unique(xs)) == len(xs) }
 func RuleFalseMerge(a, b map[string]int, k string) bool { return Merge(a, b)[k] == a[k] }
 `
 
+// Functions that group the elements of a list by a key, and loops that use a
+// map that another function has built.
+const groupSource = `package pay
+
+type Item struct {
+	ID    int
+	Kind  string
+	Price int
+}
+
+func Places(xs []string) map[string][]int {
+	at := map[string][]int{}
+	for i, x := range xs {
+		at[x] = append(at[x], i)
+	}
+	return at
+}
+func ByKind(items []Item) map[string][]Item {
+	m := make(map[string][]Item)
+	for _, it := range items {
+		m[it.Kind] = append(m[it.Kind], it)
+	}
+	return m
+}
+func DearIDs(items []Item) map[string][]int {
+	m := map[string][]int{}
+	for _, it := range items {
+		if it.Price <= 100 {
+			continue
+		}
+		m[it.Kind] = append(m[it.Kind], it.ID)
+	}
+	return m
+}
+func Occurrences(xs []string) map[string]int {
+	m := map[string]int{}
+	for _, x := range xs {
+		m[x]++
+	}
+	return m
+}
+func Most(xs []string) int {
+	n := 0
+	for k, seen := 0, Occurrences(xs); k < len(xs); k++ {
+		if seen[xs[k]] > n {
+			n = seen[xs[k]]
+		}
+	}
+	return n
+}
+`
+
+const groupTests = `package pay
+
+func RulePlacesInside(xs []string, k string) bool {
+	for _, i := range Places(xs)[k] {
+		if i < 0 || i >= len(xs) {
+			return false
+		}
+	}
+	return true
+}
+func RulePlacesAll(xs []string, i int) bool {
+	if i < 0 || i >= len(xs) {
+		return true
+	}
+	for _, j := range Places(xs)[xs[i]] {
+		if j == i {
+			return true
+		}
+	}
+	return false
+}
+func RuleByKind(items []Item, kind string) bool {
+	for _, it := range ByKind(items)[kind] {
+		if it.Kind != kind {
+			return false
+		}
+	}
+	return true
+}
+func RuleByKindKeeps(items []Item, i int) bool {
+	if i < 0 || i >= len(items) {
+		return true
+	}
+	for _, it := range ByKind(items)[items[i].Kind] {
+		if it == items[i] {
+			return true
+		}
+	}
+	return false
+}
+func RuleByKindCount(items []Item, kind string) bool {
+	n := 0
+	for _, it := range items {
+		if it.Kind == kind {
+			n++
+		}
+	}
+	return len(ByKind(items)[kind]) == n
+}
+func RuleByKindEmpty(items []Item, kind string) bool {
+	for _, it := range items {
+		if it.Kind == kind {
+			return true
+		}
+	}
+	return len(ByKind(items)[kind]) == 0
+}
+func RuleDearFewerIDs(items []Item, kind string) bool { return len(DearIDs(items)[kind]) <= len(items) }
+func RuleDearHas(items []Item, i int) bool {
+	return i < 0 || i >= len(items) || items[i].Price <= 100 || len(DearIDs(items)[items[i].Kind]) > 0
+}
+func RuleOccursNot(xs []string, k string) bool {
+	for _, x := range xs {
+		if x == k {
+			return true
+		}
+	}
+	_, ok := Occurrences(xs)[k]
+	return !ok
+}
+func RuleMost(xs []string) bool { return Most(xs) <= len(xs) }
+
+func RuleFalsePlaces(xs []string, k string) bool { return len(Places(xs)[k]) <= 1 }
+func RuleFalseByKind(items []Item, a, b string) bool {
+	return a == b || len(ByKind(items)[a]) != len(ByKind(items)[b]) || len(items) == 0
+}
+func RuleFalseKeeps(items []Item, i int) bool {
+	return i < 0 || i >= len(items) || len(DearIDs(items)[items[i].Kind]) > 0
+}
+func RuleFalseMost(xs []string) bool { return Most(xs) < len(xs) || len(xs) == 0 }
+`
+
 func TestBuiltMapRules(t *testing.T) {
 	proveRules(t, builtMapSource, builtMapTests, 12)
 }
 
 func TestBuiltListRules(t *testing.T) {
 	proveRules(t, builtMapSource, builtListTests, 11)
+}
+
+func TestGroupRules(t *testing.T) {
+	proveRules(t, groupSource, groupTests, 14)
 }
