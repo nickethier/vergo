@@ -40,11 +40,12 @@ A call to a method with a loop starts with as much fuel as its caller got, as de
 | Probe | Use |
 |---|---|
 | Codes.Put, Grid.Put | A pointer to a map or an array as the receiver |
-| Stack.First | A write to an element, which other slices may share |
 | Stack.Fork | Two appends to the same slice |
 | Delayed | An append to a slice that a loop kept from an earlier pass |
 | Order | A read in the same expression as a call that changes the variable |
 | Leak, Shared | A pointer to a slice as a result, or as an argument other than the receiver |
+
+Later, [Milestone 95](milestone-95.md) added writes to an element, as in `(*s)[0] = x`.
 
 A method that is called on a field, as in `c.tags.Add(tag)`, is not supported yet either.
 

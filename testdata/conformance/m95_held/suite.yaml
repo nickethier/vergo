@@ -1,0 +1,71 @@
+name: m95_held
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.slice, type.struct, func.method]
+packages:
+  - path: example.org/vergo/conformance/m95
+    candidates: [NewSet, Set.Add, Set.Has, Set.set, Set.copied, Pair, Cart.SetQty, Cart.Clear, Cart.Swap]
+    blockers:
+      - selector: Shared
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Snapshot
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Tail
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Returned
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Twice
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Through
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Address
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Caller
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Value
+        code: unsupported_extraction
+        feature: type.slice
+      - selector: Set.Replaced
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Set.Grown
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Set.Boxed
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Bound
+        code: unsupported_extraction
+        feature: type.slice
+challenges:
+  - name: other-bit
+    package: example.org/vergo/conformance/m95
+    target: add
+    func: Set.Add
+    file: probes.go
+    old: '|= 1 << (i & 63)'
+    new: '|= 1 << (i & 31)'
+    witness: 's := NewSet(1); s.Add(40); return s.words[0] == 1<<40'
+  - name: keeps-negative
+    package: example.org/vergo/conformance/m95
+    target: set-qty
+    func: Cart.SetQty
+    file: probes.go
+    old: 'max(qty, 0)'
+    new: 'qty'
+    witness: 'c := Cart{Items: []Item{{"a", 1}}}; c.SetQty(0, -1); return c.Items[0].Qty == 0'
+  - name: numbers-items
+    package: example.org/vergo/conformance/m95
+    target: clear
+    func: Cart.Clear
+    file: probes.go
+    old: 'c.Items[i].Qty = 0'
+    new: 'c.Items[i].Qty = i'
+    witness: 'c := Cart{Items: []Item{{"a", 1}, {"b", 2}}}; c.Clear(); return c.Items[1].Qty == 0'

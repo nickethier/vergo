@@ -90,7 +90,7 @@ Vergo rejects code that reads or takes the address of a skipped field. It also r
 A method can use fields that are strings, or arrays and slices of integers. In Lean a string is a list of bytes, an array is a `Vector` and a slice is a list of its elements. Indexing out of range gives `.panic`, so the result type becomes a `Vergo.Outcome`.
 
 - A slice is a copy of its elements. The caller must keep them unchanged during the call, and the model cannot tell nil from empty. Reports state this under `slice_fields`.
-- A method can replace a slice field or write an array element. It cannot write through a slice, because other code may hold the same memory.
+- A method can replace a slice field and write an element of an array or a slice, as in `s.words[i>>6] |= bit` or `c.Items[i].Qty = n` ([Milestone 95](milestones/milestone-95.md)). The report then says that no other slice may use the same memory. In your own code, Vergo checks this for each caller that it models.
 - A slice may share memory with an array in the same struct, as after `b.data = b.small[:]`. Vergo therefore rejects a pointer method that writes an array when the struct or an argument also has a slice of that element type.
 - If a writing method panics, the model does not describe the fields it had already written. Reports state this under `receiver_panic`.
 

@@ -675,6 +675,39 @@ elab "split_if" : tactic => do
     left := left ++ (← getGoals)
   setGoals left
 
+theorem getD_set_self (xs : List α) (i : Nat) (x d : α) :
+    (xs.set i x)[i]?.getD d = if i < xs.length then x else d := by
+  rw [List.getElem?_set_self']; split <;> simp_all
+
+def readsStore (e : Expr) : Bool :=
+  e.isAppOfArity ``getElem? 7 && (e.getArg! 5).isAppOfArity ``List.set 4
+
+/-- Replace each read of a list after a store in the goal, by the stored value if
+it is the same place and by the older element if it is not. -/
+partial def readStores : Nat → TacticM Unit
+  | 0 => return
+  | n + 1 => do
+    let some e := (← instantiateMVars (← getMainTarget)).find? readsStore | return
+    let (i, j) := ((e.getArg! 5).getArg! 2, e.getArg! 6)
+    if i == j then
+      evalTactic (← `(tactic| first | simp only [getD_set_self] | simp only [List.getElem?_set_self']))
+      return ← readStores n
+    let (x, y) ← withMainContext do return (← Term.exprToSyntax i, ← Term.exprToSyntax j)
+    evalTactic (← `(tactic| by_cases same : $x = $y))
+    let [yes, no] ← getGoals | throwError "no cases"
+    let mut left := []
+    for (g, rule) in [(yes, ← `(tactic| simp only [same])), (no, ← `(tactic| simp only [List.getElem?_set_ne same]))] do
+      setGoals [g]
+      evalTactic rule
+      readStores n
+      left := left ++ (← getGoals)
+    setGoals left
+
+elab "read_stores" : tactic => do
+  if ((← instantiateMVars (← getMainTarget)).find? readsStore).isNone then throwError "no store"
+  evalTactic (← `(tactic| try simp only [List.length_set]))
+  readStores 12
+
 /-- Split on whether a map has a key. An entry that it finds is in the map, so
 what the hypotheses say about every entry holds for it. -/
 def splitLookups (seen : Std.HashSet Expr) : Nat → TacticM Unit
@@ -713,6 +746,32 @@ elab "split_lookups" : tactic => do
   unless (← allTerms).any (·.isAppOfArity ``List.lookup 5) do throwError "no lookup"
   splitLookups {} 6
 
+theorem in_range {α : Type} {P : α → Prop} {l : List α} (h : ∀ x ∈ l, P x) {d : α} (z : P d) (i : Nat) : P ((l[i]?).getD d) := by
+  cases e : l[i]? with
+  | none => exact z
+  | some x => exact h x (List.mem_of_getElem? e)
+
+/-- Say how large the elements are that a sum or difference uses, which decides
+if it can wrap. -/
+elab "element_ranges" : tactic => do
+  let terms ← allTerms
+  let wraps := terms.filter (·.isAppOfArity ``BitVec.ofInt 2)
+  for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
+    if d.isImplementationDetail then continue
+    let .forallE _ α (.forallE _ mem _ _) _ := d.type | continue
+    let (``Membership.mem, #[_, _, _, l, .bvar 0]) := mem.getAppFnArgs | continue
+    if l.hasLooseBVars then continue
+    for e in terms do
+      let (``Option.getD, #[_, get, z]) := e.getAppFnArgs | continue
+      let (``GetElem?.getElem?, #[_, _, _, _, _, l', i]) := get.getAppFnArgs | continue
+      unless l' == l && wraps.any fun w => (w.find? (· == e)).isSome do continue
+      learn do
+        let P ← withLocalDeclD `x α fun x => withLocalDeclD `h (mem.instantiate1 x) fun h => do
+          mkLambdaFVars #[x] (← instantiateForall d.type #[x, h])
+        let zero ← mkDecideProof (← Core.betaReduce (mkApp P z))
+        let proof := mkAppN (mkConst ``in_range) #[α, P, l, d.toExpr, z, zero, i]
+        mkExpectedTypeHint proof (← Core.betaReduce (mkApp P e))
+
 /-- Prove what is left after every `if` has been split. -/
 macro "settle" : tactic => `(tactic| (
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
@@ -724,7 +783,7 @@ macro "settle" : tactic => `(tactic| (
   (try simp only [Nat.reduceSub, Nat.reduceAdd, Nat.reducePow] at *) <;>
   first
   | omega
-  | (add_facts; omega)
+  | ((try element_ranges); add_facts; omega)
   | grind
   | (split_lookups <;> first | omega | (add_facts; omega) | grind)))
 

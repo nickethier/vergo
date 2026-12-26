@@ -54,7 +54,7 @@ This section describes value methods. See [read-only](modules.md#read-only-point
 
 - Named and anonymous structs, including nested value structs, can have zero or more fields of the supported types. Literals, zero values, projections, local field assignments, swaps, comparable struct equality, direct calls and tuple returns use the same IR. Each assignment builds a fresh value, so earlier copies and other branches retain their old fields.
 - Use concrete, non-generic struct value receivers and acyclic control flow. Pointer receivers, escaping addresses, dynamic method dispatch, bound method values, recursion and loops are outside this interface.
-- Arrays and slices can hold any integer type. A slice field can be passed through, replaced, indexed or measured with `len`. Writes through it, comparison with nil and `cap` are rejected. An element of an array field can be read and written, which changes only the copy. Existing operator restrictions still apply.
+- Arrays and slices can hold any integer type. A slice field can be passed through, replaced, indexed or measured with `len`. Comparison with nil and `cap` are rejected. A pointer method can also [write its elements](milestones/milestone-95.md). An element of an array field can be read and written, which changes only the copy. Existing operator restrictions still apply.
 - The historical `move` and `sequence` contracts retain their two-field `Pool` interface and natural-number bounds. Use `auto` for new records. The two historical Move IR hashes changed with the schema format. The [replay](../research/m3/README.md#method-and-limits) checks those hashes and the Milestone 4 Model digests separately while preserving the original pilot freeze.
 
 ## Mutable record references

@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: add
+    package: example.org/vergo/conformance/m95
+    func: Set.Add
+    contract: verify/Add.lean
+    proof: verify/AddProof.lean
+  - name: set-qty
+    package: example.org/vergo/conformance/m95
+    func: Cart.SetQty
+    contract: verify/SetQty.lean
+    proof: verify/SetQtyProof.lean
+  - name: clear
+    package: example.org/vergo/conformance/m95
+    func: Cart.Clear
+    contract: verify/Clear.lean
+    proof: verify/ClearProof.lean

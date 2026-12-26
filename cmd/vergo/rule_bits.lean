@@ -502,6 +502,21 @@ theorem Number.ite [Decidable p] (c : Holds e t p) (h : Number e ts n) (k : Numb
 
 theorem Number.min (h : Number e ts (if n ≤ m then n else m)) : Number e ts (min n m) := by rw [Nat.min_def]; exact h
 
+/-- A Go index is a signed word, and its place in a list is a natural number. -/
+theorem Number.index {x : BitVec w} (h : Number e ts (if x.toNat < 2 ^ (w - 1) then x.toNat else 0)) :
+    Number e ts x.toInt.toNat := by
+  have : x.toInt.toNat = if x.toNat < 2 ^ (w - 1) then x.toNat else 0 := by
+    have lt := x.isLt
+    rw [BitVec.toInt_eq_toNat_cond]
+    cases w with
+    | zero => simp at lt; simp [lt]
+    | succ w =>
+      have : 2 ^ (w + 1) = 2 * 2 ^ w := by rw [Nat.pow_succ, Nat.mul_comm]
+      have big : ((2 ^ (w + 1) : Nat) : Int) = 2 * ((2 ^ w : Nat) : Int) := by rw [this]; rfl
+      simp only [Nat.add_sub_cancel]
+      split <;> split <;> omega
+  rw [this]; exact h
+
 /-- Subtraction of natural numbers stops at zero. -/
 theorem Number.sub (h : Number e ts n) (k : Number e us m) :
     Number e (iteL (Tree.map Bool.not (carryL (leaf true) (RuleBits.fit (leaf false) (wide ts us) ts) (notL (RuleBits.fit (leaf false) (wide ts us) us))))
@@ -1097,6 +1112,13 @@ partial def number (n : Expr) : M (List Id × Expr) := cached n do
     let (ts, h) ← number choice
     let some env := env | return (ts, h)
     return (ts, mkAppN (mkConst ``Number.min) #[env, ← listExpr ts, a, b, h])
+  | (``Int.toNat, #[z]) =>
+    let (``BitVec.toInt, #[w, x]) := z.getAppFnArgs | unknown
+    let some k := w.nat? | unknown
+    let small ← mkAppM ``LT.lt #[← mkAppM ``BitVec.toNat #[x], ← twoPow (k - 1)]
+    let (ts, h) ← number (← mkAppM ``ite #[small, ← mkAppM ``BitVec.toNat #[x], mkNatLit 0])
+    if env.isNone then return (ts, h)
+    return (ts, ← mkAppM ``Number.index #[h])
   | (``ite, #[_, p, _, a, b]) =>
     let (t, c) ← holds p
     let (ts, h) ← number a
@@ -1337,18 +1359,95 @@ elab "bits" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
   if let some h ← prove target then return ← goal.assign h
-  -- The hypotheses that it understands.
-  let mut (p, facts) := (target, #[])
+  -- Add the hypotheses that it understands: first those that only mention what
+  -- the goal is about, because each one makes the trees larger.
+  let inputs (p : Expr) : TacticM (Option (Array Expr)) := do
+    try return some ((← (holds p).run none |>.run {}).2.inputs.map (·.1)) catch _ => return none
+  let about ← inputs target
+  let mut known := #[]
   for d in (← getLCtx).decls.toArray.reduceOption do
     unless d.isImplementationDetail || !(← isProp d.type) do
       let t ← instantiateMVars d.type
-      let known ← try discard <| (holds t).run none |>.run {}; pure true catch _ => pure false
-      if known then
-        p ← mkArrow t p
-        facts := facts.push d.toExpr
-  if facts.isEmpty then throwError "the bits do not settle this"
-  let some h ← prove p | throwError "the bits do not settle this"
-  goal.assign (mkAppN h facts.reverse)
+      if let some fs ← inputs t then
+        known := known.push (d.toExpr, t, (about.getD #[]).any (fs.contains ·) && fs.all ((about.getD #[]).contains ·))
+  if known.isEmpty then throwError "the bits do not settle this"
+  let implied (facts : Array (Expr × Expr × Bool)) : TacticM (Option Expr) := do
+    let p ← facts.foldlM (init := target) fun p (_, t, _) => mkArrow t p
+    return (← prove p).map (mkAppN · (facts.map (·.1)).reverse)
+  let near := known.filter (·.2.2)
+  if !near.isEmpty && near.size < known.size then
+    if let some h ← (try implied near catch _ => pure none) then return ← goal.assign h
+  let some h ← implied known | throwError "the bits do not settle this"
+  goal.assign h
 
 end Search
+
+/-! ### Single bits
+
+Code that keeps a set in the bits of a word tests and changes one bit, at a place
+that is not a constant. Only that bit matters, so there is no need to follow the
+other ones. -/
+
+theorem shift_within (x : BitVec w) (n : Nat) : (if n < w then x <<< n else 0) = x <<< n := by
+  split
+  · rfl
+  · rw [BitVec.shiftLeft_eq_zero (by omega)]; rfl
+
+theorem get_one_bit (n m : Nat) : ((1 : BitVec w) <<< n).getLsbD m = decide (n = m ∧ m < w) := by
+  rw [BitVec.getLsbD_shiftLeft]
+  by_cases h : n = m
+  · subst h; by_cases k : n < w <;> simp [BitVec.getLsbD_one, k]; omega
+  · by_cases k : m < w <;> by_cases l : m < n <;> simp [h, k, l] <;> omega
+
+theorem test_bit (x : BitVec w) (n : Nat) : (x &&& (1 : BitVec w) <<< n) = 0 ↔ x.getLsbD n = false := by
+  constructor
+  · intro h
+    by_cases k : n < w
+    · have := congrArg (fun y => y.getLsbD n) h
+      simpa [get_one_bit, k] using this
+    · exact BitVec.getLsbD_of_ge _ _ (by omega)
+  · intro h
+    apply BitVec.eq_of_getLsbD_eq
+    intro m _
+    by_cases k : n = m
+    · subst k; simp [h]
+    · rw [BitVec.getLsbD_and, get_one_bit, decide_eq_false (fun e => k e.1), Bool.and_false]
+      exact BitVec.getLsbD_zero.symm
+
+theorem test_bit' (x : BitVec w) (n : Nat) : ((1 : BitVec w) <<< n &&& x) = 0 ↔ x.getLsbD n = false := by
+  rw [BitVec.and_comm]; exact test_bit x n
+
+theorem zero_bit (n : Nat) : (0 : BitVec w).getLsbD n = false := BitVec.getLsbD_zero
+
+/-- An index that a shift made is not negative. -/
+theorem toInt_shifted (x : BitVec w) (n : Nat) (h : 0 < n) : (x >>> n).toInt = ((x >>> n).toNat : Int) := by
+  rw [BitVec.toInt_eq_toNat_cond, if_pos]
+  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have : 2 ≤ 2 ^ n := by have := Nat.pow_le_pow_right (show 0 < 2 by decide) h; simpa using this
+  have := Nat.div_le_div_left this (show 0 < 2 by decide) (a := x.toNat)
+  have := x.isLt
+  omega
+
+theorem length_le (x : BitVec w) (n : Nat) (h : n < 2 ^ w) : BitVec.ofInt w (n : Int) ≤ x ↔ n ≤ x.toNat := by
+  rw [BitVec.ofInt_natCast, BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+theorem length_lt (x : BitVec w) (n : Nat) (h : n < 2 ^ w) : x < BitVec.ofInt w (n : Int) ↔ x.toNat < n := by
+  rw [BitVec.ofInt_natCast, BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+/-- A new list has the same value at every place. -/
+theorem new_list {α : Type} (n i : Nat) (d : α) : ((List.replicate n d)[i]?).getD d = d := by
+  rw [List.getElem?_replicate]; split <;> rfl
+
+/-- Write each test of an index that a shift made in the same way. -/
+syntax "plain_indexes" (Lean.Parser.Tactic.location)? : tactic
+macro_rules | `(tactic| plain_indexes $[$l]?) => `(tactic| simp (disch := omega) only [BitVec.ofNat_toNat, BitVec.setWidth_eq, toInt_shifted,
+  length_le, length_lt, Int.toNat_natCast, Int.ofNat_lt, Int.natCast_nonneg, true_and, and_true, gt_iff_lt, ge_iff_le, List.length_set, List.nil_append,
+  new_list, List.length_replicate, Int.reduceToNat] $[$l]?)
+
+/-- State what a rule says about single bits. -/
+syntax "single_bits" (Lean.Parser.Tactic.location)? : tactic
+macro_rules | `(tactic| single_bits $[$l]?) => `(tactic| simp only [shift_within, ne_eq, test_bit, test_bit', BitVec.getLsbD_or,
+  BitVec.getLsbD_and, BitVec.getLsbD_xor, BitVec.getLsbD_not, get_one_bit, zero_bit, Bool.false_or, Bool.false_and,
+  Bool.and_false, Bool.or_false] $[$l]?)
+
 end RuleBits
