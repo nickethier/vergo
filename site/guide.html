@@ -51,9 +51,9 @@
 <section id="demo">
 <h2>See it work</h2>
 <p>Install Vergo and run its demo. It takes a few seconds, and shows a payment check whose tests pass and that still allows an enormous refund.</p>
-<div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@main
+<div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo demo</code></pre></div>
-<p class="note">This installs the newest code, because <code>vergo setup</code>, the rule suggestions in <code>vergo scan</code> and the GitHub Action are not in a release yet. If you installed <code>@latest</code>, run this command to get them.</p>
+<p class="note">This guide needs Vergo v0.2.0 or newer. <code>vergo version</code> shows yours.</p>
 </section>
 
 <section id="rule">
@@ -260,7 +260,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@main # not in a release yet</code></pre></div>
+      - uses: nickethier/vergo@v0.2.0</code></pre></div>
 <p>The check fails when a rule is broken, unproved or blocked. To allow unproved and blocked rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
 </section>
 
@@ -268,7 +268,7 @@ jobs:
 <h2>What a proof covers</h2>
 <p>Vergo reads your function and the code it calls, and translates them into a model that Lean can run. Lean checks a proof about that model. So a proof depends on two things: that your rule says what you meant, and that Vergo’s model matches how Go behaves.</p>
 <p>It does not cover what is outside the function, such as the callers, a database, other goroutines or the compiled binary. Results are for one platform, because the size of <code>int</code> can change them.</p>
-<p>Vergo models a subset of Go. Integers, booleans, strings, structs, slices of integers, and calls between your own functions are good starting points. Floating-point numbers are not modeled. A rule can contain one loop, or call one function that has one. The <a href="https://github.com/nickethier/vergo/blob/main/docs/rules.md#current-limits">current limits</a> and the <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">language coverage</a> page have the details, and <code>vergo rules</code> tells you about your own code.</p>
+<p>Vergo models a subset of Go. Numbers, strings, structs, slices, maps, loops and calls between your own functions are good starting points. Goroutines, channels and most interfaces are not modeled. A rule that is true can still stay unproved. The <a href="https://github.com/nickethier/vergo/blob/main/docs/rules.md#current-limits">current limits</a> and the <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">language coverage</a> page have the details, and <code>vergo rules</code> tells you about your own code.</p>
 </section>
 
 <section id="next">
