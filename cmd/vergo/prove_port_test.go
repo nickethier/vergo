@@ -81,12 +81,14 @@ const portTests = `package pay
 func RulePort(s string) bool  { _, p, err := ParseHostPort(s); return err != nil || p >= 1 && p <= 65535 }
 func RuleHost(s string) bool  { h, _, err := ParseHostPort(s); return err != nil || h != "" }
 func RuleRange(s string) bool { a, b, err := ParseRange(s); return err != nil || a <= b }
+func RuleWeight(s string) bool { w := Weight(s); return w >= 0 && w <= 100 }
 
+func RuleFalseWeight(s string) bool { return Weight(s) != 37 }
 func RuleFalsePort(s string) bool              { _, p, err := ParseHostPort(s); return err != nil || p != 40001 }
 func RuleFalsePortOr(s string) bool            { p := PortOr(s); return p >= 1 && p <= 65535 }
 func RuleFalsePanic(s string, xs []int) bool   { return Shard(s, xs) <= 1 }
 `
 
 func TestPortRules(t *testing.T) {
-	proveRules(t, portSource, portTests, 6)
+	proveRules(t, portSource, portTests, 8)
 }

@@ -1111,6 +1111,28 @@ def isCtor (e : Expr) : MetaM Bool := do
 with loops. It is an option because the search runs tactics, which keep options. -/
 def anyResults : MetaM Bool := return (← getOptions).getBool `vergo.any_results
 
+/-- The namespaces of the models that are in the namespace `ns`, with those in them. -/
+partial def calleesIn (env : Environment) (ns : Name) : Array Name := Id.run do
+  let mut out := #[]
+  for i in [0:100] do
+    let callee := ns ++ Name.mkSimple s!"Callee{i}"
+    unless env.contains (callee ++ `implementation) do break
+    out := out.push callee ++ calleesIn env callee
+  return out
+
+/-- Whether the model in the namespace `ns` has a loop and calls functions with loops. -/
+def severalLoops (env : Environment) (ns : Name) : Bool :=
+  env.contains (ns ++ `run) && (calleesIn env ns).any fun c => env.contains (c ++ `run)
+
+/-- Whether the search opens no call of `n`, and goes on with any results of it. In
+the second attempt these are only the functions with a loop that call others with loops,
+such as strconv.Atoi. The rest of a rule often needs nothing from them, but does need
+what a short loop found. -/
+def anyResultsOf (n : Name) : MetaM Bool := do
+  unless ← loops n do return false
+  if ← anyResults then return true
+  return (← getOptions).getBool `vergo.any_long_results && severalLoops (← getEnv) n.getPrefix
+
 /-- Whether this is the type of a Go struct. -/
 def isRecord (t : Expr) : MetaM Bool := do
   let .const n _ := t | return false
@@ -1167,7 +1189,7 @@ partial def reduce (e : Expr) : MetaM (Expr × Option Expr) := do
       for x in e.getAppArgs do
         if x.isAppOfArity ``ite 5 then if ← isRecord (← whnfR (← inferType x)) then return (e, some x)
     return (e, none)
-  if ← knowsResult n <||> (anyResults <&&> loops n) then return (e, some e)
+  if ← knowsResult n <||> anyResultsOf n then return (e, some e)
   if (← opens n) || matches_ n || lastName n == "implementation" then
     if let some e' ← delta? e then return ← reduce (← openAll e' fun _ => return false)
   if lastName n == "run" then return (e, some e)
@@ -1421,6 +1443,17 @@ def sizes (inputs : Array Expr) : MetaM (Array Expr) := do
       if let some s ← size? x then unless out.contains s do out := out.push s
   return out
 
+def lengthOf (l : Expr) : MetaM Expr := do toInteger (← mkAppM ``List.length #[l])
+
+/-- The greatest length that the inputs of a rule can have, if it is known. -/
+def lengthLimit? : MetaM (Option Expr) := do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let (``LE.le, #[_, _, n, most]) := (← instantiateMVars d.type).getAppFnArgs | continue
+    let (``Nat.cast, #[_, _, size]) := n.getAppFnArgs | continue
+    if size.isAppOf ``List.length && most.int?.isSome then return some most
+  return none
+
 /-- Facts that may hold before every pass, whatever the rule says. -/
 def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Array Expr) := do
   let next := ps.filter (isOutcome ·.outcome "next")
@@ -1442,6 +1475,18 @@ def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Arra
         -- A flag can say which of two loops this is.
         out := out.push (← mkEq now[k]! first[k]!)
   let mut others ← sizes l.inputs
+  -- A loop over a part of a list keeps the length of that part next to it.
+  let most? ← lengthLimit?
+  let same (i : Nat) := next.all fun p => (l.after p)[i]! == states[i]!
+  for i in [0:states.size] do
+    let list := l.init[i]!
+    if list.isFVar || !same i || !(← whnfR (← inferType list)).isAppOf ``List then continue
+    let size ← lengthOf list
+    for j in [0:states.size] do
+      unless same j && l.init[j]! == size do continue
+      out := out.push (← mkEq states[j]! (← lengthOf states[i]!))
+      others := others.push states[j]!
+      if let some most := most? then out := out.push (← mkAppM ``LE.le #[states[j]!, most])
   for e in l.init ++ (ps.map fun p => p.conds.push p.outcome).flatten do
     for c in argsFirst e #[] do
       if (number? c).isSome && !others.contains c then others := others.push c
@@ -2222,8 +2267,6 @@ structure Store where
   start : Expr
   zero : Expr
   Q : Expr
-
-def lengthOf (l : Expr) : MetaM Expr := do toInteger (← mkAppM ``List.length #[l])
 
 def getAt (l i : Expr) : MetaM Expr := mkAppM ``GetElem?.getElem? #[l, i]
 
@@ -5181,15 +5224,6 @@ elab "ends_rule" : tactic => do
         return mkAppN (mkConst ``Exists.intro [1]) #[R, relation, ← tuple v.getAppArgs, p]
     g.assign proof
 
-/-- The greatest length that the inputs of a rule can have, if it is known. -/
-def lengthLimit? : TacticM (Option Expr) := do
-  for d in ← getLCtx do
-    if d.isImplementationDetail then continue
-    let (``LE.le, #[_, _, n, most]) := (← instantiateMVars d.type).getAppFnArgs | continue
-    let (``Nat.cast, #[_, _, size]) := n.getAppFnArgs | continue
-    if size.isAppOf ``List.length && most.int?.isSome then return some most
-  return none
-
 /-- `T`, which says that a call ends, for any lists in place of those that the
 call gets, such as a part of a text. Whether a call ends hardly ever depends on
 which part it is. Also returns what gives `T` from that. -/
@@ -5214,9 +5248,12 @@ def forAnyLists (T : Expr) : TacticM (Expr × Array Expr) := do
 is much less work. Then it is left to show that these functions end. A call of
 the same function with another list needs no new proof. -/
 elab "any_rule" : tactic => do
-  let any (t : TacticM Syntax) : TacticM Unit := do
-    withTheReader Core.Context (fun c => { c with options := c.options.setBool `vergo.any_results true }) (do evalTactic (← t))
-  unless ← limited 100000 (do any `(tactic| one_rule); return true) false do throwError "the results matter"
+  let any (t : TacticM Syntax) (results := `vergo.any_results) : TacticM Unit := do
+    withTheReader Core.Context (fun c => { c with options := c.options.setBool results true }) (do evalTactic (← t))
+  unless ← limited 100000 (do any `(tactic| one_rule); return true) false do
+    let env ← getEnv
+    unless (calleesIn env .anonymous).any (severalLoops env) do throwError "the results matter"
+    any `(tactic| one_rule) `vergo.any_long_results
   let mut proved : Array (Expr × Expr) := #[]
   repeat
     let g :: rest ← getGoals | break
