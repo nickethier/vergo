@@ -895,9 +895,10 @@ macro "loop_facts" : tactic => `(tactic| (
 
 macro "loop_close" : tactic => `(tactic| first | known | linear | (same_lists; done) | grind)
 
-/-- Allow as much recursion as at the start. The search for loops is deep already. -/
+/-- Allow twice as much recursion as Lean does at the start. The search for loops is
+deep already, and each step of `loop_facts` makes it deeper. -/
 def deeper (prove : TacticM α) : TacticM α :=
-  withTheReader Core.Context (fun c => { c with maxRecDepth := c.currRecDepth + defaultMaxRecDepth }) prove
+  withTheReader Core.Context (fun c => { c with maxRecDepth := c.currRecDepth + 2 * defaultMaxRecDepth }) prove
 
 /-- Run a search that may fail or take longer than `thousands` of heartbeats, or
 than what is left of the limit around it. -/
