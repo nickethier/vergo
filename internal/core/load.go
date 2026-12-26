@@ -42,6 +42,20 @@ func InspectRoots(dir, pkg string, names []string) ([]*Program, string, error) {
 
 type rootLowering func(*errorSources, *ssa.Function, types.Sizes, ...types.Type) (*Program, error)
 
+// LoadEach loads several functions like LoadRoots, but reports a function that
+// has no model in errs instead of giving up on the others.
+func LoadEach(dir, pkg string, names []string) (roots []*Program, errs []error, err error) {
+	errs = make([]error, len(names))
+	i := 0
+	roots, _, err = inspectRoots(dir, pkg, names, func(known *errorSources, f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
+		p, err := lowerNext(known, f, sizes, args...)
+		errs[i] = err
+		i++
+		return p, nil
+	})
+	return roots, errs, err
+}
+
 func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Program, string, error) {
 	if len(names) == 0 {
 		return nil, "load", fmt.Errorf("missing entry point")

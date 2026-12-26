@@ -2,6 +2,7 @@ package core
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -102,16 +103,36 @@ func returnsWords(p *Program) bool {
 
 // RenderWithInterface returns the model and the checked interface it implements.
 func RenderWithInterface(p *Program, kind string) (string, RenderInterface, error) {
-	p, err := validatedProjection(p)
+	support, model, abi, err := renderParts(p, kind)
+	return support + model, abi, err
+}
+
+// RenderBody is RenderWithInterface without the declarations that every model
+// shares, which Support returns. It has no bodies for functions that write to
+// slices of the caller.
+func RenderBody(p *Program, kind string) (string, RenderInterface, error) {
+	if p.HasStorage() {
+		return "", RenderInterface{}, errors.New("this model has declarations of its own")
+	}
+	_, model, abi, err := renderParts(p, kind)
+	return model, abi, err
+}
+
+// Support returns every declaration that a model can share with others.
+func Support() string { return supportFor(^renderSupport(0)) }
+
+func renderParts(p *Program, kind string) (support, model string, abi RenderInterface, err error) {
+	p, err = validatedProjection(p)
 	if err != nil {
-		return "", RenderInterface{}, err
+		return "", "", RenderInterface{}, err
 	}
 	if p.HasStorage() {
-		return renderStorage(p, kind)
+		model, abi, err = renderStorage(p, kind)
+		return "", model, abi, err
 	}
 	projection, ok := contractProjection(p, kind)
 	if !ok {
-		return "", RenderInterface{}, fmt.Errorf("signature or loop state incompatible with %s", kind)
+		return "", "", RenderInterface{}, fmt.Errorf("signature or loop state incompatible with %s", kind)
 	}
 	records, declarations := recordLayout(p, projection)
 	// Generic loops use machine integers even without records or typed slices.
@@ -131,17 +152,17 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 		goNames: projection == autoProjection,
 	})
 	if err != nil {
-		return "", RenderInterface{}, err
+		return "", "", RenderInterface{}, err
 	}
 	later := plan.deriveCapturedLater()
 	body, v, err := emitUnit(plan)
 	if err != nil {
-		return "", RenderInterface{}, err
+		return "", "", RenderInterface{}, err
 	}
 	if p.validTimes {
 		declarations += TimeDefinitions(records[timeRecord].name)
 	}
-	return interpreterFor(plan) + "\n" + declarations + body + later, v.emitted, nil
+	return interpreterFor(plan) + "\n", declarations + body + later, v.emitted, nil
 }
 
 // Emit each declaration once, before its first use in any namespace.
@@ -150,6 +171,10 @@ func interpreterFor(plans ...*renderPlan) string {
 	for _, plan := range plans {
 		needs |= plan.support
 	}
+	return supportFor(needs)
+}
+
+func supportFor(needs renderSupport) string {
 	support := interpreter
 	if needs&supportStepwise != 0 {
 		support += "\n" + stepwiseSupport
