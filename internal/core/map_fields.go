@@ -59,8 +59,15 @@ func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*
 	if second == nil {
 		return p, nil
 	}
+	p, third := g.withHeldMaps(f, nil, args...)
+	if third == nil && p != nil {
+		return p, nil
+	}
 	var op *instructionError
-	if errors.As(err, &op) && op.feature == FeatureMap || strings.Contains(second.Error(), changesHeldMap) {
+	if errors.As(err, &op) && op.feature == FeatureMap || strings.Contains(second.Error(), changesHeldMap) || strings.Contains(err.Error(), writesOtherMap) {
+		if third != nil {
+			return nil, third
+		}
 		return nil, second
 	}
 	return nil, err

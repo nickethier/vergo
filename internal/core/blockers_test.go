@@ -145,7 +145,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Accepts", nil},
 		{"small", nil},
 		{"Same", []Fix{Fix(FeatureError)}},
-		{"Carried", []Fix{Fix(FeatureError)}},
+		{"Carried", nil},
 		{"Caller", []Fix{Fix(FeatureChan), Fix(FeatureFloatArith), Fix(FeatureMap)}},
 		{"Tally", []Fix{Fix(FeatureChan)}},
 		{"Plain", nil},

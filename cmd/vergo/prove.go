@@ -837,7 +837,11 @@ func splitCases(model, contract, settle string) string {
 	if strings.Contains(model, ".setIfInBounds") {
 		arrays = ", Vector.getElem?_setIfInBounds, Vector.getElem?_replicate, Int.toNat_zero, Int.toNat_one, Int.reduceToNat, Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte, Option.getD_some, reduceCtorEq"
 	}
-	return `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+	deleted := ""
+	if strings.Contains(model, "m.filter fun entry") {
+		deleted = "      (try simp only [RuleArithmetic.look_filter, reduceIte] at *)\n"
+	}
+	return deleted + `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
         List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
         Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
       (try simp only [ne_eq, ite_not] at *)
