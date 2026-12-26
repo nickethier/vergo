@@ -44,6 +44,17 @@ func LentStruct(start uint64) uint64 {
 
 func double(c *Counter) { c.N *= 2 }
 
+// Tally holds a struct that its own methods change.
+type Tally struct {
+	Seen  Counter
+	Calls uint64
+}
+
+func (t *Tally) Record(n uint64) {
+	t.Calls++
+	t.Seen.Add(n)
+}
+
 // Go does not say whether c.N is read before or after the call.
 func LocalUnordered(c Counter) uint64 { return c.N + c.Inc() }
 

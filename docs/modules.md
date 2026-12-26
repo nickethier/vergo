@@ -69,7 +69,7 @@ The model takes a snapshot of the record. **The caller must provide a non-nil re
 
 The method can take arguments, loop, return any results that a [value function](records.md) can return, and call other functions. Its struct must be named and non-generic, and [fields without a model](#fields-without-a-model) must stay unused. It may call other read-only methods on its own receiver. The analyzer follows those calls even when the return value is discarded.
 
-Vergo rejects a method that lets its receiver out of sight: passing it or the address of a field to another function, capturing it in a closure or converting it to an interface. A method that returns its receiver, or passes it or another pointer on to be read, can still have the model for [pointers that may be nil](#pointers-that-may-be-nil). A method outside this subset can still be used by the application. Its behavior is outside the proof.
+Vergo rejects a method that lets its receiver out of sight: passing it to another function, capturing it in a closure or converting it to an interface. A method that returns its receiver, or passes it or another pointer on to be read, can still have the model for [pointers that may be nil](#pointers-that-may-be-nil). A method outside this subset can still be used by the application. Its behavior is outside the proof.
 
 A method with a loop takes a `fuel` argument in Lean, one unit for each visit to a loop header, and its result is a `Step`. The contract states how much fuel is enough, as in [Set.Sum](../testdata/conformance/m48_methods/verify/Sum.lean).
 
@@ -126,7 +126,7 @@ def Contract : Prop :=
     implementation h v = { h with f_root := v }
 ```
 
-Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported.
+Methods may [read and update nested fields](milestones/milestone-31.md), including fields promoted through embedded value records. Local copies preserve the original values. Intermediate field addresses must stay within the method and resolve directly to the receiver. Access through embedded pointers and escaped addresses remain unsupported. The exception is a field that holds [a struct with pointer methods](#pointer-methods-on-a-struct-in-a-field).
 
 ## Pointer methods on a local struct
 
@@ -167,6 +167,31 @@ The parameter can also be an interface with methods, as in `readNumber(bytes.New
 - If one function gets structs of two types through an interface parameter, Vergo rejects the caller.
 
 `vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. A function that calls a method of an open interface still needs a caller that passes a known struct. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
+
+## Pointer methods on a struct in a field
+
+A struct can hold another struct whose pointer methods change it:
+
+```go
+type Decoder struct {
+	in    bytes.Reader
+	count int
+}
+
+func (d *Decoder) Next() (byte, error) {
+	d.count++
+	return d.in.ReadByte()
+}
+```
+
+The field can be at any depth, such as `f.decoder.in`, or embedded. The outer struct can be a receiver, a pointer parameter or a local variable. A function can also get the address of the field, as in `skip(&d.in, 2)`, in any parameter whose type is a pointer to that struct. Go panics if the outer pointer is nil, and so does the model.
+
+- The field must hold the struct itself. Vergo rejects a call through a pointer in the struct, such as `in *bytes.Reader`, because other code could hold the same pointer.
+- A call cannot get two pointers into the same outer struct, as in `b.first.CopyFrom(&b.second)`.
+- The called function cannot store the pointer or set it to something else. The caller cannot keep it in a variable first, as in `c := &d.in`.
+- The methods of generic structs, `strings.Builder` and the types in `sync` are not followed this way. Neither is a deferred call.
+
+[Milestone 97](milestones/milestone-97.md) has examples and proofs.
 
 ## Constructors
 

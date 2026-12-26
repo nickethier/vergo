@@ -1,0 +1,88 @@
+name: m97_parts
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.struct, func.call, func.method]
+packages:
+  - path: example.org/vergo/conformance/m97
+    candidates: [Buffer.next, Cursor.ReadByte, Cursor.left, Cursor.limit, Cursor.next, Cursor.pair, Cursor.present, Cursor.self, Cursor.skip, Decoder.Limit, Decoder.Mixed, Decoder.Next, Decoder.Pair, Decoder.Present, Decoder.Rewind, Decoder.Skip, Decoder.Sum, Decoder.Then, Decoder.Two, Frame.read, Cursor.at, Again, Deep, Handed, Local, Number, skipTwo]
+    blockers:
+      - selector: Both.Copy
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Both.Same
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Cursor.from
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Cursor.rewind
+        code: unsupported_operation
+        feature: type.pointer
+      - selector: Cursor.whole
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Decoder.Changed
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Decoder.Chosen
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Decoder.Kept
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Decoder.Whole
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Guarded.Try
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Holder.Next
+        code: unsupported_callee
+        feature: func.method
+      - selector: Text.Add
+        code: unsupported_operation
+        feature: type.struct
+      - selector: Element
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Unordered
+        code: unsupported_operation
+        feature: func.call
+      - selector: move
+        code: unsupported_operation
+        feature: type.struct
+      - selector: skipThen
+        code: unsupported_callee
+        feature: func.method
+challenges:
+  - name: counts-nothing
+    package: example.org/vergo/conformance/m97
+    target: next
+    func: Decoder.Next
+    file: probes.go
+    old: "d.Count++\n\treturn b, nil"
+    new: "return b, nil"
+    witness: "d := Decoder{In: Cursor{Data: []byte{7}}}; d.Next(); return d.Count == 1"
+  - name: moves-when-short
+    package: example.org/vergo/conformance/m97
+    target: skip
+    func: Decoder.Skip
+    file: probes.go
+    old: "if n < 0 || n > c.left() {\n"
+    new: "if n < 0 || n > c.left() {\n\t\tc.At = 0\n"
+    witness: "d := Decoder{In: Cursor{At: 1}}; return d.Skip(1) || d.In.At == 1"
+  - name: adds-less
+    package: example.org/vergo/conformance/m97
+    target: handed
+    func: Handed
+    file: probes.go
+    old: "skipThen(1, &d.In, 100)"
+    new: "skipThen(1, &d.In, 10)"
+    witness: "x, _ := Handed([]byte{0, 0, 0, 5}); return x == 105"
+  - name: reads-other-cursor
+    package: example.org/vergo/conformance/m97
+    target: deep
+    func: Deep
+    file: probes.go
+    old: "return a, f.Cursor.next()"
+    new: "return a, f.Decoder.In.next()"
+    witness: "_, b, _, _ := Deep([]byte{1, 2}); return b == 2"
