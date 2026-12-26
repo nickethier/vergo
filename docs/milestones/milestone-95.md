@@ -75,7 +75,7 @@ No proof uses a new assumption.
 | Tail | A read through a part of the slice |
 | Returned, Twice | A read through a slice that a method returned, or got as an argument |
 | Caller, Value | A write to a slice of the caller through a struct that the function made or got by value |
-| Boxed, Bound | A read through an interface or a function that got the slice before the write |
+| Boxed, Bound | A read through an interface that got the slice before the write, or through a function that got it before the field was replaced |
 | Replaced, Grown | A write through the address of an element after the field got another slice |
 
 A slice of the caller that is not in a struct can have its elements written only when they are numbers. A struct that has an array of the same element type cannot have the elements of its slice written, because the slice could be part of that array.
@@ -84,7 +84,7 @@ Rules about a loop that goes down, or that moves elements to other places, stay 
 
 ## Checks
 
-The oracle compares seventeen compiled Go functions with fresh and JSON-restored evaluation, then with executable and interpreted Lean, on linux/386 and linux/amd64. They call methods that swap, fill, add up and reverse elements, keep addresses, and replace the slice. Thirteen functions that read the memory under another name are rejected. Each target has a source challenge that the frozen contract rejects. Eleven true rules are proved automatically and four false ones are not.
+The oracle compares 19 compiled Go functions with fresh and JSON-restored evaluation, then with executable and interpreted Lean, on linux/386 and linux/amd64. They call methods that swap, fill, add up and reverse elements, keep addresses, and replace the slice. Thirteen functions that read the memory under another name are rejected. Each target has a source challenge that the frozen contract rejects. Eleven true rules are proved automatically and four false ones are not.
 
 With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 

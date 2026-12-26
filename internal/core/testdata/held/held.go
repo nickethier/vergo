@@ -112,7 +112,7 @@ func Added(i, v int) ([]int, int) {
 
 func Swapped(i, j int) []int { b := newBoard(3); b.swap(i, j); return b.Cells }
 
-func Filled(n, v int) []int { b := newBoard(n & 3); b.fill(v); return b.Cells }
+func Filled(n, v int) []int { b := &Board{Cells: make([]int, n&3)}; b.fill(v); return b.Cells }
 
 func Tagged(i int, tag string) (Item, Item) {
 	b := newBoard(1)
@@ -139,7 +139,9 @@ func First(n, v int) []int { b := newBoard(n & 3); b.first(v); return b.Cells }
 
 func Rest(n, v int) []int { b := newBoard(n & 3); b.rest(v); return b.Cells }
 
-func Running(n int) []int { b := newBoard(n & 7); b.running(); b.reverse(); return b.Cells }
+func Running(n int) []int { b := &Board{Cells: []int{n, 1, 2}}; b.running(); return b.Cells }
+
+func Reversed(n int) []int { b := &Board{Cells: []int{n, 1, 2, 3}}; b.reverse(); return b.Cells }
 
 func Until(n, v int) ([]int, int) { b := newBoard(n & 3); at := b.until(v); return b.Cells, at }
 
@@ -214,4 +216,14 @@ func Passed(v int) (int, int, int) {
 	x := b.stored(v)
 	y, z := b.passed(v + 7)
 	return x, y, z
+}
+
+func (b Board) head() int { return b.Cells[0] }
+
+// Bound calls a function that got the cells before the write.
+func Bound(v int) int {
+	b := Board{Cells: make([]int, 2)}
+	head := b.head
+	b.Cells[0] = v
+	return head()
 }

@@ -37,7 +37,7 @@ packages:
         feature: builtin.append_copy
       - selector: Buffer.Push
         code: unsupported_extraction
-        feature: builtin.append_copy
+        feature: type.slice
 challenges:
   - name: drops-first
     package: example.org/vergo/conformance/m65

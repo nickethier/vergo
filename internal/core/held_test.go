@@ -16,9 +16,9 @@ func TestHeldSlices(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	compareFunctions(t, "./testdata/held", map[string]any{
 		"Added": held.Added, "Swapped": held.Swapped, "Filled": held.Filled, "Tagged": held.Tagged, "AtMost": held.AtMost,
-		"Marked": held.Marked, "Pushed": held.Pushed, "First": held.First, "Rest": held.Rest, "Running": held.Running,
+		"Marked": held.Marked, "Pushed": held.Pushed, "First": held.First, "Rest": held.Rest, "Running": held.Running, "Reversed": held.Reversed,
 		"Until": held.Until, "Apart": held.Apart, "Either": held.Either, "Tally": held.Tally,
-		"Copied": held.Copied, "Shifted": held.Shifted, "Passed": held.Passed,
+		"Copied": held.Copied, "Shifted": held.Shifted, "Passed": held.Passed, "Bound": held.Bound,
 	}, func(typ reflect.Type) any {
 		switch typ {
 		case reflect.TypeFor[uint64]():

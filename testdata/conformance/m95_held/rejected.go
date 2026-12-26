@@ -100,14 +100,13 @@ func (s *Set) Boxed(i uint64) uint64 {
 	return v.([]uint64)[0]
 }
 
-// Bound changes a word after a function holds a copy of the struct.
-func Bound(i uint64) bool {
+// Bound calls a function that holds the words from before the last assignment.
+func Bound(i uint64) uint64 {
 	s := Set{words: make([]uint64, 1)}
-	has := Set.first
-	f := func() uint64 { return has(s) }
-	g := s.first
+	first := s.first
 	s.words[0] = i
-	return f() == g()
+	s.words = make([]uint64, 1)
+	return first()
 }
 
 func (s Set) first() uint64 { return s.words[0] }
