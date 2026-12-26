@@ -124,7 +124,8 @@ elab "linked_simp" : tactic => do
   let rules ← (← linkedRules).mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
   evalTactic (← `(tactic| simp only [$rules,*, reduceCtorEq, Bool.not_true, Bool.not_false, Bool.true_eq_false, Bool.false_eq_true,
     not_true_eq_false, not_false_eq_true, ↓reduceIte, true_and, and_true, Bool.not_eq_true', Bool.not_eq_false, ne_eq, eq_self,
-    decide_true, decide_false, false_implies, true_implies, implies_true, false_and, and_false, false_or, or_false, true_or, or_true] at *))
+    decide_true, decide_false, false_implies, true_implies, implies_true, false_and, and_false, false_or, or_false, true_or, or_true,
+    List.length_nil, List.length_cons, List.length_append, List.not_mem_nil] at *))
 
 /-- Look at both cases of each pointer that the code looks at. -/
 elab "open_linked" : tactic => do
@@ -138,7 +139,9 @@ elab "open_linked" : tactic => do
           let .const f _ := e.getAppFn | continue
           unless f.getPrefix.getPrefix == `GoRecords && e.getAppNumArgs == 1 do continue
           unless lastName f matches "f_NonNil" | "f_Value" do continue
-          let some _ ← linkedType? e.appArg! | continue
+          let some t ← linkedType? e.appArg! | continue
+          -- What is left of a known node is in a place where nothing can be replaced.
+          if e.appArg!.isAppOf (t ++ `node) || e.appArg!.isConstOf (t ++ `null) then continue
           return some e.appArg!
         return none
       let some x := x? | return
@@ -172,10 +175,12 @@ def valueCall? (e : Expr) : MetaM (Option (Name × Array Expr)) := do
   let arity ← forallTelescope (← inferType (mkConst (n.getPrefix ++ `ends))) fun xs _ => return xs.size - 1
   return if e.getAppNumArgs == arity then some (n.getPrefix, e.getAppArgs) else none
 
+/-- The calls of known functions in `e`. -/
+def valueCalls (e : Expr) : MetaM (Array Expr) := (argsFirst e #[]).filterM fun e => return (← valueCall? e).isSome
+
 /-- Prove that an input is in the domain of a function. -/
 macro "in_domain" : tactic => `(tactic| (
-  (try linked_simp)
-  (repeat' apply And.intro) <;> first | known | linear))
+  (try linked_simp) <;> (repeat' apply And.intro) <;> first | known | linear))
 
 /-- The conjuncts of the proof `h` of `p`. -/
 partial def parts (h p : Expr) : Array (Expr × Expr) :=
@@ -308,12 +313,23 @@ elab "split_facts" : tactic => do
     withMainContext do for (h, _) in ps do learn (return h)
     replaceMainGoal [← (← getMainGoal).tryClear d.fvarId]
 
+/-- Write unsigned numbers as natural numbers. -/
+elab "unsigned_facts" : tactic => do
+  unless (← allTerms).any fun e => (e.isAppOf ``LT.lt || e.isAppOf ``LE.le || e.isAppOf ``Eq || e.isAppOf ``BitVec.toNat) && (e.find? (·.isAppOf ``BitVec.toNat)).isSome
+    || e.isAppOf ``Eq && (e.getArg! 0).isAppOf ``BitVec do throwError "no unsigned numbers"
+  evalTactic (← `(tactic| simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq, BitVec.toNat_ofNat, BitVec.ofNat_eq_ofNat, ne_eq,
+    Nat.reduceMod, Nat.reducePow, Nat.reduceSub, Nat.reduceAdd] at *))
+
 macro "recursion_start" : tactic => `(tactic| (
   (try remainders)
+  (try unsigned_facts)
   open_linked <;> split_facts <;> hide_conditions <;> (try (exfalso; linear)) <;> (try function_facts) <;> (try open_linked) <;> split_facts <;>
   use_conditions <;> split_facts <;> (try add_facts)))
 
-macro "recursion_close" : tactic => `(tactic| first | known | linear)
+macro "recursion_close" : tactic => `(tactic| first
+  | known
+  | linear
+  | (simp only [decide_eq_true_eq, decide_eq_false_iff_not] at *; linear))
 
 /-- Fails if the goal is no implication. -/
 elab "some_condition" : tactic => do
@@ -496,8 +512,19 @@ structure Guess where
   measure : Expr
   deriving Inhabited
 
+/-- One more than the largest int, unless the model calculates with larger integers. -/
+def intLimit : MetaM Int := do
+  let env ← getEnv
+  let some (.defnInfo d) := env.find? `indexLimit | return 2 ^ 63
+  let some n := number? d.value | return 2 ^ 63
+  let some i := env.getModuleIdx? `Model | return n
+  let wide := env.header.moduleData[i.toNat]!.constants.any fun c => c.value?.any fun v =>
+    (v.find? fun e => e.isAppOfArity ``BitVec.ofInt 2 && (e.getArg! 0).nat? == some 64).isSome
+  return if wide then 2 ^ 63 else n
+
 def integerRange (x : Expr) : MetaM (Array Expr) := do
-  return #[← mkAppM ``LE.le #[toExpr (-9223372036854775808 : Int), x], ← mkAppM ``LE.le #[x, toExpr (9223372036854775807 : Int)]]
+  let n ← intLimit
+  return #[← mkAppM ``LE.le #[toExpr (-n), x], ← mkAppM ``LE.le #[x, toExpr (n - 1)]]
 
 /-- What the Go types of values say. -/
 def fromTypes (xs : Array Expr) : MetaM (Array Expr) := do
@@ -541,8 +568,7 @@ def Sizes.sum (s : Sizes) : MetaM (Option Expr) := do
 
 /-- More nodes than any input has, but so few that arithmetic with them does not wrap around. -/
 def manyNodes : MetaM Int := do
-  let some (.defnInfo d) := (← getEnv).find? `indexLimit | return 2 ^ 62
-  return ((number? d.value).getD (2 ^ 63)) / 2
+  return (← intLimit) / 2
 
 /-- Conditions under which more may be true of a result: numbers that are not negative. -/
 def guards (args ints : Array Expr) : MetaM (Array Expr) := do
@@ -986,27 +1012,6 @@ def candidates : MetaM (Array (Name × Bool)) := do
       if ← types.anyM fun t => return (← linked? t).isSome then out := out.push (n.getPrefix, true)
   return out.qsort fun a b => a.1.getNumParts > b.1.getNumParts
 
-def inTactic (run : TacticM Unit) : Command.CommandElabM Unit := Command.liftTermElabM do
-  let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``True)
-  discard <| Tactic.run m.mvarId! do
-    run
-    (← getMainGoal).assign (mkConst ``True.intro)
-
-/-- Learn what the functions of the model do. One that this cannot follow is left out. -/
-elab "learn_functions" : command => do
-  for (ns, loop) in ← Command.liftTermElabM candidates do
-    let saved ← get
-    try
-      inTactic do
-        let fn ← if loop then looping ns else recursive ns
-        withTheReader Core.Context ({ · with maxRecDepth := 4000 }) do
-          fn.learn
-          if loop then learnWhole ns
-      if (← get).messages.hasErrors then throwError "not followed"
-    catch e =>
-      set saved
-      trace[Meta.debug] "{ns}: {e.toMessageData}"
-
 /-! ### Proving a rule -/
 
 /-- Take the calls of known functions out of a goal: say what one call does if it
@@ -1061,7 +1066,8 @@ elab "use_hypotheses" : tactic => do
       let mut h := d.toExpr
       let mut type ← instantiateMVars d.type
       let mut i := 0
-      unless type.isForall && !type.isArrow do return none
+      let hypothesis := type.isArrow && d.userName.eraseMacroScopes.toString.endsWith "_ih"
+      unless hypothesis || type.isForall && !type.isArrow do return none
       for _ in [0:40] do
         let .forallE _ t _ _ := type | break
         if ← isProp t then
@@ -1078,6 +1084,49 @@ elab "use_hypotheses" : tactic => do
       | continue
     learn (return h)
 
+/-- A function that adds to an argument gives the sum of that argument and what it
+gives for 0. The equations for this come from the theorems `sum` and from hypotheses. -/
+elab "split_sums" : tactic => do
+  for _ in [0:12] do
+    let same? ← limited 40000 (otherwise := none) <| withMainContext do
+      let mut laws := #[]
+      for d in ← getLCtx do
+        unless d.isImplementationDetail do
+          let type ← instantiateMVars d.type
+          if type.isForall && type.getForallBody.isAppOfArity ``Eq 3 then laws := laws.push d.toExpr
+      for e in ← allTerms do
+        let some (ns, args) ← valueCall? e | continue
+        for law in if (← getEnv).contains (ns ++ `sum) then laws.push (mkConst (ns ++ `sum)) else laws do
+          let (xs, _, type) ← forallMetaTelescope (← instantiateMVars (← inferType law))
+          let some (_, x, y) := type.eq? | continue
+          unless ← isDefEq x e do continue
+          -- The sum of 0 and the same says nothing.
+          let y ← instantiateMVars y
+          if (← valueCalls y).contains e then continue
+          for x in xs do
+            if ← isProp (← inferType x) then
+              unless ← x.mvarId!.isAssigned do x.mvarId!.assign (← proveBy (← instantiateMVars (← inferType x)) `(tactic| first | in_domain | (wrapped_facts; in_domain)))
+          let proof ← instantiateMVars (mkAppN law xs)
+          unless args.isEmpty || proof.hasExprMVar do return some proof
+      return none
+    let some same := same? | return
+    replaceBy (return same)
+
+theorem add_swap {n : Nat} (x y z : BitVec n) : x + (y + z) = y + (x + z) := by
+  rw [← BitVec.add_assoc, BitVec.add_comm x y, BitVec.add_assoc]
+
+/-- Fails if there is a goal. The tactic `done` would end the whole search. -/
+elab "nothing_left" : tactic => do
+  unless (← getUnsolvedGoals).isEmpty do throwError "open goals"
+
+/-- Close an equation of sums that wrap around. -/
+macro "same_sums" : tactic => `(tactic| (
+  (try simp only [decide_eq_true_eq] at *)
+  (try simp only [*])
+  simp only [BitVec.ofInt_add, BitVec.ofInt_toInt, BitVec.ofInt_neg, Int.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_comm, add_swap,
+    BitVec.reduceOfInt, BitVec.zero_add, BitVec.add_zero]
+  nothing_left))
+
 macro "recursion_settle" : tactic => `(tactic| (
   recursion_start <;> first
   | recursion_last
@@ -1086,7 +1135,55 @@ macro "recursion_settle" : tactic => `(tactic| (
 macro "recursion_unfold" : tactic => `(tactic| (
   (try split_facts); unfold_calls <;> (repeat' split_if) <;> (try use_hypotheses) <;> (try split_facts) <;> first
   | recursion_settle
-  | ((try function_facts) <;> grind)))
+  | ((try function_facts) <;> grind)
+  | (split_sums; same_sums)))
+
+/-- Prove for a function that gets a linked value and adds to one of its integers, that it does no more with it. -/
+def learnSum (ns : Name) : TacticM Unit := do
+  let unfold := mkConst (ns ++ `unfold)
+  let type ← inferType unfold
+  forallTelescope type fun xs same => do
+    let some (R, e, body) := same.eq? | return
+    unless (← whnfR R).isConstOf ``Int do return
+    let args := e.getAppArgs
+    let some x ← args.findM? fun a => return (← linkedType? a).isSome | return
+    let calls := (← valueCalls body).filter (·.getAppFn == e.getAppFn)
+    for i in [0:args.size] do
+      unless (← whnfR (← inferType args[i]!)).isConstOf ``Int do continue
+      let some width := calls.findSome? fun c =>
+        ((c.getArg! i).find? (·.isAppOfArity ``BitVec.ofInt 2)).map (·.getArg! 0) | continue
+      let zero := mkAppN e.getAppFn (args.set! i (int 0))
+      let sum ← mkAppM ``BitVec.toInt #[mkApp2 (mkConst ``BitVec.ofInt) width (← add args[i]! zero)]
+      let others := args.filter (· != x)
+      let dom ← inferType xs.back!
+      let goal ← mkForallFVars (#[x] ++ others) (← mkArrow dom (← mkEq e sum))
+      let proof? ← limited 200000 (otherwise := none) <| withLCtx {} {} do
+        return some (← proveBy goal `(tactic| (
+          intro x; induction x <;> (intros; split_facts; unfold_calls <;> (repeat' split_if) <;> split_sums <;> first | same_sums | recursion_settle))))
+      let some proof := proof? | continue
+      addTheorem (ns ++ `sum) (← mkForallFVars (args.push xs.back!) (← mkEq e sum)) (← mkLambdaFVars (args.push xs.back!) (mkAppN proof (#[x] ++ others ++ #[xs.back!])))
+      return
+
+def inTactic (run : TacticM Unit) : Command.CommandElabM Unit := Command.liftTermElabM do
+  let m ← mkFreshExprSyntheticOpaqueMVar (mkConst ``True)
+  discard <| Tactic.run m.mvarId! do
+    run
+    (← getMainGoal).assign (mkConst ``True.intro)
+
+/-- Learn what the functions of the model do. What this cannot follow is left out. -/
+elab "learn_functions" : command => do
+  for (ns, loop) in ← Command.liftTermElabM candidates do
+    let own := if loop then ns ++ `loop else ns
+    let learn : TacticM Unit := do (← if loop then looping ns else recursive ns).learn
+    for step in [learn, if loop then learnWhole ns else pure (), learnSum own] do
+      let saved ← get
+      try
+        inTactic <| withTheReader Core.Context ({ · with maxRecDepth := 4000 }) step
+        if (← get).messages.hasErrors then throwError "not followed"
+      catch e =>
+        set saved
+        trace[Meta.debug] "{ns}: {e.toMessageData}"
+        unless (← getEnv).contains (own ++ `facts) do break
 
 /-! ### Calculating -/
 

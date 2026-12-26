@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -108,9 +109,12 @@ var handModels = []handModel{
 	// if b == 0 { return a }; return GCD(b, a%b)
 	{name: "GCD", params: "(a b : Int)", types: intType + " → " + intType, result: intType,
 		body: `(if b = 0 then (.done a) else (if b ≠ 0 then SELF(b ` + wrapInt("Int.tmod a b") + `; r => (.done r)) else .panic))`},
-	// if n <= 0 { return 0 }; return n + SumTo(n-1)
+	// if n == 0 { return 0 }; return Down(n-1)
 	{name: "Down", params: "(n : Int)", types: intType, result: intType,
 		body: `(if n = 0 then (.done 0) else SELF(` + wrapInt("n - 1") + `; r => (.done r)))`},
+	// The same for a uint
+	{name: "Unsigned", params: "(n : BitVec 64)", types: "BitVec 64", result: intType,
+		body: `(if n = 0#64 then (.done 0) else SELF((n - 1#64); r => (.done r)))`},
 	{name: "Size", params: "(t : " + treeType + ")", types: treeType, result: intType,
 		body: `(if (!t.«f_NonNil») then (.done 0) else SELF(t.«f_Value».«f_Left»; r => SELF(t.«f_Value».«f_Right»; q => (.done ` + wrapInt(wrapInt("1 + r")+" + q") + `))))`},
 	{name: "Depth", params: "(t : " + treeType + ")", types: treeType, result: intType,
@@ -137,6 +141,12 @@ var handModels = []handModel{
 		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» ` + wrapInt("s0.«f_Value».«f_Val» + s1") + `) else (.done s1))`},
 	{name: "Reverse", params: "(l : " + nodeType + ")", types: nodeType, result: nodeType, state: nodeType + "; " + nodeType, entry: "l .null",
 		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» (GoRecords.«NodePointer».«of» (GoRecords.«Node».mk s0.«f_Value».«f_Val» s1))) else (.done s1))`},
+	// if l == nil { return 0 }, and then the loop of Len
+	{name: "Guarded", params: "(l : " + nodeType + ")", types: nodeType, result: intType, state: nodeType + "; " + intType, entry: "(if (!l.«f_NonNil») then (.done 0) else (.next l 0))",
+		body: `(if s0.«f_NonNil» then (.next s0.«f_Value».«f_Next» ` + wrapInt("1 + s1") + `) else (.done s1))`},
+	// if n == nil { return 0 }; return n.Val + Added(n.Next)
+	{name: "Added", params: "(l : " + nodeType + ")", types: nodeType, result: intType,
+		body: `(if (!l.«f_NonNil») then (.done 0) else SELF(l.«f_Value».«f_Next»; r => (.done ` + wrapInt("l.«f_Value».«f_Val» + r") + `)))`},
 	// return &Node{v, l}
 	{name: "Push", params: "(l : " + nodeType + ") (v : Int)", types: nodeType + " → " + intType, result: nodeType,
 		body: `(GoRecords.«NodePointer».«of» (GoRecords.«Node».mk v l))`},
@@ -178,14 +188,10 @@ const handStep = `inductive Step where
 `
 
 func (m handModel) render() string {
-	names := strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(m.params))
 	var args []string
-	for i := 0; i < len(names); i++ {
-		if names[i] == ":" {
-			i++ // the type
-			continue
-		}
-		args = append(args, names[i])
+	for _, p := range strings.Split(strings.Trim(m.params, "()"), ") (") {
+		names, _, _ := strings.Cut(p, " : ")
+		args = append(args, strings.Fields(names)...)
 	}
 	call := strings.Join(args, " ")
 	head := "set_option linter.unusedVariables false in\n"
@@ -210,9 +216,13 @@ func (m handModel) render() string {
 		next += fmt.Sprintf(" a%d", i)
 		types += t + " → "
 	}
+	entry := m.entry
+	if !strings.HasPrefix(entry, "(") {
+		entry = "(.next " + entry + ")"
+	}
 	return fmt.Sprintf(handStep, fields, m.result) +
 		head + "def step " + m.params + fields + " : Step :=\n  " + m.body + "\n\n" +
-		head + "def entry " + m.params + " : Step :=\n  (.next " + m.entry + ")\n\n" +
+		head + "def entry " + m.params + " : Step :=\n  " + entry + "\n\n" +
 		"def run " + m.params + " : Nat → " + types + "Step\n  | 0" + strings.Repeat(", _", strings.Count(m.state, ";")+1) + " => .exhausted\n" +
 		"  | f+1" + states + " =>\n    match step " + call + strings.ReplaceAll(states, ",", "") + " with\n    | .next" + next + " => run " + call + " f" + next + "\n    | other => other\n\n" +
 		head + "def implementation " + m.params + " (fuel : Nat) : Step :=\n  match entry " + call + " with\n  | .next" + next + " => run " + call + " fuel" + next + "\n  | other => other\n"
@@ -259,7 +269,7 @@ func (r handRule) render() (model, contract string) {
 			names.WriteString(" " + v)
 			if t == intType {
 				fmt.Fprintf(&domain, "  (-9223372036854775808 ≤ %s ∧ %[1]s ≤ 9223372036854775807) →\n", v)
-			} else {
+			} else if strings.HasPrefix(t, "GoRecords.") {
 				fmt.Fprintf(&domain, "  (%s.«Valid» ∧ %[1]s.«nodes» < 72057594037927936) →\n", v)
 			}
 		}
@@ -284,6 +294,7 @@ var handRules = []handRule{
 	{"GCDSmall", []string{"GCD"}, "(a b : Int)", `(if b ≤ 0 then (.done true) else (if a < 0 then (.done true) else FUN0(a b; r => (.done (decide (r ≤ b))))))`},
 	{"FalseGCD", []string{"GCD"}, "(a b : Int)", `(if b ≤ 0 then (.done true) else (if a < 0 then (.done true) else FUN0(a b; r => (.done (decide (r < b))))))`},
 	{"DownEnds", []string{"Down"}, "(n : Int)", `(if n < 0 then (.done true) else FUN0(n; r => (.done (decide (r = 0)))))`},
+	{"UnsignedEnds", []string{"Unsigned"}, "(n : BitVec 64)", `FUN0(n; r => (.done (decide (r = 0))))`},
 	{"SizePositive", []string{"Size"}, treeParam, `FUN0(t; r => (.done (decide (r ≥ 0))))`},
 	{"SizeZero", []string{"Size"}, treeParam, `FUN0(t; r => (.done (decide ((decide (r = 0)) = (!t.«f_NonNil»)))))`},
 	{"DepthSize", []string{"Depth", "Size"}, treeParam, `FUN0(t; r => FUN1(t; q => (.done (decide (r ≤ q)))))`},
@@ -297,6 +308,10 @@ var handRules = []handRule{
 	{"LengthLen", []string{"Length", "Len"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide (r = q)))))`},
 	{"PushHas", []string{"Has", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v) v; r => (.done r))`},
 	{"PushTotal", []string{"Total", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = ` + wrapInt("q + v") + `)))))`},
+	{"FalsePushTotal", []string{"Total", "Push"}, nodeParam + " (v : Int)", `FUN0((Callee1.implementation l v); r => FUN0(l; q => (.done (decide (r = q)))))`},
+	{"AddedTotal", []string{"Added", "Total"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide (r = q)))))`},
+	{"GuardedPositive", []string{"Guarded"}, nodeParam, `FUN0(l; r => (.done (decide (r ≥ 0))))`},
+	{"GuardedLen", []string{"Guarded", "Len"}, nodeParam, `FUN0(l; r => FUN1(l; q => (.done (decide (r = q)))))`},
 	{"ReverseLen", []string{"Len", "Reverse"}, nodeParam, `FUN1(l; m => FUN0(m; r => FUN0(l; q => (.done (decide (r = q))))))`},
 	{"AppendLength", []string{"Length", "Append"}, nodeParam + " (v : Int)", `FUN1(l v; m => FUN0(m; r => FUN0(l; q => (.done (decide (r = ` + wrapInt("1 + q") + `))))))`},
 	{"AppendHas", []string{"Has", "Append"}, nodeParam + " (v : Int)", `FUN1(l v; m => FUN0(m v; r => (.done r)))`},
@@ -306,6 +321,12 @@ var handRules = []handRule{
 	{"FalseInsertSize", []string{"Size", "Insert"}, treeParam + " (v : Int)", `FUN1(t v; m => FUN0(m; r => FUN0(t; q => (.done (decide (r = ` + wrapInt("1 + q") + `))))))`},
 	{"FalseInsertContains", []string{"Contains", "Insert"}, treeParam + " (v w : Int)", `FUN1(t v; m => FUN0(m w; r => (.done r)))`},
 }
+
+// narrow turns a model for 64 bits into one for 32 bits.
+var narrow = strings.NewReplacer("ofInt 64", "ofInt 32", "9223372036854775808", "2147483648", "9223372036854775807", "2147483647", "72057594037927936", "268435456")
+
+// narrowRules are the rules to prove for 32 bits too.
+var narrowRules = []string{"GCDPositive", "PushLen", "PushTotal", "InsertSize", "FalsePushLen"}
 
 // TestHandModels writes the models to the directory in VERGO_HAND_MODELS.
 func TestHandModels(t *testing.T) {
@@ -339,7 +360,14 @@ func TestRecursionRules(t *testing.T) {
 	only := os.Getenv("VERGO_HAND_RULE")
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 2)
+	rules := slices.Clone(handRules)
 	for _, r := range handRules {
+		if slices.Contains(narrowRules, r.name) {
+			r.name += "32"
+			rules = append(rules, r)
+		}
+	}
+	for _, r := range rules {
 		if only != "" && only != r.name {
 			continue
 		}
@@ -347,6 +375,10 @@ func TestRecursionRules(t *testing.T) {
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			model, contract := r.render()
+			bits := 64
+			if strings.HasSuffix(r.name, "32") {
+				model, contract, bits = narrow.Replace(model), narrow.Replace(contract), 32
+			}
 			proof, library := withRecursion(model, loopProof(model, 0), loopModuleNamed(loopNeeds{}))
 			compiled, err := library()
 			if err != nil {
@@ -354,7 +386,7 @@ func TestRecursionRules(t *testing.T) {
 				return
 			}
 			start := time.Now()
-			ms, err := project(64, model, contract, "import Contract\n", nil, false)
+			ms, err := project(bits, model, contract, "import Contract\n", nil, false)
 			if err != nil {
 				t.Error(err)
 				return
