@@ -16,15 +16,17 @@ func TestFunctionValues(t *testing.T) {
 	checkTexts(t, functionsFixture, "functions", "TestNativeFunctions", map[string]int{
 		"Plain": 5, "Host": 25, "Last": 25, "Trimmed": 15, "First": 5,
 		"Limit": 8, "Order": 8, "Shared": 8, "Late": 8, "Default": 8, "Listed": 40, "Valid": 40,
-		"Copied": 24, "Twice": 18, "Weighted": 18, "Rebound": 8, "Filled": 8,
+		"Copied": 24, "Twice": 18, "Weighted": 18, "Rebound": 8, "Filled": 8, "Sum": 3, "Highest": 3, "Nested": 3, "Passes": 3,
+		"Counted": 8, "Hidden": 16, "Collected": 15, "Sentence": 25, "Again": 8, "Stepped": 15,
 		"Has": 15, "Above": 15, "Find": 15, "Pick": 15, "Shifted": 15,
 	})
 }
 
 func TestUnknownFunctionValues(t *testing.T) {
 	for name, want := range map[string]string{
-		"Sum":       "a function literal changes total, which",
-		"Numbers":   "a function literal changes from, which",
+		"Total":     "a function literal changes total, which",
+		"Mixed":     "Go does not order",
+		"Numbers":   "keeps a variable which changes between calls",
 		"Chosen":    "depends on a branch or a loop",
 		"Unknown":   "cannot tell which function this is",
 		"Kept":      "in a way that Vergo does not follow",

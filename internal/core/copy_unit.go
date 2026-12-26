@@ -30,6 +30,7 @@ type copyUnit struct {
 	constants map[types.Object]int64 // indexes of loops that are written out
 	labels    map[types.Object]*types.Label
 	owned     map[*types.Var]bool
+	states    map[types.Object]stateRef // see shared_state.go
 
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
@@ -37,6 +38,7 @@ type copyUnit struct {
 	proceed, finish *types.Label // for continue and break in a loop that is written out
 	literals        int
 	outer           bool // see attempt
+	unfollowed      bool // in a literal that stays where it is
 }
 
 func (u *copyUnit) start() {
@@ -45,6 +47,7 @@ func (u *copyUnit) start() {
 	u.refs, u.known = map[types.Object]*types.Var{}, map[types.Object]*functionVar{}
 	u.constants, u.labels = map[types.Object]int64{}, map[types.Object]*types.Label{}
 	u.owned = map[*types.Var]bool{}
+	u.share()
 }
 
 func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos, msg}) }
@@ -181,6 +184,9 @@ func (u *copyUnit) inner(loop bool, f func()) {
 func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	one := func(s ast.Node) []ast.Stmt { return []ast.Stmt{s.(ast.Stmt)} }
 	info := u.src.info
+	if out, ok := u.declares(s); ok {
+		return out
+	}
 	switch x := s.(type) {
 	case *ast.AssignStmt:
 		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {
@@ -553,9 +559,10 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		// A literal that Vergo does not follow stays where it is.
 		var out ast.Node
 		proceed, finish := u.proceed, u.finish
-		u.proceed, u.finish = nil, nil
+		unfollowed := u.unfollowed
+		u.proceed, u.finish, u.unfollowed = nil, nil, true
 		u.perhaps(func() { out = u.generic(x) })
-		u.proceed, u.finish = proceed, finish
+		u.proceed, u.finish, u.unfollowed = proceed, finish, unfollowed
 		return out
 	}
 	return u.generic(n)
@@ -594,6 +601,9 @@ func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
 	}
 	if i, ok := u.constants[o]; ok {
 		return u.c.constant(constant.MakeInt64(i), types.Typ[types.Int], id.Pos())
+	}
+	if u.states[o].state != nil {
+		return u.load(o, id.Pos())
 	}
 	if p := u.refs[o]; p != nil {
 		e := u.c.star(u.c.use(p, id.Pos()), derefType(p.Type()), id.Pos())

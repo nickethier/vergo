@@ -1105,6 +1105,16 @@ def size? (x : Expr) : MetaM (Option Expr) := do
 /-- The numbers among the inputs and the lengths of the others. -/
 def sizes (inputs : Array Expr) : MetaM (Array Expr) := inputs.filterMapM (size? ·)
 
+/-- The fields of a struct that a loop changes, each with its first value. -/
+def recordFields (state init : Expr) : MetaM (Array (Expr × Expr)) := do
+  let some name := (← whnfR (← inferType state)).getAppFn.constName? | return #[]
+  unless name.getRoot == `GoRecords do return #[]
+  let some info := getStructureInfo? (← getEnv) name | return #[]
+  let init ← whnfR init
+  info.fieldNames.mapIdxM fun i field => do
+    let first ← if init.isAppOf (name ++ `mk) then pure init.getAppArgs[i]! else mkAppM (name ++ field) #[init]
+    return (← mkAppM (name ++ field) #[state], first)
+
 /-- Facts that may hold before every pass, whatever the rule says. -/
 def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Array Expr) := do
   let next := ps.filter (isOutcome ·.outcome "next")
@@ -1119,6 +1129,11 @@ def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Arra
     else if l.init[i]!.isConstOf ``Bool.true || l.init[i]!.isConstOf ``Bool.false then
       -- A flag can say which of two loops this is.
       out := out.push (← mkEq states[i]! l.init[i]!)
+    else
+      for (x, first) in ← recordFields states[i]! l.init[i]! do
+        let same (p : Path) := (l.after p)[i]! == states[i]! || (l.after p)[i]!.getAppArgs.contains x
+        if next.all same then out := out.push (← mkEq x first)
+        else if let some s ← size? x then moving := moving.push (s, (← size? first).getD first)
   let mut others ← sizes l.inputs
   for e in l.init ++ (ps.map fun p => p.conds.push p.outcome).flatten do
     for c in argsFirst e #[] do

@@ -51,6 +51,7 @@ func TestNativeFunctions(t *testing.T) {
 	for _, a := range texts {
 		show("Plain", func() []any { return one(Plain(a)) }, a)
 		for _, b := range texts {
+			show("Sentence", func() []any { return one(Sentence(a, b)) }, a, b)
 			show("Host", func() []any { return one(Host(a, b)) }, a, b)
 			show("Last", func() []any { return one(Last(a, b)) }, a, b)
 		}
@@ -70,6 +71,10 @@ func TestNativeFunctions(t *testing.T) {
 			show("Listed", func() []any { region, limit := Listed(s, n); return []any{region, limit} }, s, n)
 			show("Valid", func() []any { return one(Valid(s, n)) }, s, n)
 		}
+		show("Again", func() []any { return one(Again(n)) }, n)
+		show("Counted", func() []any { return one(Counted(n)) }, n)
+		show("Hidden", func() []any { return one(Hidden(true, n)) }, true, n)
+		show("Hidden", func() []any { return one(Hidden(false, n)) }, false, n)
 		show("Rebound", func() []any { return one(Rebound(n)) }, n)
 		show("Filled", func() []any { region, limit := Filled("ab", n); return []any{region, limit} }, "ab", n)
 		for _, m := range []int{0, 3, -5} {
@@ -82,11 +87,17 @@ func TestNativeFunctions(t *testing.T) {
 		}
 	}
 	for _, xs := range [][]int{{}, {4}, {-3, 0, 9, 9, 70000}} {
+		show("Sum", func() []any { return one(Sum(xs)) }, xs)
+		show("Highest", func() []any { best, found := Highest(xs); return []any{best, found} }, xs)
+		show("Nested", func() []any { return one(Nested(xs)) }, xs)
+		show("Passes", func() []any { return one(Passes(xs)) }, xs)
 		for _, n := range []int{-4, 0, 4, 9, 80000} {
 			show("Has", func() []any { return one(Has(xs, n)) }, xs, n)
 			show("Above", func() []any { return one(Above(xs, n)) }, xs, n)
 			show("Find", func() []any { return one(Find(xs, n)) }, xs, n)
 			show("Pick", func() []any { return one(Pick(xs, n)) }, xs, n)
+			show("Stepped", func() []any { return one(Stepped(xs, n)) }, xs, n)
+			show("Collected", func() []any { return one(Collected(xs, n)) }, xs, n)
 			show("Shifted", func() []any { return one(Shifted(xs, n)) }, xs, n)
 		}
 	}

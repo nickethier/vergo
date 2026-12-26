@@ -1,16 +1,15 @@
 package functions
 
-func each(xs []int, f func(int)) {
-	for _, x := range xs {
-		f(x)
-	}
-}
-
-// Sum passes a literal that changes a number around it.
-func Sum(xs []int) int {
-	total := 0
+// Total passes a literal that changes a named result.
+func Total(xs []int) (total int) {
 	each(xs, func(x int) { total += x })
 	return total
+}
+
+// Mixed reads a number beside a call that changes it. Go leaves the order open.
+func Mixed(n int) int {
+	next := func() int { n++; return n }
+	return next()*10 + n
 }
 
 func numbers(from int) func() int {

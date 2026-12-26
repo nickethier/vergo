@@ -185,11 +185,11 @@ features:
       - {probe: InterfaceMutate, stage: extraction, code: unsupported_callee}
       - {probe: OpenInterface, stage: extraction, code: unsupported_operation}
   - id: func.closure
-    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read the variables around it, and change a struct but not a number. A function that depends on a branch, or that a struct holds, is not followed.
-    accepted: [ClosureCapture, ClosureMethod, ClosureOptions]
+    note: Functions that are known at the call - literals, named functions, method values, and functions that another function returns, as functional options are. A literal can read and change the variables around it. A function that depends on a branch, or that a struct holds, is not followed.
+    accepted: [ClosureCapture, ClosureMethod, ClosureMutable, ClosureOptions]
     rejected:
       - {probe: ClosureUnknown, stage: signature, code: unsupported_argument}
-      - {probe: ClosureMutable, stage: extraction, code: unsupported_operation}
+      - {probe: ClosureResult, stage: extraction, code: unsupported_operation}
   - id: func.recursion
     note: Fuelled tail recursion and writable slice transformers only.
     accepted: [Even, Odd]

@@ -728,6 +728,65 @@ macro "settle" : tactic => `(tactic| (
   | grind
   | (split_lookups <;> first | omega | (add_facts; omega) | grind)))
 
+/-! ### Parts of joined texts -/
+
+theorem drop_joined {s x y : List α} {n : Nat} (same : s = x ++ y) (size : n = x.length) : s.drop n = y := by
+  subst same size; exact List.drop_left
+
+theorem take_joined {s x y : List α} {n : Nat} (same : s = x ++ y) (size : n = x.length) : s.take n = x := by
+  subst same size; exact List.take_left
+
+/-- Settle where a part of a joined text starts. -/
+macro "joined_size" : tactic => `(tactic| (
+  (try simp only [List.length_append, List.length_cons, List.length_nil])
+  (repeat rw [toInt_wrap _ _ (by decide) (by omega) (by omega)])
+  omega))
+
+/-- The parts of a joined text, from left to right. A constant has one part for
+each byte. -/
+partial def joinedParts (e : Expr) : Array (Array Expr × Bool) :=
+  if e.isAppOfArity ``HAppend.hAppend 6 then joinedParts (e.getArg! 4) ++ joinedParts (e.getArg! 5)
+  else match e.listLit? with
+  | some (_, bytes) => bytes.toArray.map fun x => (#[x], true)
+  | none => #[(#[e], false)]
+
+/-- Join parts again, with one constant for bytes that follow each other. -/
+def joinParts (type : Expr) (parts : Array (Array Expr × Bool)) : MetaM Expr := do
+  let mut groups : Array (Array Expr × Bool) := #[]
+  for (xs, constant) in parts do
+    match groups.back? with
+    | some (ys, true) => if constant then groups := groups.pop.push (ys ++ xs, true) else groups := groups.push (xs, false)
+    | _ => groups := groups.push (xs, constant)
+  let texts ← groups.mapM fun (xs, constant) => if constant then mkListLit type xs.toList else return xs[0]!
+  if texts.isEmpty then return ← mkListLit type []
+  texts[1:].foldlM (fun x y => mkAppM ``HAppend.hAppend #[x, y]) texts[0]!
+
+/-- Read a part of a joined text where the texts in it meet. This turns the
+comparison in strings.HasSuffix(a+b, b) into b = b. -/
+elab "cut_texts" : tactic => do
+  let mut seen : Std.HashSet Expr := {}
+  let mut cut := false
+  for _ in [0:24] do
+    if (← getUnsolvedGoals).isEmpty then return
+    let some e := (← allTerms).find? (fun e => !seen.contains e && !e.hasLooseBVars &&
+      (e.isAppOfArity ``List.drop 3 || e.isAppOfArity ``List.take 3)) | break
+    seen := seen.insert e
+    let parts := joinedParts (e.getArg! 2)
+    if parts.size > 40 then continue
+    let lemm := mkIdent (if e.isAppOf ``List.drop then ``drop_joined else ``take_joined)
+    for i in [0:parts.size + 1] do
+      let saved ← saveState
+      try
+        let (position, whole, x, y) ← withMainContext do
+          let join := joinParts (e.getArg! 0)
+          return (← Term.exprToSyntax (e.getArg! 1), ← Term.exprToSyntax (e.getArg! 2), ← Term.exprToSyntax (← join parts[:i]), ← Term.exprToSyntax (← join parts[i:]))
+        evalTactic (← `(tactic| simp only [$lemm:ident (n := $position) (s := $whole) (x := $x) (y := $y)
+          (by simp only [List.append_assoc, List.cons_append, List.append_nil, List.nil_append]) (by joined_size)] at *))
+        cut := true
+        break
+      catch _ => saved.restore
+  unless cut do throwError "no part of a joined text"
+
 /-- The bytes of a constant string. -/
 def bytes? (t : Expr) : MetaM (Option (List (BitVec 8))) := do
   let some (_, xs) := (← instantiateMVars t).consumeMData.listLit? | return none

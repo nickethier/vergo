@@ -38,6 +38,12 @@ func NewMailer(options ...MailOption) *Mailer {
 
 func (m *Mailer) Host() string { return m.host }
 
+// Address is where the shop gets mail for a user.
+func (m *Mailer) Address(user string) string { return user + "@" + m.host }
+
+// LabelFile is the file that the label printer reads.
+func LabelFile(order string) string { return "labels/" + order + ".zpl" }
+
 // Tape is a stream of bytes from a till.
 type Tape struct {
 	data []byte
@@ -113,4 +119,56 @@ func PricesUpTo(prices []int, limit int) []int {
 
 func HasPriceAbove(prices []int, limit int) bool {
 	return slices.ContainsFunc(prices, func(price int) bool { return price > limit })
+}
+
+func each[T any](items []T, f func(T)) {
+	for _, item := range items {
+		f(item)
+	}
+}
+
+// HighestOffer returns the highest offer, or 0.
+func HighestOffer(offers []int) int {
+	best := 0
+	each(offers, func(offer int) {
+		if offer > best {
+			best = offer
+		}
+	})
+	return best
+}
+
+// CountAbove counts the prices above a limit.
+func CountAbove(prices []int, limit int) int {
+	n := 0
+	each(prices, func(price int) {
+		if price > limit {
+			n++
+		}
+	})
+	return n
+}
+
+// FillVan adds parcels up to 1000 kg and counts the ones that stay behind.
+func FillVan(first, second, third int) (load, left int) {
+	kg, behind := 0, 0
+	add := func(parcel int) {
+		if parcel < 0 || kg > 1000-parcel {
+			behind++
+			return
+		}
+		kg += parcel
+	}
+	add(first)
+	add(second)
+	add(third)
+	return kg, behind
+}
+
+// Tickets returns the next two ticket numbers.
+func Tickets(last uint16) (uint16, uint16) {
+	next := func() uint16 { last++; return last }
+	a := next()
+	b := next()
+	return a, b
 }

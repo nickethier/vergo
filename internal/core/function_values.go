@@ -163,6 +163,9 @@ func (u *copyUnit) address(e ast.Expr, t types.Type) capture {
 	e = ast.Unparen(e)
 	if id, ok := e.(*ast.Ident); ok {
 		v := u.src.info.Uses[id]
+		if u.states[v].state != nil {
+			u.fail(e.Pos(), "the address of "+id.Name+", which a function literal changes")
+		}
 		if p := u.refs[v]; p != nil {
 			return u.captured(p)
 		}
@@ -209,8 +212,12 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 			free = append(free, freeVar{from: o, known: known})
 		} else if _, ok := u.constants[o]; ok {
 			u.fail(id.Pos(), "a function literal uses the index of a loop over functions")
+		} else if ref := u.states[o]; ref.state != nil {
+			if !slices.ContainsFunc(free, func(f freeVar) bool { return f.state == ref.state }) {
+				free = append(free, freeVar{from: ref.from, state: ref.state})
+			}
 		} else if _, ok := u.typ(o.Type(), id.Pos()).Underlying().(*types.Struct); !ok && u.uses.changed[o] {
-			u.fail(id.Pos(), "a function literal changes "+o.Name()+", which is declared outside it. Vergo follows that only for a struct")
+			u.fail(id.Pos(), "a function literal changes "+o.Name()+", which is a result or belongs to a loop or a condition")
 		} else if u.refs[o] != nil {
 			free = append(free, freeVar{from: o, byRef: true})
 		} else {
@@ -232,6 +239,13 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 		switch {
 		case f.known != nil:
 			v.captures = append(v.captures, f.known.captures()...)
+		case f.state != nil:
+			from := f.from.(*types.Var)
+			if isPointerType(from.Type()) {
+				v.captures = append(v.captures, u.captured(from))
+			} else {
+				v.captures = append(v.captures, u.addressOf(from, lit.Pos()))
+			}
 		case u.refs[f.from] != nil:
 			v.captures = append(v.captures, u.captured(u.refs[f.from]))
 		case f.byRef:

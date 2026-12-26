@@ -73,17 +73,25 @@ func readPosition(v *ssa.UnOp) token.Pos {
 	return token.NoPos
 }
 
-// syntaxAt returns the nodes that contain pos, from the outside in.
+// syntaxAt returns the nodes that contain pos, from the outside in. A name in a
+// function copy can be longer than in the source, and so seem to contain what
+// follows it. Of two such nodes, the later one is right.
 func syntaxAt(syntax ast.Node, pos token.Pos) []ast.Node {
 	if syntax == nil || !pos.IsValid() {
 		return nil
 	}
 	var path []ast.Node
+	depth := 0
 	ast.Inspect(syntax, func(n ast.Node) bool {
-		if n == nil || pos < n.Pos() || pos >= n.End() {
+		if n == nil {
+			depth--
 			return false
 		}
-		path = append(path, n)
+		if pos < n.Pos() || pos >= n.End() {
+			return false
+		}
+		path = append(path[:depth], n)
+		depth++
 		return true
 	})
 	return path
