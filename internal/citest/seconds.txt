@@ -331,7 +331,7 @@ vergo TestFalseSeveralLoopRules 162
 vergo TestFieldsRules 170
 vergo TestFloatLoopRules 42
 vergo TestFloatRules 132
-vergo TestFoundRules 427
+vergo TestFoundRules 550
 vergo TestFunctionValueRules 69
 vergo TestGenericRules 60
 vergo TestGroupRules 300
