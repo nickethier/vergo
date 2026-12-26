@@ -207,6 +207,18 @@ func bump(i interface{ Inc() uint64 }) { i.Inc() }
 
 func OpenInterface(s Shape) int64 { return s.Area() }
 
+// token has an unexported method, so only this package has types for it.
+type token interface {
+	width() int
+}
+type word struct{ text string }
+type space struct{}
+
+func (w word) width() int { return len(w.text) }
+func (space) width() int  { return 1 }
+
+func SealedInterface(t token) int { return t.width() }
+
 // TypeSwitch also looks for Shape, an interface that types of any package match.
 func TypeSwitch(v any) int {
 	switch x := v.(type) {

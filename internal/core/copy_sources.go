@@ -15,6 +15,11 @@ import (
 type sourceTable struct {
 	packages map[*types.Package]*packageSource
 	uses     map[*types.Func]bool // see passesFunctions
+	// The rest is for foreignType.
+	config    packages.Config // how the program was loaded
+	module    []*packages.Package
+	moduleErr error
+	foreign   map[string]string
 }
 
 type packageSource struct {
@@ -25,8 +30,8 @@ type packageSource struct {
 	writes map[ast.Node]*variableUses // by declaration
 }
 
-func newSourceTable(ps []*packages.Package) *sourceTable {
-	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]bool{}}
+func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
+	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]bool{}, config: cfg, foreign: map[string]string{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Types != nil && p.TypesInfo != nil && len(p.Syntax) != 0 {
 			t.packages[p.Types] = &packageSource{info: p.TypesInfo, syntax: p.Syntax}

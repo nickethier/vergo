@@ -9,6 +9,8 @@ type Record struct {
 	Pointer bool           `json:",omitempty"` // a pointer, as a nil flag and the contents
 	Variant bool           `json:",omitempty"` // an interface, as a Kind and a field for each of Types
 	Types   []VariantType  `json:",omitempty"`
+	Sealed  bool           `json:",omitempty"` // Types has every type that the interface can hold
+	Trusted bool           `json:",omitempty"` // Sealed is an assumption about other packages
 }
 type Field struct{ Name, Type string }
 

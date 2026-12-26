@@ -286,12 +286,38 @@ In Lean the interface is a structure with a field `Kind` and a field for each ty
 
 Vergo rejects these uses:
 
-- A method call where the type of the value is not known. Call the method inside a case of a type switch that names one type.
+- A method call where the type of the value is not known. Give the interface an unexported method, as below, or call the method inside a case of a type switch that names one type.
 - A type assertion to another interface, or a conversion to one when the type is not known.
 - A comparison of two interfaces. A comparison with nil is fine.
 - A change to a struct or slice after an interface holds it.
 
 [Milestone 93](milestones/milestone-93.md) has examples and proofs.
+
+### Methods of a sealed interface
+
+An interface with an unexported method is sealed: only the package that declares it has types for it. Vergo then lists all of them, and follows a method call into each:
+
+```go
+type Promotion interface {
+	Apply(cents int64) int64
+	isPromotion()
+}
+
+func PriceAfter(p Promotion, cents int64) int64 {
+	if p == nil {
+		return cents
+	}
+	return p.Apply(cents)
+}
+```
+
+A rule about `PriceAfter` covers every type that implements `Promotion`, a nil interface and a nil pointer inside it. If a type has its methods on the value, such as `func (AmountOff) Apply`, then `*AmountOff` implements the interface too, and Go panics when that pointer is nil. `vergo try` finds this case. With methods on the pointer that accept nil, there is no such case.
+
+Go leaves one way around the seal. Another package can embed an exported type, or the exported interface, and then replace the exported methods. Vergo looks for this in the packages of your module, except in tests, and rejects the call if it finds one. Otherwise the report says that Vergo assumes it for packages elsewhere. No assumption is needed if the types and the interface are all unexported.
+
+Vergo rejects a sealed interface if one of its types is generic, is declared inside a function, gets the called method from an embedded field, or holds a value of the same interface again.
+
+[Milestone 96](milestones/milestone-96.md) has examples and proofs.
 
 ## Pointer inputs
 

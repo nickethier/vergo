@@ -114,6 +114,11 @@ rules:
   - {name: RuleSettingFallback, topic: interfaces}
   - {name: RuleSettingTextOnly, topic: interfaces}
   - {name: RuleExportEnabled, topic: interfaces}
+  - {name: RulePromotionNotMore, topic: interfaces}
+  - {name: RuleNilPromotionKeeps, topic: interfaces}
+  - {name: RuleAmountOffExact, topic: interfaces}
+  - {name: RulePromotionLowers, topic: interfaces, false: an amount can be negative and raise the price}
+  - {name: RuleLabeledInRange, topic: interfaces}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}

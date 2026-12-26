@@ -15,6 +15,9 @@
 60 vergo TestConformance/m92_sprintf
 60 vergo TestConformance/m93_interfaces
 60 vergo TestInterfaceRules
+60 vergo TestConformance/m96_sealed
+60 vergo TestSealedRules
+60 core TestSealedInterfaces
 110 core TestOpenInterfaces
 60 core TestSprintfAgainstGo
 20 vergo TestSprintfRules

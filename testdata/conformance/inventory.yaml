@@ -365,3 +365,8 @@ m94_functions:
   limit: {challenges: [negative-limit]}
   order: {challenges: [other-order]}
   copied: {challenges: [late-receiver]}
+m96_sealed:
+  area: {challenges: [doubles-side]}
+  area-or: {challenges: [negates-other]}
+  tag: {challenges: [other-number]}
+  paid: {challenges: [cash-of-90]}

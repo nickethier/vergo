@@ -80,21 +80,23 @@ func trustedCode(assumption string) string {
 // BoundaryDomain preserves the public discovery flags. The IR and the
 // proof receipt project them independently so mismatches remain detectable.
 type BoundaryDomain struct {
-	Unwind           bool `json:"unwind,omitempty"`
-	MapOrder         bool `json:"map_order,omitempty"`
-	MapTraversals    int  `json:"map_traversals,omitempty"`
-	MapKeys          int  `json:"map_keys,omitempty"`
-	MemoryRoots      int  `json:"memory_roots,omitempty"`
-	MemoryTriple     bool `json:"memory_triple,omitempty"`
-	MemoryPair       bool `json:"memory_pair,omitempty"`
-	WritableReceiver bool `json:"writable_receiver,omitempty"`
-	ReadOnlyReceiver bool `json:"read_only_receiver,omitempty"`
-	BorrowedStruct   bool `json:"borrowed_struct,omitempty"`
-	NewStructs       bool `json:"new_structs,omitempty"`
-	NilResults       bool `json:"nil_results,omitempty"`
-	ReturnsReceiver  bool `json:"returns_receiver,omitempty"`
-	PointerValues    bool `json:"pointer_values,omitempty"`
-	InterfaceValues  bool `json:"interface_values,omitempty"`
+	Unwind            bool `json:"unwind,omitempty"`
+	MapOrder          bool `json:"map_order,omitempty"`
+	MapTraversals     int  `json:"map_traversals,omitempty"`
+	MapKeys           int  `json:"map_keys,omitempty"`
+	MemoryRoots       int  `json:"memory_roots,omitempty"`
+	MemoryTriple      bool `json:"memory_triple,omitempty"`
+	MemoryPair        bool `json:"memory_pair,omitempty"`
+	WritableReceiver  bool `json:"writable_receiver,omitempty"`
+	ReadOnlyReceiver  bool `json:"read_only_receiver,omitempty"`
+	BorrowedStruct    bool `json:"borrowed_struct,omitempty"`
+	NewStructs        bool `json:"new_structs,omitempty"`
+	NilResults        bool `json:"nil_results,omitempty"`
+	ReturnsReceiver   bool `json:"returns_receiver,omitempty"`
+	PointerValues     bool `json:"pointer_values,omitempty"`
+	InterfaceValues   bool `json:"interface_values,omitempty"`
+	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
+	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
 }
 
 func (p *Program) BoundaryDomain() BoundaryDomain {
@@ -103,7 +105,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true),
 	}
 }
 
@@ -113,7 +115,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces,
 	}
 }
 
@@ -149,6 +151,8 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{ReturnsReceiverAssumptionKey, ReturnsReceiverAssumption, d.ReturnsReceiver},
 		{PointerValuesAssumptionKey, PointerValuesAssumption, d.PointerValues},
 		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
+		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
+		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
 	}
 }
 

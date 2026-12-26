@@ -66,7 +66,7 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 	_, src := ssautil.AllPackages(ps, 0)
 	src[0].Build()
 	roots := make([]*Program, 0, len(names))
-	known := sourcesOf(ps)
+	known := sourcesOf(ps, cfg)
 	for _, fn := range names {
 		name, args, err := resolveSelector(p.Types, fn)
 		if err != nil {
@@ -172,7 +172,12 @@ func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if err == nil {
 		return p, nil
 	}
-	if set := interfaceTypes(f); set != nil {
+	// The last attempt also trusts that other packages add no types.
+	for _, trust := range []bool{false, true} {
+		set := interfaceTypes(f, g.errors.sources, trust)
+		if set == nil || trust && len(set.trusted)+len(set.foreign) == 0 {
+			break
+		}
 		h := g.fresh()
 		h.rule, h.pointers, h.variants = g.rule, true, set
 		q, other := h.checked(f, args...)

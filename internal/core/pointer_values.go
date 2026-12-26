@@ -578,7 +578,7 @@ func (b *bodyValidator) validatePointers() error {
 			}
 			continue
 		}
-		if len(r.Types) != 0 {
+		if r.Sealed || r.Trusted || len(r.Types) != 0 {
 			return fmt.Errorf("invalid record %q", id)
 		}
 		if !r.Pointer {
