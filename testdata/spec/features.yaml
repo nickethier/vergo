@@ -78,10 +78,10 @@ features:
     rejected:
       - {probe: FloatSumBits, stage: extraction, code: unsupported_extraction}
   - id: expr.conversion
-    note: Integer conversions and string/byte-slice conversions.
-    accepted: [IntConversion, StringConversion]
+    note: Integer conversions, string/byte-slice conversions, and conversions between strings and characters. The last ones only for the predeclared types, not for named ones.
+    accepted: [IntConversion, StringConversion, IntToString, StringToRunes, RunesToString]
     rejected:
-      - {probe: IntToString, stage: extraction, code: unsupported_conversion}
+      - {probe: IntToLabel, stage: extraction, code: unsupported_conversion}
   - id: expr.composite_literal
     accepted: [Literal]
   - id: expr.slice

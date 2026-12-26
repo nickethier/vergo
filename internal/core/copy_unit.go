@@ -33,6 +33,9 @@ type copyUnit struct {
 	states    map[types.Object]stateRef    // see shared_state.go
 	parts     map[types.Object]*structPart // see struct_parts.go
 	lent      []*structPart
+	texts     map[types.Object]*textVar     // see text_builders.go
+	returns   bool                          // The copy returns a text and whether there is one, see outlined_switch.go.
+	gives     []*types.Var                  // the builders that the copy returns, see text_calls.go
 	elements  map[*ast.IndexExpr]*ast.Ident // see functionCode
 	// comparisons are arguments of a sort function that are already known.
 	comparisons map[ast.Expr]*functionValue
@@ -53,6 +56,7 @@ func (u *copyUnit) start() {
 	u.constants, u.labels = map[types.Object]int64{}, map[types.Object]*types.Label{}
 	u.owned, u.parts = map[*types.Var]bool{}, map[types.Object]*structPart{}
 	u.share()
+	u.findTexts()
 }
 
 func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos: pos, msg: msg}) }
@@ -91,7 +95,11 @@ func (u *copyUnit) variable(o *types.Var) *types.Var {
 	if !within(u.node, o.Pos()) {
 		u.fail(o.Pos(), "unsupported variable around a function literal: "+o.Name())
 	}
-	v := types.NewVar(o.Pos(), u.pkg.pkg, o.Name(), u.typ(o.Type(), o.Pos()))
+	t := u.typ(o.Type(), o.Pos())
+	if u.texts[o] != nil {
+		t = byteSlice
+	}
+	v := types.NewVar(o.Pos(), u.pkg.pkg, o.Name(), t)
 	u.define(o, v)
 	return v
 }
@@ -195,6 +203,9 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	if out, ok := u.declares(s); ok {
 		return out
 	}
+	if out, ok := u.textStmt(s); ok {
+		return out
+	}
 	if out := u.sorted(s); out != nil {
 		return one(out)
 	}
@@ -288,7 +299,19 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	case *ast.ForStmt:
 		u.inner(true, func() { out = one(u.generic(x)) })
 		return out
+	case *ast.ReturnStmt:
+		if u.returns {
+			return one(u.returned(x))
+		}
+		if len(u.gives) != 0 && !u.unfollowed {
+			return one(u.giveTexts(x.Pos()))
+		}
 	case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+		if s, ok := x.(*ast.SwitchStmt); ok {
+			if reads := u.outlined(s); reads != nil {
+				return one(u.outline(s, reads))
+			}
+		}
 		u.inner(false, func() { out = one(u.generic(x)) })
 		return out
 	case *ast.LabeledStmt:
@@ -549,6 +572,9 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 			return u.c.use(u.variable(u.src.info.Uses[i].(*types.Var)), x.Pos())
 		}
 	case *ast.BinaryExpr:
+		if e := u.textExpr(x); e != nil {
+			return e
+		}
 		if v, ok := u.decide(x); ok {
 			return u.boolean(v, x)
 		}
@@ -563,6 +589,12 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 			return u.boolean(v, x)
 		}
 	case *ast.CallExpr:
+		if e := u.textExpr(x); e != nil {
+			return e
+		}
+		if e := u.runeCall(x); e != nil {
+			return e
+		}
 		if n, ok := u.length(x); ok {
 			return u.c.constant(constant.MakeInt64(n), types.Typ[types.Int], x.Pos())
 		}
@@ -574,7 +606,7 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		}
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && !slices.ContainsFunc(tupleTypes(v.code.sig.Params()), holdsFunctions)
-			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.c.table.needsCopy(v.code.fn, u.c.generic) && !u.lends(v, x) {
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) {
 				break // Nothing changes.
 			}
 			return u.call(v, x)

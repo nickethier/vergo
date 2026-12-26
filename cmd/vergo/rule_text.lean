@@ -1,7 +1,8 @@
 import RuleArithmetic
 
-/- What the proofs about strings.EqualFold and strings.TrimSpace share: how a
-   model reads characters, and how to prove facts about a generated model. -/
+/- What the proofs about functions of package strings and loops over the
+   characters of a string share: how a model reads characters, and how to prove
+   facts about a generated model. -/
 namespace RuleText
 open Lean Meta Elab Tactic RuleArithmetic
 
@@ -57,5 +58,56 @@ def proof (goal : Term) (t : TacticM Syntax) : TacticM (Expr × Expr) := do
 def proveBy (goal : Term) (t : TacticM Syntax) : TacticM Term := do
   let (goal, proof) ← proof goal t
   Term.exprToSyntax (← mkExpectedTypeHint proof goal)
+
+/-! ### Libraries that say what a function returns
+
+A library such as rule_join.lean proves once what a function of package strings
+returns. It has a command that adds the theorem `written` to the copy of this
+function in a rule's model. The proof of a rule that runs such a function gives
+these tactics a meaning. -/
+
+/-- Add what is known about the results of the functions. -/
+syntax "library_facts" : tactic
+/-- Prove that a function accepts its input. -/
+syntax "library_fits" : tactic
+/-- Prove a goal about the results. -/
+syntax "library_rule" : tactic
+/-- Use what the loops of a rule have seen for each element that is mentioned.
+rule_loop.lean says how. -/
+syntax "seen_facts" : tactic
+macro_rules
+  | `(tactic| library_facts) => `(tactic| fail "no library")
+  | `(tactic| library_fits) => `(tactic| fail "no library")
+  | `(tactic| library_rule) => `(tactic| fail "no library")
+
+/-- Theorems that make a result simpler for some inputs, such as a list of
+constant length. -/
+def simplerResults : Array Name := #[`RuleJoin.join_nil, `RuleJoin.join_one, `RuleJoin.join_two, `RuleJoin.join_split]
+
+/-- Whether a library uses `n` to say what such a function returns, or what it
+accepts, if that helps to prove rules. -/
+def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper, `RuleReplace.replace].contains n
+
+/-- Theorems about how long a result is. -/
+def resultSizes : Array (Name × Name) := #[(`RuleCase.lower, `RuleCase.lower_size), (`RuleCase.upper, `RuleCase.upper_size)]
+
+/-- For what a function accepts, a theorem that says what is in a list that it
+does not accept, and where. The library then also proves the theorem `refuses`,
+which says that the function panics. -/
+def refusals : Array (Name × Name) := #[(`RuleCase.Fits, `RuleCase.refused)]
+
+/-- Run commands that show that the function `n` is the one that a library knows.
+If one of them fails, the proof of the rule has to follow the function itself. -/
+def linkFunction (commands : Array Syntax) : Command.CommandElabM Unit := do
+  let saved ← get
+  try
+    Command.withScope (fun s => { s with opts := ((Elab.async.set s.opts false).setNat `maxHeartbeats 400000).setNat `maxRecDepth 20000 }) do
+      for c in commands do
+        Command.elabCommand c
+        if (← get).messages.hasErrors then throwError "another function"
+  catch _ => set saved
+
+/-- The names of definitions in the model `n`. -/
+def idents (n : Name) (parts : Array String) : Array Ident := parts.map fun p => mkIdent (`_root_ ++ n ++ p.toName)
 
 end RuleText

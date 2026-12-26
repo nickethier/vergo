@@ -224,7 +224,7 @@ The field can be at any depth, such as `f.decoder.in`, or embedded. The outer st
 - The field must hold the struct itself. Vergo rejects a call through a pointer in the struct, such as `in *bytes.Reader`, because other code could hold the same pointer.
 - A call cannot get two pointers into the same outer struct, as in `b.first.CopyFrom(&b.second)`.
 - The called function cannot store the pointer or set it to something else. The caller cannot keep it in a variable first, as in `c := &d.in`.
-- The methods of `strings.Builder` and the types in `sync` are not followed this way. Neither is a deferred call.
+- The methods of the types in `sync` are not followed this way. A `strings.Builder` has to be [a local variable](#build-a-text), not a field. Neither is a deferred call.
 
 [Milestone 97](milestones/milestone-97.md) has examples and proofs.
 
@@ -504,6 +504,12 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 ### Format a text
 
 `fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, without a width or a flag, and with strings and whole numbers as arguments. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number. Reports state this assumption, and tests compare it with real Go. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
+
+### Build a text
+
+A function can write to a local `strings.Builder`, also in a loop, with `WriteString`, `WriteByte`, `WriteRune`, `Write` and `fmt.Fprintf(&b, ...)`. It can use `String`, `Len`, `Grow` and `Reset`, and pass `&b` to another function that writes to it and has no results. Do not copy the builder, keep it in a struct or use it in a function literal.
+
+`strings.ToLower`, `ToUpper`, `Join`, `Repeat`, `Map`, `Fields`, and `Replace` and `ReplaceAll` with a constant old text work too, and so do `[]rune(s)`, `string(r)` and `string(runes)`. [Milestone 98](milestones/milestone-98.md) lists what does not work yet.
 
 ### Pass a function
 

@@ -7,6 +7,8 @@ func LateFault(s []uint64, i int, d uint64) uint64 {
 	return 10 / d
 }
 
-func RuneToString(a rune) string {
-	return string(a)
+type Name string
+
+func RuneToName(a rune) Name {
+	return Name(a)
 }

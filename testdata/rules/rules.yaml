@@ -66,6 +66,8 @@ rules:
   - {name: RuleEmptyPackNoChange, topic: structs with methods}
   - {name: RuleEmptySearchMatches, topic: optional values}
   - {name: RuleEmptyStampFails, topic: structs in loops}
+  - {name: RuleEngravingAtMostBytes, topic: text built in pieces}
+  - {name: RuleEngravingEmpty, topic: text built in pieces}
   - {name: RuleEvensShortens, topic: slices and loops}
   - {name: RuleEveryFailureRetried, topic: errors as values, false: a parcel that does not exist is not retried}
   - {name: RuleExpiredAtDeadline, topic: standard library types}
@@ -126,6 +128,11 @@ rules:
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleOwnerIsSet, topic: maps in structs}
   - {name: RuleOwnersLength, topic: generic types}
+  - {name: RulePackingListEmpty, topic: text built in pieces}
+  - {name: RulePackingListEnds, topic: text built in pieces}
+  - {name: RulePackingListStarts, topic: text built in pieces}
+  - {name: RulePageAddressHasNoSpace, topic: text built in pieces}
+  - {name: RulePageAddressLength, topic: text built in pieces, false: some letters have a longer or shorter lower case}
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
   - {name: RulePageSizeInRange, topic: optional values}
   - {name: RuleParcelStatus, topic: errors as values}
@@ -180,6 +187,7 @@ rules:
   - {name: RuleSameRoles, topic: generic types}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
+  - {name: RuleSearchWordsNotEmpty, topic: text built in pieces}
   - {name: RuleSeatFreed, topic: changing elements}
   - {name: RuleSeatTaken, topic: changing elements}
   - {name: RuleSeatsInside, topic: slices and loops}
@@ -193,6 +201,7 @@ rules:
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
   - {name: RuleShelfShortens, topic: slices and loops}
+  - {name: RuleShelfStartsWithName, topic: text built in pieces}
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
@@ -204,6 +213,8 @@ rules:
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
   - {name: RuleSumEmpty, topic: slices and loops}
+  - {name: RuleTagLineOfTwo, topic: text built in pieces}
+  - {name: RuleTagLineStarts, topic: text built in pieces}
   - {name: RuleTakeLiteralPtr, topic: pointer methods}
   - {name: RuleTakeNeverNegative, topic: pointer methods}
   - {name: RuleTakeParam, topic: pointer methods}

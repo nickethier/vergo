@@ -383,7 +383,7 @@ func TestBuiltMapRules(t *testing.T) {
 	proveRules(t, builtMapSource, builtMapTests, 12)
 }
 
-func TestBuiltListRules(t *testing.T) {
+func TestCollectedListRules(t *testing.T) {
 	proveRules(t, builtMapSource, builtListTests, 11)
 }
 

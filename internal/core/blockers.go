@@ -912,6 +912,9 @@ func (b *bodyAudit) convert(v *ssa.Convert) {
 		b.addType(v.X.Type(), v.Pos(), "conversion from %s", v.X.Type())
 		return
 	}
+	if runeConversion(v.X.Type(), v.Type()) != "" {
+		return
+	}
 	copies := from == "string" && to == "[]uint8" || from == "[]uint8" && to == "string"
 	bits := int(8 * b.sizes.Sizeof(types.Typ[types.Int]))
 	if !copies && !integerConversion(from, to, bits) && !convertsToFloat(from, to, bits) && !truncates(from, to, bits) && (from != to || !float(from)) {

@@ -42,6 +42,38 @@ func (p *Program) giveOwnFuel() bool {
 	return p.takesFuel()
 }
 
+// knownLoops are the functions of package strings whose results the rule prover
+// knows without looking at their loops.
+var knownLoops = []string{"Join", "Replace", "ToLower", "ToUpper"}
+
+// keepKnownLoop gives the only loop that a rule runs its own fuel if it is in
+// one of knownLoops. Merged into the rule, it would no longer be recognizable.
+// It changes nothing if the calls do not allow that.
+func (p *Program) keepKnownLoop() {
+	var merged []*Program
+	known := false
+	for q := p; q != nil && !known; q = q.sharedCallee() {
+		if q.programStores() {
+			return
+		}
+		merged = append(merged, q)
+		known = q.Bits == 64 && q.Package == "strings" && slices.Contains(knownLoops, q.Function)
+	}
+	if !known {
+		return
+	}
+	before := make([]Program, len(merged))
+	for i, q := range merged {
+		before[i] = *q
+	}
+	p.giveOwnFuel()
+	if Validate(p) != nil || p.tooLarge() != "" {
+		for i, q := range merged {
+			*q = before[i]
+		}
+	}
+}
+
 var errOwnFuel = errors.New("own fuel")
 
 // maxFueledSize is the largest number of operations, counted once for each use,

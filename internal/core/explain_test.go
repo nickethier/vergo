@@ -29,7 +29,7 @@ type Loader struct {
 func Any(i int) chan int { return nil }
 
 func open(s string) chan int             { return nil }
-func Library(s string) bool              { return len(strings.Fields(s)) == 2 }
+func Library(s string) bool              { return len(strings.Title(s)) == 2 }
 func Pair(s string) bool                 { return open(s) == nil }
 func Deep(s string) bool                 { return Pair(s + "x") }
 func Deeper(s string) bool               { return Deep(s) }
@@ -39,7 +39,7 @@ func read(n int, r io.ByteReader) byte          { b, _ := r.ReadByte(); return b
 func Half(x float64) float64           { return min(x, 1) }
 func Header(data []byte) byte            { return read(1, bytes.NewReader(data)) }
 func Split(s string) string {
-	parts := strings.Fields(s)
+	parts := strings.Split(s, s)
 	for i := 0; i < 3; i++ {
 		if i < len(parts) && parts[i] == "x" {
 			return "x"
@@ -101,7 +101,7 @@ func RuleAny(n int) bool {
 		if w, ok := want[rule.Name]; !ok || w != "" && got != w {
 			t.Errorf("%s:\n got %s\nwant %s", rule.Name, got, w)
 		}
-		if rule.Name == "RuleLibrary" && !strings.HasPrefix(got, `unsupported callee: Library(s), which calls strings.Fields(s): `) {
+		if rule.Name == "RuleLibrary" && !strings.HasPrefix(got, `unsupported callee: Library(s), which calls strings.Title(s): `) {
 			t.Errorf("%s: %s", rule.Name, got)
 		}
 		if ssaName.MatchString(got) {
