@@ -56,7 +56,7 @@ func Spins(n int) error {
 	return fmt.Errorf("spins: %w", err)
 }
 
-// Same compares two errors that are not constants of one type.
+// Same compares with an error variable, which Vergo models since milestone 100.
 func Same(n int) bool {
 	_, err := admit(n, n)
 	return err == errFixed
@@ -89,7 +89,7 @@ func Text(n int) string {
 	return err.Error()
 }
 
-// Asserted looks at the type of an error.
+// Asserted looks at the type of an error, which Vergo models since milestone 100.
 func Asserted(n int) bool {
 	_, err := admit(n, n)
 	_, ok := err.(Code)

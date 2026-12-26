@@ -53,8 +53,10 @@ jobs:
         run: |
           set -eu
           go mod verify
-          go vet ./...
-          go test -count=1 -timeout=15m ./...
+          # citest vets, and runs several tests at a time in processes of their own.
+          # Most of the work is loading Go packages, where a lazier garbage
+          # collector saves a quarter of the time.
+          GOGC=400 go run ./internal/citest -timeout=15m
 
   quint:
     name: Quint ${{ matrix.quint }} (go ${{ matrix.go }})

@@ -35,7 +35,7 @@ func copiedGeneric(f *types.Func) bool {
 		return false
 	}
 	switch f.Pkg().Path() {
-	case "unique", "sync", "sync/atomic", "iter":
+	case "errors", "unique", "sync", "sync/atomic", "iter":
 		return false
 	}
 	return true

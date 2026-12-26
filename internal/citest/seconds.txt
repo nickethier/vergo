@@ -34,6 +34,9 @@ core TestCutSourceMutations 6
 core TestDeleteBounds 26
 core TestDeleteStorage 20
 core TestDispatchOracle 9
+core TestErrorAnswerBoundary 16
+core TestErrorAnswerUses 20
+core TestErrorAnswers 160
 core TestErrorFormat 33
 core TestErrorFormatAssumptions 5
 core TestErrorFormatRejections 21
@@ -217,6 +220,7 @@ vergo TestConformCLI 11
 vergo TestConformErrorResults 18
 vergo TestConformFuzzReplay 5
 vergo TestConformOracle 9
+vergo TestConformance/m100_errors 130
 vergo TestConformance/m101_generics 110
 vergo TestConformance/m104_sorting 90
 vergo TestConformance/m11_composition 171
@@ -304,6 +308,7 @@ vergo TestDemo 18
 vergo TestDiscoverySelection 24
 vergo TestDomainCLI 5
 vergo TestEqualFoldRules 307
+vergo TestErrorRules 80
 vergo TestExportStandaloneRegression 27
 vergo TestFalseRulesAreNotProved 31
 vergo TestFalseSeveralLoopRules 162

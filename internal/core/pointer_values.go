@@ -623,6 +623,7 @@ func (b *bodyValidator) validatePointers() error {
 
 func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next func([]errorFact)) error {
 	seen := map[*Expr]bool{}
+	answers := b.p.readsAnswers()
 	var visit func(*Expr, int) error
 	visit = func(e *Expr, d int) error {
 		if e == nil || seen[e] {
@@ -643,7 +644,11 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 			}
 		}
 		if e.Op == "field" && b.p.Records[e.Args[0].Type].Variant {
-			if err := readsVariant(b.p.Records[e.Args[0].Type], e, facts); err != nil {
+			if r := b.p.Records[e.Args[0].Type]; len(r.Answers) != 0 && e.ID >= r.Answers[0].Field {
+				if !answers {
+					return fmt.Errorf("an answer about an error is read directly")
+				}
+			} else if err := readsVariant(r, e, facts); err != nil {
 				return err
 			}
 		}

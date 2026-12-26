@@ -21,7 +21,9 @@ const (
 	// fixPointerValue is FeaturePointer for a pointer that could be a value.
 	fixPointerValue Fix = "pointer.value"
 	// fixInterfaceValue is FeatureInterface for an interface that could be one.
-	fixInterfaceValue   Fix = "interface.value"
+	fixInterfaceValue Fix = "interface.value"
+	// fixErrorValue is FeatureError for an error that could be one.
+	fixErrorValue       Fix = "error.value"
 	FixUnselectable     Fix = "decl.unselectable"
 	FixUntagged         Fix = "untagged"
 	FixReceiverShape    Fix = "receiver.shape"
@@ -376,12 +378,14 @@ func (b *bodyAudit) defaults(params *types.TypeParamList) {
 }
 
 func (b *bodyAudit) add(fix Fix, pos token.Pos, format string, args ...any) {
-	value := fix == fixPointerValue || fix == fixInterfaceValue || fix == FixReceiverShape
+	value := fix == fixPointerValue || fix == fixInterfaceValue || fix == fixErrorValue || fix == FixReceiverShape
 	switch fix {
 	case fixPointerValue:
 		fix = Fix(FeaturePointer)
 	case fixInterfaceValue:
 		fix = Fix(FeatureInterface)
+	case fixErrorValue:
+		fix = Fix(FeatureError)
 	}
 	if !pos.IsValid() {
 		pos = b.f.Pos()
@@ -416,8 +420,7 @@ func (b *bodyAudit) addType(t types.Type, pos token.Pos, format string, args ...
 }
 
 // addValue reports the type of a result or a computed value. Those can be
-// errors, which the model reduces to whether they are nil. Parameters, fields
-// and collection elements cannot.
+// errors where parameters, fields and collection elements cannot.
 func (b *bodyAudit) addValue(t types.Type, pos token.Pos, format string, args ...any) {
 	if !isError(b.l.resolve(t)) {
 		b.addType(b.inputType(t), pos, format, args...)
@@ -455,7 +458,7 @@ func (b *bodyAudit) typeFixes(t types.Type) []Fix {
 		}
 		seen[t] = true
 		if isError(t) {
-			add(Fix(FeatureError))
+			add(fixErrorValue)
 			return
 		}
 		if b.l.typ(t) != "" {
@@ -718,7 +721,7 @@ func (b *bodyAudit) instruction(i ssa.Instruction) {
 	case *ssa.Phi:
 		loop := slices.ContainsFunc(v.Block().Preds, v.Block().Dominates)
 		if loop && isError(b.l.resolve(v.Type())) {
-			b.add(Fix(FeatureError), v.Pos(), "error kept across loop iterations")
+			b.add(fixErrorValue, v.Pos(), "error kept across loop iterations")
 		}
 	case *ssa.BinOp:
 		b.binary(v)
@@ -875,7 +878,11 @@ func (b *bodyAudit) binary(v *ssa.BinOp) {
 	x := b.l.resolve(v.X.Type())
 	if isError(x) {
 		if !nilConstant(v.X) && !nilConstant(v.Y) {
-			b.add(Fix(FeatureError), v.Pos(), "comparison of two errors")
+			fix := Fix(FeatureError)
+			if b.graph.errorVariable(v.X) != nil || b.graph.errorVariable(v.Y) != nil {
+				fix = fixErrorValue
+			}
+			b.add(fix, v.Pos(), "comparison of two errors")
 		}
 		return
 	}
@@ -974,6 +981,10 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		return
 	}
 	b.functionValues(v, c)
+	if fix, problem := b.errorQuestion(v); problem != "" {
+		b.add(fix, v.Pos(), "%s", problem)
+		return
+	}
 	if c.IsInvoke() {
 		b.add(Fix(callFeature(c)), v.Pos(), "interface method call %s", c.Method.Name())
 		return
@@ -1023,6 +1034,23 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		}
 	}
 	b.calls = append(b.calls, auditCall{origin, discoveryLocation(b.dir, b.f.Prog.Fset.PositionFor(v.Pos(), false), "instruction")})
+}
+
+// errorQuestion describes a call of errors.Is, errors.As or errors.AsType.
+func (b *bodyAudit) errorQuestion(c *ssa.Call) (fix Fix, problem string) {
+	switch {
+	case errorsFunction(c, "Is"):
+		if b.graph.errorVariable(c.Call.Args[1]) == nil {
+			return Fix(FeatureError), "errors.Is with a target that is not a known package variable"
+		}
+		return fixErrorValue, "call of errors.Is"
+	case errorsFunction(c, "As"), errorsFunction(c, "AsType"):
+		if t := b.l.asType(c); t == nil || types.IsInterface(t) {
+			return Fix(FeatureError), "errors.As with a target that is not a local variable of a type other than an interface"
+		}
+		return fixErrorValue, "call of errors.As"
+	}
+	return "", ""
 }
 
 func nilConstant(v ssa.Value) bool {
