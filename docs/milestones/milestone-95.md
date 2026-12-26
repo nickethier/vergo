@@ -84,7 +84,7 @@ Rules about a loop that goes down, or that moves elements to other places, stay 
 
 ## Effect on the benchmarks
 
-In the [module benchmark](../module-coverage.md), scan accepts 1,010 of 5,476 functions instead of 1,007. The three new ones are methods of a bit set. In the [rules benchmark](../rule-coverage.md), all six new rules about changing elements are proved. Two rules about loops that were unproved before are proved now too, one of them about a slice that `append` builds. Vergo settles 119 of 128 rules, and proves 113.
+In the [module benchmark](../module-coverage.md), scan accepts 1,010 of 5,476 functions instead of 1,007. The three new ones are methods of a bit set. In the [rules benchmark](../rule-coverage.md), all six new rules about changing elements are proved. Two rules about loops that were unproved before are proved now too, one of them about a slice that `append` builds. Vergo settles 126 of 135 rules, and proves 119.
 
 ## Checks
 

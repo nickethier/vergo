@@ -104,6 +104,11 @@ func ClosureMutable(x uint64) uint64 {
 	f := func() uint64 { x++; return x }
 	return f()
 }
+func ClosureResult(x uint64) (y uint64) {
+	f := func() { y = x }
+	f()
+	return y
+}
 
 // func.recursion
 

@@ -311,7 +311,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 			shortenStrings(&root.Binders[i].Value)
 		}
 	}
-	contract, err := ruleContract(root)
+	contract, err := ruleContract(root, p.JoinedTexts()...)
 	if err != nil {
 		r.fail("unsupported_rule", err.Error(), nil)
 		return
@@ -401,7 +401,8 @@ func stepNames(module string) string {
 
 // ruleContract states that the rule returns true for every input of its Go
 // types. A bound that is left out makes the statement stronger, never weaker.
-func ruleContract(f core.RenderInterface) (string, error) {
+// It leaves out inputs with which the rule joins a text that Go cannot make.
+func ruleContract(f core.RenderInterface, joined ...core.TextLength) (string, error) {
 	var result, helper, fuel string
 	call := "implementation"
 	if f.MemoryWidth() != 0 {
@@ -450,11 +451,43 @@ func ruleContract(f core.RenderInterface) (string, error) {
 			fmt.Fprintf(&domain, "  (%s) →\n", d)
 		}
 	}
+	for _, d := range joinedDomain(f, joined) {
+		fmt.Fprintf(&domain, "  (%s) →\n", d)
+	}
 	if helper != "" {
 		names.WriteString(")")
 		result = "true"
 	}
 	return fmt.Sprintf("import Model\n\n%sdef Contract : Prop :=\n  ∀%s,\n%s  %s%s%s = %s\n", helper, &binders, &domain, fuel, call, &names, result), nil
+}
+
+// joinedDomain says that Go can make the texts that every run of a rule joins.
+func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
+	inputs := slices.DeleteFunc(slices.Clone(f.Binders), func(b core.RenderBinder) bool { return b.Padding })
+	var out []string
+	for _, t := range joined {
+		sum, limit := fmt.Sprint(t.Bytes), ""
+		for _, x := range t.Texts {
+			if f.MemoryWidth() != 0 || x.Input >= len(inputs) {
+				return nil
+			}
+			name, v := inputs[x.Input].Name, inputs[x.Input].Value
+			for _, i := range x.Fields {
+				if i >= len(v.Fields) {
+					return nil
+				}
+				name, v = name+"."+v.Fields[i].Name, v.Fields[i].Value
+			}
+			if v.GoType != "string" || v.Max == "" {
+				return nil
+			}
+			sum, limit = sum+fmt.Sprintf(" + (%s.length : Int)", name), v.Max
+		}
+		if limit != "" {
+			out = append(out, sum+" ≤ "+limit)
+		}
+	}
+	return out
 }
 
 // goDomain lists what the Go type of a value guarantees and its Lean type
@@ -550,7 +583,18 @@ const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
 func quickProof(model, contract string) string {
-	return ruleProofWith(model, contract, "", "  | attempt (grind; done)\n"+joinedTexts(model))
+	if readsJoinedTexts(model) {
+		// These attempts can take minutes to fail. arithmeticProof has them last.
+		return ruleProofWith(model, contract, "", "")
+	}
+	return ruleProofWith(model, contract, "", quickAttempts(model))
+}
+
+func quickAttempts(model string) string { return "  | attempt (grind; done)\n" + joinedTexts(model) }
+
+// readsJoinedTexts reports whether the code joins texts and takes parts of texts.
+func readsJoinedTexts(model string) bool {
+	return strings.Contains(model, " ++ ") && (strings.Contains(model, ".take ") || strings.Contains(model, ".drop "))
 }
 
 // joinedTexts is an attempt for rules about texts that code puts together, such
@@ -606,10 +650,26 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
       (try simp only [` + caseResult(model, contract) + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
 `
 	}
-	cases := splitCases(model, contract, settle)
-	return ruleProofWith(model, contract, imports, first+searches+"  | attempt (\n"+cases+`)
+	cases, last := splitCases(model, contract, settle), ""
+	if readsJoinedTexts(model) {
+		last = quickAttempts(model)
+	}
+	return ruleProofWith(model, contract, imports, first+searches+cutTexts(model, cases)+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)
-`+writtenLists(model, cases)), library
+`+writtenLists(model, cases)+last), library
+}
+
+// cutTexts is an attempt for a rule about how a joined text starts or ends, as
+// with strings.HasSuffix and strings.TrimSuffix.
+func cutTexts(model, cases string) string {
+	if !readsJoinedTexts(model) {
+		return ""
+	}
+	return `  | attempt (
+      (try simp only [Int.toNat_zero, List.drop_zero] at *)
+      cut_texts
+` + cases + `)
+`
 }
 
 var writtenList = regexp.MustCompile(`\(\[[^\]]+\] : List`)

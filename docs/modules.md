@@ -358,7 +358,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Pass a function
 
-Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read the variables around it, and change a struct but not a number.
+Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it. It cannot change a named result, or a variable from the header of a loop or `if`.
 
 A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. Functions in struct fields, functions that depend on a branch, and functions that keep a count between calls are rejected. [Milestone 94](milestones/milestone-94.md) has examples and proofs.
 

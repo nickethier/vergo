@@ -245,3 +245,123 @@ func Rebound(n int) int {
 	n++
 	return f()*10 + f()
 }
+
+func each(xs []int, f func(int)) {
+	for _, x := range xs {
+		f(x)
+	}
+}
+
+// Sum passes a literal that changes a number around it.
+func Sum(xs []int) int {
+	total := 0
+	each(xs, func(x int) { total += x })
+	return total
+}
+
+// Collected passes a literal that appends to a slice around it.
+func Collected(xs []int, limit int) []int {
+	var out []int
+	each(xs, func(x int) {
+		if x > limit {
+			out = append(out, x)
+		}
+	})
+	return out
+}
+
+// Highest declares two variables at once and changes both.
+func Highest(xs []int) (int, bool) {
+	best, found := 0, false
+	each(xs, func(x int) {
+		if !found || x > best {
+			best, found = x, true
+		}
+	})
+	return best, found
+}
+
+// Counted changes a parameter, in a literal and outside it.
+func Counted(n int) int {
+	next := func() int { n++; return n }
+	a := next()
+	n += 5
+	b := next()
+	return a*100 + b
+}
+
+// Sentence builds a text in a literal.
+func Sentence(a, b string) string {
+	s := ""
+	add := func(word string) {
+		if s != "" {
+			s += " "
+		}
+		s += word
+	}
+	add(a)
+	add(b)
+	return s
+}
+
+// Nested changes a number from a literal in a literal.
+func Nested(xs []int) int {
+	total := 0
+	scaled := func(k int) { each(xs, func(x int) { total += x * k }) }
+	scaled(2)
+	scaled(3)
+	return total
+}
+
+// Passes has a new variable in each pass of its loop.
+func Passes(xs []int) int {
+	total := 0
+	for _, x := range xs {
+		var seen int
+		y := x
+		step := func() { seen++; y += seen }
+		step()
+		step()
+		total += y
+	}
+	return total
+}
+
+// Stepped ends a loop early and changes a number on the way.
+func Stepped(xs []int, n int) int {
+	steps := 0
+	at := slices.IndexFunc(xs, func(x int) bool { steps++; n ^= 1; return x == n })
+	return at<<8 | steps
+}
+
+// Hidden has two variables with the same name.
+func Hidden(ok bool, n int) int {
+	k := n
+	add := func(x int) { k += x }
+	if ok {
+		k := 3
+		twice := func() { k *= 2 }
+		twice()
+		add(k)
+	}
+	return k
+}
+
+func halved(n int) (int, bool) { return n / 2, n > 10 }
+
+// Again sets a variable beside a new one.
+func Again(n int) int {
+	var (
+		first     = n
+		last, big = halved(first)
+	)
+	set := func(x int) { first, last = 3, x }
+	if big {
+		set(first)
+	}
+	last, large := halved(last)
+	if large {
+		set(first)
+	}
+	return last
+}

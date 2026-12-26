@@ -1,5 +1,7 @@
 package shop
 
+import "strings"
+
 func RuleMailerHost(host string) bool { return NewMailer(WithHost(host)).Host() == host }
 
 func RuleMailerRetries(host string, n int) bool {
@@ -52,3 +54,29 @@ func RulePriceAbove(prices []int, limit, i int) bool {
 }
 
 func RuleRetriesNotNegative(n int) bool { return NewMailer(WithRetries(n)).retries >= 0 }
+
+func RuleAddressEndsWithHost(user, host string) bool {
+	return strings.HasSuffix(NewMailer(WithHost(host)).Address(user), "@"+host)
+}
+
+func RuleLabelFileOrder(order string) bool {
+	return strings.TrimSuffix(LabelFile(order), ".zpl") == "labels/"+order
+}
+
+func RuleHighestOffer(offers []int, i int) bool {
+	return i < 0 || i >= len(offers) || offers[i] <= HighestOffer(offers)
+}
+
+func RuleCountAbove(prices []int, limit int) bool {
+	n := CountAbove(prices, limit)
+	return n >= 0 && n <= len(prices)
+}
+
+func RuleVanNotOverloaded(a, b, c int) bool {
+	load, _ := FillVan(a, b, c)
+	return load >= 0 && load <= 1000
+}
+
+func RuleTicketsDiffer(last uint16) bool { a, b := Tickets(last); return a != b }
+
+func RuleTicketsGrow(last uint16) bool { a, b := Tickets(last); return a < b }
