@@ -235,13 +235,20 @@ jobs:
   # Every test, including the stdlib proofs, runs once on the newest Go release,
   # split across runners by internal/citest. The nightly run covers the older
   # release. When changing the number of shards, change every "i/n".
+  #
+  # A pull request does not repeat Lean checks whose inputs are the same as in
+  # the last run on main or in its own earlier run (see internal/leancache). It
+  # needs fewer runners for that reason. Runs on main check everything again.
   core:
     name: core tests ${{ matrix.shard }} (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
         go: ["1.27.5"]
-        shard: ["1/7", "2/7", "3/7", "4/7", "5/7", "6/7", "7/7"]
+        shard: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '["1/5", "2/5", "3/5", "4/5", "5/5"]'
+          || '["1/7", "2/7", "3/7", "4/7", "5/7", "6/7", "7/7"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -273,6 +280,23 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
+      # The keys never match in full, so these restore the newest results.
+      - name: Restore the Lean results of the main branch
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/lean-results/main
+          key: lean-results-main-newest
+          restore-keys: lean-results-main-
+
+      - name: Restore the Lean results of this pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/lean-results/earlier
+          key: lean-results-pr-${{ github.event.number }}-newest
+          restore-keys: lean-results-pr-${{ github.event.number }}-
+
       - name: Run this shard of the Lean, conformance and stdlib tests
         id: tests
         env:
@@ -280,7 +304,21 @@ jobs:
         run: |
           set -eu
           echo "artifact=tests-${{ matrix.go }}-${SHARD%/*}" >> "$GITHUB_OUTPUT"
-          go run ./internal/citest -shard "$SHARD" -tags stdlib -record "$RUNNER_TEMP/ran.txt"
+          echo "lean=lean-results-${SHARD%/*}" >> "$GITHUB_OUTPUT"
+          go run ./internal/citest -shard "$SHARD" -tags stdlib \
+            -lean-results "$HOME/lean-results" -record "$RUNNER_TEMP/ran.txt"
+
+      # A failed test must not cost the next run the results of the others.
+      - name: Hand over the new Lean results
+        if: ${{ !cancelled() && steps.tests.outputs.lean != '' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ steps.tests.outputs.lean }}
+          path: ~/lean-results/new
+          compression-level: 1
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
 
       - name: Save the list of tests that ran
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -290,6 +328,30 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: error
+
+  # GitHub lets every pull request read what a run on main saves here, but keeps
+  # what a pull request saves to that pull request.
+  lean-results:
+    name: keep the Lean results for the next run
+    needs: core
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SAVE_TO: ${{ github.event_name == 'pull_request' && 'earlier' || 'main' }}
+    steps:
+      - name: Collect the results of the shards
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: lean-results-*
+          path: ~/lean-results/${{ env.SAVE_TO }}
+          merge-multiple: true
+
+      - name: Save them
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/lean-results/${{ env.SAVE_TO }}
+          key: lean-results-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'main' }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Fail if the shards together skipped or repeated a test.
   core-complete:

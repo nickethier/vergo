@@ -93,3 +93,18 @@ func TestSecondsFile(t *testing.T) {
 		t.Fatal("seconds.txt is empty")
 	}
 }
+
+func TestSecondsOrder(t *testing.T) {
+	for _, bad := range []string{"core TestB 5\ncore TestA 5\n", "core TestA 5\ncore TestA 6\n", "5 core TestA\n", "core TestA\n"} {
+		if _, err := parseSeconds(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestLeanSummary(t *testing.T) {
+	want := "Lean checked 2 modules in 2 process minutes and reused 1 results"
+	if got := leanSummary("checked 90.00\nreused 0.01\nchecked 30.00\n"); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
