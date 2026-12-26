@@ -10,9 +10,10 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 )
 
-// prove gives a rule more time than people wait, because CI can be slow.
+// prove gives a rule more time than people wait, because CI runs many proofs at
+// once. A false rule that takes three minutes alone can take over ten there.
 func (r *provedRule) prove(rule core.Rule) {
-	r.proveWithin(context.Background(), 10*time.Minute, rule, func(string) {})
+	r.proveWithin(context.Background(), 15*time.Minute, rule, func(string) {})
 }
 
 func mutableJSON(t *testing.T, action string, args []string, dst any) {

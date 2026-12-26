@@ -71,6 +71,7 @@ type copyReason struct {
 	functions bool // It makes a function value or calls a function that takes one.
 	parts     bool // It passes a pointer to a field, see struct_parts.go.
 	texts     bool // It writes to a strings.Builder or converts characters, see text_builders.go and text_runes.go.
+	locks     bool // It takes a lock, see locks.go.
 	generic   bool // It is generic or calls a generic function, see generic_copies.go.
 }
 
@@ -78,7 +79,7 @@ type copyReason struct {
 // one only if generic is set.
 func (t *sourceTable) needsCopy(f *types.Func, generic bool) bool {
 	r := t.reason(f)
-	return r.functions || r.parts || r.texts || generic && r.generic
+	return r.functions || r.parts || r.texts || r.locks || generic && r.generic
 }
 
 // reason looks at f and the functions that it calls in its module. It also looks
@@ -93,7 +94,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 	if decl == nil {
 		return copyReason{}
 	}
-	found, parts, texts, generic := false, false, false, len(typeParameters(f)) != 0
+	found, parts, texts, locks, generic := false, false, false, false, len(typeParameters(f)) != 0
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -122,10 +123,12 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
 				found = found || takes
 				generic = generic || copiedGeneric(g) || sorterOf(g) != ""
+				_, isLock, _ := lockMethod(g)
+				locks = locks || isLock
 				texts = texts || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
-					found, parts, texts, generic = found || r.functions, parts || r.parts, texts || r.texts, generic || r.generic
+					found, parts, texts, locks, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, generic || r.generic
 				} else if inStrings(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				}
@@ -140,9 +143,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !called[x]
 			}
 		}
-		return !found || !parts || !texts || !generic
+		return !found || !parts || !texts || !locks || !generic
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, generic: generic}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, generic: generic}
 	return t.uses[f]
 }
 

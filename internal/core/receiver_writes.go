@@ -73,6 +73,13 @@ func receiverWrites(f *ssa.Function, seen map[*ssa.Function]bool) [][]int {
 					paths = append(paths, receiverWrites(callee, seen)...)
 				}
 			}
+			if m := writtenMap(inst); m != nil {
+				if addr := fieldOfMap(m); addr != nil {
+					if path := receiverPath(addr, f.Params[0]); len(path) != 0 {
+						paths = append(paths, path)
+					}
+				}
+			}
 			v, ok := inst.(*ssa.Store)
 			if !ok {
 				continue
@@ -289,8 +296,8 @@ func (r *receiverReplay) walk(n *Node, state *Expr, depth int) error {
 		}
 		return nil
 	case "panic":
-		if r.p.World != 0 {
-			return nil // A dependency is nil. The report says that the final receiver is unknown.
+		if r.p.World != 0 || r.p.hasHeldMaps() {
+			return nil // A dependency or a map is nil. The report says that the final receiver is unknown.
 		}
 		fallthrough
 	default:

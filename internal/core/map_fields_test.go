@@ -25,10 +25,9 @@ func TestMapFields(t *testing.T) {
 func TestMapFieldRejections(t *testing.T) {
 	const late, local = "changes after something else can hold it", "expected a local or nil map"
 	for name, want := range map[string]string{
-		"Config.Label": local, "Config.Unlabel": local, "Later": late, "LaterInCall": late, "Stamp": local, "LaterInList": late, "LabelInList": local,
+		"Later": late, "LaterInCall": late, "Stamp": local, "LaterInList": late, "LabelInList": "which may be the same map",
 		"LaterByPointer": late,
 		"LaterInLoop":    late,
-		"IsNil":          "comparison of a map with nil",
 		"Total":          "not a parameter of the function",
 		"Tree.Leaf":      "field Kids of type",
 		"Lists.Has":      "field Of of type",
