@@ -177,6 +177,8 @@ func RuleCountOver(xs []int, limit int) bool {
 
 Vergo follows two loops side by side, one pass each, and looks for facts that link them, such as two equal counters. This works when both loops go through the elements in the same order, even if one of them stops early. It also works for a rule without a loop that calls two such functions, as in `CountOver(xs, a) >= CountOver(xs, b)`. The rule's loop can also call a function that loops for each element, as in `if !Contains(xs, x) { return false }`. These proofs take 10 to 60 seconds. If one runs out of time, allow more with `-timeout`.
 
+Vergo follows a loop that ends after at most 64 passes by itself, such as `for i := 0; i < 4; i++`, one pass at a time, also if such loops are nested or leave each other with `continue outer`. It then knows the exact result, so rules such as `Weeks(x) == 6*x` are proved in a few seconds. If the code in the loop decides something about the input, this works for up to 12 cases.
+
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
 A loop can also change a list, one element after the other, in a method or in a function that fills a new slice. These rules are proved:
@@ -199,7 +201,7 @@ func RuleDouble(xs []int32, i int) bool {
 }
 ```
 
-This loop has to go up by one and store at the index that it is at. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
+This loop has to go up by one and store at the index that it is at. A pass can store there more than once or read back what it stored, as in `out[i] = total / n; if i < total%n { out[i]++ }`. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
 
 A function can also keep some elements and leave out others. Vergo learns from the conditions around `append` what every kept element has in common:
 
