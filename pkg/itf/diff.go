@@ -209,7 +209,22 @@ func lowerCamel(name string) string {
 }
 
 func sortedSet(elements []any) Set {
-	sort.Slice(elements, func(i, j int) bool { return formatValue(elements[i]) < formatValue(elements[j]) })
+	if len(elements) < 2 {
+		return Set{elements}
+	}
+	// Format each element once, because formatting takes longer than sorting.
+	type keyed struct {
+		key   string
+		value any
+	}
+	list := make([]keyed, len(elements))
+	for i, e := range elements {
+		list[i] = keyed{formatValue(e), e}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].key < list[j].key })
+	for i := range list {
+		elements[i] = list[i].value
+	}
 	return Set{elements}
 }
 

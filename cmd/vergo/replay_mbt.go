@@ -162,7 +162,7 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 	if err := os.WriteFile(filepath.Join(dir, "request.json"), request, 0600); err != nil {
 		return conformance.ReplayResult{}, err
 	}
-	args := []string{"test", "-count=1", "-run", "^" + regexp.QuoteMeta(req.Test) + "$"}
+	args := []string{"test", "-count=1", "-run", exactTest(req.Test)}
 	if cfg.RaceEnabled() {
 		args = append(args, "-race")
 	}
@@ -171,16 +171,10 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 	cmd := exec.CommandContext(ctx, "go", append(args, cfg.Package)...)
 	cmd.Dir = root
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return (req.Campaign && strings.HasPrefix(v, "VERGO_REQUIRE_QUINT=")) || strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
-	})
-	cmd.Env = append(cmd.Env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
+	cmd.Env = mbtEnv(cfg, dir, req.Campaign)
 	operation := "replay"
 	if req.Campaign {
 		operation = "inspection"
-		if cfg.QuintRequired() {
-			cmd.Env = append(cmd.Env, "VERGO_REQUIRE_QUINT=1")
-		}
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -202,4 +196,19 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 		return conformance.ReplayResult{}, errors.New("unexpected MBT test or target, check the Vergo test library version")
 	}
 	return r, nil
+}
+
+func exactTest(name string) string { return "^" + regexp.QuoteMeta(name) + "$" }
+
+// mbtEnv is the environment of a test that answers the request in dir. The
+// target decides whether a campaign requires Quint.
+func mbtEnv(cfg manifest.Target, dir string, campaign bool) []string {
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return (campaign && strings.HasPrefix(v, "VERGO_REQUIRE_QUINT=")) || strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
+	})
+	env = append(env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
+	if campaign && cfg.QuintRequired() {
+		env = append(env, "VERGO_REQUIRE_QUINT=1")
+	}
+	return env
 }

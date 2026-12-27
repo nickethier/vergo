@@ -33,4 +33,6 @@ On the Go side, `pkg/simnet` holds the messages of the code until the test deliv
 - **The code and the model disagree.** The output lists every step up to the difference. Either one can be wrong. If there are more than eight steps, run the `vergo shrink` command from the output first, because fewer steps are easier to understand and explain. Fix the code if it is the code, and ask the person if it is the model. After the fix, run the `vergo regress add` command that the output shows, to keep the steps as a test.
 - **A pass** covers the runs that were tried. It is not a proof. Report how many runs there were, and every action listed as never tested.
 
+`vergo hunt -target ID -time 10m` tries new random runs until one fails or the time is over. Offer it after a larger change to code that has a model, or when the person suspects a bug that `vergo verify` does not show. It takes as long as you tell it to, so run it in the background. If it finds nothing, report how many runs it tried, and that this is not a proof.
+
 More: [Quint testing](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md)

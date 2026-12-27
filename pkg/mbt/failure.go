@@ -119,7 +119,13 @@ func replayOverride[S any](t *testing.T, cfg Config[S]) (Report, bool) {
 	if req.Test != t.Name() {
 		t.Fatalf("expected mbt.Run in %s, got %s", req.Test, t.Name())
 	}
-	r, err := diagnoseTrace(t, cfg, req)
+	var r conformance.ReplayResult
+	if req.Hunt != nil {
+		r, err = hunt(t, cfg, dir, *req.Hunt)
+		r.Target = req.Target
+	} else {
+		r, err = diagnoseTrace(t, cfg, req)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
