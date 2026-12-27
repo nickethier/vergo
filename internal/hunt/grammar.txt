@@ -816,3 +816,65 @@ for <-*node> := <&*node>; <1> != nil; <1> = <1>.Next { <&int> += <1>.V }
 for range 40 { <&int> = <1>*3 + <int> }
 <+int> := gcd(<int>, <int>) + fact(<int> & 7)
 _ = <*node>.V
+
+== outside
+source => o
+source => <source>.Next()
+[]source => <source>.All()
+[]source => []source{<source>, <source>}
+[]source => append(<[]source>, <source>)
+[]source -> len(@)
+[]source -> busiest(@)
+source -> count(@ == nil)
+source -> gather(o)
+[]int => <source>.Ints()
+[]int => <source>.More()
+[]int => <source>.Box().Xs
+[]int => append([]int(nil), <source>.Ints()...)
+[]string => <source>.Names()
+[]byte => <source>.Bytes()
+[]point => <source>.Points()
+[]*point => <source>.Pointers()
+[]*point -> len(@)
+*point => <source>.One()
+box => <source>.Box()
+int => <source>.Num()
+int => len(<source>.Ints())
+int => gather(<source>)
+int => busiest(<[]source>)
+int => at(<source>.More(), <int>)
+int => <source>.Points()[0].A
+string => <source>.Text(<int>)
+bool => <source> == nil
+bool => <source> != nil
+<+[]int> := <source>.Ints()
+<+[]int> := <source>.More()
+<+[]string> := <source>.Names()
+<+[]point> := <source>.Points()
+<+[]*point> := <source>.Pointers()
+<+box> := <source>.Box()
+<+source> := <source>.Next()
+<+[]source> := <source>.All()
+<+int>, <+error> := <source>.Get(<string>)
+<+[]int>, <+bool> := <source>.Find(<int>)
+<+int>, <+int> := gather(<source>), <source>.Num()
+<+int> := <&box>.load(<source>) + len(<2>.Xs)
+<&box>.load(<source>)
+<&*point>.read(<source>)
+<&box>.Xs = <source>.Ints()
+<&[]int> = <source>.Ints()
+<&[]int> = append(<source>.Ints(), <int>)
+<&[]int> = append(<source>.Ints()[:1], <int>)
+<&source> = <source>.Next()
+if <&[]int> = <source>.Ints(); len(<1>) > 0 { <1>[0] += <int>; ... }
+if <&source> != nil { ... }
+if <-source> := <source>.Next(); <1> != nil { <&int> += <1>.Num(); ... }
+if len(<source>.Ints()) > <int> { ... }
+if <-int>, <-error> := <source>.Get(<string>); <2> != nil { ... } else { <&int> += <1> }
+for <#int>, <-int> := range <source>.Ints() { <&int> += <1>*<2>; ... }
+for _, <-point> := range <source>.Points() { <&int> += <1>.A - <1>.B; ... }
+for _, <-*point> := range <source>.Pointers() { if <1> != nil { <&int> += <1>.B }; ... }
+for _, <-string> := range <source>.Names() { <&string> = <1>; ... }
+for _, <-source> := range <source>.All() { if <1> != nil { <&int> += <1>.Num() }; ... }
+for _, <-source> := range []source{<source>, <source>} { <&int> = <2>*3 + <1>.Num() }
+for <#int> := range 3 { <&int> += <source>.Num() + <1> }

@@ -179,7 +179,7 @@ func TestErrorFormatAssumptions(t *testing.T) {
 				}
 			}
 		}
-		q.Erased = 1 << 15
+		q.Erased = 1 << 31
 		if core.Validate(q) == nil {
 			t.Errorf("%s: accepted an unknown erased operation", name)
 		}

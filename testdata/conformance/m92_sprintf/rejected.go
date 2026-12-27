@@ -2,8 +2,14 @@ package sprintf
 
 import "fmt"
 
-// Padded has a width.
-func Padded(n int) string { return fmt.Sprintf("%02d", n) }
+// Column pads a string, whose width counts characters and not bytes.
+func Column(s string) string { return fmt.Sprintf("%4s", s) }
+
+// Hexadecimal has a width for another verb.
+func Hexadecimal(n int) string { return fmt.Sprintf("%04x", n) }
+
+// Signed has a flag that adds a plus sign.
+func Signed(n int) string { return fmt.Sprintf("%+4d", n) }
 
 // Quoted escapes characters.
 func Quoted(s string) string { return fmt.Sprintf("%q", s) }

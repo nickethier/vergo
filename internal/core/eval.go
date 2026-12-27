@@ -515,12 +515,15 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		if !f.p.validArgument(f.p.resolveType(e.Type), v) {
 			return Value{}, fmt.Errorf("answer of %s is not a %s: %w", e.Value, e.Type, ErrInvalid)
 		}
-	case decimalText:
+	case decimalText, paddedText:
 		x, err := f.expr(e.Args[0])
 		if err != nil {
 			return Value{}, err
 		}
 		v.Slice = decimalDigits(e.Args[0].Type, f.p.Bits, x.Word)
+		if e.Op == paddedText {
+			v.Slice = padded(v.Slice, e.Value, e.ID)
+		}
 	case "concat":
 		args, err := f.values(e.Args)
 		if err != nil {

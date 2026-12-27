@@ -74,7 +74,7 @@ go run ./internal/hunt -dir internal/hunt/testdata/found # functions that you wr
 
 A round writes functions from the rules in `internal/hunt/grammar.txt`, which combine features such as aliased slices, closures, maps and errors. It removes the statements that Vergo refuses. Then it calls compiled Go and compares both models of each function, on its own and in a rule, on `linux/amd64` and `linux/386`. The IR evaluator runs all models and Lean runs some of them. A function that differs is made smaller and printed with the seed that repeats it.
 
-With `-dir`, the package can have any exported functions whose inputs and results are numbers, Booleans, strings, slices, arrays or structs. This is the quickest way to check a new feature: write the cases that could go wrong and run them. Add rules for the feature to `grammar.txt`, so that every night combines it with the others. When you fix a wrong model, add its smallest function to `internal/hunt/testdata/found`.
+With `-dir`, the package can have any exported functions whose inputs and results are numbers, Booleans, strings, slices, arrays or structs. An input can also be an interface of the package, whose methods the tool then writes itself. This is the quickest way to check a new feature: write the cases that could go wrong and run them. Add rules for the feature to `grammar.txt`, so that every night combines it with the others. When you fix a wrong model, add its smallest function to `internal/hunt/testdata/found`.
 
 The hunt compares only results. It says nothing about code that Vergo refuses, and it takes the assumptions in Vergo's reports for granted.
 

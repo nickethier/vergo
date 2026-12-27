@@ -109,6 +109,14 @@ func (f *finding) describe() string {
 		got = "returns " + f.goValues(f.example.results, f.function.Results)
 	}
 	by := map[string]string{"eval": "evaluated in Go", "lean": "run in Lean"}[f.by]
+	if len(c.Answers) != 0 {
+		var answers []string
+		for name, parts := range c.Answers {
+			answers = append(answers, fmt.Sprintf("%s: %v", name, parts))
+		}
+		slices.Sort(answers)
+		args += "`, where the calls to outside code return `" + strings.Join(answers, "; ")
+	}
 	return fmt.Sprintf("`F(%s)` %s. The model %s (%s, %s, %s).", args, want, got, f.platform, f.route, by)
 }
 
@@ -129,6 +137,8 @@ func (f *finding) goValue(v core.Value, t types.Type) string {
 			out = append(out, f.goValue(core.Value{Word: w}, u.Elem()))
 		}
 		return localName(t) + "{" + strings.Join(out, ", ") + "}"
+	case *types.Interface:
+		return localName(t)
 	case *types.Basic:
 		if u.Kind() == types.String {
 			var b []byte

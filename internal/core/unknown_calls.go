@@ -94,6 +94,13 @@ func isDependency(t types.Type) bool {
 	return false
 }
 
+// dependencyList reports whether t is a slice of interfaces, each of which can be
+// a dependency. A slice of functions has no model.
+func dependencyList(t types.Type) bool {
+	s, ok := t.Underlying().(*types.Slice)
+	return ok && types.IsInterface(s.Elem()) && isDependency(s.Elem())
+}
+
 func timeCall(f *ssa.Function) string {
 	if f != nil && f.Pkg != nil && f.Pkg.Pkg.Path() == "time" && f.Signature.Recv() == nil {
 		switch f.Name() {
@@ -285,23 +292,8 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 	if flag == nil || flag.Type != dependencyFlag {
 		return nil, false, nil
 	}
-	if !l.unknownHere() {
-		return nil, true, l.fail(c, "call to code from outside in a function of the standard library")
-	}
-	if why := refusedExchange(c, l.resolve); why != "" {
-		return nil, true, l.fail(c, why)
-	}
-	if err := l.handsOver(c); err != nil {
+	if err := l.exchange(env, c); err != nil {
 		return nil, true, err
-	}
-	for _, a := range c.Call.Args {
-		x := l.value(env, a)
-		if x == nil {
-			return nil, true, l.fail(c, "unresolved argument")
-		}
-		if structPointer(a.Type()) == nil && l.p.sharesMemory(x.Type) {
-			return nil, true, l.fail(c, handsMemory)
-		}
 	}
 	known := &Expr{Op: "!=", Type: "bool", Args: []*Expr{flag, {Op: "const", Type: dependencyFlag, Value: "false"}}}
 	switch {
@@ -328,6 +320,45 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 	}
 	env[c], err = l.unknownAnswer(c, l.unknownName(c), c.Type())
 	return nil, true, err
+}
+
+// exchange checks what the call c to unknown code hands over and gets.
+func (l *lowering) exchange(env bindings, c *ssa.Call) error {
+	if !l.unknownHere() {
+		return l.fail(c, "call to code from outside in a function of the standard library")
+	}
+	if why := refusedExchange(c, l.resolve); why != "" {
+		return l.fail(c, why)
+	}
+	if err := l.handsOver(c); err != nil {
+		return err
+	}
+	for _, a := range c.Call.Args {
+		x := l.value(env, a)
+		if x == nil {
+			return l.fail(c, "unresolved argument")
+		}
+		if structPointer(a.Type()) == nil && l.p.sharesMemory(x.Type) {
+			return l.fail(c, handsMemory)
+		}
+	}
+	return nil
+}
+
+// otherKindStep lowers a method call on x, an interface that can hold one of the
+// listed types or one that Vergo does not know. The path splits as in sealedStep.
+// Once it has ruled out nil and all the listed types, the call is unknown code.
+func (l *lowering) otherKindStep(b *ssa.BasicBlock, j int, c *ssa.Call, x *Expr, env bindings, checks []*Expr, stores []ReceiverStore) (*Node, error) {
+	for kind := range 1 + len(l.p.Records[x.Type].Types) {
+		if is, known := l.knownKind(x, kind); is || !known {
+			return l.sealedStep(b, j, c, x, env, checks, stores)
+		}
+	}
+	err := l.exchange(env, c)
+	if err == nil {
+		env[c], err = l.unknownAnswer(c, l.unknownName(c), c.Type())
+	}
+	return nil, err
 }
 
 const outsideResult = " from code from outside"
@@ -423,7 +454,7 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 			}
 			return e
 		}
-		if !answerType(t) {
+		if !l.p.answerType(t) {
 			return nil
 		}
 		next++
@@ -454,7 +485,19 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 func isAnswer(e *Expr) bool { return e.Op == answerOp || e.Op == timePartOp }
 
 // answerType reports whether one part of an answer can have type t.
-func answerType(t string) bool { return carried(t) || t == errorFlag }
+func (p *Program) answerType(t string) bool {
+	return carried(t) || t == errorFlag || isSequence(t) && p.answerElement(sequenceElem(t))
+}
+
+// answerElement reports whether unknown code can return a slice with elements of
+// type t. Lean lets such an element be any value that goDomain allows.
+func (p *Program) answerElement(t string) bool {
+	r, ok := p.Records[t]
+	if !ok {
+		return p.answerType(t)
+	}
+	return !r.Variant && !r.Linked && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.answerElement(f.Type) })
+}
 
 // trusted returns input x of a rule with each dependency in it known to be
 // there. The report lists this assumption.
@@ -770,6 +813,9 @@ func (v *view) answerTerm(e *Expr, w string) string {
 		}
 		return par(fmt.Sprintf("Vergo.Time.answer %s %d", w, first)) + "." + field
 	}
+	if isSequence(e.Type) {
+		return v.answerList(e, w)
+	}
 	name := "Vergo.answerBits " + fmt.Sprint(max(unsignedWidth(e.Type, v.p.Bits), floatWidth(e.Type)))
 	switch {
 	case e.Type == "string":
@@ -780,6 +826,20 @@ func (v *view) answerTerm(e *Expr, w string) string {
 		name = fmt.Sprintf("Vergo.answerInt%d", signedWidth(e.Type, v.p.Bits))
 	}
 	return par(fmt.Sprintf("%s %s %d", name, w, e.ID))
+}
+
+// answerList renders a slice from unknown code. It can have any length that an int
+// can hold, and any elements. The last two arguments of Vergo.answerList say so.
+func (v *view) answerList(e *Expr, w string) string {
+	list := v.values[e.Type]
+	domain := "True"
+	if facts := GoDomain("x", *list.Element, 1); len(facts) != 0 {
+		domain = strings.Join(facts, " ∧ ")
+		if len(facts) > 1 {
+			domain = "(" + strings.Join(facts, ") ∧ (") + ")"
+		}
+	}
+	return par(fmt.Sprintf("Vergo.answerList %s (fun x : %s => %s) %s %d", list.Max, list.Element.LeanType, domain, w, e.ID))
 }
 
 // moreTelling returns the error that says more about why f has no model: other
@@ -797,7 +857,7 @@ func moreTelling(f *ssa.Function, err, other error) error {
 		}
 	}
 	var a, b *instructionError
-	if strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
+	if strings.Contains(err.Error(), unknownTypes) || strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
 		return other
 	}
 	return err
@@ -822,15 +882,13 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 			continue
 		}
 		switch t := actual.Underlying().(type) {
-		case *types.Slice:
-			what = "a slice"
 		case *types.Map:
 			what = "a map"
 		case *types.Signature:
 			what = "a function"
 		case *types.Interface:
-			if !isError(actual) {
-				what = "an interface"
+			if t.NumMethods() == 0 {
+				what = "an interface without methods"
 			}
 		case *types.Chan:
 			what = "a channel"

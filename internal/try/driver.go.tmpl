@@ -139,6 +139,16 @@ func (s *vergoSearch) result(v vergo_reflect.Value) {
 	if v.Type() != vergo_reflect.TypeFor[error]() || s.rand.IntN(2) == 0 {
 		s.fill(v, s.rand.IntN(8), 1)
 	}
+	s.leaveOut(v)
+}
+
+// leaveOut sometimes makes v nil if it is an interface with a fake. Only an input
+// of the rule and a field of one are never nil. In a rule that Vergo cannot model,
+// the author may have a reason to know better.
+func (s *vergoSearch) leaveOut(v vergo_reflect.Value) {
+	if v.Kind() == vergo_reflect.Interface && vergoFakes[v.Type()] != nil && s.rule.known && s.rand.IntN(4) == 0 {
+		v.SetZero()
+	}
 }
 
 // vergoScripts holds the scripts of the functions that vergo try makes.
@@ -1041,6 +1051,7 @@ func (s *vergoSearch) fill(v vergo_reflect.Value, try, depth int) {
 	case vergo_reflect.Array:
 		for i := range v.Len() {
 			s.fill(v.Index(i), try, depth+1)
+			s.leaveOut(v.Index(i))
 		}
 	case vergo_reflect.Pointer:
 		// Deeper pointers are more often nil, so that a list or tree ends.

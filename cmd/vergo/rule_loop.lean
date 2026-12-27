@@ -4815,10 +4815,14 @@ where
     let sizes ← groupSizes s.getAppArgs
     sizes.foldr (init := ranLoop' s Step runs use) fun (type, proof) rest => do
       return .app (← withLocalDeclD `size type fun h => do mkLambdaFVars #[h] (← rest)) proof
-  /-- How long the lists are that the loop starts with, if they are from a map
-  that another loop has filled, with proofs. -/
+  /-- How long the lists are that the loop starts with, if they are from unknown
+  code or from a map that another loop has filled, with proofs. -/
   groupSizes (args : Array Expr) : TacticM (Array (Expr × Expr)) := do
     let mut out := #[]
+    for e in dedupe ((← args.mapM (openAll ·)).flatMap (argsFirst · #[])) do
+      if !e.hasLooseBVars && RuleArithmetic.isAnswerList e then
+        for (type, proof) in ← RuleArithmetic.answerListFacts e do
+          unless (← getLCtx).any (fun d => d.type == type) do out := out.push (type, proof)
     for d in ← getLCtx do
       if d.isImplementationDetail then continue
       let (``Keys, #[_, P]) := (← instantiateMVars d.type).getAppFnArgs | continue
@@ -4873,7 +4877,7 @@ where
       (← leaves (← openParts (← openAll x))).filterM fun x => return (← whnfR (← inferType x)).isAppOf ``List && !inputs.contains x
     let sized := inputs.filter (· != f) ++ sorted.filter (fun l => pass.containsFVar l.fvarId!) ++
       if (pass.find? (·.isConstOf ``List.set)).isSome then init.filter fun x => (number? x).isNone
-      else held ++ init.filter (RuleText.fromLibrary <| ·.getAppFn.constName?.getD .anonymous)
+      else held ++ init.filter (fun x => RuleArithmetic.isAnswerList x || RuleText.fromLibrary (x.getAppFn.constName?.getD .anonymous))
     withoutCalls pass runs #[] fun pass same runs calls => do
     if let some r := runs.find? fun r => r.loop.step == pass && r.loop.init == init then return ← use r runs
     -- A loop that never makes a call that panics is done at such a place at the latest.

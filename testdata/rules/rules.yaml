@@ -19,6 +19,9 @@ rules:
   - {name: RuleBackoffCapped, topic: slices and loops}
   - {name: RuleBadHoldTimeIsZero, topic: standard library parsing}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
+  - {name: RuleBestOfTwoNotNegative, topic: unknown dependencies}
+  - {name: RuleBestOfferNotNegative, topic: unknown dependencies}
+  - {name: RuleBestOfferSame, topic: unknown dependencies, false: the offers can change between two calls}
   - {name: RuleBestReviewFirst, topic: sorting}
   - {name: RuleBestReviewsLimit, topic: sorting}
   - {name: RuleBestReviewsOrder, topic: sorting}
@@ -94,6 +97,7 @@ rules:
   - {name: RuleExtraSeatsLarge, topic: tables and map helpers}
   - {name: RuleFieldFits, topic: shifts and bit masks}
   - {name: RuleFindParcelError, topic: errors as values}
+  - {name: RuleFirstCertificate, topic: unknown dependencies}
   - {name: RuleFirstFailure, topic: errors as values}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
@@ -167,6 +171,9 @@ rules:
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
+  - {name: RuleOrderDateFixed, topic: strings, false: a year can have more than four digits}
+  - {name: RuleOrderDateLength, topic: strings}
+  - {name: RuleOrderFilesDiffer, topic: strings}
   - {name: RuleOrderLabelPrefix, topic: strings}
   - {name: RuleOrderLabelsDiffer, topic: strings}
   - {name: RuleOrdersPositive, topic: lists and recursion}
@@ -184,6 +191,7 @@ rules:
   - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
+  - {name: RulePartnerHasOffers, topic: unknown dependencies, false: a supplier can have no partner}
   - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
   - {name: RulePayInCounted, topic: changing elements}
   - {name: RulePayInOnlyThatPurse, topic: changing elements}
@@ -299,6 +307,7 @@ rules:
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
   - {name: RuleSumEmpty, topic: slices and loops}
+  - {name: RuleSupplierNamesFew, topic: unknown dependencies, false: the offers can change between two calls}
   - {name: RuleTagLineOfTwo, topic: text built in pieces}
   - {name: RuleTagLineStarts, topic: text built in pieces}
   - {name: RuleTagLinkNoAmpersand, topic: standard library parsing, false: PathEscape keeps the character &}

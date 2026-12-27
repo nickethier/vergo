@@ -257,7 +257,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPadding) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -402,7 +402,7 @@ func (v *validation) program(p *Program) error {
 				return fmt.Errorf("unsupported fixed-width signed loop slot")
 			}
 			if elem, ok := listElem(t); ok {
-				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" && !float(elem) {
+				if _, record := p.Records[elem]; i == 2 && !p.genericLoop() || !p.readsLists() || !record && elem != "string" && elem != "bool" && elem != dependencyFlag && !float(elem) {
 					return fmt.Errorf("unsupported slice boundary %.32q", t)
 				}
 				continue
@@ -765,7 +765,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	if e.Site < 0 || e.Site != 0 && !e.needsSite() {
 		return fmt.Errorf("invalid effect site on %.32q", e.Op)
 	}
-	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
+	if e.Op != "const" && e.Op != "byte-table" && !isAnswer(e) && e.Op != sortedList && e.Op != paddedText && e.Value != "" || e.Op != "param" && e.Op != "arg" && e.Op != "slot" && e.Op != "call" && e.Op != "field" && e.Op != "extract" && e.Op != sortedList && e.Op != paddedText && (e.Op != worldOp && !isAnswer(e) || e.ID < 0) && e.ID != 0 {
 		return fmt.Errorf("unexpected expression metadata on %.32q", e.Op)
 	}
 	t := e.Type
@@ -905,7 +905,7 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case worldOp:
 		t, args = "string", []string{"string"}
 	case answerOp, timePartOp:
-		if !answerType(t) || e.Value == "" || e.Op == timePartOp && !(t == "uint64" || t == "int64" && e.ID > 0) {
+		if !b.p.answerType(t) || e.Value == "" || e.Op == timePartOp && !(t == "uint64" || t == "int64" && e.ID > 0) {
 			return fmt.Errorf("invalid answer")
 		}
 		args = []string{"string"}
@@ -916,12 +916,15 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("search for a text that is not a constant of two or more bytes")
 		}
 		t, args = "int", []string{"string", "string"}
-	case decimalText:
+	case decimalText, paddedText:
 		if len(e.Args) != 1 || e.Args[0] == nil || goInteger(e.Args[0].Type, b.p.Bits).width == 0 {
 			return fmt.Errorf("text of a value that is not a whole number")
 		}
 		if b.p.Erased&erasedFormat == 0 {
 			return fmt.Errorf("text of a number without its assumption")
+		}
+		if e.Op == paddedText && (b.p.Erased&erasedPadding == 0 || paddings[e.Value] == "" || e.ID < 1 || e.ID > maxPadding) {
+			return fmt.Errorf("invalid width of a number")
 		}
 		t, args = "string", []string{e.Args[0].Type}
 	case "concat":

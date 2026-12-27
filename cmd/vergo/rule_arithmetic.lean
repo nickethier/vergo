@@ -507,6 +507,28 @@ def answerRange? (e : Expr) : Option Name := do
   let (.str (.str .anonymous "Vergo") name, #[_, _]) := e.getAppFnArgs | none
   if name.startsWith "answerInt" || name == "answerText" then some (.str (.str .anonymous "Vergo") (name ++ "_range")) else none
 
+/-- Whether `e` is a slice that a call to unknown code returns. -/
+def isAnswerList (e : Expr) : Bool := e.isApp && e.getAppFn.isConstOf (.str (.str .anonymous "Vergo") "answerList") && e.getAppNumArgs == 5
+
+/-- What the model says about the length and the elements of a slice from unknown
+code, with proofs. -/
+def answerListFacts (e : Expr) : MetaM (Array (Expr × Expr)) := do
+  let known (name : String) : MetaM (Expr × Expr) := do
+    let proof := mkAppN (.const (.str (.str .anonymous "Vergo") name) e.getAppFn.constLevels!) e.getAppArgs
+    return (← Core.betaReduce (← instantiateMVars (← inferType proof)), proof)
+  let size ← known "answerList_size"
+  let (each, proof) ← known "answerList_range"
+  -- There can be nothing to say about an element.
+  let .forallE _ _ (.forallE _ _ good _) _ := each | return #[size]
+  return if good.isConstOf ``True then #[size] else #[size, (each, proof)]
+
+/-- Add these facts for each slice from unknown code. -/
+def learnAnswerLists (terms : Array Expr) : TacticM Unit := do
+  for e in terms do
+    if e.hasLooseBVars || !isAnswerList e then continue
+    for (type, proof) in ← withMainContext (answerListFacts e) do
+      unless (← withMainContext getLCtx).any (·.type == type) do learn (mkExpectedTypeHint proof type)
+
 /-- Whether `e` is an operation that linear arithmetic does not know. -/
 def needsFacts (e : Expr) : Bool :=
   match e.getAppFnArgs with
@@ -517,7 +539,7 @@ def needsFacts (e : Expr) : Bool :=
   | (``HMod.hMod, #[.const ``Nat _, _, _, _, _, _]) | (``HAnd.hAnd, #[.const ``Nat _, _, _, _, _, _])
   | (``HOr.hOr, #[.const ``Nat _, _, _, _, _, _]) => true
   | (``HPow.hPow, #[.const ``Nat _, .const ``Nat _, _, _, x, y]) => number? x == some 2 && (number? y).isNone
-  | _ => (answerRange? e).isSome
+  | _ => (answerRange? e).isSome || isAnswerList e
 
 /-- Say what linear arithmetic needs to know about `e`, whose arguments have
 been dealt with. Numbers in `ns` are candidate bounds. -/
@@ -526,6 +548,9 @@ def addFacts (e : Expr) (ns : Array Int) : TacticM Unit := withMainContext do
   let nonneg (x : Expr) := do linear? (← mkAppM ``LE.le #[zero, x])
   if let some range := answerRange? e then
     learn (mkAppM range #[e.appFn!.appArg!, e.appArg!])
+    return
+  if isAnswerList e then
+    learnAnswerLists #[e]
     return
   match e.getAppFnArgs with
   | (``HMul.hMul, #[t, _, _, _, x, y]) =>
@@ -1010,6 +1035,7 @@ theorem in_range {α : Type} {P : α → Prop} {l : List α} (h : ∀ x ∈ l, P
 if it can wrap. -/
 elab "element_ranges" : tactic => do
   let terms ← allTerms
+  learnAnswerLists terms
   let wraps := terms.filter (·.isAppOfArity ``BitVec.ofInt 2)
   for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
     if d.isImplementationDetail then continue

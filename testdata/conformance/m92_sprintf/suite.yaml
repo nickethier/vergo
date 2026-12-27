@@ -3,9 +3,15 @@ name: m92_sprintf
 features: [func.call, type.string]
 packages:
   - path: example.org/vergo/conformance/m92
-    candidates: [Key, Label, Page, Widths, Next, Level.String, Number, Constant, Pairs, Same, Both]
+    candidates: [Key, Label, Page, Widths, Next, Level.String, Number, Constant, Pairs, Same, Both, Date, Cells]
     blockers:
-      - selector: Padded
+      - selector: Column
+        code: unsupported_operation
+        feature: func.call
+      - selector: Hexadecimal
+        code: unsupported_operation
+        feature: func.call
+      - selector: Signed
         code: unsupported_operation
         feature: func.call
       - selector: Quoted

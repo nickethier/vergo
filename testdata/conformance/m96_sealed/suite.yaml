@@ -9,11 +9,7 @@ packages:
         code: unsupported_operation
         feature: type.interface
   - path: example.org/vergo/conformance/m96/cheap
-    candidates: [Road.Toll]
-    blockers:
-      - selector: Free
-        code: unsupported_operation
-        feature: func.call
+    candidates: [Free, Road.Toll]
 challenges:
   - name: doubles-side
     package: example.org/vergo/conformance/m96

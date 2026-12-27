@@ -110,6 +110,27 @@ func TestUnknownAnswers(t *testing.T) {
 	}
 }
 
+// A list from outside can have any length and any elements that Go can hold.
+func TestUnknownLists(t *testing.T) {
+	p := loadUnknown(t, "Largest")
+	item := func(n uint64) core.Value { return core.Value{Fields: []core.Value{{}, {Word: n}}} }
+	run := func(list core.Value) ([]core.Value, error) {
+		return core.EvalAnswers(p, []core.Value{{Word: 1}}, 100, func(core.Answer) core.Value { return list })
+	}
+	for want, list := range []core.Value{{}, {Fields: []core.Value{item(1)}}, {Fields: []core.Value{item(^uint64(0)), item(2), item(1)}}} {
+		if got, err := run(list); err != nil || got[0].Word != uint64(want) {
+			t.Errorf("%v: %v %v, want %d", list, got, err, want)
+		}
+	}
+	if got, err := run(core.Value{Fields: []core.Value{{Word: 3}}}); err == nil {
+		t.Errorf("a list of numbers is a list of items: %v", got)
+	}
+	text, err := core.Render(p, "auto")
+	if want := "Vergo.answerList 9223372036854775807 (fun x"; err != nil || !strings.Contains(text, want) {
+		t.Errorf("%v, want %s in\n%s", err, want, text)
+	}
+}
+
 func TestUnknownReceiver(t *testing.T) {
 	p := loadUnknown(t, "Meter.Both")
 	replies := []int{5, 12}
@@ -145,6 +166,7 @@ func TestUnknownModels(t *testing.T) {
 		"Named": "Store.Find", "FindTwice": "Store.Find", "Meter.Next": "Meter.Read", "Meter.Both": "Meter.Read", "Apply": "Apply.f",
 		"Empty": "Meter.Read", "Expired": "time.Now", "Age": "time.Now", "Left": "time.Now",
 		"Missing": "Store.Get", "UseNum": "Store.Use", "Fill": "Store.Fill",
+		"Raw": "Store.Raw", "Self": "Store.Get, Store.Self", "Largest": "Store.All", "Both": "Counter.Count",
 		"Plain": "", "HasStore": "",
 	} {
 		p, err := core.Load(".", "./testdata/unknown", name)
@@ -183,11 +205,14 @@ func TestUnknownErrorsAreTrusted(t *testing.T) {
 
 func TestUnknownRefusals(t *testing.T) {
 	for name, want := range map[string]string{
-		"Raw":    "gets a slice from code from outside",
+		"Rows":   "result of type [][]int from code from outside",
+		"Table":  "gets a map from code from outside",
+		"Any":    "gets an interface without methods from code from outside",
+		"Change": "store to read-only slice",
+		"Extend": "append to a slice that something else may reach",
 		"Send":   "hands a slice to code from outside",
 		"Map":    "hands a map to code from outside",
 		"Each":   "hands a function to code from outside",
-		"Self":   "gets an interface from code from outside",
 		"UseBox": "hands an interface with a pointer or slice in it to code from outside", "ReportFailure": "hands an interface with a pointer or slice in it to code from outside",
 		"Write": "", "Go": "", "Defer": "",
 	} {
@@ -264,6 +289,13 @@ func TestUnknownValidation(t *testing.T) {
 			each(p, func(e *core.Expr) {
 				if e.Op == "answer" {
 					e.Args = []*core.Expr{{Op: "const", Type: "string"}}
+				}
+			})
+		}},
+		{"Raw", func(p *core.Program) { // A list of lists has no answer.
+			each(p, func(e *core.Expr) {
+				if e.Op == "answer" {
+					e.Type = "slice:[]uint8"
 				}
 			})
 		}},

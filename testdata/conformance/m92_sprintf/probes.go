@@ -60,3 +60,9 @@ func Both(n int) (string, error) {
 	}
 	return text, nil
 }
+
+// Date has numbers with a width, filled up with zeros.
+func Date(year int, month uint8) string { return fmt.Sprintf("%04d-%02d", year, month) }
+
+// Cells fills numbers up with spaces on either side.
+func Cells(a int64, b uint16) string { return fmt.Sprintf("|%6d|%-5d|", a, b) }

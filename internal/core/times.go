@@ -145,7 +145,9 @@ func (p *Program) usesShortTimes() bool {
 // asksForTimes reports whether p, or a function that it calls, gets a time from
 // unknown code.
 func (p *Program) asksForTimes() bool {
-	return visitExpressions(p, func(e *Expr) bool { return e.Op == timePartOp }) || slices.ContainsFunc(p.Callees, (*Program).asksForTimes)
+	return visitExpressions(p, func(e *Expr) bool {
+		return e.Op == timePartOp || e.Op == answerOp && p.leadsTo(e.Type, timeRecord, map[string]bool{})
+	}) || slices.ContainsFunc(p.Callees, (*Program).asksForTimes)
 }
 
 const (

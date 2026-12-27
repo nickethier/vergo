@@ -58,6 +58,8 @@ func TestNativeSprintf(t *testing.T) {
 		show("Number", []any{Number(Level(n))}, Level(n))
 		// The test reads its inputs as signed numbers.
 		show("Widths", []any{Widths(int8(n), uint8(n), int64(n), uint64(n)>>1)}, int8(n), uint8(n), int64(n), uint64(n)>>1)
+		show("Date", []any{Date(n, uint8(n))}, n, uint8(n))
+		show("Cells", []any{Cells(int64(n), uint16(n))}, int64(n), uint16(n))
 		text, err := Both(n)
 		show("Both", []any{text, err}, n)
 		for _, m := range []int{0, -1, 10} {

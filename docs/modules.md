@@ -414,7 +414,7 @@ In Lean the interface is a structure with a field `Kind` and a field for each ty
 
 Vergo rejects these uses:
 
-- A method call on an interface whose type the same code also looks up in a type switch or assertion. Call the method inside a case that names one type, or give the interface an unexported method, as below. Without such a lookup, the method is [code that Vergo does not know](#calls-to-code-that-vergo-does-not-know).
+- In a Lean contract, a method call on an interface that can hold types which the code does not list. Call the method inside a case that names one type, or give the interface an unexported method, as below. In a rule, the method of any other type is [code that Vergo does not know](#calls-to-code-that-vergo-does-not-know).
 - A type assertion to another interface, or a conversion to one when the type is not known.
 - A comparison of two interfaces. A comparison with nil is fine.
 - A change to a struct or slice after an interface holds it.
@@ -450,7 +450,33 @@ Vergo cannot know what `Get` does, so the model lets it return any `int` with an
 
 `time.Now()` works the same way: each call returns any time, also an earlier one than the last call. `time.Since(t)` and `time.Until(t)` ask for the time and subtract.
 
-The arguments have to be copies, such as numbers, strings, errors, interfaces, and structs and arrays of these, or [a pointer to a struct that the code is done with](#change-a-struct-from-a-store). A result can be a number, a string, a Boolean, an error, a struct of these or a pointer to one. Vergo rejects a call that hands over any other pointer, a slice, a map or a function, because the code behind it could change what they lead to. It also rejects a result that is a slice, array, map, interface or function, and such calls in a function that writes to a slice.
+The arguments have to be copies, such as numbers, strings, errors, interfaces, and structs and arrays of these, or [a pointer to a struct that the code is done with](#change-a-struct-from-a-store). A result can be a number, a string, a Boolean, an error, another interface with methods, a slice, a struct of these or a pointer to one. Vergo rejects a call that hands over any other pointer, a slice, a map or a function, because the code behind it could change what they lead to. It also rejects a result that is an array, map, function, channel or `any`, a slice of slices or of errors, and such calls in a function that writes to a slice.
+
+A list or an interface from outside works like this:
+
+```go
+type Supplier interface {
+	Offers(sku string) []Offer
+	Partner() Supplier
+}
+
+func Best(s Supplier, sku string) int {
+	best := 0
+	for _, o := range s.Offers(sku) {
+		best = max(best, o.Discount)
+	}
+	return best
+}
+
+func RuleBest(s Supplier, sku string) bool { return Best(s, sku) >= 0 }
+```
+
+- The list can have any length and any elements. Another call can return another list, so read it once if two places need the same one: `offers := s.Offers(sku)`.
+- An interface or pointer that a call returns can be nil, also inside a list. Only the inputs of a rule are not. Check it, as in `if p := s.Partner(); p != nil`, or `vergo try` finds the panic.
+- The code cannot write to such a list or append to it, because the code outside may keep it. Copy the elements that you need into a list of your own.
+- A list can mix your own types with ones that Vergo does not know, as in `[]Supplier{stored{}, s}`. Vergo follows the methods of the types that it knows.
+
+[Milestone 117](milestones/milestone-117.md) has examples and proofs.
 
 This works in rules only. `vergo add` and `vergo conform` refuse a function with such calls, because a Lean contract has no way to say what a call returned. `vergo try` [writes the missing code itself](rules.md#code-from-outside). [Milestone 105](milestones/milestone-105.md) has the details.
 
@@ -596,7 +622,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Format a text
 
-`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, without a width or a flag, and with strings and whole numbers as arguments. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number. Reports state this assumption, and tests compare it with real Go. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
+`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, and with strings and whole numbers as arguments. `%d` can have a width up to 100, as in `%04d`, `%4d` and `%-4d`. Other flags and widths are rejected. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number, filled up to the width. Reports state this assumption, and tests compare it with real Go. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
 
 ### Build a text
 

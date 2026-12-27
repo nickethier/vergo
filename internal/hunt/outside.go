@@ -1,0 +1,197 @@
+package main
+
+import (
+	"fmt"
+	"go/types"
+	"slices"
+	"strings"
+
+	"github.com/nickethier/vergo/internal/core"
+)
+
+// The driver implements the interfaces that a function gets. A method returns
+// the same in each call, and all slices of one type share an array with room
+// behind them. A write that Vergo misses so shows up in a later answer.
+
+// faked reports whether the driver can implement an interface of the package.
+func faked(t types.Type) bool {
+	named, ok := t.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && types.IsInterface(t) && fakeable(t, named.Obj().Pkg(), map[types.Type]bool{})
+}
+
+// fakeable reports whether the driver can make values of a type that a method
+// takes or returns. It does not import packages.
+func fakeable(t types.Type, pkg *types.Package, seen map[types.Type]bool) bool {
+	if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != pkg {
+		return named.Obj().Pkg() == nil
+	}
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return writable(t)
+	case *types.Slice:
+		return fakeable(u.Elem(), pkg, seen)
+	case *types.Pointer:
+		_, ok := u.Elem().Underlying().(*types.Struct)
+		return ok && fakeable(u.Elem(), pkg, seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !fakeable(f.Type(), pkg, seen) {
+				return false
+			}
+		}
+		return true
+	case *types.Interface:
+		for m := range u.Methods() {
+			for _, vs := range []*types.Tuple{m.Signature().Params(), m.Signature().Results()} {
+				for v := range vs.Variables() {
+					if !fakeable(v.Type(), pkg, seen) {
+						return false
+					}
+				}
+			}
+		}
+		return u.NumMethods() != 0
+	}
+	return false
+}
+
+// interfaces adds the interfaces that a value of type t can lead to.
+func interfaces(t types.Type, out []*types.Named) []*types.Named {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return interfaces(u.Elem(), out)
+	case *types.Pointer:
+		return interfaces(u.Elem(), out)
+	case *types.Struct:
+		for f := range u.Fields() {
+			out = interfaces(f.Type(), out)
+		}
+	case *types.Interface:
+		named, ok := t.(*types.Named)
+		if !ok || named.Obj().Pkg() == nil || slices.Contains(out, named) {
+			return out
+		}
+		out = append(out, named)
+		for m := range u.Methods() {
+			for v := range m.Signature().Results().Variables() {
+				out = interfaces(v.Type(), out)
+			}
+		}
+	}
+	return out
+}
+
+// writeFakes adds a type for each interface that the functions get.
+func writeFakes(b *strings.Builder, fs []function) {
+	var all []*types.Named
+	for _, f := range fs {
+		for _, t := range f.Params {
+			all = interfaces(t, all)
+		}
+	}
+	for _, t := range all {
+		name := t.Obj().Name()
+		fmt.Fprintf(b, "\ntype huntFake_%s struct{}\n\n", name)
+		var calls strings.Builder
+		for m := range t.Underlying().(*types.Interface).Methods() {
+			var params, zeros, results []string
+			sig := m.Signature()
+			for i := range sig.Params().Len() {
+				p := sig.Params().At(i).Type()
+				if sig.Variadic() && i == sig.Params().Len()-1 {
+					params = append(params, "_ ..."+typeName(p.(*types.Slice).Elem()))
+					continue
+				}
+				params = append(params, "_ "+typeName(p))
+				zeros = append(zeros, "*new("+typeName(p)+")")
+			}
+			fill := ""
+			for i := range sig.Results().Len() {
+				results = append(results, fmt.Sprintf("r%d %s", i, typeName(sig.Results().At(i).Type())))
+				fill += fmt.Sprintf("huntAnswer(\"%s.%s\", %d, &r%d); ", name, m.Name(), i, i)
+			}
+			fmt.Fprintf(b, "func (huntFake_%s) %s(%s) (%s) { %sreturn }\n", name, m.Name(), strings.Join(params, ", "), strings.Join(results, ", "), fill)
+			fmt.Fprintf(&calls, " f.%s(%s);", m.Name(), strings.Join(zeros, ", "))
+		}
+		fmt.Fprintf(b, "\nfunc init() { huntFakes[reflect.TypeFor[%s]()] = huntFake{huntFake_%s{}, func() { var f huntFake_%s;%s }} }\n", name, name, name, calls.String())
+	}
+}
+
+// answerPart is one part of what a method returns.
+type answerPart struct {
+	Value core.Value
+	Error bool
+}
+
+// otherKind is what a model has for an interface that holds a type which it does
+// not know. See internal/core/variants.go.
+const otherKind = 255
+
+// answers gives the evaluator what the methods returned in Go. A model that looks
+// into errors asks for more parts of each of them.
+func (c call) answers(p *core.Program) func(core.Answer) core.Value {
+	r, detailed := errorRecord(p)
+	return func(a core.Answer) core.Value {
+		var parts []core.Value
+		for _, x := range c.Answers[a.Call] {
+			if detailed && x.Error {
+				parts = append(parts, flat(outside(p, r, x.Value.Word != 0))...)
+			} else {
+				parts = append(parts, x.Value)
+			}
+		}
+		if a.Part >= len(parts) {
+			panic(fmt.Sprintf("no part %d of what %s returns", a.Part, a.Call))
+		}
+		return parts[a.Part]
+	}
+}
+
+// flat returns the parts of a value that is not a list.
+func flat(v core.Value) []core.Value {
+	if len(v.Fields) == 0 {
+		return []core.Value{v}
+	}
+	var out []core.Value
+	for _, f := range v.Fields {
+		out = append(out, flat(f)...)
+	}
+	return out
+}
+
+// errorRecord returns what p, or a function that it calls, keeps of an error.
+func errorRecord(p *core.Program) (r core.Record, ok bool) {
+	if r, ok = p.Records["record:error"]; ok {
+		return r, ok
+	}
+	for _, q := range p.Callees {
+		if r, ok = errorRecord(q); ok {
+			break
+		}
+	}
+	return r, ok
+}
+
+// outside is an interface with a value of a type that the model does not list.
+func outside(p *core.Program, r core.Record, set bool) core.Value {
+	v := empty(p, r)
+	if set {
+		v.Fields[0].Word = otherKind
+	}
+	return v
+}
+
+func empty(p *core.Program, r core.Record) (v core.Value) {
+	for _, f := range r.Fields {
+		var x core.Value
+		if inner, ok := p.Records[f.Type]; ok {
+			x = empty(p, inner)
+		}
+		v.Fields = append(v.Fields, x)
+	}
+	return v
+}

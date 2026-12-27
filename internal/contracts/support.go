@@ -26,3 +26,9 @@ var decimal string
 
 // Decimal defines the digits of a number. Models of formatted texts contain it.
 func Decimal() string { return decimal }
+
+//go:embed Padded.lean
+var padded string
+
+// Padded defines the text of a number with a width. It needs Decimal.
+func Padded() string { return padded }
