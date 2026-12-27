@@ -37,6 +37,7 @@ core TestDeleteBounds 26
 core TestDeleteStorage 20
 core TestDispatchOracle 9
 core TestDurations 251
+core TestDurationsAgainstGo 45
 core TestErrorAnswerBoundary 16
 core TestErrorAnswerUses 20
 core TestErrorAnswers 160
@@ -128,6 +129,7 @@ core TestPartialStructs 23
 core TestPartitionEqualOrderedNativeReplay 22
 core TestPartitionEqualShortWindows 5
 core TestPartitionOrderedNativeReplay 31
+core TestPaths 250
 core TestPdqSortNativeReplay 325
 core TestPieces 300
 core TestPiecesAgainstGo 15
@@ -154,6 +156,7 @@ core TestSearchCallbackOracle 23
 core TestSearches 101
 core TestSharedJoins 17
 core TestSharedRuneMutation 8
+core TestShortPaths 90
 core TestShorterSlices 48
 core TestSiftDownNativeReplay 77
 core TestSignatureComposition 6
