@@ -91,8 +91,8 @@ func TestDNSReplay(t *testing.T) {
 			}
 		} else if r.Mismatch == nil || r.Mismatch.Step != 4 || r.Mismatch.Action != "deliver" ||
 			!slices.Equal(r.Mismatch.Diffs, []itf.FieldDiff{
-				{Path: "packets", Kind: "missing", Want: `{"id": 4, "rcode": 2, "tx": 1}`},
-				{Path: "packets", Kind: "unexpected", Got: `{"id": 4, "rcode": 5, "tx": 1}`},
+				{Path: "packets", Kind: "missing", Want: `{id: 4, rcode: 2, tx: 1}`},
+				{Path: "packets", Kind: "unexpected", Got: `{id: 4, rcode: 5, tx: 1}`},
 			}) {
 			t.Fatalf("missing route divergence: %+v", r)
 		}
