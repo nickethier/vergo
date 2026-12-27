@@ -71,20 +71,27 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 			}
 			spec.projections = append(spec.projections, label)
 		}
+		if r.Linked {
+			spec.projections = []string{"«f_NonNil»", "«f_Value»"}
+		}
 		table[key] = spec
 	}
 
 	// Preserve stable names while declaring each dependency before its users.
 	var b strings.Builder
-	v := view{p: p, records: table, signed: true, machine: !legacy}
+	v := view{p: p, records: table, schemas: schemas, signed: true, machine: !legacy}
 	emitted := map[string]bool{}
 	var emit func(string)
 	emit = func(key string) {
 		if emitted[key] {
 			return
 		}
-		emitted[key] = true
 		r := schemas[key]
+		if r.Linked {
+			emit(pointed(key)) // It declares both.
+			return
+		}
+		emitted[key] = true
 		for _, f := range r.Fields {
 			t := f.Type
 			if elem, ok := listElem(t); ok {
@@ -92,11 +99,14 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 			} else if _, elem, ok := mapType(t); ok {
 				t = elem
 			}
-			if _, ok := schemas[t]; ok {
+			if _, ok := schemas[t]; ok && !pointsTo(t, key) {
 				emit(t)
 			}
 		}
 		spec := table[key]
+		if linked := pointerKey(key); schemas[linked].Linked {
+			b.WriteString(v.linkedType(table[linked].name, linked, spec, r, used))
+		}
 		if len(r.Skipped) != 0 {
 			names := make([]string, len(r.Skipped))
 			for i, f := range r.Skipped {
@@ -109,6 +119,9 @@ func recordLayout(p *Program, projection proofProjection) (map[string]leanRecord
 			fmt.Fprintf(&b, "  %s : %s\n", spec.projections[i], rooted(v.leanType(f.Type), used))
 		}
 		b.WriteString("  deriving DecidableEq, Repr\n\n")
+		if linked := pointerKey(key); schemas[linked].Linked {
+			b.WriteString(v.linkedDefinitions(table[linked].name, linked, spec, r))
+		}
 	}
 	for _, key := range keys {
 		emit(key)

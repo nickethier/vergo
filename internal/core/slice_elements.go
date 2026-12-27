@@ -29,15 +29,19 @@ import (
 
 // elementCalls is what the copies for one root do with pointers to elements.
 type elementCalls struct {
-	first   token.Pos         // the first call that gets one, if any
-	refused *instructionError // why a copy still has such a pointer, or nil
-	locks   bool              // The copies leave out calls of Lock and Unlock.
+	first    token.Pos         // the first call that gets one, if any
+	refused  *instructionError // why a copy still has such a pointer, or nil
+	locks    bool              // The copies leave out calls of Lock and Unlock.
+	reserves token.Pos         // a statement that moved a slice to larger memory, if any, see reserved_capacity.go
 }
 
 // check rejects a model that changes elements of a slice argument. Code that
 // stores to them without a method is rejected too, because the model cannot show
 // the change to the caller.
 func (c elementCalls) check(p *Program, fset *token.FileSet) error {
+	if c.reserves.IsValid() && p.describesMemory() {
+		return &instructionError{position: fset.PositionFor(c.reserves, false), code: "unsupported_operation", message: "a copy to larger memory in a function whose model describes memory", feature: FeatureCap}
+	}
 	if !c.first.IsValid() {
 		return nil
 	}

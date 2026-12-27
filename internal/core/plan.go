@@ -32,6 +32,7 @@ type RenderInterface struct {
 	NilResults        []int             `json:"nil_results,omitempty"`        // those that can be nil with an error
 	ReturnsReceiver   bool              `json:"returns_receiver,omitempty"`   // the Go result is the receiver, so Results leaves it out
 	PointerValues     bool              `json:"pointer_values,omitempty"`     // pointers to structs are nil flags with contents
+	LinkedValues      bool              `json:"linked_values,omitempty"`      // some of them lead to lists or trees
 	InterfaceValues   bool              `json:"interface_values,omitempty"`   // interfaces are Kinds with contents
 	SealedInterfaces  bool              `json:"sealed_interfaces,omitempty"`  // some of them can hold no other type
 	UnknownCalls      []string          `json:"unknown_calls,omitempty"`      // calls to code from outside, in the function itself
@@ -69,6 +70,7 @@ type RenderValue struct {
 	Element  *RenderValue   `json:"element,omitempty"`
 	Fields   []RenderBinder `json:"fields,omitempty"`
 	Skipped  []SkippedField `json:"skipped,omitempty"` // Go fields without a model
+	Linked   bool           `json:"linked,omitempty"`  // a list or tree, whose number of nodes has the bounds
 	Valid    string         `json:"valid,omitempty"`   // a Lean predicate that a rule assumes of its inputs
 }
 
@@ -197,7 +199,7 @@ func planUnit(p *Program, path string, policy planPolicy) (*renderPlan, error) {
 		plan.abi.MayReject = plan.abi.MayReject || child.abi.MayReject
 	}
 	if p.Recursive {
-		if v.encoding != optionalResult {
+		if v.encoding != optionalResult && !p.callsItself() {
 			return nil, fmt.Errorf("%s: self-recursion requires an optional result", p.Function)
 		}
 		v.self = callInterface{encoding: v.encoding, boundary: plan.abi}
@@ -241,6 +243,11 @@ func (v *view) planValues() {
 			value.Element, value.Min, value.Max = &entry, "0", strconv.FormatInt(max, 10)
 		}
 		value.Skipped = v.p.Records[t].Skipped
+		if v.p.Records[t].Linked {
+			// The names and the number of nodes say what its fields would.
+			value.Linked, value.Min, value.Max = true, "0", strconv.FormatUint(mostNodes(v.p.Bits), 10)
+			value.Skipped = v.p.Records[pointed(t)].Skipped
+		}
 		if v.p.validTimes && t == timeRecord {
 			value.Valid = "Vergo.Time.Valid"
 		}
@@ -332,7 +339,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), FreeLocks: p.takesLocks(), ErrorValues: p.hasErrors(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), FreeLocks: p.takesLocks(), ErrorValues: p.hasErrors(),
 		UnknownCalls: slices.Clone(p.Unknown), NonNilInputs: p.NonNilInputs,
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,

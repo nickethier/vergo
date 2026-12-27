@@ -56,7 +56,7 @@ A proof covers the type arguments of its model and no others. For a generic func
 | Concat | `slices.Concat` for strings |
 | Turned | `slices.Reverse` on a slice of strings |
 | Declared, wrap | A type declared inside a generic function |
-| Tree.Depth | A generic type that refers to itself |
+| Tree.Depth | A generic type with a slice of pointers to itself |
 
 The packages `sync`, `sync/atomic`, `unique` and `iter` are not copied.
 

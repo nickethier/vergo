@@ -101,9 +101,7 @@ func TestSkippedFields(t *testing.T) {
 // Each message names the field, or the struct that would carry it out.
 func TestSkippedFieldUses(t *testing.T) {
 	for name, want := range map[string]string{
-		"Cache.Last":        "field next of type *",
 		"Cache.Logged":      "field log of type [][]string",
-		"Cache.Nested":      "Cache).Last: field next of type *",
 		"Cache.Evict":       "field onEvict of type func(uint64)",
 		"Cache.Unlock":      "field lock of type chan struct{}",
 		"Cache.Addr":        "field watch of type *uint64",

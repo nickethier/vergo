@@ -25,3 +25,10 @@ func Odd(n uint8) bool {
 	}
 	return Even(n - 1)
 }
+
+func Pending(n uint8) uint8 {
+	if n == 0 {
+		return 0
+	}
+	return 1 + Pending(n-1)
+}

@@ -1,0 +1,451 @@
+import Contract
+
+set_option linter.unusedSimpArgs false
+
+open StableSort
+open SortKey (keys key)
+
+/-- `int(uint(x+y) >> 1)`, for a sum that fits in an int. -/
+private theorem middle (x y : Nat) (h : x + y < Target.intLimit) :
+    Vergo.signedWord ((((x : Int) + y) % ((2 * Target.intLimit : Nat) : Int)).toNat >>> 1) (2 * Target.intLimit)
+      Target.intLimit = (((x + y) / 2 : Nat) : Int) := by
+  have e : (((x : Int) + y) % ((2 * Target.intLimit : Nat) : Int)).toNat = x + y := by
+    rw [Int.emod_eq_of_lt (by omega) (by omega)]; omega
+  rw [e, Nat.shiftRight_eq_div_pow, Nat.pow_one, Vergo.signedWord]
+  have f : (x + y) / 2 % (2 * Target.intLimit) = (x + y) / 2 := Nat.mod_eq_of_lt (by omega)
+  simp only [f]
+  rw [if_pos (by omega)]
+  rfl
+
+private theorem compare (xs : List Nat) (i j : Nat) :
+    Callee0.implementation (xs[i]?.getD 0) (xs[j]?.getD 0) < 0 ↔ keyAt xs i < keyAt xs j :=
+  Callee0.proved _ _
+
+private theorem getD_eq {xs : List Nat} {i : Nat} (h : i < xs.length) : some (xs[i]?.getD 0) = xs[i]? := by
+  simp [List.getElem?_eq_getElem h]
+
+/-- One more exchange carries `[s, s+1)` one step to the right. -/
+private theorem carry_right {xs : List Nat} {s k : Nat} (sk : s ≤ k) (fits : k + 1 < xs.length) :
+    ((rotated xs s (s + 1) (k + 1)).set k ((rotated xs s (s + 1) (k + 1))[k + 1]?.getD 0)).set (k + 1)
+      ((rotated xs s (s + 1) (k + 1))[k]?.getD 0) = rotated xs s (s + 1) (k + 2) := by
+  have size := length_rotated (xs := xs) (s := s) (m := s + 1) (e := k + 1) (by omega) (by omega) (by omega)
+  apply List.ext_getElem?
+  intro p
+  rw [List.getElem?_set, List.getElem?_set, List.length_set, getD_eq (by omega), getD_eq (by omega), size]
+  simp only [getElem?_rotated (xs := xs) (show s ≤ s + 1 by omega) (show s + 1 ≤ k + 1 by omega) (show k + 1 ≤ xs.length by omega),
+    getElem?_rotated (xs := xs) (show s ≤ s + 1 by omega) (show s + 1 ≤ k + 2 by omega) (show k + 2 ≤ xs.length by omega)]
+  repeat' split
+  all_goals first | omega | rfl | (congr 1; omega)
+
+/-- One more exchange carries `[m, m+1)` one step to the left. -/
+private theorem carry_left {xs : List Nat} {k m : Nat} (km : k + 1 ≤ m) (fits : m < xs.length) :
+    ((rotated xs (k + 1) m (m + 1)).set (k + 1) ((rotated xs (k + 1) m (m + 1))[k]?.getD 0)).set k
+      ((rotated xs (k + 1) m (m + 1))[k + 1]?.getD 0) = rotated xs k m (m + 1) := by
+  have size := length_rotated (xs := xs) (s := k + 1) (m := m) (e := m + 1) (by omega) (by omega) (by omega)
+  apply List.ext_getElem?
+  intro p
+  rw [List.getElem?_set, List.getElem?_set, List.length_set, getD_eq (by omega), getD_eq (by omega), size]
+  simp only [getElem?_rotated (xs := xs) (show k + 1 ≤ m by omega) (show m ≤ m + 1 by omega) (show m + 1 ≤ xs.length by omega),
+    getElem?_rotated (xs := xs) (show k ≤ m by omega) (show m ≤ m + 1 by omega) (show m + 1 ≤ xs.length by omega)]
+  repeat' split
+  all_goals first | omega | rfl | (congr 1; omega)
+
+section
+variable (recur : List Nat → Int → Int → Int → Option (List Nat)) (xs : List Nat) (a m b : Nat)
+
+/-- The only element of the first block looks for its place in the second one. -/
+private theorem find_first (limit : (2 * xs.length : Int) < indexLimit) (am : a < m) (fits : b ≤ xs.length)
+    (order : SortedOn xs m b) (n extra i j : Nat) (mi : m ≤ i) (ij : i ≤ j) (jb : j ≤ b)
+    (low : ∀ k, m ≤ k → k < i → keyAt xs k < keyAt xs a)
+    (high : ∀ k, j ≤ k → k < b → keyAt xs a ≤ keyAt xs k) (enough : j - i ≤ n) :
+    ∃ s rest, extra ≤ rest ∧ m ≤ s ∧ s ≤ b ∧ (∀ k, m ≤ k → k < s → keyAt xs k < keyAt xs a) ∧
+      (∀ k, s ≤ k → k < b → keyAt xs a ≤ keyAt xs k) ∧
+      run recur xs a m b (n + 1 + extra) false false false i j 0 0 0 xs =
+        run recur xs a m b rest false false true s a 0 0 0 xs := by
+  induction n generalizing i j with
+  | zero =>
+    have e : i = j := by omega
+    subst e
+    refine ⟨i, extra, Nat.le_refl _, mi, jb, low, high, ?_⟩
+    have stop : ¬(i : Int) < i := by omega
+    rw [show 0 + 1 + extra = extra + 1 by omega, run]
+    simp only [step, Bool.false_eq_true, if_false, if_neg stop]
+  | succ n ih =>
+    rw [show n + 1 + 1 + extra = (n + 1 + extra) + 1 by omega, run]
+    by_cases more : i < j
+    · have limitNat : 2 * xs.length < Target.intLimit := by
+        change (2 * xs.length : Int) < (Target.intLimit : Int) at limit
+        exact_mod_cast limit
+      have mid := middle i j (by omega)
+      generalize hc : (i + j) / 2 = c at mid
+      simp only [Target.intLimit, Nat.reduceMul, Int.cast_ofNat_Int] at mid
+      have moreInt : (i : Int) < j := by omega
+      have r1 : -indexLimit ≤ (i + j : Int) ∧ (i + j : Int) < indexLimit := by omega
+      have r2 : 0 ≤ (c : Int) ∧ (c : Int) < (xs.length : Int) := by omega
+      have r3 : 0 ≤ (a : Int) ∧ (a : Int) < (xs.length : Int) := by omega
+      have r4 : -indexLimit ≤ (c + 1 : Int) ∧ (c + 1 : Int) < indexLimit := by omega
+      by_cases less : keyAt xs c < keyAt xs a
+      · obtain ⟨s, rest, h⟩ := ih (c + 1) j (by omega) (by omega) jb
+          (fun k h1 h2 => Nat.lt_of_le_of_lt (order.le h1 (by omega) (by omega)) less) high (by omega)
+        refine ⟨s, rest, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
+        rw [← h.2.2.2.2.2]
+        simp only [step, Bool.false_eq_true, if_false, if_pos moreInt, if_pos r1, mid, Int.cast_ofNat_Int, if_pos r2, if_pos r3, if_pos r4,
+          Int.toNat_natCast, compare, if_pos less, Int.natCast_add, Int.natCast_one]
+      · obtain ⟨s, rest, h⟩ := ih i c mi (by omega) (by omega) low
+          (fun k h1 h2 => Nat.le_trans (Nat.le_of_not_lt less) (order.le (by omega) h1 h2)) (by omega)
+        refine ⟨s, rest, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
+        rw [← h.2.2.2.2.2]
+        simp only [step, Bool.false_eq_true, if_false, if_pos moreInt, if_pos r1, mid, Int.cast_ofNat_Int, if_pos r2, if_pos r3,
+          Int.toNat_natCast, compare, if_neg less]
+    · have e : i = j := by omega
+      subst e
+      refine ⟨i, n + 1 + extra, by omega, mi, jb, low, high, ?_⟩
+      have stop : ¬(i : Int) < i := by omega
+      simp only [step, Bool.false_eq_true, if_false, if_neg stop]
+
+private theorem move_first (limit : (2 * xs.length : Int) < indexLimit) (s : Nat) (as : a < s) (fits : s ≤ xs.length)
+    (n k : Nat) (ak : a ≤ k) (ks : k < s) (enough : s - 1 - k < n) :
+    run recur xs a m b n false false true s k 0 0 0 (rotated xs a (a + 1) (k + 1)) = some (rotated xs a (a + 1) s) := by
+  induction n generalizing k with
+  | zero => omega
+  | succ n ih =>
+    rw [run]
+    have r0 : -indexLimit ≤ (s - 1 : Int) := by omega
+    by_cases more : k < s - 1
+    · have size := length_rotated (xs := xs) (s := a) (m := a + 1) (e := k + 1) (by omega) (by omega) (by omega)
+      have moreInt : (k : Int) < s - 1 := by omega
+      have r1 : -indexLimit ≤ (k + 1 : Int) ∧ (k + 1 : Int) < indexLimit := by omega
+      have r2 : 0 ≤ (k : Int) ∧ (k : Int) < (xs.length : Int) := by omega
+      have r3 : 0 ≤ (k + 1 : Int) ∧ (k + 1 : Int) < (xs.length : Int) := by omega
+      have t : (k + 1 : Int).toNat = k + 1 := by omega
+      have next := ih (k + 1) (by omega) (by omega) (by omega)
+      rw [← carry_right (xs := xs) ak (by omega)] at next
+      simpa only [step, Bool.false_eq_true, if_false, if_true, if_pos r0, if_pos moreInt, if_pos r1, List.length_set, size,
+        if_pos r2, if_pos r3, t, Int.toNat_natCast, Int.natCast_add, Int.natCast_one] using next
+    · have stop : ¬(k : Int) < s - 1 := by omega
+      have e : k + 1 = s := by omega
+      simp only [step, Bool.false_eq_true, if_false, if_true, if_pos r0, if_neg stop, e]
+
+/-- The only element of the second block looks for its place in the first one. -/
+private theorem find_last (limit : (2 * xs.length : Int) < indexLimit) (fits : m < xs.length)
+    (order : SortedOn xs a m) (n extra i j : Nat) (ai : a ≤ i) (ij : i ≤ j) (jm : j ≤ m)
+    (low : ∀ k, a ≤ k → k < i → keyAt xs k ≤ keyAt xs m)
+    (high : ∀ k, j ≤ k → k < m → keyAt xs m < keyAt xs k) (enough : j - i ≤ n) :
+    ∃ s rest, extra ≤ rest ∧ a ≤ s ∧ s ≤ m ∧ (∀ k, a ≤ k → k < s → keyAt xs k ≤ keyAt xs m) ∧
+      (∀ k, s ≤ k → k < m → keyAt xs m < keyAt xs k) ∧
+      run recur xs a m b (n + 1 + extra) false true false i j 0 0 0 xs =
+        run recur xs a m b rest false true true s m 0 0 0 xs := by
+  induction n generalizing i j with
+  | zero =>
+    have e : i = j := by omega
+    subst e
+    refine ⟨i, extra, Nat.le_refl _, ai, jm, low, high, ?_⟩
+    have stop : ¬(i : Int) < i := by omega
+    rw [show 0 + 1 + extra = extra + 1 by omega, run]
+    simp only [step, Bool.false_eq_true, if_false, if_true, if_neg stop]
+  | succ n ih =>
+    rw [show n + 1 + 1 + extra = (n + 1 + extra) + 1 by omega, run]
+    by_cases more : i < j
+    · have limitNat : 2 * xs.length < Target.intLimit := by
+        change (2 * xs.length : Int) < (Target.intLimit : Int) at limit
+        exact_mod_cast limit
+      have mid := middle i j (by omega)
+      generalize hc : (i + j) / 2 = c at mid
+      simp only [Target.intLimit, Nat.reduceMul, Int.cast_ofNat_Int] at mid
+      have moreInt : (i : Int) < j := by omega
+      have r1 : -indexLimit ≤ (i + j : Int) ∧ (i + j : Int) < indexLimit := by omega
+      have r2 : 0 ≤ (c : Int) ∧ (c : Int) < (xs.length : Int) := by omega
+      have r3 : 0 ≤ (m : Int) ∧ (m : Int) < (xs.length : Int) := by omega
+      have r4 : -indexLimit ≤ (c + 1 : Int) ∧ (c + 1 : Int) < indexLimit := by omega
+      by_cases less : keyAt xs m < keyAt xs c
+      · obtain ⟨s, rest, h⟩ := ih i c ai (by omega) (by omega) low
+          (fun k h1 h2 => Nat.lt_of_lt_of_le less (order.le (by omega) h1 h2)) (by omega)
+        refine ⟨s, rest, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
+        rw [← h.2.2.2.2.2]
+        simp only [step, Bool.false_eq_true, if_false, if_true, if_pos moreInt, if_pos r1, mid, Int.cast_ofNat_Int, if_pos r2, if_pos r3,
+          Int.toNat_natCast, compare, if_pos less]
+      · obtain ⟨s, rest, h⟩ := ih (c + 1) j (by omega) (by omega) jm
+          (fun k h1 h2 => Nat.le_trans (order.le h1 (by omega) (by omega)) (Nat.le_of_not_lt less)) high (by omega)
+        refine ⟨s, rest, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
+        rw [← h.2.2.2.2.2]
+        simp only [step, Bool.false_eq_true, if_false, if_true, if_pos moreInt, if_pos r1, mid, Int.cast_ofNat_Int, if_pos r2, if_pos r3,
+          if_pos r4, Int.toNat_natCast, compare, if_neg less, Int.natCast_add, Int.natCast_one]
+    · have e : i = j := by omega
+      subst e
+      refine ⟨i, n + 1 + extra, by omega, ai, jm, low, high, ?_⟩
+      have stop : ¬(i : Int) < i := by omega
+      simp only [step, Bool.false_eq_true, if_false, if_true, if_neg stop]
+
+private theorem move_last (limit : (2 * xs.length : Int) < indexLimit) (s : Nat) (fits : m < xs.length)
+    (n k : Nat) (sk : s ≤ k) (km : k ≤ m) (enough : k - s < n) :
+    run recur xs a m b n false true true s k 0 0 0 (rotated xs k m (m + 1)) = some (rotated xs s m (m + 1)) := by
+  induction n generalizing k with
+  | zero => omega
+  | succ n ih =>
+    rw [run]
+    by_cases more : s < k
+    · obtain ⟨p, rfl⟩ : ∃ p, k = p + 1 := ⟨k - 1, by omega⟩
+      have size := length_rotated (xs := xs) (s := p + 1) (m := m) (e := m + 1) (by omega) (by omega) (by omega)
+      have moreInt : ((p + 1 : Nat) : Int) > s := by omega
+      have e : ((p + 1 : Nat) : Int) - 1 = p := by omega
+      have r1 : -indexLimit ≤ (p : Int) := by omega
+      have r2 : 0 ≤ (p : Int) ∧ (p : Int) < (xs.length : Int) := by omega
+      have r3 : 0 ≤ ((p + 1 : Nat) : Int) ∧ ((p + 1 : Nat) : Int) < (xs.length : Int) := by omega
+      have next := ih p (by omega) (by omega) (by omega)
+      rw [← carry_left (xs := xs) (by omega) (by omega)] at next
+      simpa only [step, Bool.false_eq_true, if_false, if_true, if_pos moreInt, e, if_pos r1, List.length_set, size,
+        if_pos r2, if_pos r3, Int.toNat_natCast] using next
+    · have e : k = s := by omega
+      subst e
+      have stop : ¬(k : Int) > k := by omega
+      simp only [step, Bool.false_eq_true, if_false, if_true, if_neg stop]
+
+/-- The search for the cut. The positions `c` and `n-1-c` move towards each other. -/
+private theorem find_cut (limit : (2 * xs.length : Int) < indexLimit) (fits : b ≤ xs.length)
+    (first : SortedOn xs a m) (second : SortedOn xs m b) (n mid lo hi : Nat) (al : a ≤ lo) (hm : hi ≤ m)
+    (left : m + hi ≤ n) (right : n ≤ b + lo) (fuel extra i j : Nat) (li : lo ≤ i) (ij : i ≤ j) (jh : j ≤ hi)
+    (low : ∀ c, lo ≤ c → c < i → keyAt xs c ≤ keyAt xs (n - 1 - c))
+    (high : ∀ c, j ≤ c → c < hi → keyAt xs (n - 1 - c) < keyAt xs c) (enough : j - i ≤ fuel) :
+    ∃ s rest, extra < rest ∧ lo ≤ s ∧ s ≤ hi ∧ (∀ c, lo ≤ c → c < s → keyAt xs c ≤ keyAt xs (n - 1 - c)) ∧
+      (∀ c, s ≤ c → c < hi → keyAt xs (n - 1 - c) < keyAt xs c) ∧
+      run recur xs a m b (fuel + 1 + extra) true false false i j mid n ((n : Int) - 1) xs =
+        run recur xs a m b rest true false false s s mid n ((n : Int) - 1) xs := by
+  induction fuel generalizing i j with
+  | zero =>
+    have e : i = j := by omega
+    subst e
+    exact ⟨i, 0 + 1 + extra, by omega, li, jh, low, high, rfl⟩
+  | succ fuel ih =>
+    by_cases more : i < j
+    · rw [show fuel + 1 + 1 + extra = (fuel + 1 + extra) + 1 by omega, run]
+      have limitNat : 2 * xs.length < Target.intLimit := by
+        change (2 * xs.length : Int) < (Target.intLimit : Int) at limit
+        exact_mod_cast limit
+      have half := middle i j (by omega)
+      generalize hc : (i + j) / 2 = c at half
+      simp only [Target.intLimit, Nat.reduceMul, Int.cast_ofNat_Int] at half
+      have moreInt : (i : Int) < j := by omega
+      have e : (n : Int) - 1 - c = ((n - 1 - c : Nat) : Int) := by omega
+      have r1 : -indexLimit ≤ (i + j : Int) ∧ (i + j : Int) < indexLimit := by omega
+      have r2 : 0 ≤ (c : Int) ∧ (c : Int) < (xs.length : Int) := by omega
+      have r3 : 0 ≤ ((n - 1 - c : Nat) : Int) ∧ ((n - 1 - c : Nat) : Int) < (xs.length : Int) := by omega
+      have r4 : -indexLimit ≤ (c + 1 : Int) ∧ (c + 1 : Int) < indexLimit := by omega
+      have r5 : -indexLimit ≤ ((n - 1 - c : Nat) : Int) ∧ ((n - 1 - c : Nat) : Int) < indexLimit := by omega
+      by_cases less : keyAt xs (n - 1 - c) < keyAt xs c
+      · obtain ⟨s, rest, h⟩ := ih i c li (by omega) (by omega) low
+          (fun k h1 h2 => Nat.lt_of_le_of_lt (second.le (by omega) (by omega) (by omega))
+            (Nat.lt_of_lt_of_le less (first.le (by omega) h1 (by omega)))) (by omega)
+        refine ⟨s, rest, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
+        rw [← h.2.2.2.2.2]
+        simp only [step, if_true, if_pos moreInt, if_pos r1, half, e, Int.cast_ofNat_Int, if_pos r2, if_pos r3, if_pos r5,
+          Int.toNat_natCast, compare, if_pos less]
+      · obtain ⟨s, rest, h⟩ := ih (c + 1) j (by omega) (by omega) jh
+          (fun k h1 h2 => Nat.le_trans (first.le (by omega) (by omega) (by omega))
+            (Nat.le_trans (Nat.le_of_not_lt less) (second.le (by omega) (by omega) (by omega)))) high (by omega)
+        refine ⟨s, rest, h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, ?_⟩
+        rw [← h.2.2.2.2.2]
+        simp only [step, if_true, if_pos moreInt, if_pos r1, half, e, Int.cast_ofNat_Int, if_pos r2, if_pos r3, if_pos r5,
+          if_pos r4, Int.toNat_natCast, compare, if_neg less, Int.natCast_add, Int.natCast_one]
+    · have e : i = j := by omega
+      subst e
+      exact ⟨i, fuel + 1 + 1 + extra, by omega, li, jh, low, high, rfl⟩
+end
+
+/-- What a call does for windows of at most `d` elements. -/
+private def Merges (call : List Nat → Int → Int → Int → Option (List Nat)) (d : Nat) : Prop :=
+  ∀ (xs : List Nat) (a m b : Nat), 2 * xs.length < Target.intLimit → a < m → m < b → b ≤ xs.length → b - a ≤ d →
+    SortedOn xs a m → SortedOn xs m b → ∃ ys, call xs a m b = some ys ∧ Merged ys xs a b
+
+/-- The end of the function: exchange the blocks between the cuts, then merge both halves. -/
+private theorem finish_correct {recur : List Nat → Int → Int → Int → Option (List Nat)} {d : Nat} (ih : Merges recur d)
+    {xs : List Nat} {a m b s e mid n : Nat} (small : 2 * xs.length < Target.intLimit)
+    (width : b - a ≤ d + 1) (amid : a < mid) (midb : mid < b) (hn : n = s + e) (hmid : mid = s + (e - m))
+    (cut : Cut xs a s m e b) (first : SortedOn xs a m) (second : SortedOn xs m b) (fuel : Nat) (p : Int) :
+    ∃ ys, run recur xs a m b (fuel + 1) true false false s s mid n p xs = some ys ∧ Merged ys xs a b := by
+  have limit : (2 * xs.length : Int) < indexLimit := by
+    change (2 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  have ⟨as, sm, me, eb, fits, _, _⟩ := cut
+  have size := length_rotated sm me (show e ≤ xs.length by omega)
+  obtain ⟨h1, h2, h3, h4⟩ := cut.halves first second
+  rw [← hmid] at h2 h3
+  -- The exchange. It does nothing if a block is empty.
+  have turn : (if (s : Int) < m then
+      (if (m : Int) < e then Callee1.implementation xs s m e else some xs) else some xs) = some (rotated xs s m e) := by
+    by_cases g : s < m
+    · by_cases h : m < e
+      · rw [if_pos (by omega), if_pos (by omega)]
+        exact Callee1.proved xs s m e small g h (by omega)
+      · rw [if_pos (by omega), if_neg (by omega), rotated_empty sm me (by omega) (by omega)]
+    · rw [if_neg (by omega), rotated_empty sm me (by omega) (by omega)]
+  generalize hz : rotated xs s m e = zs at *
+  have left : ∃ ys, (if (a : Int) < s then (if (s : Int) < mid then recur zs a s mid else some zs) else some zs) = some ys ∧
+      Merged ys zs a mid := by
+    by_cases g : a < s
+    · by_cases h : s < mid
+      · rw [if_pos (by omega), if_pos (by omega)]
+        exact ih zs a s mid (by omega) g h (by omega) (by omega) h1 h2
+      · rw [if_pos (by omega), if_neg (by omega)]
+        exact ⟨zs, rfl, .refl (h1.mono (Nat.le_refl _) (by omega))⟩
+    · rw [if_neg (by omega)]
+      exact ⟨zs, rfl, .refl (h2.mono (by omega) (Nat.le_refl _))⟩
+  obtain ⟨ws, outL, doneL⟩ := left
+  have sizeW := doneL.length (by omega)
+  have same (k : Nat) (h : mid ≤ k) : ws[k]? = zs[k]? := same_of_drop doneL.after h
+  have right : ∃ ys, (if (mid : Int) < e then (if (e : Int) < b then recur ws mid e b else some ws) else some ws) = some ys ∧
+      Merged ys ws mid b := by
+    by_cases g : mid < e
+    · by_cases h : e < b
+      · rw [if_pos (by omega), if_pos (by omega)]
+        exact ih ws mid e b (by omega) g h (by omega) (by omega)
+          (h3.congr fun k g _ => same k g) (h4.congr fun k g _ => same k (by omega))
+      · rw [if_pos (by omega), if_neg (by omega)]
+        exact ⟨ws, rfl, .refl ((h3.mono (Nat.le_refl _) (by omega)).congr fun k g _ => same k g)⟩
+    · rw [if_neg (by omega)]
+      exact ⟨ws, rfl, .refl ((h4.mono (by omega) (Nat.le_refl _)).congr fun k g _ => same k g)⟩
+  obtain ⟨ys, outR, doneR⟩ := right
+  have merged : Merged ys xs a b := by
+    subst hz
+    rw [hmid] at doneL doneR
+    exact cut.finish first second doneL doneR
+  refine ⟨ys, ?_, merged⟩
+  clear hz
+  have stop : ¬(s : Int) < s := by omega
+  have e1 : (n : Int) - s = e := by omega
+  have r1 : -indexLimit ≤ (e : Int) ∧ (e : Int) < indexLimit := by omega
+  rw [run]
+  simp only [step, if_true, if_neg stop, e1, if_pos r1]
+  by_cases c1 : (s : Int) < m <;> by_cases c2 : (m : Int) < e <;> by_cases c3 : (a : Int) < s <;>
+    by_cases c4 : (s : Int) < mid <;> by_cases c5 : (mid : Int) < e <;> by_cases c6 : (e : Int) < b <;>
+    simp only [c1, c2, c3, c4, c5, c6, if_true, if_false, Option.some.injEq] at turn outL outR ⊢ <;>
+    simp only [turn, outL, outR, Option.elim]
+
+private theorem invoke_correct {recur : List Nat → Int → Int → Int → Option (List Nat)} {d : Nat} (ih : Merges recur d) :
+    Merges (invoke recur) (d + 1) := by
+  intro xs a m b small am mb fits width first second
+  have limit : (2 * xs.length : Int) < indexLimit := by
+    change (2 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  have r1 : -indexLimit ≤ (m - a : Int) ∧ (m - a : Int) < indexLimit := by omega
+  rw [invoke, entry, if_pos r1]
+  by_cases one : m = a + 1
+  · subst one
+    have o1 : ((a + 1 : Nat) : Int) - a = 1 := by omega
+    rw [if_pos o1]
+    obtain ⟨s, rest, more, ms, sb, low, high, out⟩ :=
+      find_first recur xs a (a + 1) b limit am fits second (b - (a + 1)) (xs.length + 1) (a + 1) b (Nat.le_refl _)
+        (by omega) (Nat.le_refl _) (by omega) (by omega) (Nat.le_refl _)
+    have cut : Cut xs a a (a + 1) s b := ⟨Nat.le_refl _, by omega, ms, sb, fits,
+      fun i j h1 h2 h3 h4 => by have e : i = a := by omega
+                                subst e; exact low j h3 h4,
+      fun i j h1 h2 h3 h4 => by omega⟩
+    obtain ⟨h1, h2, h3, h4⟩ := cut.halves first second
+    have goal : run recur xs a (a + 1 : Nat) b (20 * (xs.length + 1)) false false false (a + 1 : Nat) b 0 0 0 xs =
+        some (rotated xs a (a + 1) s) := by
+      obtain ⟨more', hm⟩ : ∃ q, 20 * (xs.length + 1) = (b - (a + 1)) + 1 + q := ⟨_, (Nat.add_sub_of_le (by omega)).symm⟩
+      obtain ⟨s', rest', le', ms', sb', low', high', out'⟩ :=
+        find_first recur xs a (a + 1) b limit am fits second (b - (a + 1)) more' (a + 1) b (Nat.le_refl _)
+          (by omega) (Nat.le_refl _) (by omega) (by omega) (Nat.le_refl _)
+      have same : s' = s := by
+        rcases Nat.lt_trichotomy s' s with h | h | h
+        · have := low s' ms' h; have := high' s' (Nat.le_refl _) (by omega); omega
+        · exact h
+        · have := low' s ms h; have := high s (Nat.le_refl _) (by omega); omega
+      subst same
+      rw [hm, out']
+      have start := rotated_empty (xs := xs) (s := a) (m := a + 1) (e := a + 1) (by omega) (by omega) (by omega) (by omega)
+      have moved := move_first recur xs a (a + 1) b limit s' (by omega) (by omega) rest' a (Nat.le_refl _) (by omega) (by omega)
+      rw [start] at moved
+      exact moved
+    refine ⟨_, goal, cut.finish first second (.refl (h2.mono (Nat.le_refl _) (Nat.le_refl _))) (.refl ?_)⟩
+    apply h3.join h4
+    intro i j i1 i2 j1 j2
+    have at' := getElem?_rotated (xs := xs) cut.sm cut.me (show s ≤ xs.length by omega)
+    rw [keyAt, keyAt, at', at', if_neg (by omega), if_pos (by omega), if_neg (by omega), if_neg (by omega),
+      show i - (s - (a + 1)) = a by omega]
+    exact high j j1 j2
+  have o1 : ¬(m : Int) - a = 1 := by omega
+  have r2 : -indexLimit ≤ (b - m : Int) ∧ (b - m : Int) < indexLimit := by omega
+  rw [if_neg o1, if_pos r2]
+  by_cases one : b = m + 1
+  · subst one
+    have o2 : ((m + 1 : Nat) : Int) - m = 1 := by omega
+    rw [if_pos o2]
+    obtain ⟨extra, hm⟩ : ∃ q, 20 * (xs.length + 1) = (m - a) + 1 + q := ⟨_, (Nat.add_sub_of_le (by omega)).symm⟩
+    obtain ⟨s, rest, more, as, sm, low, high, out⟩ :=
+      find_last recur xs a m (m + 1) limit (by omega) first (m - a) extra a m (Nat.le_refl _)
+        (by omega) (Nat.le_refl _) (by omega) (by omega) (Nat.le_refl _)
+    have cut : Cut xs a s m (m + 1) (m + 1) := ⟨as, sm, by omega, Nat.le_refl _, fits,
+      fun i j h1 h2 h3 h4 => by have e : j = m := by omega
+                                subst e; exact high i h1 h2,
+      fun i j h1 h2 h3 h4 => by omega⟩
+    obtain ⟨h1, h2, h3, h4⟩ := cut.halves first second
+    have start := rotated_empty (xs := xs) (s := m) (m := m) (e := m + 1) (by omega) (by omega) (by omega) (by omega)
+    have moved := move_last recur xs a m (m + 1) limit s (by omega) rest m sm (Nat.le_refl _) (by omega)
+    rw [start] at moved
+    refine ⟨rotated xs s m (m + 1), ?_, cut.finish first second (.refl ?_) (.refl h3)⟩
+    · show run recur xs a m (m + 1 : Nat) (20 * (xs.length + 1)) false true false a m 0 0 0 xs = _
+      rw [hm, out, moved]
+    · apply h1.join h2
+      intro i j i1 i2 j1 j2
+      have at' := getElem?_rotated (xs := xs) cut.sm cut.me (show m + 1 ≤ xs.length by omega)
+      rw [keyAt, keyAt, at', at', if_neg (by omega), if_neg (by omega), if_pos (by omega),
+        show j + (m - s) = m by omega]
+      exact low i i1 i2
+  have o2 : ¬(b : Int) - m = 1 := by omega
+  rw [if_neg o2]
+  have half := middle a b (by omega)
+  generalize hc : (a + b) / 2 = mid at half
+  simp only [Target.intLimit, Nat.reduceMul, Int.cast_ofNat_Int] at half
+  have r3 : -indexLimit ≤ (a + b : Int) ∧ (a + b : Int) < indexLimit := by omega
+  have r4 : -indexLimit ≤ (mid + m : Int) ∧ (mid + m : Int) < indexLimit := by omega
+  have r5 : -indexLimit ≤ (mid + m - 1 : Int) := by omega
+  obtain ⟨extra, hm⟩ : ∃ q, 20 * (xs.length + 1) = (b - a) + 1 + q := ⟨_, (Nat.add_sub_of_le (by omega)).symm⟩
+  simp only [half, if_pos r3, if_pos r4, if_pos r5]
+  -- Both ways to start the search.
+  have main (lo hi : Nat) (al : a ≤ lo) (lh : lo ≤ hi) (hh : hi ≤ m) (hd : hi ≤ mid) (left : m + hi ≤ mid + m) (right : mid + m ≤ b + lo)
+      (lowEnd : lo = a ∨ mid + m = b + lo) (highEnd : hi = m ∨ hi = mid) :
+      ∃ ys, run recur xs a m b (20 * (xs.length + 1)) true false false lo hi mid ((mid : Int) + m)
+        ((mid : Int) + m - 1) xs = some ys ∧ Merged ys xs a b := by
+    rw [show (mid : Int) + m = ((mid + m : Nat) : Int) from (Int.natCast_add mid m).symm]
+    obtain ⟨s, rest, more, ls, sh, low, high, out⟩ :=
+      find_cut recur xs a m b limit fits first second (mid + m) mid lo hi al hh left right (b - a) extra lo hi
+        (Nat.le_refl _) lh (Nat.le_refl _) (by omega) (by omega) (by omega)
+    obtain ⟨rest, rfl⟩ : ∃ q, rest = q + 1 := ⟨rest - 1, by omega⟩
+    rw [hm, out]
+    have cut : Cut xs a s m (mid + m - s) b := by
+      refine ⟨by omega, by omega, by omega, by omega, fits, ?_, ?_⟩
+      · intro i j h1 h2 h3 h4
+        have lt := high s (Nat.le_refl _) (by omega)
+        exact Nat.lt_of_le_of_lt (second.le h3 (by omega) (by omega)) (Nat.lt_of_lt_of_le lt (first.le (by omega) h1 h2))
+      · intro i j h1 h2 h3 h4
+        have le := low (s - 1) (by omega) (by omega)
+        exact Nat.le_trans (first.le h1 (by omega) (by omega)) (Nat.le_trans le (second.le (by omega) (by omega) h4))
+    exact finish_correct ih small width (by omega) (by omega) (by omega) (by omega) cut first second rest _
+  by_cases big : m > mid
+  · have bigInt : (m : Int) > mid := by omega
+    have r6 : -indexLimit ≤ (mid + m - b : Int) ∧ (mid + m - b : Int) < indexLimit := by omega
+    have e : (mid + m - b : Int) = ((mid + m - b : Nat) : Int) := by omega
+    have h := main (mid + m - b) mid (by omega) (by omega) (by omega) (Nat.le_refl _) (by omega) (by omega) (by omega) (by omega)
+    simp only [if_pos bigInt, if_pos r6]
+    rw [e]
+    exact h
+  · have bigInt : ¬(m : Int) > mid := by omega
+    have h := main a m (Nat.le_refl _) (by omega) (Nat.le_refl _) (by omega) (by omega) (by omega) (by omega) (by omega)
+    simp only [if_neg bigInt]
+    exact h
+
+private theorem runRec_correct (d : Nat) : Merges (runRec d) d := by
+  induction d with
+  | zero => intro xs a m b _ am mb _ width; omega
+  | succ d ih =>
+    intro xs a m b
+    rw [runRec]
+    exact invoke_correct ih xs a m b
+
+theorem proved : Contract := by
+  intro xs a m b small am mb fits first second
+  obtain ⟨ys, out, done⟩ := runRec_correct (xs.length + 1) xs a m b small am mb fits (by omega)
+    ((sortedOn_iff (by omega)).mp first) ((sortedOn_iff fits).mp second)
+  have size := done.length (by omega)
+  exact ⟨ys, out, (sortedOn_iff (by omega)).mpr done.sorted, done.whole (by omega), done.before, done.after⟩

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/lean"
 	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/internal/quint/release"
@@ -52,13 +53,17 @@ var (
 	quintRelease           = release.For
 	setupStdin   io.Reader = os.Stdin
 	setupStderr  io.Writer = os.Stderr
+	// setupLibraries are what most rules with loops need.
+	setupLibraries = func() libraries { return libraries{loopNeeds{}.module()} }
 )
 
 type setupReport struct {
 	Lean  *setupLean  `json:"lean,omitempty"`
 	Quint *setupQuint `json:"quint,omitempty"`
-	Files []setupFile `json:"files,omitempty"`
-	Notes []string    `json:"notes,omitempty"`
+	// Library is left out if Lean is, or if nobody wants the library.
+	Library *setupLibrary `json:"proof_library,omitempty"`
+	Files   []setupFile   `json:"files,omitempty"`
+	Notes   []string      `json:"notes,omitempty"`
 }
 
 type setupTool struct {
@@ -85,6 +90,16 @@ type setupQuint struct {
 	release release.Release
 }
 
+// setupLibrary is Vergo's proof library, which Lean compiles once for each
+// version of Vergo.
+type setupLibrary struct {
+	// Status is present, planned, built, failed or missing.
+	Status string `json:"status"`
+	Path   string `json:"path"`
+
+	parts libraries
+}
+
 type setupFile struct {
 	Path string `json:"path"`
 	// Status is planned, created or added_to.
@@ -106,6 +121,7 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	withLean := f.Bool("lean", true, "install Lean")
 	withQuint := f.Bool("quint", false, "install Quint")
 	withGuide := f.Bool("guide", true, "write the skill for coding agents")
+	withLibrary := f.Bool("library", true, "build the proof library")
 	if err := f.Parse(args); err != nil {
 		return nil, "", moduleError("invalid_arguments", err)
 	}
@@ -117,6 +133,9 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	if *withLean {
 		if report.Lean, err = planLean(); err != nil {
 			return nil, "", err
+		}
+		if *withLibrary {
+			report.Library = planLibrary(report.Lean)
 		}
 	}
 	if *withQuint {
@@ -153,7 +172,14 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 
 	installLean := report.Lean != nil && report.Lean.Status == "planned"
 	installQuint := report.Quint != nil && report.Quint.Status == "planned"
-	if !installLean && !installQuint && len(report.Files) == 0 {
+	buildLibrary := report.Library != nil && report.Library.Status == "planned"
+	if !installLean && !installQuint && !buildLibrary && len(report.Files) == 0 {
+		return report, report.summary(), nil
+	}
+	if !yes && !installLean && !installQuint && len(report.Files) == 0 && (asJSON || !isTerminal(setupStdin)) {
+		// Everything else is in place, and vergo verify builds the library too, so
+		// this is no reason to fail.
+		report.Library.Status = "missing"
 		return report, report.summary(), nil
 	}
 	fmt.Fprint(setupStderr, report.plan())
@@ -189,6 +215,12 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	if installQuint {
 		if err := report.Quint.install(); err != nil {
 			return report, report.doneLines(), moduleError("quint_install_failed", err)
+		}
+	}
+	// The library is last, because everything works without it.
+	if buildLibrary {
+		if err := report.Library.build(); err != nil {
+			return report, report.doneLines(), moduleError("setup_failed", err)
 		}
 	}
 	return report, report.summary(), nil
@@ -244,6 +276,60 @@ func (l *setupLean) install() error {
 	}
 	l.Status = "installed"
 	return nil
+}
+
+// planLibrary finds out whether the library is there already. It is nil if there
+// is no place to keep one.
+func planLibrary(l *setupLean) *setupLibrary {
+	parts := setupLibraries()
+	dir, err := check.CacheDir()
+	if err != nil || len(parts) == 0 {
+		return nil
+	}
+	out := &setupLibrary{Status: "planned", Path: dir, parts: parts}
+	if l.Status == "present" && parts.kept() {
+		out.Status = "present"
+	}
+	return out
+}
+
+// build compiles the library. A failure is no error, because vergo verify tries
+// again when a rule needs it.
+func (l *setupLibrary) build() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	fmt.Fprintln(setupStderr, "Building the proof library")
+	shown := ""
+	show := func() {
+		if status := libraryProgress.status(); status != "" && status != shown {
+			shown = status
+			fmt.Fprintf(setupStderr, "  %s\n", status)
+		}
+	}
+	done := make(chan error)
+	go func() {
+		_, err := l.parts.compile(ctx)
+		done <- err
+	}()
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			show()
+		case err := <-done:
+			switch {
+			case ctx.Err() != nil:
+				return errors.New("stopped. The proof library is not finished, and vergo verify will build the rest")
+			case err != nil:
+				l.Status = "failed"
+				fmt.Fprintf(setupStderr, "The proof library could not be built: %s\n", shorten(err.Error()))
+			default:
+				l.Status = "built"
+			}
+			return nil
+		}
+	}
 }
 
 // download runs an install that can be interrupted, and shows its progress.
@@ -518,6 +604,11 @@ func (r *setupReport) plan() string {
 			fmt.Fprintln(&out, "    Only Vergo uses it. Your PATH does not change.")
 		}
 	}
+	if l := r.Library; l != nil && l.Status == "planned" {
+		fmt.Fprint(&out, "\n  Build Vergo's proof library with Lean, so that the first proof does not have to\n")
+		fmt.Fprintf(&out, "    Into      %s (about 70 MB)\n", l.Path)
+		fmt.Fprint(&out, "    This takes a minute or two.\n")
+	}
 	if q := r.Quint; q != nil && q.Status == "planned" {
 		fmt.Fprintf(&out, "\n  Install Quint %s, which Vergo uses to test Go code against a model\n", q.Version)
 		fmt.Fprintf(&out, "    Download  %s from %s\n", megabytes(q.release.CLI.Size), q.URL)
@@ -571,6 +662,16 @@ func (r *setupReport) doneLines() string {
 	}
 	if r.Lean != nil {
 		line("Lean", r.Lean.setupTool)
+	}
+	if l := r.Library; l != nil {
+		switch l.Status {
+		case "built":
+			out += "Built the proof library in " + l.Path + "\n"
+		case "missing":
+			out += "The proof library is not built yet. To build it now instead of with the first proof, run vergo setup -yes.\n"
+		case "failed":
+			out += "Did not build the proof library. vergo verify will try again when a rule needs it.\n"
+		}
 	}
 	if r.Quint != nil {
 		line("Quint", r.Quint.setupTool)

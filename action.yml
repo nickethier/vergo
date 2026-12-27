@@ -100,7 +100,8 @@ runs:
         LEAN: ${{ steps.check.outputs.lean-dir }}
       run: |
         set -euo pipefail
-        "$VERGO" setup -yes -guide=false
+        # The rules may not need the proof library. If they do, vergo verify builds it.
+        "$VERGO" setup -yes -guide=false -library=false
         # Setup installs nothing when Lean is already on PATH.
         if [ -d "$LEAN" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
 

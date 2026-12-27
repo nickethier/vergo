@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -15,53 +16,67 @@ import (
 const cacheAge = 30 * 24 * time.Hour
 
 // CompileCached is Compile for Vergo's own libraries, which are the same in
-// every run. It keeps the result in the user's cache directory, under a name
-// that depends on the source, the imports and the Lean release. It compiles
-// again when the cache cannot be used.
+// every run. It keeps the result in the user's cache directory, for Cached.
+func CompileCached(ctx context.Context, m Module, imports ...Compiled) (Compiled, error) {
+	built, err := compile(ctx, m, imports...)
+	if err != nil {
+		return built, err
+	}
+	// The cache only saves time, so a full or read-only disk is no error.
+	if file, _, err := cacheFile(m, imports); err == nil && file != "" {
+		_ = writeCached(file, built.files[len(built.files)-1].olean)
+		pruneCache(filepath.Dir(file), time.Now().Add(-cacheAge))
+	}
+	return built, nil
+}
+
+// Cached returns what CompileCached has kept of m, if it has.
 //
 // Lean does not check a compiled module again, so whoever can write to that
 // directory can make Vergo accept a wrong proof. The same is true for the
 // directory that Vergo installs Lean in, and for Go's build cache.
-func CompileCached(m Module, imports ...Compiled) (Compiled, error) {
-	path, err := modulePath(m.Name)
-	if err != nil {
-		return Compiled{}, err
+func Cached(m Module, imports ...Compiled) (c Compiled, kept bool, err error) {
+	file, path, err := cacheFile(m, imports)
+	if err != nil || file == "" {
+		return Compiled{}, false, err
 	}
-	dir, err := os.UserCacheDir()
+	olean, err := readCached(file)
 	if err != nil {
-		return Compile(m, imports...)
+		return Compiled{}, false, nil
+	}
+	return merge(imports).With(Compiled{files: []compiledFile{{path, olean}}}), true, nil
+}
+
+// CacheDir is where CompileCached keeps its results.
+func CacheDir() (string, error) {
+	dir, err := os.UserCacheDir()
+	return filepath.Join(dir, "vergo", "lean"), err
+}
+
+// cacheFile names the file for a module, which depends on its source, its
+// imports and the Lean release. The name is empty if there is no cache.
+func cacheFile(m Module, imports []Compiled) (file, path string, err error) {
+	if path, err = modulePath(m.Name); err != nil {
+		return "", "", err
+	}
+	dir, err := CacheDir()
+	if err != nil {
+		return "", path, nil
 	}
 	version, err := leanVersion()
 	if err != nil {
-		return Compiled{}, err
+		return "", "", err
 	}
 	key := sha256.New()
 	write := func(b []byte) { fmt.Fprintf(key, "%d:%s\n", len(b), b) }
 	write([]byte(version))
 	write([]byte(m.Name))
 	write([]byte(m.Source))
-	var c Compiled
-	for _, i := range imports {
-		for _, f := range i.files {
-			write([]byte(f.path))
-			write(f.olean)
-		}
-		c.files = append(c.files, i.files...)
+	for _, f := range merge(imports).files {
+		write([]byte(f.path))
+		write(f.olean)
 	}
-	dir = filepath.Join(dir, "vergo", "lean")
-	file := filepath.Join(dir, fmt.Sprintf("%s-%x.olean", m.Name, key.Sum(nil)))
-	if olean, err := readCached(file); err == nil {
-		c.files = append(c.files, compiledFile{path, olean})
-		return c, nil
-	}
-	built, err := Compile(m, imports...)
-	if err != nil {
-		return built, err
-	}
-	// The cache only saves time, so a full or read-only disk is no error.
-	_ = writeCached(file, built.files[len(built.files)-1].olean)
-	pruneCache(dir, time.Now().Add(-cacheAge))
-	return built, nil
+	return filepath.Join(dir, fmt.Sprintf("%s-%x.olean", m.Name, key.Sum(nil))), path, nil
 }
 
 // leanVersion leaves out what elan prints when it installs Lean first.

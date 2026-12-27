@@ -1,9 +1,25 @@
-# Driving a cluster inside one synctest bubble
+# A network that your test controls
 
-Choose the seam that matches the service. The [outbox driver](../../examples/distributed/outbox/outbox_mbt_test.go)
+`simnet` holds the messages of your code until a test delivers, repeats or loses
+them. Nothing leaves the process, and no time passes. The guide
+[Test code that sends messages](../../docs/quint-messages.md) uses it in a small
+example.
+
+| Your code | Use |
+| --- | --- |
+| Sends Go values through a function, an interface or a channel | `Router`, which holds messages of any one type |
+| Uses a `net.PacketConn`, as UDP does | `Network`, which carries bytes and supports read and write deadlines |
+| Saves data that must survive a crash | `Store`, which forgets what was not synced |
+| Runs on servers whose clocks differ | `Clock` for a fixed difference, or [simclock](../simclock/) for full control |
+
+There are no TCP connections yet. The rest of this page has the details.
+
+## Choose where to connect it
+
+Choose the place that matches the service. The [outbox driver](../../examples/distributed/outbox/outbox_mbt_test.go)
 injects a typed send function and inbox. Use `Network` when the service
 already accepts `net.PacketConn` and the test should exercise its actual
-encoder, decoder and deadline handling, as in the [heartbeat driver](../../examples/distributed/probe/probe_mbt_test.go). Either seam leaves delivery under
+encoder, decoder and deadline handling, as in the [heartbeat driver](../../examples/distributed/probe/probe_mbt_test.go). Either one leaves delivery under
 the driver's control. Neither opens sockets or models kernel scheduling.
 
 ## Typed messages

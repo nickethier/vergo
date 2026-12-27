@@ -1,7 +1,10 @@
 import Model
 import FloatWhole
+import FloatArith
 
--- x without its fraction, with the sign of x. An infinity and a NaN stay as they are.
+-- Go's code returns what Vergo's own definition says, which rules about math.Trunc
+-- use. That is x without its fraction, with the sign of x. An infinity and a NaN
+-- stay as they are.
 def Contract : Prop :=
-  ∀ x : BitVec 64, ∃ r, implementation x = .done r ∧
-    FloatWhole.Rounds (fun v => v.tdiv FloatWhole.one) x r
+  ∀ x : BitVec 64, implementation x = .done (Vergo.Float64.trunc x) ∧
+    FloatWhole.Rounds (fun v => v.tdiv FloatWhole.one) x (Vergo.Float64.trunc x)

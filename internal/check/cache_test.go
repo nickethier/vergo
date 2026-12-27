@@ -73,11 +73,11 @@ func TestCompileCached(t *testing.T) {
 	}
 	compile := func(want int, fact string) {
 		t.Helper()
-		base, err := CompileCached(Module{"Base", "theorem base : " + fact + " := by decide\n"})
+		base, err := compileOrKeep(t, Module{"Base", "theorem base : " + fact + " := by decide\n"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		top, err := CompileCached(Module{"Top", "import Base\ndef top := base\n"}, base)
+		top, err := compileOrKeep(t, Module{"Top", "import Base\ndef top := base\n"}, base)
 		if err != nil || len(top.files) != 2 {
 			t.Fatal(len(top.files), err)
 		}
@@ -100,4 +100,16 @@ func TestCompileCached(t *testing.T) {
 	compile(2, "1 + 1 = 2")
 	// The second library has the same source but another import.
 	compile(4, "1 + 2 = 3")
+}
+
+func compileOrKeep(t *testing.T, m Module, imports ...Compiled) (Compiled, error) {
+	t.Helper()
+	if c, kept, err := Cached(m, imports...); err != nil || kept {
+		return c, err
+	}
+	c, err := CompileCached(t.Context(), m, imports...)
+	if again, kept, e := Cached(m, imports...); err == nil && (e != nil || !kept || len(again.files) != len(c.files)) {
+		t.Errorf("%s was not kept: %v", m.Name, e)
+	}
+	return c, err
 }

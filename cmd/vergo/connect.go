@@ -83,6 +83,10 @@ func connectModule(root string, args []string) (any, string, error) {
 	if info, err := os.Stat(filepath.Join(root, specFile)); err != nil || !info.Mode().IsRegular() {
 		return nil, "", moduleError("invalid_arguments", fmt.Errorf("there is no file %s. Paths are relative to the module root, %s", specFile, root))
 	}
+	imports, err := checkImports(root, specFile)
+	if err != nil {
+		return nil, "", moduleError("model_error", err)
+	}
 	pkgDir := goDirAbove(root, path.Dir(specFile))
 	if *dir != "" {
 		if pkgDir, err = inModule(root, *dir); err != nil {
@@ -183,6 +187,16 @@ func connectModule(root string, args []string) (any, string, error) {
 	fmt.Fprintf(&human, "When the test finds a bug, vergo regress add keeps the steps in %s.\n", saved)
 	if names := conditionalActions(model); len(names) > 0 {
 		fmt.Fprintf(&human, "\nThe model allows some actions only on a condition: %s. The test never tries what the model does not allow. To check that your code refuses it too, add an action for the refusal to the model. vergo help connect shows how.\n", strings.Join(names, ", "))
+	}
+	helpers := false
+	for _, part := range importedParts(imports) {
+		if part.Go != "" {
+			fmt.Fprintf(&human, "\nThe model uses %s. In the test, %s.", part.File(), part.Go)
+			helpers = true
+		}
+	}
+	if helpers {
+		fmt.Fprintf(&human, " See %s\n", messagesGuide)
 	}
 	human.WriteString("\nNext, fill in each TODO in that file. Then run:\n\n")
 	if !requiresLibrary(root) {

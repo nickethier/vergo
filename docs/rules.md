@@ -89,6 +89,7 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
 - **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule. If the failure needs a monotonic clock reading, the test takes one with `time.Now` and builds its times from it.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
+- **Large numbers can use up the memory**, as in `make([]int, n)`, and that ends the process. Vergo then tries that rule again with numbers from -4096 to 4096 and says so, and goes on with the rules after it.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
@@ -135,7 +136,7 @@ You do not write any Lean. Vergo tries a set of standard proofs that handle comp
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **Each result appears when it is ready**, so the order can differ between runs. While you wait, a line on standard error says which rules are still running.
-- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof.
+- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof. The first run with a new version of Vergo also builds [its proof library](setup.md#the-lean-install), which takes a minute or two and does not count.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
 - **It runs your code**, because it looks for a failing input before it tries a proof.
 - **One platform.** Results are for the active Go platform. The size of `int` can change them.
@@ -177,6 +178,8 @@ func RuleCountOver(xs []int, limit int) bool {
 
 Vergo follows two loops side by side, one pass each, and looks for facts that link them, such as two equal counters. This works when both loops go through the elements in the same order, even if one of them stops early. It also works for a rule without a loop that calls two such functions, as in `CountOver(xs, a) >= CountOver(xs, b)`. The rule's loop can also call a function that loops for each element, as in `if !Contains(xs, x) { return false }`. These proofs take 10 to 60 seconds. If one runs out of time, allow more with `-timeout`.
 
+Vergo follows a loop that ends after at most 64 passes by itself, such as `for i := 0; i < 4; i++`, one pass at a time, also if such loops are nested or leave each other with `continue outer`. It then knows the exact result, so rules such as `Weeks(x) == 6*x` are proved in a few seconds. If the code in the loop decides something about the input, this works for up to 12 cases.
+
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
 A loop can also change a list, one element after the other, in a method or in a function that fills a new slice. These rules are proved:
@@ -199,7 +202,7 @@ func RuleDouble(xs []int32, i int) bool {
 }
 ```
 
-This loop has to go up by one and store at the index that it is at. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
+This loop has to go up by one and store at the index that it is at. A pass can store there more than once or read back what it stored, as in `out[i] = total / n; if i < total%n { out[i]++ }`. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
 
 A function can also keep some elements and leave out others. Vergo learns from the conditions around `append` what every kept element has in common:
 
@@ -468,6 +471,24 @@ A loop over the result, `slices.IsSorted` and `slices.IsSortedFunc` work too. So
 
 A rule about elements that compare as equal stays `unproved` after `sort.Slice` and `slices.SortFunc`, because Go can put them in any order. If their order matters, compare a second field, or use a stable sort.
 
+### Rules about lists, trees and recursion
+
+Vergo proves rules about [lists and trees](modules.md#lists-and-trees) and about [functions that call themselves](modules.md#functions-that-call-themselves):
+
+```go
+func RuleInsertContains(t *Tree, key int) bool { return t.Insert(key).Contains(key) }
+
+func RuleInsertSize(t *Tree, key int) bool { return t.Insert(key).Size() <= t.Size()+1 }
+
+func RuleFact(n int) bool { return n < 0 || n > 20 || Fact(n) >= 1 }
+```
+
+It assumes that the statement holds for the smaller parts, and shows that it then holds for the whole. This works for one function, and for two functions on the same list or tree. A function that loops along a list counts too.
+
+- Limit the input on both sides if a result can wrap around, as in the last rule.
+- `vergo try` makes lists and trees of a few nodes. It does not make one that leads back to itself, which is what the proof assumes too.
+- A rule stays `unproved` if it needs a product of two unknown numbers, such as `q*b+r == a` for a division that calls itself.
+
 ### Rules about hashes
 
 A hash that mixes a number into a state should give different results for different numbers. Vergo proves this for one step, and for a struct whose fields are packed into one word:
@@ -512,7 +533,7 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
 
-- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`.
+- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`, also through [lists and trees](modules.md#lists-and-trees).
 - A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice, or a copy that `append([]int(nil), xs...)` makes, with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). A method can change an element of a slice in a field, as in `s.words[i>>6] |= bit` ([details](milestones/milestone-95.md)). An argument that is not in a struct can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
 - A rule can use code that reads [a table](modules.md#read-a-table) such as `var grants = map[Role][]string{...}`, [copies a map or sorts its keys](modules.md#copy-a-map-and-sort-its-keys). It stays `unproved` when a loop fills the map whose keys are sorted, and when two different loops go through the same table.
 - A rule can use your [generic functions and types](modules.md#generic-functions-and-types), `slices.Contains`, `slices.Index`, `slices.Equal` and `slices.Clone`. The rule itself cannot be generic: write one for each type that matters.

@@ -4,9 +4,7 @@ import (
 	_ "embed"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -34,48 +32,26 @@ var ruleRepeat string
 type textLibrary struct {
 	packages  []string // of the functions, or nil for package strings
 	functions []string
-	module    string
+	library   *proofLibrary
 	// name is the prefix of its tactics. For each function it also has a command
 	// such as link_join, which finds the function in a model.
-	name  string
-	build func() (check.Compiled, error)
+	name string
 }
 
 var textLibraries = []textLibrary{
-	{nil, []string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
-	{nil, []string{"Repeat"}, "RuleRepeat", "repeat", libraryModule("RuleRepeat", &ruleRepeat, splitModule)},
+	{nil, []string{"Join"}, newLibrary("RuleJoin", &ruleJoin, textModule, splitModule), "join"},
+	{nil, []string{"Repeat"}, newLibrary("RuleRepeat", &ruleRepeat, textModule, splitModule), "repeat"},
 	// Before the next one, because a byte of its result can come from that one.
-	{nil, []string{"Replace"}, "RuleReplace", "replace", libraryModule("RuleReplace", &ruleReplace, splitModule)},
+	{nil, []string{"Replace"}, newLibrary("RuleReplace", &ruleReplace, textModule, splitModule), "replace"},
 	// Before the next one too, because a part can come from its result.
-	{nil, []string{"Fields"}, "RuleFields", "fields", libraryModule("RuleFields", &ruleFields, runeSplitModule)},
-	{nil, []string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
-	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, "RulePath", "path", libraryModule("RulePath", &rulePath, splitModule)},
+	{nil, []string{"Fields"}, newLibrary("RuleFields", &ruleFields, textModule, runeModule, splitModule), "fields"},
+	{nil, []string{"ToLower", "ToUpper"}, newLibrary("RuleCase", &ruleCase, runeModule), "case"},
+	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, newLibrary("RulePath", &rulePath, textModule), "path"},
 }
 
-// runeSplitModule has what a library about both searches and characters imports.
-func runeSplitModule() (check.Compiled, error) {
-	runes, err := runeModule()
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	searches, err := splitModule()
-	return runes.With(searches), err
-}
-
-// libraryModule compiles a library when a rule first needs it.
-func libraryModule(name string, source *string, imported func() (check.Compiled, error)) func() (check.Compiled, error) {
-	return sync.OnceValues(func() (check.Compiled, error) {
-		base, err := imported()
-		if err != nil {
-			return check.Compiled{}, err
-		}
-		return check.CompileCached(check.Module{Name: name, Source: *source}, base)
-	})
-}
-
-// withLibraries adds what is known about the functions of package strings that p
-// runs to a proof and its library.
-func withLibraries(p *core.Program, proof string, library func() (check.Compiled, error)) (string, func() (check.Compiled, error)) {
+// withTexts adds what is known about the functions of package strings that p
+// runs to a proof.
+func withTexts(p *core.Program, proof string) string {
 	var used []textLibrary
 	var imports, links strings.Builder
 	for _, l := range textLibraries {
@@ -88,11 +64,11 @@ func withLibraries(p *core.Program, proof string, library func() (check.Compiled
 		}
 		if found {
 			used = append(used, l)
-			imports.WriteString("import " + l.module + "\n")
+			imports.WriteString("import " + l.library.name + "\n")
 		}
 	}
 	if len(used) == 0 {
-		return proof, library
+		return proof
 	}
 	// The rule prover uses these tactics in every search.
 	for _, t := range []struct{ name, between string }{{"facts", "; "}, {"fits", " | "}, {"rule", " | "}} {
@@ -112,18 +88,7 @@ func withLibraries(p *core.Program, proof string, library func() (check.Compiled
 	}
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\n"+imports.String(), 1)
 	proof = strings.Replace(proof, "\n\n", "\n\n"+links.String()+"\n", 1)
-	return proof, func() (check.Compiled, error) {
-		all, err := library()
-		for _, l := range used {
-			if err != nil {
-				return all, err
-			}
-			var c check.Compiled
-			c, err = l.build()
-			all = all.With(c)
-		}
-		return all, err
-	}
+	return proof
 }
 
 // functionNamespaces lists where the model of p has the named function of

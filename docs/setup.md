@@ -8,10 +8,11 @@ You need Vergo v0.2.0 or newer. `vergo version` shows yours, and `go install git
 vergo setup
 ```
 
-By default it does two things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
+By default it does three things. It lists both first, with the size and location of the download, and changes nothing until you answer yes.
 
 1. **Installs Lean 4.22.0**, the version Vergo uses to prove rules. `vergo demo`, `vergo scan`, `vergo rules` and `vergo try` work without it.
-2. **Writes a skill for coding agents** into the module.
+2. **Builds Vergo's proof library** with Lean, so that your first proof does not have to wait for it. This takes a minute or two.
+3. **Writes a skill for coding agents** into the module.
 
 With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](distributed.md). To install only Quint, in any directory, run:
 
@@ -24,7 +25,8 @@ vergo setup -quint -lean=false -guide=false
 | `-yes` | Does not ask. Without it, setup changes nothing when it cannot ask, for example in CI or with `--json`. |
 | `-quint` | Also installs Quint 0.35.0. |
 | `-guide=false` | Leaves out the skill. Use this in CI. |
-| `-lean=false` | Leaves out Lean. |
+| `-lean=false` | Leaves out Lean and the proof library. |
+| `-library=false` | Leaves out the proof library. The first proof that needs it builds it. Use this in CI. |
 
 Running it again is safe. It does only what is still missing.
 
@@ -38,7 +40,7 @@ Running it again is safe. It does only what is still missing.
 | macOS arm64 | 381 MB | 1.9 GB |
 
 - **Location.** Lean goes to `.vergo/lean-4.22.0` in your home directory. Set `VERGO_HOME` to an absolute path to use another directory, and keep it set when you run Vergo. To uninstall, delete the directory. The install needs room for the download as well while it runs.
-- **Cache.** The first proof on a computer takes up to a minute longer, because Lean compiles the libraries that `vergo verify` uses for its proofs. Vergo keeps them in `vergo/lean` in your user cache directory, such as `~/.cache` on Linux or `~/Library/Caches` on macOS. You can delete them at any time. Whoever can write to that directory, or to the one that Lean is in, can make Vergo accept a wrong proof, so don't share either with people you don't trust.
+- **Proof library.** Lean compiles the libraries that `vergo verify` uses for its proofs once for each version of Vergo. Setup builds the ones that rules with loops need. If you skip that or update Vergo, the next run of `vergo verify` builds them, which takes a minute or two and shows how far it is. A few rules need more, such as those about `strings.ToLower` or floating-point arithmetic, and the first one adds up to a minute. None of this counts towards the time limit of a rule. Vergo keeps them in `vergo/lean` in your user cache directory, such as `~/.cache` on Linux or `~/Library/Caches` on macOS. You can delete them at any time. Whoever can write to that directory, or to the one that Lean is in, can make Vergo accept a wrong proof, so don't share either with people you don't trust.
 - **Your own Lean stays as it is.** Setup does not touch elan, its toolchains or your `PATH`. Only Vergo uses the new Lean, and it prefers that one to a `lean` on `PATH`. If Lean 4.22.0 already works, through elan or otherwise, setup uses it and downloads nothing.
 - **Integrity.** The archive comes from the [official Lean release](https://github.com/leanprover/lean4/releases/tag/v4.22.0). Its size and SHA-256 are fixed in [Vergo's source](../internal/lean/install.go), and Vergo refuses anything else before unpacking it. A failed or cancelled install leaves nothing behind.
 

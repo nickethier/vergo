@@ -90,6 +90,9 @@ type Report struct {
 	FailingSegment int
 	Diagnosis      string
 	Duration       time.Duration
+
+	failure  *conformance.Failure
+	timeline []conformance.TimelineStep
 }
 
 // segmentOps orders ops by (Invoke, Return, ID) and cuts them at quiescent
@@ -295,6 +298,7 @@ func execute(t *testing.T, runner *quint.Runner, rec *Recorder, cfg Config) (rep
 	report.Status = StatusRefuted
 	report.FailingSegment = failing
 	report.Diagnosis = diagnose(failing, len(segments), segments[failing], rendered, linearized, frontier)
+	report.failure = explainOrder(sim.Failure, segments, failing, rendered, linearized)
 	return report, nil
 }
 
@@ -310,7 +314,7 @@ func runCheck(ctx context.Context, runner *quint.Runner, dir, source string, ste
 		Spec: checkPath, Main: checkModule, Invariant: "alive", Samples: 1, MaxSteps: steps,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("trace: quint: %w", err)
+		return nil, explainModelErrors(err, source, report)
 	}
 
 	hashAfter, _, err := quint.SpecClosureSHA256(report.Spec)
@@ -351,7 +355,7 @@ func generateCheck(dir, specAbs, module string, segments [][]Op) (source string,
 			rendered[op.ID] = ev
 			items[j] = fmt.Sprintf("traceOp(%d, %d, %d, %s)", op.ID, op.Invoke, op.Return, ev)
 		}
-		fmt.Fprintf(&b, "  pure val %s: Set[TraceOp] = Set(\n    %s\n  )\n", names[i], strings.Join(items, ",\n    "))
+		fmt.Fprintf(&b, "  pure val %s: Set[TraceOp] = Set(%s)\n", names[i], eventLines(items))
 	}
 	fmt.Fprintf(&b, "  pure val segments: List[Set[TraceOp]] = [%s]\n", strings.Join(names, ", "))
 	b.WriteString(`
@@ -541,12 +545,19 @@ func requireRunner(t testing.TB) *quint.Runner {
 
 func finishValidation(t *testing.T, report Report, err error, files map[string]string) Report {
 	t.Helper()
-	emitArtifact(t, report, err, files)
 	switch {
 	case err != nil:
-		t.Fatalf("trace validation error: %v", err)
-	case report.Status != StatusPassed:
-		t.Fatalf("trace %s: %s", report.Status, report.Diagnosis)
+		report.failure = &conformance.Failure{Kind: conformance.FailSetup, Message: strings.TrimPrefix(err.Error(), "trace: ")}
+	case report.Status == StatusPassed:
+	case report.failure == nil:
+		report.failure = &conformance.Failure{Kind: conformance.FailBudget, Message: report.Diagnosis}
+	}
+	emitArtifact(t, report, err, files)
+	if f := report.failure; f != nil {
+		if os.Getenv(conformance.EnvArtifactDir) != "" {
+			t.Fatal(conformance.Recorded)
+		}
+		t.Fatalf("%s\n\n%s\n\nNext: %s", f.Headline(), f.Text(report.timeline), f.Next())
 	}
 	return report
 }
@@ -575,6 +586,8 @@ func emitArtifact(t *testing.T, report Report, runErr error, files map[string]st
 		Segments:     report.Segments,
 		DurationMS:   report.Duration.Milliseconds(),
 		Error:        report.Diagnosis,
+		Failure:      report.failure,
+		Timeline:     report.timeline,
 	}
 	if report.Method == MethodCausalExhaustive {
 		limits := conformance.ExhaustiveLimits()

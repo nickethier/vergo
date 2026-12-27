@@ -25,6 +25,8 @@ Go code tested against a Quint model, for services and protocols
   vergo init-quint                 create a small model and a service with a bug
   vergo connect -spec FILE -invariant NAME
                                    write the test that connects your model to your code
+  vergo model add                  list ready-made parts for a model, such as a network
+                                   that loses messages, and copy the ones you need
   vergo verify                     check the model, and the code against it
 
 Your setup and code

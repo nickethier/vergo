@@ -91,7 +91,6 @@ func (r tailObservation) compare(t *testing.T, probes *strings.Builder, programs
 
 func TestTailRecursionBoundary(t *testing.T) {
 	enterProbeModule(t, `package probe
-func pending(n uint8)uint8{if n==0{return 1};return n*pending(n-1)}
 func change(xs []uint64,n uint8)uint8{if n==0{return 0};return change(xs[1:],n-1)}
 func a(n uint8)bool{if n==0{return true};return b(n-1)}
 func b(n uint8)bool{if n==0{return false};return c(n-1)}
@@ -99,10 +98,14 @@ func c(n uint8)bool{if n==0{return true};return a(n-1)}
 func cycle(n uint8)uint8{return cycle(n)}
 func loop(n uint8)uint8{if n==0{return 0};return loop(n)}
 `)
-	for _, name := range []string{"pending", "change", "a", "cycle"} {
+	for _, name := range []string{"change", "a"} {
 		if _, err := core.Load(".", ".", name); err == nil {
 			t.Errorf("accepted %s", name)
 		}
+	}
+	never := evalLoad(t, ".", ".", "cycle")
+	if _, err := core.EvalFuel(never, fields(1).Fields, 40); err != core.ErrFuel {
+		t.Fatalf("expected exhaustion, got %v", err)
 	}
 	p := evalLoad(t, ".", ".", "loop")
 	if _, err := core.EvalFuel(p, fields(1).Fields, 40); err != core.ErrFuel {
