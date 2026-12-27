@@ -436,6 +436,25 @@ func holdsError(t types.Type, seen map[types.Type]bool) bool {
 	return false
 }
 
+// mayAsk reports whether ask has to look at inst.
+func mayAsk(inst ssa.Instruction) bool {
+	switch v := inst.(type) {
+	case *ssa.BinOp:
+		return isError(v.X.Type())
+	case *ssa.TypeAssert:
+		return isError(v.X.Type())
+	case *ssa.FieldAddr:
+		return isError(derefType(v.Type()))
+	case *ssa.Field:
+		return isError(v.Type())
+	case *ssa.IndexAddr:
+		return isError(derefType(v.Type()))
+	case *ssa.Call:
+		return v.Call.IsInvoke() && isError(v.Call.Value.Type()) || errorsFunction(v, "Is") || errorsFunction(v, "As") || errorsFunction(v, "AsType")
+	}
+	return false
+}
+
 // ask adds what inst asks about errors. hold adds a type to those that an
 // error can have. It reports whether the flag cannot describe the answer.
 func (q *errorQuestions) ask(g *graph, inst ssa.Instruction, hold func(types.Type)) bool {

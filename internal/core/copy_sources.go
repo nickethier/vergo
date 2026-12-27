@@ -8,14 +8,17 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
 )
 
 // sourceTable finds the syntax of the functions of a program. All roots of the
 // program share it.
 type sourceTable struct {
 	packages map[*types.Package]*packageSource
-	uses     map[*types.Func]copyReason // see reason
-	mentions map[*types.Func]mentioned  // see calls
+	uses     map[*types.Func]copyReason        // see reason
+	sealed   map[sealedMethod]sealedInterface  // see implementers
+	steps    map[*ssa.Function][]interfaceStep // see interfaceSteps
+	mentions map[*types.Func]mentioned         // see calls
 	// The rest is for foreignType.
 	config    packages.Config // how the program was loaded
 	module    []*packages.Package
@@ -32,10 +35,12 @@ type packageSource struct {
 	decls  map[*types.Func]*ast.FuncDecl
 	files  map[*ast.FuncDecl]*ast.File
 	writes map[ast.Node]*variableUses // by declaration
+	// temporary is set for a package that ownedRoot made for one root.
+	temporary bool
 }
 
 func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
-	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, config: cfg, foreign: map[string]string{}}
+	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, sealed: map[sealedMethod]sealedInterface{}, steps: map[*ssa.Function][]interfaceStep{}, config: cfg, foreign: map[string]string{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Types != nil && p.TypesInfo != nil && len(p.Syntax) != 0 {
 			t.packages[p.Types] = &packageSource{info: p.TypesInfo, syntax: p.Syntax}
@@ -210,11 +215,20 @@ func sameModule(a, b *types.Package) bool {
 }
 
 func modulePrefix(path string) string {
-	parts := strings.Split(strings.TrimSuffix(path, "_test"), "/")
-	if strings.Contains(parts[0], ".") {
-		return strings.Join(parts[:min(3, len(parts))], "/")
+	path = strings.TrimSuffix(path, "_test")
+	host, _, _ := strings.Cut(path, "/")
+	if !strings.Contains(host, ".") {
+		return host
 	}
-	return parts[0]
+	slashes := 0
+	for i := range len(path) {
+		if path[i] == '/' {
+			if slashes++; slashes == 3 {
+				return path[:i]
+			}
+		}
+	}
+	return path
 }
 
 // variableUses says how one declaration, with the literals in it, uses its

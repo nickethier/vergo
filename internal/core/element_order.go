@@ -171,12 +171,12 @@ type elementChanges struct {
 }
 
 // elementMemory finds the values that may lead to the same elements of one type.
-// Its answers depend only on the functions, so all models share them.
+// Its answers depend only on the functions, so all models of a root share them.
 type elementMemory struct {
 	elem   types.Type
+	reach  map[types.Type]bool // see reaches
 	shared map[*ssa.Function]*sharedMemory
 	own    map[*ssa.Function]bool // see returnsOwn
-	leads  map[types.Type]bool    // see reaches
 }
 
 // changes reports whether c can change an element of xs.
@@ -274,17 +274,17 @@ func (w *elementChanges) writesInput(f *ssa.Function) bool {
 func (e *errorSources) memoryOf(elem types.Type) *elementMemory {
 	w := e.elements[elem]
 	if w == nil {
-		w = &elementMemory{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, own: map[*ssa.Function]bool{}, leads: map[types.Type]bool{}}
+		w = &elementMemory{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, own: map[*ssa.Function]bool{}, reach: map[types.Type]bool{}}
 		e.elements[elem] = w
 	}
 	return w
 }
 
 func (w *elementMemory) reaches(t types.Type) bool {
-	found, ok := w.leads[t]
+	found, ok := w.reach[t]
 	if !ok {
 		found = reachesElement(t, w.elem, map[types.Type]bool{})
-		w.leads[t] = found
+		w.reach[t] = found
 	}
 	return found
 }
@@ -404,7 +404,7 @@ func (w *elementMemory) memory(f *ssa.Function) *sharedMemory {
 			if v, ok := inst.(ssa.Value); ok {
 				group = append(group, v)
 			}
-			if c, ok := inst.(*ssa.Call); ok && w.returnsOwn(c.Call.StaticCallee()) {
+			if c, ok := inst.(*ssa.Call); ok && w.reaches(c.Type()) && w.returnsOwn(c.Call.StaticCallee()) {
 				group = nil // The result leads to nothing that the call got.
 			}
 			for _, x := range inst.Operands(nil) {

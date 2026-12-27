@@ -74,7 +74,7 @@ Say both directions where both matter. `RuleCanRefund` still holds if `CanRefund
 
 Try these in order, and stop when one works:
 
-1. **More time.** If the reason says that the time ran out, use `-timeout 5m`.
+1. **More time.** Only if the reason says that the time ran out, use `-timeout 5m`. If it says that more time would not help, a longer `-timeout` changes nothing, so go to the next step.
 2. **Another form of the same rule.** Take an index as an input instead of looping in the rule. Split a rule that says two things into two rules. This must not make it say less. For a rule that the person has accepted, ask before you rewrite it.
 3. **A refactor that keeps the behavior.** Move a decision out of a loop or away from I/O into a small function, and write the rule about that function.
 4. **A proof in Lean.** See [Contracts and proofs in Lean](lean.md). It takes much longer, so ask first whether the rule is worth it.

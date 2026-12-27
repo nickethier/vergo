@@ -948,7 +948,7 @@ func (o *ownedFields) rewrite(prog *ssa.Program, sizes types.Sizes) (root *ssa.F
 			return nil, made
 		}
 		news[old] = pkg
-		o.table.packages[pkg] = &packageSource{info: info, syntax: files}
+		o.table.packages[pkg] = &packageSource{info: info, syntax: files, temporary: true}
 		made = append(made, pkg)
 		built = append(built, prog.CreatePackage(pkg, files, info, false))
 	}

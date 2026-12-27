@@ -91,7 +91,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	}
 	var unlocked map[*types.Func]bool
 	if table.reason(obj).locks {
-		if unlocked, err = checkLocks(f); err != nil {
+		if unlocked, err = checkLocks(f, g.code()); err != nil {
 			return nil, about, err
 		}
 	}
@@ -125,6 +125,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	for _, p := range c.order {
 		f.Prog.CreatePackage(p.pkg, p.files, c.info, false)
 	}
+	g.errors.code.own.copies = append(g.errors.code.own.copies, func() { c.release(f.Prog) })
 	for _, p := range c.order {
 		if !builds(f.Prog.Package(p.pkg)) {
 			// Report what stopped the original.
@@ -132,6 +133,35 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		}
 	}
 	return f.Prog.FuncValue(root), about, nil
+}
+
+// release drops the bodies of the copies. A program keeps every package that was
+// ever created in it, and a scan makes copies for thousands of roots.
+func (c *copier) release(prog *ssa.Program) {
+	var drop func(f *ssa.Function)
+	drop = func(f *ssa.Function) {
+		for _, inner := range f.AnonFuncs {
+			drop(inner)
+		}
+		f.AnonFuncs, f.Blocks, f.Locals, f.Recover = nil, nil, nil, nil
+	}
+	for _, p := range c.order {
+		for _, file := range p.files {
+			for _, d := range file.Decls {
+				decl, ok := d.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				if obj, ok := c.info.Defs[decl.Name].(*types.Func); ok {
+					if f := prog.FuncValue(obj); f != nil {
+						drop(f)
+					}
+				}
+				decl.Body = nil
+			}
+		}
+	}
+	*c.info = types.Info{} // The builder may still have the pointer.
 }
 
 // builds reports whether p has a complete body for each function. The builder

@@ -76,8 +76,26 @@ func hasMethod(t types.Type, m *types.Func) bool {
 }
 
 // implementers lists the types with the methods of iface in the package of its
-// unexported method m. It fails if one of them cannot be listed.
-func (s *sourceTable) implementers(iface *types.Interface, m *types.Func) (found sealedInterface) {
+// unexported method m. It fails if one of them cannot be listed. The search goes
+// through the whole package, so the table keeps the answer for the other
+// functions of the program.
+func (s *sourceTable) implementers(iface *types.Interface, m *types.Func) sealedInterface {
+	key := sealedMethod{iface, m}
+	found, ok := s.sealed[key]
+	if !ok {
+		found = s.findImplementers(iface, m)
+		s.sealed[key] = found
+	}
+	return found
+}
+
+// sealedMethod is an interface and one of its unexported methods.
+type sealedMethod struct {
+	iface  *types.Interface
+	method *types.Func
+}
+
+func (s *sourceTable) findImplementers(iface *types.Interface, m *types.Func) (found sealedInterface) {
 	src := s.packages[m.Pkg()]
 	if src == nil {
 		return found

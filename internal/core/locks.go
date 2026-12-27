@@ -122,10 +122,11 @@ type heldLock struct {
 }
 
 type lockCheck struct {
-	fset    *token.FileSet
-	home    *types.Package
-	touches map[*ssa.Function]map[any]bool
-	values  map[any]bool // the locks that a function takes which the code uses as a value
+	fset   *token.FileSet
+	home   *types.Package
+	code   *codeIndex
+	values map[any]bool // the locks that a function takes which the code uses as a value
+	asked  bool         // whether the answer for a function depends on values
 }
 
 // lockError says why the locks of some code have no model.
@@ -139,10 +140,10 @@ func newLockError(fset *token.FileSet, pos token.Pos, msg string) error {
 
 // checkLocks returns the functions in the module of root whose locks a copy can
 // leave out. It fails if one that root can reach uses locks in another way.
-func checkLocks(root *ssa.Function) (map[*types.Func]bool, error) {
-	c := &lockCheck{fset: root.Prog.Fset, home: root.Pkg.Pkg, touches: map[*ssa.Function]map[any]bool{}, values: map[any]bool{}}
+func checkLocks(root *ssa.Function, code *codeIndex) (map[*types.Func]bool, error) {
+	c := &lockCheck{fset: root.Prog.Fset, home: root.Pkg.Pkg, code: code, values: map[any]bool{}}
 	checked := map[*types.Func]bool{}
-	reached, values := reachableCode(root, c.home)
+	reached, values := code.reachable(root, c.home)
 	for f := range values {
 		maps.Copy(c.values, c.touched(f))
 	}
@@ -157,92 +158,43 @@ func checkLocks(root *ssa.Function) (map[*types.Func]bool, error) {
 	return checked, nil
 }
 
-// reachableCode returns the functions in the module of home that f can run, and those
-// among them that the code uses as values, also through an interface. Code from
-// elsewhere can reach a lock of the module only through such values. Vergo rejects
-// the locks that it has itself.
-func reachableCode(f *ssa.Function, home *types.Package) (order []*ssa.Function, values map[*ssa.Function]bool) {
-	values = map[*ssa.Function]bool{}
-	seen := map[*ssa.Function]bool{}
-	var add func(f *ssa.Function, value bool)
-	add = func(f *ssa.Function, value bool) {
-		if f == nil {
-			return
-		}
-		if f.Origin() != nil {
-			f = f.Origin()
-		}
-		if value {
-			values[f] = true
-		}
-		if seen[f] {
-			return
-		}
-		seen[f] = true
-		if f.Pkg == nil {
-			// The wrapper of a method has no package.
-			if obj, ok := f.Object().(*types.Func); ok {
-				add(f.Prog.FuncValue(obj), value)
-			}
-			return
-		}
-		if !sameModule(f.Pkg.Pkg, home) {
-			return
-		}
-		buildBody(f)
-		if len(f.Blocks) == 0 {
-			return
-		}
-		order = append(order, f)
-		var operands []*ssa.Value
-		for _, b := range f.Blocks {
-			for _, inst := range b.Instrs {
-				var called *ssa.Value
-				if c, ok := inst.(ssa.CallInstruction); ok {
-					called = &c.Common().Value
-				}
-				for _, v := range inst.Operands(operands[:0]) {
-					if g, ok := (*v).(*ssa.Function); ok {
-						add(g, v != called)
-					}
-				}
-				if x, ok := inst.(*ssa.MakeInterface); ok {
-					for sel := range types.NewMethodSet(x.X.Type()).Methods() {
-						if m, ok := sel.Obj().(*types.Func); ok {
-							add(f.Prog.FuncValue(m.Origin()), true)
-						}
-					}
-				}
-			}
-		}
-	}
-	add(f, false)
-	return order, values
-}
-
 // touched returns the declarations of the locks that f, or a function that it
 // calls, takes, copies or overwrites.
 func (c *lockCheck) touched(f *ssa.Function) map[any]bool {
-	if known := c.touches[f]; known != nil {
-		return known
+	key := touchedLocks{f, modulePrefix(c.home.Path())}
+	known := c.code.facts(f).touched
+	if out := known[key]; out != nil {
+		return out
 	}
 	out := map[any]bool{}
-	c.touches[f] = out
-	order, _ := reachableCode(f, c.home)
+	known[key] = out
+	order, _ := c.code.reachable(f, c.home)
 	for _, g := range order {
-		for _, b := range g.Blocks {
-			for _, inst := range b.Instrs {
-				if call, ok := inst.(ssa.CallInstruction); ok {
-					if m, isLock, _ := lockCall(call.Common()); isLock {
-						if name, ok := nameLock(m); ok {
-							out[name.field] = true
-						}
-					}
-				}
-				for _, at := range copiedLocks(inst) {
-					out[at] = true
+		for _, at := range c.code.notes(g).locks {
+			out[at] = true
+		}
+	}
+	return out
+}
+
+// ownLocks returns the declarations of the locks that the body of f takes, copies
+// or overwrites.
+func ownLocks(f *ssa.Function) (out []any) {
+	add := func(at any) {
+		if !slices.Contains(out, at) {
+			out = append(out, at)
+		}
+	}
+	for inst := range instructions(f) {
+		if call, ok := inst.(ssa.CallInstruction); ok {
+			if m, isLock, _ := lockCall(call.Common()); isLock {
+				if name, ok := nameLock(m); ok {
+					add(name.field)
 				}
 			}
+		}
+		for _, at := range copiedLocks(inst) {
+			add(at)
 		}
 	}
 	return out
@@ -288,9 +240,26 @@ func copiedLocks(inst ssa.Instruction) []any {
 	return locks(t)
 }
 
-// function follows the locks through the blocks of f.
+// function checks f, unless an earlier root did so and its answer holds for every
+// root.
 func (c *lockCheck) function(f *ssa.Function) error {
-	if len(c.touched(f)) == 0 && !usesLocks(f) {
+	known := c.code.facts(f).checked
+	key := touchedLocks{f, modulePrefix(c.home.Path())}
+	if err, ok := known[key]; ok {
+		return err
+	}
+	c.asked = false
+	err := c.follow(f)
+	if !c.asked {
+		known[key] = err
+	}
+	return err
+}
+
+// follow follows the locks through the blocks of f.
+func (c *lockCheck) follow(f *ssa.Function) error {
+	// A function that holds no lock can only break the rules about go and defer.
+	if n := c.code.notes(f); !n.usesLocks && (!n.defers || len(c.touched(f)) == 0) {
 		return nil
 	}
 	states := map[*ssa.BasicBlock]map[lockName]heldLock{f.Blocks[0]: {}}
@@ -323,19 +292,6 @@ func firstPosition(b *ssa.BasicBlock, f *ssa.Function) token.Pos {
 		}
 	}
 	return f.Pos()
-}
-
-func usesLocks(f *ssa.Function) bool {
-	for _, b := range f.Blocks {
-		for _, inst := range b.Instrs {
-			if call, ok := inst.(ssa.CallInstruction); ok {
-				if _, isLock, _ := lockCall(call.Common()); isLock {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func (c *lockCheck) step(inst ssa.Instruction, held map[lockName]heldLock) error {
@@ -409,15 +365,15 @@ func (c *lockCheck) call(call *ssa.CallCommon, held map[lockName]heldLock, fail 
 	if _, builtin := call.Value.(*ssa.Builtin); builtin {
 		return nil
 	}
-	taken := c.values
-	if f := call.StaticCallee(); f != nil {
-		taken = maps.Clone(c.touched(f))
-		if passesCode(call) {
-			maps.Copy(taken, c.values)
-		}
+	f := call.StaticCallee()
+	var taken map[any]bool
+	if f != nil {
+		taken = c.touched(f)
 	}
+	values := f == nil || passesCode(call)
+	c.asked = c.asked || values
 	for name := range held {
-		if taken[name.field] {
+		if taken[name.field] || values && c.values[name.field] {
 			return fail("a call while a lock is held, which takes, copies or replaces a lock of the same struct type")
 		}
 	}
