@@ -20,6 +20,19 @@ var searchSupport string
 //go:embed TextSearch.lean
 var textSearchSupport string
 
+// TrustedModule returns the source of a module with the definitions that Vergo
+// trusts for a search. A contract imports it to prove Go's own code against the
+// same definitions, unless its model already contains them.
+func TrustedModule(name string) (string, bool) {
+	switch name {
+	case "Search":
+		return searchSupport, true
+	case "TextSearch":
+		return textSearchSupport, true
+	}
+	return "", false
+}
+
 // Searches for one byte in a string. Go implements both in assembly on most
 // platforms, so there is no source to translate. Vergo trusts their documented
 // results instead, and reports that as an assumption.

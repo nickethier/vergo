@@ -71,6 +71,12 @@ func writesBuilder(f *types.Func) bool {
 
 func inStrings(p *types.Package) bool { return p != nil && p.Path() == "strings" }
 
+// copiesTexts reports whether functions of p get copies if they, or the functions
+// that they call, write to a builder.
+func copiesTexts(p *types.Package) bool {
+	return inStrings(p) || p != nil && (p.Path() == "path/filepath" || p.Path() == "time")
+}
+
 // builderCall returns the variable and the method of a call such as
 // b.WriteString(s).
 func builderCall(info *types.Info, e ast.Expr) (*ast.CallExpr, *ast.Ident, string) {

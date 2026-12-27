@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: safe
+    package: example.org/vergo/conformance/m108
+    func: Safe
+    contract: verify/Safe.lean
+    proof: verify/SafeProof.lean
+  - name: file
+    package: example.org/vergo/conformance/m108
+    func: SafeFile
+    contract: verify/File.lean
+    proof: verify/FileProof.lean

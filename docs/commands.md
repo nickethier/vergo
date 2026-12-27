@@ -41,13 +41,13 @@ The [native conformance guide](native-conformance.md) covers these.
 
 ### Test a Go service against a Quint model
 
-Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
+Start with the [distributed systems overview](distributed.md). The [Quint testing guide](quint-testing.md) takes you through your first model, and the [reference](quint-reference.md) has the details. `vergo setup -quint -lean=false -guide=false` [installs Quint](setup.md#the-quint-install).
 
 | Command | What it does |
 | --- | --- |
 | `vergo init-quint` | Create a small example and show how to run it |
 | `vergo connect` | Write the Go test that [connects your own model](quint-testing.md#connect-your-own-model) to your code |
-| `vergo model` | Sample or check a model on its own |
+| `vergo model` | [Try or check a model](quint-testing.md#work-on-the-model-alone) on its own |
 | `vergo plan` | Show the settings `verify` would use |
 | `vergo inspect` | Show the settings a test really uses |
 | `vergo replay -target ID FILE` | Replay a trace against the Go code |

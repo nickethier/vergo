@@ -1,0 +1,8 @@
+import Contract
+
+theorem proved : Contract := by
+  intro x y
+  have same (z : Nat) : Callee0.Callee0.implementation z = false := by simp [Callee0.Callee0.implementation]
+  show Callee0.implementation (x >>> 32) (y >>> 32) < 0 ↔ x >>> 32 < y >>> 32
+  simp only [Callee0.implementation, same, Bool.false_eq_true, if_false]
+  split <;> first | (constructor <;> intro <;> first | assumption | decide | omega) | (split <;> constructor <;> intro <;> first | assumption | omega)

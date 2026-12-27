@@ -731,6 +731,8 @@ func (f *frame) word(e operation) (uint64, error) {
 		return truncateFloat(e.Args[0].Type, x, goInteger(e.Type, f.p.Bits))
 	case "float-bits":
 		return x, nil
+	case "float-floor", "float-ceil", "float-trunc", "float-round":
+		return wholeNumber(e.Op, x), nil
 	case "float-negate":
 		return x ^ 1<<(floatWidth(e.Type)-1), nil
 	case "byte-table":

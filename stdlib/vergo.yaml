@@ -45,6 +45,11 @@ targets:
     func: bigEndian.Uint64
     contract: encoding/binary/Big64.lean
     proof: encoding/binary/Proof.lean
+  - name: errors-new
+    package: errors
+    func: New
+    contract: errors/New.lean
+    proof: errors/NewProof.lean
   - name: image-point
     package: image
     machine: [Point.Add, Point.Sub, Point.Mul]
@@ -176,6 +181,30 @@ targets:
       - partial-insertion=slices/PartialInsertion.proof
       - partition-equal=slices/PartitionEqual.proof
       - partition=slices/Partition.proof
+  # SortFunc needs a type and a comparison, so a small function supplies both.
+  - name: slices-sort-func
+    package: ./slices/sortfunc
+    func: SortFunc
+    profile: mutable
+    spec: sort-by-key
+    proof: slices/sortfunc/Sort.proof
+    helper_proofs:
+      - pdqsort-by-key=slices/sortfunc/PdqSort.proof
+      - less-by-key=slices/sortfunc/Compare.proof
+      - insertion-by-key=slices/sortfunc/InsertionSort.proof
+      - heap-sort-by-key=slices/sortfunc/HeapSort.proof
+      - sift-down-by-key=slices/sortfunc/SiftDown.proof
+      - break-patterns=slices/BreakPatterns.proof
+      - choose-pivot=slices/ChoosePivot.proof
+      - reverse-range=slices/ReverseRange.proof
+      - partial-insertion-by-key=slices/sortfunc/PartialInsertion.proof
+      - partition-equal-by-key=slices/sortfunc/PartitionEqual.proof
+      - partition-by-key=slices/sortfunc/Partition.proof
+  - name: strconv-itoa
+    package: strconv
+    func: Itoa
+    contract: strconv/Itoa.lean
+    proof: strconv/ItoaProof.lean
   - name: strings-cut-prefix
     package: strings
     func: CutPrefix
@@ -216,3 +245,24 @@ targets:
     platforms: [linux/mips64le, linux/arm]
     contract: math/Trunc.lean
     proof: math/TruncProof.lean
+  # Go's own Go code for searches that most processors have in assembly. Each
+  # list names platforms for which Go compiles it.
+  - name: bytealg-count
+    package: internal/bytealg
+    func: CountString
+    platforms: [wasip1/wasm, linux/386]
+    contract: internal/bytealg/Count.lean
+    proof: internal/bytealg/CountProof.lean
+  - name: bytealg-index-byte
+    package: internal/bytealg
+    func: IndexByteString
+    platforms: [plan9/amd64]
+    contract: internal/bytealg/IndexByte.lean
+    proof: internal/bytealg/IndexByteProof.lean
+  # strings.Index only calls this function.
+  - name: strings-index
+    package: internal/stringslite
+    func: Index
+    platforms: [linux/riscv64, linux/386]
+    contract: internal/stringslite/Index.lean
+    proof: internal/stringslite/IndexProof.lean

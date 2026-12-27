@@ -1,0 +1,30 @@
+name: m108_duration
+# Go features the candidates exercise, from internal/core/features.go.
+features: [func.call, type.float]
+packages:
+  - path: example.org/vergo/conformance/m108/duration
+    candidates: [Later, Parse, Sooner, Wait]
+    blockers:
+      - selector: Day
+        code: unsupported_callee
+        feature: func.call
+      - selector: Text
+        code: unsupported_callee
+        feature: func.method
+challenges:
+  - name: one-minute-more
+    package: example.org/vergo/conformance/m108/duration
+    target: later
+    func: Later
+    file: probes.go
+    old: '"1h30m"'
+    new: '"1h31m"'
+    witness: 'n, _ := Later(0); return n == 5400000000000'
+  - name: no-fraction
+    package: example.org/vergo/conformance/m108/duration
+    target: sooner
+    func: Sooner
+    file: probes.go
+    old: '"-1.5ms"'
+    new: '"-1ms"'
+    witness: 'n, _ := Sooner(0); return n == -1500000'

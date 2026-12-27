@@ -158,9 +158,34 @@ func (r *Runner) Outline(ctx context.Context, spec, main, invariant string) (*Ou
 		if message == "" {
 			message = strings.TrimSpace(string(data))
 		}
-		return nil, fmt.Errorf("quint compile: %w\n%s", runErr, message)
+		return nil, compileError(runErr, message, invariant)
 	}
 	return readOutline(data)
+}
+
+// MissingInvariant is the error for a model without the invariant.
+type MissingInvariant struct{ Name string }
+
+func (e *MissingInvariant) Error() string {
+	return fmt.Sprintf("the model has no val named %s", e.Name)
+}
+
+func compileError(err error, message, invariant string) error {
+	var missing []string
+	for _, name := range []string{"init", "step"} {
+		if strings.Contains(message, "Name '"+name+"' not found") {
+			missing = append(missing, name)
+		}
+	}
+	switch {
+	case message == "":
+		return fmt.Errorf("quint compile: %w", err)
+	case len(missing) > 0:
+		return fmt.Errorf("the model needs an action named %s", strings.Join(missing, " and one named "))
+	case invariant != "" && strings.Contains(message, "Name '"+invariant+"' not found"):
+		return &MissingInvariant{invariant}
+	}
+	return fmt.Errorf("Quint cannot compile the model:\n%s", message)
 }
 
 type outlineExpr struct {
@@ -220,6 +245,10 @@ func readOutline(data []byte) (*Outline, error) {
 				w.defs[d.Name] = d
 				name := ShortName(d.Name)
 				switch {
+				case d.Name == "q::inv":
+					if err := w.checkInvariant(d.Expr); err != nil {
+						return nil, err
+					}
 				case strings.HasPrefix(d.Name, "q::"):
 				case d.Qualifier == "observation":
 					o.Observations = append(o.Observations, name)
@@ -283,6 +312,29 @@ func (s outlineStep) key() string {
 type outlineWalk struct {
 	defs  map[string]*outlineDef
 	types func(*outlineExpr) Type
+}
+
+// checkInvariant refuses an invariant of another type. Quint notices it only
+// in the middle of a run.
+func (w outlineWalk) checkInvariant(e *outlineExpr) error {
+	if e.Kind == "app" && e.Opcode == "and" {
+		for i := range e.Args {
+			if err := w.checkInvariant(&e.Args[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	switch t := w.types(e); t.Kind {
+	case "bool", "var", "":
+		return nil
+	default:
+		name := "the invariant"
+		if e.Kind == "name" {
+			name += " " + ShortName(e.Name)
+		}
+		return fmt.Errorf("%s must be true or false, but its type is %s", name, t)
+	}
 }
 
 // walk follows how Quint 0.35 names a step. Each any starts afresh, and the

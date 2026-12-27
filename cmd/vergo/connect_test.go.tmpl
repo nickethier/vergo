@@ -10,9 +10,10 @@ import (
 )
 
 // {{.State}} is what the model and your code must agree on after every step.
-// To leave out a variable that only the model needs, remove its field and list
+{{if .Omitted}}// Only the model has {{range $i, $v := .Omitted}}{{if $i}}, {{end}}{{$v}}{{end}}. Observe below lists the variables to compare.
+{{else}}// To leave out a variable that only the model needs, remove its field and list
 // the others in Observe below.
-type {{.State}} struct {
+{{end}}type {{.State}} struct {
 {{range .Vars}}	{{.Field}} {{.Type}} {{.Tag}} {{with .Comment}}// {{.}}{{end}}
 {{end}}}
 
@@ -50,6 +51,8 @@ func (d *{{.Driver}}) Close() error { return nil }
 func {{.Test}}(t *testing.T) {
 	mbt.Run(t, mbt.Config[{{.State}}]{
 		Spec: {{printf "%q" .Spec}}, Module: {{printf "%q" .Module}}, Invariant: {{printf "%q" .Invariant}},
+		// vergo regress add keeps the steps that found a bug here.
+		RegressionsDir: {{printf "%q" .RegressionsDir}},
 		// The seed makes every run try the same steps. Remove it to try new ones
 		// each time, in a nightly job for example.
 		Traces: 50, MaxSteps: 25, Seed: "1",

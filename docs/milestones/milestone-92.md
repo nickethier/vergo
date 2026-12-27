@@ -1,12 +1,12 @@
 # Milestone 92 — Use the text that fmt.Sprintf returns
 
-[Go functions](../../testdata/conformance/m92_sprintf/probes.go) · [Rejected functions](../../testdata/conformance/m92_sprintf/rejected.go) · [Contracts and proofs](../../testdata/conformance/m92_sprintf/verify/) · [Conformance suite](../../testdata/conformance/m92_sprintf/suite.yaml) · [Lean definition](../../internal/core/Decimal.lean) · [Differential test](../../internal/core/sprintf_test.go) · [Rules](../../cmd/vergo/prove_sprintf_test.go)
+[Go functions](../../testdata/conformance/m92_sprintf/probes.go) · [Rejected functions](../../testdata/conformance/m92_sprintf/rejected.go) · [Contracts and proofs](../../testdata/conformance/m92_sprintf/verify/) · [Conformance suite](../../testdata/conformance/m92_sprintf/suite.yaml) · [Lean definition](../../internal/contracts/Decimal.lean) · [Differential test](../../internal/core/sprintf_test.go) · [Rules](../../cmd/vergo/prove_sprintf_test.go)
 
 `fmt.Sprintf("%s:%s", tenant, name)` and `fmt.Sprintf("order-%d", id)` now work, for a constant format with `%s`, `%d` and `%v`, and strings and whole numbers as arguments.
 
 ## What Vergo trusts
 
-fmt finds out the types of its arguments while it runs, which Vergo cannot translate. It assumes that the result is the format with each verb replaced by its argument: a string as it is, and a whole number in decimal digits, with a minus sign in front if it is negative. `%%` is a percent sign. The digits are defined in [Decimal.lean](../../internal/core/Decimal.lean).
+fmt finds out the types of its arguments while it runs, which Vergo cannot translate. It assumes that the result is the format with each verb replaced by its argument: a string as it is, and a whole number in decimal digits, with a minus sign in front if it is negative. `%%` is a percent sign. The digits are defined in [Decimal.lean](../../internal/contracts/Decimal.lean).
 
 Vergo's owner approved this as a named assumption. Reports list it under a key that ends in `.fmt.Sprintf.text`, once for each function that makes such a text, and `vergo verify` prints it below the results of rules. `strconv.Itoa` is still translated from its Go source.
 

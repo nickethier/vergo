@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: percent
+    package: example.org/vergo/conformance/m108/round
+    func: Percent
+    contract: verify/Percent.lean
+    proof: verify/PercentProof.lean
+  - name: pages
+    package: example.org/vergo/conformance/m108/round
+    func: Pages
+    contract: verify/Pages.lean
+    proof: verify/PagesProof.lean
+  - name: price
+    package: example.org/vergo/conformance/m108/round
+    func: Price
+    contract: verify/Price.lean
+    proof: verify/PriceProof.lean
+  - name: steps
+    package: example.org/vergo/conformance/m108/round
+    func: Steps
+    contract: verify/Steps.lean
+    proof: verify/StepsProof.lean

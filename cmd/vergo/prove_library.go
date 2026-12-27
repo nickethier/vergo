@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"slices"
 	"strings"
 	"sync"
 
@@ -21,6 +22,9 @@ var ruleReplace string
 //go:embed rule_fields.lean
 var ruleFields string
 
+//go:embed rule_path.lean
+var rulePath string
+
 //go:embed rule_repeat.lean
 var ruleRepeat string
 
@@ -28,6 +32,7 @@ var ruleRepeat string
 // proof of a rule shows that the function in its model is the same, and then
 // uses the result in place of the function's loops.
 type textLibrary struct {
+	packages  []string // of the functions, or nil for package strings
 	functions []string
 	module    string
 	// name is the prefix of its tactics. For each function it also has a command
@@ -37,13 +42,14 @@ type textLibrary struct {
 }
 
 var textLibraries = []textLibrary{
-	{[]string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
-	{[]string{"Repeat"}, "RuleRepeat", "repeat", libraryModule("RuleRepeat", &ruleRepeat, splitModule)},
+	{nil, []string{"Join"}, "RuleJoin", "join", libraryModule("RuleJoin", &ruleJoin, splitModule)},
+	{nil, []string{"Repeat"}, "RuleRepeat", "repeat", libraryModule("RuleRepeat", &ruleRepeat, splitModule)},
 	// Before the next one, because a byte of its result can come from that one.
-	{[]string{"Replace"}, "RuleReplace", "replace", libraryModule("RuleReplace", &ruleReplace, splitModule)},
+	{nil, []string{"Replace"}, "RuleReplace", "replace", libraryModule("RuleReplace", &ruleReplace, splitModule)},
 	// Before the next one too, because a part can come from its result.
-	{[]string{"Fields"}, "RuleFields", "fields", libraryModule("RuleFields", &ruleFields, runeSplitModule)},
-	{[]string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
+	{nil, []string{"Fields"}, "RuleFields", "fields", libraryModule("RuleFields", &ruleFields, runeSplitModule)},
+	{nil, []string{"ToLower", "ToUpper"}, "RuleCase", "case", libraryModule("RuleCase", &ruleCase, runeModule)},
+	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, "RulePath", "path", libraryModule("RulePath", &rulePath, splitModule)},
 }
 
 // runeSplitModule has what a library about both searches and characters imports.
@@ -75,7 +81,7 @@ func withLibraries(p *core.Program, proof string, library func() (check.Compiled
 	for _, l := range textLibraries {
 		found := false
 		for _, name := range l.functions {
-			for _, ns := range functionNamespaces(p, "", name) {
+			for _, ns := range functionNamespaces(p, "", l.packages, name) {
 				links.WriteString("link_" + strings.ToLower(name) + " " + ns + "\n")
 				found = true
 			}
@@ -121,14 +127,17 @@ func withLibraries(p *core.Program, proof string, library func() (check.Compiled
 }
 
 // functionNamespaces lists where the model of p has the named function of
-// package strings.
-func functionNamespaces(p *core.Program, ns string, name string) []string {
-	if ns != "" && p.Bits == 64 && p.Package == "strings" && p.Function == name {
+// one of the packages, or of package strings if there are none.
+func functionNamespaces(p *core.Program, ns string, packages []string, name string) []string {
+	if packages == nil {
+		packages = []string{"strings"}
+	}
+	if ns != "" && p.Bits == 64 && slices.Contains(packages, p.Package) && p.Function == name {
 		return []string{ns[1:]}
 	}
 	var out []string
 	for i, c := range p.Callees {
-		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), name)...)
+		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
 	}
 	return out
 }

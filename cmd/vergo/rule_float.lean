@@ -1041,4 +1041,175 @@ theorem add_opposite (g : f.Good) {m n m' n' : Nat} (hm : m < 2 * f.sign) (hn : 
   have := add_mono g lm ln hm' hn' k h' (by omega) (by omega)
   have := add_mono g hm' hn' lm ln h' k (by omega) (by omega)
   omega
+/-! ### Whole numbers -/
+
+theorem multiple_le (d n : Nat) : multiple d n ≤ n := Nat.sub_le ..
+theorem le_multiple {d a n : Nat} (h : a ≤ n) (m : d ∣ a) : a ≤ multiple d n := by
+  obtain ⟨k, rfl⟩ := m
+  by_cases z : d = 0
+  · subst z; simp
+  · have q : k ≤ n / d := (Nat.le_div_iff_mul_le (by omega)).2 (by rw [Nat.mul_comm]; exact h)
+    have := Nat.mul_le_mul_left d q
+    have := Nat.div_add_mod n d
+    unfold multiple; omega
+theorem multiple_dvd (d n : Nat) : d ∣ multiple d n := Nat.dvd_sub_mod n
+theorem multiple_mono (d : Nat) {m n : Nat} (h : m ≤ n) : multiple d m ≤ multiple d n :=
+  le_multiple (Nat.le_trans (multiple_le ..) h) (multiple_dvd ..)
+
+/-- What the proofs need to know about a format with whole numbers. -/
+structure Format.Whole (f : Format) : Prop where
+  digits : f.digits ≤ f.unit
+  top : (f.unit + 2) * f.hidden ≤ f.inf
+
+/-- What the three ways to a whole number have in common. -/
+structure Rounder (f : Format) (r : Format → Nat → Nat) : Prop where
+  mono : ∀ {m n : Nat}, m ≤ n → r f m ≤ r f n
+  zero : r f 0 = 0
+  one : ∀ {n : Nat}, one f ≤ n → one f ≤ r f n
+  large : ∀ {n : Nat}, (f.unit + 1) * f.hidden ≤ n → r f n = n
+
+theorem hidden_pos (g : f.Good) : 0 < f.hidden := by rw [g.hidden]; exact Nat.two_pow_pos _
+
+theorem step_dvd (g : f.Good) (w : f.Whole) {n : Nat} (h : one f ≤ n) (k : Nat) : step f n ∣ k * f.hidden := by
+  have q : f.unit + 1 - f.digits ≤ n / f.hidden := (Nat.le_div_iff_mul_le (hidden_pos g)).2 h
+  have := w.digits
+  refine Nat.dvd_trans ?_ (Nat.dvd_mul_left ..)
+  unfold step; rw [g.hidden] at *; exact Nat.pow_dvd_pow 2 (by omega)
+
+/-- From 1 on, each of them drops the end of n, after adding less than a step. -/
+theorem steps (g : f.Good) (w : f.Whole) (r : Format → Nat → Nat) (c : Nat → Nat) (hc : ∀ s, 0 < s → c s < s)
+    (small : ∀ {m n : Nat}, m ≤ n → n < one f → r f m ≤ r f n) (below : ∀ {n : Nat}, n < one f → r f n ≤ one f) (zero : r f 0 = 0)
+    (big : ∀ {n : Nat}, one f ≤ n → r f n = multiple (step f n) (n + c (step f n))) : Rounder f r := by
+  have hp := hidden_pos g
+  have low {n : Nat} (h : one f ≤ n) : n / f.hidden * f.hidden ≤ r f n := by
+    rw [big h]
+    exact le_multiple (Nat.le_trans (Nat.div_mul_le_self ..) (Nat.le_add_right ..)) (step_dvd g w h _)
+  have least {n : Nat} (h : one f ≤ n) : one f ≤ r f n := by
+    refine Nat.le_trans ?_ (low h)
+    exact Nat.mul_le_mul_right _ ((Nat.le_div_iff_mul_le hp).2 h)
+  have high {n : Nat} (h : one f ≤ n) : r f n ≤ (n / f.hidden + 1) * f.hidden := by
+    rw [big h]
+    have pos : 0 < step f n := Nat.two_pow_pos _
+    have less := Nat.lt_mul_of_div_lt (Nat.lt_succ_self (n / f.hidden)) hp
+    obtain ⟨a, ha⟩ := step_dvd g w h (n / f.hidden + 1)
+    obtain ⟨b, hb⟩ := multiple_dvd (step f n) (n + c (step f n))
+    have k := multiple_le (step f n) (n + c (step f n))
+    have := hc _ pos
+    rw [Nat.succ_eq_add_one] at less
+    rw [hb] at k ⊢; rw [ha] at less ⊢
+    refine Nat.mul_le_mul_left _ ?_
+    have : step f n * b < step f n * (a + 1) := by rw [Nat.mul_add]; omega
+    have := Nat.lt_of_mul_lt_mul_left this
+    omega
+  refine ⟨fun {m n} h => ?_, zero, least, fun {n} h => ?_⟩
+  · by_cases a : one f ≤ n
+    · by_cases b : one f ≤ m
+      · by_cases e : m / f.hidden = n / f.hidden
+        · rw [big a, big b, show step f m = step f n by unfold step; rw [e]]
+          exact multiple_mono _ (by omega)
+        · have := Nat.div_le_div_right (c := f.hidden) h
+          refine Nat.le_trans (high b) (Nat.le_trans ?_ (low a))
+          exact Nat.mul_le_mul_right _ (by omega)
+      · exact Nat.le_trans (below (by omega)) (least a)
+    · exact small h (by omega)
+  · have q := (Nat.le_div_iff_mul_le hp).2 h
+    have o : one f ≤ n := Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) h
+    rw [big o, show step f n = 1 by unfold step; rw [show f.unit + 1 - n / f.hidden = 0 by omega]]
+    have := hc 1 (by decide)
+    unfold multiple; omega
+
+theorem down_rounder (g : f.Good) (w : f.Whole) : Rounder f down := by
+  refine steps g w down (fun _ => 0) (fun _ h => h) (fun h k => ?_) (fun h => ?_) ?_ (fun h => ?_) <;> unfold down
+  · rw [if_pos (by omega), if_pos k]; exact Nat.le_refl _
+  · rw [if_pos h]; exact Nat.zero_le _
+  · split <;> simp [multiple]
+  · rw [if_neg (by omega)]; rfl
+
+theorem up_rounder (g : f.Good) (w : f.Whole) : Rounder f up := by
+  have p : 0 < one f := Nat.mul_pos (by have := w.digits; omega) (hidden_pos g)
+  refine steps g w up (fun s => s - 1) (fun _ h => by simp only; omega) (fun h k => ?_) (fun h => ?_) ?_ (fun h => ?_) <;> unfold up
+  · repeat' split
+    all_goals omega
+  · repeat' split
+    all_goals omega
+  · rfl
+  · rw [if_neg (by omega), if_neg (by omega)]
+
+theorem half_rounder (g : f.Good) (w : f.Whole) (two : 2 * f.hidden ≤ one f) : Rounder f half := by
+  have := hidden_pos g
+  refine steps g w half (fun s => s / 2) (fun _ h => by simp only; omega) (fun h k => ?_) (fun h => ?_) (if_pos (by omega)) (fun h => ?_) <;> unfold half
+  · repeat' split
+    all_goals omega
+  · repeat' split
+    all_goals omega
+  · rw [if_neg (by omega), if_neg (by omega)]
+
+theorem down_le (n : Nat) : down f n ≤ n := by
+  unfold down; split
+  · exact Nat.zero_le _
+  · exact multiple_le ..
+
+theorem le_up (n : Nat) : n ≤ up f n := by
+  unfold up
+  repeat' split
+  · omega
+  · omega
+  · have p : 0 < step f n := Nat.two_pow_pos _
+    have := Nat.mod_lt (n + (step f n - 1)) p
+    unfold multiple; omega
+
+/-- What whole says about a number and its result, in terms of rank. -/
+theorem whole_facts (g : f.Good) (w : f.Whole) {p q : Format → Nat → Nat} (hp : Rounder f p) (hq : Rounder f q) {n : Nat} (hn : n < 2 * f.sign) :
+    (n < f.sign ∧ whole f p q n = p f n ∧ p f n < f.sign ∧ (f.inf ≤ n → p f n = n) ∧ (n < f.inf → p f n < f.inf) ∧ (one f ≤ n → one f ≤ p f n) ∧ p f 0 = 0) ∨
+    (f.sign ≤ n ∧ whole f p q n = f.sign + q f (n - f.sign) ∧ q f (n - f.sign) < f.sign ∧ (f.inf ≤ n - f.sign → q f (n - f.sign) = n - f.sign) ∧
+      (n - f.sign < f.inf → q f (n - f.sign) < f.inf) ∧ (one f ≤ n - f.sign → one f ≤ q f (n - f.sign)) ∧ q f 0 = 0) := by
+  have pos := hidden_pos g
+  have top := w.top
+  have split : (f.unit + 2) * f.hidden = (f.unit + 1) * f.hidden + f.hidden := Nat.succ_mul ..
+  have sg := g.sign
+  have each {r : Format → Nat → Nat} (h : Rounder f r) (m : Nat) (hm : m < f.sign) :
+      r f m < f.sign ∧ (f.inf ≤ m → r f m = m) ∧ (m < f.inf → r f m < f.inf) := by
+    have big : f.inf ≤ m → r f m = m := fun k => h.large (by omega)
+    have less : m < f.inf → r f m < f.inf := fun k => by
+      by_cases c : (f.unit + 1) * f.hidden ≤ m
+      · rw [h.large c]; exact k
+      · have := h.mono (show m ≤ (f.unit + 1) * f.hidden by omega)
+        rw [h.large (Nat.le_refl _)] at this; omega
+    refine ⟨?_, big, less⟩
+    by_cases c : m < f.inf
+    · have := less c; omega
+    · rw [big (by omega)]; exact hm
+  unfold whole
+  by_cases c : n < f.sign
+  · left; rw [if_pos c]; have e := each hp n c
+    exact ⟨c, rfl, e.1, e.2.1, e.2.2, hp.one, hp.zero⟩
+  · right; rw [if_neg c, Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]
+    have e := each hq (n - f.sign) (by omega)
+    exact ⟨by omega, rfl, e.1, e.2.1, e.2.2, hq.one, hq.zero⟩
+
+theorem whole_mono (g : f.Good) (w : f.Whole) {p q : Format → Nat → Nat} (hp : Rounder f p) (hq : Rounder f q) {m n : Nat}
+    (hm : m < 2 * f.sign) (hn : n < 2 * f.sign) (h : rk f m ≤ rk f n) : rk f (whole f p q m) ≤ rk f (whole f p q n) := by
+  unfold rk at h ⊢
+  rcases whole_facts g w hp hq hm with ⟨a, e, b, _⟩ | ⟨a, e, b, _⟩ <;> rcases whole_facts g w hp hq hn with ⟨a', e', b', _⟩ | ⟨a', e', b', _⟩ <;>
+    rw [e, e'] <;> simp only [a, a', b, b', if_true, Nat.not_lt.2, if_false, Nat.not_lt.2 (Nat.le_add_right ..)] at h ⊢
+  · have := hp.mono (show m ≤ n by omega); omega
+  · have z : m = 0 := by omega
+    have z' : n - f.sign = 0 := by omega
+    rw [z, z', hp.zero, hq.zero]; omega
+  · omega
+  · have := hq.mono (show n - f.sign ≤ m - f.sign by omega); omega
+theorem down_small {n : Nat} (h : n < one f) : down f n = 0 := if_pos h
+
+theorem up_small {n : Nat} (h : n < one f) : (n = 0 ∧ up f n = 0) ∨ (0 < n ∧ up f n = one f) := by
+  unfold up
+  by_cases z : n = 0
+  · exact .inl ⟨z, if_pos z⟩
+  · exact .inr ⟨by omega, by rw [if_neg z, if_pos h]⟩
+
+theorem half_small {n : Nat} (h : n < one f) :
+    (n < one f - f.hidden ∧ half f n = 0) ∨ (one f - f.hidden ≤ n ∧ half f n = one f) := by
+  unfold half
+  by_cases z : n < one f - f.hidden
+  · exact .inl ⟨z, if_pos z⟩
+  · exact .inr ⟨by omega, by rw [if_neg z, if_pos h]⟩
 end RuleFloat.Float
