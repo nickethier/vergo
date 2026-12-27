@@ -124,4 +124,4 @@ go test -count=1 ./cmd/vergo -run 'TestConformance/m119'
 go run ./internal/hunt -dir internal/hunt/testdata/readers
 ```
 
-`internal/hunt/testdata` has 90 functions about readers, readers in fields and messages. Many try to share a reader or to change a value while it is printed. The hunt compares every accepted one with compiled Go, on 386 and amd64, and Lean runs them every night.
+`internal/hunt/testdata` has about 90 functions about readers, readers in fields and messages. Many try to share a reader or to change a value while it is printed. The hunt compares every accepted one with compiled Go, on 386 and amd64, and Lean runs them every night.
