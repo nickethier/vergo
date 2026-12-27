@@ -63,6 +63,9 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 func (r *RuleAssumptions) Lines() []string {
 	lines := slices.Clone(r.lines)
 	if text := unknownCallsAssumption(slices.Compact(slices.Sorted(slices.Values(r.calls))), r.nonNil); text != "" {
+		if slices.Contains(r.calls, addressQuestions["vergoIsIPv4"]) {
+			text += " Separate proofs support this for netip.ParseAddr and Addr.Is4. The one for ParseAddr is about Go's own code with a few small changes."
+		}
 		lines = append(lines, text)
 	}
 	if len(r.variables) == 0 {
@@ -85,17 +88,17 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, sprintfTrust):
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
 	case strings.HasSuffix(assumption, sortTrust):
-		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order. Separate proofs of Go's own code support this for slices.Sort, slices.SortFunc and slices.SortStableFunc, but not for package sort."
+		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order. Separate proofs of Go's own code support this for slices.Sort, slices.SortFunc and slices.SortStableFunc. A test shows that sort.Slice and sort.SliceStable run the same code."
 	case strings.HasSuffix(assumption, cloneTrust):
 		return "maps.Clone returns a new map with the same entries, or nil for nil. Vergo did not translate it, because its code is part of Go's runtime."
 	case strings.HasSuffix(assumption, readAllTrust):
-		return "io.ReadAll on a bytes.Reader or a strings.Reader returns all bytes that the reader has left, and no error. Vergo did not translate its code."
+		return "io.ReadAll on a bytes.Reader or a strings.Reader returns all bytes that the reader has left, and no error. Vergo did not translate its code. Separate proofs support this. They are about Go's own code with a few small changes."
 	case strings.HasSuffix(assumption, printingTrust):
 		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
-		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, which does most of the work of that method."
+		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, and a test shows that the rest of that method only joins texts."
 	}
 	return ""
 }

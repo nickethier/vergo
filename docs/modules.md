@@ -615,7 +615,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Parse a number
 
-`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
+`strconv.Atoi`, `ParseInt`, `ParseUint` and `ParseBool` are translated from their Go source. The base and the size must be constants, as in `strconv.ParseUint(s, 10, 16)`. You can return the error, or wrap it with `fmt.Errorf`. For that, Vergo assumes that the `Error` method of `strconv.NumError` always returns and changes nothing, and reports say so. [A proof and a test](../stdlib/README.md#errors-from-strconv) support this. [Milestone 82](milestones/milestone-82.md) has a proof about a parser of port numbers.
 
 ### Write a number and trim a text
 
@@ -651,7 +651,7 @@ func ByPrice(items []Item) []Item {
 }
 ```
 
-It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
+It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. A test shows that `sort.Slice` and `sort.SliceStable` run the same code. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
 The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
 

@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. The one exception is [`netip-parse-addr`](#an-edited-copy-of-parseaddr). When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are two exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr) and [`io.ReadAll`](#reading-everything). When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -58,7 +58,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
 
-`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`.
+`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`. The time proofs also show that `Time.Add`, `Time.UTC`, `time.Unix` and `time.UnixMilli` return a well-formed time, whose nanoseconds are below one billion. Vergo assumes this of the times that a rule gets as input.
 
 ## An edited copy of ParseAddr
 
@@ -89,9 +89,24 @@ Why is that enough? The code of these functions does not know what its elements 
 This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor. On a 32-bit one, the limit is 2<sup>30</sup> elements for `SortFunc` and 2<sup>29</sup> for `SortStableFunc`. It does not cover
 
 - a comparison that contradicts itself, such as one that says a < b and b < a
-- `sort.Slice`, `sort.SliceStable` and the others in package `sort`, which run other code
+- `sort.Sort` and `sort.Stable`, for which Vergo has no model
 
 The same argument extends `slices-sort` from `uint64` to all types that `slices.Sort` accepts. That code is separate, but it too only moves elements and compares them.
+
+### sort.Slice and sort.SliceStable
+
+There is no target for these two, but the proofs above cover them too. Go makes their code and the code of `slices.SortFunc` and `slices.SortStableFunc` from one template. Only two things differ. Where package `slices` calls `cmp(data[i], data[j]) < 0`, package `sort` calls your function `less(i, j)`. And where package `slices` exchanges two elements, package `sort` calls a function that does it. `TestSortSliceSource` checks on every pull request that nothing else differs in the installed Go release.
+
+So the proofs carry over if
+
+- `less(i, j)` compares the elements at `i` and `j` of the slice that is sorted. Vergo refuses a rule where it does something else
+- the function that exchanges two elements does just that. It is `reflectlite.Swapper`, which works on any type and which Vergo cannot read
+
+## Errors from strconv
+
+When your code puts an error of `strconv` into a message, Vergo assumes that the method `NumError.Error` returns and changes nothing. That method joins a few texts. The only real work is a call of `strconv.Quote`, and the target `strconv-quote` proves that it always returns. `TestNumErrorSource` checks that the method has nothing else in the installed Go release, and that the error inside always comes from `errors.New`, whose text is a field.
+
+Two things are left to assume: that no other package replaces `strconv.ErrSyntax` or `strconv.ErrRange`, and that the text is short enough for `Quote`. On a 64-bit processor every text is.
 
 ## Reading everything
 
