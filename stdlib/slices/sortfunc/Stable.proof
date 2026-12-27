@@ -1,0 +1,243 @@
+import Contract
+
+open StableSort
+open SortKey (keys key)
+
+set_option linter.unusedSimpArgs false
+
+/-- `[0, a)` consists of blocks of `w` elements that are in order. -/
+private inductive Front (xs : List Nat) (w : Nat) : Nat → Prop where
+  | zero : Front xs w 0
+  | snoc {a : Nat} : Front xs w a → SortedOn xs a (a + w) → Front xs w (a + w)
+
+/-- `[a, n)` consists of such blocks, and the last one can be shorter. -/
+private inductive Runs (xs : List Nat) (w n : Nat) : Nat → Prop where
+  | last {a : Nat} : a ≤ n → n ≤ a + w → SortedOn xs a n → Runs xs w n a
+  | cons {a : Nat} : a + w ≤ n → SortedOn xs a (a + w) → Runs xs w n (a + w) → Runs xs w n a
+
+private theorem Front.runs {xs : List Nat} {w n a : Nat} (h : Front xs w a) (g : Runs xs w n a) : Runs xs w n 0 := by
+  induction h with
+  | zero => exact g
+  | snoc _ sorted ih =>
+    apply ih
+    refine .cons ?_ sorted g
+    cases g <;> omega
+
+private theorem Front.congr {xs ys : List Nat} {w a : Nat} (h : Front xs w a)
+    (same : ∀ k, k < a → ys[k]? = xs[k]?) : Front ys w a := by
+  induction h with
+  | zero => exact .zero
+  | snoc _ sorted ih =>
+    exact .snoc (ih fun k h => same k (by omega)) (sorted.congr fun k _ h => same k h)
+
+private theorem Runs.congr {xs ys : List Nat} {w n a : Nat} (h : Runs xs w n a)
+    (same : ∀ k, a ≤ k → ys[k]? = xs[k]?) : Runs ys w n a := by
+  induction h with
+  | last le short sorted => exact .last le short (sorted.congr fun k h _ => same k h)
+  | cons le sorted _ ih =>
+    exact .cons le (sorted.congr fun k h _ => same k h) (ih fun k h => same k (by omega))
+
+/-- The next block is a full one if there is room for it. -/
+private theorem Runs.next {xs : List Nat} {w n a : Nat} (h : Runs xs w n a) (room : a + w ≤ n) :
+    SortedOn xs a (a + w) ∧ Runs xs w n (a + w) := by
+  cases h with
+  | last le short sorted =>
+    have e : a + w = n := by omega
+    rw [e]
+    exact ⟨sorted, .last (Nat.le_refl _) (by omega) fun i j _ _ _ => by omega⟩
+  | cons le sorted rest => exact ⟨sorted, rest⟩
+
+private theorem Runs.rest {xs : List Nat} {w n a : Nat} (h : Runs xs w n a) (short : n ≤ a + w) : SortedOn xs a n := by
+  cases h with
+  | last _ _ sorted => exact sorted
+  | cons le sorted _ =>
+    have e : a + w = n := by omega
+    exact e ▸ sorted
+
+private theorem insertion {xs : List Nat} {a b : Nat} (small : 4 * xs.length < Target.intLimit) (ab : a ≤ b)
+    (fits : b ≤ xs.length) : ∃ ys, Callee0.implementation xs a b = some ys ∧ Merged ys xs a b := by
+  have large : 100 < Target.intLimit := by decide
+  obtain ⟨ys, out, sorted, stable, before, after⟩ := Callee0.proved xs a b (by omega) ab fits (by omega)
+  have size := stable.perm.length_eq
+  exact ⟨ys, out, before, after, (sortedOn_iff (by omega)).mp sorted, stable.inner ab before after⟩
+
+private theorem merge {xs : List Nat} {a m b : Nat} (small : 4 * xs.length < Target.intLimit) (am : a < m) (mb : m < b)
+    (fits : b ≤ xs.length) (first : SortedOn xs a m) (second : SortedOn xs m b) :
+    ∃ ys, Callee1.implementation xs a m b = some ys ∧ Merged ys xs a b := by
+  obtain ⟨ys, out, sorted, stable, before, after⟩ := Callee1.proved xs a m b (by omega) am mb fits
+    ((sortedOn_iff (by omega)).mpr first) ((sortedOn_iff fits).mpr second)
+  have size := stable.perm.length_eq
+  exact ⟨ys, out, before, after, (sortedOn_iff (by omega)).mp sorted, stable.inner (by omega) before after⟩
+
+private def Sorts (xs : List Nat) (out : Option (List Nat)) : Prop :=
+  ∃ ys, out = some ys ∧ SortedOn ys 0 xs.length ∧ Stable ys xs
+
+private theorem Sorts.next {xs mem mem' : List Nat} {n s2 s3 s4 s5 t2 t3 t4 t5 : Int} {s0 s1 t0 t1 : Bool} {fuel : Nat}
+    (h : Sorts xs (run xs n fuel t0 t1 t2 t3 t4 t5 mem'))
+    (visit : step xs n s0 s1 s2 s3 s4 s5 mem = .next t0 t1 t2 t3 t4 t5 mem') :
+    Sorts xs (run xs n (fuel + 1) s0 s1 s2 s3 s4 s5 mem) := by
+  rw [run, visit]
+  exact h
+
+private theorem tail_step {xs mem ys : List Nat} {n s2 s3 s4 s5 : Int} (room : ¬s4 ≤ n)
+    (r1 : -indexLimit ≤ s3 + s2 ∧ s3 + s2 < indexLimit) (two : s3 + s2 < n)
+    (r2 : -indexLimit ≤ s2 * 2 ∧ s2 * 2 < indexLimit)
+    (out : Callee1.implementation mem s3 (s3 + s2) n = some ys) :
+    step xs n true false s2 s3 s4 s5 mem = .next false true (s2 * 2) 0 0 0 ys := by
+  simp only [step, if_true, if_neg room, if_pos r1, if_pos two]
+  rw [out]
+  simp only [Option.elim, if_pos r2]
+
+private theorem pair_step {xs mem ys : List Nat} {n s2 s3 s4 s5 : Int} (room : s4 ≤ n)
+    (r1 : -indexLimit ≤ s3 + s2 ∧ s3 + s2 < indexLimit) (r2 : -indexLimit ≤ 2 * s2 ∧ 2 * s2 < indexLimit)
+    (r3 : -indexLimit ≤ s4 + 2 * s2 ∧ s4 + 2 * s2 < indexLimit)
+    (out : Callee1.implementation mem s3 (s3 + s2) s4 = some ys) :
+    step xs n true false s2 s3 s4 s5 mem = .next true false s2 s4 (s4 + 2 * s2) 0 ys := by
+  simp only [step, if_true, if_pos room, if_pos r1]
+  rw [out]
+  simp only [Option.elim, if_pos r2, if_pos r3]
+
+private theorem block_step {xs mem ys : List Nat} {n s2 s3 s4 s5 : Int} (room : s3 ≤ n) (r1 : s3 + 20 < indexLimit)
+    (out : Callee0.implementation mem s2 s3 = some ys) :
+    step xs n false false s2 s3 s4 s5 mem = .next false false s3 (s3 + 20) 0 0 ys := by
+  simp only [step, Bool.false_eq_true, if_false, if_pos room]
+  rw [out]
+  simp only [Option.elim, if_pos r1]
+
+private theorem last_block_step {xs mem ys : List Nat} {n s2 s3 s4 s5 : Int} (room : ¬s3 ≤ n)
+    (out : Callee0.implementation mem s2 n = some ys) :
+    step xs n false false s2 s3 s4 s5 mem = .next false true 20 0 0 0 ys := by
+  simp only [step, Bool.false_eq_true, if_false, if_neg room]
+  rw [out]
+  rfl
+
+/-- Enough visits for all passes that merge blocks of `w` elements or more. -/
+private def passes (n w : Nat) : Nat := n / w + 4 * (n - w) + 1
+
+/-- One pass merges neighbouring blocks of `w` elements. -/
+private theorem pass_correct (xs : List Nat) (w : Nat) (small : 4 * xs.length < Target.intLimit) (pos : 0 < w)
+    (wn : w < xs.length)
+    (next : ∀ (mem : List Nat) (fuel : Nat), passes xs.length (w * 2) ≤ fuel → Runs mem (w * 2) xs.length 0 →
+      Stable mem xs → Sorts xs (run xs xs.length fuel false true ((w * 2 : Nat) : Int) 0 0 0 mem))
+    (fuel a q : Nat) (mem : List Nat) (an : a ≤ xs.length) (front : Front mem (w * 2) a) (runs : Runs mem w xs.length a)
+    (stable : Stable mem xs) (hq : (xs.length - a) / (w * 2) = q) (enough : q + 1 + passes xs.length (w * 2) ≤ fuel) :
+    Sorts xs (run xs xs.length fuel true false w a ((a + w * 2 : Nat) : Int) 0 mem) := by
+  have limit : (4 * xs.length : Int) < indexLimit := by
+    change (4 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  induction fuel generalizing a q mem with
+  | zero => omega
+  | succ fuel ih =>
+    have size := stable.perm.length_eq
+    have smallMem : 4 * mem.length < Target.intLimit := by omega
+    have r1 : -indexLimit ≤ (a + w : Int) ∧ (a + w : Int) < indexLimit := by omega
+    have r2 : -indexLimit ≤ (w * 2 : Int) ∧ (w * 2 : Int) < indexLimit := by omega
+    have c1 : ((a + w : Nat) : Int) = a + w := by omega
+    have c2 : ((w * 2 : Nat) : Int) = w * 2 := by omega
+    by_cases room : a + w * 2 ≤ xs.length
+    · obtain ⟨s1, runs1⟩ := runs.next (by omega)
+      obtain ⟨s2, runs2⟩ := runs1.next (by omega)
+      have e : a + w + w = a + w * 2 := by omega
+      rw [e] at s2 runs2
+      obtain ⟨ys, out, done⟩ := merge smallMem (show a < a + w by omega) (show a + w < a + w * 2 by omega) (by omega) s1 s2
+      rw [c1] at out
+      have less : (xs.length - a) / (w * 2) = (xs.length - (a + w * 2)) / (w * 2) + 1 := by
+        rw [Nat.div_eq_sub_div (by omega) (by omega), Nat.sub_sub]
+      have h := ih (a + w * 2) _ ys room
+        (.snoc (front.congr fun k h => same_of_take done.before h) done.sorted)
+        (runs2.congr fun k h => same_of_drop done.after h) ((done.whole (by omega)).trans stable) rfl (by omega)
+      have roomInt : ((a + w * 2 : Nat) : Int) ≤ xs.length := by omega
+      have r3 : -indexLimit ≤ (2 * w : Int) ∧ (2 * w : Int) < indexLimit := by omega
+      have r4 : -indexLimit ≤ (((a + w * 2 : Nat) : Int) + 2 * w) ∧ (((a + w * 2 : Nat) : Int) + 2 * w) < indexLimit := by omega
+      have c3 : ((a + w * 2 : Nat) : Int) + 2 * w = ((a + w * 2 + w * 2 : Nat) : Int) := by omega
+      rw [← c3] at h
+      exact h.next (pair_step roomInt r1 r3 r4 out)
+    · have roomInt : ¬((a + w * 2 : Nat) : Int) ≤ xs.length := by omega
+      by_cases two : a + w < xs.length
+      · obtain ⟨s1, runs1⟩ := runs.next (by omega)
+        obtain ⟨ys, out, done⟩ := merge smallMem (show a < a + w by omega) two (by omega) s1 (runs1.rest (by omega))
+        rw [c1] at out
+        have twoInt : (a + w : Int) < xs.length := by omega
+        have h := next ys fuel (by omega)
+          ((front.congr fun k h => same_of_take done.before h).runs (.last an (by omega) done.sorted))
+          ((done.whole (by omega)).trans stable)
+        rw [c2] at h
+        exact h.next (tail_step roomInt r1 twoInt r2 out)
+      · have twoInt : ¬(a + w : Int) < xs.length := by omega
+        have h := next mem fuel (by omega) (front.runs (.last an (by omega) (runs.rest (by omega)))) stable
+        rw [c2] at h
+        exact h.next (by simp only [step, if_true, if_neg roomInt, if_pos r1, if_neg twoInt, if_pos r2])
+
+private theorem passes_correct (xs : List Nat) (small : 4 * xs.length < Target.intLimit) (d w : Nat) (hd : xs.length - w ≤ d)
+    (pos : 0 < w) (mem : List Nat) (fuel : Nat) (enough : passes xs.length w ≤ fuel) (runs : Runs mem w xs.length 0)
+    (stable : Stable mem xs) : Sorts xs (run xs xs.length fuel false true w 0 0 0 mem) := by
+  have limit : (4 * xs.length : Int) < indexLimit := by
+    change (4 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  induction d generalizing w mem fuel with
+  | zero =>
+    obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by unfold passes at enough; generalize xs.length / w = q at enough; omega⟩
+    have stop : ¬(w : Int) < xs.length := by omega
+    refine ⟨mem, ?_, runs.rest (by omega), stable⟩
+    rw [run]
+    simp only [step, Bool.false_eq_true, if_false, if_true, if_neg stop]
+  | succ d ih =>
+    obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by unfold passes at enough; generalize xs.length / w = q at enough; omega⟩
+    by_cases more : w < xs.length
+    · have moreInt : (w : Int) < xs.length := by omega
+      have r1 : -indexLimit ≤ (2 * w : Int) ∧ (2 * w : Int) < indexLimit := by omega
+      have h := pass_correct xs w small pos more
+        (fun mem fuel enough runs stable => ih (w * 2) (by omega) (by omega) mem fuel enough runs stable)
+        fuel 0 _ mem (Nat.zero_le _) .zero runs stable rfl (by
+          unfold passes at enough ⊢
+          rw [← Nat.div_div_eq_div_mul, Nat.sub_zero, ← Nat.div_div_eq_div_mul]
+          generalize xs.length / w = q at enough ⊢
+          omega)
+      have c : ((0 + w * 2 : Nat) : Int) = 2 * w := by omega
+      rw [c, Int.natCast_zero] at h
+      exact h.next (by simp only [step, Bool.false_eq_true, if_false, if_true, if_pos moreInt, if_pos r1])
+    · have stop : ¬(w : Int) < xs.length := by omega
+      refine ⟨mem, ?_, runs.rest (by omega), stable⟩
+      rw [run]
+      simp only [step, Bool.false_eq_true, if_false, if_true, if_neg stop]
+
+/-- The first loop sorts blocks of 20 elements. -/
+private theorem blocks_correct (xs : List Nat) (small : 4 * xs.length < Target.intLimit) (fuel a : Nat) (mem : List Nat)
+    (an : a ≤ xs.length) (front : Front mem 20 a) (stable : Stable mem xs)
+    (enough : xs.length - a + 1 + passes xs.length 20 ≤ fuel) :
+    Sorts xs (run xs xs.length fuel false false a ((a + 20 : Nat) : Int) 0 0 mem) := by
+  have limit : (4 * xs.length : Int) < indexLimit := by
+    change (4 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  have large : (100 : Int) < indexLimit := by decide
+  induction fuel generalizing a mem with
+  | zero => omega
+  | succ fuel ih =>
+    have size := stable.perm.length_eq
+    have smallMem : 4 * mem.length < Target.intLimit := by omega
+    by_cases room : a + 20 ≤ xs.length
+    · obtain ⟨ys, out, done⟩ := insertion smallMem (show a ≤ a + 20 by omega) (by omega)
+      have h := ih (a + 20) ys room (.snoc (front.congr fun k h => same_of_take done.before h) done.sorted)
+        ((done.whole (by omega)).trans stable) (by omega)
+      have roomInt : ((a + 20 : Nat) : Int) ≤ xs.length := by omega
+      have r1 : ((a + 20 : Nat) : Int) + 20 < indexLimit := by omega
+      have c : ((a + 20 : Nat) : Int) + 20 = ((a + 20 + 20 : Nat) : Int) := by omega
+      rw [← c] at h
+      exact h.next (block_step roomInt r1 out)
+    · obtain ⟨ys, out, done⟩ := insertion smallMem (show a ≤ xs.length by omega) (by omega)
+      have h := passes_correct xs small (xs.length - 20) 20 (Nat.le_refl _) (by omega) ys fuel (by omega)
+        ((front.congr fun k h => same_of_take done.before h).runs (.last an (by omega) done.sorted))
+        ((done.whole an).trans stable)
+      have roomInt : ¬((a + 20 : Nat) : Int) ≤ xs.length := by omega
+      rw [show ((20 : Nat) : Int) = 20 from rfl] at h
+      exact h.next (last_block_step roomInt out)
+
+theorem proved : Contract := by
+  intro xs small
+  obtain ⟨ys, out, sorted, stable⟩ := blocks_correct xs small (20 * (xs.length + 1)) 0 xs (Nat.zero_le _) .zero (Stable.refl _)
+    (by unfold passes; omega)
+  have size := stable.perm.length_eq
+  refine ⟨ys, out, ?_, stable⟩
+  have h := (sortedOn_iff (xs := ys) (a := 0) (b := xs.length) (by omega)).mpr sorted
+  rw [List.drop_zero, Nat.sub_zero, List.take_of_length_le (by rw [SortKey.length_keys]; omega)] at h
+  exact h

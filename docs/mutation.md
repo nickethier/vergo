@@ -151,6 +151,12 @@ The proofs in [stdlib/slices/sortfunc](../stdlib/slices/sortfunc) cover `slices.
 
 The [mutation test](../cmd/vergo/sort_func_test.go) stops the insertion sort one element early, turns the comparison around and lets it look at the wrong half. The proofs reject all three.
 
+### Public `slices.SortStableFunc`
+
+The same directory has the proofs for `slices.SortStableFunc`. [StableSort.lean](../internal/contracts/StableSort.lean) defines stability: for every key, the elements that have it are the same list before and after. It also holds the argument for the merge, which does not mention Go. Two cuts split a merge so that exchanging the blocks between them leaves two smaller merges. The proofs go bottom up: `swapRangeCmpFunc`, `rotateCmpFunc`, a stronger contract for the insertion sort, `symMergeCmpFunc` by induction on the width of the window, and `stableCmpFunc`.
+
+`stableCmpFunc` has three loops and `symMergeCmpFunc` has five. For a function with these numbers of loops, the [planner](../internal/core/loop_plan.go) uses a general layout: Boolean slots with the number of the next loop, four or more signed registers, and the slice. It does not matter how the loops follow or contain each other. Up to eight loops fit. Values that stay alive from one loop to another must have type `int`, and functions with two or four loops keep the older layouts and their limits. The [tests](../internal/core/window_loops_test.go) compare such functions with compiled Go, including panics, and check what stays rejected.
+
 ### Sorting replay
 
 From the repository root with Go 1.26.12 and Lean 4.22.0:
