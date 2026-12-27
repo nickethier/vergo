@@ -45,6 +45,7 @@ rules:
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleCashCoversAll, topic: interfaces}
   - {name: RuleCheapestIsLowest, topic: structs in loops}
+  - {name: RuleCheckLabelAgrees, topic: byte readers}
   - {name: RuleCheckNote, topic: strings}
   - {name: RuleCheckQuantity, topic: errors}
   - {name: RuleChecksumSeesByte, topic: shifts and bit masks}
@@ -96,6 +97,8 @@ rules:
   - {name: RuleExpiredAtDeadline, topic: standard library types}
   - {name: RuleExportEnabled, topic: interfaces}
   - {name: RuleExtraSeatsLarge, topic: tables and map helpers}
+  - {name: RuleFieldByteKeeps, topic: byte readers}
+  - {name: RuleFieldByteRejects, topic: byte readers}
   - {name: RuleFieldFits, topic: shifts and bit masks}
   - {name: RuleFindParcelError, topic: errors as values}
   - {name: RuleFirstCodeIsFirst, topic: iterators}
@@ -133,8 +136,12 @@ rules:
   - {name: RuleInvoiceDistinct, topic: strings}
   - {name: RuleJoinLonger, topic: lists and recursion}
   - {name: RuleJoinWaits, topic: lists and recursion}
+  - {name: RuleLabelCutOff, topic: byte readers}
   - {name: RuleLabelFileOrder, topic: strings}
   - {name: RuleLabelMissing, topic: errors as values}
+  - {name: RuleLabelNeedsFourBytes, topic: byte readers}
+  - {name: RuleLabelRoundTrip, topic: byte readers}
+  - {name: RuleLabelSameBytes, topic: byte readers, false: any byte other than 0 means fragile}
   - {name: RuleLabeledInRange, topic: interfaces}
   - {name: RuleLabelsKeepNote, topic: maps that a function builds}
   - {name: RuleLabelsOnlySender, topic: maps that a function builds}
@@ -173,6 +180,8 @@ rules:
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
   - {name: RuleNoRolesNoEntry, topic: generic types}
+  - {name: RuleNoteLength, topic: byte readers}
+  - {name: RuleNoteText, topic: byte readers}
   - {name: RuleOfferInRange, topic: unknown dependencies}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
   - {name: RuleOpenAccountInCredit, topic: constructors}
@@ -279,6 +288,7 @@ rules:
   - {name: RuleSellKeepsOthers, topic: changing elements}
   - {name: RuleSellNotNegative, topic: changing elements}
   - {name: RuleSellableHasStock, topic: slices and loops}
+  - {name: RuleServiceFirst, topic: byte readers}
   - {name: RuleSettingFallback, topic: interfaces}
   - {name: RuleSettingIntKept, topic: interfaces}
   - {name: RuleSettingRemoved, topic: tables and map helpers}
@@ -298,6 +308,7 @@ rules:
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSlipFirstLine, topic: structs in loops}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
+  - {name: RuleSmallWeight, topic: byte readers}
   - {name: RuleSortedPricesTwice, topic: sorting}
   - {name: RuleSpanCovers, topic: structs in loops}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}

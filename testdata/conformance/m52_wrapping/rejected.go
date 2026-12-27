@@ -64,8 +64,6 @@ func Other() error {
 	return fmt.Errorf("wrapped: %w", err)
 }
 
-func Passed(args []any) error { return fmt.Errorf("values %v", args...) }
-
 // Order reads the counter while another argument changes it.
 type Counter struct{ N int64 }
 

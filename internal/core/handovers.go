@@ -148,9 +148,9 @@ type handovers struct {
 
 // checkHandovers returns an error if a function in the call graph of root breaks
 // one of the rules above.
-func checkHandovers(root *ssa.Function) error {
+func checkHandovers(root *ssa.Function, code *codeIndex) error {
 	h := &handovers{inside: map[*ssa.Function][]handover{}}
-	h.code, _ = reachableCode(root, root.Pkg.Pkg)
+	h.code, _ = code.reachable(root, root.Pkg.Pkg)
 	for changed := true; changed; {
 		changed = false
 		for _, f := range h.code {
@@ -397,7 +397,7 @@ func (l *lowering) handsOver(c *ssa.Call) error {
 
 func (l *lowering) checkedHandovers() error {
 	if !l.handedOver {
-		if err := checkHandovers(l.start); err != nil {
+		if err := checkHandovers(l.start, l.code()); err != nil {
 			return err
 		}
 		l.handedOver = true

@@ -8,9 +8,6 @@ packages:
       - selector: Kept
         code: unsupported_callee
         feature: func.call
-      - selector: Mixed
-        code: unsupported_callee
-        feature: func.call
       - selector: Second
         code: unsupported_operation
         feature: type.pointer

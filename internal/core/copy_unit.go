@@ -42,6 +42,10 @@ type copyUnit struct {
 	// ready are arguments that are already copied, see sortList.
 	ready map[ast.Expr]ast.Expr
 
+	revealed map[types.Object]types.Type // the pointers in interface variables, see revealed.go
+	settled  map[types.Object]bool       // variables that say whether a type assertion succeeds
+	missing  map[types.Object]bool       // variables that hold nil because one failed
+
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
 	maybe           int
@@ -106,6 +110,9 @@ func (u *copyUnit) variable(o *types.Var) *types.Var {
 	t := u.typ(o.Type(), o.Pos())
 	if u.texts[o] != nil {
 		t = byteSlice
+	}
+	if known := u.revealed[o]; known != nil {
+		t = known
 	}
 	v := types.NewVar(o.Pos(), u.pkg.pkg, o.Name(), t)
 	u.define(o, v)
@@ -225,6 +232,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	one := func(s ast.Node) []ast.Stmt { return []ast.Stmt{s.(ast.Stmt)} }
 	info := u.src.info
 	if out, ok := u.declares(s); ok {
+		return out
+	}
+	if out, ok := u.revealStmt(s); ok {
 		return out
 	}
 	if out, ok := u.textStmt(s); ok {
@@ -629,6 +639,9 @@ func (u *copyUnit) decide(e ast.Expr) (value, ok bool) {
 			return constant.BoolVal(v), true
 		}
 	}
+	if value, ok = u.knownTruth(e); ok {
+		return value, true
+	}
 	switch x := ast.Unparen(e).(type) {
 	case *ast.UnaryExpr:
 		if x.Op == token.NOT {
@@ -760,6 +773,10 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if v, ok := u.decide(x); ok {
 			return u.boolean(v, x)
 		}
+	case *ast.TypeAssertExpr:
+		if e := u.revealedAssert(x); e != nil {
+			return e
+		}
 	case *ast.CallExpr:
 		if e := u.textExpr(x); e != nil {
 			return e
@@ -782,9 +799,12 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if out := u.mapExpr(x); out != nil {
 			return out
 		}
+		if out := u.readAll(x); out != nil {
+			return out
+		}
 		if v := u.value(x.Fun, false); v != nil {
 			plain := v.code != nil && v.code.fn != nil && !takesFunctions(v.code.sig)
-			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) {
+			if plain && staticFunction(u.src.info, callee(x)) == v.code.fn && !u.c.instantiates(v.code) && !u.copies(v.code.fn) && !u.lends(v, x) && !u.reveals(v, x) {
 				break // Nothing changes.
 			}
 			if u.mustInline(v, x) {
@@ -844,6 +864,17 @@ func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
 	}
 	if i, ok := u.constants[o]; ok {
 		return u.c.constant(constant.MakeInt64(i), types.Typ[types.Int], id.Pos())
+	}
+	if u.missing[o] {
+		u.fail(id.Pos(), id.Name+" holds nil, because a type assertion fails")
+	}
+	if t := u.revealed[o]; t != nil {
+		if p := u.refs[o]; p != nil {
+			return u.c.star(u.c.use(p, id.Pos()), t, id.Pos())
+		}
+		if u.parts[o] == nil && u.states[o].state == nil {
+			return u.c.use(u.variable(o.(*types.Var)), id.Pos())
+		}
 	}
 	if u.states[o].state != nil {
 		return u.load(o, id.Pos())

@@ -132,6 +132,9 @@ func (u *copyUnit) index(e ast.Expr) (int64, bool) {
 // method returns x.M as a value. Go evaluates x when it makes the value, and
 // copies what x points to if M takes a value.
 func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionValue {
+	if v := u.revealedMethod(x, sel); v != nil {
+		return v
+	}
 	m := sel.Obj().(*types.Func)
 	recv := m.Signature().Recv().Type()
 	if part := u.part(partMethod(u.src.info, x)); part != nil && (u.c.generic || !genericReceiver(m)) {

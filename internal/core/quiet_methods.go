@@ -118,7 +118,7 @@ func (g *graph) quietCall(c *ssa.Call, calls *errorfCalls) bool {
 	if errorConstructor(f) || textConstructor(f) {
 		// The errors among the arguments can come from anywhere.
 		g.outsideError = true
-		return calls.refused[c] == ""
+		return calls.refused[c] == "" && !calls.prints[c]
 	}
 	for _, name := range []string{"Itoa", "FormatInt", "FormatUint", "FormatBool", "Quote"} {
 		if standardCall(c, "strconv", name) {

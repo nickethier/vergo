@@ -165,30 +165,65 @@ func holdsPointer(t types.Type, seen map[types.Type]bool) bool {
 
 // reachesStruct reports whether a value of struct type t can lead to a struct
 // of type to, directly or through pointers and slices.
-func (s *skipSet) reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
-	t = types.Unalias(t)
-	if types.Identical(t, to) {
-		return true
-	}
-	if seen[t] {
-		return false
-	}
-	seen[t] = true
-	if s.variants.covers(t) {
-		return slices.ContainsFunc(s.variants.types[variantKey(t)], func(held types.Type) bool {
-			return s.reachesStruct(pointedTo(held), to, seen)
-		})
-	}
-	st, ok := t.Underlying().(*types.Struct)
+func (s *skipSet) reachesStruct(t, to types.Type) bool {
+	reached, ok := s.reached[t]
 	if !ok {
-		return false
+		if s.reached == nil {
+			s.reached, s.seen = map[types.Type][]types.Type{}, map[types.Type]bool{}
+		}
+		clear(s.seen)
+		s.reach(t, &reached)
+		s.reached[t] = reached
 	}
-	for f := range st.Fields() {
-		if s.reachesStruct(pointedTo(f.Type()), to, seen) {
-			return true
+	return slices.ContainsFunc(reached, func(x types.Type) bool { return types.Identical(x, to) })
+}
+
+// reach adds the structs that a value of type t can lead to, with t itself, to found.
+func (s *skipSet) reach(t types.Type, found *[]types.Type) {
+	t = types.Unalias(t)
+	if s.seen[t] {
+		return
+	}
+	s.seen[t] = true
+	if types.IsInterface(t) {
+		if s.variants.covers(t) {
+			for _, held := range s.variants.types[variantKey(t)] {
+				s.reach(pointedTo(held), found)
+			}
+		}
+		return
+	}
+	if _, ok := t.Underlying().(*types.Struct); ok {
+		*found = append(*found, t)
+		for _, next := range s.code.fieldTypes(t) {
+			s.reach(next, found)
 		}
 	}
-	return false
+}
+
+// fieldTypes lists the structs and interfaces that the fields of struct t hold or
+// point to.
+func (x *codeIndex) fieldTypes(t types.Type) []types.Type {
+	var known map[types.Type][]types.Type
+	if x != nil {
+		known = x.own.fields
+		if named, ok := t.(*types.Named); ok && x.sources != nil && x.sources.packages[named.Obj().Pkg()] != nil {
+			known = x.shared.fields
+		}
+	}
+	out, ok := known[t]
+	if !ok {
+		for f := range t.Underlying().(*types.Struct).Fields() {
+			next := pointedTo(f.Type())
+			if _, ok := next.Underlying().(*types.Struct); (ok || types.IsInterface(next)) && !slices.Contains(out, next) {
+				out = append(out, next)
+			}
+		}
+		if known != nil {
+			known[t] = out
+		}
+	}
+	return out
 }
 
 // pointedTo returns what t, or an element of the slice t, points to. It returns
@@ -236,8 +271,11 @@ func (s *skipSet) models(holder, t types.Type) bool {
 			elem = t
 		}
 		if elem != nil {
-			return !s.reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
+			return !s.reachesStruct(elem, types.Unalias(holder))
 		}
+	}
+	if !s.values && s.variants.covers(t) {
+		return !s.reachesStruct(t, types.Unalias(holder))
 	}
 	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t)
 }
@@ -588,10 +626,11 @@ func follows(store, use ssa.Instruction, made *ssa.BasicBlock) bool {
 // validatePointers checks the layout of each pointer, and that p reads what a
 // pointer points to only on a path that found it to be non-nil.
 func (b *bodyValidator) validatePointers() error {
-	found := false
+	found, frozen := false, true
 	for id, r := range b.p.Records {
 		if r.Variant {
 			found = true
+			frozen = frozen && b.p.unchangeable(id, 0)
 			if err := validateVariant(id, r); err != nil {
 				return err
 			}
@@ -603,7 +642,7 @@ func (b *bodyValidator) validatePointers() error {
 		if !r.Pointer {
 			continue
 		}
-		found = true
+		found, frozen = true, false
 		if r.Linked {
 			if err := b.p.validateLinked(id, r); err != nil {
 				return err
@@ -622,7 +661,7 @@ func (b *bodyValidator) validatePointers() error {
 	if !found {
 		return nil
 	}
-	if b.p.Writable || b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs() || b.p.hasMemory() {
+	if b.p.Writable || b.p.hasMemory() || !frozen && (b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs()) {
 		return fmt.Errorf("pointers and interfaces are values only where nothing is written")
 	}
 	for _, block := range b.p.Blocks {
@@ -644,6 +683,17 @@ func (b *bodyValidator) validatePointers() error {
 		return fmt.Errorf("step: %w", err)
 	}
 	return nil
+}
+
+// unchangeable reports whether nothing can change what a value of type t holds:
+// no pointer, slice or map leads from it to memory that another name reaches. A
+// copy of such a value then stays the same while the function changes a struct.
+func (p *Program) unchangeable(t string, depth int) bool {
+	r, ok := p.Records[t]
+	if !ok {
+		return t == "string" || t == errorFlag || scalarType(t)
+	}
+	return depth < maxIRDepth && !r.Pointer && !slices.ContainsFunc(r.Fields, func(f Field) bool { return !p.unchangeable(f.Type, depth+1) })
 }
 
 func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next func([]errorFact)) error {
@@ -686,6 +736,11 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 	}
 	for _, e := range slices.Concat(n.Checks, []*Expr{n.Cond}, n.Values) {
 		if err := visit(e, depth); err != nil {
+			return err
+		}
+	}
+	for _, s := range n.ReceiverStores {
+		if err := visit(s.Value, depth); err != nil {
 			return err
 		}
 	}

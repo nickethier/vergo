@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: flag
+    package: example.org/vergo/conformance/m119
+    func: Flag
+    contract: verify/Flag.lean
+    proof: verify/FlagProof.lean
+  - name: pair
+    package: example.org/vergo/conformance/m119
+    func: Pair
+    contract: verify/Pair.lean
+    proof: verify/PairProof.lean
+  - name: split
+    package: example.org/vergo/conformance/m119
+    func: Split
+    contract: verify/Split.lean
+    proof: verify/SplitProof.lean
+  - name: encode
+    package: example.org/vergo/conformance/m119
+    func: Encode
+    contract: verify/Encode.lean
+    proof: verify/EncodeProof.lean

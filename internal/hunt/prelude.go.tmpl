@@ -2,8 +2,11 @@
 package p
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"sync"
 )
@@ -313,6 +316,66 @@ func (s square) sealed()    {}
 func (o *oblong) area() int { o.W++; return o.W * o.H }
 func (o *oblong) sealed()   {}
 func measure(s shape) int   { return s.area() + 1 }
+
+func readOne(r io.ByteReader) int {
+	b, err := r.ReadByte()
+	if err != nil {
+		return -1
+	}
+	return int(b)
+}
+func readTwo(r io.Reader) int {
+	br, ok := r.(io.ByteReader)
+	if !ok {
+		return -2
+	}
+	return readOne(br)*3 + readOne(br)
+}
+func readNumber(r io.ByteReader) (int, error) {
+	n, err := binary.ReadUvarint(r)
+	return int(n), err
+}
+func readRest(r io.Reader) int {
+	b, err := io.ReadAll(r)
+	return len(b)*2 + count(err != nil)
+}
+
+type scanner struct {
+	in  io.ByteReader
+	N   int
+	err error
+}
+
+func newScanner(r io.ByteReader) *scanner { return &scanner{in: r} }
+func (s *scanner) next() int {
+	if s.err != nil {
+		return -1
+	}
+	b, err := s.in.ReadByte()
+	s.err = err
+	s.N++
+	return int(b)
+}
+func (s *scanner) two() int { return s.next()<<8 | readOne(s.in) }
+
+type inbox struct{ r *bytes.Reader }
+
+func (i *inbox) rest() int { return readRest(i.r) }
+
+func complain(v any) error                { return fmt.Errorf("%T is wrong", v) }
+func failf(format string, a ...any) error { return fmt.Errorf(format, a...) }
+func ownf(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", errOdd, fmt.Sprintf(format, a...))
+}
+func kindOf(v any) (int, error) {
+	switch v := v.(type) {
+	case int:
+		return v, nil
+	case string:
+		return len(v), nil
+	}
+	return -1, complain(v)
+}
 
 type level int
 

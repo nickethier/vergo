@@ -195,11 +195,10 @@ if !Skip(&c, 2) {
 }
 ```
 
-The parameter can also be an interface with methods, as in `readNumber(bytes.NewReader(data))` with `func readNumber(r io.ByteReader) (uint64, error)`. Vergo knows the type of the struct there, so it follows each method call to its Go source.
+The parameter can also be an interface with methods, as in `readNumber(bytes.NewReader(data))` with `func readNumber(r io.ByteReader) (uint64, error)`. Vergo knows the type of the struct there, so it follows each method call to its Go source. It also knows the answer of a type assertion or a type switch on `r`, as in `br, ok := r.(io.ByteReader)`, and leaves out the branches that Go never takes.
 
 - The called function has to follow the same rules as a method. It cannot store the pointer, compare it with another one or take the type out of the interface.
 - The pointer has to be the first argument, and the struct cannot be passed twice in one call.
-- If one function gets structs of two types through an interface parameter, Vergo rejects the caller.
 
 `vergo scan` also accepts a function with such a pointer parameter itself, unless the function compares the pointer with nil. The proof then holds for a pointer that is not nil, and the report says so. [Milestone 83](milestones/milestone-83.md) has examples and proofs.
 
@@ -221,12 +220,43 @@ func (d *Decoder) Next() (byte, error) {
 
 The field can be at any depth, such as `f.decoder.in`, or embedded. The outer struct can be a receiver, a pointer parameter or a local variable. A function can also get the address of the field, as in `skip(&d.in, 2)`, in any parameter whose type is a pointer to that struct. Go panics if the outer pointer is nil, and so does the model.
 
-- The field must hold the struct itself. Vergo rejects a call through a pointer in the struct, such as `in *bytes.Reader`, because other code could hold the same pointer.
+- The field holds the struct itself, or [a pointer that nothing else has](#readers-in-a-field).
 - A call cannot get two pointers into the same outer struct, as in `b.first.CopyFrom(&b.second)`.
 - The called function cannot store the pointer or set it to something else. The caller cannot keep it in a variable first, as in `c := &d.in`.
 - The methods of the types in `sync` are not followed this way. A `strings.Builder` has to be [a local variable](#build-a-text), not a field. Neither is a deferred call.
 
 [Milestone 97](milestones/milestone-97.md) has examples and proofs.
+
+### Readers in a field
+
+Decoders often keep a pointer or an interface:
+
+```go
+type Decoder struct {
+	in  io.ByteReader
+	Err error
+}
+
+func NewDecoder(r io.ByteReader) *Decoder { return &Decoder{in: r} }
+
+func Pair(data []byte) (uint16, error) {
+	d := NewDecoder(bytes.NewReader(data))
+	hi := d.Byte()
+	lo := d.Byte()
+	return uint16(hi)<<8 | uint16(lo), d.Err
+}
+```
+
+Vergo accepts `Pair` if it can show that nothing else has the pointer in the field. It then models the field as if it held the struct itself. The field can also have a type such as `*bytes.Reader` or a pointer to your own struct, as in a parser with a lexer.
+
+- The pointer has to come from a new struct, such as `bytes.NewReader(data)`, and go directly into the field or the constructor. Vergo rejects a function that uses the reader again after the decoder got it, copies the decoder, or gives one reader to two decoders.
+- One function cannot use decoders with readers of two types, such as `*bytes.Reader` and `*strings.Reader`. Two functions can.
+- `Decoder.Byte` on its own has no known reader. Write the rule about a function that makes the decoder, such as `Pair`.
+- Reading into a buffer, as `r.Read(buf)`, `io.ReadFull` and `binary.Read` do, has no model yet.
+
+`io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so.
+
+[Milestone 119](milestones/milestone-119.md) has examples and proofs.
 
 ## Pointer methods on an element of a slice
 
@@ -536,7 +566,7 @@ def Contract : Prop :=
 
 Errors can come from `nil`, `errors.New` or the error result of a helper, including on a return inside a loop. They can also come from three other places:
 
-- **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. Arguments that hold pointers, maps, interfaces, functions or channels are rejected, except for an error that Vergo already models.
+- **`fmt.Errorf`**, with or without `%w`. Formatting calls the `Error`, `String`, `GoString` or `Format` method of an argument, and that code could loop forever or change a variable. Vergo accepts an argument with such a method only when it can model the method and show that it always returns. An argument can also be an interface, as in `fmt.Errorf("bad value %v", v)` with `v any`, or a list that the function passes on, as in `fmt.Errorf(format, args...)`. If Vergo cannot see what is in it, it assumes that printing the value returns and changes nothing, and the report says so. `%T` prints only the type, so it needs no assumption. Other arguments that hold pointers, maps, functions or channels are rejected, except for an error that Vergo already models.
 - **A package variable** such as `var ErrFull = errors.New("full")`, when nothing else in its package writes it or takes its address. The report states the assumption that no other package changes it.
 - **A value of your own type** with an `Error` method, such as `&RangeError{Value: n}`. The error is then non-nil, even around a nil pointer. The model has the fields only if the code [looks for them](#look-at-an-error).
 
@@ -567,7 +597,6 @@ Vergo rejects:
 - The message of an error as a text, as in `return err.Error()`. It can be part of another error or a panic.
 - A comparison of two errors if neither is a package variable. Two constants of one integer type can be compared.
 - `errors.As` with an interface, `errors.Join` and `errors.Unwrap`.
-- A method that sets a field of type `error` in its receiver.
 - A read of an error inside a value that the code looks for, as in `step.Err` after `errors.As(err, &step)`.
 
 [Milestone 100](milestones/milestone-100.md) has examples and proofs.

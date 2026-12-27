@@ -8,20 +8,25 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
 )
 
 // sourceTable finds the syntax of the functions of a program. All roots of the
 // program share it.
 type sourceTable struct {
 	packages map[*types.Package]*packageSource
-	uses     map[*types.Func]copyReason // see reason
+	uses     map[*types.Func]copyReason        // see reason
+	sealed   map[sealedMethod]sealedInterface  // see implementers
+	steps    map[*ssa.Function][]interfaceStep // see interfaceSteps
+	mentions map[*types.Func]mentioned         // see calls
 	// The rest is for foreignType.
 	config    packages.Config // how the program was loaded
 	module    []*packages.Package
 	moduleErr error
 	foreign   map[string]string
-	builder   *bool          // see knowsBuilder
-	sorts     *types.Package // see sorts.go
+	builder   *bool                          // see knowsBuilder
+	sorts     *types.Package                 // see sorts.go
+	readers   map[*types.Package]*types.Func // see readFunction
 }
 
 type packageSource struct {
@@ -30,10 +35,12 @@ type packageSource struct {
 	decls  map[*types.Func]*ast.FuncDecl
 	files  map[*ast.FuncDecl]*ast.File
 	writes map[ast.Node]*variableUses // by declaration
+	// temporary is set for a package that ownedRoot made for one root.
+	temporary bool
 }
 
 func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
-	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, config: cfg, foreign: map[string]string{}}
+	t := &sourceTable{packages: map[*types.Package]*packageSource{}, uses: map[*types.Func]copyReason{}, sealed: map[sealedMethod]sealedInterface{}, steps: map[*ssa.Function][]interfaceStep{}, config: cfg, foreign: map[string]string{}}
 	packages.Visit(ps, nil, func(p *packages.Package) {
 		if p.Types != nil && p.TypesInfo != nil && len(p.Syntax) != 0 {
 			t.packages[p.Types] = &packageSource{info: p.TypesInfo, syntax: p.Syntax}
@@ -73,6 +80,7 @@ type copyReason struct {
 	texts     bool // It writes to a strings.Builder or converts characters, see text_builders.go and text_runes.go.
 	locks     bool // It takes a lock, see locks.go.
 	reserves  bool // It moves a slice to larger memory, see reserved_capacity.go.
+	reveals   bool // It passes a pointer to a struct as an interface, see revealed.go.
 	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
@@ -80,7 +88,7 @@ type copyReason struct {
 // one only if generic is set.
 func (t *sourceTable) needsCopy(f *types.Func, generic bool) bool {
 	r := t.reason(f)
-	return r.functions || r.parts || r.texts || r.locks || r.reserves || generic && r.generic
+	return r.functions || r.parts || r.texts || r.locks || r.reserves || r.reveals || generic && r.generic
 }
 
 // reason looks at f and the functions that it calls in its module. It also looks
@@ -95,10 +103,12 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 	if decl == nil {
 		return copyReason{}
 	}
-	found, parts, texts, locks, reserves, generic := false, false, false, false, false, len(typeParameters(f)) != 0
+	found, parts, texts, locks, reserves, reveals, generic := false, false, false, false, false, false, len(typeParameters(f)) != 0
 	called := map[ast.Expr]bool{}
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.ValueSpec:
+			reveals = reveals || x.Type != nil && hidesPointer(src.info.TypeOf(x.Type)) && slices.ContainsFunc(x.Values, func(e ast.Expr) bool { return structPointer(src.info.TypeOf(e)) != nil })
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
 		case *ast.RangeStmt:
@@ -113,6 +123,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		case *ast.CallExpr:
 			fun := ast.Unparen(x.Fun)
 			parts = parts || lendsPart(src.info, x)
+			reveals = reveals || revealsArgument(src.info, x) || revealsConversion(src.info, x)
 			texts = texts || runeFunction(src.info, x) != ""
 			generic = generic || choosesText(src.info, x)
 			switch i := fun.(type) {
@@ -134,7 +145,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				texts = texts || writesBuilder(g) || len(builderArguments(src.info, x)) != 0
 				if sameModule(f.Pkg(), g.Pkg()) {
 					r := t.reason(g)
-					found, parts, texts, locks, reserves, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, generic || r.generic
+					found, parts, texts, locks, reserves, reveals, generic = found || r.functions, parts || r.parts, texts || r.texts, locks || r.locks, reserves || r.reserves, reveals || r.reveals, generic || r.generic
 				} else if copiesTexts(g.Pkg()) {
 					texts = texts || t.reason(g).texts
 				}
@@ -149,9 +160,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				found = found || !called[x]
 			}
 		}
-		return !found || !parts || !texts || !locks || !reserves || !generic
+		return !found || !parts || !texts || !locks || !reserves || !reveals || !generic
 	})
-	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, generic: generic}
+	t.uses[f] = copyReason{functions: found, parts: parts, texts: texts, locks: locks, reserves: reserves, reveals: reveals, generic: generic}
 	return t.uses[f]
 }
 
@@ -215,11 +226,20 @@ func sameModule(a, b *types.Package) bool {
 }
 
 func modulePrefix(path string) string {
-	parts := strings.Split(strings.TrimSuffix(path, "_test"), "/")
-	if strings.Contains(parts[0], ".") {
-		return strings.Join(parts[:min(3, len(parts))], "/")
+	path = strings.TrimSuffix(path, "_test")
+	host, _, _ := strings.Cut(path, "/")
+	if !strings.Contains(host, ".") {
+		return host
 	}
-	return parts[0]
+	slashes := 0
+	for i := range len(path) {
+		if path[i] == '/' {
+			if slashes++; slashes == 3 {
+				return path[:i]
+			}
+		}
+	}
+	return path
 }
 
 // variableUses says how one declaration, with the literals in it, uses its
