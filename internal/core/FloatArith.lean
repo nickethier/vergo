@@ -84,6 +84,26 @@ def Fits (f : Format) (lo hi : Int) (n : Nat) : Prop :=
 instance (f : Format) (lo hi : Int) (n : Nat) : Decidable (Fits f lo hi n) := by
   unfold Fits; infer_instance
 
+/-! Whole numbers near n, a number without a sign. They stay floating-point
+numbers: from 1 on, the bits of two neighbors differ by a power of two. -/
+
+/-- The bits of the number 1. -/
+def one (f : Format) : Nat := (f.unit + 1 - f.digits) * f.hidden
+/-- How far the bits of the whole numbers around n are apart. n is at least 1. -/
+def step (f : Format) (n : Nat) : Nat := 2 ^ (f.unit + 1 - n / f.hidden)
+/-- The last multiple of d that is not above n. -/
+def multiple (d n : Nat) : Nat := n - n % d
+def down (f : Format) (n : Nat) : Nat := if n < one f then 0 else multiple (step f n) n
+def up (f : Format) (n : Nat) : Nat :=
+  if n = 0 then 0 else if n < one f then one f else multiple (step f n) (n + (step f n - 1))
+/-- The nearest one. A half goes up. -/
+def half (f : Format) (n : Nat) : Nat :=
+  if n < one f - f.hidden then 0 else if n < one f then one f else multiple (step f n) (n + step f n / 2)
+
+/-- n keeps its sign. p is for positive numbers and q for the size of others. -/
+def whole (f : Format) (p q : Format → Nat → Nat) (n : Nat) : Nat :=
+  if n < f.sign then p f n else f.sign + q f (n % f.sign)
+
 def format64 : Format := ⟨9223372036854775808, 9218868437227405312, 9221120237041090561, 52, 4503599627370496, 1074⟩
 def format32 : Format := ⟨2147483648, 2139095040, 2143289344, 23, 8388608, 149⟩
 
@@ -98,6 +118,11 @@ def ofInt (v : Int) : BitVec 64 := .ofNat 64 (Float.ofInt Float.format64 v)
 def ofFloat32 (a : BitVec 32) : BitVec 64 := .ofNat 64 (Float.convert Float.format32 Float.format64 a.toNat)
 def truncate (a : BitVec 64) : Int := Float.truncate Float.format64 a.toNat
 abbrev Fits (lo hi : Int) (a : BitVec 64) : Prop := Float.Fits Float.format64 lo hi a.toNat
+def floor (a : BitVec 64) : BitVec 64 := .ofNat 64 (Float.whole Float.format64 Float.down Float.up a.toNat)
+def ceil (a : BitVec 64) : BitVec 64 := .ofNat 64 (Float.whole Float.format64 Float.up Float.down a.toNat)
+def trunc (a : BitVec 64) : BitVec 64 := .ofNat 64 (Float.whole Float.format64 Float.down Float.down a.toNat)
+/-- The nearest whole number. A half goes away from 0. -/
+def round (a : BitVec 64) : BitVec 64 := .ofNat 64 (Float.whole Float.format64 Float.half Float.half a.toNat)
 end Vergo.Float64
 
 namespace Vergo.Float32

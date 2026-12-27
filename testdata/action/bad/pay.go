@@ -10,5 +10,5 @@ func CanRefund(paid, refunded, amount uint64) bool {
 
 func Fee(amount uint32) uint64 { return uint64(amount) / 100 }
 
-// Discounted rounds up with math.Ceil, which Vergo has no model for.
-func Discounted(cents uint32) uint32 { return uint32(math.Ceil(float64(cents) * 0.9)) }
+// Discounted takes more off a larger amount, with math.Pow, which Vergo has no model for.
+func Discounted(cents uint32) uint32 { return uint32(math.Pow(float64(cents), 0.99)) }

@@ -214,7 +214,11 @@ func compareFunctions(t *testing.T, dir string, functions map[string]any, sample
 					}
 				}
 				// A long table takes Lean many steps to look up.
-				checkOracleLean(t, model, "set_option maxRecDepth 4096\n"+probes.String())
+				examples := probes.String()
+				if strings.Contains(model, "Vergo.Float") { // only the kernel computes the large powers of a float
+					examples = strings.ReplaceAll(examples, "by decide\n", "by decide +kernel\n")
+				}
+				checkOracleLean(t, model, "set_option maxRecDepth 4096\n"+examples)
 			})
 		}
 	}

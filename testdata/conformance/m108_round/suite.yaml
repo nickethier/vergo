@@ -1,0 +1,55 @@
+name: m108_round
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.float, expr.float_arith, func.call]
+packages:
+  - path: example.org/vergo/conformance/m108/round
+    candidates: [Ceil, Even, Floor, Narrow, Pages, Passed, Percent, Price, Round, Steps, Trunc]
+    blockers:
+      - selector: Bits
+        code: unsupported_extraction
+        feature: expr.float_arith
+      - selector: Either
+        code: unsupported_operation
+        feature: func.closure
+      - selector: EvenHalf
+        code: unsupported_extraction
+        feature: expr.float_arith
+      - selector: Fraction
+        code: unsupported_callee
+        feature: func.call
+      - selector: Negative
+        code: unsupported_extraction
+        feature: expr.float_arith
+challenges:
+  - name: cuts-off
+    package: example.org/vergo/conformance/m108/round
+    target: percent
+    func: Percent
+    file: probes.go
+    old: "math.Round(100 * float64(done) / float64(total))"
+    new: "100 * float64(done) / float64(total)"
+    witness: "return Percent(2, 3) == 67"
+  - name: drops-last-page
+    package: example.org/vergo/conformance/m108/round
+    target: pages
+    func: Pages
+    file: probes.go
+    old: "math.Ceil(float64(items) / float64(size))"
+    new: "math.Round(float64(items) / float64(size))"
+    witness: "return Pages(11, 10) == 2"
+  - name: rounds-down
+    package: example.org/vergo/conformance/m108/round
+    target: price
+    func: Price
+    file: probes.go
+    old: "math.Round(amount*100) / 100"
+    new: "math.Floor(amount*100) / 100"
+    witness: "return Price(0.29) == 0.29"
+  - name: toward-zero
+    package: example.org/vergo/conformance/m108/round
+    target: steps
+    func: Steps
+    file: probes.go
+    old: "math.Floor(distance / step)"
+    new: "math.Trunc(distance / step)"
+    witness: "return Steps(-7, 2) == -4"
