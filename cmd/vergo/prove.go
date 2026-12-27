@@ -363,7 +363,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
 		proof = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		proof, library = withTexts(p, withAddresses(p, withDurations(p, proof))), loopLibraries(p)
+		proof, library = withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p)
 		proof, library = withRecursion(model, proof, library)
 	} else if calculatesFloats(model) {
 		proof, library = floatProof(model, contract)
