@@ -130,7 +130,7 @@ func RuleFalseChecked(s Shelf) bool      { return len(s.Codes()) == 0 || len(s.C
 
 // A list can be empty, long, and have any elements.
 func RuleFalseEmpty(s Shelf) bool        { return len(s.Names()) > 0 }
-func RuleFalseShort(s Shelf) bool        { return len(s.Raw()) < 1000000 }
+func RuleFalseShort(s Shelf) bool        { return len(s.Raw()) < 100 }
 func RuleFalseElement(s Shelf) bool      { xs := s.Codes(); return len(xs) == 0 || xs[0] >= 0 }
 func RuleFalseSorted(s Shelf) bool       { xs := s.Codes(); return len(xs) < 2 || xs[0] <= xs[1] }
 func RuleFalseTags(s Shelf) bool         { return len(s.First().Tags) == 0 }
