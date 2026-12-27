@@ -356,7 +356,12 @@ type vergoConfig struct {
 	Constants vergoConstants // of the package under test
 	Near      map[string]vergoConstants // in the code that each rule reaches
 	Out       string
+	First     int  // index of the first rule to try
+	Small     bool // try only this rule, with small numbers
 }
+
+// vergoSmall is the largest number in a search with small numbers.
+const vergoSmall = {{.SmallNumber}}
 
 type vergoConstants struct {
 	Ints    []uint64
@@ -407,7 +412,11 @@ func init() {
 	}
 	vergoFindErrors()
 	enc := vergo_json.NewEncoder(out)
-	for _, rule := range vergoRules {
+	rules := vergoRules[cfg.First:]
+	if cfg.Small {
+		rules = rules[:1]
+	}
+	for _, rule := range rules {
 		// A crash such as a stack overflow leaves this record as the last one.
 		if err = enc.Encode(vergoResult{Name: rule.name, Status: "running"}); err == nil {
 			err = enc.Encode(vergoTry(cfg, rule))
@@ -1141,6 +1150,17 @@ func vergoGetInt(v vergo_reflect.Value) uint64 {
 // integer mixes boundary values, small values, values related to earlier
 // ones, constants from the source and random values of every magnitude.
 func (s *vergoSearch) integer(bits int, signed bool, try int) uint64 {
+	x := s.anyInteger(bits, signed, try)
+	switch {
+	case !s.cfg.Small:
+		return x
+	case signed:
+		return uint64(int64(x) % (vergoSmall + 1))
+	}
+	return x % (vergoSmall + 1)
+}
+
+func (s *vergoSearch) anyInteger(bits int, signed bool, try int) uint64 {
 	mode := s.rand.IntN(5)
 	switch try % 4 {
 	case 0:

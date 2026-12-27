@@ -29,6 +29,7 @@ type ruleProgress struct {
 	terminal bool
 	drawn    bool      // the terminal shows a status line
 	next     time.Time // of the next line in a log
+	building bool      // the library was explained
 	stopped  chan struct{}
 	finished sync.WaitGroup
 
@@ -43,9 +44,10 @@ type ruleProgress struct {
 // ruleRun is a rule that Lean is working on.
 type ruleRun struct {
 	name  string
-	start time.Time
+	start time.Time // without the time that it waited for the library
 	// step is the module that Lean checks, or check.LibraryStep.
-	step string
+	step    string
+	waiting time.Time // since when it waits for the library
 }
 
 func startProgress(results io.Writer) *ruleProgress {
@@ -88,6 +90,11 @@ func (p *ruleProgress) clear() {
 func (p *ruleProgress) tick(now time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if !p.building && libraryProgress.status() != "" {
+		p.building = true
+		p.clear()
+		fmt.Fprintln(progressOut, libraryNote)
+	}
 	switch {
 	case p.terminal:
 		// A longer line could wrap, and then it cannot be cleared.
@@ -103,20 +110,40 @@ func (p *ruleProgress) tick(now time.Time) {
 	}
 }
 
+// libraryNote explains the longest wait of all, which otherwise looks as if
+// Vergo hangs.
+const libraryNote = "Building Vergo's proof library. This happens once for each version of Vergo, and takes a minute or two. It does not count towards the time limit of a rule."
+
 func (p *ruleProgress) status(now time.Time) string {
 	seconds := func(since time.Time) string { return shortDuration(now.Sub(since).Round(time.Second)) }
+	library := libraryProgress.status()
 	if len(p.running) == 0 {
-		return fmt.Sprintf("%s (%s)", p.phase, seconds(p.start))
+		out := fmt.Sprintf("%s (%s)", p.phase, seconds(p.start))
+		if library != "" {
+			out += ". " + library
+		}
+		return out
 	}
 	var names []string
+	waiting := 0
 	for _, r := range p.running {
 		if r.step == check.LibraryStep {
-			names = append(names, r.name+" (waiting for Vergo's proof library)")
+			waiting++
 		} else {
 			names = append(names, fmt.Sprintf("%s (%s)", r.name, seconds(r.start)))
 		}
 	}
-	return fmt.Sprintf("%d of %d done after %s. Proving %s", p.done, p.total, seconds(p.start), strings.Join(names, ", "))
+	out := fmt.Sprintf("%d of %d done after %s", p.done, p.total, seconds(p.start))
+	switch {
+	case library != "":
+		out += ". " + library
+	case waiting != 0:
+		out += ". Reading Vergo's proof library"
+	}
+	if len(names) != 0 {
+		out += ". Proving " + strings.Join(names, ", ")
+	}
+	return out
 }
 
 func (p *ruleProgress) setPhase(phase string) {
@@ -142,6 +169,11 @@ func (p *ruleProgress) begin(name string) *ruleRun {
 func (p *ruleProgress) step(r *ruleRun, module string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if module == check.LibraryStep {
+		r.waiting = time.Now()
+	} else if r.step == check.LibraryStep {
+		r.start = r.start.Add(time.Since(r.waiting))
+	}
 	r.step = module
 }
 

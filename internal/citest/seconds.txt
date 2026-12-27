@@ -327,6 +327,7 @@ vergo TestConformance/m96_sealed 86
 vergo TestConformance/m97_parts 60
 vergo TestConformance/m98_pieces 129
 vergo TestConformance/m99_built_maps 60
+vergo TestConstantLoopRules 60
 vergo TestConversionRules 142
 vergo TestConvertedListRules 40
 vergo TestDeclarationIsolation 6
@@ -394,6 +395,7 @@ vergo TestPartitionCaller 45
 vergo TestPathRules 380
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
+vergo TestPortRules 320
 vergo TestProjectHelperDAG 9
 vergo TestProjectModules 6
 vergo TestReadOnlyReceiverVerification 9
@@ -428,6 +430,7 @@ vergo TestStdlibCuts 25
 vergo TestStdlibRecordProofs 208
 vergo TestStdlibStringPrefix 12
 vergo TestStdlibUnicodeProofs 74
+vergo TestStoreTwiceRules 250
 vergo TestStoredElementRules 94
 vergo TestStoringLoopRules 148
 vergo TestStructLoopRules 200
