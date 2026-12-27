@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -142,8 +143,9 @@ func shortenStrings(v *core.RenderValue) {
 // loopProof proves a rule that needs the results of loops, its own or those of
 // functions that it calls. The search in rule_loop.lean reads the model itself.
 // The proof first follows up to the given number of passes of the rule's own
-// loop one by one, unless it is 0.
-func loopProof(model string, passes int) string {
+// loop one by one, unless it is 0. If table is set, it then does so for the loops
+// of the functions that it calls, since they can go over a slice from a table.
+func loopProof(model string, passes int, table bool) string {
 	attempt := ""
 	if passes != 0 {
 		names := append(modelDefinitions(model), "entry")
@@ -154,6 +156,22 @@ func loopProof(model string, passes int) string {
 			"PASSES", fmt.Sprint(passes),
 			"UNFOLD", strings.Join(names, ", "),
 		).Replace(unrollProof)
+	}
+	if loops, results := calledLoops(model); passes != 0 && table && len(loops) != 0 {
+		names := append(modelDefinitions(model), "RuleArithmetic.lookup_if")
+		var runs, steps []string
+		for _, scope := range loops {
+			names = append(names, scope+"entry")
+			runs = append(runs, "rw ["+scope+"run]")
+			steps = append(steps, scope+"step")
+		}
+		attempt += strings.NewReplacer(
+			"PASSES", fmt.Sprint(passes),
+			"UNFOLD", strings.Join(names, ", "),
+			"RUNS", strings.Join(runs, " | "),
+			"STEPS", strings.Join(steps, ", "),
+			"RESULTS", strings.Join(results, ", "),
+		).Replace(tableProof)
 	}
 	return `import Contract
 import RuleLoop
@@ -172,6 +190,50 @@ theorem proved : Contract := by
     | fail "` + noProof + `"
 `
 }
+
+// calledLoops returns the namespaces, with a dot at the end, of the functions
+// with a loop that a rule calls, and the definitions that read a call's result.
+func calledLoops(model string) (loops, results []string) {
+	var scope []string
+	for _, m := range modelDeclaration.FindAllStringSubmatch(model, -1) {
+		switch called := len(scope) != 0 && strings.HasPrefix(scope[0], "Callee"); {
+		case m[1] == "namespace":
+			scope = append(scope, m[2])
+		case m[1] == "end":
+			if len(scope) != 0 {
+				scope = scope[:len(scope)-1]
+			}
+		case m[2] == "run" && called:
+			loops = append(loops, strings.Join(scope, ".")+".")
+		case resultName.MatchString(m[2]) && (called || len(scope) == 0):
+			results = append(results, strings.Join(append(slices.Clone(scope), m[2]), "."))
+		}
+	}
+	return loops, results
+}
+
+// resultName is the name of a definition that reads the result of a call.
+var resultName = regexp.MustCompile(`^ran\d+$`)
+
+// tableProof splits on the entry of a table that a key finds, and then follows
+// the loops over the slices there.
+const tableProof = `    | within 1000000 => (
+        simp only [UNFOLD, List.lookup_nil]
+        repeat' split_if
+        all_goals refine ⟨PASSES, ?_⟩
+        all_goals try subst_vars
+        all_goals simp only [Option.getD_some, Option.getD_none]
+        iterate PASSES all_goals (try (
+          first | RUNS
+          simp only [STEPS]
+          simp (config := { decide := true }) only [Int.reduceAdd, Int.reduceNeg, BitVec.reduceOfInt, BitVec.reduceToInt,
+            Nat.reducePow, ↓reduceIte, List.length_cons, List.length_nil, List.getElem?_cons_zero, List.getElem?_cons_succ,
+            Nat.reduceAdd, Int.reduceToNat, Int.cast_ofNat_Int, Option.getD_some]
+          repeat' split_if
+          all_goals try simp only []))
+        all_goals try simp only [RESULTS, Vergo.Run.bind, Step.done.injEq, decide_eq_true_eq]
+        all_goals first | done | rfl | (settle; done) | (simp_all; done) | (grind; done))
+`
 
 // unrollProof follows a loop that a constant ends early, such as one over a
 // fixed package variable or the extra arguments of a call. It needs no facts about the loop.

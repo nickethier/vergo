@@ -39,6 +39,8 @@ type copyUnit struct {
 	elements  map[*ast.IndexExpr]*ast.Ident // see functionCode
 	// comparisons are arguments of a sort function that are already known.
 	comparisons map[ast.Expr]*functionValue
+	// ready are arguments that are already copied, see sortList.
+	ready map[ast.Expr]ast.Expr
 
 	// maybe is set in code that may not run exactly once, or not after the
 	// code before it in the source.
@@ -153,7 +155,13 @@ func (u *copyUnit) block(list []ast.Stmt) []ast.Stmt {
 		return out
 	}
 	out := []ast.Stmt{}
-	for _, s := range list {
+	for i := 0; i < len(list); i++ {
+		if done, n := u.mapStmts(list[i:]); n != 0 {
+			out = append(out, done...)
+			i += n - 1
+			continue
+		}
+		s := list[i]
 		done := u.stmt(s)
 		out = append(out, done...)
 		// Code after a decided "if f == nil { return }" may be about a function
@@ -294,6 +302,9 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 		}
 		return one(n)
 	case *ast.RangeStmt:
+		if n := u.mapRange(x); n != nil {
+			x = n
+		}
 		if isFunctionList(info.TypeOf(x.X)) {
 			return u.eachFunction(x, u.mustList(x.X))
 		}
@@ -605,6 +616,9 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 			break
 		}
 		if out := u.choose(x); out != nil {
+			return out
+		}
+		if out := u.mapExpr(x); out != nil {
 			return out
 		}
 		if v := u.value(x.Fun, false); v != nil {

@@ -12,9 +12,6 @@ open Lean Meta Elab Tactic RuleArithmetic
 
 /-! ### Facts for all keys or indexes -/
 
-/-- `Q` is true for the indexes from `lo` up to `hi`. -/
-def Each (lo hi : Int) (Q : Nat → Prop) : Prop := ∀ j : Nat, lo ≤ (j : Int) → (j : Int) < hi → Q j
-
 theorem Each.start {lo hi : Int} (Q : Nat → Prop) (h : hi ≤ lo) : Each lo hi Q := fun _ _ _ => by omega
 
 theorem Each.up {lo i i' : Int} {Q : Nat → Prop} (h : Each lo i Q) (q : Q i.toNat) (e : i' ≤ i + 1) : Each lo i' Q := by
@@ -31,12 +28,6 @@ theorem Each.down {hi i i' : Int} {Q : Nat → Prop} (h : Each (i + 1) hi Q) (q 
 
 theorem Each.part {lo hi lo' hi' : Int} {Q : Nat → Prop} (h : Each lo hi Q) (a : lo ≤ lo') (b : hi' ≤ hi) : Each lo' hi' Q :=
   fun j c d => h j (by omega) (by omega)
-
-/-- `Q` is true for some index from `lo` up to `hi`. -/
-def Among (lo hi : Int) (Q : Nat → Prop) : Prop := ∃ j : Nat, lo ≤ (j : Int) ∧ (j : Int) < hi ∧ Q j
-
-/-- `P` is true for every key. -/
-def Keys {α : Type} (P : α → Prop) : Prop := ∀ k, P k
 
 /-- `Q` is true for every two indexes up to `hi`, the smaller one first. -/
 def Pairs (hi : Int) (Q : Nat → Nat → Prop) : Prop := ∀ i j : Nat, i < j → (j : Int) < hi → Q i j
@@ -60,94 +51,6 @@ theorem either_of_not_and {a b : Prop} (h : ¬ (a ∧ b)) : ¬ a ∨ ¬ b := by 
 theorem or_imp' {a b : Prop} : (a ∨ b) = (¬ a → b) := by by_cases h : a <;> simp [h]
 
 /-! ### What a map has after a write -/
-
-theorem has_cons {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (b : β) (m : List (α × β)) (k : α) :
-    ((((a, b) :: m).lookup k).isSome = true) = (k = a ∨ (m.lookup k).isSome = true) := by
-  rw [look_cons]; split <;> simp_all
-theorem has_filter {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) :
-    (((m.filter fun e => !(e.1 == a)).lookup k).isSome = true) = (¬ k = a ∧ (m.lookup k).isSome = true) := by
-  rw [look_filter]; split <;> simp_all
-theorem has_nil {α β : Type} [BEq α] (k : α) : ((([] : List (α × β)).lookup k).isSome = true) = False := by simp
-theorem get_cons {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (b : β) (m : List (α × β)) (k : α) (z : β) :
-    (((a, b) :: m).lookup k).getD z = if k = a then b else (m.lookup k).getD z := by
-  rw [look_cons]; split <;> rfl
-theorem get_filter {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) (z : β) :
-    ((m.filter fun e => !(e.1 == a)).lookup k).getD z = if k = a then z else (m.lookup k).getD z := by
-  rw [look_filter]; split <;> rfl
-theorem get_nil {α β : Type} [BEq α] (k : α) (z : β) : (([] : List (α × β)).lookup k).getD z = z := rfl
-theorem get_absent {α β : Type} [BEq α] (m : List (α × β)) (k : α) (z : β) :
-    (m.lookup k).isSome = true ∨ (m.lookup k).getD z = z := by cases m.lookup k <;> simp
-
-theorem absent_not_has {α : Type} (x : Option α) : x.isNone = !x.isSome := by cases x <;> rfl
-
-theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List α}, a ∈ l.eraseDups ↔ a ∈ l
-  | [] => by simp
-  | b :: l => by
-    have : (l.filter fun c => !c == b).length < (b :: l).length :=
-      Nat.lt_succ_of_le (List.length_filter_le _ _)
-    rw [List.eraseDups_cons, List.mem_cons, List.mem_cons, mem_dedup, List.mem_filter]
-    by_cases h : a = b <;> simp [h]
-termination_by l => l.length
-
-theorem lookup_isSome {α β : Type} [BEq α] [LawfulBEq α] {k : α} :
-    ∀ {m : List (α × β)}, (m.lookup k).isSome = true ↔ k ∈ m.map Prod.fst
-  | [] => by simp
-  | (a, b) :: m => by
-    rw [List.lookup, List.map_cons, List.mem_cons]
-    split
-    · rename_i h; simp [eq_of_beq h]
-    · rename_i h
-      have : k ≠ a := by intro e; simp [e] at h
-      simp [this, lookup_isSome]
-
-theorem dedup_filter {α : Type} [BEq α] [LawfulBEq α] (p : α → Bool) : ∀ l : List α, (l.filter p).eraseDups = l.eraseDups.filter p
-  | [] => by simp
-  | b :: l => by
-    have : (l.filter fun c => !c == b).length < (b :: l).length := Nat.lt_succ_of_le (List.length_filter_le _ _)
-    have : l.length < (b :: l).length := Nat.lt_succ_self _
-    by_cases h : p b
-    · rw [List.filter_cons_of_pos h, List.eraseDups_cons, List.eraseDups_cons, List.filter_cons_of_pos h, List.filter_filter,
-        ← dedup_filter p (l.filter fun c => !c == b), List.filter_filter]
-      congr 3; funext c; exact Bool.and_comm _ _
-    · rw [List.filter_cons_of_neg h, List.eraseDups_cons, List.filter_cons_of_neg h, dedup_filter p l, dedup_filter _ l, List.filter_filter]
-      congr 1; funext c
-      by_cases e : c = b
-      · subst e; simp [h]
-      · simp [e]
-termination_by l => l.length
-
-theorem length_without {α : Type} [BEq α] [LawfulBEq α] (a : α) : ∀ l : List α, l.eraseDups.length =
-    (l.eraseDups.filter fun c => !c == a).length + if a ∈ l then 1 else 0
-  | [] => by simp
-  | b :: l => by
-    have : (l.filter fun c => !c == b).length < (b :: l).length := Nat.lt_succ_of_le (List.length_filter_le _ _)
-    have ih := length_without a (l.filter fun c => !c == b)
-    rw [List.eraseDups_cons, List.length_cons, ih]
-    by_cases h : b = a
-    · subst h
-      simp
-    · have h' : ¬ a = b := fun e => h e.symm
-      rw [List.filter_cons_of_pos (by simp [h]), List.length_cons]
-      simp only [List.mem_cons, h', false_or, List.mem_filter, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq, not_false_eq_true, and_true]
-      omega
-termination_by l => l.length
-
-/-- How many keys a map has. -/
-theorem size_cons {α β : Type} [BEq α] [LawfulBEq α] (a : α) (b : β) (m : List (α × β)) :
-    (((((a, b) :: m).map Prod.fst).eraseDups.length : Nat) : Int) =
-      if (m.lookup a).isSome = true then ((m.map Prod.fst).eraseDups.length : Int) else ((m.map Prod.fst).eraseDups.length : Int) + 1 := by
-  have := length_without a (m.map Prod.fst)
-  simp only [List.map_cons, List.eraseDups_cons, List.length_cons, dedup_filter, lookup_isSome]
-  split <;> simp_all
-theorem size_filter {α β : Type} [BEq α] [LawfulBEq α] (a : α) (m : List (α × β)) :
-    ((((m.filter fun e => !(e.1 == a)).map Prod.fst).eraseDups.length : Nat) : Int) =
-      if (m.lookup a).isSome = true then ((m.map Prod.fst).eraseDups.length : Int) - 1 else ((m.map Prod.fst).eraseDups.length : Int) := by
-  have := length_without a (m.map Prod.fst)
-  have e : (m.filter fun e => !(e.1 == a)).map Prod.fst = (m.map Prod.fst).filter fun c => !c == a := by
-    rw [List.filter_map]; rfl
-  simp only [e, dedup_filter, lookup_isSome]
-  split <;> simp_all <;> omega
-theorem size_nil {α β : Type} [BEq α] : ((([] : List (α × β)).map Prod.fst).eraseDups.length : Nat) = 0 := by simp
 
 theorem key_present {α β : Type} [BEq α] [LawfulBEq α] (m : List (α × β)) (d : α) (i : Nat) :
     ¬ i < (m.map Prod.fst).eraseDups.length ∨
@@ -313,7 +216,7 @@ def appended : TacticM (Array Expr) := do
         unless l.hasLooseBVars || out.contains l do out := out.push l
   return out
 
-macro "plain_maps" : tactic => `(tactic| ((try simp only [at_push] at *) <;> try simp only [has_cons, has_filter, has_nil, get_cons, get_filter, get_nil, size_cons, size_filter, size_nil,
+macro "plain_maps" : tactic => `(tactic| ((try simp only [at_push] at *) <;> try simp only [has_cons, has_union, has_filter, has_nil, get_cons, get_union, get_filter, get_nil, size_cons, size_filter, size_nil,
   at_append, at_one, at_nil, Int.toNat_natCast, Int.reduceToNat, Int.toNat_zero, List.replicate_zero, List.length_append, List.length_cons, List.length_nil, Int.natCast_add,
   ne_eq, Classical.not_not, Classical.not_imp, not_or, Classical.not_and_iff_not_or_not, not_each, not_among, not_keys, not_pairs,
   gt_iff_lt, ge_iff_le, Bool.not_eq_true', Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_false, Bool.not_eq_true,

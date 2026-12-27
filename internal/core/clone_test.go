@@ -15,7 +15,7 @@ func TestMapsCloneBoundary(t *testing.T) {
 			t.Setenv("GOARCH", arch)
 			runNativeFixture(t, "../../testdata/clone", "TestNativeClone")
 			for fn, want := range map[string]string{
-				"Clone[map[bool]uint64,bool,uint64]": "maps.clone: missing SSA body",
+				"Clone[map[bool]uint64,bool,uint64]": "which the model cannot tell from an empty map: m == nil",
 				"clone":                              "maps.clone: missing SSA body",
 			} {
 				p, err := core.Load(".", "maps", fn)

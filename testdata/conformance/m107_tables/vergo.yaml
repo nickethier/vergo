@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: allowed
+    package: example.org/vergo/conformance/m107
+    func: Allowed
+    contract: verify/Allowed.lean
+    proof: verify/AllowedProof.lean
+  - name: overlay
+    package: example.org/vergo/conformance/m107
+    func: Overlay
+    contract: verify/Overlay.lean
+    proof: verify/OverlayProof.lean
+  - name: keys
+    package: example.org/vergo/conformance/m107
+    func: Keys
+    contract: verify/Keys.lean
+    proof: verify/KeysProof.lean

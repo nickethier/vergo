@@ -1,0 +1,104 @@
+name: m107_tables
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.map, type.slice, decl.global, func.generic, builtin.delete, stmt.range_map]
+packages:
+  - path: example.org/vergo/conformance/m107
+    candidates: [Order.Move, Allowed, Can, Fee, Has, Keys, KeysByHand, Most, Names, Overlay, Page, Roles, SortedKeys, With, Without, set]
+    blockers:
+      - selector: Append
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Copy
+        code: unsupported_operation
+        feature: decl.global
+      - selector: CopyArgument
+        code: unsupported_operation
+        feature: func.call
+      - selector: Floats
+        code: unsupported_callee
+        feature: func.call
+      - selector: Generic
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Inner
+        code: unsupported_operation
+        feature: decl.global
+      - selector: NilClone
+        code: unsupported_operation
+        feature: type.map
+      - selector: NilCopy
+        code: unsupported_operation
+        feature: func.call
+      - selector: NilLater
+        code: unsupported_operation
+        feature: type.map
+      - selector: OwnOrder
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: OwnTies
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Pass
+        code: unsupported_operation
+        feature: type.slice
+      - selector: Positive
+        code: unsupported_callee
+        feature: func.call
+      - selector: ReadAppended
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadCopied
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadGeneric
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadInner
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadPassed
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadReturned
+        code: unsupported_operation
+        feature: decl.global
+      - selector: ReadStored
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Return
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Store
+        code: unsupported_operation
+        feature: decl.global
+      - selector: Sum
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: TwoOrders
+        code: unsupported_operation
+        feature: stmt.range_map
+challenges:
+  - name: ships-new-orders
+    package: example.org/vergo/conformance/m107
+    target: allowed
+    func: Allowed
+    file: probes.go
+    old: "New: {Paid: true}, Paid: {Shipped: true}}"
+    new: "New: {Paid: true, Shipped: true}, Paid: {Shipped: true}}"
+    witness: "return !Allowed(New, Shipped)"
+  - name: defaults-win
+    package: example.org/vergo/conformance/m107
+    target: overlay
+    func: Overlay
+    file: probes.go
+    old: "\tmaps.Copy(out, defaults)\n\tmaps.Copy(out, settings)\n"
+    new: "\tmaps.Copy(out, settings)\n\tmaps.Copy(out, defaults)\n"
+    witness: "return Overlay(map[string]string{\"a\": \"1\"}, map[string]string{\"a\": \"2\"})[\"a\"] == \"2\""
+  - name: sorts-by-length
+    package: example.org/vergo/conformance/m107
+    target: keys
+    func: Keys
+    file: probes.go
+    old: "func Keys(m map[string]int) []string { return slices.Sorted(maps.Keys(m)) }"
+    new: "func Keys(m map[string]int) []string {\n\treturn slices.SortedFunc(maps.Keys(m), func(a, b string) int { return len(a) - len(b) })\n}"
+    witness: "return Keys(map[string]int{\"b\": 1, \"aa\": 2})[0] == \"aa\""

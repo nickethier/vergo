@@ -651,7 +651,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 	if msg == "unsupported callee" {
 		code = "unsupported_callee"
 	}
-	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: msg + ": " + describe(i), feature: instructionFeature(i, msg)}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: libraryNames.Replace(msg + ": " + describe(i)), feature: instructionFeature(i, msg)}
 }
 
 func valueReceiver(recv types.Type) (*types.Named, error) {
@@ -796,6 +796,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	p.ReturnsReceiver = writable && returnsReceiver(f)
 	l.callback = callback
 	l.p = p
+	if isCloneStand(f) {
+		p.Erased |= erasedMapClone
+	}
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
 	l.increment = map[*ssa.Phi]*ssa.BinOp{}
@@ -1821,6 +1824,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 		}
+		if handled, err := l.listMap(env, inst); err != nil {
+			return nil, err
+		} else if handled {
+			continue
+		}
+		if writesMap(inst) != "" {
+			return l.localMap(b, j, env, checks, stores)
+		}
 		if handled, check, err := l.variableRead(env, inst); err != nil {
 			return nil, err
 		} else if handled {
@@ -1971,10 +1982,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = boolLiteral(v.Op == token.NEQ)
 				continue
 			}
-			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !localMapTest(env, v) && !l.fixed(v) {
+			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !l.localMapTest(env, v) && !l.fixed(v) {
 				return nil, l.fail(v, "comparison of a map with nil, which the model cannot tell from an empty map")
 			}
-			if localMapTest(env, v) || l.interfaceTest(env, v) {
+			if l.localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
 			}
 			if stringConcat(v) && l.messageInput(env, v.X) && l.messageInput(env, v.Y) && l.messageOnly(v) {
