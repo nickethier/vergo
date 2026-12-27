@@ -8,7 +8,7 @@ Run these commands from the root of this repository. You need Go and Lean 4.22.0
 
 ```sh
 go build -o /tmp/vergo ./cmd/vergo
-sh scripts/verify-stdlib.sh /tmp/vergo         # everything, about 8 minutes
+sh scripts/verify-stdlib.sh /tmp/vergo         # everything, about 10 minutes
 cd stdlib && /tmp/vergo verify math-floor      # one target
 ```
 
