@@ -48,6 +48,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
 | | `slices-compare`, `slices-contains`, `slices-equal`, `slices-index`, `slices-max`, `slices-min` | Each matches its definition on lists of `uint64` |
 | `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
+| | `strconv-quote` | `Quote` always returns, without a panic, a text that starts and ends with a double quote. This covers each text s for which `3*len(s)` fits an `int`: for a longer one, Go can panic. The proof does not say what is between the quotes |
 | `strings` | `strings-cut-prefix`, `strings-cut-suffix` | `CutPrefix` and `CutSuffix` return the rest and whether the affix was there |
 | | `strings-index` | `Index` returns the first position of a text of any length, or -1. The function that does this is `Index` in `internal/stringslite` |
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |

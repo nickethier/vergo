@@ -220,6 +220,9 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 	if out := u.sorted(s); out != nil {
 		return one(out)
 	}
+	if out := u.reserved(s); out != nil {
+		return one(out)
+	}
 	switch x := s.(type) {
 	case *ast.AssignStmt:
 		if len(x.Lhs) != 1 || len(x.Rhs) != 1 {

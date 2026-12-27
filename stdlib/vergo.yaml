@@ -218,6 +218,11 @@ targets:
     func: Itoa
     contract: strconv/Itoa.lean
     proof: strconv/ItoaProof.lean
+  - name: strconv-quote
+    package: strconv
+    func: Quote
+    contract: strconv/Quote.lean
+    proof: strconv/QuoteProof.lean
   - name: strings-cut-prefix
     package: strings
     func: CutPrefix
