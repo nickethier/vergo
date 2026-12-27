@@ -175,6 +175,9 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 			}
 			if result.Status == try.Passed {
 				r.Tried = result.Tried
+				if result.Message != "" {
+					r.Warnings = append(r.Warnings, checkWarning{"rule_memory", result.Message})
+				}
 			}
 			if rule.Status != core.RuleReady {
 				r.block(rule)
