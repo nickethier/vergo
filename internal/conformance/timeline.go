@@ -79,6 +79,27 @@ func MismatchTimeline(tr *itf.Trace, last int) []TimelineStep {
 	return rows
 }
 
+// EventTimeline shows recorded events and the state of the model after each.
+// The first state is the one before events[0].
+func EventTimeline(states []any, events []string) []TimelineStep {
+	tr := new(itf.Trace)
+	for i, v := range states {
+		vars, ok := v.(map[string]any)
+		if !ok {
+			vars = map[string]any{"state": v}
+		}
+		tr.States = append(tr.States, itf.State{Index: i, Vars: vars})
+	}
+	rows := Timeline(tr, len(states)-1)
+	for i, row := range rows {
+		if row.Step > 0 {
+			rows[i].Action = timelineText(events[row.Step-1], 80)
+			rows[i].Call = timelineText(events[row.Step-1], callText)
+		}
+	}
+	return rows
+}
+
 func call(s itf.State) string {
 	var args []string
 	for _, name := range s.Picks.Keys() {

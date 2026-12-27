@@ -1,4 +1,21 @@
-# Distributed Quint helpers
+# Parts for a Quint model of a distributed service
+
+These modules model what goes wrong between servers. List them with
+`vergo model add`, and copy one beside your model with
+`vergo model add network -dir DIR`. The guide
+[Test code that sends messages](../docs/quint-messages.md) uses `network.qnt` in
+a small example.
+
+| Module | What it models | The same in a Go test |
+| --- | --- | --- |
+| [network.qnt](network.qnt) | Messages that arrive late, twice, out of order or never, and links that break | [`simnet.Router` or `simnet.Network`](../pkg/simnet/) |
+| [recovery.qnt](recovery.qnt) | A server that crashes and loses what it had not saved | [`simnet.Store`](../pkg/simnet/) |
+| [fencing.qnt](fencing.qnt) | A lease that expires, with a token that lets storage refuse an old holder | |
+| [response.qnt](response.qnt) | A deadline that counts steps, for a request that must get an answer | |
+
+`kit.qnt` and `service.qnt` only test these four.
+
+## Use them in a model
 
 Import just the modules used by your protocol. They define pure transitions
 so the importing spec controls action names, nondeterministic choices and

@@ -22,6 +22,11 @@ const (
 	FailModel    = "model"    // The model breaks its own invariant.
 	FailCoverage = "coverage" // Every run matched, but too few did what the test requires.
 	FailSetup    = "not_run"  // No run took place.
+
+	// These come from recorded events.
+	FailUnsafe = "unsafe"       // The model calls the state after an event unsafe.
+	FailOrder  = "no_order"     // The model allows no order of the calls.
+	FailBudget = "inconclusive" // There was too much to try.
 )
 
 // Failure explains why a campaign failed. The steps are in a Timeline.
@@ -75,6 +80,12 @@ func (f *Failure) Headline() string {
 		return "the model breaks its own invariant, so the code was not tested"
 	case FailCoverage:
 		return "the test did not reach everything that it requires"
+	case FailUnsafe:
+		return "the recorded events break the rule of the model"
+	case FailOrder:
+		return "the model allows no order of the recorded calls"
+	case FailBudget:
+		return "there were too many orders of the recorded events to try"
 	}
 	return "the test could not run"
 }
@@ -82,7 +93,7 @@ func (f *Failure) Headline() string {
 // Next is what the person does about it.
 func (f *Failure) Next() string {
 	switch f.Kind {
-	case FailMismatch, FailError:
+	case FailMismatch, FailError, FailUnsafe, FailOrder:
 		return "fix the code or the model"
 	case FailPanic, FailLeak:
 		return "fix the code"
@@ -90,6 +101,8 @@ func (f *Failure) Next() string {
 		return "fix the model"
 	case FailCoverage:
 		return "change the test or the model"
+	case FailBudget:
+		return "raise the limit in the test, or record fewer events"
 	}
 	return "fix the test"
 }
@@ -127,6 +140,8 @@ func (f *Failure) Text(steps []TimelineStep) string {
 			mark = "they differ here"
 		case FailModel:
 			mark = "the invariant is false here"
+		case FailUnsafe:
+			mark = "safe is false here"
 		case FailLeak:
 			mark = ""
 		}

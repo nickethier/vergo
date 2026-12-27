@@ -1,4 +1,30 @@
-# Checking distributed event logs
+# Check events that you recorded
+
+`trace` checks what a service did against a Quint model, after the fact. Use it
+if you cannot choose the order of events, for example with a log from several
+servers or with calls from many goroutines.
+
+| You have | Use | It checks |
+| --- | --- | --- |
+| A list of events for each server, and which message caused which | `Monitor` | That `safe` in the model stays true after every event |
+| Calls that overlap, with their results | `Recorder` and `Validate` | That the results fit some order of the calls |
+
+A failure shows the events in order, with the state of the model after each.
+
+```text
+the recorded events break the rule of the model
+
+     start        state = 0
+  1  a[1] Issue   state = 1
+  2  b[1] Redeem  state = 0
+  3  b[2] Redeem  state = -1   <-- safe is false here
+```
+
+`b[2]` is the second event of server `b`. For calls that fit no order, it shows
+the calls, how far the model gets and which call it then refuses. If the model
+does not know a recorded event, the message names the event.
+
+## Choose a check
 
 Use `Monitor` for safety checks over events from several processes. Use
 `Validate` and a shared `Recorder` when calls have comparable invocation and

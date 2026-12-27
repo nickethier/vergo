@@ -38,6 +38,20 @@ targets:
       tests: [TestOutboxMBT, TestOutboxMonitor]
       implements: [outbox-protocol]
       uses_kernel: [outbox-kernel]
+    - name: counter-model
+      engine: quint
+      spec: examples/distributed/counter/counter.qnt
+      module: counter
+      invariant: countsOnce
+      mode: sim
+      samples: 1000
+      max_steps: 25
+      seed: "1"
+    - name: counter-go
+      engine: go-conformance
+      package: ./examples/distributed/counter
+      tests: [TestCounterMBT]
+      implements: [counter-model]
     - name: probe-protocol
       engine: quint
       spec: examples/distributed/probe/verify/probe.qnt
