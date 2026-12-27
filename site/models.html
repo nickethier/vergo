@@ -461,8 +461,8 @@ func (s *Seat) current() string {
 
 <section id="keep">
 <h2>Keep the failing run</h2>
-<p>When a run fails, <code>vergo verify</code> prints two commands. The first plays that run again, so you can check a fix without waiting for the others. The second keeps it as a test.</p>
-<p>Put the check in <code>Hold</code> back. Then run the second command, with the file name that you see in place of <code>FILE</code>.</p>
+<p>When a run fails, <code>vergo verify</code> prints commands for it. <code>vergo replay</code> plays that run again, so you can check a fix without waiting for the others. <code>vergo regress add</code> keeps it as a test.</p>
+<p>Put the check in <code>Hold</code> back. Then run the command that keeps the run, with the file name that you see in place of <code>FILE</code>.</p>
 <div class="block one"><pre tabindex="0"><code data-lang="sh">vergo regress add -target seat-go -test TestSeatMBT -expect itf FILE</code></pre></div>
 <p>The run is now in <code>testdata/seat</code>, and the test tries it first every time. Commit it with the fix.</p>
 <p>A saved run belongs to the model that it came from. If you change the model, the test stops and tells you that the saved run differs. Delete that file and save a new one.</p>
