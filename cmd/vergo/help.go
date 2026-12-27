@@ -30,7 +30,7 @@ Go code tested against a Quint model, for services and protocols
   vergo verify                     check the model, and the code against it
 
 Your setup and code
-  vergo setup                      install Lean and write a guide for coding agents
+  vergo setup                      install Lean and write a skill for coding agents
   vergo doctor                     check your Go, Lean and module setup
   vergo scan ./...                 find functions worth a rule and suggest one for each
   vergo version                    show the installed version
@@ -55,7 +55,8 @@ Work on a Quint model and the test that connects it
   vergo plan [ID ...]                          show the settings verify would use
   vergo inspect -target ID -test NAME          show the settings a test really uses
   vergo replay -target ID FILE                 replay a trace against the Go code
-  vergo shrink -target ID FILE                 shorten a failing trace
+  vergo hunt -target ID [-time 10m]            search longer for bugs that verify misses
+  vergo shrink -target ID FILE                 find fewer steps that fail the same way
   vergo regress add|list|check -target ID      keep reviewed traces as regression tests
   vergo temporal -spec FILE -property NAME     look into temporal properties with TLC
 

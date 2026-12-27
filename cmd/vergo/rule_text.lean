@@ -82,17 +82,18 @@ macro_rules
 
 /-- Theorems that make a result simpler for some inputs, such as a list of
 constant length. -/
-def simplerResults : Array Name := #[`RulePath.clean_nil, `RuleJoin.join_nil, `RuleJoin.join_one, `RuleJoin.join_two, `RuleJoin.join_split,
+def simplerResults : Array Name := #[`RulePath.clean_nil, `RuleEscape.escaped_nil, `RuleJoin.join_nil, `RuleJoin.join_one, `RuleJoin.join_two, `RuleJoin.join_split,
   `RuleRepeat.repeats_zero, `RuleRepeat.repeats_one, `RuleRepeat.repeats_two, `RuleRepeat.repeats_three]
 
 /-- Whether a library uses `n` to say what such a function returns, or what it
 accepts, if that helps to prove rules. -/
 def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase.lower, `RuleCase.upper, `RuleReplace.replace,
-  `RuleRepeat.repeats, `RuleRepeat.Fits, `RuleFields.fields, `RulePath.clean, `RulePath.Fits].contains n
+  `RuleRepeat.repeats, `RuleRepeat.Fits, `RuleFields.fields, `RulePath.clean, `RulePath.Fits,
+  `RuleEscape.escaped, `RuleUnescape.unescaped, `RuleUnescape.badEscape, `RuleUnescape.escapeError].contains n
 
 /-- Theorems about how long a result is, or what else is always known about it. -/
 def resultSizes : Array (Name × Name) := #[(`RuleCase.lower, `RuleCase.lower_size), (`RuleCase.upper, `RuleCase.upper_size), (`RuleFields.fields, `RuleFields.fields_size),
-  (`RuleDuration.duration, `RuleDuration.duration_known)]
+  (`RuleDuration.duration, `RuleDuration.duration_known), (`RuleEscape.escaped, `RuleEscape.escaped_size), (`RuleUnescape.unescaped, `RuleUnescape.unescaped_size)]
 
 /-- For what a function accepts, a theorem that says what is in a list that it
 does not accept, and where. The library then also proves the theorem `refuses`,

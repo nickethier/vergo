@@ -42,13 +42,27 @@ func InspectRoots(dir, pkg string, names []string) ([]*Program, string, error) {
 
 type rootLowering func(*errorSources, *ssa.Function, types.Sizes, ...types.Type) (*Program, error)
 
+// LoadEach loads several functions like LoadRoots, but reports a function that
+// has no model in errs instead of giving up on the others.
+func LoadEach(dir, pkg string, names []string) (roots []*Program, errs []error, err error) {
+	errs = make([]error, len(names))
+	i := 0
+	roots, _, err = inspectRoots(dir, pkg, names, func(known *errorSources, f *ssa.Function, sizes types.Sizes, args ...types.Type) (*Program, error) {
+		p, err := lowerNext(known, f, sizes, args...)
+		errs[i] = err
+		i++
+		return p, nil
+	})
+	return roots, errs, err
+}
+
 func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Program, string, error) {
 	if len(names) == 0 {
 		return nil, "load", fmt.Errorf("missing entry point")
 	}
 	cfg := packageConfig(dir)
 	cfg.Mode = packages.LoadAllSyntax
-	ps, err := packages.Load(&cfg, pkg)
+	ps, err := loadPackages(&cfg, pkg)
 	if err != nil {
 		return nil, "load", err
 	}
@@ -698,6 +712,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if len(f.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: missing SSA body", f)
 	}
+	if boolToNumber(f) {
+		return nil, fmt.Errorf("%s: the compiler replaces the body of this function", f)
+	}
 	if g.rule && g.pointers && len(g.active) != 0 && hasShortTime(f) {
 		return g.lowerTime(f)
 	}
@@ -1018,6 +1035,15 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	} else if l.loops != nil && !l.p.Writable {
 		// findLoop has done it, because loops keep these structs in slots.
 	} else if err := l.findLocalStructs(false); err != nil {
+		return nil, err
+	}
+	if err := l.checkShiftCounts(); err != nil {
+		return nil, err
+	}
+	if err := l.checkElementOrder(); err != nil {
+		return nil, err
+	}
+	if err := l.checkByteArrayOrder(); err != nil {
 		return nil, err
 	}
 	l.initLocations()
@@ -1535,6 +1561,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	target := l.target(f)
 	f = target.fn
+	if err := l.checkCarry(env, f, c); err != nil {
+		return nil, err
+	}
 	borrowReceiver := false
 	local := l.callsStruct(c)
 	if f.Signature.Recv() != nil && !l.pointers && !c.Call.IsInvoke() && !l.onReceiver(c) && local == nil && l.staticArgument(c.Call.Args[0]) == nil {
@@ -1837,6 +1866,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		if c, ok := inst.(*ssa.Call); ok {
 			if e := l.searchCall(env, c); e != nil {
+				env[c] = e
+				continue
+			}
+			if e := l.numberOfBool(env, c); e != nil {
 				env[c] = e
 				continue
 			}

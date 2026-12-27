@@ -1,6 +1,7 @@
 package core
 
 import (
+	"go/ast"
 	"go/token"
 	"go/types"
 	"maps"
@@ -318,6 +319,48 @@ func (u *mapUses) check() error {
 		for inst := range instructions(f) {
 			if err := u.instruction(inst); err != nil {
 				return err
+			}
+		}
+		if err := u.order(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// order refuses a statement such as
+//
+//	return m["a"], c.put("a", 5)
+//
+// where m came from the field that the method changes. The model reads the map
+// first, but Go leaves the order open. unorderedWrite finds such a read only if
+// it names the struct.
+func (u *mapUses) order(f *ssa.Function) error {
+	var reads [][]ast.Node
+	var calls []*ssa.Call
+	called := map[token.Pos]bool{}
+	for inst := range instructions(f) {
+		c, isCall := inst.(*ssa.Call)
+		if isCall && u.writesMap(c) {
+			calls = append(calls, c)
+		}
+		if isCall {
+			if _, builtin := c.Call.Value.(*ssa.Builtin); !builtin {
+				called[c.Pos()] = true
+				continue
+			}
+		}
+		for _, x := range inst.Operands(nil) {
+			if *x != nil && fieldOfMap(*x) != nil && u.isWritten((*x).Type()) && readsMap(inst, *x) {
+				reads = append(reads, syntaxAt(f.Syntax(), inst.Pos()))
+			}
+		}
+	}
+	for _, c := range calls {
+		at := syntaxAt(f.Syntax(), c.Pos())
+		for _, r := range reads {
+			if !elementSequenced(r, at, c.Pos(), called) {
+				return u.fail(c, "Go does not order a map read against a call that may change the map in the same statement")
 			}
 		}
 	}

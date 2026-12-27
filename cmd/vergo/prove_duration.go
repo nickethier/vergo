@@ -14,8 +14,7 @@ var ruleDuration string
 //go:embed rule_duration_links.lean
 var ruleDurationLinks string
 
-// durationModule knows how time.ParseDuration rounds a fraction, and proves
-// rules that parse constants.
+// durationModule knows how time.ParseDuration rounds a fraction.
 var durationModule = newLibrary("RuleDuration", &ruleDuration, floatWidths[1].module, runeModule, splitModule)
 
 // durationParsers lists where the model of p has time.ParseDuration.
@@ -24,6 +23,12 @@ func durationParsers(p *core.Program) []string {
 }
 
 func parsesDurations(p *core.Program) bool { return len(durationParsers(p)) != 0 }
+
+// tryConstants makes a proof calculate the result of a rule first, which works if
+// the rule parses only constants.
+func tryConstants(proof string) string {
+	return strings.Replace(proof, "\n  first\n", "\n  first\n    | constant_rule\n", 1)
+}
 
 // withDurations adds to a proof that time.ParseDuration ends without a panic, and
 // that its duration is 0 if it fails. Unlike the functions in textLibraries it has
@@ -43,5 +48,5 @@ func withDurations(p *core.Program, proof string) string {
 	}
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\nimport RuleDuration\n", 1)
 	proof = strings.Replace(proof, "\n\n", "\nset_option linter.unusedVariables false\n\n"+facts+"\n", 1)
-	return strings.Replace(proof, "\n  first\n", "\n  first\n    | constant_rule\n", 1)
+	return tryConstants(proof)
 }

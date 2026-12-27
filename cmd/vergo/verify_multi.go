@@ -720,7 +720,7 @@ func (p *plannedCheck) runConformance(root string) {
 // maxExplained leaves room for the steps of a long trace.
 const maxExplained = 60000
 
-var automaticFailure = regexp.MustCompile(`^\.vergo/failures/mbt-[a-zA-Z0-9]+\.itf\.json$`)
+var automaticFailure = regexp.MustCompile(`^\.vergo/failures/(mbt|shrunk)-[a-zA-Z0-9]+\.itf\.json$`)
 
 // Only display a command for an auto-generated path and an exact manifest
 // test. Subtest names and user-supplied paths can contain shell operators.
@@ -731,15 +731,31 @@ func replayHint(t manifest.Target, artifacts []conformance.Artifact) string {
 		}
 		name := filepath.ToSlash(a.FailurePath)
 		if automaticFailure.MatchString(name) && slices.Contains(t.Tests, a.Test) {
-			hint := "\n\nRun these steps again: " + replayCommand(t.Name, a.Test, name)
-			if args, ok := strings.CutPrefix(replayCommand(t.Name, a.Test, name), "vergo replay "); ok && a.RegressionsDir != "" {
-				args = strings.TrimSuffix(args, name) + "-expect itf " + name
-				hint += "\nAfter the fix, keep them as a test: vergo regress add " + args
+			replay := replayCommand(t.Name, a.Test, name)
+			hint := "\n\nRun these steps again: " + replay
+			if n := len(a.Timeline); n > 0 && a.Timeline[n-1].Step > longRun {
+				hint += "\nLook for fewer steps that fail in the same way: " + strings.Replace(replay, "vergo replay ", "vergo shrink ", 1)
+			}
+			if a.RegressionsDir != "" {
+				hint += keepHint(replay, name)
 			}
 			return hint
 		}
 	}
 	return ""
+}
+
+// longRun is how many steps a failure can have before vergo verify suggests
+// vergo shrink.
+const longRun = 8
+
+// keepHint says how to keep the steps of a replay command as a test.
+func keepHint(replay, path string) string {
+	args, ok := strings.CutPrefix(replay, "vergo replay ")
+	if !ok || !automaticFailure.MatchString(path) {
+		return ""
+	}
+	return "\nAfter the fix, keep them as a test: vergo regress add " + strings.TrimSuffix(args, path) + "-expect itf " + path
 }
 
 // explainedFailure shows the failures that the tests recorded, and what else

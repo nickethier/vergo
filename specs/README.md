@@ -8,12 +8,13 @@ a small example.
 
 | Module | What it models | The same in a Go test |
 | --- | --- | --- |
-| [network.qnt](network.qnt) | Messages that arrive late, twice, out of order or never, and links that break | [`simnet.Router` or `simnet.Network`](../pkg/simnet/) |
+| [network.qnt](network.qnt) | Single messages that arrive late, twice, out of order or never, and links that break | [`simnet.Router` or `simnet.Network`](../pkg/simnet/) |
+| [stream.qnt](stream.qnt) | Connections, as HTTP uses them, that break or stay silent at the wrong moment | [`simnet.Streams`](../pkg/simnet/#connections) |
 | [recovery.qnt](recovery.qnt) | A server that crashes and loses what it had not saved | [`simnet.Store`](../pkg/simnet/) |
 | [fencing.qnt](fencing.qnt) | A lease that expires, with a token that lets storage refuse an old holder | |
 | [response.qnt](response.qnt) | A deadline that counts steps, for a request that must get an answer | |
 
-`kit.qnt` and `service.qnt` only test these four.
+`kit.qnt` and `service.qnt` only test these five.
 
 ## Use them in a model
 
@@ -27,6 +28,10 @@ for an example.
   Choose the ID from packets whose destination is up and whose link is
   reachable for delivery. Allow drops even while partitioned. Both actions
   remove the chosen packet. Any eligible packet can go first.
+- `stream.qnt` models one connection with the messages on their way in each
+  direction. Keep a map from connection numbers to streams, and guard each
+  arrival with the length of its list. The Go side delivers everything written
+  so far, so let the client wait for an answer before it sends more.
 - `recovery.qnt` models a single atomic store per node. A crash discards
   all writes since the last sync. Disable all local actions while down.
   For crash-stop, omit restart entirely. For recovery, enable restart only

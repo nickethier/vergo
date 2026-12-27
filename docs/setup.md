@@ -12,7 +12,7 @@ By default it does three things. It lists both first, with the size and location
 
 1. **Installs Lean 4.22.0**, the version Vergo uses to prove rules. `vergo demo`, `vergo scan`, `vergo rules` and `vergo try` work without it.
 2. **Builds Vergo's proof library** with Lean, so that your first proof does not have to wait for it. This takes a minute or two.
-3. **Writes a guide for coding agents** into the module.
+3. **Writes a skill for coding agents** into the module.
 
 With `-quint` it also installs [Quint](#the-quint-install), for [testing a Go service against a model](distributed.md). To install only Quint, in any directory, run:
 
@@ -24,7 +24,7 @@ vergo setup -quint -lean=false -guide=false
 | --- | --- |
 | `-yes` | Does not ask. Without it, setup changes nothing when it cannot ask, for example in CI or with `--json`. |
 | `-quint` | Also installs Quint 0.35.0. |
-| `-guide=false` | Leaves out the guide. Use this in CI. |
+| `-guide=false` | Leaves out the skill. Use this in CI. |
 | `-lean=false` | Leaves out Lean and the proof library. |
 | `-library=false` | Leaves out the proof library. The first proof that needs it builds it. Use this in CI. |
 
@@ -48,7 +48,7 @@ On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
 
 ## The Quint install
 
-Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option is newer than Vergo v0.2.0.
+Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option needs Vergo v0.3.0 or newer.
 
 | Platform | Download | On disk |
 | --- | --- | --- |
@@ -65,17 +65,28 @@ Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The opt
 
 On other platforms, install Node and run `npm install -g @informalsystems/quint@0.35.0`.
 
-## The guide for coding agents
+## The skill for coding agents
 
-Setup creates `VERGO.md` in the module root. It tells an agent which commands to run, what each result means, and who owns what: **you own the rules, the agent owns the proof, and a rule is never weakened to make it pass.** Commit it with your code.
+Setup adds the [`vergo` skill](../skills/vergo/SKILL.md) to your module. A skill is a folder of instructions that an agent loads when a task needs them. This one covers which commands to run, what each result means, how to write a rule and what to report.
 
-Agents find it through the instruction files they already read:
+It also says who owns what. **You decide what must be true. The agent gets the code there, and tells you how far it got.** It can draft a rule, but the rule is a draft until you confirm that it says what you mean. It never weakens a rule, a contract or a model that you have accepted to make a check pass.
 
-- If you have an `AGENTS.md`, a `CLAUDE.md` or a `.claude/CLAUDE.md`, setup adds a short section to the end of it. It never changes or removes your text, and adds nothing to a file that already mentions `VERGO.md`.
-- If you have none of these, it creates a short `AGENTS.md`.
-- If you have changed `VERGO.md`, setup leaves it alone. To get the guide for a newer Vergo, delete the file and run setup again.
+| File | Purpose |
+| --- | --- |
+| `.agents/skills/vergo/` | The skill, where Codex, Cursor, VS Code and other agents look for it |
+| `.claude/skills/vergo` | A link to it, for Claude Code |
+| `AGENTS.md` or `CLAUDE.md` | A short section for agents that do not load skills |
 
-The guide is an instruction, not a lock. Review changes to rules in a pull request as you would review changes to tests.
+Commit all of them with your code.
+
+- **Your instructions stay as they are.** If you have an `AGENTS.md`, a `CLAUDE.md` or a `.claude/CLAUDE.md`, setup adds the section to the end of it. It never changes or removes your text, and adds nothing to a file that already links to the skill. If you have none of these, it creates a short `AGENTS.md`.
+- **To get the skill for a newer Vergo**, delete `.agents/skills/vergo` and run setup again. Setup never overwrites a skill that is there, because you may have changed it.
+- **In a repository with several modules**, setup writes to the module that you run it in. Some agents find a skill in a subdirectory only when they work there.
+- **Vergo v0.2.0 and older** write one file, `VERGO.md`, instead. The skill replaces it. If setup finds that file, it says what to delete.
+
+You can also install the skill without Vergo, with a tool such as [`skills`](https://github.com/vercel-labs/skills): `npx skills add nickethier/vergo`. That gets the version on the main branch, which can describe commands that your release does not have yet.
+
+The skill is an instruction, not a lock. Review changes to rules in a pull request as you would review changes to tests.
 
 ## For maintainers: changing the Lean version
 

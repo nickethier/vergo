@@ -191,21 +191,4 @@ theorem duration_known (r : Result) :
     (failed r = true → duration r = 0) ∧ -9223372036854775808 ≤ duration r ∧ duration r ≤ 9223372036854775807 := by
   unfold duration failed; exact r.known
 
-open Lean Meta Elab Tactic in
-/-- Prove a rule that parses constants: calculate its result in the kernel, which
-is quick with large numbers. The search for a proof knows nothing about constants. -/
-elab "constant_rule" : tactic => do
-  let g ← popMainGoal
-  g.withContext do
-    let T ← instantiateMVars (← g.getType)
-    let (``Exists, #[_, .lam _ _ eq _]) := T.getAppFnArgs | throwError "no loop"
-    let fuel := mkNatLit 1000
-    let some (α, run, goal) := (eq.instantiate1 fuel).eq? | throwError "no loop"
-    unless goal.isApp do throwError "no result"
-    let calculate (e : Expr) : MetaM Expr := do ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) e)
-    let last ← calculate run
-    unless last.isApp && last.appFn! == goal.appFn! do throwError "the input matters"
-    unless (← calculate last.appArg!) == goal.appArg! do throwError "the input matters"
-    g.assign (← mkAppOptM ``Exists.intro #[none, T.appArg!, fuel, mkApp2 (mkConst ``Eq.refl [1]) α goal])
-
 end RuleDuration

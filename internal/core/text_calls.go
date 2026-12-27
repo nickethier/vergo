@@ -91,7 +91,7 @@ func (u *copyUnit) writeCall(e ast.Expr) ([]ast.Stmt, bool) {
 	if v == nil || v.code == nil || v.code.sig.Results().Len() != 0 {
 		u.fail(pos, "a strings.Builder passed to a function with results, or to one that is not known")
 	}
-	cp, args := u.copyFor(v, call)
+	cp, args := u.copyFor(v, call, false)
 	cp.emit()
 	out := &ast.CallExpr{Fun: u.c.use(cp.fn, pos), Lparen: call.Lparen, Args: args, Rparen: call.Rparen}
 	if cp.fn.Signature().Variadic() {

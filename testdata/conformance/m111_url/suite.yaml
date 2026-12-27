@@ -1,0 +1,43 @@
+name: m111_url
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.string, type.struct, type.pointer, func.call, builtin.append_copy]
+packages:
+  - path: example.org/vergo/conformance/m111
+    # Host, Scheme and SignedIn call code that Vergo does not know, so they get rules
+    # and no contracts.
+    candidates: [Host, Scheme, SignedIn, Query, Segment, Term]
+    blockers:
+      - selector: Quoted
+        code: unsupported_callee
+        feature: func.call
+      - selector: Text
+        code: unsupported_callee
+        feature: func.call
+      - selector: Values
+        code: unsupported_callee
+        feature: func.call
+challenges:
+  - name: path-escape
+    package: example.org/vergo/conformance/m111
+    target: query
+    func: Query
+    file: probes.go
+    old: "url.QueryEscape(s)"
+    new: "url.PathEscape(s)"
+    witness: 'return Query("&") == "?q=%26"'
+  - name: query-escape
+    package: example.org/vergo/conformance/m111
+    target: segment
+    func: Segment
+    file: probes.go
+    old: "url.PathEscape(s)"
+    new: "url.QueryEscape(s)"
+    witness: 'return Segment(" ") == "/%20"'
+  - name: path-unescape
+    package: example.org/vergo/conformance/m111
+    target: term
+    func: Term
+    file: probes.go
+    old: "url.QueryUnescape(s)"
+    new: "url.PathUnescape(s)"
+    witness: 't, _ := Term("a+b"); return t == "a b"'

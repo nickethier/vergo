@@ -120,8 +120,8 @@ jobs:
             exit 1
           fi
           log="$RUNNER_TEMP/quint-absent.log"
-          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
-            ./cmd/vergo ./internal/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/counter ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
+          go test -count=1 -v -run '^(TestInitQuint|TestInitQuintWalkthrough|TestExplainBeforeFirstVerification|TestExplainModelAttribution|TestTemporalIncompleteNoReceipt|TestTemporalLargeCompilation|TestLocalImports|TestQuintFromFieldReceipt|TestQuintTransitiveImportOutsideModule|TestInspectMBT|TestReplayTimeline|TestCampaignInspection|TestRegressWorkflow|TestLeaseRegressionReplay|TestProbeRegression|TestProbeMBT|TestCounterMBT|TestPaymentMBT|TestOutboxRegression|TestOutboxMBT|TestOutboxMonitor|TestFencedRegression|TestFencedWriteGates|TestJointRegression|TestJointRecoveryMBT|TestResourceRegression|TestResourceRecoveryMBT|TestFencedModel|TestIssuerSchedules|TestBoundedWitnessReceipt|TestBMCObservation|TestValidateWitnessITF|TestVerifyBoundedObservations|TestRecoveryWitness|TestRecoveryWitnessDiff|TestRecoveryBMC|TestIssuerBMC|TestCausalChains|TestCausalChainMonitor|TestFencedMBT|TestFencedMonitor|TestLeaseContention)$' \
+            ./cmd/vergo ./internal/quint ./pkg/mbt ./pkg/trace ./examples/concurrent/lease ./examples/distributed/counter ./examples/distributed/payment ./examples/distributed/probe ./examples/distributed/outbox ./examples/distributed/fenced/... | tee "$log"
           grep -q '^--- PASS: TestInspectMBT ' "$log"
           grep -q '^--- PASS: TestReplayTimeline ' "$log"
           grep -q '^--- PASS: TestCampaignInspection ' "$log"
@@ -162,6 +162,16 @@ jobs:
           grep -q '^--- PASS: TestOutboxRegression ' "$log"
           grep -q '^--- SKIP: TestOutboxMBT ' "$log"
           grep -q '^--- SKIP: TestOutboxMonitor ' "$log"
+
+      - name: Compare a gRPC service with its model
+        if: matrix.quint == 'required'
+        run: |
+          set -eu
+          export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$PATH"
+          cd examples/distributed/grpc
+          go mod verify
+          go vet ./...
+          "$RUNNER_TEMP/vergo" verify
 
       - name: Compare hashicorp/raft with its model
         if: matrix.quint == 'required'
@@ -267,7 +277,7 @@ jobs:
           && '["1/5", "2/5", "3/5", "4/5", "5/5"]'
           || '["1/7", "2/7", "3/7", "4/7", "5/7", "6/7", "7/7"]') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       GOTOOLCHAIN: local
     steps:

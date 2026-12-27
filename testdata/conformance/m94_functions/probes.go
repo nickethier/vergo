@@ -365,3 +365,52 @@ func Again(n int) int {
 	}
 	return last
 }
+
+// Wrapped changes a variable after it made a function around a literal that
+// reads it.
+func Wrapped(n, x int) int {
+	f := twice(func(y int) int { return y + n })
+	n = x
+	return f(1)
+}
+
+// Clamped changes a variable before it makes such a function.
+func Clamped(n, x int) int { return clamped(n)(x) }
+
+func clamped(n int) func(int) int {
+	n = max(n, 0)
+	return twice(func(y int) int { return y + n })
+}
+
+// Discarded makes functions and does not use them. Go still evaluates what they
+// keep, which can panic.
+func Discarded(xs []int, i int) int {
+	c := counter{n: i}
+	_ = offset(c.next())
+	_ = []func(int) int{offset(xs[i]), nil}
+	return c.n
+}
+
+func searched(x int, fs ...func(int) int) int {
+	total := len(fs) + 1
+	for _, f := range fs {
+	search:
+		for i := range 2 {
+			for j := range 2 {
+				if f(i+j) == x {
+					break search
+				}
+				total += i
+			}
+		}
+	}
+	if !(len(fs) > 2) {
+		total++
+	}
+	return total
+}
+
+// Searched has a label in a loop over functions.
+func Searched(x int) int {
+	return searched(x, offset(0), func(y int) int { return y * 2 })
+}

@@ -1,0 +1,623 @@
+{
+  "#meta": {
+    "description": "Created by Quint on Sun Dec 27 2026 05:31:12 GMT+0000 (Coordinated Universal Time)",
+    "format": "ITF",
+    "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
+    "source": "/home/user/vergo/examples/distributed/payment/payment.qnt",
+    "status": "ok",
+    "timestamp": 1798349472881,
+    "vergo": {
+      "test": "TestPaymentMBT",
+      "target": "payment-go",
+      "observe": [
+        "confirmed",
+        "paid",
+        "charges",
+        "conns"
+      ],
+      "seed": "1",
+      "spec_sha256": "07832fc04ee3882077afde620ccf40c335ff2958ac0d0f3a7fa446817ab712aa",
+      "module": "payment",
+      "invariant": "chargesOnce",
+      "source_sha256": "f347bae4832b99373aad081db9ad5b1a1136b88a32864740e8462da27e8d48a0",
+      "execution_sha256": "7252121bf24be8d3aaea3d6c166ccf9771f63715b965840755a50fa121c9daf0"
+    }
+  },
+  "states": [
+    {
+      "#meta": {
+        "index": 0
+      },
+      "charges": {
+        "#bigint": "0"
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conns": {
+        "#map": []
+      },
+      "mbt::actionTaken": "init",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "0"
+      },
+      "paid": {
+        "#set": []
+      },
+      "waiting": false
+    },
+    {
+      "#meta": {
+        "index": 1
+      },
+      "charges": {
+        "#bigint": "0"
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": true,
+              "toClient": [],
+              "toServer": [
+                {
+                  "#bigint": "1"
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "pay",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "1"
+      },
+      "paid": {
+        "#set": []
+      },
+      "waiting": true
+    },
+    {
+      "#meta": {
+        "index": 2
+      },
+      "charges": {
+        "#bigint": "1"
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": true,
+              "toClient": [
+                {
+                  "#bigint": "1"
+                }
+              ],
+              "toServer": []
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "requestArrives",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "Some",
+          "value": {
+            "#bigint": "1"
+          }
+        }
+      },
+      "order": {
+        "#bigint": "1"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "waiting": true
+    },
+    {
+      "#meta": {
+        "index": 3
+      },
+      "charges": {
+        "#bigint": "1"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": true,
+              "toClient": [],
+              "toServer": []
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "answerArrives",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "0"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "waiting": false
+    },
+    {
+      "#meta": {
+        "index": 4
+      },
+      "charges": {
+        "#bigint": "1"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": true,
+              "toClient": [],
+              "toServer": [
+                {
+                  "#bigint": "2"
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "pay",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "waiting": true
+    },
+    {
+      "#meta": {
+        "index": 5
+      },
+      "charges": {
+        "#bigint": "1"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "connectionBreaks",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "waiting": false
+    },
+    {
+      "#meta": {
+        "index": 6
+      },
+      "charges": {
+        "#bigint": "1"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "2"
+            },
+            {
+              "open": true,
+              "toClient": [],
+              "toServer": [
+                {
+                  "#bigint": "2"
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "retry",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "waiting": true
+    },
+    {
+      "#meta": {
+        "index": 7
+      },
+      "charges": {
+        "#bigint": "1"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "2"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": [
+                {
+                  "#bigint": "2"
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "clientTimesOut",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "waiting": false
+    },
+    {
+      "#meta": {
+        "index": 8
+      },
+      "charges": {
+        "#bigint": "2"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "2"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "requestArrives",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "Some",
+          "value": {
+            "#bigint": "2"
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          },
+          {
+            "#bigint": "2"
+          }
+        ]
+      },
+      "waiting": false
+    },
+    {
+      "#meta": {
+        "index": 9
+      },
+      "charges": {
+        "#bigint": "2"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "2"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "3"
+            },
+            {
+              "open": true,
+              "toClient": [],
+              "toServer": [
+                {
+                  "#bigint": "2"
+                }
+              ]
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "retry",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "None",
+          "value": {
+            "#tup": []
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          },
+          {
+            "#bigint": "2"
+          }
+        ]
+      },
+      "waiting": true
+    },
+    {
+      "#meta": {
+        "index": 10
+      },
+      "charges": {
+        "#bigint": "2"
+      },
+      "confirmed": {
+        "#bigint": "1"
+      },
+      "conns": {
+        "#map": [
+          [
+            {
+              "#bigint": "1"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "2"
+            },
+            {
+              "open": false,
+              "toClient": [],
+              "toServer": []
+            }
+          ],
+          [
+            {
+              "#bigint": "3"
+            },
+            {
+              "open": true,
+              "toClient": [
+                {
+                  "#bigint": "2"
+                }
+              ],
+              "toServer": []
+            }
+          ]
+        ]
+      },
+      "mbt::actionTaken": "requestArrives",
+      "mbt::nondetPicks": {
+        "conn": {
+          "tag": "Some",
+          "value": {
+            "#bigint": "3"
+          }
+        }
+      },
+      "order": {
+        "#bigint": "2"
+      },
+      "paid": {
+        "#set": [
+          {
+            "#bigint": "1"
+          },
+          {
+            "#bigint": "2"
+          }
+        ]
+      },
+      "waiting": true
+    }
+  ],
+  "vars": [
+    "charges",
+    "confirmed",
+    "conns",
+    "mbt::actionTaken",
+    "mbt::nondetPicks",
+    "order",
+    "paid",
+    "waiting",
+    "mbt::actionTaken",
+    "mbt::nondetPicks"
+  ]
+}

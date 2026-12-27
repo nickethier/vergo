@@ -25,10 +25,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@v0.2.0
+      - uses: nickethier/vergo@v0.3.0
 ```
 
-v0.2.0 is the first release with the action. The version of the action is also the version of Vergo that checks your rules. To pin it to exact code, use the full SHA of the release's commit instead of the tag.
+The version of the action is also the version of Vergo that checks your rules. To pin it to exact code, use the full SHA of the release's commit instead of the tag.
 
 The `push` trigger lets pull requests reuse the Lean download. GitHub shares a cache with every pull request only if it was saved on the default branch.
 
@@ -62,10 +62,10 @@ The action needs Go 1.26 or newer and a Linux or macOS runner. It is tested on L
 
 ## Test against Quint models
 
-This option is newer than v0.2.0. Until the next release, use a full commit SHA of the main branch instead of the tag.
+This option needs v0.3.0 or newer.
 
 ```yaml
-      - uses: nickethier/vergo@FULL_COMMIT_SHA
+      - uses: nickethier/vergo@v0.3.0
         with:
           quint: true
 ```
@@ -101,7 +101,7 @@ The summary needs no write access. If you also want the result as a comment, add
       summary: ${{ steps.vergo.outputs.summary }}
     steps:
       # ...
-      - uses: nickethier/vergo@v0.2.0
+      - uses: nickethier/vergo@v0.3.0
         id: vergo
 
   comment:
@@ -111,7 +111,7 @@ The summary needs no write access. If you also want the result as a comment, add
     permissions:
       pull-requests: write
     steps:
-      - uses: nickethier/vergo/comment@v0.2.0
+      - uses: nickethier/vergo/comment@v0.3.0
         with:
           summary: ${{ needs.rules.outputs.summary }}
 ```

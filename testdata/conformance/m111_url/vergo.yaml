@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: query
+    package: example.org/vergo/conformance/m111
+    func: Query
+    contract: verify/Query.lean
+    proof: verify/QueryProof.lean
+  - name: segment
+    package: example.org/vergo/conformance/m111
+    func: Segment
+    contract: verify/Segment.lean
+    proof: verify/SegmentProof.lean
+  - name: term
+    package: example.org/vergo/conformance/m111
+    func: Term
+    contract: verify/Term.lean
+    proof: verify/TermProof.lean

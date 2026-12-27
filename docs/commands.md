@@ -10,7 +10,7 @@ Most people need `rules`, `try` and `verify`. `vergo help` lists the everyday co
 | `vergo rules` | List the rules in your `_test.go` files | [Rules in Go](rules.md) |
 | `vergo try` | Look for inputs that break them, without Lean | [Rules in Go](rules.md) |
 | `vergo verify ./...` | Prove them for every input | [Rules in Go](rules.md) |
-| `vergo setup` | Install Lean, build the proof library and write a guide for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
+| `vergo setup` | Install Lean, build the proof library and write a skill for coding agents. `-quint` also installs Quint | [Setup](setup.md) |
 | `vergo doctor` | Check your Go, Lean and module setup, and whether Quint and Java are there | |
 | `vergo scan ./...` | [Suggest functions and Go rules](rules.md#find-a-place-to-start) to start with. `--all` lists every function | |
 | `vergo version` | Show the installed version | |
@@ -52,7 +52,8 @@ Start with the [distributed systems overview](distributed.md). The [Quint testin
 | `vergo plan` | Show the settings `verify` would use |
 | `vergo inspect` | Show the settings a test really uses |
 | `vergo replay -target ID FILE` | Replay a trace against the Go code |
-| `vergo shrink` | Shorten a failing trace |
+| `vergo hunt -target ID` | [Search longer](quint-testing.md#search-for-longer) for bugs that `verify` misses |
+| `vergo shrink` | Find fewer steps that fail in the same way |
 | `vergo regress` | Keep reviewed traces as regression tests |
 | `vergo temporal` | Look into temporal properties with TLC |
 

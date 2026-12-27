@@ -50,7 +50,7 @@ vergo setup
 
 `vergo setup` needs Vergo v0.2.0 or newer. `vergo version` shows yours.
 
-It installs the version of Lean that Vergo needs (a 394 MB download on Linux) and writes a [guide for coding agents](docs/setup.md#the-guide-for-coding-agents). It shows you the plan and asks first. You can skip it for now, because `vergo rules` and `vergo try` need only Go.
+It installs the version of Lean that Vergo needs (a 394 MB download on Linux) and writes a [skill for coding agents](docs/setup.md#the-skill-for-coding-agents). It shows you the plan and asks first. You can skip it for now, because `vergo rules` and `vergo try` need only Go.
 
 Start with a small decision where a mistake would be expensive: a limit, a permission, a price, a state change. `vergo scan` picks a few functions in your module and writes a first rule for each. Put the rule in a `_test.go` file, name it `RuleXxx`, and return `true` whenever the rule holds.
 
@@ -130,7 +130,7 @@ In the [quota experiment](docs/milestones/milestone-5-results.md), changing `<` 
 On GitHub, the [Vergo action](docs/github-action.md) checks the rules on every pull request. It says which rules hold, which broke and with what input, which are not proved yet, and which rules the pull request itself changed.
 
 ```yaml
-      - uses: nickethier/vergo@v0.2.0
+      - uses: nickethier/vergo@v0.3.0
 ```
 
 The [guide](docs/github-action.md) has the whole workflow. It needs no secrets and only read access, so it is safe on pull requests from forks.

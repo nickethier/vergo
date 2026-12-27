@@ -54,7 +54,8 @@ func (u *copyUnit) share() {
 	}
 	// A variable in a loop is a new one in each pass. One field is enough for
 	// all of them: the declaration sets it again, and no function that Vergo
-	// follows outlives the pass that made it.
+	// follows outlives the pass that made it. See outlives for loops that are
+	// written out.
 	list := func(list []ast.Stmt) {
 		for _, s := range list {
 			switch x := s.(type) {

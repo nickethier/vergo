@@ -41,6 +41,9 @@ func replaySelected(root string, cfg manifest.Target, test, path string, data []
 	r.ReplayCommand = replayCommand(cfg.Name, test, path)
 	if r.ReplayCommand != "" {
 		human += "\nRun these steps again: " + r.ReplayCommand
+		if r.RegressionsDir != "" && r.Artifact != "" {
+			human += keepHint(r.ReplayCommand, filepath.ToSlash(path))
+		}
 	}
 	return r, human, err
 }
@@ -74,11 +77,11 @@ func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, bud
 	if r.Status == "passed" && budget == 0 && r.Executed == r.Steps && len(r.Reduced) == 0 && r.Diagnosis == "" && r.Failure == nil {
 		return r, fmt.Sprintf("%s %s: the code matched the model in all %s of this file. This run is not recorded, so vergo verify still has to check the target.", target, test, plural(r.Steps, "step")), nil
 	}
-	if (r.Status != "diverged" && (r.Status != "driver_error" || budget > 0)) || r.Diagnosis == "" || r.Failure == nil || len(r.Timeline) == 0 {
+	if r.Status != "diverged" && r.Status != "driver_error" || r.Diagnosis == "" || r.Failure == nil || len(r.Timeline) == 0 {
 		return nil, "", errors.New("invalid MBT replay verdict")
 	}
 	human := fmt.Sprintf("%s %s: %s\n\n", target, test, r.Failure.Headline())
-	shown := r.Timeline
+	failure, shown := r.Failure, r.Timeline
 	summary := ""
 	if budget > 0 {
 		summary = fmt.Sprintf("\n\nTried %s.", plural(r.Attempts, "other sequence"))
@@ -97,12 +100,19 @@ func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, bud
 			return nil, "", err
 		}
 		r.Reduced = nil
+		// Older test libraries only find runs that fail with the same values.
 		shown = conformance.MismatchTimeline(reduced, r.ReducedSteps)
+		if r.ReducedFailure != nil {
+			failure, shown = r.ReducedFailure, r.ReducedTimeline
+		}
 		summary += fmt.Sprintf(" Shortened %d steps to these %d.", r.Steps, r.ReducedSteps)
 	} else if budget > 0 {
 		summary += " None that fails in the same way is shorter."
 	}
-	return r, human + r.Failure.Text(shown) + summary, errDivergence
+	if r.Note != "" {
+		summary += "\n" + r.Note
+	}
+	return r, human + failure.Text(shown) + summary, errDivergence
 }
 
 func selectMBT(root, target, test, recordedTest string) (manifest.Target, string, error) {
@@ -152,7 +162,7 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 	if err := os.WriteFile(filepath.Join(dir, "request.json"), request, 0600); err != nil {
 		return conformance.ReplayResult{}, err
 	}
-	args := []string{"test", "-count=1", "-run", "^" + regexp.QuoteMeta(req.Test) + "$"}
+	args := []string{"test", "-count=1", "-run", exactTest(req.Test)}
 	if cfg.RaceEnabled() {
 		args = append(args, "-race")
 	}
@@ -161,16 +171,10 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 	cmd := exec.CommandContext(ctx, "go", append(args, cfg.Package)...)
 	cmd.Dir = root
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return (req.Campaign && strings.HasPrefix(v, "VERGO_REQUIRE_QUINT=")) || strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
-	})
-	cmd.Env = append(cmd.Env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
+	cmd.Env = mbtEnv(cfg, dir, req.Campaign)
 	operation := "replay"
 	if req.Campaign {
 		operation = "inspection"
-		if cfg.QuintRequired() {
-			cmd.Env = append(cmd.Env, "VERGO_REQUIRE_QUINT=1")
-		}
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -192,4 +196,19 @@ func runMBTDriver(root string, cfg manifest.Target, req conformance.ReplayReques
 		return conformance.ReplayResult{}, errors.New("unexpected MBT test or target, check the Vergo test library version")
 	}
 	return r, nil
+}
+
+func exactTest(name string) string { return "^" + regexp.QuoteMeta(name) + "$" }
+
+// mbtEnv is the environment of a test that answers the request in dir. The
+// target decides whether a campaign requires Quint.
+func mbtEnv(cfg manifest.Target, dir string, campaign bool) []string {
+	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return (campaign && strings.HasPrefix(v, "VERGO_REQUIRE_QUINT=")) || strings.HasPrefix(v, conformance.EnvTarget+"=") || strings.HasPrefix(v, conformance.ReplayEnv+"=") || strings.HasPrefix(v, conformance.EnvArtifactDir+"=")
+	})
+	env = append(env, conformance.EnvTarget+"="+cfg.Name, conformance.ReplayEnv+"="+dir)
+	if campaign && cfg.QuintRequired() {
+		env = append(env, "VERGO_REQUIRE_QUINT=1")
+	}
+	return env
 }

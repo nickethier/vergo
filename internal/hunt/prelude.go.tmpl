@@ -1,0 +1,372 @@
+// The code that the generated functions use.
+package p
+
+import (
+	"errors"
+	"fmt"
+	"sync"
+)
+
+type point struct{ A, B int }
+
+func (p *point) inc() int          { p.A++; return p.A }
+func (p *point) add(q point)       { p.A += q.A; p.B -= q.B }
+func (p *point) put(q point) point { old := point{p.A, p.B}; p.A, p.B = q.A, q.B; return old }
+func (p *point) swap()             { p.A, p.B = p.B, p.A }
+func (p point) sum() int           { return p.A*3 + p.B }
+func (p point) with(x int) point   { p.A = x; return p }
+
+type box struct {
+	In, Out point
+	Xs      []int
+	N       int
+}
+
+func (b *box) push(x int) int { b.Xs = append(b.Xs, x); b.N++; return b.N }
+func (b *box) set(i, x int) int {
+	if i < 0 || i >= len(b.Xs) {
+		return -1
+	}
+	old := b.Xs[i]
+	b.Xs[i] = x
+	return old
+}
+func (b *box) pop() (int, bool) {
+	if len(b.Xs) == 0 {
+		return 0, false
+	}
+	x := b.Xs[len(b.Xs)-1]
+	b.Xs = b.Xs[:len(b.Xs)-1]
+	return x, true
+}
+func (b *box) all() []int  { return b.Xs }
+func (b *box) give() []int { xs := b.Xs; b.Xs = nil; return xs }
+func (b *box) move() int   { b.Out = b.In; return b.In.inc() }
+
+type shop struct {
+	Stock map[string]int
+	Sold  int
+}
+
+func (s *shop) put(k string, n int) int { s.Stock[k] += n; return len(s.Stock) }
+func (s *shop) take(k string, n int) (int, error) {
+	have, ok := s.Stock[k]
+	if !ok {
+		return 0, errMissing
+	}
+	if have < n {
+		return have, codeError{n}
+	}
+	s.Stock[k] = have - n
+	s.Sold += n
+	return have - n, nil
+}
+
+type safe struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (s *safe) add(x int) int { s.mu.Lock(); defer s.mu.Unlock(); s.n += x; return s.n }
+func (s *safe) get() int      { s.mu.Lock(); n := s.n; s.mu.Unlock(); return n }
+func (s *safe) take(x int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if x < 0 || x > s.n {
+		return false
+	}
+	s.n -= x
+	return true
+}
+
+type node struct {
+	V    int
+	Next *node
+}
+
+func push(n *node, v int) *node { return &node{V: v, Next: n} }
+func list(xs []int) *node {
+	var n *node
+	for _, x := range xs {
+		n = push(n, x)
+	}
+	return n
+}
+func (n *node) length() int {
+	count := 0
+	for ; n != nil; n = n.Next {
+		count++
+	}
+	return count
+}
+func (n *node) weigh() int {
+	if n == nil {
+		return 1
+	}
+	return n.V - 2*n.Next.weigh()
+}
+func join(a, b *node) *node {
+	if a == nil {
+		return b
+	}
+	return &node{a.V, join(a.Next, b)}
+}
+
+type tree struct {
+	K           int
+	Left, Right *tree
+}
+
+func (t *tree) insert(k int) *tree {
+	switch {
+	case t == nil:
+		return &tree{K: k}
+	case k < t.K:
+		return &tree{t.K, t.Left.insert(k), t.Right}
+	case k > t.K:
+		return &tree{t.K, t.Left, t.Right.insert(k)}
+	}
+	return t
+}
+func (t *tree) has(k int) bool {
+	switch {
+	case t == nil:
+		return false
+	case k < t.K:
+		return t.Left.has(k)
+	case k > t.K:
+		return t.Right.has(k)
+	}
+	return true
+}
+func (t *tree) weigh() int {
+	if t == nil {
+		return 1
+	}
+	return t.K + 2*t.Left.weigh() - 3*t.Right.weigh()
+}
+
+func fact(n int) int {
+	if n <= 1 {
+		return 1
+	}
+	return n * fact(n-1)
+}
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+func gcd(a, b int) int {
+	if b == 0 {
+		return a
+	}
+	return gcd(b, a%b)
+}
+func nested(xs []int) int {
+	if len(xs) == 0 {
+		return 0
+	}
+	return xs[0] + 2*nested(xs[1:])
+}
+func digits(n uint) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return digits(n/10) + string(rune('0'+n%10))
+}
+
+type stack[T any] struct{ items []T }
+
+func (s *stack[T]) push(x T) int { s.items = append(s.items, x); return len(s.items) }
+func (s *stack[T]) pop() (x T, ok bool) {
+	if n := len(s.items); n > 0 {
+		x, s.items = s.items[n-1], s.items[:n-1]
+		return x, true
+	}
+	return x, false
+}
+
+type set[K comparable] map[K]bool
+
+func (s set[K]) add(k K) bool { had := s[k]; s[k] = true; return had }
+
+func mapped[T, U any](xs []T, f func(T) U) []U {
+	var out []U
+	for _, x := range xs {
+		out = append(out, f(x))
+	}
+	return out
+}
+func filter[T any](xs []T, keep func(T) bool) []T {
+	out := xs[:0]
+	for _, x := range xs {
+		if keep(x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+func first[T any](xs []T, other T) T {
+	if len(xs) == 0 {
+		return other
+	}
+	return xs[0]
+}
+
+func at(xs []int, i int) int {
+	if i < 0 || i >= len(xs) {
+		return -1
+	}
+	return xs[i]
+}
+func sum(xs []int) (n int) {
+	for i, x := range xs {
+		n += x * (i + 1)
+	}
+	return n
+}
+func put(xs []int, x int) int {
+	if len(xs) == 0 {
+		return 0
+	}
+	old := xs[0]
+	xs[0] = x
+	return old
+}
+func grow(xs []int, x int) []int    { return append(xs, x) }
+func shorten(xs []int, x int) []int { return append(xs[:len(xs)/2], x) }
+func tail(xs []int) []int {
+	if len(xs) == 0 {
+		return nil
+	}
+	return xs[1:]
+}
+func newPoint(a, b int) *point { return &point{a, b} }
+func find(ps []point, a int) *point {
+	for i := range ps {
+		if ps[i].A == a {
+			return &ps[i]
+		}
+	}
+	return nil
+}
+func set2(p *point, x int) int          { p.B = x; return p.A }
+func bump(p *int, x int) int            { *p += x; return *p }
+func give(n int, xs []int) (int, []int) { return n + len(xs), xs }
+func fill(b []byte, x byte) int {
+	for i := range b {
+		b[i] = x + byte(i)
+	}
+	return len(b)
+}
+
+var (
+	errMissing       = errors.New("missing")
+	errOdd           = errors.New("odd")
+	errAlso          = errors.New("odd")
+	errCode    error = codeError{3}
+	errSame    error = codeError{3}
+)
+
+type codeError struct{ Code int }
+
+func (e codeError) Error() string { return "code" }
+
+type fault struct{ At int }
+
+func (f *fault) Error() string { return "fault" }
+
+func half(x int) (int, error) {
+	if x%2 != 0 {
+		return x, errOdd
+	}
+	return x / 2, nil
+}
+func check(x int) error {
+	switch {
+	case x < 0:
+		return &fault{x}
+	case x > 9:
+		return codeError{x}
+	}
+	return nil
+}
+func wrapped(x int) error {
+	if _, err := half(x); err != nil {
+		return fmt.Errorf("wrapped: %w", err)
+	}
+	return nil
+}
+
+type shape interface {
+	area() int
+	sealed()
+}
+type square struct{ Side int }
+type oblong struct{ W, H int }
+
+func (s square) area() int  { return s.Side * s.Side }
+func (s square) sealed()    {}
+func (o *oblong) area() int { o.W++; return o.W * o.H }
+func (o *oblong) sealed()   {}
+func measure(s shape) int   { return s.area() + 1 }
+
+type level int
+
+const (
+	low level = iota
+	mid
+	high
+)
+
+func (l level) String() string {
+	switch l {
+	case low:
+		return "low"
+	case mid:
+		return "mid"
+	}
+	return "high"
+}
+
+func total(n int, xs ...int) int {
+	for _, x := range xs {
+		n = n*2 + x
+	}
+	return n
+}
+
+type op func(int) int
+
+func adder(n int) op           { return func(x int) int { return x + n } }
+func counter(n int) func() int { return func() int { n++; return n } }
+func twice(f op) op {
+	return func(x int) int { return f(f(x)) }
+}
+
+var (
+	prices = map[string]int{"a": 3, "ab": 5, "": 7}
+	labels = [4]string{"zero", "one", "", "three"}
+	longs  = [2]string{"a text that is long enough to be shared, 1", "a text that is long enough to be shared, 2"}
+	groups = map[string][]int{"a": {1, 2, 3}, "b": {}, "ab": {-4}}
+	sizes  = []int{4, 0, -1, 1 << 30}
+)
+
+func price(k string) int { return prices[k] }
+func text(i int) string  { return longs[i&1] }
+func label(i int) string { return labels[i&3] }
+
+func count(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+func points(ps []point) (n int) {
+	for _, p := range ps {
+		n = n*2 + p.sum()
+	}
+	return n
+}

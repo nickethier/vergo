@@ -77,3 +77,13 @@ func Unordered(n int) int {
 	c := counter{n: n}
 	return apply(func(x int) int { return c.next() + x }, 1)*10 + c.n
 }
+
+// Outlived keeps functions that change a variable of their own pass.
+func Outlived(n int) int {
+	var fs []func(int) int
+	for _, f := range []func(int) int{offset(1), offset(2)} {
+		sum := f(n)
+		fs = append(fs, func(x int) int { sum += x; return sum })
+	}
+	return fs[0](1) + fs[1](2)
+}

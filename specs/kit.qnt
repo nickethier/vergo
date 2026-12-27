@@ -2,6 +2,7 @@
 // can be in flight twice, and an earlier transmission may arrive last.
 module kit {
   import network as net from "./network"
+  import stream as tcp from "./stream"
   import recovery as disk from "./recovery"
   import fencing as lease from "./fencing"
   import response as rsp from "./response"
@@ -38,6 +39,20 @@ module kit {
       net::remove(copies, 2) == original,
       not(net::canDuplicate(original, 1, 1)),
       not(net::canDuplicate(original, 3, 2)),
+    }
+  }
+
+  pure val streamChecks = {
+    val asked = tcp::request(tcp::request(tcp::dial, 1), 2)
+    val answered = tcp::answer(tcp::requestArrives(asked), 1)
+    val left = tcp::giveUp(answered)
+    and {
+      asked.toServer == [1, 2],
+      answered == { open: true, toServer: [2], toClient: [1] },
+      tcp::answerArrives(answered).toClient == [],
+      left == { open: false, toServer: [2], toClient: [] },
+      tcp::answer(tcp::requestArrives(left), 2) == tcp::break(asked),
+      tcp::request(left, 3) == left,
     }
   }
 
@@ -84,5 +99,5 @@ module kit {
   }
 
   val safe = net::unique(packets) and packets.forall(p => p.body == "write")
-    and networkChecks and recoveryChecks and leaseChecks and responseChecks
+    and networkChecks and streamChecks and recoveryChecks and leaseChecks and responseChecks
 }

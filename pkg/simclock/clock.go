@@ -169,6 +169,9 @@ type Timer struct {
 	fn    func()
 	id    ID
 	due   uint64 // elapsed + delay may exceed the largest time.Duration
+	kind  Kind
+	// A ticker arms itself again after each tick.
+	period time.Duration
 }
 
 // NewTimer arms a timer for d units of elapsed time from now. Nonpositive
@@ -219,7 +222,7 @@ func (c *Clock) newTimer(d time.Duration, f func()) *Timer {
 		panic("simclock: timer serial exhausted")
 	}
 	c.serial++
-	t := &Timer{fn: f, id: ID{Serial: c.serial, clock: c}}
+	t := &Timer{fn: f, id: ID{Serial: c.serial, clock: c}, kind: KindTimer}
 	if f == nil {
 		t.ticks = make(chan time.Time, 1)
 		t.C = t.ticks
@@ -229,6 +232,10 @@ func (c *Clock) newTimer(d time.Duration, f func()) *Timer {
 }
 
 func (t *Timer) arm(d time.Duration) {
+	t.armAt(uint64(t.id.clock.elapsed) + uint64(max(d, 0)))
+}
+
+func (t *Timer) armAt(due uint64) {
 	c := t.id.clock
 	if t.id.Generation == math.MaxUint64 {
 		panic("simclock: timer generation exhausted")
@@ -240,7 +247,7 @@ func (t *Timer) arm(d time.Duration) {
 	if c.active == nil {
 		c.active = make(map[uint64]*Timer)
 	}
-	t.due = uint64(c.elapsed) + uint64(max(d, 0))
+	t.due = due
 	c.active[t.id.Serial] = t
 }
 
@@ -330,7 +337,16 @@ func (c *Clock) Fire(id ID) error {
 		return fmt.Errorf("simclock: timer %s not due", id)
 	}
 	delete(c.active, id.Serial)
-	if t.fn == nil {
+	if t.period > 0 {
+		// Like time.Ticker, skip the ticks that were missed and drop this one
+		// if the last has not been read.
+		missed := (uint64(c.elapsed) - t.due) / uint64(t.period)
+		t.armAt(t.due + (missed+1)*uint64(t.period))
+		select {
+		case t.ticks <- c.wall:
+		default:
+		}
+	} else if t.fn == nil {
 		t.ticks <- c.wall
 	}
 	c.mu.Unlock()
