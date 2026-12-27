@@ -1,4 +1,4 @@
-// Package durations reads times such as "1h30m" with time.ParseDuration.
+// Package durations reads times such as 90s with time.ParseDuration.
 package durations
 
 import "time"
