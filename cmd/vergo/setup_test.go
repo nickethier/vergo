@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -80,10 +81,18 @@ func setupFixture(t *testing.T, input string) (messages *bytes.Buffer, downloads
 	oldRelease, oldStdin, oldStderr := leanRelease, setupStdin, setupStderr
 	t.Cleanup(func() { leanRelease, setupStdin, setupStderr = oldRelease, oldStdin, oldStderr })
 	setupStdin, setupStderr = strings.NewReader(input), messages
+	noLibrary(t)
 	leanRelease = func(string) (lean.Release, bool) {
 		return lean.Release{URL: server.URL, Size: int64(archive.Len()), SHA256: fmt.Sprintf("%x", sha256.Sum256(archive.Bytes())), Unpacked: 1e9}, true
 	}
 	return messages, downloads
+}
+
+// noLibrary keeps setup from compiling a real proof library, which takes a minute.
+func noLibrary(t *testing.T) {
+	old := setupLibraries
+	t.Cleanup(func() { setupLibraries = old })
+	setupLibraries = func() libraries { return nil }
 }
 
 func writeSetupFile(t *testing.T, name, text string) {
@@ -307,4 +316,56 @@ func TestAgentGuide(t *testing.T) {
 			t.Errorf("the guide names an unknown command, vergo %s", name)
 		}
 	}
+}
+
+// The first proof should not have to wait for the library after vergo setup.
+func TestSetupBuildsLibrary(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean is not installed")
+	}
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", cache)
+	}
+	t.Chdir(t.TempDir())
+	noLibrary(t)
+	source := "theorem one : 1 = 1 := rfl\n"
+	var top *proofLibrary
+	fresh := func() {
+		base := generatedLibrary("Base", func() string { return source })
+		top = generatedLibrary("Top", func() string { return "import Base\ntheorem two : 1 = 1 := one\n" }, base)
+	}
+	setupLibraries = func() libraries { return libraries{top} }
+	messages := new(bytes.Buffer)
+	old := setupStderr
+	t.Cleanup(func() { setupStderr = old })
+	setupStderr = messages
+	setup := func(want string, args ...string) {
+		t.Helper()
+		fresh()
+		messages.Reset()
+		var report setupReport
+		if err := json.Unmarshal(moduleJSON(t, "", append([]string{"setup", "-guide=false"}, args...)...), &report); err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if report.Library != nil {
+			got = report.Library.Status
+		}
+		if got != want {
+			t.Errorf("library %q, want %q\n%s", got, want, messages)
+		}
+		if asked := strings.Contains(messages.String(), "Build Vergo's proof library"); asked != (want == "built" || want == "failed") {
+			t.Errorf("the plan names the library: %v\n%s", asked, messages)
+		}
+	}
+	setup("", "-library=false")
+	setup("missing")
+	setup("built", "-yes")
+	setup("present")
+	source = "theorem one : 1 = 1 := by rfl\n"
+	setup("built", "-yes") // another version of Vergo
+	source = "theorem one : 1 = 2 := rfl\n"
+	setup("failed", "-yes")
 }

@@ -111,42 +111,74 @@ func Run(ctx context.Context, root string, rules []core.Rule, constants *core.Co
 		"Package": rules[0].Package, "Tries": opts.Tries, "Seed": opts.Seed, "Budget": opts.Budget, "CallLimit": callLimit,
 		"Constants": constants, "Near": near, "Out": filepath.Join(tmp, "results.json"),
 	}
-	data, err := json.Marshal(config)
-	if err != nil {
-		return nil, err
+	run := func(first int, small bool) (last int, message string, err error) {
+		config["First"], config["Small"] = first, small
+		n := len(rules) - first
+		if small {
+			n = 1
+		}
+		data, err := json.Marshal(config)
+		if err != nil {
+			return 0, "", err
+		}
+		if err := os.WriteFile(filepath.Join(tmp, "config.json"), data, 0600); err != nil {
+			return 0, "", err
+		}
+		// Searching and simplifying each get the budget once.
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(n)*(2*opts.Budget+2*callLimit)+time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, exe)
+		cmd.Dir = filepath.Join(root, filepath.Dir(filepath.FromSlash(rules[0].Location.File)))
+		cmd.Env = append(os.Environ(), "VERGO_TRY_CONFIG="+filepath.Join(tmp, "config.json"))
+		cmd.WaitDelay = time.Second
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
+		if ctx.Err() != nil {
+			return 0, "", fmt.Errorf("rules in %s did not finish: %w", rules[0].Package, ctx.Err())
+		}
+		last, err = read(filepath.Join(tmp, "results.json"), rules, results)
+		if err == nil && last < first {
+			err = errors.New("the rules did not start")
+		}
+		if err != nil {
+			return 0, "", errors.Join(err, runErr)
+		}
+		return last, firstLine(stderr.String(), runErr), nil
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "config.json"), data, 0600); err != nil {
-		return nil, err
-	}
-	// Searching and simplifying each get the budget once.
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(len(rules))*(2*opts.Budget+2*callLimit)+time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, exe)
-	cmd.Dir = filepath.Join(root, filepath.Dir(filepath.FromSlash(rules[0].Location.File)))
-	cmd.Env = append(os.Environ(), "VERGO_TRY_CONFIG="+filepath.Join(tmp, "config.json"))
-	cmd.WaitDelay = time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	runErr := cmd.Run()
-	if ctx.Err() != nil {
-		return nil, fmt.Errorf("rules in %s did not finish: %w", rules[0].Package, ctx.Err())
-	}
-	last, err := read(filepath.Join(tmp, "results.json"), rules, results)
-	if err != nil {
-		return nil, errors.Join(err, runErr)
-	}
-	for i := range results {
-		if results[i].Status != "" {
+	// A rule can end the process, for example when it uses up the memory. The
+	// rules after it then run in a new one.
+	for first := 0; first < len(rules); {
+		last, message, err := run(first, false)
+		if err != nil {
+			return nil, err
+		}
+		first = last + 1
+		r := &results[last]
+		if r.Status != "" {
 			continue
 		}
-		results[i].Status = Crashed
-		if i == last {
-			results[i].Message = "the rule ended the process: " + firstLine(stderr.String(), runErr)
-		} else {
-			results[i].Message = "not tried because the process ended early"
+		if outOfMemory(message) {
+			// Large numbers are often the reason, as in make([]int, n).
+			if _, _, err := run(last, true); err != nil {
+				return nil, err
+			}
+			if r.Status == Passed {
+				r.Message = fmt.Sprintf("Only numbers from -%d to %[1]d were tried, because the rule runs out of memory with larger ones.", smallNumber)
+			}
+		}
+		if r.Status == "" {
+			r.Status, r.Message = Crashed, "the rule ended the process: "+message
 		}
 	}
 	return results, nil
+}
+
+// smallNumber is the largest number that a rule gets after it ran out of memory.
+const smallNumber = 4096
+
+func outOfMemory(message string) bool {
+	return strings.Contains(message, "out of memory") || strings.Contains(message, "goroutine stack exceeds")
 }
 
 func firstLine(s string, err error) string {
@@ -216,7 +248,7 @@ func read(path string, rules []core.Rule, results []Result) (int, error) {
 
 func build(ctx context.Context, root, tmp string, rules []core.Rule) (string, error) {
 	var src bytes.Buffer
-	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": rules, "Held": rules[0].Held}); err != nil {
+	if err := driverTemplate.Execute(&src, map[string]any{"PackageName": rules[0].PackageName, "Rules": rules, "Held": rules[0].Held, "SmallNumber": smallNumber}); err != nil {
 		return "", err
 	}
 	file := filepath.Join(tmp, "driver.go")

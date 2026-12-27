@@ -137,3 +137,30 @@ func TestGoRuleLimit(t *testing.T) {
 		t.Errorf("stopped after %s", d)
 	}
 }
+
+// All rules share the library, so none of them pays for it.
+func TestGoRuleLimitWithoutLibrary(t *testing.T) {
+	if _, err := exec.LookPath("lean"); err != nil {
+		t.Skip("Lean 4.22.0 required")
+	}
+	const wait = 5 * time.Second
+	var spent time.Duration
+	start := time.Now()
+	_, output, _, err := RunAndInspectGoRule(t.Context(), []Module{
+		{"Contract", "def implementation (n : Nat) : Bool := decide (n ≤ n + 1)\ndef Contract.Contract : Prop := ∀ n, implementation n = true\n"},
+		{"Proof", ""},
+		{"Audit", "import Proof\ntheorem checked : Contract.Contract := proved\n#print axioms checked\n"},
+	}, GoRuleOptions{Limit: time.Minute, Spent: &spent, Fallback: &Fallback{
+		Module: Module{"Proof", "import Contract\nimport Library\ntheorem proved : Contract.Contract := fact\n"},
+		Library: func() (Compiled, error) {
+			time.Sleep(wait)
+			return Compile(Module{"Library", "theorem fact (n : Nat) : decide (n ≤ n + 1) = true := by simp\n"})
+		},
+	}})
+	if err != nil {
+		t.Fatal(err, output)
+	}
+	if spent <= 0 || time.Since(start)-spent < wait {
+		t.Errorf("%s of %s count as time for the rule", spent, time.Since(start))
+	}
+}

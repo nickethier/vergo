@@ -678,15 +678,51 @@ elab "union_sizes" : tactic => do
     let (``HAppend.hAppend, #[_, _, _, _, a, b]) := m.getAppFnArgs | continue
     learn (mkAppM ``size_union #[a, b])
 
+/-- Whether `e` wraps a number that depends on a product of two unknowns. -/
+def wrapsProduct (e : Expr) : Bool :=
+  e.isAppOfArity ``BitVec.toInt 2 && (e.find? fun x => x.isAppOfArity ``HMul.hMul 6 &&
+    (number? x.appFn!.appArg!).isNone && (number? x.appArg!).isNone).isSome
+
+/-- Whether linear arithmetic shows that the result `e` of a signed operation
+does not wrap around. -/
+def staysInRange (e : Expr) : TacticM Bool := withMainContext do
+  let (``BitVec.toInt, #[_, b]) := e.getAppFnArgs | return true
+  let (``BitVec.ofInt, #[w, x]) := b.getAppFnArgs | return true
+  let some width := w.nat? | return true
+  if width == 0 then return true
+  let top : Int := 2 ^ (width - 1)
+  return (← linear? (← mkAppM ``LE.le #[toExpr (-top), x])).isSome && (← linear? (← mkAppM ``LT.lt #[x, toExpr top])).isSome
+
 /-- Linear arithmetic treats products, quotients and wrapped results as unknown
 numbers. Work from the inside out: replace a result that cannot wrap by its
-exact value, and state bounds for the rest. -/
-elab "add_facts" : tactic => do
+exact value, and state bounds for the rest.
+
+After a test such as `page <= len(xs)/size`, the product `page*size` cannot wrap
+around. Only a comparison with the quotient's product shows that. With `late`,
+such a result waits for it. After that, one that may still wrap waits for the
+others, because the exact value of those can settle it. -/
+def addAllFacts (late : Bool) : TacticM Unit := do
   let mut seen : Std.HashSet Expr := {}
   let mut products : Array (Expr × Expr) := #[]
+  let mut waits := late
+  let mut later : Std.HashSet Expr := {}
+  let mut compared := 0
   for _ in [0:80] do
     let terms ← allTerms
-    let some e := terms.find? (fun e => !seen.contains e && needsFacts e) | break
+    let open? := fun e => !seen.contains e && needsFacts e
+    let next := terms.find? fun e => open? e && !(waits && wrapsProduct e) && !later.contains e
+    if next.isNone && waits then
+      waits := false
+      compared := products.size
+      if compared ≤ 12 then compareProducts products
+      continue
+    if let some e := next then
+      if late && wrapsProduct e then
+        unless ← staysInRange e do
+          later := later.insert e
+          continue
+    let some e := next <|> terms.find? open? | break
+    later := {}
     seen := seen.insert e
     let mut ns : Array Int := #[0, 255, 65535, 2147483647, 4294967295, 9223372036854775807, 18446744073709551615]
     for t in terms do
@@ -699,8 +735,15 @@ elab "add_facts" : tactic => do
         return (x, y, ← mkAppM ``HMul.hMul #[x, y], ← mkAppM ``HMul.hMul #[y, x])
       seen := (seen.insert casted).insert swapped
       products := (products.push (x, y)).push (y, x)
-  if products.size ≤ 12 then compareProducts products
+  if products.size ≤ 12 && products.size != compared then compareProducts products
   comparePowers
+
+elab "add_facts" : tactic => addAllFacts false
+
+/-- A slower second attempt for code that divides. -/
+elab "add_late_facts" : tactic => do
+  unless (← allTerms).any (·.isAppOfArity ``Int.tdiv 2) do throwError "no quotient"
+  addAllFacts true
 
 /-- A proof of the closed proposition `c`, or of its negation, if Lean can
 compute which one is true. -/
@@ -997,7 +1040,8 @@ macro "settle" : tactic => `(tactic| (
   | omega
   | ((try element_ranges); add_facts; omega)
   | grind
-  | (split_lookups <;> first | omega | (add_facts; omega) | grind)))
+  | (split_lookups <;> first | omega | (add_facts; omega) | grind)
+  | (add_late_facts; omega)))
 
 /-! ### Parts of joined texts -/
 

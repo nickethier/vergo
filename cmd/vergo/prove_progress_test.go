@@ -53,12 +53,17 @@ func TestProgress(t *testing.T) {
 	p.step(library, check.LibraryStep)
 	p.tick(after(20 * time.Second))
 	p.tick(after(62 * time.Second))
+	library.waiting = time.Now().Add(-time.Hour)
+	p.step(library, "Proof")
+	if waited := library.start.Sub(slow.start); waited < time.Hour {
+		t.Errorf("the wait for the library counts as time for the rule: %s", waited)
+	}
 	p.result("a", "  proved   RuleOne\n")
 	p.result("a", "  proved   RuleTwo\n")
 	p.end(slow)
 	p.result("b", "  proved   RuleSlow\n")
 	p.stop()
-	const wantLog = "Loading the packages (12s)\n0 of 3 done after 1m2s. Proving RuleSlow (1m), RuleLibrary (waiting for Vergo's proof library)\n"
+	const wantLog = "Loading the packages (12s)\n0 of 3 done after 1m2s. Reading Vergo's proof library. Proving RuleSlow (1m)\n"
 	if got := log.String(); got != wantLog {
 		t.Errorf("got %q", got)
 	}
@@ -75,6 +80,42 @@ func TestProgress(t *testing.T) {
 	p.result("b", "")
 	p.stop()
 	if got := log.String(); !strings.HasPrefix(got, "\r\033[Klong long") || !strings.HasSuffix(got, "...\r\033[K") || len(got) > 90 {
+		t.Errorf("got %q", got)
+	}
+}
+
+// Building the library looks like a hang if nothing explains it.
+func TestLibraryProgress(t *testing.T) {
+	before := libraryProgress.needed
+	t.Cleanup(func() { libraryProgress.needed = before })
+	libraryProgress.needed = nil
+	none := func() string { return "" }
+	first := generatedLibrary("First", none)
+	second := generatedLibrary("Second", none, first)
+	third := generatedLibrary("Third", none, first, second)
+	libraryProgress.need(libraries{third, second})
+	if got := libraryProgress.status(); got != "" {
+		t.Errorf("nothing is being compiled, got %q", got)
+	}
+	libraryProgress.compiling(1)
+	defer libraryProgress.compiling(-1)
+	first.finished.Store(true)
+
+	log := logProgress(t)
+	p := startProgress(nil)
+	p.setPhase("Trying")
+	p.setTotal(2)
+	p.next = p.start.Add(10 * time.Second)
+	p.tick(p.start.Add(time.Second))
+	p.tick(p.start.Add(11 * time.Second))
+	p.step(p.begin("RuleLoop"), check.LibraryStep)
+	second.finished.Store(true)
+	p.next = p.start.Add(20 * time.Second)
+	p.tick(p.start.Add(21 * time.Second))
+	p.stop()
+	want := libraryNote + "\nTrying (11s). Building Vergo's proof library (1 of 3 parts done)\n" +
+		"0 of 2 done after 21s. Building Vergo's proof library (2 of 3 parts done)\n"
+	if got := log.String(); got != want {
 		t.Errorf("got %q", got)
 	}
 }
