@@ -159,3 +159,28 @@ func TestLean(t *testing.T) {
 		}
 	}
 }
+
+// These packages have the code of wrong models that Vergo had, and functions that
+// probes for wrong models tried without finding one. Lean runs them every night.
+func TestPackages(t *testing.T) {
+	for _, name := range []string{"found", "control", "memory", "text"} {
+		t.Run(name, func(t *testing.T) {
+			ms, err := (hunt{inputs: 12, jobs: 1, seed: 1}).compare(filepath.Join("testdata", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			accepted := 0
+			for _, m := range ms {
+				if m.refused == "" {
+					accepted++
+				}
+				for _, w := range m.wrong {
+					t.Errorf("%s/%s %s%v: got %s, want %s", m.platform, m.route, m.function.Name, w.call.Args, w.got, w.want)
+				}
+			}
+			if accepted == 0 {
+				t.Error("Vergo refuses every function")
+			}
+		})
+	}
+}

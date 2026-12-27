@@ -212,6 +212,7 @@ core TestVerifyZonePackageSynthetic 5
 core TestWholeNumberOracle 74
 core TestWideNumberTexts 167
 core TestWriterOracle 14
+hunt TestPackages 40
 try TestHang 6
 vergo TestArithmeticRules 111
 vergo TestAutoCLI 14

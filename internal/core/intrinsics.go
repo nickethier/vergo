@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -67,7 +68,8 @@ func isBit(v ssa.Value, seen map[*ssa.Phi]bool) bool {
 	case *ssa.BinOp:
 		switch x.Op {
 		case token.AND:
-			return isBit(x.X, seen) || isBit(x.Y, seen)
+			// What one side assumes about phis says nothing if that side is no bit.
+			return isBit(x.X, maps.Clone(seen)) || isBit(x.Y, seen)
 		case token.OR, token.XOR:
 			return isBit(x.X, seen) && isBit(x.Y, seen)
 		}
