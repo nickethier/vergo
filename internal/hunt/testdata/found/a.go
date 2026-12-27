@@ -70,3 +70,26 @@ func NewInLoop(xs []int) int {
 	}
 	return s
 }
+func (c *counted) get() int { return c.n }
+func AfterLoop(xs []int) int {
+	s := 0
+	for _, x := range xs {
+		s = (s + x) % 100
+	}
+	c := newCounted(s)
+	for range 2 {
+		s += c.next()
+	}
+	return s
+}
+func AfterLoopRead(xs []int) int {
+	s := 0
+	for _, x := range xs {
+		s = (s + x) % 100
+	}
+	c := newCounted(s)
+	for range 2 {
+		s += c.get()
+	}
+	return s
+}

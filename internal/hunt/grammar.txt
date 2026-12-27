@@ -420,6 +420,8 @@ for _, <-int> := range <&[]int> { <2>[0] += <1>; ... }
 for <#int> := range <[]int> { ... }
 for <#int> := range <&[]int> { <2>[<1>] += <int> }
 for <#int> := range <int> & 3 { ... }
+for range 2 { <&int> += <int> }; <+*point> := newPoint(<1>, <int>); for range 2 { <1> = <1>*3 + <2>.A; ... }
+for range 2 { <&int> += <int> }; <+*point> := newPoint(<1>, <int>); for range 2 { <1> += <2>.inc(); ... }
 for <#int> := range 3 { <-*point> := newPoint(<1>, <int>); for range 2 { <&int> += <2>.inc(); ... }; <&int> = <&int>*3 + <2>.A }
 for <#int>, <-point> := range <&[]point> { <2>.inc(); ... }
 for <#int> := range <&[]point> { <2>[<1>].A += <1>; ... }

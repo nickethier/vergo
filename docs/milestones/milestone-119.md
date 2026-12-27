@@ -83,18 +83,20 @@ Vergo's owner approved two assumptions. Reports show each one only where a proof
 
 ## A wrong model
 
-This work found a wrong model in v0.3.0. A loop made a new struct with a constructor, and an inner loop changed that struct. The model gave every pass of the outer loop the struct of the first pass:
+This work found a wrong model in v0.2.0 and v0.3.0. It needs three things: a function that returns one pointer to a new struct, a call of it inside a loop or after one, and a later loop that reads or changes the struct. The model then gave the later loop an older struct:
 
 ```go
 for _, x := range xs {
 	c := newCounted(x)
 	for range 2 {
-		sum += c.next()
+		sum += c.next() // in the model, c had the first x
 	}
 }
 ```
 
-Vergo could prove a false rule about such a function. Both the translation and the check of the serialized model now start from the new struct. [The hunt for wrong models](../testing-and-ci.md#hunt-for-wrong-models) has this function, and random functions with readers.
+One loop before the call and one after it are enough, and the later loop need not change the struct. Constructors that return a struct value or several results, struct literals, and calls that return slices, maps, texts or functions were right. [Functions with each kind of result](../../internal/hunt/testdata/results/a.go) are now compared with Go every night.
+
+Vergo could prove a false rule about such a function. Both the translation and the check of the serialized model now start from the new struct. [The hunt for wrong models](../testing-and-ci.md#hunt-for-wrong-models) has the smallest functions, and now writes constructors inside loops and between them.
 
 ## Model boundary
 
