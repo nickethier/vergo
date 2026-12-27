@@ -75,6 +75,10 @@ func TestInterfaceFramesReject(t *testing.T) {
 	if p, err := core.Load(interfaceFrames, ".", "Open"); err != nil || len(p.UnknownCalls()) == 0 {
 		t.Errorf("Open: %v", err)
 	}
+	// The interface is not nil, but its method panics.
+	if got, err := core.Execute(evalLoad(t, interfaceFrames, ".", "TypedNil"), nil); err != nil || got.Status != core.Panicked {
+		t.Errorf("TypedNil: %v %v", got, err)
+	}
 	// A method that changes its struct needs the other model of an interface.
 	if got, err := core.Eval(evalLoad(t, interfaceFrames, ".", "Mutating"), nil); err != nil || len(got) != 1 || got[0].Word != 1 {
 		t.Errorf("Mutating: %v %v", got, err)

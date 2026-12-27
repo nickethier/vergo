@@ -140,7 +140,6 @@ func TestErrorFormatRejections(t *testing.T) {
 		"Formats":       "may call the Format method of bank.custom",
 		"Waits":         "may call the String method of time.Duration",
 		"Other":         "",
-		"Passed":        "",
 		"Counter.Order": "",
 		"ReadCleared":   "",
 		"ReadGeneric":   "",

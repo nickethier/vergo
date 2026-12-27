@@ -136,11 +136,7 @@ func (t *sourceTable) sortFunctions(fset *token.FileSet) *types.Package {
 		}
 		files = append(files, file)
 	}
-	info := &types.Info{
-		Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
-		Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
-		Instances: map[*ast.Ident]types.Instance{}, FileVersions: map[*ast.File]string{},
-	}
+	info := newInfo()
 	var err error
 	if t.sorts, err = (&types.Config{}).Check(sortPackage, fset, files, info); err != nil {
 		panic(err)

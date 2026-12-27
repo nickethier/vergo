@@ -26,6 +26,8 @@ const (
 	textSearchTrust = " searches a string for a fixed text of two or more bytes with strings.Index, whose code depends on the processor and is partly written in assembly. Vergo did not translate it. It assumes that it returns the first position of the text, or -1."
 	searchTrust     = " searches a string with IndexByteString or CountString of internal/bytealg, which Go writes in assembly for most platforms. Vergo did not translate them. It assumes that they return the first position of the byte, or -1, and the number of times it occurs."
 	cloneTrust      = " calls maps.Clone, whose code is part of Go's runtime. Vergo did not translate it. It assumes that it returns a new map with the same entries, or nil for nil."
+	readAllTrust    = " calls io.ReadAll on a bytes.Reader or a strings.Reader. Vergo did not translate its code. It assumes that it returns all bytes that the reader has left, and no error."
+	printingTrust   = " prints a value whose type Vergo does not know. It assumes that the String, Error, GoString or Format method of such a value returns and changes nothing."
 	errorfTrust     = " assumes fmt.Errorf returns a non-nil error and changes nothing. Vergo checked that no argument has a formatting method that could do more."
 	sprintfTrust    = " uses fmt.Sprintf only for the text of an error or a panic. Vergo assumes that it returns and changes nothing. Vergo checked that no argument has a formatting method that could do more."
 	numErrorTrust   = " puts an error of strconv into the message of fmt.Errorf. Vergo assumes that the Error method of strconv.NumError always returns and changes nothing, and that nothing replaces strconv.ErrSyntax or strconv.ErrRange."
@@ -86,6 +88,10 @@ func trustedCode(assumption string) string {
 		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order. Separate proofs of Go's own code support this for slices.Sort, slices.SortFunc and slices.SortStableFunc, but not for package sort."
 	case strings.HasSuffix(assumption, cloneTrust):
 		return "maps.Clone returns a new map with the same entries, or nil for nil. Vergo did not translate it, because its code is part of Go's runtime."
+	case strings.HasSuffix(assumption, readAllTrust):
+		return "io.ReadAll on a bytes.Reader or a strings.Reader returns all bytes that the reader has left, and no error. Vergo did not translate its code."
+	case strings.HasSuffix(assumption, printingTrust):
+		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, PaddedText):
@@ -323,6 +329,12 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	}
 	if p.Erased&erasedMapClone != 0 {
 		out["erased."+path+".maps.Clone"] = path + cloneTrust
+	}
+	if p.Erased&erasedReadAll != 0 {
+		out["erased."+path+".io.ReadAll"] = path + readAllTrust
+	}
+	if p.Erased&erasedPrinting != 0 {
+		out["erased."+path+".printing"] = path + printingTrust
 	}
 	if p.Erased&erasedNumError != 0 {
 		out["erased."+path+".strconv.NumError"] = path + numErrorTrust

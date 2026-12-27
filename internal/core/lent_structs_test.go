@@ -40,7 +40,6 @@ func TestLentStructUses(t *testing.T) {
 		"Second":    "unsupported local storage or address use",
 		"Kept":      "unsupported receiver use: last = c",
 		"Unordered": "Go does not order a field read",
-		"Mixed":     "r.ReadByte(): reader.go",
 	} {
 		if _, err := core.Load(lentFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)

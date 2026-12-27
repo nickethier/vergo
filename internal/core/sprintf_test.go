@@ -130,7 +130,7 @@ func TestForgedWidth(t *testing.T) {
 		return e
 	}
 	for name, change := range map[string]func(p *core.Program){
-		"no assumption": func(p *core.Program) { p.Erased &^= 1 << 15 },
+		"no assumption": func(p *core.Program) { p.Erased &^= 1 << 17 },
 		"no width":      func(p *core.Program) { number(p).ID = 0 },
 		"wide":          func(p *core.Program) { number(p).ID = 101 },
 		"negative":      func(p *core.Program) { number(p).ID = -4 },

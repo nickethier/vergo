@@ -28,6 +28,8 @@ const (
 	erasedLocks
 	erasedHandover
 	erasedMapClone // not translated, see cloneTrust
+	erasedPrinting // see printingTrust
+	erasedReadAll  // not translated, see readAllTrust
 	erasedPadding  // see PaddedText
 )
 

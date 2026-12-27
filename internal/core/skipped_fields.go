@@ -241,7 +241,7 @@ func listElement(t types.Type, outer []types.Type) bool {
 }
 
 // signatureSkips returns the structs that a root with this signature gets.
-func signatureSkips(sig *types.Signature, maps, unknown bool, locals ...types.Type) *skipSet {
+func signatureSkips(sig *types.Signature, maps, unknown bool, variants *variantSet, locals ...types.Type) *skipSet {
 	for v := range sig.Params().Variables() {
 		t := v.Type()
 		if s, ok := t.Underlying().(*types.Slice); ok {
@@ -262,17 +262,17 @@ func signatureSkips(sig *types.Signature, maps, unknown bool, locals ...types.Ty
 		}
 		locals = append(locals, t)
 	}
-	return newSkipSet(pointer, maps, unknown, locals...)
+	return newSkipSet(pointer, maps, unknown, variants, locals...)
 }
 
 // rootSkips also includes the local variables of f, and of the functions that it
 // calls in its own package.
-func rootSkips(f *ssa.Function, maps, unknown bool) *skipSet {
+func rootSkips(f *ssa.Function, maps, unknown bool, variants *variantSet) *skipSet {
 	locals := localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})
 	if unknown {
 		locals = append(locals, answerStructs(f)...)
 	}
-	return signatureSkips(f.Signature, maps, unknown, locals...)
+	return signatureSkips(f.Signature, maps, unknown, variants, locals...)
 }
 
 // localStructTypes leaves out a variable that only becomes an interface value,
@@ -428,8 +428,8 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 }
 
 // newSkipSet returns nil when every field of every struct has a model.
-func newSkipSet(pointer, maps, unknown bool, structs ...types.Type) *skipSet {
-	s := &skipSet{pointer: pointer, maps: maps, unknown: unknown, partial: map[string]bool{}}
+func newSkipSet(pointer, maps, unknown bool, variants *variantSet, structs ...types.Type) *skipSet {
+	s := &skipSet{pointer: pointer, maps: maps, unknown: unknown, variants: variants, partial: map[string]bool{}}
 	found := false
 	for _, t := range structs {
 		t = types.Unalias(t)
@@ -452,7 +452,7 @@ func (s *skipSet) with(more *skipSet) *skipSet {
 	if more == nil || s.values {
 		return s // Pointers that are values already cover every struct.
 	}
-	out := &skipSet{pointer: s.pointer, maps: s.maps, unknown: s.unknown, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
+	out := &skipSet{pointer: s.pointer, maps: s.maps, unknown: s.unknown, variants: s.variants, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
 	for key, partial := range more.partial {
 		if _, ok := out.partial[key]; !ok {
 			out.partial[key] = partial

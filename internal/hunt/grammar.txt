@@ -420,6 +420,9 @@ for _, <-int> := range <&[]int> { <2>[0] += <1>; ... }
 for <#int> := range <[]int> { ... }
 for <#int> := range <&[]int> { <2>[<1>] += <int> }
 for <#int> := range <int> & 3 { ... }
+for range 2 { <&int> += <int> }; <+*point> := newPoint(<1>, <int>); for range 2 { <1> = <1>*3 + <2>.A; ... }
+for range 2 { <&int> += <int> }; <+*point> := newPoint(<1>, <int>); for range 2 { <1> += <2>.inc(); ... }
+for <#int> := range 3 { <-*point> := newPoint(<1>, <int>); for range 2 { <&int> += <2>.inc(); ... }; <&int> = <&int>*3 + <2>.A }
 for <#int>, <-point> := range <&[]point> { <2>.inc(); ... }
 for <#int> := range <&[]point> { <2>[<1>].A += <1>; ... }
 for <#int>, <-int> := range <&[3]int> { <3>[2] = 9; <&int> += <2> }
@@ -878,3 +881,65 @@ for _, <-string> := range <source>.Names() { <&string> = <1>; ... }
 for _, <-source> := range <source>.All() { if <1> != nil { <&int> += <1>.Num() }; ... }
 for _, <-source> := range []source{<source>, <source>} { <&int> = <2>*3 + <1>.Num() }
 for <#int> := range 3 { <&int> += <source>.Num() + <1> }
+
+== readers
+*bytes.Reader => bytes.NewReader(<[]byte>)
+*strings.Reader => strings.NewReader(<string>)
+*scanner => newScanner(bytes.NewReader(<[]byte>))
+*scanner => &scanner{in: strings.NewReader(<string>), N: <int>}
+*inbox => &inbox{r: bytes.NewReader(<[]byte>)}
+int => readOne(<&*bytes.Reader>)
+int => readOne(<&*strings.Reader>)
+int => readTwo(<&*bytes.Reader>)
+int => readTwo(<&*strings.Reader>)
+int => readRest(<&*bytes.Reader>)
+int => readRest(<&*strings.Reader>)
+int => <&*bytes.Reader>.Len()
+int => <&*scanner>.next()
+int => <&*scanner>.two()
+int => <&*scanner>.N
+int => <&*inbox>.rest()
+int => readOne(<&*inbox>.r)
+int => <&*inbox>.r.Len()
+*bytes.Reader -> @.Len()
+*bytes.Reader -> readOne(@)
+*strings.Reader -> readTwo(@)
+*scanner -> @.next()
+*scanner -> @.N
+*inbox -> @.rest()
+error -> count(@ == io.EOF)
+error -> count(errors.Is(@, errOdd))
+error => complain(<int>)
+error => failf("bad %d %s", <int>, <string>)
+error => ownf("%v", <int>)
+<+*bytes.Reader> := <*bytes.Reader>
+<+*strings.Reader> := <*strings.Reader>
+<+*scanner> := <*scanner>
+<+*inbox> := <*inbox>
+<+byte>, <+error> := <&*bytes.Reader>.ReadByte()
+<+byte>, <+error> := <&*strings.Reader>.ReadByte()
+<+rune>, <+int>, <+error> := <&*bytes.Reader>.ReadRune()
+<+error> := <&*bytes.Reader>.UnreadByte()
+<+error> := <&*bytes.Reader>.UnreadRune()
+<+int>, <+error> := readNumber(<&*bytes.Reader>)
+<+int>, <+error> := kindOf(<int>)
+<+[]byte>, <+error> := io.ReadAll(<&*bytes.Reader>)
+<+[]byte>, _ := io.ReadAll(<&*strings.Reader>)
+<+int>, <+int> := <&*scanner>.N, <3>.next()
+<+int>, <+int> := <&*bytes.Reader>.Len(), readOne(<3>)
+<+error> := <error>
+<&int> += readOne(<&*bytes.Reader>)
+<&*scanner>.next()
+<&*scanner>.err = nil
+<&*bytes.Reader>.Reset(<[]byte>)
+<&*inbox>.r.ReadByte()
+<+byte>, _ := <&*inbox>.r.ReadByte()
+if <-byte>, <-error> := <&*bytes.Reader>.ReadByte(); <2> == nil { <&int> += int(<1>); ... }
+if <int> > 2 { ... }
+for <#int> := range 3 { ... }
+for <#int> := range 3 { <-*scanner> := newScanner(bytes.NewReader(<[]byte>)); for range <1> { <2>.next(); ... }; <&int> = <&int>*7 + <2>.next() }
+byte -> int(@)
+rune -> int(@)
+[]byte -> len(@)
+[]byte -> string(@)
+_ = <&*scanner>.next()
