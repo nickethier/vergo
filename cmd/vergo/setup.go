@@ -53,8 +53,9 @@ var (
 	quintRelease           = release.For
 	setupStdin   io.Reader = os.Stdin
 	setupStderr  io.Writer = os.Stderr
-	// setupLibraries are what most rules with loops need.
-	setupLibraries = func() libraries { return libraries{loopNeeds{}.module()} }
+	// setupLibraries are what most rules with loops need, and what the rules of
+	// this module need.
+	setupLibraries = func() libraries { return append(libraries{loopNeeds{}.module()}, moduleLibraries()...) }
 )
 
 type setupReport struct {

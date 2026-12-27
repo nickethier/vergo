@@ -21,6 +21,9 @@ type errorSources struct {
 	order     order
 	loops     map[fixedCall]bool
 	quiet     map[*ssa.Function]quietNotes
+	elements  map[types.Type]*elementMemory     // see checkElementOrder
+	steps     map[*ssa.Function][]interfaceStep // see interfaceSteps
+	code      *codeIndex
 	sources   *sourceTable // nil if the caller has only SSA
 }
 
@@ -28,7 +31,8 @@ func newErrorSources() *errorSources {
 	return &errorSources{
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
 		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
-		map[string][]*data{}, order{}, map[fixedCall]bool{}, map[*ssa.Function]quietNotes{}, nil,
+		map[string][]*data{}, order{}, map[fixedCall]bool{}, map[*ssa.Function]quietNotes{},
+		map[types.Type]*elementMemory{}, map[*ssa.Function][]interfaceStep{}, newCodeIndex(), nil,
 	}
 }
 
@@ -37,7 +41,7 @@ func newErrorSources() *errorSources {
 func (e *errorSources) next() *errorSources {
 	n := newErrorSources()
 	n.variables, n.tables, n.computed, n.order, n.loops = e.variables, e.tables, e.computed, e.order, e.loops
-	n.sources = e.sources
+	n.sources, n.code = e.sources, e.code.next()
 	return n
 }
 
@@ -52,6 +56,7 @@ func (e *errorSources) withAnswers() *errorSources {
 func sourcesOf(ps []*packages.Package, cfg packages.Config) *errorSources {
 	e := newErrorSources()
 	e.sources = newSourceTable(ps, cfg)
+	e.code.sources = e.sources
 	return e
 }
 
@@ -62,6 +67,7 @@ func sourcesOf(ps []*packages.Package, cfg packages.Config) *errorSources {
 // discarded, which messageOnly decides.
 type errorfCalls struct {
 	parts   map[ssa.Instruction]*ssa.Call
+	prints  map[*ssa.Call]bool         // calls that can print a value of an unknown type
 	refused map[ssa.Instruction]string // The first part of a call or the call, and why.
 	notes   quietNotes
 }
@@ -85,11 +91,11 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 		g.note(done.notes)
 		return done
 	}
-	out := &errorfCalls{parts: map[ssa.Instruction]*ssa.Call{}, refused: map[ssa.Instruction]string{}}
-	defer func(outside, panicky bool) {
+	out := &errorfCalls{parts: map[ssa.Instruction]*ssa.Call{}, prints: map[*ssa.Call]bool{}, refused: map[ssa.Instruction]string{}}
+	defer func(before quietNotes) {
 		out.notes = quietNotes{outside: g.outsideError, panics: g.panickyError}
-		g.note(quietNotes{outside: outside, panics: panicky})
-	}(g.outsideError, g.panickyError)
+		g.note(before)
+	}(quietNotes{outside: g.outsideError, panics: g.panickyError})
 	g.outsideError, g.panickyError = false, false
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
@@ -98,8 +104,11 @@ func (g *graph) errorfCalls(f *ssa.Function, resolve func(types.Type) types.Type
 				continue
 			}
 			parts, boxes := errorfParts(c)
+			out.prints[c] = printsUnknown(c)
 			if parts == nil {
-				out.refused[c] = formatter(c) + " with a slice of arguments"
+				if !anyList(c.Call.Args[1]) {
+					out.refused[c] = formatter(c) + " with a slice of arguments"
+				}
 				continue
 			}
 			problem := ""
@@ -144,8 +153,8 @@ func (l *lowering) formats(inst ssa.Instruction) *ssa.Call {
 }
 
 // errorfParts returns the instructions that fill the argument array of c, in
-// no particular order after the allocation, and the type of each argument that
-// is not an error. It returns nil if anything else can use the array.
+// no particular order after the allocation, and the type of each argument whose
+// methods the call can run, except errors. It returns nil if anything else can use the array.
 func errorfParts(c *ssa.Call) (parts []ssa.Instruction, boxes []types.Type) {
 	whole, ok := c.Call.Args[1].(*ssa.Slice)
 	if !ok || whole.Low != nil || whole.High != nil || whole.Max != nil || len(*whole.Referrers()) != 1 {
@@ -174,7 +183,9 @@ func errorfParts(c *ssa.Call) (parts []ssa.Instruction, boxes []types.Type) {
 			if len(*v.Referrers()) != 1 {
 				return nil, nil
 			}
-			parts, boxes = append(parts, v), append(boxes, v.X.Type())
+			if parts = append(parts, v); !printsType(c, cell) {
+				boxes = append(boxes, v.X.Type())
+			}
 		case *ssa.ChangeInterface:
 			// errorProblem checks where the error comes from.
 			if len(*v.Referrers()) != 1 || !isError(v.X.Type()) {
@@ -186,7 +197,10 @@ func errorfParts(c *ssa.Call) (parts []ssa.Instruction, boxes []types.Type) {
 				return nil, nil
 			}
 		default:
-			return nil, nil
+			// The code has an interface already. printsUnknown looks at it.
+			if !types.IsInterface(v.Type()) {
+				return nil, nil
+			}
 		}
 	}
 	return parts, boxes
@@ -428,9 +442,20 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 		return false, refuse(problem)
 	}
 	if l.errorf.parts[inst] == nil {
+		if parts, _ := errorfParts(c); parts == nil && !nilConstant(c.Call.Args[1]) && l.value(env, c.Call.Args[1]) == nil {
+			return false, refuse(formatter(c) + " with a slice of arguments that has no model")
+		}
+		if l.errorf.prints[c] {
+			l.p.Erased |= erasedPrinting
+			l.graph.printsOutside = true
+		}
 		return false, nil
 	}
 	switch v := inst.(type) {
+	case *ssa.Store:
+		if x := v.Val; unknownBox(x) && l.value(env, x) == nil {
+			return false, refuse(formatter(c) + " argument that has no model")
+		}
 	case *ssa.MakeInterface:
 		if !l.messageInput(env, v.X) {
 			return false, refuse(formatter(c) + " argument that has no model")
@@ -438,6 +463,9 @@ func (l *lowering) errorfPart(env bindings, inst ssa.Instruction) (bool, error) 
 	case *ssa.ChangeInterface:
 		if x := l.value(env, v.X); x == nil || x.Type != errorFlag && x.Type != errorRecord {
 			return false, refuse(formatter(c) + " argument that is an error of another type")
+		}
+		if printsType(c, (*v.Referrers())[0].(*ssa.Store).Addr.(*ssa.IndexAddr)) {
+			return true, nil
 		}
 		if problem := l.formattedError(v.X); problem != "" {
 			return false, refuse(strings.Replace(problem, "fmt.Errorf", formatter(c), 1))

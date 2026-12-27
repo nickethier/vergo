@@ -162,19 +162,28 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 // root's receiver, parameters, results and local variables. The type alone decides
 // which fields are skipped, so every function in the graph shares one schema.
 type skipSet struct {
-	pointer  bool            // the root has a pointer receiver
-	values   bool            // pointers are values, so every struct in the graph counts
-	maps     bool            // map fields have a model, see mapField
-	unknown  bool            // dependencies have a model, see isDependency
-	variants *variantSet     // interfaces with a model
-	rule     bool            // the root is a Go rule
-	linked   bool            // lists and trees have a model, see linked.go
-	missed   bool            // a map field is skipped that could have one
-	outside  map[string]bool // structs that code from outside returns, whose slices and maps have no model
-	partial  map[string]bool // whether each struct has a skipped field at any depth
+	pointer  bool                        // the root has a pointer receiver
+	values   bool                        // pointers are values, so every struct in the graph counts
+	maps     bool                        // map fields have a model, see mapField
+	unknown  bool                        // dependencies have a model, see isDependency
+	variants *variantSet                 // interfaces with a model
+	rule     bool                        // the root is a Go rule
+	linked   bool                        // lists and trees have a model, see linked.go
+	missed   bool                        // a map field is skipped that could have one
+	outside  map[string]bool             // structs that code from outside returns, whose slices and maps have no model
+	seen     map[types.Type]bool         // for reach
+	reached  map[types.Type][]types.Type // see reachesStruct
+	code     *codeIndex                  // for fieldTypes, or nil
+	partial  map[string]bool             // whether each struct has a skipped field at any depth
 }
 
 func recordKey(t types.Type) string {
+	if named, ok := t.(*types.Named); ok && named.TypeArgs().Len() == 0 && named.TypeParams().Len() == 0 {
+		// The common case, which TypeString would find more slowly.
+		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() != "" && obj.Parent() == obj.Pkg().Scope() {
+			return "record:" + obj.Pkg().Path() + "." + obj.Name()
+		}
+	}
 	return "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() }) + localKey(t)
 }
 
@@ -232,7 +241,7 @@ func listElement(t types.Type, outer []types.Type) bool {
 }
 
 // signatureSkips returns the structs that a root with this signature gets.
-func signatureSkips(sig *types.Signature, maps, unknown bool, locals ...types.Type) *skipSet {
+func signatureSkips(sig *types.Signature, maps, unknown bool, variants *variantSet, locals ...types.Type) *skipSet {
 	for v := range sig.Params().Variables() {
 		t := v.Type()
 		if s, ok := t.Underlying().(*types.Slice); ok {
@@ -253,17 +262,17 @@ func signatureSkips(sig *types.Signature, maps, unknown bool, locals ...types.Ty
 		}
 		locals = append(locals, t)
 	}
-	return newSkipSet(pointer, maps, unknown, locals...)
+	return newSkipSet(pointer, maps, unknown, variants, locals...)
 }
 
 // rootSkips also includes the local variables of f, and of the functions that it
 // calls in its own package.
-func rootSkips(f *ssa.Function, maps, unknown bool) *skipSet {
+func rootSkips(f *ssa.Function, maps, unknown bool, variants *variantSet) *skipSet {
 	locals := localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})
 	if unknown {
 		locals = append(locals, answerStructs(f)...)
 	}
-	return signatureSkips(f.Signature, maps, unknown, locals...)
+	return signatureSkips(f.Signature, maps, unknown, variants, locals...)
 }
 
 // localStructTypes leaves out a variable that only becomes an interface value,
@@ -419,8 +428,8 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 }
 
 // newSkipSet returns nil when every field of every struct has a model.
-func newSkipSet(pointer, maps, unknown bool, structs ...types.Type) *skipSet {
-	s := &skipSet{pointer: pointer, maps: maps, unknown: unknown, partial: map[string]bool{}}
+func newSkipSet(pointer, maps, unknown bool, variants *variantSet, structs ...types.Type) *skipSet {
+	s := &skipSet{pointer: pointer, maps: maps, unknown: unknown, variants: variants, partial: map[string]bool{}}
 	found := false
 	for _, t := range structs {
 		t = types.Unalias(t)
@@ -443,7 +452,7 @@ func (s *skipSet) with(more *skipSet) *skipSet {
 	if more == nil || s.values {
 		return s // Pointers that are values already cover every struct.
 	}
-	out := &skipSet{pointer: s.pointer, maps: s.maps, unknown: s.unknown, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
+	out := &skipSet{pointer: s.pointer, maps: s.maps, unknown: s.unknown, variants: s.variants, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
 	for key, partial := range more.partial {
 		if _, ok := out.partial[key]; !ok {
 			out.partial[key] = partial

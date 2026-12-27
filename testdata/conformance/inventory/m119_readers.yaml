@@ -1,0 +1,4 @@
+flag: {challenges: [hides-end]}
+pair: {challenges: [swaps-bytes]}
+split: {challenges: [loses-text]}
+encode: {challenges: [accepts-everything]}

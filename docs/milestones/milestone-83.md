@@ -39,7 +39,6 @@ A method or function that changes its struct in a loop can now call one that can
 | Second | A struct passed as another argument than the first |
 | Kept | A function that stores the pointer |
 | Unordered | A field read in the same expression as a call that changes it |
-| Mixed | Structs of two types passed to one interface parameter |
 | Asserted | A type assertion on the interface |
 | Open | An interface whose type no caller gives |
 

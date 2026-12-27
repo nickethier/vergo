@@ -50,7 +50,6 @@ No IR operation or wire version was added, and existing models do not change.
 | Recurses | A String method that formats its own receiver |
 | Waits | `time.Duration`, whose String method has a loop |
 | Other | An error of a custom type |
-| Passed | A slice of arguments, as in `fmt.Errorf(format, args...)` |
 | Counter.Order | A field read next to an argument that changes the field |
 | ReadCleared, ReadGeneric, ReadLiteral, ReadInit | A variable that a function, a generic method, a function literal or `init` changes |
 | ReadAddress | A variable whose address is taken |

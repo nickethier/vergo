@@ -255,13 +255,17 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 			states = append(states, nil)
 		}
 		state := &states[s.Local-1]
+		made := -1
+		if !s.Call && len(s.Path) == 0 {
+			made = slices.IndexFunc(fresh, func(e *Expr) bool { return reflect.DeepEqual(e, s.Value) })
+		}
 		switch {
 		case *state == unreachable:
 			return fail("names a pointer that is nil or a copy")
-		case *state == nil && !s.Call && len(s.Path) == 0 && slices.ContainsFunc(fresh, func(e *Expr) bool { return reflect.DeepEqual(e, s.Value) }):
-			// A call returned this struct. No other number can stand for it.
-			j := slices.IndexFunc(fresh, func(e *Expr) bool { return reflect.DeepEqual(e, s.Value) })
-			fresh = slices.Delete(fresh, j, j+1)
+		case made >= 0:
+			// A call returned this struct. No other number can stand for it. The
+			// number can have a struct already, from an earlier pass of a loop.
+			fresh = slices.Delete(fresh, made, made+1)
 			*state, *found = s.Value, true
 		case *state == nil:
 			// Paths can reach different variables, so numbers can have gaps.
@@ -314,6 +318,9 @@ func (b *bodyValidator) replayStructs(n *Node, states []*Expr, found *bool, dept
 	}
 	if len(calls) != 0 {
 		return fmt.Errorf("call of a pointer method on something other than a local struct")
+	}
+	if len(fresh) != 0 {
+		return fmt.Errorf("a struct that a call returned has no number")
 	}
 	if n.Kind == "branch" {
 		facts := b.facts

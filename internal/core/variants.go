@@ -54,6 +54,7 @@ type variantSet struct {
 	trusted map[string]bool
 	foreign map[string]string // types of other packages that break it
 	errors  *errorQuestions   // nil if an error is only a flag
+	writes  bool              // A function sets a field behind a pointer that it got.
 }
 
 // variantKey names the record of an interface type. It is empty for a type
@@ -109,11 +110,124 @@ func (s *variantSet) index(t, held types.Type) int {
 // variantWork bounds how many instructions the search for interfaces looks at.
 const variantWork = 1 << 18
 
+// interfaceStep is one thing that interfaceTypes learns from the body of a
+// function. At most one of callee, invoked, question and key is set.
+type interfaceStep struct {
+	work     int             // instructions to count before the step
+	callee   *ssa.Function   // a function to visit next
+	invoked  *ssa.CallCommon // a call of an interface method
+	question ssa.Instruction // an instruction that may ask about an error
+	// The code uses the interface type iface, and held is a type that it holds or
+	// nil.
+	key         string
+	iface, held types.Type
+	error       bool // The function gets a value with an error in it.
+	outside     bool // A call that may lead to unknown code returns one.
+	writes      bool // The function stores to memory that it did not make.
+}
+
+// interfaceSteps lists what the body of f says about interfaces, in the order of
+// the code. A scan asks for each function once for every root that calls it, so
+// the steps are kept. Only the root keeps those of a copy that was made for it.
+func (e *errorSources) interfaceSteps(f *ssa.Function) []interfaceStep {
+	known := e.steps
+	if e.sources != nil && e.sources.packages[f.Pkg.Pkg] != nil && !e.sources.packages[f.Pkg.Pkg].temporary {
+		known = e.sources.steps
+	}
+	steps, ok := known[f]
+	if !ok {
+		steps = findInterfaceSteps(f)
+		known[f] = steps
+	}
+	return steps
+}
+
+func findInterfaceSteps(f *ssa.Function) (steps []interfaceStep) {
+	buildPackage(f.Pkg)
+	buildBody(f)
+	work, errors, outside, writes := 0, false, false, false
+	step := func(s interfaceStep) {
+		s.work, work = work, 0
+		steps = append(steps, s)
+	}
+	seen := map[types.Type]bool{}
+	hold := func(t, held types.Type) {
+		if held == nil && seen[t] {
+			return
+		}
+		seen[t] = true
+		key := variantKey(listed(t))
+		if key == "" {
+			return
+		}
+		if held != nil {
+			if held = types.Unalias(held); types.IsInterface(held) {
+				held = nil
+			}
+		}
+		if !slices.ContainsFunc(steps, func(s interfaceStep) bool {
+			return s.key == key && (held == nil || s.held != nil && types.Identical(s.held, held))
+		}) {
+			step(interfaceStep{key: key, iface: listed(t), held: held})
+		}
+	}
+	add := func(t types.Type) { hold(t, nil) }
+	for _, p := range f.Params {
+		add(p.Type())
+		errors = errors || holdsError(p.Type(), map[types.Type]bool{})
+	}
+	for v := range f.Signature.Results().Variables() {
+		add(v.Type())
+	}
+	for _, b := range f.Blocks {
+		work += len(b.Instrs)
+		for _, inst := range b.Instrs {
+			if c, ok := inst.(*ssa.Call); ok && c.Call.StaticCallee() == nil {
+				for r := range c.Call.Signature().Results().Variables() {
+					outside = outside || holdsError(r.Type(), map[types.Type]bool{}) // It is an input too.
+				}
+			}
+			if mayAsk(inst) {
+				step(interfaceStep{question: inst})
+			}
+			switch v := inst.(type) {
+			case *ssa.Store:
+				writes = writes || !ownStorage(v.Addr)
+			case *ssa.MakeInterface:
+				if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
+					hold(v.Type(), v.X.Type())
+				}
+				continue
+			case *ssa.TypeAssert:
+				hold(v.X.Type(), v.AssertedType)
+			case *ssa.Call:
+				if v.Call.IsInvoke() {
+					step(interfaceStep{invoked: &v.Call})
+				} else if q := v.Call.StaticCallee(); q != nil {
+					if q.Origin() != nil {
+						q = q.Origin()
+					}
+					step(interfaceStep{callee: q})
+				}
+			}
+			if v, ok := inst.(ssa.Value); ok {
+				add(v.Type())
+			}
+		}
+	}
+	if work != 0 || errors || outside || writes {
+		step(interfaceStep{error: errors, outside: outside, writes: writes})
+	}
+	return steps
+}
+
 // interfaceTypes finds the interfaces that f, and the functions that it calls,
 // use as values. The result is nil if there are none. If trust is set, interfaces
 // whose methods are called hold only types of their own package. If answers is
 // set, errors are records too, and the result is nil if no code asks about one.
-func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet {
+//
+// trusts reports whether trust can make a difference, and asks whether answers can.
+func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *variantSet, trusts, asks bool) {
 	src := g.errors.sources
 	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}}
 	if answers {
@@ -123,19 +237,17 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 	seen := map[*ssa.Function]bool{}
 	work := variantWork
 	interfaces := map[string]types.Type{}
-	add := func(t types.Type) string {
-		key := variantKey(listed(t))
+	add := func(key string, t types.Type) bool {
 		if key == errorRecord && !answers {
-			return ""
+			return false
 		}
-		if _, ok := s.types[key]; !ok && key != "" {
-			s.types[key], interfaces[key] = nil, listed(t)
+		if _, ok := s.types[key]; !ok {
+			s.types[key], interfaces[key] = nil, t
 		}
-		return key
+		return true
 	}
-	hold := func(t, held types.Type) {
-		held = types.Unalias(held)
-		if key := add(t); key != "" && !types.IsInterface(held) && len(s.types[key]) < maxVariants && s.index(t, held) == 0 {
+	hold := func(key string, t, held types.Type) {
+		if add(key, t) && held != nil && len(s.types[key]) < maxVariants && !slices.ContainsFunc(s.types[key], func(x types.Type) bool { return types.Identical(x, held) }) {
 			s.types[key] = append(s.types[key], held)
 		}
 	}
@@ -146,48 +258,23 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 			return
 		}
 		seen[f] = true
-		buildPackage(f.Pkg)
-		buildBody(f)
-		for _, p := range f.Params {
-			add(p.Type())
-			asked = asked || holdsError(p.Type(), map[types.Type]bool{})
-		}
-		for v := range f.Signature.Results().Variables() {
-			add(v.Type())
-		}
-		for _, b := range f.Blocks {
-			work -= len(b.Instrs)
-			for _, inst := range b.Instrs {
-				if c, ok := inst.(*ssa.Call); ok && g.unknown != nil && c.Call.StaticCallee() == nil {
-					for r := range c.Call.Signature().Results().Variables() {
-						asked = asked || holdsError(r.Type(), map[types.Type]bool{}) // It is an input too.
-					}
-				}
-				if answers && s.errors.ask(g, inst, func(t types.Type) { hold(types.Universe.Lookup("error").Type(), t) }) {
+		for _, step := range g.errors.interfaceSteps(f) {
+			work -= step.work
+			switch {
+			case step.callee != nil:
+				visit(step.callee)
+			case step.invoked != nil:
+				invoked = append(invoked, step.invoked)
+			case step.question != nil:
+				if answers && s.errors.ask(g, step.question, func(t types.Type) { hold(errorRecord, types.Universe.Lookup("error").Type(), types.Unalias(t)) }) {
 					asked = true
 				}
-				switch v := inst.(type) {
-				case *ssa.MakeInterface:
-					if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
-						hold(v.Type(), v.X.Type())
-					}
-					continue
-				case *ssa.TypeAssert:
-					hold(v.X.Type(), v.AssertedType)
-				case *ssa.Call:
-					if v.Call.IsInvoke() {
-						invoked = append(invoked, &v.Call)
-					} else if q := v.Call.StaticCallee(); q != nil {
-						if q.Origin() != nil {
-							q = q.Origin()
-						}
-						visit(q)
-					}
-				}
-				if v, ok := inst.(ssa.Value); ok {
-					add(v.Type())
-				}
+			case step.key != "":
+				hold(step.key, step.iface, step.held)
 			}
+			s.writes = s.writes || step.writes
+			asked = asked || step.error || step.outside && g.unknown != nil
+			asks = asks || asked || step.question != nil
 		}
 	}
 	complete := func(t types.Type, trust bool) {
@@ -201,7 +288,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 			return
 		}
 		for _, held := range found.types {
-			hold(t, held)
+			hold(key, t, types.Unalias(held))
 		}
 		s.sealed[key] = len(s.types[key]) == len(found.types)
 		if s.sealed[key] && !found.closed {
@@ -217,19 +304,35 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 	}
 	visit(f)
 	seal()
-	// The methods of the listed types belong to the graph too.
+	// The methods of the listed types belong to the graph too. Many calls are of
+	// the same method, and only types that were found since are new to them.
+	type invocation struct {
+		key    string
+		method *types.Func
+	}
+	followed := map[invocation]int{}
 	for i := 0; i < len(invoked); i++ {
 		c := invoked[i]
 		key := variantKey(c.Value.Type())
 		if trust {
 			complete(c.Value.Type(), true)
 		}
-		for j := 0; j < len(s.types[key]); j++ {
-			m, _ := variantMethod(f.Prog, s.types[key][j], c.Method)
-			visit(m)
+		j := followed[invocation{key, c.Method}]
+		if j != 0 {
 			seal()
 		}
+		for ; j < len(s.types[key]); j++ {
+			visit(g.errors.variantMethod(f.Prog, s.types[key][j], c.Method))
+			seal()
+		}
+		followed[invocation{key, c.Method}] = j
 	}
+	trusts = work < 0 || slices.ContainsFunc(invoked, func(c *ssa.CallCommon) bool {
+		t := c.Value.Type()
+		found := src.sealedTypes(t, false)
+		return found.listed && !found.closed && !s.sealed[variantKey(t)]
+	})
+	asks = asks || work < 0
 	if g.unknown != nil {
 		// Nothing is known about these, so a call of their methods is unknown code.
 		maps.DeleteFunc(s.types, func(key string, held []types.Type) bool {
@@ -237,7 +340,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 		})
 	}
 	if len(s.types) == 0 || work < 0 || answers && !asked {
-		return nil
+		return nil, trusts, asks
 	}
 	if answers {
 		held := s.types[errorRecord]
@@ -245,7 +348,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 		leaves := slices.DeleteFunc(slices.Clone(held), wraps)
 		s.types[errorRecord], s.errors.leaves = slices.Concat(leaves, chains), len(leaves)
 	}
-	return s
+	return s, trusts, asks
 }
 
 // variantMethod returns the declared method m of type t, or nil. If t is a
@@ -267,6 +370,22 @@ func variantMethod(prog *ssa.Program, t types.Type, m *types.Func) (f *ssa.Funct
 		return nil, false
 	}
 	return prog.FuncValue(obj), false
+}
+
+// variantMethod is the function variantMethod for a search that asks again for
+// each root of the program.
+func (e *errorSources) variantMethod(prog *ssa.Program, t types.Type, m *types.Func) *ssa.Function {
+	known := e.code.own.variants
+	if named, ok := types.Unalias(derefType(t)).(*types.Named); ok && e.sources != nil && e.sources.packages[named.Obj().Pkg()] != nil && (m.Pkg() == nil || e.sources.packages[m.Pkg()] != nil) {
+		known = e.code.shared.variants
+	}
+	key := variantCall{t, m}
+	f, ok := known[key]
+	if !ok {
+		f, _ = variantMethod(prog, t, m)
+		known[key] = f
+	}
+	return f
 }
 
 // variantRecord names the record of interface type t and builds it once.
@@ -413,6 +532,30 @@ func (l *lowering) interfaceOf(env bindings, v ssa.Value) *Expr {
 	return l.value(env, v)
 }
 
+// otherError converts an error to interface to, for example to pass it to a
+// function that formats its arguments. It returns nil if the error could hold one
+// of the types that the code looks for in to.
+func (l *lowering) otherError(env bindings, v *ssa.ChangeInterface, to types.Type) *Expr {
+	if !isError(v.X.Type()) || slices.ContainsFunc(l.variants.types[variantKey(to)], func(t types.Type) bool {
+		return types.Implements(t, v.X.Type().Underlying().(*types.Interface))
+	}) {
+		return nil
+	}
+	x, typ := l.value(env, v.X), l.typ(to)
+	if x == nil || typ == "" {
+		return nil
+	}
+	e := l.zeroRecord(typ)
+	if x.Type == errorRecord {
+		e.Args[variantKind] = &Expr{Op: "lookup", Type: "uint8", Args: []*Expr{l.field(x, variantKind), kindLiteral(0), kindLiteral(0), kindLiteral(otherKind)}}
+	} else if x.Type == errorFlag {
+		e.Args[variantKind] = &Expr{Op: "lookup", Type: "uint8", Args: []*Expr{negate(&Expr{Op: "==", Type: "bool", Args: []*Expr{x, {Op: "const", Type: errorFlag, Value: "false"}}}), boolLiteral(false), kindLiteral(0), kindLiteral(otherKind)}}
+	} else {
+		return nil
+	}
+	return e
+}
+
 // variant makes the model of an interface that holds value x of type held.
 func (l *lowering) variant(t, held types.Type, x *Expr) *Expr {
 	typ := l.typ(t)
@@ -463,7 +606,8 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		}
 		x := l.interfaceOf(env, v.X)
 		if x == nil {
-			return nil, false, nil
+			env[v] = l.otherError(env, v, to)
+			return nil, env[v] != nil, nil
 		}
 		if nilKind, known := l.knownKind(x, 0); known && nilKind {
 			env[v] = l.zeroRecord(l.typ(to))
@@ -471,6 +615,9 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		}
 		kind, held := l.heldType(from, x)
 		if kind == 0 {
+			if env[v] = l.otherError(env, v, to); env[v] != nil {
+				return nil, true, nil
+			}
 			return nil, true, l.fail(v, "conversion of an interface that can hold values of unknown types")
 		}
 		if env[v] = l.variant(to, held, l.held(x, kind)); env[v] == nil {

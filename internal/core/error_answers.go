@@ -343,7 +343,9 @@ func wrappedArguments(c *ssa.Call) (args []ssa.Value, ok bool) {
 		return nil, true
 	}
 	if parts, _ := errorfParts(c); parts == nil {
-		return nil, false
+		// No other verb makes the error wrap something.
+		verbs, ok := formatVerbs(c)
+		return nil, ok && !slices.Contains(verbs, 'w')
 	}
 	array := c.Call.Args[1].(*ssa.Slice).X.(*ssa.Alloc)
 	stored := make([]ssa.Value, derefType(array.Type()).Underlying().(*types.Array).Len())
@@ -386,6 +388,9 @@ func wrappedArguments(c *ssa.Call) (args []ssa.Value, ok bool) {
 		if at >= len(stored) {
 			return nil, false
 		}
+		if verb == 'w' && unknownBox(stored[at]) {
+			return nil, false
+		}
 		if verb == 'w' && canBeError(stored[at]) && !slices.Contains(args, stored[at]) {
 			args = append(args, stored[at])
 		}
@@ -401,7 +406,7 @@ func canBeError(v ssa.Value) bool {
 	case *ssa.ChangeInterface:
 		return true
 	}
-	return false
+	return unknownBox(v)
 }
 
 // holdsError reports whether a value of type t is an error or contains one.
@@ -427,6 +432,25 @@ func holdsError(t types.Type, seen map[types.Type]bool) bool {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// mayAsk reports whether ask has to look at inst.
+func mayAsk(inst ssa.Instruction) bool {
+	switch v := inst.(type) {
+	case *ssa.BinOp:
+		return isError(v.X.Type())
+	case *ssa.TypeAssert:
+		return isError(v.X.Type())
+	case *ssa.FieldAddr:
+		return isError(derefType(v.Type()))
+	case *ssa.Field:
+		return isError(v.Type())
+	case *ssa.IndexAddr:
+		return isError(derefType(v.Type()))
+	case *ssa.Call:
+		return v.Call.IsInvoke() && isError(v.Call.Value.Type()) || errorsFunction(v, "Is") || errorsFunction(v, "As") || errorsFunction(v, "AsType")
 	}
 	return false
 }

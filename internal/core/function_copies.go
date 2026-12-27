@@ -91,18 +91,14 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	}
 	var unlocked map[*types.Func]bool
 	if table.reason(obj).locks {
-		if unlocked, err = checkLocks(f); err != nil {
+		if unlocked, err = checkLocks(f, g.code()); err != nil {
 			return nil, about, err
 		}
 	}
 	c := &copier{
 		unlocked: unlocked,
 		table:    table, fset: f.Prog.Fset, generic: generic,
-		info: &types.Info{
-			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
-			Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
-			Instances: map[*ast.Ident]types.Instance{}, FileVersions: map[*ast.File]string{},
-		},
+		info:     newInfo(),
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
 		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
 	}
@@ -129,6 +125,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	for _, p := range c.order {
 		f.Prog.CreatePackage(p.pkg, p.files, c.info, false)
 	}
+	g.errors.code.own.copies = append(g.errors.code.own.copies, func() { c.release(f.Prog) })
 	for _, p := range c.order {
 		if !builds(f.Prog.Package(p.pkg)) {
 			// Report what stopped the original.
@@ -136,6 +133,35 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		}
 	}
 	return f.Prog.FuncValue(root), about, nil
+}
+
+// release drops the bodies of the copies. A program keeps every package that was
+// ever created in it, and a scan makes copies for thousands of roots.
+func (c *copier) release(prog *ssa.Program) {
+	var drop func(f *ssa.Function)
+	drop = func(f *ssa.Function) {
+		for _, inner := range f.AnonFuncs {
+			drop(inner)
+		}
+		f.AnonFuncs, f.Blocks, f.Locals, f.Recover = nil, nil, nil, nil
+	}
+	for _, p := range c.order {
+		for _, file := range p.files {
+			for _, d := range file.Decls {
+				decl, ok := d.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				if obj, ok := c.info.Defs[decl.Name].(*types.Func); ok {
+					if f := prog.FuncValue(obj); f != nil {
+						drop(f)
+					}
+				}
+				decl.Body = nil
+			}
+		}
+	}
+	*c.info = types.Info{} // The builder may still have the pointer.
 }
 
 // builds reports whether p has a complete body for each function. The builder
@@ -412,7 +438,7 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
 			}
-		} else if len(code.targs) == 0 && u.lends(v, e) {
+		} else if len(code.targs) == 0 && (u.lends(v, e) || u.reveals(v, e)) {
 			if out := u.attempt(func() (ast.Expr, []ast.Expr, *types.Signature) { return u.bindCopy(v, e) }); out != nil {
 				return out.fn, out.args, out.sig
 			}
@@ -579,6 +605,9 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 			} else {
 				n.define(f.from, p)
 			}
+			if t := u.revealed[f.from]; t != nil {
+				n.reveal(f.from, t)
+			}
 		}})
 	}
 	tail := []ast.Expr{}
@@ -630,6 +659,11 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 			slots = append(slots, u.textSlot(v, from, code, e.Pos()))
 			continue
 		}
+		if t := u.behind(e.Args[i]); t != nil && hidesPointer(p.Type()) && code.decl != nil && code.lit == nil && revealsIn(u.pkg.pkg, code.fn.Pkg()) {
+			key += fmt.Sprintf("/%d:%s", i, u.c.typeKey(t))
+			slots = append(slots, u.revealSlots(e.Args[i], t, from, code, &key)...)
+			continue
+		}
 		if part := u.passed(e.Args[i]); part != nil && code.decl != nil && code.lit == nil && structPointer(p.Type()) != nil {
 			key += fmt.Sprintf("/%d", i) + u.c.partKey(part)
 			slots = append(slots, u.partSlots(part, from, code.src, code.decl, e.Pos())...)
@@ -641,7 +675,15 @@ func (u *copyUnit) copyFor(v *functionValue, e *ast.CallExpr, held bool) (*funct
 	// Vergo follows a struct that a function gets as its first argument.
 	// Reading a stable argument earlier makes no difference.
 	first := func(s slot) bool { return s.stable && structPointer(s.typ) != nil }
-	if i := slices.IndexFunc(slots, first); i > 0 {
+	i := slices.IndexFunc(slots, first)
+	if i < 0 {
+		// The arguments before it can also be the ones without effects.
+		i = slices.IndexFunc(slots, func(s slot) bool { return s.typ != nil && structPointer(s.typ) != nil })
+		if i > 0 && slices.ContainsFunc(slots[:i], func(s slot) bool { return !s.stable && (s.expr == nil || u.repeatable(s.expr()) == nil) }) {
+			i = -1
+		}
+	}
+	if i > 0 {
 		s := slots[i]
 		slots = slices.Insert(slices.Delete(slots, i, i+1), 0, s)
 		key += fmt.Sprintf("/first=%d", i)

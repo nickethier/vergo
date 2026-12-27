@@ -1,7 +1,6 @@
 package lent
 
 import (
-	"bytes"
 	"io"
 )
 
@@ -26,9 +25,6 @@ func advance(c *Cursor) int { c.At++; return c.At }
 
 // Unordered reads a field next to a call that changes it.
 func Unordered(data []byte) int { c := Cursor{Data: data}; return c.At + advance(&c) }
-
-// Mixed passes readers of two types to one function.
-func Mixed(data []byte) byte { return one(bytes.NewReader(data)) + one(&Cursor{Data: data}) }
 
 func position(r io.ByteReader) int {
 	if c, ok := r.(*Cursor); ok {
