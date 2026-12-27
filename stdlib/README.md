@@ -73,7 +73,7 @@ The same argument extends `slices-sort` from `uint64` to all types that `slices.
 
 A proof is about Go code. On most processors Go computes `math.Floor`, `math.Ceil` and `math.Trunc` in assembly instead, or with a single instruction, which Vergo cannot read. The Go code runs on processors for which there is no assembly. That is why these three targets name `linux/mips64le`, which has a 64-bit `uint`, and `linux/arm`, which has a 32-bit one.
 
-So the proofs show that the Go code is right, and one assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
+When a rule of yours calls one of them, Vergo puts [a short definition](../docs/milestones/milestone-108.md#rounding) in its place. The proofs show two things: Go's code returns exactly what the definition says, and that is the whole number that Go's documentation describes. One assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
 
 The three `math` proofs also assume that a processor [rounds the result of `+` and `-`](../docs/milestones/milestone-72.md) in the standard way.
 

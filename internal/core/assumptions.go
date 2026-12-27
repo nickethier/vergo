@@ -75,15 +75,15 @@ func (r *RuleAssumptions) Lines() []string {
 func trustedCode(assumption string) string {
 	switch {
 	case strings.HasSuffix(assumption, textSearchTrust):
-		return "strings.Index returns the first position of a text, or -1. Vergo did not translate its code, which is partly written in assembly."
+		return "strings.Index returns the first position of a text, or -1. Vergo did not translate its code, which is partly written in assembly. A separate proof covers Go's own code for processors without that assembly, not the assembly itself."
 	case strings.HasSuffix(assumption, searchTrust):
-		return "Go's searches for one byte in a string return its first position, or -1, and the number of times it occurs. Vergo did not translate them, because Go writes them in assembly for most platforms."
+		return "Go's searches for one byte in a string return its first position, or -1, and the number of times it occurs. Vergo did not translate them, because Go writes them in assembly for most platforms. Separate proofs cover Go's own code for the others, not the assembly itself."
 	case strings.HasSuffix(assumption, errorfTrust):
 		return "fmt.Errorf returns a non-nil error and changes nothing."
 	case strings.HasSuffix(assumption, sprintfTrust):
 		return "fmt.Sprintf returns and changes nothing. Vergo assumes this only for the text of an error or a panic."
 	case strings.HasSuffix(assumption, sortTrust):
-		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order."
+		return "Go's sort functions, such as slices.Sort and sort.Slice, keep the elements of a slice and put them in the order of the comparison. Vergo did not translate them. It assumes nothing about the order of elements that compare as equal, unless the function documents that it keeps their order. Separate proofs of Go's own code support this for slices.Sort, slices.SortFunc and slices.SortStableFunc, but not for package sort."
 	case strings.HasSuffix(assumption, cloneTrust):
 		return "maps.Clone returns a new map with the same entries, or nil for nil. Vergo did not translate it, because its code is part of Go's runtime."
 	case strings.HasSuffix(assumption, FormattedText):
