@@ -52,6 +52,20 @@ targets:
       package: ./examples/distributed/counter
       tests: [TestCounterMBT]
       implements: [counter-model]
+    - name: payment-model
+      engine: quint
+      spec: examples/distributed/payment/payment.qnt
+      module: payment
+      invariant: chargesOnce
+      mode: sim
+      samples: 1000
+      max_steps: 20
+      seed: "1"
+    - name: payment-go
+      engine: go-conformance
+      package: ./examples/distributed/payment
+      tests: [TestPaymentMBT]
+      implements: [payment-model]
     - name: probe-protocol
       engine: quint
       spec: examples/distributed/probe/verify/probe.qnt

@@ -44,8 +44,8 @@ so the file has to be in your module.
 vergo model add network -dir counter
 ```
 
-`vergo model add` without a name lists the other parts. They cover servers that
-crash, leases and deadlines.
+`vergo model add` without a name lists the other parts. They cover connections,
+servers that crash, leases and deadlines.
 
 The model keeps the messages in a variable. Each message has a number of its
 own, because the same request can be on its way twice.
@@ -125,6 +125,63 @@ The steps above that show the request that arrived twice.
 [Keep them as a test](quint-testing.md#keep-a-failure-as-a-test) once the code
 is right.
 
+## Services that talk HTTP
+
+HTTP and gRPC use connections. Messages on a connection arrive in order and only
+once, but the connection can break, or an answer can take too long. The client
+then does not know whether the server did the work.
+
+The [payment example](../examples/distributed/payment/) has a client that pays an
+order, and asks again until it gets an answer. The server must charge once. Its
+model uses `stream.qnt`, which `vergo model add stream` copies. Each connection
+in the model has a list of messages on their way in each direction.
+
+```quint
+var conns: int -> tcp::Stream[int] // every connection, numbered from one
+
+action clientTimesOut = all {
+  waiting, last < 6,
+  conns' = conns.setBy(last, c => tcp::giveUp(c)),
+  waiting' = false, order' = order, confirmed' = confirmed, serverSame,
+}
+```
+
+The test runs Go's own HTTP server and client on `simnet.Streams`.
+
+```go
+d.network = simnet.NewStreams()
+listener, err := d.network.Listen("shop")
+// ...
+go d.http.Serve(listener)
+transport := &http.Transport{DialContext: d.network.Dialer("customer")}
+```
+
+| Action | In the test |
+| --- | --- |
+| `requestArrives` | `stream.ToServer.Deliver()` |
+| `answerArrives` | `stream.ToClient.Deliver()` |
+| `connectionBreaks` | `stream.Reset()` |
+| `clientTimesOut` | `time.Sleep(client.Timeout)`, which costs no real time |
+
+If the server forgets to check for a repeated order, Vergo finds a run like this
+one.
+
+```text
+       start                    charges = 0, confirmed = 0, conns = {}, order = 0, paid = Set(), waiting = false
+    1  pay()                    conns = Map(1 -> {open: true, toClient: [], toServer: [1]}), order = 1, waiting = true
+    2  clientTimesOut()         conns[1].open = false, waiting = false
+    3  requestArrives(conn: 1)  charges = 1, conns[1].toServer = [], paid gains 1
+    4  retry()                  conns[2] = {open: true, toClient: [], toServer: [1]}, waiting = true
+    5  requestArrives(conn: 2)  conns[2].toClient[0] = 1, conns[2].toServer = []   <-- they differ here
+
+  After step 5:
+    charges   model 1   code 2
+```
+
+The first request arrived after the client had given up, and the second one
+charged again. The [reference for connections](../pkg/simnet/README.md#connections)
+has the details, such as what to do about the first messages of HTTP/2.
+
 ## Other kinds of services
 
 - **Goroutines.** Give each server an inbox channel, and let `deliver` send to
@@ -140,9 +197,7 @@ is right.
   so, so a reply and a timeout can race.
 - **Partitions.** `net::partition` and `net::reachable` in the model go with
   `Partition` and `Heal` of the router.
-- **HTTP, gRPC and other TCP connections.** `simnet` has no connections yet.
-  Put the function that sends a request behind an interface or a function value,
-  as above, and test the code on both sides of it. The
-  [raft example](../examples/distributed/raft/) does this for a library.
+- **A library with a transport of its own.** Write a transport that holds each
+  message. The [raft example](../examples/distributed/raft/) does this.
 - **Logs from a running system.** [`pkg/trace`](../pkg/trace/) checks events that
   you recorded, without choosing their order.
