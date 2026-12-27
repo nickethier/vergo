@@ -324,7 +324,7 @@ func TestSeatMBT(t *testing.T) {
 …
 1 of 2 targets passed.</code></pre>
 <p>Read the steps from top to bottom. <code>want</code> is the model and <code>got</code> is your code. Before these five steps, Bob held the seat and let it go, but his payment was already on its way. Ann now holds the seat. When Bob’s payment arrives, the code sells him the seat that Ann is paying for.</p>
-<p>The tests never tried a payment that comes late. The model did not have to mention it either. It only says that a payment can arrive at any time.</p>
+<p>The tests never tried a payment that comes late. The model has no special case for that. It only says that a payment can arrive at any time.</p>
 </section>
 
 <section id="fix">
