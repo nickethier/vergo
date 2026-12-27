@@ -16,6 +16,8 @@ Pushing a version tag publishes a release. The [release workflow](../.github/wor
 5. When the workflow finishes, check the install with `go install github.com/nickethier/vergo/cmd/vergo@v0.1.0` and `vergo version`.
 6. Update the version in `site`. The website deploys as soon as that merges, which is why it comes after the tag.
 
+If a published version can report a false rule as proved, add it to `retract` in `go.mod` and say in the notes which rules are affected. The Go command reads `retract` from the newest release.
+
 A tag with a suffix, such as `v0.2.0-rc.1`, becomes a prerelease. Treat a pushed tag as permanent. The Go module proxy keeps the first copy it sees, so fix a bad release with a new version instead of moving the tag.
 
 The tag is also the version of the [GitHub Action](github-action.md), which builds Vergo from the source at its own ref. Update the version in that guide and in the README in the release notes pull request. Listing the action in the GitHub Marketplace is a separate choice on the release page.
