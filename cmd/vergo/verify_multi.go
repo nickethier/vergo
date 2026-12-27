@@ -358,7 +358,7 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 		rep.Simulation = &quintSimulation{sim.Status, samples, steps, sim.Seed, sim.Duration.Milliseconds()}
 		rep.Seed = sim.Seed
 		if sim.Status != "simulated" {
-			return refuted(fmt.Sprintf("The invariant %s must be true in every state. Fix the model, or the invariant if this state is fine.", t.Invariant), sim.Failure)
+			return refuted(invariantAdvice(t.Invariant), sim.Failure)
 		}
 		if len(t.Observations) > 0 {
 			seed := t.Seed
@@ -390,7 +390,7 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 		}
 		rep.BMC = &quintBMC{bmc.Status, steps, bmc.Duration.Milliseconds()}
 		if bmc.Status != "checked_bounded" {
-			return refuted(fmt.Sprintf("The invariant %s must be true in every state. Fix the model, or the invariant if this state is fine.", t.Invariant), bmc.Failure)
+			return refuted(invariantAdvice(t.Invariant), bmc.Failure)
 		}
 		if err := p.searchWitnesses(ctx, r, root, opts, t.BMCObservations, rep); err != nil {
 			return fail(err)
@@ -407,6 +407,15 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 		return "checked_bounded", ""
 	}
 	return "simulated", ""
+}
+
+func invariantAdvice(invariant string) string {
+	return fmt.Sprintf("The invariant %s must be true in every state. Fix the model, or the invariant if this state is fine.", invariant)
+}
+
+// refutedText is what vergo model says about a broken invariant.
+func refutedText(invariant string, failure *quint.ModelFailure, saved *quint.Counterexample) string {
+	return fmt.Sprintf("the model breaks its own invariant\n\n%s\n\n%s\n\nSaved to %s\nRun it again: %s", modelSteps(failure.ITF), invariantAdvice(invariant), saved.Path, saved.Rerun)
 }
 
 // modelSteps shows how a model reached a state that breaks its invariant.
@@ -715,7 +724,12 @@ func replayHint(t manifest.Target, artifacts []conformance.Artifact) string {
 		}
 		name := filepath.ToSlash(a.FailurePath)
 		if automaticFailure.MatchString(name) && slices.Contains(t.Tests, a.Test) {
-			return "\n\nRun these steps again: " + replayCommand(t.Name, a.Test, name)
+			hint := "\n\nRun these steps again: " + replayCommand(t.Name, a.Test, name)
+			if args, ok := strings.CutPrefix(replayCommand(t.Name, a.Test, name), "vergo replay "); ok && a.RegressionsDir != "" {
+				args = strings.TrimSuffix(args, name) + "-expect itf " + name
+				hint += "\nAfter the fix, keep them as a test: vergo regress add " + args
+			}
+			return hint
 		}
 	}
 	return ""
@@ -1040,7 +1054,7 @@ func possibleOrders(ops, nodes, orders int) bool {
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func consistentArtifact(a conformance.Artifact) bool {
-	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || a.Timeline != nil || (a.Spec == "") != (a.SpecSHA256 == "") {
+	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || a.RegressionsDir != "" || a.Timeline != nil || (a.Spec == "") != (a.SpecSHA256 == "") {
 		return false
 	}
 	if len(a.Witness) != 0 || len(a.Sources) != a.SavedTraces {

@@ -117,6 +117,10 @@ func TestReplayHintOnlyAutomaticMBTFiles(t *testing.T) {
 			t.Errorf("unexpected hint for %+v: %q", tc, hint)
 		}
 	}
+	a := conformance.Artifact{Kind: "mbt", Test: "TestCampaign", FailurePath: ".vergo/failures/mbt-a.itf.json", Status: "mismatch", RegressionsDir: "testdata/x"}
+	if hint := replayHint(target, []conformance.Artifact{a}); !strings.HasSuffix(hint, "vergo regress add -target outbox -test TestCampaign -expect itf .vergo/failures/mbt-a.itf.json") {
+		t.Error(hint)
+	}
 }
 
 func TestReplayTimelineWithoutCommand(t *testing.T) {

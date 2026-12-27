@@ -4,8 +4,6 @@ name: Vergo Quint install
 # user does, on every platform that has a release.
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-n951qu] # temporary
   schedule:
     - cron: "30 6 * * 1"
   pull_request:

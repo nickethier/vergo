@@ -24,7 +24,7 @@ MODELS = {"issuer": "abstract/issuer.qnt", "fenced": "verify/fenced.qnt"}
 def measure(binary, model, depth, invariant, timeout):
     spec = FENCED / MODELS[model]
     command = [
-        binary, "model", "verify", "-spec", str(spec), "-module", model,
+        binary, "model", "verify", "--json", "-spec", str(spec), "-module", model,
         "-max-steps", str(depth), "-invariant", invariant,
     ]
     with tempfile.TemporaryDirectory() as work:

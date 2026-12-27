@@ -82,6 +82,7 @@ type Artifact struct {
 	Failure         *Failure               `json:"failure,omitempty"`
 	Timeline        []TimelineStep         `json:"timeline,omitempty"`
 	FailurePath     string                 `json:"failure_path,omitempty"`
+	RegressionsDir  string                 `json:"regressions_dir,omitempty"` // Where the generated steps that failed can be kept.
 	Version         int                    `json:"version"`
 	Kind            string                 `json:"kind"` // "mbt" or "trace"
 	Test            string                 `json:"test"`

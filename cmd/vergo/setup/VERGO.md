@@ -61,8 +61,8 @@ For a protocol, a queue or a service that must survive crashes and lost messages
 
 - **The person owns the model**, its invariant and the variables that the test compares. Do not weaken them, or remove a coverage requirement, to make a check pass.
 - `vergo setup -quint` installs Quint. Ask the person first.
-- `vergo connect -spec FILE -invariant NAME` writes the Go test for a model and adds both checks to `vergo.yaml`. Fill in each `TODO`. Read the state back from the code, and never compute it in the test.
-- `vergo verify` shows the steps that lead to a difference. Either the code or the model can be wrong. If you think it is the model, ask the person.
+- `vergo connect -spec FILE -invariant NAME` writes the Go test for a model and adds both checks to `vergo.yaml`. Fill in each `TODO`. Read the state back from the code, and never compute it in the test. `-omit a,b` leaves out variables that only the model has. Ask the person before you use it.
+- `vergo verify` shows the steps that lead to a difference. Either the code or the model can be wrong. If you think it is the model, ask the person. After a fix, `vergo regress add` keeps the steps as a test.
 - A pass covers the runs that were tried. It is not a proof. Pass on any action listed as never tested.
 
 More: [Quint testing](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md)

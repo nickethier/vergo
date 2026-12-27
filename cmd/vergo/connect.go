@@ -49,7 +49,8 @@ type connectFile struct {
 	Vars                         []connectField
 	Records                      []connectRecord
 	Actions                      []connectAction
-	Observe                      []string
+	Omitted, Observe             []string
+	RegressionsDir               string
 	UsesITF                      bool
 }
 
@@ -68,6 +69,7 @@ func connectModule(root string, args []string) (any, string, error) {
 	invariant := f.String("invariant", "", "invariant of the model")
 	main := f.String("module", "", "Quint main module")
 	dir := f.String("dir", "", "directory of the Go package")
+	omit := f.String("omit", "", "variables that the code does not have")
 	if err := f.Parse(args); err != nil {
 		return nil, "", moduleError("invalid_arguments", err)
 	}
@@ -77,6 +79,9 @@ func connectModule(root string, args []string) (any, string, error) {
 	specFile, err := inModule(root, *spec)
 	if err != nil {
 		return nil, "", moduleError("invalid_arguments", err)
+	}
+	if info, err := os.Stat(filepath.Join(root, specFile)); err != nil || !info.Mode().IsRegular() {
+		return nil, "", moduleError("invalid_arguments", fmt.Errorf("there is no file %s. Paths are relative to the module root, %s", specFile, root))
 	}
 	pkgDir := goDirAbove(root, path.Dir(specFile))
 	if *dir != "" {
@@ -98,6 +103,11 @@ func connectModule(root string, args []string) (any, string, error) {
 		return nil, "", moduleError("quint_unavailable", err)
 	}
 	model, err := runner.Outline(ctx, filepath.Join(root, specFile), *main, *invariant)
+	if errors.As(err, new(*quint.MissingInvariant)) {
+		if model, e := runner.Outline(ctx, filepath.Join(root, specFile), *main, ""); e == nil && len(model.Predicates) > 0 {
+			err = fmt.Errorf("%w. It has %s", err, strings.Join(model.Predicates, ", "))
+		}
+	}
 	if err != nil {
 		return nil, "", moduleError("model_error", err)
 	}
@@ -117,11 +127,16 @@ func connectModule(root string, args []string) (any, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	file, err := connectDriver(model)
+	var omitted []string
+	if *omit != "" {
+		omitted = strings.Split(*omit, ",")
+	}
+	file, err := connectDriver(model, omitted...)
 	if err != nil {
 		return nil, "", moduleError("model_error", err)
 	}
 	file.Package, file.Spec, file.Invariant = pkg, filepath.ToSlash(relSpec), *invariant
+	file.RegressionsDir = path.Join("testdata", strings.ToLower(model.Module))
 	var source bytes.Buffer
 	if err := connectTemplate.Execute(&source, file); err != nil {
 		return nil, "", err
@@ -141,15 +156,31 @@ func connectModule(root string, args []string) (any, string, error) {
 		{Name: id + "-model", Engine: engineQuint, Spec: specFile, Module: model.Module, Invariant: *invariant, Observations: model.Observations, Mode: "sim", Samples: defaultSamples, MaxSteps: 25, Seed: "1"},
 		{Name: id + "-go", Engine: engineConformance, Package: goPackage, Tests: []string{file.Test}, Implements: []string{id + "-model"}},
 	}
+	check := targets[0]
+	simCtx, cancelSim := context.WithTimeout(context.Background(), time.Minute)
+	defer cancelSim()
+	sim, err := runner.Simulate(simCtx, quint.SimOpts{Spec: filepath.Join(root, specFile), Main: check.Module, Invariant: check.Invariant, Samples: check.Samples, MaxSteps: check.MaxSteps, Seed: check.Seed, NameSteps: true})
+	tried := fmt.Sprintf("Its invariant held in %d random runs.", check.Samples)
+	if errors.Is(err, context.DeadlineExceeded) {
+		tried = "Random runs of it did not finish within a minute, so nobody knows yet whether its invariant holds."
+	} else if err != nil {
+		return nil, "", moduleError("model_error", err)
+	}
+	if sim != nil && sim.Failure != nil {
+		return nil, "", moduleError("model_error", fmt.Errorf("the model breaks its own invariant, so vergo connect wrote nothing\n\n%s\n\n%s", modelSteps(sim.Failure.ITF), invariantAdvice(*invariant)))
+	}
+
 	name := path.Join(pkgDir, strings.ToLower(model.Module)+"_mbt_test.go")
-	if err := writeConnection(root, name, code, targets); err != nil {
+	saved := path.Join(pkgDir, file.RegressionsDir)
+	if err := writeConnection(root, name, code, saved, targets); err != nil {
 		return nil, "", err
 	}
 
 	report := connectReport{Test: name, Targets: []string{targets[0].Name, targets[1].Name}, Model: model}
 	var human strings.Builder
 	fmt.Fprintf(&human, "Created %s and added %s and %s to vergo.yaml.\n", name, targets[0].Name, targets[1].Name)
-	fmt.Fprintf(&human, "The model has %s: %s.\n", count(len(model.Actions), "action"), actionNames(model))
+	fmt.Fprintf(&human, "The model has %s: %s. %s\n", count(len(model.Actions), "action"), actionNames(model), tried)
+	fmt.Fprintf(&human, "When the test finds a bug, vergo regress add keeps the steps in %s.\n", saved)
 	if names := conditionalActions(model); len(names) > 0 {
 		fmt.Fprintf(&human, "\nThe model allows some actions only on a condition: %s. The test never tries what the model does not allow. To check that your code refuses it too, add an action for the refusal to the model. vergo help connect shows how.\n", strings.Join(names, ", "))
 	}
@@ -277,7 +308,7 @@ func requiresLibrary(root string) bool {
 
 // writeConnection creates the test first, and removes it if vergo.yaml cannot
 // be updated.
-func writeConnection(root, name string, code []byte, targets []manifest.Target) error {
+func writeConnection(root, name string, code []byte, saved string, targets []manifest.Target) error {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
 		return err
@@ -322,19 +353,57 @@ func writeConnection(root, name string, code []byte, targets []manifest.Target) 
 		return undo(err)
 	}
 	_, err = out.Write(code)
+	var made []string
 	if err = errors.Join(err, out.Close()); err == nil {
+		made, err = makeRegressionsDir(dir, saved)
+	}
+	if err == nil {
 		err = manifest.SaveAppend(root, f)
 	}
 	if err != nil {
-		return undo(errors.Join(moduleError("connect_failed", err), dir.Remove(filepath.FromSlash(name))))
+		err = errors.Join(moduleError("connect_failed", err), dir.Remove(filepath.FromSlash(name)))
+		for _, name := range slices.Backward(made) {
+			err = errors.Join(err, dir.Remove(name))
+		}
+		return undo(err)
 	}
 	return nil
 }
 
+const regressionsNote = "Steps that found a bug are kept here with `vergo regress add`. The test runs them before it generates new ones.\n"
+
+// makeRegressionsDir creates the directory that the test names. The note keeps
+// it in Git while it is empty. It returns what it created, outermost first.
+func makeRegressionsDir(root *os.Root, name string) ([]string, error) {
+	var made []string
+	for i, c := range name + "/" {
+		if c != '/' {
+			continue
+		}
+		part := filepath.FromSlash(name[:i])
+		if err := root.Mkdir(part, 0o755); err == nil {
+			made = append(made, part)
+		} else if !errors.Is(err, os.ErrExist) {
+			return made, err
+		}
+	}
+	note := filepath.FromSlash(name + "/README.md")
+	f, err := root.OpenFile(note, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if errors.Is(err, os.ErrExist) {
+		return made, nil
+	}
+	if err != nil {
+		return made, err
+	}
+	_, err = f.WriteString(regressionsNote)
+	return append(made, note), errors.Join(err, f.Close())
+}
+
 var anyType = regexp.MustCompile(`\bany\b`)
 
-// connectDriver chooses Go names and types for a model.
-func connectDriver(model *quint.Outline) (*connectFile, error) {
+// connectDriver chooses Go names and types for a model. The omitted variables
+// are not compared. A trace has them all, so the test then lists the others.
+func connectDriver(model *quint.Outline, omitted ...string) (*connectFile, error) {
 	base := goName(model.Module)
 	lower := strings.ToLower(base[:1]) + base[1:]
 	file := &connectFile{State: lower + "State", Driver: lower + "Driver", Test: "Test" + base + "MBT", Module: model.Module}
@@ -349,8 +418,29 @@ func connectDriver(model *quint.Outline) (*connectFile, error) {
 	for _, v := range model.Vars {
 		shared[quint.ShortName(v.Name)]++
 	}
-	fields := map[string]bool{}
+	var all []string
 	for _, v := range model.Vars {
+		if shared[quint.ShortName(v.Name)] > 1 {
+			all = append(all, v.Name)
+		} else {
+			all = append(all, quint.ShortName(v.Name))
+		}
+	}
+	for _, name := range omitted {
+		name = strings.TrimSpace(name)
+		if !slices.Contains(all, name) {
+			return nil, fmt.Errorf("-omit: the model has no variable %q. It has %s", name, strings.Join(all, ", "))
+		}
+		file.Omitted = append(file.Omitted, name)
+	}
+	fields := map[string]bool{}
+	for i, v := range model.Vars {
+		if slices.Contains(file.Omitted, all[i]) {
+			continue
+		}
+		if len(file.Omitted) > 0 {
+			file.Observe = append(file.Observe, all[i])
+		}
 		name := quint.ShortName(v.Name)
 		field := connectField{Name: name, Field: uniqueName(goName(name), fields), Type: file.goType(v.Type, "json", used)}
 		switch {
@@ -362,6 +452,9 @@ func connectDriver(model *quint.Outline) (*connectFile, error) {
 		field.Comment = file.typeComment(v.Type)
 		file.UsesITF = file.UsesITF || strings.Contains(field.Type, "itf.")
 		file.Vars = append(file.Vars, field)
+	}
+	if len(file.Vars) == 0 {
+		return nil, errors.New("-omit leaves no variable to compare")
 	}
 	for _, a := range model.Actions {
 		action := connectAction{Name: a.Name}

@@ -355,3 +355,32 @@ func TestClosureMatchesQuintImportStems(t *testing.T) {
 		t.Fatal("accepted ambiguous escape in import")
 	}
 }
+
+// Without Java, Quint exits with status 1 and says nothing.
+func TestVerifyWithoutJava(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, script string) string {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	bin := write("quint", "exit 1")
+	write("old/bin/java", `echo 'openjdk version "17.0.2" 2022-01-18' >&2`)
+	write("new/bin/java", `echo 'openjdk version "21.0.2" 2024-01-16' >&2`)
+	for home, want := range map[string]string{
+		"missing": "needs Java 21 or newer, and Vergo found none",
+		"old":     "needs Java 21 or newer, and Vergo found version 17",
+		"new":     "read result JSON",
+	} {
+		r := &Runner{Bin: bin, JavaHome: filepath.Join(dir, home)}
+		_, err := r.VerifyBMC(t.Context(), BMCOpts{Spec: "x.qnt", Invariant: "safe", MaxSteps: 1})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", home, err)
+		}
+		if _, err := r.Simulate(t.Context(), SimOpts{Spec: "x.qnt", Invariant: "safe"}); err == nil || strings.Contains(err.Error(), "Java") {
+			t.Errorf("simulation: %v", err)
+		}
+	}
+}

@@ -46,7 +46,7 @@ VERGO_REQUIRE_QUINT=1 go test -p 1 -race -count=1 -v -run '^(TestIssuerBMC|TestI
   Its simulation also requires independent observations of two grants
   and stale rejection within nine steps. With seed 42, 493 of 1,000
   samples reached two grants and 14 reached a stale rejection.
-- The receipt also requires two independent [bounded observations](quint-testing.md#require-bounded-reachability)
+- The receipt also requires two independent [bounded observations](quint-reference.md#require-bounded-reachability)
   through step nine. Each search uses the same model, module, initial
   action, transition and safety bound. Inspect the saved ITF paths with
   `vergo explain fenced-issuer`. A missing witness, solver error or timeout

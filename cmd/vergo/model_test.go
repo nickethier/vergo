@@ -76,7 +76,7 @@ func TestModelQuint(t *testing.T) {
 			if err := os.WriteFile(spec, []byte(tc.spec), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			args := []string{"model", tc.command, "-spec", spec, "-module", "tiny", "-invariant", tc.invariant, "-max-steps", "3"}
+			args := []string{"model", tc.command, "-spec", spec, "-module", "tiny", "-invariant", tc.invariant, "-max-steps", "3", "--json"}
 			if tc.command == "sim" {
 				args = append(args, "-samples", "2", "-seed", "1")
 			}
@@ -180,7 +180,7 @@ fi
 	}
 	t.Setenv("VERGO_QUINT_BIN", bin)
 	var buf bytes.Buffer
-	if err := runModel([]string{"sim", "-spec", spec, "-invariant", "good", "-observe", "first,second"}, &buf); err != nil {
+	if err := runModel([]string{"sim", "-spec", spec, "-invariant", "good", "-observe", "first,second", "--json"}, &buf); err != nil {
 		t.Fatal(err)
 	}
 	var receipt struct {
@@ -189,6 +189,35 @@ fi
 	}
 	if err := json.Unmarshal(buf.Bytes(), &receipt); err != nil || receipt.Domain.Seed != "18446744073709551615" || len(receipt.Observations) != 2 {
 		t.Fatalf("receipt: %s, %v", buf.String(), err)
+	}
+}
+
+func TestModelText(t *testing.T) {
+	requireQuint(t)
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("tiny.qnt", []byte(strings.Replace(modelTestSpec, "val first", "val number = x\n  val failing = Map(0 -> true, 1 -> true).get(x)\n  val first", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	model := func(invariant string, args ...string) (string, string) {
+		var out bytes.Buffer
+		err := run(append([]string{"model", "sim", "-spec", "tiny.qnt", "-max-steps", "3", "-samples", "2", "-seed", "1", "-invariant", invariant}, args...), &out)
+		if err == nil {
+			return out.String(), ""
+		}
+		return out.String(), err.Error()
+	}
+	if out, err := model("good", "-observe", "first"); err != "" || !strings.HasPrefix(out, "✓ ") || !strings.Contains(out, "The invariant good held in 2 random runs of up to 3 steps. The seed was 1.\n  Runs reached first.") {
+		t.Error(out, err)
+	}
+	if out, err := model("bad"); out != "" || !strings.Contains(err, "1  step()  x = 1   <-- the invariant is false here") || !strings.Contains(err, "Run it again: vergo model sim") {
+		t.Error(out, err)
+	}
+	// Quint prints nothing about an error in the middle of a run.
+	if _, err := model("number"); !strings.Contains(err, "Expected boolean. Check that the invariant") {
+		t.Error(err)
+	}
+	if _, err := model("failing"); !strings.Contains(err, "non-existing key") || !strings.Contains(err, "(tiny.qnt:8:") {
+		t.Error(err)
 	}
 }
 
@@ -216,7 +245,7 @@ exit 1
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	err := runModel([]string{"sim", "-spec", "tiny.qnt", "-invariant", "bad"}, &out)
+	err := runModel([]string{"sim", "-spec", "tiny.qnt", "-invariant", "bad", "--json"}, &out)
 	var got struct {
 		Status         string
 		Counterexample *quint.Counterexample

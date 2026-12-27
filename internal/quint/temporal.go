@@ -126,6 +126,9 @@ func (r *Runner) VerifyTemporal(ctx context.Context, opts TemporalOpts) (Tempora
 		return res, errors.New("Quint model changed while checking temporal property")
 	}
 	if err := res.readTLC(stdout, stderr, code); err != nil {
+		if missing := r.needsJava(ctx); missing != nil {
+			return res, missing
+		}
 		return res, err
 	}
 	return res, nil
