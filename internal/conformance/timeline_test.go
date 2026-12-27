@@ -33,6 +33,46 @@ func TestTimelineChanges(t *testing.T) {
 	}
 }
 
+// A step that picks a long value shows it once.
+func TestTimelineNamesLongPicks(t *testing.T) {
+	const message = `"from":1,"to":2,"kind":"vote","term":3,"body":"hello"`
+	call := func(answered bool) string { return fmt.Sprintf(`{%s,"answered":%t}`, message, answered) }
+	step := func(action string, picks string, calls ...string) string {
+		return fmt.Sprintf(`{"calls":{"#set":[%s]},"n":{"#set":[1]},"mbt::actionTaken":%q,"mbt::nondetPicks":{%s}}`, strings.Join(calls, ","), action, picks)
+	}
+	some := func(v string) string { return `"call":{"tag":"Some","value":` + v + `}` }
+	tr, err := itf.Parse([]byte(`{"states":[` + strings.Join([]string{
+		step("init", ""),
+		step("send", some(call(false)), call(false)),
+		step("receive", some(call(false)), call(true)),
+		step("drop", some(call(true))),
+		step("send", "", call(false)),
+		step("receive", "", call(true)),
+	}, ",") + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"calls gains call", "call in calls gets answered = true", "calls loses call", "calls gains {", "calls gains {"} {
+		if got := Timeline(tr, 5)[i+1].Changes; got != want && !(strings.HasSuffix(want, "{") && strings.HasPrefix(got, want)) {
+			t.Errorf("step %d: %s", i+1, got)
+		}
+	}
+}
+
+func TestLongRunSaysTheDifferenceFirst(t *testing.T) {
+	f := &Failure{Kind: FailMismatch, Failed: 2, Ran: 9, Fields: []FieldValue{{"commit[2]", "0", "2"}, {"log", "", "[1]"}}}
+	first := func(last int) string {
+		text, _, _ := strings.Cut(f.Text([]TimelineStep{{Step: last, Action: "go"}}), "\n")
+		return text
+	}
+	if got := first(60); got != "2 of 9 sequences of steps failed. After 60 steps, commit[2] is 0 in the model and 2 in the code. Other parts of the state differ too." {
+		t.Error(got)
+	}
+	if got := first(5); got != "2 of 9 sequences of steps failed. This is the first:" {
+		t.Error(got)
+	}
+}
+
 func TestLongChangesKeepTheShortOnes(t *testing.T) {
 	text := joinChanges([]string{"calls gains " + strings.Repeat("x", 500), "term = 2"})
 	if !strings.HasPrefix(text, "term = 2, calls gains x") || !strings.HasSuffix(text, "…") {
