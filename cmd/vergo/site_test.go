@@ -167,6 +167,33 @@ func TestSiteModels(t *testing.T) {
 		}
 		output(step.output, step.fails, "verify")
 	}
+
+	// The refusal passes, and fails once Hold no longer checks.
+	edit := func(name string, edits ...string) {
+		t.Helper()
+		text := readModuleFile(t, root, name)
+		for i := 0; i < len(edits); i += 2 {
+			if !strings.Contains(text, edits[i]) {
+				t.Fatalf("%s has no %s", name, edits[i])
+			}
+			text = strings.Replace(text, edits[i], edits[i+1], 1)
+		}
+		writeModuleFile(t, root, name, text)
+	}
+	edit("seat.qnt", "  action step = any {\n", block("refuse-action")+"\n\n  action step = any {\n"+block("refuse-step")+"\n")
+	edit("seat_mbt_test.go",
+		"mbt.Actions(\n", "mbt.Actions(\n"+block("refuse-bind")+"\n",
+		"\"context\"\n", "\"context\"\n\t\"errors\"\n",
+		"mbt.CoverageGate{\n", "mbt.CoverageGate{\n\"refused\": mbt.Action(\"refused\").AtLeast(1),\n")
+	var out bytes.Buffer
+	if err := run([]string{"verify"}, &out); err != nil {
+		t.Errorf("refusal: %v\n%s", err, &out)
+	}
+	edit("seat.go", `if s.current() != "" || s.owner != "" {`, "if false {")
+	out.Reset()
+	if err := run([]string{"verify"}, &out); err == nil || !strings.Contains(out.String()+err.Error(), "a taken seat was held again") {
+		t.Errorf("no failure without the check: %v\n%s", err, &out)
+	}
 }
 
 // TestSiteRaft checks that the code on the raft page is still in the example.

@@ -39,6 +39,7 @@
   <a href="#connect">Connect it</a>
   <a href="#run">Run it</a>
   <a href="#fix">Fix the code</a>
+  <a href="#refuse">Test refusals</a>
   <a href="#keep">Keep the failure</a>
   <a href="#own">Use your own code</a>
   <a href="#ci">Check pull requests</a>
@@ -55,7 +56,7 @@
 <p>A model is a short description of how a system should behave, written so that a computer can run it. Vergo uses models written in <a href="https://quint-lang.org">Quint</a>. This installs Vergo, and then a copy of Quint that only Vergo uses.</p>
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo setup -quint -lean=false -guide=false</code></pre></div>
-<p>Setup shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
+<p>Setup supports Linux and macOS. It shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
 <p class="note">This guide needs Vergo v0.3.0 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
 </section>
 
@@ -422,6 +423,31 @@ func (s *Seat) current() string {
 <p>All 50 runs agree. The numbers after <code>reached</code> show how many runs used each action, so you can see what was tested.</p>
 </section>
 
+<section id="refuse">
+<h2>Test what must be refused</h2>
+<p>The model never tries to hold a seat that is taken, because <code>hold</code> needs a free one. If <code>Hold</code> stopped checking, this test would still pass. A refusal needs an action of its own, which changes nothing.</p>
+<p class="name">seat.qnt, above step</p>
+<div class="block"><pre id="refuse-action" tabindex="0"><code data-lang="quint">  // A customer asks for a seat that is taken.
+  action refused(who: str): bool = all {
+    holder != "" or owner != "",
+    holder' = holder,
+    owner' = owner,
+    minutes' = minutes,
+    paying' = paying,
+  }</code></pre></div>
+<p class="name">seat.qnt, inside step</p>
+<div class="block"><pre id="refuse-step" tabindex="0"><code data-lang="quint">    { nondet who = oneOf(Set("ann", "bob")) refused(who) },</code></pre></div>
+<p>In the Go test, the action checks that your code says no.</p>
+<p class="name">seat_mbt_test.go, inside mbt.Actions</p>
+<div class="block"><pre id="refuse-bind" tabindex="0"><code data-lang="go">		mbt.Bind("refused", func(ctx context.Context, in customer) error {
+			if d.seat.Hold(in.Who) {
+				return errors.New("a taken seat was held again")
+			}
+			return nil
+		}),</code></pre></div>
+<p>Add <code>"errors"</code> to the imports, and <code>"refused": mbt.Action("refused").AtLeast(1),</code> to <code>Require</code>. <code>vergo verify</code> passes again. To see the new action work, remove the check from <code>Hold</code> and run it once more.</p>
+</section>
+
 <section id="keep">
 <h2>Keep the failing run</h2>
 <p>Vergo saved each failing run in <code>.vergo/failures</code>. To play one again on the fixed code, use the path that <code>vergo verify</code> printed in place of <code>FILE</code>.</p>
@@ -437,6 +463,7 @@ func (s *Seat) current() string {
 <li><strong>Pick something with a few states</strong> where order matters: a booking, a lease, a retry, a queue, a cache or a login session.</li>
 <li><strong>Start with the smallest model that could go wrong.</strong> Two customers and one seat were enough here. Add more once it runs.</li>
 <li><strong>Make trouble an action.</strong> A late message, a lost message, a crash and a wait are all steps that the model can choose.</li>
+<li><strong>Give each refusal an action</strong>, such as a second booking of the same seat.</li>
 <li><strong>Break your code on purpose once.</strong> If the test still passes, <code>Snapshot</code> does not read enough.</li>
 </ol>
 <p>A coding agent can write most of the model and the test. Read the model yourself, as you would read a rule, because it says what your code is meant to do. The guide that <code>vergo setup</code> writes for agents covers models too.</p>
@@ -454,7 +481,7 @@ func (s *Seat) current() string {
 
 <section id="pass">
 <h2>What a pass means</h2>
-<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For more, raise <code>Traces</code> or change <code>Seed</code>.</p>
+<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For new runs each time, set <code>Seed</code> to an empty string. For more or longer ones, raise <code>Traces</code> or <code>MaxSteps</code>.</p>
 <p>It also depends on three things that you wrote: the model, the calls for each action, and what <code>Snapshot</code> reads. A bug in something you do not read back stays hidden.</p>
 <p>Each step runs until your code has nothing left to do, so the model does not choose what happens in the middle of a step. If you had only stopped the timer in <code>Release</code>, this test would pass. A timer that fires at the same moment could still take Ann’s seat.</p>
 </section>
