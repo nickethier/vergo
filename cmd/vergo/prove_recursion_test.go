@@ -3,9 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -336,36 +334,10 @@ var narrow = strings.NewReplacer("ofInt 64", "ofInt 32", "9223372036854775808", 
 // narrowRules are the rules to prove for 32 bits too.
 var narrowRules = []string{"GCDPositive", "PushLen", "PushTotal", "InsertSize", "FalsePushLen"}
 
-// TestHandModels writes the models to the directory in VERGO_HAND_MODELS.
-func TestHandModels(t *testing.T) {
-	dir := os.Getenv("VERGO_HAND_MODELS")
-	if dir == "" {
-		t.Skip("VERGO_HAND_MODELS is not set")
-	}
-	for _, r := range handRules {
-		model, contract := r.render()
-		proof, _ := withRecursion(model, loopProof(model, 0, false), nil)
-		ms, err := project(64, model, contract, "import Contract\n", nil, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		at := filepath.Join(dir, r.name)
-		if err := os.MkdirAll(at, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		for name, text := range map[string]string{"Model.lean": model, "Contract.lean": ms[2].Source, "Proof.lean": proofSource(proof, "")} {
-			if err := os.WriteFile(filepath.Join(at, name), []byte(text), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
 func TestRecursionRules(t *testing.T) {
 	if _, err := exec.LookPath("lean"); err != nil {
 		t.Skip("Lean is not installed")
 	}
-	only := os.Getenv("VERGO_HAND_RULE")
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, 2)
 	rules := slices.Clone(handRules)
@@ -376,9 +348,6 @@ func TestRecursionRules(t *testing.T) {
 		}
 	}
 	for _, r := range rules {
-		if only != "" && only != r.name {
-			continue
-		}
 		wg.Go(func() {
 			slots <- struct{}{}
 			defer func() { <-slots }()
