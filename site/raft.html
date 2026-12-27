@@ -45,7 +45,7 @@
 <div>
 <h1>Test a real library against a model</h1>
 <p class="lead">Three servers must agree on one list of commands while messages get lost and servers restart. This example tests <a href="https://github.com/hashicorp/raft">hashicorp/raft</a>, a Go library that does that job, without changing it. Then you break the library and watch the test notice.</p>
-<p>If you have not used a model with Vergo yet, start with <a href="models.html">the first guide</a>. You do not need to know Raft. One server is the leader. It copies each new command to the others, and a command is <em>committed</em> once most of them have it. If the leader disappears, the others elect a new one.</p>
+<p>If you have not used a model with Vergo yet, start with <a href="models.html">the first guide</a>. For a smaller example with lost messages, see <a href="https://github.com/nickethier/vergo/blob/main/docs/quint-messages.md">Test code that sends messages</a>. You do not need to know Raft. One server is the leader. It copies each new command to the others, and a command is <em>committed</em> once most of them have it. If the leader disappears, the others elect a new one.</p>
 
 <section id="run">
 <h2>Run it</h2>
