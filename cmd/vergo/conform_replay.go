@@ -79,7 +79,12 @@ func runReplay(root string, args []string, shrink bool) (any, string, error) {
 		}
 		budget := 0
 		if opts.enabled {
-			budget = opts.budget
+			budget = 256
+			f.Visit(func(set *flag.Flag) {
+				if set.Name == "budget" {
+					budget = opts.budget
+				}
+			})
 		}
 		return replayMBT(root, *target, *test, header.Meta.Vergo.Test, f.Arg(0), data, budget)
 	}

@@ -197,13 +197,14 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	res := replayTrace(t, "replay", "", 0, tr, cfg)
 	r.Executed = res.Steps
 	if res.DriverErr != nil {
-		if req.Budget > 0 {
-			return r, errors.New("vergo shrink needs steps after which the states differ. In these, the code or the test fails: " + res.DriverErr.String())
-		}
 		r.Status = "driver_error"
 		r.Failure, r.Timeline = explainFailure(res, tr)
 		r.Diagnosis = res.DriverErr.String()
-		return r, nil
+		if req.Budget == 0 {
+			return r, nil
+		}
+		err := shrinkFailure(t, cfg, req, &r, p, tr, res)
+		return r, err
 	}
 	if res.Mismatch == nil {
 		if req.Budget > 0 {
@@ -218,73 +219,6 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	if req.Budget == 0 {
 		return r, nil
 	}
-
-	// Prefixes of a valid model trace remain valid. For interior changes
-	// generate fresh schedules with Quint instead of splicing stale states.
-	best, raw := res.Steps, []byte(req.Trace)
-	reproduces := func(other TraceResult) bool {
-		m, w := other.Mismatch, res.Mismatch
-		return other.DriverErr == nil && m != nil && m.Action == w.Action &&
-			m.Picks.String() == w.Picks.String() && slices.Equal(m.Diffs, w.Diffs)
-	}
-	repeat, err := itf.Parse(req.Trace)
-	if err != nil {
-		return r, err
-	}
-	if got := replayTrace(t, "replay", "", 0, repeat, cfg); got.Steps != best || !reproduces(got) {
-		return r, errors.New("original mismatch did not reproduce")
-	}
-	if best > 1 && cfg.Spec != "" {
-		runner, err := quint.Resolve()
-		if err != nil {
-			return r, err
-		}
-		if _, err := runner.Version(t.Context()); err != nil {
-			return r, err
-		}
-		gen, err := runner.GenerateMBT(t.Context(), quint.GenerateOpts{
-			Spec: cfg.Spec, Main: cfg.Module, Invariant: cfg.Invariant, OutDir: t.TempDir(),
-			Traces: req.Budget, MaxSamples: req.Budget, MaxSteps: best - 1, Seed: "1",
-		})
-		if err != nil {
-			return r, err
-		}
-		for _, path := range gen.TraceFiles {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				return r, err
-			}
-			candidate, err := itf.Parse(data)
-			if err != nil {
-				return r, err
-			}
-			r.Attempts++
-			got := replayTrace(t, "candidate", "", r.Attempts, candidate, cfg)
-			if got.Steps < best && reproduces(got) {
-				best, raw, p.Seed = got.Steps, data, gen.Seed
-				if best <= 1 {
-					break
-				}
-			}
-		}
-		after, _, err := quint.SpecClosureSHA256(cfg.Spec)
-		if err != nil || after != p.SpecSHA256 {
-			return r, errors.New("model changed while shrinking")
-		}
-	}
-	if best < r.Steps && (best > 0 || cfg.AllowZeroSteps) {
-		r.ReducedSteps = best
-		r.Reduced, err = conformance.AnnotateTrace(raw, p, best+1)
-		if err != nil {
-			return r, err
-		}
-		final, err := itf.Parse(r.Reduced)
-		if err != nil {
-			return r, err
-		}
-		if got := replayTrace(t, "reduced", "", 0, final, cfg); !reproduces(got) || got.Steps != best {
-			return r, errors.New("reduced mismatch did not reproduce")
-		}
-	}
-	return r, nil
+	err = shrinkFailure(t, cfg, req, &r, p, tr, res)
+	return r, err
 }

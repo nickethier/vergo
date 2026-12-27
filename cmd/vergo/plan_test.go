@@ -118,7 +118,12 @@ func TestReplayHintOnlyAutomaticMBTFiles(t *testing.T) {
 		}
 	}
 	a := conformance.Artifact{Kind: "mbt", Test: "TestCampaign", FailurePath: ".vergo/failures/mbt-a.itf.json", Status: "mismatch", RegressionsDir: "testdata/x"}
-	if hint := replayHint(target, []conformance.Artifact{a}); !strings.HasSuffix(hint, "vergo regress add -target outbox -test TestCampaign -expect itf .vergo/failures/mbt-a.itf.json") {
+	a.Timeline = []conformance.TimelineStep{{Step: longRun + 1}}
+	if hint := replayHint(target, []conformance.Artifact{a}); !strings.Contains(hint, "in the same way: vergo shrink -target outbox -test TestCampaign .vergo/failures/mbt-a.itf.json\n") {
+		t.Fatalf("no hint to shorten a long run: %s", hint)
+	}
+	a.Timeline = nil
+	if hint := replayHint(target, []conformance.Artifact{a}); strings.Contains(hint, "vergo shrink") || !strings.HasSuffix(hint, "vergo regress add -target outbox -test TestCampaign -expect itf .vergo/failures/mbt-a.itf.json") {
 		t.Error(hint)
 	}
 }

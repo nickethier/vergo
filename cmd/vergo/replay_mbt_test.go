@@ -122,3 +122,80 @@ targets:
 		t.Fatalf("model drift: %v", err)
 	}
 }
+
+const repeatedKey = `package keys
+import (
+ "context"
+ "testing"
+ "github.com/nickethier/vergo/pkg/mbt"
+ "github.com/nickethier/vergo/pkg/itf"
+)
+type driver struct { sum int; seen map[int]bool }
+func (d *driver) Reset(context.Context)error{d.seen=map[int]bool{};return nil}
+func (d *driver) Close()error{return nil}
+func (d *driver) Step(_ context.Context, action string, picks itf.Picks) error {
+ if action!="use" {return nil}
+ r:=picks.Reader(); key:=r.Int("key")
+ if d.seen[key] { FAIL }
+ d.seen[key]=true
+ d.sum+=key
+ return r.Err()
+}
+func (d *driver) Snapshot(context.Context)(map[string]int,error){return map[string]int{"sum":d.sum},nil}
+func TestKeys(t *testing.T){
+ mbt.Run(t,mbt.Config[map[string]int]{
+   Spec:"keys.qnt",Module:"keys",Invariant:"safe",Seed:"1",Traces:1,MaxSteps:25,Observe:[]string{"sum"},
+   NewDriver:func()mbt.Driver[map[string]int]{return &driver{}},
+ })
+}
+`
+
+// A shorter run is found by leaving steps out, also if it fails with other
+// values, and if the code panics.
+func TestShrinkLeavesStepsOut(t *testing.T) {
+	requireQuint(t)
+	root := newMultiEngineModule(t)
+	writeModuleFile(t, root, "vergo.yaml", `version: 1
+targets:
+  - name: keys
+    engine: go-conformance
+    package: .
+    race: false
+    tests: [TestKeys]
+`)
+	writeModuleFile(t, root, "keys.qnt", `module keys {
+ var sum: int
+ var pauses: int
+ action init = all { sum' = 0, pauses' = 0 }
+ action use(key) = all { sum' = sum + key, pauses' = pauses }
+ action pause = all { sum' = sum, pauses' = pauses + 1 }
+ action step = any { { nondet key = 1.to(30).oneOf() use(key) }, pause }
+ val safe = sum >= 0
+}`)
+	for name, tc := range map[string]struct{ code, want string }{
+		"other values": {"d.sum++", "they differ here"},
+		"panic":        {`panic("seen before")`, "panic: seen before"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := os.RemoveAll(filepath.Join(root, ".vergo", "failures")); err != nil {
+				t.Fatal(err)
+			}
+			writeModuleFile(t, root, "keys_test.go", strings.Replace(repeatedKey, "FAIL", tc.code, 1))
+			if _, _, err := verifyModule(root, nil, false, nil); err == nil {
+				t.Fatal("verify passed")
+			}
+			files, err := filepath.Glob(filepath.Join(root, ".vergo", "failures", "mbt-*.itf.json"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("saved failures %v %v", files, err)
+			}
+			got, human, err := dispatchModule("shrink", []string{files[0], "-target", "keys"}, nil)
+			if !errors.Is(err, errDivergence) {
+				t.Fatalf("shrink: %v %s", err, human)
+			}
+			r := got.(conformance.ReplayResult)
+			if r.ReducedSteps != 2 || r.Steps < 5 || len(r.ReducedTimeline) != 3 || !strings.Contains(human, tc.want) {
+				t.Fatalf("got %d steps from %d\n%s", r.ReducedSteps, r.Steps, human)
+			}
+		})
+	}
+}

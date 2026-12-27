@@ -193,8 +193,8 @@ runs the check again.
 
 ## Keep a failure as a test
 
-When a run of your code fails, the block ends with two commands. The first runs
-the same steps again.
+When a run of your code fails, the block ends with commands to copy. The first
+runs the same steps again.
 
 ```sh
 vergo replay -target orders-go -test TestOrdersMBT .vergo/failures/mbt-EXAMPLE.itf.json
@@ -204,7 +204,7 @@ Fix the code, and use it to see that the steps now pass. If the model was wrong
 instead, fix the model and run `vergo verify`, because saved steps belong to the
 model that they came from.
 
-The second command keeps the steps. It works once they pass, and copies them to
+The last command keeps the steps. It works once they pass, and copies them to
 the `RegressionsDir` of the test, which is `testdata/orders` here. Commit the
 new file. The test runs these steps first from then on, also where Quint is not
 installed.
@@ -214,8 +214,23 @@ vergo regress add -target orders-go -test TestOrdersMBT -expect itf .vergo/failu
 ```
 
 A test that you wrote before `vergo connect` created this directory needs a
-`RegressionsDir` in its `mbt.Config`. `vergo shrink` looks for a shorter run that
-fails in the same way.
+`RegressionsDir` in its `mbt.Config`.
+
+### Find a shorter run
+
+Random runs often take many steps that have nothing to do with the bug. After
+more than eight steps, `vergo verify` prints a command that looks for fewer.
+
+```sh
+vergo shrink -target orders-go -test TestOrdersMBT .vergo/failures/mbt-EXAMPLE.itf.json
+```
+
+It leaves steps out as long as the code still fails in the same way, and saves
+the result as a new file. That takes ten seconds to a minute. In the
+[payment example](../examples/distributed/payment/), a server that charges a
+repeated order twice failed after 10 steps, and 5 of them are enough. The
+[reference](quint-reference.md#shrinking-and-model-counterexamples) says what
+counts as the same failure. Keep the shorter file as the test.
 
 ## Work on the model alone
 

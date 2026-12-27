@@ -41,6 +41,9 @@ func replaySelected(root string, cfg manifest.Target, test, path string, data []
 	r.ReplayCommand = replayCommand(cfg.Name, test, path)
 	if r.ReplayCommand != "" {
 		human += "\nRun these steps again: " + r.ReplayCommand
+		if r.RegressionsDir != "" && r.Artifact != "" {
+			human += keepHint(r.ReplayCommand, filepath.ToSlash(path))
+		}
 	}
 	return r, human, err
 }
@@ -74,11 +77,11 @@ func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, bud
 	if r.Status == "passed" && budget == 0 && r.Executed == r.Steps && len(r.Reduced) == 0 && r.Diagnosis == "" && r.Failure == nil {
 		return r, fmt.Sprintf("%s %s: the code matched the model in all %s of this file. This run is not recorded, so vergo verify still has to check the target.", target, test, plural(r.Steps, "step")), nil
 	}
-	if (r.Status != "diverged" && (r.Status != "driver_error" || budget > 0)) || r.Diagnosis == "" || r.Failure == nil || len(r.Timeline) == 0 {
+	if r.Status != "diverged" && r.Status != "driver_error" || r.Diagnosis == "" || r.Failure == nil || len(r.Timeline) == 0 {
 		return nil, "", errors.New("invalid MBT replay verdict")
 	}
 	human := fmt.Sprintf("%s %s: %s\n\n", target, test, r.Failure.Headline())
-	shown := r.Timeline
+	failure, shown := r.Failure, r.Timeline
 	summary := ""
 	if budget > 0 {
 		summary = fmt.Sprintf("\n\nTried %s.", plural(r.Attempts, "other sequence"))
@@ -97,12 +100,19 @@ func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, bud
 			return nil, "", err
 		}
 		r.Reduced = nil
+		// Older test libraries only find runs that fail with the same values.
 		shown = conformance.MismatchTimeline(reduced, r.ReducedSteps)
+		if r.ReducedFailure != nil {
+			failure, shown = r.ReducedFailure, r.ReducedTimeline
+		}
 		summary += fmt.Sprintf(" Shortened %d steps to these %d.", r.Steps, r.ReducedSteps)
 	} else if budget > 0 {
 		summary += " None that fails in the same way is shorter."
 	}
-	return r, human + r.Failure.Text(shown) + summary, errDivergence
+	if r.Note != "" {
+		summary += "\n" + r.Note
+	}
+	return r, human + failure.Text(shown) + summary, errDivergence
 }
 
 func selectMBT(root, target, test, recordedTest string) (manifest.Target, string, error) {

@@ -30,7 +30,7 @@ On the Go side, `pkg/simnet` holds the messages of the code until the test deliv
 ## Read the result
 
 - **The model breaks its own invariant.** The design is wrong, or the model is. Show the person the steps.
-- **The code and the model disagree.** The output lists every step up to the difference. Either one can be wrong. Fix the code if it is the code, and ask the person if it is the model. After the fix, run the `vergo regress add` command that the output shows, to keep the steps as a test.
+- **The code and the model disagree.** The output lists every step up to the difference. Either one can be wrong. If there are more than eight steps, run the `vergo shrink` command from the output first, because fewer steps are easier to understand and explain. Fix the code if it is the code, and ask the person if it is the model. After the fix, run the `vergo regress add` command that the output shows, to keep the steps as a test.
 - **A pass** covers the runs that were tried. It is not a proof. Report how many runs there were, and every action listed as never tested.
 
 More: [Quint testing](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md)
