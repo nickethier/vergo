@@ -27,6 +27,7 @@ rules:
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
   - {name: RuleBlockedStaysOut, topic: generic types}
+  - {name: RuleBoxSizePositive, topic: lists and recursion}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleByAuthorKeepsReviews, topic: sorting}
   - {name: RuleByAuthorOrder, topic: sorting}
@@ -117,6 +118,8 @@ rules:
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInvoiceDistinct, topic: strings}
+  - {name: RuleJoinLonger, topic: lists and recursion}
+  - {name: RuleJoinWaits, topic: lists and recursion}
   - {name: RuleLabelFileOrder, topic: strings}
   - {name: RuleLabelMissing, topic: errors as values}
   - {name: RuleLabeledInRange, topic: interfaces}
@@ -124,6 +127,10 @@ rules:
   - {name: RuleLastSaleHasSKU, topic: maps that a function builds}
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
   - {name: RuleLatestEitherOrder, topic: times}
+  - {name: RuleLeaveGone, topic: lists and recursion}
+  - {name: RuleLeaveOne, topic: lists and recursion, false: a customer can wait twice}
+  - {name: RuleLeaveOthers, topic: lists and recursion}
+  - {name: RuleLevelsAtMostCount, topic: lists and recursion}
   - {name: RuleLimitDiscountsInRange, topic: slices and loops}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
@@ -157,6 +164,7 @@ rules:
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOrderLabelPrefix, topic: strings}
   - {name: RuleOrderLabelsDiffer, topic: strings}
+  - {name: RuleOrdersPositive, topic: lists and recursion}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOwnerIsSet, topic: maps in structs}
@@ -194,6 +202,8 @@ rules:
   - {name: RuleProductionScale, topic: maps in structs}
   - {name: RulePromotionLowers, topic: interfaces, false: an amount can be negative and raise the price}
   - {name: RulePromotionNotMore, topic: interfaces}
+  - {name: RulePutCount, topic: lists and recursion}
+  - {name: RulePutHolds, topic: lists and recursion}
   - {name: RuleQueueDefault, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQuoteInRange, topic: unknown dependencies}

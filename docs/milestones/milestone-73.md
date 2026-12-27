@@ -35,7 +35,7 @@ Replacing a pointer by a copy of its struct is right only if nothing can tell th
 * **No writes.** The function and everything that it calls change no struct that a pointer can reach. A struct made in the function can be filled in before a pointer to it is kept, but not after.
 * **No addresses.** Vergo rejects a comparison of two pointers, or of structs that contain pointers. A pointer can only be compared with nil.
 * **No hidden nil.** Each read of `Value` must follow a test of `NonNil`, or a step that panics when it is false. The validator checks this again on the finished model, without using the first analysis.
-* **No cycles.** A pointer field that leads back to its own struct type, as in a linked list, has [no model](../modules.md#fields-without-a-model). The code cannot use it.
+* **No cycles.** A pointer field that leads back to its own struct type, as in a linked list, had no model here. [Milestone 109](milestone-109.md) adds one.
 
 Vergo tries the older models first. They cover functions that change structs through pointers. The new model is used only when they reject the function, so existing contracts keep their form.
 
@@ -49,7 +49,7 @@ These stay outside:
 
 * a function that writes through one pointer and reads through another kind of pointer, or through a pointer field
 * a pointer kept in a loop to a struct that the loop changes
-* linked lists and trees
+* linked lists and trees (see [Milestone 109](milestone-109.md))
 * pointers to slices; pointers to numbers and strings came with [Milestone 84](milestone-84.md)
 * pointers held by an interface or a package variable
 

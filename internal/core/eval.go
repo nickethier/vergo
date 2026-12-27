@@ -96,11 +96,14 @@ func evaluateValid(p *Program, args []Value, limit *int, answer func(Answer) Val
 	if limit != nil {
 		fuel = uint64(*limit)
 	}
-	return (&frame{p: p, args: args, fuel: &fuel, answer: answer, depth: recursionDepth(p, args)}).invoke()
+	return (&frame{p: p, args: args, fuel: &fuel, answer: answer, depth: recursionDepth(p, args), work: new(int)}).invoke()
 }
 
 func (p *Program) validArgument(t semanticType, a Value) bool {
 	if r, ok := p.Records[t.id]; ok {
+		if r.Linked {
+			return p.validNode(t.id, a)
+		}
 		if a.Word != 0 || a.Slice != nil || len(a.Fields) != len(r.Fields) {
 			return false
 		}
@@ -148,6 +151,9 @@ func (p *Program) validArgument(t semanticType, a Value) bool {
 // zero is the zero value of type t.
 func (p *Program) zero(t string) Value {
 	if r, ok := p.Records[t]; ok {
+		if r.Linked {
+			return Value{Fields: make([]Value, 1)}
+		}
 		v := Value{Fields: make([]Value, len(r.Fields))}
 		for i, f := range r.Fields {
 			v.Fields[i] = p.zero(f.Type)
@@ -165,6 +171,9 @@ func (p *Program) zeroValue(t string, v Value) bool {
 	if v.Word != 0 || !isArray(t) && len(v.Slice) != 0 || slices.ContainsFunc(v.Slice, func(x uint64) bool { return x != 0 }) {
 		return false
 	}
+	if p.Records[t].Linked {
+		return len(v.Fields) == 1
+	}
 	for i, f := range v.Fields {
 		if !p.zeroValue(p.Records[t].Fields[i].Type, f) {
 			return false
@@ -176,6 +185,9 @@ func (p *Program) zeroValue(t string, v Value) bool {
 // zeroOf returns the zero value of type t.
 func (p *Program) zeroOf(t string) Value {
 	if r, ok := p.Records[t]; ok {
+		if r.Linked {
+			return Value{Fields: make([]Value, 1)}
+		}
 		v := Value{Fields: make([]Value, len(r.Fields))}
 		for i, f := range r.Fields {
 			v.Fields[i] = p.zeroOf(f.Type)
@@ -214,12 +226,15 @@ type frame struct {
 	depth   uint64
 	fuel    *uint64
 	budget  uint64 // the fuel at the start of the call
+	work    *int   // how many times functions called themselves so far
 	answer  func(Answer) Value
 }
 
 // A bounded repair pass can scan the window in both directions.
 // The contract proof must establish sufficiency of this budget.
 const scanFuelFactor = 20
+
+const maxSelfCalls = 1 << 20
 
 func defaultFuel(p *Program, args []Value) uint64 {
 	// General control flow has no inferred length bound. Use the same
@@ -256,7 +271,7 @@ func defaultFuel(p *Program, args []Value) uint64 {
 }
 
 func recursionDepth(p *Program, args []Value) uint64 {
-	if p.Recursive {
+	if p.Recursive && !p.OwnFuel {
 		return uint64(len(args[0].Slice)) + 1
 	}
 	return 0
@@ -265,7 +280,7 @@ func recursionDepth(p *Program, args []Value) uint64 {
 func (f *frame) invoke() (Execution, error) {
 	p := f.p
 	var pos cursor
-	if p.Recursive && f.depth == 0 {
+	if p.callsItself() && *f.fuel == 0 || p.Recursive && !p.OwnFuel && f.depth == 0 {
 		return p.exit(pos.site(p, "call", 0), nil, ErrFuel)
 	}
 	f.cache = make(map[*Expr]Value)
@@ -357,18 +372,26 @@ func (f *frame) values(es []*Expr) ([]Value, error) {
 // Every typed call binds parameters and environment in the validated
 // input order. A successful return fills one effect site (including all
 // tuple components). A fault unwinds instead of resuming that site.
+//
+// A function that calls itself twice needs much more time than fuel.
 func (f *frame) call(op operation) (Value, error) {
 	args, err := f.values(op.Args)
 	if err != nil {
 		return Value{}, err
 	}
 	q := f.p.callee(op.ID)
-	child := frame{p: q, args: args, fuel: f.fuel, answer: f.answer, depth: recursionDepth(q, args)}
+	child := frame{p: q, args: args, fuel: f.fuel, answer: f.answer, depth: recursionDepth(q, args), work: f.work}
 	if op.ID == selfCallee {
 		child.depth = f.depth - 1
 	}
 	if f.p.OwnFuel {
 		own := f.budget
+		if op.ID == selfCallee {
+			own-- // invoke found some.
+			if *f.work++; *f.work > maxSelfCalls {
+				return Value{}, ErrFuel
+			}
+		}
 		child.fuel = &own
 	}
 	if q.Step != nil && !q.genericLoop() {
@@ -623,6 +646,10 @@ func (f *frame) expr(e *Expr) (Value, error) {
 		}
 		v.Slice = updated.cells
 	default:
+		if e.Op == "const" && f.p.Records[e.Type].Linked {
+			v = f.p.zero(e.Type) // nil
+			break
+		}
 		if e.Op == "const" && e.Type == "string" {
 			raw, _ := hex.DecodeString(e.Value)
 			v.Slice = make([]uint64, len(raw))

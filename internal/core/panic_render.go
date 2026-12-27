@@ -86,7 +86,7 @@ func (v *view) machineChecks(n *Node, body string) string {
 				body = branch("0 ≤ "+v.term(e.Args[1]), body, ".panic")
 			}
 		case "call":
-			call := v.calls[e.ID]
+			call := v.callABI(e)
 			if call.encoding == panicResult || call.encoding == stepResult {
 				args := make([]string, len(e.Args))
 				for i, arg := range e.Args {
@@ -144,7 +144,7 @@ func (v *view) quoteMachineChecks(n *Node, code string) string {
 				code = quoteChoice("0 ≤ "+v.quotedTerm(e.Args[1]), code, quoteYield(".panic"))
 			}
 		case "call":
-			call := v.calls[e.ID]
+			call := v.callABI(e)
 			if call.encoding == panicResult || call.encoding == stepResult {
 				args := make([]string, len(e.Args))
 				for i, arg := range e.Args {

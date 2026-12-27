@@ -14,7 +14,7 @@ import (
 // Lean only finds the libraries that the list of imports names. An extra one
 // makes a library wait for nothing.
 func TestLibraryImports(t *testing.T) {
-	roots := libraries{loopNeeds{}.module(), loopNeeds{true, true, true}.module(), bitsModule, numberModule, convertModule, durationModule}
+	roots := libraries{loopNeeds{}.module(), loopNeeds{true, true, true}.module(), bitsModule, numberModule, convertModule, durationModule, recursionModule(loopNeeds{}.module())}
 	for _, l := range textLibraries {
 		roots = append(roots, l.library)
 	}
@@ -35,7 +35,7 @@ func TestLibraryImports(t *testing.T) {
 		}
 		seen++
 	}
-	if seen != 27 {
+	if seen != 28 {
 		t.Errorf("%d libraries", seen)
 	}
 }

@@ -176,7 +176,7 @@ func (p *Program) describe(e *Expr) string {
 	case "convert", "truncate", "struct", "byte-copy":
 		return e.Type + "(" + p.arguments(e.Args) + ")"
 	case "field":
-		return p.describe(e.Args[0]) + "." + p.Records[e.Args[0].Type].Fields[e.ID].Name
+		return p.describe(e.Args[0]) + "." + p.fields(e.Args[0].Type)[e.ID].Name
 	case "extract":
 		return fmt.Sprintf("%s.%s%d", p.describe(e.Args[0]), e.Op, e.ID)
 	case "read":
