@@ -182,7 +182,13 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if p, err = g.copyRoot(f, err); err == nil {
 		return p, nil
 	}
-	return g.copyGeneric(f, err, args)
+	p, err = g.copyGeneric(f, err, args)
+	if err != nil {
+		if q, other := g.ownedRoot(f); q != nil && other == nil {
+			return q, nil
+		}
+	}
+	return p, err
 }
 
 // copyRoot lowers a copy of f without function values. err says why f itself
@@ -285,9 +291,13 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 	}
 	// The last attempts also trust that other packages add no types. Errors are
 	// flags as long as that is enough.
+	var asked *variantSet
 	for i := range 4 {
 		trust, answers := i%2 == 1, i >= 2
 		set := g.interfaceTypes(f, trust, answers)
+		if i == 2 {
+			asked = set
+		}
 		if set == nil || trust && len(set.trusted)+len(set.foreign) == 0 {
 			continue
 		}
@@ -310,7 +320,29 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 			err = other
 		}
 	}
+	if q, other := g.answered(f, asked, args...); other == nil {
+		return q, nil
+	}
 	return nil, err
+}
+
+// answered tries a model in which errors have answers and functions can still
+// change structs that they lend to each other. Pointers are no values in it.
+func (g *graph) answered(f *ssa.Function, set *variantSet, args ...types.Type) (*Program, error) {
+	if set == nil || !set.writes {
+		return nil, errors.New("another model covers this")
+	}
+	h := g.fresh()
+	if concrete, undo := knownInterfaces(f); concrete != nil {
+		defer undo()
+		h.readOnly.concrete = concrete
+	}
+	h.rule, h.variants = g.rule, set
+	h.errors = h.errors.withAnswers()
+	if problem := h.checkQuestions(); problem != "" {
+		return nil, errors.New(problem)
+	}
+	return h.checked(f, args...)
 }
 
 // fallback tries the models without interfaces as values. err says why the
@@ -355,6 +387,9 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if err != nil {
 		return g.withMapFields(f, err, args...)
 	}
+	if err := g.loudValue(); err != nil {
+		return nil, err
+	}
 	if g.outsideError && g.loudError != nil {
 		return nil, g.loudError
 	}
@@ -393,6 +428,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 
 type graph struct {
 	copied      bool          // the root is a copy made by specialized
+	owned       bool          // the root is in a package made by ownedRoot
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
 	calls       int           // how many calls have a number until the tree is complete
 	lends       bool          // the root borrows the struct behind its first parameter
@@ -431,7 +467,11 @@ type graph struct {
 	loudError    *instructionError
 	panickyError bool              // The Error method of an error that the graph makes can panic.
 	message      *instructionError // Some code calls an Error method itself, and not fmt.
-	rule         bool              // The root is a Go rule, so no published proof depends on its layout.
+	// fmt prints a value whose type nothing shows. It can be any that the graph
+	// puts into an interface.
+	printsOutside bool
+	lowered       []*lowering
+	rule          bool // The root is a Go rule, so no published proof depends on its layout.
 }
 
 type bindings map[ssa.Value]*Expr
@@ -747,7 +787,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	if len(g.active) == 0 {
-		g.skips = rootSkips(f, g.fieldMaps, g.unknown != nil)
+		g.skips = rootSkips(f, g.fieldMaps, g.unknown != nil, g.variants)
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
 			g.skips.variants, g.skips.unknown, g.skips.rule, g.skips.linked = g.variants, g.unknown != nil, g.rule, g.linked
@@ -757,7 +797,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
-		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldMaps, g.unknown != nil, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
+		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldMaps, g.unknown != nil, g.variants, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
 	}
 	g.missedMap = g.missedMap || g.skips != nil && g.skips.missed
 	g.readOnly.skips = g.skips
@@ -828,8 +868,12 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	p.ReturnsReceiver = writable && returnsReceiver(f)
 	l.callback = callback
 	l.p = p
+	g.lowered = append(g.lowered, &l)
 	if isCloneStand(f) {
 		p.Erased |= erasedMapClone
+	}
+	if isReadStand(f) {
+		p.Erased |= erasedReadAll
 	}
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
@@ -2238,6 +2282,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.closedInterfaceCall(env, v) {
 				return l.interfaceCall(env, v, b, j, checks)
 			}
+			delete(env, v) // A loop can keep the result of the call in an earlier pass.
 			e, err := l.call(env, v)
 			if err != nil {
 				return nil, err

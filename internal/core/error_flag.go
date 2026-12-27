@@ -10,7 +10,7 @@ import (
 // Erased operations have no residual call in the IR. Retain their source
 // assumptions even for discarded results and after JSON replay. These flags
 // can add obligations only. Source correspondence requires fresh extraction.
-type erasedOperations uint16
+type erasedOperations uint32
 
 const (
 	erasedItoa erasedOperations = 1 << iota
@@ -28,6 +28,8 @@ const (
 	erasedLocks
 	erasedHandover
 	erasedMapClone // not translated, see cloneTrust
+	erasedPrinting // see printingTrust
+	erasedReadAll  // not translated, see readAllTrust
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

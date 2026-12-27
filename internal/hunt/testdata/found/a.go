@@ -55,3 +55,18 @@ func (m *M) Put(x int) int { m.M["a"] = x; return x }
 func OtherMapName(x int) (int, int) { v := M{M: map[string]int{"a": 1}}; m := v.M; return m["a"], v.Put(x) }
 
 func UntypedCount(x uint) int { return 1 << (-7 >> x) }
+
+type counted struct{ n int }
+
+func newCounted(n int) *counted { return &counted{n} }
+func (c *counted) next() int    { c.n++; return c.n }
+func NewInLoop(xs []int) int {
+	s := 0
+	for _, x := range xs {
+		c := newCounted(x)
+		for range 2 {
+			s += c.next()
+		}
+	}
+	return s
+}

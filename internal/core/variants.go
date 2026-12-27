@@ -54,6 +54,7 @@ type variantSet struct {
 	trusted map[string]bool
 	foreign map[string]string // types of other packages that break it
 	errors  *errorQuestions   // nil if an error is only a flag
+	writes  bool              // A function sets a field behind a pointer that it got.
 }
 
 // variantKey names the record of an interface type. It is empty for a type
@@ -167,6 +168,8 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 					asked = true
 				}
 				switch v := inst.(type) {
+				case *ssa.Store:
+					s.writes = s.writes || !ownStorage(v.Addr)
 				case *ssa.MakeInterface:
 					if !isError(v.Type()) && !panicOnly(v) && !variadicPlumbing(v) {
 						hold(v.Type(), v.X.Type())
@@ -413,6 +416,30 @@ func (l *lowering) interfaceOf(env bindings, v ssa.Value) *Expr {
 	return l.value(env, v)
 }
 
+// otherError converts an error to interface to, for example to pass it to a
+// function that formats its arguments. It returns nil if the error could hold one
+// of the types that the code looks for in to.
+func (l *lowering) otherError(env bindings, v *ssa.ChangeInterface, to types.Type) *Expr {
+	if !isError(v.X.Type()) || slices.ContainsFunc(l.variants.types[variantKey(to)], func(t types.Type) bool {
+		return types.Implements(t, v.X.Type().Underlying().(*types.Interface))
+	}) {
+		return nil
+	}
+	x, typ := l.value(env, v.X), l.typ(to)
+	if x == nil || typ == "" {
+		return nil
+	}
+	e := l.zeroRecord(typ)
+	if x.Type == errorRecord {
+		e.Args[variantKind] = &Expr{Op: "lookup", Type: "uint8", Args: []*Expr{l.field(x, variantKind), kindLiteral(0), kindLiteral(0), kindLiteral(otherKind)}}
+	} else if x.Type == errorFlag {
+		e.Args[variantKind] = &Expr{Op: "lookup", Type: "uint8", Args: []*Expr{negate(&Expr{Op: "==", Type: "bool", Args: []*Expr{x, {Op: "const", Type: errorFlag, Value: "false"}}}), boolLiteral(false), kindLiteral(0), kindLiteral(otherKind)}}
+	} else {
+		return nil
+	}
+	return e
+}
+
 // variant makes the model of an interface that holds value x of type held.
 func (l *lowering) variant(t, held types.Type, x *Expr) *Expr {
 	typ := l.typ(t)
@@ -463,7 +490,8 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		}
 		x := l.interfaceOf(env, v.X)
 		if x == nil {
-			return nil, false, nil
+			env[v] = l.otherError(env, v, to)
+			return nil, env[v] != nil, nil
 		}
 		if nilKind, known := l.knownKind(x, 0); known && nilKind {
 			env[v] = l.zeroRecord(l.typ(to))
@@ -471,6 +499,9 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 		}
 		kind, held := l.heldType(from, x)
 		if kind == 0 {
+			if env[v] = l.otherError(env, v, to); env[v] != nil {
+				return nil, true, nil
+			}
 			return nil, true, l.fail(v, "conversion of an interface that can hold values of unknown types")
 		}
 		if env[v] = l.variant(to, held, l.held(x, kind)); env[v] == nil {

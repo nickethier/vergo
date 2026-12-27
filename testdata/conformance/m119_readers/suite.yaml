@@ -1,0 +1,50 @@
+name: m119_readers
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.interface, type.pointer, type.error, func.method, func.variadic]
+packages:
+  - path: example.org/vergo/conformance/m119
+    candidates: [Decoder.Byte, Check, Encode, First, Flag, Kind, Length, NewDecoder, Pair, ReadFlag, Restart, Show, Split]
+    blockers:
+      - {selector: Copied, code: unsupported_callee, feature: func.method}
+      - {selector: Either, code: unsupported_callee, feature: func.call}
+      - {selector: Exactly, code: unsupported_callee, feature: func.call}
+      - {selector: File, code: unsupported_callee, feature: func.call}
+      - {selector: Fill, code: unsupported_operation, feature: type.pointer}
+      - {selector: Kept, code: unsupported_callee, feature: func.method}
+      - {selector: Loud, code: unsupported_operation, feature: func.call}
+      - {selector: Shared, code: unsupported_callee, feature: func.method}
+      - {selector: TypeName, code: unsupported_operation, feature: func.call}
+      - {selector: Wrapped, code: unsupported_operation, feature: func.variadic}
+challenges:
+  - name: hides-end
+    package: example.org/vergo/conformance/m119
+    target: flag
+    func: Flag
+    file: probes.go
+    old: "\t\treturn false, err\n"
+    new: "\t\treturn false, nil\n"
+    witness: "_, err := Flag(nil); return err != nil"
+  - name: swaps-bytes
+    package: example.org/vergo/conformance/m119
+    target: pair
+    func: Pair
+    file: probes.go
+    old: "uint16(hi)<<8 | uint16(lo)"
+    new: "uint16(lo)<<8 | uint16(hi)"
+    witness: "n, _ := Pair([]byte{1, 2}); return n == 258"
+  - name: loses-text
+    package: example.org/vergo/conformance/m119
+    target: split
+    func: Split
+    file: probes.go
+    old: "return kind, body, err"
+    new: "return kind, body[:0], err"
+    witness: "_, text, _ := Split([]byte{1, 2}); return len(text) == 1"
+  - name: accepts-everything
+    package: example.org/vergo/conformance/m119
+    target: encode
+    func: Encode
+    file: probes.go
+    old: "return 0, fmt.Errorf(\"cannot encode a %T\", v)"
+    new: "_ = fmt.Errorf(\"cannot encode a %T\", v)\n\treturn 0, nil"
+    witness: "_, err := Encode(3); return err != nil"

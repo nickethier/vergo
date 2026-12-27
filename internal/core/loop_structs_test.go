@@ -200,7 +200,7 @@ func TestLoopStructBoundary(t *testing.T) {
 			next(p.Step).Values[i] = &core.Expr{Op: "slot", Type: p.Slots[i], ID: i}
 		}},
 		"write not logged":  {"Scan", "call of a pointer method on something other", func(p *core.Program) { next(p.Step).ReceiverStores = nil }},
-		"entry not logged":  {"Built", loses, func(p *core.Program) { next(p.Entry).ReceiverStores = nil }},
+		"entry not logged":  {"Built", "a struct that a call returned has no number", func(p *core.Program) { next(p.Entry).ReceiverStores = nil }},
 		"structs exchanged": {"Two", "calls a method on other contents", func(p *core.Program) { slices.Reverse(p.StructSlots) }},
 		"one slot twice":    {"Two", "", func(p *core.Program) { p.StructSlots[1] = p.StructSlots[0] }},
 		"number slot":       {"Scan", "", func(p *core.Program) { p.StructSlots[0] = 0 }},

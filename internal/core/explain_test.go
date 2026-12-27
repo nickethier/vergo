@@ -37,7 +37,13 @@ func Cell(i, j int) int                  { return grid[i][j] }
 func (l Loader) Do(x int) int            { return l.Load(nil) }
 func read(n int, r io.ByteReader) byte          { b, _ := r.ReadByte(); return b }
 func Half(x float64) float64           { return min(x, 1) }
-func Header(data []byte) byte            { return read(1, bytes.NewReader(data)) }
+func Header(data []byte) byte {
+	var r io.ByteReader = bytes.NewReader(data)
+	if len(data) > 3 {
+		r = strings.NewReader("abc")
+	}
+	return read(1, r)
+}
 func Split(s string) string {
 	parts := strings.Split(s, s)
 	for i := 0; i < 3; i++ {
