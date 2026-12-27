@@ -79,6 +79,104 @@ func (s *safe) take(x int) bool {
 	return true
 }
 
+type node struct {
+	V    int
+	Next *node
+}
+
+func push(n *node, v int) *node { return &node{V: v, Next: n} }
+func list(xs []int) *node {
+	var n *node
+	for _, x := range xs {
+		n = push(n, x)
+	}
+	return n
+}
+func (n *node) length() int {
+	count := 0
+	for ; n != nil; n = n.Next {
+		count++
+	}
+	return count
+}
+func (n *node) weigh() int {
+	if n == nil {
+		return 1
+	}
+	return n.V - 2*n.Next.weigh()
+}
+func join(a, b *node) *node {
+	if a == nil {
+		return b
+	}
+	return &node{a.V, join(a.Next, b)}
+}
+
+type tree struct {
+	K           int
+	Left, Right *tree
+}
+
+func (t *tree) insert(k int) *tree {
+	switch {
+	case t == nil:
+		return &tree{K: k}
+	case k < t.K:
+		return &tree{t.K, t.Left.insert(k), t.Right}
+	case k > t.K:
+		return &tree{t.K, t.Left, t.Right.insert(k)}
+	}
+	return t
+}
+func (t *tree) has(k int) bool {
+	switch {
+	case t == nil:
+		return false
+	case k < t.K:
+		return t.Left.has(k)
+	case k > t.K:
+		return t.Right.has(k)
+	}
+	return true
+}
+func (t *tree) weigh() int {
+	if t == nil {
+		return 1
+	}
+	return t.K + 2*t.Left.weigh() - 3*t.Right.weigh()
+}
+
+func fact(n int) int {
+	if n <= 1 {
+		return 1
+	}
+	return n * fact(n-1)
+}
+func fib(n int) int {
+	if n < 2 {
+		return n
+	}
+	return fib(n-1) + fib(n-2)
+}
+func gcd(a, b int) int {
+	if b == 0 {
+		return a
+	}
+	return gcd(b, a%b)
+}
+func nested(xs []int) int {
+	if len(xs) == 0 {
+		return 0
+	}
+	return xs[0] + 2*nested(xs[1:])
+}
+func digits(n uint) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return digits(n/10) + string(rune('0'+n%10))
+}
+
 type stack[T any] struct{ items []T }
 
 func (s *stack[T]) push(x T) int { s.items = append(s.items, x); return len(s.items) }

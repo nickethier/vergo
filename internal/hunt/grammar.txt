@@ -771,3 +771,48 @@ for _, <-string> := range slices.Sorted(maps.Keys(<&map[string]int>)) { <&int> =
 <+[]int> := append(groups["a"], <int>)
 <+float64> := <float64>
 <+string> := path.Clean(<string>)
+
+== recursion
+*node => push(nil, <int>)
+*node => push(<*node>, <int>)
+*node => list(<[]int>)
+*node => &node{V: <int>, Next: <*node>}
+*node => join(<*node>, <*node>)
+*node => <*node>.Next
+*node => (*node)(nil)
+*tree => (*tree)(nil).insert(<int>)
+*tree => <*tree>.insert(<int>)
+*tree => &tree{<int>, <*tree>, nil}
+*tree => <*tree>.Left
+*node -> @.length()
+*node -> @.weigh()
+*node -> @.V
+*node -> count(@ == nil)
+*tree -> @.weigh()
+*tree -> count(@.has(x))
+*tree -> @.Left.K
+int => <*node>.V
+int => <*node>.length()
+int => <*node>.weigh()
+int => <*tree>.weigh()
+int => fact(<int> & 31)
+int => fib(<int> & 7)
+int => gcd(<int>, <int>)
+int => nested(<[]int>)
+string => digits(uint(<int>))
+bool => <*tree>.has(<int>)
+bool => <*node> == nil
+<+*node> := <*node>
+<+*node> := <&*node>
+<+*tree> := <*tree>
+<&*node> = push(<1>, <int>)
+<&*node> = <*node>
+<&*tree> = <1>.insert(<int>)
+<&*node>.V = <int>
+<&*node>.Next = <*node>
+<+int>, <+int> := <&*node>.V, <&*node>.length()
+if <&*node> != nil { ... }
+for <-*node> := <&*node>; <1> != nil; <1> = <1>.Next { <&int> += <1>.V }
+for range 40 { <&int> = <1>*3 + <int> }
+<+int> := gcd(<int>, <int>) + fact(<int> & 7)
+_ = <*node>.V
