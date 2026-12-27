@@ -1,0 +1,30 @@
+# Test a service against a Quint model
+
+For a protocol, a queue or a service that must survive crashes and lost messages, a rule about one function is not enough. A [Quint](https://quint-lang.org) model in a `.qnt` file says which steps can happen and what must stay true. Vergo runs the same steps against the Go code and compares the state after each one.
+
+## Who owns what
+
+**The person owns the model**: its steps, its invariant and the variables that the test compares. Without their approval, do not weaken them, leave a variable out, or remove a coverage requirement to make a check pass. You can draft a model. Explain its steps and its invariant in plain words, and ask whether they are right.
+
+**You own the Go test** that connects the model to the code, and the code itself.
+
+## Connect a model to the code
+
+1. `vergo setup -quint` installs Quint. It is a download of up to 140 MB, so ask the person first.
+2. Give every step of the model a named action, and the invariant a `val`.
+3. Run `vergo connect -spec FILE -invariant NAME`. It writes the Go test and adds two checks to `vergo.yaml`. It overwrites nothing.
+4. Fill in each `TODO`. Read the state back from the code. Never compute it in the test, because the test then compares the model with itself.
+5. Run `vergo verify`.
+6. Show that the test can fail. Put a likely bug in the code and run `vergo verify` again. Then undo exactly that edit.
+
+`-omit a,b` leaves out variables that only the model has. The test then says nothing about them, so ask the person before you use it.
+
+A test tries only steps that the model allows. If the code must refuse a request, the model needs an action for the refusal that leaves the state as it is.
+
+## Read the result
+
+- **The model breaks its own invariant.** The design is wrong, or the model is. Show the person the steps.
+- **The code and the model disagree.** The output lists every step up to the difference. Either one can be wrong. Fix the code if it is the code, and ask the person if it is the model. After the fix, run the `vergo regress add` command that the output shows, to keep the steps as a test.
+- **A pass** covers the runs that were tried. It is not a proof. Report how many runs there were, and every action listed as never tested.
+
+More: [Quint testing](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md)

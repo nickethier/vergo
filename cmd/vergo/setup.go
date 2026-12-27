@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,20 +22,23 @@ import (
 	"github.com/nickethier/vergo/internal/lean"
 	"github.com/nickethier/vergo/internal/quint"
 	"github.com/nickethier/vergo/internal/quint/release"
+	"github.com/nickethier/vergo/skills"
 )
 
-//go:embed setup/VERGO.md
-var agentGuide string
-
 const (
-	guideFile = "VERGO.md"
-	// guideMark is how a file shows that its VERGO.md is this guide.
+	// Most agents look for skills in skillDir. Claude Code looks in
+	// claudeSkill, which is a link to it.
+	skillDir    = ".agents/skills/vergo"
+	claudeSkill = ".claude/skills/vergo"
+	// Up to v0.2.0, setup wrote a guide instead of the skill. guideMark tells
+	// it from a file that someone else gave the same name.
+	oldGuide  = "VERGO.md"
 	guideMark = "Written by vergo setup"
-	// agentSection tells agents about the guide. It repeats the one rule that
-	// matters most, for agents that do not open the link.
+	// agentSection tells agents about the skill. It repeats the one rule that
+	// matters most, for agents that neither load skills nor open the link.
 	agentSection = `## Vergo rules
 
-Functions named ` + "`RuleXxx` in `_test.go` files, and the contracts listed in `vergo.yaml`" + `, say what this code must do. The person you work for owns them. Never change, weaken or remove one to make a check pass. Before you change a rule or the code it checks, read [VERGO.md](%s).
+Functions named ` + "`RuleXxx` in `_test.go` files, and the contracts and models listed in `vergo.yaml`" + `, say what this code must do. The person you work for owns them. Never change, weaken or remove one to make a check pass. Before you change a rule or the code it checks, read the [vergo skill](%s).
 `
 )
 
@@ -90,9 +92,10 @@ type setupFile struct {
 
 	text   string
 	create bool
+	link   string // the target, if this is a symbolic link
 }
 
-// setupModule installs Lean and Quint and writes the agent guide. It first says
+// setupModule installs Lean and Quint and writes the agent skill. It first says
 // what it will do, and changes nothing until the user agrees.
 func setupModule(args []string, asJSON bool) (result any, human string, err error) {
 	f := flag.NewFlagSet("setup", flag.ContinueOnError)
@@ -102,7 +105,7 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	f.BoolVar(&yes, "y", false, "do not ask")
 	withLean := f.Bool("lean", true, "install Lean")
 	withQuint := f.Bool("quint", false, "install Quint")
-	withGuide := f.Bool("guide", true, "write the agent guide")
+	withGuide := f.Bool("guide", true, "write the skill for coding agents")
 	if err := f.Parse(args); err != nil {
 		return nil, "", moduleError("invalid_arguments", err)
 	}
@@ -134,7 +137,7 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 		var failure *moduleFailure
 		switch {
 		case errors.As(err, &failure) && failure.Code == "no_module" && (*withLean || *withQuint):
-			report.Notes = append(report.Notes, "This is not a Go module, so there is no place for the agent guide. Run vergo setup again inside your module to add it.")
+			report.Notes = append(report.Notes, "This is not a Go module, so there is no place for the agent skill. Run vergo setup again inside your module to add it.")
 		case err != nil:
 			return nil, "", err
 		default:
@@ -172,7 +175,7 @@ func setupModule(args []string, asJSON bool) (result any, human string, err erro
 	}
 	fmt.Fprintln(setupStderr)
 
-	// The guide comes first: it is quick, and useful even if the download fails.
+	// The skill comes first: it is quick, and useful even if the download fails.
 	for i := range report.Files {
 		if err := report.Files[i].write(root); err != nil {
 			return report, "", moduleError("setup_failed", err)
@@ -220,7 +223,7 @@ func planLean() (*setupLean, error) {
 	platform := runtime.GOOS + "/" + runtime.GOARCH
 	release, ok := leanRelease(platform)
 	if !ok {
-		return nil, moduleError("unsupported_platform", fmt.Errorf("vergo setup cannot install Lean on %s. Install Lean %s yourself and put it on PATH, or run vergo setup -lean=false for the agent guide alone", platform, lean.Version))
+		return nil, moduleError("unsupported_platform", fmt.Errorf("vergo setup cannot install Lean on %s. Install Lean %s yourself and put it on PATH, or run vergo setup -lean=false for the agent skill alone", platform, lean.Version))
 	}
 	return &setupLean{release: release, setupTool: setupTool{
 		Version: lean.Version, Status: "planned", Path: filepath.Join(dir, "bin", "lean"),
@@ -325,21 +328,17 @@ func (q *setupQuint) install() error {
 // Existing text is never changed or removed.
 func planGuide(root *os.Root, report *setupReport) error {
 	note := func(format string, args ...any) { report.Notes = append(report.Notes, fmt.Sprintf(format, args...)) }
-	old, err := root.ReadFile(guideFile)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		report.Files = append(report.Files, setupFile{Path: guideFile, text: agentGuide, create: true})
-	case err != nil:
+	if err := planSkill(root, report, note); err != nil {
 		return err
-	case !strings.Contains(string(old), guideMark):
-		note("%s already exists and is not Vergo's guide, so it was left alone and no guide was added.", guideFile)
-		return nil
-	case string(old) != agentGuide:
-		note("%s was left alone because it differs from the guide in this version of Vergo. To replace it, delete it and run vergo setup again.", guideFile)
+	}
+	guide, err := root.ReadFile(oldGuide)
+	hasGuide := err == nil && strings.Contains(string(guide), guideMark)
+	if hasGuide {
+		note("%s is the guide of an older Vergo. The skill in %s replaces it. Delete %s, delete the \"Vergo rules\" section that links to it from your AGENTS.md or CLAUDE.md, and run vergo setup again to add the new section.", oldGuide, skillDir, oldGuide)
 	}
 
 	var seen []fs.FileInfo
-	linked := false // an instruction file leads to the guide
+	linked := false // an instruction file leads to the skill
 	for _, name := range agentFiles {
 		info, err := root.Stat(name)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -347,9 +346,9 @@ func planGuide(root *os.Root, report *setupReport) error {
 				continue
 			}
 		}
-		link := guideFile
-		if dir := path.Dir(name); dir != "." {
-			link = "../" + guideFile
+		link := skillDir + "/SKILL.md"
+		if path.Dir(name) != "." {
+			link = "../" + link
 		}
 		section := fmt.Sprintf(agentSection, link)
 		var text []byte
@@ -367,7 +366,7 @@ func planGuide(root *os.Root, report *setupReport) error {
 			linked = true
 			continue
 		}
-		if strings.Contains(string(text), guideFile) || linked && importsAgents(string(text)) {
+		if strings.Contains(string(text), skillDir) || hasGuide && strings.Contains(string(text), oldGuide) || linked && importsAgents(string(text)) {
 			linked = true
 			continue
 		}
@@ -383,13 +382,62 @@ func planGuide(root *os.Root, report *setupReport) error {
 	if linked {
 		return nil
 	}
-	report.Files = append(report.Files, setupFile{Path: "AGENTS.md", text: "# Notes for coding agents\n\n" + fmt.Sprintf(agentSection, guideFile), create: true})
+	report.Files = append(report.Files, setupFile{Path: "AGENTS.md", text: "# Notes for coding agents\n\n" + fmt.Sprintf(agentSection, skillDir+"/SKILL.md"), create: true})
 	// Claude Code skips AGENTS.md when a directory above has a CLAUDE.md.
 	if parent := claudeFileAbove(root.Name()); parent != "" {
-		if link, err := filepath.Rel(filepath.Dir(parent), filepath.Join(root.Name(), guideFile)); err == nil {
+		if link, err := filepath.Rel(filepath.Dir(parent), filepath.Join(root.Name(), skillDir, "SKILL.md")); err == nil {
 			note("Claude Code reads %s instead of the new AGENTS.md. Add this to it yourself:\n\n%s", parent, fmt.Sprintf(agentSection, filepath.ToSlash(link)))
 		}
 	}
+	return nil
+}
+
+// planSkill lists the files of the skill, and the link that Claude Code needs.
+// It leaves a skill that is already there alone.
+func planSkill(root *os.Root, report *setupReport, note func(string, ...any)) error {
+	_, err := root.Lstat(skillDir)
+	installed := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	same := true
+	err = fs.WalkDir(skills.Files, "vergo", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		text, err := skills.Files.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		file := path.Join(path.Dir(skillDir), name)
+		if installed {
+			old, err := root.ReadFile(file)
+			same = same && err == nil && string(old) == string(text)
+			return nil
+		}
+		report.Files = append(report.Files, setupFile{Path: file, text: string(text), create: true})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !same {
+		note("%s was left alone because it differs from the skill in this version of Vergo. To replace it, delete that directory and run vergo setup again.", skillDir)
+	}
+
+	if _, err := root.Lstat(claudeSkill); err == nil {
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		note("%s could not be read (%v), so Claude Code may not find the skill in %s.", claudeSkill, err, skillDir)
+		return nil
+	}
+	// Some projects link one directory of skills to the other.
+	agents, err1 := root.Stat(path.Dir(skillDir))
+	claude, err2 := root.Stat(path.Dir(claudeSkill))
+	if err1 == nil && err2 == nil && os.SameFile(agents, claude) {
+		return nil
+	}
+	report.Files = append(report.Files, setupFile{Path: claudeSkill, link: "../../" + skillDir, create: true})
 	return nil
 }
 
@@ -427,6 +475,18 @@ func claudeFileAbove(module string) string {
 // write creates the file or adds to its end. It cannot replace text: creating
 // fails if the file has appeared since, and adding only appends.
 func (f *setupFile) write(root *os.Root) error {
+	if f.create {
+		if err := root.MkdirAll(path.Dir(f.Path), 0755); err != nil {
+			return err
+		}
+	}
+	if f.link != "" {
+		if err := root.Symlink(f.link, f.Path); err != nil {
+			return err
+		}
+		f.Status = "created"
+		return nil
+	}
 	mode := os.O_WRONLY | os.O_APPEND
 	status := "added_to"
 	if f.create {
@@ -472,7 +532,9 @@ func (r *setupReport) plan() string {
 	for i := range r.Files {
 		f := &r.Files[i]
 		f.Status = "planned"
-		if f.create {
+		if f.link != "" {
+			fmt.Fprintf(&out, "    Create    %s (a link to the skill, for Claude Code)\n", f.Path)
+		} else if f.create {
 			fmt.Fprintf(&out, "    Create    %s\n", f.Path)
 		} else {
 			fmt.Fprintf(&out, "    Add to    %s (a short section at the end, the rest stays as it is)\n", f.Path)
