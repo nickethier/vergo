@@ -102,6 +102,9 @@ func syntaxAt(syntax ast.Node, pos token.Pos) []ast.Node {
 	if syntax == nil || !pos.IsValid() {
 		return nil
 	}
+	if isMixed(syntax) {
+		return mixedAt(syntax, pos)
+	}
 	var path []ast.Node
 	depth := 0
 	ast.Inspect(syntax, func(n ast.Node) bool {

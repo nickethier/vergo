@@ -79,7 +79,7 @@ func supportedValueType(p *Program, t string) bool {
 func (p *Program) supportedList(t string) bool {
 	elem, ok := listElem(t)
 	_, record := p.Records[elem]
-	return ok && (record || elem == "string" || elem == "bool")
+	return ok && (record || elem == "string" || elem == "bool" || float(elem))
 }
 
 // recordMap reports whether t is a map that a record can hold. Its elements are

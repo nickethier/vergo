@@ -205,11 +205,11 @@ func listElement(t types.Type, outer []types.Type) bool {
 	t = types.Unalias(t)
 	named, ok := t.(*types.Named)
 	if !ok || len(outer) == maxIRDepth || slices.Contains(outer, t) {
-		return !ok && (primitive(t) == "string" || primitive(t) == "bool")
+		return !ok && listLeaf(t)
 	}
 	st, ok := t.Underlying().(*types.Struct)
 	if !ok {
-		return primitive(t) == "string" || primitive(t) == "bool"
+		return listLeaf(t)
 	}
 	if !declaredType(named) {
 		return false
@@ -603,4 +603,11 @@ func (p *Program) validateSkipped(details map[string]recordDetails) error {
 		return fmt.Errorf("pointer arguments with fields that are not modeled")
 	}
 	return nil
+}
+
+// listLeaf reports whether a field can be a slice of t, for a t without fields
+// for which receiverLeaf has no slice.
+func listLeaf(t types.Type) bool {
+	p := primitive(t)
+	return p == "string" || p == "bool" || float(p)
 }

@@ -208,7 +208,8 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	if problem != nil {
 		var sort sortError
 		var order *instructionError
-		if errors.As(problem, &order) && order.feature == FeatureRangeMap {
+		original, _ := err.(*instructionError)
+		if errors.As(problem, &order) && order.feature == FeatureRangeMap && (original == nil || original.feature != FeatureRangeMap) {
 			return nil, problem // The original stops inside the iterators of Go's library.
 		}
 		if op, ok := err.(*instructionError); ok && !errors.As(problem, &sort) && op.feature != FeatureGeneric && !laterLine(err, problem) {
@@ -239,7 +240,7 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 // condition. Both ways give the elements of s, though, and so does the result
 // here, append(nil, s...). It returns nil for any other code.
 func (u *copyUnit) clone(list []ast.Stmt) []ast.Stmt {
-	if !u.c.generic || len(list) != 2 {
+	if !u.c.generic || u.inside != nil || len(list) != 2 {
 		return nil
 	}
 	test, ok := list[0].(*ast.IfStmt)

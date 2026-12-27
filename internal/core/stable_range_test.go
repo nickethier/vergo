@@ -87,7 +87,8 @@ func Empty()uint8{m:=make(map[bool]uint8);var n uint8;for _,v:=range m{n+=v};ret
 func Overwrite()uint8{m:=map[bool]uint8{true:9};m[true]=7;var n uint8;for _,v:=range m{n+=v};return n}
 func Alias()bool{m:=map[bool]uint8{true:9};a:=m;for k:=range m{a[false]=0;return k};return false}
 func Reset()bool{m:=map[bool]uint8{};for k:=range m{clear(m);return k};return false}
-func Caller()uint8{return Overwrite()}
+func Pick()uint8{m:=map[uint8]uint8{1:9,2:8};for k:=range m{return k};return 0}
+func Caller()uint8{return Pick()}
 `)
 	for _, name := range []string{"Alias", "Reset", "Caller"} {
 		if _, err := core.Load(".", ".", name); err == nil {

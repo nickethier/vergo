@@ -63,11 +63,12 @@ func Chosen(a, b map[string]int, first bool) int {
 	if first {
 		m = b
 	}
-	total := 0
 	for _, n := range m {
-		total += n
+		if n > 0 {
+			return n
+		}
 	}
-	return total
+	return 0
 }
 
 func Drop(m map[string]int) {

@@ -1,0 +1,61 @@
+name: m116_iterators
+# Go features the candidates exercise, from internal/core/features.go.
+features: [stmt.range_func, func.closure, stmt.range_map, type.map]
+packages:
+  - path: example.org/vergo/conformance/m116
+    candidates: [EmptyPart, Fees, Moved, Odd, Pairs, Repeated, Resumed, Sum, Tags, Tickets, Weighed, tally]
+    blockers:
+      - selector: Every
+        code: unsupported_argument
+        feature: func.closure
+      - selector: Finished
+        code: unsupported_operation
+        feature: func.closure
+      - selector: First
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Inverse
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Shelf.Up
+        code: unsupported_result
+        feature: func.closure
+      - selector: Stopped
+        code: unsupported_operation
+        feature: stmt.range_map
+      - selector: Swapped
+        code: unsupported_operation
+        feature: func.closure
+challenges:
+  - name: other-separator
+    package: example.org/vergo/conformance/m116
+    target: empty_part
+    func: EmptyPart
+    file: probes.go
+    old: 'strings.SplitSeq(s, ".")'
+    new: 'strings.FieldsFuncSeq(s, func(r rune) bool { return r == 46 })'
+    witness: 'return EmptyPart("a..b")'
+  - name: later-start
+    package: example.org/vergo/conformance/m116
+    target: tickets
+    func: Tickets
+    file: probes.go
+    old: 'other := numbers(0)'
+    new: 'other := numbers(1)'
+    witness: 'return Tickets(1) == 231'
+  - name: calls-negative
+    package: example.org/vergo/conformance/m116
+    target: fees
+    func: Fees
+    file: probes.go
+    old: 'if k < 0 {'
+    new: 'if k < -1 {'
+    witness: 'return Fees(1, -1) == 16'
+  - name: more-than-two
+    package: example.org/vergo/conformance/m116
+    target: repeated
+    func: Repeated
+    file: probes.go
+    old: 'if n > 1 {'
+    new: 'if n > 2 {'
+    witness: 'return Repeated([]int{1, 1})'

@@ -145,6 +145,13 @@ func RangeFunc() int {
 	}
 	return s
 }
+func RangeFuncUnknown(seq func(func(int) bool)) int {
+	s := 0
+	for v := range seq {
+		s += v
+	}
+	return s
+}
 
 // stmt.go
 

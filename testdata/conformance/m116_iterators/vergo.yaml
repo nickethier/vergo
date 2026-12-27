@@ -1,0 +1,23 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: empty_part
+    package: example.org/vergo/conformance/m116
+    func: EmptyPart
+    contract: verify/EmptyPart.lean
+    proof: verify/EmptyPartProof.lean
+  - name: tickets
+    package: example.org/vergo/conformance/m116
+    func: Tickets
+    contract: verify/Tickets.lean
+    proof: verify/TicketsProof.lean
+  - name: fees
+    package: example.org/vergo/conformance/m116
+    func: Fees
+    contract: verify/Fees.lean
+    proof: verify/FeesProof.lean
+  - name: repeated
+    package: example.org/vergo/conformance/m116
+    func: Repeated
+    contract: verify/Repeated.lean
+    proof: verify/RepeatedProof.lean

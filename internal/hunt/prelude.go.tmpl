@@ -4,6 +4,7 @@ package p
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"sync"
 )
 
@@ -344,6 +345,87 @@ func adder(n int) op           { return func(x int) int { return x + n } }
 func counter(n int) func() int { return func() int { n++; return n } }
 func twice(f op) op {
 	return func(x int) int { return f(f(x)) }
+}
+
+func upTo(n int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for i := range n & 3 {
+			if !yield(i) {
+				return
+			}
+		}
+	}
+}
+func each(xs []int) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for i, x := range xs {
+			if x == 0 {
+				continue
+			}
+			if !yield(i, x) {
+				return
+			}
+		}
+	}
+}
+func shifted(seq iter.Seq[int], n int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for x := range seq {
+			n++
+			if !yield(x + n) {
+				return
+			}
+		}
+	}
+}
+func (s *stack[T]) down(yield func(T) bool) {
+	for i := len(s.items) - 1; i >= 0; i-- {
+		if !yield(s.items[i]) {
+			return
+		}
+	}
+}
+
+type option struct {
+	name  string
+	apply func(*point)
+}
+
+func (o option) use(p *point) int {
+	if o.apply == nil {
+		return -1
+	}
+	o.apply(p)
+	return p.A
+}
+func withA(a int) option { return option{"a", func(p *point) { p.A = a }} }
+func withB(b int) option {
+	return option{apply: func(p *point) {
+		if b < 0 {
+			b = -b
+		}
+		p.B += b
+	}, name: "b"}
+}
+func build(opts ...option) point {
+	var p point
+	for i, o := range opts {
+		if o.apply != nil {
+			o.apply(&p)
+		}
+		p.A += i * len(o.name)
+	}
+	return p
+}
+func setter(m map[string]int, k string) func(int) int {
+	return func(x int) int { m[k] += x; return len(m) }
+}
+func tally(xs []int) map[int]int {
+	m := map[int]int{}
+	for _, x := range xs {
+		m[x]++
+	}
+	return m
 }
 
 var (

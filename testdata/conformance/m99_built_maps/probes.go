@@ -322,3 +322,12 @@ func (t *Total) Present(came, left []string) map[string]bool {
 	t.Customers += len(present)
 	return present
 }
+
+func Captured(keys []string) int {
+	m := map[string]int{}
+	add := func(key string) { m[key]++ }
+	for _, key := range keys {
+		add(key)
+	}
+	return len(m)
+}

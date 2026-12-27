@@ -73,7 +73,7 @@ type copyReason struct {
 	texts     bool // It writes to a strings.Builder or converts characters, see text_builders.go and text_runes.go.
 	locks     bool // It takes a lock, see locks.go.
 	reserves  bool // It moves a slice to larger memory, see reserved_capacity.go.
-	generic   bool // It is generic or calls a generic function, see generic_copies.go.
+	generic   bool // It is generic, calls a generic function or loops over its own map, see generic_copies.go and any_order.go.
 }
 
 // needsCopy reports whether there is a reason to copy f. Generic functions are
@@ -101,6 +101,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 		switch x := n.(type) {
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
+		case *ast.RangeStmt:
+			found = found || isFunctionType(src.info.TypeOf(x.X))
+			generic = generic || ownMapLoop(src.info, x, decl.Body)
 		case *ast.DeferStmt:
 			if lit, ok := ast.Unparen(x.Call.Fun).(*ast.FuncLit); ok {
 				called[lit] = true
@@ -123,7 +126,7 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				called[s.Sel] = true
 			}
 			if g := staticFunction(src.info, fun); g != nil {
-				takes := slices.ContainsFunc(tupleTypes(g.Signature().Params()), holdsFunctions)
+				takes := takesFunctions(g.Signature())
 				found = found || takes
 				generic = generic || copiedGeneric(g) || sorterOf(g) != ""
 				_, isLock, _ := lockMethod(g)
@@ -191,6 +194,14 @@ func isFunctionList(t types.Type) bool {
 	}
 	s, ok := t.Underlying().(*types.Slice)
 	return ok && isFunctionType(s.Elem())
+}
+
+// takesFunctions reports whether a parameter is a function, or holds functions
+// in a list or in the fields of structs.
+func takesFunctions(sig *types.Signature) bool {
+	return slices.ContainsFunc(tupleTypes(sig.Params()), func(t types.Type) bool {
+		return holdsFunctions(t) || isFunctionStruct(t) || isStructList(t)
+	})
 }
 
 func holdsFunctions(t types.Type) bool { return isFunctionType(t) || isFunctionList(t) }
