@@ -23,7 +23,7 @@ func newFiles() *token.FileSet { return token.NewFileSet() }
 // fileText returns the file of a function. The function starts in line 2.
 func fileText(src string) string {
 	var paths []string
-	for _, p := range []string{"cmp", "crypto/subtle", "errors", "fmt", "maps", "math", "math/bits", "slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8"} {
+	for _, p := range []string{"cmp", "crypto/subtle", "errors", "fmt", "maps", "math", "math/bits", "path", "slices", "sort", "strconv", "strings", "time", "unicode", "unicode/utf8"} {
 		if regexp.MustCompile(`\b` + path.Base(p) + `\.`).MatchString(src) {
 			paths = append(paths, fmt.Sprintf("%q", p))
 		}

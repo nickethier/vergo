@@ -166,3 +166,10 @@ func (c *Counter) with(f func() int) int {
 }
 
 func (c *Counter) InCall() int { return c.with(c.Get) }
+
+// Go does not order the read against the call that writes the same entry.
+func BesideCall(x int) (int, bool) {
+	c := Cache{items: map[string]int{"a": 1}, max: 5}
+	m := c.items
+	return m["a"], c.Put("a", x)
+}

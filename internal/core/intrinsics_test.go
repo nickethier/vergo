@@ -159,6 +159,14 @@ func Changes(xs []uint64) (s uint64) {
 	}
 	return s
 }
+func Itself(x, y, n uint64) uint64 {
+	p := n
+	for range 2 {
+		p = p + n&1
+	}
+	s, _ := bits.Add64(x, y, p&p)
+	return s
+}
 func RuleSum(a, b, c uint64) bool { s, _ := bits.Add64(a, b, c); return s == a+b+c }
 
 type bit uint64
@@ -192,7 +200,7 @@ func Loop(xs []uint64) (s uint64) {
 	return s + c
 }
 `)
-	for _, name := range []string{"Arbitrary", "Two", "Word", "WordSub", "Value", "Passed", "Joined", "Starts", "Changes", "RuleSum"} {
+	for _, name := range []string{"Arbitrary", "Two", "Word", "WordSub", "Value", "Passed", "Joined", "Starts", "Changes", "Itself", "RuleSum"} {
 		if _, err := core.Load(".", ".", name); err == nil || !strings.Contains(err.Error(), "with a carry that is not clearly 0 or 1, for which Go defines no result") {
 			t.Errorf("%s: got %v", name, err)
 		}

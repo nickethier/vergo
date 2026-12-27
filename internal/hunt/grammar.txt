@@ -700,3 +700,73 @@ time.Duration -> int(@ / time.Second)
 <&time.Duration> *= 3
 <&time.Duration> += <time.Duration>
 <&time.Duration> %= time.Minute
+
+== fields
+shop => shop{Stock: map[string]int{"k": 4, "a": <int>}}
+shop => shop{Stock: map[string]int{}, Sold: <int>}
+shop => shop{}
+int => <&shop>.put(<string>, <int>)
+int => <&shop>.Stock[<string>]
+int => len(<&shop>.Stock)
+int => <&shop>.Sold
+shop -> @.Sold
+shop -> len(@.Stock)
+shop -> @.Stock["a"]*3 + @.Stock["k"]
+<+shop> := <shop>
+<+shop> := shop{Stock: map[string]int{"a": <int>, "b": 2}}
+<+shop> := <&shop>
+<&shop>.put(<string>, <int>)
+<&shop>.Stock[<string>] = <int>
+<&shop>.Stock["a"] += <int>
+<&shop>.Stock = map[string]int{"k": <int>}
+delete(<&shop>.Stock, <string>)
+<+map[string]int> := <&shop>.Stock
+<+map[string]int> := maps.Clone(<&shop>.Stock)
+<+int>, <+error> := <&shop>.take(<string>, <int>)
+<+int>, <+int> := <&shop>.Stock["a"], <3>.put("a", <int>)
+<+int>, <+int> := <&map[string]int>["a"], <&shop>.put("a", <int>)
+<+int> := <&map[string]int>["a"] + <&shop>.put("a", 6)
+<+int>, <+bool> := <&map[string]int>[<string>]
+<+int>, <+int> := len(<&map[string]int>), <&shop>.put("n", 1)
+safe => safe{n: <int>}
+safe -> @.n
+<+safe> := safe{n: <int>}
+<&safe>.add(<int>)
+<+int>, <+int> := <&safe>.add(<int>), <3>.get()
+<+bool> := <&safe>.take(<int>)
+<+int>, <+int> := <&safe>.n, <3>.add(1)
+
+== helpers
+map[string]int => map[string]int{"k": 4, "a": <int>}
+map[string]int => maps.Clone(<map[string]int>)
+map[string]int -> len(@)
+map[string]int -> @["a"]
+map[string]int -> strings.Join(slices.Sorted(maps.Keys(@)), ",")
+[]string => slices.Sorted(maps.Keys(<map[string]int>))
+string => path.Clean(<string>)
+string => path.Clean("/" + <string> + "/../a")
+float64 => float64(<int>) / 2
+float64 => -<float64>
+float64 => math.Round(<float64>)
+float64 => math.Floor(<float64>)
+float64 => math.Ceil(<float64>)
+float64 => math.Trunc(<float64>)
+float64 -> count(@ > 1.5)
+float64 -> count(math.Signbit(@))
+time.Duration => time.Duration(<int>)
+time.Duration -> int(@)
+[]int => groups[<string>]
+int => len(groups[<string>])
+bool => slices.Contains(groups[<string>], <int>)
+<+map[string]int> := <map[string]int>
+<+map[string]int> := maps.Clone(<&map[string]int>)
+<&map[string]int>[<string>] = <int>
+delete(<&map[string]int>, <string>)
+<+[]string> := slices.Sorted(maps.Keys(<&map[string]int>))
+for _, <-string> := range slices.Sorted(maps.Keys(<&map[string]int>)) { <&int> = <3>*2 + <2>[<1>]; ... }
+<+time.Duration>, <+error> := time.ParseDuration(<string>)
+<+time.Duration>, <+error> := time.ParseDuration(strconv.Itoa(<int>&1023) + "ms")
+<+[]int> := groups[<string>]
+<+[]int> := append(groups["a"], <int>)
+<+float64> := <float64>
+<+string> := path.Clean(<string>)

@@ -48,3 +48,8 @@ func LentArray() (byte, int) { var a [2]byte; return a[0], put(a[:]) }
 
 func Carry(a, b, c uint64) (uint64, uint64) { return bits.Sub64(a, b, c) }
 func Subtle(a, b uint8) int                { return subtle.ConstantTimeByteEq(a, b) }
+
+type M struct{ M map[string]int }
+
+func (m *M) Put(x int) int { m.M["a"] = x; return x }
+func OtherMapName(x int) (int, int) { v := M{M: map[string]int{"a": 1}}; m := v.M; return m["a"], v.Put(x) }

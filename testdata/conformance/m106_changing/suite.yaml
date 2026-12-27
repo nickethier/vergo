@@ -35,6 +35,9 @@ packages:
       - selector: After
         code: unsupported_operation
         feature: type.map
+      - selector: BesideCall
+        code: unsupported_operation
+        feature: type.map
       - selector: ByValue
         code: unsupported_operation
         feature: type.map

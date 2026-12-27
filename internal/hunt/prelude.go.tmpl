@@ -4,6 +4,7 @@ package p
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 type point struct{ A, B int }
@@ -59,6 +60,23 @@ func (s *shop) take(k string, n int) (int, error) {
 	s.Stock[k] = have - n
 	s.Sold += n
 	return have - n, nil
+}
+
+type safe struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (s *safe) add(x int) int { s.mu.Lock(); defer s.mu.Unlock(); s.n += x; return s.n }
+func (s *safe) get() int      { s.mu.Lock(); n := s.n; s.mu.Unlock(); return n }
+func (s *safe) take(x int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if x < 0 || x > s.n {
+		return false
+	}
+	s.n -= x
+	return true
 }
 
 type stack[T any] struct{ items []T }
@@ -234,6 +252,7 @@ var (
 	prices = map[string]int{"a": 3, "ab": 5, "": 7}
 	labels = [4]string{"zero", "one", "", "three"}
 	longs  = [2]string{"a text that is long enough to be shared, 1", "a text that is long enough to be shared, 2"}
+	groups = map[string][]int{"a": {1, 2, 3}, "b": {}, "ab": {-4}}
 	sizes  = []int{4, 0, -1, 1 << 30}
 )
 
