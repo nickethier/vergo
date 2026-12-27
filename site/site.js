@@ -2,12 +2,16 @@
 {
   const escape = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const mark = (name, s) => `<span class="${name}">${s}</span>`;
-  const go = /(\/\/.*)|("[^"\n]*")|\b(package|import|func|return|if|for|int|int64|uint64|bool|true|false)\b/g;
+  const go = /(\/\/.*)|("[^"\n]*")|\b(package|import|func|return|if|for|range|select|case|defer|var|type|struct|map|string|error|nil|any|int|int64|uint64|bool|true|false)\b/g;
+  const quint = /(\/\/.*)|("[^"\n]*")|\b(module|var|val|pure|def|action|nondet|all|any|if|else|and|or|int|str|bool|true|false|Set|List)\b/g;
+  const words = (s, pattern) => s.replace(pattern, (m, comment, string) => mark(comment ? "c" : string ? "s" : "k", m));
   const color = {
-    go: s => s.replace(go, (m, comment, string) => mark(comment ? "c" : string ? "s" : "k", m)),
+    go: s => words(s, go),
+    quint: s => words(s, quint),
     console: s => s
       .replace(/^\$ .*$/gm, m => mark("k", m))
-      .replace(/^( +)(broken|proved|passed)(?= )/gm, (_, space, word) => space + mark(word === "broken" ? "bad" : "good", word)),
+      .replace(/^( +)(broken|proved|passed)(?= )/gm, (_, space, word) => space + mark(word === "broken" ? "bad" : "good", word))
+      .replace(/^[✓✗]|&lt;-- mismatch$/gm, m => mark(m === "✓" ? "good" : "bad", m)),
     yaml: s => s.replace(/^( *(?:- )?)([\w-]+:)/gm, (_, space, key) => space + mark("k", key)).replace(/#.*$/gm, m => mark("c", m)),
   };
   for (const code of document.querySelectorAll("pre code[data-lang]")) {

@@ -55,11 +55,7 @@ func TestSite(t *testing.T) {
 	guide := read(filepath.Join(site, "guide.html"))
 	block := func(id string) string {
 		t.Helper()
-		match := regexp.MustCompile(`(?s)<pre id="` + id + `"[^>]*><code[^>]*>(.*?)</code>`).FindStringSubmatch(guide)
-		if match == nil {
-			t.Fatalf("the guide has no block %s", id)
-		}
-		return html.UnescapeString(match[1])
+		return siteBlock(t, guide, id)
 	}
 	t.Chdir(t.TempDir())
 	t.Setenv("GOWORK", "off")
@@ -99,6 +95,98 @@ func TestSite(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "  proved   RulePage\n") {
 		t.Errorf("the final version is not proved\n%s", &out)
+	}
+}
+
+// siteBlock returns the text of a code block on a page of the website.
+func siteBlock(t *testing.T, page, id string) string {
+	t.Helper()
+	match := regexp.MustCompile(`(?s)<pre id="` + id + `"[^>]*><code[^>]*>(.*?)</code>`).FindStringSubmatch(page)
+	if match == nil {
+		t.Fatalf("the page has no block %s", id)
+	}
+	return html.UnescapeString(match[1])
+}
+
+// hasLines reports the first part of an excerpt that the text does not have.
+// Each part, between lines that end in "…", must follow the one before it.
+func hasLines(text, excerpt string) (missing string) {
+	for part := range strings.SplitSeq(excerpt, "…") {
+		part = strings.Trim(part, "\n")
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		_, after, ok := strings.Cut(text, part)
+		if !ok {
+			return part
+		}
+		text = after
+	}
+	return ""
+}
+
+// TestSiteModels runs the example in the website's guide to models.
+func TestSiteModels(t *testing.T) {
+	page, err := os.ReadFile("../../site/models.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := func(id string) string { return siteBlock(t, string(page), id) }
+	requireQuint(t)
+	root := newMultiEngineModule(t)
+	write := func(name, text string) { writeModuleFile(t, root, name, text+"\n") }
+	write("seat.go", block("seat-first"))
+	write("seat_test.go", block("seat-test"))
+	write("seat.qnt", block("seat-model"))
+	output := func(id string, fails bool, args ...string) {
+		t.Helper()
+		var out bytes.Buffer
+		err := run(args, &out)
+		text := "$ vergo " + strings.Join(args, " ") + "\n" + out.String()
+		if err != nil {
+			text += err.Error()
+		}
+		if missing := hasLines(text, block(id)); missing != "" || (err != nil) != fails {
+			t.Errorf("%s: %v\n%s\nthe guide says\n%s", id, err, text, missing)
+		}
+	}
+	output("connect-out", false, "connect", "-spec", "seat.qnt", "-invariant", "safe")
+	write("seat_mbt_test.go", block("seat-driver"))
+	second := regexp.MustCompile(`(?s)\tif s.owner != "" \{\n\t\treturn false // refund it\n\t\}`).ReplaceAllLiteralString(block("seat-first"), block("fix-second"))
+	for _, step := range []struct {
+		code, output string
+		fails        bool
+	}{
+		{block("seat-first"), "run-first", true},
+		{second, "run-second", true},
+		{block("seat-final"), "run-final", false},
+	} {
+		write("seat.go", step.code)
+		if out, err := exec.Command("go", "test", "-run", "TestBuy|TestHoldEnds", ".").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", step.output, err, out)
+		}
+		output(step.output, step.fails, "verify")
+	}
+}
+
+// TestSiteRaft checks that the code on the raft page is still in the example.
+func TestSiteRaft(t *testing.T) {
+	page, err := os.ReadFile("../../site/raft.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := regexp.MustCompile(`(?s)<pre data-from="([^"]*)"[^>]*><code[^>]*>(.*?)</code>`).FindAllStringSubmatch(string(page), -1)
+	if len(blocks) == 0 {
+		t.Fatal("no code")
+	}
+	for _, block := range blocks {
+		source, err := os.ReadFile(filepath.Join("../../examples/distributed/raft", block[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(source), html.UnescapeString(block[2])) {
+			t.Errorf("%s no longer has\n%s", block[1], html.UnescapeString(block[2]))
+		}
 	}
 }
 

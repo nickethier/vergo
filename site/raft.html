@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test a real library against a model</title>
+<meta name="description" content="How Vergo tests hashicorp/raft against a model, with lost messages and restarting servers, and how to do the same for your own service.">
+<meta property="og:title" content="Test a real library against a model">
+<meta property="og:description" content="How Vergo tests hashicorp/raft against a model, with lost messages and restarting servers, and how to do the same for your own service.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nickethier.github.io/vergo/raft.html">
+<meta property="og:image" content="https://nickethier.github.io/vergo/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#020e38">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html">Vergo</a>
+    <nav aria-label="Site">
+      <a href="guide.html">Rules</a>
+      <a href="models.html" aria-current="page">Models</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/commands.md">Commands</a>
+      <a href="https://github.com/nickethier/vergo">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="band paper">
+<div class="wrap guide">
+<nav class="toc" aria-label="On this page">
+  <a href="#run">Run it</a>
+  <a href="#model">The model</a>
+  <a href="#network">The network</a>
+  <a href="#steps">Connect the steps</a>
+  <a href="#rare">Reach rare cases</a>
+  <a href="#break">Break it</a>
+  <a href="#limits">What it leaves out</a>
+  <a href="#yours">Test your library</a>
+</nav>
+<div>
+<h1>Test a real library against a model</h1>
+<p class="lead">Three servers must agree on one list of commands while messages get lost and servers restart. This example tests <a href="https://github.com/hashicorp/raft">hashicorp/raft</a>, a Go library that does that job, without changing it. Then you break the library and watch the test notice.</p>
+<p>If you have not used a model with Vergo yet, start with <a href="models.html">the first guide</a>. You do not need to know Raft. One server is the leader. It copies each new command to the others, and a command is <em>committed</em> once most of them have it. If the leader disappears, the others elect a new one.</p>
+
+<section id="run">
+<h2>Run it</h2>
+<p>The example is in Vergo’s repository. Build Vergo from the same checkout, so that the command and the test library match.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">git clone https://github.com/nickethier/vergo
+cd vergo
+go install ./cmd/vergo
+vergo setup -quint -lean=false -guide=false
+cd examples/distributed/raft
+vergo verify</code></pre></div>
+<p>After about a minute, both checks pass. Vergo played 150 random runs of 80 steps against three real raft servers in one test process. After every step, each server was in the state that the model expected.</p>
+</section>
+
+<section id="model">
+<h2>What the model says</h2>
+<p><a href="https://github.com/nickethier/vergo/blob/main/examples/distributed/raft/raft.qnt"><code>raft.qnt</code></a> is about 350 lines. It starts with what an outsider can see of each server.</p>
+<div class="block"><pre data-from="raft.qnt" tabindex="0"><code data-lang="quint">  // What the test reads back from each server.
+  var role: int -&gt; str
+  var term: int -&gt; int
+  var votedTerm: int -&gt; int
+  var votedFor: int -&gt; int
+  var leader: int -&gt; int
+  var log: int -&gt; List[Entry]
+  var commit: int -&gt; int
+  var applied: int -&gt; List[int]</code></pre></div>
+<p>Then it lists what can happen. A message is sent in one step and arrives in another, so anything can come in between. It can also get lost, and a server can restart with only what is on its disk.</p>
+<div class="block"><pre data-from="raft.qnt" tabindex="0"><code data-lang="quint">  action step = any {
+    { nondet server = oneOf(SERVERS) timeoutNow(server) },
+    { nondet server = oneOf(SERVERS) restart(server) },
+    { nondet server = oneOf(SERVERS) propose(server) },
+    { nondet from = oneOf(SERVERS) nondet peer = oneOf(SERVERS) sendAppend(from, peer) },
+    { nondet call = oneOf(voteCalls) receiveVote(call) },
+    { nondet call = oneOf(voteCalls) receiveVoteReply(call) },
+    { nondet call = oneOf(appendCalls) receiveAppend(call) },
+    { nondet call = oneOf(appendCalls) receiveAppendReply(call) },
+    { nondet call = oneOf(appendCalls) loseAppend(call) },
+  }</code></pre></div>
+<p>Last come the promises. There are never two leaders in one term, two servers never commit different commands at the same place, and logs that agree at one place agree on everything before it. Vergo checks the model against them first, in 3,000 runs.</p>
+</section>
+
+<section id="network">
+<h2>Take control of the network</h2>
+<p>A normal network delivers messages when it likes. For the model to decide, the test needs a network that waits. raft lets its users supply their own transport, so the test gives it one that holds every request until a step delivers it, answers it or loses it.</p>
+<p class="name">cluster_test.go</p>
+<div class="block"><pre data-from="cluster_test.go" tabindex="0"><code data-lang="go">func (n *network) call(from, to int, command, reply any, closed &lt;-chan struct{}) error {
+	r := &amp;request{from: from, to: to, command: command, reply: reply, done: make(chan error, 1)}
+	n.mu.Lock()
+	n.waiting = append(n.waiting, r)
+	n.mu.Unlock()
+	select {
+	case err := &lt;-r.done:
+		return err
+	case &lt;-closed:
+		return errLost
+	}
+}</code></pre></div>
+<p>Time is under control as well. Vergo plays each run with a clock that moves only when every goroutine is waiting, so raft’s own timers cost no real time. The test sets those timers so long that no election starts by itself.</p>
+</section>
+
+<section id="steps">
+<h2>Connect the steps</h2>
+<p><code>vergo connect</code> wrote the first version of <a href="https://github.com/nickethier/vergo/blob/main/examples/distributed/raft/raft_mbt_test.go"><code>raft_mbt_test.go</code></a>. Most actions became a line or two. Losing a message, for example, returns an error to the server that waits for the answer.</p>
+<p class="name">raft_mbt_test.go</p>
+<div class="block"><pre data-from="raft_mbt_test.go" tabindex="0"><code data-lang="go">		mbt.Bind("loseAppend", func(ctx context.Context, in onAppend) error {
+			k := key{false, in.Call.From, in.Call.To, in.Call.Term}
+			d.moving[k].done &lt;- errLost
+			delete(d.moving, k)
+			return nil
+		}),</code></pre></div>
+<p>After each step, <code>Snapshot</code> reads all eight variables from the servers: some through raft’s public functions, some from its disk, and the commands from the application that receives them. When a message arrives, the test also compares its content with the message in the model. A wrong message is then reported where it was sent, not many steps later.</p>
+</section>
+
+<section id="rare">
+<h2>Make sure rare cases happen</h2>
+<p>Random runs can pass because nothing interesting happened. This test therefore also fails if the runs miss a situation where such code tends to break. One of the three is a moment when two servers both believe they lead.</p>
+<p class="name">raft_mbt_test.go</p>
+<div class="block"><pre data-from="raft_mbt_test.go" tabindex="0"><code data-lang="go">			"two leaders at once": mbt.Reaches(func(s itf.State) bool {
+				leaders := 0
+				anyServer(s, func(n int) bool {
+					if read[string](s, "role")[n] == "Leader" {
+						leaders++
+					}
+					return false
+				})
+				return leaders &gt; 1
+			}).AtLeast(3),</code></pre></div>
+<p>It happened in 8 of the 150 runs. A server dropped commands that were never committed in 39 runs, and a command reached an application in 45. When a rare case never comes up, change the model: allow fewer elections, for example, so that more steps make progress.</p>
+</section>
+
+<section id="break">
+<h2>Break it on purpose</h2>
+<p>A test that has never failed proves little. Copy raft out of the module cache and point the example at your copy.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">cp -r "$(go list -m -f '{{.Dir}}' github.com/hashicorp/raft)" /tmp/raft
+chmod -R u+w /tmp/raft
+go mod edit -replace github.com/hashicorp/raft=/tmp/raft</code></pre></div>
+<p>A new leader must not commit commands from an earlier term just because most servers have them, since a later leader could still remove them. In raft, half a line in <code>/tmp/raft/commitment.go</code> takes care of that. Delete <code>&amp;&amp; quorumMatchIndex &gt;= c.startIndex</code> and run the check again.</p>
+<pre id="broken" class="out" tabindex="0"><code data-lang="console">$ vergo verify raft-go
+✗ raft-go: failed (conformance_failed)
+…
+      raft_mbt_test.go:318: MBT mismatch (120 passed, 30 failed):
+          trace "trace_0" (index 0), step 60, action "receiveAppendReply", …
+          commit[2]: want 0, got 2
+…</code></pre>
+<p>In the first run, server 2 leads in term 4 and learns that server 1 has stored an entry from term 2. The broken code commits it at once. The model says that nothing is committed yet. No data is lost at that moment, so a test that only looks for lost data would not notice yet.</p>
+<p>To go back to the real library, undo the change to <code>go.mod</code>.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">git checkout go.mod</code></pre></div>
+</section>
+
+<section id="limits">
+<h2>What it leaves out</h2>
+<p>The pass covers 150 runs of three servers. It does not prove raft correct, and the example leaves out these parts.</p>
+<ul>
+<li>Timers and heartbeats. The test starts each election with the message that raft uses to hand over leadership.</li>
+<li>Pre-votes, pipelining, snapshots, membership changes and disk errors.</li>
+<li>The order of events inside one server. Each step runs until raft has nothing left to do.</li>
+</ul>
+<p>Write such a list for your own model. It tells the next reader what a pass is worth, and it shows where other tests are still needed.</p>
+</section>
+
+<section id="yours">
+<h2>Test your own service or library</h2>
+<ol>
+<li><strong>Find where messages and time enter.</strong> A transport, a client interface or a <code>net.PacketConn</code> is enough. Vergo’s <a href="https://github.com/nickethier/vergo/blob/main/pkg/simnet/README.md">simulated network</a> can stand in for real sockets.</li>
+<li><strong>Model one conversation first.</strong> Get one request and its answer to agree, then add loss, then restarts.</li>
+<li><strong>When the two disagree, find out who is right.</strong> Early on it is often the model. Correct it only when you can say why the code is right.</li>
+<li><strong>Name the rare cases</strong> that worry you, and require them.</li>
+<li><strong>Plant a bug</strong> before you trust a pass.</li>
+</ol>
+<p>The <a href="https://github.com/nickethier/vergo/blob/main/docs/distributed.md">other distributed examples</a> show an outbox that survives crashes, a heartbeat over UDP and a lease with an expired writer.</p>
+</section>
+</div>
+</div>
+</main>
+<footer class="band navy">
+  <div class="wrap">
+    <p>Vergo is open source under the <a href="https://github.com/nickethier/vergo/blob/main/LICENSE">MIT license</a>. The Scholar pays homage to the Go gopher designed by Renée French.</p>
+    <nav aria-label="More">
+      <a href="guide.html">Rules guide</a>
+      <a href="models.html">Models guide</a>
+      <a href="choose.html">Rules or models</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">Go coverage</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/roadmap.md">Roadmap</a>
+      <a href="https://github.com/nickethier/vergo/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

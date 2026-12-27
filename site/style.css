@@ -81,6 +81,7 @@ pre code { font-size: inherit; overflow-wrap: normal; }
 
 .see { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 36px 56px; align-items: start; }
 .see h2 + p { margin: 18px 0 24px; }
+.see p + p { margin-top: 14px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .tabs button { min-height: 44px; padding: 0 16px; border: 2px solid var(--navy); border-radius: 6px; background: none; color: inherit; font: 600 16px Figtree, system-ui, sans-serif; cursor: pointer; }
 .tabs [aria-pressed=true] { background: var(--navy); color: var(--cream); }
@@ -99,17 +100,26 @@ pre code { font-size: inherit; overflow-wrap: normal; }
 .steps h3 + p { margin: 6px 0 14px; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; }
 .two h2 + p, .stack > * + * { margin-top: 18px; }
-ul { padding-left: 1.2em; margin: 0; }
+ul, ol { padding-left: 1.2em; margin: 0; }
 li + li { margin-top: 8px; }
+
+/* One run of a model, step by step */
+.run { font-size: 16px; }
+.run th { font-size: 15px; font-weight: 600; color: var(--soft); }
+.run th, .run td { padding: 9px 14px 9px 0; }
+.run td:first-child { white-space: normal; }
+.run .off td { background: #ffd9d0; font-weight: 700; }
+.run .off td:first-child { padding-left: 12px; }
 
 /* Guide */
 .guide { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: 72px; }
 .toc { position: sticky; top: 28px; align-self: start; font-size: 16px; }
-.toc a { display: block; padding: 5px 0; text-decoration: none; }
+.toc a { display: block; break-inside: avoid; padding: 5px 0; text-decoration: none; }
 .toc a:hover { text-decoration: underline; }
 .guide h1 { font-size: clamp(36px, 5vw, 56px); }
 .guide section { margin-top: 64px; }
 .guide section > * + *, .lead { margin-top: 18px; }
+.lead + p { margin-top: 18px; }
 .guide section > .name { margin-bottom: -12px; }
 .lead { font-size: 20px; line-height: 1.5; }
 .note { background: #d5f7f2; padding: 14px 18px; border-radius: 6px; }
@@ -117,6 +127,8 @@ table { width: 100%; border-collapse: collapse; }
 th { text-align: left; }
 th, td { padding: 11px 16px 11px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td:first-child { white-space: nowrap; }
+.compare td { width: 38%; }
+.compare td:first-child { width: 24%; white-space: normal; }
 
 @media (max-width: 900px) {
   .block pre { padding-top: 50px; }
@@ -135,5 +147,7 @@ td:first-child { white-space: nowrap; }
   .rows tr { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .rows td { display: block; border: 0; padding: 2px 0; white-space: normal; }
   .rows td::before { content: attr(data-l); }
+  .compare td, .compare td:first-child { width: auto; }
+  .compare td::before { font-weight: 600; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

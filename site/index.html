@@ -22,7 +22,8 @@
   <div class="wrap">
     <a class="brand" href="index.html">Vergo</a>
     <nav aria-label="Site">
-      <a href="guide.html">Guide</a>
+      <a href="guide.html">Rules</a>
+      <a href="models.html">Models</a>
       <a href="https://github.com/nickethier/vergo/blob/main/docs/commands.md">Commands</a>
       <a href="https://github.com/nickethier/vergo">GitHub</a>
     </nav>
@@ -130,6 +131,36 @@ Proved means the rule holds for every input, according to Vergo's model of the c
   </div>
 </section>
 
+<section class="band paper">
+  <div class="wrap see">
+    <div>
+      <h2>Some bugs need the wrong order of events</h2>
+      <p>This code lets a customer hold a seat for ten minutes. Its tests pass. Then Bob lets his seat go, Ann takes it, and five minutes later the timer from Bob’s hold takes the seat away from Ann.</p>
+      <p>A rule about one function cannot say that. A <strong>model</strong> can. You describe what should happen, and Vergo plays random runs of it against your real code, with late messages, crashes and waiting. After every step, the two must agree.</p>
+      <p>These are tests, not proofs. They cover the runs that were tried.</p>
+      <div class="go">
+        <a class="button" href="models.html">Follow the models guide</a>
+        <a href="choose.html">Rules, models or both?</a>
+      </div>
+    </div>
+    <div>
+      <table class="run">
+        <caption class="skip">The run that finds the bug: who holds the seat after each step</caption>
+        <thead><tr><th>What happens</th><th>Model</th><th>Your code</th></tr></thead>
+        <tbody>
+          <tr><td>Bob holds the seat</td><td>Bob</td><td>Bob</td></tr>
+          <tr><td>Five minutes pass</td><td>Bob</td><td>Bob</td></tr>
+          <tr><td>Bob lets it go</td><td>Free</td><td>Free</td></tr>
+          <tr><td>Ann holds the seat</td><td>Ann</td><td>Ann</td></tr>
+          <tr class="off"><td>Five minutes pass</td><td>Ann</td><td>Free</td></tr>
+        </tbody>
+      </table>
+      <p class="name" style="margin-top:14px">Who holds the seat after each step. Vergo found this in 3 of 50 random runs.</p>
+      <p>The same method <a href="raft.html">tests hashicorp/raft</a>, with three real servers.</p>
+    </div>
+  </div>
+</section>
+
 <section class="band cyan">
   <div class="wrap two">
     <div class="stack">
@@ -167,6 +198,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
         <li>Go that Vergo cannot model yet, such as channels and callbacks. <code>vergo try</code> can often still test those rules.</li>
       </ul>
       <p><a href="guide.html#proof">What a proof covers</a></p>
+      <p>For order, timing and crashes, <a href="models.html">test against a model</a>.</p>
     </div>
   </div>
 </section>
@@ -175,7 +207,9 @@ Proved means the rule holds for every input, according to Vergo's model of the c
   <div class="wrap">
     <p>Vergo is open source under the <a href="https://github.com/nickethier/vergo/blob/main/LICENSE">MIT license</a>. The Scholar pays homage to the Go gopher designed by Renée French.</p>
     <nav aria-label="More">
-      <a href="guide.html">Guide</a>
+      <a href="guide.html">Rules guide</a>
+      <a href="models.html">Models guide</a>
+      <a href="choose.html">Rules or models</a>
       <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">Go coverage</a>
       <a href="https://github.com/nickethier/vergo/blob/main/docs/roadmap.md">Roadmap</a>
       <a href="https://github.com/nickethier/vergo/issues">Issues</a>
