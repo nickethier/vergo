@@ -144,7 +144,7 @@ func TestUnknownModels(t *testing.T) {
 		"Fetch": "Store.Get, Store.Log", "Twice": "Store.Get, Store.Log", "Sum": "Store.Get, Store.Log", "ItemSize": "Store.Item",
 		"Named": "Store.Find", "FindTwice": "Store.Find", "Meter.Next": "Meter.Read", "Meter.Both": "Meter.Read", "Apply": "Apply.f",
 		"Empty": "Meter.Read", "Expired": "time.Now", "Age": "time.Now", "Left": "time.Now",
-		"Missing": "Store.Get", "UseNum": "Store.Use",
+		"Missing": "Store.Get", "UseNum": "Store.Use", "Fill": "Store.Fill",
 		"Plain": "", "HasStore": "",
 	} {
 		p, err := core.Load(".", "./testdata/unknown", name)
@@ -184,7 +184,6 @@ func TestUnknownErrorsAreTrusted(t *testing.T) {
 func TestUnknownRefusals(t *testing.T) {
 	for name, want := range map[string]string{
 		"Raw":    "gets a slice from code from outside",
-		"Fill":   "hands a pointer to code from outside",
 		"Send":   "hands a slice to code from outside",
 		"Map":    "hands a map to code from outside",
 		"Each":   "hands a function to code from outside",

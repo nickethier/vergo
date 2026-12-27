@@ -50,7 +50,7 @@ GOTOOLCHAIN=go1.26.12 vergo scan --json strings slices cmp maps | jq .result.sta
 
 ## Direct contracts
 
-[CutPrefix](../examples/strings/CutPrefix.lean) and [CutSuffix](../examples/strings/CutSuffix.lean) specify the remaining bytes and match flag, including misses and empty affixes. Suffix subtraction requires the input length to fit the target signed int. Both proofs load installed strings functions directly, including their internal Go callees.
+[CutPrefix](../stdlib/strings/CutPrefix.lean) and [CutSuffix](../stdlib/strings/CutSuffix.lean) specify the remaining bytes and match flag, including misses and empty affixes. Suffix subtraction requires the input length to fit the target signed int. Both proofs load installed strings functions directly, including their internal Go callees.
 
 The [oracle](../internal/core/stdlib_cuts_test.go) compares target-native Go, fresh and JSON-restored IR, executable Lean and interpreted quotation on 11 cases per function, including NUL and invalid UTF-8. A [source mutation](../internal/core/cut_mutation_test.go) swaps the forwarding calls in memory. Both mutated translations still agree with their IR. On input "ab" and affix "a" the expected prefix result is ("b", true) and the expected suffix result is ("ab", false). Lean proves each mutant disagrees with its expected answer. Independent [backend mutations](../internal/core/control_mutation_test.go) force a false match flag in executable Lean alone and must break agreement.
 

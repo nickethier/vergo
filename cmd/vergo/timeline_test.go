@@ -41,10 +41,10 @@ targets:
 	}
 	report := got.(conformance.ReplayResult)
 	rows := report.Timeline
-	if len(rows) != 5 || rows[0].Step != 2 || rows[0].PacketID != "" || rows[1].PacketID != "2" || rows[2].PacketID != "3" || rows[3].Mismatch || rows[4].Step != 6 || !rows[4].Mismatch || rows[4].Action != "deliver" || rows[4].Picks != `{"id": 18446744073709551617}` || rows[4].PacketID != "18446744073709551617" {
+	if len(rows) != 7 || rows[0].Changes != "n = 0" || rows[2].PacketID != "" || rows[3].PacketID != "2" || rows[4].PacketID != "3" || rows[5].Mismatch || rows[6].Step != 6 || !rows[6].Mismatch || rows[6].Action != "deliver" || rows[6].Picks != `{"id": 18446744073709551617}` || rows[6].PacketID != "18446744073709551617" {
 		t.Fatalf("timeline %+v", rows)
 	}
-	if report.ReplayCommand != `vergo replay -target counter -test TestCounter 'my '\''trace'\'' $(echo).json'` || !strings.Contains(text, report.ReplayCommand) || !strings.Contains(text, `6  "deliver"  packet 18446744073709551617`) || strings.Contains(text, "future") || strings.Contains(text, "old") {
+	if report.ReplayCommand != `vergo replay -target counter -test TestCounter 'my '\''trace'\'' $(echo).json'` || !strings.Contains(text, report.ReplayCommand) || !strings.Contains(text, "6  deliver(id: 18446744073709551617)  n = 1   <-- they differ here") || !strings.Contains(text, "1  old() ") || strings.Contains(text, "future") {
 		t.Fatal(text)
 	}
 	writeModuleFile(t, root, path, `{"states":[{"n":1},{"n":2,"mbt::actionTaken":"inc"}]}`)
@@ -65,8 +65,8 @@ func TestReplayTimelineLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := conformance.MismatchTimeline(tr, 1)
-	text := conformance.FormatTimeline(rows)
-	if len(text) > 500 || !utf8.ValidString(text) || !strings.HasSuffix(rows[1].Action, "…") || !strings.HasSuffix(rows[1].Picks, "…") {
+	text := conformance.FormatTimeline(rows, "")
+	if len(text) > 700 || !strings.Contains(text, "(no change)") || !utf8.ValidString(text) || !strings.HasSuffix(rows[1].Action, "…") || !strings.HasSuffix(rows[1].Picks, "…") {
 		t.Fatal(text)
 	}
 	if replayCommand("counter", "TestCounter", "bad\npath") != "" || !strings.HasSuffix(replayCommand("counter", "TestCounter", "-trace"), " ./-trace") {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/nickethier/vergo/internal/contracts"
 )
 
 //go:embed Interpreter.lean
@@ -88,6 +90,16 @@ func typedCollectionGraph(p *Program) bool {
 	return p.typedCollections() || slices.ContainsFunc(p.Callees, typedCollectionGraph)
 }
 
+// returnsWords reports whether p, or a function that it calls, returns a slice of
+// uint64 that comes from one of its arguments. The older interfaces for slices of
+// uint64 have only numbers and Booleans as results, or the slice after writes.
+func returnsWords(p *Program) bool {
+	if !p.Writable && slices.Contains(p.Inputs, "[]uint64") && slices.Contains(p.Results, "[]uint64") {
+		return true
+	}
+	return slices.ContainsFunc(p.Callees, returnsWords)
+}
+
 // RenderWithInterface returns the model and the checked interface it implements.
 func RenderWithInterface(p *Program, kind string) (string, RenderInterface, error) {
 	p, err := validatedProjection(p)
@@ -105,7 +117,7 @@ func RenderWithInterface(p *Program, kind string) (string, RenderInterface, erro
 	// Generic loops use machine integers even without records or typed slices.
 	// Select the representation before planning children so total helpers
 	// receive the same signed and BitVec domains as their caller.
-	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || p.usesFloats() || p.World != 0) && projection == autoProjection
+	machine := (p.takesFuel() || records != nil || typedCollectionGraph(p) || returnsWords(p) || p.usesFloats() || p.World != 0) && projection == autoProjection
 	mixed := !machine && mixedGraph(p)
 	plan, err := planUnit(p, "", planPolicy{
 		// Named contracts prove representability of intermediate indices.
@@ -158,7 +170,7 @@ func interpreterFor(plans ...*renderPlan) string {
 		support += "\n" + sortSupport
 	}
 	if needs&supportDecimal != 0 {
-		support += "\n" + decimalSupport
+		support += "\n" + contracts.Decimal()
 	}
 	if needs&supportAnswers != 0 {
 		support += "\n" + answerSupport

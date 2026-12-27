@@ -24,17 +24,32 @@ type staticArg struct {
 	from  []*ssa.Global
 }
 
-// key describes the value. Arguments with the same key share a model.
+// key describes the value. Arguments with the same key share a model, so it has
+// to tell any two values apart. The String method of a constant shortens long
+// strings and rounds floating-point numbers.
 func (d *data) key() string {
 	positions := slices.Sorted(maps.Keys(d.parts))
-	s := fmt.Sprintf("%s/%v/%t/%t/%t/%d{", d.typ, d.value, d.opaque, d.err, d.set, d.length)
+	s := fmt.Sprintf("%s/%s/%t/%t/%t/%d{", d.typ, exactKey(d.value), d.opaque, d.err, d.set, d.length)
+	if d.origin != nil {
+		s += fmt.Sprintf("%p %p ", d.origin.variable, d.origin.made)
+	}
 	for _, i := range positions {
 		s += fmt.Sprintf("%d:%s ", i, d.parts[i].key())
 	}
 	for _, k := range d.keys {
-		s += k.String() + " "
+		s += exactKey(k.Value) + " "
+	}
+	for _, k := range d.tuples {
+		s += k.key() + " "
 	}
 	return s + "}"
+}
+
+func exactKey(v constant.Value) string {
+	if v == nil {
+		return "zero"
+	}
+	return v.Kind().String() + " " + v.ExactString()
 }
 
 // target is the memory that a pointer from a package variable leads to.

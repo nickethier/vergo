@@ -232,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -291,7 +291,7 @@ func (v *validation) program(p *Program) error {
 			results, slots = results[:len(results)-1], slots[:len(slots)-1]
 		}
 		if slices.ContainsFunc(slots, func(t string) bool { return !p.keptInLoop(t) }) ||
-			slices.ContainsFunc(results, func(t string) bool { return !p.keptInLoop(t) && t != errorFlag }) {
+			slices.ContainsFunc(results, func(t string) bool { return !p.keptInLoop(t) }) {
 			return fmt.Errorf("invalid generic loop boundary")
 		}
 	}
@@ -370,7 +370,7 @@ func (v *validation) program(p *Program) error {
 	}
 	for i, sig := range [][]string{p.Inputs, p.Results, p.Slots} {
 		for _, t := range sig {
-			if i == 1 && t == errorFlag {
+			if t == errorFlag && (i == 1 || i == 2 && p.genericLoop()) {
 				continue
 			}
 			if i == 2 && fixedSigned(t) && !p.genericLoop() {
@@ -514,7 +514,7 @@ func (v *validation) program(p *Program) error {
 	if err := p.checkOwnedSlices(); err != nil {
 		return err
 	}
-	if p.calculatesFloats() && p.readsFloatBits() {
+	if p.calculatesFloats() && p.readsUnknownBits(slices.Repeat([]bool{true}, len(p.Inputs))) {
 		return fmt.Errorf("unsupported use of the bits of a floating-point number beside arithmetic, which does not say which NaN it returns")
 	}
 	if slices.Contains(b.used, false) {
@@ -970,6 +970,27 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid deletion from %.32q", t)
 		}
 		args = []string{t, key}
+	case mapUnion:
+		key, elem, ok := mapType(t)
+		if !ok || !mapKey(key) || !b.p.mapElement(elem) || b.p.mapSlices(t) {
+			return fmt.Errorf("invalid copy of a map of type %.32q", t)
+		}
+		args = []string{t, t}
+	case mapList, mapValues:
+		if len(e.Args) != 1 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map")
+		}
+		key, elem, ok := mapType(e.Args[0].Type)
+		if e.Op == mapList {
+			elem = key
+		}
+		if !ok || !mapKey(key) || len(b.p.slicePlaces(elem)) != 0 {
+			return fmt.Errorf("invalid list from %.32q", e.Args[0].Type)
+		}
+		if t = "[]" + elem; !isSequence(t) {
+			return fmt.Errorf("invalid list from %.32q", e.Args[0].Type)
+		}
+		args = []string{e.Args[0].Type}
 	case "map-key":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a position")
@@ -1003,6 +1024,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 	case "float-negate":
 		if !float(t) {
 			return fmt.Errorf("expected floating-point negation")
+		}
+		args = []string{t}
+	case "float-floor", "float-ceil", "float-trunc", "float-round":
+		if t != "float64" {
+			return fmt.Errorf("expected a float64 whole number")
 		}
 		args = []string{t}
 	case "float-add", "float-sub", "float-mul", "float-div":

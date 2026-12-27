@@ -43,6 +43,16 @@ func TestConnectNames(t *testing.T) {
 	if f.Test != "TestMyModelMBT" || f.State != "myModelState" {
 		t.Fatalf("got %+v", f)
 	}
+	// Observe needs the names as the tags have them.
+	f, err = connectDriver(model, "m::a::up", " id")
+	if err != nil || strings.Join(f.Observe, " ") != "m::b::up nextID aB _x_y" || len(f.Vars) != 4 || strings.Join(f.Omitted, " ") != "m::a::up id" {
+		t.Fatal(f, err)
+	}
+	for _, name := range []string{"up", "", "missing"} {
+		if _, err := connectDriver(model, name); err == nil {
+			t.Errorf("omitted %q", name)
+		}
+	}
 	model.Actions[0].Picks[0].Type = quint.Type{Kind: "var", Name: "t0"}
 	if _, err := connectDriver(model); err == nil {
 		t.Fatal("accepted a pick without a type")
@@ -133,8 +143,11 @@ func TestConnect(t *testing.T) {
   action grow = all { free > SIZE, free' = free + 1, users' = users }
   action step = any { take, giveBack, grow }
   val safe = free >= 0
+  val number = free
+  val full = free == SIZE
 }
 module pool2 { import pool(SIZE = 2).* }
+module pool3 { import pool(SIZE = 3).* }
 `)
 	writeModuleFile(t, root, "pool/pool.go", `package pool
 
@@ -151,6 +164,22 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	connect("invalid_arguments", args...)
 	connect("model_error", append(args, "-invariant", "missing")...)
 	connect("invalid_arguments", "-spec", "../pool.qnt", "-invariant", "safe")
+	refused := func(want string, args ...string) {
+		t.Helper()
+		if _, _, err := dispatchModule("connect", args, nil); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: want %q, got %v", args, want, err)
+		}
+	}
+	refused("there is no file pool.qnt", "-spec", "pool.qnt", "-invariant", "safe")
+	refused("type is int", append(args, "-invariant", "number")...)
+	refused("<-- the invariant is false here", append(args, "-invariant", "full")...)
+	refused(`no variable "size". It has free, users`, append(args, "-invariant", "safe", "-omit", "size")...)
+	refused("leaves no variable", append(args, "-invariant", "safe", "-omit", "users,free")...)
+	writeModuleFile(t, root, "empty/empty.qnt", "module empty { var x: int\n action step = x' = 1 }")
+	refused("the model needs an action named init", "-spec", "empty/empty.qnt", "-invariant", "true")
+	if _, err := os.Stat("pool/testdata"); err == nil {
+		t.Fatal("a refused command made a directory")
+	}
 	if _, err := os.Stat("vergo.yaml"); err == nil {
 		t.Fatal("a refused command wrote vergo.yaml")
 	}
@@ -182,12 +211,12 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	writeModuleFile(t, root, out.Test, code)
 	// The model can never grow the pool, and the generated gate says so.
 	r = checkReport(t, moduleJSON(t, "verification_failed", "verify"))
-	if c := findCheck(t, r, "pool2-go"); !strings.Contains(c.Error, `coverage gate "grow" reached 0`) {
+	if c := findCheck(t, r, "pool2-go"); !strings.Contains(c.Error, `"grow" happened in 0 of 50 sequences`) {
 		t.Fatal(c.Error)
 	}
 	// Without the gate the result still names the step.
 	writeModuleFile(t, root, out.Test, strings.Replace(code, `mbt.Action("grow").AtLeast(1)`, `mbt.Action("take").AtLeast(1)`, 1))
-	if _, text, err := dispatchModule("verify", nil, nil); err != nil || !strings.Contains(text, "never tested, because no trace reached them: grow") {
+	if _, text, err := dispatchModule("verify", nil, nil); err != nil || !strings.Contains(text, "never tested, because no sequence reached them: grow") {
 		t.Fatal(text, err)
 	}
 
@@ -207,10 +236,14 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	}
 	connect("", "-spec", "types/steps.qnt", "-invariant", "safe")
 	connect("", "-spec", "types/joint.qnt", "-invariant", "safe")
+	connect("", "-spec", "pool/verify/pool.qnt", "-module", "pool3", "-dir", "types", "-invariant", "safe", "-omit", "users")
+	if code := readModuleFile(t, root, "types/pool3_mbt_test.go"); !strings.Contains(code, `Observe:   []string{"free"}`) || strings.Contains(code, "Users") {
+		t.Fatal(code)
+	}
 	if b, err := exec.Command("go", "vet", "./types").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, b)
 	}
-	if f, err := manifest.Load(root); err != nil || len(f.Targets) != 6 {
+	if f, err := manifest.Load(root); err != nil || len(f.Targets) != 8 {
 		t.Fatal(f, err)
 	}
 	// The test file exists although its targets do not.

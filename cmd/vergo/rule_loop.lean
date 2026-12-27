@@ -723,7 +723,7 @@ elab "wrapped_facts" : tactic => do
   evalTactic (← `(tactic| ((try element_ranges); add_facts)))
 
 /-- The numbers whose texts occur in the goal or in what is known. Each comes with
-the namespace of `decimal`, which is in the model or in rule_number.lean. -/
+the namespace of `decimal`, which is in the model or in DecimalText.lean. -/
 def numberTexts : TacticM (Array (Name × Expr)) := do
   let mut out := #[]
   for e in ← allTerms do
@@ -3289,7 +3289,8 @@ def At.sorts (a : At) : TacticM (Array (Expr × Expr)) := do
     let values := a.done.map (·.outcome.getAppArgs[i]!)
     let some v := values[0]? | continue
     let some s := RuleSort.sorted? v | continue
-    let list := s.original
+    -- A list of the keys of a map is about that map.
+    let list := (RuleSort.keysOf? s.original).getD s.original
     if values.any (· != v) || !a.states.contains list then continue
     let proof? ← limited 100000 (otherwise := none) do
       let others := a.states.filter (· != list)

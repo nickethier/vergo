@@ -16,7 +16,7 @@ import (
 	"github.com/nickethier/vergo/internal/testutil"
 )
 
-const breakPatternsProof = "../../examples/slices/BreakPatterns.proof"
+const breakPatternsProof = "../../stdlib/slices/BreakPatterns.proof"
 
 func breakPatternsArgs(pkg string) []string {
 	return []string{"-profile", "mutable", "-spec", "break-patterns", "-pkg", pkg, "-func", "breakPatternsOrdered"}

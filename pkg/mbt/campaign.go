@@ -195,7 +195,7 @@ type CoverageResult struct {
 // All three kinds (raw, annotated and promoted) count as historical.
 type SavedSource = conformance.SavedSource
 
-// TimelineStep summarizes one step leading to a saved mismatch.
+// TimelineStep is one step that led to a failure.
 type TimelineStep = conformance.TimelineStep
 
 // Report aggregates trace outcomes and coverage for a campaign.
@@ -211,7 +211,7 @@ type Report struct {
 	SavedTraces     int // historical replay, independent of model reachability
 	AnnotatedTraces int // subset of SavedTraces with a checked replay identity
 	UniqueTraces    int
-	Timeline        []TimelineStep // Up to five steps ending at the first persisted mismatch.
+	Timeline        []TimelineStep // The steps up to the first failure, without the middle of a very long trace.
 	FailurePath     string
 	SpecSHA256      string
 	SavedTraceDirs  map[string][]string
@@ -229,6 +229,10 @@ type Report struct {
 	Coverage        []CoverageResult
 	FirstMismatch   *Mismatch
 	FirstDriverErr  *DriverFailure
+
+	longest int
+	failure *conformance.Failure
+	keepIn  string // RegressionsDir, if the first failure is not from there.
 }
 
 // Reaching counts traces for which pred returns true.
@@ -295,6 +299,7 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		totalSteps += result.Steps
 		if fromSpec {
 			generatedSteps += result.Steps
+			report.longest = max(report.longest, len(tr.Trace.States)-1)
 			report.GeneratedTraces++
 		} else {
 			report.SavedSources[tr.Path] = conformance.NewSavedSource(sum, saved)
@@ -305,7 +310,11 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		}
 		report.addResult(result, tr.Trace)
 		if !result.OK() && report.FailedTraces == 1 {
-			saveErr = persistFailure(t, cfg, &report, result, tr, fromSpec)
+			report.failure, report.Timeline = explainFailure(result, tr.Trace)
+			if fromSpec {
+				report.keepIn = cfg.RegressionsDir
+			}
+			saveErr = persistFailure(t, cfg, &report, tr, fromSpec)
 		}
 		return nil
 	}
@@ -351,6 +360,10 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 			Spec: cfg.Spec, Main: cfg.Module, Invariant: cfg.Invariant, OutDir: t.TempDir(),
 			Traces: plan.Traces, MaxSamples: plan.MaxSamples, MaxSteps: plan.MaxSteps, Seed: plan.Seed,
 		})
+		if violation := new(quint.InvariantError); errors.As(err, &violation) {
+			report.Status = "model_violation"
+			report.failure, report.Timeline = explainViolation(violation, cfg.Invariant)
+		}
 		if err != nil {
 			return report, err
 		}
@@ -407,6 +420,9 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		passed := reached >= gate.MinTraces
 		report.Coverage = append(report.Coverage, CoverageResult{Scope: gate.Scope, Name: gate.Name, MinTraces: gate.MinTraces, ReachedTraces: reached, Passed: passed})
 		coveragePassed = coveragePassed && passed
+	}
+	if report.failure == nil && !coveragePassed {
+		report.failure = explainCoverage(&report)
 	}
 	switch {
 	case report.FirstDriverErr != nil:
@@ -500,7 +516,13 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 		}
 	}
 	report, err := execute(t, cfg, plan, runner)
-	if emitErr := emitMBTArtifact(t.Name(), report, err); emitErr != nil {
+	if err != nil && report.failure == nil {
+		report.failure = &conformance.Failure{Kind: conformance.FailSetup, Message: err.Error()}
+	}
+	if report.failure != nil && report.FailedTraces > 0 {
+		report.failure.Failed, report.failure.Ran = report.FailedTraces, report.TracesRun
+	}
+	if emitErr := emitMBTArtifact(t.Name(), report, err, plan.Seed != ""); emitErr != nil {
 		err = errors.Join(err, emitErr)
 	}
 	if err != nil || report.Status != "conformance_passed" {
@@ -512,7 +534,7 @@ func Run[S any](t *testing.T, cfg Config[S]) Report {
 	return report
 }
 
-func emitMBTArtifact(testName string, report Report, runErr error) error {
+func emitMBTArtifact(testName string, report Report, runErr error, seedFixed bool) error {
 	status := report.Status
 	if status == "" {
 		status = "driver_error"
@@ -551,6 +573,10 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 		MaxSteps:        report.MaxSteps,
 		MaxSamples:      report.MaxSamples,
 		FailurePath:     report.FailurePath,
+		RegressionsDir:  report.keepIn,
+		LongestTrace:    report.longest,
+		SeedFixed:       seedFixed,
+		Failure:         report.failure,
 		Timeline:        report.Timeline,
 		Test:            testName,
 		Status:          status,
@@ -572,21 +598,23 @@ func emitMBTArtifact(testName string, report Report, runErr error) error {
 
 func failCampaign(t *testing.T, report Report, err error) {
 	t.Helper()
-	if report.Seed != "" {
-		t.Logf("MBT seed %s", report.Seed)
+	f := report.failure
+	if f == nil {
+		t.Fatalf("MBT campaign could not finish: %v", err)
+	}
+	if os.Getenv(conformance.EnvArtifactDir) != "" {
+		t.Fatal(conformance.Recorded)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "%s\n\n%s\n", f.Headline(), f.Text(report.Timeline))
+	if err != nil && f.Kind != conformance.FailSetup && f.Kind != conformance.FailModel {
+		fmt.Fprintf(&out, "\n%v\n", err)
 	}
 	if report.FailurePath != "" {
-		t.Logf("MBT failing trace %s", report.FailurePath)
+		fmt.Fprintf(&out, "\nThese steps are saved in %s.", report.FailurePath)
 	}
-	var details []error
-	details = append(details, err, driverError(report.FirstDriverErr), mismatchError(report.FirstMismatch))
-	for _, gate := range report.Coverage {
-		if !gate.Passed {
-			details = append(details, fmt.Errorf("coverage gate %q reached %d %s traces; requires %d", gate.Name, gate.ReachedTraces, gate.Scope, gate.MinTraces))
-		}
+	if report.Seed != "" {
+		fmt.Fprintf(&out, "\nThe seed was %s.", report.Seed)
 	}
-	if report.Status == "" {
-		t.Fatalf("MBT campaign could not finish: %v", errors.Join(details...))
-	}
-	t.Fatalf("MBT %s (%d passed, %d failed):\n%v", report.Status, report.PassedTraces, report.FailedTraces, errors.Join(details...))
+	t.Fatal(out.String())
 }

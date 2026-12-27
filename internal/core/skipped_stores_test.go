@@ -105,7 +105,6 @@ func TestSkippedStoreUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Address":  "unsupported result",
 		"Captured": "field onEvict of type func(int64) is not modeled",
-		"Compared": "comparison of a map with nil",
 		"Early":    "used where its error may be non-nil",
 		"Emptied":  "unsupported argument",
 		"Huge":     wake,

@@ -5,7 +5,7 @@ Run the following from the repository root with the pinned tools.
 ```sh
 go build -o ./vergo ./cmd/vergo
 ./vergo obligations -profile scan -pkg slices -func Equal -spec equal > /tmp/equal.json
-./vergo check -profile scan -pkg slices -func Equal -spec equal -proof examples/slices/Equal.proof
+./vergo check -profile scan -pkg slices -func Equal -spec equal -proof stdlib/slices/Equal.proof
 ```
 
 The first command after the build emits `obligations_generated`. It runs extraction and records build evidence without invoking Lean. The checker independently rebuilds the program and propositions from the Go source and approved contract. Only a successful check and axiom audit yields `model_proved`.

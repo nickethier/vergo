@@ -93,7 +93,7 @@ func TestExplainModelAttribution(t *testing.T) {
 	}
 	var b strings.Builder
 	writeTestEvidence(&b, rows)
-	if !strings.Contains(b.String(), "generated=10 saved=2 unique=11 gates_passed=1/1") || !strings.Contains(b.String(), "recovery matched (link fresh)") {
+	if !strings.Contains(b.String(), "10 sequences from the model, 2 saved, 11 different, 1 of 1 requirements met") || !strings.Contains(b.String(), "recovery matched (link fresh)") {
 		t.Fatal(b.String())
 	}
 	b.Reset()

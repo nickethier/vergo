@@ -249,9 +249,9 @@ jobs:
           "$RUNNER_TEMP/vergo" verify
           "$RUNNER_TEMP/vergo" status
 
-  # Every test, including the stdlib proofs, runs once on the newest Go release,
-  # split across runners by internal/citest. The nightly run covers the older
-  # release. When changing the number of shards, change every "i/n".
+  # Every test runs once on the newest Go release, split across runners by
+  # internal/citest. The nightly run covers the older release and the proofs about
+  # Go's own library (stdlib.yml). When changing the number of shards, change every "i/n".
   #
   # A pull request does not repeat Lean checks whose inputs are the same as in
   # the last run on main or in its own earlier run (see internal/leancache). It
@@ -314,7 +314,7 @@ jobs:
           key: lean-results-pr-${{ github.event.number }}-newest
           restore-keys: lean-results-pr-${{ github.event.number }}-
 
-      - name: Run this shard of the Lean, conformance and stdlib tests
+      - name: Run this shard of the Lean and conformance tests
         id: tests
         env:
           SHARD: ${{ matrix.shard }}
@@ -322,7 +322,7 @@ jobs:
           set -eu
           echo "artifact=tests-${{ matrix.go }}-${SHARD%/*}" >> "$GITHUB_OUTPUT"
           echo "lean=lean-results-${SHARD%/*}" >> "$GITHUB_OUTPUT"
-          go run ./internal/citest -shard "$SHARD" -tags stdlib \
+          go run ./internal/citest -shard "$SHARD" \
             -lean-results "$HOME/lean-results" -record "$RUNNER_TEMP/ran.txt"
 
       # A failed test must not cost the next run the results of the others.
@@ -404,7 +404,7 @@ jobs:
           path: ${{ runner.temp }}/ran
 
       - name: Require every test exactly once
-        run: go run ./internal/citest -tags stdlib -check "$RUNNER_TEMP"/ran/*/ran.txt
+        run: go run ./internal/citest -check "$RUNNER_TEMP"/ran/*/ran.txt
 
   # Changes to emitted Lean must review the frozen digests in the same PR.
   frozen-models:

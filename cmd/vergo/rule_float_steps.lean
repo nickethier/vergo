@@ -45,8 +45,11 @@ def width? : Name → Option Width
 def result? (e : Expr) : Option (Width × String × Array Expr) := do
   let .const op@(.str _ name) _ := e.getAppFn | none
   guard (if ["add", "mul", "div"].contains name then e.getAppNumArgs == 2
-    else ["truncate", "ofInt", "ofFloat32", "ofFloat64"].contains name && e.getAppNumArgs == 1)
+    else ["truncate", "ofInt", "ofFloat32", "ofFloat64", "floor", "ceil", "trunc", "round"].contains name && e.getAppNumArgs == 1)
   return (← width? op, name, e.getAppArgs)
+
+/-- A function that returns a whole number near its argument. -/
+def nearby (name : String) : Bool := ["floor", "ceil", "trunc", "round"].contains name
 
 /-- The width of the operands, or none for an integer. -/
 def operandWidth? (w : Width) : String → Option Width
@@ -119,7 +122,7 @@ def Bounds.find (b : Bounds) (upper : Bool) (f : Name) (x : Expr) : TacticM (Opt
 /-- Bound a result by the same operation on constants that bound its operands,
 and return the ranks of the new bounds. -/
 def bounds (w : Width) (name : String) (e h : Expr) (known : Bounds) : TacticM Bounds := do
-  let monotone := name == "add" || name == "ofInt"
+  let monotone := name == "add" || name == "ofInt" || nearby name
   let source := operandWidth? w name
   let f := match source with
     | none => .anonymous
@@ -140,6 +143,10 @@ def bounds (w : Width) (name : String) (e h : Expr) (known : Bounds) : TacticM B
         | "add" => Float.add w.format a b
         | "mul" => Float.mul w.format a b
         | "div" => Float.div w.format a b
+        | "floor" => Float.whole w.format Float.down Float.up a
+        | "ceil" => Float.whole w.format Float.up Float.down a
+        | "trunc" => Float.whole w.format Float.down Float.down a
+        | "round" => Float.whole w.format Float.half Float.half a
         | _ => Float.convert s.format w.format a
       for n in bits do
         let x ← withMainContext do mkAppOptM ``BitVec.ofNat #[(← inferType e.appArg!).appArg!, toExpr n]

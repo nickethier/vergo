@@ -15,9 +15,11 @@ import (
 )
 
 const modelUsage = `vergo model <sim|verify> -spec FILE -invariant INV
-  sim    [-module M] -invariant INV [-observe a,b] [-samples N] [-max-steps K] [-seed S]
-  verify [-module M] -invariant INV [-max-steps K]
-On refutation, inspect the model history in .vergo/failures/ and the rerun command in the report.`
+  sim    [-module M] -invariant INV [-observe a,b] [-samples N] [-max-steps K] [-seed S] [--json]
+  verify [-module M] -invariant INV [-max-steps K] [--json]
+Checks a model on its own, without vergo.yaml. sim tries random runs. verify tries every run of up to K steps and needs Java 21.
+If the invariant is false in some state, both print the steps that lead there and save them in .vergo/failures/.
+With --json, both print a report.`
 
 type modelObservation struct {
 	Name       string `json:"name"`
@@ -30,6 +32,9 @@ func runModel(args []string, w io.Writer) error {
 		_, err := fmt.Fprintln(w, modelUsage)
 		return err
 	}
+	isJSON := func(arg string) bool { return isJSONFlag(arg) || arg == "-json" }
+	asJSON := slices.ContainsFunc(args, isJSON)
+	args = slices.DeleteFunc(slices.Clone(args), isJSON)
 	if len(args) == 0 || (args[0] != "sim" && args[0] != "verify") {
 		return errors.New(modelUsage)
 	}
@@ -119,7 +124,7 @@ func runModel(args []string, w io.Writer) error {
 		var checkErr error
 		var failure *quint.ModelFailure
 		if sim {
-			opts := quint.SimOpts{Spec: *spec, Main: *module, Invariant: *invariant, Samples: samples, MaxSteps: steps, Seed: seed}
+			opts := quint.SimOpts{Spec: *spec, Main: *module, Invariant: *invariant, Samples: samples, MaxSteps: steps, Seed: seed, NameSteps: true}
 			result, err := runner.Simulate(ctx, opts)
 			if err != nil {
 				checkErr = err
@@ -149,7 +154,7 @@ func runModel(args []string, w io.Writer) error {
 				return fmt.Errorf("Quint found an invariant violation but could not save the counterexample: %w", err)
 			}
 			receipt["counterexample"] = saved
-			return fmt.Errorf("Quint found an invariant violation: %s", saved)
+			return errors.New(refutedText(*invariant, failure, saved))
 		}
 		return checkErr
 	}()
@@ -157,12 +162,29 @@ func runModel(args []string, w io.Writer) error {
 		receipt["error"] = err.Error()
 	}
 	receipt["duration_ms"] = time.Since(start).Milliseconds()
+	if !asJSON {
+		if err == nil {
+			_, err = fmt.Fprintln(w, modelPassed(sim, *invariant, steps, samples, domain["seed"], goals))
+		}
+		return err
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	if encodeErr := enc.Encode(receipt); encodeErr != nil {
 		return encodeErr
 	}
 	return err
+}
+
+func modelPassed(sim bool, invariant string, steps, samples int, seed any, goals []string) string {
+	if !sim {
+		return fmt.Sprintf("✓ the model kept its invariant in every run of up to %d steps\n  The invariant is %s. Longer runs can still break it. This checks the model, not Go code.", steps, invariant)
+	}
+	text := fmt.Sprintf("✓ random runs of the model found no violation\n  The invariant %s held in %d random runs of up to %d steps. The seed was %v.", invariant, samples, steps, seed)
+	if len(goals) > 0 {
+		text += "\n  Runs reached " + strings.Join(goals, ", ") + "."
+	}
+	return text + "\n  This is a test of the model, not a proof, and it does not check Go code."
 }
 
 func checkModelGoals(ctx context.Context, runner *quint.Runner, opts quint.SimOpts, result *quint.SimResult, goals []string, receipt, domain map[string]any) (string, error) {

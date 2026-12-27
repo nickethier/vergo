@@ -41,7 +41,7 @@ func moduleRoot() (string, error) {
 	}
 }
 
-func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, result TraceResult, tr itf.NamedTrace, generated bool) error {
+func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, tr itf.NamedTrace, generated bool) error {
 	t.Helper()
 	if !cfg.autoSave && cfg.SaveFailureDir == "" {
 		return nil
@@ -94,13 +94,6 @@ func persistFailure[S any](t *testing.T, cfg Config[S], report *Report, result T
 			return err
 		}
 	}
-	if result.Mismatch != nil {
-		report.Timeline = conformance.MismatchTimeline(tr.Trace, result.Mismatch.Step)
-		if os.Getenv(conformance.EnvArtifactDir) == "" {
-			t.Log(conformance.FormatTimeline(report.Timeline))
-		}
-	}
-	t.Logf("saved failing MBT trace %s (step %d) to %s", result.Name, result.Steps, report.FailurePath)
 	return nil
 }
 
@@ -204,7 +197,13 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	res := replayTrace(t, "replay", "", 0, tr, cfg)
 	r.Executed = res.Steps
 	if res.DriverErr != nil {
-		return r, errors.New(res.DriverErr.String())
+		if req.Budget > 0 {
+			return r, errors.New("vergo shrink needs steps after which the states differ. In these, the code or the test fails: " + res.DriverErr.String())
+		}
+		r.Status = "driver_error"
+		r.Failure, r.Timeline = explainFailure(res, tr)
+		r.Diagnosis = res.DriverErr.String()
+		return r, nil
 	}
 	if res.Mismatch == nil {
 		if req.Budget > 0 {
@@ -215,6 +214,7 @@ func diagnoseTrace[S any](t *testing.T, cfg Config[S], req conformance.ReplayReq
 	}
 	r.Status = "diverged"
 	r.Diagnosis = res.Mismatch.String()
+	r.Failure, r.Timeline = explainFailure(res, tr)
 	if req.Budget == 0 {
 		return r, nil
 	}

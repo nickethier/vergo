@@ -46,6 +46,11 @@ func (v *view) zeroTerm(t string) string {
 // are not part of the Go map.
 func (v *view) mapKeys(m string) string { return "(" + m + ".map Prod.fst).eraseDups" }
 
+// mapValues lists the elements in the order of the keys.
+func (v *view) mapValues(m string, e *Expr) string {
+	return v.mapKeys(m) + ".map fun k => (" + m + ".lookup k).getD " + v.zeroTerm(sequenceElem(e.Type))
+}
+
 func par(s string) string { return "(" + s + ")" }
 func (v *view) relation(e *Expr) string {
 	op := map[string]string{"==": "=", "!=": "≠", "<": "<", ">": ">", "<=": "≤", ">=": "≥"}[e.Op]
@@ -215,6 +220,12 @@ func (v *view) term(e *Expr) string {
 		return par(par(x+", "+v.term(e.Args[1])) + " :: " + v.term(e.Args[2]))
 	case "map-delete":
 		return "(" + x + ".filter fun entry => !(entry.1 == " + v.term(e.Args[1]) + "))"
+	case mapUnion:
+		return par(x + " ++ " + v.term(e.Args[1]))
+	case mapList:
+		return "(" + v.mapKeys(x) + ")"
+	case mapValues:
+		return "(" + v.mapValues(x, e) + ")"
 	case "map-get":
 		return "((" + x + ".lookup " + v.term(e.Args[1]) + ").getD " + v.zeroTerm(e.Type) + ")"
 	case "map-key":
@@ -242,6 +253,8 @@ func (v *view) term(e *Expr) string {
 		return par(fmt.Sprintf("BitVec.ofInt %d (%s)", v.width(e.Type), x))
 	case "float-bits":
 		return x
+	case "float-floor", "float-ceil", "float-trunc", "float-round":
+		return par(leanFloat(e.Type) + "." + wholeOps[e.Op] + " " + x)
 	case "float-negate":
 		return par(leanFloat(e.Type) + ".neg " + x)
 	case "complement":

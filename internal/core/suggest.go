@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/packages"
-	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 // Suggestions are first Go rules to write for the functions in a scan.
@@ -133,7 +132,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 		return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(a.pkg.PkgPath, b.pkg.PkgPath), compareLocations(a.symbol.Location, b.symbol.Location))
 	})
 
-	_, src := ssautil.AllPackages(ps, 0)
+	_, src := allPackages(ps)
 	known := sourcesOf(ps, cfg)
 	built := map[*packages.Package]bool{}
 	used := map[string]bool{}

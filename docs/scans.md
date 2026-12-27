@@ -8,11 +8,11 @@
 
 | Function and proof | Required result | Tactic lines | linux/amd64 | linux/386 | Go vs IR cases |
 |---|---|---:|---:|---:|---:|
-| [Equal](../examples/slices/Equal.proof) | True exactly when lengths and elements agree | 36 | 1.49 s | 1.41 s | 14,654 |
-| [Index](../examples/slices/Index.proof) | First equal position or −1 iff absent | 27 | 1.31 s | 1.12 s | 618 |
-| [Contains](../examples/slices/Contains.proof) | True iff the key occurs | 11 | 1.65 s | 1.69 s | 618 |
-| [Min](../examples/slices/Min.proof) | Least member, explicit panic on empty | 19 | 1.16 s | 1.22 s | 134 |
-| [Max](../examples/slices/Max.proof) | Greatest member, explicit panic on empty | 19 | 1.12 s | 1.21 s | 134 |
+| [Equal](../stdlib/slices/Equal.proof) | True exactly when lengths and elements agree | 36 | 1.49 s | 1.41 s | 14,654 |
+| [Index](../stdlib/slices/Index.proof) | First equal position or −1 iff absent | 27 | 1.31 s | 1.12 s | 618 |
+| [Contains](../stdlib/slices/Contains.proof) | True iff the key occurs | 11 | 1.65 s | 1.69 s | 618 |
+| [Min](../stdlib/slices/Min.proof) | Least member, explicit panic on empty | 19 | 1.16 s | 1.22 s | 134 |
+| [Max](../stdlib/slices/Max.proof) | Greatest member, explicit panic on empty | 19 | 1.12 s | 1.21 s | 134 |
 
 Times are one observed CLI replay per target with a prebuilt verifier, Go 1.26.12 and Lean 4.22.0. They include loading, fingerprinting and Lean checking. Other tests ran concurrently. The two architectures select Go source and integer widths on one amd64 host. Native differential tests run on the host. Tactic lines exclude generated code and shared lemmas. Contains also checks the Index proof.
 

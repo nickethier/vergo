@@ -49,7 +49,48 @@ func (p *Program) roundsFloats() bool {
 	return p.floatOp(func(e *Expr) bool { return floatArithmetic(e) || floatConversion(e) })
 }
 
-func (p *Program) calculatesFloats() bool { return p.roundsFloats() || p.truncatesFloats() }
+func (p *Program) calculatesFloats() bool {
+	return p.roundsFloats() || p.truncatesFloats() || p.floatOp(func(e *Expr) bool { return wholeOp(e.Op) })
+}
+
+// wholeOps are the functions of package math that return a whole number, as a
+// floating-point number, and their names in FloatArith.lean.
+//
+// For Round, stdlib/math/round.lean proves that the source of Go's math.Round
+// returns the same as the definition, which TestRoundSource checks. A NaN needs
+// the definition: the source reads the bits of its argument. On some processors the
+// compiler uses an instruction in place of the source, as it does for functions
+// of math/bits, and Vergo relies on the compiler there. Go writes the other three
+// in assembly, so Vergo assumes that they do what their documentation says.
+var wholeOps = map[string]string{"float-floor": "floor", "float-ceil": "ceil", "float-trunc": "trunc", "float-round": "round"}
+
+func wholeOp(op string) bool { return wholeOps[op] != "" }
+
+const wholeNumberAssumption = "math.Floor, math.Ceil and math.Trunc return the whole numbers that their documentation describes. Vergo did not translate them, because Go writes them in assembly for most processors."
+
+// trustsWholeNumbers reports whether p uses a function that Go writes in assembly.
+func (p *Program) trustsWholeNumbers() bool {
+	return p.floatOp(func(e *Expr) bool { return wholeOp(e.Op) && e.Op != "float-round" })
+}
+
+// wholeNumber runs the operation on the host. A NaN keeps its bits, as in the
+// model. What Go returns for a NaN can have other bits, see readsUnknownBits.
+func wholeNumber(op string, x uint64) uint64 {
+	f := math.Float64frombits(x)
+	switch {
+	case f != f:
+		return x
+	case op == "float-floor":
+		f = math.Floor(f)
+	case op == "float-ceil":
+		f = math.Ceil(f)
+	case op == "float-trunc":
+		f = math.Trunc(f)
+	default:
+		f = math.Round(f)
+	}
+	return math.Float64bits(f)
+}
 
 // convertsToFloat reports whether Vergo models a conversion from src to dst. On
 // 32-bit processors Go converts a 64-bit integer to float32 with code of its
@@ -151,32 +192,108 @@ func (v *view) truncateGuard(e *Expr, term func(*Expr) string) string {
 	return fmt.Sprintf("%s.Fits (%d) %d %s", leanFloat(e.Args[0].Type), lo, hi, term(e.Args[0]))
 }
 
-// readsFloatBits reports a cast to an integer, which could tell one NaN from
-// another. Clearing the sign and casting back, as math.Abs does, cannot: the
-// comparisons and arithmetic treat all NaNs alike.
-func (p *Program) readsFloatBits() bool {
-	reads := func(e *Expr) bool {
-		return e != nil && e.Op == "float-bits" && len(e.Args) == 1 && e.Args[0] != nil && float(e.Args[0].Type)
+// readsUnknownBits reports a cast to an integer that could tell one NaN from
+// another when Go and the model disagree on the NaN: the operand can be the
+// result of arithmetic. A cast of an input, or of anything that a rule or a
+// caller passed on without calculating, is exact in the model. inputs says which
+// arguments of p are, and none are if it is nil.
+//
+// Two uses of an unknown NaN are harmless, because comparisons and arithmetic
+// treat all NaNs alike: clearing the sign and casting back, as math.Abs does, and
+// replacing it by another sign, as math.Copysign does.
+func (p *Program) readsUnknownBits(inputs []bool) bool {
+	if p.Recursive {
+		inputs = nil // a call to itself can pass a result
 	}
 	seen := map[*Expr]bool{}
+	calls, sorts := map[int][]bool{}, map[int]bool{}
 	var visit func(*Expr) bool
 	visit = func(e *Expr) bool {
 		if e == nil || seen[e] {
 			return false
 		}
 		seen[e] = true
-		if reads(e) {
-			return true
+		if readsBits(e) {
+			return !p.exactBits(e.Args[0], inputs) || visit(e.Args[0])
 		}
-		if e.Op == "float-bits" && len(e.Args) == 1 && e.Args[0] != nil && float(e.Type) {
-			if mask := e.Args[0]; mask.Op == "&^" && len(mask.Args) == 2 && reads(mask.Args[0]) && mask.Args[1] != nil &&
-				mask.Args[1].Op == "const" && mask.Args[1].Value == strconv.FormatUint(1<<(floatWidth(e.Type)-1), 10) {
-				return visit(mask.Args[0].Args[0])
+		if x, sign := replacesSign(e); x != nil {
+			return visit(x) || visit(sign)
+		}
+		if e.Op == "call" && e.ID >= 0 && e.ID < len(p.Callees) {
+			exact, known := calls[e.ID]
+			if !known {
+				exact = slices.Repeat([]bool{true}, len(p.Callees[e.ID].Inputs))
 			}
+			for i := range exact {
+				exact[i] = exact[i] && len(e.Args) == len(exact) && p.exactBits(e.Args[i], inputs)
+			}
+			calls[e.ID] = exact
+		}
+		if e.Op == sortedList && e.ID >= 0 && e.ID < len(p.Callees) {
+			sorts[e.ID] = true // it compares elements, which can be results
 		}
 		return slices.ContainsFunc(e.Args, visit)
 	}
-	return visitRoots(p, visit) || slices.ContainsFunc(p.Callees, (*Program).readsFloatBits)
+	if visitRoots(p, visit) {
+		return true
+	}
+	for i, q := range p.Callees {
+		// A loop can call a function in other ways than by an expression.
+		exact := calls[i]
+		if p.Step != nil || sorts[i] {
+			exact = nil
+		}
+		if q.readsUnknownBits(exact) {
+			return true
+		}
+	}
+	return false
+}
+
+// readsBits reports a cast from a floating-point number to an integer.
+func readsBits(e *Expr) bool {
+	return e != nil && e.Op == "float-bits" && len(e.Args) == 1 && e.Args[0] != nil && float(e.Args[0].Type)
+}
+
+// replacesSign matches a number whose bits are those of x without the sign,
+// which can be joined with a sign bit from elsewhere.
+func replacesSign(e *Expr) (x, sign *Expr) {
+	if e.Op != "float-bits" || len(e.Args) != 1 || e.Args[0] == nil || !float(e.Type) {
+		return nil, nil
+	}
+	width := floatWidth(e.Type)
+	mask := func(e *Expr, op string) bool {
+		return e != nil && e.Op == op && len(e.Args) == 2 && e.Args[1] != nil &&
+			e.Args[1].Op == "const" && e.Args[1].Value == strconv.FormatUint(uint64(1)<<(width-1), 10)
+	}
+	rest := e.Args[0]
+	if rest.Op == "|" && len(rest.Args) == 2 && mask(rest.Args[1], "&") {
+		rest, sign = rest.Args[0], rest.Args[1]
+	}
+	if !mask(rest, "&^") || !readsBits(rest.Args[0]) {
+		return nil, nil
+	}
+	return rest.Args[0].Args[0], sign
+}
+
+// exactBits reports whether the model of e has the same bits as in Go, also for
+// a NaN. inputs says which arguments of p have.
+func (p *Program) exactBits(e *Expr, inputs []bool) bool {
+	switch {
+	case e == nil:
+		return false
+	case !float(e.Type):
+		// Casts are checked on their own, so other numbers are exact. A struct or
+		// a slice could hold a result.
+		return goInteger(e.Type, p.Bits).width != 0 || e.Type == "bool"
+	case e.Op == "const":
+		return true
+	case e.Op == "arg":
+		return e.ID >= 0 && e.ID < len(inputs) && inputs[e.ID]
+	case e.Op == "float-negate" && len(e.Args) == 1:
+		return p.exactBits(e.Args[0], inputs)
+	}
+	return false
 }
 
 // calculateFloats runs the operation on the host. Go rounds in the same way on
@@ -413,13 +530,31 @@ func bitCast(f *ssa.Function) bool {
 	return false
 }
 
-func (l *lowering) floatBits(env bindings, c *ssa.Call) *Expr {
-	if !bitCast(c.Call.StaticCallee()) {
-		return nil
+// wholeCall returns the operation for a call of one of wholeOps. Package math
+// itself calls the functions, because their source is under proof too.
+func wholeCall(c *ssa.Call) string {
+	f := c.Call.StaticCallee()
+	if f == nil || f.Pkg == nil || f.Pkg.Pkg.Path() != "math" || f.Pkg.Func(f.Name()) != f || c.Parent().Pkg == nil || c.Parent().Pkg.Pkg.Path() == "math" {
+		return ""
+	}
+	switch f.Name() {
+	case "Floor", "Ceil", "Trunc", "Round":
+		return "float-" + strings.ToLower(f.Name())
+	}
+	return ""
+}
+
+func (l *lowering) floatCall(env bindings, c *ssa.Call) *Expr {
+	op := wholeCall(c)
+	if op == "" {
+		if !bitCast(c.Call.StaticCallee()) {
+			return nil
+		}
+		op = "float-bits"
 	}
 	x := l.value(env, c.Call.Args[0])
 	if x == nil {
 		return nil
 	}
-	return &Expr{Op: "float-bits", Type: l.typ(c.Type()), Args: []*Expr{x}}
+	return &Expr{Op: op, Type: l.typ(c.Type()), Args: []*Expr{x}}
 }

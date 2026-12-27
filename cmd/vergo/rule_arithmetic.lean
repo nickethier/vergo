@@ -171,6 +171,194 @@ theorem lookup_keys {α β : Type} [BEq α] [LawfulBEq α] {k : α} {v : β} {m 
   | nil => cases h
   | cons a m => simp [List.eraseDups_cons]
 
+/-! ### Facts for all keys or indexes -/
+
+/-- `Q` is true for the indexes from `lo` up to `hi`. -/
+def Each (lo hi : Int) (Q : Nat → Prop) : Prop := ∀ j : Nat, lo ≤ (j : Int) → (j : Int) < hi → Q j
+
+/-- `Q` is true for some index from `lo` up to `hi`. -/
+def Among (lo hi : Int) (Q : Nat → Prop) : Prop := ∃ j : Nat, lo ≤ (j : Int) ∧ (j : Int) < hi ∧ Q j
+
+/-- `P` is true for every key. -/
+def Keys {α : Type} (P : α → Prop) : Prop := ∀ k, P k
+
+/-! ### What a map has after a write -/
+
+theorem look_cons {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (b : β) (m : List (α × β)) (k : α) :
+    ((a, b) :: m).lookup k = if k = a then some b else m.lookup k := by
+  simp only [List.lookup]; split <;> rename_i h <;> simp_all
+
+theorem look_filter {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) :
+    (m.filter fun e => !(e.1 == a)).lookup k = if k = a then none else m.lookup k := by
+  induction m with
+  | nil => simp
+  | cons e m ih =>
+    obtain ⟨x, y⟩ := e
+    by_cases h : x = a
+    · subst h; simp only [List.filter, beq_self_eq_true, Bool.not_true, ih, look_cons]; split <;> simp_all
+    · have : (x == a) = false := by simp [h]
+      simp only [List.filter, this, Bool.not_false, look_cons, ih]; split <;> simp_all
+
+theorem has_cons {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (b : β) (m : List (α × β)) (k : α) :
+    ((((a, b) :: m).lookup k).isSome = true) = (k = a ∨ (m.lookup k).isSome = true) := by
+  rw [look_cons]; split <;> simp_all
+theorem has_filter {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) :
+    (((m.filter fun e => !(e.1 == a)).lookup k).isSome = true) = (¬ k = a ∧ (m.lookup k).isSome = true) := by
+  rw [look_filter]; split <;> simp_all
+theorem has_nil {α β : Type} [BEq α] (k : α) : ((([] : List (α × β)).lookup k).isSome = true) = False := by simp
+theorem get_cons {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (b : β) (m : List (α × β)) (k : α) (z : β) :
+    (((a, b) :: m).lookup k).getD z = if k = a then b else (m.lookup k).getD z := by
+  rw [look_cons]; split <;> rfl
+theorem get_filter {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (a : α) (m : List (α × β)) (k : α) (z : β) :
+    ((m.filter fun e => !(e.1 == a)).lookup k).getD z = if k = a then z else (m.lookup k).getD z := by
+  rw [look_filter]; split <;> rfl
+theorem get_nil {α β : Type} [BEq α] (k : α) (z : β) : (([] : List (α × β)).lookup k).getD z = z := rfl
+theorem get_absent {α β : Type} [BEq α] (m : List (α × β)) (k : α) (z : β) :
+    (m.lookup k).isSome = true ∨ (m.lookup k).getD z = z := by cases m.lookup k <;> simp
+
+theorem absent_not_has {α : Type} (x : Option α) : x.isNone = !x.isSome := by cases x <;> rfl
+
+theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] {a : α} : ∀ {l : List α}, a ∈ l.eraseDups ↔ a ∈ l
+  | [] => by simp
+  | b :: l => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length :=
+      Nat.lt_succ_of_le (List.length_filter_le _ _)
+    rw [List.eraseDups_cons, List.mem_cons, List.mem_cons, mem_dedup, List.mem_filter]
+    by_cases h : a = b <;> simp [h]
+termination_by l => l.length
+
+theorem lookup_if {α β : Type} [BEq α] [LawfulBEq α] [DecidableEq α] (k a : α) (b : β) (l : List (α × β)) :
+    ((a, b) :: l).lookup k = if k = a then some b else l.lookup k := by
+  rw [List.lookup_cons]; split <;> simp_all
+
+theorem lookup_isSome {α β : Type} [BEq α] [LawfulBEq α] {k : α} :
+    ∀ {m : List (α × β)}, (m.lookup k).isSome = true ↔ k ∈ m.map Prod.fst
+  | [] => by simp
+  | (a, b) :: m => by
+    rw [List.lookup, List.map_cons, List.mem_cons]
+    split
+    · rename_i h; simp [eq_of_beq h]
+    · rename_i h
+      have : k ≠ a := by intro e; simp [e] at h
+      simp [this, lookup_isSome]
+
+theorem dedup_filter {α : Type} [BEq α] [LawfulBEq α] (p : α → Bool) : ∀ l : List α, (l.filter p).eraseDups = l.eraseDups.filter p
+  | [] => by simp
+  | b :: l => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length := Nat.lt_succ_of_le (List.length_filter_le _ _)
+    have : l.length < (b :: l).length := Nat.lt_succ_self _
+    by_cases h : p b
+    · rw [List.filter_cons_of_pos h, List.eraseDups_cons, List.eraseDups_cons, List.filter_cons_of_pos h, List.filter_filter,
+        ← dedup_filter p (l.filter fun c => !c == b), List.filter_filter]
+      congr 3; funext c; exact Bool.and_comm _ _
+    · rw [List.filter_cons_of_neg h, List.eraseDups_cons, List.filter_cons_of_neg h, dedup_filter p l, dedup_filter _ l, List.filter_filter]
+      congr 1; funext c
+      by_cases e : c = b
+      · subst e; simp [h]
+      · simp [e]
+termination_by l => l.length
+
+theorem length_without {α : Type} [BEq α] [LawfulBEq α] (a : α) : ∀ l : List α, l.eraseDups.length =
+    (l.eraseDups.filter fun c => !c == a).length + if a ∈ l then 1 else 0
+  | [] => by simp
+  | b :: l => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length := Nat.lt_succ_of_le (List.length_filter_le _ _)
+    have ih := length_without a (l.filter fun c => !c == b)
+    rw [List.eraseDups_cons, List.length_cons, ih]
+    by_cases h : b = a
+    · subst h
+      simp
+    · have h' : ¬ a = b := fun e => h e.symm
+      rw [List.filter_cons_of_pos (by simp [h]), List.length_cons]
+      simp only [List.mem_cons, h', false_or, List.mem_filter, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq, not_false_eq_true, and_true]
+      omega
+termination_by l => l.length
+
+/-- How many keys a map has. -/
+theorem size_cons {α β : Type} [BEq α] [LawfulBEq α] (a : α) (b : β) (m : List (α × β)) :
+    (((((a, b) :: m).map Prod.fst).eraseDups.length : Nat) : Int) =
+      if (m.lookup a).isSome = true then ((m.map Prod.fst).eraseDups.length : Int) else ((m.map Prod.fst).eraseDups.length : Int) + 1 := by
+  have := length_without a (m.map Prod.fst)
+  simp only [List.map_cons, List.eraseDups_cons, List.length_cons, dedup_filter, lookup_isSome]
+  split <;> simp_all
+theorem size_filter {α β : Type} [BEq α] [LawfulBEq α] (a : α) (m : List (α × β)) :
+    ((((m.filter fun e => !(e.1 == a)).map Prod.fst).eraseDups.length : Nat) : Int) =
+      if (m.lookup a).isSome = true then ((m.map Prod.fst).eraseDups.length : Int) - 1 else ((m.map Prod.fst).eraseDups.length : Int) := by
+  have := length_without a (m.map Prod.fst)
+  have e : (m.filter fun e => !(e.1 == a)).map Prod.fst = (m.map Prod.fst).filter fun c => !c == a := by
+    rw [List.filter_map]; rfl
+  simp only [e, dedup_filter, lookup_isSome]
+  split <;> simp_all <;> omega
+theorem size_nil {α β : Type} [BEq α] : ((([] : List (α × β)).map Prod.fst).eraseDups.length : Nat) = 0 := by simp
+
+/-- A map to which all entries of another one were copied. -/
+theorem look_union {α β : Type} [BEq α] (a b : List (α × β)) (k : α) :
+    (a ++ b).lookup k = if (a.lookup k).isSome = true then a.lookup k else b.lookup k := by
+  induction a with
+  | nil => simp
+  | cons e a ih =>
+    obtain ⟨x, y⟩ := e
+    simp only [List.cons_append, List.lookup]
+    split
+    · simp
+    · exact ih
+theorem has_union {α β : Type} [BEq α] (a b : List (α × β)) (k : α) :
+    (((a ++ b).lookup k).isSome = true) = ((a.lookup k).isSome = true ∨ (b.lookup k).isSome = true) := by
+  rw [look_union]; split <;> simp_all
+theorem get_union {α β : Type} [BEq α] (a b : List (α × β)) (k : α) (z : β) :
+    ((a ++ b).lookup k).getD z = if (a.lookup k).isSome = true then (a.lookup k).getD z else (b.lookup k).getD z := by
+  rw [look_union]; split <;> rfl
+/-- A list has at least as many different elements as any list of some of them. -/
+theorem dedup_subset {α : Type} [BEq α] [LawfulBEq α] : ∀ l l' : List α, (∀ x ∈ l, x ∈ l') → l.eraseDups.length ≤ l'.eraseDups.length
+  | [], _, _ => by simp
+  | b :: l, l', h => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length := Nat.lt_succ_of_le (List.length_filter_le _ _)
+    have ih := dedup_subset (l.filter fun c => !c == b) (l'.filter fun c => !c == b) fun x hx => by
+      simp only [List.mem_filter] at hx ⊢
+      exact ⟨h x (List.mem_cons_of_mem _ hx.1), hx.2⟩
+    have whole := length_without b l'
+    rw [dedup_filter] at ih
+    rw [if_pos (h b List.mem_cons_self)] at whole
+    rw [List.eraseDups_cons, List.length_cons, dedup_filter]
+    rw [dedup_filter] at ih
+    omega
+termination_by l => l.length
+
+/-- No two elements of a list without repeated ones are equal. -/
+theorem dedup_distinct {α : Type} [BEq α] [LawfulBEq α] : ∀ l : List α, l.eraseDups.Pairwise fun a b => ¬ a = b
+  | [] => by simp
+  | b :: l => by
+    have : (l.filter fun c => !c == b).length < (b :: l).length := Nat.lt_succ_of_le (List.length_filter_le _ _)
+    rw [List.eraseDups_cons]
+    refine List.pairwise_cons.2 ⟨fun x hx e => ?_, dedup_distinct _⟩
+    have := (List.mem_filter.1 (mem_dedup.1 hx)).2
+    simp [e] at this
+termination_by l => l.length
+
+/-- How many keys a map has to which another one was copied. -/
+theorem size_union {α β : Type} [BEq α] [LawfulBEq α] (a b : List (α × β)) :
+    (a.map Prod.fst).eraseDups.length ≤ ((a ++ b).map Prod.fst).eraseDups.length ∧
+      (b.map Prod.fst).eraseDups.length ≤ ((a ++ b).map Prod.fst).eraseDups.length ∧
+      ((a ++ b).map Prod.fst).eraseDups.length ≤ (a.map Prod.fst).eraseDups.length + (b.map Prod.fst).eraseDups.length := by
+  refine ⟨dedup_subset _ _ fun x hx => ?_, dedup_subset _ _ fun x hx => ?_, ?_⟩
+  · simp only [List.map_append, List.mem_append]; exact .inl hx
+  · simp only [List.map_append, List.mem_append]; exact .inr hx
+  · induction a with
+    | nil => simp
+    | cons e a ih =>
+      obtain ⟨x, y⟩ := e
+      have h := size_cons x y a
+      have h' := size_cons x y (a ++ b)
+      have u := has_union a b x
+      simp only [List.cons_append]
+      by_cases p : (a.lookup x).isSome = true
+      · rw [if_pos p] at h; rw [if_pos (u ▸ .inl p)] at h'; omega
+      · rw [if_neg p] at h; split at h' <;> omega
+
+/-- Look keys up in the maps that the code copied or changed. -/
+macro "open_maps" : tactic => `(tactic| simp only [has_cons, has_union, has_filter, has_nil, get_cons, get_union, get_filter, get_nil,
+  size_cons, size_filter, size_nil, List.append_nil, List.nil_append, true_or, or_true, false_or, or_false] at *)
+
 /-! ### The order of strings
 
 Linear arithmetic knows nothing about strings. The strings that a rule compares
@@ -480,6 +668,15 @@ def comparePowers : TacticM Unit := do
           if let some h ← linear? (← withMainContext <| mkAppM order #[x, y]) then
             learn (mkAppM lemm #[h])
             break
+
+/-- Say how many keys a map can have to which another one was copied. -/
+elab "union_sizes" : tactic => do
+  for e in ← allTerms do
+    if e.hasLooseBVars then continue
+    let (``List.eraseDups, #[_, _, keys]) := e.getAppFnArgs | continue
+    let (``List.map, #[_, _, _, m]) := keys.getAppFnArgs | continue
+    let (``HAppend.hAppend, #[_, _, _, _, a, b]) := m.getAppFnArgs | continue
+    learn (mkAppM ``size_union #[a, b])
 
 /-- Linear arithmetic treats products, quotients and wrapped results as unknown
 numbers. Work from the inside out: replace a result that cannot wrap by its

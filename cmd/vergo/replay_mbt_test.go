@@ -63,7 +63,7 @@ targets:
 		}
 	}
 	// A real failed verify saves the first failing trace automatically.
-	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "Replay timeline") || !strings.Contains(msg, "Replay with vergo replay -target counter -test TestCounter") {
+	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "n   model 1   code 2") || !strings.Contains(msg, "Run these steps again: vergo replay -target counter -test TestCounter") {
 		t.Fatalf("missing timeline or replay command in failed verification: %v %s", err, msg)
 	}
 	files, err := filepath.Glob(".vergo/failures/mbt-*.itf.json")
@@ -79,7 +79,7 @@ targets:
 	if report.Attempts == 0 || report.ReducedSteps != 1 || report.Artifact == "" || report.Executed != 3 || report.Steps != 4 {
 		t.Fatalf("bad reduction %+v", report)
 	}
-	if len(report.Timeline) != 4 || report.Timeline[3].Action != "inc" || !report.Timeline[3].Mismatch || report.ReplayCommand != "vergo replay -target counter -test TestCounter "+report.Artifact || !strings.Contains(human, report.ReplayCommand) {
+	if len(report.Timeline) != 4 || report.Timeline[3].Action != "inc" || !report.Timeline[3].Mismatch || report.ReplayCommand != "vergo replay -target counter -test TestCounter "+report.Artifact || !strings.Contains(human, report.ReplayCommand) || !strings.Contains(human, "1  inc()  n = 1   <-- they differ here") || !strings.Contains(human, "Shortened 4 steps to these 1.") {
 		t.Fatalf("bad shrink timeline %+v\n%s", report, human)
 	}
 	if readModuleFile(t, root, files[0]) != original {

@@ -35,6 +35,9 @@ type OutlineVar struct {
 type OutlineAction struct {
 	Name  string       `json:"name"`
 	Picks []OutlineVar `json:"picks"`
+	// Conditional is set if the model allows the action only in some states or
+	// for some picks. A trace never has it anywhere else.
+	Conditional bool `json:"conditional,omitempty"`
 }
 
 // Type is a Quint type in the compiler's JSON form.
@@ -155,9 +158,34 @@ func (r *Runner) Outline(ctx context.Context, spec, main, invariant string) (*Ou
 		if message == "" {
 			message = strings.TrimSpace(string(data))
 		}
-		return nil, fmt.Errorf("quint compile: %w\n%s", runErr, message)
+		return nil, compileError(runErr, message, invariant)
 	}
 	return readOutline(data)
+}
+
+// MissingInvariant is the error for a model without the invariant.
+type MissingInvariant struct{ Name string }
+
+func (e *MissingInvariant) Error() string {
+	return fmt.Sprintf("the model has no val named %s", e.Name)
+}
+
+func compileError(err error, message, invariant string) error {
+	var missing []string
+	for _, name := range []string{"init", "step"} {
+		if strings.Contains(message, "Name '"+name+"' not found") {
+			missing = append(missing, name)
+		}
+	}
+	switch {
+	case message == "":
+		return fmt.Errorf("quint compile: %w", err)
+	case len(missing) > 0:
+		return fmt.Errorf("the model needs an action named %s", strings.Join(missing, " and one named "))
+	case invariant != "" && strings.Contains(message, "Name '"+invariant+"' not found"):
+		return &MissingInvariant{invariant}
+	}
+	return fmt.Errorf("Quint cannot compile the model:\n%s", message)
 }
 
 type outlineExpr struct {
@@ -217,6 +245,10 @@ func readOutline(data []byte) (*Outline, error) {
 				w.defs[d.Name] = d
 				name := ShortName(d.Name)
 				switch {
+				case d.Name == "q::inv":
+					if err := w.checkInvariant(d.Expr); err != nil {
+						return nil, err
+					}
 				case strings.HasPrefix(d.Name, "q::"):
 				case d.Qualifier == "observation":
 					o.Observations = append(o.Observations, name)
@@ -235,6 +267,7 @@ func readOutline(data []byte) (*Outline, error) {
 		return nil, err
 	}
 	byName := map[string]string{}
+	index := map[string]int{}
 	for _, end := range ends {
 		if end.label == "" {
 			return nil, errors.New("a branch of step has no action name, so a trace cannot say which step ran. Move each branch into a named action")
@@ -245,10 +278,14 @@ func readOutline(data []byte) (*Outline, error) {
 			if old != key {
 				return nil, fmt.Errorf("action %q can run with different nondet picks. Give each combination its own named action", end.label)
 			}
+			// One way without a condition is enough.
+			a := &o.Actions[index[end.label]]
+			a.Conditional = a.Conditional && end.conditional
 			continue
 		}
 		byName[end.label] = key
-		o.Actions = append(o.Actions, OutlineAction{end.label, end.picks})
+		index[end.label] = len(o.Actions)
+		o.Actions = append(o.Actions, OutlineAction{end.label, end.picks, end.conditional})
 	}
 	if len(o.Actions) == 0 {
 		return nil, errors.New("step has no named actions")
@@ -258,8 +295,9 @@ func readOutline(data []byte) (*Outline, error) {
 
 // outlineStep is what a trace records about one way through step.
 type outlineStep struct {
-	label string
-	picks []OutlineVar
+	label       string
+	picks       []OutlineVar
+	conditional bool
 }
 
 func (s outlineStep) key() string {
@@ -274,6 +312,29 @@ func (s outlineStep) key() string {
 type outlineWalk struct {
 	defs  map[string]*outlineDef
 	types func(*outlineExpr) Type
+}
+
+// checkInvariant refuses an invariant of another type. Quint notices it only
+// in the middle of a run.
+func (w outlineWalk) checkInvariant(e *outlineExpr) error {
+	if e.Kind == "app" && e.Opcode == "and" {
+		for i := range e.Args {
+			if err := w.checkInvariant(&e.Args[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	switch t := w.types(e); t.Kind {
+	case "bool", "var", "":
+		return nil
+	default:
+		name := "the invariant"
+		if e.Kind == "name" {
+			name += " " + ShortName(e.Name)
+		}
+		return fmt.Errorf("%s must be true or false, but its type is %s", name, t)
+	}
 }
 
 // walk follows how Quint 0.35 names a step. Each any starts afresh, and the
@@ -300,7 +361,7 @@ func (w outlineWalk) walk(e *outlineExpr, in []outlineStep, depth int) ([]outlin
 				if slices.ContainsFunc(s.picks, func(p OutlineVar) bool { return p.Name == pick.Name }) {
 					return nil, fmt.Errorf("two nondet picks in one step are both named %q. Rename one", pick.Name)
 				}
-				out[i] = outlineStep{s.label, append(slices.Clone(s.picks), pick)}
+				out[i] = outlineStep{s.label, append(slices.Clone(s.picks), pick), s.conditional}
 			}
 			in = out
 		} else if e.Opdef.Qualifier == "action" {
@@ -314,7 +375,7 @@ func (w outlineWalk) walk(e *outlineExpr, in []outlineStep, depth int) ([]outlin
 		}
 		if d := w.defs[name]; d != nil {
 			if d.Qualifier != "action" {
-				return in, nil
+				return onCondition(in), nil
 			}
 			out := slices.Clone(in)
 			for i := range out {
@@ -343,9 +404,21 @@ func (w outlineWalk) walk(e *outlineExpr, in []outlineStep, depth int) ([]outlin
 			if len(e.Args) == 3 {
 				return w.branches(e.Args[1:], in, depth)
 			}
+		case "assign", "matchVariant":
+		default:
+			return onCondition(in), nil
 		}
 	}
 	return in, nil
+}
+
+// onCondition marks steps that also need a plain expression to be true.
+func onCondition(in []outlineStep) []outlineStep {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].conditional = true
+	}
+	return out
 }
 
 func (w outlineWalk) branches(args []outlineExpr, in []outlineStep, depth int) ([]outlineStep, error) {
@@ -357,7 +430,7 @@ func (w outlineWalk) branches(args []outlineExpr, in []outlineStep, depth int) (
 			return nil, err
 		}
 		for _, end := range ends {
-			if key := end.key(); !seen[key] {
+			if key := fmt.Sprint(end.conditional, end.key()); !seen[key] {
 				seen[key] = true
 				out = append(out, end)
 			}
