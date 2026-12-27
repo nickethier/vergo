@@ -7,17 +7,22 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/klauspost/compress/zstd"
 	"github.com/nickethier/vergo/internal/lean"
+	"github.com/nickethier/vergo/skills"
+	"go.yaml.in/yaml/v3"
 )
 
 // The tests choose Lean through PATH, so a Lean from vergo setup must not
@@ -125,13 +130,20 @@ func TestSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan, _, asked := strings.Cut(messages.String(), "Go ahead?")
-	for _, part := range []string{"Download  0 MB from http://", "Into      " + dir + " (1.0 GB on disk)", "SHA-256", "Create    VERGO.md", "Create    AGENTS.md"} {
+	for _, part := range []string{"Download  0 MB from http://", "Into      " + dir + " (1.0 GB on disk)", "SHA-256", "Create    .agents/skills/vergo/SKILL.md", "Create    .claude/skills/vergo (a link", "Create    AGENTS.md"} {
 		if !asked || !strings.Contains(plan, part) {
 			t.Errorf("the plan lacks %q:\n%s", part, messages)
 		}
 	}
-	if !strings.Contains(out.String(), "Installed Lean 4.22.0 in "+dir) || readSetupFile(t, "VERGO.md") != agentGuide || !strings.Contains(readSetupFile(t, "AGENTS.md"), "(VERGO.md)") {
+	if !strings.Contains(out.String(), "Installed Lean 4.22.0 in "+dir) || !strings.Contains(readSetupFile(t, "AGENTS.md"), "(.agents/skills/vergo/SKILL.md)") {
 		t.Errorf("unexpected result:\n%s", &out)
+	}
+	for name, text := range skillFiles(t) {
+		for _, dir := range []string{".agents/skills", ".claude/skills"} {
+			if readSetupFile(t, filepath.Join(dir, name)) != text {
+				t.Errorf("%s/%s is not the skill", dir, name)
+			}
+		}
 	}
 	if _, _, err := leanIdentity(); err != nil {
 		t.Error("Vergo does not find the Lean it installed:", err)
@@ -208,10 +220,13 @@ func TestSetupKeepsYourInstructions(t *testing.T) {
 		{name: "both", files: map[string]string{"AGENTS.md": mine, "CLAUDE.md": mine}, changed: []string{"AGENTS.md", "CLAUDE.md"}},
 		{name: "import", files: map[string]string{"AGENTS.md": mine, "CLAUDE.md": "See @AGENTS.md\n"}, changed: []string{"AGENTS.md"}},
 		{name: "link", files: map[string]string{"AGENTS.md": mine}, links: map[string]string{"CLAUDE.md": "AGENTS.md"}, changed: []string{"AGENTS.md"}},
-		{name: "already linked", files: map[string]string{"AGENTS.md": "Read VERGO.md\n"}},
+		{name: "already linked", files: map[string]string{"AGENTS.md": "Read .agents/skills/vergo/SKILL.md\n"}},
 		{name: "empty", files: map[string]string{"AGENTS.md": ""}, changed: []string{"AGENTS.md"}},
-		{name: "edited guide", files: map[string]string{"VERGO.md": agentGuide + "Ours.\n", "AGENTS.md": mine}, changed: []string{"AGENTS.md"}, note: "differs"},
-		{name: "unrelated VERGO.md", files: map[string]string{"VERGO.md": "notes\n", "AGENTS.md": mine}, note: "not Vergo's guide"},
+		{name: "edited skill", files: map[string]string{".agents/skills/vergo/SKILL.md": "Ours.\n", "AGENTS.md": mine}, changed: []string{"AGENTS.md"}, note: "differs"},
+		{name: "older Vergo", files: map[string]string{"VERGO.md": "<!-- Written by vergo setup. -->\n", "AGENTS.md": "Read [VERGO.md](VERGO.md).\n"}, note: "replaces it"},
+		{name: "unrelated VERGO.md", files: map[string]string{"VERGO.md": "notes\n", "AGENTS.md": "Read VERGO.md\n"}, changed: []string{"AGENTS.md"}},
+		{name: "other skills", files: map[string]string{"AGENTS.md": mine, ".agents/skills/x/SKILL.md": mine}, links: map[string]string{".claude": ".agents"}, changed: []string{"AGENTS.md"}},
+		{name: "skills outside", files: map[string]string{"AGENTS.md": mine}, links: map[string]string{".claude": ".."}, changed: []string{"AGENTS.md"}, note: "Claude Code may not find"},
 		{name: "link outside", links: map[string]string{"AGENTS.md": "../outside.md"}, note: "Add this to it yourself"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -239,7 +254,7 @@ func TestSetupKeepsYourInstructions(t *testing.T) {
 					t.Errorf("%s: kept %v, added %q", name, kept, added)
 				}
 				if want {
-					_, link, _ := strings.Cut(added, "[VERGO.md](")
+					_, link, _ := strings.Cut(added, "[vergo skill](")
 					link, _, _ = strings.Cut(link, ")")
 					if _, err := os.Stat(filepath.Join(filepath.Dir(name), link)); err != nil {
 						t.Error("broken link:", err)
@@ -279,7 +294,7 @@ func TestSetupInPartOfARepository(t *testing.T) {
 	writeSetupFile(t, "svc/pay/go.mod", "module example.org/pay\n\ngo 1.26\n")
 	t.Chdir("svc/pay")
 	moduleJSON(t, "", "setup", "-yes", "-lean=false")
-	if !strings.Contains(messages.String(), "(svc/pay/VERGO.md)") || readSetupFile(t, "../../CLAUDE.md") != "Ours.\n" || *downloads != 0 {
+	if !strings.Contains(messages.String(), "(svc/pay/.agents/skills/vergo/SKILL.md)") || readSetupFile(t, "../../CLAUDE.md") != "Ours.\n" || *downloads != 0 {
 		t.Errorf("unexpected plan:\n%s", messages)
 	}
 }
@@ -301,19 +316,82 @@ func TestSetupOutsideAModule(t *testing.T) {
 	moduleJSON(t, "unsupported_platform", "setup", "-yes")
 }
 
-// The guide shows a rule and names commands. Both must stay real.
-func TestAgentGuide(t *testing.T) {
+// skillFiles returns the text of each file of the skill by its path, such as
+// vergo/SKILL.md.
+func skillFiles(t *testing.T) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := fs.WalkDir(skills.Files, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		text, err := skills.Files.ReadFile(name)
+		files[name] = string(text)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+// Agents skip a skill whose header breaks the format of agentskills.io.
+func TestSkillFormat(t *testing.T) {
+	files := skillFiles(t)
+	parts := strings.SplitN(files["vergo/SKILL.md"], "---\n", 3)
+	if len(parts) != 3 || parts[0] != "" {
+		t.Fatal("SKILL.md has no header")
+	}
+	var header struct{ Name, Description string }
+	if err := yaml.Unmarshal([]byte(parts[1]), &header); err != nil {
+		t.Fatal(err)
+	}
+	if header.Name != "vergo" || header.Description == "" || len(header.Description) > 1024 {
+		t.Errorf("name %q, description of %d bytes", header.Name, len(header.Description))
+	}
+	links := regexp.MustCompile(`\]\(([^)]+)\)`)
+	for name, text := range files {
+		for _, match := range links.FindAllStringSubmatch(text, -1) {
+			target, anchor, _ := strings.Cut(match[1], "#")
+			var linked string
+			if repo, ok := strings.CutPrefix(target, "https://github.com/nickethier/vergo/blob/main/"); ok {
+				data, err := os.ReadFile(filepath.Join("../..", repo))
+				if err != nil {
+					t.Error(name, err)
+				}
+				linked = string(data)
+			} else if strings.Contains(target, ":") {
+				continue
+			} else if linked = files[path.Join(path.Dir(name), target)]; linked == "" {
+				t.Errorf("%s: broken link %s", name, match[1])
+			}
+			if anchor != "" && !hasAnchor(linked, anchor) {
+				t.Errorf("%s: no such section %s", name, match[1])
+			}
+		}
+	}
+}
+
+// The skill shows rules and names commands. Both must stay real.
+func TestSkillExamples(t *testing.T) {
+	files := skillFiles(t)
 	setupFixture(t, "")
-	_, rule, _ := strings.Cut(agentGuide, "```go\n")
-	rule, _, _ = strings.Cut(rule, "```")
-	writeSetupFile(t, "pay.go", "package pay\n\nfunc CanRefund(paid, refunded, amount uint64) bool {\n\treturn refunded <= paid && amount <= paid-refunded\n}\n")
-	writeSetupFile(t, "pay_test.go", "package pay\n\n"+rule)
-	moduleJSON(t, "", "rules", "-run", "Refund")
-	moduleJSON(t, "", "try", "-run", "^RuleCanRefund$")
-	for _, line := range strings.Split(agentGuide, "`vergo ")[1:] {
-		name, _, _ := strings.Cut(strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '`' })[0], "`")
-		if moduleHelp[name] == "" {
-			t.Errorf("the guide names an unknown command, vergo %s", name)
+	blocks := strings.Split(files["vergo/references/rules.md"], "```go\n")
+	if len(blocks) != 3 {
+		t.Fatalf("%d examples, want the code and its rules", len(blocks)-1)
+	}
+	code, _, _ := strings.Cut(blocks[1], "```")
+	rules, _, _ := strings.Cut(blocks[2], "```")
+	writeSetupFile(t, "pay.go", "package pay\n\nimport \"strings\"\n\n"+code)
+	writeSetupFile(t, "pay_test.go", "package pay\n\n"+rules)
+	moduleJSON(t, "", "rules")
+	moduleJSON(t, "", "try", "-n", "1000")
+	for file, text := range files {
+		for _, use := range strings.Split(text, "`vergo ")[1:] {
+			name := strings.FieldsFunc(use, func(r rune) bool { return r == ' ' || r == '`' })[0]
+			if moduleHelp[name] == "" && name != "help" && name != "model" {
+				t.Errorf("%s names an unknown command, vergo %s", file, name)
+			}
 		}
 	}
 }
