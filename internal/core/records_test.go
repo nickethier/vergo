@@ -95,7 +95,6 @@ func (s Local) Use(t Local) bool {return s.Step()==t}
 func (s *Local) Advance() Local {old:=*s;s.X++;return old}
 var escaped *uint64
 func (s Local) Escape() *uint64 {escaped=&s.X;return escaped}
-func (s Local) Loop() Local {return s.Loop()}
 type AA struct { Z Local; _ Local }
 func Nested(s AA) (AA, bool) { return AA{}, s == AA{Local{7}, Local{9}} }
 func Unsupported(s struct{Memo [][]string}) int {return len(s.Memo)}
@@ -114,7 +113,7 @@ func Unsupported(s struct{Memo [][]string}) int {return len(s.Memo)}
 
 func TestRecordBoundaries(t *testing.T) {
 	dir := recordFixture(t)
-	for _, fn := range []string{"Local.Escape", "Local.Loop", "Unsupported", "State.Missing", "Step"} {
+	for _, fn := range []string{"Local.Escape", "Unsupported", "State.Missing", "Step"} {
 		if _, err := core.Load(dir, ".", fn); err == nil {
 			t.Errorf("accepted %s", fn)
 		}

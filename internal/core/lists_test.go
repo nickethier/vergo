@@ -24,7 +24,7 @@ func encodeValue(v reflect.Value) (core.Value, string) {
 		var out core.Value
 		var fields []string
 		for i := range v.NumField() {
-			if v.Field(i).CanComplex() {
+			if v.Field(i).CanComplex() || v.Type().Field(i).Name == "Notes" && v.Type().Name() == "Ring" {
 				continue // no model
 			}
 			x, lean := encodeValue(v.Field(i))
@@ -49,6 +49,25 @@ func encodeValue(v reflect.Value) (core.Value, string) {
 			open = "#v["
 		}
 		return out, open + strings.Join(elems, ", ") + "]"
+	case reflect.Pointer:
+		linked := false
+		for i := range v.Type().Elem().NumField() {
+			linked = linked || v.Type().Elem().Field(i).Type == v.Type()
+		}
+		if v.IsNil() {
+			if linked {
+				return core.Value{Fields: make([]core.Value, 1)}, ".null"
+			}
+			x, lean := encodeValue(reflect.Zero(v.Type().Elem()))
+			return core.Value{Fields: []core.Value{{}, x}}, "⟨false, " + lean + "⟩"
+		}
+		x, lean := encodeValue(v.Elem())
+		if linked {
+			lean = "(.of " + lean + ")"
+		} else {
+			lean = "⟨true, " + lean + "⟩"
+		}
+		return core.Value{Fields: []core.Value{{Word: 1}, x}}, lean
 	case reflect.Map:
 		entries, terms := mapEntries(v)
 		return core.Value{Fields: entries}, "[" + strings.Join(terms, ", ") + "]"

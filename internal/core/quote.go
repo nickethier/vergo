@@ -21,6 +21,9 @@ func (v *view) quotedTerm(e *Expr) string {
 	case "slot":
 		return v.slots[e.ID]
 	case "const":
+		if v.p.Records[e.Type].Linked {
+			return par(v.records[e.Type].name + ".null")
+		}
 		if e.Type == "string" {
 			return v.text(e.Value)
 		}
@@ -94,6 +97,9 @@ func (v *view) expression(e *Expr) string {
 		c, _ := collectionType(e.Type)
 		return val(fmt.Sprintf("(Vector.replicate %d 0 : %s)", c.length, v.leanType(e.Type)))
 	case "struct":
+		if v.p.Records[e.Type].Linked {
+			return un(v.records[e.Type].name+".«of»", v.expression(e.Args[1]))
+		}
 		ctor := v.records[e.Type].name + ".mk"
 		if len(e.Args) == 0 {
 			return val(ctor)
@@ -115,12 +121,12 @@ func (v *view) expression(e *Expr) string {
 		if strings.HasPrefix(r, "(.binary (fun f x => f x) ") && (e.Type == "bool" || e.Type == errorFlag || e.Type == dependencyFlag) {
 			// A branch expects a Prop. State the type of an applied call's tuple,
 			// or Lean takes Prop for the Bool in it before it reaches the function.
-			r = par(r + " : Vergo.Expr (" + strings.Join(v.types(v.p.Callees[source.ID].Results), " × ") + ")")
+			r = par(r + " : Vergo.Expr (" + strings.Join(v.types(v.p.callee(source.ID).Results), " × ") + ")")
 		}
 		for i := 0; i < e.ID; i++ {
 			r = un("Prod.snd", r)
 		}
-		if e.ID != len(v.p.Callees[source.ID].Results)-1 {
+		if e.ID != len(v.p.callee(source.ID).Results)-1 {
 			r = un("Prod.fst", r)
 		}
 		return r

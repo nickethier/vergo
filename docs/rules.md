@@ -471,6 +471,24 @@ A loop over the result, `slices.IsSorted` and `slices.IsSortedFunc` work too. So
 
 A rule about elements that compare as equal stays `unproved` after `sort.Slice` and `slices.SortFunc`, because Go can put them in any order. If their order matters, compare a second field, or use a stable sort.
 
+### Rules about lists, trees and recursion
+
+Vergo proves rules about [lists and trees](modules.md#lists-and-trees) and about [functions that call themselves](modules.md#functions-that-call-themselves):
+
+```go
+func RuleInsertContains(t *Tree, key int) bool { return t.Insert(key).Contains(key) }
+
+func RuleInsertSize(t *Tree, key int) bool { return t.Insert(key).Size() <= t.Size()+1 }
+
+func RuleFact(n int) bool { return n < 0 || n > 20 || Fact(n) >= 1 }
+```
+
+It assumes that the statement holds for the smaller parts, and shows that it then holds for the whole. This works for one function, and for two functions on the same list or tree. A function that loops along a list counts too.
+
+- Limit the input on both sides if a result can wrap around, as in the last rule.
+- `vergo try` makes lists and trees of a few nodes. It does not make one that leads back to itself, which is what the proof assumes too.
+- A rule stays `unproved` if it needs a product of two unknown numbers, such as `q*b+r == a` for a division that calls itself.
+
 ### Rules about hashes
 
 A hash that mixes a number into a state should give different results for different numbers. Vergo proves this for one step, and for a struct whose fields are packed into one word:
@@ -515,7 +533,7 @@ A rule uses Go arithmetic, so it can wrap around in the same way as the code it 
 
 [Rule coverage](rule-coverage.md) shows which rules about a small example service Vergo can prove today.
 
-- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`.
+- A rule can build a struct or take one as input, and [call its pointer methods](modules.md#pointer-methods-on-a-local-struct). It can also get the struct from [a constructor](modules.md#constructors) that returns a new one, or nil with an error that the rule checks first. Calls can be [chained](modules.md#chained-calls), as in `New().Limit(5).Name("all")`. A struct can have [fields that Vergo cannot model](modules.md#fields-without-a-model), as long as neither the rule nor your code uses them, except to set them in a constructor. A rule can also take [pointers](modules.md#pointer-inputs), as in `func RuleTake(a *Account, n int64) bool`. The proof covers nil, so the rule has to say what it expects then, as in `a == nil || ...`. Code that only reads can also [follow pointer fields](modules.md#pointers-that-may-be-nil), as in `c.GetLimit().GetMax()`, also through [lists and trees](modules.md#lists-and-trees).
 - A rule and your code can read slices of numbers, strings, Booleans and structs, with an index of any integer type. The code can also build such a slice with `make`, a literal or `append`, and return it ([details](milestones/milestone-63.md)). It can fill the slice, or a copy that `append([]int(nil), xs...)` makes, with `out[i] = x` or `out[i].N = x`, and take the rest of any slice, as in `xs[1:]` ([details](milestones/milestone-75.md)). It can also shorten a slice, as in `xs[:n]`, and append to the shorter one ([details](milestones/milestone-76.md)), if nothing reads the elements that this overwrites. Methods such as `func (t *Tags) Add(tag string)` can change a slice too ([details](milestones/milestone-67.md)). A method can change an element of a slice in a field, as in `s.words[i>>6] |= bit` ([details](milestones/milestone-95.md)). An argument that is not in a struct can have its elements changed only when it is a slice of numbers. The rule stays `unproved` when the code appends twice to the same slice, or uses a slice of slices.
 - A rule can use code that reads [a table](modules.md#read-a-table) such as `var grants = map[Role][]string{...}`, [copies a map or sorts its keys](modules.md#copy-a-map-and-sort-its-keys). It stays `unproved` when a loop fills the map whose keys are sorted, and when two different loops go through the same table.
 - A rule can use your [generic functions and types](modules.md#generic-functions-and-types), `slices.Contains`, `slices.Index`, `slices.Equal` and `slices.Clone`. The rule itself cannot be generic: write one for each type that matters.

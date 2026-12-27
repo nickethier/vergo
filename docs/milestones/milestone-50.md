@@ -29,7 +29,6 @@ A pointer receiver on such a type was rejected too, until [Milestone 67](milesto
 
 | Probe | Use |
 |---|---|
-| Level.Down | A recursive method |
 | Expression | A method expression, `State.CanEdit(s)` |
 | Shown | Conversion to an interface, as for `fmt.Sprint(s)` |
 | Phase.Half | A complex number as the receiver |
