@@ -2,8 +2,8 @@ module github.com/nickethier/vergo
 
 go 1.26.0
 
-// These versions can report a false rule as proved. See the notes for v0.3.0.
-retract [v0.1.0, v0.2.0]
+// These versions can report a false rule as proved. See the notes for v0.3.0 and v0.3.1.
+retract [v0.1.0, v0.3.0]
 
 require (
 	github.com/klauspost/compress v1.21.0
