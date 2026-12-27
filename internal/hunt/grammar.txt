@@ -504,11 +504,12 @@ set[int] -> len(@) + count(@[x])
 <+[]int> := mapped(<[]int>, func(<-int> int) int { <&int> += <2>; return <3> })
 
 == sorting
+# Vergo assumes that a comparison is a consistent order, so none may overflow.
 sort.Ints(<&[]int>)
 slices.Sort(<&[]int>)
 sort.Slice(<&[]int>, func(i, j int) bool { return <1>[i] > <1>[j] })
 sort.Slice(<&[]point>, func(i, j int) bool { return <1>[i].A < <1>[j].A })
-slices.SortFunc(<&[]point>, func(p, q point) int { return p.B - q.B })
+slices.SortFunc(<&[]point>, func(p, q point) int { return p.B%1000 - q.B%1000 })
 slices.SortFunc(<&[]point>, func(p, q point) int { return cmp.Compare(p.A, q.A) })
 <+[]int> := slices.Clone(<[]int>)
 <+[]int> := <&[]int>
