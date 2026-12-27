@@ -77,7 +77,7 @@ func (u *copyUnit) value(e ast.Expr, held bool) *functionValue {
 			return u.value(x.Args[0], held)
 		}
 		if isFunctionType(info.TypeOf(x)) {
-			return u.made(x)
+			return u.made(x, held)
 		}
 	}
 	return nil
@@ -231,9 +231,12 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 		} else if _, ok := u.constants[o]; ok {
 			u.fail(id.Pos(), "a function literal uses the index of a loop over functions")
 		} else if ref := u.states[o]; ref.state != nil {
-			if !slices.ContainsFunc(free, func(f freeVar) bool { return f.state == ref.state }) {
+			i := slices.IndexFunc(free, func(f freeVar) bool { return f.state == ref.state })
+			if i < 0 {
+				i = len(free)
 				free = append(free, freeVar{from: ref.from, state: ref.state})
 			}
+			free[i].fields = append(free[i].fields, o)
 		} else if _, ok := u.typ(o.Type(), id.Pos()).Underlying().(*types.Struct); !ok && u.uses.changed[o] {
 			u.fail(id.Pos(), "a function literal changes "+o.Name()+", which is a result or belongs to a loop or a condition")
 		} else if u.refs[o] != nil {
@@ -272,16 +275,18 @@ func (u *copyUnit) literal(lit *ast.FuncLit, held bool) *functionValue {
 
 // made returns the function that the call e returns, as WithRegion("x") does.
 // Its captures are arguments of the call if the called function only returns a
-// literal. Otherwise a copy of the function returns the capture.
-func (u *copyUnit) made(e *ast.CallExpr) *functionValue {
-	target := u.value(e.Fun, false)
+// literal. Otherwise a copy of the function returns the capture. The result can
+// keep the called function and the functions among the arguments, so they are
+// held if the result is.
+func (u *copyUnit) made(e *ast.CallExpr, held bool) *functionValue {
+	target := u.value(e.Fun, held)
 	if target == nil || target.code == nil {
 		return nil
 	}
 	if target.code.decl == nil {
 		return nil
 	}
-	cp, args := u.copyFor(target, e)
+	cp, args := u.copyFor(target, e, held)
 	_, body := cp.source()
 	if target.code.sig.Variadic() && !holdsFunctions(target.code.sig.Params().At(target.code.sig.Params().Len()-1).Type()) {
 		u.fail(e.Pos(), "a variadic function that returns a function")

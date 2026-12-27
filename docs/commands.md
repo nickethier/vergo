@@ -48,6 +48,7 @@ Start with the [distributed systems overview](distributed.md). The [Quint testin
 | `vergo init-quint` | Create a small example and show how to run it |
 | `vergo connect` | Write the Go test that [connects your own model](quint-testing.md#connect-your-own-model) to your code |
 | `vergo model` | [Try or check a model](quint-testing.md#work-on-the-model-alone) on its own |
+| `vergo model add` | List and copy [ready-made parts for a model](quint-messages.md#the-model), such as a network that loses messages |
 | `vergo plan` | Show the settings `verify` would use |
 | `vergo inspect` | Show the settings a test really uses |
 | `vergo replay -target ID FILE` | Replay a trace against the Go code |

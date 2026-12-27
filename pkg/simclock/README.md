@@ -1,4 +1,13 @@
-# Driving a node clock
+# A clock that your test controls
+
+A `simclock.Clock` is the clock of one server. Its time moves only when the test
+says so, and a timer that is due fires only when the test picks it. A test can
+then try what happens if a reply comes just before a timeout, or just after it.
+You need it only for that. Vergo's tests already run in a
+[`synctest`](https://pkg.go.dev/testing/synctest) bubble, where ordinary sleeps
+and timers cost no real time.
+
+## Drive a clock
 
 Allocate one `simclock.New(start)` per running node inside the test bubble.
 Pass it to the node and its [datagram endpoint](../simnet/README.md). Use a

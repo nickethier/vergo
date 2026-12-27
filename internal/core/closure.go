@@ -245,6 +245,9 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 	} else {
 		return nil, false, nil
 	}
+	if err := l.checkCarry(env, target.fn, c); err != nil {
+		return nil, true, err
+	}
 	boundCall := l.callsCallback(c) || l.p.genericLoop() && callback != nil
 	if l.p.Writable || (l.header != nil || l.loops != nil) && !boundCall {
 		return nil, true, l.fail(c, "unsupported callable control")

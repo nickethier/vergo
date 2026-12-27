@@ -15,11 +15,13 @@ import (
 )
 
 const modelUsage = `vergo model <sim|verify> -spec FILE -invariant INV
+vergo model add [NAME...] [-dir DIR]
   sim    [-module M] -invariant INV [-observe a,b] [-samples N] [-max-steps K] [-seed S] [--json]
   verify [-module M] -invariant INV [-max-steps K] [--json]
 Checks a model on its own, without vergo.yaml. sim tries random runs. verify tries every run of up to K steps and needs Java 21.
 If the invariant is false in some state, both print the steps that lead there and save them in .vergo/failures/.
-With --json, both print a report.`
+With --json, both print a report.
+add copies ready-made parts for a model, such as a network that loses messages. Without a name, it lists them.`
 
 type modelObservation struct {
 	Name       string `json:"name"`
@@ -31,6 +33,9 @@ func runModel(args []string, w io.Writer) error {
 	if slices.ContainsFunc(args, asksForHelp) {
 		_, err := fmt.Fprintln(w, modelUsage)
 		return err
+	}
+	if len(args) > 0 && args[0] == "add" {
+		return addModelParts(args[1:], w)
 	}
 	isJSON := func(arg string) bool { return isJSONFlag(arg) || arg == "-json" }
 	asJSON := slices.ContainsFunc(args, isJSON)

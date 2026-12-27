@@ -3,6 +3,7 @@ package core
 import (
 	"go/ast"
 	"go/token"
+	"go/types"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -33,11 +34,7 @@ func unorderedWrite(f *ssa.Function, root ssa.Value, writes func(*ssa.Call) [][]
 				if v.Op != token.MUL {
 					continue
 				}
-				addr := v.X
-				if element, ok := addr.(*ssa.IndexAddr); ok {
-					addr = element.X
-				}
-				if from, path := addressPath(addr); from == root {
+				if from, path := arrayPath(v.X); from == root {
 					reads = append(reads, access{path, syntaxAt(f.Syntax(), readPosition(v))})
 				}
 			}
@@ -54,23 +51,48 @@ func unorderedWrite(f *ssa.Function, root ssa.Value, writes func(*ssa.Call) [][]
 	return nil
 }
 
+// arrayPath is addressPath for an address that can lead through elements of
+// arrays. The path then ends at the first array.
+func arrayPath(addr ssa.Value) (ssa.Value, []int) {
+	for {
+		root, path := addressPath(addr)
+		element, ok := root.(*ssa.IndexAddr)
+		if !ok {
+			return root, path
+		}
+		if _, ok := element.X.Type().Underlying().(*types.Slice); ok {
+			return root, path
+		}
+		addr = element.X
+	}
+}
+
 // readPosition finds where the source reads v. SSA gives no position to a load
 // that the source leaves implicit, such as the copy for a value receiver, so
-// use the instruction that takes the copy.
+// use the instruction that takes the copy. An earlier statement may have taken
+// the address, so its position is the last resort.
 func readPosition(v *ssa.UnOp) token.Pos {
-	switch v.X.(type) {
-	case *ssa.FieldAddr, *ssa.IndexAddr:
-		if v.X.Pos().IsValid() {
-			return v.X.Pos()
-		}
-	}
 	if v.Pos().IsValid() {
 		return v.Pos()
 	}
-	if refs := v.Referrers(); refs != nil && len(*refs) == 1 {
+	if rangeElement(v) {
+		return v.X.Pos()
+	}
+	if refs := v.Referrers(); refs != nil && len(*refs) == 1 && (*refs)[0].Pos().IsValid() {
 		return (*refs)[0].Pos()
 	}
+	switch v.X.(type) {
+	case *ssa.FieldAddr, *ssa.IndexAddr:
+		return v.X.Pos()
+	}
 	return token.NoPos
+}
+
+// rangeElement reports whether a range statement makes the load v of an element.
+// SSA then gives the address the position of what the statement ranges over.
+func rangeElement(v *ssa.UnOp) bool {
+	a, ok := v.X.(*ssa.IndexAddr)
+	return ok && !v.Pos().IsValid() && a.Pos() == a.X.Pos()
 }
 
 // syntaxAt returns the nodes that contain pos, from the outside in. A name in a

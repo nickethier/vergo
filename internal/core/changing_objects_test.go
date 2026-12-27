@@ -43,7 +43,8 @@ func TestChangingObjectBoundary(t *testing.T) {
 	for name, want := range map[string]string{
 		"Shared": second, "Given": local, "Copied": second, "ByValue": second, "Cache.Value": second, "Kept": second,
 		"After": second, "InBoth": second, "Pair.Both": same, "Pair.Swap": same, "Captured": second, "Global": second, "Old": second,
-		"Unordered": local, "Ranged": "range over a map", "InSlice": "not modeled", "Phi": second,
+		"BesideCall": "does not order a map read against a call",
+		"Unordered":  local, "Ranged": "range over a map", "InSlice": "not modeled", "Phi": second,
 		"Counter.Twice": nested, "Counter.InCall": nested, "Counter.Stays": "returns while it holds a lock", "Counter.NotHeld": "may not hold",
 		"Counter.Move": "may hold the same one", "Counter.Copy": "copied or replaced while its lock is held",
 	} {

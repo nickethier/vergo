@@ -170,7 +170,8 @@ code costs no real time. Vergo also lets all goroutines settle before it calls
 
 For code that talks over a network, give each server a transport that holds
 every message until an action delivers or loses it. Then the model decides the
-order. The [raft example](../examples/distributed/raft/) does this for an
+order. [Test code that sends messages](quint-messages.md) shows how, with a
+ready-made network for the model and one for Go. The [raft example](../examples/distributed/raft/) does this for an
 existing library, without changing it.
 
 ## Read a verification result
@@ -237,6 +238,8 @@ To run the second kind in `vergo verify` as well, set `mode: both` and
 - The [reference](quint-reference.md) covers every setting, the JSON results,
   a model and test written by hand, and checks that a model really reaches a
   state.
+- [Test code that sends messages](quint-messages.md) is the next guide. It is
+  about messages that get lost or arrive twice.
 - [Test distributed services](distributed.md) lists the examples and the tools
   for networks, clocks and recorded histories.
 - The [raft example](../examples/distributed/raft/) tests an existing library.
