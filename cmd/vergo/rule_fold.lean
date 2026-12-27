@@ -700,8 +700,49 @@ theorem folds_known (t s x : Text) (b : Bool) (h : s = x) (e : folds t x = b) (y
   · exact .inr (by rw [same, h, e])
   · exact .inl same
 
+def noNumber (c : BitVec 8) : Bool := !(c == 45) && !(48 ≤ c.toNat && c.toNat ≤ 57)
+
+/-- A number, given by what `decimal_spec` says about its text, starts with a
+digit or a minus sign, so it is never a word. -/
+theorem folds_number {P : Text → Prop} (c : BitVec 8) (t s : Text) (n : Int) (word : noNumber c = true)
+    (h : ∃ front : Text, front ≠ [] ∧ P front ∧ (∀ c ∈ front, 48 ≤ c.toNat ∧ c.toNat ≤ 57) ∧ s = if n < 0 then 45 :: front else front) :
+    folds (c :: t) s = false := by
+  simp only [noNumber, Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq, Bool.and_eq_false_iff, decide_eq_false_iff_not] at word
+  have start : ∃ a r, s = a :: r ∧ (a.toNat = 45 ∨ 48 ≤ a.toNat ∧ a.toNat ≤ 57) := by
+    obtain ⟨_ | ⟨a, front⟩, some, _, each, rfl⟩ := h
+    · exact absurd rfl some
+    · split
+      · exact ⟨_, _, rfl, .inl rfl⟩
+      · exact ⟨_, _, rfl, .inr (each a (by simp))⟩
+  obtain ⟨a, r, rfl, start⟩ := start
+  have other : c.toNat ≠ 45 := fun e => word.1 (byte c 45 e)
+  refine Bool.eq_false_iff.mpr fun e => ?_
+  rcases folds_any c t _ e with ⟨_, _, e, same, _⟩ | ⟨_, _, e, _⟩ | ⟨_, _, e, _⟩
+  · obtain ⟨rfl, rfl⟩ := List.cons.inj e
+    rw [same_iff] at same
+    omega
+  · rw [(List.cons.inj e).1] at start; simp at start
+  · rw [(List.cons.inj e).1] at start; simp at start
+
+/-- The text of a number is not one of the words that it is compared with. -/
+elab "fold_numbers" : tactic => do
+  let mut found := #[]
+  for e in ← allTerms do
+    let (``folds, #[t, s]) := e.getAppFnArgs | continue
+    let .app (.const (.str ns "decimal") _) n := s | continue
+    if e.hasLooseBVars || found.contains e then continue
+    let some (k :: _) ← ascii? t | continue
+    let (``List.cons, #[_, c, rest]) := t.getAppFnArgs | continue
+    found := found.push e
+    if k == 45 || 48 ≤ k && k ≤ 57 then continue
+    replaceBy (do
+      let word ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) (← mkEq (mkApp (mkConst ``noNumber) c) (mkConst ``Bool.true))
+      mkAppM ``folds_number #[c, rest, s, n, word, ← mkAppM (ns ++ `decimal_spec) #[n]])
+  if found.isEmpty then throwError "no number"
+
 /-- Add what each result is if its string is one that is known to be some constant. -/
 elab "fold_facts" : tactic => do
+  try evalTactic (← `(tactic| fold_numbers)) catch _ => pure ()
   let mut results := #[]
   for e in ← allTerms do
     if e.isAppOfArity ``folds 2 && !e.hasLooseBVars && !results.contains e then results := results.push e
@@ -752,6 +793,7 @@ macro "fold_rule" : tactic => `(tactic| (
   apply Classical.byContradiction
   intro wrong
   (try simp only [Int.reduceToNat, eq_self] at *)
+  (try fold_numbers)
   (repeat' split_if)
   (repeat' fold_split) <;>
   (repeat' fold_letter) <;>

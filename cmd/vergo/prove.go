@@ -351,7 +351,7 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		return withRecursion(model, withTexts(p, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		return withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
 	case calculatesFloats(model):
 		return floatProof(model, contract)
 	}

@@ -8,6 +8,9 @@ import (
 	"github.com/nickethier/vergo/internal/core"
 )
 
+//go:embed rule_atoi.lean
+var ruleAtoi string
+
 //go:embed rule_join.lean
 var ruleJoin string
 
@@ -59,11 +62,12 @@ var textLibraries = []textLibrary{
 	{[]string{"net/url"}, []string{"escape"}, newLibrary("RuleEscape", &ruleEscape, textModule, splitModule), "escape"},
 	{[]string{"net/url"}, []string{"unescape"}, newLibrary("RuleUnescape", &ruleUnescape, textModule, splitModule), "unescape"},
 	{[]string{"strings", "unicode/utf8"}, []string{"ValidString", "DecodeLastRuneInString", "ToValidUTF8"}, newLibrary("RuleValid", &ruleValid, runeModule), "valid"},
+	{[]string{"strconv"}, []string{"Atoi", "ParseInt"}, newLibrary("RuleAtoi", &ruleAtoi, textModule), "atoi"},
 }
 
 // withTexts adds what is known about the functions of package strings that p
-// runs to a proof.
-func withTexts(p *core.Program, proof string) string {
+// runs to a proof about its model.
+func withTexts(p *core.Program, model, proof string) string {
 	var used []textLibrary
 	var imports, links strings.Builder
 	for _, l := range textLibraries {
@@ -77,6 +81,9 @@ func withTexts(p *core.Program, proof string) string {
 		if found {
 			used = append(used, l)
 			imports.WriteString("import " + l.library.name + "\n")
+			if l.name == "atoi" {
+				links.WriteString(readsNumbers(model, proof))
+			}
 		}
 	}
 	if len(used) == 0 {
@@ -101,6 +108,29 @@ func withTexts(p *core.Program, proof string) string {
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\n"+imports.String(), 1)
 	proof = strings.Replace(proof, "\n\n", "\n\n"+links.String()+"\n", 1)
 	return proof
+}
+
+// readsNumbers says what strconv.Atoi returns for a text that the rule writes a
+// number to. RuleText.simplerResults has the names of the first two
+// theorems, and the tactic atoi_fits uses the last one.
+func readsNumbers(model, proof string) string {
+	decimal := ""
+	switch {
+	case writesNumbers(model):
+		decimal = "Vergo.decimal"
+	case strings.Contains(proof, "import DecimalText\n"):
+		decimal = "DecimalText.decimal"
+	default:
+		return ""
+	}
+	digits := strings.TrimSuffix(decimal, "decimal") + "digits"
+	return strings.NewReplacer("DECIMAL", decimal, "DIGITS", digits).Replace(`theorem _root_.atoi_number (n : Int) : RuleAtoi.number (DECIMAL n) = max (-9223372036854775808) (min n 9223372036854775807) :=
+  (RuleAtoi.written n _ (DECIMAL_spec n)).1
+theorem _root_.atoi_problem (n : Int) : RuleAtoi.problem (DECIMAL n) = if -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807 then 0 else 1 :=
+  (RuleAtoi.written n _ (DECIMAL_spec n)).2
+theorem _root_.atoi_size (n : Int) (h : -9223372036854775808 ≤ n ∧ n ≤ 9223372036854775807) : ((DECIMAL n).length : Int) ≤ 20 :=
+  RuleAtoi.decimal_short (digits := DIGITS) (fun _ _ => rfl) (fun _ _ _ => rfl) n h
+`)
 }
 
 // functionNamespaces lists where the model of p has the named function of

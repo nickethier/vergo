@@ -755,6 +755,39 @@ elab "wrapped_facts" : tactic => do
   unless (← allTerms).any fun e => e.isAppOfArity ``BitVec.toInt 2 && !e.hasLooseBVars do throwError "no such numbers"
   evalTactic (← `(tactic| ((try element_ranges); add_facts)))
 
+theorem value_size {κ α : Type} [BEq κ] [LawfulBEq κ] {m : List (κ × List α)} {P : κ × List α → Prop} (h : ∀ x, x ∈ m → P x) (k : κ) :
+    ((m.lookup k).getD []).length = 0 ∨ P (k, (m.lookup k).getD []) := by
+  match e : m.lookup k with
+  | none => exact .inl rfl
+  | some v => exact .inr (h _ (lookup_mem e))
+
+theorem item_size {α : Type} {l : List (List α)} {P : List α → Prop} (h : ∀ x, x ∈ l → P x) (i : Nat) :
+    ((l[i]?).getD []).length = 0 ∨ P ((l[i]?).getD []) := by
+  match e : l[i]? with
+  | none => exact .inl rfl
+  | some v => exact .inr (h _ (List.mem_of_getElem? e))
+
+/-- Add what is known about each text that is read from a map or a list, so that a
+function can be called with it. -/
+elab "value_sizes" : tactic => do
+  let mut found := false
+  let reads := (← allTerms).filter fun e => match e.getAppFnArgs with
+    | (``Option.getD, #[_, look, none_]) => (look.isAppOfArity ``List.lookup 5 || look.isAppOfArity ``GetElem?.getElem? 7) && none_.isAppOf ``List.nil && !e.hasLooseBVars
+    | _ => false
+  for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
+    if d.isImplementationDetail || !d.type.isForall then continue
+    for e in reads do
+      let (look, before) := (e.getArg! 1, ← getMainGoal)
+      try
+        learn do
+          let fact ← if look.isAppOf ``List.lookup then mkAppM ``value_size #[d.toExpr, look.getArg! 3] else mkAppM ``item_size #[d.toExpr, look.appArg!]
+          mkExpectedTypeHint fact (← Core.betaReduce (← instantiateMVars (← inferType fact)))
+        withMainContext do unless (← getLCtx).lastDecl.any fun f => (f.type.find? (· == e)).isSome do throwError "another map"
+        found := true
+      catch _ => setGoals (before :: (← getGoals).drop 1)
+  unless found do throwError "no value"
+  evalTactic (← `(tactic| try simp only [] at *))
+
 /-- The numbers whose texts occur in the goal or in what is known. Each comes with
 the namespace of `decimal`, which is in the model or in DecimalText.lean. -/
 def numberTexts : TacticM (Array (Name × Expr)) := do
@@ -5069,7 +5102,11 @@ where
       let small ← proveBy range `(tactic| (forget_runs; first
         | library_fits
         | omega
-        | ((try simp only [List.length_append, List.length_cons, List.length_nil]); (try element_ranges); omega)))
+        | ((try simp only [List.length_append, List.length_cons, List.length_nil]); (try element_ranges); omega)
+        | ((try value_sizes); (repeat' split); all_goals first
+          | library_fits
+          | omega
+          | (simp only [List.length_append, List.length_cons, List.length_nil, List.length_take, List.length_drop]; omega))))
       let whole := mkApp known small
       let .forallE _ _ (.forallE _ _ same _) _ ← inferType whole | return none
       let some (_, _, value) := same.eq? | return none
@@ -5132,7 +5169,8 @@ where
       some <$> proveBy goal `(tactic| (forget_runs; first
         | exact RuleTrim.element_le (by assumption) (by decide) _
         | ((try simp only [List.length_append, List.length_cons, List.length_nil]); omega)
-        | (part_facts; omega)))
+        | (part_facts; omega)
+        | (value_sizes; omega)))
     let some (value, ends) ← RuleTrim.trimResult? (ns ++ `run) (← openAll args[0]!) (← args[3:].toArray.mapM (openAll ·)) short | return none
     return some { (default : Ran) with value := mkApp (mkConst (ctors ++ `done)) value, ends }
   /-- The result of `e` and the proof of `Ends (fun f => e) result`, if `e` does
