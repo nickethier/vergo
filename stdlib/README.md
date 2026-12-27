@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. The one exception is [`netip-parse-addr`](#an-edited-copy-of-parseaddr). When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -36,6 +36,8 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `math-trunc` | `Trunc` drops the fraction, in the same way |
 | `math/bits` | `bits-add64` | `Add64` returns the exact sum and carry, if the carry that it gets is 0 or 1 |
 | `net/netip` | `netip-addr` | `Addr.Next` and `Addr.Prev` step through all addresses and stop at both ends |
+| | `netip-is4` | `Addr.Is4` always returns, without a panic, and is true exactly for an IPv4 address |
+| | `netip-parse-addr` | `ParseAddr` always returns, without a panic, for a text of any length. The address is valid exactly if there is no error. This is about an edited copy of Go's source, and does not cover `unique.Make`. The proof does not say which texts give an error, or which address comes back. [More below](#an-edited-copy-of-parseaddr) |
 | | `netip-contains` | `Prefix.Contains` compares exactly the bits of the prefix, for well-formed values |
 | | `netip-overlaps` | `Prefix.Overlaps` is true exactly if some address is in both, for well-formed values |
 | | `netip-mask6`, `netip-bits-cleared`, `netip-bits-set` | These helpers set or clear exactly the right bits |
@@ -55,6 +57,26 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
 
 `time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`.
+
+## An edited copy of ParseAddr
+
+Vergo cannot read `netip.ParseAddr` as it is, because it writes to a local array through a slice. So the target `netip-parse-addr` is about [parse.go](net/netip/parse/parse.go), which is Go's source after a short list of edits:
+
+- the bytes are in slices, not in arrays, and `parseIPv4Fields` returns its four bytes, where Go's source writes them for its caller
+- two parts of `parseIPv6` are functions of their own
+- `clear` is a loop
+- `encoding/binary` and `strings` stand for two internal packages that do the same
+- an address holds its zone itself, and does not call `unique.Make`
+
+[source_test.go](net/netip/parse/source_test.go) has every edit, with the reason why the code still does the same. No edit removes a step that could panic or run forever. Where an edit replaces such a step, the new one panics in the same cases. This is our argument, and Lean does not check it. A test applies the edits to the source of the installed Go release and requires the result to be exactly parse.go. Each edit has to fit in exactly one place, so a new Go release cannot change the code unnoticed. Another test compares parse.go with `netip.ParseAddr` on more than half a million texts.
+
+What is not covered:
+
+- **`unique.Make`**, which Go calls for an address with a zone, such as `fe80::1%eth0`. We assume that it returns.
+- **The text of an error.** The proof only says whether there is one.
+- **The search for `%`**, which is assembly on most processors. As in other proofs, Vergo assumes that it returns the first position.
+
+Vergo's reports about `url.Parse` say that it assumes that `netip.ParseAddr` and `Addr.Is4` return without a panic. These two targets support that assumption. They do not remove it from the reports.
 
 ## Sorting other types
 
