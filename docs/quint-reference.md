@@ -270,6 +270,35 @@ For example, this command from the Vergo checkout needs no Quint executable.
 ./vergo replay -target outbox-conformance -test TestOutboxMBT examples/distributed/outbox/verify/regressions/recovery.itf.json
 ```
 
+### Hunt for rare failures
+
+```sh
+vergo hunt -target counter-go -test TestCounterMBT -time 30m
+```
+
+`vergo hunt` builds the test once, with the race detector unless the target has
+`race: false`, and replays new random runs until one fails or `-time` is over
+(10 minutes if you leave it out).
+
+- `-steps N` sets the most steps in a run. Without it, runs have up to the
+  `MaxSteps` of the test, then twice and four times as many, in turn.
+- `-seed N` starts from a given seed. The output names the seed of every hunt,
+  and the same seed leads to the same runs in the same order, as long as the
+  model, the test's settings and the Quint version stay the same.
+
+A run that takes more than a minute of real time counts as code that hangs. Time
+in a run is simulated, so runs normally take milliseconds. For a hang, a data
+race, or a panic in a goroutine that ends the process, Vergo looks for the step that does it and
+saves the run up to there. `vergo shrink` cannot shorten such a run.
+
+The exit status is 0 if no run failed, 1 if one did, and 2 if the hunt could not
+finish, for example because you stopped it with Ctrl-C. Progress goes to standard
+error. With `--json`, `status` is `passed`, `diverged`, `driver_error`,
+`model_violation`, `crashed`, `race`, `hung` or `stopped`. `hunt` counts the runs, and
+`untested` in it lists the actions that no run reached. `artifact` is the file of
+the shortest failing run and `original` the one before Vergo shortened it. A hunt
+stores no receipts.
+
 ### Promote a reviewed regression
 
 Review the entire failing execution, including the expected states after the

@@ -55,6 +55,7 @@ Work on a Quint model and the test that connects it
   vergo plan [ID ...]                          show the settings verify would use
   vergo inspect -target ID -test NAME          show the settings a test really uses
   vergo replay -target ID FILE                 replay a trace against the Go code
+  vergo hunt -target ID [-time 10m]            search longer for bugs that verify misses
   vergo shrink -target ID FILE                 find fewer steps that fail the same way
   vergo regress add|list|check -target ID      keep reviewed traces as regression tests
   vergo temporal -spec FILE -property NAME     look into temporal properties with TLC

@@ -232,6 +232,25 @@ repeated order twice failed after 10 steps, and 5 of them are enough. The
 [reference](quint-reference.md#shrinking-and-model-counterexamples) says what
 counts as the same failure. Keep the shorter file as the test.
 
+## Search for longer
+
+`vergo verify` tries a small number of runs, so that it is quick. With a `Seed` in
+the test they are the same ones each time. A bug that needs an unusual order of events can stay
+hidden. `vergo hunt` tries new random runs for as long as you like.
+
+```sh
+vergo hunt -target orders-go -time 30m
+```
+
+It stops at the first run that fails, saves it, and looks for fewer steps that
+fail in the same way. The output then has the same steps and commands as above.
+Many of its runs are two or four times as long as those of the test. It also
+finds code that never finishes, and a panic that ends the whole test.
+
+Use it after a larger change, or overnight. If no run fails, that is still not a
+proof, and `vergo verify` does not count it. The
+[reference](quint-reference.md#hunt-for-rare-failures) lists the settings.
+
 ## Work on the model alone
 
 You need no Go code and no `vergo.yaml` to try a model.
