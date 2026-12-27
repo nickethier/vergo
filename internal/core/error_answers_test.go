@@ -118,3 +118,131 @@ func TestErrorAnswerBoundary(t *testing.T) {
 		})
 	}
 }
+
+// Go compares the values that two errors hold, but the model knows an error
+// variable only by its name. It has to refuse variables that can be equal, and
+// to accept those that never are.
+func TestEqualErrorVariables(t *testing.T) {
+	enterProbeModule(t, `package probe
+
+import (
+	"errors"
+	"fmt"
+	"math"
+)
+
+type num struct{ c int }
+
+func (num) Error() string { return "num" }
+
+type text string
+
+func (text) Error() string { return "text" }
+
+type empty struct{}
+
+func (empty) Error() string  { return "empty" }
+
+type hollow struct{ _ [0]int }
+
+func (*hollow) Error() string { return "hollow" }
+
+type ptr struct{ c int }
+
+func (*ptr) Error() string { return "ptr" }
+
+type ratio struct{ f float64 }
+
+func (ratio) Error() string { return "ratio" }
+
+var (
+	One, Uno     error = num{1}, num{1}
+	Two          error = num{2}
+	Zero, Null   error = num{}, num{0}
+	A, Also      error = text("a"), text("a")
+	B            error = text("b")
+	E, F         error = empty{}, empty{}
+	H, I         error = &hollow{}, &hollow{}
+	P, Q         error = &ptr{1}, &ptr{1}
+	Nil, Nought  error = (*ptr)(nil), (*ptr)(nil)
+	shared             = &ptr{2}
+	S, T         error = shared, shared
+	NaN          error = ratio{math.NaN()}
+	New, Newer         = errors.New("a"), errors.New("a")
+	Wraps              = fmt.Errorf("w: %w", One)
+	Boxed              = fmt.Errorf("w: %w", num{1})
+	Deep               = fmt.Errorf("w: %w", Wraps)
+	Fresh              = fmt.Errorf("w: %w", New)
+	Copy               = One
+)
+
+func pick(b bool) error {
+	if b {
+		return One
+	}
+	return New
+}
+
+func Values() bool          { return One == Uno }
+func Zeros() bool           { return Zero == Null }
+func Texts() bool           { return A == Also }
+func Empties() bool         { return E == F }
+func Hollows() bool         { return H == I }
+func Nils() bool            { return Nil == Nought }
+func Shared() bool          { return S == T }
+func NotItself() bool       { return NaN == NaN }
+func Is(b bool) bool        { return errors.Is(pick(b), Uno) }
+func Wrapped() bool         { return errors.Is(Wraps, Uno) }
+func Held() bool            { return errors.Is(Boxed, Uno) }
+func Twice() bool           { return errors.Is(Deep, Uno) }
+func Local(n int) bool      { return errors.Is(fmt.Errorf("w: %w", num{n}), One) }
+func Generic(n int) bool    { return errors.Is(wrap(num{n}), One) }
+func wrap[T error](e T) error { return fmt.Errorf("w: %w", e) }
+func Switch(err error) int {
+	switch err {
+	case One:
+		return 1
+	case Uno:
+		return 2
+	}
+	return 0
+}
+
+func OtherValues(err error) bool { return One == Two || err == One || err == Two }
+func OtherTexts() bool           { return A == B }
+func OtherTypes() bool           { return One == A }
+func Pointers() bool             { return P == Q }
+func NilOrNot() bool             { return P == Nil }
+func News(err error) bool        { return New == Newer || errors.Is(err, New) || errors.Is(err, Newer) }
+func WrapsNew() bool             { return errors.Is(Fresh, New) && !errors.Is(Fresh, Newer) }
+func Same() bool                 { return Copy == One && errors.Is(Deep, One) }
+func Unasked(b bool) bool        { return errors.Is(pick(b), New) }
+func NewPointer(n int) bool      { return errors.Is(fmt.Errorf("w: %w", &ptr{n}), P) }
+`)
+	for name, want := range map[string]string{
+		"Values":    "error variable One can be equal to Uno, because both hold a probe.num",
+		"Zeros":     "error variable Zero can be equal to Null",
+		"Texts":     "error variable A can be equal to Also",
+		"Empties":   "error variable E can be equal to F",
+		"Hollows":   "error variable H can be equal to I",
+		"Nils":      "error variable Nil can be equal to Nought",
+		"Shared":    "error variable S can be equal to T",
+		"NotItself": "package variable NaN is not a known constant",
+		"Is":        "error variable One can be equal to Uno",
+		"Wrapped":   "error variable Wraps wraps an error that can be equal to Uno",
+		"Held":      "error variable Boxed wraps an error that can be equal to Uno",
+		"Twice":     "error variable Deep wraps an error that can be equal to Uno",
+		"Local":     "fmt.Errorf that wraps an error that can be equal to the variable One",
+		"Generic":   "fmt.Errorf that wraps an error that can be equal to the variable One",
+		"Switch":    "can be equal to",
+	} {
+		if _, err := core.Load(".", ".", name); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want %q, got %v", name, want, err)
+		}
+	}
+	for _, name := range []string{"OtherValues", "OtherTexts", "OtherTypes", "Pointers", "NilOrNot", "News", "WrapsNew", "Same", "Unasked", "NewPointer"} {
+		if _, err := core.Load(".", ".", name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

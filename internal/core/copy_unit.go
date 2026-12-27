@@ -233,10 +233,16 @@ func (u *copyUnit) stmt(s ast.Stmt) (out []ast.Stmt) {
 			break
 		}
 		if id.Name == "_" {
-			if holdsFunctions(info.TypeOf(x.Rhs[0])) && u.knows(x.Rhs[0]) != nil {
-				return nil
+			if !holdsFunctions(info.TypeOf(x.Rhs[0])) {
+				break
 			}
-			break
+			known := u.knows(x.Rhs[0])
+			if known == nil {
+				break
+			}
+			// Go evaluates what the functions keep, which can panic or change something.
+			_, out := u.keep(known, x.Pos())
+			return out
 		}
 		if o, ok := info.ObjectOf(id).(*types.Var); ok && holdsFunctions(o.Type()) && u.around(o) {
 			known, was := u.knows(x.Rhs[0]), u.known[o]
@@ -460,8 +466,12 @@ func (u *copyUnit) eachFunction(x *ast.RangeStmt, known *functionVar) []ast.Stmt
 		if element != nil {
 			u.known[element] = &functionVar{elements: []*functionValue{e}}
 		}
-		// Each pass has its own variables.
+		// Each pass has its own variables and labels.
 		maps.DeleteFunc(u.vars, func(o types.Object, _ *types.Var) bool { return within(x.Body, o.Pos()) })
+		maps.DeleteFunc(u.labels, func(o types.Object, _ *types.Label) bool { return within(x.Body, o.Pos()) })
+		if i > 0 {
+			u.outlives(x)
+		}
 		pass := u.body(x.Body)
 		if jumps {
 			list = append(list, once([]ast.Stmt{pass}, u.proceed))
@@ -473,6 +483,44 @@ func (u *copyUnit) eachFunction(x *ast.RangeStmt, known *functionVar) []ast.Stmt
 		return append(out, once(list, u.finish))
 	}
 	return append(out, list...)
+}
+
+// outlives refuses a function from an earlier pass of the loop x if it uses a
+// variable of that pass in the shared struct. The next pass would set it again.
+func (u *copyUnit) outlives(x *ast.RangeStmt) {
+	var used func(*functionVar) types.Object
+	used = func(known *functionVar) types.Object {
+		for _, e := range known.elements {
+			if e.code == nil {
+				continue
+			}
+			for _, f := range e.code.free {
+				if f.known != nil {
+					if o := used(f.known); o != nil {
+						return o
+					}
+				}
+				for _, o := range f.fields {
+					if within(x.Body, o.Pos()) {
+						return o
+					}
+				}
+			}
+		}
+		return nil
+	}
+	var first types.Object
+	for o, known := range u.known {
+		if within(x.Body, o.Pos()) {
+			continue
+		}
+		if v := used(known); v != nil && (first == nil || v.Pos() < first.Pos()) {
+			first = v
+		}
+	}
+	if first != nil {
+		u.fail(first.Pos(), "a function literal is kept after the pass of a loop over functions that made it, and uses "+first.Name()+", which each pass declares again")
+	}
 }
 
 // leavesLoop finds a break or continue for the loop with this body.
@@ -522,10 +570,11 @@ func (u *copyUnit) decide(e ast.Expr) (value, ok bool) {
 			b, other := u.decide(x.Y)
 			return b, ok && other
 		case token.EQL, token.NEQ:
+			equal := x.Op == token.EQL
 			for _, pair := range [][2]ast.Expr{{x.X, x.Y}, {x.Y, x.X}} {
 				id, ok := ast.Unparen(pair[1]).(*ast.Ident)
 				if other, isIdent := ast.Unparen(pair[0]).(*ast.Ident); ok && isIdent && u.parts[u.src.info.Uses[other]] != nil && u.src.info.Types[id].IsNil() {
-					return x.Op == token.NEQ, true
+					return !equal, true
 				}
 				if !ok || !holdsFunctions(u.src.info.TypeOf(pair[0])) {
 					continue
@@ -536,18 +585,26 @@ func (u *copyUnit) decide(e ast.Expr) (value, ok bool) {
 				if x, ok := ast.Unparen(pair[0]).(*ast.Ident); ok {
 					if known := u.known[u.src.info.Uses[x]]; known != nil {
 						null := known.null || !known.list && known.elements[0].code == nil
-						return null == (e.(*ast.BinaryExpr).Op == token.EQL), true
+						return null == equal, true
 					}
 				}
 			}
 		}
-		if a, ok := u.length(x.X); ok {
+		if a, ok := u.length(x.X); ok && compares(x.Op) {
 			if b, ok := u.src.info.Types[x.Y]; ok && b.Value != nil && b.Value.Kind() == constant.Int {
 				return constant.Compare(constant.MakeInt64(a), x.Op, b.Value), true
 			}
 		}
 	}
 	return false, false
+}
+
+func compares(op token.Token) bool {
+	switch op {
+	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+		return true
+	}
+	return false
 }
 
 func (u *copyUnit) length(e ast.Expr) (int64, bool) {

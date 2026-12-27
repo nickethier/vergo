@@ -860,6 +860,11 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 		return true, check, nil
 	}
 	if e == nil {
+		if d := c.other; c.key == nil && d.origin != nil && l.answers() {
+			if problem := l.alike(d.origin); problem != "" {
+				return true, nil, l.variableError(inst, problem)
+			}
+		}
 		return true, nil, l.variableError(inst, "a package variable holds a value here that Vergo cannot read from its declaration")
 	}
 	env[v] = e

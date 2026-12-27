@@ -3,7 +3,7 @@ name: m94_functions
 features: [func.closure, func.variadic, func.method, func.call]
 packages:
   - path: example.org/vergo/conformance/m94
-    candidates: [Above, Absent, Again, Collected, Copied, Counted, Default, Filled, Find, First, Has, Hidden, Highest, Host, Last, Late, Limit, Listed, Nested, Order, Passes, Pick, Plain, Rebound, Sentence, Shared, Shifted, Stepped, Sum, Trimmed, Twice, Valid, Weighted, apply, combine, counter.next, counter.plus, decode, each, filter, halved, notEmpty]
+    candidates: [Above, Absent, Again, Clamped, Collected, Copied, Counted, Default, Discarded, Filled, Find, First, Has, Hidden, Highest, Host, Last, Late, Limit, Listed, Nested, Order, Passes, Pick, Plain, Rebound, Searched, Sentence, Shared, Shifted, Stepped, Sum, Trimmed, Twice, Valid, Weighted, Wrapped, apply, combine, counter.next, counter.plus, decode, each, filter, halved, notEmpty]
     blockers:
       - selector: Chosen
         code: unsupported_operation
@@ -18,6 +18,9 @@ packages:
         code: unsupported_operation
         feature: func.call
       - selector: Numbers
+        code: unsupported_operation
+        feature: func.closure
+      - selector: Outlived
         code: unsupported_operation
         feature: func.closure
       - selector: Recursive
@@ -44,6 +47,9 @@ packages:
       - selector: atMost
         code: unsupported_result
         feature: func.closure
+      - selector: clamped
+        code: unsupported_result
+        feature: func.closure
       - selector: convert
         code: unsupported_argument
         feature: type.slice
@@ -57,6 +63,9 @@ packages:
         code: unsupported_operation
         feature: func.closure
       - selector: settings
+        code: unsupported_argument
+        feature: func.variadic
+      - selector: searched
         code: unsupported_argument
         feature: func.variadic
       - selector: several

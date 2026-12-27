@@ -6,6 +6,7 @@
 - `docs/roadmap-history.md` is the archived plan for Milestones 1–44 as of 2026-12-16. Do not edit it except to fix links.
 - `docs/milestones/` holds one plan or report per milestone: `milestone-N.md`, `milestone-N-results.md`, or `milestone-N-<target>.md` when a milestone has several targets. New milestone reports go here, not in `docs/`.
 - `docs/` itself holds topic guides and cross-cutting reports that stay current, such as `quint-testing.md`, `native-conformance.md`, `consolidation.md`, `semantic-cleanup.md` and `stdlib-coverage.md`. Update the guide in place instead of adding a dated copy.
+- `skills/vergo/` is the skill that `vergo setup` writes into other projects. Update it when a command, a result or the way to use Vergo changes. Tests check its examples, links and command names.
 - Use relative links. From `docs/milestones/`, the repository root is `../../` and the other docs are `../`. Before opening a PR that moves or adds docs, check that every relative Markdown link in the files you touched still resolves.
 
 ## Keep pull requests independent

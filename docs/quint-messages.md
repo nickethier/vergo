@@ -135,8 +135,9 @@ is right.
 - **UDP.** If your code uses a `net.PacketConn`, pass it one from
   `simnet.NewNetwork`. Your own encoding and read deadlines then run in the test.
   The [heartbeat example](../examples/distributed/probe/) does this.
-- **Timeouts.** [`pkg/simclock`](../pkg/simclock/) is a clock for one server. Its
-  timers fire when the model says so, so a reply and a timeout can race.
+- **Timeouts.** [`pkg/simclock`](../pkg/simclock/) is a clock for one server, with
+  timers, tickers, sleeps and context timeouts. They fire when the model says
+  so, so a reply and a timeout can race.
 - **Partitions.** `net::partition` and `net::reachable` in the model go with
   `Partition` and `Heal` of the router.
 - **HTTP, gRPC and other TCP connections.** `simnet` has no connections yet.

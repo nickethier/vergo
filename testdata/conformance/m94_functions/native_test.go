@@ -76,9 +76,12 @@ func TestNativeFunctions(t *testing.T) {
 		show("Hidden", func() []any { return one(Hidden(true, n)) }, true, n)
 		show("Hidden", func() []any { return one(Hidden(false, n)) }, false, n)
 		show("Rebound", func() []any { return one(Rebound(n)) }, n)
+		show("Searched", func() []any { return one(Searched(n)) }, n)
 		show("Filled", func() []any { region, limit := Filled("ab", n); return []any{region, limit} }, "ab", n)
 		for _, m := range []int{0, 3, -5} {
 			show("Copied", func() []any { return one(Copied(n, m)) }, n, m)
+			show("Wrapped", func() []any { return one(Wrapped(n, m)) }, n, m)
+			show("Clamped", func() []any { return one(Clamped(n, m)) }, n, m)
 			if n > 1000 || n < -1000 {
 				continue // Lean's kernel takes long to multiply large numbers again and again.
 			}
@@ -93,6 +96,7 @@ func TestNativeFunctions(t *testing.T) {
 		show("Passes", func() []any { return one(Passes(xs)) }, xs)
 		for _, n := range []int{-4, 0, 4, 9, 80000} {
 			show("Has", func() []any { return one(Has(xs, n)) }, xs, n)
+			show("Discarded", func() []any { return one(Discarded(xs, n)) }, xs, n)
 			show("Above", func() []any { return one(Above(xs, n)) }, xs, n)
 			show("Find", func() []any { return one(Find(xs, n)) }, xs, n)
 			show("Pick", func() []any { return one(Pick(xs, n)) }, xs, n)

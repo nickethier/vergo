@@ -57,11 +57,26 @@ Includes Vergo self-verification, core Lean agreement tests, and the **Capabilit
 
 - Seed corpora for `FuzzIntegerEvalDifferential` and `FuzzLoadValidateRender` (`internal/core/fuzz_test.go`) run on every `go test`.
 - Continuous fuzzing (`-fuzztime=30s` per target) runs in `.github/workflows/nightly.yml`.
+- `internal/hunt` looks for wrong models: accepted functions whose model returns something else than compiled Go, so that Vergo could prove a false rule. The `hunt` job runs it for half an hour every night on new random functions. See [Hunt for wrong models](#hunt-for-wrong-models).
 
 ```sh
 go test ./internal/core -run=^$ -fuzz=^FuzzIntegerEvalDifferential$ -fuzztime=30s
 go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 ```
+
+#### Hunt for wrong models
+
+```sh
+go run ./internal/hunt -n 200 -seed 1      # one round of random functions
+go run ./internal/hunt -time 20m -out found # new seeds until the time is up
+go run ./internal/hunt -dir internal/hunt/testdata/found # functions that you wrote
+```
+
+A round writes functions from the rules in `internal/hunt/grammar.txt`, which combine features such as aliased slices, closures, maps and errors. It removes the statements that Vergo refuses. Then it calls compiled Go and compares both models of each function, on its own and in a rule, on `linux/amd64` and `linux/386`. The IR evaluator runs all models and Lean runs some of them. A function that differs is made smaller and printed with the seed that repeats it.
+
+With `-dir`, the package can have any exported functions whose inputs and results are numbers, Booleans, strings, slices, arrays or structs. This is the quickest way to check a new feature: write the cases that could go wrong and run them. Add rules for the feature to `grammar.txt`, so that every night combines it with the others. When you fix a wrong model, add its smallest function to `internal/hunt/testdata/found`.
+
+The hunt compares only results. It says nothing about code that Vergo refuses, and it takes the assumptions in Vergo's reports for granted.
 
 ### Tier 4 — Live Stdlib Proofs & Real-World Corpus
 
