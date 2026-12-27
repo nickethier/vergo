@@ -1,12 +1,14 @@
 package check
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -78,6 +80,8 @@ type GoRuleOptions struct {
 	// fallback's library does not count, because all rules share it. Zero leaves
 	// the general limits of a project.
 	Limit time.Duration
+	// Spent, if set, grows by the time that counts towards Limit.
+	Spent *time.Duration
 	// Step, if set, hears the name of each module before Lean starts on it, and
 	// LibraryStep before a wait for the fallback's library.
 	Step func(module string)
@@ -92,37 +96,61 @@ const proofGrace = 30 * time.Second
 
 // Compile builds a module that imports only Lean's own library and imports.
 func Compile(m Module, imports ...Compiled) (Compiled, error) {
+	return compile(context.Background(), m, imports...)
+}
+
+func compile(ctx context.Context, m Module, imports ...Compiled) (Compiled, error) {
 	path, err := modulePath(m.Name)
 	if err != nil {
 		return Compiled{}, err
 	}
-	p, err := newProject()
+	p, err := newProjectIn(ctx, 0)
 	if err != nil {
 		return Compiled{}, err
 	}
 	defer p.close()
+	p.shared = true
 	if _, err := p.version(); err != nil {
 		return Compiled{}, err
 	}
-	var c Compiled
-	for _, i := range imports {
-		if err := p.add(i); err != nil {
-			return Compiled{}, err
-		}
-		c.files = append(c.files, i.files...)
+	c := merge(imports)
+	if err := p.add(c); err != nil {
+		return Compiled{}, err
 	}
 	if output, err := p.build(path, m, true); err != nil {
 		return Compiled{}, fmt.Errorf("Lean module %s failed: %w\n%s", m.Name, err, output)
 	}
 	olean, err := os.ReadFile(filepath.Join(p.dir, path+".olean"))
-	c.files = append(c.files, compiledFile{path, olean})
-	return c, err
+	return c.With(Compiled{files: []compiledFile{{path, olean}}}), err
 }
 
-// With is what c and other contain together.
+// With is what c and other contain together. A module that both have, because
+// both import it, is in there once.
 func (c Compiled) With(other Compiled) Compiled {
-	return Compiled{files: append(slices.Clone(c.files), other.files...)}
+	out := Compiled{files: slices.Clone(c.files)}
+	for _, f := range other.files {
+		if !slices.ContainsFunc(out.files, func(g compiledFile) bool { return g.path == f.path && bytes.Equal(g.olean, f.olean) }) {
+			out.files = append(out.files, f)
+		}
+	}
+	return out
 }
+
+func merge(cs []Compiled) Compiled {
+	var out Compiled
+	for _, c := range cs {
+		out = out.With(c)
+	}
+	return out
+}
+
+// processes limits how many Lean processes prove rules or compile libraries at
+// the same time. More would only slow each other down, and then a rule could
+// reach its time limit because of the work for others.
+var processes = make(chan struct{}, Parallel())
+
+// Parallel is the number of rules to prove at the same time.
+func Parallel() int { return min(4, max(1, runtime.NumCPU()-1)) }
 
 // project is a temporary directory of modules that can import one another. It
 // has a bounded total budget as well as a per-process limit, because it can
@@ -135,12 +163,16 @@ type project struct {
 	// left is the rest of the caller's own time limit, if limited is set.
 	limited bool
 	left    time.Duration
+	spent   time.Duration
+	// shared says that builds wait for one of processes.
+	shared bool
 }
 
 func newProject() (*project, error) {
 	return newProjectIn(context.Background(), 10*time.Minute)
 }
 
+// newProjectIn has no total budget if limit is 0.
 func newProjectIn(ctx context.Context, limit time.Duration) (*project, error) {
 	dir, err := os.MkdirTemp("", "vergo-modules-*")
 	if err != nil {
@@ -152,7 +184,11 @@ func newProjectIn(ctx context.Context, limit time.Duration) (*project, error) {
 			p.env = append(p.env, v)
 		}
 	}
-	p.ctx, p.cancel = context.WithTimeout(ctx, limit)
+	if limit == 0 {
+		p.ctx, p.cancel = context.WithCancel(ctx)
+	} else {
+		p.ctx, p.cancel = context.WithTimeout(ctx, limit)
+	}
 	return p, nil
 }
 
@@ -180,7 +216,10 @@ func (p *project) run(args ...string) (string, error) {
 	if p.limited {
 		limit = p.left
 		start := time.Now()
-		defer func() { p.left -= time.Since(start) }()
+		defer func() {
+			d := time.Since(start)
+			p.left, p.spent = p.left-d, p.spent+d
+		}()
 	}
 	ctx, cancel := context.WithTimeout(p.ctx, limit)
 	defer cancel()
@@ -216,6 +255,14 @@ func (p *project) build(path string, m Module, keep bool) (string, error) {
 	if keep {
 		args = append(args, "-o", path+".olean")
 	}
+	if p.shared {
+		select {
+		case processes <- struct{}{}:
+			defer func() { <-processes }()
+		case <-p.ctx.Done():
+			return "", p.ctx.Err()
+		}
+	}
 	return p.run(append(args, path+".lean")...)
 }
 
@@ -250,8 +297,8 @@ func runModules(ctx context.Context, ms []Module, ruleCheck string, opts GoRuleO
 
 	total := 10 * time.Minute
 	if opts.Limit > 0 {
-		// The library can take as long as it needs on top of the limit.
-		total += opts.Limit
+		// The limit bounds each step. The library can take as long as it needs.
+		total = 0
 	}
 	p, err := newProjectIn(ctx, total)
 	if err != nil {
@@ -259,6 +306,10 @@ func runModules(ctx context.Context, ms []Module, ruleCheck string, opts GoRuleO
 	}
 	defer p.close()
 	p.limited, p.left = opts.Limit > 0, opts.Limit
+	p.shared = p.limited
+	if opts.Spent != nil {
+		defer func() { *opts.Spent += p.spent }()
+	}
 	step := func(name string) {
 		if opts.Step != nil {
 			opts.Step(name)

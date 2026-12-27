@@ -21,6 +21,10 @@ var fuelSupport string
 // takesFuel reports whether the model of p has a fuel argument.
 func (p *Program) takesFuel() bool { return p.genericLoop() || p.OwnFuel }
 
+// Loops reports whether a proof about p has to deal with loops, its own or those
+// of functions that it calls.
+func (p *Program) Loops() bool { return p.takesFuel() && !p.HasUnwind() }
+
 // giveOwnFuel changes every caller of a loop below and including p to OwnFuel.
 // It reports whether p takes fuel.
 func (p *Program) giveOwnFuel() bool {

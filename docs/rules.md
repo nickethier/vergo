@@ -89,6 +89,7 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **It counts the inputs your rule skipped.** `10000 inputs, 9700 ended at an early return true` means that only 300 inputs reached the rest of the rule. When that is a tenth or less, Vergo also names the line where most of them stopped. Random inputs rarely fit a narrow condition such as "this text parses" or "these versions are consecutive". Take simpler inputs and build a valid value from them inside the rule, or raise `-n`. Vergo counts each `return true` in an `if` or `switch` before the last statement of the rule. It does not see a condition written as `!valid || ...`, a return inside a loop, or any return in a rule that ends in `return false`.
 - **`-save` keeps the failure.** It writes a normal Go test next to the rule. The test fails under `go test` until you fix the code or the rule. If the failure needs a monotonic clock reading, the test takes one with `time.Now` and builds its times from it.
 - **Runs repeat.** The same code and flags use the same inputs. Pass another `-seed` to try different ones, `-n` to try more, and `-time` to change the limit for each rule.
+- **Large numbers can use up the memory**, as in `make([]int, n)`, and that ends the process. Vergo then tries that rule again with numbers from -4096 to 4096 and says so, and goes on with the rules after it.
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
@@ -135,7 +136,7 @@ You do not write any Lean. Vergo tries a set of standard proofs that handle comp
 
 - **Select rules** with `-run`, as in `vergo verify -run Refund`. Without a package pattern or `-run`, `vergo verify` checks the targets in `vergo.yaml` and no rules.
 - **Each result appears when it is ready**, so the order can differ between runs. While you wait, a line on standard error says which rules are still running.
-- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof.
+- **Each rule has a time limit** of two minutes with Lean. A rule that runs out of time is `unproved`, and the reason says so. Allow more with `-timeout`, as in `vergo verify -timeout 5m ./...`. A slow computer needs more time for the same proof. The first run with a new version of Vergo also builds [its proof library](setup.md#the-lean-install), which takes a minute or two and does not count.
 - **In CI**, the command exits 1 unless every selected rule is proved. The [GitHub Action](github-action.md) runs it on pull requests.
 - **It runs your code**, because it looks for a failing input before it tries a proof.
 - **One platform.** Results are for the active Go platform. The size of `int` can change them.
@@ -177,6 +178,8 @@ func RuleCountOver(xs []int, limit int) bool {
 
 Vergo follows two loops side by side, one pass each, and looks for facts that link them, such as two equal counters. This works when both loops go through the elements in the same order, even if one of them stops early. It also works for a rule without a loop that calls two such functions, as in `CountOver(xs, a) >= CountOver(xs, b)`. The rule's loop can also call a function that loops for each element, as in `if !Contains(xs, x) { return false }`. These proofs take 10 to 60 seconds. If one runs out of time, allow more with `-timeout`.
 
+Vergo follows a loop that ends after at most 64 passes by itself, such as `for i := 0; i < 4; i++`, one pass at a time, also if such loops are nested or leave each other with `continue outer`. It then knows the exact result, so rules such as `Weeks(x) == 6*x` are proved in a few seconds. If the code in the loop decides something about the input, this works for up to 12 cases.
+
 A loop can also be correct and slow, such as one that counts down from the largest `int`. `vergo try` reports it as `broken` because it did not finish. `vergo verify` reports it as `proved` when Lean shows that it ends, with a warning that it can take long.
 
 A loop can also change a list, one element after the other, in a method or in a function that fills a new slice. These rules are proved:
@@ -199,7 +202,7 @@ func RuleDouble(xs []int32, i int) bool {
 }
 ```
 
-This loop has to go up by one and store at the index that it is at. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
+This loop has to go up by one and store at the index that it is at. A pass can store there more than once or read back what it stored, as in `out[i] = total / n; if i < total%n { out[i]++ }`. Rules about a loop that goes down, or that moves elements to other places, stay `unproved`.
 
 A function can also keep some elements and leave out others. Vergo learns from the conditions around `append` what every kept element has in common:
 
