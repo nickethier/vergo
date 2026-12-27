@@ -381,6 +381,7 @@ vergo TestParseRules 220
 vergo TestPartitionCaller 45
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
+vergo TestPortRules 320
 vergo TestProjectHelperDAG 9
 vergo TestProjectModules 6
 vergo TestReadOnlyReceiverVerification 9
