@@ -35,7 +35,7 @@ func TestLibraryImports(t *testing.T) {
 		}
 		seen++
 	}
-	if seen != 28 {
+	if seen != 30 {
 		t.Errorf("%d libraries", seen)
 	}
 }

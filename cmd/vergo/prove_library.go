@@ -23,6 +23,12 @@ var ruleFields string
 //go:embed rule_path.lean
 var rulePath string
 
+//go:embed rule_escape.lean
+var ruleEscape string
+
+//go:embed rule_unescape.lean
+var ruleUnescape string
+
 //go:embed rule_repeat.lean
 var ruleRepeat string
 
@@ -47,6 +53,8 @@ var textLibraries = []textLibrary{
 	{nil, []string{"Fields"}, newLibrary("RuleFields", &ruleFields, textModule, runeModule, splitModule), "fields"},
 	{nil, []string{"ToLower", "ToUpper"}, newLibrary("RuleCase", &ruleCase, runeModule), "case"},
 	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, newLibrary("RulePath", &rulePath, textModule), "path"},
+	{[]string{"net/url"}, []string{"escape"}, newLibrary("RuleEscape", &ruleEscape, textModule, splitModule), "escape"},
+	{[]string{"net/url"}, []string{"unescape"}, newLibrary("RuleUnescape", &ruleUnescape, textModule, splitModule), "unescape"},
 }
 
 // withTexts adds what is known about the functions of package strings that p
@@ -94,15 +102,30 @@ func withTexts(p *core.Program, proof string) string {
 // functionNamespaces lists where the model of p has the named function of
 // one of the packages, or of package strings if there are none.
 func functionNamespaces(p *core.Program, ns string, packages []string, name string) []string {
+	var out []string
+	for _, c := range functionCopies(p, ns, packages, name) {
+		out = append(out, c.namespace)
+	}
+	return out
+}
+
+// A functionCopy is a function in a model.
+type functionCopy struct {
+	namespace string
+	program   *core.Program
+}
+
+// functionCopies is functionNamespaces with the functions.
+func functionCopies(p *core.Program, ns string, packages []string, name string) []functionCopy {
 	if packages == nil {
 		packages = []string{"strings"}
 	}
 	if ns != "" && p.Bits == 64 && slices.Contains(packages, p.Package) && p.Function == name {
-		return []string{ns[1:]}
+		return []functionCopy{{ns[1:], p}}
 	}
-	var out []string
+	var out []functionCopy
 	for i, c := range p.Callees {
-		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
+		out = append(out, functionCopies(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
 	}
 	return out
 }

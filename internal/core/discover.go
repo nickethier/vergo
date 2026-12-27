@@ -151,7 +151,7 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 	defer cleanup()
 	patterns = workspacePatterns(cfg, patterns)
 	cfg.Mode = packages.LoadSyntax
-	ps, err := packages.Load(&cfg, patterns...)
+	ps, err := loadPackages(&cfg, patterns...)
 	if err != nil {
 		report.Stats.DiscoveryMS = milliseconds(time.Since(start))
 		report.Errors = append(report.Errors, loadIssue(dir, "", "", err.Error()))
@@ -483,7 +483,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 	if audit {
 		cfg.Mode |= packages.NeedModule
 	}
-	ps, err := packages.Load(&cfg, patterns...)
+	ps, err := loadPackages(&cfg, patterns...)
 	byPath := make(map[string]int, len(ps))
 	for i, p := range ps {
 		byPath[relativePath(dir, p.PkgPath)] = i

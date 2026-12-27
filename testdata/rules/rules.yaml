@@ -6,6 +6,8 @@ rules:
   - {name: RuleAddressEndsWithHost, topic: functions as values}
   - {name: RuleAdminOpens, topic: generic types}
   - {name: RuleAdvanceOneStage, topic: tables and map helpers}
+  - {name: RuleAfterLoginKnown, topic: standard library parsing}
+  - {name: RuleAfterLoginLeavesOthers, topic: standard library parsing}
   - {name: RuleAlarmKeepsTime, topic: unknown dependencies}
   - {name: RuleAlarmRingsOnce, topic: unknown dependencies, false: the interval can be zero}
   - {name: RuleAlarmWaits, topic: unknown dependencies}
@@ -34,6 +36,9 @@ rules:
   - {name: RuleByteAfterNeedsData, topic: structs in loops}
   - {name: RuleCacheKeyDistinct, topic: strings, false: names can have a colon}
   - {name: RuleCacheKeyPrefix, topic: strings}
+  - {name: RuleCallbackHostIsThere, topic: standard library parsing}
+  - {name: RuleCallbackHostNoSlash, topic: standard library parsing}
+  - {name: RuleCallbackHostReads, topic: standard library parsing}
   - {name: RuleCancelledIsFinal, topic: named strings and numbers}
   - {name: RuleCardCheckoutHasCard, topic: interfaces}
   - {name: RuleCardCheckoutsInRange, topic: interfaces}
@@ -250,6 +255,8 @@ rules:
   - {name: RuleSameRoles, topic: generic types}
   - {name: RuleScannerNext, topic: slices and loops}
   - {name: RuleSearchKeepsMaxPrice, topic: optional values}
+  - {name: RuleSearchLinkOneTerm, topic: standard library parsing}
+  - {name: RuleSearchTermShort, topic: standard library parsing}
   - {name: RuleSearchWordsNotEmpty, topic: text built in pieces}
   - {name: RuleSeatFreed, topic: changing elements}
   - {name: RuleSeatTaken, topic: changing elements}
@@ -294,6 +301,8 @@ rules:
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleTagLineOfTwo, topic: text built in pieces}
   - {name: RuleTagLineStarts, topic: text built in pieces}
+  - {name: RuleTagLinkNoAmpersand, topic: standard library parsing, false: PathEscape keeps the character &}
+  - {name: RuleTagLinkOnePart, topic: standard library parsing}
   - {name: RuleTakeLiteralPtr, topic: pointer methods}
   - {name: RuleTakeNeverNegative, topic: pointer methods}
   - {name: RuleTakeParam, topic: pointer methods}

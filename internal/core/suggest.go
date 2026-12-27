@@ -78,7 +78,7 @@ func Suggest(dir string, report DiscoveryReport, limit int) (result Suggestions,
 	defer cleanup()
 	cfg.Tests = true
 	cfg.Mode = packages.LoadAllSyntax | packages.NeedForTest
-	ps, err := packages.Load(&cfg, patterns...)
+	ps, err := loadPackages(&cfg, patterns...)
 	if err != nil {
 		return result, fmt.Errorf("load Go packages: %w", err)
 	}

@@ -44,7 +44,9 @@ func validatedProjection(p *Program) (*Program, error) {
 
 func validateGraph(p *Program) error {
 	// Bound total traversal work, including transitive callees and repeated IR subtrees.
-	v := validation{remaining: 65536, records: make(map[string]Record)}
+	// Half of this is too little for two copies of url.Parse, which a rule about
+	// two constant addresses needs.
+	v := validation{remaining: 1 << 17, records: make(map[string]Record)}
 	return v.program(p)
 }
 
