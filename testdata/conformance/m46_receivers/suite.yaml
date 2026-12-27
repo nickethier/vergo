@@ -3,17 +3,11 @@ name: m46_receivers
 features: [func.method]
 packages:
   - path: example.org/vergo/conformance/m46
-    candidates: [Cache.Remaining, Cache.Full, Cache.Take, Cache.Reset, Free, Version.Newer, Version.minor, Cache.Watch, Cache.ClearStats, Cache.Snapshot, Cache.Unlink, Version.Bump]
+    candidates: [Cache.Remaining, Cache.Full, Cache.Take, Cache.Reset, Free, Version.Newer, Version.minor, Cache.Watch, Cache.ClearStats, Cache.Snapshot, Cache.Unlink, Version.Bump, Cache.Last, Cache.Nested]
     blockers:
-      - selector: Cache.Last
-        code: unsupported_operation
-        feature: type.pointer
       - selector: Cache.Logged
         code: unsupported_operation
         feature: type.slice
-      - selector: Cache.Nested
-        code: unsupported_callee
-        feature: type.pointer
       - selector: Cache.Evict
         code: unsupported_operation
         feature: func.closure
