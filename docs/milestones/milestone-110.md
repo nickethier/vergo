@@ -32,6 +32,7 @@ The rules after such a rule now run in a new process. The rule itself is tried a
 * **Several stores in one pass.** A loop can store in an element, read it back and store again, as in `out[i] = total / n; if i < total%n { out[i]++ }`. This proves that a bill is split fairly: earlier shares are at least as large as later ones, and by one at most.
 * **Loops with a constant number of passes.** Vergo follows a loop of up to 64 passes one pass at a time, also if it is nested or left with `continue outer`. Rules about the exact result are then proved in a few seconds.
 * **Parsed numbers.** A rule about `strings.Cut`, then `strconv.Atoi` on a part, then a check of the range had no answer after five minutes. It is now proved in about half a minute. The proof that a call ends now holds for every list within the length limit, so it also covers a part of a text, and it is used again for the next call of the same function.
+* **Pages.** After a test such as `page > len(xs)/size`, the start `page*size` cannot wrap around. Vergo now uses that, so [rules about a page of results](../../testdata/rules/shop/pages_test.go) are proved.
 * **Impossible paths.** Whether a path can happen after a search in a text was checked by splitting into cases. A lemma now answers most of these at once. On one rule this step went from 30 seconds to one.
 
 ## The first run
@@ -46,6 +47,7 @@ Lean compiles Vergo's proof library once for each version of Vergo. That takes a
 ## What stays unproved
 
 * loops that go down, or that store at another place than the one they are at
+* a page that ends at `min(start+size, len(xs))`. In the model a slice can be almost as long as an `int` can count, and then `start+size` wraps around
 * loops of more than 64 passes, or with more than 12 cases, whose exact result matters
 * some rules whose last step is a long calculation with multiples of 2<sup>64</sup>. Lean's `omega` can then run until the time limit
 * a false rule about parsed numbers for which no failing input is found. Giving up on it can take two minutes
@@ -58,5 +60,5 @@ With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 
 ```sh
 go test -count=1 ./internal/try ./internal/check
-go test -count=1 ./cmd/vergo -run 'TestStoreTwiceRules|TestConstantLoopRules|TestPortRules|TestLibrary|TestSetup'
+go test -count=1 ./cmd/vergo -run 'TestStoreTwiceRules|TestConstantLoopRules|TestPortRules|TestPageRules|TestLibrary|TestSetup'
 ```

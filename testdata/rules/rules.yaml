@@ -171,6 +171,7 @@ rules:
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
   - {name: RulePreferencesKeepDefault, topic: tables and map helpers}
   - {name: RulePreferencesKeepUser, topic: tables and map helpers}
+  - {name: RulePreviewPageFits, topic: arithmetic, false: page 918273 of size 77 can end after the last result}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RulePriceBoardArranged, topic: sorting}
   - {name: RulePricesInOrder, topic: sorting}
@@ -204,6 +205,8 @@ rules:
   - {name: RuleReserveNotMore, topic: unknown dependencies}
   - {name: RuleReserveRetryNotMore, topic: unknown dependencies}
   - {name: RuleReserveSame, topic: unknown dependencies, false: the stock can change between two calls}
+  - {name: RuleResultPageFits, topic: arithmetic}
+  - {name: RuleResultPageStart, topic: arithmetic}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
