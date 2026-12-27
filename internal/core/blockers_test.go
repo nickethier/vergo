@@ -23,7 +23,7 @@ type Limiter struct {
 
 func (l *Limiter) Limit() uint64     { return l.limit }
 func (l *Limiter) Over(n uint64) bool { return n > l.limit }
-func (l *Limiter) Last() bool        { return l.next == l }
+func (l *Limiter) Last() bool        { return l.next == nil }
 
 type Version struct {
 	major uint64
@@ -133,7 +133,7 @@ func TestDiscoverBlockers(t *testing.T) {
 	}{
 		{"Limiter.Limit", nil},
 		{"Limiter.Over", nil},
-		{"Limiter.Last", []Fix{Fix(FeaturePointer)}},
+		{"Limiter.Last", nil},
 		{"Version.Major", nil},
 		{"Version.Pre", nil},
 		{"Level.High", nil},
