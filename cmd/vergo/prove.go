@@ -325,7 +325,7 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		r.Status = ruleBlocked
 		return
 	}
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], splitsStrings(p), new(time.Duration))
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], needsShortStrings(p, interfaces.Functions[0]), new(time.Duration))
 }
 
 // proveModel looks for a proof of a rule with the given model. If short is set,
@@ -350,7 +350,8 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
-		proof, library = withTexts(p, withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))), loopLibraries(p)
+		proof = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
+		proof, library = withTexts(p, withDurations(p, proof)), loopLibraries(p)
 	} else if calculatesFloats(model) {
 		proof, library = floatProof(model, contract)
 	} else {

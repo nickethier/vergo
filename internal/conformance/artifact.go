@@ -77,12 +77,16 @@ type Artifact struct {
 	UniqueTraces    int                    `json:"unique_traces,omitempty"`
 	Nodes           int                    `json:"nodes,omitempty"`
 	MaxOverlap      int                    `json:"max_overlap,omitempty"`
+	LongestTrace    int                    `json:"longest_trace,omitempty"` // Steps of the longest generated trace.
+	SeedFixed       bool                   `json:"seed_fixed,omitempty"`    // The test sets the seed, so each run is the same.
+	Failure         *Failure               `json:"failure,omitempty"`
 	Timeline        []TimelineStep         `json:"timeline,omitempty"`
 	FailurePath     string                 `json:"failure_path,omitempty"`
+	RegressionsDir  string                 `json:"regressions_dir,omitempty"` // Where the generated steps that failed can be kept.
 	Version         int                    `json:"version"`
 	Kind            string                 `json:"kind"` // "mbt" or "trace"
 	Test            string                 `json:"test"`
-	Status          string                 `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "refuted"
+	Status          string                 `json:"status"` // "conformance_passed", "mismatch", "driver_error", "coverage_insufficient", "model_violation", "refuted"
 	Spec            string                 `json:"spec,omitempty"`
 	SpecSHA256      string                 `json:"spec_sha256,omitempty"`
 	TraceDirs       map[string][]string    `json:"trace_dirs,omitempty"`

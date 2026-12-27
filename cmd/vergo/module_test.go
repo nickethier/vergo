@@ -43,7 +43,7 @@ func TestModuleSetup(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("GOWORK", "off")
-	moduleJSON(t, "no_module", "doctor")
+	moduleJSON(t, "no_module", "init")
 	if err := os.WriteFile("go.mod", []byte("module example.org/demo\n\ngo 1.25.0\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +58,12 @@ func TestModuleSetup(t *testing.T) {
 	}
 	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
 	moduleJSON(t, "lean_unavailable", "doctor")
+	// The tools can be checked outside a module.
+	t.Chdir(t.TempDir())
+	var out bytes.Buffer
+	if err := run([]string{"doctor"}, &out); err == nil || !strings.Contains(err.Error(), "Lean") || !strings.Contains(out.String(), "Module   none here. Run vergo doctor inside a Go module") {
+		t.Fatal(err, out.String())
+	}
 }
 
 // A version manager can put a lean on PATH that only prints what is missing.

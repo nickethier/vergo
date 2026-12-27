@@ -432,7 +432,7 @@ func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
 		return u.c.table.needsCopy(f, u.c.generic)
 	}
-	return inStrings(f.Pkg()) && u.c.table.reason(f).texts
+	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts
 }
 
 // attempt makes an optional copy: the caller can call the function itself.

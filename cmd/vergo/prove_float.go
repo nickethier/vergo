@@ -14,6 +14,12 @@ var ruleFloat string
 //go:embed rule_float_width.lean
 var ruleFloatWidth string
 
+//go:embed rule_float_whole.lean
+var ruleFloatWhole string
+
+//go:embed rule_float_whole_links.lean
+var ruleFloatWholeLinks string
+
 //go:embed rule_float_convert.lean
 var ruleFloatConvert string
 
@@ -42,7 +48,13 @@ var floatWidths = []floatWidth{
 
 func newFloatWidth(bits int, sign, inf, one uint64) floatWidth {
 	w := floatWidth{bits: bits, sign: sign, inf: inf, one: one}
-	w.module = generatedLibrary(fmt.Sprintf("RuleFloat%d", bits), func() string { return "import RuleFloat\n" + w.fill(ruleFloatWidth) }, floatModule)
+	w.module = generatedLibrary(fmt.Sprintf("RuleFloat%d", bits), func() string {
+		source := "import RuleFloat\n" + w.fill(ruleFloatWidth)
+		if bits == 64 { // math.Floor and the like are for float64 only.
+			source += ruleFloatWhole
+		}
+		return source
+	}, floatModule)
 	return w
 }
 
@@ -90,6 +102,10 @@ func floatProof(model, contract string) (string, libraries) {
 		lemmas.WriteString(w.fill(links))
 		for _, op := range []string{"add", "mul", "div", "ofInt", "convert", "truncate", "fits", "rank", "nan"} {
 			names = append(names, fmt.Sprintf("float%d_%s", w.bits, op))
+		}
+		if w.bits == 64 {
+			lemmas.WriteString(ruleFloatWholeLinks)
+			names = append(names, "float64_floor", "float64_ceil", "float64_trunc", "float64_round")
 		}
 	}
 	proof := ruleProofWith(model, contract, imports.String()+same+lemmas.String(), `  | attempt (

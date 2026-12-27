@@ -2,6 +2,7 @@ package main
 
 import (
 	_ "embed"
+	"slices"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -19,6 +20,9 @@ var ruleReplace string
 //go:embed rule_fields.lean
 var ruleFields string
 
+//go:embed rule_path.lean
+var rulePath string
+
 //go:embed rule_repeat.lean
 var ruleRepeat string
 
@@ -26,6 +30,7 @@ var ruleRepeat string
 // proof of a rule shows that the function in its model is the same, and then
 // uses the result in place of the function's loops.
 type textLibrary struct {
+	packages  []string // of the functions, or nil for package strings
 	functions []string
 	library   *proofLibrary
 	// name is the prefix of its tactics. For each function it also has a command
@@ -34,13 +39,14 @@ type textLibrary struct {
 }
 
 var textLibraries = []textLibrary{
-	{[]string{"Join"}, newLibrary("RuleJoin", &ruleJoin, textModule, splitModule), "join"},
-	{[]string{"Repeat"}, newLibrary("RuleRepeat", &ruleRepeat, textModule, splitModule), "repeat"},
+	{nil, []string{"Join"}, newLibrary("RuleJoin", &ruleJoin, textModule, splitModule), "join"},
+	{nil, []string{"Repeat"}, newLibrary("RuleRepeat", &ruleRepeat, textModule, splitModule), "repeat"},
 	// Before the next one, because a byte of its result can come from that one.
-	{[]string{"Replace"}, newLibrary("RuleReplace", &ruleReplace, textModule, splitModule), "replace"},
+	{nil, []string{"Replace"}, newLibrary("RuleReplace", &ruleReplace, textModule, splitModule), "replace"},
 	// Before the next one too, because a part can come from its result.
-	{[]string{"Fields"}, newLibrary("RuleFields", &ruleFields, textModule, runeModule, splitModule), "fields"},
-	{[]string{"ToLower", "ToUpper"}, newLibrary("RuleCase", &ruleCase, runeModule), "case"},
+	{nil, []string{"Fields"}, newLibrary("RuleFields", &ruleFields, textModule, runeModule, splitModule), "fields"},
+	{nil, []string{"ToLower", "ToUpper"}, newLibrary("RuleCase", &ruleCase, runeModule), "case"},
+	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, newLibrary("RulePath", &rulePath, textModule), "path"},
 }
 
 // withTexts adds what is known about the functions of package strings that p
@@ -51,7 +57,7 @@ func withTexts(p *core.Program, proof string) string {
 	for _, l := range textLibraries {
 		found := false
 		for _, name := range l.functions {
-			for _, ns := range functionNamespaces(p, "", name) {
+			for _, ns := range functionNamespaces(p, "", l.packages, name) {
 				links.WriteString("link_" + strings.ToLower(name) + " " + ns + "\n")
 				found = true
 			}
@@ -86,14 +92,17 @@ func withTexts(p *core.Program, proof string) string {
 }
 
 // functionNamespaces lists where the model of p has the named function of
-// package strings.
-func functionNamespaces(p *core.Program, ns string, name string) []string {
-	if ns != "" && p.Bits == 64 && p.Package == "strings" && p.Function == name {
+// one of the packages, or of package strings if there are none.
+func functionNamespaces(p *core.Program, ns string, packages []string, name string) []string {
+	if packages == nil {
+		packages = []string{"strings"}
+	}
+	if ns != "" && p.Bits == 64 && slices.Contains(packages, p.Package) && p.Function == name {
 		return []string{ns[1:]}
 	}
 	var out []string
 	for i, c := range p.Callees {
-		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), name)...)
+		out = append(out, functionNamespaces(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
 	}
 	return out
 }

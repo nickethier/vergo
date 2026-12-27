@@ -1,0 +1,13 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: later
+    package: example.org/vergo/conformance/m108/duration
+    func: Later
+    contract: verify/Later.lean
+    proof: verify/LaterProof.lean
+  - name: sooner
+    package: example.org/vergo/conformance/m108/duration
+    func: Sooner
+    contract: verify/Sooner.lean
+    proof: verify/SoonerProof.lean

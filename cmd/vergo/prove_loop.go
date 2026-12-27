@@ -94,8 +94,11 @@ func loopLibraries(p *core.Program) libraries {
 	if numberFactsFor(p, "", "") != "" {
 		out = append(out, numberModule)
 	}
+	if parsesDurations(p) {
+		out = append(out, durationModule)
+	}
 	for _, l := range textLibraries {
-		if slices.ContainsFunc(l.functions, func(name string) bool { return len(functionNamespaces(p, "", name)) != 0 }) {
+		if slices.ContainsFunc(l.functions, func(name string) bool { return len(functionNamespaces(p, "", l.packages, name)) != 0 }) {
 			out = append(out, l.library)
 		}
 	}
@@ -113,12 +116,17 @@ func runsStrings(p *core.Program, name string) bool {
 // limit no rule about it is true.
 const (
 	longestString          = "72057594037927935" // 1<<56 - 1
-	shortStringsAssumption = "Strings are shorter than 2^56 bytes, which is far more than a computer can hold. Vergo assumes this only for rules that split strings, or that build text and have no proof for longer strings, because an int has to hold lengths such as len(s)+1."
+	shortStringsAssumption = "Strings are shorter than 2^56 bytes, which is far more than a computer can hold. Vergo assumes this only for rules that split strings or parse durations, or that build text and have no proof for longer strings, because an int has to hold lengths such as len(s)+1."
 )
 
 // splitsStrings reports whether p runs the loop of strings.Split.
 func splitsStrings(p *core.Program) bool {
 	return p.Bits == 64 && (p.Package == "strings" && p.Function == "genSplit" || slices.ContainsFunc(p.Callees, splitsStrings))
+}
+
+// needsShortStrings reports whether no proof about p works for longer strings.
+func needsShortStrings(p *core.Program, root core.RenderInterface) bool {
+	return splitsStrings(p) || parsesDurations(p) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) })
 }
 
 // hasString reports whether a rule's input holds a string.

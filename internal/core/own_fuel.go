@@ -46,9 +46,14 @@ func (p *Program) giveOwnFuel() bool {
 	return p.takesFuel()
 }
 
-// knownLoops are the functions of package strings whose results the rule prover
-// knows without looking at their loops.
-var knownLoops = []string{"Join", "Repeat", "Replace", "ToLower", "ToUpper"}
+// knownLoops are the functions whose results the rule prover knows without
+// looking at their loops, by package.
+var knownLoops = map[string][]string{
+	"strings": {"Join", "Repeat", "Replace", "ToLower", "ToUpper"},
+	"path":    {"Clean"},
+	// path/filepath calls the functions of this package.
+	"internal/filepathlite": {"Clean"},
+}
 
 // keepKnownLoop gives the only loop that a rule runs its own fuel if it is in
 // one of knownLoops. Merged into the rule, it would no longer be recognizable.
@@ -61,7 +66,7 @@ func (p *Program) keepKnownLoop() {
 			return
 		}
 		merged = append(merged, q)
-		known = q.Bits == 64 && q.Package == "strings" && slices.Contains(knownLoops, q.Function)
+		known = q.Bits == 64 && slices.Contains(knownLoops[q.Package], q.Function)
 	}
 	if !known {
 		return
@@ -156,13 +161,25 @@ func (p *Program) validateOwnFuel() error {
 		// The state of a struct is a value too. validateReceiverWrites and
 		// validateLocalStructs follow it through the calls.
 		method := (p.WritableReceiver || p.localStructs()) && q.receiverMethod() || p.localStructs() && len(q.NewResults) != 0
-		// A function that writes only to structs of its own computes a value.
-		if !method && !q.localStructs() && (c != valueIR && c != explicitFuel|loopControl || s.WritesMemory) || s.MayExhaust != q.takesFuel() ||
+		if !method && !q.localStructs() && (c != valueIR && c != explicitFuel|loopControl || s.WritesMemory && !q.writesOwnStructs()) || s.MayExhaust != q.takesFuel() ||
 			!q.returnsValues() {
 			return fmt.Errorf("%w: callee %d: unsupported call beside a loop", errOwnFuel, i)
 		}
 	}
 	return nil
+}
+
+// writesOwnStructs reports whether every write below and including p goes to a
+// struct of the function that makes it, or of one that calls it from there.
+// Then p computes a value.
+func (p *Program) writesOwnStructs() bool {
+	if p.localStructs() {
+		return true
+	}
+	if c := p.capabilities(); c != valueIR && c != explicitFuel|loopControl {
+		return false
+	}
+	return !slices.ContainsFunc(p.Callees, func(q *Program) bool { return summarizeEffects(q).WritesMemory && !q.writesOwnStructs() })
 }
 
 // returnsValues reports whether p returns only values. A map is one, because the

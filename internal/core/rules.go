@@ -18,7 +18,6 @@ import (
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
-	"golang.org/x/tools/go/ssa/ssautil"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -683,7 +682,7 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 	if err != nil {
 		return fmt.Errorf("load Go packages: %w", err)
 	}
-	_, src := ssautil.AllPackages(ps, 0)
+	_, src := allPackages(ps)
 	known := sourcesOf(ps, cfg)
 	for i, p := range ps {
 		// The external test package has its own path, so ForTest and the path

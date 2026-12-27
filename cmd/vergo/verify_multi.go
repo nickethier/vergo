@@ -317,7 +317,7 @@ func (p *plannedCheck) runQuint(root string) {
 	if !passingStatus(engineQuint, status) {
 		// A refuted invariant or vacuous spec is a completed, authoritative result.
 		c.Completed = status == "refuted" || status == "vacuous_spec"
-		c.fail(status, relativeDiagnostic(root, clip(message, 4000)), "unknown")
+		c.fail(status, relativeDiagnostic(root, clip(message, maxExplained)), "unknown")
 		return
 	}
 	c.Completed, c.Eligibility, c.Status = true, "eligible", status
@@ -329,11 +329,16 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 	spec := filepath.Join(root, filepath.FromSlash(t.Spec))
 	refuted := func(msg string, failure *quint.ModelFailure) (string, string) {
 		var err error
+		if failure != nil {
+			if steps := modelSteps(failure.ITF); steps != "" {
+				msg = steps + "\n\n" + msg
+			}
+		}
 		rep.Counterexample, err = quint.SaveCounterexample(root, t.Spec, t.Module, t.Invariant, rep.SpecSHA256, rep.QuintVersion, failure)
 		if err != nil {
 			return "refuted", msg + "\ncould not save counterexample: " + err.Error()
 		}
-		return "refuted", msg + "\n" + rep.Counterexample.String()
+		return "refuted", msg + "\n\nSaved to " + rep.Counterexample.Path + "\nRun it again: " + rep.Counterexample.Rerun
 	}
 	fail := func(err error) (string, string) {
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -346,14 +351,14 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 	}
 	if t.Samples > 0 {
 		samples, steps := t.Samples, t.MaxSteps
-		sim, err := r.Simulate(ctx, quint.SimOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, Samples: samples, MaxSteps: steps, Seed: t.Seed})
+		sim, err := r.Simulate(ctx, quint.SimOpts{Spec: spec, Main: t.Module, Invariant: t.Invariant, Samples: samples, MaxSteps: steps, Seed: t.Seed, NameSteps: true})
 		if err != nil {
 			return fail(err)
 		}
 		rep.Simulation = &quintSimulation{sim.Status, samples, steps, sim.Seed, sim.Duration.Milliseconds()}
 		rep.Seed = sim.Seed
 		if sim.Status != "simulated" {
-			return refuted(fmt.Sprintf("invariant %s violated in simulation (seed %s)", t.Invariant, sim.Seed), sim.Failure)
+			return refuted(invariantAdvice(t.Invariant), sim.Failure)
 		}
 		if len(t.Observations) > 0 {
 			seed := t.Seed
@@ -385,7 +390,7 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 		}
 		rep.BMC = &quintBMC{bmc.Status, steps, bmc.Duration.Milliseconds()}
 		if bmc.Status != "checked_bounded" {
-			return refuted(fmt.Sprintf("invariant %s violated within %d steps", t.Invariant, steps), bmc.Failure)
+			return refuted(invariantAdvice(t.Invariant), bmc.Failure)
 		}
 		if err := p.searchWitnesses(ctx, r, root, opts, t.BMCObservations, rep); err != nil {
 			return fail(err)
@@ -404,15 +409,33 @@ func (p *plannedCheck) execQuint(ctx context.Context, r *quint.Runner, root stri
 	return "simulated", ""
 }
 
+func invariantAdvice(invariant string) string {
+	return fmt.Sprintf("The invariant %s must be true in every state. Fix the model, or the invariant if this state is fine.", invariant)
+}
+
+// refutedText is what vergo model says about a broken invariant.
+func refutedText(invariant string, failure *quint.ModelFailure, saved *quint.Counterexample) string {
+	return fmt.Sprintf("the model breaks its own invariant\n\n%s\n\n%s\n\nSaved to %s\nRun it again: %s", modelSteps(failure.ITF), invariantAdvice(invariant), saved.Path, saved.Rerun)
+}
+
+// modelSteps shows how a model reached a state that breaks its invariant.
+func modelSteps(trace []byte) string {
+	tr, err := itf.Parse(trace)
+	if err != nil || len(tr.States) == 0 {
+		return ""
+	}
+	return conformance.FormatTimeline(conformance.Timeline(tr, len(tr.States)-1), "the invariant is false here")
+}
+
 func quintTrustBoundary(mode string, rep *quintReport) string {
-	const spec = "Checks the Quint specification only; it does not verify the Go implementation. "
+	const spec = "This checks the model, not the Go code. "
 	switch {
 	case rep.BMC != nil && rep.Simulation != nil:
-		return spec + fmt.Sprintf("Random simulation plus Apalache bounded model checking to %d steps; not an unbounded proof.", rep.BMC.MaxSteps)
+		return spec + fmt.Sprintf("It tried random runs, and every run of up to %d steps. Longer runs can still fail.", rep.BMC.MaxSteps)
 	case rep.BMC != nil:
-		return spec + fmt.Sprintf("Apalache bounded model checking to %d steps; not an unbounded proof.", rep.BMC.MaxSteps)
+		return spec + fmt.Sprintf("It covers every run of up to %d steps. Longer runs can still fail.", rep.BMC.MaxSteps)
 	}
-	return spec + "Random simulation samples executions; it is not exhaustive and not a proof."
+	return spec + "It tried random runs, which is a test and not a proof."
 }
 
 // validQuintReport re-derives the pass decision from the stored report so an
@@ -454,7 +477,7 @@ func (p *plannedCheck) validQuintReport() bool {
 
 // ---- Go conformance ----
 
-const conformanceTrustBoundary = "Go tests check only the exercised traces and observed event streams. Passing results do not cover all possible behaviors."
+const conformanceTrustBoundary = "This is a test, not a proof. It covers only the runs that it tried."
 
 type conformanceReport struct {
 	Domain        string                 `json:"domain"`
@@ -681,35 +704,90 @@ func (p *plannedCheck) runConformance(root string) {
 			message += replayHint(t, rep.Artifacts)
 		}
 		c.Completed = readErr == nil && status != "timeout" && status != "input_error" && status != "inputs_changed"
-		c.fail(status, relativeDiagnostic(root, clip(message, 4000)), "unknown")
+		c.fail(status, relativeDiagnostic(root, clip(message, maxExplained)), "unknown")
 		return
 	}
 	c.Completed, c.Eligibility, c.Status = true, "eligible", status
 }
+
+// maxExplained leaves room for the steps of a long trace.
+const maxExplained = 60000
 
 var automaticFailure = regexp.MustCompile(`^\.vergo/failures/mbt-[a-zA-Z0-9]+\.itf\.json$`)
 
 // Only display a command for an auto-generated path and an exact manifest
 // test. Subtest names and user-supplied paths can contain shell operators.
 func replayHint(t manifest.Target, artifacts []conformance.Artifact) string {
-	var fallback string
 	for _, a := range artifacts {
 		if a.Kind != "mbt" || a.Status == "conformance_passed" {
 			continue
 		}
-		hint := ""
-		if len(a.Timeline) > 0 {
-			hint = fmt.Sprintf("\n%q %s", a.Test, conformance.FormatTimeline(a.Timeline))
-			if fallback == "" {
-				fallback = hint
-			}
-		}
 		name := filepath.ToSlash(a.FailurePath)
 		if automaticFailure.MatchString(name) && slices.Contains(t.Tests, a.Test) {
-			return hint + "\nReplay with " + replayCommand(t.Name, a.Test, name)
+			hint := "\n\nRun these steps again: " + replayCommand(t.Name, a.Test, name)
+			if args, ok := strings.CutPrefix(replayCommand(t.Name, a.Test, name), "vergo replay "); ok && a.RegressionsDir != "" {
+				args = strings.TrimSuffix(args, name) + "-expect itf " + name
+				hint += "\nAfter the fix, keep them as a test: vergo regress add " + args
+			}
+			return hint
 		}
 	}
-	return fallback
+	return ""
+}
+
+// explainedFailure shows the failures that the tests recorded, and what else
+// go test printed. It is empty if a test failed without a record.
+func explainedFailure(artifacts []conformance.Artifact, output []byte) string {
+	var parts []string
+	recorded := map[string]bool{}
+	for _, a := range artifacts {
+		if a.Failure == nil {
+			continue
+		}
+		recorded[a.Test] = true
+		text := a.Failure.Text(a.Timeline)
+		parts = append(parts, text)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	if len(parts) > 1 {
+		i := 0
+		for _, a := range artifacts {
+			if a.Failure != nil {
+				parts[i] = a.Test + ": " + a.Failure.Headline() + "\n\n" + parts[i]
+				i++
+			}
+		}
+	}
+	if rest := otherOutput(recorded, string(output)); rest != "" {
+		parts = append(parts, "go test also printed:\n"+clip(rest, 2000))
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// otherOutput drops the lines of go test that only say that recorded tests
+// failed.
+func otherOutput(recorded map[string]bool, output string) string {
+	var rest []string
+	for line := range strings.SplitSeq(output, "\n") {
+		text := strings.TrimSpace(line)
+		if name, ok := strings.CutPrefix(text, "--- FAIL: "); ok {
+			name, _, _ = strings.Cut(name, " ")
+			known := false
+			for test := range recorded {
+				known = known || test == name || strings.HasPrefix(test, name+"/")
+			}
+			if known {
+				continue
+			}
+		}
+		if text == "" || text == "FAIL" || strings.HasPrefix(text, "FAIL\t") || strings.HasPrefix(text, "exit status ") || strings.HasSuffix(text, ": "+conformance.Recorded) {
+			continue
+		}
+		rest = append(rest, line)
+	}
+	return strings.Join(rest, "\n")
 }
 
 // Bind the complete emitted artifact set, including gate names and trace
@@ -847,6 +925,9 @@ func (p *plannedCheck) conformanceOutcome(root string, in *verificationInputs, r
 	case errors.Is(runErr, context.DeadlineExceeded):
 		return "timeout", fmt.Sprintf("go test exceeded %s", multiEngineTimeout)
 	case runErr != nil:
+		if text := explainedFailure(rep.Artifacts, output); text != "" {
+			return "conformance_failed", text
+		}
 		return "conformance_failed", fmt.Sprintf("go test failed: %v\n%s", runErr, clip(strings.TrimSpace(string(output)), 2000))
 	case readErr != nil:
 		return "conformance_error", readErr.Error()
@@ -973,7 +1054,7 @@ func possibleOrders(ops, nodes, orders int) bool {
 var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func consistentArtifact(a conformance.Artifact) bool {
-	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || a.Timeline != nil || (a.Spec == "") != (a.SpecSHA256 == "") {
+	if a.Version != 1 || a.Error != "" || a.FailurePath != "" || a.RegressionsDir != "" || a.Timeline != nil || (a.Spec == "") != (a.SpecSHA256 == "") {
 		return false
 	}
 	if len(a.Witness) != 0 || len(a.Sources) != a.SavedTraces {
@@ -1214,34 +1295,74 @@ func (p *plannedCheck) checkKernelPackage(root string, kernel manifest.Target) e
 	return nil
 }
 
+// writeCampaign says what a passing campaign tried, and what it did not.
+func writeCampaign(out *strings.Builder, a conformance.Artifact) {
+	line := func(format string, args ...any) { fmt.Fprintf(out, "  "+format+"\n", args...) }
+	switch {
+	case a.GeneratedTraces > 0:
+		line("%s tried %s from the model, %d of them different, with up to %s each.", a.Test, plural(a.GeneratedTraces, "sequence"), min(a.UniqueTraces, a.GeneratedTraces), plural(a.LongestTrace, "step"))
+		if a.SavedTraces > 0 {
+			line("It also tried %s.", plural(a.SavedTraces, "saved sequence"))
+		}
+	default:
+		line("%s tried %s, and none from the model.", a.Test, plural(a.SavedTraces, "saved sequence"))
+	}
+	if len(a.Coverage) > 0 {
+		var reached []string
+		for _, gate := range a.Coverage {
+			text := fmt.Sprintf("%s in %d", gate.Name, gate.ReachedTraces)
+			if len(reached) == 0 {
+				text = fmt.Sprintf("%s in %s", gate.Name, plural(gate.ReachedTraces, "sequence"))
+			}
+			if gate.MinTraces > 1 {
+				text += fmt.Sprintf(" (needs %d)", gate.MinTraces)
+			}
+			if a.GeneratedTraces > 0 && gate.Scope != "generated" {
+				text += " (" + gate.Scope + ")"
+			}
+			reached = append(reached, text)
+		}
+		line("Required steps and events that it reached: %s.", strings.Join(reached, ", "))
+	}
+	if len(a.Observe) > 0 {
+		line("It compared only %s.", strings.Join(a.Observe, ", "))
+	}
+	if a.Status != "conformance_passed" {
+		return
+	}
+	if len(a.UntestedActions) > 0 {
+		line("⚠ never tested, because no sequence reached them: %s", strings.Join(a.UntestedActions, ", "))
+	}
+	if a.GeneratedTraces == 0 {
+		return
+	}
+	if a.UniqueTraces*2 < a.GeneratedTraces {
+		line("⚠ Most sequences were repeats, so this tried little. The model may allow too few steps.")
+	}
+	if a.LongestTrace < a.MaxSteps {
+		line("⚠ No sequence got past step %d of %d. The model allows no step after that.", a.LongestTrace, a.MaxSteps)
+	}
+	if a.SeedFixed {
+		line("Every run tries the same sequences, because the test sets Seed to %s. Remove it to try new ones each time.", a.Seed)
+	}
+	line("Steps that the model does not allow were not tried. See vergo help connect.")
+}
+
 func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 	var r conformanceReport
 	if json.Unmarshal(c.Report, &r) != nil {
 		return
 	}
 	for _, a := range r.Artifacts {
+		if a.Method == "mbt" {
+			writeCampaign(out, a)
+			continue
+		}
 		fmt.Fprintf(out, "  %s %s", a.Test, a.Method)
 		if a.Status != "conformance_passed" {
 			fmt.Fprintf(out, " %s", a.Status)
 		}
 		switch a.Method {
-		case "mbt":
-			fmt.Fprintf(out, " generated=%d saved=%d unique=%d", a.GeneratedTraces, a.SavedTraces, a.UniqueTraces)
-			if a.SavedTraces > 0 {
-				fmt.Fprintf(out, " (historical, %d annotated)", a.AnnotatedTraces)
-			}
-			if a.GeneratedTraces > 0 {
-				fmt.Fprintf(out, " max_steps=%d max_samples=%d seed=%s", a.MaxSteps, a.MaxSamples, a.Seed)
-			}
-			if len(a.Observe) > 0 {
-				fmt.Fprintf(out, " observe=%v", a.Observe)
-			}
-			for _, gate := range a.Coverage {
-				fmt.Fprintf(out, "\n    %s (%s) reached=%d required=%d", gate.Name, gate.Scope, gate.ReachedTraces, gate.MinTraces)
-			}
-			if len(a.UntestedActions) > 0 && a.Status == "conformance_passed" {
-				fmt.Fprintf(out, "\n    ⚠ never tested, because no trace reached them: %s", strings.Join(a.UntestedActions, ", "))
-			}
 		case "linearizability":
 			fmt.Fprintf(out, " operations=%d segments=%d max_overlap=%d", a.Ops, a.Segments, a.MaxOverlap)
 		case "causal_exhaustive":
@@ -1266,7 +1387,7 @@ func writeConformanceScope(out *strings.Builder, c verificationCheck) {
 		return
 	}
 	if len(c.Implements) > 0 {
-		fmt.Fprintf(out, "  implements %v (generated MBT model matched)\n", c.Implements)
+		fmt.Fprintf(out, "  The model is checked by %s.\n", strings.Join(c.Implements, ", "))
 	}
 	if len(c.UsesKernel) > 0 {
 		fmt.Fprintf(out, "  uses_kernel %v (package dependency only, calls remain trusted)\n", c.UsesKernel)

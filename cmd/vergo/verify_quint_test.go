@@ -139,6 +139,9 @@ targets:
 	if vacuous.Status != "vacuous_spec" || vacuous.ClaimTier != "" || !strings.Contains(vacuous.Error, "never") || refuted.Status != "refuted" || refuted.ClaimTier != "" {
 		t.Fatalf("vacuous = %+v refuted = %+v", vacuous, refuted)
 	}
+	if !strings.Contains(refuted.Error, "<-- the invariant is false here") || !strings.Contains(refuted.Error, "  1  ") {
+		t.Fatalf("no steps to the violation: %s", refuted.Error)
+	}
 
 	st := checkReport(t, moduleJSON(t, "evidence_incomplete", "status"))
 	if g := findCheck(t, st, "sim-good"); g.Status != "simulated" || g.Freshness != "fresh" || g.ClaimTier != "simulated" || !g.Recorded {

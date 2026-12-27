@@ -659,8 +659,8 @@ func (root RenderInterface) validScalarHelpers(allowPanic bool, copied func(Rend
 	return true
 }
 
-// computes reports whether c returns only scalars, strings, errors, slices and
-// structs of those, and takes only these and what root reads. A function that
+// computes reports whether c returns nothing or only scalars, strings, errors,
+// slices and structs of those, and takes only these and what root reads. A function that
 // takes fuel allows this in its helpers, and in all that they call.
 func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 	bits := root.Bits
@@ -686,7 +686,7 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 		binders = binders[:n]
 	}
 	if c.Bits != bits || c.MayExhaust != loops || c.MayReject || c.MapOrder || c.MemoryWidth() != 0 || c.Writable || !c.passesReceiver() ||
-		!loops && len(c.Slots) != 0 || len(c.Results) == 0 || c.MayPanic && !allowPanic ||
+		!loops && len(c.Slots) != 0 || c.MayPanic && !allowPanic ||
 		slices.ContainsFunc(binders, func(b RenderBinder) bool { return b.Padding || !value(b.Value) && !root.readerInput(b.Value) }) {
 		return false
 	}
@@ -698,6 +698,9 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 		types[i] = r.LeanType
 	}
 	adapter, out := "direct", strings.Join(types, " × ")
+	if len(types) == 0 {
+		out = "Unit" // A function without results can still panic.
+	}
 	switch {
 	case loops:
 		adapter, out = "fuel-step", "Step"
@@ -716,9 +719,9 @@ func (c RenderInterface) passesReceiver() bool {
 	if !c.ReadOnlyReceiver && !c.WritableReceiver {
 		return true
 	}
-	return c.ReadOnlyReceiver != c.WritableReceiver && len(c.Binders) != 0 && len(c.Results) != 0 &&
+	return c.ReadOnlyReceiver != c.WritableReceiver && len(c.Binders) != 0 &&
 		strings.HasPrefix(c.Binders[0].Value.GoType, "record:") &&
-		(c.ReadOnlyReceiver || reflect.DeepEqual(c.Binders[0].Value, c.Results[len(c.Results)-1]))
+		(c.ReadOnlyReceiver || len(c.Results) != 0 && reflect.DeepEqual(c.Binders[0].Value, c.Results[len(c.Results)-1]))
 }
 
 // computesStruct reports whether c is a method that takes and gives back its

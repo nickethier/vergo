@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,12 +21,12 @@ import (
 
 var moduleHelp = map[string]string{
 	"inspect":    "vergo inspect -target ID -test NAME [--json]\nRuns trusted Go code. Select one manifest test that calls mbt.Run directly. Stops that mbt.Run before replay or generation. Other test code still runs. Reports settings and linked Quint differences without issuing receipts. Use plan for static inspection.",
-	"connect":    "vergo connect -spec FILE -invariant NAME [-module M] [-dir DIR] [--json]\nWrite the Go test that connects a Quint model to your code, with one function to fill in for each action of the model, and add both checks to vergo.yaml. Paths are relative to the module root. The test goes beside the nearest Go code above the model unless -dir names another directory. Overwrites nothing.",
+	"connect":    "vergo connect -spec FILE -invariant NAME [-module M] [-dir DIR] [-omit a,b] [--json]\nWrite the Go test that connects a Quint model to your code, with one function to fill in for each action of the model, and add both checks to vergo.yaml. Paths are relative to the module root. The test goes beside the nearest Go code above the model unless -dir names another directory. -omit names variables that only the model needs, and the test then does not compare them. Tries random runs of the model first, and writes nothing if they break its invariant. Overwrites nothing.\n\nThe test tries only steps that the model allows. If reserve needs n <= free, no run reserves more, so nobody checks that your code refuses it. Add an action for the refusal, which leaves the state as it is:\n\n  action reserveRefused(n) = all { n > free, free' = free }\n\nIn its handler, call your code and return an error if the code accepts the request.",
 	"init-quint": "vergo init-quint [--json]\nCreate a small Quint model, a Go service with a bug and the test that finds it, in a fresh Go module. Creates vergo.yaml and quintstarter/ without overwriting files. Prints the commands to run next. Running them needs Quint, which vergo setup -quint installs.",
 	"temporal":   "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental TLC diagnostic for finite models. No verification receipt.",
 	"regress":    "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
 
-	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Also shows whether Quint 0.35 and Java 21 are there. They are optional, and doctor does not fail without them.",
+	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Outside a module it checks only the tools. Also shows whether Quint 0.35 and Java 21 are there. They are optional, and doctor does not fail without them.",
 	"setup":   "vergo setup [-yes] [-quint] [-lean=false] [-library=false] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write VERGO.md, a guide for coding agents, into the module. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\nThen Lean builds Vergo's proof library in your user cache directory, which takes a minute or two. Otherwise the first proof does. -library=false leaves that to the first proof.\n-quint also installs Quint 0.35.0 there, for testing Go code against a model. It needs neither Node nor npm. Vergo prefers a quint on PATH to its own copy. An existing Quint and ~/.quint stay as they are.\n-lean=false or -guide=false leaves out that part.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all] [--all-blockers] [--json]\nFind the functions most worth a rule and suggest a Go rule for each. Summarizes what blocks the others. Needs no Lean and does not run your code.\nWith --all, also list every function with its first blocker. With --all-blockers, list every known blocker of each one. --json always reports every function, without suggestions.",
@@ -174,6 +173,8 @@ func dispatchModule(cmd string, args []string, live io.Writer) (result any, huma
 			if !worksOnPackages(cmd, args) {
 				err = moduleError("no_module", fmt.Errorf("vergo %s works on one module, and this is a Go workspace; run it inside one of its modules: %s", cmd, strings.Join(modules, ", ")))
 			}
+		} else if cmd == "doctor" {
+			root, err = cwd, nil // The tools can be checked anywhere.
 		}
 	}
 	if err != nil {
@@ -246,8 +247,10 @@ func doctorModule(root string) (any, string, error) {
 	}
 	moduleLine := info["GOMOD"]
 	if _, e := os.Stat(filepath.Join(root, "go.mod")); os.IsNotExist(e) {
-		_, modules := findWorkspace(root)
-		moduleLine = "none here, the workspace has " + strings.Join(modules, ", ")
+		moduleLine = "none here. Run vergo doctor inside a Go module to check that too."
+		if workspace, modules := findWorkspace(root); workspace != "" {
+			moduleLine = "none here, the workspace has " + strings.Join(modules, ", ")
+		}
 	} else if info["GOMOD"] != filepath.Join(root, "go.mod") {
 		return info, "", moduleError("module_inactive", errors.New("go env GOMOD does not select this module; check workspace and GO111MODULE"))
 	}
@@ -282,7 +285,7 @@ func inspectQuint(info map[string]string) string {
 	if home := quint.JavaHome(); home != "" {
 		javaBin = filepath.Join(home, "bin", "java")
 	}
-	if javaMajor(javaBin) >= 21 {
+	if quint.JavaMajor(context.Background(), javaBin, 5*time.Second) >= 21 {
 		info["apalache_java21"] = "available"
 	}
 	const use = "Only tests of Go code against a Quint model need it."
@@ -303,23 +306,4 @@ func inspectQuint(info map[string]string) string {
 	}
 	info["quint_error"] = err.Error()
 	return fmt.Sprintf("unavailable. %s %.500s", use, strings.Join(strings.Fields(err.Error()), " "))
-}
-
-// javaMajor returns the major version reported by javaBin -version, or 0.
-func javaMajor(javaBin string) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, javaBin, "-version").CombinedOutput()
-	if err != nil {
-		return 0
-	}
-	_, rest, ok := strings.Cut(string(out), `version "`)
-	if !ok {
-		return 0
-	}
-	version, _, _ := strings.Cut(rest, `"`)
-	major, _, _ := strings.Cut(version, ".")
-	major, _, _ = strings.Cut(major, "-")
-	n, _ := strconv.Atoi(major)
-	return n
 }

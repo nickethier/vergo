@@ -97,7 +97,7 @@ jobs:
           expect "$BAD" "A refund never exceeds what is left of the payment."
           test "$MODEL_OUTCOME" = failure
           expect "$MODEL" "1 model check fails"
-          expect "$MODEL" "pending: want false, got true"
+          expect "$MODEL" "pending   model false   code true"
           expect "$MODEL" "**deadline-model**: random runs of the model found no violation"
           for summary in "$GOOD" "$BAD"; do
             case "$summary" in *"Changed rules are not shown"*) echo "no comparison with the base branch" >&2; exit 1 ;; esac

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/conformance"
 )
 
 // The full evidence for a check is mostly digests. Verify and status show only
@@ -172,6 +173,10 @@ func (c verificationCheck) passText() (string, []string) {
 		if json.Unmarshal(c.Report, &boundary) == nil && boundary.TrustBoundary != "" {
 			details = append(details, boundary.TrustBoundary)
 		}
+		var model quintReport
+		if c.Engine == engineQuint && json.Unmarshal(c.Report, &model) == nil && model.Simulation != nil {
+			details = append(details, fmt.Sprintf("The invariant %s held in %d random runs of up to %d steps.", model.Invariant, model.Simulation.Samples, model.Simulation.MaxSteps))
+		}
 		if c.Engine == engineConformance {
 			// Saved and generated traces support different claims.
 			var scope strings.Builder
@@ -183,11 +188,14 @@ func (c verificationCheck) passText() (string, []string) {
 		details = append(details, "Details: vergo explain "+c.Target)
 		switch c.Status {
 		case "simulated":
-			return "simulation of the Quint model found no violation", details
+			return "random runs of the model found no violation", details
 		case "checked_bounded":
-			return "bounded check of the Quint model found no violation", details
+			return "the model has no violation within its step limit", details
 		}
-		return "Go behavior matched the model in the conformance tests", details
+		if c.testsModel() {
+			return "the code matched the model in every run", details
+		}
+		return "the Go tests passed", details
 	}
 	switch {
 	case c.Contract != "":
@@ -224,6 +232,9 @@ func (c verificationCheck) failText() (string, []string) {
 		return headline, append(append(details, c.Diagnostics[0].lines()...), next)
 	}
 	headline := "the check could not finish"
+	if f := c.failure(); f != nil {
+		return f.Headline(), append(c.errorLines(), "Next: "+f.Next()+", then run "+c.Rerun)
+	}
 	switch c.ErrorCode {
 	case "missing_receipt":
 		return "not checked yet", []string{next}
@@ -234,6 +245,9 @@ func (c verificationCheck) failText() (string, []string) {
 	case "unsupported":
 		headline = "Vergo cannot translate this function yet"
 		next = "Next: vergo scan " + c.Selector
+	case "refuted":
+		headline = "the model breaks its own invariant"
+		next = "Next: fix the model, then run " + c.Rerun
 	case "proof_error":
 		headline = "the proof was not accepted"
 	case "timeout":
@@ -248,11 +262,31 @@ func (c verificationCheck) failText() (string, []string) {
 	return headline, append(c.errorLines(), next)
 }
 
+// failure is the recorded reason why the tests of a check failed, if they
+// all failed for one.
+func (c verificationCheck) failure() *conformance.Failure {
+	var r conformanceReport
+	if c.Engine != engineConformance || c.ErrorCode != "conformance_failed" || json.Unmarshal(c.Report, &r) != nil {
+		return nil
+	}
+	for _, a := range r.Artifacts {
+		if a.Failure != nil {
+			return a.Failure
+		}
+	}
+	return nil
+}
+
+func (c verificationCheck) testsModel() bool {
+	var r conformanceReport
+	return json.Unmarshal(c.Report, &r) == nil && slices.ContainsFunc(r.Artifacts, func(a conformance.Artifact) bool { return a.Method == "mbt" })
+}
+
 func (c verificationCheck) errorLines() []string {
 	if c.Error == "" {
 		return nil
 	}
-	lines := strings.Split(strings.TrimSpace(c.Error), "\n")
+	lines := strings.Split(strings.Trim(c.Error, "\n"), "\n")
 	if isLeanEngine(c.Engine) && len(lines) > maxErrorLines {
 		lines = append(lines[:maxErrorLines], "… (full output in "+c.Receipt+")")
 	}
@@ -291,7 +325,19 @@ func verificationText(r verificationReport, statusOnly bool) string {
 	platforms := make(map[string]int)
 	warned := make(map[string]bool)
 	proved := false
+	refuted := make(map[string]bool)
 	for _, c := range r.Checks {
+		refuted[c.Target] = refuted[c.Target] || c.Status == "refuted" || c.ErrorCode == "refuted"
+	}
+	for _, c := range r.Checks {
+		if f := c.failure(); f != nil && f.Kind == conformance.FailModel {
+			// The check of the model shows how it breaks.
+			for _, model := range c.Implements {
+				if refuted[model] {
+					c.Error = "See " + model + "."
+				}
+			}
+		}
 		headline, details := c.checkText()
 		b := block{target: c.Target, text: headline, details: strings.Join(details, "\n"), passed: c.passes(), platforms: []string{c.Platform}}
 		proved = proved || b.passed && isLeanEngine(c.Engine)

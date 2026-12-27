@@ -20,7 +20,7 @@ const (
 	goEngine    = "go-conformance"
 
 	// maxDetail bounds what one failed check shows, and maxModels all of them.
-	maxDetail = 4000
+	maxDetail = 8000
 	maxModels = 25000
 )
 
@@ -166,14 +166,18 @@ func (c modelCheck) failure() string {
 		if a.Status == "conformance_passed" {
 			continue
 		}
-		if len(a.Timeline) != 0 && a.Status == "mismatch" {
-			out.WriteString("Your code and the model disagree after these steps. Either one can be wrong.\n\n")
+		if f := a.Failure; f != nil {
+			head := f.Headline()
+			fmt.Fprintf(&out, "%s.\n\n", strings.ToUpper(head[:1])+head[1:])
+			// The answer is at the end, so drop the first steps if there is no room.
+			steps := a.Timeline
+			for detail = f.Text(steps); len(detail) > maxDetail && len(steps) > 1; detail = f.Text(steps) {
+				steps = steps[(len(steps)+3)/4:]
+			}
+			break
 		}
 		if a.Error != "" {
 			detail = a.Error
-			if len(a.Timeline) != 0 {
-				detail += "\n\n" + conformance.FormatTimeline(a.Timeline)
-			}
 			break
 		}
 	}

@@ -20,6 +20,9 @@ theorem convert (a b c d e g a' b' c' d' e' g' n : Nat) :
     Vergo.Float.convert ⟨a,b,c,d,e,g⟩ ⟨a',b',c',d',e',g'⟩ n = RuleFloat.Float.convert ⟨a,b,c,d,e,g⟩ ⟨a',b',c',d',e',g'⟩ n := by
   unfold Vergo.Float.convert RuleFloat.Float.convert; simp only [round, size]
 theorem truncate (a b c d e g n : Nat) : Vergo.Float.truncate ⟨a,b,c,d,e,g⟩ n = RuleFloat.Float.truncate ⟨a,b,c,d,e,g⟩ n := rfl
+theorem down (a b c d e g n : Nat) : Vergo.Float.down ⟨a,b,c,d,e,g⟩ n = RuleFloat.Float.down ⟨a,b,c,d,e,g⟩ n := rfl
+theorem up (a b c d e g n : Nat) : Vergo.Float.up ⟨a,b,c,d,e,g⟩ n = RuleFloat.Float.up ⟨a,b,c,d,e,g⟩ n := rfl
+theorem half (a b c d e g n : Nat) : Vergo.Float.half ⟨a,b,c,d,e,g⟩ n = RuleFloat.Float.half ⟨a,b,c,d,e,g⟩ n := rfl
 end SameFloats
 
 -- What follows is repeated for each width.

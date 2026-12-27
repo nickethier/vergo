@@ -1,0 +1,60 @@
+name: Vergo Quint install
+
+# The other workflows run on x64 Linux only. This one installs Quint the way a
+# user does, on every platform that has a release.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 6 * * 1"
+  pull_request:
+    paths:
+      - .github/workflows/quint-install.yml
+      - .github/workflows/try-quint-starter.sh
+      - internal/install/**
+      - internal/quint/release/**
+      - internal/quint/quint.go
+      - cmd/vergo/init_quint.go
+      - cmd/vergo/init_quint/**
+      - cmd/vergo/setup*.go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  starter:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+          - platform: darwin/arm64
+            runner: macos-15
+          - platform: darwin/amd64
+            runner: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: Check the platform
+        run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
+
+      - name: Install Quint and run the starter
+        run: sh .github/workflows/try-quint-starter.sh

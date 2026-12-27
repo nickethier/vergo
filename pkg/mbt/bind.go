@@ -29,7 +29,7 @@ func Bind[T any](action string, fn func(context.Context, T) error) Binding {
 	return Binding{name: action, run: func(ctx context.Context, picks itf.Picks) error {
 		args, err := itf.DecodePicks[T](picks)
 		if err != nil {
-			return fmt.Errorf("action %q: %w", action, err)
+			return bindError{fmt.Errorf("action %q: %w", action, err)}
 		}
 		return fn(ctx, args)
 	}}
@@ -65,11 +65,16 @@ func (d Dispatcher) Bound() []string { return slices.Sorted(maps.Keys(d.actions)
 // Step decodes the picks and calls exactly one handler for a known action.
 func (d Dispatcher) Step(ctx context.Context, action string, picks itf.Picks) error {
 	if d.err != nil {
-		return d.err
+		return bindError{d.err}
 	}
 	b, ok := d.actions[action]
 	if !ok {
-		return fmt.Errorf("unbound action %q", action)
+		return bindError{fmt.Errorf("unbound action %q", action)}
 	}
 	return b.run(ctx, picks)
 }
+
+// bindError is a mistake in the test, found before any handler ran.
+type bindError struct{ error }
+
+func (e bindError) Unwrap() error { return e.error }

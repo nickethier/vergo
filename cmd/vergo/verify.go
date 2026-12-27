@@ -911,7 +911,7 @@ func verificationSummary(r verificationReport, statusOnly bool) string {
 			fmt.Fprintf(&b, "  linked target %s: %s\n", id, c.LinkStatuses[id])
 		}
 		if c.Error != "" {
-			fmt.Fprintf(&b, "  %s\n", c.Error)
+			fmt.Fprintf(&b, "  %s\n", strings.ReplaceAll(strings.TrimLeft(c.Error, " "), "\n", "\n  "))
 			if !statusOnly && len(engine.Diagnostics) > 0 {
 				d := engine.Diagnostics[0]
 				if d.Source != nil {

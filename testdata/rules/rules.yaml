@@ -15,6 +15,7 @@ rules:
   - {name: RuleAmountOffExact, topic: interfaces}
   - {name: RuleAuthorNamesSorted, topic: sorting}
   - {name: RuleBackoffCapped, topic: slices and loops}
+  - {name: RuleBadHoldTimeIsZero, topic: standard library parsing}
   - {name: RuleBankKeepsTotal, topic: structs in fields}
   - {name: RuleBestReviewFirst, topic: sorting}
   - {name: RuleBestReviewsLimit, topic: sorting}
@@ -65,6 +66,11 @@ rules:
   - {name: RuleDistinctKeepsAll, topic: maps that a function builds}
   - {name: RuleDistinctNoRepeats, topic: maps that a function builds}
   - {name: RuleDistinctSameLength, topic: maps that a function builds, false: a SKU can repeat}
+  - {name: RuleDownloadPathLength, topic: standard library parsing}
+  - {name: RuleDownloadPathNoDots, topic: standard library parsing, false: a name can hold two dots}
+  - {name: RuleDownloadPathNoParent, topic: standard library parsing}
+  - {name: RuleDownloadPathOneSlash, topic: standard library parsing}
+  - {name: RuleDownloadPathRooted, topic: standard library parsing}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
   - {name: RuleDutyKnown, topic: tables and map helpers}
   - {name: RuleEarlyPollChangesNothing, topic: times}
@@ -86,6 +92,7 @@ rules:
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
+  - {name: RuleFullStockIsAll, topic: standard library parsing}
   - {name: RuleGateHasDepot, topic: strings}
   - {name: RuleGateInRange, topic: strings}
   - {name: RuleGetUserOrError, topic: structs in loops}
@@ -102,6 +109,10 @@ rules:
   - {name: RuleHideMissing, topic: errors as values}
   - {name: RuleHighestBidIsHighest, topic: structs in loops}
   - {name: RuleHighestOffer, topic: functions as values}
+  - {name: RuleHoldTimeHasEnd, topic: standard library parsing, false: 2562047h47m16.854775807s is the longest duration}
+  - {name: RuleHoldTimeNotNegative, topic: standard library parsing, false: a duration can have a minus sign}
+  - {name: RuleHoldTimePositive, topic: standard library parsing}
+  - {name: RuleHoldTimeReads, topic: standard library parsing}
   - {name: RuleInStockMeansAll, topic: slices and loops}
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
@@ -166,6 +177,7 @@ rules:
   - {name: RulePayOutNeverNegative, topic: changing elements}
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}
+  - {name: RulePhotoStaysInside, topic: standard library parsing, false: a product named .. leads out of the photos}
   - {name: RulePickupGateExists, topic: strings, false: gate 401 does not exist}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
@@ -190,6 +202,7 @@ rules:
   - {name: RuleRackKeepsOthers, topic: objects with a lock or a map}
   - {name: RuleRackReturnsOnce, topic: objects with a lock or a map}
   - {name: RuleReadPair, topic: functions as values}
+  - {name: RuleReceiptFileNoParent, topic: standard library parsing}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
   - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}
@@ -263,6 +276,9 @@ rules:
   - {name: RuleStockNamesComplete, topic: tables and map helpers}
   - {name: RuleStockNamesKnown, topic: tables and map helpers}
   - {name: RuleStockNamesOrdered, topic: tables and map helpers}
+  - {name: RuleStockPercentGrows, topic: standard library parsing}
+  - {name: RuleStockPercentInRange, topic: standard library parsing}
+  - {name: RuleStockPercentsAddUp, topic: standard library parsing, false: two halves round up}
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
   - {name: RuleSumEmpty, topic: slices and loops}
