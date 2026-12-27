@@ -687,6 +687,25 @@ func Reverse(n *Node) *Node {
 	return out
 }
 
+func Without(n *Node, v int) *Node {
+	if n == nil {
+		return nil
+	}
+	if n.Val == v {
+		return Without(n.Next, v)
+	}
+	return &Node{n.Val, Without(n.Next, v)}
+}
+
+func Finds(n *Node, v int) bool {
+	for ; n != nil; n = n.Next {
+		if n.Val == v {
+			return true
+		}
+	}
+	return false
+}
+
 func Double(n *Node) *Node {
 	if n == nil {
 		return nil
@@ -737,6 +756,13 @@ func RuleLastAppend(n *Node, v int) bool { return Last(Append(n, &Node{v, nil}))
 func RuleDoubleSum(n *Node) bool         { return Sum(Double(n)) == 2*Sum(n) }
 func RuleMirrorSum(t *Tree) bool         { return Mirror(t).Sum() == t.Sum() }
 func RuleStackPop(s Stack, v int) bool   { p, x := s.Push(v).Pop(); return x == v && p.Len() == s.Len() }
+func RuleWithoutKeeps(n *Node, v, w int) bool {
+	return v == w || Finds(Without(n, v), w) == Finds(n, w)
+}
+func RuleFalseWithout(n *Node, v, w int) bool { return Finds(Without(n, v), w) == Finds(n, w) }
+func RuleFalseKeeps(n *Node, v, w int) bool {
+	return v == w || Finds(Without(n, v), w) == (Finds(n, w) && w != 918273645)
+}
 func RuleFalsePush(n *Node, v int) bool {
 	return Length(&Node{v, n}) == Length(n)+1 && !(Length(n) == 3 && v == 918273645)
 }
@@ -761,5 +787,5 @@ func RuleFalseSumToAny(n *Node, acc int) bool {
 // These rules are about functions on lists and trees. Some of them hold only
 // because of what the same functions do with other lists.
 func TestLinkedCode(t *testing.T) {
-	proveRules(t, linkedSource, linkedTests, 17)
+	proveRules(t, linkedSource, linkedTests, 20)
 }
