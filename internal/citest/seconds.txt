@@ -503,6 +503,7 @@ vergo TestTrustedCodeIsReported 25
 vergo TestTryCommand 8
 vergo TestUnknownCallRules 356
 vergo TestUnknownCallsAreReported 13
+vergo TestValidRules 210
 vergo TestValueMethodCLI 21
 vergo TestVerificationBuiltInContractWithNamedHelper 8
 vergo TestVerificationDetectsEditDuringLaterProof 10

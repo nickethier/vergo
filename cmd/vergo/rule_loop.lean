@@ -993,11 +993,34 @@ conditions, so the same questions come up again. A proof does not depend on thes
 answers: it is checked in full later. -/
 initialize answers : IO.Ref (Std.HashMap (Expr × Array FVarId) (Array Bool)) ← IO.mkRef {}
 
+/-- Read `p` as `x + k ≤ y`, where `x` or `y` is missing next to a constant. If
+one with the same `x` and `y` is false, so are those with a larger `k`. -/
+def gap? (p : Expr) : Option ((Option Expr × Option Expr) × Int) := do
+  let (a, b, k) ← match p.getAppFnArgs with
+    | (``LE.le, #[_, _, a, b]) => some (a, b, 0)
+    | (``LT.lt, #[_, _, a, b]) => some (a, b, 1)
+    | _ => none
+  let part (e : Expr) : Option Expr × Int := match number? e, e.getAppFnArgs with
+    | some c, _ => (none, c)
+    | none, (``HAdd.hAdd, #[_, _, _, _, x, c]) => match number? c with
+      | some c => (some x, c)
+      | none => (some e, 0)
+    | none, _ => (some e, 0)
+  let ((x, c), (y, d)) := (part a, part b)
+  return ((x, y), k + c - d)
+
+/-- Leave out each fact that says less than another one with the same `x` and `y`. -/
+def strongest (facts : Array Expr) : Array Expr := Id.run do
+  let gaps := facts.map gap?
+  return (facts.zipIdx.filter fun (_, i) => match gaps[i]! with
+    | some (sides, k) => !gaps.zipIdx.any fun (g, j) => g.any fun (sides', k') => sides' == sides && (k < k' || k == k' && j < i)
+    | none => true).map (·.1)
+
 /-- Which of `goals` follow from `hyps` for all values of `vars`. With `hard`,
 goals outside linear arithmetic get a second, slower attempt. -/
 def follow (hard : Bool) (vars hyps goals : Array Expr) : TacticM (Array Bool) := do
-  if goals.isEmpty then return #[]
-  let tags := goals.mapIdx fun i g => mkApp2 (mkConst ``Goal) (toExpr i) g
+  if goals.all (·.isConstOf ``True) then return goals.map fun _ => true
+  let tags := (goals.mapIdx fun i g => mkApp2 (mkConst ``Goal) (toExpr i) g).filter (!·.appArg!.isConstOf ``True)
   let all ← mkForallFVars vars (← (hyps ++ tags).foldrM (mkArrow · ·) (mkConst ``False))
   -- What else is known can help, too.
   let known := (← getLCtx).decls.toArray.reduceOption.filter (!·.isImplementationDetail) |>.map (·.fvarId)
@@ -1006,6 +1029,7 @@ def follow (hard : Bool) (vars hyps goals : Array Expr) : TacticM (Array Bool) :
   let start ← Tactic.saveState
   let result ← limited 400000 (otherwise := goals.map fun _ => false) do
     let mut ok := goals.map fun _ => true
+    let gaps := goals.map gap?
     let m ← mkFreshExprSyntheticOpaqueMVar all
     for g in ← Tactic.run m.mvarId! (evalTactic (← `(tactic| (intros; loop_facts)))) do
       let mut g := g
@@ -1015,7 +1039,11 @@ def follow (hard : Bool) (vars hyps goals : Array Expr) : TacticM (Array Bool) :
           let some i := i.nat? | throwError "no goal number"
           left := left.push (i, p)
           g ← g.tryClear d.fvarId
-      for (i, p) in left do
+      -- Those that say the least come first, because a false one can settle others.
+      for (i, p) in left.qsort fun (i, _) (j, _) => (gaps[i]!.map (·.2)).getD 0 < (gaps[j]!.map (·.2)).getD 0 do
+        if let some (sides, k) := gaps[i]! then
+          if (gaps.zip ok).any fun (g, good) => !good && g.any fun (sides', k') => sides' == sides && k' ≤ k then
+            ok := ok.set! i false
         if ok[i]! then
           let good ← g.withContext do
             if ← closes p (← `(tactic| (intros; first | known | linear))) 20000 then return true
@@ -1488,6 +1516,14 @@ def lengthLimit? : MetaM (Option Expr) := do
     if size.isAppOf ``List.length && most.int?.isSome then return some most
   return none
 
+/-- `e` without comparisons of a character with a constant. That constant says
+nothing about the numbers that a loop counts. -/
+def withoutRunes (e : Expr) : Expr := e.replace fun e => do
+  guard (e.getAppNumArgs ≥ 2)
+  let (a, b) := (e.appFn!.appArg!, e.appArg!)
+  guard ((a.isAppOf `Vergo.runeAt && (number? b).isSome) || (b.isAppOf `Vergo.runeAt && (number? a).isSome))
+  return mkConst ``True
+
 /-- Facts that may hold before every pass, whatever the rule says. -/
 def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Array Expr) := do
   let next := ps.filter (isOutcome ·.outcome "next")
@@ -1522,7 +1558,7 @@ def comparisons (l : Loop) (states : Array Expr) (ps : Array Path) : MetaM (Arra
       others := others.push states[j]!
       if let some most := most? then out := out.push (← mkAppM ``LE.le #[states[j]!, most])
   for e in l.init ++ (ps.map fun p => p.conds.push p.outcome).flatten do
-    for c in argsFirst e #[] do
+    for c in argsFirst (withoutRunes e) #[] do
       if (number? c).isSome && !others.contains c then others := others.push c
   for h : i in [0:moving.size] do
     let (s, start) := moving[i]
@@ -1594,22 +1630,37 @@ def constantMeasures (ps : Array Path) (_ : Loop) (states : Array Expr) : MetaM 
 def keep (xs : Array Expr) (ok : Array Bool) : Array Expr :=
   (xs.zip ok).filterMap fun (x, b) => if b then some x else none
 
+/-- The guesses that each of `passes` keeps, given facts `known` to hold before every
+pass. A pass is its conditions and the outcome, which has the next loop variables. -/
+def keptBy (hard : Bool) (states known guesses : Array Expr) (passes : Array Path) : TacticM (Array Expr) := do
+  let mut left := guesses
+  -- Those with the most cases in their values take longest, so they come last.
+  let cases (p : Path) : Nat := ((argsFirst p.outcome #[]).filter (·.isAppOf ``ite)).size
+  let passes := (passes.map fun p => (cases p, p)).insertionSort (fun a b => a.1 < b.1) |>.map (·.2)
+  repeat
+    let before := left
+    for p in passes do
+      let after := p.outcome.getAppArgs[p.outcome.getAppNumArgs - states.size:].toArray
+      -- One guess can fall after the other, such as limits for a number that grows.
+      repeat
+        let now := left
+        -- Most passes leave most numbers alone.
+        let goals := now.map fun g => let g' := g.replaceFVars states after; if g' == g then mkConst ``True else g'
+        left := keep now (← follow hard states (known ++ strongest now ++ p.conds) goals)
+        if left.size == now.size then break
+    if left.size == before.size then break
+  return left
+
 /-- The guesses that hold at the start and that every pass keeps, given facts
 `known` to hold before every pass. -/
 def inductive_ (l : Loop) (hard : Bool) (states : Array Expr) (ps : Array Path) (known guesses : Array Expr) :
     TacticM (Array Expr) := do
-  let into (values : Array Expr) (e : Expr) := e.replaceFVars states values
-  let mut left := keep guesses (← follow hard #[] #[] (guesses.map (into l.init)))
-  repeat
-    let before := left
-    for p in ps do
-      if isOutcome p.outcome "next" then
-        left := keep left (← follow hard states (known ++ before ++ p.conds) (left.map (into (l.after p))))
-    if left.size == before.size then break
-  return left
+  let left := keep guesses (← follow hard #[] #[] (guesses.map (·.replaceFVars states l.init)))
+  keptBy hard states known left (outcomes ps "next")
 
 /-- Leave out facts that linear arithmetic gets from the others. -/
 def prune (facts : Array Expr) : TacticM (Array Expr) := do
+  let facts := strongest facts
   let mut out := facts
   for f in facts.reverse do
     let rest := out.filter (· != f)
@@ -1622,7 +1673,8 @@ def decreasing? (l : Loop) (hard : Bool) (states : Array Expr) (ps : Array Path)
   let mut ok := ms.map fun _ => true
   for p in ps do
     if isOutcome p.outcome "next" then
-      let goals ← ms.mapM fun m => mkAppM ``LT.lt #[m.replaceFVars states (l.after p), m]
+      unless ok.any id do return none
+      let goals ← (ms.zip ok).mapM fun (m, good) => if good then mkAppM ``LT.lt #[m.replaceFVars states (l.after p), m] else return mkConst ``True
       ok := ok.zipWith (· && ·) (← follow hard states (facts ++ p.conds) goals)
   return (keep ms ok)[0]?
 
@@ -1799,6 +1851,50 @@ def analyzePlain (l : Loop) : TacticM Search := l.withStates fun states => do
 def Loop.long (l : Loop) : TacticM Bool := l.withStates fun states => do
   return (← allPaths (l.step.beta states)).size > 100
 
+/-- The conditions of a path about flags, which are loop variables, as equations. -/
+def flagsOf (states : Array Expr) (p : Path) : Array Expr := p.conds.filterMap fun c => do
+  let b ← flag? (c.not?.getD c)
+  guard (states.contains b)
+  if c.not?.isNone then return c
+  let (α, _, v) ← c.not?.bind (·.eq?)
+  return mkApp3 (mkConst ``Eq [1]) α b (mkConst (if v.isConstOf ``Bool.true then ``Bool.false else ``Bool.true))
+
+/-! ### A loop in a loop
+
+The model of a loop in a loop is one loop with a flag that says whether the inner
+one runs. A pass of the inner loop makes its measure smaller. Any other pass
+that goes to the inner loop makes that of the outer one smaller. An int cannot hold
+the measure of an inner loop times two, so the sum with a large factor for the outer
+loop gets smaller on every pass. -/
+
+/-- Measures of an inner loop: what is left of a list that the outer one took. -/
+def innerMeasures (l : Loop) (states : Array Expr) : MetaM (Array Expr) := do
+  let mut out := #[]
+  for s in states do
+    unless (← whnfR (← inferType s)).isAppOf ``List do continue
+    for i in ← states.filterM isNumber do
+      out := out.push (← mkAppM ``Int.toNat #[← mkAppM ``HSub.hSub #[← lengthOf s, ← asInt i]])
+  return out ++ (← measures l states)
+
+/-- A number that gets smaller on every pass of a loop in a loop. -/
+def nestedMeasure? (l : Loop) (hard : Bool) (states : Array Expr) (ps : Array Path) (facts : Array Expr) : TacticM (Option Expr) := do
+  let next := outcomes ps "next"
+  for h : i in [0:states.size] do
+    unless (← inferType states[i]).isConstOf ``Bool do continue
+    for v in [mkConst ``Bool.true, mkConst ``Bool.false] do
+      let runs ← mkEq states[i] v
+      let (inside, outer) := next.partition fun p => (flagsOf states p).contains runs
+      let (stay, leave) := inside.partition fun p => (l.after p)[i]! == v
+      let enter := outer.filter fun p => (l.after p)[i]! != states[i]
+      if stay.isEmpty || leave.isEmpty || enter.isEmpty then continue
+      let some few ← decreasing? l hard states stay facts innerMeasures | continue
+      let some many ← decreasing? l hard states outer facts | continue
+      let m ← mkAppM ``HAdd.hAdd #[← mkAppM ``HMul.hMul #[toExpr largeFactor, many],
+        ← mkAppM ``ite #[runs, ← mkAppM ``HAdd.hAdd #[few, toExpr (1 : Nat)], toExpr (0 : Nat)]]
+      if ← next.allM fun p => return (← follow hard states (facts ++ p.conds) #[← mkAppM ``LT.lt #[m.replaceFVars states (l.after p), m]])[0]! then
+        return some m
+  return none
+
 /-- Show that a loop ends without a panic. -/
 def analyze (l : Loop) (hard := false) : TacticM Search := l.withStates fun states => do
   let ps ← allPaths (l.step.beta states)
@@ -1819,7 +1915,9 @@ def analyze (l : Loop) (hard := false) : TacticM Search := l.withStates fun stat
   let some m ← (match m? with
     | some m => pure (some m)
     | none => do
-      if let some m ← decreasing? l hard states ps facts then pure (some m) else decreasing? l hard states ps facts (constantMeasures ps)) | throwError "no measure"
+      if let some m ← decreasing? l hard states ps facts then pure (some m)
+      else if let some m ← nestedMeasure? l hard states ps facts then pure (some m)
+      else decreasing? l hard states ps facts (constantMeasures ps)) | throwError "no measure"
   let abs (e : Expr) : TacticM Expr := mkLambdaFVars states e
   return ⟨← ps.mapM fun p => return ⟨← p.conds.mapM abs, ← abs p.outcome⟩, ← facts.mapM abs, ← abs m, false⟩
 
@@ -1835,14 +1933,6 @@ structure Phase where
   paths : Array Path
   starts : Array (Array Expr)
   deriving Inhabited
-
-/-- The conditions of a path about flags, which are loop variables, as equations. -/
-def flagsOf (states : Array Expr) (p : Path) : Array Expr := p.conds.filterMap fun c => do
-  let b ← flag? (c.not?.getD c)
-  guard (states.contains b)
-  if c.not?.isNone then return c
-  let (α, _, v) ← c.not?.bind (·.eq?)
-  return mkApp3 (mkConst ``Eq [1]) α b (mkConst (if v.isConstOf ``Bool.true then ``Bool.false else ``Bool.true))
 
 /-- Whether loop variables with these values can be in the loop with these flags. -/
 def flagsHold (states flags values : Array Expr) : Bool := flags.all fun c => Id.run do
@@ -2168,12 +2258,7 @@ def At.keeps (a : At) (hard : Bool) (guesses : Array Expr) (vars : Array Expr) (
   let mut left := dedupe (guesses.filter (!·.isConstOf ``True))
   for (hyps, after) in entrances do
     left := keep left (← follow hard vars hyps (left.map (·.replaceFVars a.states after)))
-  repeat
-    let before := left
-    for p in a.next do
-      left := keep left (← follow hard a.states (a.facts ++ before ++ (← a.along p)) (left.map (·.replaceFVars a.states (a.after p))))
-    if left.size == before.size then break
-  prune left
+  prune (← keptBy hard a.states a.facts left (← a.next.mapM fun p => return { p with conds := ← a.along p }))
 
 /-- Prove `Keeps C r I goal` for every pass, where `I` says `facts`. -/
 def At.proveKeeps (a : At) (facts : Array Expr) (goal : Expr) : TacticM (Expr × Expr) := do
@@ -5054,6 +5139,8 @@ where
   nothing but call strings.EqualFold and strings.TrimSpace or write numbers. -/
   foldOnly (e : Expr) : TacticM (Option (Expr × Expr)) := do
     let type ← inferType e
+    -- A result that depends on the input, such as one that may be a panic.
+    if !e.containsFVar f.fvarId! then return some (e, mkApp2 (mkConst ``Ends.const) type e)
     let (e, stuck) ← reduce (← openParts (← reduce e).1)
     let some s := stuck | return if e.containsFVar f.fvarId! then none else some (e, mkApp2 (mkConst ``Ends.const) type e)
     let numbers ← knowsResult s.getAppFn.constName

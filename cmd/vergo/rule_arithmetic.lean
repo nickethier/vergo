@@ -1006,11 +1006,16 @@ theorem in_range {α : Type} {P : α → Prop} {l : List α} (h : ∀ x ∈ l, P
   | none => exact z
   | some x => exact h x (List.mem_of_getElem? e)
 
+/-- What rule_loop.lean multiplies the passes left of an outer loop by, to add
+those of the loop in it, which are fewer than this. -/
+def largeFactor : Nat := 2 ^ 65
+
 /-- Say how large the elements are that a sum or difference uses, which decides
-if it can wrap. -/
+if it can wrap, or how many passes a loop over an element can have. -/
 elab "element_ranges" : tactic => do
   let terms ← allTerms
-  let wraps := terms.filter (·.isAppOfArity ``BitVec.ofInt 2)
+  let wraps := terms.filter fun e => e.isAppOfArity ``BitVec.ofInt 2 || e.isAppOfArity ``HAdd.hAdd 6 &&
+    (e.getArg! 4).isAppOfArity ``HMul.hMul 6 && ((e.getArg! 4).getArg! 4).nat? == some largeFactor
   for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
     if d.isImplementationDetail then continue
     let .forallE _ α (.forallE _ mem _ _) _ := d.type | continue
