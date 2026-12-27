@@ -27,6 +27,7 @@ const (
 	erasedOutside
 	erasedLocks
 	erasedHandover
+	erasedMapClone // not translated, see cloneTrust
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

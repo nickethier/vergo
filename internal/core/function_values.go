@@ -148,6 +148,9 @@ func (u *copyUnit) method(x *ast.SelectorExpr, sel *types.Selection) *functionVa
 
 // argument is an ordinary value that a function keeps or gets.
 func (u *copyUnit) argument(e ast.Expr, t types.Type) capture {
+	if x := u.ready[e]; x != nil {
+		return capture{typ: t, expr: func() ast.Expr { return x }}
+	}
 	e = ast.Unparen(e)
 	if part := u.passed(e); part != nil {
 		return capture{typ: t, part: part, expr: func() ast.Expr { return u.c.partPointer(part, e.Pos()) }}

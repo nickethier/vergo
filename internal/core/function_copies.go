@@ -178,7 +178,9 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, a
 	}
 	sig := types.NewSignatureType(recv, nil, nil, u.tuple(old.Params()), u.tuple(old.Results()), old.Variadic())
 	fn := types.NewFunc(obj.Pos(), p.pkg, obj.Name(), sig)
-	out := &ast.FuncDecl{Name: c.definition(fn), Type: u.copied(decl.Type).(*ast.FuncType)}
+	header := *decl.Type
+	header.TypeParams = nil // The copy is for one choice of types.
+	out := &ast.FuncDecl{Name: c.definition(fn), Type: u.copied(&header).(*ast.FuncType)}
 	if decl.Recv != nil {
 		out.Recv = u.copied(decl.Recv).(*ast.FieldList)
 	}

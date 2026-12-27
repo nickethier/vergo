@@ -232,7 +232,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -970,6 +970,27 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("invalid deletion from %.32q", t)
 		}
 		args = []string{t, key}
+	case mapUnion:
+		key, elem, ok := mapType(t)
+		if !ok || !mapKey(key) || !b.p.mapElement(elem) || b.p.mapSlices(t) {
+			return fmt.Errorf("invalid copy of a map of type %.32q", t)
+		}
+		args = []string{t, t}
+	case mapList, mapValues:
+		if len(e.Args) != 1 || e.Args[0] == nil {
+			return fmt.Errorf("expected a map")
+		}
+		key, elem, ok := mapType(e.Args[0].Type)
+		if e.Op == mapList {
+			elem = key
+		}
+		if !ok || !mapKey(key) || len(b.p.slicePlaces(elem)) != 0 {
+			return fmt.Errorf("invalid list from %.32q", e.Args[0].Type)
+		}
+		if t = "[]" + elem; !isSequence(t) {
+			return fmt.Errorf("invalid list from %.32q", e.Args[0].Type)
+		}
+		args = []string{e.Args[0].Type}
 	case "map-key":
 		if len(e.Args) != 2 || e.Args[0] == nil {
 			return fmt.Errorf("expected a map and a position")

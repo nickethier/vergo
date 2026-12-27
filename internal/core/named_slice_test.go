@@ -213,13 +213,13 @@ func Multiple(a,b Queue,i int) bool{return a[i]==b[i]}
 	if err := os.WriteFile(filepath.Join(dir, "read.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Mixed", "Multiple"} {
+	for name, accepted := range map[string]bool{"Mixed": true, "Multiple": false} {
 		p, err := core.Load(dir, ".", name)
 		if err == nil {
 			_, err = core.Render(p, "auto")
 		}
-		if err == nil {
-			t.Fatalf("accepted %s", name)
+		if (err == nil) != accepted {
+			t.Fatalf("%s: got %v", name, err)
 		}
 	}
 	for _, arch := range []string{"amd64", "386"} {
