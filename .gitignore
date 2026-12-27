@@ -10,4 +10,5 @@ __pycache__/
 /testdata/signed/.vergo/
 /testdata/action/model/.vergo/
 /examples/distributed/raft/.vergo/
+/examples/distributed/grpc/.vergo/
 /stdlib/.vergo/

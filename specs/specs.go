@@ -5,7 +5,7 @@ package specs
 
 import "embed"
 
-//go:embed fencing.qnt network.qnt recovery.qnt response.qnt
+//go:embed fencing.qnt network.qnt recovery.qnt response.qnt stream.qnt
 var files embed.FS
 
 // Block is a Quint module for use in other models.
@@ -18,7 +18,8 @@ type Block struct {
 
 // Blocks are in the order in which most models need them.
 var Blocks = []Block{
-	{"network", "net", "messages that arrive late, twice, out of order or never, and links that break", "pkg/simnet holds the messages of your Go code until an action delivers or loses them"},
+	{"network", "net", "single messages that arrive late, twice, out of order or never, and links that break", "simnet.Router in pkg/simnet holds the messages of your Go code until an action delivers or loses them"},
+	{"stream", "tcp", "connections, as HTTP uses them, that break or stay silent at the wrong moment", "simnet.Streams in pkg/simnet carries the connections of your Go code, and net/http and gRPC run on it unchanged"},
 	{"recovery", "disk", "a server that crashes and loses what it had not saved", "simnet.Store in pkg/simnet does the same to the data of your Go code"},
 	{"fencing", "lease", "a lease that expires, with a token that lets storage refuse an old holder", ""},
 	{"response", "rsp", "a deadline that counts steps, for a request that must get an answer", ""},

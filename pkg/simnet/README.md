@@ -9,10 +9,11 @@ example.
 | --- | --- |
 | Sends Go values through a function, an interface or a channel | `Router`, which holds messages of any one type |
 | Uses a `net.PacketConn`, as UDP does | `Network`, which carries bytes and supports read and write deadlines |
+| Uses `net/http`, gRPC or any `net.Conn` | [`Streams`](#connections), which carries connections that can break |
 | Saves data that must survive a crash | `Store`, which forgets what was not synced |
 | Runs on servers whose clocks differ | `Clock` for a fixed difference, or [simclock](../simclock/) for full control |
 
-There are no TCP connections yet. The rest of this page has the details.
+The rest of this page has the details.
 
 ## Choose where to connect it
 
@@ -21,6 +22,52 @@ injects a typed send function and inbox. Use `Network` when the service
 already accepts `net.PacketConn` and the test should exercise its actual
 encoder, decoder and deadline handling, as in the [heartbeat driver](../../examples/distributed/probe/probe_mbt_test.go). Either one leaves delivery under
 the driver's control. Neither opens sockets or models kernel scheduling.
+
+## Connections
+
+`Streams` stands in for TCP. The code keeps its own `http.Server` and
+`http.Client`. Only the listener and the dialer change.
+
+```go
+wire := simnet.NewStreams() // inside the synctest bubble
+listener, err := wire.Listen("shop")
+if err != nil { t.Fatal(err) }
+go server.Serve(listener)
+client := &http.Client{Transport: &http.Transport{DialContext: wire.Dialer("customer")}}
+```
+
+For gRPC, call `wire.Dial(ctx, "customer", address)` in the function for
+`grpc.WithContextDialer`. What one side writes stays on its way until the driver
+delivers it.
+
+| The driver calls | What the code sees |
+| --- | --- |
+| `stream.ToServer.Deliver()` | The server can read all that the client wrote so far |
+| `stream.ToClient.DeliverBytes(n)` | The client can read the next `n` bytes |
+| `stream.Reset()` | Both sides can read what was delivered, and then get `ECONNRESET` |
+| `wire.Partition("customer", "shop")` | Nothing arrives and dials wait, so only timeouts notice |
+| `listener.Close()` | Later dials fail with `ECONNREFUSED` |
+
+`wire.Stream(1)` is the first connection, and `wire.Streams()` lists all of them.
+The [payment example](../../examples/distributed/payment/) runs a client that
+tries again after a break or a timeout. The
+[gRPC example](../../examples/distributed/grpc/) does the same with gRPC, and says
+what is different there.
+
+- A dial succeeds at once if somebody listens. It is not a step of its own.
+- A write never blocks, because there is no limit on what is on its way.
+- Closing a connection leaves what was written on its way. A request can
+  therefore arrive after its client has given up. If bytes arrive at a side that
+  has closed, the connection breaks for the other side.
+- Timeouts of `net/http` and gRPC follow the time of the bubble. Let it pass
+  with `time.Sleep` in the driver. For a protocol of your own that takes its
+  time from a [simclock](../simclock/), `wire.UseClock` makes the deadlines of a
+  node's connections follow that clock.
+- Protocols such as HTTP/2 exchange settings first. If your model has no step for
+  that, do it in `Reset`: `for wire.DeliverAll() { synctest.Wait() }`.
+- Close the server, the client's idle connections and `wire` in `Close`.
+- TLS works on top, but its handshake takes steps too. HTTP/3, and how an
+  operating system splits or delays packets, are not covered.
 
 ## Typed messages
 

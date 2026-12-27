@@ -10,7 +10,7 @@ import (
 	"github.com/nickethier/vergo/pkg/simclock"
 )
 
-// Addr is a logical datagram endpoint name, scoped to its Network.
+// Addr is the name of a node or socket, scoped to its Network or Streams.
 type Addr string
 
 func (a Addr) Network() string { return "simnet" }

@@ -1,0 +1,18 @@
+version: 1
+targets:
+    - name: stock-model
+      engine: quint
+      spec: stock.qnt
+      module: stock
+      invariant: takesOnce
+      mode: sim
+      samples: 1000
+      max_steps: 25
+      seed: "1"
+    - name: stock-go
+      engine: go-conformance
+      package: .
+      tests:
+        - TestStockMBT
+      implements:
+        - stock-model

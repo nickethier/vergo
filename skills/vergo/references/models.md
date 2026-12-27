@@ -23,9 +23,9 @@ A test tries only steps that the model allows. If the code must refuse a request
 
 ## Use the parts that Vergo has
 
-`vergo model add` lists ready-made model parts for messages that get lost or overtake each other, servers that crash, leases and deadlines. `vergo model add NAME -dir DIR` copies one next to your model. Prefer them to your own.
+`vergo model add` lists ready-made model parts for messages that get lost or overtake each other, connections that break, servers that crash, leases and deadlines. `vergo model add NAME -dir DIR` copies one next to your model. Prefer them to your own.
 
-On the Go side, `pkg/simnet` holds the messages of the code until the test delivers or loses them, and `pkg/simclock` gives the test control over time. [Test code that sends messages](https://github.com/nickethier/vergo/blob/main/docs/quint-messages.md) shows a whole example.
+On the Go side, `pkg/simnet` holds the messages of the code until the test delivers or loses them, and `pkg/simclock` gives the test control over time, with timers, tickers, sleeps and context timeouts. For code that uses `net/http`, gRPC or TCP, `simnet.Streams` replaces only the listener and the dialer, so test the real client and server. [Test code that sends messages](https://github.com/nickethier/vergo/blob/main/docs/quint-messages.md) shows whole examples.
 
 ## Read the result
 
