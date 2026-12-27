@@ -8,7 +8,7 @@ Run these commands from the root of this repository. You need Go and Lean 4.22.0
 
 ```sh
 go build -o /tmp/vergo ./cmd/vergo
-sh scripts/verify-stdlib.sh /tmp/vergo         # everything, about 5 minutes
+sh scripts/verify-stdlib.sh /tmp/vergo         # everything, about 8 minutes
 cd stdlib && /tmp/vergo verify math-floor      # one target
 ```
 
@@ -26,8 +26,11 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `cmp-less` | `Less` is the order of `uint64` numbers |
 | `encoding/binary` | `binary-little16`, `binary-little32`, `binary-little64` | Reading a number puts the first byte last, and panics if there are too few bytes |
 | | `binary-big16`, `binary-big32`, `binary-big64` | The same with the first byte first |
+| `errors` | `errors-new` | `New` never returns nil. It returns a pointer to a new struct |
 | `image` | `image-point` | Any sequence of `Point.Add`, `Sub` and `Mul` gives the exact result, reduced to the size of an `int` |
 | | `image-rectangle` | `Canon` sorts the corners, `Intersect` has exactly the common points, and `Union` is the smallest rectangle that holds both |
+| `internal/bytealg` | `bytealg-count` | `CountString` returns how often a byte occurs in a string |
+| | `bytealg-index-byte` | `IndexByteString` returns the first position of a byte, or -1 |
 | `math` | `math-floor` | `Floor` returns the largest whole number that is not above x, with the sign of x. Infinities and NaN stay as they are |
 | | `math-ceil` | `Ceil` returns the smallest whole number that is not below x, in the same way |
 | | `math-trunc` | `Trunc` drops the fraction, in the same way |
@@ -38,15 +41,31 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `netip-mask6`, `netip-bits-cleared`, `netip-bits-set` | These helpers set or clear exactly the right bits |
 | | `netip-uint128` | Any sequence of the operations on `uint128` matches 128-bit numbers |
 | `slices` | `slices-sort` | `Sort` always ends, and returns the same `uint64` numbers in order |
+| | `slices-sort-func` | `SortFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal can change places. [More below](#sorting-other-types) |
 | | `slices-is-sorted` | `IsSorted` is true exactly for lists of `uint64` in order |
 | | `slices-binary-search` | `BinarySearch` finds the first place for a number in a sorted `[]uint64` |
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
 | | `slices-compare`, `slices-contains`, `slices-equal`, `slices-index`, `slices-max`, `slices-min` | Each matches its definition on lists of `uint64` |
+| `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
 | `strings` | `strings-cut-prefix`, `strings-cut-suffix` | `CutPrefix` and `CutSuffix` return the rest and whether the affix was there |
+| | `strings-index` | `Index` returns the first position of a text of any length, or -1. The function that does this is `Index` in `internal/stringslite` |
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
 
 `time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`.
+
+## Sorting other types
+
+Vergo proves things about functions for one type at a time, but `slices.SortFunc` works for every type and every comparison. The target `slices-sort-func` picks one case that stands for all others: a list of `uint64`, where the comparison looks only at the upper 32 bits.
+
+Why is that enough? The code of `SortFunc` does not know what its elements are. All it can do is move them and call the comparison. Take any list and any consistent comparison. Give each element a number: its rank in the order goes into the upper half, and its place in the list into the lower half. Elements that compare as equal get the same rank. The comparison of these numbers then gives the same answers, so `SortFunc` makes the same moves, and what the proof says about the numbers is true of the elements.
+
+This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor and 2<sup>30</sup> on a 32-bit one. It does not cover
+
+- a comparison that contradicts itself, such as one that says a < b and b < a
+- `slices.SortStableFunc`, `sort.Slice` and the others in package `sort`, which run other code
+
+The same argument extends `slices-sort` from `uint64` to all types that `slices.Sort` accepts. That code is separate, but it too only moves elements and compares them.
 
 ## Functions written in assembly
 
@@ -54,7 +73,13 @@ A proof is about Go code. On most processors Go computes `math.Floor`, `math.Cei
 
 So the proofs show that the Go code is right, and one assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
 
-They also assume that a processor [rounds the result of `+` and `-`](../docs/milestones/milestone-72.md) in the standard way.
+The three `math` proofs also assume that a processor [rounds the result of `+` and `-`](../docs/milestones/milestone-72.md) in the standard way.
+
+The searches in strings are similar. When your code searches a string, Vergo [trusts short definitions](../docs/milestones/milestone-60.md) of what `strings.Index`, `IndexByteString` and `CountString` return. These proofs show that Go's own Go code returns exactly that. Each rule imports the trusted definition itself, so the two cannot drift apart.
+
+- **`bytealg-count`** covers the Go code that runs on WebAssembly, 32-bit x86 and a few others. For other processors, such as amd64 and arm64, we assume that the assembly gives the same answers.
+- **`bytealg-index-byte`** covers the Go code that runs on Plan 9 for amd64. All other common platforms use assembly, and we assume that it gives the same answers.
+- **`strings-index`** covers processors for which Go has no assembly to search for a longer text, such as riscv64 and 32-bit x86 and Arm. The code there finds single bytes with `IndexByteString`, which is assembly, so the proof assumes that this returns the first position. On amd64, arm64, loong64, ppc64 and s390x, `strings.Index` takes a different path through the same function and also calls assembly for longer texts. The proof does not cover that path.
 
 ## Add a proof
 

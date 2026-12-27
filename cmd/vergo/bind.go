@@ -26,7 +26,8 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 		}
 	case "mutable":
 		switch spec {
-		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort", "sort":
+		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort", "sort",
+			"insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key", "heap-sort-by-key", "pdqsort-by-key", "sort-by-key":
 			return spec, nil
 		}
 	case "slice-index":
@@ -122,6 +123,13 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 			return dependency{q, core.CalleeNamespace(0), "index", q.Function}, nil
 		}
 		return dependency{q, core.CalleeNamespace(0), "midpoint", q.Function}, nil
+	case "insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key":
+		for id, q := range p.Callees {
+			if comparison(q) {
+				return dependency{q, core.CalleeNamespace(id), "less-by-key", "the comparison"}, nil
+			}
+		}
+		return d, errors.New("missing comparison")
 	case "choose-pivot":
 		for _, d := range calleePaths(p, "") {
 			if d.p.Package == "cmp" && d.p.Function == "Less" && d.p.Bits == p.Bits {
@@ -149,9 +157,22 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 	return d, nil
 }
 
+// comparison reports whether p is a comparison that slices.SortFunc can call.
+func comparison(p *core.Program) bool {
+	return slices.Equal(p.Inputs, []string{"uint64", "uint64"}) && slices.Equal(p.Results, []string{"int"})
+}
+
 func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
-	if kind == "pdqsort" {
+	if kind == "pdqsort" || kind == "pdqsort-by-key" {
 		return pdqsortHelpers(p)
+	}
+	if kind == "sort-by-key" {
+		for _, path := range calleePaths(p, "") {
+			if path.p.Package == "slices" && path.p.Function == "pdqsortCmpFunc" {
+				return []dependency{{path.p, path.ns, "pdqsort-by-key", "slices.pdqsortCmpFunc"}}, nil
+			}
+		}
+		return nil, errors.New("missing slices.pdqsortCmpFunc")
 	}
 	if kind == "sort" {
 		for i, q := range p.Callees {
@@ -161,15 +182,19 @@ func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checkin
 		}
 		return nil, errors.New("missing same-package pdqsortOrdered")
 	}
-	if kind == "heap-sort" {
+	if kind == "heap-sort" || kind == "heap-sort-by-key" {
+		name, spec := "siftDownOrdered", "sift-down"
+		if kind == "heap-sort-by-key" {
+			name, spec = "siftDownCmpFunc", "sift-down-by-key"
+		}
 		for i, q := range p.Callees {
-			if q.Package != p.Package || q.Function != "siftDownOrdered" {
+			if q.Package != p.Package || q.Function != name {
 				continue
 			}
 			ns := core.CalleeNamespace(i)
-			return []dependency{{q, ns, "sift-down", q.Package + "." + q.Function}}, nil
+			return []dependency{{q, ns, spec, q.Package + "." + q.Function}}, nil
 		}
-		return nil, errors.New("missing slices.siftDownOrdered")
+		return nil, fmt.Errorf("missing slices.%s", name)
 	}
 	d, err := helperFor(kind, p, m, checking)
 	if err != nil || d.p == nil {
@@ -185,6 +210,15 @@ func pdqsortHelpers(p *core.Program) ([]dependency, error) {
 		"reverseRangeOrdered": "reverse-range", "partialInsertionSortOrdered": "partial-insertion",
 		"partitionEqualOrdered": "partition-equal", "partitionOrdered": "partition",
 	}
+	if p.Function == "pdqsortCmpFunc" {
+		// The choice of a pivot has no proof here, because it holds for any comparison.
+		specs = map[string]string{
+			"insertionSortCmpFunc": "insertion-by-key", "heapSortCmpFunc": "heap-sort-by-key",
+			"breakPatternsCmpFunc": "break-patterns", "choosePivotCmpFunc": "choose-pivot",
+			"reverseRangeCmpFunc": "reverse-range", "partialInsertionSortCmpFunc": "partial-insertion-by-key",
+			"partitionEqualCmpFunc": "partition-equal-by-key", "partitionCmpFunc": "partition-by-key",
+		}
+	}
 	var deps []dependency
 	for i, q := range p.Callees {
 		spec := ""
@@ -192,6 +226,8 @@ func pdqsortHelpers(p *core.Program) ([]dependency, error) {
 			spec = specs[q.Function]
 		} else if q.Package == "cmp" && q.Function == "Less" {
 			spec = "less"
+		} else if comparison(q) {
+			spec = "less-by-key"
 		}
 		if spec != "" {
 			deps = append(deps, dependency{q, core.CalleeNamespace(i), spec, q.Package + "." + q.Function})
@@ -206,10 +242,14 @@ func pdqsortHelpers(p *core.Program) ([]dependency, error) {
 // Walk in preorder for proof flag binding. A shared callee is checked at
 // each distinct model namespace where its translation was emitted.
 func helpersFor(kind string, p *core.Program, m evidence.Manifest, checking bool) ([]dependency, error) {
+	byKey := strings.HasSuffix(kind, "-by-key")
 	allPivotLeaves := kind == "pdqsort" || kind == "sort"
 	var deps []dependency
 	var walk func(string, *core.Program, string) error
 	walk = func(kind string, p *core.Program, prefix string) error {
+		if byKey && kind == "choose-pivot" {
+			return nil // The proof holds for every comparison.
+		}
 		children, err := directHelpersFor(kind, p, m, checking)
 		if err != nil {
 			return err

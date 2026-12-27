@@ -37,7 +37,7 @@ func TestStdlibManifest(t *testing.T) {
 		if !strings.Contains(string(page), "`"+target.Name+"`") {
 			t.Errorf("stdlib/README.md does not list %s", target.Name)
 		}
-		if !strings.HasPrefix(target.Proof, target.Package+"/") {
+		if !strings.HasPrefix(target.Proof, strings.TrimPrefix(target.Package, "./")+"/") {
 			t.Errorf("%s: %s is not in the directory of its package %s", target.Name, target.Proof, target.Package)
 		}
 	}
