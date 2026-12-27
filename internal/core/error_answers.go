@@ -492,6 +492,13 @@ func variadicError(addr *ssa.IndexAddr) bool {
 	return ok && a.Comment == "varargs"
 }
 
+// errorsOnly leaves out the interfaces besides errors.
+func (s *variantSet) errorsOnly() *variantSet {
+	out := *s
+	out.types = map[string][]types.Type{errorRecord: s.types[errorRecord]}
+	return &out
+}
+
 // answers reports whether errors in this graph are records.
 func (g *graph) answers() bool { return g.variants != nil && g.variants.errors != nil }
 

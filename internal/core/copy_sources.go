@@ -181,7 +181,36 @@ func isFunctionType(t types.Type) bool {
 		return false
 	}
 	_, ok := t.Underlying().(*types.Signature)
+	return ok || isFunctionBox(t)
+}
+
+// isFunctionBox is true for a declared struct with one field, which is a
+// function, as in type Option struct{ apply func(*Server) }. Such a struct is as
+// good as the function in it.
+func isFunctionBox(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if _, ok := types.Unalias(t).(*types.Named); !ok {
+		return false
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok || st.NumFields() != 1 {
+		return false
+	}
+	_, ok = st.Field(0).Type().Underlying().(*types.Signature)
 	return ok
+}
+
+// unboxed returns the struct whose function e selects, or e itself.
+func unboxed(info *types.Info, e ast.Expr) ast.Expr {
+	e = ast.Unparen(e)
+	if x, ok := e.(*ast.SelectorExpr); ok {
+		if sel := info.Selections[x]; sel != nil && sel.Kind() == types.FieldVal && len(sel.Index()) == 1 && isFunctionBox(info.TypeOf(x.X)) {
+			return ast.Unparen(x.X)
+		}
+	}
+	return e
 }
 
 // isFunctionList is true for a type such as []Option.

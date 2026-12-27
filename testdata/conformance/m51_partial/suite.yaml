@@ -9,11 +9,11 @@ packages:
         code: unsupported_operation
         feature: type.struct
       - selector: Notes
-        code: unsupported_callee
-        feature: func.method
+        code: unsupported_operation
+        feature: type.map
       - selector: Saved
         code: unsupported_operation
-        feature: type.struct
+        feature: decl.global
       - selector: Waits
         code: unsupported_operation
         feature: type.chan

@@ -582,7 +582,7 @@ func (u *copyUnit) decide(e ast.Expr) (value, ok bool) {
 				if _, null := u.src.info.Uses[id].(*types.Nil); !null {
 					continue
 				}
-				if x, ok := ast.Unparen(pair[0]).(*ast.Ident); ok {
+				if x, ok := unboxed(u.src.info, pair[0]).(*ast.Ident); ok {
 					if known := u.known[u.src.info.Uses[x]]; known != nil {
 						null := known.null || !known.list && known.elements[0].code == nil
 						return null == equal, true

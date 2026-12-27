@@ -319,6 +319,8 @@ rules:
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTrailLast, topic: slices and loops}
   - {name: RuleTrendCountsAll, topic: structs in loops}
+  - {name: RuleTripLastOptionWins, topic: structs with fields that have no model}
+  - {name: RuleTripStopsInRange, topic: structs with fields that have no model}
   - {name: RuleTurnstileAllowsNew, topic: unknown dependencies}
   - {name: RuleTurnstileNeverNegative, topic: unknown dependencies}
   - {name: RuleUndoGivesLatest, topic: generic types}
@@ -333,7 +335,11 @@ rules:
   - {name: RuleValidPassesFit, topic: times}
   - {name: RuleValidPort, topic: errors}
   - {name: RuleValidStock, topic: map arguments}
+  - {name: RuleVanKeepsLimit, topic: structs with fields that have no model}
   - {name: RuleVanNotOverloaded, topic: functions as values}
+  - {name: RuleVanQueueInOrder, topic: structs with fields that have no model}
+  - {name: RuleVanRefusesSecondBundle, topic: structs with fields that have no model}
+  - {name: RuleVanWeightNotNegative, topic: structs with fields that have no model, false: Load does not check for a negative weight}
   - {name: RuleVisitKeepsLatest, topic: times}
   - {name: RuleWindowInOrder, topic: strings}
   - {name: RuleWishAdded, topic: slices and loops}

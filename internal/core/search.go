@@ -429,6 +429,8 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 				statics[i] = l.staticArgument(c.Call.Args[i])
 				key += fmt.Sprintf(" %d:%s", i, statics[i].value.key())
 			}
+		} else if l.ignoredArgument(c, i) {
+			rest = append(rest, a) // The place of a parameter, not a value to follow.
 		} else if l.lends(c, i) != nil {
 			lent[i] = true
 			key += fmt.Sprintf(" %d:part", i)

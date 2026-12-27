@@ -117,8 +117,8 @@ func TestPartialStructUses(t *testing.T) {
 		"Converted": "conversion of",
 		"Full":      "field onFull of type func()",
 		"Last":      "field last of type *uint64",
-		"Notes":     "field names of type map[string]uint64",
-		"Saved":     "assignment of",
+		"Notes":     "may have a second name",
+		"Saved":     "unsupported local storage or address use",
 		"Waits":     "field wake of type chan struct{}",
 	} {
 		if _, err := core.LoadMemory(partialFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

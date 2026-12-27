@@ -206,8 +206,8 @@ func pointedTo(t types.Type) types.Type {
 
 // pointerSkips returns the rules for skipped fields in a graph where pointers
 // are values. A field that leads back to its own struct has no finite model.
-func pointerSkips(maps bool) *skipSet {
-	return &skipSet{values: true, maps: maps, partial: map[string]bool{}}
+func pointerSkips(rules fieldRules) *skipSet {
+	return &skipSet{values: true, fieldRules: rules, partial: map[string]bool{}}
 }
 
 // models reports whether a record for struct holder can have a field of type t.
@@ -239,7 +239,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 			return !s.reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
 		}
 	}
-	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t)
+	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t)
 }
 
 // isAddress reports whether v names a place inside another variable, so it is
@@ -588,10 +588,11 @@ func follows(store, use ssa.Instruction, made *ssa.BasicBlock) bool {
 // validatePointers checks the layout of each pointer, and that p reads what a
 // pointer points to only on a path that found it to be non-nil.
 func (b *bodyValidator) validatePointers() error {
-	found := false
+	found, onlyErrors := false, true
 	for id, r := range b.p.Records {
 		if r.Variant {
 			found = true
+			onlyErrors = onlyErrors && id == errorRecord && b.p.plainError(r)
 			if err := validateVariant(id, r); err != nil {
 				return err
 			}
@@ -603,7 +604,7 @@ func (b *bodyValidator) validatePointers() error {
 		if !r.Pointer {
 			continue
 		}
-		found = true
+		found, onlyErrors = true, false
 		if r.Linked {
 			if err := b.p.validateLinked(id, r); err != nil {
 				return err
@@ -622,7 +623,7 @@ func (b *bodyValidator) validatePointers() error {
 	if !found {
 		return nil
 	}
-	if b.p.Writable || b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs() || b.p.hasMemory() {
+	if b.p.Writable || b.p.hasMemory() || !onlyErrors && (b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs()) {
 		return fmt.Errorf("pointers and interfaces are values only where nothing is written")
 	}
 	for _, block := range b.p.Blocks {
@@ -644,6 +645,13 @@ func (b *bodyValidator) validatePointers() error {
 		return fmt.Errorf("step: %w", err)
 	}
 	return nil
+}
+
+// plainError reports whether no write can change what an error of record r holds.
+func (p *Program) plainError(r Record) bool {
+	return !slices.ContainsFunc(r.Fields, func(f Field) bool {
+		return p.holds(f.Type, func(t string) bool { return !scalarType(t) && t != "string" })
+	})
 }
 
 func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next func([]errorFact)) error {
@@ -684,7 +692,11 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 		}
 		return nil
 	}
-	for _, e := range slices.Concat(n.Checks, []*Expr{n.Cond}, n.Values) {
+	exprs := slices.Concat(n.Checks, []*Expr{n.Cond}, n.Values)
+	for _, s := range n.ReceiverStores {
+		exprs = append(exprs, s.Value)
+	}
+	for _, e := range exprs {
 		if err := visit(e, depth); err != nil {
 			return err
 		}

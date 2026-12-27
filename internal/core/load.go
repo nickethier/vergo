@@ -153,12 +153,33 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
 }
 
-// root models calls to unknown code only in a function that has no other model,
-// so that this changes no earlier one.
+// root leaves out what code stores in skipped fields only in a function that has
+// no other model, so that this changes no earlier one. For a rule, it makes no
+// difference what the model leaves out.
 func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
+	if g.rule || g.older || g.newer != nil {
+		return g.outside(f, args...)
+	}
+	differs := false
+	g.newer = &differs
+	p, err := g.outside(f, args...)
+	if err != nil || !differs {
+		return p, err
+	}
+	h := g.fresh()
+	h.pointers, h.values, h.copied, h.variants, h.older, h.newer = g.pointers, g.values, g.copied, g.variants, true, nil
+	if q, other := h.outside(f, args...); other == nil {
+		return q, nil
+	}
+	return p, nil
+}
+
+// outside models calls to unknown code only in a function that has no other
+// model, so that this changes no earlier one.
+func (g *graph) outside(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.known(f, args...)
 	if err == nil || g.unknown != nil || g.pointers || g.values || g.copied || !callsUnknown(f) {
 		return p, err
@@ -304,6 +325,14 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		if other == nil {
 			return q, nil
 		}
+		if i == 2 && usesPointers(f) {
+			// The first model describes writes, and errors can have answers in it too.
+			w := g.fresh()
+			w.rule, w.errors, w.variants = g.rule, h.errors, set.errorsOnly()
+			if q, other := w.checked(f, args...); other == nil {
+				return q, nil
+			}
+		}
 		// A result that has no model either says less than the instruction that
 		// made it.
 		if answers || interfaceFeature(f, err) && !strings.Contains(other.Error(), ": unsupported result ") {
@@ -353,7 +382,10 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		err = p.threadWorld(true, map[*Program]bool{})
 	}
 	if err != nil {
-		return g.withMapFields(f, err, args...)
+		if p, err = g.withMapFields(f, err, args...); err == nil {
+			return p, nil
+		}
+		return g.withPartFields(f, err, args...)
 	}
 	if g.outsideError && g.loudError != nil {
 		return nil, g.loudError
@@ -422,6 +454,10 @@ type graph struct {
 	fieldMaps   bool                     // Structs can hold maps, see mapField.
 	start       *ssa.Function            // the root itself, which can be a copy of the one in unknown
 	handedOver  bool                     // checkHandovers accepted the graph
+	missedPart  bool                     // Code uses a skipped field that fieldParts would model.
+	older       bool                     // see fieldRules
+	newer       *bool                    // see fieldRules
+	fieldParts  bool                     // Structs can hold lists and maps of structs that have skipped fields.
 	heldMaps    bool                     // Methods can write to them, see held_maps.go.
 	pointerRoot bool                     // what skips assumes about the root
 	codeParams  map[ssa.Value]types.Type // error parameters that hold integers
@@ -432,6 +468,10 @@ type graph struct {
 	panickyError bool              // The Error method of an error that the graph makes can panic.
 	message      *instructionError // Some code calls an Error method itself, and not fmt.
 	rule         bool              // The root is a Go rule, so no published proof depends on its layout.
+}
+
+func (g *graph) fieldRules() fieldRules {
+	return fieldRules{maps: g.fieldMaps, unknown: g.unknown != nil, parts: g.fieldParts, older: g.older, newer: g.newer}
 }
 
 type bindings map[ssa.Value]*Expr
@@ -747,17 +787,17 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		}
 	}
 	if len(g.active) == 0 {
-		g.skips = rootSkips(f, g.fieldMaps, g.unknown != nil)
+		g.skips = rootSkips(f, g.fieldRules())
 		if g.pointers {
-			g.skips = pointerSkips(g.fieldMaps)
-			g.skips.variants, g.skips.unknown, g.skips.rule, g.skips.linked = g.variants, g.unknown != nil, g.rule, g.linked
+			g.skips = pointerSkips(g.fieldRules())
+			g.skips.variants, g.skips.rule, g.skips.linked = g.variants, g.rule, g.linked
 			if g.unknown != nil {
 				g.skips.outside = outsideStructs(f)
 			}
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
-		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldMaps, g.unknown != nil, localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
+		g.skips = g.skips.with(newSkipSet(g.pointerRoot, g.fieldRules(), localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})...))
 	}
 	g.missedMap = g.missedMap || g.skips != nil && g.skips.missed
 	g.readOnly.skips = g.skips
@@ -807,7 +847,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		name = t.Obj().Name() + "." + name
 	} else if !borrowReceiver && literal == nil && f.Pkg.Func(name) != f {
 		return nil, fmt.Errorf("%s: expected direct package function", f)
-	} else if (len(g.active) != 0 || g.lends) && !g.pointers && callback == nil && literal == nil && g.borrows(f) && !g.replaced(f, 0) {
+	} else if (len(g.active) != 0 || g.lends) && !g.pointers && callback == nil && literal == nil && g.borrows(f) && !g.replaced(f, 0) && !g.skips.ignoresFirst(f) {
 		var err error
 		if writable = writesReceiver(f); writable {
 			snapshot, err = g.readOnly.receiver(f)
@@ -849,6 +889,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	}
 	for i, x := range f.Params {
 		if l.ignored[x] {
+			if g.skips.replaceable(f, i) {
+				p.Inputs = append(p.Inputs, placeholder)
+			}
 			continue
 		}
 		if fixed != nil && fixed[i] != nil {
@@ -1496,6 +1539,10 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		if i != 0 && i == len(c.Call.Args)-1 && l.skips.ignoresLast(c, map[*ssa.Function]bool{l.f: true}) {
 			break
 		}
+		if l.ignoredArgument(c, i) {
+			e.Args = append(e.Args, placeholderValue())
+			continue
+		}
 		if l.knownFunction(a) != nil || l.staticArgument(a) != nil {
 			e.Args = append(e.Args, nil) // specializedCall removes it.
 			continue
@@ -1600,7 +1647,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 		if !handled && slices.Contains(e.Args, nil) {
 			return nil, l.fail(c, "unresolved argument")
 		}
-		if !handled && l.graph.borrows(f) && !l.pointers && local == nil && !l.onReceiver(c) {
+		if !handled && l.graph.borrows(f) && !l.pointers && local == nil && !l.onReceiver(c) && !l.ignoredArgument(c, 0) {
 			return nil, l.fail(c, "function called with a pointer to a struct that the caller does not own")
 		}
 		if !handled {
@@ -1772,6 +1819,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			return nil, err
 		}
 		if l.initializers[inst] {
+			if err := l.storeSame(env, inst, &stores); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if l.unknown != nil {
@@ -1783,6 +1833,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		if v, ok := inst.(ssa.Value); ok && l.ignored[v] {
 			continue
+		}
+		if v, ok := inst.(*ssa.Store); ok && l.ignored[v.Addr] {
+			continue // Only an ignored function reads this variable.
 		}
 		if l.heldMaps {
 			if n, handled, err := l.heldMapStep(b, j, env, checks, &stores); n != nil || err != nil {
@@ -2292,7 +2345,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			continue
 		case *ssa.If:
 			if l.ignored[v.Cond] {
-				at, _ := emptyBranch(v)
+				at, _ := emptyBranch(v, l.ignored)
 				return l.walkSegment(b, at, env, checks, stores)
 			}
 			cond := l.value(env, v.Cond)

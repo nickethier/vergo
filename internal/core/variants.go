@@ -328,6 +328,9 @@ func (l *lowering) variantField(held types.Type) string {
 	if isMap(typ) || typ == zoneType || typ == errorFlag {
 		return ""
 	}
+	if !l.pointers && l.p.holds(typ, func(t string) bool { return !scalarType(t) && t != "string" }) {
+		return "" // A write can change what the interface leads to.
+	}
 	return typ
 }
 

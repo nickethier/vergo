@@ -100,7 +100,8 @@ func Local(max, n int64) bool {
 }
 
 // The remaining functions do more with the fields than skipping them allows.
-// Some are in the model since milestone 79, which has maps in structs.
+// Some are in the model since milestone 79, which has maps in structs, or since
+// milestone 115, which lets code store anything in a skipped field.
 
 func Filled(max int64) *Cache { m := map[string]int64{"a": 1}; return &Cache{max: max, items: m} }
 func Kept(max int64) *Cache {

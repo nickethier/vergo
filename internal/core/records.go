@@ -139,7 +139,7 @@ func (l *lowering) record(t types.Type) string {
 		}
 		held := false
 		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
-			if l.graph == nil || !mapField(f.Type()) {
+			if l.graph == nil || !mapField(f.Type()) && (skips == nil || !skips.parts || !skips.partialElement(f.Type())) {
 				return ""
 			}
 			if l.missedMap = !l.fieldMaps; l.missedMap {
@@ -428,7 +428,7 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 			env[v] = l.zeroRecord(l.modelOf(v))
 			return env[v] != nil
 		}
-		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && (!v.Heap && localAccesses(v, true) || l.shared[v])
+		perPass := l.loops != nil && !l.p.Writable && (!v.Heap && localAccesses(v, true) || l.shared[v])
 		if l.header != nil && !perPass && l.structs[v] == 0 || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
 			// Only the other model has the address of a number or a string.
 			if l.graph != nil && valuePointer(v.Type()) != nil && structPointer(v.Type()) == nil {

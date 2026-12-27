@@ -86,8 +86,9 @@ func (g *graph) withHeldMaps(f *ssa.Function, err error, args ...types.Type) (*P
 	other := g.fresh()
 	other.fieldMaps, other.heldMaps, other.rule = true, true, g.rule
 	other.readOnly.concrete = g.readOnly.concrete
+	other.variants, other.errors, other.fieldParts = g.variants, g.errors, g.fieldParts
 	p, second := other.checked(f, args...)
-	g.refused = g.refused || other.refused
+	g.refused, g.missedPart = g.refused || other.refused, g.missedPart || other.missedPart
 	if second != nil {
 		return nil, second
 	}

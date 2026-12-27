@@ -157,15 +157,32 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 	return out, true
 }
 
+// fieldRules says which fields have a model in this attempt.
+type fieldRules struct {
+	maps    bool // maps, see mapField
+	unknown bool // dependencies, see isDependency
+	parts   bool // lists and maps of structs with skipped fields, see partialElement
+
+	older bool  // Only the values that initialValue accepts can go into a skipped field.
+	newer *bool // set if older would make a difference
+}
+
+// any reports whether a skipped field can hold any value.
+func (r fieldRules) any() bool {
+	if !r.older && r.newer != nil {
+		*r.newer = true
+	}
+	return !r.older
+}
+
 // skipSet holds the structs of one call graph whose unsupported fields are
 // skipped, with the structs they contain by value. They are the types of the
 // root's receiver, parameters, results and local variables. The type alone decides
 // which fields are skipped, so every function in the graph shares one schema.
 type skipSet struct {
-	pointer  bool            // the root has a pointer receiver
-	values   bool            // pointers are values, so every struct in the graph counts
-	maps     bool            // map fields have a model, see mapField
-	unknown  bool            // dependencies have a model, see isDependency
+	pointer bool // the root has a pointer receiver
+	values  bool // pointers are values, so every struct in the graph counts
+	fieldRules
 	variants *variantSet     // interfaces with a model
 	rule     bool            // the root is a Go rule
 	linked   bool            // lists and trees have a model, see linked.go
@@ -231,8 +248,63 @@ func listElement(t types.Type, outer []types.Type) bool {
 	return true
 }
 
+// partialElement reports whether a field can be a slice or map of structs that
+// have skipped fields themselves. An element of a map holds only atoms besides.
+func (s *skipSet) partialElement(t types.Type) bool {
+	switch u := types.Unalias(t).Underlying().(type) {
+	case *types.Slice:
+		named, ok := types.Unalias(u.Elem()).(*types.Named)
+		if !ok || !declaredType(named) || isTime(named) {
+			return false
+		}
+		_, ok = named.Underlying().(*types.Struct)
+		return ok && !listsItself(named, nil)
+	case *types.Map:
+		named, ok := types.Unalias(u.Elem()).(*types.Named)
+		if !ok || !packageType(named) || !mapKey(primitive(u.Key())) || isTime(named) {
+			return false
+		}
+		st, ok := named.Underlying().(*types.Struct)
+		if !ok || listsItself(named, nil) {
+			return false
+		}
+		for f := range st.Fields() {
+			if !mapAtom(primitive(f.Type())) && s.models(named, f.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// listsItself reports whether struct type t holds a slice, map or array that
+// leads back to t, or is nested too deeply to tell.
+func listsItself(t types.Type, outer []types.Type) bool {
+	t = types.Unalias(t)
+	if len(outer) == maxIRDepth || slices.Contains(outer, t) {
+		return true
+	}
+	outer = append(outer, t)
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for f := range u.Fields() {
+			if listsItself(f.Type(), outer) {
+				return true
+			}
+		}
+	case *types.Slice:
+		return listsItself(u.Elem(), outer)
+	case *types.Array:
+		return listsItself(u.Elem(), outer)
+	case *types.Map:
+		return listsItself(u.Elem(), outer)
+	}
+	return false
+}
+
 // signatureSkips returns the structs that a root with this signature gets.
-func signatureSkips(sig *types.Signature, maps, unknown bool, locals ...types.Type) *skipSet {
+func signatureSkips(sig *types.Signature, rules fieldRules, locals ...types.Type) *skipSet {
 	for v := range sig.Params().Variables() {
 		t := v.Type()
 		if s, ok := t.Underlying().(*types.Slice); ok {
@@ -253,17 +325,17 @@ func signatureSkips(sig *types.Signature, maps, unknown bool, locals ...types.Ty
 		}
 		locals = append(locals, t)
 	}
-	return newSkipSet(pointer, maps, unknown, locals...)
+	return newSkipSet(pointer, rules, locals...)
 }
 
 // rootSkips also includes the local variables of f, and of the functions that it
 // calls in its own package.
-func rootSkips(f *ssa.Function, maps, unknown bool) *skipSet {
+func rootSkips(f *ssa.Function, rules fieldRules) *skipSet {
 	locals := localStructTypes(f, f.Pkg, map[*ssa.Function]bool{})
-	if unknown {
+	if rules.unknown {
 		locals = append(locals, answerStructs(f)...)
 	}
-	return signatureSkips(f.Signature, maps, unknown, locals...)
+	return signatureSkips(f.Signature, rules, locals...)
 }
 
 // localStructTypes leaves out a variable that only becomes an interface value,
@@ -352,8 +424,13 @@ func (s *skipSet) findInitializers(f *ssa.Function, ignored map[ssa.Value]bool) 
 				}
 				made, ok := initialValue(store.Val, store)
 				if !ok {
-					parts = nil
-					break
+					// The value itself is lowered where it is computed. Code from
+					// outside could change what it leads to.
+					if s.unknown || !s.any() {
+						parts = nil
+						break
+					}
+					made = nil
 				}
 				parts = append(append(parts, store), made...)
 			}
@@ -419,8 +496,8 @@ func initialValue(v ssa.Value, user ssa.Instruction) ([]ssa.Instruction, bool) {
 }
 
 // newSkipSet returns nil when every field of every struct has a model.
-func newSkipSet(pointer, maps, unknown bool, structs ...types.Type) *skipSet {
-	s := &skipSet{pointer: pointer, maps: maps, unknown: unknown, partial: map[string]bool{}}
+func newSkipSet(pointer bool, rules fieldRules, structs ...types.Type) *skipSet {
+	s := &skipSet{pointer: pointer, fieldRules: rules, partial: map[string]bool{}}
 	found := false
 	for _, t := range structs {
 		t = types.Unalias(t)
@@ -443,7 +520,7 @@ func (s *skipSet) with(more *skipSet) *skipSet {
 	if more == nil || s.values {
 		return s // Pointers that are values already cover every struct.
 	}
-	out := &skipSet{pointer: s.pointer, maps: s.maps, unknown: s.unknown, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
+	out := &skipSet{pointer: s.pointer, fieldRules: s.fieldRules, missed: s.missed || more.missed, partial: maps.Clone(s.partial)}
 	for key, partial := range more.partial {
 		if _, ok := out.partial[key]; !ok {
 			out.partial[key] = partial
@@ -467,15 +544,17 @@ func (s *skipSet) visit(t types.Type) bool {
 	for f := range st.Fields() {
 		if !s.models(t, f.Type()) {
 			partial = true
-			s.missed = s.missed || mapField(f.Type()) && !s.outside[key]
+			s.missed = s.missed || (mapField(f.Type()) || s.parts && isGoMap(f.Type()) && s.partialElement(f.Type())) && !s.outside[key]
 			continue
 		}
 		if s.linked && leadsBack(t, f.Type()) {
 			continue
 		}
 		part := f.Type()
-		if list, ok := part.Underlying().(*types.Slice); ok && s.values {
+		if list, ok := part.Underlying().(*types.Slice); ok && (s.values || s.parts) {
 			part = list.Elem()
+		} else if m, ok := part.Underlying().(*types.Map); ok && s.parts {
+			part = m.Elem()
 		}
 		if named := structPointer(part); named != nil {
 			part = named
@@ -557,16 +636,14 @@ func (s *skipSet) check(l *lowering) error {
 				if s.hidden(t) && s.variants == nil { // The report lists the fields.
 					return whole(v, "conversion to an interface of", v.X.Type())
 				}
-			case *ssa.Store:
-				// A copy in a local variable is subject to these same rules.
-				if s.hidden(v.Val.Type()) && !inLocal(v.Addr) && !l.inReceiver(v.Addr) {
-					return whole(v, "assignment of", v.Val.Type())
-				}
 			}
 			if holder == nil || !s.covers(holder) {
 				continue
 			}
 			if f := holder.Underlying().(*types.Struct).Field(index); !s.models(holder, f.Type()) {
+				if l.graph != nil && s.partialElement(f.Type()) {
+					l.missedPart = true
+				}
 				if l.graph != nil && structPointer(f.Type()) != nil {
 					l.refused = true
 				}
