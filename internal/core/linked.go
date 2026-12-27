@@ -216,12 +216,12 @@ func (v *view) linkedType(name, id string, node leanRecord, r Record, used map[s
 
 // linkedDefinitions follow the types of the pointer and of its node.
 func (v *view) linkedDefinitions(name, id string, node leanRecord, r Record) string {
-	var zeroes, names, blanks, parts []string
+	var zeroes, names, blanks, bound, parts []string
 	count, valid := []string{"1"}, []string{}
 	for i, f := range r.Fields {
 		x := fmt.Sprintf("x%d", i)
 		names, parts = append(names, x), append(parts, "value."+node.projections[i])
-		blanks = append(blanks, "_")
+		blanks, bound = append(blanks, "_"), append(bound, x)
 		if f.Type == id {
 			zeroes = append(zeroes, ".null")
 			blanks[i] = x
@@ -229,7 +229,11 @@ func (v *view) linkedDefinitions(name, id string, node leanRecord, r Record) str
 			continue
 		}
 		zeroes = append(zeroes, v.nodeZero(f.Type))
-		valid = append(valid, v.nodeDomain(x, f.Type)...)
+		domain := v.nodeDomain(x, f.Type)
+		if len(domain) == 0 {
+			bound[i] = "_"
+		}
+		valid = append(valid, domain...)
 	}
 	return fmt.Sprintf(`def %[1]s.«f_NonNil» : %[1]s → Bool
   | .null => false
@@ -244,10 +248,10 @@ def %[1]s.«nodes» : %[1]s → Nat
 /-- What Go guarantees about each number and text in it. -/
 def %[1]s.«Valid» : %[1]s → Prop
   | .null => True
-  | .node %[4]s => %[9]s
+  | .node %[10]s => %[9]s
 
 `, name, node.name, strings.Join(zeroes, ", "), strings.Join(names, " "), strings.Join(names, ", "), strings.Join(parts, " "),
-		strings.Join(blanks, " "), strings.Join(count, " + "), strings.Join(valid, " ∧ "))
+		strings.Join(blanks, " "), strings.Join(count, " + "), strings.Join(valid, " ∧ "), strings.Join(bound, " "))
 }
 
 // nodeZero is the zero value of a field of a node.

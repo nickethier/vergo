@@ -51,7 +51,6 @@ A kept pointer holds what it points to at that moment. This is right only if not
 | Emptied | A write to an element after its address was kept |
 | Overwritten | An append that can change an element with a pointer |
 | Raise | A write to the struct that the loop found |
-| End | A walk along a linked list |
 
 ## Effect on the benchmarks
 

@@ -167,6 +167,9 @@ func (p *Program) zeroValue(t string, v Value) bool {
 	if v.Word != 0 || !isArray(t) && len(v.Slice) != 0 || slices.ContainsFunc(v.Slice, func(x uint64) bool { return x != 0 }) {
 		return false
 	}
+	if p.Records[t].Linked {
+		return len(v.Fields) == 1
+	}
 	for i, f := range v.Fields {
 		if !p.zeroValue(p.Records[t].Fields[i].Type, f) {
 			return false

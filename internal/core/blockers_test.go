@@ -23,7 +23,7 @@ type Limiter struct {
 
 func (l *Limiter) Limit() uint64     { return l.limit }
 func (l *Limiter) Over(n uint64) bool { return n > l.limit }
-func (l *Limiter) Last() bool        { return l.next == nil }
+func (l *Limiter) Last() bool        { return l.next == l }
 
 type Version struct {
 	major uint64

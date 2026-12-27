@@ -248,7 +248,7 @@ func laterLine(original, copied error) bool {
 // a function that this model rejects, so that they change no earlier model.
 func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.unlinked(f, args...)
-	if err == nil || g.linked || g.pointers || !usesLinked(f) {
+	if err == nil || g.linked || g.pointers || g.unknown != nil || !usesLinked(f) {
 		return p, err
 	}
 	h := g.fresh()
@@ -2068,7 +2068,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = x
 				continue
 			}
-			if r, ok := l.p.Records[dest]; ok && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) && slices.Equal(r.Skipped, l.p.Records[x.Type].Skipped) {
+			if r, ok := l.p.Records[dest]; ok && !r.Linked && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) && slices.Equal(r.Skipped, l.p.Records[x.Type].Skipped) {
 				args := make([]*Expr, len(r.Fields))
 				for i := range args {
 					args[i] = l.field(x, i)

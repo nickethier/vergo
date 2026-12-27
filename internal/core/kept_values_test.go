@@ -34,7 +34,6 @@ func TestKeptValues(t *testing.T) {
 func TestKeptValueUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Emptied":     "expected a direct collection access",
-		"End":         "field Next of type",
 		"Overwritten": "write to a list whose elements have pointers",
 		"Raise":       "unsupported local storage",
 		"Reused":      "store to a local variable after its address was used",
