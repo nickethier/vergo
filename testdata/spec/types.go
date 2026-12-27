@@ -341,3 +341,7 @@ func InterfaceMutate(on bool) bool {
 	t.Toggle()
 	return b.On
 }
+
+type Filler interface{ Fill(b []byte) int }
+
+func InterfaceFill(f Filler, b []byte) int { return f.Fill(b) }

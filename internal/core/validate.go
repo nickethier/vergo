@@ -123,6 +123,9 @@ func inspectRecords(records map[string]Record) (map[string]recordDetails, error)
 		r := records[id]
 		named := !r.Pointer && !r.Variant && r.Name != "" && strings.HasSuffix(recordBase(id), "."+r.Name)
 		d := recordDetails{size: 1 + len(r.Skipped), comparable: len(r.Skipped) == 0 && !r.Pointer && !r.Variant, partial: len(r.Skipped) != 0, snapshot: named, receiver: named}
+		if id == errorRecord {
+			d.receiver = true // It never changes. validatePointers looks at what it holds.
+		}
 		for _, f := range r.Fields {
 			member := recordDetails{size: 1, comparable: !isSequence(f.Type) && !float(f.Type) && !isMap(f.Type) && f.Type != dependencyFlag, snapshot: scalarType(f.Type) || f.Type == "string", receiver: receiverLeaf(f.Type) || isMap(f.Type) || f.Type == dependencyFlag}
 			if _, ok := records[f.Type]; ok {
@@ -257,7 +260,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {

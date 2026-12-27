@@ -70,7 +70,7 @@ func (l *lowering) checkElementOrder() error {
 			elem := r.slice.Type().Underlying().(*types.Slice).Elem()
 			w := known[elem]
 			if w == nil {
-				w = &elementChanges{elem: elem, reach: map[types.Type]bool{}, shared: map[*ssa.Function]*sharedMemory{}, done: map[*ssa.Function]bool{}, own: map[*ssa.Function]bool{}}
+				w = &elementChanges{elementMemory: l.errors.memoryOf(elem), done: map[*ssa.Function]bool{}}
 				known[elem] = w
 			}
 			if w.changes(c, r.slice) {
@@ -165,12 +165,18 @@ func sliceElement(addr ssa.Value) *ssa.IndexAddr {
 
 // elementChanges finds the calls that can change elements of one type.
 type elementChanges struct {
+	*elementMemory
+	done   map[*ssa.Function]bool
+	writes *elementWrites
+}
+
+// elementMemory finds the values that may lead to the same elements of one type.
+// Its answers depend only on the functions, so all models of a root share them.
+type elementMemory struct {
 	elem   types.Type
 	reach  map[types.Type]bool // see reaches
 	shared map[*ssa.Function]*sharedMemory
-	done   map[*ssa.Function]bool
 	own    map[*ssa.Function]bool // see returnsOwn
-	writes *elementWrites
 }
 
 // changes reports whether c can change an element of xs.
@@ -265,7 +271,16 @@ func (w *elementChanges) writesInput(f *ssa.Function) bool {
 	return false
 }
 
-func (w *elementChanges) reaches(t types.Type) bool {
+func (e *errorSources) memoryOf(elem types.Type) *elementMemory {
+	w := e.elements[elem]
+	if w == nil {
+		w = &elementMemory{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, own: map[*ssa.Function]bool{}, reach: map[types.Type]bool{}}
+		e.elements[elem] = w
+	}
+	return w
+}
+
+func (w *elementMemory) reaches(t types.Type) bool {
 	found, ok := w.reach[t]
 	if !ok {
 		found = reachesElement(t, w.elem, map[types.Type]bool{})
@@ -322,6 +337,7 @@ func reachesElement(t, elem types.Type, seen map[types.Type]bool) bool {
 type sharedMemory struct {
 	parent map[ssa.Value]ssa.Value
 	inputs map[ssa.Value]bool
+	known  bool // false while memory still looks at the function
 }
 
 func (m *sharedMemory) find(v ssa.Value) ssa.Value {
@@ -342,7 +358,7 @@ func (m *sharedMemory) input(v ssa.Value) bool { return m.inputs[m.find(v)] }
 
 // returnsOwn reports whether f returns only elements that it made, as
 // slices.Clone does.
-func (w *elementChanges) returnsOwn(f *ssa.Function) bool {
+func (w *elementMemory) returnsOwn(f *ssa.Function) bool {
 	if f == nil || standsFor(f) != "" {
 		return false
 	}
@@ -357,6 +373,9 @@ func (w *elementChanges) returnsOwn(f *ssa.Function) bool {
 		return false
 	}
 	m := w.memory(f)
+	if !m.known {
+		return false // f calls itself through other functions.
+	}
 	for _, b := range f.Blocks {
 		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && slices.ContainsFunc(r.Results, func(v ssa.Value) bool { return w.reaches(v.Type()) && m.input(v) }) {
 			return false
@@ -366,7 +385,7 @@ func (w *elementChanges) returnsOwn(f *ssa.Function) bool {
 	return true
 }
 
-func (w *elementChanges) memory(f *ssa.Function) *sharedMemory {
+func (w *elementMemory) memory(f *ssa.Function) *sharedMemory {
 	if m := w.shared[f]; m != nil {
 		return m
 	}
@@ -418,5 +437,6 @@ func (w *elementChanges) memory(f *ssa.Function) *sharedMemory {
 	for _, v := range outside {
 		m.inputs[m.find(v)] = true
 	}
+	m.known = true
 	return m
 }

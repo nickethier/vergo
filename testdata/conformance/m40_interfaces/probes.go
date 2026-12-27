@@ -66,3 +66,8 @@ func Alias(n uint64, same bool) bool {
 	}
 	return r == Reader(p)
 }
+
+type Writer struct{ N uint64 }
+
+func (p *Writer) Read() uint64 { p.N++; return p.N }
+func Write(n uint64) uint64    { var r Reader = &Writer{n}; return r.Read() }

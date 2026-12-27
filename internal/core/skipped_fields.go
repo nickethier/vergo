@@ -159,9 +159,10 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 
 // fieldRules says which fields have a model in this attempt.
 type fieldRules struct {
-	maps    bool // maps, see mapField
-	unknown bool // dependencies, see isDependency
-	parts   bool // lists and maps of structs with skipped fields, see partialElement
+	maps     bool        // maps, see mapField
+	unknown  bool        // dependencies, see isDependency
+	parts    bool        // lists and maps of structs with skipped fields, see partialElement
+	variants *variantSet // interfaces with a model
 
 	older bool  // Only the values that initialValue accepts can go into a skipped field.
 	newer *bool // set if older would make a difference
@@ -183,15 +184,14 @@ type skipSet struct {
 	pointer bool // the root has a pointer receiver
 	values  bool // pointers are values, so every struct in the graph counts
 	fieldRules
-	variants *variantSet                 // interfaces with a model
-	rule     bool                        // the root is a Go rule
-	linked   bool                        // lists and trees have a model, see linked.go
-	missed   bool                        // a map field is skipped that could have one
-	outside  map[string]bool             // structs that code from outside returns, whose slices and maps have no model
-	seen     map[types.Type]bool         // for reach
-	reached  map[types.Type][]types.Type // see reachesStruct
-	code     *codeIndex                  // for fieldTypes, or nil
-	partial  map[string]bool             // whether each struct has a skipped field at any depth
+	rule    bool                        // the root is a Go rule
+	linked  bool                        // lists and trees have a model, see linked.go
+	missed  bool                        // a map field is skipped that could have one
+	outside map[string]bool             // structs that code from outside returns, whose slices and maps have no model
+	seen    map[types.Type]bool         // for reach
+	reached map[types.Type][]types.Type // see reachesStruct
+	code    *codeIndex                  // for fieldTypes, or nil
+	partial map[string]bool             // whether each struct has a skipped field at any depth
 }
 
 func recordKey(t types.Type) string {

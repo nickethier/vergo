@@ -115,6 +115,15 @@ func (s *skipSet) findIgnored(f *ssa.Function, root bool, active map[*ssa.Functi
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			switch v := inst.(type) {
+			case *ssa.Alloc:
+				// A new struct that the code only sets and passes on.
+				if structPointer(v.Type()) != nil && !s.unknown && !s.older {
+					found[v] = true
+				}
+			case *ssa.FieldAddr:
+				if a, ok := v.X.(*ssa.Alloc); ok && found[a] {
+					found[v] = true
+				}
 			case *ssa.Phi:
 				if pointer(v) || s.opaque(v.Type()) {
 					found[v] = true
@@ -137,7 +146,8 @@ func (s *skipSet) findIgnored(f *ssa.Function, root bool, active map[*ssa.Functi
 	for changed := true; changed; {
 		changed = false
 		for v := range found {
-			if slices.ContainsFunc(*v.Referrers(), func(use ssa.Instruction) bool { return !s.ignores(f, use, v, found, active) }) {
+			addr, field := v.(*ssa.FieldAddr)
+			if field && !found[addr.X] || slices.ContainsFunc(*v.Referrers(), func(use ssa.Instruction) bool { return !s.ignores(f, use, v, found, active) }) {
 				delete(found, v)
 				changed = true
 			}
@@ -145,7 +155,13 @@ func (s *skipSet) findIgnored(f *ssa.Function, root bool, active map[*ssa.Functi
 	}
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
-			if a, ok := inst.(*ssa.Alloc); ok && capturedOnly(a, found) {
+			a, ok := inst.(*ssa.Alloc)
+			if !ok {
+				continue
+			}
+			if found[a] {
+				s.any() // Only this rule leaves out a struct.
+			} else if capturedOnly(a, found) {
 				found[a] = true
 			}
 		}
@@ -156,7 +172,7 @@ func (s *skipSet) findIgnored(f *ssa.Function, root bool, active map[*ssa.Functi
 // ignores reports whether use has no effect besides passing v on.
 func (s *skipSet) ignores(f *ssa.Function, use ssa.Instruction, v ssa.Value, found map[ssa.Value]bool, active map[*ssa.Function]bool) bool {
 	switch use := use.(type) {
-	case *ssa.Phi, *ssa.BinOp, *ssa.MakeInterface, *ssa.ChangeInterface, *ssa.ChangeType:
+	case *ssa.Phi, *ssa.BinOp, *ssa.MakeInterface, *ssa.ChangeInterface, *ssa.ChangeType, *ssa.FieldAddr:
 		return found[use.(ssa.Value)]
 	case *ssa.If:
 		at, join := emptyBranch(use, found)
@@ -170,8 +186,11 @@ func (s *skipSet) ignores(f *ssa.Function, use ssa.Instruction, v ssa.Value, fou
 		}
 		return true
 	case *ssa.Store:
+		if use.Val != v {
+			return true // It sets a new struct.
+		}
 		addr, ok := use.Addr.(*ssa.FieldAddr)
-		return ok && use.Val == v && s.skips(addr) && s.settable(f, addr)
+		return ok && use.Addr != v && s.skips(addr) && s.settable(f, addr)
 	case *ssa.Call:
 		n := len(use.Call.Args) - 1
 		for i, x := range use.Call.Args {

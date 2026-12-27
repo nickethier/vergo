@@ -188,7 +188,7 @@ func NewWatched(n int, opts ...func(*Watched)) Watched {
 func (w *Watched) Mute() { w.log = nil }
 
 func Watch(a, b int) int {
-	x := NewWatched(a, WithDesk(nil), WithLogger(quiet{}), WithDesk(nil))
+	x := NewWatched(a, WithDesk(nil), WithLogger(quiet{}), WithDesk(&Desk{N: 60 / b}))
 	y := NewWatched(b, WithLogger(nil), WithDesk(nil))
 	y.Mute()
 	return x.Count*100 + y.Count

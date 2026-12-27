@@ -204,7 +204,13 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 	if p, err = g.copyRoot(f, err); err == nil {
 		return p, nil
 	}
-	return g.copyGeneric(f, err, args)
+	p, err = g.copyGeneric(f, err, args)
+	if err != nil {
+		if q, other := g.ownedRoot(f); q != nil && other == nil {
+			return q, nil
+		}
+	}
+	return p, err
 }
 
 // copyRoot lowers a copy of f without function values. err says why f itself
@@ -307,6 +313,7 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 	}
 	// The last attempts also trust that other packages add no types. Errors are
 	// flags as long as that is enough.
+	var asked *variantSet
 	var trusts, asks [2]bool // whether trust and answers matter, without and with the other
 	for i := range 4 {
 		trust, answers := i%2 == 1, i >= 2
@@ -325,6 +332,9 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		if !answers {
 			asks[i%2] = questions
 		}
+		if i == 2 {
+			asked = set
+		}
 		if set == nil || trust && len(set.trusted)+len(set.foreign) == 0 {
 			continue
 		}
@@ -341,19 +351,43 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		if other == nil {
 			return q, nil
 		}
-		if i == 2 && usesPointers(f) {
-			// The first model describes writes, and errors can have answers in it too.
-			w := g.fresh()
-			w.rule, w.errors, w.variants = g.rule, h.errors, set.errorsOnly()
-			if q, other := w.checked(f, args...); other == nil {
-				return q, nil
-			}
-		}
 		// A result that has no model either says less than the instruction that
 		// made it.
 		if answers || interfaceFeature(f, err) && !strings.Contains(other.Error(), ": unsupported result ") {
 			err = other
 		}
+	}
+	if q, other := g.answered(f, asked, args...); other == nil {
+		return q, nil
+	}
+	return nil, err
+}
+
+// answered tries a model in which errors have answers and functions can still
+// change structs that they lend to each other. Pointers are no values in it.
+func (g *graph) answered(f *ssa.Function, set *variantSet, args ...types.Type) (*Program, error) {
+	if set == nil || !set.writes {
+		return nil, errors.New("another model covers this")
+	}
+	h := g.fresh()
+	if concrete, undo := knownInterfaces(f); concrete != nil {
+		defer undo()
+		h.readOnly.concrete = concrete
+	}
+	h.rule, h.variants = g.rule, set
+	h.errors = h.errors.withAnswers()
+	if problem := h.checkQuestions(); problem != "" {
+		return nil, errors.New(problem)
+	}
+	p, err := h.checked(f, args...)
+	if err == nil {
+		return p, nil
+	}
+	// A field of another interface type can also have no model.
+	other := g.fresh()
+	other.rule, other.variants, other.errors, other.readOnly.concrete = g.rule, set.errorsOnly(), h.errors, h.readOnly.concrete
+	if q, second := other.checked(f, args...); second == nil {
+		return q, nil
 	}
 	return nil, err
 }
@@ -403,6 +437,9 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 		}
 		return g.withPartFields(f, err, args...)
 	}
+	if err := g.loudValue(); err != nil {
+		return nil, err
+	}
 	if g.outsideError && g.loudError != nil {
 		return nil, g.loudError
 	}
@@ -441,6 +478,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 
 type graph struct {
 	copied      bool          // the root is a copy made by specialized
+	owned       bool          // the root is in a package made by ownedRoot
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
 	calls       int           // how many calls have a number until the tree is complete
 	lends       bool          // the root borrows the struct behind its first parameter
@@ -483,11 +521,15 @@ type graph struct {
 	loudError    *instructionError
 	panickyError bool              // The Error method of an error that the graph makes can panic.
 	message      *instructionError // Some code calls an Error method itself, and not fmt.
-	rule         bool              // The root is a Go rule, so no published proof depends on its layout.
+	// fmt prints a value whose type nothing shows. It can be any that the graph
+	// puts into an interface.
+	printsOutside bool
+	lowered       []*lowering
+	rule          bool // The root is a Go rule, so no published proof depends on its layout.
 }
 
 func (g *graph) fieldRules() fieldRules {
-	return fieldRules{maps: g.fieldMaps, unknown: g.unknown != nil, parts: g.fieldParts, older: g.older, newer: g.newer}
+	return fieldRules{maps: g.fieldMaps, unknown: g.unknown != nil, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
 }
 
 type bindings map[ssa.Value]*Expr
@@ -806,7 +848,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.skips = rootSkips(f, g.fieldRules())
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldRules())
-			g.skips.variants, g.skips.rule, g.skips.linked, g.skips.code = g.variants, g.rule, g.linked, g.errors.code
+			g.skips.rule, g.skips.linked, g.skips.code = g.rule, g.linked, g.errors.code
 			if g.unknown != nil {
 				g.skips.outside = outsideStructs(f)
 			}
@@ -884,8 +926,12 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	p.ReturnsReceiver = writable && returnsReceiver(f)
 	l.callback = callback
 	l.p = p
+	g.lowered = append(g.lowered, &l)
 	if isCloneStand(f) {
 		p.Erased |= erasedMapClone
+	}
+	if isReadStand(f) {
+		p.Erased |= erasedReadAll
 	}
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
@@ -2307,6 +2353,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if l.closedInterfaceCall(env, v) {
 				return l.interfaceCall(env, v, b, j, checks)
 			}
+			delete(env, v) // A loop can keep the result of the call in an earlier pass.
 			e, err := l.call(env, v)
 			if err != nil {
 				return nil, err
