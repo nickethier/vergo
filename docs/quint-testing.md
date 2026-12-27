@@ -37,7 +37,26 @@ vergo verify
 If you built Vergo from a checkout, no published library matches it. The
 printed command is then `go mod edit -replace`, which links your checkout.
 
-Run `vergo explain deadline-go` to inspect the mismatch. Follow the generated
+The result shows every step of the run that failed, and what each step changed
+in the model. Below them are the two values that differ.
+
+```text
+✗ deadline-go: the code and the model disagree
+  13 of 20 sequences of steps failed. This is the first:
+
+       start              pending = false, polls = 0
+    1  submit()           pending = true
+    2  poll(busy: true)   polls = 1
+    3  poll(busy: false)  pending = false, polls = 2
+    4  submit()           pending = true, polls = 0
+    5  poll(busy: true)   polls = 1
+    6  poll(busy: true)   pending = false, polls = 2   <-- they differ here
+
+  After step 6:
+    pending   model false   code true
+```
+
+Follow the generated
 [walkthrough](../cmd/vergo/init_quint/README.md#inspect-the-expected-failure)
 to replay the failing ITF, fix the Go boundary condition, promote the
 case and recheck both targets. The starter counts scheduling steps in polls.
@@ -68,14 +87,19 @@ Fill in each `TODO`:
 3. Read the state back from your code in `Snapshot`. Use `itf.SetOf` where the
    order does not matter.
 
-Then run `vergo verify`. A step where your code and the model disagree is shown
-with the steps that led to it, and saved so that you can
-[replay it](#replay-reduce-and-keep-a-regression).
+Then run `vergo verify`. If a run fails, it shows all steps that led there, and
+saves them so that you can [replay them](#replay-reduce-and-keep-a-regression).
+A run can fail in several ways. The code can end up in another state, return an
+error for a step that the model allows, panic, or leave a goroutine running. If
+the model breaks its own invariant, Vergo shows those steps instead and does not
+test the code.
 
 - The generated test requires every action to run at least once. If one never
   does, raise `MaxSteps` or check the condition that guards it. A test without
   such a requirement still passes, but `vergo verify` lists each action as
   "never tested". Only actions bound with `mbt.Bind` can be listed.
+- The generated test sets `Seed`, so every run tries the same sequences. Remove
+  it to try new ones each time. A failure still prints and saves its steps.
 - The Go check uses the race detector, which needs a C compiler on Linux. Add
   `race: false` to the Go target if your code runs no goroutines.
 - For a module with constants, name the instance with `-module`. Your test can
@@ -84,6 +108,51 @@ with the steps that led to it, and saved so that you can
 - `vergo connect` refuses a model if a step has no action name, or if one
   action name comes with different inputs, because a Go handler could not tell
   those steps apart.
+
+### Requests that your code must refuse
+
+A test tries only the steps that the model allows. Suppose the model reserves
+stock on two conditions.
+
+```quint
+action reserve(order, n) = all {
+  n <= free,
+  not(held.keys().contains(order)),
+  free' = free - n,
+  held' = held.put(order, n),
+}
+```
+
+No run then reserves too much, or the same order twice. Code that loses stock
+in those cases still passes. Give the refusal an action of its own, with the
+opposite condition and a state that stays the same. Add it to `step` with the
+same `nondet` picks as `reserve`.
+
+```quint
+action reserveRefused(order, n) = all {
+  or { n > free, held.keys().contains(order) },
+  free' = free,
+  held' = held,
+}
+```
+
+Its handler calls the same code, and fails if the code accepts the request.
+
+```go
+if d.stock.Reserve(in.Order, in.N) == nil {
+	return errors.New("Reserve accepted a request that it should refuse")
+}
+return nil
+```
+
+`vergo connect` names the actions of your model that have a condition.
+
+### What a pass says
+
+A pass is a test result and not a proof. The result says how many sequences
+ran, how many were different and how long the longest was. It warns if most of
+them were repeats, if the model stopped before `MaxSteps`, or if an action never
+ran.
 
 ### Code with goroutines and timers
 
@@ -339,12 +408,18 @@ A reproducible mismatch exits 1 even when a shorter trace was saved. An
 incomplete replay exits 2. A passing diagnostic replay exits 0 and leaves
 the verification receipts alone. Use `vergo verify` for new evidence.
 
-For mismatches, read `result.timeline` from top to bottom. It ends at the
-first divergence and includes up to five states. Step zero represents reset.
+`replay` also shows code that returns an error or panics. `result.status` is
+then `driver_error` and not `diverged`, and the exit status is 1 for both.
+
+Read `result.timeline` from top to bottom. It ends at the step that failed. Step
+zero represents reset. `call` shows the action with its picks, and `changes` what
+it changed in the model. Of more than 100 steps it has the first 20 and the last
+80. `result.failure` says what kind of failure it is and which values differ.
 The network examples use the integer pick `id` for `deliver`, `drop` and
 `duplicate`, shown separately as `packet_id` (a decimal string up to 256
 bits). Long actions and picks are abbreviated. Use the ITF for exact data.
-The timeline describes the original input even after shrinking.
+In JSON the timeline describes the original input even after shrinking. The text
+shows the shorter one.
 `result.replay_command` uses the reduced file when available. It is a
 POSIX shell command for the module root and is omitted for nonprintable paths.
 Treat logs and reports containing picks as sensitive.

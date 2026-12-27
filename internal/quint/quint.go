@@ -282,6 +282,9 @@ func (r *Runner) GenerateMBT(ctx context.Context, opts GenerateOpts) (*GenerateR
 	args = append(args, runFlags(opts.Main, opts.Invariant, max(opts.MaxSamples, opts.Traces), opts.MaxSteps, seed)...)
 	args = append(args, "--out-itf="+filepath.Join(opts.OutDir, "trace_{seq}.itf.json"), spec)
 	out, err := r.run(ctx, "", args...)
+	if err != nil && strings.Contains(out.stderr, "Invariant violated") {
+		return nil, &InvariantError{Invariant: opts.Invariant, Trace: violatingTrace(opts.OutDir)}
+	}
 	if err != nil {
 		return nil, out.diagnostic("generate MBT traces", err)
 	}
@@ -293,6 +296,37 @@ func (r *Runner) GenerateMBT(ctx context.Context, opts GenerateOpts) (*GenerateR
 		return nil, out.diagnostic("generate MBT traces", fmt.Errorf("got %d ITF traces, want %d", len(files), opts.Traces))
 	}
 	return &GenerateResult{opts.OutDir, files, seed, out.duration, out.stdout, out.stderr}, nil
+}
+
+// InvariantError reports that the model broke its own invariant, so its
+// traces cannot be used as tests.
+type InvariantError struct {
+	Invariant string
+	Trace     string // The file with the steps, or empty.
+}
+
+func (e *InvariantError) Error() string {
+	return fmt.Sprintf("the model breaks its own invariant %s", e.Invariant)
+}
+
+// Quint numbers the traces from the most interesting one, so the first is a
+// shortest violation.
+func violatingTrace(dir string) string {
+	files, err := listTraces(dir)
+	if err != nil || len(files) == 0 {
+		return ""
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		return ""
+	}
+	var trace struct {
+		Meta struct{ Status string } `json:"#meta"`
+	}
+	if json.Unmarshal(data, &trace) != nil || trace.Meta.Status != "violation" {
+		return ""
+	}
+	return files[0]
 }
 
 func listTraces(dir string) ([]string, error) {
@@ -330,6 +364,7 @@ type SimOpts struct {
 	Spec, Main, Invariant string
 	Samples, MaxSteps     int
 	Seed                  string
+	NameSteps             bool // Record the action and picks of each step in a counterexample.
 }
 
 type SimResult struct {
@@ -343,7 +378,11 @@ type SimResult struct {
 }
 
 func (r *Runner) Simulate(ctx context.Context, opts SimOpts) (*SimResult, error) {
-	args := append([]string{"run", "--backend=rust"}, runFlags(opts.Main, opts.Invariant, opts.Samples, opts.MaxSteps, opts.Seed)...)
+	args := []string{"run", "--backend=rust"}
+	if opts.NameSteps {
+		args = append(args, "--mbt")
+	}
+	args = append(args, runFlags(opts.Main, opts.Invariant, opts.Samples, opts.MaxSteps, opts.Seed)...)
 	out, err := r.runJSON(ctx, opts.Spec, "simulation", args, "ok", "violation", false)
 	if err != nil {
 		return nil, err

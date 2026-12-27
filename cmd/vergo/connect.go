@@ -149,7 +149,11 @@ func connectModule(root string, args []string) (any, string, error) {
 	report := connectReport{Test: name, Targets: []string{targets[0].Name, targets[1].Name}, Model: model}
 	var human strings.Builder
 	fmt.Fprintf(&human, "Created %s and added %s and %s to vergo.yaml.\n", name, targets[0].Name, targets[1].Name)
-	fmt.Fprintf(&human, "The model has %s: %s.\n\nNext, fill in each TODO in that file. Then run:\n\n", count(len(model.Actions), "action"), actionNames(model))
+	fmt.Fprintf(&human, "The model has %s: %s.\n", count(len(model.Actions), "action"), actionNames(model))
+	if names := conditionalActions(model); len(names) > 0 {
+		fmt.Fprintf(&human, "\nThe model allows some actions only on a condition: %s. The test never tries what the model does not allow. To check that your code refuses it too, add an action for the refusal to the model. vergo help connect shows how.\n", strings.Join(names, ", "))
+	}
+	human.WriteString("\nNext, fill in each TODO in that file. Then run:\n\n")
 	if !requiresLibrary(root) {
 		note, link := linkLibrary(debug.ReadBuildInfo())
 		if note != "" {
@@ -169,6 +173,16 @@ func count(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func conditionalActions(model *quint.Outline) []string {
+	var names []string
+	for _, a := range model.Actions {
+		if a.Conditional {
+			names = append(names, a.Name)
+		}
+	}
+	return names
 }
 
 func actionNames(model *quint.Outline) string {

@@ -131,7 +131,7 @@ func writeTestEvidence(out *strings.Builder, rows []testEvidence) {
 					passed++
 				}
 			}
-			fmt.Fprintf(out, " generated=%d saved=%d unique=%d gates_passed=%d/%d", campaign.Generated, campaign.Saved, campaign.Unique, passed, len(campaign.Coverage))
+			fmt.Fprintf(out, " %d sequences from the model, %d saved, %d different, %d of %d requirements met", campaign.Generated, campaign.Saved, campaign.Unique, passed, len(campaign.Coverage))
 		}
 		if m := row.Monitor; m != nil {
 			fmt.Fprintf(out, " orders=%d cap=%d exhausted=%t", m.Orders, m.MaxOrders, m.Exhausted)

@@ -70,7 +70,7 @@ targets:
 		}
 	}
 	t.Setenv("VERGO_REQUIRE_QUINT", "")
-	if _, msg, err := verifyModule(root, nil, false, nil); err != nil || !strings.Contains(msg, "historical, 1 annotated") {
+	if _, msg, err := verifyModule(root, nil, false, nil); err != nil || !strings.Contains(msg, "tried 1 saved sequence, and none from the model") {
 		t.Fatal(msg, err)
 	}
 	x, text, err := explainModule(root, []string{"counter"})

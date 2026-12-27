@@ -100,7 +100,7 @@ func TestInitQuintWalkthrough(t *testing.T) {
 	if first.Passed != 1 || findCheck(t, first, "deadline-go").Status != "conformance_failed" {
 		t.Fatal(first)
 	}
-	const mismatch = "pending: want false, got true"
+	const mismatch = "pending   model false   code true"
 	if _, msg, err := dispatchModule("explain", []string{"deadline-go"}, nil); err != nil || !strings.Contains(msg, mismatch) {
 		t.Fatal(msg, err)
 	}
