@@ -169,7 +169,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
       <p><a class="button" href="guide.html#agents">Set up your agent</a></p>
     </div>
     <ul>
-      <li><code>vergo setup</code> writes a guide that agents find through your <code>AGENTS.md</code> or <code>CLAUDE.md</code>.</li>
+      <li><code>vergo setup</code> adds a skill that teaches agents to work with your rules.</li>
       <li>The guide tells them never to weaken a rule to make a check pass.</li>
       <li>On a pull request, the <a href="guide.html#ci">GitHub Action</a> shows which rules hold, which broke, and which rules the change itself edited.</li>
     </ul>
@@ -195,7 +195,7 @@ Proved means the rule holds for every input, according to Vergo's model of the c
       <ul>
         <li>Databases, networks and other systems</li>
         <li>Goroutines working at the same time</li>
-        <li>Go that Vergo cannot model yet, such as channels and callbacks. <code>vergo try</code> can often still test those rules.</li>
+        <li>Go that Vergo cannot model yet, such as channels and goroutines. <code>vergo try</code> can often still test those rules.</li>
       </ul>
       <p><a href="guide.html#proof">What a proof covers</a></p>
       <p>For order, timing and crashes, <a href="models.html">test against a model</a>.</p>
