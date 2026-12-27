@@ -110,6 +110,12 @@ func ownCode(f, root *ssa.Function) bool {
 	return f.Pkg != nil && root.Pkg != nil && ownPath(f.Pkg.Pkg.Path(), root.Pkg.Pkg.Path())
 }
 
+// asksOutside reports whether f may call unknown code. In the standard library
+// only net/url does, with its addressQuestions.
+func asksOutside(f, root *ssa.Function) bool {
+	return ownCode(f, root) || f.Pkg != nil && f.Pkg.Pkg.Path() == addressPackage
+}
+
 // ownPath reports whether package path is not in the standard library. Code in
 // package from can use it. A module without a dot in its path has that first
 // element in all its packages.
@@ -147,7 +153,7 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 	for pending := []*ssa.Function{root}; len(pending) != 0 && len(seen) < 1<<12; {
 		f := pending[0]
 		pending = pending[1:]
-		if !ownCode(f, root) {
+		if !asksOutside(f, root) {
 			continue
 		}
 		buildBody(f)
@@ -164,7 +170,7 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 					}
 					continue
 				}
-				if timeCall(callee) != "" {
+				if timeCall(callee) != "" || addressQuestion(callee) != "" {
 					if !yield(c) {
 						return
 					}
@@ -263,6 +269,10 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 		return nil, false, nil
 	}
 	if f := c.Call.StaticCallee(); f != nil {
+		if name := addressQuestion(f); name != "" {
+			env[c], err = l.unknownAnswer(c, name, c.Type())
+			return nil, true, err
+		}
 		return nil, timeCall(f) != "", l.timeAnswer(env, c, checks)
 	}
 	if _, builtin := c.Call.Value.(*ssa.Builtin); builtin || l.typ(c.Call.Value.Type()) != dependencyFlag {
@@ -373,7 +383,7 @@ func (l *lowering) timeAnswer(env bindings, c *ssa.Call, checks *[]*Expr) error 
 
 // unknownHere reports whether l.f may call unknown code.
 func (l *lowering) unknownHere() bool {
-	return ownCode(l.f, l.unknown)
+	return asksOutside(l.f, l.unknown)
 }
 
 func (l *lowering) nextCall() int {

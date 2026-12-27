@@ -1,0 +1,3 @@
+query: {challenges: [path-escape]}
+segment: {challenges: [query-escape]}
+term: {challenges: [path-unescape]}

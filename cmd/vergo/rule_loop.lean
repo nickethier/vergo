@@ -4839,6 +4839,8 @@ where
       for (result, size) in RuleText.resultSizes do
         if let some e := r.value.find? (fun e => e.isAppOf result && !e.hasLooseBVars) then
           known := known.push (`size, mkAppN (mkConst size) e.getAppArgs)
+      let always := s.getAppFn.constName.getPrefix ++ `known
+      if (← getEnv).contains always then known := known.push (`size, mkAppN (mkConst always) (← s.getAppArgs.pop.mapM (openAll ·)))
       let rec withKnown (left : List (Name × Expr)) : TacticM Expr := do
         let (name, proof) :: left := left | use r runs
         return .app (← withLocalDeclD name (← inferType proof) fun h => do mkLambdaFVars #[h] (← withKnown left)) proof
@@ -5506,5 +5508,21 @@ elab "any_rule" : tactic => do
 
 /-- Prove a rule, in cases if a loop goes through a map. -/
 macro "loop_rule" : tactic => `(tactic| (split_keys <;> (learn_sets; first | within 1000000 => any_rule | one_rule)))
+
+/-- Prove a rule that parses constants: calculate its result in the kernel, which
+is quick with large numbers. The search for a proof knows nothing about constants. -/
+elab "constant_rule" : tactic => do
+  let g ← popMainGoal
+  g.withContext do
+    let T ← instantiateMVars (← g.getType)
+    let (``Exists, #[_, .lam _ _ eq _]) := T.getAppFnArgs | throwError "no loop"
+    let fuel := mkNatLit 1000
+    let some (α, run, goal) := (eq.instantiate1 fuel).eq? | throwError "no loop"
+    unless goal.isApp do throwError "no result"
+    let calculate (e : Expr) : MetaM Expr := do ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) e)
+    let last ← calculate run
+    unless last.isApp && last.appFn! == goal.appFn! do throwError "the input matters"
+    unless (← calculate last.appArg!) == goal.appArg! do throwError "the input matters"
+    g.assign (← mkAppOptM ``Exists.intro #[none, T.appArg!, fuel, mkApp2 (mkConst ``Eq.refl [1]) α goal])
 
 end RuleLoop

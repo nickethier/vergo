@@ -48,7 +48,7 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 	}
 	cfg := packageConfig(dir)
 	cfg.Mode = packages.LoadAllSyntax
-	ps, err := packages.Load(&cfg, pkg)
+	ps, err := loadPackages(&cfg, pkg)
 	if err != nil {
 		return nil, "load", err
 	}

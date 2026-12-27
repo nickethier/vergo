@@ -74,7 +74,7 @@ func inStrings(p *types.Package) bool { return p != nil && p.Path() == "strings"
 // copiesTexts reports whether functions of p get copies if they, or the functions
 // that they call, write to a builder.
 func copiesTexts(p *types.Package) bool {
-	return inStrings(p) || p != nil && (p.Path() == "path/filepath" || p.Path() == "time")
+	return inStrings(p) || p != nil && (p.Path() == "path/filepath" || p.Path() == "time" || p.Path() == addressPackage)
 }
 
 // builderCall returns the variable and the method of a call such as

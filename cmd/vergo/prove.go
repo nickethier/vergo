@@ -46,6 +46,10 @@ const (
 // seconds, and the slowest in our benchmark takes about a minute.
 const ruleTimeLimit = 2 * time.Minute
 
+// addressTimeLimit is the same for a rule that runs url.Parse. Its model is so
+// large that Lean needs more than a minute only to read it.
+const addressTimeLimit = 5 * time.Minute
+
 type provedReport struct {
 	Platform string                `json:"platform"`
 	Rules    []provedRule          `json:"rules"`
@@ -110,6 +114,14 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 	}
 	if _, _, err := leanIdentity(); err != nil {
 		return nil, "", moduleError("lean_unavailable", fmt.Errorf("%w. To look for failing inputs without Lean, run vergo try", err))
+	}
+	given := false
+	f.Visit(func(f *flag.Flag) { given = given || f.Name == "timeout" })
+	limitOf := func(rule core.Rule) time.Duration {
+		if !given && rule.Program != nil && parsesAddresses(rule.Program) {
+			return addressTimeLimit
+		}
+		return *limit
 	}
 	progress := startProgress(live)
 	stop := sync.OnceFunc(progress.stop)
@@ -193,7 +205,7 @@ func verifyRules(root string, args []string, live io.Writer) (any, string, error
 				defer func() { <-slots }()
 				running := progress.begin(r.Name)
 				waiting := false
-				r.proveWithin(ctx, *limit, rule, func(step string) {
+				r.proveWithin(ctx, limitOf(rule), rule, func(step string) {
 					// Other rules can go on while this one waits for the library.
 					if step == check.LibraryStep {
 						waiting = true
@@ -351,7 +363,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
 		proof = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		proof, library = withTexts(p, withDurations(p, proof)), loopLibraries(p)
+		proof, library = withTexts(p, withAddresses(p, withDurations(p, proof))), loopLibraries(p)
 	} else if calculatesFloats(model) {
 		proof, library = floatProof(model, contract)
 	} else {

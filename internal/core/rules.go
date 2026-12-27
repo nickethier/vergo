@@ -114,7 +114,7 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 	patterns = workspacePatterns(cfg, patterns)
 	cfg.Tests = true
 	cfg.Mode = packages.LoadSyntax | packages.NeedForTest
-	ps, err := packages.Load(&cfg, patterns...)
+	ps, err := loadPackages(&cfg, patterns...)
 	if err != nil {
 		return fail(fmt.Errorf("load Go packages: %w", err))
 	}
@@ -678,7 +678,7 @@ func ruleProblem(sig *types.Signature) string {
 // probe lowers and renders the undecided rules of the packages under test.
 func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 	cfg.Mode = packages.LoadAllSyntax | packages.NeedForTest
-	ps, err := packages.Load(&cfg, patterns...)
+	ps, err := loadPackages(&cfg, patterns...)
 	if err != nil {
 		return fmt.Errorf("load Go packages: %w", err)
 	}
