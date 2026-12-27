@@ -36,6 +36,15 @@ func TestReadOutline(t *testing.T) {
 	if got, want := fmt.Sprint(outlineSteps(o)), "[add[by more] choice[] dec[] enqueue[job] inc[] wrapped[]]"; got != want {
 		t.Fatalf("got steps %s, want %s", got, want)
 	}
+	var conditional []string
+	for _, a := range o.Actions {
+		if a.Conditional {
+			conditional = append(conditional, a.Name)
+		}
+	}
+	if got := strings.Join(conditional, " "); got != "dec wrapped" {
+		t.Fatalf("conditional actions: %s", got)
+	}
 	var types []string
 	for _, v := range o.Vars {
 		types = append(types, v.Name+": "+v.Type.String())

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nickethier/vergo/pkg/itf"
 )
 
 func writeFile(t *testing.T, path, contents string, mode os.FileMode) string {
@@ -233,8 +235,13 @@ func TestQuintGenerateMBT(t *testing.T) {
 		t.Fatalf("GenerateMBT() = %+v; want paths %v, seed 1, out dir %s", got, want, out)
 	}
 	opts.Invariant, opts.OutDir = "bad", filepath.Join(dir, "refuted")
-	if _, err := r.GenerateMBT(ctx, opts); err == nil || !strings.Contains(strings.ToLower(err.Error()), "violation") {
-		t.Fatalf("GenerateMBT(bad) error = %v; want violation diagnostic", err)
+	_, err = r.GenerateMBT(ctx, opts)
+	var violation *InvariantError
+	if !errors.As(err, &violation) || violation.Invariant != "bad" {
+		t.Fatalf("GenerateMBT(bad) error = %v; want an invariant violation", err)
+	}
+	if tr, err := itf.ReadFile(violation.Trace); err != nil || len(tr.States) < 2 || tr.States[1].Action == "" {
+		t.Fatalf("no steps to the violation: %v %v", tr, err)
 	}
 }
 

@@ -119,7 +119,7 @@ func runModel(args []string, w io.Writer) error {
 		var checkErr error
 		var failure *quint.ModelFailure
 		if sim {
-			opts := quint.SimOpts{Spec: *spec, Main: *module, Invariant: *invariant, Samples: samples, MaxSteps: steps, Seed: seed}
+			opts := quint.SimOpts{Spec: *spec, Main: *module, Invariant: *invariant, Samples: samples, MaxSteps: steps, Seed: seed, NameSteps: true}
 			result, err := runner.Simulate(ctx, opts)
 			if err != nil {
 				checkErr = err
@@ -149,7 +149,7 @@ func runModel(args []string, w io.Writer) error {
 				return fmt.Errorf("Quint found an invariant violation but could not save the counterexample: %w", err)
 			}
 			receipt["counterexample"] = saved
-			return fmt.Errorf("Quint found an invariant violation: %s", saved)
+			return fmt.Errorf("Quint found an invariant violation: %s\n\n%s", saved, modelSteps(failure.ITF))
 		}
 		return checkErr
 	}()
