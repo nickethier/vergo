@@ -180,7 +180,8 @@ one.
 
 The first request arrived after the client had given up, and the second one
 charged again. The [reference for connections](../pkg/simnet/README.md#connections)
-has the details, such as what to do about the first messages of HTTP/2.
+has the details. The [gRPC example](../examples/distributed/grpc/) shows what is
+different there.
 
 ## Other kinds of services
 

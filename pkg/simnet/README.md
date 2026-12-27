@@ -50,7 +50,9 @@ delivers it.
 
 `wire.Stream(1)` is the first connection, and `wire.Streams()` lists all of them.
 The [payment example](../../examples/distributed/payment/) runs a client that
-tries again after a break or a timeout.
+tries again after a break or a timeout. The
+[gRPC example](../../examples/distributed/grpc/) does the same with gRPC, and says
+what is different there.
 
 - A dial succeeds at once if somebody listens. It is not a step of its own.
 - A write never blocks, because there is no limit on what is on its way.

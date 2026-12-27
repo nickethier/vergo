@@ -1,0 +1,195 @@
+{
+  "#meta": {
+    "description": "Created by Quint on Sun Dec 27 2026 05:34:06 GMT+0000 (Coordinated Universal Time)",
+    "format": "ITF",
+    "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
+    "source": "/home/user/vergo/examples/distributed/grpc/stock.qnt",
+    "status": "ok",
+    "timestamp": 1798349646308,
+    "vergo": {
+      "test": "TestStockMBT",
+      "target": "stock-go",
+      "observe": [
+        "reserved",
+        "left",
+        "confirmed"
+      ],
+      "seed": "1",
+      "spec_sha256": "ef8a9f7a5975f6733f0d51118ba9592acb853182a1901caaf727208cff08c911",
+      "module": "stock",
+      "invariant": "takesOnce",
+      "source_sha256": "15cdd8062991bea81d74c5b0d79b1bf73a14c9a8318113c7490193f583935fad",
+      "execution_sha256": "f88ad2e7feac072ef7ec75af326c9758e981534eccecf0a292406f93f89cb45c"
+    }
+  },
+  "states": [
+    {
+      "#meta": {
+        "index": 0
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conn": {
+        "open": false,
+        "toClient": [],
+        "toServer": []
+      },
+      "left": {
+        "#bigint": "10"
+      },
+      "mbt::actionTaken": "init",
+      "mbt::nondetPicks": {},
+      "reserved": {
+        "#set": []
+      }
+    },
+    {
+      "#meta": {
+        "index": 1
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conn": {
+        "open": true,
+        "toClient": [],
+        "toServer": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "left": {
+        "#bigint": "10"
+      },
+      "mbt::actionTaken": "reserve",
+      "mbt::nondetPicks": {},
+      "reserved": {
+        "#set": []
+      }
+    },
+    {
+      "#meta": {
+        "index": 2
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conn": {
+        "open": true,
+        "toClient": [
+          {
+            "#bigint": "1"
+          }
+        ],
+        "toServer": []
+      },
+      "left": {
+        "#bigint": "9"
+      },
+      "mbt::actionTaken": "requestArrives",
+      "mbt::nondetPicks": {},
+      "reserved": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 3
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conn": {
+        "open": false,
+        "toClient": [],
+        "toServer": []
+      },
+      "left": {
+        "#bigint": "9"
+      },
+      "mbt::actionTaken": "connectionBreaks",
+      "mbt::nondetPicks": {},
+      "reserved": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 4
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conn": {
+        "open": true,
+        "toClient": [],
+        "toServer": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      },
+      "left": {
+        "#bigint": "9"
+      },
+      "mbt::actionTaken": "reserve",
+      "mbt::nondetPicks": {},
+      "reserved": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 5
+      },
+      "confirmed": {
+        "#bigint": "0"
+      },
+      "conn": {
+        "open": true,
+        "toClient": [
+          {
+            "#bigint": "1"
+          }
+        ],
+        "toServer": []
+      },
+      "left": {
+        "#bigint": "9"
+      },
+      "mbt::actionTaken": "requestArrives",
+      "mbt::nondetPicks": {},
+      "reserved": {
+        "#set": [
+          {
+            "#bigint": "1"
+          }
+        ]
+      }
+    }
+  ],
+  "vars": [
+    "confirmed",
+    "conn",
+    "left",
+    "mbt::actionTaken",
+    "mbt::nondetPicks",
+    "reserved",
+    "mbt::actionTaken",
+    "mbt::nondetPicks"
+  ]
+}

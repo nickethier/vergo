@@ -16,7 +16,11 @@ func TestBlocks(t *testing.T) {
 		}
 	}
 	// The examples have copies, as a user's module would.
-	for name, dir := range map[string]string{"network": "examples/distributed/counter", "stream": "examples/distributed/payment"} {
+	for dir, name := range map[string]string{
+		"examples/distributed/counter": "network",
+		"examples/distributed/payment": "stream",
+		"examples/distributed/grpc":    "stream",
+	} {
 		b, _ := specs.Find(name)
 		copied, err := os.ReadFile("../" + dir + "/" + b.File())
 		if err != nil {

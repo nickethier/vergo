@@ -25,7 +25,8 @@ use TLC to investigate finite models and scheduling assumptions.
 Start with [Test code that sends messages](quint-messages.md). It connects a
 client and a server through a network that loses and repeats messages. The
 [payment example](../examples/distributed/payment/) does the same for Go's HTTP
-client and server, with connections that break.
+client and server, with connections that break, and the
+[gRPC example](../examples/distributed/grpc/) for gRPC.
 
 The [durable outbox](../examples/distributed/outbox/) runs a coordinator and a
 ledger worker in one Go test. The [Quint parts](../specs/) model unreliable
