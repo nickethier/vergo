@@ -1021,6 +1021,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	} else if err := l.findLocalStructs(false); err != nil {
 		return nil, err
 	}
+	if err := l.checkShiftCounts(); err != nil {
+		return nil, err
+	}
 	if err := l.checkElementOrder(); err != nil {
 		return nil, err
 	}

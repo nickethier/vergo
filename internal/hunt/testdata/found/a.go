@@ -53,3 +53,5 @@ type M struct{ M map[string]int }
 
 func (m *M) Put(x int) int { m.M["a"] = x; return x }
 func OtherMapName(x int) (int, int) { v := M{M: map[string]int{"a": 1}}; m := v.M; return m["a"], v.Put(x) }
+
+func UntypedCount(x uint) int { return 1 << (-7 >> x) }
