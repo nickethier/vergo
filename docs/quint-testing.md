@@ -192,7 +192,8 @@ runs the check again.
 
 ## Keep a failure as a test
 
-Every failure ends with two commands. The first runs the same steps again.
+When a run of your code fails, the block ends with two commands. The first runs
+the same steps again.
 
 ```sh
 vergo replay -target orders-go -test TestOrdersMBT .vergo/failures/mbt-EXAMPLE.itf.json
