@@ -106,7 +106,7 @@ Rules with `strings.HasSuffix`, `strings.HasPrefix`, `strings.TrimSuffix` and `s
 | Unknown | A function that the caller chooses |
 | Absent | A call of a nil function |
 
-A literal that changes a variable from the header of a loop, `if` or `switch`, a list whose elements are assigned one by one, a function in a package variable and a label on a loop over functions are rejected too.
+A literal that changes a variable from the header of a loop, `if` or `switch`, a list whose elements are assigned one by one, a function in a package variable and a label on a loop over functions are rejected too. So is a literal that is kept after the pass of such a loop that made it, if it changes a variable of that pass.
 
 ## Effect on the benchmarks
 

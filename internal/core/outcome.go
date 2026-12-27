@@ -126,6 +126,13 @@ func ExecuteFuel(p *Program, args []Value, fuel int) (Outcome, error) {
 	return r.Outcome, err
 }
 
+// ExecuteValid is ExecuteFuel for a program that Validate has accepted. Many
+// calls of one program need not check it again.
+func ExecuteValid(p *Program, args []Value, fuel int) (Outcome, error) {
+	r, err := evaluateValid(p, args, &fuel, nil)
+	return r.Outcome, err
+}
+
 // Decode the return convention at every call boundary. The first fault's
 // cause and payload travel separately from the caller's snapshot projection.
 func (p *Program) exit(site FaultSite, values []Value, err error) (Execution, error) {

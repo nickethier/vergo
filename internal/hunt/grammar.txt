@@ -1,0 +1,818 @@
+# The statements and expressions of generated functions.
+#
+# "== name" starts a family of features. "kind => text" is an expression of that
+# type, and the first one of a type is the simplest. "kind -> text" observes a
+# variable @ in the return statement. Every other line is a statement.
+#
+# <int>    an expression, often a variable    <&int>  a variable that may be written
+# <+int>   a new variable                     <2>     the second name in this rule
+# <-int>   a new variable inside the braces   <#int>  the same, never written
+# <~T>     like <&T>, also for a text in a loop. <&T> is refused there for types
+#          whose values could double in each pass.
+# ...      more statements
+
+== base
+int => 1
+int => <int> + <int>
+int => <int> - <int>
+int => <int> * 3
+int => <int> / <int>
+int => <int> % 5
+int => <int> & 7
+int => len(<string>)
+int => 1<<31 - 1
+int => -7
+int => max(<int>, <int>)
+bool => true
+bool => <int> > <int>
+bool => <int>%2 == 0
+bool => <string> == <string>
+bool => <bool> && <bool>
+bool => !<bool>
+string => "ab"
+string => ""
+string => "a"
+string => <string> + "b"
+op => adder(<int>)
+[]int => []int{<int>, 2, <int>}
+[]string => []string{<string>, "b"}
+[]byte => []byte(<string>)
+[]point => []point{{<int>, 1}, {2, <int>}}
+point => point{<int>, <int>}
+box => box{Xs: []int{<int>, 4}}
+error => errOdd
+int -> @
+string -> @
+bool -> count(@)
+[]int -> sum(@)
+[]int -> len(@)
+[]int -> at(@, 0)
+[]int -> @[0]
+[]string -> len(@)
+[]string -> strings.Join(@, "")
+[]byte -> string(@)
+[]byte -> len(@)
+[]point -> len(@)
+[]point -> points(@)
+point -> @.sum()
+point -> @.B
+box -> @.N + sum(@.Xs)
+box -> @.In.sum() - @.Out.A
+error -> count(@ == nil)
+<+int> := <int>
+<&int> = <int>
+<&int> += <int>
+<&int>++
+<~string> += "c"
+<&string> += <string>
+if <bool> { ... }
+if <bool> { ... } else { ... }
+_ = <int> / <int>
+
+== ints
+int8 => int8(<int>)
+int8 => <int8> * <int8>
+int8 => -<int8>
+uint8 => uint8(<int>)
+uint8 => <uint8> + 200
+uint8 => <uint8> >> 1
+int32 => int32(<int>)
+int32 => <int32> + -1<<31
+int32 => int32(<uint8>) << 24
+int64 => int64(<int>)
+int64 => <int64> * <int64>
+int64 => <int64> + (1<<63 - 1)
+int64 => <int64> / -1
+uint => uint(<int>)
+uint => <uint> - 1
+uint32 => uint32(<int>)
+uint32 => uint32(<int64>)
+uint32 => <uint32> * 65537
+uint64 => uint64(<int>)
+uint64 => <uint64> << (<uint> % 70)
+uint64 => uint64(<int32>)
+uint64 => ^<uint64>
+int => int(<int8>)
+int => int(<uint8>)
+int => int(<int32>)
+int => int(<int64>)
+int => int(<uint32> % 1000)
+int => <int> >> (<uint> & 40)
+int => <int> << <uint8>
+int => <int> &^ 6
+int => <int> ^ <int>
+bool => <int8> < <int8>
+bool => <uint> > <uint>
+bool => <int64> <= <int64>
+int8 -> int(@)
+uint8 -> int(@)
+int32 -> int(@)
+int64 -> int(@ >> 3)
+int64 -> int(@)
+uint -> int(@)
+uint32 -> int(@)
+uint64 -> int(@ >> 33)
+uint64 -> int(@)
+<+int8> := <int8>
+<+int32> := <int32>
+<+int64> := <int64>
+<+uint32> := <uint32>
+<+uint64> := <uint64>
+<+uint8> := <uint8>
+<&int8>++
+<&uint8> -= <uint8>
+<&int32> *= <int32>
+<&int64> %= <int64>
+<&uint64> /= <uint64> | 1
+<&int> = <int> << (<uint8> & 63)
+_ = <int> << <int>
+
+== bits
+uint64 => uint64(<int>)
+uint64 => ^uint64(0) - <uint64>
+uint32 => uint32(<int>)
+int => bits.OnesCount64(<uint64>)
+int => bits.Len32(<uint32>)
+int => bits.TrailingZeros64(<uint64>)
+int => int(bits.RotateLeft32(<uint32>, <int>) >> 1)
+int => int(bits.Reverse8(uint8(<int>)))
+int => subtle.ConstantTimeByteEq(uint8(<int>), uint8(<int>))
+int => subtle.ConstantTimeEq(int32(<int>), int32(<int>))
+uint64 -> int(@ >> 33)
+uint64 -> int(@)
+uint32 -> int(@)
+<+uint64>, <+uint64> := bits.Add64(<uint64>, <uint64>, <uint64> & 1)
+<+uint64>, <+uint64> := bits.Sub64(<uint64>, <uint64>, <uint64> & 1)
+<+uint64>, <+uint64> := bits.Sub64(<uint64>, <uint64>, <uint64>)
+<+uint64>, <+uint64> := bits.Add64(<uint64>, <uint64>, <uint64>)
+<+uint64>, <+uint64> := bits.Mul64(<uint64>, <uint64>)
+<+uint32>, <+uint32> := bits.Mul32(<uint32>, <uint32>)
+<+uint32>, <+uint32> := bits.Sub32(<uint32>, <uint32>, <uint32>)
+
+== strings
+string => strings.Repeat(<string>, <int> & 3)
+string => strings.TrimPrefix(<string>, "a")
+string => strings.TrimSuffix(<string>, <string>)
+string => strings.ReplaceAll(<string>, "a", "xy")
+string => <&string>[len(<1>)/2:]
+string => <&string>[:len(<1>)/2]
+string => <string>[1:]
+int => strings.Index(<string>, "a")
+int => strings.Count(<string>, "a")
+int => int(<string>[0])
+bool => strings.HasPrefix(<string>, <string>)
+bool => strings.Contains(<string>, "b")
+bool => <string> < <string>
+[]string => strings.Split(<string>, ",")
+<+string>, <+string>, <+bool> := strings.Cut(<string>, ",")
+var <+strings.Builder> strings.Builder
+<&strings.Builder>.WriteString(<string>)
+<&strings.Builder>.WriteByte('x')
+<&strings.Builder>.Reset()
+strings.Builder => strings.Builder{}
+strings.Builder -> @.Len()
+strings.Builder -> @.String()
+<+string> := <string>
+<+[]string> := strings.Split(<string>, ",")
+<~[]string>[0] += "z"
+<+[]string> := append(<&[]string>, <string>)
+<+string>, <+string> := <&string>, <3> + "c"
+_ = <string>[<int>]
+_ = <string>[1:]
+
+== slices
+[]int => <&[]int>[1:]
+[]int => <&[]int>[:len(<1>)/2]
+[]int => <&[]int>[:0]
+[]int => <&[]int>[:len(<1>):len(<1>)]
+[]int => append(<[]int>, <int>)
+[]int => append(<[]int>, <int>, <int>)
+[]int => append([]int(nil), <[]int>...)
+[]int => []int(nil)
+[]int => make([]int, 2, 6)
+[]int => grow(<[]int>, <int>)
+[]int => tail(<[]int>)
+[]int => shorten(<[]int>, <int>)
+int => <[]int>[0]
+int => <&[]int>[len(<1>)-1]
+int => len(<[]int>)
+int => cap(<[]int>[:0:0])
+int => at(<[]int>, <int>)
+int => put(<[]int>, <int>)
+int => sum(<[]int>)
+bool => <[]int> == nil
+<+[]int> := <[]int>
+<+[]int> := <&[]int>
+<+[]int> := <&[]int>[1:]
+<+[]int> := []int{<int>, <int>, 5}
+<+[]int> := make([]int, 3)
+<&[]int> = <[]int>
+<&[]int> = append(<1>, <int>)
+<&[]int>[0] = <int>
+<&[]int>[0]++
+<&[]int>[0], <1>[1] = <1>[1], <1>[0]
+<&[]int>, <&[]int> = <2>, <1>
+<+int>, <+int> := <&[]int>[0], put(<&[]int>, <int>)
+<+int> := <&[]int>[0] + put(<&[]int>, 9)
+<+int>, <+[]int> := give(put(<&[]int>, 8), <3>)
+put(<&[]int>, <int>)
+copy(<&[]int>, <[]int>)
+<+int> := copy(<&[]int>[1:], <2>)
+clear(<&[]int>)
+<+[]int> := slices.Clone(<[]int>)
+_ = <[]int>[0]
+_ = append(<&[]int>, <int>)
+
+== structs
+point => <point>.with(<int>)
+point => <&point>.put(<point>)
+point => <&box>.In
+point => <&[]point>[0]
+[]point => append(<[]point>, <point>)
+box => box{In: <point>, Xs: <[]int>, N: 2}
+box => <&box>
+int => <&point>.inc()
+int => <point>.sum()
+int => <&point>.A
+int => <&box>.push(<int>)
+int => <&box>.set(0, <int>)
+int => <&box>.move()
+int => <&box>.N
+[]int => <&box>.Xs
+[]int => <&box>.all()
+[]int => <&box>.give()
+bool => <point> == <point>
+<+point> := <point>
+<+point> := <&point>
+<+box> := <box>
+<+[]point> := <[]point>
+<&point>.A = <int>
+<&point>.inc()
+<&point>.add(<point>)
+<&point>.swap()
+<&point>.A, <1>.B = <1>.B, <int>
+<+int>, <+int> := <&point>.A, <3>.inc()
+<+int>, <+point> := <&point>.inc(), <3>
+<+point>, <+point> := <&point>.put(<point>), <3>
+<&box>.In = <point>
+<&box>.In.inc()
+<&box>.Xs[0] = <int>
+<&box>.push(<int>)
+<&box>.Xs = <[]int>
+<+[]int> := <&box>.Xs
+<+[]int> := <&box>.all()
+<+int>, <+int> := <&[]int>[0], <&box>.set(0, <int>)
+<+int>, <+int> := <&box>.Xs[0], put(<3>.all(), <int>)
+<+int>, <+bool> := <&box>.pop()
+<&box> = <box>
+<&[]point>[0].inc()
+<&[]point>[0].A = <int>
+<&[]point>[0], <1>[1] = <1>[1], <1>[0]
+<+point> := <&[]point>[0]
+_ = <&box>.push(<int>)
+
+== pointers
+*point => newPoint(<int>, <int>)
+*point => &point{<int>, 2}
+*point => &<&point>
+*point => &<&[]point>[0]
+*point => find(<[]point>, <int>)
+*point => (*point)(nil)
+*int => &<&int>
+*int => &<&point>.A
+*int => &<&[]int>[0]
+*int => new(int)
+int => *<*int>
+int => <*point>.A
+int => <*point>.inc()
+int => bump(<*int>, <int>)
+int => set2(<*point>, <int>)
+bool => <*point> == nil
+bool => <*point> == <*point>
+point => *<*point>
+*point -> @.B
+*point -> @.sum()
+*point -> count(@ == nil)
+*int -> *@
+<+*point> := <*point>
+<+*point> := &<&point>
+<+*point> := <&*point>
+<+*int> := <*int>
+<+*int> := &<&int>
+<+*int> := &<&point>.A
+*<&*int> = <int>
+*<&*int> += <int>
+<&*point>.A = <int>
+<&*point>.inc()
+<&*point>.add(<point>)
+*<&*point> = <point>
+<&*point> = <*point>
+<&*int> = <*int>
+<&point>.inc()
+<&point>.B = <int>
+bump(<&*int>, <int>)
+bump(&<&point>.B, <int>)
+set2(<&*point>, <int>)
+if <&*point> != nil { ... }
+<+int>, <+int> := *<&*int>, <&point>.inc()
+<+int>, <+int> := <&*point>.A, <&point>.inc()
+<+int> := *<&*int> + bump(<&*int>, 2)
+_ = <&*point>.B
+
+== maps
+map[string]int => map[string]int{"k": 4, <string>: <int>}
+map[string]int => map[string]int{}
+map[int]int => map[int]int{2: 5, <int>: <int>}
+map[int]int => make(map[int]int)
+map[string][]int => map[string][]int{"a": <[]int>}
+int => <&map[string]int>[<string>]
+int => <&map[int]int>[<int>]
+int => len(<&map[string]int>)
+[]int => <&map[string][]int>["a"]
+map[string]int -> len(@)
+map[string]int -> @["a"]
+map[string]int -> @["k"]*3 + len(@)
+map[int]int -> @[2] - @[x]
+map[int]int -> len(@)
+map[string][]int -> sum(@["a"])
+map[string][]int -> len(@["b"])
+<+map[string]int> := <map[string]int>
+<+map[int]int> := <map[int]int>
+<+map[string]int> := <&map[string]int>
+<+map[string][]int> := <map[string][]int>
+var <+map[string]int> map[string]int
+<&map[string]int>[<string>] = <int>
+<&map[string]int>[<string>]++
+<&map[string]int>["k"] += <int>
+<&map[int]int>[<int>] = <int>
+<&map[int]int>[<int>] -= <int>
+<&map[string][]int>["b"] = append(<1>["b"], <int>)
+<&map[string][]int>["a"][0] = <int>
+delete(<&map[string]int>, <string>)
+delete(<&map[int]int>, <int>)
+<+int>, <+bool> := <&map[string]int>[<string>]
+if <-int>, <-bool> := <&map[int]int>[<int>]; <2> { ... }
+<+int>, <+int> := <&map[string]int>["k"], len(<3>)
+for _, <-int> := range <&map[string]int> { <&int> += <1> }
+clear(<&map[string]int>)
+_ = <&map[string]int>["k"]
+
+== closures
+op => func(<-int> int) int { return <int> }
+op => func(<-int> int) int { return <1> + <&int> }
+op => func(<-int> int) int { <&int> += <1>; return <2> }
+op => twice(<op>)
+op => twice(func(<-int> int) int { return <1> + <&int> })
+func() int => func() int { return <int> }
+func() int => func() int { <&int>++; return <1> }
+func() int => counter(<int>)
+int => <op>(<int>)
+int => <&func() int>()
+op -> @(1)
+op -> @(@(2))
+func() int -> @()
+func() int -> @()*2 + @()
+[]op -> len(@)
+[]op -> @[0](3)
+[]op => []op{adder(2), <op>}
+<+op> := <op>
+<+op> := twice(func(<-int> int) int { return <2> - <&int> })
+<+func() int> := <func() int>
+<+func() int> := func() int { ...; return <int> }
+<+op> := func(<-int> int) int { ...; return <int> }
+<+[]op> := <[]op>
+<+[]op> := []op{}; for range []op{nil, nil} { <-int> := <&int>; <3>++; <1> = append(<1>, func(<-int> int) int { <2> += <4>; return <2> }) }
+<+[]op> := []op{}; for _, <-op> := range []op{<op>, <op>} { <1> = append(<1>, func(<-int> int) int { return <2>(<3>) }) }
+for _, <-op> := range []op{<op>, <op>} { <&int> = <1>(<&int>) }
+<&op> = <op>
+<+op> := twice(<&op>)
+<&func() int>()
+<&int> = <int>
+<&int> = <&op>(<int>)
+<+int>, <+int> := <&int>, <&func() int>()
+<+int> := <&op>(<&int>) + <2>
+defer func() { <&int>++ }()
+<+[]int> := mapped(<[]int>, <op>)
+_ = <op>
+_ = adder(<int> / <int>)
+_ = <&op>(<int>)
+
+== control
+for <#int> := 0; <1> < 4; <1>++ { ... }
+<-label>: for <#int> := 0; <2> < 3; <2>++ { ... }
+<-label>: for <#int> := range 4 { ... }
+for <#int> := <int> & 7; <1> > 0; <1> /= 2 { ... }
+if <bool> { continue <&label> }
+if <bool> { break <&label> }
+switch <int> { case 1: ...; fallthrough; case 2: ...; default: ... }
+switch { case <bool>: ...; case <bool>: ... }
+switch <-int> := <int> % 3; { case <1> == 0: ...; case <1> > 1: ...; fallthrough; default: ... }
+switch <string> { case "a", "ab": ...; default: ... }
+if <-int> := <int>; <1> > 2 { ... } else if <1> < 0 { ... }
+if <bool> { return <int>, <int>, <string> }
+if <bool> { panic("no") }
+<+int> := <int>
+<&int> = <int> * 2 + <1>
+
+== ranges
+for <#int>, <-int> := range <[]int> { ... }
+for _, <-int> := range <&[]int> { <2>[0] += <1>; ... }
+for <#int> := range <[]int> { ... }
+for <#int> := range <&[]int> { <2>[<1>] += <int> }
+for <#int> := range <int> & 3 { ... }
+for <#int>, <-point> := range <&[]point> { <2>.inc(); ... }
+for <#int> := range <&[]point> { <2>[<1>].A += <1>; ... }
+for <#int>, <-int> := range <&[3]int> { <3>[2] = 9; <&int> += <2> }
+for _, <-string> := range <[]string> { ... }
+[3]int => [3]int{<int>, 2, <int>}
+[3]int -> @[2]
+<+[3]int> := <[3]int>
+<+[]int> := <[]int>
+<+[]point> := <[]point>
+<&[]int> = append(<1>, <int>)
+<&int> += <int>
+
+== errors
+error => errMissing
+error => errAlso
+error => errCode
+error => errSame
+error => error(nil)
+error => check(<int>)
+error => wrapped(<int>)
+error => error(codeError{<int>})
+error => fmt.Errorf("more: %w", <error>)
+error => errors.Join(<error>, <error>)
+bool => <error> == <error>
+bool => <error> != nil
+bool => <error> == errOdd
+bool => errCode == errSame
+bool => errOdd == errAlso
+bool => errors.Is(<error>, errOdd)
+bool => errors.Is(<error>, errSame)
+error -> count(errors.Is(@, errOdd))
+error -> count(errors.Is(@, errSame))
+error -> count(@ == errCode)
+<+error> := <error>
+<+int>, <+error> := half(<int>)
+<&error> = <error>
+<&int>, <&error> = half(<int>)
+if <-int>, <-error> := half(<int>); <2> == nil { ... } else { ... }
+if <error> != nil { ... }
+var <+codeError> codeError; if errors.As(<error>, &<1>) { ... }
+codeError => codeError{<int>}
+codeError -> @.Code
+if <-codeError>, <-bool> := <error>.(codeError); <2> { ... }
+_ = <error>.(codeError)
+_ = wrapped(<int>)
+
+== generics
+stack[int] => stack[int]{}
+stack[int] => stack[int]{items: <[]int>}
+stack[point] => stack[point]{}
+set[string] => set[string]{}
+set[int] => set[int]{<int>: true}
+int => <&stack[int]>.push(<int>)
+int => len(<&stack[int]>.items)
+int => first(<[]int>, <int>)
+string => first(<[]string>, <string>)
+point => first(<[]point>, <point>)
+[]int => <&stack[int]>.items
+[]int => mapped(<[]int>, func(<-int> int) int { return <int> })
+[]int => mapped(<[]string>, func(<-string> string) int { return len(<1>) + <int> })
+[]int => filter(<[]int>, func(<-int> int) bool { return <bool> })
+[]string => mapped(<[]int>, func(<-int> int) string { return <string> })
+stack[int] -> len(@.items)
+stack[int] -> sum(@.items)
+stack[point] -> points(@.items)
+set[string] -> len(@)
+set[int] -> len(@) + count(@[x])
+<+stack[int]> := <stack[int]>
+<+stack[point]> := <stack[point]>
+<+stack[int]> := <&stack[int]>
+<+set[string]> := set[string]{}
+<&set[string]>[<string>] = true
+<&set[int]>[<int>] = <bool>
+<&stack[int]>.push(<int>)
+<&stack[int]>.items[0] = <int>
+<&stack[point]>.push(<point>)
+<+int>, <+bool> := <&stack[int]>.pop()
+<+point>, _ := <&stack[point]>.pop()
+<+int>, <+int> := <&stack[int]>.push(<int>), len(<3>.items)
+<+[]int> := <&stack[int]>.items
+<+[]int> := filter(<&[]int>, func(<-int> int) bool { return <2> > <int> })
+<+[]int> := mapped(<[]int>, func(<-int> int) int { <&int> += <2>; return <3> })
+
+== sorting
+# Vergo assumes that a comparison is a consistent order, so none may overflow.
+sort.Ints(<&[]int>)
+slices.Sort(<&[]int>)
+sort.Slice(<&[]int>, func(i, j int) bool { return <1>[i] > <1>[j] })
+sort.Slice(<&[]point>, func(i, j int) bool { return <1>[i].A < <1>[j].A })
+slices.SortFunc(<&[]point>, func(p, q point) int { return p.B%1000 - q.B%1000 })
+slices.SortFunc(<&[]point>, func(p, q point) int { return cmp.Compare(p.A, q.A) })
+<+[]int> := slices.Clone(<[]int>)
+<+[]int> := <&[]int>
+<+[]int> := []int{<int>, <int>, 3}
+<+[]point> := []point{{<int>, 1}, {<int>, 2}, {1, 3}}
+<+[]point> := <&[]point>
+<+int>, <+bool> := slices.BinarySearch([]int{1, 4, 8}, <int>)
+int => slices.Index(<[]int>, <int>)
+bool => slices.Contains(<[]int>, <int>)
+bool => slices.Equal(<[]int>, <[]int>)
+<&[]int>[0] = <int>
+<&[]point>[0].B = <int>
+
+== interfaces
+any => any(<int>)
+any => any(<string>)
+any => any(<point>)
+any => any(<bool>)
+shape => shape(square{<int>})
+shape => shape(&oblong{<int>, 2})
+*oblong => &oblong{<int>, 3}
+int => <&shape>.area()
+int => measure(<shape>)
+bool => <any> == <any>
+bool => <any> == any(<int>)
+any -> count(@ == any(x))
+any -> count(@ == nil)
+shape -> @.area()
+*oblong -> @.W
+<+any> := <any>
+<+shape> := <shape>
+<+shape> := shape(<&*oblong>)
+<+*oblong> := <*oblong>
+<&*oblong>.W = <int>
+<&*oblong>.area()
+<&any> = <any>
+<&shape> = <shape>
+switch <-int> := <any>.(type) { case int: <&int> += <1>; case string: ...; default: ... }
+switch <&shape>.(type) { case square: ...; case *oblong: ... }
+switch <any> { case 1: ...; case "a": ... }
+<+int>, <+bool> := <any>.(int)
+if <-square>, <-bool> := <&shape>.(square); <2> { <&int> += <1>.Side; ... }
+if <-*oblong>, <-bool> := <&shape>.(*oblong); <2> { <1>.W++; ... }
+<+int>, <+int> := <&*oblong>.W, <&shape>.area()
+_ = <any>.(int)
+
+== floats
+float64 => float64(<int>)
+float64 => <float64> / 3
+float64 => <float64> * <float64>
+float64 => <float64> + 0.1
+float64 => <float64> / float64(<int>)
+float64 => -<float64>
+float64 => math.Sqrt(<float64>)
+float64 => math.Abs(<float64>)
+float32 => float32(<int>)
+float32 => float32(<float64>)
+float32 => <float32> * 1.1
+bool => <float64> < <float64>
+bool => <float64> == <float64>
+bool => math.IsNaN(<float64>)
+bool => <float32> > 2.5
+int => int(math.Float32bits(float32(<int>)) >> 3)
+float64 -> count(@ > 1.5)
+float64 -> count(@ == @)
+float64 -> count(math.Signbit(@))
+float32 -> count(@ < 0.7)
+<+float64> := <float64>
+<+float32> := <float32>
+<&float64> += <float64>
+<&float64> /= <float64>
+<&float32> -= <float32>
+if <float64> > <float64> { ... }
+
+== arrays
+[3]int => [3]int{<int>, <int>, 6}
+[3]int => <&[3]int>
+[4]byte => [4]byte{1, uint8(<int>)}
+int => <&[3]int>[<int> & 1]
+int => int(<&[4]byte>[1])
+int => fill(<&[4]byte>[:], uint8(<int>))
+int => fill(<[]byte>, 3)
+int => int(<[]byte>[0])
+bool => <[3]int> == <[3]int>
+[]int => <&[3]int>[:]
+[]byte => <&[4]byte>[1:3]
+[3]int -> @[0]
+[3]int -> sum(@[:])
+[4]byte -> int(@[2])
+[4]byte -> string(@[:])
+[][2]int => [][2]int{{<int>, 1}, {2, 3}}
+[][2]int -> @[1][0]
+<+[3]int> := <[3]int>
+<+[3]int> := <&[3]int>
+var <+[4]byte> [4]byte
+<+[]int> := <&[3]int>[:]
+<+[]byte> := <[]byte>
+<&[3]int>[<int> & 1] = <int>
+<&[3]int>[<int>]++
+<&[4]byte>[1] += uint8(<int>)
+<&[][2]int>[0][1] = <int>
+<&[][2]int>[0] = <1>[1]
+fill(<&[4]byte>[:2], uint8(<int>))
+<+byte>, <+int> := <&[4]byte>[0], fill(<3>[:], 7)
+<+int>, <+int> := <&[3]int>[0], put(<3>[:], <int>)
+byte => byte(7)
+byte -> int(@)
+<~[]byte>[0] = 'q'
+<&[]byte> = append(<1>, <string>...)
+<+string> := string(<&[]byte>)
+
+== runes
+rune => 'é'
+rune => rune(<int>)
+rune => <rune> + 1
+[]rune => []rune(<string>)
+string => string(<rune>)
+string => string(<[]rune>)
+int => utf8.RuneCountInString(<string>)
+int => utf8.RuneLen(<rune>)
+int => len([]rune(<string>))
+bool => utf8.ValidString(<string>)
+bool => <rune> >= 'a'
+bool => unicode.IsDigit(<rune>)
+rune -> int(@)
+rune -> string(@)
+[]rune -> len(@)
+[]rune -> string(@)
+<+rune> := <rune>
+<+[]rune> := <[]rune>
+<&[]rune>[0] = <rune>
+<&[]rune> = append(<1>, <rune>)
+for <#int>, <-rune> := range <string> { ... }
+for _, <-rune> := range <string> { <&int> += int(<1>) }
+<+rune>, <+int> := utf8.DecodeRuneInString(<string>)
+<+string> := <string>
+
+== format
+string => strconv.Itoa(<int>)
+string => fmt.Sprintf("%d,%s", <int>, <string>)
+string => strconv.FormatBool(<bool>)
+<+string> := <string>
+<+int>, <+error> := strconv.Atoi(<string>)
+<&string> += strconv.Itoa(<int>)
+if <-int>, <-error> := strconv.Atoi(<string>); <2> == nil { ... }
+<&int> = len(strconv.Itoa(<int>))
+
+== globals
+int => prices[<string>]
+int => price("a") - price("ab")
+int => sizes[<int> & 3]
+int => sizes[<int>]
+int => len(labels[<int> & 3])
+int => total(<int>, <int>, <int>)
+int => total(<int>, <[]int>...)
+int => len(text(<int>)) + int(text(<int>)[41])
+string => label(<int>)
+string => labels[<int> & 3]
+bool => text(<int>) == text(<int>)
+level => level(<int> & 3)
+level => mid
+string => <level>.String()
+bool => <level> == high
+bool => <level> < mid
+level -> int(@)
+level -> @.String()
+<+level> := <level>
+<&level>++
+<+int>, <+bool> := prices[<string>]
+<+string> := label(<int>)
+<+int> := total(<int>, <int>)
+if text(0) == text(<int>) { ... }
+switch <level> { case low: ...; case mid, high: ... }
+_ = sizes[<int>]
+
+== durations
+time.Duration => time.Duration(<int>)
+time.Duration => time.Duration(<int>) * time.Second
+time.Duration => <time.Duration> / 2
+time.Duration => <time.Duration> + time.Minute
+time.Duration => <time.Duration>.Truncate(time.Second)
+int => int(<time.Duration> / time.Millisecond)
+int => int(<time.Duration>.Milliseconds())
+bool => <time.Duration> > time.Hour
+bool => <time.Duration>.Seconds() > 1.5
+time.Duration -> int(@)
+time.Duration -> int(@ / time.Second)
+<+time.Duration> := <time.Duration>
+<&time.Duration> *= 3
+<&time.Duration> += <time.Duration>
+<&time.Duration> %= time.Minute
+
+== fields
+shop => shop{Stock: map[string]int{"k": 4, "a": <int>}}
+shop => shop{Stock: map[string]int{}, Sold: <int>}
+shop => shop{}
+int => <&shop>.put(<string>, <int>)
+int => <&shop>.Stock[<string>]
+int => len(<&shop>.Stock)
+int => <&shop>.Sold
+shop -> @.Sold
+shop -> len(@.Stock)
+shop -> @.Stock["a"]*3 + @.Stock["k"]
+<+shop> := <shop>
+<+shop> := shop{Stock: map[string]int{"a": <int>, "b": 2}}
+<+shop> := <&shop>
+<&shop>.put(<string>, <int>)
+<&shop>.Stock[<string>] = <int>
+<&shop>.Stock["a"] += <int>
+<&shop>.Stock = map[string]int{"k": <int>}
+delete(<&shop>.Stock, <string>)
+<+map[string]int> := <&shop>.Stock
+<+map[string]int> := maps.Clone(<&shop>.Stock)
+<+int>, <+error> := <&shop>.take(<string>, <int>)
+<+int>, <+int> := <&shop>.Stock["a"], <3>.put("a", <int>)
+<+int>, <+int> := <&map[string]int>["a"], <&shop>.put("a", <int>)
+<+int> := <&map[string]int>["a"] + <&shop>.put("a", 6)
+<+int>, <+bool> := <&map[string]int>[<string>]
+<+int>, <+int> := len(<&map[string]int>), <&shop>.put("n", 1)
+safe => safe{n: <int>}
+safe -> @.n
+<+safe> := safe{n: <int>}
+<&safe>.add(<int>)
+<+int>, <+int> := <&safe>.add(<int>), <3>.get()
+<+bool> := <&safe>.take(<int>)
+<+int>, <+int> := <&safe>.n, <3>.add(1)
+
+== helpers
+map[string]int => map[string]int{"k": 4, "a": <int>}
+map[string]int => maps.Clone(<map[string]int>)
+map[string]int -> len(@)
+map[string]int -> @["a"]
+map[string]int -> strings.Join(slices.Sorted(maps.Keys(@)), ",")
+[]string => slices.Sorted(maps.Keys(<map[string]int>))
+string => path.Clean(<string>)
+string => path.Clean("/" + <string> + "/../a")
+float64 => float64(<int>) / 2
+float64 => -<float64>
+float64 => math.Round(<float64>)
+float64 => math.Floor(<float64>)
+float64 => math.Ceil(<float64>)
+float64 => math.Trunc(<float64>)
+float64 -> count(@ > 1.5)
+float64 -> count(math.Signbit(@))
+time.Duration => time.Duration(<int>)
+time.Duration -> int(@)
+[]int => groups[<string>]
+int => len(groups[<string>])
+bool => slices.Contains(groups[<string>], <int>)
+<+map[string]int> := <map[string]int>
+<+map[string]int> := maps.Clone(<&map[string]int>)
+<&map[string]int>[<string>] = <int>
+delete(<&map[string]int>, <string>)
+<+[]string> := slices.Sorted(maps.Keys(<&map[string]int>))
+for _, <-string> := range slices.Sorted(maps.Keys(<&map[string]int>)) { <&int> = <3>*2 + <2>[<1>]; ... }
+<+time.Duration>, <+error> := time.ParseDuration(<string>)
+<+time.Duration>, <+error> := time.ParseDuration(strconv.Itoa(<int>&1023) + "ms")
+<+[]int> := groups[<string>]
+<+[]int> := append(groups["a"], <int>)
+<+float64> := <float64>
+<+string> := path.Clean(<string>)
+
+== recursion
+*node => push(nil, <int>)
+*node => push(<*node>, <int>)
+*node => list(<[]int>)
+*node => &node{V: <int>, Next: <*node>}
+*node => join(<*node>, <*node>)
+*node => <*node>.Next
+*node => (*node)(nil)
+*tree => (*tree)(nil).insert(<int>)
+*tree => <*tree>.insert(<int>)
+*tree => &tree{<int>, <*tree>, nil}
+*tree => <*tree>.Left
+*node -> @.length()
+*node -> @.weigh()
+*node -> @.V
+*node -> count(@ == nil)
+*tree -> @.weigh()
+*tree -> count(@.has(x))
+*tree -> @.Left.K
+int => <*node>.V
+int => <*node>.length()
+int => <*node>.weigh()
+int => <*tree>.weigh()
+int => fact(<int> & 31)
+int => fib(<int> & 7)
+int => gcd(<int>, <int>)
+int => nested(<[]int>)
+string => digits(uint(<int>))
+bool => <*tree>.has(<int>)
+bool => <*node> == nil
+<+*node> := <*node>
+<+*node> := <&*node>
+<+*tree> := <*tree>
+<&*node> = push(<1>, <int>)
+<&*node> = <*node>
+<&*tree> = <1>.insert(<int>)
+<&*node>.V = <int>
+<&*node>.Next = <*node>
+<+int>, <+int> := <&*node>.V, <&*node>.length()
+if <&*node> != nil { ... }
+for <-*node> := <&*node>; <1> != nil; <1> = <1>.Next { <&int> += <1>.V }
+for range 40 { <&int> = <1>*3 + <int> }
+<+int> := gcd(<int>, <int>) + fact(<int> & 7)
+_ = <*node>.V

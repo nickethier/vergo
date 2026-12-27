@@ -73,6 +73,10 @@ func evaluateWith(p *Program, args []Value, limit *int, answer func(Answer) Valu
 	if err := Validate(p); err != nil {
 		return Execution{}, err
 	}
+	return evaluateValid(p, args, limit, answer)
+}
+
+func evaluateValid(p *Program, args []Value, limit *int, answer func(Answer) Value) (Execution, error) {
 	if len(args) != len(p.Inputs) {
 		return Execution{}, fmt.Errorf("got %d arguments, want %d", len(args), len(p.Inputs))
 	}

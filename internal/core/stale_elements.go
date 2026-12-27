@@ -146,9 +146,8 @@ func (w *elementWrites) overwrites(c *ssa.Call) bool {
 	writes := func(inst ssa.Instruction) bool {
 		switch v := inst.(type) {
 		case *ssa.Store:
-			root, _ := addressPath(v.Addr)
-			a, ok := root.(*ssa.IndexAddr)
-			return ok && w.slice(a.X.Type())
+			a := sliceElement(v.Addr)
+			return a != nil && w.slice(a.X.Type())
 		case *ssa.Call:
 			b, ok := v.Call.Value.(*ssa.Builtin)
 			if !ok || len(v.Call.Args) == 0 || !w.slice(v.Call.Args[0].Type()) {
@@ -173,6 +172,9 @@ func reachable(f *ssa.Function, seen map[*ssa.Function]bool, found func(ssa.Inst
 		return false
 	}
 	seen[f] = true
+	if f.Pkg != nil {
+		buildPackage(f.Pkg)
+	}
 	for _, b := range f.Blocks {
 		for _, inst := range b.Instrs {
 			if found(inst) {

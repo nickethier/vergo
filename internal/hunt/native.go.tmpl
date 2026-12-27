@@ -1,0 +1,115 @@
+package driver
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"reflect"
+	"testing"
+)
+
+// huntValue has the form of core.Value.
+type huntValue struct {
+	Word   uint64      `json:",omitempty"`
+	Slice  []uint64    `json:",omitempty"`
+	Fields []huntValue `json:",omitempty"`
+}
+
+type huntResult struct {
+	F, C      int
+	Args, Out []huntValue
+	Panic     string `json:",omitempty"`
+}
+
+type huntCall struct {
+	f, c int
+	run  func(*huntResult)
+}
+
+type huntSigned interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64
+}
+
+// huntLeast returns the smallest number of a type.
+func huntLeast[T huntSigned]() T {
+	n := T(-1)
+	for n*2 < n {
+		n *= 2
+	}
+	return n
+}
+
+// huntCut converts a number and drops the bits that do not fit.
+func huntCut[T huntSigned | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr](n int) T { return T(n) }
+
+func huntFloat(f float64) float64 { return f }
+
+var huntNaN, huntInf, huntZero = math.NaN(), math.Inf(1), math.Copysign(0, -1)
+
+func huntDump(x any) huntValue { return huntDumpValue(reflect.ValueOf(x)) }
+
+func huntDumpValue(v reflect.Value) (out huntValue) {
+	switch v.Kind() {
+	case reflect.Bool:
+		if v.Bool() {
+			out.Word = 1
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		out.Word = uint64(v.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		out.Word = v.Uint()
+	case reflect.Float32:
+		out.Word = uint64(math.Float32bits(float32(v.Float())))
+	case reflect.Float64:
+		out.Word = math.Float64bits(v.Float())
+	case reflect.String:
+		for i := range v.Len() {
+			out.Slice = append(out.Slice, uint64(v.String()[i]))
+		}
+	case reflect.Slice, reflect.Array:
+		k := v.Type().Elem().Kind()
+		for i := range v.Len() {
+			x := huntDumpValue(v.Index(i))
+			if reflect.Int <= k && k <= reflect.Uintptr {
+				out.Slice = append(out.Slice, x.Word)
+			} else {
+				out.Fields = append(out.Fields, x)
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			out.Fields = append(out.Fields, huntDumpValue(v.Field(i)))
+		}
+	default:
+		panic(v.Kind())
+	}
+	return out
+}
+
+func (c huntCall) result() (h huntResult) {
+	h.F, h.C = c.f, c.c
+	defer func() {
+		if r := recover(); r != nil {
+			h.Panic, h.Out = fmt.Sprint(r), nil
+		}
+	}()
+	c.run(&h)
+	return h
+}
+
+func TestHunt(t *testing.T) {
+	f, err := os.Create(os.Getenv("HUNT_OUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := json.NewEncoder(f)
+	for _, c := range huntCalls {
+		if err := w.Encode(c.result()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
