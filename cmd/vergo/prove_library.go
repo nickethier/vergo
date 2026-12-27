@@ -32,6 +32,9 @@ var ruleUnescape string
 //go:embed rule_repeat.lean
 var ruleRepeat string
 
+//go:embed rule_valid.lean
+var ruleValid string
+
 // A textLibrary proves once what a function of package strings returns. The
 // proof of a rule shows that the function in its model is the same, and then
 // uses the result in place of the function's loops.
@@ -55,6 +58,7 @@ var textLibraries = []textLibrary{
 	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, newLibrary("RulePath", &rulePath, textModule), "path"},
 	{[]string{"net/url"}, []string{"escape"}, newLibrary("RuleEscape", &ruleEscape, textModule, splitModule), "escape"},
 	{[]string{"net/url"}, []string{"unescape"}, newLibrary("RuleUnescape", &ruleUnescape, textModule, splitModule), "unescape"},
+	{[]string{"strings", "unicode/utf8"}, []string{"ValidString", "DecodeLastRuneInString", "ToValidUTF8"}, newLibrary("RuleValid", &ruleValid, runeModule), "valid"},
 }
 
 // withTexts adds what is known about the functions of package strings that p
