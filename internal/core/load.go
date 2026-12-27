@@ -1180,9 +1180,6 @@ func (l *lowering) findLoop() error {
 		for _, s := range b.Succs {
 			if s.Dominates(b) && !slices.Contains(headers, s) && (l.fold == nil || l.fold.reachable[s]) {
 				headers = append(headers, s)
-				if l.p.Writable && len(headers) > 4 {
-					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
-				}
 			}
 		}
 	}
@@ -1193,14 +1190,14 @@ func (l *lowering) findLoop() error {
 	if l.p.Writable && len(headers) == 1 && !every(l.p.Inputs[1:], "int") {
 		l.p.Version = wireVersion(explicitFuel)
 	}
-	if l.p.Writable && len(headers) == 3 {
-		return l.fail(headers[2].Instrs[0], "multiple loop headers")
-	}
 	if err := l.prepareLocalMaps(); err != nil {
 		return err
 	}
 	if err := l.findLocalStructs(true); err != nil {
 		return err
+	}
+	if l.p.Writable && len(headers) > 1 {
+		return l.planWindowLoops(headers)
 	}
 	if l.structs != nil || l.projection != nil || l.keepsMap || len(headers) > 1 || !l.p.Writable && (l.callback != nil || l.hasByteArrays() || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
