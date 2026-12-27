@@ -230,9 +230,10 @@ func (h *hunter) run(ctx context.Context, req conformance.ReplayRequest, limit t
 		return r, "", err
 	}
 	if watch != nil {
-		done := make(chan struct{})
-		defer close(done)
+		done, ended := make(chan struct{}), make(chan struct{})
+		defer func() { close(done); <-ended }()
 		go func() {
+			defer close(ended)
 			for {
 				select {
 				case <-done:
