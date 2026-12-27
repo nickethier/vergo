@@ -257,7 +257,7 @@ try TestHang 6
 try TestSave 6
 vergo TestAddressRules 450
 vergo TestArithmeticRules 111
-vergo TestAtoiRules 285
+vergo TestAtoiRules 467
 vergo TestAutoCLI 8
 vergo TestBitRules 204
 vergo TestBreakPatternsCLI 54

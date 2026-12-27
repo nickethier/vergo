@@ -5018,7 +5018,10 @@ where
         | library_fits
         | omega
         | ((try simp only [List.length_append, List.length_cons, List.length_nil]); (try element_ranges); omega)
-        | (value_sizes; first | library_fits | omega)))
+        | ((try value_sizes); (repeat' split); all_goals first
+          | library_fits
+          | omega
+          | (simp only [List.length_append, List.length_cons, List.length_nil, List.length_take, List.length_drop]; omega))))
       let whole := mkApp known small
       let .forallE _ _ (.forallE _ _ same _) _ ← inferType whole | return none
       let some (_, _, value) := same.eq? | return none

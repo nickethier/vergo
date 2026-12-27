@@ -449,7 +449,7 @@ func RuleKeysDiffer(shop, a, b int) bool {
 
 It uses that every text has at least one digit and that different numbers have different texts. A rule about the digits themselves stays `unproved`, and so does one about `Key(a, b) != Key(c, d)` for two pairs. Lean proves this for the code of Go 1.26 and Go 1.27 on 64-bit computers. It needs no new assumption. `fmt.Sprintf("%d", n)` gives the same text, but there Vergo [trusts the result](milestones/milestone-92.md).
 
-Vergo also proves rules about code that reads a number with `strconv.Atoi` or `strconv.ParseInt` and then checks it, such as `n, err := ParseQuantity(text); return err != nil || n >= 1 && n <= 99`. The proof shows that these functions return without a panic, and takes about 45 seconds. A rule that depends on which texts are numbers, or on which number a text stands for, stays `unproved`.
+Vergo also proves rules about code that reads a number with `strconv.Atoi` or `strconv.ParseInt` and then checks it, such as `n, err := ParseQuantity(text); return err != nil || n >= 1 && n <= 99`. It knows what `strconv.Atoi(s)` and `strconv.ParseInt(s, 10, 64)` return for every text: the empty text gives an error, a text without an error has only digits after an optional sign, and the text that `strconv.Itoa(n)` writes gives `n` again. For another base or size, the proof shows only that these functions return without a panic, and a rule that depends on which texts are numbers stays `unproved`.
 
 ### Rules about sorted lists
 
