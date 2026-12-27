@@ -38,6 +38,7 @@ type view struct {
 	summary                                         effectSummary
 	p                                               *Program
 	records                                         map[string]leanRecord
+	schemas                                         map[string]Record // only while the records are declared
 	machine                                         bool
 	derivesLater                                    bool // see deriveCapturedLater
 	encoding                                        resultEncoding

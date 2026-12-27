@@ -133,7 +133,7 @@ func TestDiscoverBlockers(t *testing.T) {
 	}{
 		{"Limiter.Limit", nil},
 		{"Limiter.Over", nil},
-		{"Limiter.Last", []Fix{Fix(FeaturePointer)}},
+		{"Limiter.Last", nil},
 		{"Version.Major", nil},
 		{"Version.Pre", nil},
 		{"Level.High", nil},

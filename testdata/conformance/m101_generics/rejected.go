@@ -29,13 +29,14 @@ func Declared(s string) int { return wrap(s) }
 
 // Tree refers to itself.
 type Tree[T any] struct {
-	left, right *Tree[T]
-	value       T
+	parts []*Tree[T]
+	value T
 }
 
 func (t *Tree[T]) Depth() int {
-	if t == nil {
-		return 0
+	depth := 0
+	for _, part := range t.parts {
+		depth = max(depth, part.Depth())
 	}
-	return 1 + max(t.left.Depth(), t.right.Depth())
+	return 1 + depth
 }

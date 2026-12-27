@@ -35,6 +35,16 @@ func contractProjection(p *Program, spec string) (proofProjection, bool) {
 	switch strings.TrimSuffix(spec, "-by-key") {
 	case "sort":
 		return indexProjection, p.Writable && !loop && sig("[]uint64", "[]uint64")
+	case "sort-stable":
+		return indexProjection, p.Writable && !loop && sig("[]uint64", "[]uint64")
+	case "swap-range":
+		return indexProjection, p.Writable && calls == 0 && sig("[]uint64,int,int,int", "[]uint64") && slices.Equal(p.Slots, []string{"int", "[]uint64"})
+	case "rotate":
+		return indexProjection, calls == 1 && hasWritableCallees(p) && sig("[]uint64,int,int,int", "[]uint64") && slices.Equal(p.Slots, []string{"int", "int", "[]uint64"})
+	case "sym-merge":
+		return indexProjection, p.Recursive && generalWindow(p) && calls == 2 && hasWritableCallees(p) && sig("[]uint64,int,int,int", "[]uint64")
+	case "stable":
+		return indexProjection, generalWindow(p) && calls == 2 && hasWritableCallees(p) && sig("[]uint64,int", "[]uint64")
 	case "pdqsort":
 		return indexProjection, p.Recursive && p.Writable && loop && sig("[]uint64,int,int,int", "[]uint64")
 	case "break-patterns":
@@ -51,7 +61,7 @@ func contractProjection(p *Program, spec string) (proofProjection, bool) {
 		return indexProjection, nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,bool,[]uint64")
 	case "partition-equal":
 		return indexProjection, nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int,int", "int,[]uint64")
-	case "insertion":
+	case "insertion", "insertion-stable":
 		return indexProjection, nestedHeaders(p) && calls == 1 && sig("[]uint64,int,int", "[]uint64")
 	case "reverse", "reverse-range":
 		inputs := "[]uint64"
@@ -320,6 +330,8 @@ func planLayout(p *Program, policy planPolicy) (*view, error) {
 				// Two descending scans need one extra visit even for an empty window.
 				v.budget = "(2 * (xs.length + 1) + 1)"
 			}
+		} else if generalWindow(p) {
+			v.budget = fmt.Sprintf("(%d * (xs.length + 1))", scanFuelFactor)
 		} else if scalarStateLoop(p) {
 			v.slots = []string{"i", "random", "length", "modulus", "mem"}
 		} else if len(v.slots) == 3 {

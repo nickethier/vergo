@@ -27,6 +27,7 @@ const usage = `vergo <extract|emit|obligations|validate|check|witness> -pkg . (-
   -spec less|compare|sorted|lex|binary|add64  select an ordered profile target
   -spec reverse|reverse-range|break-patterns|insertion|partial-insertion|partition-equal|partition|sift-down|heap-sort|pdqsort|sort  select a mutable slice contract
                          insertion, partial-insertion, partition-equal, partition, sift-down, heap-sort, pdqsort and sort also exist with -by-key, for slices.SortFunc
+  -spec swap-range|rotate|insertion-stable-by-key|sym-merge-by-key|stable-by-key|sort-stable-by-key  select a mutable contract for slices.SortStableFunc
   -helper-proof FILE or SPEC=FILE  positional in callee order, or named once per helper contract
   extract   write validated IR JSON
   emit      write Lean source (optionally with -contract FILE -proof FILE)
@@ -163,13 +164,14 @@ func (a *request) parse(args []string) error {
 	case "mutable":
 		switch a.spec {
 		case "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort", "sort",
-			"insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key", "heap-sort-by-key", "pdqsort-by-key", "sort-by-key":
-		case "reverse", "reverse-range", "break-patterns":
+			"insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key", "heap-sort-by-key", "pdqsort-by-key", "sort-by-key",
+			"rotate", "insertion-stable-by-key", "sym-merge-by-key", "stable-by-key", "sort-stable-by-key":
+		case "reverse", "reverse-range", "break-patterns", "swap-range":
 			if len(a.helpers) != 0 {
 				return errors.New("unused helper proof")
 			}
 		default:
-			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down, heap-sort, pdqsort or sort")
+			return errors.New("mutable requires -spec reverse, reverse-range, break-patterns, insertion, partial-insertion, partition-equal, partition, sift-down, heap-sort, pdqsort, sort or a contract for slices.SortStableFunc")
 		}
 	case "scan":
 		if a.spec != "" && (a.action == "extract" || a.action == "validate") {

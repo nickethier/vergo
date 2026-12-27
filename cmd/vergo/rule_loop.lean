@@ -1226,7 +1226,7 @@ partial def reduce (e : Expr) : MetaM (Expr × Option Expr) := do
   if ← knowsResult n <||> anyResultsOf n then return (e, some e)
   if (← opens n) || matches_ n || lastName n == "implementation" then
     if let some e' ← delta? e then return ← reduce (← openAll e' fun _ => return false)
-  if lastName n == "run" then return (e, some e)
+  if lastName n == "run" || lastName n == "runRec" then return (e, some e)
   if let some m ← matchMatcherApp? e then
     if m.discrs.size == 1 then
       let (d, stuck) ← reduce m.discrs[0]!

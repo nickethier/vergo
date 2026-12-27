@@ -55,6 +55,7 @@ type copier struct {
 	refused   *copyError               // why it does not follow a pointer to an element
 	variable  types.TypeAndValue       // see addressable
 	unlocked  map[*types.Func]bool     // the functions that checkLocks accepts
+	reserves  token.Pos                // a statement that reserved replaced, see reserved_capacity.go
 	locks     bool                     // The copy leaves out calls of Lock and Unlock, see locks.go.
 }
 
@@ -109,7 +110,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
-		about.locks = c.locks
+		about.locks, about.reserves = c.locks, c.reserves
 		if about.first = c.element; c.refused != nil {
 			about.refused = explain(*c.refused)
 			about.refused.feature = FeatureSlice

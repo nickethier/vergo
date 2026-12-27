@@ -6,14 +6,14 @@ packages:
     candidates: [Job.Reset, Limiter.Allow, Meter.Mean, Query.Renew, Token.Deadline, Chained, Expired, Extended, Later, Left, Local, Order, Periods, Same, Stamp, UTC, Unset, Now]
     blockers:
       - selector: Job.Follow
-        code: unsupported_operation
-        feature: type.pointer
+        code: unsupported_callee
+        feature: func.method
       - selector: Job.after
         code: unsupported_operation
-        feature: type.pointer
+        feature: type.struct
       - selector: Job.link
         code: unsupported_operation
-        feature: type.pointer
+        feature: type.struct
       - selector: Identical
         code: unsupported_operation
         feature: type.struct

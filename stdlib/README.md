@@ -42,11 +42,13 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `netip-uint128` | Any sequence of the operations on `uint128` matches 128-bit numbers |
 | `slices` | `slices-sort` | `Sort` always ends, and returns the same `uint64` numbers in order |
 | | `slices-sort-func` | `SortFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal can change places. [More below](#sorting-other-types) |
+| | `slices-sort-stable-func` | `SortStableFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal keep their order. [More below](#sorting-other-types) |
 | | `slices-is-sorted` | `IsSorted` is true exactly for lists of `uint64` in order |
 | | `slices-binary-search` | `BinarySearch` finds the first place for a number in a sorted `[]uint64` |
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
 | | `slices-compare`, `slices-contains`, `slices-equal`, `slices-index`, `slices-max`, `slices-min` | Each matches its definition on lists of `uint64` |
 | `strconv` | `strconv-itoa` | `Itoa` always returns the decimal text: the digits without a zero in front, after a minus sign if the number is negative |
+| | `strconv-quote` | `Quote` always returns, without a panic, a text that starts and ends with a double quote. This covers each text s for which `3*len(s)` fits an `int`: for a longer one, Go can panic. The proof does not say what is between the quotes |
 | `strings` | `strings-cut-prefix`, `strings-cut-suffix` | `CutPrefix` and `CutSuffix` return the rest and whether the affix was there |
 | | `strings-index` | `Index` returns the first position of a text of any length, or -1. The function that does this is `Index` in `internal/stringslite` |
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
@@ -56,14 +58,14 @@ This does not run on every pull request, because it takes too long. It runs ever
 
 ## Sorting other types
 
-Vergo proves things about functions for one type at a time, but `slices.SortFunc` works for every type and every comparison. The target `slices-sort-func` picks one case that stands for all others: a list of `uint64`, where the comparison looks only at the upper 32 bits.
+Vergo proves things about functions for one type at a time, but `slices.SortFunc` and `slices.SortStableFunc` work for every type and every comparison. The targets `slices-sort-func` and `slices-sort-stable-func` pick one case that stands for all others: a list of `uint64`, where the comparison looks only at the upper 32 bits.
 
-Why is that enough? The code of `SortFunc` does not know what its elements are. All it can do is move them and call the comparison. Take any list and any consistent comparison. Give each element a number: its rank in the order goes into the upper half, and its place in the list into the lower half. Elements that compare as equal get the same rank. The comparison of these numbers then gives the same answers, so `SortFunc` makes the same moves, and what the proof says about the numbers is true of the elements.
+Why is that enough? The code of these functions does not know what its elements are. All that it can do is move them and call the comparison. Take any list and any consistent comparison. Give each element a number: its rank in the order goes into the upper half, and its place in the list into the lower half. Elements that compare as equal get the same rank. The comparison of these numbers then gives the same answers, so the code makes the same moves, and what the proof says about the numbers is true of the elements.
 
-This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor and 2<sup>30</sup> on a 32-bit one. It does not cover
+This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor. On a 32-bit one, the limit is 2<sup>30</sup> elements for `SortFunc` and 2<sup>29</sup> for `SortStableFunc`. It does not cover
 
 - a comparison that contradicts itself, such as one that says a < b and b < a
-- `slices.SortStableFunc`, `sort.Slice` and the others in package `sort`, which run other code
+- `sort.Slice`, `sort.SliceStable` and the others in package `sort`, which run other code
 
 The same argument extends `slices-sort` from `uint64` to all types that `slices.Sort` accepts. That code is separate, but it too only moves elements and compares them.
 
@@ -71,7 +73,7 @@ The same argument extends `slices-sort` from `uint64` to all types that `slices.
 
 A proof is about Go code. On most processors Go computes `math.Floor`, `math.Ceil` and `math.Trunc` in assembly instead, or with a single instruction, which Vergo cannot read. The Go code runs on processors for which there is no assembly. That is why these three targets name `linux/mips64le`, which has a 64-bit `uint`, and `linux/arm`, which has a 32-bit one.
 
-So the proofs show that the Go code is right, and one assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
+When a rule of yours calls one of them, Vergo puts [a short definition](../docs/milestones/milestone-108.md#rounding) in its place. The proofs show two things: Go's code returns exactly what the definition says, and that is the whole number that Go's documentation describes. One assumption is left: that the assembly gives the same answers. `TestWholeNumbersMatchAssembly` compares the two on thousands of numbers.
 
 The three `math` proofs also assume that a processor [rounds the result of `+` and `-`](../docs/milestones/milestone-72.md) in the standard way.
 

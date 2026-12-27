@@ -151,7 +151,7 @@ The arguments and results can be scalars, strings, arrays, slices or named recor
 
 The method can [branch](milestones/milestone-12.md), loop, and call value functions and other methods on its own receiver, including ones that write. Each call gets the receiver as it is at that point, and the state that a writing method leaves is what the next statement sees. A write must resolve to a receiver field. Loads observe the latest preceding store. Values already loaded retain their earlier contents.
 
-A loop in a writing method can only call functions that cannot panic. In a read-only method or an ordinary function, a loop [can call functions that panic](milestones/milestone-62.md). A function on values [can call several functions with loops](milestones/milestone-70.md), also from its own loop. A writing method cannot call a function that loops. Recursion, `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
+A loop in a writing method can only call functions that cannot panic. In a read-only method or an ordinary function, a loop [can call functions that panic](milestones/milestone-62.md). A function on values [can call several functions with loops](milestones/milestone-70.md), also from its own loop. A writing method cannot call a function that loops, or [call itself](#functions-that-call-themselves). `defer`, `go`, escaping addresses, pointer comparisons and writes through other pointers are outside this subset. Run `vergo scan` to check a particular method. [Milestone 48](milestones/milestone-48.md) has examples and proofs.
 
 A setter can replace a whole field with a record argument of the same named type. For example, bbolt’s `Meta.SetRootBucket(b InBucket)` stores a complete bucket header. The following property preserves every other field, including the freelist and checksum.
 
@@ -336,7 +336,7 @@ In Lean, such a pointer has two fields. `f_NonNil` says whether it is non-nil, a
 - **The caller must keep all of that unchanged during the call.** Reports state this under `pointer_values`.
 - Compare pointers only with nil. The model does not say whether two pointers are the same.
 - The function can return such a pointer, and can take slices of them.
-- A pointer field that leads back to its own struct type, as in a linked list, is a [field without a model](#fields-without-a-model).
+- A pointer field that leads back to its own struct type makes [a list or a tree](#lists-and-trees).
 
 Vergo uses this model only when no other model of pointers fits. [Milestone 73](milestones/milestone-73.md) has examples and proofs for structs, and [Milestone 84](milestones/milestone-84.md) for optional numbers and strings:
 
@@ -352,6 +352,43 @@ func (s *Settings) GetRetries() int64 {
 Functions that make such pointers have a model too, such as `func Of(n int64) *int64 { return &n }` and generic helpers like `Or[T any](p *T, other T) T`. A pointer to a slice or to another pointer has none.
 
 A loop can keep and return a struct or a pointer ([Milestone 85](milestones/milestone-85.md)), such as the user with an ID or the cheapest item. It can also keep the address of its loop variable, if the module has `go 1.22` or later, or of an element of a slice, if the function and what it calls write to no slice of that type.
+
+### Lists and trees
+
+A struct with a pointer to its own type is a node of a list or a tree:
+
+```go
+type Tree struct {
+	Key         int
+	Left, Right *Tree
+}
+
+func (t *Tree) Insert(key int) *Tree {
+	switch {
+	case t == nil:
+		return &Tree{Key: key}
+	case key < t.Key:
+		return &Tree{t.Key, t.Left.Insert(key), t.Right}
+	case key > t.Key:
+		return &Tree{t.Key, t.Left, t.Right.Insert(key)}
+	}
+	return t
+}
+```
+
+In Lean the pointer is a type with the cases `null` and `node`, so a proof can use induction. `nodes` counts the nodes, and `Valid` says that every number in them fits its Go type.
+
+- **A list or tree from the caller must end.** No pointer in it may lead back to where it came from, and it must have fewer than 2^56 nodes, or 2^28 on a 32-bit target. A node counts once for each way to reach it. Reports state this under `linked_values`.
+- Code can walk through nodes and make new ones. It cannot change a node that a pointer already leads to, as in `last.Next = &Node{}` in a loop.
+- Besides its pointers a node can hold numbers, Booleans, strings and structs of those. Other fields, such as a slice of children, have [no model](#fields-without-a-model).
+
+[Milestone 109](milestones/milestone-109.md) has examples and proofs.
+
+### Functions that call themselves
+
+A function that computes a value can call itself, on lists and trees as well as on numbers, strings and slices. In Lean it takes `fuel`, like a loop, and each call gets one less. A proof shows that some amount is enough, so the recursion ends. Reports state under `recursion` that the proof assumes enough call stack.
+
+Such a function cannot have a loop of its own, write to a pointer or slice, or take a function. Two functions that call each other work only if each such call is the last thing that the function does.
 
 ## Interfaces and type switches
 
@@ -585,7 +622,7 @@ func ByPrice(items []Item) []Item {
 }
 ```
 
-It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For `slices.Sort` and `slices.SortFunc`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
+It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
 The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
 

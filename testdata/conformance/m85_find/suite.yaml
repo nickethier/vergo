@@ -3,14 +3,11 @@ name: m85_find
 features: [type.pointer, type.struct, type.slice, stmt.for, func.method]
 packages:
   - path: example.org/vergo/conformance/m85
-    candidates: [Cheapest, Combined, Dearer, Element, Find, Heaviest, Latest, Lightest, Lookup, PriceOf, Raised, Shelf.All, Shelf.Below, Shelf.Get, Shelf.Has, Smallest]
+    candidates: [Cheapest, Combined, Dearer, Element, End, Find, Heaviest, Latest, Lightest, Lookup, PriceOf, Raised, Shelf.All, Shelf.Below, Shelf.Get, Shelf.Has, Smallest]
     blockers:
       - selector: Emptied
         code: unsupported_operation
         feature: type.slice
-      - selector: End
-        code: unsupported_operation
-        feature: type.pointer
       - selector: Overwritten
         code: unsupported_extraction
         feature: type.slice

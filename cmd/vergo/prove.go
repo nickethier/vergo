@@ -352,10 +352,12 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		fallback.After = ""
 		proof = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
 		proof, library = withTexts(p, withDurations(p, proof)), loopLibraries(p)
+		proof, library = withRecursion(model, proof, library)
 	} else if calculatesFloats(model) {
 		proof, library = floatProof(model, contract)
 	} else {
 		proof, library = arithmeticProof(model, contract)
+		proof, library = withLinkedTypes(model, proof, library)
 	}
 	fallback.Library = func() (check.Compiled, error) { return library.compile(ctx) }
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
@@ -545,6 +547,9 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 func goDomain(name string, v core.RenderValue, depth int) []string {
 	var out []string
 	switch {
+	case v.Linked:
+		// Their number is what makes the length of a list fit an int.
+		out = append(out, fmt.Sprintf("%[1]s.«Valid» ∧ %[1]s.«nodes» ≤ %[2]s", name, v.Max))
 	case v.Valid != "":
 		out = append(out, v.Valid+" "+name)
 	case len(v.Fields) != 0:
