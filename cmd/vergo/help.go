@@ -30,7 +30,7 @@ Go code tested against a Quint model, for services and protocols
   vergo verify                     check the model, and the code against it
 
 Your setup and code
-  vergo setup                      install Lean and write a guide for coding agents
+  vergo setup                      install Lean and write a skill for coding agents
   vergo doctor                     check your Go, Lean and module setup
   vergo scan ./...                 find functions worth a rule and suggest one for each
   vergo version                    show the installed version
