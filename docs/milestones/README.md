@@ -69,3 +69,4 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 110 | [Faster and stronger proofs](milestone-110.md) |
 | 112 | [Proofs about Go's own library](milestone-112.md) |
 | 113 | [Prove slices.SortFunc, strings.Index and strconv.Itoa](milestone-113.md) |
+| 114 | [Prove Go's stable sort and what math.Floor returns](milestone-114.md) |
