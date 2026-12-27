@@ -12,6 +12,8 @@ conform TestLeanArithmetic 8
 conform TestMachineTrace 5
 conform TestNativeBinaries 5
 contracts TestPdqSortLemmas 8
+core TestAddresses 190
+core TestAddressesAgainstGo 90
 core TestAgreementMutants 22
 core TestAppendedNumbers 227
 core TestAppends 60
@@ -213,6 +215,7 @@ core TestWholeNumberOracle 74
 core TestWideNumberTexts 167
 core TestWriterOracle 14
 try TestHang 6
+vergo TestAddressRules 450
 vergo TestArithmeticRules 111
 vergo TestAutoCLI 14
 vergo TestBitRules 90
@@ -247,6 +250,7 @@ vergo TestConformance/m107_tables 90
 vergo TestConformance/m108_duration 220
 vergo TestConformance/m108_path 100
 vergo TestConformance/m108_round 80
+vergo TestConformance/m111_url 200
 vergo TestConformance/m11_composition 171
 vergo TestConformance/m12_conditional_mutation 145
 vergo TestConformance/m13_control_flow 94
@@ -338,6 +342,7 @@ vergo TestDomainCLI 5
 vergo TestDurationRules 110
 vergo TestEqualFoldRules 307
 vergo TestErrorRules 80
+vergo TestEscapeRules 75
 vergo TestExportStandaloneRegression 27
 vergo TestFalseRulesAreNotProved 31
 vergo TestFalseSeveralLoopRules 162

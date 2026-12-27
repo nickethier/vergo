@@ -187,9 +187,9 @@ theorem user (s : Text) {N : Nat} (size : s.length < 72057594037927936) (enough 
 /-! ### Searches, cuts and unescape -/
 
 /-- What a search for a byte finds. -/
-theorem index_known (s : Text) (c : BitVec 8) : -1 ≤ (if [c] = s then 0 else Vergo.indexByte s c) ∧ (if [c] = s then 0 else Vergo.indexByte s c) < s.length ∧
-    (0 ≤ (if [c] = s then 0 else Vergo.indexByte s c) → (s[(if [c] = s then 0 else Vergo.indexByte s c).toNat]?).getD 0 = c) := by
-  rw [Vergo.indexByte_self]
+def Found (s : Text) (c : BitVec 8) (i : Int) : Prop := -1 ≤ i ∧ i < s.length ∧ (0 ≤ i → (s[i.toNat]?).getD 0 = c)
+theorem index_known (s : Text) (c : BitVec 8) : Found s c (Vergo.indexByte s c) := by
+  unfold Found
   rcases Vergo.indexByte_spec s c with ⟨e, _⟩ | ⟨i, e, l, _, _, w⟩ <;> rw [e]
   · exact ⟨by omega, by omega, fun h => by omega⟩
   · refine ⟨by omega, by omega, fun _ => ?_⟩
@@ -198,12 +198,15 @@ theorem index_known (s : Text) (c : BitVec 8) : -1 ≤ (if [c] = s then 0 else V
       conv => lhs; rw [← w]
       rw [List.getElem?_append_right (by omega), a, Nat.sub_self]; rfl
     rw [Int.toNat_natCast, this]; rfl
+/-- Go 1.27 first asks if the text is this byte. Go 1.26 does not. -/
+theorem index_known' (s : Text) (c : BitVec 8) : Found s c (if [c] = s then 0 else Vergo.indexByte s c) := by
+  rw [Vergo.indexByte_self]; exact index_known s c
+macro "byte_found" : tactic => `(tactic| first | exact index_known _ _ | exact index_known' _ _)
 
 --[ CUT: Callee0 Callee1.Callee7 Callee1.Callee9 Callee1.Callee6.Callee2.Callee4
 theorem NS.CUT.parts (s : Text) (size : s.length < 72057594037927936) :
     ∃ r : Text × Text × Bool, (r.1.length ≤ s.length ∧ r.2.1.length ≤ s.length) ∧ NS.CUT.implementation s = .done r := by
-  have i0 : -1 ≤ NS.CUT.Callee0.Callee0.implementation s := (index_known s _).1
-  have i1 : NS.CUT.Callee0.Callee0.implementation s < s.length := (index_known s _).2.1
+  obtain ⟨_, i0, i1, _⟩ : ∃ c, Found s c (NS.CUT.Callee0.Callee0.implementation s) := ⟨_, by byte_found⟩
   unfold NS.CUT.implementation NS.CUT.Callee0.implementation
   generalize NS.CUT.Callee0.Callee0.implementation s = i at i0 i1 ⊢
   by_cases h : i ≥ 0
@@ -282,10 +285,12 @@ macro_rules | `(tactic| avoided) => `(tactic| (
   try simp (disch := omega) only [wrap, List.length_drop, List.length_take, List.length_cons, List.length_nil, Int.toNat_natCast, Int.toNat_zero, decide_eq_true_eq] at *
   omega))
 
+theorem host_found (s : Text) : Found s 58 (NS.Callee1.Callee6.Callee2.Callee1.Callee5.implementation s) := by byte_found
 theorem host_colon (s : Text) : -1 ≤ NS.Callee1.Callee6.Callee2.Callee1.Callee5.implementation s ∧ NS.Callee1.Callee6.Callee2.Callee1.Callee5.implementation s < s.length :=
-  ⟨(index_known s 58).1, (index_known s 58).2.1⟩
-theorem path_at (s : Text) : -1 ≤ NS.Callee1.Callee6.Callee1.implementation s ∧ NS.Callee1.Callee6.Callee1.implementation s < s.length :=
-  ⟨(index_known s 47).1, (index_known s 47).2.1⟩
+  ⟨(host_found s).1, (host_found s).2.1⟩
+theorem path_at (s : Text) : -1 ≤ NS.Callee1.Callee6.Callee1.implementation s ∧ NS.Callee1.Callee6.Callee1.implementation s < s.length := by
+  have h : Found s 47 (NS.Callee1.Callee6.Callee1.implementation s) := by byte_found
+  exact ⟨h.1, h.2.1⟩
 
 theorem apart {s : Text} {a b : Int} (ha : Last s 91 a) (hb : Last s 93 b) (za : a = 0) (zb : 0 ≤ b) : b ≠ 0 := by
   intro e
@@ -293,7 +298,7 @@ theorem apart {s : Text} {a b : Int} (ha : Last s 91 a) (hb : Last s 93 b) (za :
   exact absurd ((ha.2.2.1 (by omega)).symm.trans (hb.2.2.1 (by omega))) (by decide)
 
 theorem both_ends {s : Text} {a : Int} (h : Last s 58 a) (first : NS.Callee1.Callee6.Callee2.Callee1.Callee5.implementation s ≠ -1) : 0 ≤ a :=
-  Classical.byContradiction fun no => h.2.2.2 (by omega) _ (by have := host_colon s; omega) (host_colon s).2 ((index_known s 58).2.2 (by have := (host_colon s).1; exact (by omega : 0 ≤ NS.Callee1.Callee6.Callee2.Callee1.Callee5.implementation s)))
+  Classical.byContradiction fun no => h.2.2.2 (by omega) _ (by have := host_colon s; omega) (host_colon s).2 ((host_found s).2.2 (by have := (host_colon s).1; exact (by omega : 0 ≤ NS.Callee1.Callee6.Callee2.Callee1.Callee5.implementation s)))
 
 theorem host {n N : Nat} (small : n < 72057594037927936) (enough : 4 * n + 1000 ≤ N) (scheme x : Text) {s : Text} (size : s.length ≤ n) :
     Done (fun r : Text × GoRecords.Error => NS.Callee1.Callee6.Callee2.Callee1.Step.done r.1 r.2) (fun _ => True) N (fun f => NS.Callee1.Callee6.Callee2.Callee1.implementation scheme s x f) := by
