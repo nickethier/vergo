@@ -200,6 +200,19 @@ targets:
       - partial-insertion-by-key=slices/sortfunc/PartialInsertion.proof
       - partition-equal-by-key=slices/sortfunc/PartitionEqual.proof
       - partition-by-key=slices/sortfunc/Partition.proof
+  - name: slices-sort-stable-func
+    package: ./slices/sortfunc
+    func: SortStableFunc
+    profile: mutable
+    spec: sort-stable-by-key
+    proof: slices/sortfunc/SortStable.proof
+    helper_proofs:
+      - stable-by-key=slices/sortfunc/Stable.proof
+      - insertion-stable-by-key=slices/sortfunc/InsertionStable.proof
+      - less-by-key=slices/sortfunc/Compare.proof
+      - sym-merge-by-key=slices/sortfunc/SymMerge.proof
+      - rotate=slices/sortfunc/Rotate.proof
+      - swap-range=slices/sortfunc/SwapRange.proof
   - name: strconv-itoa
     package: strconv
     func: Itoa

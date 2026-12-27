@@ -42,6 +42,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `netip-uint128` | Any sequence of the operations on `uint128` matches 128-bit numbers |
 | `slices` | `slices-sort` | `Sort` always ends, and returns the same `uint64` numbers in order |
 | | `slices-sort-func` | `SortFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal can change places. [More below](#sorting-other-types) |
+| | `slices-sort-stable-func` | `SortStableFunc` always ends, and returns the same elements in the order of the comparison. Elements that compare as equal keep their order. [More below](#sorting-other-types) |
 | | `slices-is-sorted` | `IsSorted` is true exactly for lists of `uint64` in order |
 | | `slices-binary-search` | `BinarySearch` finds the first place for a number in a sorted `[]uint64` |
 | | `slices-reverse` | `Reverse` reverses a `[]uint64` |
@@ -56,14 +57,14 @@ This does not run on every pull request, because it takes too long. It runs ever
 
 ## Sorting other types
 
-Vergo proves things about functions for one type at a time, but `slices.SortFunc` works for every type and every comparison. The target `slices-sort-func` picks one case that stands for all others: a list of `uint64`, where the comparison looks only at the upper 32 bits.
+Vergo proves things about functions for one type at a time, but `slices.SortFunc` and `slices.SortStableFunc` work for every type and every comparison. The targets `slices-sort-func` and `slices-sort-stable-func` pick one case that stands for all others: a list of `uint64`, where the comparison looks only at the upper 32 bits.
 
-Why is that enough? The code of `SortFunc` does not know what its elements are. All it can do is move them and call the comparison. Take any list and any consistent comparison. Give each element a number: its rank in the order goes into the upper half, and its place in the list into the lower half. Elements that compare as equal get the same rank. The comparison of these numbers then gives the same answers, so `SortFunc` makes the same moves, and what the proof says about the numbers is true of the elements.
+Why is that enough? The code of these functions does not know what its elements are. All that it can do is move them and call the comparison. Take any list and any consistent comparison. Give each element a number: its rank in the order goes into the upper half, and its place in the list into the lower half. Elements that compare as equal get the same rank. The comparison of these numbers then gives the same answers, so the code makes the same moves, and what the proof says about the numbers is true of the elements.
 
-This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor and 2<sup>30</sup> on a 32-bit one. It does not cover
+This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor. On a 32-bit one, the limit is 2<sup>30</sup> elements for `SortFunc` and 2<sup>29</sup> for `SortStableFunc`. It does not cover
 
 - a comparison that contradicts itself, such as one that says a < b and b < a
-- `slices.SortStableFunc`, `sort.Slice` and the others in package `sort`, which run other code
+- `sort.Slice`, `sort.SliceStable` and the others in package `sort`, which run other code
 
 The same argument extends `slices-sort` from `uint64` to all types that `slices.Sort` accepts. That code is separate, but it too only moves elements and compares them.
 

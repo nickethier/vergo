@@ -87,27 +87,16 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 	return l.planPhases(headers, false)
 }
 
-// planWindowLoops plans several loops in a function that writes its slice. The
-// layouts that proof modules already use come first, so no model of theirs can
-// change. Everything else gets a layout that puts no limit on how the loops
-// follow or contain each other, because each transition names the next header.
+// planWindowLoops plans several loops in a function that writes its slice. Two
+// and four loops keep the layouts that proof modules use, with their limits, so
+// no model of theirs can change. Other numbers get a layout that has no limit on
+// how the loops follow or contain each other, because each transition names the
+// next header.
 func (l *lowering) planWindowLoops(headers []*ssa.BasicBlock) error {
 	if len(headers) > maxWindowLoops {
 		return l.fail(headers[maxWindowLoops].Instrs[0], "multiple loop headers")
 	}
-	var known error
-	if n := len(headers); n == 2 || n == 4 {
-		if known = l.planPhases(headers, false); known == nil {
-			return nil
-		}
-	}
-	if err := l.planPhases(headers, true); err != nil {
-		if known != nil {
-			return known
-		}
-		return err
-	}
-	return nil
+	return l.planPhases(headers, len(headers) != 2 && len(headers) != 4)
 }
 
 func (l *lowering) planPhases(headers []*ssa.BasicBlock, general bool) error {
