@@ -21,10 +21,14 @@ var fuelSupport string
 // takesFuel reports whether the model of p has a fuel argument.
 func (p *Program) takesFuel() bool { return p.genericLoop() || p.OwnFuel }
 
+// Loops reports whether a proof about p has to deal with loops, its own or those
+// of functions that it calls.
+func (p *Program) Loops() bool { return p.takesFuel() && !p.HasUnwind() }
+
 // giveOwnFuel changes every caller of a loop below and including p to OwnFuel.
 // It reports whether p takes fuel.
 func (p *Program) giveOwnFuel() bool {
-	calls := false
+	calls := p.callsItself()
 	for _, q := range p.Callees {
 		calls = q.giveOwnFuel() || calls
 	}
@@ -145,7 +149,7 @@ func (p *Program) validateOwnFuel() error {
 	default:
 		return fmt.Errorf("%w requires a function on values", errOwnFuel)
 	}
-	if len(p.Blocks) != 0 || !slices.ContainsFunc(p.Callees, (*Program).takesFuel) {
+	if len(p.Blocks) != 0 || !p.callsItself() && !slices.ContainsFunc(p.Callees, (*Program).takesFuel) {
 		return fmt.Errorf("%w without a call to a loop", errOwnFuel)
 	}
 	if !p.returnsValues() {
@@ -190,6 +194,9 @@ func (p *Program) returnsValues() bool {
 // checkOwnedSlices looks at.
 func (p *Program) plainValue(t string) bool {
 	r, record := p.Records[t]
+	if r.Linked {
+		return true // validateLinked allows nothing else in a node
+	}
 	if r.Pointer {
 		t = r.Fields[pointerValue].Type
 		r, record = p.Records[t]
@@ -222,6 +229,9 @@ func (v *view) fuelName() string {
 // runCall renders the call e to a function that takes fuel, given the form of
 // the callee and its arguments.
 func (v *view) runCall(e *Expr, form string, args []string) string {
+	if e.ID == selfCallee {
+		return par("ranSelf " + par(app("recur", args)))
+	}
 	args = append(slices.Clone(args), v.fuelName())
 	return par(fmt.Sprintf("ran%d %s", e.ID, par(app(v.calls[e.ID].ns+form, args))))
 }
@@ -233,26 +243,34 @@ func (v *view) renderRuns() string {
 		return ""
 	}
 	var b strings.Builder
-	for i, call := range v.calls {
-		if call.encoding != stepResult {
-			continue
-		}
-		types := make([]string, len(call.boundary.Results))
-		for j, r := range call.boundary.Results {
-			types[j] = r.LeanType
-		}
+	declare := func(name, step string, types []string) {
 		t, names := strings.Join(types, " × "), numbered("r", len(types))
 		if len(types) == 0 {
 			t = "Unit"
 		}
-		fmt.Fprintf(&b, "\ndef ran%d : %s.Step → Vergo.Run %s\n  | %s => .done %s\n  | .panic => .panic\n  | _ => .exhausted\n",
-			i, call.ns, par(t), app(".done", names), tuple(names))
+		fmt.Fprintf(&b, "\ndef %s : %s → Vergo.Run %s\n  | %s => .done %s\n  | .panic => .panic\n  | _ => .exhausted\n",
+			name, step, par(t), app(".done", names), tuple(names))
+	}
+	for i, call := range v.calls {
+		if call.encoding == stepResult {
+			types := make([]string, len(call.boundary.Results))
+			for j, r := range call.boundary.Results {
+				types[j] = r.LeanType
+			}
+			declare(fmt.Sprintf("ran%d", i), call.ns+".Step", types)
+		}
+	}
+	if v.p.callsItself() {
+		declare("ranSelf", "Step", v.resultTypes)
 	}
 	return b.String()
 }
 
 // renderFueled renders a function without a loop that calls one.
 func (v *view) renderFueled(body, code string) string {
+	if v.p.callsItself() {
+		return v.renderSelfCalls(body, code)
+	}
 	bind, names := v.bind+" (fuel : Nat)", append(slices.Clone(v.names), "fuel")
 	equal := app("implementation", names) + " = " + app("interpreted", names)
 	lemmas := []string{"implementation", "interpreted", "program", "Vergo.eval", "Vergo.value", "Vergo.Run.eval_check"}

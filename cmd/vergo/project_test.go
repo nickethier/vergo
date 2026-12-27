@@ -163,13 +163,13 @@ func TestProjectSupportDiamond(t *testing.T) {
 // A proof about Go's own search code uses the definitions that Vergo trusts for
 // the assembly, not a copy of them.
 func TestProjectTrustedModules(t *testing.T) {
-	for name, file := range map[string]string{"Search": "Search.lean", "TextSearch": "TextSearch.lean"} {
+	for name, file := range map[string]string{"Search": "Search.lean", "TextSearch": "TextSearch.lean", "FloatArith": "FloatArith.lean"} {
 		want, err := os.ReadFile(filepath.Join("..", "..", "internal", "core", file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		ms := appendSupportModules(nil, "import Model\nimport "+name+"\n")
-		if len(ms) != 1 || ms[0].Name != name || ms[0].Source != string(want) {
+		if len(ms) != 1 || ms[0].Name != name || strings.TrimPrefix(ms[0].Source, "import Model\n") != string(want) {
 			t.Errorf("import %s: got %d modules", name, len(ms))
 		}
 	}

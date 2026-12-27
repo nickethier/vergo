@@ -21,14 +21,18 @@ var searchSupport string
 var textSearchSupport string
 
 // TrustedModule returns the source of a module with the definitions that Vergo
-// trusts for a search. A contract imports it to prove Go's own code against the
-// same definitions, unless its model already contains them.
+// trusts for a search or for a function of package math. A contract imports it to
+// prove Go's own code against the same definitions, unless its model already
+// contains them.
 func TrustedModule(name string) (string, bool) {
 	switch name {
 	case "Search":
 		return searchSupport, true
 	case "TextSearch":
 		return textSearchSupport, true
+	case "FloatArith":
+		// A model that only compares numbers has the definitions this one needs.
+		return "import Model\n" + floatArithSupport, true
 	}
 	return "", false
 }
@@ -448,7 +452,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 	for i, a := range fixed {
 		special = special || a != nil && number(a.Type) && indexesField(f, i, 0)
 	}
-	if !special && (len(rest) == len(args) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f) && !l.graph.computesArray(f, fixed, 0)) {
+	if !special && (len(rest) == len(args) || callsDirectly(f, f) || !l.graph.errors.foldsLoops(f, fixed, key) && !searchesText(f, fixed, 0) && !l.graph.returnsCodes(f) && !l.graph.computesArray(f, fixed, 0)) {
 		return 0, nil, false, nil
 	}
 	if id, ok := l.fixedCallees[key]; ok {

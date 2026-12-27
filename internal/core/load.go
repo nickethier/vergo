@@ -139,7 +139,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, active: map[*ssa.Function]bool{}}
 }
 
 // root models calls to unknown code only in a function that has no other model,
@@ -246,6 +246,21 @@ func laterLine(original, copied error) bool {
 // direct tries the model that describes writes first. It uses the others only for
 // a function that this model rejects, so that they change no earlier model.
 func (g *graph) direct(f *ssa.Function, args ...types.Type) (*Program, error) {
+	p, err := g.unlinked(f, args...)
+	if err == nil || g.linked || g.pointers || g.unknown != nil || !usesLinked(f) {
+		return p, err
+	}
+	h := g.fresh()
+	h.rule, h.copied, h.linked = g.rule, g.copied, true
+	q, other := h.unlinked(f, args...)
+	if other != nil && !strings.Contains(err.Error(), "is not modeled") {
+		return nil, err
+	}
+	return q, other
+}
+
+// unlinked is direct without another attempt that gives lists and trees a model.
+func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	p, err := g.checked(f, args...)
 	if err == nil || g.pointers {
 		return p, err
@@ -382,6 +397,7 @@ type graph struct {
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	linked      bool                     // Pointers can lead to lists and trees, see linked.go.
 	values      bool                     // Model slices of uint64 as values, without their storage.
 	pointers    bool                     // Pointers are values.
 	variants    *variantSet              // Interfaces are values. Only with pointers.
@@ -717,7 +733,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.skips = rootSkips(f, g.fieldMaps, g.unknown != nil)
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
-			g.skips.variants, g.skips.unknown, g.skips.rule = g.variants, g.unknown != nil, g.rule
+			g.skips.variants, g.skips.unknown, g.skips.rule, g.skips.linked = g.variants, g.unknown != nil, g.rule, g.linked
 			if g.unknown != nil {
 				g.skips.outside = outsideStructs(f)
 			}
@@ -1180,9 +1196,6 @@ func (l *lowering) findLoop() error {
 		for _, s := range b.Succs {
 			if s.Dominates(b) && !slices.Contains(headers, s) && (l.fold == nil || l.fold.reachable[s]) {
 				headers = append(headers, s)
-				if l.p.Writable && len(headers) > 4 {
-					return l.fail(b.Instrs[len(b.Instrs)-1], "multiple loop headers")
-				}
 			}
 		}
 	}
@@ -1193,14 +1206,14 @@ func (l *lowering) findLoop() error {
 	if l.p.Writable && len(headers) == 1 && !every(l.p.Inputs[1:], "int") {
 		l.p.Version = wireVersion(explicitFuel)
 	}
-	if l.p.Writable && len(headers) == 3 {
-		return l.fail(headers[2].Instrs[0], "multiple loop headers")
-	}
 	if err := l.prepareLocalMaps(); err != nil {
 		return err
 	}
 	if err := l.findLocalStructs(true); err != nil {
 		return err
+	}
+	if l.p.Writable && len(headers) > 1 {
+		return l.planWindowLoops(headers)
 	}
 	if l.structs != nil || l.projection != nil || l.keepsMap || len(headers) > 1 || !l.p.Writable && (l.callback != nil || l.hasByteArrays() || !l.legacyLoop(headers[0])) {
 		return l.planLoops(headers)
@@ -1538,7 +1551,12 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return nil, l.fail(c, "recursive call changes type arguments")
 		}
 		if !sliceTransformer(l.p) || l.header == nil {
-			return nil, l.fail(c, "recursive call requires a writable slice transformer with a loop")
+			if problem := l.recursionProblem(); problem != "" {
+				return nil, l.fail(c, problem)
+			}
+			if slices.Contains(e.Args, nil) {
+				return nil, l.fail(c, "recursive call with a function or a fixed table as argument")
+			}
 		}
 		l.p.Recursive = true
 	} else {
@@ -2046,7 +2064,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = x
 				continue
 			}
-			if r, ok := l.p.Records[dest]; ok && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) && slices.Equal(r.Skipped, l.p.Records[x.Type].Skipped) {
+			if r, ok := l.p.Records[dest]; ok && !r.Linked && slices.Equal(r.Fields, l.p.Records[x.Type].Fields) && slices.Equal(r.Skipped, l.p.Records[x.Type].Skipped) {
 				args := make([]*Expr, len(r.Fields))
 				for i := range args {
 					args[i] = l.field(x, i)

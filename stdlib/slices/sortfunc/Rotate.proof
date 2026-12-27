@@ -1,0 +1,101 @@
+import Contract
+
+open List (getElem?_take getElem?_drop)
+
+/-- Two lists with the same elements at every position. -/
+private theorem ext {xs ys : List Nat} (h : ∀ k : Nat, xs[k]? = ys[k]?) : xs = ys := List.ext_getElem? h
+
+/-- The blocks `[s, m)` and `[m, e)` exchanged. -/
+private def turned (xs : List Nat) (s m e : Nat) (k : Nat) : Option Nat :=
+  if s ≤ k ∧ k < s + (e - m) then xs[k + (m - s)]?
+  else if s + (e - m) ≤ k ∧ k < e then xs[k - (e - m)]? else xs[k]?
+
+/-- What is left is to exchange the `i` elements before `m` and the `j` after it. -/
+private def Left (xs : List Nat) (a m b i j : Nat) (mem : List Nat) : Prop :=
+  mem.length = xs.length ∧ ∀ k, turned mem (m - i) m (m + j) k = turned xs a m b k
+
+private theorem run_correct (xs : List Nat) (a m b : Nat) (small : 2 * xs.length < Target.intLimit)
+    (fits : b ≤ xs.length) (fuel i j : Nat) (mem : List Nat) (hi : 0 < i) (hj : 0 < j) (im : i ≤ m)
+    (jb : m + j ≤ b) (inv : Left xs a m b i j mem) (enough : i + j ≤ fuel) :
+    ∃ result, run xs a m b fuel i j mem = some result ∧ ∀ k, result[k]? = turned xs a m b k := by
+  have limit : (2 * xs.length : Int) < indexLimit := by
+    change (2 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  induction fuel generalizing i j mem with
+  | zero => omega
+  | succ fuel ih =>
+    obtain ⟨size, same⟩ := inv
+    have smallMem : 2 * mem.length < Target.intLimit := by omega
+    have r1 : -indexLimit ≤ (m - i : Int) ∧ (m - i : Int) < indexLimit := by omega
+    have c1 : (m - i : Int) = ((m - i : Nat) : Int) := by omega
+    rw [run]
+    rcases Nat.lt_trichotomy i j with lt | rfl | gt
+    · obtain ⟨ys, out, len, moved⟩ := Callee0.proved mem (m - i) (m + j - i) i smallMem (by omega) (by omega)
+      have r2 : -indexLimit ≤ (m + j : Int) ∧ (m + j : Int) < indexLimit := by omega
+      have r3 : -indexLimit ≤ (m + j - i : Int) ∧ (m + j - i : Int) < indexLimit := by omega
+      have r4 : -indexLimit ≤ (j - i : Int) ∧ (j - i : Int) < indexLimit := by omega
+      have c2 : (m + j - i : Int) = ((m + j - i : Nat) : Int) := by omega
+      have c3 : (j - i : Int) = ((j - i : Nat) : Int) := by omega
+      have ne : (i : Int) ≠ j := by omega
+      have ng : ¬(i : Int) > j := by omega
+      obtain ⟨result, rest, done⟩ := ih i (j - i) ys hi (by omega) im (by omega) (by
+        refine ⟨by omega, fun k => ?_⟩
+        rw [← same k]
+        simp only [turned, moved]
+        repeat' split
+        all_goals first | omega | rfl | (congr 1; omega)) (by omega)
+      refine ⟨result, ?_, done⟩
+      rw [step, if_pos ne, if_neg ng, if_pos r1, if_pos r2, if_pos r3, c1, c2, out]
+      simp only [Option.elim, if_pos r4]
+      rw [c3]; exact rest
+    · obtain ⟨ys, out, len, moved⟩ := Callee0.proved mem (m - i) m i smallMem (by omega) (by omega)
+      have e : ¬(i : Int) ≠ i := by omega
+      refine ⟨ys, ?_, fun k => ?_⟩
+      · rw [step, if_neg e, if_pos r1, c1, out]; rfl
+      · rw [← same k, moved]
+        simp only [turned]
+        repeat' split
+        all_goals first | omega | rfl | (congr 1; omega)
+    · obtain ⟨ys, out, len, moved⟩ := Callee0.proved mem (m - i) m j smallMem (by omega) (by omega)
+      have r4 : -indexLimit ≤ (i - j : Int) ∧ (i - j : Int) < indexLimit := by omega
+      have c3 : (i - j : Int) = ((i - j : Nat) : Int) := by omega
+      have ne : (i : Int) ≠ j := by omega
+      have g : (i : Int) > j := by omega
+      obtain ⟨result, rest, done⟩ := ih (i - j) j ys (by omega) hj (by omega) jb (by
+        refine ⟨by omega, fun k => ?_⟩
+        rw [← same k]
+        simp only [turned, moved]
+        repeat' split
+        all_goals first | omega | rfl | (congr 1; omega)) (by omega)
+      refine ⟨result, ?_, done⟩
+      rw [step, if_pos ne, if_pos g, if_pos r1, c1, out]
+      simp only [Option.elim, if_pos r4]
+      rw [c3]; exact rest
+
+theorem proved : Contract := by
+  intro xs a m b small am mb fits
+  have limit : (2 * xs.length : Int) < indexLimit := by
+    change (2 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  have r1 : -indexLimit ≤ (m - a : Int) ∧ (m - a : Int) < indexLimit := by omega
+  have r2 : -indexLimit ≤ (b - m : Int) ∧ (b - m : Int) < indexLimit := by omega
+  have c1 : (m - a : Int) = ((m - a : Nat) : Int) := by omega
+  have c2 : (b - m : Int) = ((b - m : Nat) : Int) := by omega
+  obtain ⟨result, out, same⟩ := run_correct xs a m b small fits (xs.length + 1) (m - a) (b - m) xs
+    (by omega) (by omega) (by omega) (by omega)
+    ⟨rfl, fun k => by rw [show m - (m - a) = a by omega, show m + (b - m) = b by omega]⟩ (by omega)
+  have start : entry xs a m b = .next ((m - a : Nat) : Int) ((b - m : Nat) : Int) xs := by
+    rw [entry, if_pos r1, if_pos r2, c1, c2]
+  have e : implementation xs a m b = some result := by
+    rw [implementation, start]; exact out
+  rw [e]
+  congr 1
+  apply ext
+  intro k
+  have l1 : (xs.take a).length = a := by rw [List.length_take]; omega
+  have l2 : ((xs.drop m).take (b - m)).length = b - m := by rw [List.length_take, List.length_drop]; omega
+  have l3 : ((xs.drop a).take (m - a)).length = m - a := by rw [List.length_take, List.length_drop]; omega
+  rw [same k, turned]
+  simp only [List.getElem?_append, List.length_append, l1, l2, l3, getElem?_take, getElem?_drop]
+  repeat' split
+  all_goals first | omega | rfl | (congr 1; omega)

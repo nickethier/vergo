@@ -135,6 +135,9 @@ func writeTried(out *strings.Builder, r try.Result) {
 		case rest <= r.Tried/10:
 			fmt.Fprintf(out, "           Only %s went further. Most stopped at %s.\n", plural(rest, "input"), scanLocation(*r.EarlyAt))
 		}
+		if r.Message != "" {
+			fmt.Fprintf(out, "           %s\n", r.Message)
+		}
 		if len(r.Zeroed) != 0 {
 			fmt.Fprintf(out, "           %s\n", zeroedFields(r))
 		}

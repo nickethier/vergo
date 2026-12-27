@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/contracts"
 	"github.com/nickethier/vergo/internal/core"
 )
@@ -22,9 +20,9 @@ var numberWriters = []struct {
 }
 
 // numberModule is about the code that strconv.Itoa runs.
-var numberModule = sync.OnceValues(func() (check.Compiled, error) {
+var numberModule = generatedLibrary("DecimalText", func() string {
 	source, _ := contracts.Support("DecimalText")
-	return check.CompileCached(check.Module{Name: "DecimalText", Source: source})
+	return source
 })
 
 // sameDecimal shows that the digits in the model of fmt.Sprintf are the same.
@@ -37,25 +35,17 @@ theorem same_decimal (n : Int) : Vergo.decimal n = DecimalText.decimal n := by
 `
 
 // withNumbers adds what is known about each function that writes a number to a
-// proof and its library.
-func withNumbers(p *core.Program, model, proof string, library func() (check.Compiled, error)) (string, func() (check.Compiled, error)) {
+// proof.
+func withNumbers(p *core.Program, model, proof string) string {
 	facts := numberFactsFor(p, "", model)
 	if facts == "" {
-		return proof, library
+		return proof
 	}
 	if writesNumbers(model) {
 		facts = sameDecimal + facts
 	}
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\nimport DecimalText\n", 1)
-	proof = strings.Replace(proof, "\n\n", "\n\n"+facts+"\n", 1)
-	return proof, func() (check.Compiled, error) {
-		numbers, err := numberModule()
-		if err != nil {
-			return numbers, err
-		}
-		loops, err := library()
-		return loops.With(numbers), err
-	}
+	return strings.Replace(proof, "\n\n", "\n\n"+facts+"\n", 1)
 }
 
 // numberFactsFor proves what each such function in p returns. The model of p is in

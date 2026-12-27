@@ -52,7 +52,7 @@ func (v Version) Newer(w Version) bool {
 
 func (v Version) minor() uint64 { return v.Minor }
 
-// Every method below uses a field without a model, directly or as part of a
+// Most methods below use a field without a model, directly or as part of a
 // whole struct.
 
 func (c *Cache) Last() bool           { return c.next == nil }

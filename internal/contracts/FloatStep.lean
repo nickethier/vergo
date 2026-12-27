@@ -332,4 +332,188 @@ theorem ceil_rounds {w : Nat} (hw : w = 32 ∨ w = 64) (x : BitVec 64) :
     · rw [flip_msb, b, flip_msb, Bool.not_not]
     · rw [v, c, v, Int.mul_neg]
 
+/-! ### Vergo's own definitions
+
+Rules about math.Floor, math.Ceil and math.Trunc use Vergo.Float64.floor, ceil and
+trunc. These results have the right value, and only one number has it. -/
+
+theorem size_inj {m n : Nat} (hm : m < 9218868437227405312) (hn : n < 9218868437227405312) (h : size m = size n) : m = n := by
+  rw [← round_size hm, h, round_size hn]
+
+theorem rounds_unique {whole : Int → Int} {x a b : BitVec 64} (ha : Rounds whole x a) (hb : Rounds whole x b) : a = b := by
+  by_cases fin : Finite x
+  · obtain ⟨fa, sa, va⟩ := ha.2 fin
+    obtain ⟨fb, sb, vb⟩ := hb.2 fin
+    have s := sa.trans sb.symm
+    refine ext s (size_inj fa fb ?_)
+    have v := va.trans vb.symm
+    rw [value_eq, value_eq, s] at v
+    cases h : b.msb <;> simp only [h, Bool.false_eq_true, if_false, if_true] at v <;> omega
+  · rw [ha.1 fin, hb.1 fin]
+
+theorem down_eq (n : Nat) : Vergo.Float.down F n = drop n := (drop_eq n).symm
+
+theorem up_small {n : Nat} (pos : 0 < n) (h : n < 4607182418800017408) : Vergo.Float.up F n = 4607182418800017408 := by
+  unfold Vergo.Float.up
+  rw [if_neg (by omega)]
+  exact if_pos h
+
+theorem up_large {n : Nat} (h : 4607182418800017408 ≤ n) :
+    Vergo.Float.up F n = if n % 2 ^ (1075 - n / 4503599627370496) = 0 then n
+      else n - n % 2 ^ (1075 - n / 4503599627370496) + 2 ^ (1075 - n / 4503599627370496) := by
+  unfold Vergo.Float.up
+  rw [if_neg (by omega)]
+  refine (if_neg (show ¬ n < 4607182418800017408 by omega)).trans ?_
+  show n + (2 ^ (1075 - n / 4503599627370496) - 1) - (n + (2 ^ (1075 - n / 4503599627370496) - 1)) % 2 ^ (1075 - n / 4503599627370496) = _
+  have pos := Nat.two_pow_pos (1075 - n / 4503599627370496)
+  generalize 2 ^ (1075 - n / 4503599627370496) = s at *
+  have dm := Nat.div_add_mod n s
+  have ml := Nat.mod_lt n pos
+  generalize n / s = k at dm
+  generalize n % s = r at *
+  split
+  · next z =>
+    rw [show n + (s - 1) = s * k + (s - 1) by omega, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]; omega
+  · next z =>
+    rw [show n + (s - 1) = s * (k + 1) + (r - 1) by rw [Nat.mul_succ]; omega, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega), Nat.mul_succ]
+    omega
+
+/-- One step further in the bits is the next whole number. -/
+theorem size_next {n : Nat} (low : 4607182418800017408 ≤ n) (high : n < 4841369599423283200) :
+    size (n - n % 2 ^ (1075 - n / 4503599627370496) + 2 ^ (1075 - n / 4503599627370496)) = size (drop n) + one := by
+  have dr : drop n = n - n % 2 ^ (1075 - n / 4503599627370496) := by
+    unfold drop; rw [if_neg (by omega), if_pos high]
+  rw [dr]
+  obtain ⟨q, r, hr, e⟩ : ∃ q r, r < 4503599627370496 ∧ n = 4503599627370496 * q + r :=
+    ⟨n / 4503599627370496, n % 4503599627370496, Nat.mod_lt _ (by decide), by omega⟩
+  have dq : n / 4503599627370496 = q := by omega
+  rw [dq]
+  generalize hk : 1075 - q = k
+  have p : 4503599627370496 = 2 ^ k * 2 ^ (52 - k) := pow_split (c := 52) (by omega)
+  have o : one = 2 ^ k * 2 ^ (q - 1) := by unfold one; exact pow_split (by unfold digits; omega)
+  have m : n % 2 ^ k = r % 2 ^ k := by
+    rw [e, show 4503599627370496 * q = 2 ^ k * (2 ^ (52 - k) * q) by rw [← Nat.mul_assoc, ← p], Nat.mul_add_mod]
+  rw [m]
+  -- r without its fraction is a multiple of the step, so a step more is at most 2^52.
+  have fit : r - r % 2 ^ k + 2 ^ k ≤ 4503599627370496 := by
+    have dm := Nat.div_add_mod r (2 ^ k)
+    have less : r / 2 ^ k < 2 ^ (52 - k) := by
+      rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos k), Nat.mul_comm, ← p]; exact hr
+    have := Nat.mul_le_mul_left (2 ^ k) (Nat.succ_le_of_lt less)
+    rw [← p, Nat.mul_succ] at this
+    omega
+  have le := Nat.mod_le r (2 ^ k)
+  rw [show n - r % 2 ^ k = 4503599627370496 * q + (r - r % 2 ^ k) by omega,
+    size_normal (by omega) (by omega), o, ← Nat.add_mul, Nat.add_assoc]
+  by_cases c : r - r % 2 ^ k + 2 ^ k = 4503599627370496
+  · rw [Nat.add_assoc, c, show 4503599627370496 * q + 4503599627370496 = 4503599627370496 * (q + 1) + 0 by omega,
+      size_normal (by omega) (by decide), show q + 1 - 1 = q - 1 + 1 by omega, Nat.pow_succ]
+    omega
+  · rw [Nat.add_assoc, size_normal (by omega) (by omega)]
+
+/-- up is the smallest whole number that is not below n. -/
+theorem size_up {n : Nat} (_ : n < 9218868437227405312) :
+    size (Vergo.Float.up F n) = if size n = size (drop n) then size n else size (drop n) + one := by
+  by_cases z : n = 0
+  · subst z; rfl
+  by_cases small : n < 4607182418800017408
+  · have d : drop n = 0 := by unfold drop; rw [if_pos small]
+    have s : size n ≠ 0 := by
+      intro h; exact z (size_inj (by omega) (by decide) (h.trans (show 0 = size 0 from rfl)))
+    rw [up_small (by omega) small, d, show size 0 = 0 from rfl, if_neg s, Nat.zero_add,
+      show (4607182418800017408 : Nat) = 4503599627370496 * 1023 + 0 by rfl, size_normal (by decide) (by decide)]
+    unfold one; exact (pow_split (a := 52) (b := 1023 - 1) (by rfl)).symm
+  rw [up_large (by omega)]
+  by_cases high : n < 4841369599423283200
+  · have dr : drop n = n - n % 2 ^ (1075 - n / 4503599627370496) := by
+      unfold drop; rw [if_neg small, if_pos high]
+    have le := Nat.mod_le n (2 ^ (1075 - n / 4503599627370496))
+    by_cases c : n % 2 ^ (1075 - n / 4503599627370496) = 0
+    · rw [if_pos c, if_pos (by rw [dr, c, Nat.sub_zero])]
+    · rw [if_neg c, size_next (by omega) high, if_neg]
+      intro h
+      have := size_inj (by omega) (Nat.lt_of_le_of_lt (drop_le n) (by omega)) h
+      omega
+  · have d : drop n = n := by unfold drop; rw [if_neg small, if_neg high]
+    rw [show 1075 - n / 4503599627370496 = 0 by omega, Nat.pow_zero, Nat.mod_one, if_pos rfl, d, if_pos rfl]
+
+theorem up_bounds {n : Nat} (h : n < 9223372036854775808) :
+    Vergo.Float.up F n < 9223372036854775808 ∧
+      (n < 9218868437227405312 → Vergo.Float.up F n < 9218868437227405312) ∧
+      (9218868437227405312 ≤ n → Vergo.Float.up F n = n) := by
+  by_cases z : n = 0
+  · subst z; decide
+  by_cases small : n < 4607182418800017408
+  · rw [up_small (by omega) small]; omega
+  rw [up_large (by omega)]
+  by_cases high : n < 4841369599423283200
+  · have := Nat.pow_le_pow_right (n := 2) (by decide) (show 1075 - n / 4503599627370496 ≤ 52 by omega)
+    split <;> omega
+  · rw [show 1075 - n / 4503599627370496 = 0 by omega, Nat.pow_zero, Nat.mod_one, if_pos rfl]; omega
+
+theorem drop_special {n : Nat} (h : 9218868437227405312 ≤ n) : drop n = n := by
+  unfold drop; rw [if_neg (by omega), if_neg (by omega)]
+
+theorem floor_parts (x : BitVec 64) : (Vergo.Float64.floor x).msb = x.msb ∧
+    mag (Vergo.Float64.floor x) = if x.msb then Vergo.Float.up F (mag x) else drop (mag x) := by
+  rw [← down_eq]; exact sign_parts x (down_eq _ ▸ drop_lt x) (up_bounds (mag_lt x)).1
+
+theorem ceil_parts (x : BitVec 64) : (Vergo.Float64.ceil x).msb = x.msb ∧
+    mag (Vergo.Float64.ceil x) = if x.msb then drop (mag x) else Vergo.Float.up F (mag x) := by
+  rw [← down_eq]; exact sign_parts x (up_bounds (mag_lt x)).1 (down_eq _ ▸ drop_lt x)
+
+theorem floor_definition (x : BitVec 64) : Rounds (fun v => v / one) x (Vergo.Float64.floor x) := by
+  have ⟨s, m⟩ := floor_parts x
+  have ⟨_, upf, upi⟩ := up_bounds (mag_lt x)
+  have pos := one_pos
+  constructor
+  · intro special
+    have : ¬ mag x < 9218868437227405312 := special
+    refine ext s (m.trans ?_)
+    split
+    · exact upi (by omega)
+    · exact drop_special (by omega)
+  · intro fin
+    have fin : mag x < 9218868437227405312 := fin
+    refine ⟨?_, s, ?_⟩
+    · show mag _ < _
+      rw [m]; split
+      · exact upf fin
+      · exact Nat.lt_of_le_of_lt (drop_le _) fin
+    · rw [value_eq, value_eq, s, m]
+      have sd := size_drop (mag x)
+      cases x.msb <;> simp only [Bool.false_eq_true, if_false, if_true]
+      · rw [sd, Int.natCast_mul]; rfl
+      · rw [size_up fin]
+        have dm := Nat.div_add_mod (size (mag x)) one
+        have ml := Nat.mod_lt (size (mag x)) pos
+        by_cases c : size (mag x) = size (drop (mag x))
+        · rw [if_pos c]
+          generalize size (mag x) / one = k at sd
+          rw [c.trans sd, Int.natCast_mul, ← Int.mul_neg, Int.mul_ediv_cancel_left _ (by omega)]
+        · rw [if_neg c, sd, ← Nat.mul_succ]
+          rw [sd] at c
+          generalize size (mag x) / one = k at *
+          generalize size (mag x) % one = r at *
+          rw [Int.natCast_mul, ← Int.mul_neg]
+          congr 1
+          symm
+          rw [Int.ediv_eq_iff_of_pos (by omega)]
+          rw [← dm]
+          push_cast
+          rw [Int.neg_mul, Int.add_mul, Int.mul_comm (k : Int)]
+          constructor <;> omega
+
+theorem floor_eq {w : Nat} (hw : w = 32 ∨ w = 64) (x : BitVec 64) : floor w x = Vergo.Float64.floor x :=
+  rounds_unique (floor_rounds hw x) (floor_definition x)
+
+theorem ceil_eq {w : Nat} (hw : w = 32 ∨ w = 64) (x : BitVec 64) :
+    Vergo.Float64.neg (floor w (Vergo.Float64.neg x)) = Vergo.Float64.ceil x := by
+  have ⟨s, m⟩ := floor_parts (Vergo.Float64.neg x)
+  have ⟨s', m'⟩ := ceil_parts x
+  rw [floor_eq hw]
+  refine ext ?_ ?_
+  · rw [flip_msb, s, flip_msb, Bool.not_not, s']
+  · rw [flip_mag, m, m', flip_msb, flip_mag]; cases x.msb <;> rfl
+
 end FloatStep

@@ -22,9 +22,12 @@ use TLC to investigate finite models and scheduling assumptions.
 
 ## Distributed services
 
+Start with [Test code that sends messages](quint-messages.md). It connects a
+client and a server through a network that loses and repeats messages.
+
 The [durable outbox](../examples/distributed/outbox/) runs a coordinator and a
-ledger worker in one Go test. The [Quint helpers](../specs/) model unreliable
-delivery, recovery and fencing. Use [simnet](../pkg/simnet/) to schedule the
+ledger worker in one Go test. The [Quint parts](../specs/) model unreliable
+delivery, recovery and fencing, and `vergo model add` copies them into your module. Use [simnet](../pkg/simnet/) to schedule the
 same faults in Go. For collected logs, [trace.MonitorFile](../pkg/trace/monitor.go)
 orders events by local sequence and message dependencies and checks a
 deterministic Quint monitor at every prefix. [Exhaustive mode](../pkg/trace/README.md)
@@ -55,7 +58,7 @@ and an independent wire codec. The [TURN pilot](../research/turn34c/) races
 replies against client deadlines and checks that retries reuse existing
 allocations. Each pilot has its own Go module and verification manifest.
 
-The repository's root manifest includes all three distributed examples. Full self-verification
+The repository's root manifest includes the four distributed examples in its own module. Full self-verification
 requires Quint 0.35.0 and Java 21 in addition to Go and Lean. `vergo setup -quint`
 installs Lean, Quint and Quint's evaluator. Java is for the bounded checks and
 temporal checks, and you install it yourself. Quint downloads Apalache at the

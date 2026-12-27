@@ -65,4 +65,7 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 105 | [Calls to code that Vergo does not know](milestone-105.md) |
 | 106 | [Objects that change](milestone-106.md) |
 | 107 | [Tables and map helpers](milestone-107.md) |
+| 108 | [Paths, durations and rounding](milestone-108.md) |
+| 110 | [Faster and stronger proofs](milestone-110.md) |
 | 112 | [Proofs about Go's own library](milestone-112.md) |
+| 113 | [Prove slices.SortFunc, strings.Index and strconv.Itoa](milestone-113.md) |

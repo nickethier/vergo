@@ -27,6 +27,7 @@ rules:
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
   - {name: RuleBlockedStaysOut, topic: generic types}
+  - {name: RuleBoxSizePositive, topic: lists and recursion}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleByAuthorKeepsReviews, topic: sorting}
   - {name: RuleByAuthorOrder, topic: sorting}
@@ -93,6 +94,8 @@ rules:
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
   - {name: RuleFullStockIsAll, topic: standard library parsing}
+  - {name: RuleGateHasDepot, topic: strings}
+  - {name: RuleGateInRange, topic: strings}
   - {name: RuleGetUserOrError, topic: structs in loops}
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
@@ -115,6 +118,8 @@ rules:
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInvoiceDistinct, topic: strings}
+  - {name: RuleJoinLonger, topic: lists and recursion}
+  - {name: RuleJoinWaits, topic: lists and recursion}
   - {name: RuleLabelFileOrder, topic: strings}
   - {name: RuleLabelMissing, topic: errors as values}
   - {name: RuleLabeledInRange, topic: interfaces}
@@ -122,6 +127,11 @@ rules:
   - {name: RuleLastSaleHasSKU, topic: maps that a function builds}
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
   - {name: RuleLatestEitherOrder, topic: times}
+  - {name: RuleLeaveGone, topic: lists and recursion}
+  - {name: RuleLeaveOne, topic: lists and recursion, false: a customer can wait twice}
+  - {name: RuleLeaveOthers, topic: lists and recursion}
+  - {name: RuleLevelsAtMostCount, topic: lists and recursion}
+  - {name: RuleLimitDiscountsInRange, topic: slices and loops}
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
@@ -154,6 +164,7 @@ rules:
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
   - {name: RuleOrderLabelPrefix, topic: strings}
   - {name: RuleOrderLabelsDiffer, topic: strings}
+  - {name: RuleOrdersPositive, topic: lists and recursion}
   - {name: RuleOtherOrgCannotView, topic: struct values}
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOwnerIsSet, topic: maps in structs}
@@ -175,10 +186,12 @@ rules:
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePhotoStaysInside, topic: standard library parsing, false: a product named .. leads out of the photos}
+  - {name: RulePickupGateExists, topic: strings, false: gate 401 does not exist}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
   - {name: RulePreferencesKeepDefault, topic: tables and map helpers}
   - {name: RulePreferencesKeepUser, topic: tables and map helpers}
+  - {name: RulePreviewPageFits, topic: arithmetic, false: page 918273 of size 77 can end after the last result}
   - {name: RulePriceAbove, topic: functions as values}
   - {name: RulePriceBoardArranged, topic: sorting}
   - {name: RulePricesInOrder, topic: sorting}
@@ -189,6 +202,8 @@ rules:
   - {name: RuleProductionScale, topic: maps in structs}
   - {name: RulePromotionLowers, topic: interfaces, false: an amount can be negative and raise the price}
   - {name: RulePromotionNotMore, topic: interfaces}
+  - {name: RulePutCount, topic: lists and recursion}
+  - {name: RulePutHolds, topic: lists and recursion}
   - {name: RuleQueueDefault, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQuoteInRange, topic: unknown dependencies}
@@ -213,6 +228,8 @@ rules:
   - {name: RuleReserveNotMore, topic: unknown dependencies}
   - {name: RuleReserveRetryNotMore, topic: unknown dependencies}
   - {name: RuleReserveSame, topic: unknown dependencies, false: the stock can change between two calls}
+  - {name: RuleResultPageFits, topic: arithmetic}
+  - {name: RuleResultPageStart, topic: arithmetic}
   - {name: RuleRetriesNotNegative, topic: functions as values, false: WithRetries takes a negative number}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
@@ -245,6 +262,8 @@ rules:
   - {name: RuleSettingRemoved, topic: tables and map helpers}
   - {name: RuleSettingTextOnly, topic: interfaces}
   - {name: RuleSettingsWin, topic: maps that a function builds}
+  - {name: RuleShareBillEqual, topic: slices and loops, false: some people pay a cent more}
+  - {name: RuleShareBillFair, topic: slices and loops}
   - {name: RuleSheetSize, topic: tables and map helpers}
   - {name: RuleSheetStart, topic: tables and map helpers}
   - {name: RuleShelfHeight, topic: panics}
@@ -261,6 +280,7 @@ rules:
   - {name: RuleSpanCovers, topic: structs in loops}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
+  - {name: RuleStampsForFifty, topic: slices and loops}
   - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleStockNamesComplete, topic: tables and map helpers}
@@ -306,6 +326,7 @@ rules:
   - {name: RuleValidStock, topic: map arguments}
   - {name: RuleVanNotOverloaded, topic: functions as values}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleWindowInOrder, topic: strings}
   - {name: RuleWishAdded, topic: slices and loops}
   - {name: RuleWithTaxLength, topic: slices and loops}
   - {name: RuleWithdrawNeverNegative, topic: pointer methods}

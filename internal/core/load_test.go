@@ -101,9 +101,7 @@ func TestStructuredLowering(t *testing.T) {
 	if got := load("Other").Callees[0].TypeArgs; !slices.Equal(got, []string{"uint8"}) {
 		t.Fatal(got)
 	}
-	for _, name := range []string{"Recursive", "Missing"} {
-		if _, err := core.Load(dir, ".", name); err == nil {
-			t.Fatalf("accepted %s", name)
-		}
+	if _, err := core.Load(dir, ".", "Missing"); err == nil {
+		t.Fatal("accepted Missing")
 	}
 }

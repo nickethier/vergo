@@ -133,7 +133,6 @@ func TestScalarMethods(t *testing.T) {
 
 func TestScalarMethodUses(t *testing.T) {
 	for name, want := range map[string]string{
-		"Level.Down": "recursive call",
 		"Expression": "unsupported callee",
 		"Shown":      "unsupported callee: fmt.Sprint(",
 		"Phase.Half": "expected struct, number, bool, string, slice, array or map receiver",

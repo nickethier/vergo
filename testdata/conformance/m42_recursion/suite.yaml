@@ -3,10 +3,7 @@ name: m42_recursion
 features: [func.recursion]
 packages:
   - path: example.org/vergo/conformance/m42
-    candidates: [Search, Even, Odd]
-    blockers:
-      - selector: Pending
-        feature: func.recursion
+    candidates: [Search, Even, Odd, Pending]
 challenges:
   - name: skip-equal
     package: example.org/vergo/conformance/m42

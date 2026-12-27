@@ -637,9 +637,10 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	if err != nil {
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("invalid result JSON (process: %v): %w", runErr, err))
 	}
-	if status == "error" {
-		if message := runtimeErrors(raw); message != "" {
-			return jsonOutput{}, fmt.Errorf("Quint could not run the model: %s", message)
+	// Without a status, Quint did not get as far as running the model.
+	if status == "error" || status == "" {
+		if found := modelErrors(raw); found != nil {
+			return jsonOutput{}, found
 		}
 	}
 	if status != expected {
@@ -663,9 +664,33 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	return result, nil
 }
 
-// runtimeErrors reads why Quint stopped in the middle of a run. Quint prints
-// nothing then.
-func runtimeErrors(raw []byte) string {
+// ModelErrors says why Quint could not run a model.
+type ModelErrors struct{ List []ModelError }
+
+// ModelError is one of them. File is empty if Quint does not know the place.
+type ModelError struct {
+	Text      string
+	File      string
+	Line, Col int // Counted from one.
+}
+
+func (e *ModelErrors) Error() string {
+	var out []string
+	for _, m := range e.List {
+		text := m.Text
+		if m.File != "" {
+			text += fmt.Sprintf(" (%s:%d:%d)", filepath.Base(m.File), m.Line, m.Col)
+		} else if strings.HasSuffix(text, "Expected boolean") {
+			text += ". Check that the invariant is true or false in every state, and not a number for example"
+		}
+		out = append(out, text)
+	}
+	return "Quint could not run the model: " + strings.Join(out, "\n")
+}
+
+// modelErrors reads why Quint stopped. Quint prints nothing if that happens in
+// the middle of a run.
+func modelErrors(raw []byte) *ModelErrors {
 	var result struct {
 		Errors []struct {
 			Explanation string
@@ -675,22 +700,20 @@ func runtimeErrors(raw []byte) string {
 			}
 		}
 	}
-	if json.Unmarshal(raw, &result) != nil {
-		return ""
+	if json.Unmarshal(raw, &result) != nil || len(result.Errors) == 0 {
+		return nil
 	}
-	var out []string
+	found := new(ModelErrors)
 	for _, e := range result.Errors {
-		text := strings.TrimSpace(e.Explanation)
+		m := ModelError{Text: strings.TrimSpace(e.Explanation)}
 		if len(e.Locs) > 0 {
 			// Quint counts from zero here.
 			at := e.Locs[0]
-			text += fmt.Sprintf(" (%s:%d:%d)", filepath.Base(at.Source), at.Start.Line+1, at.Start.Col+1)
-		} else if strings.HasSuffix(text, "Expected boolean") {
-			text += ". Check that the invariant is true or false in every state, and not a number for example"
+			m.File, m.Line, m.Col = at.Source, at.Start.Line+1, at.Start.Col+1
 		}
-		out = append(out, text)
+		found.List = append(found.List, m)
 	}
-	return strings.Join(out, "\n")
+	return found
 }
 
 // Only the top-level status and seed are part of the runner's contract. Reject

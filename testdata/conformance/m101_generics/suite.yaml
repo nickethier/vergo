@@ -7,7 +7,7 @@ packages:
     blockers:
       - selector: Tree.Depth
         code: unsupported_operation
-        feature: type.pointer
+        feature: type.slice
       - selector: Absent
         code: unsupported_callee
         feature: func.call

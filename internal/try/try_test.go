@@ -649,15 +649,27 @@ import "os"
 
 func RuleFirst(x int) bool { return true }
 func RuleExits(x int) bool { os.Exit(4); return true }
-func RuleLater(x int) bool { return true }
+func RuleMemory(n int) bool { return n < 1<<40 || len(make([]int, 1<<45)) != 7 }
+func RuleSmallToo(n int) bool { return n < 1<<40 && n != 9 || len(make([]int, 1<<45)) != 7 }
+func RuleSmallFails(n int) bool { return n < 1<<40 && n != 12 || n != 12 && len(make([]int, 1<<45)) != 7 }
+func RuleDeep(n int) bool { return n < 1<<40 || RuleDeep(n) }
+func RuleLater(x int) bool { return x != 7 }
 `})
 	results := tryAll(t, dir, "example.org/pay")
 	var got []string
-	for _, name := range []string{"RuleFirst", "RuleExits", "RuleLater"} {
+	for _, name := range []string{"RuleFirst", "RuleExits", "RuleMemory", "RuleSmallToo", "RuleSmallFails", "RuleDeep", "RuleLater"} {
 		got = append(got, results[name].Status)
 	}
-	if !reflect.DeepEqual(got, []string{Passed, Crashed, Crashed}) || !strings.Contains(results["RuleExits"].Message, "exit status 4") {
+	if !reflect.DeepEqual(got, []string{Passed, Crashed, Passed, Crashed, Broken, Passed, Broken}) || !strings.Contains(results["RuleExits"].Message, "exit status 4") {
 		t.Fatalf("%v %+v", got, results["RuleExits"])
+	}
+	for _, name := range []string{"RuleMemory", "RuleDeep"} {
+		if r := results[name]; r.Tried == 0 || !strings.Contains(r.Message, "4096") {
+			t.Errorf("%+v", r)
+		}
+	}
+	if call := results["RuleSmallFails"].Call(); call != "RuleSmallFails(n=12)" {
+		t.Error(call)
 	}
 }
 
