@@ -89,7 +89,7 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, FormattedText):
 		return FormattedText
 	case strings.HasSuffix(assumption, numErrorTrust):
-		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange."
+		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, which does most of the work of that method."
 	}
 	return ""
 }
