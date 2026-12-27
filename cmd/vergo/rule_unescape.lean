@@ -475,8 +475,12 @@ elab "unescape_facts" : tactic => do
       learn (return mkApp3 (mkConst ``unescaped_bad) s mode h)
     else learn (return mkApp2 (mkConst ``either) s mode)
 
-/-- The only limit is the length of the text, which is a goal of its own. -/
-macro "unescape_fits" : tactic => `(tactic| fail "another function")
+/-- The text is short enough. The rule can cut it or join it from others. -/
+macro "unescape_fits" : tactic => `(tactic| first
+  | omega
+  | ((try library_facts)
+     (try simp only [List.length_append, List.length_take, List.length_drop, List.length_cons, List.length_nil])
+     omega))
 
 /-- Prove a goal about the text or the error. -/
 macro "unescape_rule" : tactic => `(tactic| (
