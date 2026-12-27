@@ -145,7 +145,7 @@ func noRecords(t core.RenderValue) bool {
 }
 
 var (
-	proofDeclaration = regexp.MustCompile(`^(@\[[^\]]*\] )?(private )?(theorem |def (program|code|start|edge|drive|interpreted|Agreement)\b|deriving instance )`)
+	proofDeclaration = regexp.MustCompile(`^(@\[[^\]]*\] )?(private )?(theorem |def (program|code|start|edge|drive|interpreted|interpretInvocation|interpretRec|Agreement)\b|deriving instance )`)
 	derivedStep      = regexp.MustCompile(`(?m)^(inductive Step where\n(?:  \|.*\n)*)  deriving DecidableEq, Repr$`)
 )
 
