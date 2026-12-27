@@ -45,7 +45,16 @@ func (l *lowering) checkElementReads() error {
 			if !ok {
 				continue
 			}
-			for _, read := range addressReads(a, nil) {
+			reads := addressReads(a, nil)
+			var later []*ssa.Call // the calls that can run after a
+			if len(reads) != 0 {
+				for _, w := range writes {
+					if runsAfter(w, a, a) {
+						later = append(later, w)
+					}
+				}
+			}
+			for _, read := range reads {
 				for _, w := range stores {
 					to := storedElement(w)
 					if heldKey(to.X) == heldKey(a.X) || !types.Identical(to.X.Type().Underlying(), s) {
@@ -55,8 +64,8 @@ func (l *lowering) checkElementReads() error {
 						return l.fail(read, "read through the address of an element that a store may have overwritten")
 					}
 				}
-				for _, w := range writes {
-					if !runsAfter(w, a, a) || !runsAfter(read, w, a) {
+				for _, w := range later {
+					if !runsAfter(read, w, a) {
 						continue
 					}
 					found := known[s.Elem()]
@@ -103,7 +112,8 @@ func runsAfter(to, from, a ssa.Instruction) bool {
 	if from.Block() == to.Block() && position(from) < position(to) {
 		return true
 	}
-	seen := map[*ssa.BasicBlock]bool{a.Block(): true}
+	seen := make([]bool, len(a.Parent().Blocks))
+	seen[a.Block().Index] = true
 	pending := slices.Clone(from.Block().Succs)
 	for len(pending) != 0 {
 		b := pending[len(pending)-1]
@@ -111,8 +121,8 @@ func runsAfter(to, from, a ssa.Instruction) bool {
 		if b == to.Block() && (b != a.Block() || position(to) < position(a)) {
 			return true
 		}
-		if !seen[b] {
-			seen[b] = true
+		if !seen[b.Index] {
+			seen[b.Index] = true
 			pending = append(pending, b.Succs...)
 		}
 	}
