@@ -20,9 +20,15 @@ Rules written in Go
   vergo verify ./...               prove them for every input
                                    select rules by name with -run REGEXP
 
+Go code tested against a Quint model, for services and protocols
+  vergo setup -quint               install Quint
+  vergo init-quint                 create a small model and a service with a bug
+  vergo connect -spec FILE -invariant NAME
+                                   write the test that connects your model to your code
+  vergo verify                     check the model, and the code against it
+
 Your setup and code
   vergo setup                      install Lean and write a guide for coding agents
-                                   -quint also installs Quint, to test against a model
   vergo doctor                     check your Go, Lean and module setup
   vergo scan ./...                 find functions worth a rule and suggest one for each
   vergo version                    show the installed version
@@ -42,9 +48,7 @@ const expertHelp = `Compare the compiled Go code with its Lean model
   vergo replay FILE                            rerun saved inputs
   vergo export -expect go|lean -out TEST FILE  save a reviewed difference as a Go test
 
-Test a Go service against a Quint model (vergo setup -quint installs Quint)
-  vergo init-quint                             create a small example
-  vergo connect -spec FILE -invariant NAME     connect your model to your Go code
+Work on a Quint model and the test that connects it
   vergo model sim|verify -spec FILE            sample or check a model on its own
   vergo plan [ID ...]                          show the settings verify would use
   vergo inspect -target ID -test NAME          show the settings a test really uses
