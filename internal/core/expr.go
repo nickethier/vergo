@@ -262,6 +262,8 @@ func (v *view) term(e *Expr) string {
 		return par(fmt.Sprintf("BitVec.ofInt %d (%s)", v.width(e.Type), x))
 	case "float-bits":
 		return x
+	case "float-floor", "float-ceil", "float-trunc", "float-round":
+		return par(leanFloat(e.Type) + "." + wholeOps[e.Op] + " " + x)
 	case "float-negate":
 		return par(leanFloat(e.Type) + ".neg " + x)
 	case "complement":

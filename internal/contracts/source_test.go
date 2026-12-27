@@ -14,6 +14,7 @@ func TestSpecialization(t *testing.T) {
 		{"less", 0}, {"compare", 0}, {"sorted", 1}, {"lex", 2}, {"binary", 2},
 		{"add64", 0}, {"lower-bound", 1}, {"midpoint", 1}, {"move", 0}, {"sequence", 0},
 		{"partition", 1}, {"partial-insertion", 1}, {"sift-down", 2}, {"break-patterns", 1}, {"heap-sort", 2}, {"choose-pivot", 1}, {"pdqsort", 2}, {"sort", 2},
+		{"less-by-key", 0}, {"insertion-by-key", 2}, {"partial-insertion-by-key", 1}, {"partition-equal-by-key", 1}, {"partition-by-key", 1}, {"sift-down-by-key", 2}, {"heap-sort-by-key", 2}, {"pdqsort-by-key", 2}, {"sort-by-key", 1},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			src, err := Source(tc.kind)

@@ -232,6 +232,7 @@ type Report struct {
 
 	longest int
 	failure *conformance.Failure
+	keepIn  string // RegressionsDir, if the first failure is not from there.
 }
 
 // Reaching counts traces for which pred returns true.
@@ -310,6 +311,9 @@ func execute[S any](t *testing.T, cfg Config[S], plan CampaignPlan, runner *quin
 		report.addResult(result, tr.Trace)
 		if !result.OK() && report.FailedTraces == 1 {
 			report.failure, report.Timeline = explainFailure(result, tr.Trace)
+			if fromSpec {
+				report.keepIn = cfg.RegressionsDir
+			}
 			saveErr = persistFailure(t, cfg, &report, tr, fromSpec)
 		}
 		return nil
@@ -569,6 +573,7 @@ func emitMBTArtifact(testName string, report Report, runErr error, seedFixed boo
 		MaxSteps:        report.MaxSteps,
 		MaxSamples:      report.MaxSamples,
 		FailurePath:     report.FailurePath,
+		RegressionsDir:  report.keepIn,
 		LongestTrace:    report.longest,
 		SeedFixed:       seedFixed,
 		Failure:         report.failure,

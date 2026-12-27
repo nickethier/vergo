@@ -10,10 +10,12 @@ go version
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 export vergo logs
-# The sort takes minutes, so it starts first. Every other target takes seconds.
+# These take a minute or more, so they start first. Every other target takes seconds.
 {
   echo slices-sort
-  sed -n 's/^  - name: //p' vergo.yaml | grep -vx slices-sort
+  echo slices-sort-func
+  echo strings-index
+  sed -n 's/^  - name: //p' vergo.yaml | grep -vx -e slices-sort -e slices-sort-func -e strings-index
 } | xargs -P "$jobs" -I{} sh -c '
   start=$(date +%s)
   if "$vergo" verify "$1" >"$logs/$1" 2>&1; then result=ok; else result=FAIL; fi

@@ -101,21 +101,40 @@ func findJava21Home() string {
 }
 
 func javaAtLeast21(javaBin string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	return JavaMajor(context.Background(), javaBin, 2*time.Second) >= 21
+}
+
+// JavaMajor returns the major version that javaBin -version reports, or 0.
+func JavaMajor(ctx context.Context, javaBin string, timeout time.Duration) int {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, javaBin, "-version").CombinedOutput()
 	if err != nil {
-		return false
+		return 0
 	}
-	_, version, found := strings.Cut(string(out), `version "`)
-	if !found {
-		return false
-	}
+	_, version, _ := strings.Cut(string(out), `version "`)
 	major, _, _ := strings.Cut(version, `"`)
 	major, _, _ = strings.Cut(major, ".")
 	major, _, _ = strings.Cut(major, "-")
-	n, err := strconv.Atoi(major)
-	return err == nil && n >= 21
+	n, _ := strconv.Atoi(major)
+	return n
+}
+
+// needsJava explains a failed check if Java is missing or too old. Quint says
+// nothing about it.
+func (r *Runner) needsJava(ctx context.Context) error {
+	javaBin := "java"
+	if r.JavaHome != "" {
+		javaBin = filepath.Join(r.JavaHome, "bin", "java")
+	}
+	found := "found none"
+	switch n := JavaMajor(ctx, javaBin, 10*time.Second); {
+	case n >= 21 || ctx.Err() != nil:
+		return nil
+	case n > 0:
+		found = fmt.Sprintf("found version %d", n)
+	}
+	return fmt.Errorf("this check needs Java 21 or newer, and Vergo %s. Install a JDK, or set VERGO_JAVA_HOME to its directory. Random runs of the model need no Java", found)
 }
 
 func FileSHA256(path string) (string, error) {
@@ -607,11 +626,21 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 	}
 	raw, err := os.ReadFile(outputPath)
 	if err != nil {
+		if isolate {
+			if err := r.needsJava(ctx); err != nil {
+				return jsonOutput{}, err
+			}
+		}
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("read result JSON (process: %v): %w", runErr, err))
 	}
 	status, seed, err := parseResult(raw)
 	if err != nil {
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("invalid result JSON (process: %v): %w", runErr, err))
+	}
+	if status == "error" {
+		if message := runtimeErrors(raw); message != "" {
+			return jsonOutput{}, fmt.Errorf("Quint could not run the model: %s", message)
+		}
 	}
 	if status != expected {
 		return jsonOutput{}, out.diagnostic(op, fmt.Errorf("unexpected result status %q; want %q (process: %v)", status, expected, runErr))
@@ -632,6 +661,36 @@ func (r *Runner) runJSON(ctx context.Context, spec, op string, args []string, su
 		}
 	}
 	return result, nil
+}
+
+// runtimeErrors reads why Quint stopped in the middle of a run. Quint prints
+// nothing then.
+func runtimeErrors(raw []byte) string {
+	var result struct {
+		Errors []struct {
+			Explanation string
+			Locs        []struct {
+				Source string
+				Start  struct{ Line, Col int }
+			}
+		}
+	}
+	if json.Unmarshal(raw, &result) != nil {
+		return ""
+	}
+	var out []string
+	for _, e := range result.Errors {
+		text := strings.TrimSpace(e.Explanation)
+		if len(e.Locs) > 0 {
+			// Quint counts from zero here.
+			at := e.Locs[0]
+			text += fmt.Sprintf(" (%s:%d:%d)", filepath.Base(at.Source), at.Start.Line+1, at.Start.Col+1)
+		} else if strings.HasSuffix(text, "Expected boolean") {
+			text += ". Check that the invariant is true or false in every state, and not a number for example"
+		}
+		out = append(out, text)
+	}
+	return strings.Join(out, "\n")
 }
 
 // Only the top-level status and seed are part of the runner's contract. Reject

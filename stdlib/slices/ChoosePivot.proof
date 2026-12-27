@@ -1,5 +1,4 @@
 import Contract
-import HelperProof
 
 private def InWindow (lo hi x : Int) : Prop := lo ≤ x ∧ x < hi
 
@@ -35,7 +34,7 @@ private def OrderTotal (order : OrderModel) : Prop :=
       s ≤ r.2.2 ∧ r.2.2 ≤ s + 1
 
 -- The bounds and swap-count argument is independent of the comparison result.
-private theorem order_total (cmp : Nat → Nat → Bool) :
+private theorem order_total (cmp : Nat → Nat → Prop) [∀ x y, Decidable (cmp x y)] :
     OrderTotal (fun xs a b s =>
       if 0 ≤ b ∧ b < (xs.length : Int) then
         if 0 ≤ a ∧ a < (xs.length : Int) then
@@ -72,10 +71,16 @@ private theorem median_total (order : OrderModel) (sound : OrderTotal order) :
   exact ⟨(r.2.1, r.2.2), by simp only [hp, hq, hr, Option.elim], rb, by omega, by omega⟩
 
 private theorem left_median : MedianTotal Callee0.Callee0.implementation :=
-  median_total _ (order_total _)
+  median_total _ (by
+    first
+    | exact order_total (fun x y => Callee0.Callee0.Callee0.Callee0.implementation x y = true)
+    | exact order_total (fun x y => Callee0.Callee0.Callee0.Callee0.implementation x y < 0))
 
 private theorem right_median : MedianTotal Callee1.implementation :=
-  median_total _ (order_total _)
+  median_total _ (by
+    first
+    | exact order_total (fun x y => Callee1.Callee0.Callee0.implementation x y = true)
+    | exact order_total (fun x y => Callee1.Callee0.Callee0.implementation x y < 0))
 
 private theorem adjacent_total {xs : List Nat} {lo hi a s : Int}
     (hl : 0 ≤ lo) (hh : hi ≤ (xs.length : Int)) (hsize : (xs.length : Int) < Target.intLimit)

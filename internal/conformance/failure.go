@@ -94,10 +94,30 @@ func (f *Failure) Next() string {
 	return "fix the test"
 }
 
+// longRun is the number of steps that no longer fit on a screen with the rest.
+const longRun = 15
+
 // Text explains the failure after its headline.
 func (f *Failure) Text(steps []TimelineStep) string {
 	var out strings.Builder
-	if f.Failed > 0 && f.Ran > 1 {
+	last := 0
+	if len(steps) > 0 {
+		last = steps[len(steps)-1].Step
+	}
+	several := f.Failed > 0 && f.Ran > 1
+	switch {
+	case last > longRun && f.Kind == FailMismatch && len(f.Fields) > 0:
+		// The steps fill the screen, so say first what they lead to.
+		if several {
+			fmt.Fprintf(&out, "%d of %d sequences of steps failed. ", f.Failed, f.Ran)
+		}
+		d := f.Fields[0]
+		more := ""
+		if len(f.Fields) > 1 {
+			more = ". Other parts of the state differ too"
+		}
+		fmt.Fprintf(&out, "After %d steps, %s is %s in the model and %s in the code%s.\n\n", last, d.Path, fieldValue(d.Model, 60), fieldValue(d.Code, 60), more)
+	case several:
 		fmt.Fprintf(&out, "%d of %d sequences of steps failed. This is the first:\n\n", f.Failed, f.Ran)
 	}
 	if len(steps) > 0 {
@@ -112,10 +132,6 @@ func (f *Failure) Text(steps []TimelineStep) string {
 		}
 		out.WriteString(FormatTimeline(steps, mark))
 		out.WriteString("\n\n")
-	}
-	last := 0
-	if len(steps) > 0 {
-		last = steps[len(steps)-1].Step
 	}
 	switch f.Kind {
 	case FailMismatch:
@@ -144,14 +160,16 @@ func (f *Failure) Text(steps []TimelineStep) string {
 	return strings.TrimRight(out.String(), "\n")
 }
 
+func fieldValue(s string, limit int) string {
+	if s == "" {
+		return "(none)"
+	}
+	return timelineText(s, limit)
+}
+
 func fieldTable(fields []FieldValue) string {
 	const show = 20
-	value := func(s string) string {
-		if s == "" {
-			return "(none)"
-		}
-		return timelineText(s, changeText)
-	}
+	value := func(s string) string { return fieldValue(s, changeText) }
 	path, model := 0, 0
 	for _, f := range fields[:min(show, len(fields))] {
 		path = max(path, utf8.RuneCountInString(f.Path))

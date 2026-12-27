@@ -17,7 +17,6 @@ import (
 	"github.com/nickethier/vergo/internal/selector"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
-	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 type DiscoveryReport struct {
@@ -489,7 +488,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 	for i, p := range ps {
 		byPath[relativePath(dir, p.PkgPath)] = i
 	}
-	prog, src := ssautil.AllPackages(ps, 0)
+	prog, src := allPackages(ps)
 	known := sourcesOf(ps, cfg)
 	for i := range r.Packages {
 		p := &r.Packages[i]

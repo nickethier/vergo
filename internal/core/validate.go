@@ -1030,6 +1030,11 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 			return fmt.Errorf("expected floating-point negation")
 		}
 		args = []string{t}
+	case "float-floor", "float-ceil", "float-trunc", "float-round":
+		if t != "float64" {
+			return fmt.Errorf("expected a float64 whole number")
+		}
+		args = []string{t}
 	case "float-add", "float-sub", "float-mul", "float-div":
 		if !float(t) {
 			return fmt.Errorf("expected floating-point arithmetic")

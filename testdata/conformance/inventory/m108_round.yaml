@@ -1,0 +1,4 @@
+pages: {challenges: [drops-last-page]}
+percent: {challenges: [cuts-off]}
+price: {challenges: [rounds-down]}
+steps: {challenges: [toward-zero]}

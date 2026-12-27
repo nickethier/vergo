@@ -622,7 +622,7 @@ func ByPrice(items []Item) []Item {
 }
 ```
 
-It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
+It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For `slices.Sort` and `slices.SortFunc`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
 The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/nickethier/vergo/internal/contracts"
 )
 
 //go:embed Interpreter.lean
@@ -169,7 +171,7 @@ func interpreterFor(plans ...*renderPlan) string {
 		support += "\n" + sortSupport
 	}
 	if needs&supportDecimal != 0 {
-		support += "\n" + decimalSupport
+		support += "\n" + contracts.Decimal()
 	}
 	if needs&supportAnswers != 0 {
 		support += "\n" + answerSupport

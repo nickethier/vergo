@@ -9,14 +9,14 @@ for Vergo. In a fresh Go module, run [`vergo init-quint`](quint-testing.md#start
 to reproduce a missed deadline, repair it and save the reviewed execution.
 If you have a model already, [`vergo connect`](quint-testing.md#connect-your-own-model)
 writes the Go test that runs it against your code.
-In a trusted checkout, [`vergo inspect -target ID -test NAME`](quint-testing.md#inspect-a-campaign-before-verification)
+In a trusted checkout, [`vergo inspect -target ID -test NAME`](quint-reference.md#inspect-a-campaign-before-verification)
 runs the selected Go test to show MBT settings and linked model differences.
 Use `vergo explain ID` to compare a model or test plan with its last run.
 
 [Start with a small Go test](quint-testing.md) to model inputs, bind
 typed handlers, require coverage and replay a failing execution. Run
 `vergo plan --json` before verification to inspect the model bounds and
-the relationships between targets. Use [regress add](quint-testing.md#promote-a-reviewed-regression)
+the relationships between targets. Use [regress add](quint-reference.md#promote-a-reviewed-regression)
 to keep reviewed ITF cases. [Temporal diagnostics](../internal/quint/temporal.md)
 use TLC to investigate finite models and scheduling assumptions.
 
@@ -47,7 +47,7 @@ also compares two schedulers under the same fairness assumption.
 [Deeper schedules](deeper-schedules.md) shows how a smaller issuer
 model reaches stale rejection within nine steps and how to measure the
 cost of exhaustive causal ordering. The issuer also requires [bounded
-reachability witnesses](quint-testing.md#require-bounded-reachability)
+reachability witnesses](quint-reference.md#require-bounded-reachability)
 for both grants and stale rejection at its nine-step safety bound.
 
 The [external DNS pilot](../research/dns33d/) uses an unchanged Go DNS server

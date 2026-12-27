@@ -15,7 +15,6 @@ import (
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
-	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 // Load builds one SSA graph in the selected Go build context, including
@@ -63,7 +62,7 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 	if p.IllTyped || p.Types == nil || p.TypesSizes == nil {
 		return nil, "load", fmt.Errorf("%s: missing or invalid types", pkg)
 	}
-	_, src := ssautil.AllPackages(ps, 0)
+	_, src := allPackages(ps)
 	src[0].Build()
 	roots := make([]*Program, 0, len(names))
 	known := sourcesOf(ps, cfg)
@@ -2148,7 +2147,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Call:
-			if e := l.floatBits(env, v); e != nil {
+			if e := l.floatCall(env, v); e != nil {
 				env[v] = e
 				continue
 			}

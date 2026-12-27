@@ -423,6 +423,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 		if root && p.validTimes {
 			p.timeAssumptions(out)
 		}
+		if root && p.trustsWholeNumbers() {
+			out["float_whole"] = wholeNumberAssumption
+		}
 		if p.truncatesFloats() {
 			out["float_to_integer"] = floatRangeAssumption
 		}

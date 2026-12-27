@@ -23,8 +23,8 @@ func TestStdlibManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// TestTimeSource checks this one on every pull request.
-	used := []string{"time/source.lean"}
+	// TestTimeSource and TestRoundSource check these on every pull request.
+	used := []string{"time/source.lean", "math/round.lean"}
 	for _, target := range f.Targets {
 		used = append(used, target.Contract, target.Proof)
 		for _, helper := range target.HelperProofs {
@@ -37,7 +37,7 @@ func TestStdlibManifest(t *testing.T) {
 		if !strings.Contains(string(page), "`"+target.Name+"`") {
 			t.Errorf("stdlib/README.md does not list %s", target.Name)
 		}
-		if !strings.HasPrefix(target.Proof, target.Package+"/") {
+		if !strings.HasPrefix(target.Proof, strings.TrimPrefix(target.Package, "./")+"/") {
 			t.Errorf("%s: %s is not in the directory of its package %s", target.Name, target.Proof, target.Package)
 		}
 	}

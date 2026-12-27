@@ -31,8 +31,10 @@ type TimelineStep struct {
 const (
 	firstSteps = 20
 	lastSteps  = 80
-	callText   = 160
-	changeText = 200
+	callText   = 200
+	changeText = 160
+	// A shorter value than this is clearer than the name of its pick.
+	namedValue = 20
 )
 
 // Timeline shows the steps of tr up to last. Of a very long trace it keeps the
@@ -54,7 +56,7 @@ func Timeline(tr *itf.Trace, last int) []TimelineStep {
 			if s.Action != "" {
 				row.Call = timelineText(call(s), callText)
 			}
-			row.Changes = joinChanges(changes(tr.States[i-1].Vars, s.Vars))
+			row.Changes = joinChanges(changes(tr.States[i-1].Vars, s))
 		}
 		if s.Action == "deliver" || s.Action == "drop" || s.Action == "duplicate" {
 			// Only these actions use id for a packet in Vergo's network models.
@@ -120,59 +122,126 @@ func sortedNames(m map[string]any) []string {
 }
 
 // changes lists the parts of the state that differ, in their new form.
-func changes(before, after map[string]any) []string {
-	var out []string
-	for _, name := range sortedNames(after) {
-		out = appendChanges(out, shortVar(name), before[name], after[name])
+func changes(before map[string]any, after itf.State) []string {
+	c := changeList{picks: map[string]string{}}
+	for _, name := range after.Picks.Keys() {
+		v, _ := after.Picks.Raw(name)
+		if text := itf.Format(v); len(text) >= namedValue && c.picks[text] == "" {
+			c.picks[text] = name
+		}
 	}
-	return out
+	for _, name := range sortedNames(after.Vars) {
+		c.add(shortVar(name), before[name], after.Vars[name])
+	}
+	return c.out
 }
 
-func appendChanges(out []string, path string, before, after any) []string {
+type changeList struct {
+	out []string
+	// picks has the names of the long picks. The step already shows their
+	// values, so a change only names them.
+	picks map[string]string
+}
+
+func (c *changeList) value(v any) string {
+	text := itf.Format(v)
+	if name := c.picks[text]; name != "" {
+		return name
+	}
+	return text
+}
+
+func (c *changeList) add(path string, before, after any) {
 	if itf.Format(before) == itf.Format(after) {
-		return out
+		return
 	}
 	switch b := before.(type) {
 	case map[string]any:
 		if a, ok := after.(map[string]any); ok {
-			return mapChanges(out, b, a, func(key string) string { return path + key }, fieldName)
+			c.addMap(b, a, func(key string) string { return path + key }, fieldName)
+			return
 		}
 	case itf.Map:
 		if a, ok := after.(itf.Map); ok {
-			return mapChanges(out, entries(b), entries(a), func(key string) string { return path + "[" + key + "]" }, nil)
+			c.addMap(entries(b), entries(a), func(key string) string { return path + "[" + key + "]" }, nil)
+			return
 		}
 	case []any:
 		if a, ok := after.([]any); ok && len(a) >= len(b) {
 			for i := range a {
 				p := path + "[" + strconv.Itoa(i) + "]"
 				if i < len(b) {
-					out = appendChanges(out, p, b[i], a[i])
+					c.add(p, b[i], a[i])
 				} else {
-					out = append(out, p+" = "+itf.Format(a[i]))
+					c.say(p + " = " + c.value(a[i]))
 				}
 			}
-			return out
+			return
 		}
 	case itf.Set:
 		if a, ok := after.(itf.Set); ok {
-			gone, added := elements(b), elements(a)
-			for _, e := range gone {
-				if !slices.Contains(added, e) {
-					out = append(out, path+" loses "+e)
-				}
-			}
-			for _, e := range added {
-				if !slices.Contains(gone, e) {
-					out = append(out, path+" gains "+e)
-				}
-			}
-			return out
+			c.addSet(path, missing(b, a), missing(a, b))
+			return
 		}
 	}
-	return append(out, path+" = "+itf.Format(after))
+	c.say(path + " = " + c.value(after))
 }
 
-func mapChanges(out []string, before, after map[string]any, at func(string) string, name func(string) string) []string {
+func (c *changeList) say(change string) { c.out = append(c.out, change) }
+
+func (c *changeList) addSet(path string, gone, added []any) {
+	// A step often picks a message and marks it as answered.
+	if len(gone) == 1 && len(added) == 1 {
+		name := c.picks[itf.Format(gone[0])]
+		if fields := changedFields(gone[0], added[0]); name != "" && fields != "" {
+			c.say(name + " in " + path + " gets " + fields)
+			return
+		}
+	}
+	for _, e := range gone {
+		c.say(path + " loses " + c.value(e))
+	}
+	for _, e := range added {
+		c.say(path + " gains " + c.value(e))
+	}
+}
+
+// changedFields lists the fields of record after that differ from before. It
+// is empty if most of them do, or if these are no records of the same type.
+func changedFields(before, after any) string {
+	b, ok := before.(map[string]any)
+	a, ok2 := after.(map[string]any)
+	if !ok || !ok2 || !slices.Equal(sortedNames(b), sortedNames(a)) {
+		return ""
+	}
+	var out []string
+	for _, name := range sortedNames(a) {
+		if v := itf.Format(a[name]); v != itf.Format(b[name]) {
+			out = append(out, strings.TrimPrefix(fieldName(name), ".")+" = "+v)
+		}
+	}
+	if len(out)*2 > len(a) {
+		return ""
+	}
+	return strings.Join(out, " and ")
+}
+
+// missing returns the elements of a that b does not have.
+func missing(a, b itf.Set) []any {
+	has := map[string]bool{}
+	for _, e := range b.Elements {
+		has[itf.Format(e)] = true
+	}
+	var out []any
+	for _, e := range a.Elements {
+		if !has[itf.Format(e)] {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (c *changeList) addMap(before, after map[string]any, at func(string) string, name func(string) string) {
 	all := sortedNames(before)
 	for key := range after {
 		if _, ok := before[key]; !ok {
@@ -189,14 +258,13 @@ func mapChanges(out []string, before, after map[string]any, at func(string) stri
 		a, has := after[key]
 		switch {
 		case !has:
-			out = append(out, at(shown)+" is removed")
+			c.say(at(shown) + " is removed")
 		case !had:
-			out = append(out, at(shown)+" = "+itf.Format(a))
+			c.say(at(shown) + " = " + c.value(a))
 		default:
-			out = appendChanges(out, at(shown), b, a)
+			c.add(at(shown), b, a)
 		}
 	}
-	return out
 }
 
 // fieldName matches the paths of itf.DiffState.
@@ -213,14 +281,6 @@ func entries(m itf.Map) map[string]any {
 	out := make(map[string]any, len(m.Entries))
 	for _, e := range m.Entries {
 		out[itf.Format(e.Key)] = e.Value
-	}
-	return out
-}
-
-func elements(s itf.Set) []string {
-	var out []string
-	for _, e := range s.Elements {
-		out = append(out, itf.Format(e))
 	}
 	return out
 }

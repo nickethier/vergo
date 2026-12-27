@@ -1,7 +1,6 @@
 package core
 
 import (
-	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"go/constant"
@@ -11,14 +10,6 @@ import (
 
 	"golang.org/x/tools/go/ssa"
 )
-
-// decimalSupport defines the digits of a number, which formatted texts use.
-//
-//go:embed Decimal.lean
-var decimalSupport string
-
-// DecimalSource is the Lean module that defines the digits of a number.
-func DecimalSource() string { return decimalSupport }
 
 // decimalText is the text that fmt.Sprintf writes for a whole number. fmt finds
 // out the types of its arguments while it runs, so its source has no model, and
