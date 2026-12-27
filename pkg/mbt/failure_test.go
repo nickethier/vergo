@@ -25,7 +25,7 @@ func TestAutoSavePreservesPriorAnnotation(t *testing.T) {
 	t.Setenv(conformance.EnvTarget, "replay")
 	cfg := Config[int]{autoSave: true}
 	report := Report{Seed: "42"}
-	if err := persistFailure(t, cfg, &report, TraceResult{}, tr, false); err != nil {
+	if err := persistFailure(t, cfg, &report, tr, false); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := os.ReadFile(report.FailurePath)

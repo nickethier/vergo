@@ -52,6 +52,8 @@ type DriverFailure struct {
 	Picks      itf.Picks
 	Phase      string
 	Err        error
+
+	where []string // Go calls that led to a panic.
 }
 
 func (f DriverFailure) String() string {
@@ -114,12 +116,30 @@ func replayTrace[S any](t *testing.T, name, path string, index int, tr *itf.Trac
 	if cfg.DisableSynctest {
 		replay(t.Context(), &result, tr, cfg, func() {})
 	} else {
-		synctest.Test(t, func(bt *testing.T) {
-			replay(bt.Context(), &result, tr, cfg, synctest.Wait)
-		})
+		replayInBubble(t, &result, tr, cfg)
 	}
 	result.Duration = time.Since(start)
 	return result
+}
+
+// replayInBubble turns the panic of synctest about goroutines that never stop
+// into a driver failure, unless the replay already failed.
+func replayInBubble[S any](t *testing.T, result *TraceResult, tr *itf.Trace, cfg Config[S]) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		if !strings.HasPrefix(fmt.Sprint(p), "deadlock: main bubble goroutine has exited") {
+			panic(p)
+		}
+		if result.OK() {
+			result.DriverErr = &DriverFailure{TraceName: result.Name, TraceIndex: result.Index, Step: result.Steps, Phase: "leak", Err: errors.New("goroutines are still blocked after Close")}
+		}
+	}()
+	synctest.Test(t, func(bt *testing.T) {
+		replay(bt.Context(), result, tr, cfg, synctest.Wait)
+	})
 }
 
 func replay[S any](parent context.Context, result *TraceResult, tr *itf.Trace, cfg Config[S], wait func()) {
@@ -132,12 +152,16 @@ func replay[S any](parent context.Context, result *TraceResult, tr *itf.Trace, c
 			result.DriverErr.Err = errors.Join(result.DriverErr.Err, fmt.Errorf("driver %s during cleanup: %w", phase, err))
 			return
 		}
-		result.DriverErr = &DriverFailure{result.Name, result.Index, step, state.Action, state.Picks, phase, err}
+		result.DriverErr = &DriverFailure{TraceName: result.Name, TraceIndex: result.Index, Step: step, Action: state.Action, Picks: state.Picks, Phase: phase, Err: err}
 	}
 	defer wait()
 	defer func() {
 		if p := recover(); p != nil {
+			first := result.DriverErr == nil
 			fail("panic", panicError(p))
+			if first {
+				result.DriverErr.where = panicCalls()
+			}
 		}
 		// A driver may use cancellation to stop its workers before closing.
 		cancel()
@@ -241,20 +265,11 @@ func AssertReplayFile[S any](t *testing.T, path string, cfg Config[S]) {
 		t.Fatalf("replay MBT trace %q: %v", path, err)
 	}
 	if !result.OK() {
-		t.Fatalf("replay MBT trace %q: %v", path, errors.Join(mismatchError(result.Mismatch), driverError(result.DriverErr)))
+		tr, err := itf.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, steps := explainFailure(result, tr)
+		t.Fatalf("replay of %s: %s\n\n%s", path, f.Headline(), f.Text(steps))
 	}
-}
-
-func mismatchError(m *Mismatch) error {
-	if m == nil {
-		return nil
-	}
-	return errors.New(m.String())
-}
-
-func driverError(f *DriverFailure) error {
-	if f == nil {
-		return nil
-	}
-	return errors.New(f.String())
 }

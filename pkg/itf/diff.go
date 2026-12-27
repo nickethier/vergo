@@ -235,8 +235,8 @@ func normalizeMap(entries []MapEntry) (any, error) {
 	return obj, nil
 }
 
-// formatValue is both display text and a type-preserving ordering key for
-// canonical values. Collection prefixes distinguish equal-looking elements.
+// formatValue is a type-preserving ordering key for canonical values, and the
+// input of ExecutionSHA256. Format is the text for people. Collection prefixes distinguish equal-looking elements.
 func formatValue(v any) string {
 	var b strings.Builder
 	appendValue(&b, v)
@@ -383,14 +383,7 @@ func DiffState(modelVars map[string]any, snapshot any, observe []string) ([]Fiel
 }
 
 func fieldPath(path, key string) string {
-	plain := key != ""
-	for i, c := range key {
-		if c != '_' && !unicode.IsLetter(c) && (i == 0 || !unicode.IsDigit(c)) {
-			plain = false
-			break
-		}
-	}
-	if !plain {
+	if !plainKey(key) {
 		return path + "[" + strconv.Quote(key) + "]"
 	}
 	if path == "" {
@@ -405,12 +398,12 @@ func diffMap(diffs *[]FieldDiff, path string, want, got map[string]any, child fu
 		if g, ok := got[k]; ok {
 			diffValue(diffs, p, v, g)
 		} else {
-			*diffs = append(*diffs, FieldDiff{Path: p, Kind: "missing", Want: formatValue(v)})
+			*diffs = append(*diffs, FieldDiff{Path: p, Kind: "missing", Want: Format(v)})
 		}
 	}
 	for k, v := range got {
 		if _, ok := want[k]; !ok {
-			*diffs = append(*diffs, FieldDiff{Path: child(path, k), Kind: "unexpected", Got: formatValue(v)})
+			*diffs = append(*diffs, FieldDiff{Path: child(path, k), Kind: "unexpected", Got: Format(v)})
 		}
 	}
 }
@@ -450,7 +443,7 @@ func diffValue(diffs *[]FieldDiff, path string, want, got any) {
 	}
 	w, g := formatValue(want), formatValue(got)
 	if w != g {
-		*diffs = append(*diffs, FieldDiff{path, "mismatch", w, g})
+		*diffs = append(*diffs, FieldDiff{path, "mismatch", Format(want), Format(got)})
 	}
 }
 
@@ -458,18 +451,23 @@ func diffValue(diffs *[]FieldDiff, path string, want, got any) {
 // duplicate in a Go snapshot cannot silently disappear during comparison.
 func diffSet(diffs *[]FieldDiff, path string, want, got Set) {
 	count := make(map[string]int)
+	text := make(map[string]string)
 	for _, element := range want.Elements {
-		count[formatValue(element)]++
+		key := formatValue(element)
+		count[key]++
+		text[key] = Format(element)
 	}
 	for _, element := range got.Elements {
-		count[formatValue(element)]--
+		key := formatValue(element)
+		count[key]--
+		text[key] = Format(element)
 	}
-	for _, element := range sortedKeys(count) {
-		for range count[element] {
-			*diffs = append(*diffs, FieldDiff{path, "missing", element, ""})
+	for _, key := range sortedKeys(count) {
+		for range count[key] {
+			*diffs = append(*diffs, FieldDiff{path, "missing", text[key], ""})
 		}
-		for range -count[element] {
-			*diffs = append(*diffs, FieldDiff{path, "unexpected", "", element})
+		for range -count[key] {
+			*diffs = append(*diffs, FieldDiff{path, "unexpected", "", text[key]})
 		}
 	}
 }
@@ -489,9 +487,9 @@ func diffSequence(diffs *[]FieldDiff, path string, want, got []any) {
 		p := keyPath(path, strconv.Itoa(i))
 		switch {
 		case i >= len(want):
-			*diffs = append(*diffs, FieldDiff{Path: p, Kind: "unexpected", Got: formatValue(got[i])})
+			*diffs = append(*diffs, FieldDiff{Path: p, Kind: "unexpected", Got: Format(got[i])})
 		case i >= len(got):
-			*diffs = append(*diffs, FieldDiff{Path: p, Kind: "missing", Want: formatValue(want[i])})
+			*diffs = append(*diffs, FieldDiff{Path: p, Kind: "missing", Want: Format(want[i])})
 		default:
 			diffValue(diffs, p, want[i], got[i])
 		}
