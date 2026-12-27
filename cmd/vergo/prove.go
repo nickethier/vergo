@@ -72,6 +72,9 @@ type provedRule struct {
 	Assumptions []string       `json:"assumptions,omitempty"`
 	// Variables are the package variables that the proof reads as constants.
 	Variables []string `json:"package_variables,omitempty"`
+	// Seconds is the time that Lean spent on the rule, which counts towards the
+	// time limit. Building the proof library does not.
+	Seconds float64 `json:"lean_seconds,omitempty"`
 }
 
 type ruleReason struct {
@@ -337,7 +340,23 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 		r.Status = ruleBlocked
 		return
 	}
-	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], needsShortStrings(p, interfaces.Functions[0]), new(time.Duration))
+	var spent time.Duration
+	r.proveModel(ctx, limit, rule, step, model, interfaces.Functions[0], needsShortStrings(p, interfaces.Functions[0]), &spent)
+	r.Seconds = spent.Round(10 * time.Millisecond).Seconds()
+}
+
+// detailedProof returns the proof that follows the quick one, and the libraries
+// that it imports.
+func detailedProof(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
+	switch {
+	case root.Adapter == "fuel-step":
+		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
+		return withRecursion(model, withTexts(p, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+	case calculatesFloats(model):
+		return floatProof(model, contract)
+	}
+	proof, library := arithmeticProof(model, contract)
+	return withLinkedTypes(model, proof, library)
 }
 
 // proveModel looks for a proof of a rule with the given model. If short is set,
@@ -357,20 +376,11 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		return
 	}
 	quick, fallback := quickProof(model, contract), &check.Fallback{After: noProof}
-	var proof string
-	var library libraries
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
-		proof = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		proof, library = withTexts(p, withAddresses(p, withDurations(p, proof))), loopLibraries(p)
-		proof, library = withRecursion(model, proof, library)
-	} else if calculatesFloats(model) {
-		proof, library = floatProof(model, contract)
-	} else {
-		proof, library = arithmeticProof(model, contract)
-		proof, library = withLinkedTypes(model, proof, library)
 	}
+	proof, library := detailedProof(p, model, contract, root)
 	fallback.Library = func() (check.Compiled, error) { return library.compile(ctx) }
 	fallback.Module = check.Module{Name: "Proof", Source: proofSource(proof, "")}
 	ms, err := project(p.Bits, model, contract, quick, nil, false, agreementPaths(p)...)

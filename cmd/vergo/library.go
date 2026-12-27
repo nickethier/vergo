@@ -1,13 +1,19 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/nickethier/vergo/internal/check"
+	"github.com/nickethier/vergo/internal/core"
 )
 
 // A proofLibrary is a Lean module with facts and tactics that the proofs of rules
@@ -117,6 +123,64 @@ func (ls libraries) kept() bool {
 		compiled[l] = c
 	}
 	return true
+}
+
+// moduleLibraries are what the proofs of the rules in this module import. It
+// leaves out what it cannot find out, because vergo verify builds the rest.
+func moduleLibraries() libraries {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil
+	}
+	dir, err := findModule(cwd)
+	if err != nil || !mentionsRules(dir) {
+		return nil
+	}
+	found, _, err := core.LoadRules(dir, nil)
+	if err != nil {
+		return nil
+	}
+	var out libraries
+	for _, rule := range found.Rules {
+		if rule.Status != core.RuleReady {
+			continue
+		}
+		p := rule.Program
+		model, interfaces, err := renderInterfaces([]*core.Program{p}, "auto", false)
+		if err != nil {
+			continue
+		}
+		root := interfaces.Functions[0]
+		contract, err := ruleContract(root, p.JoinedTexts()...)
+		if err != nil {
+			continue
+		}
+		_, library := detailedProof(p, model, contract, root)
+		out = append(out, library...)
+	}
+	return out
+}
+
+// mentionsRules reports whether a test file below dir may have a rule. Loading
+// the packages of a module takes much longer.
+func mentionsRules(dir string) bool {
+	found := false
+	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil
+		case d.IsDir() && path != dir && (d.Name() == "vendor" || d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")):
+			return filepath.SkipDir
+		case d.IsDir() || !strings.HasSuffix(path, "_test.go"):
+			return nil
+		}
+		text, _ := os.ReadFile(path)
+		if found = bytes.Contains(text, []byte("func Rule")); found {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // libraryProgress says how far the libraries are that this process needs. They

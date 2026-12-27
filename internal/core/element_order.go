@@ -70,7 +70,7 @@ func (l *lowering) checkElementOrder() error {
 			elem := r.slice.Type().Underlying().(*types.Slice).Elem()
 			w := known[elem]
 			if w == nil {
-				w = &elementChanges{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, done: map[*ssa.Function]bool{}, own: map[*ssa.Function]bool{}}
+				w = &elementChanges{elem: elem, reach: map[types.Type]bool{}, shared: map[*ssa.Function]*sharedMemory{}, done: map[*ssa.Function]bool{}, own: map[*ssa.Function]bool{}}
 				known[elem] = w
 			}
 			if w.changes(c, r.slice) {
@@ -166,6 +166,7 @@ func sliceElement(addr ssa.Value) *ssa.IndexAddr {
 // elementChanges finds the calls that can change elements of one type.
 type elementChanges struct {
 	elem   types.Type
+	reach  map[types.Type]bool // see reaches
 	shared map[*ssa.Function]*sharedMemory
 	done   map[*ssa.Function]bool
 	own    map[*ssa.Function]bool // see returnsOwn
@@ -265,7 +266,12 @@ func (w *elementChanges) writesInput(f *ssa.Function) bool {
 }
 
 func (w *elementChanges) reaches(t types.Type) bool {
-	return reachesElement(t, w.elem, map[types.Type]bool{})
+	found, ok := w.reach[t]
+	if !ok {
+		found = reachesElement(t, w.elem, map[types.Type]bool{})
+		w.reach[t] = found
+	}
+	return found
 }
 
 // reachesElement reports whether code with a value of type t can change an
@@ -379,7 +385,7 @@ func (w *elementChanges) memory(f *ssa.Function) *sharedMemory {
 			if v, ok := inst.(ssa.Value); ok {
 				group = append(group, v)
 			}
-			if c, ok := inst.(*ssa.Call); ok && w.returnsOwn(c.Call.StaticCallee()) {
+			if c, ok := inst.(*ssa.Call); ok && w.reaches(c.Type()) && w.returnsOwn(c.Call.StaticCallee()) {
 				group = nil // The result leads to nothing that the call got.
 			}
 			for _, x := range inst.Operands(nil) {
@@ -388,7 +394,7 @@ func (w *elementChanges) memory(f *ssa.Function) *sharedMemory {
 					outside = append(outside, g)
 				}
 			}
-			if c, ok := inst.(*ssa.Call); ok && !reachesElement(w.elem, w.elem, map[types.Type]bool{}) {
+			if c, ok := inst.(*ssa.Call); ok && !w.reaches(w.elem) {
 				if _, ok := c.Call.Value.(*ssa.Builtin); ok && len(c.Call.Args) != 0 {
 					group = []ssa.Value{c, c.Call.Args[0]} // append and copy only copy the elements of the rest.
 				}

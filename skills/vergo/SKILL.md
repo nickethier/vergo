@@ -82,4 +82,4 @@ A proof covers the rule, not the whole program. Do not say that code is "verifie
 
 If `vergo` is not installed, `go install github.com/nickethier/vergo/cmd/vergo@latest` gets it. If Lean is missing, `vergo setup` installs it. That is a download of about 390 MB, so ask the person first, then run `vergo setup -yes`.
 
-`vergo setup` writes this skill. To get it for a newer Vergo, delete this folder and run `vergo setup -lean=false` again.
+`vergo setup` writes this skill. To get it for a newer Vergo, delete this folder and run `vergo setup -lean=false` again. That command also adds a short section to the end of `AGENTS.md` or `CLAUDE.md` if neither links to this skill, and creates an `AGENTS.md` if there is none. Tell the person if it changed one.

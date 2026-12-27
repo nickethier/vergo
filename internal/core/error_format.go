@@ -21,6 +21,8 @@ type errorSources struct {
 	order     order
 	loops     map[fixedCall]bool
 	quiet     map[*ssa.Function]quietNotes
+	steps     map[*ssa.Function][]interfaceStep // see interfaceSteps
+	code      *codeIndex
 	sources   *sourceTable // nil if the caller has only SSA
 }
 
@@ -28,7 +30,7 @@ func newErrorSources() *errorSources {
 	return &errorSources{
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
 		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
-		map[string][]*data{}, order{}, map[fixedCall]bool{}, map[*ssa.Function]quietNotes{}, nil,
+		map[string][]*data{}, order{}, map[fixedCall]bool{}, map[*ssa.Function]quietNotes{}, map[*ssa.Function][]interfaceStep{}, newCodeIndex(), nil,
 	}
 }
 
@@ -37,7 +39,7 @@ func newErrorSources() *errorSources {
 func (e *errorSources) next() *errorSources {
 	n := newErrorSources()
 	n.variables, n.tables, n.computed, n.order, n.loops = e.variables, e.tables, e.computed, e.order, e.loops
-	n.sources = e.sources
+	n.sources, n.code = e.sources, e.code.next()
 	return n
 }
 
@@ -52,6 +54,7 @@ func (e *errorSources) withAnswers() *errorSources {
 func sourcesOf(ps []*packages.Package, cfg packages.Config) *errorSources {
 	e := newErrorSources()
 	e.sources = newSourceTable(ps, cfg)
+	e.code.sources = e.sources
 	return e
 }
 
