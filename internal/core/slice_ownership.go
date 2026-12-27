@@ -286,7 +286,7 @@ func (o *ownership) charge() error {
 // origin returns the origin of a slice that sliceRoot returned.
 func (o *ownership) origin(root *Expr) origin {
 	switch root.Op {
-	case "const", "list", "make", "append", "put", "substring", "byte-copy", sortedList:
+	case "const", "list", "make", "append", "put", "substring", "byte-copy", sortedList, mapList, mapValues:
 		return origin{owned: true}
 	}
 	base, at := source(root)

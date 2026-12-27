@@ -207,6 +207,10 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	p, problem := h.direct(other)
 	if problem != nil {
 		var sort sortError
+		var order *instructionError
+		if errors.As(problem, &order) && order.feature == FeatureRangeMap {
+			return nil, problem // The original stops inside the iterators of Go's library.
+		}
 		if op, ok := err.(*instructionError); ok && !errors.As(problem, &sort) && op.feature != FeatureGeneric && !laterLine(err, problem) {
 			return nil, err
 		}

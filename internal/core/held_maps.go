@@ -810,8 +810,8 @@ func (l *lowering) heldMapStore(env bindings, v ssa.Value) *Expr {
 		return l.zeroRecord(t)
 	}
 	m, ok := v.(*ssa.MakeMap)
-	if !ok {
-		return nil
+	if !ok || l.cloned(m) != nil {
+		return nil // The result of maps.Clone can be nil.
 	}
 	entries := l.newMap(env, m)
 	if entries == nil {

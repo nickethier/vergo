@@ -1068,7 +1068,7 @@ elab "case_facts" : tactic => do
     learn (return mkApp2 (mkConst (name ``lower_size ``upper_size)) M s)
     -- Only a loop over the string can tell.
     let looked ← withMainContext do return (← getLCtx).decls.any fun d? => match d? with
-      | some d => d.type.isAppOf ``Ascii || (d.type.find? (·.isConstOf `RuleLoop.Each)).isSome
+      | some d => d.type.isAppOf ``Ascii || (d.type.find? (·.isConstOf ``RuleArithmetic.Each)).isSome
       | none => false
     let known ← pure looked <&&> tryLearn (return mkApp (mkConst ``Ascii) s) `(tactic| case_ascii)
     let ascii ← if known then withMainContext do return (← getLCtx).lastDecl.map (·.toExpr) else pure none
