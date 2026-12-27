@@ -389,7 +389,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
 			// Go panics if an int cannot hold the length of a text that it builds.
 			// Most rules hold without this assumption, so it is only a second attempt.
-			if !short && *spent < limit && p.BuildsText() && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }) {
+			if !short && *spent < limit && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }) {
 				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 				return
 			}
@@ -428,6 +428,13 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if rule.Wraps != nil {
 		warn("rule_can_wrap", fmt.Sprintf("The arithmetic at %s can wrap around, in the same way as the code it checks. Compare without it if you can, as in n <= limit-used.", scanLocation(*rule.Wraps)))
 	}
+}
+
+// lengthensLists reports whether the code can make a text or list that is longer
+// than its inputs. A copy of a text, as in the errors of strconv, is not, so a
+// limit for the length of strings would not help.
+func lengthensLists(model string) bool {
+	return strings.Contains(model, " ++ ") || strings.Contains(model, "replicate") || strings.Contains(model, "decimal")
 }
 
 // stepNames says what Lean was doing with a generated module.
