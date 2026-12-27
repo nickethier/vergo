@@ -9,6 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+const writesOtherMap = "expected a local or nil map"
+
 func mapAtom(t string) bool { return t == "string" || scalarType(t) }
 
 // A loop needs a finite representation even after arbitrarily many inserts.
@@ -90,7 +92,7 @@ func isLocalIncrement(m *ssa.MakeMap, r *ssa.Lookup) bool {
 }
 
 // Only a fresh allocation and a typed nil have known nilness.
-func localMapTest(env bindings, v *ssa.BinOp) bool {
+func (l *lowering) localMapTest(env bindings, v *ssa.BinOp) bool {
 	if v.Op != token.EQL && v.Op != token.NEQ {
 		return false
 	}
@@ -101,6 +103,9 @@ func localMapTest(env bindings, v *ssa.BinOp) bool {
 	for _, x := range []ssa.Value{v.X, v.Y} {
 		switch value := x.(type) {
 		case *ssa.MakeMap:
+			if l.cloned(value) != nil {
+				return false
+			}
 			made = true
 		case *ssa.Const:
 			if !value.IsNil() {
@@ -222,7 +227,7 @@ func (l *lowering) localMap(b *ssa.BasicBlock, j int, env bindings, checks []*Ex
 	m, made := root.(*ssa.MakeMap)
 	c, constant := root.(*ssa.Const)
 	if !made && !(constant && c.IsNil()) {
-		return nil, l.fail(i, "expected a local or nil map")
+		return nil, l.fail(i, writesOtherMap)
 	}
 	elem := l.typ(mt.Elem())
 	zero := l.zeroRecord(elem)

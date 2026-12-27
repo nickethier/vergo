@@ -4,7 +4,6 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -186,23 +185,4 @@ func (l *lowering) refCheck(env bindings, inst ssa.Instruction) *Expr {
 		return nil
 	}
 	return l.boundsCheck(int(ref.table.length), env[from])
-}
-
-// readsParameter reports whether the function that c calls only reads the slice
-// or map v among its arguments, and passes it on only to such functions.
-func readsParameter(c *ssa.Call, v ssa.Value, depth int) bool {
-	f := c.Call.StaticCallee()
-	if f == nil || f.Pkg == nil || f.Parent() != nil || depth > 8 {
-		return false
-	}
-	buildPackage(f.Pkg)
-	if len(f.Blocks) == 0 || len(f.Params) != len(c.Call.Args) {
-		return false
-	}
-	for i, a := range c.Call.Args {
-		if a == v && !onlyReadsTo(f.Params[i], depth+1) {
-			return false
-		}
-	}
-	return slices.Contains(c.Call.Args, v)
 }

@@ -37,14 +37,15 @@ func sequenceElem(t string) string {
 
 // keptInLoop reports whether an ordinary loop can keep a value of type t from
 // one visit to the next, and return it. A struct is a value here, also behind a
-// pointer. slotStates checks those that the function changes in place.
+// pointer. slotStates checks those that the function changes in place. An error
+// is a flag, or a struct if the code asks more about it.
 func (p *Program) keptInLoop(t string) bool {
 	_, record := p.Records[t]
-	return carried(t) || isSequence(t) || isMap(t) || record
+	return carried(t) || t == errorFlag || isSequence(t) || isMap(t) || record
 }
 
 func buildsSlice(e *Expr) bool {
-	return e.Op == "make" || e.Op == "list" || e.Op == "append" || e.Op == "put" || e.Op == sortedList
+	return e.Op == "make" || e.Op == "list" || e.Op == "append" || e.Op == "put" || e.Op == sortedList || e.Op == mapList || e.Op == mapValues
 }
 
 func (p *Program) buildsSlices() bool { return visitExpressions(p, buildsSlice) }

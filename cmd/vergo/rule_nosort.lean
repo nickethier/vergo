@@ -13,6 +13,7 @@ structure Sorted where
   original : Expr
 
 def sorted? (_ : Expr) : Option Sorted := none
+def keysOf? (_ : Expr) : Option Expr := none
 def about (_ : Sorted) : TacticM (Array Expr) := return #[]
 def named : MetaM (Array (Expr × Expr)) := return #[]
 def useNames (e : Expr) : MetaM Expr := return e

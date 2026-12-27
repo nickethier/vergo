@@ -327,7 +327,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
-		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
+		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()), loopModuleFor(p))
 		proof, fallback.Library = withLibraries(p, proof, fallback.Library)
 		proof, fallback.Library = withRecursion(model, proof, fallback.Library)
 	} else if calculatesFloats(model) {
@@ -665,6 +665,9 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 		imports, library = imports+"import RuleSort\n", withSorts(library)
 		first = sortedLists(model, contract) + first
 	}
+	if changesMaps(model) {
+		first = changedMaps(model, contract, settle) + first
+	}
 	if strings.Contains(model, ".set ") {
 		first = changedList(model, contract, settle) + first
 	}
@@ -808,6 +811,25 @@ func changedList(model, contract, settle string) string {
 
 var bitOperation = regexp.MustCompile(` (&&&|\|\|\||\^\^\^|<<<|>>>) |~~~`)
 
+var mapChange = regexp.MustCompile(`\.filter fun entry => | \+\+ |\) :: `)
+
+// changesMaps reports whether the code may copy or change a map and look keys up.
+func changesMaps(model string) bool {
+	return strings.Contains(model, ".lookup ") && mapChange.MatchString(model)
+}
+
+// changedMaps is an attempt for rules about a map that the code copies or
+// changes, such as the settings of a user over the default ones.
+func changedMaps(model, contract, settle string) string {
+	result := caseResult(model, contract) + ", decide_eq_true_eq"
+	return `  | attempt (
+      (try simp only [` + result + `])
+      open_maps
+      (try union_sizes)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> ` + settle + `)
+`
+}
+
 // mixesNumbers reports whether the modeled functions combine numbers as a hash
 // does, with an exclusive or or by joining shifted numbers.
 func mixesNumbers(model string) bool {
@@ -841,7 +863,11 @@ func splitCases(model, contract, settle string) string {
 	if strings.Contains(model, ".setIfInBounds") {
 		arrays = ", Vector.getElem?_setIfInBounds, Vector.getElem?_replicate, Int.toNat_zero, Int.toNat_one, Int.reduceToNat, Nat.reduceEqDiff, Nat.reduceLT, ↓reduceIte, Option.getD_some, reduceCtorEq"
 	}
-	return `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+	deleted := ""
+	if strings.Contains(model, "m.filter fun entry") {
+		deleted = "      (try simp only [RuleArithmetic.look_filter, reduceIte] at *)\n"
+	}
+	return deleted + `      (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
         List.getElem?_append, List.getElem?_singleton, Option.getD_some, Option.getD_none, true_and, Nat.min_def,
         Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *)
       (try simp only [ne_eq, ite_not] at *)

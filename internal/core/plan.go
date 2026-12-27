@@ -38,6 +38,7 @@ type RenderInterface struct {
 	UnknownCalls      []string          `json:"unknown_calls,omitempty"`      // calls to code from outside, in the function itself
 	NonNilInputs      bool              `json:"non_nil_inputs,omitempty"`     // the model leaves out inputs with a nil interface or function
 	TrustedInterfaces bool              `json:"trusted_interfaces,omitempty"` // for some of them this is an assumption
+	FreeLocks         bool              `json:"free_locks,omitempty"`         // the code takes locks
 	ErrorValues       bool              `json:"error_values,omitempty"`       // errors are Kinds with answers
 	Slots             []RenderValue     `json:"slots,omitempty"`
 	LeanResult        string            `json:"lean_result"`
@@ -338,7 +339,7 @@ func (v *view) describe() RenderInterface {
 		Function: p.Function, InlinedLoop: p.InlinedLoop, TypeArgs: slices.Clone(p.TypeArgs), Bits: p.Bits, Writable: p.Writable, ReadOnlyReceiver: p.ReadOnlyReceiver, WritableReceiver: p.WritableReceiver,
 		NewResults:      slices.Clone(p.NewResults),
 		NilResults:      slices.Clone(p.NilResults),
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), FreeLocks: p.takesLocks(), ErrorValues: p.hasErrors(),
 		UnknownCalls: slices.Clone(p.Unknown), NonNilInputs: p.NonNilInputs,
 		Declaration: v.declaration(),
 		LeanResult:  v.out, MayExhaust: v.summary.MayExhaust, MayPanic: v.summary.MayPanic,

@@ -215,6 +215,9 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 		if _, ok := last.Type().Underlying().(*types.Signature); !ok {
 			return nil, false, nil
 		}
+		if x := l.value(env, last); l.unknown != nil && x != nil && x.Type == dependencyFlag {
+			return nil, false, nil // The function that it goes to asks the same unknown code.
+		}
 		var resolved bool
 		callback, resolved = l.resolveCallable(env, last)
 		target = l.target(f)

@@ -116,6 +116,49 @@ theorem unique {α : Type} {r : α → α → Prop} {xs ys : List α} (p : ys.Pe
     (anti : ∀ a b, r a b → r b a → a = b) : ys = xs :=
   List.Perm.eq_of_sorted (fun a b _ _ x y => anti a b x y) h k p
 
+/-! ### Sorted keys of a map -/
+
+section
+variable {α β : Type} [BEq α] [LawfulBEq α] {m : List (α × β)} {ys : List α}
+
+/-- The map has each key of the list. -/
+theorem key_place (h : ys.Perm (m.map Prod.fst).eraseDups) (i : Nat) (d : α) :
+    ¬ i < ys.length ∨ (m.lookup ((ys[i]?).getD d)).isSome = true := by
+  by_cases low : i < ys.length
+  · refine .inr (lookup_isSome.2 (mem_dedup.1 (h.mem_iff.1 ?_)))
+    rw [getD_get low]; exact List.getElem_mem low
+  · exact .inl low
+
+theorem key_places (h : ys.Perm (m.map Prod.fst).eraseDups) (d : α) :
+    Each 0 (ys.length : Int) fun j => (m.lookup ((ys[j]?).getD d)).isSome = true :=
+  fun j _ low => (key_place h j d).resolve_left (by omega)
+
+/-- The list has each key of the map. -/
+theorem key_found (h : ys.Perm (m.map Prod.fst).eraseDups) (d : α) :
+    Keys fun k => ¬ (m.lookup k).isSome = true ∨ Among 0 (ys.length : Int) fun j => (ys[j]?).getD d = k := by
+  intro k
+  by_cases has : (m.lookup k).isSome = true
+  · obtain ⟨i, low, same⟩ := List.getElem_of_mem (h.mem_iff.2 (mem_dedup.2 (lookup_isSome.1 has)))
+    exact .inr ⟨i, by omega, by omega, (getD_get low d).trans same⟩
+  · exact .inl has
+
+/-- A map has no more keys than entries. -/
+theorem keys_short (h : ys.Perm (m.map Prod.fst).eraseDups) : (ys.length : Int) ≤ (m.length : Int) := by
+  have short : ∀ l : List α, l.eraseDups.length ≤ l.length := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons b l ih =>
+      have := length_without b l
+      rw [List.eraseDups_cons, List.length_cons, List.length_cons, dedup_filter]; omega
+  have := short (m.map Prod.fst)
+  rw [List.length_map, ← h.length_eq] at this
+  omega
+
+theorem keys_distinct (h : ys.Perm (m.map Prod.fst).eraseDups) : ys.Pairwise fun a b => ¬ a = b :=
+  (h.pairwise_iff fun ne e => ne e.symm).2 (dedup_distinct _)
+end
+
 /-! ### Comparisons that are orders, for elements of any type -/
 
 /-- An order in which elements can be tied, without a restriction to one list. -/
@@ -360,6 +403,21 @@ def sortedLists (es : Array Expr) : Array Sorted :=
     | some s => if out.any (·.list == e) then out else out.push s
     | none => out
 
+/-- The map if a list has its keys. -/
+def keysOf? (l : Expr) : Option Expr := do
+  let (``List.eraseDups, #[_, _, keys]) := l.getAppFnArgs | none
+  let (``List.map, #[_, _, first, m]) := keys.getAppFnArgs | none
+  guard (first.isAppOf ``Prod.fst)
+  return m
+
+/-- What a model reads past the end of a list. -/
+def zeroOf? (type : Expr) : Option Expr :=
+  match type.getAppFnArgs with
+  | (``Int, _) => some (toExpr (0 : Int))
+  | (``List, #[α]) => some (mkApp (mkConst ``List.nil [0]) α)
+  | (``BitVec, #[w]) => some (mkApp2 (mkConst ``BitVec.ofNat) w (mkRawNatLit 0))
+  | _ => none
+
 /-- Write the comparison of neighbors as conditions on what it compares. -/
 def plainOrder (h : Expr) : TacticM Expr := do
   let thms ← [``compare_then, ``compare_low, ``if_value, ``ne_eq, ``eq_self, ``not_true_eq_false, ``not_false_eq_true, ``if_true, ``if_false, ``decide_false, ``Bool.false_eq_true, ``gt_iff_lt, ``ge_iff_le,
@@ -384,6 +442,13 @@ def about (s : Sorted) : TacticM (Array Expr) := do
     unless m.isAppOfArity ``Membership.mem 5 && m.getArg! 3 == s.original && m.getArg! 4 == .bvar 0 do continue
     let proof ← mkAppOptM ``all_places #[none, none, none, perm, Expr.lam `x s.type (p.lowerLooseBVars 1 1) .default, d.toExpr]
     out := out.push (← mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof)))
+  if let some m := keysOf? s.original then
+    for lemm in [``keys_short, ``keys_distinct] do
+      out := out.push (← mkAppOptM lemm #[none, none, none, none, m, none, perm])
+    if let some zero := zeroOf? s.type then
+      for lemm in [``key_places, ``key_found] do
+        let h ← mkAppOptM lemm #[none, none, none, none, m, none, perm, zero]
+        out := out.push (← mkExpectedTypeHint h (← Core.betaReduce (← instantiateMVars (← inferType h))))
   let some h ← inOrder? s | return out
   let h' ← plainOrder h
   out := out.push h'
@@ -498,6 +563,10 @@ elab "sort_facts" : tactic => do
         learn do
           let fact ← mkAppM ``ordered_places #[h, i, j, n, d, e, ← mkEqRefl n]
           mkExpectedTypeHint fact (textsBefore (← Core.betaReduce (← instantiateMVars (← inferType fact))))
+  for d in ← withMainContext (known ``List.Perm 3) do
+    let some m := keysOf? (d.type.getArg! 2) | continue
+    for (_, i, z) in reads (← allTerms) (d.type.getArg! 1) do
+      learn (mkAppOptM ``key_place #[none, none, none, none, m, none, d.toExpr, i, z])
   evalTactic (← `(tactic| sort_clean))
 
 /-- Say where each element of a sorted list was in the original that the rule

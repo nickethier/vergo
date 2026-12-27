@@ -213,6 +213,12 @@ func pointerSkips(maps bool) *skipSet {
 // models reports whether a record for struct holder can have a field of type t.
 func (s *skipSet) models(holder, t types.Type) bool {
 	if s.values {
+		switch t.Underlying().(type) {
+		case *types.Slice, *types.Map:
+			if s.outside[recordKey(types.Unalias(holder))] {
+				return false
+			}
+		}
 		if s.rule && isTime(holder) {
 			return primitive(t) != "" // as in the short definitions of times.go
 		}
@@ -520,7 +526,10 @@ func (l *lowering) addressUses(addr ssa.Value, uses, stores *[]ssa.Instruction) 
 			}
 		case *ssa.Call:
 			if v.Call.StaticCallee() == nil {
-				return v
+				if _, builtin := v.Call.Value.(*ssa.Builtin); builtin || l.unknown == nil || !pointer {
+					return v
+				}
+				break // See handovers.go.
 			}
 			// The callee does not write, so it can only keep the pointer in a
 			// result.

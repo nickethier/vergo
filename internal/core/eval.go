@@ -577,6 +577,31 @@ func (f *frame) expr(e *Expr) (Value, error) {
 			return Value{}, err
 		}
 		v.Fields = slices.DeleteFunc(slices.Clone(args[0].Fields), func(entry Value) bool { return equalValue(entry.Fields[0], args[1]) })
+	case mapUnion:
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		v.Fields = slices.Concat(args[0].Fields, args[1].Fields)
+	case mapList, mapValues:
+		args, err := f.values(e.Args)
+		if err != nil {
+			return Value{}, err
+		}
+		list := mapKeys(args[0])
+		if e.Op == mapValues {
+			for i, k := range list {
+				at := slices.IndexFunc(args[0].Fields, func(entry Value) bool { return equalValue(entry.Fields[0], k) })
+				list[i] = args[0].Fields[at].Fields[1]
+			}
+		}
+		if isList(e.Type) {
+			v.Fields = list
+			break
+		}
+		for _, x := range list {
+			v.Slice = append(v.Slice, x.Word)
+		}
 	case "map-key":
 		args, err := f.values(e.Args)
 		if err != nil {

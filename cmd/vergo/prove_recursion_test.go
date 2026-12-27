@@ -344,7 +344,7 @@ func TestHandModels(t *testing.T) {
 	}
 	for _, r := range handRules {
 		model, contract := r.render()
-		proof, _ := withRecursion(model, loopProof(model, 0), nil)
+		proof, _ := withRecursion(model, loopProof(model, 0, false), nil)
 		ms, err := project(64, model, contract, "import Contract\n", nil, false)
 		if err != nil {
 			t.Fatal(err)
@@ -387,7 +387,7 @@ func TestRecursionRules(t *testing.T) {
 			if strings.HasSuffix(r.name, "32") {
 				model, contract, bits = narrow.Replace(model), narrow.Replace(contract), 32
 			}
-			proof, library := withRecursion(model, loopProof(model, 0), loopModuleNamed(loopNeeds{}))
+			proof, library := withRecursion(model, loopProof(model, 0, false), loopModuleNamed(loopNeeds{}))
 			compiled, err := library()
 			if err != nil {
 				t.Error(err)

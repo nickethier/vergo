@@ -281,12 +281,15 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 	if why := refusedExchange(c, l.resolve); why != "" {
 		return nil, true, l.fail(c, why)
 	}
+	if err := l.handsOver(c); err != nil {
+		return nil, true, err
+	}
 	for _, a := range c.Call.Args {
 		x := l.value(env, a)
 		if x == nil {
 			return nil, true, l.fail(c, "unresolved argument")
 		}
-		if l.p.sharesMemory(x.Type) {
+		if structPointer(a.Type()) == nil && l.p.sharesMemory(x.Type) {
 			return nil, true, l.fail(c, handsMemory)
 		}
 	}
@@ -316,6 +319,8 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 	env[c], err = l.unknownAnswer(c, l.unknownName(c), c.Type())
 	return nil, true, err
 }
+
+const outsideResult = " from code from outside"
 
 const handsMemory = "call that hands an interface with a pointer or slice in it to code from outside, which could change what it leads to"
 
@@ -417,7 +422,7 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 	make := func(t types.Type) (*Expr, error) {
 		e := part(l.argument(t))
 		if e == nil || next > maxIRDepth {
-			return nil, l.fail(c, fmt.Sprintf("result of type %s from code from outside", t))
+			return nil, l.fail(c, fmt.Sprintf("result of type %s"+outsideResult, t))
 		}
 		return e, nil
 	}
@@ -782,7 +787,7 @@ func moreTelling(f *ssa.Function, err, other error) error {
 		}
 	}
 	var a, b *instructionError
-	if strings.Contains(other.Error(), handsMemory) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
+	if strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
 		return other
 	}
 	return err
@@ -796,7 +801,7 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 		if _, parameter := t.(*types.TypeParam); parameter {
 			continue
 		}
-		if why := handedOver(t); why != "" {
+		if why := handedOver(t); why != "" && structPointer(t) == nil { // See handsOver.
 			return "call that hands " + why + " to code from outside, which could change what it leads to"
 		}
 	}
@@ -859,4 +864,29 @@ func unknownCallsOf(roots []RenderInterface) (calls []string, inputs bool) {
 	}
 	slices.Sort(calls)
 	return slices.Compact(calls), inputs
+}
+
+// outsideStructs returns the keys of the structs that unknown code returns to f
+// and the functions that f calls, also inside another struct or behind a pointer.
+func outsideStructs(f *ssa.Function) map[string]bool {
+	keys := map[string]bool{}
+	var visit func(types.Type)
+	visit = func(t types.Type) {
+		t = types.Unalias(t)
+		if ptr, ok := t.(*types.Pointer); ok {
+			t = types.Unalias(ptr.Elem())
+		}
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok || isTime(t) || zoneHandle(t) || keys[recordKey(t)] {
+			return
+		}
+		keys[recordKey(t)] = true
+		for f := range st.Fields() {
+			visit(f.Type())
+		}
+	}
+	for _, t := range answerStructs(f) {
+		visit(t)
+	}
+	return keys
 }

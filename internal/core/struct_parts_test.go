@@ -54,7 +54,7 @@ func TestStructPartUses(t *testing.T) {
 		"Decoder.Kept":    field,
 		"Decoder.Whole":   field,
 		"Element":         "a slice argument, which belongs to the caller",
-		"Guarded.Try":     field,
+		"Guarded.Try":     "a method of a lock other than Lock, Unlock",
 		"Holder.Next":     local,
 		"Text.Add":        field,
 		"Unordered":       "Go does not order a field read",

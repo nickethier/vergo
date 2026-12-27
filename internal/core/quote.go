@@ -179,6 +179,12 @@ func (v *view) expression(e *Expr) string {
 	case "map-delete":
 		m, key := v.leanType(e.Type), v.leanType(e.Args[1].Type)
 		return bin("(fun (m : "+m+") (k : "+key+") => m.filter fun entry => !(entry.1 == k))", v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case mapUnion:
+		return bin("List.append", v.expression(e.Args[0]), v.expression(e.Args[1]))
+	case mapList:
+		return un("(fun (m : "+v.leanType(e.Args[0].Type)+") => "+v.mapKeys("m")+")", v.expression(e.Args[0]))
+	case mapValues:
+		return un("(fun (m : "+v.leanType(e.Args[0].Type)+") => "+v.mapValues("m", e)+")", v.expression(e.Args[0]))
 	case "map-key":
 		m := v.leanType(e.Args[0].Type)
 		return bin("(fun (m : "+m+") (i : Int) => (("+v.mapKeys("m")+"[i.toNat]?).getD "+v.zeroTerm(e.Type)+"))", v.expression(e.Args[0]), v.expression(e.Args[1]))

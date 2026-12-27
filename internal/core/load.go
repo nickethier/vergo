@@ -176,6 +176,10 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 // has no model.
 func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 	other, elements, problem := g.specialized(f, false, nil)
+	var held lockError
+	if errors.As(problem, &held) {
+		return nil, problem
+	}
 	partsOnly := !g.followsFunctions(f)
 	if partsOnly && elements.refused != nil && stopsAtElement(err) && sameLine(err, elements.refused) {
 		err = elements.refused // It says why the address of an element is unsupported.
@@ -190,6 +194,9 @@ func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 	h.rule, h.copied = g.rule, true
 	q, problem := h.direct(other)
 	if problem == nil {
+		if elements.locks {
+			q.Erased |= erasedLocks
+		}
 		if err := elements.check(q, f.Prog.Fset); err != nil {
 			return nil, err
 		}
@@ -310,7 +317,7 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 		if other == nil {
 			return q, nil
 		}
-		if refused || strings.Contains(other.Error(), changesHeldMap) {
+		if !refusesHeldMap(err) && (refused || saysHandedOver(other) || g.unknown != nil && strings.Contains(err.Error(), outsideResult) || strings.Contains(other.Error(), changesHeldMap)) {
 			err = other
 		}
 	}
@@ -327,6 +334,7 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 }
 
 func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
+	g.start = f
 	p, err := g.lower(f, false, args...)
 	if err == nil && g.unknown != nil {
 		err = p.threadWorld(true, map[*Program]bool{})
@@ -399,6 +407,9 @@ type graph struct {
 	refused     bool                     // Only the other model has pointers that may be nil or shared.
 	missedMap   bool                     // a struct in the graph has a map without a model
 	fieldMaps   bool                     // Structs can hold maps, see mapField.
+	start       *ssa.Function            // the root itself, which can be a copy of the one in unknown
+	handedOver  bool                     // checkHandovers accepted the graph
+	heldMaps    bool                     // Methods can write to them, see held_maps.go.
 	pointerRoot bool                     // what skips assumes about the root
 	codeParams  map[ssa.Value]types.Type // error parameters that hold integers
 	// fmt.Errorf gets an error whose type nothing shows, and the methods of an
@@ -656,7 +667,7 @@ func (l *lowering) fail(i ssa.Instruction, msg string) *instructionError {
 	if msg == "unsupported callee" {
 		code = "unsupported_callee"
 	}
-	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: msg + ": " + describe(i), feature: instructionFeature(i, msg)}
+	return &instructionError{position: l.f.Prog.Fset.PositionFor(pos, false), code: code, message: libraryNames.Replace(msg + ": " + describe(i)), feature: instructionFeature(i, msg)}
 }
 
 func valueReceiver(recv types.Type) (*types.Named, error) {
@@ -724,6 +735,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldMaps)
 			g.skips.variants, g.skips.unknown, g.skips.rule, g.skips.linked = g.variants, g.unknown != nil, g.rule, g.linked
+			if g.unknown != nil {
+				g.skips.outside = outsideStructs(f)
+			}
 		}
 		g.pointerRoot = hasPointerReceiver(f.Signature)
 	} else {
@@ -798,6 +812,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	p.ReturnsReceiver = writable && returnsReceiver(f)
 	l.callback = callback
 	l.p = p
+	if isCloneStand(f) {
+		p.Erased |= erasedMapClone
+	}
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
 	l.increment = map[*ssa.Phi]*ssa.BinOp{}
@@ -1019,7 +1036,11 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		args = maps.Clone(env)
 	}
 	var err error
-	p.Entry, err = l.walk(nil, f.Blocks[0], env, nil)
+	if g.heldMaps && g.rule && len(g.active) == 1 {
+		p.Entry, err = l.enterRule(env)
+	} else {
+		p.Entry, err = l.walk(nil, f.Blocks[0], env, nil)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1738,6 +1759,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		if v, ok := inst.(ssa.Value); ok && l.ignored[v] {
 			continue
 		}
+		if l.heldMaps {
+			if n, handled, err := l.heldMapStep(b, j, env, checks, &stores); n != nil || err != nil {
+				return n, err
+			} else if handled {
+				continue
+			}
+		}
 		if n, handled, err := l.errorStep(b, j, env, &checks, stores); n != nil || err != nil {
 			return n, err
 		} else if handled {
@@ -1816,6 +1844,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[c] = e
 				continue
 			}
+		}
+		if handled, err := l.listMap(env, inst); err != nil {
+			return nil, err
+		} else if handled {
+			continue
+		}
+		if writesMap(inst) != "" {
+			return l.localMap(b, j, env, checks, stores)
 		}
 		if handled, check, err := l.variableRead(env, inst); err != nil {
 			return nil, err
@@ -1935,6 +1971,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 			continue
 		case *ssa.Store:
+			if handled, err := l.outsideStore(env, v); err != nil {
+				return nil, err
+			} else if handled {
+				continue
+			}
 			if err := l.recordStore(env, v, &stores); err != nil {
 				return nil, err
 			}
@@ -1962,10 +2003,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				env[v] = boolLiteral(v.Op == token.NEQ)
 				continue
 			}
-			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !localMapTest(env, v) && !l.fixed(v) {
+			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !l.localMapTest(env, v) && !l.fixed(v) {
 				return nil, l.fail(v, "comparison of a map with nil, which the model cannot tell from an empty map")
 			}
-			if localMapTest(env, v) || l.interfaceTest(env, v) {
+			if l.localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
 			}
 			if stringConcat(v) && l.messageInput(env, v.X) && l.messageInput(env, v.Y) && l.messageOnly(v) {

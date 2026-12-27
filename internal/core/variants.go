@@ -158,6 +158,11 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) *variantSet
 		for _, b := range f.Blocks {
 			work -= len(b.Instrs)
 			for _, inst := range b.Instrs {
+				if c, ok := inst.(*ssa.Call); ok && g.unknown != nil && c.Call.StaticCallee() == nil {
+					for r := range c.Call.Signature().Results().Variables() {
+						asked = asked || holdsError(r.Type(), map[types.Type]bool{}) // It is an input too.
+					}
+				}
 				if answers && s.errors.ask(g, inst, func(t types.Type) { hold(types.Universe.Lookup("error").Type(), t) }) {
 					asked = true
 				}

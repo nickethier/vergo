@@ -137,6 +137,7 @@ func (l *lowering) record(t types.Type) string {
 			r.Skipped = append(r.Skipped, SkippedField{i, f.Name(), types.TypeString(f.Type(), (*types.Package).Path)})
 			continue
 		}
+		held := false
 		if _, ok := l.resolve(f.Type()).Underlying().(*types.Map); ok {
 			if l.graph == nil || !mapField(f.Type()) {
 				return ""
@@ -144,8 +145,14 @@ func (l *lowering) record(t types.Type) string {
 			if l.missedMap = !l.fieldMaps; l.missedMap {
 				return ""
 			}
+			held = l.heldMaps
 		}
-		typ := l.argument(f.Type())
+		typ := ""
+		if held {
+			typ = l.heldMapField(l.resolve(f.Type()))
+		} else {
+			typ = l.argument(f.Type())
+		}
 		if typ == "" {
 			return ""
 		}
@@ -365,6 +372,13 @@ func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverSto
 		}
 		val = l.newMap(env, m)
 	}
+	if l.heldMaps && isGoMap(v.Val.Type()) {
+		if _, field := v.Addr.(*ssa.FieldAddr); field {
+			if val = l.heldMapStore(env, v.Val); val == nil {
+				return l.fail(v, "assignment of a map to a struct field, which needs a new map or nil")
+			}
+		}
+	}
 	return l.storeField(env, v, v.Addr, val, stores)
 }
 
@@ -410,6 +424,10 @@ func (l *lowering) localRecord(env bindings, inst ssa.Instruction) bool {
 	case *ssa.Alloc:
 		// A local declared inside a loop starts at zero on every pass. One that
 		// keeps its value between passes has no slot, so planning rejects it.
+		if l.header != nil && l.unchangedCopy(v) != nil {
+			env[v] = l.zeroRecord(l.modelOf(v))
+			return env[v] != nil
+		}
 		perPass := l.loops != nil && !l.p.Writable && !l.p.WritableReceiver && (!v.Heap && localAccesses(v, true) || l.shared[v])
 		if l.header != nil && !perPass && l.structs[v] == 0 || (v.Heap || !localAccesses(v, true)) && l.structs[v] == 0 && !l.shared[v] && !boxedLocal(v) {
 			// Only the other model has the address of a number or a string.

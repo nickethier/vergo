@@ -1,0 +1,3 @@
+allowed: {challenges: [ships-new-orders]}
+overlay: {challenges: [defaults-win]}
+keys: {challenges: [sorts-by-length]}

@@ -54,6 +54,8 @@ type copier struct {
 	element   token.Pos                // the first call that gets a pointer to an element
 	refused   *copyError               // why it does not follow a pointer to an element
 	variable  types.TypeAndValue       // see addressable
+	unlocked  map[*types.Func]bool     // the functions that checkLocks accepts
+	locks     bool                     // The copy leaves out calls of Lock and Unlock, see locks.go.
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -86,8 +88,15 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	if decl == nil || !table.needsCopy(obj, generic) {
 		return nil, about, nil
 	}
+	var unlocked map[*types.Func]bool
+	if table.reason(obj).locks {
+		if unlocked, err = checkLocks(f); err != nil {
+			return nil, about, err
+		}
+	}
 	c := &copier{
-		table: table, fset: f.Prog.Fset, generic: generic,
+		unlocked: unlocked,
+		table:    table, fset: f.Prog.Fset, generic: generic,
 		info: &types.Info{
 			Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
 			Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
@@ -100,6 +109,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
+		about.locks = c.locks
 		if about.first = c.element; c.refused != nil {
 			about.refused = explain(*c.refused)
 			about.refused.feature = FeatureSlice
@@ -168,7 +178,9 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, a
 	}
 	sig := types.NewSignatureType(recv, nil, nil, u.tuple(old.Params()), u.tuple(old.Results()), old.Variadic())
 	fn := types.NewFunc(obj.Pos(), p.pkg, obj.Name(), sig)
-	out := &ast.FuncDecl{Name: c.definition(fn), Type: u.copied(decl.Type).(*ast.FuncType)}
+	header := *decl.Type
+	header.TypeParams = nil // The copy is for one choice of types.
+	out := &ast.FuncDecl{Name: c.definition(fn), Type: u.copied(&header).(*ast.FuncType)}
 	if decl.Recv != nil {
 		out.Recv = u.copied(decl.Recv).(*ast.FieldList)
 	}
