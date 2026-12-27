@@ -131,6 +131,9 @@ func TestVerifyRules(t *testing.T) {
 		if got != want[r.Name] {
 			t.Errorf("%s: %s, want %s (%+v)", r.Name, got, want[r.Name], r.Reason)
 		}
+		if (r.Seconds > 0) != (r.Status == ruleProved) {
+			t.Errorf("%s: %s after %v seconds of Lean", r.Name, r.Status, r.Seconds)
+		}
 	}
 	moduleJSON(t, "", "verify", "-run", "^RuleTake$")
 	moduleJSON(t, "rule_not_proved", "verify", "-run", "^RuleHeld$")

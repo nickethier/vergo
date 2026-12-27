@@ -183,15 +183,24 @@ type skipSet struct {
 	pointer bool // the root has a pointer receiver
 	values  bool // pointers are values, so every struct in the graph counts
 	fieldRules
-	variants *variantSet     // interfaces with a model
-	rule     bool            // the root is a Go rule
-	linked   bool            // lists and trees have a model, see linked.go
-	missed   bool            // a map field is skipped that could have one
-	outside  map[string]bool // structs that code from outside returns, whose slices and maps have no model
-	partial  map[string]bool // whether each struct has a skipped field at any depth
+	variants *variantSet                 // interfaces with a model
+	rule     bool                        // the root is a Go rule
+	linked   bool                        // lists and trees have a model, see linked.go
+	missed   bool                        // a map field is skipped that could have one
+	outside  map[string]bool             // structs that code from outside returns, whose slices and maps have no model
+	seen     map[types.Type]bool         // for reach
+	reached  map[types.Type][]types.Type // see reachesStruct
+	code     *codeIndex                  // for fieldTypes, or nil
+	partial  map[string]bool             // whether each struct has a skipped field at any depth
 }
 
 func recordKey(t types.Type) string {
+	if named, ok := t.(*types.Named); ok && named.TypeArgs().Len() == 0 && named.TypeParams().Len() == 0 {
+		// The common case, which TypeString would find more slowly.
+		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() != "" && obj.Parent() == obj.Pkg().Scope() {
+			return "record:" + obj.Pkg().Path() + "." + obj.Name()
+		}
+	}
 	return "record:" + types.TypeString(t, func(p *types.Package) string { return p.Path() }) + localKey(t)
 }
 

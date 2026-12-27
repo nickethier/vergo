@@ -165,30 +165,65 @@ func holdsPointer(t types.Type, seen map[types.Type]bool) bool {
 
 // reachesStruct reports whether a value of struct type t can lead to a struct
 // of type to, directly or through pointers and slices.
-func (s *skipSet) reachesStruct(t, to types.Type, seen map[types.Type]bool) bool {
-	t = types.Unalias(t)
-	if types.Identical(t, to) {
-		return true
-	}
-	if seen[t] {
-		return false
-	}
-	seen[t] = true
-	if s.variants.covers(t) {
-		return slices.ContainsFunc(s.variants.types[variantKey(t)], func(held types.Type) bool {
-			return s.reachesStruct(pointedTo(held), to, seen)
-		})
-	}
-	st, ok := t.Underlying().(*types.Struct)
+func (s *skipSet) reachesStruct(t, to types.Type) bool {
+	reached, ok := s.reached[t]
 	if !ok {
-		return false
+		if s.reached == nil {
+			s.reached, s.seen = map[types.Type][]types.Type{}, map[types.Type]bool{}
+		}
+		clear(s.seen)
+		s.reach(t, &reached)
+		s.reached[t] = reached
 	}
-	for f := range st.Fields() {
-		if s.reachesStruct(pointedTo(f.Type()), to, seen) {
-			return true
+	return slices.ContainsFunc(reached, func(x types.Type) bool { return types.Identical(x, to) })
+}
+
+// reach adds the structs that a value of type t can lead to, with t itself, to found.
+func (s *skipSet) reach(t types.Type, found *[]types.Type) {
+	t = types.Unalias(t)
+	if s.seen[t] {
+		return
+	}
+	s.seen[t] = true
+	if types.IsInterface(t) {
+		if s.variants.covers(t) {
+			for _, held := range s.variants.types[variantKey(t)] {
+				s.reach(pointedTo(held), found)
+			}
+		}
+		return
+	}
+	if _, ok := t.Underlying().(*types.Struct); ok {
+		*found = append(*found, t)
+		for _, next := range s.code.fieldTypes(t) {
+			s.reach(next, found)
 		}
 	}
-	return false
+}
+
+// fieldTypes lists the structs and interfaces that the fields of struct t hold or
+// point to.
+func (x *codeIndex) fieldTypes(t types.Type) []types.Type {
+	var known map[types.Type][]types.Type
+	if x != nil {
+		known = x.own.fields
+		if named, ok := t.(*types.Named); ok && x.sources != nil && x.sources.packages[named.Obj().Pkg()] != nil {
+			known = x.shared.fields
+		}
+	}
+	out, ok := known[t]
+	if !ok {
+		for f := range t.Underlying().(*types.Struct).Fields() {
+			next := pointedTo(f.Type())
+			if _, ok := next.Underlying().(*types.Struct); (ok || types.IsInterface(next)) && !slices.Contains(out, next) {
+				out = append(out, next)
+			}
+		}
+		if known != nil {
+			known[t] = out
+		}
+	}
+	return out
 }
 
 // pointedTo returns what t, or an element of the slice t, points to. It returns
@@ -236,7 +271,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 			elem = t
 		}
 		if elem != nil {
-			return !s.reachesStruct(elem, types.Unalias(holder), map[types.Type]bool{})
+			return !s.reachesStruct(elem, types.Unalias(holder))
 		}
 	}
 	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t)

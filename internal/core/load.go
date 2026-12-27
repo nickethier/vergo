@@ -133,6 +133,7 @@ func lowerNext(known *errorSources, f *ssa.Function, sizes types.Sizes, args ...
 	defer blockCrash(&p, &err)
 	g := newGraph(f.Prog, sizes)
 	g.errors = known.next()
+	defer g.errors.code.release()
 	return g.root(f, args...)
 }
 
@@ -306,9 +307,24 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 	}
 	// The last attempts also trust that other packages add no types. Errors are
 	// flags as long as that is enough.
+	var trusts, asks [2]bool // whether trust and answers matter, without and with the other
 	for i := range 4 {
 		trust, answers := i%2 == 1, i >= 2
-		set := g.interfaceTypes(f, trust, answers)
+		if trust && !trusts[i/2] {
+			asks[1] = asks[0]
+			continue
+		}
+		if answers && !asks[i%2] {
+			trusts[1] = trusts[0]
+			continue
+		}
+		set, more, questions := g.interfaceTypes(f, trust, answers)
+		if !trust {
+			trusts[i/2] = more
+		}
+		if !answers {
+			asks[i%2] = questions
+		}
 		if set == nil || trust && len(set.trusted)+len(set.foreign) == 0 {
 			continue
 		}
@@ -790,7 +806,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		g.skips = rootSkips(f, g.fieldRules())
 		if g.pointers {
 			g.skips = pointerSkips(g.fieldRules())
-			g.skips.variants, g.skips.rule, g.skips.linked = g.variants, g.rule, g.linked
+			g.skips.variants, g.skips.rule, g.skips.linked, g.skips.code = g.variants, g.rule, g.linked, g.errors.code
 			if g.unknown != nil {
 				g.skips.outside = outsideStructs(f)
 			}

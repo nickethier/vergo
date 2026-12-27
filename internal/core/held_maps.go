@@ -75,7 +75,7 @@ func (g *graph) withHeldMaps(f *ssa.Function, err error, args ...types.Type) (*P
 	if g.heldMaps || g.pointers || g.values || g.lends || f.Pkg == nil {
 		return nil, err
 	}
-	uses := newMapUses(f)
+	uses := newMapUses(f, g.code())
 	uses.rule = g.rule
 	if !uses.needed() {
 		return nil, err
@@ -138,9 +138,9 @@ type mapUses struct {
 	writes  map[*ssa.Function]bool // functions that reach a write or replace a map
 }
 
-func newMapUses(root *ssa.Function) *mapUses {
+func newMapUses(root *ssa.Function, code *codeIndex) *mapUses {
 	u := &mapUses{root: root, writes: map[*ssa.Function]bool{}}
-	u.code, _ = reachableCode(root, root.Pkg.Pkg)
+	u.code, _ = code.reachable(root, root.Pkg.Pkg)
 	for _, f := range u.code {
 		u.generic = u.generic || f.Signature.TypeParams().Len()+f.Signature.RecvTypeParams().Len() != 0
 		for inst := range instructions(f) {
@@ -156,6 +156,9 @@ func newMapUses(root *ssa.Function) *mapUses {
 				u.tested = true
 			}
 		}
+	}
+	if !u.needed() {
+		return u
 	}
 	// A function writes if it does so itself, or calls one that does.
 	for changed := true; changed; {

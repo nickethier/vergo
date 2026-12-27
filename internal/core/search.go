@@ -427,7 +427,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 				key += fmt.Sprintf(" %d:%s", i, g)
 			} else {
 				statics[i] = l.staticArgument(c.Call.Args[i])
-				key += fmt.Sprintf(" %d:%s", i, statics[i].value.key())
+				key += fmt.Sprintf(" %d:%s", i, l.graph.errors.dataKey(statics[i].value, len(statics[i].from) != 0))
 			}
 		} else if l.ignoredArgument(c, i) {
 			rest = append(rest, a) // The place of a parameter, not a value to follow.
@@ -437,7 +437,7 @@ func (l *lowering) fixedCall(f *ssa.Function, c *ssa.Call, args []*Expr) (id int
 			rest = append(rest, a)
 		} else if ref, _ := l.refArgument(nil, c.Call.Args[i]); ref != nil {
 			refs[i] = ref
-			key += fmt.Sprintf(" %d:%s", i, ref.table.key())
+			key += fmt.Sprintf(" %d:%s", i, l.graph.errors.dataKey(ref.table, len(ref.from) != 0))
 			rest = append(rest, a)
 		} else if code := l.errorCode(c.Call.Args[i]); code != nil {
 			codes[i] = code
