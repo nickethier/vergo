@@ -27,6 +27,7 @@ func (l *lowering) builtMap(m *ssa.MakeMap) (bool, error) {
 	}
 	kept := l.loops != nil || l.header != nil || l.p.WritableReceiver
 	for _, ref := range *m.Referrers() {
+		kept = kept || writesMap(ref) != ""
 		switch ref.(type) {
 		case *ssa.Return, *ssa.Phi, *ssa.ChangeType:
 			kept = true
@@ -57,11 +58,17 @@ func (l *lowering) buildMap(env bindings, inst ssa.Instruction) (handled bool, e
 	default:
 		return false, nil
 	}
+	copies := writesMap(inst) != ""
 	m, ok := root.(*ssa.MakeMap)
-	if !ok {
+	if !ok && copies {
+		return true, l.fail(inst, otherCopy)
+	} else if !ok {
 		return false, nil
 	}
 	if ok, err := l.builtMap(m); !ok || err != nil {
+		if err == nil && copies {
+			err = l.fail(inst, otherCopy)
+		}
 		return false, err
 	}
 	t := l.argument(m.Type())
@@ -73,12 +80,18 @@ func (l *lowering) buildMap(env bindings, inst ssa.Instruction) (handled bool, e
 	case *ssa.MakeMap:
 		env[m] = empty
 	case *ssa.MapUpdate:
+		if l.cloned(m) != nil {
+			return true, l.fail(v, nilClone)
+		}
 		key, elem := l.value(env, v.Key), l.value(env, v.Value)
 		if env[m] == nil || key == nil || elem == nil {
 			return true, l.fail(v, "unresolved map entry")
 		}
 		env[m] = &Expr{Op: "map-entry", Type: t, Args: []*Expr{key, elem, env[m]}}
 	case *ssa.Call:
+		if copies {
+			return true, l.copyMap(env, m, v)
+		}
 		if len(v.Call.Args) == 1 {
 			env[m] = empty
 			break

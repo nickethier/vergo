@@ -327,7 +327,7 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 	if root.Adapter == "fuel-step" {
 		// The quick proof knows nothing about loops.
 		fallback.After = ""
-		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses()), loopModuleFor(p))
+		proof, fallback.Library = withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()), loopModuleFor(p))
 		proof, fallback.Library = withLibraries(p, proof, fallback.Library)
 	} else if calculatesFloats(model) {
 		proof, fallback.Library = floatProof(model, contract)
@@ -660,6 +660,9 @@ func arithmeticProof(model, contract string) (string, func() (check.Compiled, er
 		imports, library = imports+"import RuleSort\n", withSorts(library)
 		first = sortedLists(model, contract) + first
 	}
+	if changesMaps(model) {
+		first = changedMaps(model, contract, settle) + first
+	}
 	if strings.Contains(model, ".set ") {
 		first = changedList(model, contract, settle) + first
 	}
@@ -802,6 +805,25 @@ func changedList(model, contract, settle string) string {
 }
 
 var bitOperation = regexp.MustCompile(` (&&&|\|\|\||\^\^\^|<<<|>>>) |~~~`)
+
+var mapChange = regexp.MustCompile(`\.filter fun entry => | \+\+ |\) :: `)
+
+// changesMaps reports whether the code may copy or change a map and look keys up.
+func changesMaps(model string) bool {
+	return strings.Contains(model, ".lookup ") && mapChange.MatchString(model)
+}
+
+// changedMaps is an attempt for rules about a map that the code copies or
+// changes, such as the settings of a user over the default ones.
+func changedMaps(model, contract, settle string) string {
+	result := caseResult(model, contract) + ", decide_eq_true_eq"
+	return `  | attempt (
+      (try simp only [` + result + `])
+      open_maps
+      (try union_sizes)
+      (repeat' split_if) <;> (try simp only [` + result + `] at *) <;> ` + settle + `)
+`
+}
 
 // mixesNumbers reports whether the modeled functions combine numbers as a hash
 // does, with an exclusive or or by joining shifted numbers.

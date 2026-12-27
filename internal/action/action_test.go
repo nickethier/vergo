@@ -364,8 +364,8 @@ func TestModels(t *testing.T) {
 	}{
 		{"pass", `{"result":{"checks":[{"target":"m","engine":"quint","status":"simulated"},{"target":"g","engine":"go-conformance","status":"conformance_passed","report":{"artifacts":[{"status":"conformance_passed","untested_actions":["grow"]}]}}]}}`, true,
 			[]string{"✅ Vergo: 2 model checks pass", "random runs of the model", "Never tested, because no run reached them: grow"}},
-		{"mismatch", "{\"result\":{\"checks\":[{\"target\":\"g\",\"engine\":\"go-conformance\",\"error_code\":\"conformance_failed\",\"error\":\"long log\",\"rerun\":\"vergo verify g\",\"report\":{\"artifacts\":[{\"status\":\"mismatch\",\"error\":\"x: want 1, got ``` @nick\",\"timeline\":[{\"step\":1,\"action\":\"add\",\"picks\":\"{}\",\"mismatch\":true}]}]}}]},\"error\":{\"message\":\"failed\"}}", false,
-			[]string{"❌ Vergo: 1 model check fails", "````text\nx: want 1, got ``` @nick", `1  "add"  picks {}  <-- mismatch`, "run `vergo verify g`"}},
+		{"mismatch", "{\"result\":{\"checks\":[{\"target\":\"g\",\"engine\":\"go-conformance\",\"error_code\":\"conformance_failed\",\"error\":\"long log\",\"rerun\":\"vergo verify g\",\"report\":{\"artifacts\":[{\"status\":\"mismatch\",\"error\":\"x\",\"failure\":{\"kind\":\"mismatch\",\"fields\":[{\"path\":\"x\",\"model\":\"1\",\"code\":\"``` @nick\"}]},\"timeline\":[{\"step\":0,\"action\":\"reset\",\"picks\":\"{}\",\"changes\":\"x = 0\"},{\"step\":1,\"action\":\"add\",\"picks\":\"{}\",\"call\":\"add()\",\"changes\":\"x = 1\",\"mismatch\":true}]}]}}]},\"error\":{\"message\":\"failed\"}}", false,
+			[]string{"❌ Vergo: 1 model check fails", "The code and the model disagree.", "x   model 1   code ``` @nick\n", "1  add()  x = 1   <-- they differ here", "run `vergo verify g`"}},
 		{"no evidence", `{"result":{"checks":[{"target":"m","engine":"quint","error_code":"tool_missing","error":"Quint not found"}]},"error":{"message":"failed"}}`, false,
 			[]string{"### `m`", "Quint not found"}},
 		{"bad manifest", `{"error":{"message":"invalid manifest"}}`, false, []string{"could not run the model checks", "invalid manifest"}},

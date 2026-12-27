@@ -50,6 +50,8 @@ func (d *{{.Driver}}) Close() error { return nil }
 func {{.Test}}(t *testing.T) {
 	mbt.Run(t, mbt.Config[{{.State}}]{
 		Spec: {{printf "%q" .Spec}}, Module: {{printf "%q" .Module}}, Invariant: {{printf "%q" .Invariant}},
+		// The seed makes every run try the same steps. Remove it to try new ones
+		// each time, in a nightly job for example.
 		Traces: 50, MaxSteps: 25, Seed: "1",
 {{if .Observe}}		Observe: []string{ {{range .Observe}}{{printf "%q" .}}, {{end}} },
 {{end}}		NewDriver: func() mbt.Driver[{{.State}}] { return &{{.Driver}}{} },

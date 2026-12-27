@@ -39,6 +39,9 @@ func (d *data) key() string {
 	for _, k := range d.keys {
 		s += exactKey(k.Value) + " "
 	}
+	for _, k := range d.tuples {
+		s += k.key() + " "
+	}
 	return s + "}"
 }
 

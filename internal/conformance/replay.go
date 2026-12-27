@@ -41,6 +41,7 @@ type GatePlan struct {
 
 type ReplayResult struct {
 	Campaign       *CampaignPlan   `json:"campaign,omitempty"`
+	Failure        *Failure        `json:"failure,omitempty"`
 	Timeline       []TimelineStep  `json:"timeline,omitempty"`
 	ReplayCommand  string          `json:"replay_command,omitempty"`
 	RegressionsDir string          `json:"regressions_dir,omitempty"`

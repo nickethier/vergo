@@ -1,0 +1,173 @@
+package conformance
+
+import (
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/nickethier/vergo/pkg/itf"
+)
+
+// Recorded is the whole message of a test that failed under vergo verify,
+// which shows the Failure in the artifact instead.
+const Recorded = "Vergo has recorded this failure."
+
+// The kinds of Failure.
+const (
+	FailMismatch = "mismatch" // The states differ after a step.
+	FailError    = "error"    // The code returned an error for a step.
+	FailDriver   = "driver"   // The test around the code did not work.
+	FailPanic    = "panic"    // The code or the test panicked.
+	FailLeak     = "leak"     // The code left something running.
+	FailModel    = "model"    // The model breaks its own invariant.
+	FailCoverage = "coverage" // Every run matched, but too few did what the test requires.
+	FailSetup    = "not_run"  // No run took place.
+)
+
+// Failure explains why a campaign failed. The steps are in a Timeline.
+type Failure struct {
+	Kind    string       `json:"kind"`
+	Message string       `json:"message,omitempty"`
+	Where   []string     `json:"where,omitempty"` // Go calls that led to a panic, innermost first.
+	Fields  []FieldValue `json:"fields,omitempty"`
+	Failed  int          `json:"failed,omitempty"` // Sequences that failed, of Ran.
+	Ran     int          `json:"ran,omitempty"`
+}
+
+// FieldValue is a part of the state that differs. A missing part is empty.
+type FieldValue struct {
+	Path  string `json:"path"`
+	Model string `json:"model,omitempty"`
+	Code  string `json:"code,omitempty"`
+}
+
+func FieldValues(diffs []itf.FieldDiff) []FieldValue {
+	var out []FieldValue
+	for _, d := range diffs {
+		out = append(out, FieldValue{shortPath(d.Path), d.Want, d.Got})
+	}
+	return out
+}
+
+// A path can start with a qualified variable, as in ["main::x"].n.
+func shortPath(path string) string {
+	name, rest, ok := strings.Cut(strings.TrimPrefix(path, `["`), `"]`)
+	if !ok || !strings.HasPrefix(path, `["`) || !strings.Contains(name, "::") {
+		return path
+	}
+	return shortVar(name) + rest
+}
+
+// Headline says what went wrong in a few words.
+func (f *Failure) Headline() string {
+	switch f.Kind {
+	case FailMismatch:
+		return "the code and the model disagree"
+	case FailError:
+		return "the code returned an error for a step that the model allows"
+	case FailDriver:
+		return "the test could not run the code"
+	case FailPanic:
+		return "the code panicked"
+	case FailLeak:
+		return "the code left something running"
+	case FailModel:
+		return "the model breaks its own invariant, so the code was not tested"
+	case FailCoverage:
+		return "the test did not reach everything that it requires"
+	}
+	return "the test could not run"
+}
+
+// Next is what the person does about it.
+func (f *Failure) Next() string {
+	switch f.Kind {
+	case FailMismatch, FailError:
+		return "fix the code or the model"
+	case FailPanic, FailLeak:
+		return "fix the code"
+	case FailModel:
+		return "fix the model"
+	case FailCoverage:
+		return "change the test or the model"
+	}
+	return "fix the test"
+}
+
+// Text explains the failure after its headline.
+func (f *Failure) Text(steps []TimelineStep) string {
+	var out strings.Builder
+	if f.Failed > 0 && f.Ran > 1 {
+		fmt.Fprintf(&out, "%d of %d sequences of steps failed. This is the first:\n\n", f.Failed, f.Ran)
+	}
+	if len(steps) > 0 {
+		mark := "failed here"
+		switch f.Kind {
+		case FailMismatch:
+			mark = "they differ here"
+		case FailModel:
+			mark = "the invariant is false here"
+		case FailLeak:
+			mark = ""
+		}
+		out.WriteString(FormatTimeline(steps, mark))
+		out.WriteString("\n\n")
+	}
+	last := 0
+	if len(steps) > 0 {
+		last = steps[len(steps)-1].Step
+	}
+	switch f.Kind {
+	case FailMismatch:
+		if last == 0 {
+			out.WriteString("At the start:\n")
+		} else {
+			fmt.Fprintf(&out, "After step %d:\n", last)
+		}
+		out.WriteString(fieldTable(f.Fields))
+		if last == 0 {
+			out.WriteString("\nThe code has to start in the model's initial state. Check Reset, and the names and types of the fields in Snapshot.")
+		} else {
+			out.WriteString("\nEither one can be wrong. Fix the code, or change the model if the code does what you want.")
+		}
+		if f.Message != "" {
+			out.WriteString("\n\n" + f.Message)
+		}
+	case FailError:
+		fmt.Fprintf(&out, "The error: %s\n\nFix the code, or add a condition to the model if the code is right to refuse this step.", f.Message)
+	default:
+		out.WriteString(f.Message)
+		for _, line := range f.Where {
+			out.WriteString("\n  " + line)
+		}
+	}
+	return strings.TrimRight(out.String(), "\n")
+}
+
+func fieldTable(fields []FieldValue) string {
+	const show = 20
+	value := func(s string) string {
+		if s == "" {
+			return "(none)"
+		}
+		return timelineText(s, changeText)
+	}
+	path, model := 0, 0
+	for _, f := range fields[:min(show, len(fields))] {
+		path = max(path, utf8.RuneCountInString(f.Path))
+		model = max(model, utf8.RuneCountInString(value(f.Model)))
+	}
+	var out strings.Builder
+	for i, f := range fields {
+		if i == show {
+			fmt.Fprintf(&out, "  … and %d more\n", len(fields)-i)
+			break
+		}
+		if model > 40 {
+			fmt.Fprintf(&out, "  %s\n    model  %s\n    code   %s\n", f.Path, value(f.Model), value(f.Code))
+			continue
+		}
+		fmt.Fprintf(&out, "  %-*s   model %-*s   code %s\n", path, f.Path, model, value(f.Model), value(f.Code))
+	}
+	return out.String()
+}

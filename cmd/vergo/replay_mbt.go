@@ -40,7 +40,7 @@ func replaySelected(root string, cfg manifest.Target, test, path string, data []
 	}
 	r.ReplayCommand = replayCommand(cfg.Name, test, path)
 	if r.ReplayCommand != "" {
-		human += "\nReplay with " + r.ReplayCommand
+		human += "\nRun these steps again: " + r.ReplayCommand
 	}
 	return r, human, err
 }
@@ -68,21 +68,20 @@ func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, bud
 		return nil, "", err
 	}
 	if r.Annotated != (binding != nil) || r.Steps != len(tr.States)-1 || r.Executed < 0 || r.Executed > r.Steps || r.Attempts < 0 || r.Attempts > budget || r.Artifact != "" ||
-		r.Campaign != nil || r.Timeline != nil || r.ReplayCommand != "" {
+		r.Campaign != nil || r.ReplayCommand != "" {
 		return nil, "", errors.New("inconsistent MBT replay result")
 	}
-	human := fmt.Sprintf("%s %s: %s (%d/%d steps, diagnostic replay only)", target, test, r.Status, r.Executed, r.Steps)
-	if r.Status == "passed" && budget == 0 && r.Executed == r.Steps && len(r.Reduced) == 0 && r.Diagnosis == "" {
-		return r, human, nil
+	if r.Status == "passed" && budget == 0 && r.Executed == r.Steps && len(r.Reduced) == 0 && r.Diagnosis == "" && r.Failure == nil {
+		return r, fmt.Sprintf("%s %s: the code matched the model in all %s of this file. This run is not recorded, so vergo verify still has to check the target.", target, test, plural(r.Steps, "step")), nil
 	}
-	if r.Status != "diverged" || r.Diagnosis == "" {
+	if (r.Status != "diverged" && (r.Status != "driver_error" || budget > 0)) || r.Diagnosis == "" || r.Failure == nil || len(r.Timeline) == 0 {
 		return nil, "", errors.New("invalid MBT replay verdict")
 	}
-	r.Timeline = conformance.MismatchTimeline(tr, r.Executed)
-	text := conformance.FormatTimeline(r.Timeline)
-	human += "\n" + r.Diagnosis + "\n" + text
+	human := fmt.Sprintf("%s %s: %s\n\n", target, test, r.Failure.Headline())
+	shown := r.Timeline
+	summary := ""
 	if budget > 0 {
-		human += fmt.Sprintf("\nTried %d generated candidates.", r.Attempts)
+		summary = fmt.Sprintf("\n\nTried %s.", plural(r.Attempts, "other sequence"))
 	}
 	if len(r.Reduced) > 0 {
 		reduced, err := itf.Parse(r.Reduced)
@@ -98,11 +97,12 @@ func diagnoseMBT(root string, cfg manifest.Target, test string, data []byte, bud
 			return nil, "", err
 		}
 		r.Reduced = nil
-		human += fmt.Sprintf("\nReduced %d to %d steps.", r.Steps, r.ReducedSteps)
+		shown = conformance.MismatchTimeline(reduced, r.ReducedSteps)
+		summary += fmt.Sprintf(" Shortened %d steps to these %d.", r.Steps, r.ReducedSteps)
 	} else if budget > 0 {
-		human += " No shorter reproducer found."
+		summary += " None that fails in the same way is shorter."
 	}
-	return r, human, errDivergence
+	return r, human + r.Failure.Text(shown) + summary, errDivergence
 }
 
 func selectMBT(root, target, test, recordedTest string) (manifest.Target, string, error) {

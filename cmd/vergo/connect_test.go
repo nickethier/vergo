@@ -182,12 +182,12 @@ func (p *Pool) Give(u string) { p.Free++; delete(p.Users, u) }
 	writeModuleFile(t, root, out.Test, code)
 	// The model can never grow the pool, and the generated gate says so.
 	r = checkReport(t, moduleJSON(t, "verification_failed", "verify"))
-	if c := findCheck(t, r, "pool2-go"); !strings.Contains(c.Error, `coverage gate "grow" reached 0`) {
+	if c := findCheck(t, r, "pool2-go"); !strings.Contains(c.Error, `"grow" happened in 0 of 50 sequences`) {
 		t.Fatal(c.Error)
 	}
 	// Without the gate the result still names the step.
 	writeModuleFile(t, root, out.Test, strings.Replace(code, `mbt.Action("grow").AtLeast(1)`, `mbt.Action("take").AtLeast(1)`, 1))
-	if _, text, err := dispatchModule("verify", nil, nil); err != nil || !strings.Contains(text, "never tested, because no trace reached them: grow") {
+	if _, text, err := dispatchModule("verify", nil, nil); err != nil || !strings.Contains(text, "never tested, because no sequence reached them: grow") {
 		t.Fatal(text, err)
 	}
 
