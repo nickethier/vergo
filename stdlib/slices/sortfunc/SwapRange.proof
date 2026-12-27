@@ -1,0 +1,80 @@
+import Contract
+
+/-- The first `i` pairs have changed places. -/
+private def Swapped (xs : List Nat) (a b i : Nat) (mem : List Nat) : Prop :=
+  mem.length = xs.length ∧
+  ∀ k, mem[k]? =
+    if a ≤ k ∧ k < a + i then xs[b + (k - a)]?
+    else if b ≤ k ∧ k < b + i then xs[a + (k - b)]?
+    else xs[k]?
+
+private theorem getD_eq {xs : List Nat} {i : Nat} (h : i < xs.length) : some (xs[i]?.getD 0) = xs[i]? := by
+  simp [List.getElem?_eq_getElem h]
+
+private theorem Swapped.next {xs mem : List Nat} {a b i n : Nat} (ab : a + n ≤ b) (fits : b + n ≤ xs.length)
+    (more : i < n) (h : Swapped xs a b i mem) :
+    Swapped xs a b (i + 1)
+      ((mem.set (a + i) (mem[b + i]?.getD 0)).set (b + i) (mem[a + i]?.getD 0)) := by
+  obtain ⟨size, same⟩ := h
+  refine ⟨by simp [size], ?_⟩
+  intro k
+  have old := same k
+  rw [List.getElem?_set, List.getElem?_set, List.length_set]
+  by_cases hb : b + i = k
+  · subst hb
+    rw [if_pos rfl, if_pos (by omega), getD_eq (by omega), same (a + i), if_neg (by omega), if_neg (by omega),
+      if_neg (by omega), if_pos (by omega)]
+    congr 1; omega
+  rw [if_neg hb]
+  by_cases ha : a + i = k
+  · subst ha
+    rw [if_pos rfl, if_pos (by omega), getD_eq (by omega), same (b + i), if_neg (by omega), if_neg (by omega),
+      if_pos (by omega)]
+    congr 1; omega
+  rw [if_neg ha, old]
+  by_cases h1 : a ≤ k ∧ k < a + i
+  · rw [if_pos h1, if_pos (by omega)]
+  rw [if_neg h1, if_neg (show ¬(a ≤ k ∧ k < a + (i + 1)) by omega)]
+  by_cases h2 : b ≤ k ∧ k < b + i
+  · rw [if_pos h2, if_pos (by omega)]
+  · rw [if_neg h2, if_neg (by omega)]
+
+private theorem run_correct (xs : List Nat) (a b n : Nat) (small : 2 * xs.length < Target.intLimit)
+    (ab : a + n ≤ b) (fits : b + n ≤ xs.length) (fuel i : Nat) (mem : List Nat) (hi : i ≤ n)
+    (inv : Swapped xs a b i mem) (enough : n - i < fuel) :
+    ∃ result, run xs a b n fuel i mem = some result ∧ Swapped xs a b n result := by
+  have limit : (2 * xs.length : Int) < indexLimit := by
+    change (2 * xs.length : Int) < (Target.intLimit : Int)
+    exact_mod_cast small
+  induction fuel generalizing i mem with
+  | zero => omega
+  | succ fuel ih =>
+    rw [run]
+    by_cases more : i < n
+    · have next := inv.next ab fits more
+      obtain ⟨result, out, done⟩ := ih (i + 1) _ (by omega) next (by omega)
+      refine ⟨result, ?_, done⟩
+      have size := inv.1
+      have moreInt : (i : Int) < n := by omega
+      have ra : -indexLimit ≤ (a + i : Int) ∧ (a + i : Int) < indexLimit := by omega
+      have rb : -indexLimit ≤ (b + i : Int) ∧ (b + i : Int) < indexLimit := by omega
+      have ia : 0 ≤ (a + i : Int) ∧ (a + i : Int) < (mem.length : Int) := by omega
+      have ib : 0 ≤ (b + i : Int) ∧ (b + i : Int) < (mem.length : Int) := by omega
+      have step1 : (i + 1 : Int) < indexLimit := by omega
+      have ta : (a + i : Int).toNat = a + i := by omega
+      have tb : (b + i : Int).toNat = b + i := by omega
+      simpa only [step, if_pos moreInt, if_pos ra, if_pos rb, if_pos ia, if_pos ib, List.length_set,
+        if_pos step1, ta, tb, Int.natCast_add, Int.natCast_one] using out
+    · have moreInt : ¬(i : Int) < n := by omega
+      have e : i = n := by omega
+      subst e
+      exact ⟨mem, by simp only [step, if_neg moreInt], inv⟩
+
+theorem proved : Contract := by
+  intro xs a b n small ab fits
+  have start : Swapped xs a b 0 xs := by
+    refine ⟨rfl, fun k => ?_⟩
+    rw [if_neg (by omega), if_neg (by omega)]
+  obtain ⟨result, out, size, same⟩ :=
+    run_correct xs a b n small ab fits (xs.length + 1) 0 xs (Nat.zero_le _) start (by omega)
+  exact ⟨result, out, size, same⟩

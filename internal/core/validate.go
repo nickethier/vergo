@@ -204,6 +204,28 @@ func threeCursorLoop(p *Program) bool {
 	return p.Writable && slices.Equal(p.Slots, []string{"bool", "bool", "int", "int", "int", "[]uint64"})
 }
 
+// These bound the general layout of several loops that write a slice: a binary
+// tag for the next header, then integer registers, then the memory version. An
+// older layout never has this many registers.
+const (
+	minWindowRegisters = 4
+	maxWindowRegisters = 16
+	maxWindowLoops     = 8
+)
+
+func generalWindow(p *Program) bool {
+	if !p.Writable || p.genericLoop() {
+		return false
+	}
+	tags := 0
+	for tags < len(p.Slots) && p.Slots[tags] == "bool" {
+		tags++
+	}
+	n := len(p.Slots) - 1 - tags
+	return tags > 0 && 1<<tags <= maxWindowLoops && n >= minWindowRegisters && n <= maxWindowRegisters &&
+		every(p.Slots[tags:tags+n], "int") && p.Slots[tags+n] == "[]uint64"
+}
+
 func sliceTransformer(p *Program) bool {
 	return p.Writable && slices.Equal(p.Results, []string{"[]uint64"})
 }

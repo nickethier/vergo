@@ -230,7 +230,7 @@ func defaultFuel(p *Program, args []Value) uint64 {
 	for i, t := range p.Inputs {
 		if isSlice(t) {
 			visits := uint64(len(args[i].Slice)) + 1
-			if threeCursorLoop(p) {
+			if threeCursorLoop(p) || generalWindow(p) {
 				if visits > ^uint64(0)/scanFuelFactor {
 					return ^uint64(0)
 				}

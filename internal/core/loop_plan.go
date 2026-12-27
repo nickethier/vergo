@@ -25,6 +25,7 @@ type loopPlan struct {
 	phases    []loopPhase
 	tagBits   int
 	registers []string
+	general   bool // the layout of generalWindow
 }
 
 func (p *loopPlan) at(b *ssa.BasicBlock) *loopPhase {
@@ -83,12 +84,33 @@ func (l *lowering) naturalLoop(h *ssa.BasicBlock, maxPhis int) (loopPhase, map[*
 // Keep the tag encodings used by existing proof modules. The allocator
 // and transition builder below are independent of the loop topology.
 func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
+	return l.planPhases(headers, false)
+}
+
+// planWindowLoops plans several loops in a function that writes its slice. Two
+// and four loops keep the layouts that proof modules use, with their limits, so
+// no model of theirs can change. Other numbers get a layout that has no limit on
+// how the loops follow or contain each other, because each transition names the
+// next header.
+func (l *lowering) planWindowLoops(headers []*ssa.BasicBlock) error {
+	if len(headers) > maxWindowLoops {
+		return l.fail(headers[maxWindowLoops].Instrs[0], "multiple loop headers")
+	}
+	return l.planPhases(headers, len(headers) != 2 && len(headers) != 4)
+}
+
+func (l *lowering) planPhases(headers []*ssa.BasicBlock, general bool) error {
 	blocks := l.f.DomPreorder()
 	p := &loopPlan{tagBits: bits.Len(uint(len(headers) - 1))}
 	maxPhis := 0
 	if l.p.Writable {
 		maxPhis = 3
 		p.registers = []string{"int", "int"}
+	}
+	if general {
+		// The number of registers tells this layout apart from the older ones.
+		maxPhis, p.general = maxWindowRegisters, true
+		p.registers = slices.Repeat([]string{"int"}, minWindowRegisters)
 	}
 	var regions []map[*ssa.BasicBlock]bool
 	for _, b := range blocks {
@@ -122,6 +144,8 @@ func (l *lowering) planLoops(headers []*ssa.BasicBlock) error {
 		// Ordinary value loops use dominance-order tags. Any transition
 		// between headers is legal, including jumps between sibling loops.
 		l.p.Version = wireVersion(explicitFuel)
+	case general:
+		// Tags follow dominance order here too.
 	case len(headers) == 2:
 		if !p.phases[0].header.Dominates(p.phases[1].header) {
 			return l.fail(headers[0].Instrs[0], "writable loops must be nested or sequential")
@@ -261,7 +285,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			values = append(values, phi)
 			set[phi] = true
 		}
-		if l.p.Writable && len(set) > len(loops.registers) {
+		if l.p.Writable && !loops.general && len(set) > len(loops.registers) {
 			return l.fail(loop.phis[0], "too many live values at loop header")
 		}
 		maps.Copy(needed, set)
@@ -331,7 +355,7 @@ func (l *lowering) allocateSlots(loops *loopPlan, blocks []*ssa.BasicBlock) erro
 			}
 		}
 		if slot < 0 {
-			if l.p.Writable {
+			if l.p.Writable && (!loops.general || len(loops.registers) == maxWindowRegisters) {
 				return l.fail(inst, "cannot assign live loop slots")
 			}
 			if (len(loops.registers)+1)*len(loops.phases) > maxIRSize {

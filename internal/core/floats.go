@@ -66,7 +66,7 @@ var wholeOps = map[string]string{"float-floor": "floor", "float-ceil": "ceil", "
 
 func wholeOp(op string) bool { return wholeOps[op] != "" }
 
-const wholeNumberAssumption = "math.Floor, math.Ceil and math.Trunc return the whole numbers that their documentation describes. Vergo did not translate them, because Go writes them in assembly for most processors."
+const wholeNumberAssumption = "math.Floor, math.Ceil and math.Trunc return the whole numbers that their documentation describes. Vergo did not translate them, because Go writes them in assembly for most processors. Separate proofs cover Go's own code for the others, not the assembly itself."
 
 // trustsWholeNumbers reports whether p uses a function that Go writes in assembly.
 func (p *Program) trustsWholeNumbers() bool {

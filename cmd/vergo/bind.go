@@ -27,7 +27,8 @@ func contractKind(profile, spec string, p *core.Program) (string, error) {
 	case "mutable":
 		switch spec {
 		case "reverse", "reverse-range", "break-patterns", "insertion", "partial-insertion", "partition-equal", "partition", "sift-down", "heap-sort", "pdqsort", "sort",
-			"insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key", "heap-sort-by-key", "pdqsort-by-key", "sort-by-key":
+			"insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key", "heap-sort-by-key", "pdqsort-by-key", "sort-by-key",
+			"swap-range", "rotate", "insertion-stable-by-key", "sym-merge-by-key", "stable-by-key", "sort-stable-by-key":
 			return spec, nil
 		}
 	case "slice-index":
@@ -123,7 +124,7 @@ func helperFor(kind string, p *core.Program, m evidence.Manifest, checking bool)
 			return dependency{q, core.CalleeNamespace(0), "index", q.Function}, nil
 		}
 		return dependency{q, core.CalleeNamespace(0), "midpoint", q.Function}, nil
-	case "insertion-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key":
+	case "insertion-by-key", "insertion-stable-by-key", "partial-insertion-by-key", "partition-equal-by-key", "partition-by-key", "sift-down-by-key":
 		for id, q := range p.Callees {
 			if comparison(q) {
 				return dependency{q, core.CalleeNamespace(id), "less-by-key", "the comparison"}, nil
@@ -166,13 +167,20 @@ func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checkin
 	if kind == "pdqsort" || kind == "pdqsort-by-key" {
 		return pdqsortHelpers(p)
 	}
-	if kind == "sort-by-key" {
+	if kind == "sort-by-key" || kind == "sort-stable-by-key" {
+		name, spec := "pdqsortCmpFunc", "pdqsort-by-key"
+		if kind == "sort-stable-by-key" {
+			name, spec = "stableCmpFunc", "stable-by-key"
+		}
 		for _, path := range calleePaths(p, "") {
-			if path.p.Package == "slices" && path.p.Function == "pdqsortCmpFunc" {
-				return []dependency{{path.p, path.ns, "pdqsort-by-key", "slices.pdqsortCmpFunc"}}, nil
+			if path.p.Package == "slices" && path.p.Function == name {
+				return []dependency{{path.p, path.ns, spec, "slices." + name}}, nil
 			}
 		}
-		return nil, errors.New("missing slices.pdqsortCmpFunc")
+		return nil, fmt.Errorf("missing slices.%s", name)
+	}
+	if kind == "rotate" || kind == "sym-merge-by-key" || kind == "stable-by-key" {
+		return stableHelpers(kind, p)
 	}
 	if kind == "sort" {
 		for i, q := range p.Callees {
@@ -201,6 +209,31 @@ func directHelpersFor(kind string, p *core.Program, m evidence.Manifest, checkin
 		return nil, err
 	}
 	return []dependency{d}, nil
+}
+
+// stableHelpers finds what the parts of slices.SortStableFunc call.
+func stableHelpers(kind string, p *core.Program) ([]dependency, error) {
+	specs := map[string]map[string]string{
+		"rotate":           {"swapRangeCmpFunc": "swap-range"},
+		"sym-merge-by-key": {"rotateCmpFunc": "rotate", "": "less-by-key"},
+		"stable-by-key":    {"insertionSortCmpFunc": "insertion-stable-by-key", "symMergeCmpFunc": "sym-merge-by-key"},
+	}[kind]
+	var deps []dependency
+	for i, q := range p.Callees {
+		name := q.Function
+		if comparison(q) {
+			name = ""
+		} else if q.Package != p.Package {
+			continue
+		}
+		if spec := specs[name]; spec != "" {
+			deps = append(deps, dependency{q, core.CalleeNamespace(i), spec, q.Package + "." + q.Function})
+		}
+	}
+	if len(deps) != len(specs) {
+		return nil, fmt.Errorf("missing a helper of slices.%s", p.Function)
+	}
+	return deps, nil
 }
 
 func pdqsortHelpers(p *core.Program) ([]dependency, error) {

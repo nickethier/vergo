@@ -21,14 +21,18 @@ var searchSupport string
 var textSearchSupport string
 
 // TrustedModule returns the source of a module with the definitions that Vergo
-// trusts for a search. A contract imports it to prove Go's own code against the
-// same definitions, unless its model already contains them.
+// trusts for a search or for a function of package math. A contract imports it to
+// prove Go's own code against the same definitions, unless its model already
+// contains them.
 func TrustedModule(name string) (string, bool) {
 	switch name {
 	case "Search":
 		return searchSupport, true
 	case "TextSearch":
 		return textSearchSupport, true
+	case "FloatArith":
+		// A model that only compares numbers has the definitions this one needs.
+		return "import Model\n" + floatArithSupport, true
 	}
 	return "", false
 }

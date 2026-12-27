@@ -1,0 +1,14 @@
+import Contract
+
+theorem proved : Contract := by
+  intro xs small
+  -- slices.SortStableFunc is Callee0, and it only calls stableCmpFunc.
+  obtain ⟨ys, out, sorted, stable⟩ := Callee0.Callee0.proved xs small
+  have call : Callee0.implementation xs = some ys := by
+    unfold Callee0.implementation
+    rw [out]
+    rfl
+  refine ⟨ys, ?_, stable.perm.length_eq, sorted, stable.perm, stable⟩
+  unfold implementation
+  rw [call]
+  rfl

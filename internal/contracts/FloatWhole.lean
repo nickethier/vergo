@@ -322,4 +322,41 @@ theorem trunc_rounds {w : Nat} (hw : w = 32 ∨ w = 64) (x : BitVec 64) :
       · rw [Int.neg_tdiv, tdiv_size, Int.mul_neg]; rfl
       · rw [tdiv_size]; rfl
 
+/-! ### Vergo's own definitions, which are in FloatArith.lean -/
+
+/-- Vergo.Float.down has no case for numbers that are whole already. -/
+theorem drop_eq (n : Nat) :
+    drop n = if n < 4607182418800017408 then 0 else n - n % 2 ^ (1075 - n / 4503599627370496) := by
+  unfold drop
+  split
+  · rfl
+  · split
+    · rfl
+    · rw [show 1075 - n / 4503599627370496 = 0 by omega, Nat.pow_zero, Nat.mod_one, Nat.sub_zero]
+
+theorem drop_lt (x : BitVec 64) : drop (mag x) < 9223372036854775808 :=
+  Nat.lt_of_le_of_lt (drop_le _) (mag_lt x)
+
+/-- The parts of a number that Vergo.Float.whole puts together from the sign of x and
+    p or q. -/
+theorem sign_parts {p q : Nat → Nat} (x : BitVec 64) (hp : p (mag x) < 9223372036854775808) (hq : q (mag x) < 9223372036854775808) :
+    (BitVec.ofNat 64 (if x.toNat < 9223372036854775808 then p x.toNat else 9223372036854775808 + q (x.toNat % 9223372036854775808))).msb = x.msb ∧
+      mag (BitVec.ofNat 64 (if x.toNat < 9223372036854775808 then p x.toNat else 9223372036854775808 + q (x.toNat % 9223372036854775808))) =
+        if x.msb then q (mag x) else p (mag x) := by
+  have px := parts x
+  have lt := mag_lt x
+  have e : (if x.toNat < 9223372036854775808 then p x.toNat else 9223372036854775808 + q (x.toNat % 9223372036854775808)) =
+      if x.msb then 9223372036854775808 + q (mag x) else p (mag x) := by
+    unfold signed at px
+    cases s : x.msb <;> simp only [s, Bool.false_eq_true, if_false, if_true] at px ⊢
+    · rw [if_pos (by omega), px]; rfl
+    · rw [if_neg (by omega)]; rfl
+  rw [e]
+  generalize p (mag x) = p, q (mag x) = q at *
+  cases x.msb <;> simp only [Bool.false_eq_true, if_false, if_true]
+  · exact (of_nat hp).symm
+  · constructor
+    · rw [BitVec.msb_eq_decide, BitVec.toNat_ofNat]; simp; omega
+    · unfold mag; rw [BitVec.toNat_ofNat]; omega
+
 end FloatWhole
