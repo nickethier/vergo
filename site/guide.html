@@ -22,7 +22,8 @@
   <div class="wrap">
     <a class="brand" href="index.html">Vergo</a>
     <nav aria-label="Site">
-      <a href="guide.html" aria-current="page">Guide</a>
+      <a href="guide.html" aria-current="page">Rules</a>
+      <a href="models.html">Models</a>
       <a href="https://github.com/nickethier/vergo/blob/main/docs/commands.md">Commands</a>
       <a href="https://github.com/nickethier/vergo">GitHub</a>
     </nav>
@@ -276,7 +277,7 @@ jobs:
 <ul>
 <li><a href="https://github.com/nickethier/vergo/blob/main/docs/rules.md">Rules in Go</a> is the full reference for writing, trying and proving rules.</li>
 <li><a href="https://github.com/nickethier/vergo/blob/main/docs/modules.md">Contracts and proofs in Lean</a> are for what a Go rule cannot say, such as a rule about every sequence of calls.</li>
-<li><a href="https://github.com/nickethier/vergo/blob/main/docs/distributed.md">Testing distributed services</a> uses a Quint model to drive a Go service through lost messages, crashes and clock changes. <code>vergo setup -quint</code> installs Quint, <code>vergo connect</code> writes the Go test for your model, and the GitHub Action runs it with <code>quint: true</code>.</li>
+<li><a href="models.html">Test your code against a model</a> finds bugs that depend on the order of events, such as late messages, crashes and timers. <a href="choose.html">Rules, models or both</a> helps you pick.</li>
 <li><a href="https://github.com/nickethier/vergo/issues">Report a problem</a> if Vergo gets something wrong or cannot model code that matters to you.</li>
 </ul>
 </section>
@@ -287,7 +288,9 @@ jobs:
   <div class="wrap">
     <p>Vergo is open source under the <a href="https://github.com/nickethier/vergo/blob/main/LICENSE">MIT license</a>. The Scholar pays homage to the Go gopher designed by Renée French.</p>
     <nav aria-label="More">
-      <a href="guide.html">Guide</a>
+      <a href="guide.html">Rules guide</a>
+      <a href="models.html">Models guide</a>
+      <a href="choose.html">Rules or models</a>
       <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">Go coverage</a>
       <a href="https://github.com/nickethier/vergo/blob/main/docs/roadmap.md">Roadmap</a>
       <a href="https://github.com/nickethier/vergo/issues">Issues</a>

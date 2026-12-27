@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test Go code against a model</title>
+<meta name="description" content="Describe how your service should behave, let Vergo play random runs of it against your Go code, and find the bugs that depend on order and timing.">
+<meta property="og:title" content="Test Go code against a model">
+<meta property="og:description" content="Describe how your service should behave, let Vergo play random runs of it against your Go code, and find the bugs that depend on order and timing.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://nickethier.github.io/vergo/models.html">
+<meta property="og:image" content="https://nickethier.github.io/vergo/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#020e38">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/young-serif.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html">Vergo</a>
+    <nav aria-label="Site">
+      <a href="guide.html">Rules</a>
+      <a href="models.html" aria-current="page">Models</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/commands.md">Commands</a>
+      <a href="https://github.com/nickethier/vergo">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="band paper">
+<div class="wrap guide">
+<nav class="toc" aria-label="On this page">
+  <a href="#install">Install Quint</a>
+  <a href="#code">Start with code</a>
+  <a href="#model">Write a model</a>
+  <a href="#connect">Connect it</a>
+  <a href="#run">Run it</a>
+  <a href="#fix">Fix the code</a>
+  <a href="#refuse">Test refusals</a>
+  <a href="#keep">Keep the failure</a>
+  <a href="#own">Use your own code</a>
+  <a href="#ci">Check pull requests</a>
+  <a href="#pass">What a pass means</a>
+  <a href="#next">Go further</a>
+</nav>
+<div>
+<h1>Test your code against a model</h1>
+<p class="lead">Some bugs need several things to happen in the wrong order. You will describe how a seat booking should behave, let Vergo play random runs of it against real Go code, and find two bugs that the tests miss. You need Go 1.26 or newer, and no experience with models.</p>
+<p>This is testing, not proof. To prove one function right for every input, use <a href="guide.html">rules</a>. <a href="choose.html">Rules, models or both</a> helps you pick.</p>
+
+<section id="install">
+<h2>Install Quint</h2>
+<p>A model is a short description of how a system should behave, written so that a computer can run it. Vergo uses models written in <a href="https://quint-lang.org">Quint</a>. This installs Vergo, and then a copy of Quint that only Vergo uses.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
+vergo setup -quint -lean=false -guide=false</code></pre></div>
+<p>Setup supports Linux and macOS. It shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
+<p class="note">This guide needs Vergo v0.3.0 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
+</section>
+
+<section id="code">
+<h2>Start with code that passes its tests</h2>
+<p>To follow along, make a new module.</p>
+<div class="block"><pre tabindex="0"><code data-lang="sh">mkdir box &amp;&amp; cd box
+go mod init example.com/box</code></pre></div>
+<p>This code sells one seat at a show. A customer can hold the seat for ten minutes while they pay. Later, the bank says that the payment went through.</p>
+<p class="name">seat.go</p>
+<div class="block"><pre id="seat-first" tabindex="0"><code data-lang="go">package box
+
+import (
+	"sync"
+	"time"
+)
+
+// Seat is one seat at a show. Customers hold it while they pay.
+type Seat struct {
+	mu     sync.Mutex
+	holder string // who is paying for it, or ""
+	owner  string // who bought it, or ""
+}
+
+// Hold keeps the seat for a customer for ten minutes.
+func (s *Seat) Hold(customer string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.holder != "" || s.owner != "" {
+		return false
+	}
+	s.holder = customer
+	time.AfterFunc(10*time.Minute, s.Release)
+	return true
+}
+
+// Release gives up the hold.
+func (s *Seat) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.holder = ""
+}
+
+// Paid is called when the bank confirms a customer's payment.
+func (s *Seat) Paid(customer string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.owner != "" {
+		return false // refund it
+	}
+	s.holder, s.owner = "", customer
+	return true
+}
+
+// Status returns who holds the seat and who owns it.
+func (s *Seat) Status() (holder, owner string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.holder, s.owner
+}</code></pre></div>
+<p>Two tests cover buying a seat and running out of time. They use Go’s <a href="https://pkg.go.dev/testing/synctest"><code>testing/synctest</code></a>, so the ten minutes take no real time. Both pass.</p>
+<p class="name">seat_test.go</p>
+<div class="block"><pre id="seat-test" tabindex="0"><code data-lang="go">package box
+
+import (
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestBuy(t *testing.T) {
+	var s Seat
+	if !s.Hold("ann") || s.Hold("bob") || !s.Paid("ann") {
+		t.Error("ann holds the seat and buys it")
+	}
+}
+
+func TestHoldEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var s Seat
+		s.Hold("ann")
+		time.Sleep(11 * time.Minute)
+		if !s.Hold("bob") {
+			t.Error("the seat is free again after ten minutes")
+		}
+	})
+}</code></pre></div>
+</section>
+
+<section id="model">
+<h2>Write a model</h2>
+<p>The model says what should happen to the seat, without saying how the code does it. Save it next to the code.</p>
+<p class="name">seat.qnt</p>
+<div class="block"><pre id="seat-model" tabindex="0"><code data-lang="quint">module seat {
+  var holder: str      // who holds the seat, or ""
+  var owner: str       // who bought it, or ""
+  var minutes: int     // how long the hold still lasts
+  var paying: Set[str] // payments that the bank has not confirmed yet
+
+  action init = all {
+    holder' = "",
+    owner' = "",
+    minutes' = 0,
+    paying' = Set(),
+  }
+
+  // A customer takes the free seat and starts to pay.
+  action hold(who: str): bool = all {
+    holder == "" and owner == "",
+    holder' = who,
+    minutes' = 10,
+    paying' = paying.union(Set(who)),
+    owner' = owner,
+  }
+
+  // The customer changes their mind.
+  action release = all {
+    holder != "",
+    holder' = "",
+    minutes' = 0,
+    owner' = owner,
+    paying' = paying,
+  }
+
+  // Five minutes pass. A hold ends after ten.
+  action wait = all {
+    minutes' = if (minutes &gt; 5) minutes - 5 else 0,
+    holder' = if (minutes &gt; 5) holder else "",
+    owner' = owner,
+    paying' = paying,
+  }
+
+  // The bank confirms a payment. It counts only if the customer still holds the seat.
+  action paid(who: str): bool = all {
+    holder' = if (holder == who) "" else holder,
+    owner' = if (holder == who) who else owner,
+    minutes' = if (holder == who) 0 else minutes,
+    paying' = paying.exclude(Set(who)),
+  }
+
+  action step = any {
+    { nondet who = oneOf(Set("ann", "bob")) hold(who) },
+    { nondet who = oneOf(paying) paid(who) },
+    release,
+    wait,
+  }
+
+  // Nobody holds a seat that is sold.
+  val safe = owner == "" or holder == ""
+}</code></pre></div>
+<ul>
+<li><strong>Each <code>var</code></strong> is something the model remembers. Together they are its state.</li>
+<li><strong>Each <code>action</code></strong> is something that can happen. A line such as <code>holder == ""</code> says when it can. A line such as <code>holder' = who</code> gives the value after it. Every action sets every variable, also those that stay the same.</li>
+<li><strong><code>step</code></strong> lists what can happen next. Quint picks one at random, and <code>nondet</code> picks the customer.</li>
+<li><strong><code>safe</code></strong> must be true at all times. It checks the model itself, so that you do not test your code against a mistake.</li>
+</ul>
+<p>Time is an action too. That lets a run put a payment before, after or between two waits.</p>
+</section>
+
+<section id="connect">
+<h2>Connect it to your code</h2>
+<p><code>vergo connect</code> reads the model and writes the Go test that ties it to your code.</p>
+<pre id="connect-out" class="out" tabindex="0"><code data-lang="console">$ vergo connect -spec seat.qnt -invariant safe -omit minutes,paying
+Created seat_mbt_test.go and added seat-model and seat-go to vergo.yaml.
+The model has 4 actions: hold, paid, release, wait. Its invariant held in 1000 random runs.
+When the test finds a bug, vergo regress add keeps the steps in testdata/seat.</code></pre>
+<p><code>-omit</code> names the variables that only the model needs. The code has no <code>minutes</code> or <code>paying</code> to compare.</p>
+<p>The command also prints two others that add Vergo’s test library to your module. Run them.</p>
+<p>The new file has a <code>TODO</code> wherever it needs you: start your code, call it for each action, and read its state back. Here is the file with those parts filled in.</p>
+<p class="name">seat_mbt_test.go</p>
+<div class="block"><pre id="seat-driver" tabindex="0"><code data-lang="go">package box
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nickethier/vergo/pkg/mbt"
+)
+
+// seatState is what the model and your code must agree on after every step.
+// Only the model has minutes, paying. Observe below lists the variables to compare.
+type seatState struct {
+	Holder string
+	Owner  string
+}
+
+// seatDriver runs the steps that the model chooses against the code.
+type seatDriver struct {
+	mbt.Dispatcher
+	seat *Seat
+}
+
+// Reset starts each run with a new seat.
+func (d *seatDriver) Reset(ctx context.Context) error {
+	d.seat = &amp;Seat{}
+	type customer struct{ Who string }
+	d.Dispatcher = mbt.Actions(
+		mbt.Bind("hold", func(ctx context.Context, in customer) error {
+			d.seat.Hold(in.Who)
+			return nil
+		}),
+		mbt.Bind("paid", func(ctx context.Context, in customer) error {
+			d.seat.Paid(in.Who)
+			return nil
+		}),
+		mbt.Bind("release", func(ctx context.Context, _ struct{}) error {
+			d.seat.Release()
+			return nil
+		}),
+		mbt.Bind("wait", func(ctx context.Context, _ struct{}) error {
+			time.Sleep(5 * time.Minute)
+			return nil
+		}),
+	)
+	return nil
+}
+
+// Snapshot reads the state from the code.
+func (d *seatDriver) Snapshot(ctx context.Context) (seatState, error) {
+	holder, owner := d.seat.Status()
+	return seatState{holder, owner}, nil
+}
+
+// Close stops what Reset or an action started. A seat needs nothing.
+func (d *seatDriver) Close() error { return nil }
+
+func TestSeatMBT(t *testing.T) {
+	mbt.Run(t, mbt.Config[seatState]{
+		Spec: "seat.qnt", Module: "seat", Invariant: "safe",
+		// vergo regress add keeps the steps that found a bug here.
+		RegressionsDir: "testdata/seat",
+		// The seed makes every run try the same steps. Remove it to try new ones
+		// each time, in a nightly job for example.
+		Traces: 50, MaxSteps: 25, Seed: "1",
+		Observe:   []string{"holder", "owner"},
+		NewDriver: func() mbt.Driver[seatState] { return &amp;seatDriver{} },
+		// The test fails if the model never takes one of these steps.
+		Require: map[string]mbt.CoverageGate{
+			"hold":    mbt.Action("hold").AtLeast(1),
+			"paid":    mbt.Action("paid").AtLeast(1),
+			"release": mbt.Action("release").AtLeast(1),
+			"wait":    mbt.Action("wait").AtLeast(1),
+		},
+	})
+}</code></pre></div>
+<ul>
+<li><strong><code>Reset</code></strong> starts a new seat for each run, and says what each action calls.</li>
+<li><strong><code>Snapshot</code></strong> reads the state from your code. Never work it out from the actions, because then the test compares the model with itself.</li>
+<li><strong><code>Observe</code></strong> lists the variables to compare. The rest are the ones that you left out with <code>-omit</code>.</li>
+<li><strong><code>Require</code></strong> fails the test if an action never happened in any run.</li>
+</ul>
+</section>
+
+<section id="run">
+<h2>Run it</h2>
+<p><code>vergo verify</code> first runs the model by itself. Then it generates 50 runs of up to 25 steps, plays each one against your code, and compares the two after every step.</p>
+<pre id="run-first" class="out" tabindex="0"><code data-lang="console">$ vergo verify
+✓ seat-model: random runs of the model found no violation
+…
+✗ seat-go: the code and the model disagree
+  22 of 50 sequences of steps failed. This is the first:
+…
+    1  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
+    2  wait()            minutes = 5
+    3  release()         holder = "", minutes = 0
+    4  wait()            (no change)
+    5  wait()            (no change)
+    6  wait()            (no change)
+    7  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    8  wait()            minutes = 5
+    9  paid(who: "bob")  paying loses "bob"   &lt;-- they differ here
+…
+  After step 9:
+    holder   model "ann"   code ""
+    owner    model ""      code "bob"
+…
+1 of 2 targets passed.</code></pre>
+<p>Read the steps from top to bottom. Next to each step is what it changed in the model. Bob holds the seat and lets it go, but his payment is already on its way. Then Ann holds the seat. When Bob’s payment arrives, the code sells him the seat that Ann is paying for.</p>
+<p>The tests never tried a payment that comes late. The model has no special case for that. It only says that a payment can arrive at any time.</p>
+</section>
+
+<section id="fix">
+<h2>Fix the code, twice</h2>
+<p>A payment should count only for the customer who holds the seat. Change the check in <code>Paid</code>.</p>
+<p class="name">seat.go, in Paid</p>
+<div class="block"><pre id="fix-second" tabindex="0"><code data-lang="go">	if s.holder != customer {
+		return false // refund it
+	}</code></pre></div>
+<p>Now 47 of the 50 runs agree. Three do not.</p>
+<pre id="run-second" class="out" tabindex="0"><code data-lang="console">$ vergo verify
+…
+  3 of 50 sequences of steps failed. This is the first:
+…
+    1  wait()            (no change)
+    2  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
+    3  wait()            minutes = 5
+    4  release()         holder = "", minutes = 0
+    5  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    6  wait()            minutes = 5   &lt;-- they differ here
+…
+  After step 6:
+    holder   model "ann"   code ""
+…</code></pre>
+<p>Ann has held the seat for only five minutes, and the code has already taken it away. Bob let go of his hold, but the timer that <code>Hold</code> started for him kept running. It ends whatever hold it finds, and that is now Ann’s.</p>
+<p>This version has no timer. It stores when the hold ends, and looks at the clock when somebody asks.</p>
+<p class="name">seat.go</p>
+<div class="block"><pre id="seat-final" tabindex="0"><code data-lang="go">package box
+
+import (
+	"sync"
+	"time"
+)
+
+// Seat is one seat at a show. Customers hold it while they pay.
+type Seat struct {
+	mu     sync.Mutex
+	holder string    // who is paying for it, or ""
+	ends   time.Time // when the hold ends
+	owner  string    // who bought it, or ""
+}
+
+// Hold keeps the seat for a customer for ten minutes.
+func (s *Seat) Hold(customer string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current() != "" || s.owner != "" {
+		return false
+	}
+	s.holder, s.ends = customer, time.Now().Add(10*time.Minute)
+	return true
+}
+
+// Release gives up the hold.
+func (s *Seat) Release() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.holder = ""
+}
+
+// Paid is called when the bank confirms a customer's payment.
+func (s *Seat) Paid(customer string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current() != customer {
+		return false // refund it
+	}
+	s.holder, s.owner = "", customer
+	return true
+}
+
+// Status returns who holds the seat and who owns it.
+func (s *Seat) Status() (holder, owner string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current(), s.owner
+}
+
+// current returns who holds the seat now.
+func (s *Seat) current() string {
+	if time.Now().Before(s.ends) {
+		return s.holder
+	}
+	return ""
+}</code></pre></div>
+<pre id="run-final" class="out" tabindex="0"><code data-lang="console">$ vergo verify
+✓ seat-model: random runs of the model found no violation
+…
+✓ seat-go: the code matched the model in every run
+…
+  TestSeatMBT tried 50 sequences from the model, 39 of them different, with up to 25 steps each.
+  Required steps and events that it reached: hold in 50 sequences, paid in 50, release in 23, wait in 50.
+…
+2 of 2 targets passed.</code></pre>
+<p>All 50 runs agree. The result also says how many runs used each action, so you can see what was tested.</p>
+</section>
+
+<section id="refuse">
+<h2>Test what must be refused</h2>
+<p>The model never tries to hold a seat that is taken, because <code>hold</code> needs a free one. If <code>Hold</code> stopped checking, this test would still pass. <code>vergo connect</code> warned about that when it read the model. A refusal needs an action of its own, which changes nothing.</p>
+<p class="name">seat.qnt, above step</p>
+<div class="block"><pre id="refuse-action" tabindex="0"><code data-lang="quint">  // A customer asks for a seat that is taken.
+  action refused(who: str): bool = all {
+    holder != "" or owner != "",
+    holder' = holder,
+    owner' = owner,
+    minutes' = minutes,
+    paying' = paying,
+  }</code></pre></div>
+<p class="name">seat.qnt, inside step</p>
+<div class="block"><pre id="refuse-step" tabindex="0"><code data-lang="quint">    { nondet who = oneOf(Set("ann", "bob")) refused(who) },</code></pre></div>
+<p>In the Go test, the action checks that your code says no.</p>
+<p class="name">seat_mbt_test.go, inside mbt.Actions</p>
+<div class="block"><pre id="refuse-bind" tabindex="0"><code data-lang="go">		mbt.Bind("refused", func(ctx context.Context, in customer) error {
+			if d.seat.Hold(in.Who) {
+				return errors.New("a taken seat was held again")
+			}
+			return nil
+		}),</code></pre></div>
+<p>Add <code>"errors"</code> to the imports, and <code>"refused": mbt.Action("refused").AtLeast(1),</code> to <code>Require</code>. <code>vergo verify</code> passes again. To see the new action work, remove the first check from <code>Hold</code> and run it once more. The code now fails with “a taken seat was held again”.</p>
+</section>
+
+<section id="keep">
+<h2>Keep the failing run</h2>
+<p>When a run fails, <code>vergo verify</code> prints commands for it. <code>vergo replay</code> plays that run again, so you can check a fix without waiting for the others. <code>vergo regress add</code> keeps it as a test.</p>
+<p>Put the check in <code>Hold</code> back. Then run the command that keeps the run, with the file name that you see in place of <code>FILE</code>.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo regress add -target seat-go -test TestSeatMBT -expect itf FILE</code></pre></div>
+<p>The run is now in <code>testdata/seat</code>, and the test tries it first every time. Commit it with the fix.</p>
+<p>A saved run belongs to the model that it came from. If you change the model, the test stops and tells you that the saved run differs. Delete that file and save a new one.</p>
+</section>
+
+<section id="own">
+<h2>Use your own code</h2>
+<ol>
+<li><strong>Pick something with a few states</strong> where order matters: a booking, a lease, a retry, a queue, a cache or a login session.</li>
+<li><strong>Start with the smallest model that could go wrong.</strong> Two customers and one seat were enough here. Add more once it runs.</li>
+<li><strong>Make trouble an action.</strong> A late message, a lost message, a crash and a wait are all steps that the model can choose.</li>
+<li><strong>Give each refusal an action</strong>, such as a second booking of the same seat.</li>
+<li><strong>Break your code on purpose once.</strong> If the test still passes, <code>Snapshot</code> does not read enough.</li>
+</ol>
+<p>A coding agent can write most of the model and the test. Read the model yourself, as you would read a rule, because it says what your code is meant to do. The <a href="guide.html#agents">skill</a> that <code>vergo setup</code> adds for agents covers models too.</p>
+</section>
+
+<section id="ci">
+<h2>Check pull requests</h2>
+<p>If you already use the <a href="guide.html#ci">GitHub Action</a> for rules, one more setting runs your models as well.</p>
+<p class="name">.github/workflows/vergo.yml, the last step</p>
+<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.3.0
+        with:
+          quint: true</code></pre></div>
+<p>When the code and a model disagree, the summary shows the steps that led there. It also names every changed model, because a weaker model is easier to pass.</p>
+</section>
+
+<section id="pass">
+<h2>What a pass means</h2>
+<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For new runs each time, remove <code>Seed</code>. For more or longer ones, raise <code>Traces</code> or <code>MaxSteps</code>.</p>
+<p>It also depends on three things that you wrote: the model, the calls for each action, and what <code>Snapshot</code> reads. A bug in something you do not read back stays hidden.</p>
+<p>Each step runs until your code has nothing left to do, so the model does not choose what happens in the middle of a step. If you had only stopped the timer in <code>Release</code>, this test would pass. A timer that fires at the same moment could still take Ann’s seat.</p>
+</section>
+
+<section id="next">
+<h2>Go further</h2>
+<ul>
+<li><a href="https://github.com/nickethier/vergo/blob/main/docs/quint-messages.md">Test code that sends messages</a> comes next if your code talks over a network. It uses ready-made parts that lose, repeat and reorder messages.</li>
+<li><a href="raft.html">Test a real library against a model</a> does the same for three servers, with messages that get lost and servers that restart.</li>
+<li><a href="choose.html">Rules, models or both</a> compares the two and shows where each one fits.</li>
+<li><a href="https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md">Test a Go service against a Quint model</a> covers the same steps in more detail. The <a href="https://github.com/nickethier/vergo/blob/main/docs/quint-reference.md">reference</a> adds exhaustive checks of small models and shorter failing runs.</li>
+<li><a href="https://quint-lang.org/docs/lang">The Quint language</a> is documented on Quint’s own site.</li>
+</ul>
+</section>
+</div>
+</div>
+</main>
+<footer class="band navy">
+  <div class="wrap">
+    <p>Vergo is open source under the <a href="https://github.com/nickethier/vergo/blob/main/LICENSE">MIT license</a>. The Scholar pays homage to the Go gopher designed by Renée French.</p>
+    <nav aria-label="More">
+      <a href="guide.html">Rules guide</a>
+      <a href="models.html">Models guide</a>
+      <a href="choose.html">Rules or models</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/language-coverage.md">Go coverage</a>
+      <a href="https://github.com/nickethier/vergo/blob/main/docs/roadmap.md">Roadmap</a>
+      <a href="https://github.com/nickethier/vergo/issues">Issues</a>
+    </nav>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>
