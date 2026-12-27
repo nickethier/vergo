@@ -453,3 +453,313 @@ func TestLinkedRules(t *testing.T) {
 		t.Logf("%s in %s", c.name, time.Since(start).Round(time.Second/10))
 	}
 }
+
+const recursiveSource = `package pay
+
+func DivMod(a, b int) (int, int) {
+	if a < b {
+		return 0, a
+	}
+	q, r := DivMod(a-b, b)
+	return q + 1, r
+}
+
+func Pow(b uint64, e uint) uint64 {
+	if e == 0 {
+		return 1
+	}
+	h := Pow(b, e/2)
+	if e%2 == 0 {
+		return h * h
+	}
+	return h * h * b
+}
+
+func SumSlice(xs []int) int {
+	if len(xs) == 0 {
+		return 0
+	}
+	return xs[0] + SumSlice(xs[1:])
+}
+
+func CountSlice(xs []int, v int) int {
+	if len(xs) == 0 {
+		return 0
+	}
+	c := CountSlice(xs[1:], v)
+	if xs[0] == v {
+		c++
+	}
+	return c
+}
+
+func HasSlice(xs []int, v int) bool {
+	if len(xs) == 0 {
+		return false
+	}
+	return xs[0] == v || HasSlice(xs[1:], v)
+}
+
+func AllPositive(xs []int, i int) bool {
+	if i >= len(xs) {
+		return true
+	}
+	return xs[i] > 0 && AllPositive(xs, i+1)
+}
+
+func Halve(n int32) int32 {
+	if n <= 1 {
+		return 0
+	}
+	return 1 + Halve(n/2)
+}
+
+func Halve8(n int8) int8 {
+	if n <= 1 {
+		return 0
+	}
+	return 1 + Halve8(n/2)
+}
+
+func Wide(n int32) int32 {
+	if n <= 0 {
+		return 0
+	}
+	return n + Wide(n/2)
+}
+
+func Bits32(n uint32) int {
+	if n == 0 {
+		return 0
+	}
+	return int(n&1) + Bits32(n>>1)
+}
+
+func SumDigits(n uint32) uint32 {
+	if n < 10 {
+		return n
+	}
+	return n%10 + SumDigits(n/10)
+}
+`
+
+const recursiveTests = `package pay
+
+func RulePow(b uint64) bool    { return Pow(b, 0) == 1 }
+func RulePowTwo(b uint64) bool { return Pow(b, 2) == b*b }
+func RuleDivMod(a, b int) bool {
+	if a < 0 || b <= 0 {
+		return true
+	}
+	_, r := DivMod(a, b)
+	return r >= 0 && r < b
+}
+func RuleSumEmpty(_ int) bool   { return SumSlice(nil) == 0 }
+func RuleSumOne(x int) bool     { return SumSlice([]int{x}) == x }
+func RuleSumRest(xs []int) bool { return len(xs) == 0 || SumSlice(xs) == xs[0]+SumSlice(xs[1:]) }
+func RuleCountSlice(xs []int, v int) bool {
+	return CountSlice(xs, v) >= 0 && CountSlice(xs, v) <= len(xs)
+}
+func RuleHasCount(xs []int, v int) bool { return HasSlice(xs, v) == (CountSlice(xs, v) > 0) }
+func RuleAllPositive(xs []int) bool     { return len(xs) == 0 || !AllPositive(xs, 0) || xs[0] > 0 }
+func RuleHalve(n int32) bool            { return Halve(n) >= 0 }
+func RuleBits(n uint32) bool            { return Bits32(n) >= 0 && Bits32(n) <= int(n) }
+func RuleSumDigits(n uint32) bool       { return SumDigits(n) <= n }
+func RuleFalsePow(b uint64) bool        { return Pow(b, 1) == b && b != 918273645918273645 }
+func RuleFalseDivMod(a, b int) bool {
+	if a < 0 || b <= 0 {
+		return true
+	}
+	q, r := DivMod(a, b)
+	return r < b && !(q == 918273645 && r == 77)
+}
+func RuleFalseDivZero(a, b int) bool {
+	if a < 0 || b < 0 {
+		return true
+	}
+	_, r := DivMod(a, b)
+	return r >= 0
+}
+func RuleFalseSum(a, b int) bool {
+	return SumSlice([]int{a, b}) == a+b && !(a == 918273645 && b == -918273645)
+}
+func RuleFalseCount(xs []int, v int) bool {
+	return CountSlice(xs, v) <= len(xs) && !(CountSlice(xs, v) == 2 && v == 918273645)
+}
+func RuleFalseHas(xs []int, v int) bool {
+	return HasSlice(xs, v) == (CountSlice(xs, v) > 0 && v != 918273645)
+}
+func RuleFalseHalve(n int32) bool         { return Halve(n) >= 0 && Halve(n) < 30 }
+func RuleFalseWide(n int32) bool          { return Wide(n) >= 0 }
+func RuleFalsePanic(xs []int, i int) bool { return AllPositive(xs, i) || true }
+`
+
+// These rules are about functions on numbers and slices that call themselves.
+// Each false one is false only for a few inputs, or for one where the code panics.
+func TestRecursiveCode(t *testing.T) {
+	proveRules(t, recursiveSource, recursiveTests, 21)
+}
+
+const linkedSource = `package pay
+
+type Node struct {
+	Val  int
+	Next *Node
+}
+
+type Tree struct {
+	Key         int
+	Left, Right *Tree
+}
+
+type Stack struct {
+	Top *Node
+	N   int
+}
+
+func Sum(n *Node) int {
+	if n == nil {
+		return 0
+	}
+	return n.Val + Sum(n.Next)
+}
+
+func SumTo(n *Node, acc int) int {
+	if n == nil {
+		return acc
+	}
+	return SumTo(n.Next, acc+n.Val)
+}
+
+func Count(n *Node, v int) int {
+	if n == nil {
+		return 0
+	}
+	if n.Val == v {
+		return 1 + Count(n.Next, v)
+	}
+	return Count(n.Next, v)
+}
+
+func Length(n *Node) int {
+	if n == nil {
+		return 0
+	}
+	return 1 + Length(n.Next)
+}
+
+func Has(n *Node, v int) bool {
+	if n == nil {
+		return false
+	}
+	return n.Val == v || Has(n.Next, v)
+}
+
+func Max(n *Node) int {
+	if n == nil {
+		return 0
+	}
+	return max(n.Val, Max(n.Next))
+}
+
+func Last(n *Node) int {
+	if n == nil {
+		return 0
+	}
+	if n.Next == nil {
+		return n.Val
+	}
+	return Last(n.Next)
+}
+
+func Append(a, b *Node) *Node {
+	if a == nil {
+		return b
+	}
+	return &Node{a.Val, Append(a.Next, b)}
+}
+
+func Reverse(n *Node) *Node {
+	var out *Node
+	for ; n != nil; n = n.Next {
+		out = &Node{n.Val, out}
+	}
+	return out
+}
+
+func Double(n *Node) *Node {
+	if n == nil {
+		return nil
+	}
+	return &Node{2 * n.Val, Double(n.Next)}
+}
+
+func Mirror(t *Tree) *Tree {
+	if t == nil {
+		return nil
+	}
+	return &Tree{t.Key, Mirror(t.Right), Mirror(t.Left)}
+}
+
+func (t *Tree) Sum() int {
+	if t == nil {
+		return 0
+	}
+	return t.Key + t.Left.Sum() + t.Right.Sum()
+}
+
+func (t *Tree) Size() int {
+	if t == nil {
+		return 0
+	}
+	return 1 + t.Left.Size() + t.Right.Size()
+}
+
+func (s Stack) Push(v int) Stack { return Stack{&Node{v, s.Top}, s.N + 1} }
+func (s Stack) Pop() (Stack, int) {
+	if s.Top == nil {
+		return s, 0
+	}
+	return Stack{s.Top.Next, s.N - 1}, s.Top.Val
+}
+func (s Stack) Len() int { return Length(s.Top) }
+`
+
+const linkedTests = `package pay
+
+func RuleSumTo(n *Node) bool             { return SumTo(n, 0) == Sum(n) }
+func RuleSumToAny(n *Node, acc int) bool { return SumTo(n, acc) == acc+Sum(n) }
+func RuleSumReverse(n *Node) bool        { return Sum(Reverse(n)) == Sum(n) }
+func RuleHasReverse(n *Node, v int) bool { return Has(Reverse(n), v) == Has(n, v) }
+func RuleMaxReverse(n *Node) bool        { return Max(Reverse(n)) == Max(n) }
+func RuleSumBothWays(a, b *Node) bool    { return Sum(Append(a, b)) == Sum(Append(b, a)) }
+func RuleLastAppend(n *Node, v int) bool { return Last(Append(n, &Node{v, nil})) == v }
+func RuleDoubleSum(n *Node) bool         { return Sum(Double(n)) == 2*Sum(n) }
+func RuleMirrorSum(t *Tree) bool         { return Mirror(t).Sum() == t.Sum() }
+func RuleStackPop(s Stack, v int) bool   { p, x := s.Push(v).Pop(); return x == v && p.Len() == s.Len() }
+func RuleFalsePush(n *Node, v int) bool {
+	return Length(&Node{v, n}) == Length(n)+1 && !(Length(n) == 3 && v == 918273645)
+}
+func RuleFalseSumTo(n *Node) bool { return SumTo(n, 0) == Sum(n) && Sum(n) != 918273645 }
+func RuleFalseCount(n *Node, v int) bool {
+	return Count(n, v) <= Length(n) && !(v == 918273645 && Count(n, v) == 2)
+}
+func RuleFalseReverse(n *Node, v int) bool {
+	return Has(Reverse(n), v) == (Has(n, v) && v != 555666777)
+}
+func RuleFalseLast(n *Node, v int) bool {
+	return Last(Append(n, &Node{v, nil})) == v && !(v == 918273645 && Length(n) == 3)
+}
+func RuleFalseMirror(t *Tree) bool {
+	return Mirror(t).Sum() == t.Sum() && !(t.Size() == 3 && t.Sum() == 918273645)
+}
+func RuleFalseSumToAny(n *Node, acc int) bool {
+	return SumTo(n, acc) == acc+Sum(n) && !(acc == 918273645 && Length(n) == 3)
+}
+`
+
+// These rules are about functions on lists and trees. Some of them hold only
+// because of what the same functions do with other lists.
+func TestLinkedCode(t *testing.T) {
+	proveRules(t, linkedSource, linkedTests, 17)
+}

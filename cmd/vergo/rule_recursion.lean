@@ -119,13 +119,22 @@ def linkedRules : MetaM (Array Ident) := do
   return (← linkedTypes).flatMap fun n =>
     #[`f_NonNil, `f_Value, `nodes, `Valid].flatMap (fun f => #[f ++ `eq_1, f ++ `eq_2]) ++ #[`of, `node.injEq] |>.map (mkIdent <| `_root_ ++ n ++ ·)
 
-/-- Follow the definitions about linked types for known nodes. -/
+/-- What `xs[1:]` stands for ends where `xs` ends. -/
+theorem take_all {α : Type} (l : List α) : l.take (Int.toNat (l.length : Int)) = l := by simp
+
+/-- Int.toNat_natCast is true by definition. Lean's kernel then calculates with
+the number, which is too deep for one like 2^64. -/
+theorem toNat_cast (n : Nat) : Int.toNat (n : Int) = n := by omega
+
+/-- Follow the definitions about linked types for known nodes, and those about slices. -/
 elab "linked_simp" : tactic => do
-  let rules ← (← linkedRules).mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
+  -- A model without linked types has no such rules, and the list must not start with a comma.
+  let rules ← (#[mkIdent ``ne_eq] ++ (← linkedRules)).mapM fun r => `(Lean.Parser.Tactic.simpLemma| $r:ident)
   evalTactic (← `(tactic| simp only [$rules,*, reduceCtorEq, Bool.not_true, Bool.not_false, Bool.true_eq_false, Bool.false_eq_true,
-    not_true_eq_false, not_false_eq_true, ↓reduceIte, true_and, and_true, Bool.not_eq_true', Bool.not_eq_false, ne_eq, eq_self,
+    not_true_eq_false, not_false_eq_true, ↓reduceIte, true_and, and_true, Bool.not_eq_true', Bool.not_eq_false, eq_self,
     decide_true, decide_false, false_implies, true_implies, implies_true, false_and, and_false, false_or, or_false, true_or, or_true,
-    List.length_nil, List.length_cons, List.length_append, List.not_mem_nil] at *))
+    List.length_nil, List.length_cons, List.length_append, List.not_mem_nil, List.forall_mem_cons, ↓take_all, List.length_drop, List.length_take, toNat_cast,
+    Int.reduceToNat, Int.cast_ofNat_Int, List.drop_succ_cons, List.drop_zero, List.drop_nil, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, BitVec.one_mul, BitVec.mul_one, BitVec.zero_mul, BitVec.mul_zero, BitVec.reduceEq, BitVec.reduceDiv, BitVec.reduceMod] at *))
 
 /-- Look at both cases of each pointer that the code looks at. -/
 elab "open_linked" : tactic => do
@@ -159,6 +168,7 @@ elab "open_linked" : tactic => do
         let mut left := []
         for s in ← getUnsolvedGoals do
           setGoals [s]
+          evalTactic (← `(tactic| try simp only [same] at *))
           go n
           left := left ++ (← getUnsolvedGoals)
         setGoals left
@@ -180,7 +190,7 @@ def valueCalls (e : Expr) : MetaM (Array Expr) := (argsFirst e #[]).filterM fun 
 
 /-- Prove that an input is in the domain of a function. -/
 macro "in_domain" : tactic => `(tactic| (
-  (try linked_simp) <;> (repeat' apply And.intro) <;> first | known | linear))
+  (try linked_simp) <;> (repeat' apply And.intro) <;> first | known | linear | (wrapped_facts; linear)))
 
 /-- The conjuncts of the proof `h` of `p`. -/
 partial def parts (h p : Expr) : Array (Expr × Expr) :=
@@ -318,7 +328,7 @@ elab "unsigned_facts" : tactic => do
   unless (← allTerms).any fun e => (e.isAppOf ``LT.lt || e.isAppOf ``LE.le || e.isAppOf ``Eq || e.isAppOf ``BitVec.toNat) && (e.find? (·.isAppOf ``BitVec.toNat)).isSome
     || e.isAppOf ``Eq && (e.getArg! 0).isAppOf ``BitVec do throwError "no unsigned numbers"
   evalTactic (← `(tactic| simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq, BitVec.toNat_ofNat, BitVec.ofNat_eq_ofNat, ne_eq,
-    Nat.reduceMod, Nat.reducePow, Nat.reduceSub, Nat.reduceAdd] at *))
+    BitVec.toNat_and, Nat.and_one_is_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.reduceMod, Nat.reducePow, Nat.reduceSub, Nat.reduceAdd] at *))
 
 macro "recursion_start" : tactic => `(tactic| (
   (try remainders)
@@ -449,9 +459,22 @@ partial def Function.read (fn : Function) (inputs : Array Expr) (e : Expr) : Met
     let rest ← fn.read inputs (put e s call.gives)
     if call.other.isNone then return .own call.args rest else return rest
 
-/-- The result of a function of type `R`. Where it would panic, it is `other`. -/
-partial def Tree.term (R other : Expr) : Tree → MetaM Expr
-  | .branch c dec yes no => do return mkAppN (mkConst ``ite [1]) #[R, c, dec, ← yes.term R other, ← no.term R other]
+/-- Whether every way through ends in a panic. -/
+partial def Tree.panics : Tree → Bool
+  | .branch _ _ yes no => yes.panics && no.panics
+  | .own _ rest => rest.panics
+  | .next .. | .leaf _ => false
+  | .bad => true
+
+/-- The result of a function of type `R`. It never panics, so a condition that
+only prevents a panic is left out. A function that always panics gives `other`. -/
+partial def Tree.term (R other : Expr) (t : Tree) : MetaM Expr := do
+  if t.panics then return other
+  match t with
+  | .branch c dec yes no =>
+    if yes.panics then no.term R other
+    else if no.panics then yes.term R other
+    else return mkAppN (mkConst ``ite [1]) #[R, c, dec, ← yes.term R other, ← no.term R other]
   | .own _ rest => rest.term R other
   | .next _ xs | .leaf xs => tuple xs
   | .bad => return other
@@ -536,6 +559,26 @@ def fromTypes (xs : Array Expr) : MetaM (Array Expr) := do
     if t.isAppOf ``List then out := out.push (← mkAppM ``LE.le #[← toInteger (← mkAppM ``List.length #[x]), toExpr (9223372036854775807 : Int)])
   return out
 
+/-- How many bits the code gives to the number `e`, if it is calculated for a type smaller than int. -/
+def bitsOf? (e : Expr) : MetaM (Option Nat) := do
+  let (``BitVec.toInt, #[w, _]) := e.getAppFnArgs | return none
+  let some w := w.nat? | return none
+  return if 0 < w && (2 : Int) ^ (w - 1) < (← intLimit) then some w else none
+
+def smallRange (bits : Nat) (x : Expr) : MetaM (Array Expr) := do
+  let n : Int := 2 ^ (bits - 1)
+  return #[← mkAppM ``LE.le #[toExpr (-n), x], ← mkAppM ``LE.le #[x, toExpr (n - 1)]]
+
+/-- What the self calls say about the types of the arguments. The model has Int for each signed type. -/
+def fromCalls (args : Array Expr) (calls : Array (Array Expr)) : MetaM (Array Expr) := do
+  let mut out := #[]
+  for h : i in [0:args.size] do
+    let given := (calls.map (·[i]!)).filter (· != args[i])
+    let bits ← given.mapM bitsOf?
+    let some (some w) := bits[0]? | continue
+    if bits.all (· == some w) then out := out ++ (← smallRange w args[i])
+  return out
+
 /-- The size of a value: a number, or how many elements or nodes it has. -/
 def sizeOf? (x : Expr) : MetaM (Option Expr) := do
   if let some n ← linkedType? x then return some (← nodeCount n x)
@@ -595,6 +638,8 @@ def guesses (args rs : Array Expr) (constants : Array Int) : MetaM (Array Expr) 
       if let some sum ← s.sum then out := out.push (← mkArrow (← mkEq r (mkConst ``Bool.true)) (← le (int 1) sum))
     let some r ← sizeOf? r | continue
     for x in against do out := out ++ #[← le r x, ← le x r]
+    -- A remainder or an index is less than another number.
+    for x in s.ints ++ s.others do out := out.push (← le (← add r (int 1)) x)
   return out
 
 /-- The numbers with which the rule compares something. -/
@@ -644,7 +689,7 @@ def Function.hyps (fn : Function) (steps : Array Step) (facts : Array Expr) : Me
     | .cond c => return #[c]
     | .own args => return grouped (facts.map (·.beta (args.push (fn.valueAt args))))
 
-def Function.guess (fn : Function) (args : Array Expr) (tree : Tree) (guarded : Bool) : TacticM Guess := do
+def Function.guess (fn : Function) (args : Array Expr) (tree : Tree) (guarded : Bool) (positive := false) : TacticM Guess := do
   let R ← product fn.results
   let abs (e : Expr) : MetaM Expr := mkLambdaFVars args e
   let routes := tree.routes
@@ -653,6 +698,8 @@ def Function.guess (fn : Function) (args : Array Expr) (tree : Tree) (guarded : 
   let mut domain ← fromTypes args
   if let some sum ← sizes.sum then domain := domain.push (← mkAppM ``LT.lt #[sum, int (← manyNodes)])
   if guarded then domain := domain ++ (← guards args sizes.ints)
+  -- A number that every self call passes on may have to be positive, as in a function that subtracts it.
+  if positive then domain := domain ++ (← sizes.ints.mapM fun x => le (int 1) x)
   -- The facts are functions of the arguments and the result.
   let about (use : Array Expr → MetaM (Array Expr)) : MetaM (Array Expr) := withLocalDeclD `r R fun r => do
     (← use (← fields fn.results.size r)).mapM (mkLambdaFVars (args.push r))
@@ -662,6 +709,8 @@ def Function.guess (fn : Function) (args : Array Expr) (tree : Tree) (guarded : 
     for h : i in [0:steps.size] do
       if let .own a := steps[i] then
         unless calls.any fun (s, b) => s == steps[:i].toArray && a == b do calls := calls.push (steps[:i].toArray, a)
+  domain := domain ++ (← fromCalls args (calls.map (·.2)))
+  let small := (← routes.flatMapM fun (_, xs?) => (xs?.getD #[]).filterMapM (bitsOf? ·)).toList.eraseDups.toArray
   -- Drop what does not hold until nothing changes.
   let stable (domain known facts : Array Expr) (fixed : Bool) : TacticM (Array Expr × Array Expr) := do
     let mut (domain, facts) := (domain, facts)
@@ -679,7 +728,9 @@ def Function.guess (fn : Function) (args : Array Expr) (tree : Tree) (guarded : 
       if before.1.size == domain.size && before.2.size == facts.size then break
     return (domain, facts)
   let base ← about fromTypes
-  let first ← about (guesses args · constants)
+  let first := (← about fun rs => do
+    let numbers ← (← rs.flatMapM leaves).filterM fun r => return (← whnfR (← inferType r)).isConstOf ``Int
+    numbers.flatMapM fun r => small.flatMapM (smallRange · r)) ++ (← about (guesses args · constants))
   let (domain', facts) ← stable domain #[] (base ++ first) false
   domain := domain'
   -- Does it end, and never panic?
@@ -728,6 +779,9 @@ theorem Ends.at {α β : Type} {run : Nat → α} {step : Nat → β} {x : α} {
     (same : ∀ f, step f = y → run (f + 1) = x) : Ends run x :=
   h.elim fun n hn => sooner ⟨n, fun f hf => same f (hn f hf)⟩
 
+theorem of_both {p : Prop} (c : Prop) [Decidable c] (yes : c → p) (no : ¬ c → p) : p :=
+  if h : c then yes h else no h
+
 /-- A proof that the type of a result has a value. -/
 partial def nonempty (t : Expr) : TacticM Expr := proveBy (mkApp (mkConst ``Nonempty [1]) t)
   `(tactic| first
@@ -767,8 +821,9 @@ structure Prover where
   inj : Expr
   inhabited : Expr
 
-/-- Prove what `tree` says about the result `x` of the code in `e`. -/
-partial def Prover.go (p : Prover) (f : Expr) (tree : Tree) (e : Expr) (hyps : Array (Expr × Expr))
+/-- Prove what `tree` says about the result `x` of the code in `e`. Where that
+panics, prove that it gives `other`, because the code never gets there. -/
+partial def Prover.go (p : Prover) (f : Expr) (tree : Tree) (e : Expr) (other : Expr) (hyps : Array (Expr × Expr))
     (use : Expr → Expr → TacticM Expr) : TacticM Expr := do
   let type ← inferType e
   let R ← product p.fn.results
@@ -802,24 +857,25 @@ partial def Prover.go (p : Prover) (f : Expr) (tree : Tree) (e : Expr) (hyps : A
       let h ← proveFrom p.args hyps facts
       let ends ← p.fn.finish p.args y e (← use e proof) (some rest)
       return mkAppN (mkConst ``Done.known) (← knownArgs p y ends h)
-    | _ => mkFalseElim (goalFor x) (← proveFrom p.args hyps (mkConst ``False))
+    | _ => mkFalseElim (goalFor other) (← proveFrom p.args hyps (mkConst ``False))
   let part ← inferType s
   let rest ← withLocalDeclD `z part fun z => mkLambdaFVars #[z, f] (put e s z)
   if let (``ite, #[α, c, dec, a, b]) := s.getAppFnArgs then
     let .branch c' dec' yes no := tree | throwError "another tree"
-    let side (branch : Expr) (t : Tree) (lemm : Name) (c' : Expr) : TacticM Expr := withLocalDeclD `h c' fun h => do
-      let body ← p.go f t (put e s branch) (hyps.push (c', h)) fun v q => do
+    let side (branch : Expr) (t : Tree) (other : Expr) (lemm : Name) (c' : Expr) : TacticM Expr := withLocalDeclD `h c' fun h => do
+      let body ← p.go f t (put e s branch) other (hyps.push (c', h)) fun v q => do
         let same := mkAppN (mkConst lemm [1]) #[c, dec, h, α, a, b]
         use v (mkAppN (mkConst ``Ends.swap) #[part, type, ← onFuel s, ← onFuel branch, rest, v, ← onFuel same, q])
       mkLambdaFVars #[h] body
+    if yes.panics || no.panics then
+      let y ← tree.term R other
+      return mkAppN (mkConst ``of_both) #[goalFor y, c', dec', ← side a yes y ``if_pos c', ← side b no y ``if_neg (mkNot c')]
     let motive ← withLocalDeclD `z R fun z => mkLambdaFVars #[z] (goalFor z)
-    let (y, n) ← match tree with
-      | .branch _ _ yes no => do pure (← yes.term R x, ← no.term R x)
-      | _ => throwError "another tree"
-    return mkAppN (mkConst ``of_ite) #[R, motive, c', dec', y, n, ← side a yes ``if_pos c', ← side b no ``if_neg (mkNot c')]
+    let (y, n) := (← yes.term R x, ← no.term R x)
+    return mkAppN (mkConst ``of_ite) #[R, motive, c', dec', y, n, ← side a yes x ``if_pos c', ← side b no x ``if_neg (mkNot c')]
   let some call ← p.fn.stuck? s | throwError "cannot follow {s}"
   let stepTo (tree : Tree) (ends : Expr) (hyps : Array (Expr × Expr)) : TacticM Expr :=
-    p.go f tree (put e s call.gives) hyps fun v q =>
+    p.go f tree (put e s call.gives) other hyps fun v q =>
       do use v (mkAppN (mkConst ``Ends.step) #[part, type, ← onFuel s, call.gives, rest, v, ends, q])
   match call.other with
   | none =>
@@ -922,7 +978,7 @@ def Function.learn (fn : Function) : TacticM Unit := do
   discard <| withLocalDeclsDND (fn.types.mapIdx fun i t => (Name.mkSimple s!"a{i}", t)) fun args => do
     let read ← withLocalDeclD `f (mkConst ``Nat) fun f => do
       fn.read (args[:(fn.loop.map (·.1)).getD 0].toArray) (fn.body args f)
-    let guess ← try fn.guess args read false catch _ => fn.guess args read true
+    let guess ← try fn.guess args read false catch _ => try fn.guess args read true catch _ => fn.guess args read true true
     let x := fn.valueAt args
     let facts := conj (grouped (← guess.facts.mapM fun q => openTuples (q.beta (args.push x))))
     let domain := conj guess.domain
@@ -939,7 +995,7 @@ def Function.learn (fn : Function) : TacticM Unit := do
         withLocalDeclD `ih smaller fun ih => withLocalDeclD `h domain fun h => do
           let body ← withLocalDeclD `f (mkConst ``Nat) fun f => do
             let p : Prover := { fn, guess, args, E := ← gives args, P := ← P args, ih, inj, inhabited }
-            p.go f read (fn.body args f) #[(domain, h)] fun _ q => return q
+            p.go f read (fn.body args f) x #[(domain, h)] fun _ q => return q
           mkLambdaFVars (args ++ #[ih, h]) body
       let ih ← withLocalDeclD `b A fun b => do
         mkForallFVars #[b] (← mkArrow (← mkAppM ``LT.lt #[m.beta #[b], m.beta #[a]]) (Q.beta #[b]))
@@ -1014,6 +1070,26 @@ def candidates : MetaM (Array (Name × Bool)) := do
 
 /-! ### Proving a rule -/
 
+/-- Whether `e` is a number, also in the form in which simp writes unsigned ones. -/
+def isNumeral (e : Expr) : Bool :=
+  (number? e).isSome || e.isAppOfArity ``BitVec.ofNat 2 && (number? e.appArg!).isSome
+
+/-- Which arguments the conditions of a function look at. Another one does not help to know what a call does. -/
+def lookedAt (ns : Name) : MetaM (Array Bool) := do
+  forallTelescope (← inferType (mkConst (ns ++ `unfold))) fun xs same => do
+    let some (_, _, body) := same.eq? | return #[]
+    let conds := (argsFirst body #[]).filterMap fun e => if e.isAppOfArity ``ite 5 then some (e.getArg! 1) else none
+    return xs.pop.map fun x => conds.isEmpty || conds.any (·.containsFVar x.fvarId!)
+
+/-- Whether numbers among the arguments decide what a call does first, so `same` says something new. -/
+def decides (args : Array Expr) (same : Expr) : TacticM Bool := do
+  unless args.any isNumeral do return false
+  let some (_, _, body) := (← instantiateMVars (← inferType same)).eq? | return false
+  unless body.isAppOfArity ``ite 5 do return false
+  let holds (p : Expr) : TacticM Bool := return (← linear? p).isSome ||
+    (← limited 20000 (otherwise := none) <| withMainContext do return some (← proveBy p `(tactic| decide))).isSome
+  holds (body.getArg! 1) <||> holds (mkNot (body.getArg! 1))
+
 /-- Take the calls of known functions out of a goal: say what one call does if it
 gets a known node or a constant, until nothing is left. -/
 elab "unfold_calls" : tactic => do
@@ -1040,13 +1116,16 @@ elab "unfold_calls" : tactic => do
           left := left ++ (← getUnsolvedGoals)
         setGoals left
         return
-      let known (_ : Name) (args : Array Expr) : MetaM Bool := args.anyM fun a => do
+      let known (ns : Name) (args : Array Expr) : MetaM Bool := do (args.zip (← lookedAt ns)).anyM fun (a, looked) => do
+        unless looked do return false
+        if a.isAppOf ``List.nil || a.isAppOf ``List.cons then return true
         let some t ← linkedType? a | return false
         return a.isAppOf (t ++ `node) || a.isConstOf (t ++ `null)
       let some (e, ns, args) ← withMainContext do
         for e in ← allTerms do
           if (← failed.get).contains e then continue
-          if let some (ns, args) ← valueCall? e then if ← known ns args then return some (e, ns, args)
+          if let some (ns, args) ← valueCall? e then
+            if (← known ns args) || args.any isNumeral then return some (e, ns, args)
         return none
         | return
       discard <| learnResults `facts (fun ns args => return !(← known ns args)) learned
@@ -1054,35 +1133,54 @@ elab "unfold_calls" : tactic => do
       let same? ← limited 20000 (otherwise := none) <| withMainContext do
         let .forallE _ dom _ _ ← whnfR (← inferType h) | throwError "no domain"
         return some (mkApp h (← proveBy dom `(tactic| in_domain)))
-      if let some same := same? then replaceBy (return same) else failed.modify (·.insert e)
+      let use ← match same? with
+        | some same => withMainContext do pure (← known ns args) <||> decides args same
+        | none => pure false
+      if use then replaceBy (return same?.get!) else failed.modify (·.insert e)
       go n
   go 24
 
-/-- Use each induction hypothesis for the other variables, `v0` and so on, as they are. -/
+/-- Say what each call in the goal does first, and keep the call. The calls in
+what it does are left as they are. -/
+elab "first_steps" : tactic => do
+  let calls ← withMainContext do (← allTerms).filterM fun e => return (← valueCall? e).isSome
+  if calls.isEmpty then throwError "no call"
+  discard <| learnResults `unfold (fun ns args => return calls.contains (mkAppN (mkConst (ns ++ `value)) args)) (← IO.mkRef {})
+
+/-- Use each induction hypothesis for the other variables, `v0` and so on, as they
+are. If a function adds to an argument, use it for the integer 0 as well. -/
 elab "use_hypotheses" : tactic => do
+  let adds ← withMainContext do
+    (← allTerms).anyM fun e => do
+      let some (ns, _) ← valueCall? e | return false
+      return (← getEnv).contains (ns ++ `sum)
   for d in (← withMainContext getLCtx).decls.toArray.reduceOption do
     if d.isImplementationDetail then continue
-    let some h ← limited 20000 (otherwise := none) <| withMainContext do
-      let mut h := d.toExpr
-      let mut type ← instantiateMVars d.type
-      let mut i := 0
-      let hypothesis := type.isArrow && d.userName.eraseMacroScopes.toString.endsWith "_ih"
-      unless hypothesis || type.isForall && !type.isArrow do return none
-      for _ in [0:40] do
-        let .forallE _ t _ _ := type | break
-        if ← isProp t then
-          -- What does not follow at once stays a condition.
-          let some proof ← limited 10000 (otherwise := none) (some <$> proveBy t `(tactic| in_domain)) | break
-          h := mkApp h proof
-        else
-          let some x := (← getLCtx).findFromUserName? (.mkSimple s!"v{i}") | return none
-          i := i + 1
-          unless ← isDefEq x.type t do return none
-          h := mkApp h x.toExpr
-        type ← instantiateMVars (← inferType h)
-      return some h
-      | continue
-    learn (return h)
+    for zero in if adds then [false, true] else [false] do
+      let some h ← limited 20000 (otherwise := none) <| withMainContext do
+        let mut h := d.toExpr
+        let mut type ← instantiateMVars d.type
+        let mut i := 0
+        let mut zeros := false
+        let hypothesis := type.isArrow && d.userName.eraseMacroScopes.toString.endsWith "_ih"
+        unless hypothesis || type.isForall && !type.isArrow do return none
+        for _ in [0:40] do
+          let .forallE _ t _ _ := type | break
+          if ← isProp t then
+            -- What does not follow at once stays a condition.
+            let some proof ← limited 10000 (otherwise := none) (some <$> proveBy t `(tactic| in_domain)) | break
+            h := mkApp h proof
+          else
+            let some x := (← getLCtx).findFromUserName? (.mkSimple s!"v{i}") | return none
+            i := i + 1
+            unless ← isDefEq x.type t do return none
+            let isInt := t.isConstOf ``Int
+            if zero && isInt then zeros := true
+            h := mkApp h (if zero && isInt then int 0 else x.toExpr)
+          type ← instantiateMVars (← inferType h)
+        return if zero && !zeros then none else some h
+        | continue
+      learn (return h)
 
 /-- A function that adds to an argument gives the sum of that argument and what it
 gives for 0. The equations for this come from the theorems `sum` and from hypotheses. -/
@@ -1123,7 +1221,7 @@ elab "nothing_left" : tactic => do
 macro "same_sums" : tactic => `(tactic| (
   (try simp only [decide_eq_true_eq] at *)
   (try simp only [*])
-  simp only [BitVec.ofInt_add, BitVec.ofInt_toInt, BitVec.ofInt_neg, Int.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_comm, add_swap,
+  simp only [BitVec.ofInt_add, BitVec.ofInt_mul, BitVec.ofInt_toInt, BitVec.ofInt_neg, Int.sub_eq_add_neg, BitVec.mul_add, BitVec.add_mul, BitVec.mul_comm, BitVec.add_assoc, BitVec.add_comm, add_swap,
     BitVec.reduceOfInt, BitVec.zero_add, BitVec.add_zero]
   nothing_left))
 
@@ -1132,11 +1230,19 @@ macro "recursion_settle" : tactic => `(tactic| (
   | recursion_last
   | (loop_facts <;> (repeat' apply And.intro) <;> (try intros) <;> loop_close)))
 
+/-- Write each unsigned number in the same way, because grind takes 1 and 1#64 for
+different numbers. The kernel does not accept what it proves from that. -/
+macro "one_form" : tactic => `(tactic| try simp only [BitVec.ofNat_eq_ofNat] at *)
+
 macro "recursion_unfold" : tactic => `(tactic| (
   (try split_facts); unfold_calls <;> (repeat' split_if) <;> (try use_hypotheses) <;> (try split_facts) <;> first
   | recursion_settle
-  | ((try function_facts) <;> grind)
+  | ((try function_facts) <;> one_form <;> grind)
   | (split_sums; same_sums)))
+
+/-- For rules that need only the first step of a function and what is known of the calls after it. -/
+macro "recursion_first" : tactic => `(tactic| (
+  (try split_facts); first_steps <;> (repeat' split_if) <;> recursion_settle))
 
 /-- Prove for a function that gets a linked value and adds to one of its integers, that it does no more with it. -/
 def learnSum (ns : Name) : TacticM Unit := do
@@ -1189,7 +1295,8 @@ elab "learn_functions" : command => do
 
 /-- Whether a value is given in numbers. -/
 partial def constant? (e : Expr) : Bool :=
-  (number? e).isSome || e.isConstOf ``Bool.true || e.isConstOf ``Bool.false || (e.isAppOfArity ``Prod.mk 4 && constant? (e.getArg! 2) && constant? e.appArg!)
+  isNumeral e || e.isConstOf ``Bool.true || e.isConstOf ``Bool.false || (e.isAppOfArity ``Prod.mk 4 && constant? (e.getArg! 2) && constant? e.appArg!) ||
+    e.isAppOfArity ``List.nil 1 || (e.isAppOfArity ``List.cons 3 && constant? (e.getArg! 1) && constant? e.appArg!)
 
 /-- The first call with constants whose result `e` needs. What an `if` returns
 does not matter before its condition is known. -/
@@ -1321,7 +1428,7 @@ def Case.calls (c : Case) : MetaM (Array (Name × Array Expr)) := do
     if let some call ← valueCall? e then out := out.push call
   return out
 
-/-- Prove a case by induction on the pointer `x`. -/
+/-- Prove a case by induction on the pointer or slice `x`. -/
 def Case.byInduction (c : Case) (x : Expr) : TacticM Expr := do
   let others := c.vars.filter (· != x)
   let names := others.zipIdx.map fun (_, i) => Name.mkSimple s!"v{i}"
@@ -1331,7 +1438,64 @@ def Case.byInduction (c : Case) (x : Expr) : TacticM Expr := do
     intro x; induction x <;> (intro $ids*; intros; recursion_unfold)))
   return mkAppN proof (#[x] ++ others ++ c.hyps.map (·.2))
 
-def Case.prove (c : Case) : TacticM Expr := do
+/-- Ways to put together what a function gives for two lists: the sum, the larger
+or the smaller number, or whether it is true for one or for both. -/
+def joins (f x y : Expr) : MetaM (Array Expr) := do
+  let t ← whnfR (← inferType x)
+  if t.isConstOf ``Bool then return #[mkApp2 (mkConst ``or) x y, mkApp2 (mkConst ``and) x y]
+  unless t.isConstOf ``Int do return #[]
+  let either (a b : Expr) : MetaM Expr := do mkAppM ``ite #[← le a b, y, x]
+  let sums ← forallTelescope (← inferType (mkConst (f.constName!.getPrefix ++ `unfold))) fun _ same => do
+    let some w := same.find? (·.isAppOfArity ``BitVec.ofInt 2) | return #[]
+    return #[← mkAppM ``BitVec.toInt #[mkApp2 (mkConst ``BitVec.ofInt) (w.getArg! 0) (← add x y)]]
+  return sums ++ #[← either x y, ← either y x]
+
+/-- What a function `f` gives for a list that a call builds from two lists, as
+Append does, or from an empty one, as Reverse does. The proof is for any two
+lists. Returns facts about the calls in the case, with proofs. -/
+def Case.built (c : Case) : TacticM (Array (Expr × Expr)) := do
+  let mut out := #[]
+  let mut seen : Array Expr := #[]
+  for e in (c.hyps.map (·.1)).push c.goal |>.foldl (fun out e => argsFirst e out) #[] do
+    if seen.contains e then continue
+    seen := seen.push e
+    let some (_, args) ← valueCall? e | continue
+    let some j ← (Array.range args.size).findM? fun j => return (← linkedType? args[j]!).isSome && (← valueCall? args[j]!).isSome | continue
+    let inner := args[j]!
+    let given := inner.getAppArgs
+    let type ← inferType inner
+    let some null := (← linked? (← whnfR type)).map fun n => mkConst (n ++ `null) | continue
+    let #[k, i] ← (Array.range given.size).filterM fun k => do isDefEq (← inferType given[k]!) type | continue
+    let (i, k) := if given[k]! == null then (k, i) else (i, k)
+    -- The lists come first, and then all the other arguments.
+    let rest := (Array.range given.size).filter fun n => n != i && n != k
+    let more := (Array.range args.size).filter (· != j)
+    let values := #[given[k]!, given[i]!] ++ rest.map (given[·]!) ++ more.map (args[·]!)
+    let names ← values.mapIdxM fun n v => return (Name.mkSimple s!"x{n}", ← inferType v)
+    let found ← withLocalDeclsDND names fun xs => do
+      let (x, y) := (xs[0]!, xs[1]!)
+      let fill (args : Array Expr) (places : Array Nat) (from_ : Nat) := places.zipIdx.foldl (fun args (p, n) => args.set! p xs[from_ + n]!) args
+      let f (l : Expr) := mkAppN e.getAppFn ((fill args more (2 + rest.size)).set! j l)
+      let whole := f (mkAppN inner.getAppFn (((fill given rest 2).set! i y).set! k x))
+      let some sum ← (← Sizes.of #[x, y]).sum | return none
+      let inside := conj ((← fromTypes xs).push (← mkAppM ``LT.lt #[sum, int (← manyNodes)]))
+      for join in ← joins e.getAppFn (f x) (f y) do
+        let goal ← mkForallFVars xs (← mkArrow inside (← mkEq whole join))
+        let proof? ← limited 100000 (otherwise := none) <| withLCtx {} {} do
+          return some (← proveBy goal `(tactic| (
+            intro x; induction x <;> (intros; split_facts; unfold_calls <;> (repeat' split_if) <;> split_sums <;> unfold_calls <;> (repeat' split_if) <;>
+              first | same_sums | recursion_settle | (one_form; grind)))))
+        if let some proof := proof? then return some proof
+      return none
+    let some proof := found | continue
+    let h := mkAppN proof values
+    let .forallE _ dom _ _ ← instantiateForall (← inferType proof) values | continue
+    let some h ← limited 40000 (otherwise := none) (return some (mkApp h (← proveFrom c.vars c.hyps dom))) | continue
+    let fact ← instantiateMVars (← inferType h)
+    unless c.hyps.any (·.1 == fact) do out := out.push (fact, h)
+  return out
+
+partial def Case.prove (c : Case) (again := 2) : TacticM Expr := do
   let whole (t : TacticM Syntax) : TacticM Expr := do
     let all ← c.statement
     return mkAppN (← withLCtx {} {} <| proveBy all t) (c.vars ++ c.hyps.map (·.2))
@@ -1339,11 +1503,16 @@ def Case.prove (c : Case) : TacticM Expr := do
   let calls ← c.calls
   attempts := attempts.push (whole `(tactic| (intros; split_facts; recursion_calculate)))
   attempts := attempts.push (whole `(tactic| (intros; recursion_unfold)))
+  unless calls.isEmpty do attempts := attempts.push (whole `(tactic| (intros; recursion_first)))
   for x in c.vars do
-    if (← linkedType? x).isSome && calls.any fun (_, args) => args.contains x then
+    if ((← linkedType? x).isSome || (← whnfR (← inferType x)).isAppOf ``List) && calls.any fun (_, args) => args.contains x then
       attempts := attempts.push (c.byInduction x)
   for attempt in attempts do
     if let some proof ← limited 400000 (otherwise := none) (some <$> attempt) then return proof
+  -- The facts have calls of their own, as for the reverse of a reverse.
+  if again != 0 then
+    let more ← c.built
+    unless more.isEmpty do return ← Case.prove { c with hyps := c.hyps ++ more } (again - 1)
   throwError "no proof of {c.goal}"
 
 /-- Prove that a rule returns true, if it runs only functions that are known.
