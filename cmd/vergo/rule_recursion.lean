@@ -1109,9 +1109,13 @@ elab "unfold_calls" : tactic => do
         return false
       if inCall then
         evalTactic (← `(tactic| split_if))
+        -- What one case learns is not there in the next one.
+        let (failedHere, learnedHere) := (← failed.get, ← learned.get)
         let mut left := []
         for g in ← getUnsolvedGoals do
           setGoals [g]
+          failed.set failedHere
+          learned.set learnedHere
           go n
           left := left ++ (← getUnsolvedGoals)
         setGoals left
