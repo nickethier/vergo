@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+
+	"github.com/nickethier/vergo/internal/check"
+)
+
+// A proofLibrary is a Lean module with facts and tactics that the proofs of rules
+// import. Lean takes longer to compile most of them than to prove most rules, so
+// Vergo keeps the results between runs.
+type proofLibrary struct {
+	name   string
+	source func() string
+	// imports are the libraries that the source imports, without those that they
+	// import themselves.
+	imports libraries
+
+	mu       sync.Mutex // held while this library is being compiled
+	finished atomic.Bool
+	compiled check.Compiled
+	err      error
+}
+
+type libraries []*proofLibrary
+
+func newLibrary(name string, source *string, imports ...*proofLibrary) *proofLibrary {
+	return generatedLibrary(name, func() string { return *source }, imports...)
+}
+
+func generatedLibrary(name string, source func() string, imports ...*proofLibrary) *proofLibrary {
+	return &proofLibrary{name: name, source: source, imports: imports}
+}
+
+// all lists ls and what they import, imports first.
+func (ls libraries) all() libraries {
+	var out libraries
+	seen := map[*proofLibrary]bool{}
+	var visit func(libraries)
+	visit = func(ls libraries) {
+		for _, l := range ls {
+			if !seen[l] {
+				seen[l] = true
+				visit(l.imports)
+				out = append(out, l)
+			}
+		}
+	}
+	visit(ls)
+	return out
+}
+
+// compile returns the compiled libraries with everything that they import. It
+// compiles what no earlier run has left behind, several at a time.
+func (ls libraries) compile(ctx context.Context) (check.Compiled, error) {
+	libraryProgress.need(ls)
+	return ls.build(ctx)
+}
+
+func (ls libraries) build(ctx context.Context) (check.Compiled, error) {
+	built, errs := make([]check.Compiled, len(ls)), make([]error, len(ls))
+	var wg sync.WaitGroup
+	for i, l := range ls {
+		wg.Go(func() { built[i], errs[i] = l.build(ctx) })
+	}
+	wg.Wait()
+	var out check.Compiled
+	for _, c := range built {
+		out = out.With(c)
+	}
+	return out, errors.Join(errs...)
+}
+
+func (l *proofLibrary) build(ctx context.Context) (check.Compiled, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.finished.Load() {
+		return l.compiled, l.err
+	}
+	imports, err := l.imports.build(ctx)
+	var compiled check.Compiled
+	if err == nil {
+		module := check.Module{Name: l.name, Source: l.source()}
+		var kept bool
+		if compiled, kept, err = check.Cached(module, imports); err == nil && !kept {
+			libraryProgress.compiling(1)
+			compiled, err = check.CompileCached(ctx, module, imports)
+			libraryProgress.compiling(-1)
+		}
+	}
+	if err != nil && ctx.Err() != nil {
+		// The caller gave up, which says nothing about the library.
+		return check.Compiled{}, ctx.Err()
+	}
+	l.compiled, l.err = compiled, err
+	l.finished.Store(true)
+	return compiled, err
+}
+
+// kept reports whether an earlier run has compiled ls and everything that they
+// import.
+func (ls libraries) kept() bool {
+	compiled := map[*proofLibrary]check.Compiled{}
+	for _, l := range ls.all() {
+		var imports check.Compiled
+		for _, i := range l.imports {
+			imports = imports.With(compiled[i])
+		}
+		c, kept, err := check.Cached(check.Module{Name: l.name, Source: l.source()}, imports)
+		if err != nil || !kept {
+			return false
+		}
+		compiled[l] = c
+	}
+	return true
+}
+
+// libraryProgress says how far the libraries are that this process needs. They
+// are shared by all rules, so it is too.
+var libraryProgress buildProgress
+
+type buildProgress struct {
+	mu     sync.Mutex
+	needed map[*proofLibrary]bool
+	active int // libraries that Lean is compiling
+}
+
+func (p *buildProgress) need(ls libraries) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.needed == nil {
+		p.needed = map[*proofLibrary]bool{}
+	}
+	for _, l := range ls.all() {
+		p.needed[l] = true
+	}
+}
+
+func (p *buildProgress) compiling(n int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.active += n
+}
+
+// status is empty while Lean compiles no library.
+func (p *buildProgress) status() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.active == 0 {
+		return ""
+	}
+	done := 0
+	for l := range p.needed {
+		if l.finished.Load() {
+			done++
+		}
+	}
+	return fmt.Sprintf("Building Vergo's proof library (%d of %d parts done)", done, len(p.needed))
+}

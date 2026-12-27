@@ -2,14 +2,12 @@ package main
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -49,103 +47,63 @@ var ruleSort string
 //go:embed rule_nosort.lean
 var ruleNoSort string
 
+// textModule has what all proofs about texts share, splitModule what searches in
+// a string return, runeModule how Go decodes a character, and sortModule what
+// rules say about sorted slices.
+var (
+	textModule  = newLibrary("RuleText", &ruleText, arithmeticModule)
+	splitModule = newLibrary("RuleSplit", &ruleSplit, arithmeticModule)
+	runeModule  = newLibrary("RuleRune", &ruleRune, textModule)
+	sortModule  = newLibrary("RuleSort", &ruleSort, arithmeticModule)
+	mapsModule  = newLibrary("RuleMaps", &ruleMaps, arithmeticModule)
+	builtModule = newLibrary("RuleBuilt", &ruleBuilt, textModule, splitModule)
+)
+
 // loopNeeds are the functions of which a proof about loops needs the results.
 // The modules that know them take longer to compile than most proofs.
 type loopNeeds struct{ fold, trim, sort bool }
 
-var loopModules sync.Map // from loopNeeds to func() (check.Compiled, error)
+var loopModules sync.Map // from loopNeeds to *proofLibrary
 
-// loopModuleFor returns the module that proves rules with loops and knows the
-// functions that p runs.
-func loopModuleFor(p *core.Program) func() (check.Compiled, error) {
-	return loopModuleNamed(loopNeeds{runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace"), p.Sorts()})
+// module proves rules with loops, and knows these functions.
+func (n loopNeeds) module() *proofLibrary {
+	if m, ok := loopModules.Load(n); ok {
+		return m.(*proofLibrary)
+	}
+	fold := newLibrary("RuleFold", &ruleNoFold, arithmeticModule)
+	if n.fold {
+		fold = newLibrary("RuleFold", &ruleFold, textModule)
+	}
+	trim := newLibrary("RuleTrim", &ruleNoTrim, arithmeticModule)
+	if n.trim {
+		trim = newLibrary("RuleTrim", &ruleTrim, runeModule)
+	}
+	sorts := newLibrary("RuleSort", &ruleNoSort, arithmeticModule)
+	if n.sort {
+		sorts = sortModule
+	}
+	m, _ := loopModules.LoadOrStore(n, newLibrary("RuleLoop", &ruleLoop, mapsModule, splitModule, fold, trim, builtModule, sorts))
+	return m.(*proofLibrary)
 }
 
-func loopModuleNamed(needs loopNeeds) func() (check.Compiled, error) {
-	module, _ := loopModules.LoadOrStore(needs, sync.OnceValues(needs.compile))
-	return module.(func() (check.Compiled, error))
+// loopLibraries are what a proof of a rule with loops imports. They depend on
+// the functions that p runs.
+func loopLibraries(p *core.Program) libraries {
+	needs := loopNeeds{runsStrings(p, "EqualFold"), runsStrings(p, "TrimSpace"), p.Sorts()}
+	out := libraries{needs.module()}
+	if numberFactsFor(p, "", "") != "" {
+		out = append(out, numberModule)
+	}
+	if parsesDurations(p) {
+		out = append(out, durationModule)
+	}
+	for _, l := range textLibraries {
+		if slices.ContainsFunc(l.functions, func(name string) bool { return len(functionNamespaces(p, "", l.packages, name)) != 0 }) {
+			out = append(out, l.library)
+		}
+	}
+	return out
 }
-
-// textModule has what all proofs about texts share, and splitModule also what
-// searches in a string return.
-var (
-	textModule = sync.OnceValues(func() (check.Compiled, error) {
-		shared, err := arithmeticModule()
-		if err != nil {
-			return check.Compiled{}, err
-		}
-		return check.CompileCached(check.Module{Name: "RuleText", Source: ruleText}, shared)
-	})
-	splitModule = sync.OnceValues(func() (check.Compiled, error) {
-		shared, err := textModule()
-		if err != nil {
-			return check.Compiled{}, err
-		}
-		return check.CompileCached(check.Module{Name: "RuleSplit", Source: ruleSplit}, shared)
-	})
-)
-
-// runeModule knows how Go decodes a character.
-var runeModule = sync.OnceValues(func() (check.Compiled, error) {
-	shared, err := textModule()
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	return check.CompileCached(check.Module{Name: "RuleRune", Source: ruleRune}, shared)
-})
-
-func (n loopNeeds) compile() (check.Compiled, error) {
-	shared, err := textModule()
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	choose := func(needed bool, full, empty string) string {
-		if needed {
-			return full
-		}
-		return empty
-	}
-	var modules [5]check.Compiled
-	var errs [5]error
-	var wg sync.WaitGroup
-	wg.Go(func() { modules[0], errs[0] = splitModule() })
-	wg.Go(func() {
-		modules[1], errs[1] = check.CompileCached(check.Module{Name: "RuleFold", Source: choose(n.fold, ruleFold, ruleNoFold)}, shared)
-	})
-	wg.Go(func() {
-		base := shared
-		if n.trim {
-			if base, errs[2] = runeModule(); errs[2] != nil {
-				return
-			}
-		}
-		modules[2], errs[2] = check.CompileCached(check.Module{Name: "RuleTrim", Source: choose(n.trim, ruleTrim, ruleNoTrim)}, base)
-	})
-	wg.Go(func() {
-		modules[3], errs[3] = check.CompileCached(check.Module{Name: "RuleSort", Source: choose(n.sort, ruleSort, ruleNoSort)}, shared)
-	})
-	wg.Go(func() {
-		modules[4], errs[4] = check.CompileCached(check.Module{Name: "RuleMaps", Source: ruleMaps}, shared)
-	})
-	wg.Wait()
-	if err := errors.Join(errs[:]...); err != nil {
-		return check.Compiled{}, err
-	}
-	built, err := check.CompileCached(check.Module{Name: "RuleBuilt", Source: ruleBuilt}, modules[0])
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	return check.CompileCached(check.Module{Name: "RuleLoop", Source: ruleLoop}, append(modules[:], built)...)
-}
-
-// sortModule proves what rules without loops say about sorted slices.
-var sortModule = sync.OnceValues(func() (check.Compiled, error) {
-	arithmetic, err := arithmeticModule()
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	return check.CompileCached(check.Module{Name: "RuleSort", Source: ruleSort}, arithmetic)
-})
 
 // runsStrings reports whether p runs the named function of package strings.
 func runsStrings(p *core.Program, name string) bool {

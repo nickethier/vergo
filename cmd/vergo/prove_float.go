@@ -4,9 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
-	"sync"
 
-	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/core"
 )
 
@@ -35,7 +33,7 @@ var ruleFloatSteps string
 type floatWidth struct {
 	bits           int
 	sign, inf, one uint64
-	module         func() (check.Compiled, error)
+	module         *proofLibrary
 }
 
 func (w floatWidth) fill(template string) string {
@@ -50,50 +48,33 @@ var floatWidths = []floatWidth{
 
 func newFloatWidth(bits int, sign, inf, one uint64) floatWidth {
 	w := floatWidth{bits: bits, sign: sign, inf: inf, one: one}
-	w.module = sync.OnceValues(func() (check.Compiled, error) {
-		facts, err := floatModule()
-		if err != nil {
-			return check.Compiled{}, err
-		}
+	w.module = generatedLibrary(fmt.Sprintf("RuleFloat%d", bits), func() string {
 		source := "import RuleFloat\n" + w.fill(ruleFloatWidth)
 		if bits == 64 { // math.Floor and the like are for float64 only.
 			source += ruleFloatWhole
 		}
-		return check.CompileCached(check.Module{Name: fmt.Sprintf("RuleFloat%d", bits), Source: source}, facts)
-	})
+		return source
+	}, floatModule)
 	return w
 }
 
 // floatModule holds the facts for any width and the steps that use them. Each
 // module about floating-point numbers takes longer to compile than most rules
 // take to prove, so a run compiles only those that it needs, once.
-var floatModule = sync.OnceValues(func() (check.Compiled, error) {
-	arithmetic, err := arithmeticModule()
-	if err != nil {
-		return check.Compiled{}, err
-	}
-	definitions := strings.ReplaceAll(core.FloatDefinitions(), "Vergo.Float", "RuleFloat.Float")
-	return check.CompileCached(check.Module{Name: "RuleFloat", Source: "import RuleArithmetic\n" + definitions + ruleFloat + ruleFloatSteps}, arithmetic)
-})
+var floatModule = generatedLibrary("RuleFloat", func() string {
+	return "import RuleArithmetic\n" + strings.ReplaceAll(core.FloatDefinitions(), "Vergo.Float", "RuleFloat.Float") + ruleFloat + ruleFloatSteps
+}, arithmeticModule)
 
 // convertModule holds the facts about converting one type to the other.
-var convertModule = sync.OnceValues(func() (check.Compiled, error) {
+var convertModule = generatedLibrary("RuleFloatConvert", func() string {
 	narrow, wide := floatWidths[0], floatWidths[1]
-	var out check.Compiled
 	source := "import RuleFloat32\nimport RuleFloat64\n"
-	for _, w := range floatWidths {
-		m, err := w.module()
-		if err != nil {
-			return check.Compiled{}, err
-		}
-		out = out.With(m)
-	}
 	for _, c := range [][2]floatWidth{{narrow, wide}, {wide, narrow}} {
 		source += strings.NewReplacer("FROMSIGN", fmt.Sprint(c[0].sign), "FROMINF", fmt.Sprint(c[0].inf), "FROM", fmt.Sprint(c[0].bits),
 			"TOSIGN", fmt.Sprint(c[1].sign), "TOINF", fmt.Sprint(c[1].inf), "TO", fmt.Sprint(c[1].bits)).Replace(ruleFloatConvert)
 	}
-	return check.CompileCached(check.Module{Name: "RuleFloatConvert", Source: source}, out)
-})
+	return source
+}, floatWidths[0].module, floatWidths[1].module)
 
 // calculatesFloats reports whether a model calculates a floating-point number,
 // by arithmetic or a conversion.
@@ -101,21 +82,22 @@ func calculatesFloats(model string) bool { return strings.Contains(model, core.F
 
 // floatProof splits a rule into its cases and uses the facts about rounded
 // arithmetic in rule_float.lean. It also returns the modules it imports.
-func floatProof(model, contract string) (string, func() (check.Compiled, error)) {
+func floatProof(model, contract string) (string, libraries) {
 	program := strings.Replace(model, core.FloatDefinitions(), "", 1)
 	same, links, _ := strings.Cut(ruleFloatLinks, "-- What follows is repeated for each width.\n")
-	var used []floatWidth
+	var library libraries
 	var imports, lemmas strings.Builder
 	names := []string{"decide_eq_decide"}
 	converts := strings.Contains(program, ".ofFloat")
 	if converts {
+		library = libraries{convertModule}
 		imports.WriteString("import RuleFloatConvert\n")
 	}
 	for _, w := range floatWidths {
 		if !converts && !strings.Contains(program, fmt.Sprintf("Vergo.Float%d.", w.bits)) {
 			continue
 		}
-		used = append(used, w)
+		library = append(library, w.module)
 		fmt.Fprintf(&imports, "import RuleFloat%d\n", w.bits)
 		lemmas.WriteString(w.fill(links))
 		for _, op := range []string{"add", "mul", "div", "ofInt", "convert", "truncate", "fits", "rank", "nan"} {
@@ -129,18 +111,5 @@ func floatProof(model, contract string) (string, func() (check.Compiled, error))
 	proof := ruleProofWith(model, contract, imports.String()+same+lemmas.String(), `  | attempt (
       simp only [`+strings.Join(names, ", ")+`]
 `+splitCases(model, contract, "float_facts")+")\n")
-	return proof, func() (check.Compiled, error) {
-		if converts {
-			return convertModule()
-		}
-		var out check.Compiled
-		for _, w := range used {
-			m, err := w.module()
-			if err != nil {
-				return check.Compiled{}, err
-			}
-			out = out.With(m)
-		}
-		return out, nil
-	}
+	return proof, library
 }

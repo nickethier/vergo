@@ -356,8 +356,8 @@ func TestRecursionRules(t *testing.T) {
 			if strings.HasSuffix(r.name, "32") {
 				model, contract, bits = narrow.Replace(model), narrow.Replace(contract), 32
 			}
-			proof, library := withRecursion(model, loopProof(model, 0, false), loopModuleNamed(loopNeeds{}))
-			compiled, err := library()
+			proof, library := withRecursion(model, loopProof(model, 0, false), libraries{loopNeeds{}.module()})
+			compiled, err := library.compile(t.Context())
 			if err != nil {
 				t.Error(err)
 				return
@@ -414,7 +414,7 @@ func TestLinkedRules(t *testing.T) {
 		ms[len(ms)-1].Source = handAudit
 		start := time.Now()
 		_, output, _, err := check.RunAndInspectGoRule(context.Background(), ms, check.GoRuleOptions{Limit: ruleTimeLimit, Fallback: &check.Fallback{
-			After: noProof, Module: check.Module{Name: "Proof", Source: proofSource(proof, "")}, Library: library,
+			After: noProof, Module: check.Module{Name: "Proof", Source: proofSource(proof, "")}, Library: func() (check.Compiled, error) { return library.compile(t.Context()) },
 		}})
 		if proved := err == nil; proved == strings.HasPrefix(c.name, "False") || !proved && !strings.Contains(output, noProof) {
 			t.Errorf("%s: %v\n%s", c.name, err, shorten(output))
