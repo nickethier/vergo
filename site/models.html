@@ -219,10 +219,12 @@ func TestHoldEnds(t *testing.T) {
 <section id="connect">
 <h2>Connect it to your code</h2>
 <p><code>vergo connect</code> reads the model and writes the Go test that ties it to your code.</p>
-<pre id="connect-out" class="out" tabindex="0"><code data-lang="console">$ vergo connect -spec seat.qnt -invariant safe
+<pre id="connect-out" class="out" tabindex="0"><code data-lang="console">$ vergo connect -spec seat.qnt -invariant safe -omit minutes,paying
 Created seat_mbt_test.go and added seat-model and seat-go to vergo.yaml.
-The model has 4 actions: hold, paid, release, wait.</code></pre>
-<p>It also prints two commands that add Vergo’s test library to your module. Run them.</p>
+The model has 4 actions: hold, paid, release, wait. Its invariant held in 1000 random runs.
+When the test finds a bug, vergo regress add keeps the steps in testdata/seat.</code></pre>
+<p><code>-omit</code> names the variables that only the model needs. The code has no <code>minutes</code> or <code>paying</code> to compare.</p>
+<p>The command also prints two others that add Vergo’s test library to your module. Run them.</p>
 <p>The new file has a <code>TODO</code> wherever it needs you: start your code, call it for each action, and read its state back. Here is the file with those parts filled in.</p>
 <p class="name">seat_mbt_test.go</p>
 <div class="block"><pre id="seat-driver" tabindex="0"><code data-lang="go">package box
@@ -235,7 +237,8 @@ import (
 	"github.com/nickethier/vergo/pkg/mbt"
 )
 
-// seatState is what the model and the code must agree on after every step.
+// seatState is what the model and your code must agree on after every step.
+// Only the model has minutes, paying. Observe below lists the variables to compare.
 type seatState struct {
 	Holder string
 	Owner  string
@@ -284,6 +287,10 @@ func (d *seatDriver) Close() error { return nil }
 func TestSeatMBT(t *testing.T) {
 	mbt.Run(t, mbt.Config[seatState]{
 		Spec: "seat.qnt", Module: "seat", Invariant: "safe",
+		// vergo regress add keeps the steps that found a bug here.
+		RegressionsDir: "testdata/seat",
+		// The seed makes every run try the same steps. Remove it to try new ones
+		// each time, in a nightly job for example.
 		Traces: 50, MaxSteps: 25, Seed: "1",
 		Observe:   []string{"holder", "owner"},
 		NewDriver: func() mbt.Driver[seatState] { return &amp;seatDriver{} },
@@ -299,7 +306,7 @@ func TestSeatMBT(t *testing.T) {
 <ul>
 <li><strong><code>Reset</code></strong> starts a new seat for each run, and says what each action calls.</li>
 <li><strong><code>Snapshot</code></strong> reads the state from your code. Never work it out from the actions, because then the test compares the model with itself.</li>
-<li><strong><code>Observe</code></strong> lists the variables to compare. The code has no <code>minutes</code> or <code>paying</code> to read, so only the model uses them.</li>
+<li><strong><code>Observe</code></strong> lists the variables to compare. The rest are the ones that you left out with <code>-omit</code>.</li>
 <li><strong><code>Require</code></strong> fails the test if an action never happened in any run.</li>
 </ul>
 </section>
@@ -449,16 +456,16 @@ func (s *Seat) current() string {
 			}
 			return nil
 		}),</code></pre></div>
-<p>Add <code>"errors"</code> to the imports, and <code>"refused": mbt.Action("refused").AtLeast(1),</code> to <code>Require</code>. <code>vergo verify</code> passes again. To see the new action work, remove the check from <code>Hold</code> and run it once more.</p>
+<p>Add <code>"errors"</code> to the imports, and <code>"refused": mbt.Action("refused").AtLeast(1),</code> to <code>Require</code>. <code>vergo verify</code> passes again. To see the new action work, remove the first check from <code>Hold</code> and run it once more. The code now fails with “a taken seat was held again”.</p>
 </section>
 
 <section id="keep">
 <h2>Keep the failing run</h2>
-<p>Vergo saved each failing run in <code>.vergo/failures</code>. To play one again on the fixed code, use the path that <code>vergo verify</code> printed in place of <code>FILE</code>.</p>
-<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo replay -target seat-go FILE</code></pre></div>
-<p>To test that run every time from now on, add <code>RegressionsDir: "regressions",</code> to the <code>mbt.Config</code> in the test. Then add the run and commit the new file.</p>
-<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo regress add -target seat-go -expect itf FILE</code></pre></div>
-<p>If you change the model later, a saved run may no longer fit it. Record a new one then.</p>
+<p>When a run fails, <code>vergo verify</code> prints two commands. The first plays that run again, so you can check a fix without waiting for the others. The second keeps it as a test.</p>
+<p>Put the check in <code>Hold</code> back. Then run the second command, with the file name that you see in place of <code>FILE</code>.</p>
+<div class="block one"><pre tabindex="0"><code data-lang="sh">vergo regress add -target seat-go -test TestSeatMBT -expect itf FILE</code></pre></div>
+<p>The run is now in <code>testdata/seat</code>, and the test tries it first every time. Commit it with the fix.</p>
+<p>A saved run belongs to the model that it came from. If you change the model, the test stops and tells you that the saved run differs. Delete that file and save a new one.</p>
 </section>
 
 <section id="own">
@@ -495,7 +502,7 @@ func (s *Seat) current() string {
 <ul>
 <li><a href="raft.html">Test a real library against a model</a> does the same for three servers, with messages that get lost and servers that restart.</li>
 <li><a href="choose.html">Rules, models or both</a> compares the two and shows where each one fits.</li>
-<li><a href="https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md">Test a Go service against a Quint model</a> is the full reference, with exhaustive checks of small models and shorter failing runs.</li>
+<li><a href="https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md">Test a Go service against a Quint model</a> covers the same steps in more detail. The <a href="https://github.com/nickethier/vergo/blob/main/docs/quint-reference.md">reference</a> adds exhaustive checks of small models and shorter failing runs.</li>
 <li><a href="https://quint-lang.org/docs/lang">The Quint language</a> is documented on Quint’s own site.</li>
 </ul>
 </section>

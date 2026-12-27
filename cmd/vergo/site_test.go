@@ -150,7 +150,7 @@ func TestSiteModels(t *testing.T) {
 			t.Errorf("%s: %v\n%s\nthe guide says\n%s", id, err, text, missing)
 		}
 	}
-	output("connect-out", false, "connect", "-spec", "seat.qnt", "-invariant", "safe")
+	output("connect-out", false, "connect", "-spec", "seat.qnt", "-invariant", "safe", "-omit", "minutes,paying")
 	write("seat_mbt_test.go", block("seat-driver"))
 	second := regexp.MustCompile(`(?s)\tif s.owner != "" \{\n\t\treturn false // refund it\n\t\}`).ReplaceAllLiteralString(block("seat-first"), block("fix-second"))
 	for _, step := range []struct {
@@ -193,6 +193,20 @@ func TestSiteModels(t *testing.T) {
 	out.Reset()
 	if err := run([]string{"verify"}, &out); err == nil || !strings.Contains(out.String()+err.Error(), "a taken seat was held again") {
 		t.Errorf("no failure without the check: %v\n%s", err, &out)
+	}
+
+	// The fixed code passes with the failing run kept as a test.
+	keep := regexp.MustCompile(`vergo (regress add -target seat-go -test TestSeatMBT -expect itf \S+)`).FindStringSubmatch(out.String())
+	if keep == nil {
+		t.Fatalf("no command to keep the run\n%s", &out)
+	}
+	edit("seat.go", "if false {", `if s.current() != "" || s.owner != "" {`)
+	out.Reset()
+	if err := run(strings.Fields(keep[1]), &out); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if err := run([]string{"verify"}, &out); err != nil || !strings.Contains(out.String(), "1 saved sequence") {
+		t.Errorf("with the saved run: %v\n%s", err, &out)
 	}
 }
 
