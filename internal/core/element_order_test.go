@@ -69,12 +69,21 @@ func Element(a int) (int, int) { l := L{Ps: []P{{a, 1}}}; q := &l.Ps[0].A; retur
 func Array(a int) (uint8, int) { l := L{Xs: []int{a}}; q := &l.Arr[1]; return *q, l.Mark() }
 func Byte() (byte, int)        { var b [2]byte; return b[0], fill(b[:]) }
 func Text() (string, int)      { var b [2]byte; return string(b[:1]), fill(b[:]) }
+func Handed(a int) (int, int)  { l := L{Xs: []int{a}}; xs := same(l.Xs, a); return xs[0], l.Set(5) }
+func same(xs []int, a int) []int {
+	if a > 1 {
+		return slices.Clone(xs)
+	}
+	return xs
+}
 func (l *L) Both() (int, int)  { xs := l.Xs; return xs[0], l.Set(5) }
 
 func Before(a int) (int, int)  { l := L{Xs: []int{a}}; xs := l.Xs; x := xs[0]; return x, l.Set(5) }
 func Longer(a int) (int, int)  { l := L{Xs: []int{a}}; xs := l.Xs; return xs[0], l.Push(5) }
 func Other(a int) (int, int)   { l := L{Xs: []int{4}, Ys: []int{a}}; ys := l.Ys; return ys[0], l.Set(5) }
 func Reader(a int) (int, int)  { xs := []int{a}; return xs[0], sum(xs) + 5 - a }
+func Cloned(a int) (int, int)  { xs := []int{a}; return xs[0], sorted(xs)[0] + 5 - a }
+func sorted(xs []int) []int    { out := slices.Clone(xs); slices.Sort(out); return out }
 func Called(a int) (int, int)  { l := L{Xs: []int{a}}; xs := l.Xs; return first(xs), l.Set(5) }
 func Operand(a int) (int, int) { l := L{Xs: []int{a}}; xs := l.Xs; return max(first([]int{xs[0]})), l.Set(5) }
 func Loaded(a int) (int, int)  { p := P{a, 4}; q := &p.A; x := *q; return x, p.Inc() + 4 - a }
@@ -92,12 +101,12 @@ func Ranged(a int) (n int, m int) {
 import "testing"
 
 func TestOrder(t *testing.T) {
-	for i, f := range []func(int) (int, int){Alias, Copied, Result, Part, Built, Shorter, Sorted, Closure, Method, Field, Local, Element} {
+	for i, f := range []func(int) (int, int){Alias, Copied, Result, Part, Built, Shorter, Sorted, Closure, Method, Field, Local, Element, Handed} {
 		if x, y := f(1); x != 5 || y != 5 {
 			t.Errorf("%d: got %d %d", i, x, y)
 		}
 	}
-	for i, f := range []func(int) (int, int){Before, Longer, Other, Reader, Called, Operand, Loaded, Ranged} {
+	for i, f := range []func(int) (int, int){Before, Longer, Other, Reader, Cloned, Called, Operand, Loaded, Ranged} {
 		if x, y := f(1); x != 1 || y != 5 {
 			t.Errorf("%d: got %d %d", i, x, y)
 		}
@@ -124,13 +133,13 @@ func TestOrder(t *testing.T) {
 	for name, want := range map[string]string{
 		"Alias": element, "Copied": element, "Result": element, "Part": element, "Built": element, "Shorter": element,
 		"Sorted": element, "Append": element, "Closure": element, "Method": element, "Field": field, "Local": field,
-		"Element": element, "Array": field, "Byte": element, "Text": element, "L.Both": element,
+		"Element": element, "Handed": element, "Array": field, "Byte": element, "Text": element, "L.Both": element,
 	} {
 		if _, err := core.Load(dir, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}
-	for _, name := range []string{"Before", "Longer", "Other", "Reader", "Called", "Operand", "Loaded", "Ranged"} {
+	for _, name := range []string{"Before", "Longer", "Other", "Reader", "Cloned", "Called", "Operand", "Loaded", "Ranged"} {
 		got, err := core.Execute(evalLoad(t, dir, ".", name), []core.Value{{Word: 1}})
 		if err != nil || got.Status != core.Returned || got.Results[0].Word != 1 || got.Results[1].Word != 5 {
 			t.Errorf("%s: got %+v %v", name, got, err)

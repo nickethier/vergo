@@ -70,7 +70,7 @@ func (l *lowering) checkElementOrder() error {
 			elem := r.slice.Type().Underlying().(*types.Slice).Elem()
 			w := known[elem]
 			if w == nil {
-				w = &elementChanges{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, done: map[*ssa.Function]bool{}}
+				w = &elementChanges{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, done: map[*ssa.Function]bool{}, own: map[*ssa.Function]bool{}}
 				known[elem] = w
 			}
 			if w.changes(c, r.slice) {
@@ -168,6 +168,7 @@ type elementChanges struct {
 	elem   types.Type
 	shared map[*ssa.Function]*sharedMemory
 	done   map[*ssa.Function]bool
+	own    map[*ssa.Function]bool // see returnsOwn
 	writes *elementWrites
 }
 
@@ -333,6 +334,32 @@ func (m *sharedMemory) union(a, b ssa.Value) {
 // input reports whether v may lead to memory that the function did not make.
 func (m *sharedMemory) input(v ssa.Value) bool { return m.inputs[m.find(v)] }
 
+// returnsOwn reports whether f returns only elements that it made, as
+// slices.Clone does.
+func (w *elementChanges) returnsOwn(f *ssa.Function) bool {
+	if f == nil || standsFor(f) != "" {
+		return false
+	}
+	if own, ok := w.own[f]; ok {
+		return own
+	}
+	w.own[f] = false // for a function that calls itself
+	if f.Pkg != nil {
+		buildPackage(f.Pkg)
+	}
+	if len(f.Blocks) == 0 {
+		return false
+	}
+	m := w.memory(f)
+	for _, b := range f.Blocks {
+		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && slices.ContainsFunc(r.Results, func(v ssa.Value) bool { return w.reaches(v.Type()) && m.input(v) }) {
+			return false
+		}
+	}
+	w.own[f] = true
+	return true
+}
+
 func (w *elementChanges) memory(f *ssa.Function) *sharedMemory {
 	if m := w.shared[f]; m != nil {
 		return m
@@ -351,6 +378,9 @@ func (w *elementChanges) memory(f *ssa.Function) *sharedMemory {
 			var group []ssa.Value
 			if v, ok := inst.(ssa.Value); ok {
 				group = append(group, v)
+			}
+			if c, ok := inst.(*ssa.Call); ok && w.returnsOwn(c.Call.StaticCallee()) {
+				group = nil // The result leads to nothing that the call got.
 			}
 			for _, x := range inst.Operands(nil) {
 				group = append(group, *x)
