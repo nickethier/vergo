@@ -254,7 +254,7 @@ Vergo accepts `Pair` if it can show that nothing else has the pointer in the fie
 - `Decoder.Byte` on its own has no known reader. Write the rule about a function that makes the decoder, such as `Pair`.
 - Reading into a buffer, as `r.Read(buf)`, `io.ReadFull` and `binary.Read` do, has no model yet.
 
-`io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so.
+`io.ReadAll` works with a `bytes.Reader` or a `strings.Reader`. Vergo does not translate it. It assumes that `io.ReadAll` returns all bytes that the reader has left and no error, and the report says so. [A proof about Go's code](../stdlib/README.md#reading-everything) supports this.
 
 [Milestone 119](milestones/milestone-119.md) has examples and proofs.
 

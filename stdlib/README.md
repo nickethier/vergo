@@ -31,6 +31,8 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `image-rectangle` | `Canon` sorts the corners, `Intersect` has exactly the common points, and `Union` is the smallest rectangle that holds both |
 | `internal/bytealg` | `bytealg-count` | `CountString` returns how often a byte occurs in a string |
 | | `bytealg-index-byte` | `IndexByteString` returns the first position of a byte, or -1 |
+| `io` | `io-read-all-bytes` | `ReadAll` on a `bytes.Reader` always returns, with every byte that the reader has left and no error. It leaves the reader at its end. This is about [Go's source with a few changes](#reading-everything) |
+| | `io-read-all-strings` | The same for a `strings.Reader` |
 | `math` | `math-floor` | `Floor` returns the largest whole number that is not above x, with the sign of x. Infinities and NaN stay as they are |
 | | `math-ceil` | `Ceil` returns the smallest whole number that is not below x, in the same way |
 | | `math-trunc` | `Trunc` drops the fraction, in the same way |
@@ -90,6 +92,30 @@ This argument is ours, and Lean does not check it. It covers lists with fewer th
 - `sort.Slice`, `sort.SliceStable` and the others in package `sort`, which run other code
 
 The same argument extends `slices-sort` from `uint64` to all types that `slices.Sort` accepts. That code is separate, but it too only moves elements and compares them.
+
+## Reading everything
+
+`io.ReadAll` reads into the room that is left behind the end of a slice. Vergo knows the bytes of a slice, but not how much room is behind them. So the two targets for `ReadAll` are not about Go's source as it is, but about [a copy](io/readall/bytes.go) with a few small changes. For example, the copy keeps the size of a block in a variable. The loop, the sizes that it asks for and the final joining are Go's own. [readall.go](io/readall/readall.go) lists every change and says why the result stays the same.
+
+How do we know that the copy is right?
+
+- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
+- The same test compares the copy with Go's `io.ReadAll`, for lengths around the ends of the blocks.
+- That each change keeps the result is our argument. Lean does not check it.
+
+Go can make a block larger than `ReadAll` asks for, and does so in different ways from release to release. The proof covers every choice. It covers every length and every position of the reader:
+
+- After `Seek`, a reader can be past its end. The result is then empty, and the reader stays where it is.
+- No method makes the position negative. If it were, Go would panic, and the proof says so.
+
+The proof does not cover
+
+- other readers, such as a file
+- running out of memory
+- a program that changes the bytes while `ReadAll` runs
+- whether an empty result is nil. The test checks that it is not
+
+When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position afterwards.
 
 ## Functions written in assembly
 

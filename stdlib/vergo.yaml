@@ -60,6 +60,17 @@ targets:
     machine: [Rectangle.Canon, Rectangle.Intersect, Rectangle.Union]
     contract: image/Rectangle.lean
     proof: image/RectangleProof.lean
+  # Go's io.ReadAll in a form that Vergo can read. See io/readall/readall.go.
+  - name: io-read-all-bytes
+    package: ./io/readall
+    func: Bytes
+    contract: io/readall/ReadAll.lean
+    proof: io/readall/Proof.lean
+  - name: io-read-all-strings
+    package: ./io/readall
+    func: String
+    contract: io/readall/ReadAll.lean
+    proof: io/readall/Proof.lean
   - name: bits-add64
     package: math/bits
     func: Add64
