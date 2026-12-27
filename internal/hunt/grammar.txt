@@ -420,6 +420,7 @@ for _, <-int> := range <&[]int> { <2>[0] += <1>; ... }
 for <#int> := range <[]int> { ... }
 for <#int> := range <&[]int> { <2>[<1>] += <int> }
 for <#int> := range <int> & 3 { ... }
+for <#int> := range 3 { <-*point> := newPoint(<1>, <int>); for range 2 { <&int> += <2>.inc(); ... }; <&int> = <&int>*3 + <2>.A }
 for <#int>, <-point> := range <&[]point> { <2>.inc(); ... }
 for <#int> := range <&[]point> { <2>[<1>].A += <1>; ... }
 for <#int>, <-int> := range <&[3]int> { <3>[2] = 9; <&int> += <2> }
@@ -872,6 +873,7 @@ error => ownf("%v", <int>)
 if <-byte>, <-error> := <&*bytes.Reader>.ReadByte(); <2> == nil { <&int> += int(<1>); ... }
 if <int> > 2 { ... }
 for <#int> := range 3 { ... }
+for <#int> := range 3 { <-*scanner> := newScanner(bytes.NewReader(<[]byte>)); for range <1> { <2>.next(); ... }; <&int> = <&int>*7 + <2>.next() }
 byte -> int(@)
 rune -> int(@)
 []byte -> len(@)
