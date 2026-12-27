@@ -299,7 +299,7 @@ A blocked rule shows only the first reason, so fixing it can reveal another.
 | `RuleOrderLabelsDiffer` | strings | proved |  |
 | `RuleParseQuantity` | strings | proved |  |
 | `RulePhotoNameHasNoSlash` | strings | proved |  |
-| `RulePickupGateExists` | strings | unproved | Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help. |
+| `RulePickupGateExists` | strings | unproved | Lean was still looking for a proof when the limit of 5m was over. The rule may still be true. A longer -timeout allows more time. |
 | `RuleReceiptLineFits` | strings | proved |  |
 | `RuleReceiptLineKeepsText` | strings | proved |  |
 | `RuleSizeUnitNoDigit` | strings | proved |  |
