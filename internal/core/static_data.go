@@ -8,6 +8,8 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -28,21 +30,51 @@ type staticArg struct {
 // to tell any two values apart. The String method of a constant shortens long
 // strings and rounds floating-point numbers.
 func (d *data) key() string {
-	positions := slices.Sorted(maps.Keys(d.parts))
-	s := fmt.Sprintf("%s/%s/%t/%t/%t/%d{", d.typ, exactKey(d.value), d.opaque, d.err, d.set, d.length)
-	if d.origin != nil {
-		s += fmt.Sprintf("%p %p ", d.origin.variable, d.origin.made)
+	var s strings.Builder
+	d.writeKey(&s)
+	return s.String()
+}
+
+// dataKey returns a short name for d.key(). A table can have thousands of
+// entries, and a function can pass it on in many places. If fixed is set, d comes
+// from a package variable, whose value does not change any more.
+func (e *errorSources) dataKey(d *data, fixed bool) string {
+	if name, ok := e.code.own.data[d]; ok && fixed {
+		return name
 	}
-	for _, i := range positions {
-		s += fmt.Sprintf("%d:%s ", i, d.parts[i].key())
+	names := e.code.shared.names
+	key := d.key()
+	name, ok := names[key]
+	if !ok {
+		name = "#" + strconv.Itoa(len(names))
+		names[key] = name
+	}
+	if fixed {
+		e.code.own.data[d] = name
+	}
+	return name
+}
+
+func (d *data) writeKey(s *strings.Builder) {
+	fmt.Fprintf(s, "%s/%s/%t/%t/%t/%d{", d.typ, exactKey(d.value), d.opaque, d.err, d.set, d.length)
+	if d.origin != nil {
+		fmt.Fprintf(s, "%p %p ", d.origin.variable, d.origin.made)
+	}
+	for _, i := range slices.Sorted(maps.Keys(d.parts)) {
+		s.WriteString(strconv.Itoa(i))
+		s.WriteByte(':')
+		d.parts[i].writeKey(s)
+		s.WriteByte(' ')
 	}
 	for _, k := range d.keys {
-		s += exactKey(k.Value) + " "
+		s.WriteString(exactKey(k.Value))
+		s.WriteByte(' ')
 	}
 	for _, k := range d.tuples {
-		s += k.key() + " "
+		k.writeKey(s)
+		s.WriteByte(' ')
 	}
-	return s + "}"
+	s.WriteByte('}')
 }
 
 func exactKey(v constant.Value) string {

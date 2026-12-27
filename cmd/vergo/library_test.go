@@ -60,3 +60,36 @@ func TestLibraryStops(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Setup builds what the rules of the module need.
+func TestModuleLibraries(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := t.TempDir()
+	t.Chdir(dir)
+	names := func() []string {
+		var out []string
+		for _, l := range moduleLibraries() {
+			out = append(out, l.name)
+		}
+		return out
+	}
+	if got := names(); got != nil {
+		t.Errorf("without a module: %v", got)
+	}
+	writeSetupFile(t, "go.mod", "module example.org/setup\n\ngo 1.26\n")
+	writeSetupFile(t, "a.go", "package a\n\nimport \"strings\"\n\nfunc Clean(s string) string { return strings.ToLower(strings.TrimSpace(s)) }\n")
+	writeSetupFile(t, "a_test.go", "package a\n")
+	if got := names(); got != nil {
+		t.Errorf("without a rule: %v", got)
+	}
+	writeSetupFile(t, "a_test.go", "package a\n\nfunc RuleClean(s string) bool { return len(Clean(s)) >= 0 }\n\nfunc RuleBits(n uint8) bool { return n&1 <= 1 }\n")
+	got := moduleLibraries()
+	for _, want := range []*proofLibrary{loopNeeds{trim: true}.module(), bitsModule} {
+		if !slices.Contains(got, want) {
+			t.Errorf("%s is missing in %v", want.name, names())
+		}
+	}
+	if !slices.Contains(names(), "RuleCase") {
+		t.Errorf("RuleCase is missing in %v", names())
+	}
+}
