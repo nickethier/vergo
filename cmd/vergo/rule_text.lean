@@ -95,6 +95,9 @@ def fromLibrary (n : Name) : Bool := #[`RuleJoin.join, `RuleJoin.Fits, `RuleCase
   `RuleValid.valid, `RuleValid.lastRune, `RuleValid.toValid, `RuleValid.Fits,
   `RuleAtoi.number, `RuleAtoi.problem].contains n
 
+/-- Whether `n` makes a list of texts about which more is known than its length. -/
+def knownList (n : Name) : Bool := #[`RuleSplit.pieces, `RuleFields.fields].contains n
+
 /-- Theorems about how long a result is, or what else is always known about it. -/
 def resultSizes : Array (Name × Name) := #[(`RuleCase.lower, `RuleCase.lower_size), (`RuleCase.upper, `RuleCase.upper_size), (`RuleFields.fields, `RuleFields.fields_size),
   (`RuleDuration.duration, `RuleDuration.duration_known), (`RuleEscape.escaped, `RuleEscape.escaped_size), (`RuleUnescape.unescaped, `RuleUnescape.unescaped_size),
