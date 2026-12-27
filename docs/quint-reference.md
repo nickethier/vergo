@@ -237,7 +237,7 @@ Keep failure files private until you have reviewed them for sensitive data.
 
 ```sh
 vergo replay -target counter-go .vergo/failures/mbt-EXAMPLE.itf.json
-vergo shrink -target counter-go -budget 32 .vergo/failures/mbt-EXAMPLE.itf.json
+vergo shrink -target counter-go .vergo/failures/mbt-EXAMPLE.itf.json
 ```
 
 Replace the example filename with the printed path. Add `--json` for scripts.
@@ -255,8 +255,9 @@ it changed in the model. Of more than 100 steps it has the first 20 and the last
 The network examples use the integer pick `id` for `deliver`, `drop` and
 `duplicate`, shown separately as `packet_id` (a decimal string up to 256
 bits). Long actions and picks are abbreviated. Use the ITF for exact data.
-In JSON the timeline describes the original input even after shrinking. The text
-shows the shorter one.
+In JSON, `failure` and `timeline` describe the original input even after
+shrinking. `reduced_failure` and `reduced_timeline` describe the shorter one,
+which the text shows.
 `result.replay_command` uses the reduced file when available. It is a
 POSIX shell command for the module root and is omitted for nonprintable paths.
 Treat logs and reports containing picks as sensitive.
@@ -314,13 +315,28 @@ witnesses.
 
 ### Shrinking and model counterexamples
 
-Shrinking checks that the mismatch reproduces, removes the unused suffix,
-and, with a spec and room to shorten further, searches fresh Quint-generated
-histories under a shorter bound. It reruns the selected reduction in a new
-bubble. Candidates must match the original failing action, its picks
-and every field difference including expected and actual values. This
-bounded search need not find a global minimum. Check that it explains the same
-underlying bug. A driver error or a coverage failure is not a state mismatch.
+Shrinking first checks that the failure reproduces, and removes the steps after
+it. Then it looks for a shorter run in two ways. It tries new random runs with
+fewer steps. And it leaves steps out of the shortest failing run so far, alone,
+in pairs and in longer pieces, until nothing more can go.
+
+Removing a step changes the states after it. Vergo therefore never edits a
+trace. It copies the model to a temporary directory, adds conditions that allow
+only the wanted actions, and lets Quint compute the run. A pick stays the same
+where the model still allows it. Conditions can only remove runs, so every
+candidate is a run of your model. If `step` calls `init`, or if the two are in
+different modules, Vergo tries only new random runs.
+
+A shorter run counts if it fails after the same action. The same variables must
+differ, though their values may be others, because a short run can use the first
+order where the long one used the third. If the code returned an error or
+panicked, the error must be the same except for numbers. Check that the shorter
+run shows the same bug. Vergo repeats it once before it saves it.
+
+`-budget` limits how many candidates run against the code. It is 256 if you do
+not set it, and 1024 at most. The search ends after about 45 seconds even if
+candidates are left, and says so. Run it again on the new file to go on. It
+need not find the shortest run of all.
 
 A failing **model** check produces a separate `model-*.json` containing
 the actual Quint ITF history, bounds, model digest and a rerun command.

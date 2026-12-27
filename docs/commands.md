@@ -52,7 +52,7 @@ Start with the [distributed systems overview](distributed.md). The [Quint testin
 | `vergo plan` | Show the settings `verify` would use |
 | `vergo inspect` | Show the settings a test really uses |
 | `vergo replay -target ID FILE` | Replay a trace against the Go code |
-| `vergo shrink` | Shorten a failing trace |
+| `vergo shrink` | Find fewer steps that fail in the same way |
 | `vergo regress` | Keep reviewed traces as regression tests |
 | `vergo temporal` | Look into temporal properties with TLC |
 

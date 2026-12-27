@@ -57,8 +57,13 @@ type ReplayResult struct {
 	Steps          int             `json:"steps"`
 	Executed       int             `json:"executed"`
 	Diagnosis      string          `json:"diagnosis,omitempty"`
+	Note           string          `json:"note,omitempty"` // Why a search for a shorter run ended early.
 	Attempts       int             `json:"attempts,omitempty"`
 	ReducedSteps   int             `json:"reduced_steps,omitempty"`
 	Reduced        json.RawMessage `json:"reduced,omitempty"`
-	Artifact       string          `json:"artifact,omitempty"`
+	// How the shorter run fails. The action and the variables are the same as in
+	// Failure, and the values can differ.
+	ReducedFailure  *Failure       `json:"reduced_failure,omitempty"`
+	ReducedTimeline []TimelineStep `json:"reduced_timeline,omitempty"`
+	Artifact        string         `json:"artifact,omitempty"`
 }
