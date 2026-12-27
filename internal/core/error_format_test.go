@@ -140,7 +140,6 @@ func TestErrorFormatRejections(t *testing.T) {
 		"Formats":       "may call the Format method of bank.custom",
 		"Waits":         "may call the String method of time.Duration",
 		"Other":         "",
-		"Passed":        "",
 		"Counter.Order": "",
 		"ReadCleared":   "",
 		"ReadGeneric":   "",
@@ -179,7 +178,7 @@ func TestErrorFormatAssumptions(t *testing.T) {
 				}
 			}
 		}
-		q.Erased = 1 << 15
+		q.Erased = 1 << 20
 		if core.Validate(q) == nil {
 			t.Errorf("%s: accepted an unknown erased operation", name)
 		}

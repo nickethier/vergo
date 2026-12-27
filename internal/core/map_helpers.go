@@ -110,6 +110,7 @@ var libraryNames = strings.NewReplacer(
 	sortPackage+"."+copyKeys, "maps.Keys", sortPackage+"."+sortKeys, "maps.Keys",
 	sortPackage+"."+copyValues, "maps.Values", sortPackage+"."+sortValues, "maps.Values",
 	sortPackage+"."+sameEntries, "maps.Clone",
+	"bytes."+readStand, "io.ReadAll", "strings."+readStand, "io.ReadAll",
 	sortPackage+"."+copyEntries, "maps.Copy", sortPackage+"."+fillMade, "maps.Copy", sortPackage+"."+fillClone, "maps.Copy",
 )
 

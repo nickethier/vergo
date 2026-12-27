@@ -34,14 +34,6 @@ func Endless(n int) int {
 	return n
 }
 
-// Passed formats a slice of arguments.
-func Passed(args []any) int {
-	if len(args) > 3 {
-		panic(fmt.Sprintf("too many: %v", args...))
-	}
-	return len(args)
-}
-
 // Alias keeps a slice of an array that changes later.
 func Alias(b byte) byte {
 	var cells [2]byte

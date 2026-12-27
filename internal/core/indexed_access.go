@@ -25,32 +25,34 @@ func storageRead(base, index *Expr) *Expr {
 // of bounds either way. A type wider than int could wrap back into range, so
 // its value first moves to the nearest of -1 and the largest int.
 func intIndex(index *Expr, bits int) *Expr {
-	if index == nil || index.Type == "int" {
-		return index
+	return narrowed(index, bits, 1<<(bits-1)-1)
+}
+
+// intBound converts a slice bound or a size. The largest int can be a valid
+// bound, so a larger value of a wider type moves to the number after it, which
+// wraps to the smallest int.
+func intBound(bound *Expr, bits int) *Expr {
+	return narrowed(bound, bits, 1<<(bits-1))
+}
+
+func narrowed(x *Expr, bits int, most uint64) *Expr {
+	if x == nil || x.Type == "int" {
+		return x
 	}
-	d := goInteger(index.Type, bits)
+	d := goInteger(x.Type, bits)
 	if d.width == 0 {
 		return nil
 	}
 	if d.width > bits {
 		limit := func(op, n string) {
-			index = &Expr{Op: op, Type: index.Type, Args: []*Expr{index, {Op: "const", Type: index.Type, Value: n}}}
+			x = &Expr{Op: op, Type: x.Type, Args: []*Expr{x, {Op: "const", Type: x.Type, Value: n}}}
 		}
 		if d.signed {
 			limit("max", "-1")
 		}
-		limit("min", strconv.FormatUint(1<<(bits-1)-1, 10))
+		limit("min", strconv.FormatUint(most, 10))
 	}
-	return &Expr{Op: "convert", Type: "int", Args: []*Expr{index}}
-}
-
-// intBound converts a slice bound or a size. The largest int can be a valid
-// bound, so a type wider than int has no conversion that keeps every result.
-func intBound(bound *Expr, bits int) *Expr {
-	if bound == nil || goInteger(bound.Type, bits).width > bits {
-		return nil
-	}
-	return intIndex(bound, bits)
+	return &Expr{Op: "convert", Type: "int", Args: []*Expr{x}}
 }
 
 func indexedRead(base, index *Expr) *Expr {

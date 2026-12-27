@@ -27,6 +27,14 @@ type errorFact struct {
 
 // learn adds what one side of a branch says about an error.
 func learn(facts []errorFact, cond *Expr, yes bool) []errorFact {
+	for c, is := cond, yes; c != nil; c, is = c.Args[0], !is {
+		if _, _, ok := kindFact(c); ok {
+			return append(slices.Clip(facts), errorFact{c, is})
+		}
+		if c.Op != "!" || len(c.Args) != 1 {
+			break
+		}
+	}
 	if cond == nil || cond.Op != "!=" && cond.Op != "==" || len(cond.Args) != 2 {
 		return facts
 	}
@@ -47,15 +55,39 @@ func noError(e *Expr) bool {
 // hasError reports whether a path knows that an error is nonNil, or that it is
 // nil.
 func hasError(facts []errorFact, flag *Expr, nonNil bool) bool {
+	if flag != nil && flag.Type == errorRecord {
+		return knownError(facts, flag, nonNil)
+	}
 	if flag != nil && flag.Op == "const" && flag.Type == errorFlag {
 		return flag.Value == "true" == nonNil
 	}
 	return slices.ContainsFunc(facts, func(f errorFact) bool { return f.nonNil == nonNil && reflect.DeepEqual(f.flag, flag) })
 }
 
+// knownError is hasError for an error with answers, whose Kind is 0 if it is nil.
+func knownError(facts []errorFact, err *Expr, nonNil bool) bool {
+	kind := &Expr{Op: "field", Type: "uint8", ID: variantKind, Args: []*Expr{err}}
+	if err.Op == "struct" && len(err.Args) != 0 {
+		kind = err.Args[variantKind]
+	}
+	if kind.Op == "const" {
+		return kind.Value != "0" == nonNil
+	}
+	return slices.ContainsFunc(facts, func(f errorFact) bool {
+		k, n, ok := kindFact(f.flag)
+		if !ok || !reflect.DeepEqual(k, kind) {
+			return false
+		}
+		if n == "0" {
+			return f.nonNil != nonNil
+		}
+		return nonNil && f.nonNil // It is one of the listed errors.
+	})
+}
+
 // callError returns the error that goes with the results of call.
 func callError(q *Program, call *Expr) *Expr {
-	return callResult(call, errorFlag, len(q.Results)-1)
+	return callResult(call, q.Results[len(q.Results)-1], len(q.Results)-1)
 }
 
 // nilWith returns the error that tells whether v, a pointer that a call
@@ -119,7 +151,7 @@ func (p *Program) validateNilResults() error {
 		}
 		previous = i
 	}
-	if len(p.NilResults) != 0 && p.Results[len(p.Results)-1] != errorFlag {
+	if last := p.Results[len(p.Results)-1]; len(p.NilResults) != 0 && last != errorFlag && last != errorRecord {
 		return fmt.Errorf("nil results without an error")
 	}
 	return nil
