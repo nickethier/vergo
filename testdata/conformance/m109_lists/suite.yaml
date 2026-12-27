@@ -1,0 +1,45 @@
+name: m109_lists
+# Go features the candidates exercise, from internal/core/features.go.
+features: [type.pointer, type.struct, func.recursion]
+packages:
+  - path: example.org/vergo/conformance/m109
+    candidates: [Node.Has, Node.Len, Tree.Contains, Tree.Insert, Tree.Size, Append, Fact, GCD, Push, Reverse, Sum]
+    blockers:
+      - {selector: Dir.Count, code: unsupported_operation, feature: type.slice}
+      - {selector: AppendHere, code: unsupported_operation, feature: type.struct}
+      - {selector: Build, code: unsupported_operation, feature: type.struct}
+      - {selector: ByCall, code: unsupported_operation, feature: expr.composite_literal}
+      - {selector: Choices, code: unsupported_operation, feature: func.recursion}
+      - {selector: Cycle, code: unsupported_operation, feature: type.struct}
+      - {selector: Drain, code: unsupported_extraction, feature: stmt.for}
+      - {selector: Late, code: unsupported_operation, feature: type.struct}
+      - {selector: Left, code: unsupported_callee, feature: func.call}
+      - {selector: Right, code: unsupported_callee, feature: func.call}
+      - {selector: Ring, code: unsupported_operation, feature: type.struct}
+      - {selector: Same, code: unsupported_operation, feature: type.pointer}
+      - {selector: set, code: unsupported_operation, feature: type.struct}
+challenges:
+  - name: forgets-right
+    package: example.org/vergo/conformance/m109
+    target: size
+    func: Tree.Size
+    file: probes.go
+    old: "return 1 + t.Left.Size() + t.Right.Size()"
+    new: "return 1 + t.Left.Size() + t.Left.Size()"
+    witness: "return (&Tree{Right: &Tree{}}).Size() == 2"
+  - name: loses-other-side
+    package: example.org/vergo/conformance/m109
+    target: insert
+    func: Tree.Insert
+    file: probes.go
+    old: "return &Tree{t.Key, t.Left.Insert(key), t.Right}"
+    new: "return &Tree{t.Key, t.Left.Insert(key), nil}"
+    witness: "return (&Tree{Key: 1, Right: &Tree{Key: 2}}).Insert(0).Contains(2)"
+  - name: drops-second
+    package: example.org/vergo/conformance/m109
+    target: append
+    func: Append
+    file: probes.go
+    old: "\tif a == nil {\n\t\treturn b\n\t}\n"
+    new: "\tif a == nil {\n\t\treturn nil\n\t}\n"
+    witness: "return Append(nil, &Node{}) != nil"

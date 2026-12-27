@@ -1,0 +1,18 @@
+version: 1
+platforms: [linux/amd64, linux/386]
+targets:
+  - name: size
+    package: example.org/vergo/conformance/m109
+    func: Tree.Size
+    contract: verify/Size.lean
+    proof: verify/SizeProof.lean
+  - name: insert
+    package: example.org/vergo/conformance/m109
+    func: Tree.Insert
+    contract: verify/Insert.lean
+    proof: verify/InsertProof.lean
+  - name: append
+    package: example.org/vergo/conformance/m109
+    func: Append
+    contract: verify/Append.lean
+    proof: verify/AppendProof.lean

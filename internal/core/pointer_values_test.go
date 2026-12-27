@@ -284,10 +284,8 @@ func checkPointerValues(t *testing.T, fixture, native, prefix string, shapes map
 }
 
 func TestPointerValueUses(t *testing.T) {
-	const parent = "field parent of type"
 	for name, want := range map[string]string{
 		"Both":      "unsupported local storage",
-		"Depth":     parent,
 		"Equal":     "comparison of",
 		"First":     "unsupported local storage or address use",
 		"Kept":      "Save can change it",
@@ -295,7 +293,6 @@ func TestPointerValueUses(t *testing.T) {
 		"Looped":    "unsupported live value at loop header",
 		"Moved":     "where its receiver can be nil",
 		"Numbers":   "store to read-only slice",
-		"Parent":    parent,
 		"Picked":    "unsupported receiver use",
 		"Planned":   "unresolved argument",
 		"Relabeled": "unsupported local storage or address use",

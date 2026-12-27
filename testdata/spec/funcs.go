@@ -152,6 +152,15 @@ func Fib(n uint8) uint64 {
 	return Fib(n-1) + Fib(n-2)
 }
 
+// Splits calls itself in a loop.
+func Splits(n uint8) uint64 {
+	total := uint64(1)
+	for i := range n {
+		total += Splits(i)
+	}
+	return total
+}
+
 // func.variadic
 
 func Variadic(xs ...uint64) int { return len(xs) }

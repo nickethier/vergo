@@ -36,7 +36,8 @@ type CausalEvent struct {
 // Event, initial: State, update(State, Event): State and safe(State): bool.
 // Module defaults to the file's base name without .qnt. The generated check
 // reserves batch_N, batches, Cursor, advance, prefixes, init, step and alive.
-// Exhaustive mode also reserves evs, schedules and checkOrder.
+// Exhaustive mode also reserves evs, schedules and checkOrder. Names that
+// start with vergo_ are reserved too.
 type MonitorConfig struct {
 	Spec   string
 	Module string
@@ -185,6 +186,11 @@ func executeMonitor(t testing.TB, runner *quint.Runner, events []CausalEvent, cf
 			rendered, _ := Q(ev.Event) // monitorSource already validated this payload.
 			r.Diagnosis = fmt.Sprintf("monitor %s unsafe after event %d of %d: %s[%d] %s", r.Module, count, len(events), ev.Node, ev.Seq, rendered)
 		}
+		note := ""
+		if r.Nodes > 1 && count > 0 {
+			note = "The events of different nodes are in one of the orders that their messages allow."
+		}
+		r.explainUnsafe(ctx, runner, dir, ordered[:count], note)
 	} else {
 		r.Status = StatusPassed
 	}
@@ -201,22 +207,9 @@ func monitorSource(dir, specPath, module string, events []CausalEvent) (string, 
 	}
 	var b strings.Builder
 	b.WriteString(header)
-	var names []string
-
-	for chunk := range slices.Chunk(events, 32) {
-		var items []string
-		for _, ev := range chunk {
-			item, err := Q(ev.Event)
-			if err != nil {
-				return "", fmt.Errorf("trace: %s[%d]: %w", ev.Node, ev.Seq, err)
-			}
-			items = append(items, item)
-		}
-		name := fmt.Sprintf("batch_%d", len(names))
-		names = append(names, name)
-		fmt.Fprintf(&b, "  pure val %s: List[Event] = [%s]\n", name, strings.Join(items, ", "))
+	if err := writeEvents(&b, "batch", "batches", events); err != nil {
+		return "", err
 	}
-	fmt.Fprintf(&b, "  pure val batches: List[List[Event]] = [%s]\n", strings.Join(names, ", "))
 	fmt.Fprintf(&b, `
   type Cursor = { st: State, count: int }
   pure def advance(c: Cursor, e: Event): Cursor =
@@ -232,6 +225,25 @@ func monitorSource(dir, specPath, module string, events []CausalEvent) (string, 
 }
 `, len(events)+1)
 	return b.String(), nil
+}
+
+// writeEvents defines a list of lists of events.
+func writeEvents(b *strings.Builder, chunkName, name string, events []CausalEvent) error {
+	var names []string
+	for chunk := range slices.Chunk(events, 32) {
+		var items []string
+		for _, ev := range chunk {
+			item, err := Q(ev.Event)
+			if err != nil {
+				return fmt.Errorf("trace: %s[%d]: %w", ev.Node, ev.Seq, err)
+			}
+			items = append(items, item)
+		}
+		names = append(names, fmt.Sprintf("%s_%d", chunkName, len(names)))
+		fmt.Fprintf(b, "  pure val %s: List[Event] = [%s]\n", names[len(names)-1], eventLines(items))
+	}
+	fmt.Fprintf(b, "  pure val %s: List[List[Event]] = [%s]\n", name, strings.Join(names, ", "))
+	return nil
 }
 
 func monitorCount(sim *quint.SimResult, n int) (int, error) {

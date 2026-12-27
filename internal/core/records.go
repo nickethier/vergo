@@ -177,6 +177,9 @@ func (l *lowering) zeroField(t string, zeroes map[string]*Expr) *Expr {
 		return e
 	}
 	if r, ok := l.p.Records[t]; ok {
+		if r.Linked {
+			return nilNode(t)
+		}
 		e := &Expr{Op: "struct", Type: t}
 		for _, f := range r.Fields {
 			e.Args = append(e.Args, l.zeroField(f.Type, zeroes))
@@ -248,7 +251,10 @@ func (l *lowering) field(p *Expr, i int) *Expr {
 	if p.Op == "struct" {
 		return p.Args[i]
 	}
-	return &Expr{Op: "field", Type: l.p.Records[p.Type].Fields[i].Type, ID: i, Args: []*Expr{p}}
+	if p.Op == "const" && i == pointerFlag && l.p.Records[p.Type].Linked {
+		return boolLiteral(false)
+	}
+	return &Expr{Op: "field", Type: l.p.fields(p.Type)[i].Type, ID: i, Args: []*Expr{p}}
 }
 
 // goField selects a field by its index in the Go struct. It returns nil for a

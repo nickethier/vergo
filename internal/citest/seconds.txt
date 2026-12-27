@@ -85,6 +85,7 @@ core TestLeanScans 11
 core TestLeanSearch 7
 core TestLentStructUses 6
 core TestLentStructs 68
+core TestLinkedOracle 85
 core TestListOracle 68
 core TestLocalByteArrays 123
 core TestLocalMaps 16
@@ -146,6 +147,7 @@ core TestReaderOracle 12
 core TestReceiverResults 31
 core TestRecordCallState 7
 core TestRecordModels 21
+core TestRecursionOracle 40
 core TestRenderedGoNames 8
 core TestRepresentationGuards 26
 core TestReverseModel 10
@@ -250,6 +252,7 @@ vergo TestConformance/m107_tables 90
 vergo TestConformance/m108_duration 220
 vergo TestConformance/m108_path 100
 vergo TestConformance/m108_round 80
+vergo TestConformance/m109_lists 30
 vergo TestConformance/m111_url 200
 vergo TestConformance/m11_composition 171
 vergo TestConformance/m12_conditional_mutation 145
@@ -363,6 +366,8 @@ vergo TestJoinedTextRules 251
 vergo TestKeptElementRules 100
 vergo TestKernelLimit 18
 vergo TestLargestElementRules 53
+vergo TestLinkedCode 200
+vergo TestLinkedRules 60
 vergo TestListRules 173
 vergo TestLoopRules 207
 vergo TestLowerBound 14
@@ -404,6 +409,8 @@ vergo TestPortRules 320
 vergo TestProjectHelperDAG 9
 vergo TestProjectModules 6
 vergo TestReadOnlyReceiverVerification 9
+vergo TestRecursionRules 200
+vergo TestRecursiveCode 200
 vergo TestRegressWorkflow 9
 vergo TestRepeatRules 291
 vergo TestReplaceRules 62

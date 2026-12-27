@@ -67,7 +67,7 @@ func packOrder(order []int) string {
 func exhaustiveSource(header string, items []string, orders [][]int) string {
 	var b strings.Builder
 	b.WriteString(header)
-	fmt.Fprintf(&b, "  pure val evs: List[Event] = [%s]\n", strings.Join(items, ", "))
+	fmt.Fprintf(&b, "  pure val evs: List[Event] = [%s]\n", eventLines(items))
 	codes := make([]string, len(orders))
 	for i, order := range orders {
 		codes[i] = packOrder(order)
@@ -143,6 +143,15 @@ func (g *causalGraph) exhaustive(ctx context.Context, runner *quint.Runner, dir 
 				}
 				r.Diagnosis = fmt.Sprintf("monitor %s unsafe in order %d at prefix %s %s", r.Module, r.Orders, strings.Join(path, " -> "), items[batch[index][prefix-1]])
 			}
+			var events []CausalEvent
+			for _, id := range batch[index][:prefix] {
+				events = append(events, g.events[id])
+			}
+			note := ""
+			if prefix > 0 && r.Orders > 1 {
+				note = fmt.Sprintf("The events can have happened in this order. It is number %d of those that Vergo tried, and the ones before it were safe.", r.Orders)
+			}
+			r.explainUnsafe(ctx, runner, dir, events, note)
 			return r, nil
 		}
 		r.Orders += len(batch)

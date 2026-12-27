@@ -160,7 +160,7 @@ func TestWritableInvalidSelfCall(t *testing.T) {
 		recursive, loop bool
 		want            string
 	}{
-		{"acyclic recursive marker", true, false, "recursive call requires"},
+		{"acyclic recursive marker", true, false, "recursive call without fuel"},
 		{"acyclic self call", false, false, "callee"},
 		{"unmarked loop self call", false, true, "callee"},
 	} {

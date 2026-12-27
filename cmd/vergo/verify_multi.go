@@ -201,6 +201,13 @@ func resolveQuint() (*quint.Runner, string, string, error) {
 	return runner, version, "", nil
 }
 
+// outsideModule is the error for an import that other checkouts may not have.
+type outsideModule struct{ file string }
+
+func (e *outsideModule) Error() string {
+	return fmt.Sprintf("the model imports %s, which is outside the Go module", e.file)
+}
+
 // specClosureFiles hashes a module-relative Quint spec and every local module
 // it imports, keyed by module-relative slash path. Imports may not leave the module.
 func specClosureFiles(root, specRel string) (string, map[string]string, error) {
@@ -216,14 +223,14 @@ func specClosureFiles(root, specRel string) (string, map[string]string, error) {
 	for name, h := range byName {
 		key := path.Join(path.Dir(specRel), name)
 		if !filepath.IsLocal(filepath.FromSlash(key)) {
-			return "", nil, fmt.Errorf("Quint module %s is outside the Go module", key)
+			return "", nil, &outsideModule{key}
 		}
 		real, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(key)))
 		if err != nil {
 			return "", nil, err
 		}
 		if rel, err := filepath.Rel(realRoot, real); err != nil || !filepath.IsLocal(rel) {
-			return "", nil, fmt.Errorf("Quint module %s resolves outside the Go module", key)
+			return "", nil, &outsideModule{key}
 		}
 		files[key] = h
 	}
