@@ -11,7 +11,7 @@
     console: s => s
       .replace(/^\$ .*$/gm, m => mark("k", m))
       .replace(/^( +)(broken|proved|passed)(?= )/gm, (_, space, word) => space + mark(word === "broken" ? "bad" : "good", word))
-      .replace(/^[✓✗]|&lt;-- mismatch$/gm, m => mark(m === "✓" ? "good" : "bad", m)),
+      .replace(/^[✓✗]|&lt;-- they differ here$/gm, m => mark(m === "✓" ? "good" : "bad", m)),
     yaml: s => s.replace(/^( *(?:- )?)([\w-]+:)/gm, (_, space, key) => space + mark("k", key)).replace(/#.*$/gm, m => mark("c", m)),
   };
   for (const code of document.querySelectorAll("pre code[data-lang]")) {

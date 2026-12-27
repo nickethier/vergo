@@ -308,23 +308,27 @@ func TestSeatMBT(t *testing.T) {
 <h2>Run it</h2>
 <p><code>vergo verify</code> first runs the model by itself. Then it generates 50 runs of up to 25 steps, plays each one against your code, and compares the two after every step.</p>
 <pre id="run-first" class="out" tabindex="0"><code data-lang="console">$ vergo verify
-✓ seat-model: simulation of the Quint model found no violation
+✓ seat-model: random runs of the model found no violation
 …
-✗ seat-go: failed (conformance_failed)
+✗ seat-go: the code and the model disagree
+  22 of 50 sequences of steps failed. This is the first:
 …
-      seat_mbt_test.go:58: MBT mismatch (28 passed, 22 failed):
-          trace "trace_0" (index 0), step 9, action "paid", picks {"who": "bob"}: state mismatch:
-          holder: want "ann", got ""
-          owner: want "", got "bob"
+    1  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
+    2  wait()            minutes = 5
+    3  release()         holder = "", minutes = 0
+    4  wait()            (no change)
+    5  wait()            (no change)
+    6  wait()            (no change)
+    7  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    8  wait()            minutes = 5
+    9  paid(who: "bob")  paying loses "bob"   &lt;-- they differ here
 …
-    5  "wait"  picks {}
-    6  "wait"  picks {}
-    7  "hold"  picks {"who": "ann"}
-    8  "wait"  picks {}
-    9  "paid"  picks {"who": "bob"}  &lt;-- mismatch
+  After step 9:
+    holder   model "ann"   code ""
+    owner    model ""      code "bob"
 …
 1 of 2 targets passed.</code></pre>
-<p>Read the steps from top to bottom. <code>want</code> is the model and <code>got</code> is your code. Before these five steps, Bob held the seat and let it go, but his payment was already on its way. Ann now holds the seat. When Bob’s payment arrives, the code sells him the seat that Ann is paying for.</p>
+<p>Read the steps from top to bottom. Next to each step is what it changed in the model. Bob holds the seat and lets it go, but his payment is already on its way. Then Ann holds the seat. When Bob’s payment arrives, the code sells him the seat that Ann is paying for.</p>
 <p>The tests never tried a payment that comes late. The model has no special case for that. It only says that a payment can arrive at any time.</p>
 </section>
 
@@ -338,15 +342,17 @@ func TestSeatMBT(t *testing.T) {
 <p>Now 47 of the 50 runs agree. Three do not.</p>
 <pre id="run-second" class="out" tabindex="0"><code data-lang="console">$ vergo verify
 …
-      seat_mbt_test.go:58: MBT mismatch (47 passed, 3 failed):
-          trace "trace_3" (index 3), step 6, action "wait", picks {}: state mismatch:
-          holder: want "ann", got ""
+  3 of 50 sequences of steps failed. This is the first:
 …
-    2  "hold"  picks {"who": "bob"}
-    3  "wait"  picks {}
-    4  "release"  picks {}
-    5  "hold"  picks {"who": "ann"}
-    6  "wait"  picks {}  &lt;-- mismatch
+    1  wait()            (no change)
+    2  hold(who: "bob")  holder = "bob", minutes = 10, paying gains "bob"
+    3  wait()            minutes = 5
+    4  release()         holder = "", minutes = 0
+    5  hold(who: "ann")  holder = "ann", minutes = 10, paying gains "ann"
+    6  wait()            minutes = 5   &lt;-- they differ here
+…
+  After step 6:
+    holder   model "ann"   code ""
 …</code></pre>
 <p>Ann has held the seat for only five minutes, and the code has already taken it away. Bob let go of his hold, but the timer that <code>Hold</code> started for him kept running. It ends whatever hold it finds, and that is now Ann’s.</p>
 <p>This version has no timer. It stores when the hold ends, and looks at the clock when somebody asks.</p>
@@ -410,22 +416,20 @@ func (s *Seat) current() string {
 	return ""
 }</code></pre></div>
 <pre id="run-final" class="out" tabindex="0"><code data-lang="console">$ vergo verify
-✓ seat-model: simulation of the Quint model found no violation
+✓ seat-model: random runs of the model found no violation
 …
-✓ seat-go: Go behavior matched the model in the conformance tests
+✓ seat-go: the code matched the model in every run
 …
-    hold (generated) reached=50 required=1
-    paid (generated) reached=50 required=1
-    release (generated) reached=23 required=1
-    wait (generated) reached=50 required=1
+  TestSeatMBT tried 50 sequences from the model, 39 of them different, with up to 25 steps each.
+  Required steps and events that it reached: hold in 50 sequences, paid in 50, release in 23, wait in 50.
 …
 2 of 2 targets passed.</code></pre>
-<p>All 50 runs agree. The numbers after <code>reached</code> show how many runs used each action, so you can see what was tested.</p>
+<p>All 50 runs agree. The result also says how many runs used each action, so you can see what was tested.</p>
 </section>
 
 <section id="refuse">
 <h2>Test what must be refused</h2>
-<p>The model never tries to hold a seat that is taken, because <code>hold</code> needs a free one. If <code>Hold</code> stopped checking, this test would still pass. A refusal needs an action of its own, which changes nothing.</p>
+<p>The model never tries to hold a seat that is taken, because <code>hold</code> needs a free one. If <code>Hold</code> stopped checking, this test would still pass. <code>vergo connect</code> warned about that when it read the model. A refusal needs an action of its own, which changes nothing.</p>
 <p class="name">seat.qnt, above step</p>
 <div class="block"><pre id="refuse-action" tabindex="0"><code data-lang="quint">  // A customer asks for a seat that is taken.
   action refused(who: str): bool = all {
@@ -481,7 +485,7 @@ func (s *Seat) current() string {
 
 <section id="pass">
 <h2>What a pass means</h2>
-<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For new runs each time, set <code>Seed</code> to an empty string. For more or longer ones, raise <code>Traces</code> or <code>MaxSteps</code>.</p>
+<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For new runs each time, remove <code>Seed</code>. For more or longer ones, raise <code>Traces</code> or <code>MaxSteps</code>.</p>
 <p>It also depends on three things that you wrote: the model, the calls for each action, and what <code>Snapshot</code> reads. A bug in something you do not read back stays hidden.</p>
 <p>Each step runs until your code has nothing left to do, so the model does not choose what happens in the middle of a step. If you had only stopped the timer in <code>Release</code>, this test would pass. A timer that fires at the same moment could still take Ann’s seat.</p>
 </section>
