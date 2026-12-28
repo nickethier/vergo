@@ -54,6 +54,8 @@ type pin struct {
 	// Lost says why Vergo no longer settles a rule that a release settled. It
 	// is for a loss that is meant to stay, and is empty otherwise.
 	Lost string `yaml:"lost"`
+	// ARM64 says why Vergo refuses the rule on arm64 only, or is empty.
+	ARM64 string `yaml:"arm64"`
 }
 
 const (
@@ -131,7 +133,7 @@ func run(write bool, since string, native bool, only string) error {
 		return err
 	}
 	if native {
-		return compare(results)
+		return compare(results, runtime.GOARCH)
 	}
 	goVersion, err := exec.Command("go", "env", "GOVERSION").Output()
 	if err != nil {
@@ -211,7 +213,7 @@ func lost(version string, before []verdict, results []result) error {
 
 // compare prints the results and fails if this platform settles less than the
 // page, which is for linux/amd64.
-func compare(results []result) error {
+func compare(results []result, arch string) error {
 	page, err := os.ReadFile(reportFile)
 	if err != nil {
 		return err
@@ -221,8 +223,15 @@ func compare(results []result) error {
 		counts[r.status]++
 		fmt.Printf("%-9s %s\n", r.status, r.Name)
 	}
-	fmt.Printf("\n%d proved, %d broken, %d unproved, %d blocked (%s/%s)\n", counts[proved], counts[broken], counts[unproved], counts[blocked], runtime.GOOS, runtime.GOARCH)
-	return regressions(string(page), results)
+	fmt.Printf("\n%d proved, %d broken, %d unproved, %d blocked (%s/%s)\n", counts[proved], counts[broken], counts[unproved], counts[blocked], runtime.GOOS, arch)
+	return regressions(string(page), expected(results, arch))
+}
+
+// expected leaves out the rules that Vergo refuses on arch for a known reason.
+func expected(results []result, arch string) []result {
+	return slices.DeleteFunc(slices.Clone(results), func(r result) bool {
+		return arch == "arm64" && r.ARM64 != "" && r.status == blocked
+	})
 }
 
 func readPins(name string) ([]pin, error) {

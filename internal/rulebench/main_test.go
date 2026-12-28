@@ -97,6 +97,19 @@ func TestFlags(t *testing.T) {
 	}
 }
 
+func TestExpected(t *testing.T) {
+	results := []result{
+		{pin: pin{Name: "RuleRefused", ARM64: "one rounding"}, status: blocked},
+		{pin: pin{Name: "RuleUnproved", ARM64: "one rounding"}, status: unproved},
+		{pin: pin{Name: "RuleLost"}, status: blocked},
+	}
+	for arch, want := range map[string]int{"arm64": 2, "amd64": 3} {
+		if got := expected(results, arch); len(got) != want {
+			t.Errorf("%s: %d rules are compared, want %d", arch, len(got), want)
+		}
+	}
+}
+
 func TestLost(t *testing.T) {
 	results := []result{
 		{pin: pin{Name: "RuleKept"}, status: proved},
