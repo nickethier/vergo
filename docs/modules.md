@@ -348,7 +348,7 @@ for _, e := range l.entries {
 l.entries = open
 ```
 
-These work too: a write to a list that a function made, as in `parts := strings.Split(s, "."); parts[0] = "x"`, a local array as a buffer, as in `var buf [64]byte` with `append(buf[:0], s...)`, and an array of counters that a loop changes.
+These work too: a write to a list that a function made, as in `parts := strings.Split(s, "."); parts[0] = "x"`, a local array as a buffer, as in `var buf [64]byte` with `append(buf[:0], s...)`, the bytes of a text, as in `b := []byte(s); b[i] = '-'`, and an array of counters that a loop changes.
 
 Two lists can share memory in Go, and then a change to one shows in the other. A model has only the elements, so Vergo checks that no such change is visible. It rejects the function otherwise:
 
@@ -650,6 +650,20 @@ The proof covers nil and pointers to the same struct. A contract for an ordinary
 - Do not read a field in the same statement as a call that may change it, also through another pointer.
 
 [Milestone 54](milestones/milestone-54.md) has examples and proofs.
+
+A rule can do more with a pointer that nothing else leads to. Its struct can hold lists, and the methods can loop and replace these lists:
+
+```go
+func RulePruneKeepsNew(q *Queue, now, i int) bool {
+	if q == nil {
+		return true
+	}
+	q.Prune(now)
+	return i < 0 || i >= len(q.runs) || q.runs[i] > now
+}
+```
+
+Vergo then works on a copy of the struct, which is made after the test for nil. Start the rule with this test. The rule cannot have a second input that could lead to the same struct or a part of it, such as another `*Queue` or a `[]Queue`. The code cannot keep the pointer or change it to another one.
 
 ## Error results
 

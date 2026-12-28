@@ -13,6 +13,8 @@ Code in services often changes a list where it is, because that is short and nee
 | An array that a loop changes | `counts[x]++` |
 | The address of a local struct in any argument | `setMax(d, &c)` |
 | A pointer to an element with method calls | `a := &b.accounts[i]`, then `a.Take(n)` |
+| A pointer that a rule gets, with methods that replace a list | `q.Prune(now)` with `q.runs = kept` after a loop |
+| The bytes of a text that a loop changes | `b := []byte(s)`, then `b[i] = c` in `for i, c := range b` |
 | A list in a variable that the code both replaces and changes | `row = append(row, x); row[0] = y` |
 
 All of them now work. So does `strconv.Quote`, which uses two of them.
@@ -29,7 +31,9 @@ In a model, a list is only its elements. In Go, two slices can share an array, a
 
 **Pointers to elements.** [Milestone 103](milestone-103.md) follows a call such as `b.accounts[i].Take(n)`. With `a := &b.accounts[i]`, a copy of the code keeps the index and uses the element itself in place of `a`. That is right only if `b.accounts` keeps its slice. Vergo looks at everything in the scope of `a` that could replace it, also in methods of `b` that the code calls there.
 
-**Copies of the code.** The last two shapes use a copy of the function, as in [milestone 116](milestone-116.md). It has the code of a function that gets the address of a local struct in place of the call, or it moves a list from a variable to a struct. Vergo tries these copies only if a function has no other model.
+**Pointers of a rule.** Nobody looks at what an input of a rule points to when the rule is done. A copy of the rule therefore makes a copy of the struct right after the test for nil, and works on that. This is right only if no other input leads to the struct or a part of it. Vergo compares the types of all inputs to decide that, also lists and interfaces. Without a test for nil at the start, the first statement must read or write a field, so that nil panics in both.
+
+**Copies of the code.** Some shapes need a copy of the function, as in [milestone 116](milestone-116.md). It has the code of a function that gets the address of a local struct in place of the call, or it moves a list from a variable to a struct. Vergo tries these copies only if a function has no other model.
 
 ## What the proofs establish
 
@@ -49,11 +53,13 @@ The contracts cover linux/386 and linux/amd64.
 * **Lost** extends the list of a row twice, and the row gets neither result.
 * A function that appends to a list in an element of an argument may write to memory of the caller. Reports say so, as they do for an append to the argument itself, and Vergo checks each caller that it models.
 
-`internal/hunt` compares models with compiled Go on 386 and amd64. Five new packages in [its test data](../../internal/hunt/testdata), `writes`, `rows`, `filters`, `lent` and `pointers`, have about 240 functions for this, half of which Vergo has to reject. The random functions that it writes every night now have such code too. While this was developed, the comparison found two wrong models in the check of loop variables, which were fixed before the code was merged. An older test found a third one, which v0.3.0 to v0.4.0 also have. It has [a fix of its own](https://github.com/nickethier/vergo/pull/320).
+`internal/hunt` compares models with compiled Go on 386 and amd64. Seven new packages in [its test data](../../internal/hunt/testdata), `writes`, `rows`, `filters`, `lent`, `pointers`, `inputs` and `bytes`, have about 260 functions for this, half of which Vergo has to reject. The tool can now also pass pointers to a rule. The random functions that it writes every night now have such code too. While this was developed, the comparison found two wrong models in the check of loop variables, which were fixed before the code was merged. An older test found a third one, which v0.3.0 to v0.4.0 also have. It has [a fix of its own](https://github.com/nickethier/vergo/pull/320).
 
 ## Larger functions
 
-FIXME
+Small examples of each shape say little about real code, where one rule often meets several shapes. So 11 longer functions were written as in a service: a report with rows, a sorted table of routes, a pool of connections, a tag parser, a histogram and others, with 14 rules about them. Before this milestone, Vergo accepted 1 of the 14 rules. It now accepts 13 and proves 4 of them without help. The last one writes to lists in lists.
+
+The proofs of the other nine reach the limit of two minutes. Most of them follow two or more loops that change the same list. The same holds for the [example shop](../../testdata/rules/shop/ledger_test.go): of its 15 true rules about these shapes, Vergo proves 8. The others are examples for later work on the prover.
 
 ## Model boundary
 

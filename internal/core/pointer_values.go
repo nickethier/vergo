@@ -21,7 +21,7 @@ import (
 
 const (
 	PointerValuesAssumptionKey = "pointer_values"
-	PointerValuesAssumption    = "A pointer is modeled as two fields, NonNil and Value. Value is what the pointer points to, and means nothing when NonNil is false. Nothing that the function can reach through a pointer may change during the call. The model does not say whether two pointers are the same. Allocation succeeds."
+	PointerValuesAssumption    = "A pointer is modeled as two fields, NonNil and Value. Value is what the pointer points to, and means nothing when NonNil is false. Nothing else may change what the function can reach through a pointer during the call. The model does not say whether two pointers are the same. Allocation succeeds."
 )
 
 const (
