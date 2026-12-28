@@ -47,6 +47,7 @@ type copier struct {
 	types     typeutil.Map // see typeKey
 	choices   map[fieldChoice]*types.Selection
 	count     int
+	passes    int // counts the passes of loops that are written out
 	choosers  map[string]*types.Func
 	generic   bool                     // also copy generic functions, see generic_copies.go
 	templates map[string]*textTemplate // see text_builders.go
@@ -336,6 +337,16 @@ type functionVar struct {
 	list     bool
 	null     bool // a nil list
 	elements []*functionValue
+	room     *spareRoom // nil if the next append copies the list
+}
+
+// spareRoom is the memory behind the last element of a list that append made.
+// Two appends to the same list write the same place there, so only one of them
+// has a model.
+type spareRoom struct {
+	used bool
+	by   ast.Expr // the append
+	pass int      // copier.passes at that time
 }
 
 func (v *functionVar) key() string {
@@ -347,7 +358,7 @@ func (v *functionVar) key() string {
 		}
 		ids = append(ids, fmt.Sprint(id))
 	}
-	return fmt.Sprintf("%t:%t:%s", v.list, v.null, strings.Join(ids, ","))
+	return fmt.Sprintf("%t:%t:%t:%s", v.list, v.null, v.room != nil, strings.Join(ids, ","))
 }
 
 func (v *functionVar) captures() []capture {
@@ -358,7 +369,8 @@ func (v *functionVar) captures() []capture {
 	return out
 }
 
-// rebuild returns v with other expressions for its captures.
+// rebuild returns v with other expressions for its captures. Whoever gets a list
+// this way cannot append to it if it has room, because others have it too.
 func (v *functionVar) rebuild(next func(capture) capture) *functionVar {
 	out := &functionVar{list: v.list, null: v.null}
 	for _, e := range v.elements {
@@ -367,6 +379,9 @@ func (v *functionVar) rebuild(next func(capture) capture) *functionVar {
 			n.captures = append(n.captures, next(c))
 		}
 		out.elements = append(out.elements, n)
+	}
+	if v.room != nil {
+		out.room = &spareRoom{used: true}
 	}
 	return out
 }

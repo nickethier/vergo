@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
 
 // Rules about code that works with whole words of bits: bit sets, fields of a
 // variable width, alignment and the functions of math/bits. Each false rule is a
@@ -171,4 +175,15 @@ func RuleFalseWidest(words []uint64) bool      { return Widest(words) < 64 }
 // shifts of any width bit by bit.
 func TestWordRules(t *testing.T) {
 	proveRules(t, wordsSource, wordsTests, 18)
+}
+
+// These rules need no library about words. Vergo has to try the code of
+// math/bits itself, and not spend its time on the shifts in the definitions that
+// every model with integers has.
+func TestRulesBesideWords(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/rules/shop/examples/paging/paging_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proveRules(t, "package pay\n", strings.Replace(string(data), "package paging", "package pay", 1), 2)
 }
