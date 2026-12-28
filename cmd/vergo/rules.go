@@ -72,11 +72,17 @@ func parseRuleArgs(f *flag.FlagSet, args []string) (run *regexp.Regexp, patterns
 }
 
 func rulesModule(root string, args []string) (any, string, error) {
-	run, patterns, err := parseRuleArgs(flag.NewFlagSet("rules", flag.ContinueOnError), args)
+	f := flag.NewFlagSet("rules", flag.ContinueOnError)
+	all := f.Bool("all-blockers", false, "list everything that blocks a rule")
+	run, patterns, err := parseRuleArgs(f, args)
 	if err != nil {
 		return nil, "", err
 	}
-	report, err := core.Rules(root, run, patterns...)
+	find := core.Rules
+	if *all {
+		find = core.RuleBlockers
+	}
+	report, err := find(root, run, patterns...)
 	var out strings.Builder
 	counts := map[string]int{}
 	pkg := ""
@@ -89,6 +95,9 @@ func rulesModule(root string, args []string) (any, string, error) {
 		fmt.Fprintf(&out, "  %-8s %s%s\n", rule.Status, rule.Name, rule.Signature)
 		if rule.Issue != nil {
 			fmt.Fprintf(&out, "           %s: %s\n           %s\n", scanLocation(*rule.Issue.Location), rule.Issue.Message, rule.Issue.NextAction)
+		}
+		if *all && rule.Status == core.RuleBlocked {
+			writeEveryBlocker(&out, "           ", rule.Blockers, rule.Complete)
 		}
 	}
 	for _, issue := range report.Errors {
@@ -105,4 +114,22 @@ func rulesModule(root string, args []string) (any, string, error) {
 		return report, out.String(), moduleError("invalid_rule", errInvalidRule)
 	}
 	return report, out.String(), nil
+}
+
+// writeEveryBlocker writes what a search for all blockers of one function found.
+func writeEveryBlocker(out *strings.Builder, indent string, blockers []core.Blocker, complete bool) {
+	fmt.Fprintf(out, "%sEverything that blocks it:\n", indent)
+	for i, b := range blockers {
+		where, alone := "", ""
+		if b.Location != nil {
+			where = scanLocation(*b.Location) + ": "
+		}
+		if b.Alone {
+			alone = " (in this function on its own)"
+		}
+		fmt.Fprintf(out, "%s%3d. %s%s%s\n", indent, i+1, where, b.Message, alone)
+	}
+	if !complete {
+		fmt.Fprintf(out, "%sThe search did not get past the last one, so there can be more.\n", indent)
+	}
 }

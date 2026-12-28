@@ -43,7 +43,7 @@ Start with 1 function. Each rule below is a guess at what your code should do.
 - **A suggestion is a guess.** Vergo looks at the types, the name and the body of the function, not at what you meant. Some suggested rules are false for correct code. Run `vergo try`, look at the input it finds, and change the rule to say what you mean.
 - **Every suggested rule is `ready`.** Vergo checks that it can model the rule before it shows it. Lean may still not prove it.
 - **What comes first.** Functions with more decisions, integer arithmetic that can overflow, and exported functions rank higher. Getters, setters, generated code and functions that a rule already calls are left out.
-- **Generated code is not counted.** The totals leave out files marked `// Code generated ... DO NOT EDIT.` and a separate line says how many functions they hold. `--json` marks each one with `generated` and counts them in `generated_candidates` and `generated_blocked`.
+- **Generated code is not checked.** Scan leaves out files marked `// Code generated ... DO NOT EDIT.` and says how many functions they hold. That saves most of the time in a project with a lot of generated code. Add `--generated` to check and list these functions too, or name one: `vergo scan ./api:Refund.GetCents`. The totals never include them. `--json` marks each one with `generated`. Its status is `skipped`, counted in `generated_skipped`, or with `--generated` the result, counted in `generated_candidates` and `generated_blocked`. Rules can call generated code as before.
 - **Some functions do not fit every rule.** Vergo can model a function on its own and still not a rule that calls it from a loop. `vergo scan --all` and `vergo scan ./pay:CanRefund` say so below the function, and `--json` in `rule_limit`.
 
 Use `vergo scan --all` to see every function and what blocks the others, or `vergo scan ./pay:CanRefund` for one function.
@@ -61,6 +61,22 @@ vergo rules -run Refund     # names matching a regular expression
 | `ready` | Vergo can model the rule and the code it calls. Nothing has been proved yet. |
 | `blocked` | Vergo cannot model the rule or something it calls. The message leads to the first reason, also when it is in a function that your code calls. |
 | `invalid` | A `RuleXxx` function in a test file has another signature. The command exits 1, so a mistyped rule is never skipped silently. |
+
+A blocked rule often has more than one reason. `--all-blockers` lists them all, with those in the code that the rule calls:
+
+```console
+$ vergo rules --all-blockers -run Host
+example.com/pay
+  blocked  RuleHost(name string) bool
+           pay/host_test.go:3:50: unsupported callee: Host(name): package variable lookups is not a known constant: Host can change it (pay/host.go:9)
+           Vergo cannot model this rule or the code it calls yet. vergo try can still test it.
+           Everything that blocks it:
+             1. pay/host.go:9:2: package variable lookups is not a known constant: Host can change it
+             2. pay/host.go:10:21: os.Getenv("REGION"): unsupported result internal/testlog.Interface
+             3. pay/host.go:10:21: os.Getenv("REGION"): a loop cannot keep a value of this type yet: value (env_unix.go:66)
+```
+
+Vergo finds them by taking each one out of the code, in memory only, and asking the compiler again. If the list ends without a remark, Vergo can model the rest of the rule. If it says that the search did not get past the last one, there can be more. For a call into a library, the list has at most a few reasons from inside it. An entry marked "in this function on its own" is about a function whose calls Vergo had to take out, so it can be fine for the arguments that your code gives it. The search takes up to half a minute for each blocked rule, so select a few with `-run`. `vergo scan --all-blockers ./pay:Host` does the same for one function. In JSON, look for `blockers` and `blockers_complete`.
 
 Listing does not need Lean and does not run your code. The status describes the active Go platform. Pass `--json` for the same report as data.
 

@@ -70,7 +70,7 @@ func (l *lowering) checkElementReads() error {
 					}
 					found := known[s.Elem()]
 					if found == nil {
-						found = &elementWrites{elem: s.Elem(), seen: map[*ssa.Function]bool{}}
+						found = &elementWrites{elem: s.Elem(), code: l.code()}
 						found.visit(l.f)
 						known[s.Elem()] = found
 					}
@@ -133,7 +133,7 @@ func runsAfter(to, from, a ssa.Instruction) bool {
 // with elements of one type.
 type elementWrites struct {
 	elem     types.Type
-	seen     map[*ssa.Function]bool
+	code     *codeIndex
 	shortens bool // takes xs[a:b], so an append can write over elements
 }
 
@@ -142,12 +142,25 @@ func (w *elementWrites) slice(t types.Type) bool {
 	return ok && types.Identical(s.Elem(), w.elem)
 }
 
+// changesElements reports whether inst is one of the instructions that visit and
+// overwrites look for, for any type of element.
+func changesElements(inst ssa.Instruction) bool {
+	switch v := inst.(type) {
+	case *ssa.Slice:
+		return v.High != nil
+	case *ssa.Store:
+		return sliceElement(v.Addr) != nil
+	case *ssa.Call:
+		_, ok := v.Call.Value.(*ssa.Builtin)
+		return ok
+	}
+	return false
+}
+
 func (w *elementWrites) visit(f *ssa.Function) {
-	reachable(f, w.seen, func(inst ssa.Instruction) bool {
-		if s, ok := inst.(*ssa.Slice); ok && s.High != nil && w.slice(s.X.Type()) {
-			w.shortens = true
-		}
-		return false
+	w.shortens = w.code.changes(f, map[*ssa.Function]bool{}, func(inst ssa.Instruction) bool {
+		s, ok := inst.(*ssa.Slice)
+		return ok && s.High != nil && w.slice(s.X.Type())
 	})
 }
 
@@ -172,30 +185,16 @@ func (w *elementWrites) overwrites(c *ssa.Call) bool {
 		}
 		return false
 	}
-	return writes(c) || reachable(c.Call.StaticCallee(), map[*ssa.Function]bool{}, writes)
+	return writes(c) || w.code.changes(c.Call.StaticCallee(), map[*ssa.Function]bool{}, writes)
 }
 
-// reachable reports whether found holds for an instruction of f or of a function
-// that f calls, directly or not.
-func reachable(f *ssa.Function, seen map[*ssa.Function]bool, found func(ssa.Instruction) bool) bool {
+// changes reports whether found holds for one of the instructions that
+// changesElements accepts, in f or in a function that f names, directly or not.
+func (x *codeIndex) changes(f *ssa.Function, seen map[*ssa.Function]bool, found func(ssa.Instruction) bool) bool {
 	if f == nil || seen[f] {
 		return false
 	}
 	seen[f] = true
-	if f.Pkg != nil {
-		buildPackage(f.Pkg)
-	}
-	for _, b := range f.Blocks {
-		for _, inst := range b.Instrs {
-			if found(inst) {
-				return true
-			}
-			for _, v := range inst.Operands(nil) {
-				if g, ok := (*v).(*ssa.Function); ok && reachable(g, seen, found) {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	n := x.elementNotes(f)
+	return slices.ContainsFunc(n.changes, found) || slices.ContainsFunc(n.callees, func(g *ssa.Function) bool { return x.changes(g, seen, found) })
 }
