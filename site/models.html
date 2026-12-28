@@ -57,7 +57,7 @@
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo setup -quint -lean=false -guide=false</code></pre></div>
 <p>Setup supports Linux and macOS. It shows its plan and asks first. Quint is a download of up to 140 MB. It needs neither Node nor Java, and this guide does not need Lean.</p>
-<p class="note">This guide needs Vergo v0.3.0 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
+<p class="note">This guide needs Vergo v0.3.1 or newer. <code>vergo version</code> shows yours. On Linux it also needs a C compiler such as <code>gcc</code>, for Go’s race detector.</p>
 </section>
 
 <section id="code">
@@ -461,7 +461,7 @@ func (s *Seat) current() string {
 
 <section id="keep">
 <h2>Keep the failing run</h2>
-<p>When a run fails, <code>vergo verify</code> prints commands for it. <code>vergo replay</code> plays that run again, so you can check a fix without waiting for the others. <code>vergo regress add</code> keeps it as a test.</p>
+<p>When a run fails, <code>vergo verify</code> prints commands for it. <code>vergo replay</code> plays that run again, so you can check a fix without waiting for the others. <code>vergo regress add</code> keeps it as a test. If a run has many steps, <code>vergo shrink</code> first looks for a shorter one that fails in the same way.</p>
 <p>Put the check in <code>Hold</code> back. Then run the command that keeps the run, with the file name that you see in place of <code>FILE</code>.</p>
 <div class="block one"><pre tabindex="0"><code data-lang="sh">vergo regress add -target seat-go -test TestSeatMBT -expect itf FILE</code></pre></div>
 <p>The run is now in <code>testdata/seat</code>, and the test tries it first every time. Commit it with the fix.</p>
@@ -484,7 +484,7 @@ func (s *Seat) current() string {
 <h2>Check pull requests</h2>
 <p>If you already use the <a href="guide.html#ci">GitHub Action</a> for rules, one more setting runs your models as well.</p>
 <p class="name">.github/workflows/vergo.yml, the last step</p>
-<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.3.0
+<div class="block"><pre tabindex="0"><code data-lang="yaml">      - uses: nickethier/vergo@v0.3.1
         with:
           quint: true</code></pre></div>
 <p>When the code and a model disagree, the summary shows the steps that led there. It also names every changed model, because a weaker model is easier to pass.</p>
@@ -492,7 +492,7 @@ func (s *Seat) current() string {
 
 <section id="pass">
 <h2>What a pass means</h2>
-<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For new runs each time, remove <code>Seed</code>. For more or longer ones, raise <code>Traces</code> or <code>MaxSteps</code>.</p>
+<p>A pass means that your code did what the model says in these runs. It does not cover runs that were not tried. The test uses a fixed seed, so it plays the same runs each time. For new runs each time, remove <code>Seed</code>. For more or longer ones, raise <code>Traces</code> or <code>MaxSteps</code>. To search for as long as you like, run <code>vergo hunt -target seat-go -time 30m</code>. It stops at the first run that fails.</p>
 <p>It also depends on three things that you wrote: the model, the calls for each action, and what <code>Snapshot</code> reads. A bug in something you do not read back stays hidden.</p>
 <p>Each step runs until your code has nothing left to do, so the model does not choose what happens in the middle of a step. If you had only stopped the timer in <code>Release</code>, this test would pass. A timer that fires at the same moment could still take Ann’s seat.</p>
 </section>
