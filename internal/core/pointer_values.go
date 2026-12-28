@@ -241,8 +241,8 @@ func pointedTo(t types.Type) types.Type {
 
 // pointerSkips returns the rules for skipped fields in a graph where pointers
 // are values. A field that leads back to its own struct has no finite model.
-func pointerSkips(maps bool) *skipSet {
-	return &skipSet{values: true, maps: maps, partial: map[string]bool{}}
+func pointerSkips(rules fieldRules) *skipSet {
+	return &skipSet{values: true, fieldRules: rules, partial: map[string]bool{}}
 }
 
 // models reports whether a record for struct holder can have a field of type t.
@@ -277,7 +277,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 	if !s.values && s.variants.covers(t) {
 		return !s.reachesStruct(t, types.Unalias(holder))
 	}
-	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t)
+	return modeledField(t, s.pointer) || s.maps && mapField(t) || s.unknown && isDependency(t) || s.parts && (s.maps || !isGoMap(t)) && s.partialElement(t)
 }
 
 // isAddress reports whether v names a place inside another variable, so it is
@@ -735,7 +735,11 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 		}
 		return nil
 	}
-	for _, e := range slices.Concat(n.Checks, []*Expr{n.Cond}, n.Values) {
+	exprs := slices.Concat(n.Checks, []*Expr{n.Cond}, n.Values)
+	for _, s := range n.ReceiverStores {
+		exprs = append(exprs, s.Value)
+	}
+	for _, e := range exprs {
 		if err := visit(e, depth); err != nil {
 			return err
 		}

@@ -43,7 +43,7 @@ packages:
         feature: func.method
       - selector: Counter.Replace
         code: unsupported_operation
-        feature: type.struct
+        feature: type.pointer
       - selector: Set.PokeAny
         code: unsupported_operation
         feature: type.slice

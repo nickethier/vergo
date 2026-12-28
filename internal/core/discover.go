@@ -417,9 +417,9 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 		return
 	}
 	if root == (entryBoundary{}) {
-		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, true, false, nil, resultStructs(sig)...)}
+		l.graph = &graph{fieldMaps: true, skips: signatureSkips(sig, fieldRules{maps: true}, resultStructs(sig)...)}
 		if pointers {
-			l.graph = &graph{fieldMaps: true, skips: pointerSkips(true), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
+			l.graph = &graph{fieldMaps: true, skips: pointerSkips(fieldRules{maps: true}), pointers: true, variants: &variantSet{open: true, errors: &errorQuestions{}}}
 			l.graph.skips.variants = l.graph.variants
 		}
 		if unknown {
