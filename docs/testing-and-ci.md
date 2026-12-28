@@ -70,11 +70,14 @@ go test ./internal/core -run=^$ -fuzz=^FuzzLoadValidateRender$ -fuzztime=30s
 go run ./internal/hunt -n 200 -seed 1      # one round of random functions
 go run ./internal/hunt -time 20m -out found # new seeds until the time is up
 go run ./internal/hunt -dir internal/hunt/testdata/found # functions that you wrote
+go run ./internal/hunt -dir testdata/rules/shop -all     # all code of a package, also of another module
 ```
 
 A round writes functions from the rules in `internal/hunt/grammar.txt`, which combine features such as aliased slices, closures, maps and errors. It removes the statements that Vergo refuses. Then it calls compiled Go and compares both models of each function, on its own and in a rule, on `linux/amd64` and `linux/386`. The IR evaluator runs all models and Lean runs some of them. A function that differs is made smaller and printed with the seed that repeats it.
 
 With `-dir`, the package can have any exported functions whose inputs and results are numbers, Booleans, strings, slices, arrays or structs. An input can also be an interface of the package, whose methods the tool then writes itself. This is the quickest way to check a new feature: write the cases that could go wrong and run them. Add rules for the feature to `grammar.txt`, so that every night combines it with the others. When you fix a wrong model, add its smallest function to `internal/hunt/testdata/found`.
+
+Add `-all` to compare code that was not written for the hunt. The tool then works on a copy of the module and calls private functions, methods and functions with errors or pointers through functions of its own. A difference can also come from the assumptions, such as the order in which an unstable sort leaves equal elements, so read the code before you call it a wrong model.
 
 The hunt compares only results. It says nothing about code that Vergo refuses, and it takes the assumptions in Vergo's reports for granted.
 
