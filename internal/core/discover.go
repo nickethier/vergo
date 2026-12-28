@@ -71,6 +71,9 @@ type DiscoveredSymbol struct {
 	// Blockers lists every known blocker of a blocked symbol. Only
 	// DiscoverBlockers fills it.
 	Blockers []Blocker `json:"blockers,omitempty"`
+	// Complete says that the compiler accepts the symbol without the code that
+	// Blockers lists.
+	Complete bool `json:"blockers_complete,omitempty"`
 	// SkippedFields states, for each struct of a candidate method, which Go
 	// fields have no model and what that means for a proof.
 	SkippedFields []string `json:"skipped_fields,omitempty"`
@@ -106,22 +109,39 @@ const (
 // Discover inventories Go declarations and checks extraction and auto rendering
 // in the active Go build context. It neither runs Lean nor verifies a property.
 func Discover(dir string, patterns ...string) (DiscoveryReport, error) {
-	return discover(dir, "", false, patterns...)
+	return discover(dir, "", firstBlocker, patterns...)
 }
 
-// DiscoverBlockers is Discover, or DiscoverSelector when selected is not
-// empty, with every known blocker listed for each blocked symbol.
+// DiscoverBlockers is Discover, or DiscoverSelector when selected is not empty,
+// with everything that blocks each blocked symbol. It asks the compiler again
+// without each blocker, which takes seconds for one symbol.
 func DiscoverBlockers(dir, selected string, patterns ...string) (DiscoveryReport, error) {
-	return discover(dir, selected, true, patterns...)
+	return discover(dir, selected, everyBlocker, patterns...)
 }
+
+// EstimateBlockers is DiscoverBlockers with a list that comes from looking at
+// each part of a function on its own. It takes less time for a whole module, but
+// it names things that do not matter and misses others.
+func EstimateBlockers(dir string, patterns ...string) (DiscoveryReport, error) {
+	return discover(dir, "", estimatedBlockers, patterns...)
+}
+
+// blockerDetail is what discover finds out about a blocked symbol.
+type blockerDetail int
+
+const (
+	firstBlocker blockerDetail = iota
+	everyBlocker
+	estimatedBlockers
+)
 
 // DiscoverSelector probes one requested instantiation in the same two package
 // loads as discovery. Never reuse go/types arguments across package loads.
 func DiscoverSelector(dir, pkg, selected string) (DiscoveryReport, error) {
-	return discover(dir, selected, false, pkg)
+	return discover(dir, selected, firstBlocker, pkg)
 }
 
-func discover(dir, selected string, audit bool, patterns ...string) (report DiscoveryReport, err error) {
+func discover(dir, selected string, detail blockerDetail, patterns ...string) (report DiscoveryReport, err error) {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
@@ -176,7 +196,7 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 				pkg.Status, pkg.FailedStage = discoveryLoadError, "declaration"
 				pkg.Errors = []DiscoveryIssue{{Code: "symbol_not_found", Message: fmt.Sprintf("missing declaration %q", selected), NextAction: "Scan the package without a selector."}}
 			}
-			if audit && len(pkg.Symbols) != 0 || slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+			if detail != firstBlocker && len(pkg.Symbols) != 0 || slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
 				probePatterns = append(probePatterns, p.PkgPath)
 			}
 		}
@@ -185,7 +205,7 @@ func discover(dir, selected string, audit bool, patterns ...string) (report Disc
 	report.Stats.DiscoveryMS = milliseconds(time.Since(start))
 	if len(probePatterns) != 0 {
 		probeStart := time.Now()
-		report.probe(cfg, probePatterns, audit)
+		report.probe(cfg, probePatterns, detail)
 		report.Stats.ProbeMS = milliseconds(time.Since(probeStart))
 	}
 	report.Stats.Packages = len(report.Packages)
@@ -477,7 +497,8 @@ func checkSignature(fset *token.FileSet, dir string, sig *types.Signature, decl 
 	}
 }
 
-func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bool) {
+func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, detail blockerDetail) {
+	audit := detail != firstBlocker
 	dir := cfg.Dir
 	cfg.Mode = packages.LoadAllSyntax
 	if audit {
@@ -586,6 +607,10 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 	if !audit || err != nil {
 		return
 	}
+	if detail == everyBlocker {
+		r.searchBlockers(cfg, ps, byPath)
+		return
+	}
 	// Audit after every probe. Building more SSA bodies can change how the
 	// compiler describes a callee that it rejects.
 	auditor := newAuditor(dir, prog, ps)
@@ -597,6 +622,36 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, audit bo
 		for j := range p.Symbols {
 			if s := &p.Symbols[j]; s.Status == discoveryBlocked {
 				s.Blockers = auditor.symbol(entryFunction(src[byPath[p.Package]], s.Selector), s)
+			}
+		}
+	}
+}
+
+// searchBlockers looks for everything that blocks each symbol. It comes after
+// all models, because it changes the syntax while it works.
+func (r *DiscoveryReport) searchBlockers(cfg packages.Config, ps []*packages.Package, byPath map[string]int) {
+	b := newBlockerSearch(cfg)
+	for i := range r.Packages {
+		p := &r.Packages[i]
+		if p.Status == discoveryLoadError {
+			continue
+		}
+		loaded := ps[byPath[p.Package]]
+		for j := range p.Symbols {
+			s := &p.Symbols[j]
+			if s.Status != discoveryBlocked {
+				continue
+			}
+			first := Blocker{Fix: Fix(cmp.Or(string(s.Blocker.Feature), string(FixUntagged))), Message: s.Blocker.Message, Location: s.Blocker.Location, Source: sourceCompiler}
+			if decl := functionDeclaration(loaded, s.Selector); decl != nil && s.Blocker.Code != "unselectable_declaration" {
+				var args []types.Type
+				if s.Provenance == "explicit" {
+					_, args, _ = resolveSelector(loaded.Types, s.ConcreteSelector)
+				}
+				s.Blockers, s.Complete = b.list(loaded, decl, false, args...)
+			}
+			if len(s.Blockers) == 0 {
+				s.Blockers, s.Complete = []Blocker{first}, false
 			}
 		}
 	}
