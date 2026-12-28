@@ -131,6 +131,8 @@ test the code.
   its steps. If your code needs more than a few milliseconds for a run, lower
   `Traces` while you work.
 - A tuple of the model is an `itf.Tuple` in `Snapshot`, also inside a set.
+- `-omit` leaves out whole variables. If your code cannot show one field of a
+  record, such as the time that a lease has left, make it a variable of its own.
 - `vergo connect` does not change a test that exists. If you add an action to the
   model later, add its `mbt.Bind` and its line in `Require` by hand.
 - The Go check uses the race detector, which needs a C compiler on Linux. Add
@@ -219,6 +221,29 @@ order. [Test code that sends messages](quint-messages.md) shows how, with a
 ready-made network for the model and one for Go. The [raft example](../examples/distributed/raft/) does this for an
 existing library, without changing it.
 
+### Run a whole server in the test
+
+If your server is written in Go, the test can often run all of it in the bubble,
+with its files, timers and background loops. Minutes of its time then pass in a
+few milliseconds, so one run can let leases expire and restart the server.
+
+- Start the server in `Reset` without its listener, and call it through its Go
+  API or a client that needs no network. Some projects have one for their own
+  use, often called an embedded or in-process client. For gRPC and HTTP see
+  [connections in memory](quint-messages.md#services-that-talk-http).
+- Give it a new directory for each run, and turn off `fsync` if it has a setting
+  for that.
+- Stop everything in `Close`. A step that restarts the server stops it and starts
+  it on the same directory.
+- Wait in the handler for loops that look for work at intervals, for example with
+  `time.Sleep(200 * time.Millisecond)`. That moves only the clock of the bubble.
+  Choose timeouts in the model so that these short waits cannot decide the result.
+
+**A channel in a package variable stops the clock.** It was made before the
+bubble, so Go must assume that something outside could use it. `vergo verify`
+then stops after a minute and says so. Make the channel where it is used. For a
+channel that is never closed, `nil` does the same.
+
 ### Databases and other servers
 
 A step ends when every goroutine in the bubble waits for another one, or for the
@@ -267,8 +292,9 @@ go mod edit -replace example.org/orders=../
 ```
 
 Write the model there and run `vergo connect` and `vergo verify` in that
-directory. The test can import the packages of the library, also those in
-`internal`, but not use names that are not exported. An edit to the library
+directory. If a `go.work` file lists the modules of your repository, add the new
+one with `go work use .`, or set `GOWORK=off`. The test can import the packages of
+the library, also those in `internal`, but not use names that are not exported. An edit to the library
 still makes the results stale.
 
 ## Read a verification result

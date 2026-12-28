@@ -1206,7 +1206,7 @@ func applyLinks(root string, file *manifest.File, plan []plannedCheck, receipts 
 				bad = append(bad, fmt.Sprintf("%s (%s)", id, state))
 			}
 		}
-		if len(bad) > 0 && (c.passes() || c.Freshness == "stale") {
+		if len(bad) > 0 && (c.passes() || c.Freshness == "stale" && c.ErrorCode != "inputs_changed") {
 			c.fail("linked_target_unverified", "linked target(s) lack current passing evidence: "+strings.Join(bad, ", ")+"; run vergo verify "+strings.Join(links, " "), c.Freshness)
 		}
 	}

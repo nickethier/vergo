@@ -48,3 +48,13 @@ func TestLibraryGo(t *testing.T) {
 		}
 	}
 }
+
+// The next command checks what is missing, not again what has just run.
+func TestUncheckedModelSaysWhatToRun(t *testing.T) {
+	c := verificationCheck{Target: "orders-go", Engine: engineConformance, ErrorCode: "linked_target_unverified", Error: "x",
+		Rerun: "vergo verify orders-go", LinkStatuses: map[string]string{"stock-model": "missing", "orders-model": "stale", "other": "fresh"}}
+	_, lines := c.failText()
+	if got, want := lines[len(lines)-1], "Next: vergo verify orders-model stock-model"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

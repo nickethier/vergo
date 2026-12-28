@@ -255,6 +255,15 @@ func (c verificationCheck) failText() (string, []string) {
 		headline = "the check ran out of time"
 	case "linked_target_unverified":
 		headline = "a target this one depends on has no current pass"
+		var open []string
+		for id, state := range c.LinkStatuses {
+			if state != "fresh" {
+				open = append(open, id)
+			}
+		}
+		slices.Sort(open)
+		// This check itself counts again as soon as the others pass.
+		next = "Next: vergo verify " + strings.Join(open, " ")
 	default:
 		if c.Completed && c.Status != "" {
 			headline = "failed (" + c.Status + ")"
