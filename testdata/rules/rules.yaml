@@ -133,6 +133,7 @@ rules:
   - {name: RuleFirstCodeIsFirst, topic: iterators}
   - {name: RuleFirstCodeNotEmpty, topic: iterators}
   - {name: RuleFirstFailure, topic: errors as values}
+  - {name: RuleFirstPickupKnown, topic: lists of times}
   - {name: RuleFirstRawLenNonNegative, topic: examples of real code}
   - {name: RuleFirstWeightReadsFour, topic: binary messages}
   - {name: RuleFlagWins, topic: variadic parameters}
@@ -188,6 +189,7 @@ rules:
   - {name: RuleLastHostWins, topic: functions as values}
   - {name: RuleLastSaleHasSKU, topic: maps that a function builds}
   - {name: RuleLastSaleIsLast, topic: maps that a function builds}
+  - {name: RuleLatePickupsFit, topic: lists of times}
   - {name: RuleLatestEitherOrder, topic: times}
   - {name: RuleLeaveGone, topic: lists and recursion}
   - {name: RuleLeaveOne, topic: lists and recursion, false: a customer can wait twice}
@@ -280,7 +282,11 @@ rules:
   - {name: RulePercentInRange, topic: floating-point numbers}
   - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePhotoStaysInside, topic: standard library parsing, false: a product named .. leads out of the photos}
+  - {name: RulePickupFoundInList, topic: lists of times}
   - {name: RulePickupGateExists, topic: strings, false: gate 401 does not exist}
+  - {name: RulePickupOrder, topic: lists of times}
+  - {name: RulePickupsHaveLimit, topic: lists of times}
+  - {name: RulePickupsLeftAreLater, topic: lists of times}
   - {name: RulePlaceLabelKeepsShelf, topic: strings, false: a shelf can have a slash in its name}
   - {name: RulePlaceLabelReadsBack, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
@@ -299,6 +305,8 @@ rules:
   - {name: RulePricesInOrder, topic: sorting}
   - {name: RulePricesInOrderAnywhere, topic: sorting}
   - {name: RulePricesKept, topic: functions as values}
+  - {name: RulePricesRise, topic: slices and loops}
+  - {name: RulePricesRiseStrictly, topic: slices and loops, false: two prices next to each other can be equal}
   - {name: RulePricesUpTo, topic: functions as values}
   - {name: RuleProductName, topic: functions as values}
   - {name: RuleProductionScale, topic: maps in structs}

@@ -717,7 +717,7 @@ A function can write to a local `strings.Builder`, also in a loop, with `WriteSt
 
 ### Pass a function
 
-Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
+Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, a method named by its type such as `slices.IsSortedFunc(runs, time.Time.Compare)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
 
 The function can come from another one that keeps a count or changes its argument first:
 

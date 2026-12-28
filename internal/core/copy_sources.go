@@ -38,6 +38,9 @@ type packageSource struct {
 	decls  map[*types.Func]*ast.FuncDecl
 	files  map[*ast.FuncDecl]*ast.File
 	writes map[ast.Node]*variableUses // by declaration
+	// expressions has a function literal for each method expression, such as
+	// time.Time.Compare, that stands for a function value.
+	expressions map[*ast.SelectorExpr]*ast.FuncLit
 	// temporary is set for a package that ownedRoot made for one root.
 	temporary bool
 }
