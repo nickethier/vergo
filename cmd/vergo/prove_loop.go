@@ -154,6 +154,95 @@ func shortenStrings(v *core.RenderValue) {
 	}
 }
 
+// lengthLimits says which inputs of a rule its proof assumes to be shorter than
+// an int can count.
+type lengthLimits struct{ strings, slices bool }
+
+// In a list of flags, the number of a flag is 64 times an index, which wraps
+// around for a slice that is almost as long as an int can count.
+const (
+	longestSlice          = longestString
+	shortSlicesAssumption = "Slices have fewer than 2^56 elements, which is far more than a computer can hold. Vergo assumes this only for rules that have no proof for longer slices, because an int has to hold numbers such as len(xs)+1, and never for slices of empty structs, which take no memory."
+)
+
+// shiftedNumber finds the product of an int and a power of two, as in w<<6.
+var shiftedNumber = regexp.MustCompile(`<<< \(\d+ : Nat\)\)\.toInt`)
+
+// calculatesLengths reports whether a limit for the length of slices could help
+// to prove a rule: the code makes a list, or calculates with a length or with a
+// number that an index can be.
+func calculatesLengths(model string) bool {
+	return strings.Contains(model, "replicate") || strings.Contains(model, " * ") || strings.Contains(model, " <<< (") || addsToLength(model)
+}
+
+// addsToLength reports whether the code computes a sum with a length that can
+// wrap around. A length minus a constant cannot.
+func addsToLength(model string) bool {
+	const wrap = "BitVec.ofInt 64 ("
+	for {
+		_, rest, ok := strings.Cut(model, wrap)
+		if !ok {
+			return false
+		}
+		model = rest
+		depth := 1
+		end := strings.IndexFunc(rest, func(c rune) bool {
+			switch c {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			return depth == 0
+		})
+		if end < 0 {
+			return false
+		}
+		if sum := rest[:end]; !strings.HasPrefix(sum, "-") && strings.Contains(sum, " + ") && strings.Contains(sum, ".length") {
+			return true
+		}
+	}
+}
+
+// takesMemory reports whether every value of a type takes at least one byte. It
+// is false if that is not certain.
+func takesMemory(v core.RenderValue) bool {
+	switch {
+	case len(v.Fields) != 0:
+		return slices.ContainsFunc(v.Fields, func(f core.RenderBinder) bool { return takesMemory(f.Value) })
+	case strings.HasPrefix(v.GoType, "["):
+		// The length of an array is part of its type.
+		return strings.HasPrefix(v.GoType, "[]") || v.Element != nil && v.Min != "0" && takesMemory(*v.Element)
+	}
+	return v.GoType == "string" || v.GoType == "bool" || v.Width != 0
+}
+
+// isLongSlice reports whether v is a slice that no computer can hold if it has
+// 2^56 elements.
+func isLongSlice(v core.RenderValue) bool {
+	return strings.HasPrefix(v.GoType, "[]") && v.Element != nil && takesMemory(*v.Element)
+}
+
+// hasSlice reports whether shortenSlices limits something in a rule's input.
+func hasSlice(v core.RenderValue) bool {
+	return isLongSlice(v) || v.Element != nil && hasSlice(*v.Element) ||
+		slices.ContainsFunc(v.Fields, func(f core.RenderBinder) bool { return hasSlice(f.Value) })
+}
+
+// shortenSlices limits the length of each slice in a rule's input whose elements
+// take memory.
+func shortenSlices(v *core.RenderValue) {
+	if isLongSlice(*v) {
+		v.Max = longestSlice
+	}
+	if v.Element != nil {
+		shortenSlices(v.Element)
+	}
+	for i := range v.Fields {
+		shortenSlices(&v.Fields[i].Value)
+	}
+}
+
 // loopProof proves a rule that needs the results of loops, its own or those of
 // functions that it calls. The search in rule_loop.lean reads the model itself.
 // The proof first follows up to the given number of passes of the rule's own

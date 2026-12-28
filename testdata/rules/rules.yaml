@@ -83,6 +83,8 @@ rules:
   - {name: RuleCrateFits, topic: shifts and bit masks}
   - {name: RuleCrateIsPowerOfTwo, topic: shifts and bit masks}
   - {name: RuleCrateNotTooLarge, topic: shifts and bit masks}
+  - {name: RuleCupRackOneMore, topic: slices and loops}
+  - {name: RuleCupRackSlotsEnough, topic: slices and loops}
   - {name: RuleDebugIsOptIn, topic: map arguments}
   - {name: RuleDedupeShortens, topic: slices and loops}
   - {name: RuleDefaultPort, topic: map arguments}

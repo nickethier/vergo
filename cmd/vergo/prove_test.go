@@ -331,6 +331,10 @@ func proveRules(t *testing.T, source, tests string, n int) {
 			if want := splitsStrings(rule.Program) || strings.HasSuffix(rule.Name, "NoLimit"); r.Status == ruleProved && assumes != want {
 				t.Errorf("%s: assumes that strings are short: %v", rule.Name, assumes)
 			}
+			assumes = strings.Contains(strings.Join(r.Assumptions, "\n"), shortSlicesAssumption)
+			if r.Status == ruleProved && assumes != strings.HasSuffix(rule.Name, "ShortSlices") {
+				t.Errorf("%s: assumes that slices are short: %v", rule.Name, assumes)
+			}
 			if !strings.HasPrefix(rule.Name, "RuleFalse") {
 				if r.Status != ruleProved {
 					t.Errorf("%s: %s %+v", rule.Name, r.Status, r.Reason)
