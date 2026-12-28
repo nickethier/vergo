@@ -46,6 +46,8 @@ Running it again is safe. It does only what is still missing.
 
 On other platforms, install Lean 4.22.0 yourself and put it on `PATH`.
 
+**On a Mac.** Proofs work on Apple silicon and on Intel. [A weekly run](testing-and-ci.md#macos) checks setup, the demo and the rules benchmark on both. On GitHub's Intel Macs, setup takes four to five minutes in total. The archives of the [releases](https://github.com/nickethier/vergo/releases) are not signed by Apple, so macOS can refuse to open a `vergo` that you downloaded with a browser. Install with `go install` instead, or check the archive against `checksums.txt` and then run `xattr -d com.apple.quarantine vergo`.
+
 ## The Quint install
 
 Only `vergo setup -quint` installs Quint. It needs neither Node nor npm. The option needs Vergo v0.3.0 or newer.

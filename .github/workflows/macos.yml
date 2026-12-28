@@ -1,89 +1,60 @@
 name: Vergo macOS
 
-# Temporary: explores what works on macOS. Runs on this branch only.
+# The other workflows prove rules on Linux only. This one does it on a Mac,
+# with Apple silicon and with Intel. It takes too long for every pull request.
 on:
-  push:
-    branches: [claude/project-thread-udy5bc]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 9 * * 0"
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+      - .github/workflows/try-macos.sh
+      - internal/lean/**
+
 permissions:
   contents: read
+
 concurrency:
-  group: macos-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  explore:
-    name: ${{ matrix.what }} ${{ matrix.runner }}
+  proofs:
+    name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel]
-        what: [setup, benchmark, tests]
+        include:
+          - platform: darwin/arm64
+            runner: macos-15
+          - platform: darwin/amd64
+            runner: macos-15-intel
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27.5"
-      - name: Machine
+          cache: true
+
+      - name: Check the platform
+        run: test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.platform }}"
+
+      - name: Run the release, setup, demo and verify
+        run: sh .github/workflows/try-macos.sh
+
+      # The page has the results on Linux. A rule that is settled there must be
+      # settled here too.
+      - name: Compare the rules benchmark with Linux
+        if: ${{ !cancelled() }}
         run: |
-          sw_vers; uname -m; sysctl -n hw.ncpu hw.memsize; df -h ~; go env GOOS GOARCH CGO_ENABLED; bash --version | head -1; which lean java zstd || true
-      - name: Released archive
-        if: ${{ !cancelled() && matrix.what == 'setup' }}
-        run: |
-          set -x
-          mkdir "$RUNNER_TEMP/a"; cd "$RUNNER_TEMP/a"
-          n=vergo_v0.4.0_darwin_$(go env GOARCH)
-          for f in $n.tar.gz checksums.txt; do curl -sSfLO https://github.com/nickethier/vergo/releases/download/v0.4.0/$f; done
-          shasum -a 256 --ignore-missing -c checksums.txt
-          tar xzf $n.tar.gz; ls -l $n; file $n/vergo
-          codesign -dvv $n/vergo || true
-          ./$n/vergo version
-          time ./$n/vergo demo
-          spctl -a -vv -t execute $n/vergo || true
-          cp $n/vergo q; xattr -w com.apple.quarantine "0081;00000000;Safari;" q
-          (./q version & p=$!; sleep 20; kill $p) || echo "quarantined: exit $?"
-          mkdir m; cd m; go mod init example.com/m; time ../$n/vergo setup -yes
-          ls -la . .agents/skills .claude/skills; du -sh ~/.vergo ~/Library/Caches/vergo
-          ../$n/vergo doctor
-          time ../$n/vergo demo
-          ../$n/vergo demo -dir d; cd d; time ../../$n/vergo verify ./... || true
-          rm -rf ~/.vergo ~/Library/Caches/vergo
-      - name: Build
-        run: go build -o "$RUNNER_TEMP/bin/vergo" ./cmd/vergo && echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Setup, demo and verify from this checkout
-        if: ${{ !cancelled() && matrix.what != 'tests' }}
-        run: |
-          set -x
-          cd testdata/action/good
-          time vergo setup -yes -guide=false
-          time vergo demo
-          vergo doctor || true
-          time vergo verify ./...
-          cd ../bad; vergo verify ./... || true
-      - name: Self-verify
-        if: ${{ !cancelled() && matrix.what == 'setup' }}
-        run: time vergo verify evaluator-bool matrix outbox-kernel
-      - name: Action
-        if: ${{ !cancelled() && matrix.what == 'setup' }}
-        uses: ./
-        with:
-          working-directory: testdata/action/model
-          quint: true
-        continue-on-error: true
-      - name: Benchmark
-        if: ${{ !cancelled() && matrix.what == 'benchmark' }}
-        run: |
-          cd testdata/rules/shop
-          time vergo verify --json -timeout 5m ./... > "$RUNNER_TEMP/bench.json" || true
-          head -c 600 "$RUNNER_TEMP/bench.json"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() && matrix.what == 'benchmark' }}
-        with:
-          name: bench-${{ matrix.runner }}
-          path: ${{ runner.temp }}/bench.json
-      - name: Go tests without Lean
-        if: ${{ !cancelled() && matrix.what == 'tests' }}
-        run: GOGC=400 go run ./internal/citest -timeout=15m > "$RUNNER_TEMP/tests.txt" 2>&1; r=$?; grep -E "^(--- FAIL|FAIL|panic)|exit status" "$RUNNER_TEMP/tests.txt" | head -200; tail -c 60000 "$RUNNER_TEMP/tests.txt"; exit $r
-        shell: bash {0}
+          set -eu
+          go run ./cmd/vergo setup -yes -guide=false -library=false
+          go run ./internal/rulebench -native

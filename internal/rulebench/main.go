@@ -3,8 +3,13 @@
 //
 //	go run ./internal/rulebench          # print the report
 //	go run ./internal/rulebench -write   # rewrite docs/rule-coverage.md
+//	go run ./internal/rulebench -native  # run on this platform and compare
 //
-// It needs Lean on PATH and runs the service's code. It downloads nothing.
+// With -native, the results are for the platform it runs on instead of
+// linux/amd64. It fails if a rule that the page calls settled is not settled
+// here. Add -run REGEXP to check only some of the rules.
+//
+// It needs Lean, on PATH or from vergo setup, and runs the service's code. It downloads nothing.
 package main
 
 import (
@@ -16,6 +21,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -57,14 +64,23 @@ type result struct {
 
 func main() {
 	write := flag.Bool("write", false, "rewrite "+reportFile)
+	native := flag.Bool("native", false, "use this computer's platform and compare with "+reportFile)
+	only := flag.String("run", "", "with -native, check only the rules that match this regular `expression`")
 	flag.Parse()
-	if err := run(*write); err != nil {
+	if err := run(*write, *native, *only); err != nil {
 		fmt.Fprintln(os.Stderr, "rulebench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(write bool) error {
+func run(write, native bool, only string) error {
+	if native && write || !native && only != "" {
+		return errors.New("-write needs every rule on linux/amd64, so it excludes -native and -run, and -run needs -native")
+	}
+	selected, err := regexp.Compile(only)
+	if err != nil {
+		return err
+	}
 	pins, err := readPins(pinFile)
 	if err != nil {
 		return fmt.Errorf("run rulebench from the repository root: %w", err)
@@ -80,6 +96,9 @@ func run(write bool) error {
 		return fmt.Errorf("build vergo: %w\n%s", err, out)
 	}
 	for name, value := range buildContext {
+		if native && (name == "GOOS" || name == "GOARCH") {
+			value = map[string]string{"GOOS": runtime.GOOS, "GOARCH": runtime.GOARCH}[name]
+		}
 		if err := os.Setenv(name, value); err != nil {
 			return err
 		}
@@ -88,13 +107,18 @@ func run(write bool) error {
 	if err != nil {
 		return err
 	}
-	verdicts, err := verify(vergo)
+	pins = slices.DeleteFunc(pins, func(p pin) bool { return !selected.MatchString(p.Name) })
+	rules := slices.DeleteFunc(found.Rules, func(r core.Rule) bool { return !selected.MatchString(r.Name) })
+	verdicts, err := verify(vergo, only)
 	if err != nil {
 		return err
 	}
-	results, err := combine(pins, found.Rules, verdicts)
+	results, err := combine(pins, rules, verdicts)
 	if err != nil {
 		return err
+	}
+	if native {
+		return compare(results)
 	}
 	goVersion, err := exec.Command("go", "env", "GOVERSION").Output()
 	if err != nil {
@@ -113,6 +137,22 @@ func run(write bool) error {
 	}
 	_, err = os.Stdout.WriteString(page)
 	return err
+}
+
+// compare prints the results and fails if this platform settles less than the
+// page, which is for linux/amd64.
+func compare(results []result) error {
+	page, err := os.ReadFile(reportFile)
+	if err != nil {
+		return err
+	}
+	counts := map[string]int{}
+	for _, r := range results {
+		counts[r.status]++
+		fmt.Printf("%-9s %s\n", r.status, r.Name)
+	}
+	fmt.Printf("\n%d proved, %d broken, %d unproved, %d blocked (%s/%s)\n", counts[proved], counts[broken], counts[unproved], counts[blocked], runtime.GOOS, runtime.GOARCH)
+	return regressions(string(page), results)
 }
 
 func readPins(name string) ([]pin, error) {
@@ -169,9 +209,9 @@ type verdict struct {
 	} `json:"reason"`
 }
 
-func verify(vergo string) ([]verdict, error) {
+func verify(vergo, only string) ([]verdict, error) {
 	// The report should depend on the proofs more than on the computer.
-	cmd := exec.Command(vergo, "verify", "--json", "-timeout", "5m", "./...")
+	cmd := exec.Command(vergo, "verify", "--json", "-timeout", "5m", "-run", only, "./...")
 	cmd.Dir = serviceDir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

@@ -5,6 +5,7 @@ Pushing a version tag publishes a release. The [release workflow](../.github/wor
 1. Write the release notes in `docs/releases/vX.Y.Z.md` and merge them to main. In the same pull request, update the version in the README and `docs`, and remove the notes that say a feature is not released yet: `git grep -n -e "@main" -e "in a release yet" -- "*.md"`. The tag does not exist until step 4, so say which version a feature needs instead of calling it released. Without that file, GitHub generates notes from the merged pull requests.
 2. Wait for [Vergo CI](https://github.com/nickethier/vergo/actions/workflows/verify.yml) to pass on the main commit you want to release. Later merges do not cancel that run once it has started. If a later merge replaced it while it waited, its page says it was cancelled: choose **Re-run all jobs** there. A run started that way is never replaced.
 3. Wait for a [Vergo Nightly](https://github.com/nickethier/vergo/actions/workflows/nightly.yml) run to pass on the same commit. Only that run checks the tests on the older Go release and the [proofs about Go's own library](../stdlib/README.md). To start one while the commit is the latest on main, use **Run workflow** on that page. The release workflow refuses a commit that is not on main or is missing either run. If the latest commit is a refresh of the [coverage pages](testing-and-ci.md#coverage-pages), tag that one: the runs of the commit below it count too.
+   Also start [Vergo macOS](https://github.com/nickethier/vergo/actions/workflows/macos.yml) there. The release workflow does not wait for it, but a failure means that proofs do not work on a Mac.
 4. Tag that commit and push the tag.
 
    ```sh
@@ -27,6 +28,14 @@ The tag is also the version of the [GitHub Action](github-action.md), which buil
 The Go command stamps the version into the binary from the tag, for both `go install` and the archives. There is no version constant to update.
 
 The archives are built with the newest Go release in the [CI matrix](testing-and-ci.md#supported-go-releases). A Vergo binary may fail to load code for a Go release newer than the one that built it, so publish a new version when a new Go release joins the matrix, and update the Go version in the release workflow in the same pull request.
+
+## Signing for macOS
+
+The macOS archives are not signed or notarized, so macOS can refuse a `vergo` that was downloaded with a browser. `go install` is not affected. To change that:
+
+1. Join the Apple Developer Program, which costs 99 US dollars a year, and create a Developer ID Application certificate.
+2. Store the certificate, its password and an App Store Connect API key as secrets that only the release workflow can read.
+3. In the release workflow, sign both binaries on a macOS runner with `codesign --options runtime --timestamp` before they are packed, and send them to Apple with `xcrun notarytool submit --wait`. Apple's answer cannot be attached to a plain binary, so a Mac asks Apple about it on the first start.
 
 ## Try the build locally
 

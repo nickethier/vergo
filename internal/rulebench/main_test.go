@@ -80,6 +80,21 @@ func TestRegressions(t *testing.T) {
 	}
 }
 
+// The page is for every rule on linux/amd64, so only -native can leave some out.
+func TestFlags(t *testing.T) {
+	for _, test := range []struct {
+		write, native bool
+		only          string
+	}{{true, true, ""}, {true, false, "A"}, {false, false, "A"}} {
+		if err := run(test.write, test.native, test.only); err == nil || !strings.Contains(err.Error(), "excludes") {
+			t.Errorf("%+v: got %v", test, err)
+		}
+	}
+	if err := run(false, true, "("); err == nil || !strings.Contains(err.Error(), "missing closing") {
+		t.Errorf("got %v for a bad expression", err)
+	}
+}
+
 func TestCombine(t *testing.T) {
 	holds, wrong := pin{Name: "RuleA", Topic: "t"}, pin{Name: "RuleA", Topic: "t", False: "it wraps"}
 	ready := core.Rule{Name: "RuleA", Status: core.RuleReady}
