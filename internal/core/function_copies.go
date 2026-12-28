@@ -58,6 +58,7 @@ type copier struct {
 	unlocked  map[*types.Func]bool     // the functions that checkLocks accepts
 	reserves  token.Pos                // a statement that reserved replaced, see reserved_capacity.go
 	locks     bool                     // The copy leaves out calls of Lock and Unlock, see locks.go.
+	slices    bool                     // The copy has code of slice_sources.go.
 }
 
 // copyPackage holds the copies of functions of one package.
@@ -107,7 +108,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
-		about.locks, about.reserves = c.locks, c.reserves
+		about.locks, about.slices, about.reserves = c.locks, c.slices, c.reserves
 		if about.first = c.element; c.refused != nil {
 			about.refused = explain(*c.refused)
 			about.refused.feature = FeatureSlice

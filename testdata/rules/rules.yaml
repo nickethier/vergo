@@ -204,6 +204,7 @@ rules:
   - {name: RuleLimitNotNegative, topic: package variables}
   - {name: RuleLimitedAlwaysBelowHigh, topic: generic types, false: the lower limit can be above the higher one}
   - {name: RuleLimitedText, topic: generic types}
+  - {name: RuleLineupKeepsAll, topic: insert and compact}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
   - {name: RuleLoader, topic: examples of real code}
@@ -227,6 +228,11 @@ rules:
   - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMixInt, topic: examples of real code}
+  - {name: RuleMovedIsThere, topic: insert and compact}
+  - {name: RuleMovedKeepsFront, topic: insert and compact}
+  - {name: RuleMovedKeepsNumber, topic: insert and compact}
+  - {name: RuleMovedPushesBack, topic: insert and compact}
+  - {name: RuleMovedShiftsRest, topic: insert and compact}
   - {name: RuleMultiOption, topic: examples of real code}
   - {name: RuleMustWarehouse, topic: panics}
   - {name: RuleMutateSplit, topic: examples of real code}
@@ -249,6 +255,8 @@ rules:
   - {name: RuleNoteWithinLimit, topic: binary messages}
   - {name: RuleNumberSwitchesOn, topic: strings}
   - {name: RuleOfferInRange, topic: unknown dependencies}
+  - {name: RuleOncePerMomentSameLength, topic: insert and compact, false: two equal times in a row become one}
+  - {name: RuleOncePerMomentShortens, topic: insert and compact}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
   - {name: RuleOpenAccountInCredit, topic: constructors}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}

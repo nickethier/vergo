@@ -223,6 +223,9 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	if elements.locks {
 		p.Erased |= erasedLocks
 	}
+	if elements.slices {
+		p.Erased |= erasedSlices
+	}
 	if len(args) != 0 {
 		p.TypeArgs = typeNames(args)
 	}

@@ -139,7 +139,7 @@ These have no model:
 
 - `xs == nil` for a slice. The model does not tell nil from an empty slice.
 - A type declared inside a generic function.
-- Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, unless they only [sort it](#sort-a-slice). `slices.Concat`, `slices.Insert` and `slices.Compact` have no model for these types either.
+- Functions that change the elements of a slice of strings or structs, such as `slices.Reverse`, unless they only [sort it](#sort-a-slice). `slices.Concat` has no model for these types either.
 - A generic type that refers to itself, if the function reads that field.
 
 [Milestone 101](milestones/milestone-101.md) has examples and proofs.
@@ -780,6 +780,22 @@ func ByPrice(items []Item) []Item {
 It does not translate them. It assumes that they keep the elements and put them in the order of the comparison. Only `slices.SortStableFunc` and `sort.SliceStable` promise something about elements that compare as equal. Reports state this assumption, and tests compare it with real Go. For the three functions of package `slices`, [proofs of Go's own code](../stdlib/README.md#sorting-other-types) support it. A test shows that `sort.Slice` and `sort.SliceStable` run the same code. `vergo verify` can then [prove rules about the result](rules.md#rules-about-sorted-lists).
 
 The function must sort its own slice, such as a copy that it made, or a slice in a field of a pointer receiver. The comparison can call helpers and use other variables. It cannot loop, panic, change something, or read another slice by the index `i`. Use `cmp.Compare` for strings, because `strings.Compare` has no model. Floating-point numbers, `sort.Sort` and a part of a slice, as in `slices.Sort(xs[1:])`, have none either. [Milestone 104](milestones/milestone-104.md) has examples and proofs.
+
+### Insert into a list and remove doubles
+
+```go
+func Moved(ids []int, at, id int) []int { return slices.Insert(slices.Clone(ids), at, id) }
+
+func RuleMovedShiftsRest(ids []int, at, id, k int) bool {
+	return at < 0 || k < at || k >= len(ids) || Moved(ids, at, id)[k+1] == ids[k]
+}
+```
+
+Vergo models `slices.Insert`, `slices.Compact` and `slices.CompactFunc` for elements of any type that it supports. It does not translate their code, which depends on the capacity of a slice. It checks that your Go has the code that it knows, uses shorter code instead, and assumes that both give the same result. Reports say so.
+
+These functions can change the list that they get. Vergo rejects code that reads the old list after the call, such as `b := slices.Insert(a, i, x)` followed by `a[i]`. Pass `slices.Clone(a)` if you still need `a`.
+
+[Milestone 132](milestones/milestone-132.md) has examples and proofs.
 
 ### Read a table
 

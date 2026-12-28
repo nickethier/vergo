@@ -691,6 +691,23 @@ func joinedTexts(model string) string {
 `
 }
 
+// movedElements is an attempt for rules about where an element is in a list that
+// code puts together, such as the result of slices.Insert. It finds the part
+// that each position belongs to, and compares positions instead of elements.
+func movedElements(model, contract string) string {
+	if !strings.Contains(model, "]?") {
+		return ""
+	}
+	return `  | attempt (
+      (try simp only [Int.toNat_zero, List.drop_zero] at *)
+      (repeat' split_if) <;> (try simp only [List.length_drop, List.length_take, List.length_append, List.length_cons, List.length_nil,
+        List.getElem?_append, List.getElem?_drop, List.getElem?_take, List.getElem?_singleton, Option.getD_some, Option.getD_none,
+        true_and, Nat.min_def, Nat.reduceLeDiff, Nat.reduceLT, Nat.reduceGT, Int.reduceLT, Int.reduceGT, Nat.reducePow, ↓reduceIte] at *) <;>
+      (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `] at *) <;>
+      first | settle | (apply decide_eq_true; congr 2; settle))
+`
+}
+
 // writesNumbers reports whether the code formats a number with fmt.Sprintf.
 func writesNumbers(model string) bool { return strings.Contains(model, "def decimal ") }
 
@@ -786,7 +803,7 @@ func arithmeticProof(model, contract string) (string, libraries) {
 		first = timeCalls(model, cases) + first
 	}
 	if readsJoinedTexts(model) {
-		last = quickAttempts(model)
+		last = quickAttempts(model) + movedElements(model, contract)
 	}
 	return ruleProofWith(model, contract, imports, first+searches+cutTexts(model, cases)+"  | attempt (\n"+cases+`)
   | attempt (simp_all <;> grind; done)

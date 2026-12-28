@@ -32,6 +32,7 @@ type elementCalls struct {
 	first    token.Pos         // the first call that gets one, if any
 	refused  *instructionError // why a copy still has such a pointer, or nil
 	locks    bool              // The copies leave out calls of Lock and Unlock.
+	slices   bool              // The copies have code of slice_sources.go.
 	reserves token.Pos         // a statement that moved a slice to larger memory, if any, see reserved_capacity.go
 }
 

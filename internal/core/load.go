@@ -244,6 +244,9 @@ func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
 		if elements.locks {
 			q.Erased |= erasedLocks
 		}
+		if elements.slices {
+			q.Erased |= erasedSlices
+		}
 		if err := elements.check(q, f.Prog.Fset); err != nil {
 			return nil, err
 		}
@@ -941,6 +944,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 		p.Erased |= erasedMapClone
 	}
 	p.Erased |= readTrust(f)
+	if trustedSlices(f.Syntax()) {
+		p.Erased |= erasedSlices
+	}
 	l.callees = map[*ssa.Function]int{}
 	l.active, l.seen = map[*ssa.BasicBlock]bool{}, map[*ssa.BasicBlock]bool{}
 	l.increment = map[*ssa.Phi]*ssa.BinOp{}

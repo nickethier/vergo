@@ -211,6 +211,9 @@ func parseWithEdits(fset *token.FileSet, name string, src []byte) (*ast.File, er
 	if strings.HasSuffix(filepath.ToSlash(name), "/src/time/time.go") {
 		src = editedTimes(src)
 	}
+	if strings.HasSuffix(filepath.ToSlash(name), "/src/slices/slices.go") {
+		src = editedSlices(src)
+	}
 	return parser.ParseFile(fset, name, src, parser.AllErrors|parser.ParseComments)
 }
 
@@ -219,7 +222,7 @@ func loadPackages(cfg *packages.Config, patterns ...string) ([]*packages.Package
 	edited := *cfg
 	edited.ParseFile = parseWithEdits
 	ps, err := packages.Load(&edited, patterns...)
-	if err == nil && slices.ContainsFunc(ps, func(p *packages.Package) bool { return p.PkgPath == addressPackage }) {
+	if err == nil && slices.ContainsFunc(ps, func(p *packages.Package) bool { return p.PkgPath == addressPackage || p.PkgPath == slicePackage }) {
 		return packages.Load(cfg, patterns...)
 	}
 	return ps, err
