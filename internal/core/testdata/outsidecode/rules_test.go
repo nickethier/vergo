@@ -80,7 +80,7 @@ func RuleWait(ctx context.Context, s Store, tries int) bool {
 // Refused: gets a channel from code from outside
 func RuleWaitEvent(ctx context.Context, s Store) bool { return WaitEvent(ctx, s) == 0 }
 
-// Refused: hands a value of type interface{} to code from outside
+// Refused: hands a value of type
 func RuleLogged(s Store, o *Order) bool { return o == nil || Logged(s, o) == 0 }
 
 func RuleClosed(s Store) bool { return Closed(s) || s.Has("a") || true }

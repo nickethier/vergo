@@ -62,7 +62,7 @@ func (h *HeldTypes) findFakes(p *packages.Package, names map[string]string) {
 					return // Only its own package can have such a type.
 				}
 				sig := m.Signature()
-				if standard(t, p.PkgPath) && slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return handedOver(v.Type()) != "" }) {
+				if standard(t, p.PkgPath) && slices.ContainsFunc(slices.Collect(sig.Params().Variables()), func(v *types.Var) bool { return handedOver(v.Type()) != "" || leads(v.Type()) }) {
 					// The documentation says more about the results, as for io.Reader.
 					return
 				}
