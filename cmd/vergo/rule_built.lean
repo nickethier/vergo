@@ -71,11 +71,23 @@ theorem rune_at (xs : List (BitVec 8)) (i : Int) :
     · exact .inr (.inl ⟨a, by rw [b], by rw [b]; rfl⟩)
     · exact .inr (.inr ⟨a, by omega, by omega⟩)
 
+/-- No character is one of the numbers that UTF-16 uses in pairs. -/
+theorem rune_gap (xs : List (BitVec 8)) (i : Int) : RuleText.runeAt xs i < 55296 ∨ 57343 < RuleText.runeAt xs i := by
+  unfold RuleText.runeAt
+  split
+  · omega
+  generalize xs.drop i.toNat = s
+  simp only [RuleText.decode]
+  repeat' split
+  all_goals dsimp only
+  all_goals omega
+
 /-- Add where the next character of a string starts, and what is known about a
 character. The model has its own copies of the functions in RuleText. -/
 elab "rune_facts" : tactic => do
   let mut new := false
-  for (name, copy, fact) in [(`Vergo.nextOffset, ``RuleText.nextOffset, ``next_offset), (`Vergo.runeAt, ``RuleText.runeAt, ``rune_at)] do
+  let gaps := if (← allTerms).any fun e => (number? e).any fun n => n == 55296 || n == 57343 then [(`Vergo.runeAt, ``RuleText.runeAt, ``rune_gap)] else []
+  for (name, copy, fact) in [(`Vergo.nextOffset, ``RuleText.nextOffset, ``next_offset), (`Vergo.runeAt, ``RuleText.runeAt, ``rune_at)] ++ gaps do
     let mut seen := #[]
     for e in ← allTerms do
       unless e.isAppOfArity name 2 && !e.hasLooseBVars && !seen.contains e do continue

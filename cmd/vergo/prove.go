@@ -351,11 +351,16 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		return withRecursion(model, withTexts(p, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		return withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
 	case calculatesFloats(model):
 		return floatProof(model, contract)
 	}
 	proof, library := arithmeticProof(model, contract)
+	if searchesJoinedText(model) && !strings.Contains(contract, longestString) {
+		// Such a rule often holds only for strings that are not too long. Leave
+		// time for the second attempt, which assumes that.
+		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 400000\n", 1)
+	}
 	return withLinkedTypes(model, proof, library)
 }
 
@@ -405,16 +410,23 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 		r.Reason.Step = at
 		return
 	}
+	// Go panics if an int cannot hold the length of a text that it builds. Most
+	// rules hold without this assumption, so it is only a second attempt.
+	again := func() bool {
+		return !short && *spent < limit && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) })
+	}
 	if err != nil && strings.Contains(output, check.StepLimit) {
+		if at == "Proof" && again() {
+			r.proveModel(ctx, limit, rule, step, model, root, true, spent)
+			return
+		}
 		r.fail("step_limit", fmt.Sprintf("Lean %s when it had used all the steps that Vergo allows. The rule may still be true. More time would not help.", stepNames(at)), nil)
 		r.Reason.Step = at
 		return
 	}
 	if err != nil {
 		if strings.Contains(output, noProof) || strings.Contains(output, check.KernelLimit) {
-			// Go panics if an int cannot hold the length of a text that it builds.
-			// Most rules hold without this assumption, so it is only a second attempt.
-			if !short && *spent < limit && p.BuildsText() && lengthensLists(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasString(b.Value) }) {
+			if again() {
 				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 				return
 			}
@@ -731,7 +743,22 @@ func arithmeticProof(model, contract string) (string, libraries) {
 		if strings.Contains(model, "def indexByte") {
 			self = "Vergo.indexByte_self, "
 		}
-		searches = `  | attempt (
+		if searchesJoinedText(model) {
+			searches = `  | attempt (
+      (try simp only [Vergo.indexByte_self, ge_iff_le, Int.toNat_natCast, List.take_length, Int.toNat_one, Int.toNat_zero, List.drop_zero] at *)
+      (try cut_texts)
+      simp only [index_joined, index_first, List.mem_append, List.mem_cons, true_or, or_true, if_true, Int.add_zero] at *
+      (repeat' search_fact) <;> (try contradiction) <;> first
+      | (simp_all; done)
+      | (
+        (try simp only [*, if_true, if_false, not_false_eq_true] at *)
+        (try simp only [List.length_append, List.length_cons, List.length_nil] at *)
+        (try simp (discharger := omega) only [word_fits] at *)
+        (try cut_texts)
+        (repeat' split_if) <;> (try simp only [` + caseResult(model, contract) + `, decide_eq_true_eq, ← List.length_eq_zero_iff] at *) <;> first | omega | (simp_all; done) | settle))
+`
+		}
+		searches += `  | attempt (
       (try simp only [` + self + `ge_iff_le] at *)
       (repeat' search_fact) <;> (try contradiction) <;> (repeat' split_if) <;>
       (try simp only [` + caseResult(model, contract) + `, decide_eq_decide, List.length_take, List.length_drop] at *) <;> first | settle | (simp_all <;> grind; done))
@@ -952,6 +979,36 @@ elab "byte_fact" : tactic => do
       simp only [same] at * <;> clear same)))
 `
 
+// joinedFacts say what a search for a byte finds in a text that is put together.
+const joinedFacts = `theorem index_joined (xs ys : List (BitVec 8)) (c : BitVec 8) : Vergo.indexByte (xs ++ ys) c =
+    if c ∈ xs then Vergo.indexByte xs c else if c ∈ ys then xs.length + Vergo.indexByte ys c else -1 := by
+  have missing (zs : List (BitVec 8)) (h : c ∉ zs) : zs.findIdx? (· == c) = none := by
+    rw [List.findIdx?_eq_none_iff]; intro x hx; simp only [beq_eq_false_iff_ne]; intro same; exact h (same ▸ hx)
+  have found (zs : List (BitVec 8)) (h : c ∈ zs) : ∃ i, zs.findIdx? (· == c) = some i := by
+    cases e : zs.findIdx? (· == c) with
+    | none => have := List.findIdx?_eq_none_iff.mp e c h; simp at this
+    | some i => exact ⟨i, rfl⟩
+  simp only [Vergo.indexByte, List.findIdx?_append]
+  by_cases h : c ∈ xs
+  · obtain ⟨i, e⟩ := found xs h
+    simp [h, e]
+  · by_cases h' : c ∈ ys
+    · obtain ⟨i, e⟩ := found ys h'
+      simp [h, h', missing xs h, e]; omega
+    · simp [h, h', missing xs h, missing ys h']
+theorem index_first (ys : List (BitVec 8)) (c : BitVec 8) : Vergo.indexByte (c :: ys) c = 0 := by
+  simp [Vergo.indexByte, List.findIdx?_cons]
+theorem word_fits (x : Int) (h : -9223372036854775808 ≤ x ∧ x < 9223372036854775808) : (BitVec.ofInt 64 x).toInt = x := by
+  rw [BitVec.toInt_ofInt, Int.bmod_eq_of_le (by omega) (by omega)]
+`
+
+// searchesJoinedText reports whether a model searches for a byte and also puts
+// texts together, so that the search may be in such a text.
+func searchesJoinedText(model string) bool {
+	_, code, _ := strings.Cut(model, "def implementation")
+	return strings.Contains(model, "def indexByte") && strings.Contains(code, " ++ ")
+}
+
 func ruleProofWith(model, contract, imports, attempts string) string {
 	names, lemmas := modelDefinitions(model), ""
 	if strings.Contains(model, "def Outcome.bind") {
@@ -992,6 +1049,9 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 		facts := []string{}
 		if strings.Contains(model, "def indexByte") {
 			lemmas, facts = lemmas+byteFacts, append(facts, "byte_fact")
+			if searchesJoinedText(model) {
+				lemmas += joinedFacts
+			}
 		}
 		if strings.Contains(model, "def indexText") {
 			lemmas, facts = lemmas+textFacts, append(facts, "text_fact")

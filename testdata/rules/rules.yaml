@@ -176,6 +176,7 @@ rules:
   - {name: RuleNoRolesNoEntry, topic: generic types}
   - {name: RuleNoteLength, topic: byte readers}
   - {name: RuleNoteText, topic: byte readers}
+  - {name: RuleNumberSwitchesOn, topic: strings}
   - {name: RuleOfferInRange, topic: unknown dependencies}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
   - {name: RuleOpenAccountInCredit, topic: constructors}
@@ -209,6 +210,8 @@ rules:
   - {name: RulePhotoNameHasNoSlash, topic: strings}
   - {name: RulePhotoStaysInside, topic: standard library parsing, false: a product named .. leads out of the photos}
   - {name: RulePickupGateExists, topic: strings, false: gate 401 does not exist}
+  - {name: RulePlaceLabelKeepsShelf, topic: strings, false: a shelf can have a slash in its name}
+  - {name: RulePlaceLabelReadsBack, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
   - {name: RulePreferencesKeepDefault, topic: tables and map helpers}
@@ -233,6 +236,7 @@ rules:
   - {name: RuleRackFinds, topic: objects with a lock or a map}
   - {name: RuleRackKeepsOthers, topic: objects with a lock or a map}
   - {name: RuleRackReturnsOnce, topic: objects with a lock or a map}
+  - {name: RuleRangeStartsCode, topic: strings}
   - {name: RuleReadPair, topic: functions as values}
   - {name: RuleReceiptFileNoParent, topic: standard library parsing}
   - {name: RuleReceiptLineFits, topic: strings}
@@ -298,6 +302,7 @@ rules:
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
+  - {name: RuleShortTitleIsText, topic: strings}
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSlipFirstLine, topic: structs in loops}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
