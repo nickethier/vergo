@@ -30,6 +30,7 @@ const (
 	erasedMapClone // not translated, see cloneTrust
 	erasedPrinting // see printingTrust
 	erasedReadAll  // not translated, see readAllTrust
+	erasedPadding  // see PaddedText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

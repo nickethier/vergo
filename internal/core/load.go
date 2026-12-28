@@ -713,7 +713,7 @@ func (l *lowering) argument(t types.Type) string {
 		}
 		return "map[" + key + "]" + elem
 	}
-	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" && !float(elem) {
+	if _, record := l.p.Records[elem]; !record && elem != "string" && elem != "bool" && !float(elem) && (elem != dependencyFlag || !dependencyList(l.resolve(t))) {
 		return ""
 	}
 	return "[]" + elem
@@ -1732,7 +1732,7 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 			return nil, l.fail(c, changesHeldMap)
 		}
 	}
-	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) != 1) {
+	if c.Call.IsInvoke() && (callee.Writable || callee.WritableReceiver || len(callee.Results) == 0) {
 		return nil, l.fail(c, "interface method must be read-only")
 	}
 	if ref := l.refResults[callee]; ref != nil {

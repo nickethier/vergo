@@ -533,7 +533,7 @@ func ruleContract(f core.RenderInterface, joined ...core.TextLength) (string, er
 		}
 		fmt.Fprintf(&binders, " (%s : %s)", b.Name, b.Value.LeanType)
 		names.WriteString(" " + b.Name)
-		for _, d := range goDomain(b.Name, b.Value, 0) {
+		for _, d := range core.GoDomain(b.Name, b.Value, 0) {
 			fmt.Fprintf(&domain, "  (%s) →\n", d)
 		}
 	}
@@ -572,40 +572,6 @@ func joinedDomain(f core.RenderInterface, joined []core.TextLength) []string {
 		if limit != "" {
 			out = append(out, sum+" ≤ "+limit)
 		}
-	}
-	return out
-}
-
-// goDomain lists what the Go type of a value guarantees and its Lean type
-// does not.
-func goDomain(name string, v core.RenderValue, depth int) []string {
-	var out []string
-	switch {
-	case v.Linked:
-		// Their number is what makes the length of a list fit an int.
-		out = append(out, fmt.Sprintf("%[1]s.«Valid» ∧ %[1]s.«nodes» ≤ %[2]s", name, v.Max))
-	case v.Valid != "":
-		out = append(out, v.Valid+" "+name)
-	case len(v.Fields) != 0:
-		for _, f := range v.Fields {
-			out = append(out, goDomain(name+"."+f.Name, f.Value, depth)...)
-		}
-	case v.Element != nil:
-		if strings.HasPrefix(v.LeanType, "List ") && v.Max != "" {
-			out = append(out, fmt.Sprintf("(%s.length : Int) ≤ %s", name, v.Max))
-		}
-		x := fmt.Sprintf("vergo_x%d", depth)
-		if inner := goDomain(x, *v.Element, depth+1); len(inner) != 0 {
-			if len(inner) > 1 {
-				// A quantifier inside one fact must not take in the next one.
-				for i := range inner {
-					inner[i] = "(" + inner[i] + ")"
-				}
-			}
-			out = append(out, fmt.Sprintf("∀ %s ∈ %s, %s", x, name, strings.Join(inner, " ∧ ")))
-		}
-	case (v.LeanType == "Int" || v.LeanType == "Nat") && v.Min != "" && v.Max != "":
-		out = append(out, fmt.Sprintf("%s ≤ %s ∧ %s ≤ %s", v.Min, name, name, v.Max))
 	}
 	return out
 }
@@ -698,6 +664,9 @@ func joinedTexts(model string) string {
 	if writesNumbers(model) {
 		numbers = "Vergo.decimal_inj, BitVec.toNat_inj, Int.natCast_inj, "
 	}
+	if padsNumbers(model) {
+		numbers += "Vergo.zeroPadded_inj, Vergo.spacePadded_inj, Vergo.spaceFilled_inj, "
+	}
 	return `  | attempt (
       simp only [` + numbers + `List.append_cancel_left_eq, List.append_cancel_right_eq, List.take_left,
         Int.toNat_natCast, Int.toNat_zero, List.drop_zero, ne_eq] at *
@@ -708,6 +677,9 @@ func joinedTexts(model string) string {
 // writesNumbers reports whether the code formats a number with fmt.Sprintf.
 func writesNumbers(model string) bool { return strings.Contains(model, "def decimal ") }
 
+// padsNumbers reports whether it does so with a width.
+func padsNumbers(model string) bool { return strings.Contains(model, "def zeroPadded ") }
+
 // numberFacts tells grind that a number has at least one digit, and that
 // different numbers have different texts.
 const numberFacts = `theorem decimal_injective (m n : Int) (same : Vergo.decimal m = Vergo.decimal n) : m = n :=
@@ -716,9 +688,27 @@ grind_pattern Vergo.decimal_length => Vergo.decimal n
 grind_pattern decimal_injective => Vergo.decimal m, Vergo.decimal n
 `
 
+// paddedFacts tells grind the same about numbers with a width.
+func paddedFacts() string {
+	var b strings.Builder
+	for _, f := range []string{"zeroPadded", "spacePadded", "spaceFilled"} {
+		fmt.Fprintf(&b, `theorem %[1]s_injective (width : Nat) (m n : Int) (same : Vergo.%[1]s width m = Vergo.%[1]s width n) : m = n :=
+  (Vergo.%[1]s_inj width m n).mp same
+grind_pattern Vergo.%[1]s_length => Vergo.%[1]s width n
+grind_pattern %[1]s_injective => Vergo.%[1]s width m, Vergo.%[1]s width n
+`, f)
+	}
+	return b.String()
+}
+
 // answerKinds are the functions that stand for what unknown code returns and
 // whose results have a range that their type does not say.
 var answerKinds = []string{"answerInt8", "answerInt16", "answerInt32", "answerInt64", "answerText"}
+
+// answerListFacts tells grind about the slices that unknown code returns.
+const answerListFacts = `grind_pattern Vergo.answerList_size => Vergo.answerList limit good key part
+grind_pattern Vergo.answerList_range => x ∈ Vergo.answerList limit good key part
+`
 
 // arithmeticProof splits a rule into its cases and uses the facts about
 // products, quotients and bit masks in rule_arithmetic.lean. For a rule with
@@ -1030,10 +1020,16 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 	if writesNumbers(model) {
 		lemmas += numberFacts
 	}
+	if padsNumbers(model) {
+		lemmas += paddedFacts()
+	}
 	for _, kind := range answerKinds {
 		if strings.Contains(model, "(Vergo."+kind+" ") {
 			lemmas += "grind_pattern Vergo." + kind + "_range => Vergo." + kind + " key part\n"
 		}
+	}
+	if strings.Contains(model, "(Vergo.answerList ") {
+		lemmas += answerListFacts
 	}
 	if imports != "" && usesTimes(model) {
 		lemmas += timeFacts(model)

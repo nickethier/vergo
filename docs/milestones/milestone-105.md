@@ -60,8 +60,7 @@ The [tests](../../cmd/vergo/prove_unknown_test.go) give Lean false rules without
 | Go code | Why |
 |---|---|
 | `s.Fill(&x)`, `s.Send(xs)`, `s.Each(func(int) {})` | The code could change what it gets |
-| `s.All() []Item`, `s.Self() Store` | No answer for slices, arrays, maps, interfaces and functions |
+| `s.Index() map[string]int` | No answer for arrays, maps, functions and `any`. [Milestone 117](milestone-117.md) added slices and interfaces |
 | A call beside a write to a slice, in a recursive function, or in `defer` and `go` | These models do not carry the key |
-| A type switch or assertion on the store itself | It uses the model that lists types |
 | `Fetch(fixed{}, 1)` in a rule | The type is known, but Vergo cannot follow it there yet |
 | A call from inside the standard library | Go's own code relies on more than the types say |

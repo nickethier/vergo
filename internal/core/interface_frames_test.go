@@ -64,6 +64,14 @@ func TestInterfaceFramesReject(t *testing.T) {
 			t.Errorf("accepted %s", name)
 		}
 	}
+	// Its Reader can hold unknown types elsewhere, but not here.
+	p, err := core.Load(interfaceFrames, ".", "TypedNil")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := core.Execute(p, nil); err != nil || out.Status != core.Panicked {
+		t.Errorf("TypedNil: %+v %v", out, err)
+	}
 	if p, err := core.Load(interfaceFrames, ".", "Open"); err != nil || len(p.UnknownCalls()) == 0 {
 		t.Errorf("Open: %v", err)
 	}

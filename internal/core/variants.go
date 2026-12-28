@@ -29,6 +29,8 @@ const (
 	InterfaceValuesAssumption    = "An interface is modeled as Kind and a field for each type that the code looks for in it or puts into it. Kind is 0 for nil and n for the nth of these types, whose field then holds the value. The other fields mean nothing. Any other Kind is a value of another type, which the model does not describe."
 )
 
+const unknownTypes = "method call on an interface that can hold values of unknown types"
+
 const (
 	variantKind  = 0   // the field Kind
 	otherKind    = 255 // the Kind that the model gives to a value of an unlisted type
@@ -566,6 +568,9 @@ func (l *lowering) variant(t, held types.Type, x *Expr) *Expr {
 	typ := l.typ(t)
 	r := l.p.Records[typ]
 	kind := l.variants.index(t, held)
+	if kind == 0 && l.unknown != nil && isDependency(t) {
+		return nil // Its methods are not unknown code.
+	}
 	e := &Expr{Op: "struct", Type: typ}
 	zeroes := map[string]*Expr{}
 	for i, f := range r.Fields {
@@ -683,6 +688,10 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 			n, err := l.sealedStep(b, j, v, x, env, checks, stores)
 			return n, n != nil || err != nil, err
 		}
+		if l.unknown != nil && isDependency(l.resolve(v.Call.Value.Type())) {
+			n, err := l.otherKindStep(b, j, v, x, env, checks, stores)
+			return n, n != nil || err != nil || env[v] != nil, err
+		}
 		if kind, _ := l.heldType(l.resolve(v.Call.Value.Type()), x); kind == 0 {
 			if x.Type == errorRecord {
 				return nil, true, l.fail(v, "message of an error, which is not modeled")
@@ -690,7 +699,7 @@ func (l *lowering) variantStep(b *ssa.BasicBlock, j int, env bindings, checks []
 			if other := l.variants.foreign[variantKey(l.resolve(v.Call.Value.Type()))]; other != "" {
 				return nil, true, l.fail(v, "method call on an interface that another package adds a type to, "+other)
 			}
-			return nil, true, l.fail(v, "method call on an interface that can hold values of unknown types")
+			return nil, true, l.fail(v, unknownTypes)
 		}
 	}
 	return nil, false, nil

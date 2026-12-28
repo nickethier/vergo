@@ -24,6 +24,10 @@ type Store interface {
 	Self() Store
 	Use(t Thing)
 	Report(err error)
+	All() []Item
+	Rows() [][]int
+	Table() map[string]int
+	Any() any
 }
 
 // ErrMissing is what a Store returns for an item that it does not have.
@@ -139,12 +143,49 @@ func HasStore(s Store, n int) bool   { return n > 0 }
 // Fill hands over a new struct and does not look at it again.
 func Fill(s Store) error { var x Item; return s.Fill(&x) }
 
+func Raw(s Store) int { return len(s.Raw()) }
+
+func Self(s Store) int { n, _ := s.Self().Get(1); return n }
+
+func Largest(s Store) int32 {
+	n := int32(0)
+	for _, x := range s.All() {
+		n = max(n, x.N)
+	}
+	return n
+}
+
+// The code itself puts a value of a known type beside one that it does not know.
+type Counter interface{ Count() int }
+
+func (n Num) Count() int { return int(n) }
+
+func Both(c Counter) int {
+	n := 0
+	for _, x := range []Counter{Num(1), c} {
+		if x != nil {
+			n += x.Count()
+		}
+	}
+	return n
+}
+
 // No model.
-func Raw(s Store) int         { return len(s.Raw()) }
+func Rows(s Store) int  { return len(s.Rows()) }
+func Table(s Store) int { return len(s.Table()) }
+func Any(s Store) bool  { return s.Any() == nil }
+func Change(s Store) int {
+	xs := s.Raw()
+	if len(xs) == 0 {
+		return 0
+	}
+	xs[0] = 1
+	return int(s.Raw()[0])
+}
+func Extend(s Store) []byte   { return append(s.Raw(), 1) }
 func Send(s Store) error      { return s.Send([]int{1}) }
 func Map(s Store)             { s.Map(nil) }
 func Each(s Store)            { s.Each(func(int) {}) }
-func Self(s Store) int        { n, _ := s.Self().Get(1); return n }
 func Write(s Store, xs []int) { xs[0], _ = s.Get(1) }
 func Go(s Store)              { go s.Log("x") }
 func Defer(s Store) int       { defer s.Log("x"); return 1 }

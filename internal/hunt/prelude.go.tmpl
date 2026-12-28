@@ -587,3 +587,40 @@ func points(ps []point) (n int) {
 	}
 	return n
 }
+
+// source is code from outside, which the driver implements.
+type source interface {
+	Num() int
+	Text(at int) string
+	Get(key string) (int, error)
+	Ints() []int
+	More() []int
+	Find(at int) ([]int, bool)
+	Names() []string
+	Bytes() []byte
+	Points() []point
+	Pointers() []*point
+	One() *point
+	Box() box
+	Next() source
+	All() []source
+}
+
+func gather(o source) int {
+	n := 0
+	for _, x := range o.Ints() {
+		n = n*3 + x
+	}
+	return n
+}
+func (b *box) load(o source) int { b.Xs = o.Ints(); b.N++; return len(b.Xs) }
+func (p *point) read(o source)   { p.A = o.Num(); p.B += p.A }
+func busiest(os []source) int {
+	n := 0
+	for _, o := range os {
+		if o != nil {
+			n = max(n, o.Num())
+		}
+	}
+	return n
+}

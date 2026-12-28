@@ -127,9 +127,10 @@ func ExecuteFuel(p *Program, args []Value, fuel int) (Outcome, error) {
 }
 
 // ExecuteValid is ExecuteFuel for a program that Validate has accepted. Many
-// calls of one program need not check it again.
-func ExecuteValid(p *Program, args []Value, fuel int) (Outcome, error) {
-	r, err := evaluateValid(p, args, &fuel, nil)
+// calls of one program need not check it again. The results of calls to unknown
+// code come from answer.
+func ExecuteValid(p *Program, args []Value, fuel int, answer func(Answer) Value) (Outcome, error) {
+	r, err := evaluateValid(p, args, &fuel, answer)
 	return r.Outcome, err
 }
 

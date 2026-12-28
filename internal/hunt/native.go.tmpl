@@ -2,8 +2,10 @@ package driver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
 	"reflect"
 	"testing"
@@ -20,6 +22,13 @@ type huntResult struct {
 	F, C      int
 	Args, Out []huntValue
 	Panic     string `json:",omitempty"`
+	Answers   map[string][]huntPart `json:",omitempty"`
+}
+
+type huntPart struct {
+	Value huntValue
+	Error bool     `json:",omitempty"`
+	In    []string `json:",omitempty"`
 }
 
 type huntCall struct {
@@ -47,7 +56,122 @@ func huntFloat(f float64) float64 { return f }
 
 var huntNaN, huntInf, huntZero = math.NaN(), math.Inf(1), math.Copysign(0, -1)
 
-func huntDump(x any) huntValue { return huntDumpValue(reflect.ValueOf(x)) }
+func huntDump[T any](x T) huntValue { return huntDumpValue(reflect.ValueOf(&x).Elem()) }
+
+// huntFake implements an interface, and can call all of its methods.
+type huntFake struct {
+	value any
+	all   func()
+}
+
+var (
+	huntFakes = map[reflect.Type]huntFake{}
+	huntSeed  uint64
+	huntKept  map[string]reflect.Value      // what each method returns
+	huntArray map[reflect.Type]reflect.Value // of all slices of a type
+	huntParts map[string][]huntPart
+)
+
+// huntOutside returns code from outside. The seed decides what it answers.
+func huntOutside[T any](seed uint64) T {
+	huntSeed, huntKept, huntArray, huntParts = seed, map[string]reflect.Value{}, map[reflect.Type]reflect.Value{}, map[string][]huntPart{}
+	return huntFakes[reflect.TypeFor[T]()].value.(T)
+}
+
+// huntAnswers writes down what the code from outside returns.
+func huntAnswers(h *huntResult) {
+	for _, f := range huntFakes {
+		f.all()
+	}
+	h.Answers = huntParts
+}
+
+func huntAnswer(method string, result int, p any) {
+	v, key := reflect.ValueOf(p).Elem(), fmt.Sprint(method, result)
+	kept, ok := huntKept[key]
+	if !ok {
+		seed := huntSeed
+		for i := range len(key) {
+			seed = (seed ^ uint64(key[i])) * 1099511628211
+		}
+		kept = reflect.New(v.Type()).Elem()
+		huntFill(kept, rand.New(rand.NewPCG(seed, 1)), 3)
+		huntKept[key] = kept
+		huntParts[method] = append(huntParts[method], huntLeaves(kept)...)
+	}
+	v.Set(kept)
+}
+
+func huntFill(v reflect.Value, r *rand.Rand, depth int) {
+	switch v.Kind() {
+	case reflect.Bool:
+		v.SetBool(r.IntN(2) == 0)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(r.IntN(9) - 3))
+		if r.IntN(8) == 0 {
+			v.SetInt(int64(r.Uint64()) >> (64 - v.Type().Bits()))
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(uint64(r.IntN(7)) * 41 & 255)
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(float64(r.IntN(9)-3) / 2)
+	case reflect.String:
+		v.SetString([]string{"", "a", "ab", "b,a", " x y ", "-7", "Ab1é"}[r.IntN(7)])
+	case reflect.Struct:
+		for i := range v.NumField() {
+			f := v.Field(i)
+			huntFill(reflect.NewAt(f.Type(), f.Addr().UnsafePointer()).Elem(), r, depth)
+		}
+	case reflect.Slice:
+		if depth == 0 || r.IntN(6) == 0 {
+			return
+		}
+		array, ok := huntArray[v.Type()]
+		if !ok {
+			array = reflect.MakeSlice(v.Type(), 8, 8)
+			for i := range 8 {
+				huntFill(array.Index(i), r, depth-1)
+			}
+			huntArray[v.Type()] = array
+		}
+		from := r.IntN(4)
+		v.Set(array.Slice(from, from+r.IntN(5)))
+	case reflect.Pointer:
+		if depth != 0 && r.IntN(4) != 0 {
+			v.Set(reflect.New(v.Type().Elem()))
+			huntFill(v.Elem(), r, depth-1)
+		}
+	case reflect.Interface:
+		if r.IntN(3) == 0 {
+			return
+		}
+		if v.NumMethod() == 0 {
+			v.Set(reflect.ValueOf(r.IntN(9)))
+		} else if v.Type() == reflect.TypeFor[error]() {
+			v.Set(reflect.ValueOf(errors.New("failed")))
+		} else {
+			v.Set(reflect.ValueOf(huntFakes[v.Type()].value))
+		}
+	}
+}
+
+// huntLeaves splits a struct into the parts that the model asks for. The struct
+// fields in hold v.
+func huntLeaves(v reflect.Value, in ...string) (out []huntPart) {
+	in = in[:len(in):len(in)]
+	switch v.Kind() {
+	case reflect.Struct:
+	case reflect.Pointer:
+		return append([]huntPart{{Value: huntDumpValue(v).Fields[0], In: in}}, huntLeaves(huntPointee(v), in...)...)
+	default:
+		return []huntPart{{huntDumpValue(v), v.Type() == reflect.TypeFor[error](), in}}
+	}
+	for i := range v.NumField() {
+		field := fmt.Sprintf("%s.%s %d", v.Type().PkgPath(), v.Type().Name(), i)
+		out = append(out, huntLeaves(v.Field(i), append(in, field)...)...)
+	}
+	return out
+}
 
 func huntDumpValue(v reflect.Value) (out huntValue) {
 	switch v.Kind() {
@@ -81,6 +205,16 @@ func huntDumpValue(v reflect.Value) (out huntValue) {
 		for i := range v.NumField() {
 			out.Fields = append(out.Fields, huntDumpValue(v.Field(i)))
 		}
+	case reflect.Interface, reflect.Func, reflect.Chan:
+		if !v.IsNil() {
+			out.Word = 1
+		}
+	case reflect.Pointer:
+		var set huntValue
+		if !v.IsNil() {
+			set.Word = 1
+		}
+		out.Fields = []huntValue{set, huntDumpValue(huntPointee(v))}
 	default:
 		panic(v.Kind())
 	}
@@ -112,4 +246,12 @@ func TestHunt(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// huntPointee returns what a pointer leads to. The model needs a value for nil too.
+func huntPointee(v reflect.Value) reflect.Value {
+	if v.IsNil() {
+		return reflect.New(v.Type().Elem()).Elem()
+	}
+	return v.Elem()
 }

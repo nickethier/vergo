@@ -37,6 +37,8 @@ type call struct {
 	F, C      int
 	Args, Out []core.Value
 	Panic     string
+	// Answers has what each method of an interface returns, in parts.
+	Answers map[string][]answerPart
 }
 
 //go:embed native.go.tmpl
@@ -83,7 +85,7 @@ func functions(dir string) (string, []function, error) {
 				}
 			}
 		}
-		if !slices.ContainsFunc(slices.Concat(fn.Params, fn.Results), func(t types.Type) bool { return !writable(t) }) {
+		if !slices.ContainsFunc(fn.Params, func(t types.Type) bool { return !writable(t) && !faked(t) }) && !slices.ContainsFunc(fn.Results, func(t types.Type) bool { return !writable(t) }) {
 			out = append(out, fn)
 		}
 	}
@@ -178,6 +180,8 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 			elem = u.(*types.Slice).Elem()
 		}
 		return name + "{" + strings.Join(f.literals(slices.Repeat([]types.Type{elem}, n), r), ", ") + "}"
+	case *types.Interface:
+		return fmt.Sprintf("huntOutside[%s](%d)", name, r.IntN(1<<16))
 	case *types.Struct:
 		var ts []types.Type
 		for v := range u.Fields() {
@@ -215,6 +219,7 @@ func (f function) randomInputs(n int, seed uint64) [][]string {
 func writeDriver(dir, pkg string, fs []function) error {
 	var b strings.Builder
 	b.WriteString(strings.Replace(nativeDriver, "package driver", "package "+pkg, 1))
+	writeFakes(&b, fs)
 	b.WriteString("\nvar huntCalls = []huntCall{\n")
 	for i, f := range fs {
 		for c, args := range f.Inputs {
@@ -229,6 +234,9 @@ func writeDriver(dir, pkg string, fs []function) error {
 			fmt.Fprintf(&b, "\t{%d, %d, func(h *huntResult) {", i, c)
 			if len(args) != 0 {
 				fmt.Fprintf(&b, " %s := %s;", strings.Join(names, ", "), strings.Join(args, ", "))
+			}
+			if slices.ContainsFunc(f.Params, faked) {
+				b.WriteString(" huntAnswers(h);")
 			}
 			fmt.Fprintf(&b, " h.Args = []huntValue{%s};", strings.Join(dump, ", "))
 			fmt.Fprintf(&b, " %s := %s(%s);", strings.Join(results, ", "), f.Name, strings.Join(names, ", "))
@@ -250,10 +258,11 @@ func nameSeed(s string) uint64 {
 	return h
 }
 
-// runNative calls the compiled functions on the platform in the environment.
+// runNative calls the compiled functions on the platform in the environment. A
+// function that does not end costs one time limit for each half that holds it.
 func runNative(dir string) ([]call, error) {
 	out := filepath.Join(dir, "calls-"+os.Getenv("GOARCH")+".json")
-	cmd := exec.Command("go", "test", "-count=1", "-vet=off", "-timeout=2m", "-run", "^TestHunt$", ".")
+	cmd := exec.Command("go", "test", "-count=1", "-vet=off", "-timeout=30s", "-run", "^TestHunt$", ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "HUNT_OUT="+out)
 	cmd.WaitDelay = time.Second

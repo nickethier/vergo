@@ -198,6 +198,9 @@ func supportFor(needs renderSupport) string {
 	if needs&supportDecimal != 0 {
 		support += "\n" + contracts.Decimal()
 	}
+	if needs&supportPadded != 0 {
+		support += "\n" + contracts.Padded()
+	}
 	if needs&supportAnswers != 0 {
 		support += "\n" + answerSupport
 	}

@@ -132,7 +132,7 @@ func loadModels(dir string, fs []function, routes ...string) ([]*model, error) {
 	var out []*model
 	add := func(f *function, route string, p *core.Program, refused string) *model {
 		m := &model{function: f, platform: platform, route: route, refused: refused, program: p, equal: map[string]int{}}
-		if refused == "" && len(p.UnknownCalls()) != 0 {
+		if refused == "" && len(p.UnknownCalls()) != 0 && !slices.ContainsFunc(f.Params, faked) {
 			m.refused = "calls unknown code"
 		}
 		if m.refused == "" {
@@ -260,7 +260,13 @@ func checkEval(p probe) {
 		want = fmt.Sprint(p.call.Out)
 	}
 	p.want = plain(want)
-	got, err := core.ExecuteValid(m.program, p.call.Args, fuel)
+	args := slices.Clone(p.call.Args)
+	for i, t := range m.function.Params {
+		if r, ok := m.program.Records[m.program.Inputs[i]]; ok && r.Variant && faked(t) {
+			args[i] = outside(m.program.Records, r, true)
+		}
+	}
+	got, err := core.ExecuteValid(m.program, args, fuel, p.call.answers(m.program))
 	var text string
 	switch {
 	case errors.Is(err, core.ErrFuel) || err == nil && got.Status == core.Exhausted:
@@ -286,6 +292,9 @@ func plain(s string) string { return strings.ReplaceAll(s, "<nil>", "[]") }
 // leanProbe fills in the Lean terms, unless the comparison cannot write them.
 func leanProbe(p probe) (probe, bool) {
 	m := p.model
+	if len(m.program.UnknownCalls()) != 0 {
+		return p, false // Lean does not know the answers.
+	}
 	if m.leanError != "" || m.observe("") == "" || m.abi.MemoryWidth() != 0 {
 		return p, false
 	}

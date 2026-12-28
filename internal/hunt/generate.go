@@ -83,8 +83,13 @@ func generate(r *rand.Rand, name string) string {
 	for _, i := range r.Perm(len(rules.families))[:2+r.IntN(2)] {
 		g.families = append(g.families, rules.families[i])
 	}
+	sig := signature
+	if slices.Contains(g.families, "outside") {
+		sig = strings.Replace(sig, ")", ", o source)", 1)
+		g.vars = append(g.vars, variable{"o", "source", false})
+	}
 	body := g.statements(4 + r.IntN(7))
-	src := "func " + name + signature + " {\n" + body + g.results() + "}\n"
+	src := "func " + name + sig + " {\n" + body + g.results() + "}\n"
 	out, err := format.Source([]byte(src))
 	if err != nil {
 		panic(fmt.Sprintf("generated function does not parse: %v\n%s", err, src))
@@ -232,7 +237,7 @@ func (g *generator) block() string {
 	return text
 }
 
-var prefixes = map[string]string{"int": "n", "string": "t", "bool": "ok", "[]int": "ys", "error": "err", "label": "L", "op": "f", "func() int": "f", "point": "p", "*point": "q", "*int": "q", "[]point": "ps", "box": "b", "map[string]int": "m", "map[int]int": "m", "any": "e", "shape": "e"}
+var prefixes = map[string]string{"int": "n", "string": "t", "bool": "ok", "[]int": "ys", "error": "err", "label": "L", "op": "f", "func() int": "f", "point": "p", "*point": "q", "*int": "q", "[]point": "ps", "box": "b", "map[string]int": "m", "map[int]int": "m", "any": "e", "shape": "e", "source": "o"}
 
 func (g *generator) name(kind string) string {
 	g.count++

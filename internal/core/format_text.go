@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"go/constant"
 	"go/types"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,10 +20,23 @@ import (
 // tests compare it with real Go.
 const decimalText = "decimal"
 
+// paddedText is a decimalText that has at least ID characters. Value says what
+// fills it up.
+const paddedText = "padded"
+
+// paddings has the definition in Padded.lean for each flag in front of a width.
+var paddings = map[string]string{"0": "Vergo.zeroPadded", " ": "Vergo.spacePadded", "-": "Vergo.spaceFilled"}
+
+const maxPadding = 100
+
+var numberWidth = regexp.MustCompile(`^[-0]?[1-9][0-9]*`)
+
 // textPart is a constant part of a formatted text, or one of its arguments.
 type textPart struct {
 	literal string
 	arg     ssa.Value
+	padding string // a key of paddings, or empty
+	width   int
 }
 
 // textParts returns the parts of the text that a call of fmt.Sprintf makes, or
@@ -48,6 +63,17 @@ func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem string) {
 			parts, rest = append(parts, textPart{literal: "%"}), text
 			continue
 		}
+		next := textPart{}
+		if found := numberWidth.FindString(after); found != "" {
+			next.padding, after = " ", after[len(found):]
+			if paddings[found[:1]] != "" {
+				next.padding, found = found[:1], found[1:]
+			}
+			next.width, _ = strconv.Atoi(found)
+			if !strings.HasPrefix(after, "d") || next.width < 1 || next.width > maxPadding {
+				return nil, "fmt.Sprintf with a width for a verb other than %d, or above 100"
+			}
+		}
 		if after == "" || !strings.ContainsRune("sdv", rune(after[0])) {
 			return nil, "fmt.Sprintf with a verb other than %s, %d and %v"
 		}
@@ -60,7 +86,8 @@ func (l *lowering) textParts(c *ssa.Call) (parts []textPart, problem string) {
 		if problem := l.verbProblem(after[0], l.resolve(args[0].Type())); problem != "" {
 			return nil, problem
 		}
-		parts, args, rest = append(parts, textPart{arg: args[0]}), args[1:], after[1:]
+		next.arg = args[0]
+		parts, args, rest = append(parts, next), args[1:], after[1:]
 	}
 	if len(args) != 0 {
 		return nil, "fmt.Sprintf whose verbs do not match its arguments"
@@ -155,6 +182,10 @@ func (l *lowering) formattedText(env bindings, inst ssa.Instruction) (bool, erro
 			}
 			if e.Type != "string" {
 				e = &Expr{Op: decimalText, Type: "string", Args: []*Expr{e}}
+				if p.width != 0 {
+					e.Op, e.Value, e.ID = paddedText, p.padding, p.width
+					l.p.Erased |= erasedPadding
+				}
 			}
 		}
 		if text == nil {
@@ -171,20 +202,32 @@ func (l *lowering) formattedText(env bindings, inst ssa.Instruction) (bool, erro
 	return true, nil
 }
 
+// numberText is the Lean function from an integer to its text.
+func numberText(e *Expr) string {
+	if e.Op == paddedText {
+		return fmt.Sprintf("%s %d", paddings[e.Value], e.ID)
+	}
+	return "Vergo.decimal"
+}
+
 // decimalTerm renders the number that decimalText writes as an integer.
 func (v *view) decimalTerm(e *Expr) string {
 	x := e.Args[0]
+	f := numberText(e)
 	if goInteger(x.Type, v.p.Bits).signed {
-		return par("Vergo.decimal " + v.term(x))
+		return par(f + " " + v.term(x))
 	}
-	return par("Vergo.decimal " + par(par(v.natTerm(x)+" : Nat")+" : Int"))
+	return par(f + " " + par(par(v.natTerm(x)+" : Nat")+" : Int"))
 }
 
 func (v *view) quotedDecimal(e *Expr) string {
 	x := e.Args[0]
-	f := "Vergo.decimal"
+	f := numberText(e)
+	if e.Op == paddedText {
+		f = par(f)
+	}
 	if !goInteger(x.Type, v.p.Bits).signed {
-		f = fmt.Sprintf("(fun n : BitVec %d => Vergo.decimal (n.toNat : Int))", v.width(x.Type))
+		f = fmt.Sprintf("(fun n : BitVec %d => %s (n.toNat : Int))", v.width(x.Type), numberText(e))
 	}
 	return par(".unary " + f + " " + v.expression(x))
 }
@@ -202,13 +245,35 @@ func decimalDigits(t string, bits int, word uint64) []uint64 {
 	return out
 }
 
+// padded is the evaluator's version of paddedText for the digits of a number.
+func padded(digits []uint64, padding string, width int) []uint64 {
+	fill := slices.Repeat([]uint64{' '}, max(0, width-len(digits)))
+	switch padding {
+	case "-":
+		return append(digits, fill...)
+	case "0":
+		for i := range fill {
+			fill[i] = '0'
+		}
+		sign := 0
+		if digits[0] == '-' {
+			sign = 1
+		}
+		return slices.Concat(digits[:sign], fill, digits[sign:])
+	}
+	return append(fill, digits...)
+}
+
 func (p *Program) writesNumbers() bool {
-	return visitExpressions(p, func(e *Expr) bool { return e.Op == decimalText })
+	return visitExpressions(p, func(e *Expr) bool { return e.Op == decimalText || e.Op == paddedText })
 }
 
 // FormattedText is what Vergo assumes about fmt.Sprintf. Reports also name each
 // function that relies on it.
 const FormattedText = "fmt.Sprintf returns the format with every %s, %d and %v replaced by its argument: a string as it is, and a whole number in decimal digits, with a minus sign in front if it is negative."
+
+// PaddedText is what Vergo also assumes if a number has a width.
+const PaddedText = "fmt.Sprintf writes a whole number with a width, such as %04d, %4d or %-4d, with at least that many characters: %04d puts zeros between the sign and the digits, %4d puts spaces in front, and %-4d puts spaces behind."
 
 func formatAssumption(path string) string {
 	return path + " uses the text of fmt.Sprintf. Vergo assumes that " + FormattedText

@@ -49,4 +49,18 @@ def answerInt64 (key : List (BitVec 8)) (part : Nat) : Int := (rawInt64 key part
 theorem answerInt64_range (key : List (BitVec 8)) (part : Nat) :
     -9223372036854775808 ≤ answerInt64 key part ∧ answerInt64 key part ≤ 9223372036854775807 := (rawInt64 key part).property
 
+/- A slice from unknown code. Its elements are values of their Go type, which good
+   says as far as their Lean type does not. -/
+opaque rawList {α : Type} (limit : Nat) (good : α → Prop) (key : List (BitVec 8)) (part : Nat) :
+    { list : List α // list.length ≤ limit ∧ ∀ x ∈ list, good x } := ⟨[], by simp⟩
+
+def answerList {α : Type} (limit : Nat) (good : α → Prop) (key : List (BitVec 8)) (part : Nat) : List α :=
+  (rawList limit good key part).val
+
+theorem answerList_size {α : Type} (limit : Nat) (good : α → Prop) (key : List (BitVec 8)) (part : Nat) :
+    ((answerList limit good key part).length : Int) ≤ limit := Int.ofNat_le.mpr (rawList limit good key part).property.1
+
+theorem answerList_range {α : Type} (limit : Nat) (good : α → Prop) (key : List (BitVec 8)) (part : Nat) :
+    ∀ x ∈ answerList limit good key part, good x := (rawList limit good key part).property.2
+
 end Vergo

@@ -271,6 +271,9 @@ func (v *view) planValues() {
 		if e.Op == sortedList {
 			resolve(sequenceElem(e.Type))
 		}
+		if isAnswer(e) {
+			resolve(e.Type)
+		}
 		return false
 	})
 	for _, q := range v.p.Callees {
@@ -324,6 +327,40 @@ func valueDomain(goType, leanType string, bits int) RenderValue {
 		result.Min, result.Max = "0", "1"
 	}
 	return result
+}
+
+// GoDomain lists what the Go type of a value guarantees and its Lean type
+// does not.
+func GoDomain(name string, v RenderValue, depth int) []string {
+	var out []string
+	switch {
+	case v.Linked:
+		// Their number is what makes the length of a list fit an int.
+		out = append(out, fmt.Sprintf("%[1]s.«Valid» ∧ %[1]s.«nodes» ≤ %[2]s", name, v.Max))
+	case v.Valid != "":
+		out = append(out, v.Valid+" "+name)
+	case len(v.Fields) != 0:
+		for _, f := range v.Fields {
+			out = append(out, GoDomain(name+"."+f.Name, f.Value, depth)...)
+		}
+	case v.Element != nil:
+		if strings.HasPrefix(v.LeanType, "List ") && v.Max != "" {
+			out = append(out, fmt.Sprintf("(%s.length : Int) ≤ %s", name, v.Max))
+		}
+		x := fmt.Sprintf("vergo_x%d", depth)
+		if inner := GoDomain(x, *v.Element, depth+1); len(inner) != 0 {
+			if len(inner) > 1 {
+				// A quantifier inside one fact must not take in the next one.
+				for i := range inner {
+					inner[i] = "(" + inner[i] + ")"
+				}
+			}
+			out = append(out, fmt.Sprintf("∀ %s ∈ %s, %s", x, name, strings.Join(inner, " ∧ ")))
+		}
+	case (v.LeanType == "Int" || v.LeanType == "Nat") && v.Min != "" && v.Max != "":
+		out = append(out, fmt.Sprintf("%s ≤ %s ∧ %s ≤ %s", v.Min, name, name, v.Max))
+	}
+	return out
 }
 
 func valueDomainWithType(value RenderValue, leanType string, bits int) RenderValue {
@@ -407,7 +444,7 @@ func (v *view) describe() RenderInterface {
 
 // Support is a property of the emitted call graph. A partial callee can
 // require Outcome declarations even if its caller returns Option.
-type renderSupport uint16
+type renderSupport uint32
 
 const (
 	supportRune renderSupport = 1 << iota
@@ -424,6 +461,7 @@ const (
 	supportTextSearch
 	supportFloatArith
 	supportDecimal
+	supportPadded
 	supportAnswers
 	supportSort
 )
@@ -447,6 +485,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if v.p.writesNumbers() {
 		needs |= supportDecimal
+	}
+	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == paddedText }) {
+		needs |= supportPadded
 	}
 	if v.p.World != 0 {
 		needs |= supportAnswers

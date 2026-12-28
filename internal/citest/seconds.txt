@@ -444,6 +444,7 @@ vergo TestNumberTextRules 262
 vergo TestOrderedCertificateMutations 16
 vergo TestOrderedChecks 67
 vergo TestOrderedNative 18
+vergo TestOutsideListRules 100
 vergo TestPageRules 48
 vergo TestParseRules 164
 vergo TestPartitionCaller 45
