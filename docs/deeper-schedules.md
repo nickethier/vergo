@@ -32,8 +32,7 @@ retaining the higher fence.
 
 ## Reproduce the evidence
 
-Run from the repository root with Quint 0.35.0 and Java 21. Serialize
-solver tests because Apalache uses a fixed local port.
+Run from the repository root with Quint 0.35.0 and Java 21.
 
 ```sh
 go build -o ./vergo ./cmd/vergo
