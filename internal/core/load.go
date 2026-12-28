@@ -181,6 +181,9 @@ func (g *graph) root(f *ssa.Function, args ...types.Type) (*Program, error) {
 // outside models calls to unknown code only in a function that has no other
 // model, so that this changes no earlier one.
 func (g *graph) outside(f *ssa.Function, args ...types.Type) (*Program, error) {
+	if g.unknown == nil && callsHole(f) {
+		g.unknown = f // No other model has holes.
+	}
 	p, err := g.known(f, args...)
 	if err == nil || g.unknown != nil || g.pointers || g.values || g.copied || !callsUnknown(f) {
 		return p, err
@@ -428,7 +431,7 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	g.start = f
 	p, err := g.lower(f, false, args...)
-	if err == nil && g.unknown != nil {
+	if err == nil && g.unknown != nil && !hasHoles(f.Prog) {
 		err = p.threadWorld(true, map[*Program]bool{})
 	}
 	if err != nil {

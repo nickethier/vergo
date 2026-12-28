@@ -62,6 +62,22 @@ vergo rules -run Refund     # names matching a regular expression
 | `blocked` | Vergo cannot model the rule or something it calls. The message leads to the first reason, also when it is in a function that your code calls. |
 | `invalid` | A `RuleXxx` function in a test file has another signature. The command exits 1, so a mistyped rule is never skipped silently. |
 
+A blocked rule often has more than one reason. `--all-blockers` lists them all, with those in the code that the rule calls:
+
+```console
+$ vergo rules --all-blockers -run Host
+example.com/pay
+  blocked  RuleHost(name string) bool
+           pay/host_test.go:3:50: unsupported callee: Host(name): package variable lookups is not a known constant: Host can change it (pay/host.go:9)
+           Vergo cannot model this rule or the code it calls yet. vergo try can still test it.
+           Everything that blocks it:
+             1. pay/host.go:9:2: package variable lookups is not a known constant: Host can change it
+             2. pay/host.go:10:21: os.Getenv("REGION"): unsupported result internal/testlog.Interface
+             3. pay/host.go:10:21: os.Getenv("REGION"): a loop cannot keep a value of this type yet: value (env_unix.go:66)
+```
+
+Vergo finds them by taking each one out of the code, in memory only, and asking the compiler again. If the list ends without a remark, Vergo can model the rest of the rule. If it says that the search did not get past the last one, there can be more. For a call into a library, the list has at most a few reasons from inside it. An entry marked "in this function on its own" is about a function whose calls Vergo had to take out, so it can be fine for the arguments that your code gives it. The search takes up to half a minute for each blocked rule, so select a few with `-run`. `vergo scan --all-blockers ./pay:Host` does the same for one function. In JSON, look for `blockers` and `blockers_complete`.
+
 Listing does not need Lean and does not run your code. The status describes the active Go platform. Pass `--json` for the same report as data.
 
 ## Try to break a rule

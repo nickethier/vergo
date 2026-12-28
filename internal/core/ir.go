@@ -23,6 +23,7 @@ type Field struct{ Name, Type string }
 type Program struct {
 	locations         sourceMap // nonsemantic, excluded from serialized IR
 	joined            bool      // projectLoopCall made it from two valid programs
+	holed             bool      // Code was taken out to look for more blockers. No proof can use the model.
 	short             string    // see shortenTimes
 	timeAnswers       bool      // a rule or a function that it calls gets only valid times from unknown code
 	validTimes        bool      // a rule covers valid times only
