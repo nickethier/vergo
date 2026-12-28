@@ -39,6 +39,12 @@ func RuleRooted(p string) bool    { return p == "" || p[0] != '/' || Clean(p)[0]
 func RuleRootedParent(p string) bool {
 	return !strings.HasPrefix(p, "/") || !strings.Contains(Clean(p), "/../")
 }
+`
+
+const otherPathTests = `package pay
+
+import "strings"
+
 func RuleFileRoot(p string) bool     { return strings.HasPrefix(SafeFile(p), "/") }
 func RuleFileNoParent(p string) bool { return !strings.Contains(SafeFile(p)+"/", "/../") }
 func RuleFileOneSlash(p string) bool { return !strings.Contains(SafeFile(p), "//") }
@@ -57,4 +63,7 @@ func RuleFalseFileDot(p string) bool { return !strings.Contains(SafeFile(p), "/.
 
 // Vergo proves once what path.Clean and filepath.Clean return, and then that the
 // function in the model of each rule does the same.
-func TestPathRules(t *testing.T) { proveRules(t, pathSource, pathTests, 21) }
+func TestPathRules(t *testing.T) { proveRules(t, pathSource, pathTests, 11) }
+
+// A separate test, because all rules together take too long on a busy runner.
+func TestOtherPathRules(t *testing.T) { proveRules(t, pathSource, otherPathTests, 10) }

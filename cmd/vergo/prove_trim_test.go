@@ -70,6 +70,12 @@ func RuleNameClean(s string) bool {
 	n, _ := Name(s)
 	return s == "" || s[0] <= ' ' || s[0] >= 0x80 || s[len(s)-1] <= ' ' || s[len(s)-1] >= 0x80 || n == s
 }
+`
+
+const otherTrimTests = `package pay
+
+import "strings"
+
 func RuleOn(v string) bool { return v != " True " || On(v) }
 func RuleOnFilled(v string) bool { return !On(v) || v != "" }
 func RuleKey(s string) bool { k := Key(s); return k == "" || k[0] != '#' }
@@ -84,5 +90,8 @@ func RuleFalseLastByte(s string) bool { n, ok := Name(s); return !ok || n[len(n)
 // Vergo proves once what strings.TrimSpace returns, and then that the copy of its
 // loops in the model of each rule does the same.
 func TestTrimSpaceRules(t *testing.T) {
-	proveRules(t, trimSource, trimTests, 15)
+	proveRules(t, trimSource, trimTests, 7)
 }
+
+// A separate test, because all rules together take too long on a busy runner.
+func TestOtherTrimSpaceRules(t *testing.T) { proveRules(t, trimSource, otherTrimTests, 8) }

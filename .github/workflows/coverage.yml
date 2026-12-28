@@ -69,8 +69,40 @@ jobs:
       - name: Enable linux/386 execution
         run: sh .github/workflows/enable-386.sh
 
+      # The key never matches in full, so this restores the newest results.
+      - name: Restore the Lean results of the last run
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/lean-results/earlier
+          key: lean-results-coverage-newest
+          restore-keys: lean-results-coverage-
+
+      # Most changes leave most proofs as they were, so Lean reuses their results
+      # (see internal/leancache).
       - name: Refresh the pages
-        run: sh scripts/refresh-coverage.sh
+        run: |
+          go run ./internal/citest -lean-results "$HOME/lean-results" \
+            -exec sh scripts/refresh-coverage.sh
+
+      # Move the results to where the next run looks for them.
+      - name: Collect the Lean results
+        id: results
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          cd "$HOME/lean-results"
+          if [ -d new ]; then
+            rm -rf earlier
+            mv new earlier
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save the Lean results
+        if: ${{ !cancelled() && steps.results.outputs.found == 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/lean-results/earlier
+          key: lean-results-coverage-${{ github.run_id }}-${{ github.run_attempt }}
 
       # Also after a failure. A rule that stopped being settled fails this job,
       # but the pages should still say so.

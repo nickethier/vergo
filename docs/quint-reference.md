@@ -126,8 +126,8 @@ downloads its evaluator at the first simulation. Vergo targets
 Quint 0.35.x. A missing optional CLI skips generation after checking saved
 traces and saved-only gates. A broken explicit override or
 `VERGO_REQUIRE_QUINT=1` makes missing Quint an error. Use `-count=1` to
-avoid reusing Go test results. Serialize Apalache test packages with
-`-p 1` when sharing the default server port.
+avoid reusing Go test results. Each bounded or temporal check starts its
+own Apalache server on a free port, so several can run at the same time.
 
 ## Write a first model and adapter
 
