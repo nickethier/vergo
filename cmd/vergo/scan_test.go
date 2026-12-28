@@ -410,22 +410,30 @@ func TestScanLeavesOutGeneratedCode(t *testing.T) {
 	t.Chdir(root)
 	report, _, err := scanJSON(t)
 	stats := report.Stats
-	if err != nil || stats.Candidates != 1 || stats.Blocked != 0 || len(stats.FeatureCounts) != 0 || stats.GeneratedCandidates != 1 || stats.GeneratedBlocked != 1 {
+	if err != nil || stats.Candidates != 1 || stats.Blocked != 0 || len(stats.FeatureCounts) != 0 || stats.GeneratedSkipped != 2 || stats.GeneratedCandidates+stats.GeneratedBlocked != 0 || stats.Probes != 1 {
 		t.Errorf("%v %+v", err, stats)
 	}
 	for _, s := range report.Packages[0].Symbols {
-		if s.Generated != strings.HasPrefix(s.Selector, "Get") {
-			t.Errorf("%s: generated is %v", s.Selector, s.Generated)
+		if generated := strings.HasPrefix(s.Selector, "Get"); s.Generated != generated || (s.Status == "skipped") != generated {
+			t.Errorf("%s: generated is %v, status is %s", s.Selector, s.Generated, s.Status)
 		}
+	}
+	report, _, err = scanJSON(t, "--generated")
+	stats = report.Stats
+	if err != nil || stats.Candidates != 1 || stats.Blocked != 0 || len(stats.FeatureCounts) != 0 || stats.GeneratedSkipped != 0 || stats.GeneratedCandidates != 1 || stats.GeneratedBlocked != 1 {
+		t.Errorf("--generated: %v %+v", err, stats)
 	}
 	for _, tc := range []struct {
 		args []string
 		want string
 		not  string
 	}{
-		{nil, "Vergo can model 1 of 1 function in 1 package.\nNot counted: 2 functions in generated files. Vergo can model 1 of them.", "What stops the others"},
+		{nil, "Vergo can model 1 of 1 function in 1 package.\nNot checked: 2 functions in generated files. Add --generated to check them too.", "What stops the others"},
+		{[]string{"--generated"}, "Not counted: 2 functions in generated files. Vergo can model 1 of them.", "Not checked"},
+		{[]string{"--all", "--generated"}, "candidate example.org/shop.GetA", "Not checked"},
+		{[]string{"--all-blockers"}, "candidate example.org/shop.Total", "GetB"},
 		{[]string{"--all"}, "candidate example.org/shop.Total", "GetA"},
-		{[]string{".:GetA"}, "candidate example.org/shop.GetA", "Not counted"},
+		{[]string{".:GetA"}, "candidate example.org/shop.GetA", "Not c"},
 	} {
 		var out bytes.Buffer
 		if err := run(append([]string{"scan"}, tc.args...), &out); err != nil || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), tc.not) {

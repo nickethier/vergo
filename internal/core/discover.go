@@ -31,7 +31,9 @@ type DiscoveryStats struct {
 	LoadErrors int `json:"load_errors"`
 	Candidates int `json:"candidates"`
 	Blocked    int `json:"blocked"`
-	// Functions in generated files are counted only here.
+	// Functions in generated files are counted only here. A scan of packages
+	// checks them only when it is asked to.
+	GeneratedSkipped    int            `json:"generated_skipped"`
 	GeneratedCandidates int            `json:"generated_candidates"`
 	GeneratedBlocked    int            `json:"generated_blocked"`
 	BlockerCounts       map[string]int `json:"blocker_counts"`
@@ -104,26 +106,40 @@ const (
 	discoveryLoadError = "load_error"
 	discoveryCandidate = "candidate"
 	discoveryBlocked   = "blocked"
+	discoverySkipped   = "skipped" // in a generated file, so nothing was checked
 )
+
+// DiscoverOptions says what a look at whole packages includes.
+type DiscoverOptions struct {
+	// Blockers estimates everything that blocks each blocked symbol. It looks at
+	// each part of a function on its own, so it names things that do not matter
+	// and misses others. DiscoverBlockers is slower and asks the compiler.
+	Blockers bool
+	// Generated checks the functions in generated files too.
+	Generated bool
+}
 
 // Discover inventories Go declarations and checks extraction and auto rendering
 // in the active Go build context. It neither runs Lean nor verifies a property.
+// It lists functions in generated files without checking them.
 func Discover(dir string, patterns ...string) (DiscoveryReport, error) {
-	return discover(dir, "", firstBlocker, patterns...)
+	return DiscoverWith(dir, DiscoverOptions{}, patterns...)
 }
 
-// DiscoverBlockers is Discover, or DiscoverSelector when selected is not empty,
-// with everything that blocks each blocked symbol. It asks the compiler again
+// DiscoverWith is Discover with options.
+func DiscoverWith(dir string, options DiscoverOptions, patterns ...string) (DiscoveryReport, error) {
+	detail := firstBlocker
+	if options.Blockers {
+		detail = estimatedBlockers
+	}
+	return discover(dir, "", detail, options.Generated, patterns...)
+}
+
+// DiscoverBlockers is DiscoverSelector with everything that blocks each blocked
+// symbol. An empty selected stands for all symbols. It asks the compiler again
 // without each blocker, which takes seconds for one symbol.
 func DiscoverBlockers(dir, selected string, patterns ...string) (DiscoveryReport, error) {
-	return discover(dir, selected, everyBlocker, patterns...)
-}
-
-// EstimateBlockers is DiscoverBlockers with a list that comes from looking at
-// each part of a function on its own. It takes less time for a whole module, but
-// it names things that do not matter and misses others.
-func EstimateBlockers(dir string, patterns ...string) (DiscoveryReport, error) {
-	return discover(dir, "", estimatedBlockers, patterns...)
+	return discover(dir, selected, everyBlocker, true, patterns...)
 }
 
 // blockerDetail is what discover finds out about a blocked symbol.
@@ -135,13 +151,18 @@ const (
 	estimatedBlockers
 )
 
+// probes reports whether s needs the SSA form of its package.
+func (d blockerDetail) probes(s DiscoveredSymbol) bool {
+	return s.Status == "" || d != firstBlocker && s.Status == discoveryBlocked
+}
+
 // DiscoverSelector probes one requested instantiation in the same two package
 // loads as discovery. Never reuse go/types arguments across package loads.
 func DiscoverSelector(dir, pkg, selected string) (DiscoveryReport, error) {
-	return discover(dir, selected, firstBlocker, pkg)
+	return discover(dir, selected, firstBlocker, true, pkg)
 }
 
-func discover(dir, selected string, detail blockerDetail, patterns ...string) (report DiscoveryReport, err error) {
+func discover(dir, selected string, detail blockerDetail, generated bool, patterns ...string) (report DiscoveryReport, err error) {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
@@ -191,12 +212,12 @@ func discover(dir, selected string, detail blockerDetail, patterns ...string) (r
 			pkg.Status, pkg.Errors, pkg.FailedStage = discoveryLoadError, issues, "load"
 		} else {
 			pkg.IntBits = int(8 * p.TypesSizes.Sizeof(types.Typ[types.Int]))
-			pkg.Symbols = packageSymbols(dir, p, selected)
+			pkg.Symbols = packageSymbols(dir, p, selected, generated)
 			if selected != "" && len(pkg.Symbols) == 0 {
 				pkg.Status, pkg.FailedStage = discoveryLoadError, "declaration"
 				pkg.Errors = []DiscoveryIssue{{Code: "symbol_not_found", Message: fmt.Sprintf("missing declaration %q", selected), NextAction: "Scan the package without a selector."}}
 			}
-			if detail != firstBlocker && len(pkg.Symbols) != 0 || slices.ContainsFunc(pkg.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+			if slices.ContainsFunc(pkg.Symbols, detail.probes) {
 				probePatterns = append(probePatterns, p.PkgPath)
 			}
 		}
@@ -215,6 +236,8 @@ func discover(dir, selected string, detail blockerDetail, patterns ...string) (r
 		}
 		for _, s := range p.Symbols {
 			switch {
+			case s.Status == discoverySkipped:
+				report.Stats.GeneratedSkipped++
 			case s.Generated && s.Status == discoveryCandidate:
 				report.Stats.GeneratedCandidates++
 			case s.Generated && s.Status == discoveryBlocked:
@@ -305,7 +328,7 @@ func parsePackagePosition(s string) token.Position {
 	return token.Position{Filename: file, Line: n}
 }
 
-func packageSymbols(dir string, p *packages.Package, selected string) []DiscoveredSymbol {
+func packageSymbols(dir string, p *packages.Package, selected string, all bool) []DiscoveredSymbol {
 	base := selector.Base(selected)
 	var symbols []DiscoveredSymbol
 	qualify := (*types.Package).Path
@@ -341,6 +364,13 @@ func packageSymbols(dir string, p *packages.Package, selected string) []Discover
 				symbol.Kind = "method"
 			}
 			if selected != "" && symbol.Selector != base {
+				continue
+			}
+			if generated && !all {
+				target := cmp.Or(relativePath(dir, p.PkgPath), p.PkgPath) + ":" + symbol.Selector
+				symbol.Status = discoverySkipped
+				symbol.NextAction = fmt.Sprintf("Check it with `vergo scan %s`, or all generated code with `--generated`.", shellWord(target))
+				symbols = append(symbols, symbol)
 				continue
 			}
 			requested := symbol.Selector
@@ -513,7 +543,7 @@ func (r *DiscoveryReport) probe(cfg packages.Config, patterns []string, detail b
 	known := sourcesOf(ps, cfg)
 	for i := range r.Packages {
 		p := &r.Packages[i]
-		if (!audit || len(p.Symbols) == 0) && !slices.ContainsFunc(p.Symbols, func(s DiscoveredSymbol) bool { return s.Status == "" }) {
+		if !slices.ContainsFunc(p.Symbols, detail.probes) {
 			continue
 		}
 		index, ok := byPath[p.Package]

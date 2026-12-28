@@ -21,6 +21,13 @@ type codeNotes struct {
 	defers    bool  // It has a go or defer statement.
 }
 
+// elementNotes is what one function body does to the elements of slices, for
+// checkElementReads.
+type elementNotes struct {
+	callees []*ssa.Function   // each function that the body names, once
+	changes []ssa.Instruction // those that elementWrites looks for
+}
+
 // codeUse is a function that the body calls, or that it uses as a value.
 type codeUse struct {
 	f     *ssa.Function
@@ -31,6 +38,10 @@ type codeIndex struct {
 	sources *sourceTable
 	shared  *codeFacts // about the functions of the program
 	own     *codeFacts // about the copies made for one root
+
+	// Reused by skipSet.reachesStruct, which many attempts for one root call.
+	seen  map[types.Type]bool
+	found []types.Type
 }
 
 type codeFacts struct {
@@ -38,10 +49,12 @@ type codeFacts struct {
 	names    map[string]string // see errorSources.dataKey
 	copies   []func()          // drop the copies, see copier.release
 	notes    map[*ssa.Function]*codeNotes
+	elements map[*ssa.Function]*elementNotes
 	touched  map[touchedLocks]map[any]bool // see lockCheck.touched
 	checked  map[touchedLocks]error        // see lockCheck.function
 	fields   map[types.Type][]types.Type   // see codeIndex.fieldTypes
 	variants map[variantCall]*ssa.Function // see errorSources.variantMethod
+	keys     map[*types.Named]string       // see codeIndex.recordKey
 }
 
 // variantCall is a type and a method of an interface that holds it.
@@ -57,7 +70,12 @@ type touchedLocks struct {
 }
 
 func newCodeFacts() *codeFacts {
-	return &codeFacts{map[*data]string{}, map[string]string{}, nil, map[*ssa.Function]*codeNotes{}, map[touchedLocks]map[any]bool{}, map[touchedLocks]error{}, map[types.Type][]types.Type{}, map[variantCall]*ssa.Function{}}
+	return &codeFacts{
+		data: map[*data]string{}, names: map[string]string{},
+		notes: map[*ssa.Function]*codeNotes{}, elements: map[*ssa.Function]*elementNotes{},
+		touched: map[touchedLocks]map[any]bool{}, checked: map[touchedLocks]error{},
+		fields: map[types.Type][]types.Type{}, variants: map[variantCall]*ssa.Function{}, keys: map[*types.Named]string{},
+	}
 }
 
 func newCodeIndex() *codeIndex { return &codeIndex{shared: newCodeFacts(), own: newCodeFacts()} }
@@ -85,10 +103,33 @@ func (g *graph) code() *codeIndex {
 }
 
 func (x *codeIndex) facts(f *ssa.Function) *codeFacts {
-	if x.sources != nil && f.Pkg != nil && x.sources.packages[f.Pkg.Pkg] != nil {
+	if f.Pkg != nil && x.sources.lasting(f.Pkg.Pkg) {
 		return x.shared
 	}
 	return x.own
+}
+
+// typeFacts is facts for a type.
+func (x *codeIndex) typeFacts(t *types.Named) *codeFacts {
+	if x.sources.lasting(t.Obj().Pkg()) {
+		return x.shared
+	}
+	return x.own
+}
+
+// recordKey is the function recordKey, which makes a new text each time.
+func (x *codeIndex) recordKey(t types.Type) string {
+	named, ok := t.(*types.Named)
+	if x == nil || !ok {
+		return recordKey(t)
+	}
+	known := x.typeFacts(named).keys
+	key, ok := known[named]
+	if !ok {
+		key = recordKey(t)
+		known[named] = key
+	}
+	return key
 }
 
 func (x *codeIndex) notes(f *ssa.Function) *codeNotes {
@@ -97,6 +138,40 @@ func (x *codeIndex) notes(f *ssa.Function) *codeNotes {
 	if n == nil {
 		n = readNotes(f)
 		known[f] = n
+	}
+	return n
+}
+
+func (x *codeIndex) elementNotes(f *ssa.Function) *elementNotes {
+	known := x.facts(f).elements
+	n := known[f]
+	if n == nil {
+		n = readElementNotes(f)
+		if len(f.Blocks) != 0 { // The body can come later.
+			known[f] = n
+		}
+	}
+	return n
+}
+
+func readElementNotes(f *ssa.Function) *elementNotes {
+	if f.Pkg != nil {
+		buildPackage(f.Pkg)
+	}
+	n := &elementNotes{}
+	var operands []*ssa.Value
+	seen := map[*ssa.Function]bool{}
+	for inst := range instructions(f) {
+		if changesElements(inst) {
+			n.changes = append(n.changes, inst)
+		}
+		operands = inst.Operands(operands[:0])
+		for _, v := range operands {
+			if g, ok := (*v).(*ssa.Function); ok && !seen[g] {
+				seen[g] = true
+				n.callees = append(n.callees, g)
+			}
+		}
 	}
 	return n
 }
