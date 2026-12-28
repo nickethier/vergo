@@ -54,7 +54,7 @@
 <p>Install Vergo and run its demo. It takes a few seconds, and shows a payment check whose tests pass and that still allows an enormous refund.</p>
 <div class="block"><pre tabindex="0"><code data-lang="sh">go install github.com/nickethier/vergo/cmd/vergo@latest
 vergo demo</code></pre></div>
-<p class="note">This guide needs Vergo v0.3.1 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.3.1">can report a false rule as proved</a>, so update if you have one.</p>
+<p class="note">This guide needs Vergo v0.4.0 or newer. <code>vergo version</code> shows yours. Older versions <a href="https://github.com/nickethier/vergo/releases/tag/v0.4.0">can report a false rule as proved</a>, so update if you have one.</p>
 </section>
 
 <section id="rule">
@@ -261,7 +261,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@v0.3.1</code></pre></div>
+      - uses: nickethier/vergo@v0.4.0</code></pre></div>
 <p>The check fails when a rule is broken, unproved or blocked. To allow unproved and blocked rules while you start out, set the <code>allow-unproved</code> input to <code>true</code>. The workflow needs no secrets. The <a href="https://github.com/nickethier/vergo/blob/main/docs/github-action.md">action guide</a> covers forks, comments on pull requests and other options, and the README covers <a href="https://github.com/nickethier/vergo/blob/main/README.md#run-in-ci">other CI services</a>.</p>
 </section>
 
