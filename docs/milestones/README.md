@@ -78,3 +78,4 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 118 | [Rules about text and bits](milestone-118.md) |
 | 119 | [Byte readers and error formatting](milestone-119.md) |
 | 120 | [Prove that ParseAddr returns and ReadAll reads everything](milestone-120.md) |
+| 121 | [Prove how Go writes numbers into texts](milestone-121.md) |
