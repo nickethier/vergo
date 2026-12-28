@@ -3,6 +3,10 @@
 //
 //	go run ./internal/rulebench          # print the report
 //	go run ./internal/rulebench -write   # rewrite docs/rule-coverage.md
+//	go run ./internal/rulebench -since v0.4.0
+//
+// With -since it also builds that version of Vergo, tries it on the rules that
+// this one does not settle, and fails if the older one settles any of them.
 //
 // It needs Lean on PATH and runs the service's code. It downloads nothing.
 package main
@@ -40,6 +44,9 @@ type pin struct {
 	Topic string `yaml:"topic"`
 	// False says why the rule does not hold, or is empty if it does.
 	False string `yaml:"false"`
+	// Lost says why Vergo no longer settles a rule that a release settled. It
+	// is for a loss that is meant to stay, and is empty otherwise.
+	Lost string `yaml:"lost"`
 }
 
 const (
@@ -57,14 +64,15 @@ type result struct {
 
 func main() {
 	write := flag.Bool("write", false, "rewrite "+reportFile)
+	since := flag.String("since", "", "fail if this version, such as a release tag, settles more of the rules")
 	flag.Parse()
-	if err := run(*write); err != nil {
+	if err := run(*write, *since); err != nil {
 		fmt.Fprintln(os.Stderr, "rulebench:", err)
 		os.Exit(1)
 	}
 }
 
-func run(write bool) error {
+func run(write bool, since string) error {
 	pins, err := readPins(pinFile)
 	if err != nil {
 		return fmt.Errorf("run rulebench from the repository root: %w", err)
@@ -74,10 +82,15 @@ func run(write bool) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	vergo := filepath.Join(work, "vergo")
 	// Build for the host, before the context is fixed.
-	if out, err := exec.Command("go", "build", "-o", vergo, "./cmd/vergo").CombinedOutput(); err != nil {
-		return fmt.Errorf("build vergo: %w\n%s", err, out)
+	vergo, older := filepath.Join(work, "vergo"), filepath.Join(work, "older")
+	if err := build(".", vergo); err != nil {
+		return err
+	}
+	if since != "" {
+		if err := buildVersion(since, filepath.Join(work, "source"), older); err != nil {
+			return err
+		}
 	}
 	for name, value := range buildContext {
 		if err := os.Setenv(name, value); err != nil {
@@ -88,7 +101,7 @@ func run(write bool) error {
 	if err != nil {
 		return err
 	}
-	verdicts, err := verify(vergo)
+	verdicts, err := verify(vergo, "")
 	if err != nil {
 		return err
 	}
@@ -109,10 +122,67 @@ func run(write bool) error {
 		if err := os.WriteFile(reportFile, []byte(page), 0o644); err != nil {
 			return err
 		}
-		return regressions(string(previous), results)
+		if err := regressions(string(previous), results); err != nil {
+			return err
+		}
+	} else if _, err := os.Stdout.WriteString(page); err != nil {
+		return err
 	}
-	_, err = os.Stdout.WriteString(page)
-	return err
+	names := unsettled(results)
+	if since == "" || len(names) == 0 {
+		return nil
+	}
+	before, err := verify(older, "^("+strings.Join(names, "|")+")$")
+	if err != nil {
+		return fmt.Errorf("%s: %w", since, err)
+	}
+	return lost(since, before, results)
+}
+
+// build builds the vergo command of the checkout in dir.
+func build(dir, output string) error {
+	cmd := exec.Command("go", "build", "-o", output, "./cmd/vergo")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("build vergo: %w\n%s", err, out)
+	}
+	return nil
+}
+
+// buildVersion does the same for an older commit, which it copies to dir.
+func buildVersion(version, dir, output string) error {
+	if out, err := exec.Command("git", "worktree", "add", "--detach", dir, version).CombinedOutput(); err != nil {
+		return fmt.Errorf("check out %s: %w\n%s", version, err, out)
+	}
+	return errors.Join(build(dir, output), exec.Command("git", "worktree", "remove", "--force", dir).Run())
+}
+
+// unsettled names the rules that Vergo neither proves nor breaks, except those
+// whose loss is explained.
+func unsettled(results []result) []string {
+	var names []string
+	for _, r := range results {
+		if r.status != proved && r.status != broken && r.Lost == "" {
+			names = append(names, r.Name)
+		}
+	}
+	return names
+}
+
+// lost names the unsettled rules that the older version settles.
+func lost(version string, before []verdict, results []result) error {
+	var errs []error
+	for _, r := range results {
+		i := slices.IndexFunc(before, func(v verdict) bool { return v.Name == r.Name })
+		if i < 0 {
+			continue
+		}
+		// It is no loss that a false rule is not proved any more.
+		if was := before[i].Status; was == broken || was == proved && r.False == "" {
+			errs = append(errs, fmt.Errorf("%s was %s in %s and is now %s: %s", r.Name, was, version, r.status, r.reason))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func readPins(name string) ([]pin, error) {
@@ -169,9 +239,14 @@ type verdict struct {
 	} `json:"reason"`
 }
 
-func verify(vergo string) ([]verdict, error) {
+// verify runs a vergo command on the rules that match run, or on all of them.
+func verify(vergo, run string) ([]verdict, error) {
 	// The report should depend on the proofs more than on the computer.
-	cmd := exec.Command(vergo, "verify", "--json", "-timeout", "5m", "./...")
+	args := []string{"verify", "--json", "-timeout", "5m"}
+	if run != "" {
+		args = append(args, "-run", run)
+	}
+	cmd := exec.Command(vergo, append(args, "./...")...)
 	cmd.Dir = serviceDir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
