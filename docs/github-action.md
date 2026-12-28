@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: nickethier/vergo@v0.4.0
+      - uses: nickethier/vergo@v0.4.1
 ```
 
 The version of the action is also the version of Vergo that checks your rules. To pin it to exact code, use the full SHA of the release's commit instead of the tag.
@@ -65,7 +65,7 @@ The action needs Go 1.26 or newer and a Linux or macOS runner. Changes to it are
 This option needs v0.3.0 or newer.
 
 ```yaml
-      - uses: nickethier/vergo@v0.4.0
+      - uses: nickethier/vergo@v0.4.1
         with:
           quint: true
 ```
@@ -101,7 +101,7 @@ The summary needs no write access. If you also want the result as a comment, add
       summary: ${{ steps.vergo.outputs.summary }}
     steps:
       # ...
-      - uses: nickethier/vergo@v0.4.0
+      - uses: nickethier/vergo@v0.4.1
         id: vergo
 
   comment:
@@ -111,7 +111,7 @@ The summary needs no write access. If you also want the result as a comment, add
     permissions:
       pull-requests: write
     steps:
-      - uses: nickethier/vergo/comment@v0.4.0
+      - uses: nickethier/vergo/comment@v0.4.1
         with:
           summary: ${{ needs.rules.outputs.summary }}
 ```
