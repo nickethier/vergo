@@ -38,6 +38,11 @@ type Rule struct {
 	// (the function does not have the form of a rule).
 	Status string          `json:"status"`
 	Issue  *DiscoveryIssue `json:"issue,omitempty"`
+	// Blockers lists everything that blocks the rule, if RuleBlockers made the
+	// report. Complete says that the compiler accepts the rule without the code
+	// that Blockers lists.
+	Blockers []Blocker `json:"blockers,omitempty"`
+	Complete bool      `json:"blockers_complete,omitempty"`
 
 	// Inputs names the parameters, with "_" for one that has no name.
 	Inputs []string `json:"-"`
@@ -79,23 +84,38 @@ const (
 // one can be modeled in the active Go build context. A nil run selects all
 // rules. Rules does not run Lean or any package code.
 func Rules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, error) {
-	report, _, err := findRules(dir, run, true, patterns)
+	report, _, err := findRules(dir, run, modelRules, patterns)
 	return report, err
 }
+
+// RuleBlockers is Rules with every blocker listed for each blocked rule.
+func RuleBlockers(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, error) {
+	report, _, err := findRules(dir, run, listBlockers, patterns)
+	return report, err
+}
+
+// ruleWork is how much findRules finds out about each rule.
+type ruleWork int
+
+const (
+	onlyFind ruleWork = iota
+	modelRules
+	listBlockers
+)
 
 // FindRules finds the rules without checking that they can be modeled, so a
 // well-formed rule has an empty status. It also returns the constants that
 // appear in each package under test, keyed by import path.
 func FindRules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, map[string]*Constants, error) {
-	return findRules(dir, run, false, patterns)
+	return findRules(dir, run, onlyFind, patterns)
 }
 
 // LoadRules is Rules with the constants that FindRules returns.
 func LoadRules(dir string, run *regexp.Regexp, patterns ...string) (RuleReport, map[string]*Constants, error) {
-	return findRules(dir, run, true, patterns)
+	return findRules(dir, run, modelRules, patterns)
 }
 
-func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (RuleReport, map[string]*Constants, error) {
+func findRules(dir string, run *regexp.Regexp, work ruleWork, patterns []string) (RuleReport, map[string]*Constants, error) {
 	report := RuleReport{Rules: []Rule{}}
 	constants := map[string]*Constants{}
 	fail := func(err error) (RuleReport, map[string]*Constants, error) {
@@ -158,8 +178,8 @@ func findRules(dir string, run *regexp.Regexp, model bool, patterns []string) (R
 			}
 		}
 	}
-	if model && len(probe) != 0 {
-		if err := report.probe(cfg, probe); err != nil {
+	if work != onlyFind && len(probe) != 0 {
+		if err := report.probe(cfg, probe, work == listBlockers); err != nil {
 			return fail(err)
 		}
 	}
@@ -676,7 +696,7 @@ func ruleProblem(sig *types.Signature) string {
 }
 
 // probe lowers and renders the undecided rules of the packages under test.
-func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
+func (r *RuleReport) probe(cfg packages.Config, patterns []string, all bool) error {
 	cfg.Mode = packages.LoadAllSyntax | packages.NeedForTest
 	ps, err := loadPackages(&cfg, patterns...)
 	if err != nil {
@@ -711,12 +731,61 @@ func (r *RuleReport) probe(cfg packages.Config, patterns []string) error {
 			rule.Status, rule.Program = RuleReady, prog
 		}
 	}
+	if all {
+		r.listBlockers(cfg, ps)
+	}
 	for _, rule := range r.Rules {
 		if rule.Status == "" {
 			return fmt.Errorf("%s.%s disappeared between package loads", rule.Package, rule.Name)
 		}
 	}
 	return nil
+}
+
+// listBlockers looks for everything that blocks each blocked rule. It comes after
+// the models of all rules, because it changes the syntax while it works.
+func (r *RuleReport) listBlockers(cfg packages.Config, ps []*packages.Package) {
+	b := newBlockerSearch(cfg)
+	for i := range r.Rules {
+		rule := &r.Rules[i]
+		if rule.Status != RuleBlocked {
+			continue
+		}
+		for _, p := range ps {
+			if p.ForTest == "" || p.PkgPath != rule.Package {
+				continue
+			}
+			if decl := functionDeclaration(p, rule.Name); decl != nil {
+				rule.Blockers, rule.Complete = b.list(p, decl, true)
+				break
+			}
+		}
+	}
+}
+
+func functionDeclaration(p *packages.Package, selector string) *ast.FuncDecl {
+	for _, file := range p.Syntax {
+		for _, d := range file.Decls {
+			if decl, ok := d.(*ast.FuncDecl); ok && declaredSelector(p, decl) == selector {
+				return decl
+			}
+		}
+	}
+	return nil
+}
+
+// declaredSelector names decl the way scan does: Func, or Type.Method.
+func declaredSelector(p *packages.Package, decl *ast.FuncDecl) string {
+	f, ok := p.TypesInfo.Defs[decl.Name].(*types.Func)
+	if !ok {
+		return ""
+	}
+	if recv := f.Signature().Recv(); recv != nil {
+		if named, ok := types.Unalias(derefType(recv.Type())).(*types.Named); ok {
+			return named.Obj().Name() + "." + f.Name()
+		}
+	}
+	return f.Name()
 }
 
 // modelRule decides whether a rule is ready.

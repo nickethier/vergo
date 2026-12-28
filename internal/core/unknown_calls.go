@@ -174,19 +174,35 @@ func answerStructs(f *ssa.Function) (structs []types.Type) {
 	return structs
 }
 
+// callsHole reports whether f reaches code that a search took out.
+func callsHole(f *ssa.Function) bool {
+	if hasHoles(f.Prog) {
+		for c := range unknownCallSites(f) {
+			if isHole(c.Call.StaticCallee()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func unknownCallSites(root *ssa.Function) iter.Seq[*ssa.Call] {
 	return func(yield func(*ssa.Call) bool) { yieldUnknownCalls(root, yield) }
 }
 
 func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 	seen := map[*ssa.Function]bool{root: true}
+	holes := holeFinder(root.Prog)
 	for pending := []*ssa.Function{root}; len(pending) != 0 && len(seen) < 1<<12; {
 		f := pending[0]
 		pending = pending[1:]
-		if !asksOutside(f, root) {
+		asks := asksOutside(f, root)
+		if !asks && !holes(f) {
 			continue
 		}
-		buildBody(f)
+		if f.Pkg != nil {
+			buildBody(f) // A wrapper has its body from the start.
+		}
 		for _, b := range f.Blocks {
 			for _, inst := range b.Instrs {
 				c, ok := inst.(*ssa.Call)
@@ -195,13 +211,14 @@ func yieldUnknownCalls(root *ssa.Function, yield func(*ssa.Call) bool) {
 				}
 				callee := c.Call.StaticCallee()
 				if callee == nil {
-					if _, builtin := c.Call.Value.(*ssa.Builtin); !builtin && isDependency(c.Call.Value.Type()) && !yield(c) {
+					if _, builtin := c.Call.Value.(*ssa.Builtin); !builtin && asks && isDependency(c.Call.Value.Type()) && !yield(c) {
 						return
 					}
 					continue
 				}
-				if kind, _ := standFor(callee); kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" {
-					if !yield(c) {
+				kind, _ := standFor(callee)
+				if kind != "" || timeCall(callee) != "" || addressQuestion(callee) != "" || isHole(callee) {
+					if (asks || isHole(callee)) && !yield(c) {
 						return
 					}
 					continue
@@ -315,6 +332,10 @@ func (l *lowering) unknownCall(b *ssa.BasicBlock, j int, env bindings, checks *[
 		return nil, false, nil
 	}
 	if f := c.Call.StaticCallee(); f != nil {
+		if isHole(f) {
+			env[c], err = l.unknownAnswer(c, f.Name(), c.Type())
+			return nil, true, err
+		}
 		if name := addressQuestion(f); name != "" {
 			env[c], err = l.unknownAnswer(c, name, c.Type())
 			return nil, true, err
@@ -508,7 +529,9 @@ func (l *lowering) nextCall() int {
 
 // unknownAnswer makes the model of what a call returns. All its parts have the same key.
 func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr, error) {
-	if l.p.Writable || l.p.hasMemory() || l.store != nil {
+	holed := hasHoles(l.f.Prog)
+	l.p.holed = l.p.holed || holed
+	if !holed && (l.p.Writable || l.p.hasMemory() || l.store != nil) {
 		return nil, l.fail(c, "call to code from outside in a function that writes a slice or takes several pointers")
 	}
 	if !slices.Contains(l.p.Unknown, name) {
@@ -518,6 +541,9 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 	// Until threadWorld, the number only keeps what a path knows about one call
 	// apart from what it knows about the others.
 	key := &Expr{Op: worldOp, Type: "string", ID: l.nextCall()}
+	if holed {
+		key.Args = []*Expr{{Op: "const", Type: "string"}} // threadWorld does not run.
+	}
 	next := 0
 	var part func(t string) *Expr
 	part = func(t string) *Expr {
@@ -528,7 +554,7 @@ func (l *lowering) unknownAnswer(c *ssa.Call, name string, t types.Type) (*Expr,
 			e := &Expr{Op: "struct", Type: t}
 			for _, f := range r.Fields {
 				x := part(f.Type)
-				if t == timeRecord && x != nil {
+				if t == timeRecord && x != nil && (x.Op == answerOp || !holed) {
 					x.Op = timePartOp
 				}
 				if x == nil {
@@ -739,6 +765,9 @@ func worldPrefix(id int) []uint64 {
 // validateWorld checks that two calls of one run can never have the same key.
 func (b *bodyValidator) validateWorld() error {
 	p := b.p
+	if p.holed {
+		return nil // No proof uses it.
+	}
 	if p.joined {
 		return nil // Both parts are valid on their own.
 	}

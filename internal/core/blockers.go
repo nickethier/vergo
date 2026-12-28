@@ -67,6 +67,10 @@ type Blocker struct {
 	// Source is "compiler" for a blocker that only the compiler reported,
 	// "audit" for one that only the audit below found, and "both".
 	Source string `json:"source"`
+	// Alone is set if the compiler looked at the function apart from the calls
+	// that lead to it, which another blocker had stopped. With the arguments of
+	// those calls the function might have a model.
+	Alone bool `json:"alone,omitempty"`
 	// value says that only a pointer to a struct is missing. A call graph that
 	// never writes through one can treat it as a value.
 	value bool

@@ -180,6 +180,8 @@ func describeCall(c *ssa.CallCommon, from *ssa.Function, depth int) string {
 	var name string
 	f := c.StaticCallee()
 	switch {
+	case isHole(f):
+		return f.Name() + "()"
 	case c.IsInvoke():
 		name = describeValue(c.Value, depth) + "." + c.Method.Name()
 	case f != nil && f.Signature.Recv() != nil && len(args) != 0:

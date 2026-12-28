@@ -100,7 +100,7 @@ func fixtureBlockers(t *testing.T) (DiscoveryReport, map[string]DiscoveredSymbol
 			t.Fatal(err)
 		}
 	}
-	report, err := DiscoverBlockers(dir, "", "./...")
+	report, err := EstimateBlockers(dir, "./...")
 	if err != nil {
 		t.Fatal(err)
 	}
