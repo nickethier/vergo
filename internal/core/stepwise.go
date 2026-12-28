@@ -29,7 +29,7 @@ func (p *Program) stepwise() bool {
 // calls make calls, it compares the inner call again for each use, which grows
 // with every level.
 func (p *Program) needsStepwise() bool {
-	return visitExpressions(p, func(e *Expr) bool {
+	return p.repeatsCalls() || visitExpressions(p, func(e *Expr) bool {
 		switch e.Op {
 		case "+", "*":
 			return slices.ContainsFunc(e.Args, largeLiteral)
@@ -44,6 +44,21 @@ func (p *Program) needsStepwise() bool {
 		}
 		return false
 	}) || slices.ContainsFunc(p.Callees, (*Program).needsStepwise)
+}
+
+// repeatsCalls reports whether many calls get the result of a function that calls
+// others, as when a rule builds a struct with options and then reads each field
+// through a method. Comparing each of them at once takes too many steps, even if
+// no call is nested deeply.
+func (p *Program) repeatsCalls() bool {
+	n := 0
+	visitExpressions(p, func(e *Expr) bool {
+		if e.Op == "call" && e.ID >= 0 && slices.ContainsFunc(e.Args, func(a *Expr) bool { return a.Op == "call" && a.ID >= 0 && len(p.Callees[a.ID].Callees) > 0 }) {
+			n++
+		}
+		return false
+	})
+	return n > 6
 }
 
 // largeLiteral reports a constant that can exhaust the kernel's stack. The
