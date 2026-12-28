@@ -345,3 +345,69 @@ func NestedOutside(c catalog) (bool, bool, int) {
 	t := c.Tray()
 	return t.Tin.Items == nil, t.Next != nil && t.Next.Items == nil, len(t.Tin.Items)
 }
+
+func fillIn(buf []byte, c byte) int {
+	for i := range buf {
+		buf[i] = c
+	}
+	return len(buf)
+}
+
+// Filled asks after a helper has written to the list.
+func Filled(n int, c byte) (bool, int, bool) {
+	var none []byte
+	some := make([]byte, max(0, min(n, 4)))
+	k := fillIn(some, c) + fillIn(none, c)
+	return some == nil, k, none == nil
+}
+
+type page struct {
+	buf []byte
+	at  int
+}
+
+func (p *page) put(c byte) {
+	if p.buf == nil {
+		p.buf = make([]byte, 4)
+	}
+	if p.at < len(p.buf) {
+		p.buf[p.at] = c
+		p.at++
+	}
+}
+
+// LazyPage makes its buffer when it needs it.
+func LazyPage(c byte, n int) (bool, bool, int, byte) {
+	p := page{}
+	before := p.buf == nil
+	p.put(c)
+	if n > 0 {
+		p.put(c + 1)
+	}
+	return before, p.buf == nil, p.at, p.buf[1]
+}
+
+// Rest reads from the front of a list.
+func Rest(xs []byte, n int) (bool, int) {
+	if n < 0 || n > len(xs) {
+		return xs == nil, -1
+	}
+	xs = xs[n:]
+	return xs == nil, len(xs)
+}
+
+func filtered(xs []int) []int {
+	out := xs[:0]
+	for _, x := range xs {
+		if x > 0 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func Filtered(xs []int) (bool, int) {
+	own := append([]int(nil), xs...)
+	out := filtered(own)
+	return out == nil, len(out)
+}
