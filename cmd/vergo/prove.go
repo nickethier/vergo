@@ -348,6 +348,11 @@ func (r *provedRule) proveWithin(ctx context.Context, limit time.Duration, rule 
 // detailedProof returns the proof that follows the quick one, and the libraries
 // that it imports.
 func detailedProof(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
+	proof, library := detailedAttempts(p, model, contract, root)
+	return withTimes(model, proof, library)
+}
+
+func detailedAttempts(p *core.Program, model, contract string, root core.RenderInterface) (string, libraries) {
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
@@ -435,7 +440,11 @@ func (r *provedRule) proveModel(ctx context.Context, limit time.Duration, rule c
 				r.proveModel(ctx, limit, rule, step, model, root, true, spent)
 				return
 			}
-			r.fail("no_automatic_proof", "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help.", nil)
+			message := "Vergo tried all its automatic proofs and none worked. The rule may still be true. More time would not help."
+			if usesDates(model) {
+				message += dateHint
+			}
+			r.fail("no_automatic_proof", message, nil)
 			r.Reason.Step = at
 			return
 		}
@@ -774,7 +783,7 @@ func arithmeticProof(model, contract string) (string, libraries) {
 	}
 	cases, last := splitCases(model, contract, settle), ""
 	if usesTimes(model) {
-		first = timeCalls(cases) + first
+		first = timeCalls(model, cases) + first
 	}
 	if readsJoinedTexts(model) {
 		last = quickAttempts(model)
@@ -1040,7 +1049,7 @@ func ruleProofWith(model, contract, imports, attempts string) string {
 		lemmas += answerListFacts
 	}
 	if imports != "" && usesTimes(model) {
-		lemmas += timeFacts(model)
+		names, lemmas = append(names, timeNames(model)...), lemmas+timeFacts(model)
 	}
 	switch {
 	case calculatesFloats(model):

@@ -84,6 +84,8 @@ rules:
   - {name: RuleCrateFits, topic: shifts and bit masks}
   - {name: RuleCrateIsPowerOfTwo, topic: shifts and bit masks}
   - {name: RuleCrateNotTooLarge, topic: shifts and bit masks}
+  - {name: RuleDayStartsWithin, topic: dates}
+  - {name: RuleDaysInMonth, topic: dates}
   - {name: RuleDebugIsOptIn, topic: map arguments}
   - {name: RuleDedupeShortens, topic: slices and loops}
   - {name: RuleDefaultPort, topic: map arguments}
@@ -175,6 +177,8 @@ rules:
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
   - {name: RuleInterfaceAssert, topic: examples of real code}
   - {name: RuleInvoiceDistinct, topic: strings}
+  - {name: RuleInvoiceDueKeepsDate, topic: dates}
+  - {name: RuleInvoiceSameDay, topic: dates, false: the month after 31 January has no 31st}
   - {name: RuleJoinLonger, topic: lists and recursion}
   - {name: RuleJoinWaits, topic: lists and recursion}
   - {name: RuleLabelCutOff, topic: byte readers}
@@ -399,6 +403,8 @@ rules:
   - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
+  - {name: RuleShipsLater, topic: dates}
+  - {name: RuleShipsOnOpenDay, topic: dates}
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleShortTitleIsText, topic: strings}

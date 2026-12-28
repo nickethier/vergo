@@ -161,6 +161,7 @@ func (l *lowering) modelPath(t string, path []int) ([]int, bool) {
 type fieldRules struct {
 	maps     bool        // maps, see mapField
 	unknown  bool        // dependencies, see isDependency
+	zones    bool        // locations, see time_zones.go
 	parts    bool        // lists and maps of structs with skipped fields, see partialElement
 	variants *variantSet // interfaces with a model
 

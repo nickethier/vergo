@@ -109,7 +109,7 @@ Here `refunded+req` wrapped around to 0, so the code accepted a refund that is f
 - **It runs your code.** `vergo try` compiles the package's tests and calls your rules, so use it on code you trust. It does not run your tests or `TestMain`.
 - **It does not need Lean.** It also works on rules that `vergo rules` lists as `blocked`, such as rules with two loops and slices of slices.
 
-Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Numbers, strings and characters in the rule and in the functions of its package that it calls, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. Some inputs also depend on each other: two structs that differ in one field, a sorted list, or the texts `"a:"`, `"b"` and `"a"`, `":b"` when your code mentions `":"`. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). It cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
+Inputs can be booleans, numbers, strings, slices, arrays, maps and structs of these, and pointers to such structs and to booleans, numbers and strings, also inside other structs, slices and maps. A map can have keys that are booleans, numbers or strings. Numbers, strings and characters in the rule and in the functions of its package that it calls, such as the `"DEV"` in `env["DEV"]`, are tried more often than others. Some inputs also depend on each other: two structs that differ in one field, a sorted list, or the texts `"a:"`, `"b"` and `"a"`, `":b"` when your code mentions `":"`. A pointer input is sometimes nil and sometimes the same as an earlier one, which is printed as `b=a`. An interface input holds one of the types that your code looks for in a type switch or assertion, or a type of your package that implements it. An `any` can also hold a Boolean, a number or a string. An `error` is nil, an error variable that your code mentions, such as `ErrNotFound` or `io.EOF`, a value of an error type that your package declares or that your code looks for, also with `errors.As`, or an error that your code has never seen. Some of them are wrapped with `fmt.Errorf` and `%w`. Errors that make `errors.Is` panic, such as a nil `*fs.PathError`, are left out. A `time.Time` input is a date, the zero time, a time far in the past or future, or a time with a monotonic clock reading as `time.Now` returns it. Several times in one input are often equal or close together. A `*time.Location` is nil, `time.UTC`, `time.Local` or one of two fixed zones. Vergo [writes the code behind other interfaces and functions itself](#code-from-outside). It cannot make other pointers, channels, or other structs from another package with unexported fields. A rule with such an input is reported as `skipped`. When only a field of a struct has such a type, `vergo try` leaves that field at its zero value and names it below the result. Floating-point inputs include NaN, the infinities and -0. A rule that is only about ordinary numbers can start with `if math.IsNaN(x) { return true }`.
 
 The command exits 1 if a rule is broken, skipped or invalid.
 
@@ -573,13 +573,31 @@ func RuleInOrder(runs []time.Time, i int) bool {
 }
 ```
 
+Dates work in UTC. A rule and your code can use `time.Date`, `AddDate`, `Year`, `Month`, `Day`, `YearDay`, `Weekday`, `Clock` and `Hour`, and `In` with any location:
+
+```go
+func StartOfDay(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func RuleDayStartsBefore(t time.Time) bool {
+	year := t.UTC().Year()
+	return year < 1 || year > 9999 || !StartOfDay(t).After(t)
+}
+```
+
+- Call `UTC()` first. A time in the input can have any time zone, and Vergo does not know the rules of any zone except UTC. Without the call, the rule stays `unproved`.
+- Limit the year, as above. Go's calendar overflows about 292 billion years from now, so a rule such as "a week later is the same weekday" is false for some times.
+- The model of dates needs a 64-bit target.
+
 Go's times have a few surprises, and Vergo includes them:
 
 - `t.Add(d).After(t)` is false for a positive `d` if `t` is close to the last time that Go can store. Limit the input, as in `t.Unix() < 0 || t.Unix() > 1<<40`.
 - A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`. For the same reason, a rule that compares two times of a sorted list stays `unproved` unless they are next to each other.
-- `==` also compares the locations, which Vergo does not model. Use `Equal`.
+- `==` also compares the locations and the monotonic clock readings, so it can be false for the same moment. Use `Equal`.
 
-The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both, and [Milestone 128](milestones/milestone-128.md) is about lists of times.
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both, [Milestone 128](milestones/milestone-128.md) is about lists of times, and [Milestone 129](milestones/milestone-129.md) about dates.
 
 ### Rules that say too little
 

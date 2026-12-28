@@ -24,7 +24,8 @@ type errorSources struct {
 	elements  map[types.Type]*elementMemory     // see checkElementOrder
 	steps     map[*ssa.Function][]interfaceStep // see interfaceSteps
 	code      *codeIndex
-	sources   *sourceTable // nil if the caller has only SSA
+	setOnce   map[*ssa.Global]bool // see setOnce
+	sources   *sourceTable         // nil if the caller has only SSA
 }
 
 func newErrorSources() *errorSources {
@@ -32,7 +33,7 @@ func newErrorSources() *errorSources {
 		map[*ssa.Function]*errorfCalls{}, map[*ssa.Function]string{}, map[*ssa.Function]bool{},
 		map[*ssa.Package]map[*ssa.Global]*packageVariable{}, map[*ssa.Global]*fixedTable{},
 		map[string][]*data{}, order{}, map[fixedCall]bool{}, map[*ssa.Function]quietNotes{},
-		map[types.Type]*elementMemory{}, map[*ssa.Function][]interfaceStep{}, newCodeIndex(), nil,
+		map[types.Type]*elementMemory{}, map[*ssa.Function][]interfaceStep{}, newCodeIndex(), map[*ssa.Global]bool{}, nil,
 	}
 }
 
@@ -41,7 +42,7 @@ func newErrorSources() *errorSources {
 func (e *errorSources) next() *errorSources {
 	n := newErrorSources()
 	n.variables, n.tables, n.computed, n.order, n.loops = e.variables, e.tables, e.computed, e.order, e.loops
-	n.sources, n.code = e.sources, e.code.next()
+	n.sources, n.code, n.setOnce = e.sources, e.code.next(), e.setOnce
 	return n
 }
 

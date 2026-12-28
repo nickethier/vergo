@@ -161,7 +161,7 @@ func renderParts(p *Program, kind string) (support, model string, abi RenderInte
 		return "", "", RenderInterface{}, err
 	}
 	if p.validTimes {
-		declarations += TimeDefinitions(records[timeRecord].name)
+		declarations += TimeDefinitions(records[timeRecord].name, p.usesDates())
 	}
 	return interpreterFor(plan) + "\n", declarations + body + later, v.emitted, nil
 }

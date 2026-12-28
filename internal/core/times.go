@@ -22,33 +22,70 @@ var timeDefinitions string
 
 const timeRecord = "record:time.Time"
 
-type shortTime struct{ digest, definition string }
+// Dates.lean does the same for the functions that use the calendar or a time zone.
+//
+//go:embed Dates.lean
+var dateDefinitions string
+
+type shortTime struct {
+	digest, definition string
+	date               bool // Dates.lean has the definition
+}
 
 // shortTimes gives the short definitions, with the digest of the IR that each one
 // stands for. TestTimeSource proves in Lean that a definition and the model of its
 // function agree on valid times. A Go release that changes the source of a
 // function changes its digest, and rules then use the model of the source.
 var shortTimes = map[string]shortTime{
-	"Time.Add":       {"16b8b3943f843212f9e4389c91256cdf8937ed2669383ac5e89b0f31fd0d5efc", "add"},
-	"Time.Sub":       {"ef12478c5a920c4d7929a0c82d3453439fa36e35b7fc997b9b82a6ae871bdebc", "sub"},
-	"Time.Before":    {"5e6eb407d22efae83ab3264e654d02a9ac099c6f7acaef25f4376875c14d3a6f", "before"},
-	"Time.After":     {"1419685433a2bac77c6aea2466d922bbcfd89fe887a845795f5fc735d6145d4b", "after"},
-	"Time.Equal":     {"c3654d594554b353228feb8c1e9edf542cf923c25d053924ed6a5a941c605cc7", "equal"},
-	"Time.Compare":   {"107bb2ccd691c6768ad213575220d84a6908a6863ec7ae0a11d67dc3010d5242", "compare"},
-	"Time.IsZero":    {"4cc4448fe2d44a3db2e295d53ede0a602e91f47fff940f4f9768ff5265c619f3", "isZero"},
-	"Time.Unix":      {"bbf894016a28e637da3e35da525f9a3632902f29b2fa2f0d10732edb5857ceaf", "unix"},
-	"Time.UnixMilli": {"aa66158dc04f61fd10d86a4e035d2c6922c62a6de392526618027e4a63c5efcc", "unixMilli"},
-	"Time.UnixMicro": {"a2ae8ea553806c05ec76cd40a9401e61f36607ceb70113edc386a98f25574cac", "unixMicro"},
-	"Time.UnixNano":  {"e48d5e177e24ca88ddb1bcd93e5d18df2a765c06c340d0e12b7dcc91c77a512f", "unixNano"},
-	"Time.UTC":       {"95e047af517d67597a2113f9be5679f8fd1a5087b2d02e2fd1281065afbf8922", "utc"},
-	"Unix":           {"c7d38d28c41a84e841bcb36a015a3be71bb7d8e1b3deec220c28d84bd08b621a", "fromUnix"},
-	"UnixMilli":      {"4448c7297ac4e26da5bf7ffb2c380214c531413a393beabca556b9db96a7f318", "fromMilli"},
+	"Time.Add":        {"57ba4ebe407791a98c489d7683b8f0d1919373bcaf9612f1246d6e4f9c4e6c51", "add", false},
+	"Time.Sub":        {"633ecd61fb898775a9247a674292a0653af58beecc567e38297bca9a2b0e38f5", "sub", false},
+	"Time.Before":     {"bb027121fc32f0ea594e1837d23141c027da53efed0311cee062618b4d5bae8e", "before", false},
+	"Time.After":      {"7d63cacb3a2cb5890ed466adf8ef89cdeb6c8b9bdefbd6407888ddadbc80b25c", "after", false},
+	"Time.Equal":      {"f8d9d43d8fe8d037054eedf63776e7ee32b8afc9c4baa19811faf771da2d5bfa", "equal", false},
+	"Time.Compare":    {"309b316157e721ac3928bc9069bf84c2c4b50790c49f9cf5f11de33ae5ffdc4b", "compare", false},
+	"Time.IsZero":     {"8fb6863aa834530692cd7b266b01a5943579d430d629e9903200d6ec87b2c44e", "isZero", false},
+	"Time.Unix":       {"31b8b78daec55ec8b804fd5d924129eed88266d72063ed277c2baa675054523a", "unix", false},
+	"Time.UnixMilli":  {"ef4a6c563a2e53ef39424c8f1690a4e42b625f56033befa9c58dd06c90c6a84e", "unixMilli", false},
+	"Time.UnixMicro":  {"75931b13ec6ebdba33d3957d757005204907aac38f2320c0b1b9ba9fb56947b9", "unixMicro", false},
+	"Time.UnixNano":   {"d68688e7db7a769c778fbabdd984bad3322b8f65449c8cf02ff96830f787c92d", "unixNano", false},
+	"Time.Nanosecond": {"1c55e4ef72aaaa74364e2b9603469cd43371db540bf8c020084a0a09831c7bf0", "nano", false},
+	"Time.UTC":        {"64b9b731d5f47c4bf815ec9821e31000fd011fa12afbad6b8dbe61a08d38f386", "utc", false},
+	"Time.Local":      {"cca42656fc1d3b5eeff57a09750ccacd27f6d60f625efdb4ae376a5fcbff0af1", "loc", false},
+	"Unix":            {"da80587b1621ba59ccb4b5d149568846b2d4d6b719ee07cfc4f18fac381ded2f", "fromUnix", false},
+	"UnixMilli":       {"470cf4926113a4322e3bfdb19e6572c12f71b097bd1e2f88e52b974e3286d222", "fromMilli", false},
+	"Time.In":         {"d6b36081fa4e168a68ec10660386a3a220fdde6b938566e83bb3f8512ad3d57e", "inZone", true},
+	"Time.Date":       {"7b06ab8f329b3aa3e84e1036406a8434783646ae8d558f5828b552c6d8b24120", "date", true},
+	"Time.Year":       {"d8190ed49a70ff7d80a2c4df27b35984dde194b69ad0ae59f4bb8b2ae5563b37", "year", true},
+	"Time.Month":      {"715a2015c65f6989c3b356690d9f107e389cb1fca6e351f7d766bff69ce09e46", "month", true},
+	"Time.Day":        {"41f3e30de3c3c8ca22fc5a608bcfeda6ffd45a70217e4b5611c5b13919ca758b", "day", true},
+	"Time.YearDay":    {"f9fd1f28dd2ce3907b8cba98dafb468fd8337da1dfdc993ffacc3e47d8c02e2c", "yearDay", true},
+	"Time.Weekday":    {"e73914533ebb494b94c6c82c5daeceb05c10e4fb85b5209aae09382b8d4076bb", "weekday", true},
+	"Time.Clock":      {"6737edca65149d5e38f7ee0d3423f9d17ce6517ff1e1203a9bc862d645aafe30", "clock", true},
+	"Time.Hour":       {"86f09846d953e687caf014fb304fbee3908725a4ed3530a90296bc374a67ee25", "hour", true},
+	"Time.Minute":     {"834e02249856f4e5a8012b350f81303ef6b797fdba60a9e3c11cc5ffdb619cf4", "minute", true},
+	"Time.Second":     {"c1a9defeafb85205bf449b6671bd566f3d72f956f35e8ed37051664c5bcbd0d3", "secondOf", true},
+	"Time.AddDate":    {"26ecbe35c6214f14686a771f47e8ae34b2cb43abd23d2a2bce53aaeb3b588af2", "addDate", true},
+	"Date":            {"850fecac540f15a787873ddd46657cddce7f4d1380dfc42d9b7f474e9ae76f74", "makeDate", true},
+}
+
+// CalendarDefinitions returns the definitions that are about days and dates only,
+// in Lean's namespace name. Lean can compute with them.
+func CalendarDefinitions(name string) string {
+	_, wrap, _ := strings.Cut(timeDefinitions, "\ndef wrap64 ")
+	wrap, _, _ = strings.Cut(wrap, "\n")
+	_, calendar, _ := strings.Cut(dateDefinitions, "\nnamespace Vergo.Time\n")
+	calendar, _, _ = strings.Cut(calendar, "\n/-- Seconds since the first of these days. -/")
+	return "namespace " + name + "\ndef wrap64 " + wrap + "\n" + strings.ReplaceAll(calendar, "hide (", "(") + "\nend " + name + "\n"
 }
 
 // TimeDefinitions returns the short definitions for the Lean structure that models
-// a time.Time.
-func TimeDefinitions(structure string) string {
-	return strings.ReplaceAll(timeDefinitions, "TIME", structure)
+// a time.Time, with those that use the calendar if dates is set.
+func TimeDefinitions(structure string, dates bool) string {
+	definitions := timeDefinitions
+	if dates {
+		definitions += dateDefinitions
+	}
+	return strings.ReplaceAll(definitions, "TIME", structure)
 }
 
 // TimeFunctions lists the functions that have a short definition.
@@ -74,7 +111,7 @@ func ShortTime(p *Program) string {
 // They need the layout that a time has on 64-bit targets.
 func (p *Program) shortenTimes() {
 	r, ok := p.anyRecord(timeRecord)
-	if !ok || p.Bits != 64 || !slices.Equal(r.Fields, []Field{{Name: "wall", Type: "uint64"}, {Name: "ext", Type: "int64"}}) {
+	if !ok || p.Bits != 64 || !slices.Equal(r.Fields, []Field{{Name: "wall", Type: "uint64"}, {Name: "ext", Type: "int64"}, {Name: "loc", Type: locationWord}}) {
 		return
 	}
 	p.validTimes = true
@@ -140,6 +177,12 @@ func (p *Program) Shortened() bool { return p.short != "" }
 
 func (p *Program) usesShortTimes() bool {
 	return p.Shortened() || slices.ContainsFunc(p.Callees, (*Program).usesShortTimes)
+}
+
+// usesDates reports whether p, or a function that it calls, has a short definition
+// that uses the calendar.
+func (p *Program) usesDates() bool {
+	return p.Shortened() && shortTimes[p.Function].date || slices.ContainsFunc(p.Callees, (*Program).usesDates)
 }
 
 // asksForTimes reports whether p, or a function that it calls, gets a time from

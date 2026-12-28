@@ -793,7 +793,7 @@ func modelRule(known *errorSources, f *ssa.Function, sizes types.Sizes) (prog *P
 	defer blockCrash(&prog, &err)
 	g := newGraph(f.Prog, sizes)
 	g.errors = known.next()
-	g.rule = true
+	g.rule, g.zones = true, g.bits == 64
 	prog, err = g.root(f)
 	if err == nil {
 		prog.shortenTimes()

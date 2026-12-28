@@ -208,6 +208,9 @@ func parseWithEdits(fset *token.FileSet, name string, src []byte) (*ast.File, er
 	if strings.HasSuffix(filepath.ToSlash(name), "/src/net/url/url.go") && !bytes.Contains(src, []byte("vergo")) {
 		src = editedAddresses(src)
 	}
+	if strings.HasSuffix(filepath.ToSlash(name), "/src/time/time.go") {
+		src = editedTimes(src)
+	}
 	return parser.ParseFile(fset, name, src, parser.AllErrors|parser.ParseComments)
 }
 

@@ -154,7 +154,7 @@ func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, zones: g.zones, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
 }
 
 // root leaves out what code stores in skipped fields only in a function that has
@@ -485,6 +485,7 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 type graph struct {
 	copied      bool          // the root is a copy made by specialized
 	owned       bool          // the root is in a package made by ownedRoot
+	zones       bool          // locations have a model, see time_zones.go
 	unknown     *ssa.Function // the root, if calls to unknown code have a model
 	calls       int           // how many calls have a number until the tree is complete
 	lends       bool          // the root borrows the struct behind its first parameter
@@ -535,7 +536,7 @@ type graph struct {
 }
 
 func (g *graph) fieldRules() fieldRules {
-	return fieldRules{maps: g.fieldMaps, unknown: g.unknown != nil, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
+	return fieldRules{zones: g.zones, maps: g.fieldMaps, unknown: g.unknown != nil, parts: g.fieldParts, older: g.older, newer: g.newer, variants: g.variants}
 }
 
 type bindings map[ssa.Value]*Expr
@@ -687,6 +688,9 @@ func (l *lowering) typ(t types.Type) string {
 	}
 	if typ := primitive(actual); typ != "" {
 		return typ
+	}
+	if l.graph.location(actual) {
+		return locationWord
 	}
 	if l.graph != nil && l.pointers {
 		if elem := valuePointer(actual); elem != nil {
@@ -1427,6 +1431,9 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 	}
 	if v != nil && isError(v.Type()) && l.errorCode(v) != nil {
 		return l.codeError(env[v])
+	}
+	if e := l.locationValue(v); e != nil {
+		return e
 	}
 	if l.pointers {
 		if p := l.pointerTo(env, v); p != nil {
@@ -2192,6 +2199,10 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		case *ssa.UnOp:
 			if v.Op == token.MUL {
 				if z := l.zoneRead(v); z != nil {
+					env[v] = z
+					continue
+				}
+				if z := l.locationValue(v); z != nil {
 					env[v] = z
 					continue
 				}

@@ -39,7 +39,7 @@ func Max(p []int) int {
 type Store struct {
 	names      map[string]int
 	next, prev *Store
-	at         *time.Location
+	at         *time.Timer
 	n          uint8
 }
 

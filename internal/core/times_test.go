@@ -74,11 +74,11 @@ func TestTimeUses(t *testing.T) {
 	for name, want := range map[string]string{
 		"Identical":  "comparison of time.Time, which has fields that are not modeled",
 		"In":         "package variable UTC is not a known constant",
-		"IsUTC":      "package variable UTC is not a known constant",
+		"IsUTC":      "field loc of type *time.Location is not modeled",
 		"Job.Follow": "unsupported local storage or address use",
 		"Linked":     "unsupported local storage or address use",
 		"Rounded":    "too large for Lean to check",
-		"Year":       "unresolved return",
+		"Year":       "field loc of type *time.Location is not modeled",
 	} {
 		if _, err := core.Load(timesFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
