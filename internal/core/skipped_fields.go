@@ -188,9 +188,8 @@ type skipSet struct {
 	linked  bool                        // lists and trees have a model, see linked.go
 	missed  bool                        // a map field is skipped that could have one
 	outside map[string]bool             // structs that code from outside returns, whose slices and maps have no model
-	seen    map[types.Type]bool         // for reach
 	reached map[types.Type][]types.Type // see reachesStruct
-	code    *codeIndex                  // for fieldTypes, or nil
+	code    *codeIndex                  // for what is known about types, or nil
 	partial map[string]bool             // whether each struct has a skipped field at any depth
 }
 
@@ -545,7 +544,7 @@ func (s *skipSet) visit(t types.Type) bool {
 	if !ok || zoneHandle(t) {
 		return false
 	}
-	key := recordKey(t)
+	key := s.code.recordKey(t)
 	if partial, ok := s.partial[key]; ok {
 		return partial
 	}
@@ -588,13 +587,13 @@ func (s *skipSet) covers(t types.Type) bool {
 		s.visit(t)
 		return !zoneHandle(t)
 	}
-	_, ok := s.partial[recordKey(types.Unalias(t))]
+	_, ok := s.partial[s.code.recordKey(types.Unalias(t))]
 	return ok
 }
 
 // hidden reports whether a value of type t has a skipped field at any depth.
 func (s *skipSet) hidden(t types.Type) bool {
-	return s.covers(t) && s.partial[recordKey(types.Unalias(t))]
+	return s.covers(t) && s.partial[s.code.recordKey(types.Unalias(t))]
 }
 
 // check rejects every instruction that could observe a skipped field or let

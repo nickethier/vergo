@@ -56,12 +56,15 @@ type variantSet struct {
 	trusted map[string]bool
 	foreign map[string]string // types of other packages that break it
 	errors  *errorQuestions   // nil if an error is only a flag
+	code    *codeIndex        // for what is known about types, or nil
 	writes  bool              // A function sets a field behind a pointer that it got, or stores to a map.
 }
 
 // variantKey names the record of an interface type. It is empty for a type
 // without one.
-func variantKey(t types.Type) string {
+func variantKey(t types.Type) string { return (*codeIndex)(nil).variantKey(t) }
+
+func (x *codeIndex) variantKey(t types.Type) string {
 	t = types.Unalias(t)
 	if isError(t) {
 		return errorRecord
@@ -73,7 +76,7 @@ func variantKey(t types.Type) string {
 		if !packageType(named) {
 			return ""
 		}
-		return recordKey(named)
+		return x.recordKey(named)
 	}
 	if t.(*types.Interface).Empty() {
 		return anyInterface
@@ -90,18 +93,24 @@ func listed(t types.Type) types.Type {
 }
 
 func (s *variantSet) covers(t types.Type) bool {
+	_, ok := s.record(t)
+	return ok
+}
+
+// record returns the name of the record of interface type t, if it has one here.
+func (s *variantSet) record(t types.Type) (string, bool) {
 	if s == nil {
-		return false
+		return "", false
 	}
-	key := variantKey(t)
+	key := s.code.variantKey(t)
 	_, ok := s.types[key]
-	return key != "" && (ok || s.open) && (key != errorRecord || s.errors != nil)
+	return key, key != "" && (ok || s.open) && (key != errorRecord || s.errors != nil)
 }
 
 // index returns the Kind of a value of type held in interface t, or 0 if held is
 // not one of the listed types.
 func (s *variantSet) index(t, held types.Type) int {
-	key := variantKey(t)
+	key := s.code.variantKey(t)
 	i := slices.IndexFunc(s.types[key], func(x types.Type) bool { return types.Identical(x, held) })
 	if i < 0 {
 		return 0
@@ -133,7 +142,7 @@ type interfaceStep struct {
 // the steps are kept. Only the root keeps those of a copy that was made for it.
 func (e *errorSources) interfaceSteps(f *ssa.Function) []interfaceStep {
 	known := e.steps
-	if e.sources != nil && e.sources.packages[f.Pkg.Pkg] != nil && !e.sources.packages[f.Pkg.Pkg].temporary {
+	if e.sources.lasting(f.Pkg.Pkg) {
 		known = e.sources.steps
 	}
 	steps, ok := known[f]
@@ -233,7 +242,7 @@ func findInterfaceSteps(f *ssa.Function) (steps []interfaceStep) {
 // trusts reports whether trust can make a difference, and asks whether answers can.
 func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *variantSet, trusts, asks bool) {
 	src := g.errors.sources
-	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}}
+	s := &variantSet{types: map[string][]types.Type{}, sealed: map[string]bool{}, trusted: map[string]bool{}, foreign: map[string]string{}, code: g.code()}
 	if answers {
 		s.errors = &errorQuestions{}
 	}
@@ -262,7 +271,9 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 			return
 		}
 		seen[f] = true
-		for _, step := range g.errors.interfaceSteps(f) {
+		steps := g.errors.interfaceSteps(f)
+		for i := range steps {
+			step := &steps[i]
 			work -= step.work
 			switch {
 			case step.callee != nil:
@@ -282,7 +293,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 		}
 	}
 	complete := func(t types.Type, trust bool) {
-		key := variantKey(t)
+		key := s.code.variantKey(t)
 		found := src.sealedTypes(t, trust)
 		if s.sealed[key] || !found.closed && !(trust && found.listed) {
 			return
@@ -317,7 +328,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 	followed := map[invocation]int{}
 	for i := 0; i < len(invoked); i++ {
 		c := invoked[i]
-		key := variantKey(c.Value.Type())
+		key := s.code.variantKey(c.Value.Type())
 		if trust {
 			complete(c.Value.Type(), true)
 		}

@@ -25,6 +25,7 @@ func (r *staticRef) choice(v ssa.Value) *choice { return elements(r.table, v) }
 // elements picks an element of d by the position in key.
 func elements(d *data, key ssa.Value) *choice {
 	out := &choice{key: key, index: true, length: d.length, other: d.part(int(d.length))}
+	out.keys, out.cases = make([]constant.Value, 0, d.length), make([]*data, 0, d.length)
 	for i := range int(d.length) {
 		out.keys = append(out.keys, constant.MakeInt64(int64(i)))
 		out.cases = append(out.cases, d.part(i))

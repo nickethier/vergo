@@ -36,7 +36,7 @@ jobs:
   measure:
     name: measure coverage (go 1.27.5)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     env:
       GOTOOLCHAIN: local
     steps:

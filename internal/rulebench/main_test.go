@@ -83,15 +83,40 @@ func TestRegressions(t *testing.T) {
 // The page is for every rule on linux/amd64, so only -native can leave some out.
 func TestFlags(t *testing.T) {
 	for _, test := range []struct {
-		write, native bool
-		only          string
-	}{{true, true, ""}, {true, false, "A"}, {false, false, "A"}} {
-		if err := run(test.write, test.native, test.only); err == nil || !strings.Contains(err.Error(), "excludes") {
+		write  bool
+		since  string
+		native bool
+		only   string
+	}{{true, "", true, ""}, {false, "v1.0.0", true, ""}, {true, "", false, "A"}, {false, "", false, "A"}} {
+		if err := run(test.write, test.since, test.native, test.only); err == nil || !strings.Contains(err.Error(), "exclude") {
 			t.Errorf("%+v: got %v", test, err)
 		}
 	}
-	if err := run(false, true, "("); err == nil || !strings.Contains(err.Error(), "missing closing") {
+	if err := run(false, "", true, "("); err == nil || !strings.Contains(err.Error(), "missing closing") {
 		t.Errorf("got %v for a bad expression", err)
+	}
+}
+
+func TestLost(t *testing.T) {
+	results := []result{
+		{pin: pin{Name: "RuleKept"}, status: proved},
+		{pin: pin{Name: "RuleLost"}, status: unproved, reason: "why"},
+		{pin: pin{Name: "RuleHard"}, status: unproved},
+		{pin: pin{Name: "RuleWrong", False: "it wraps"}, status: unproved},
+		{pin: pin{Name: "RuleStuck", False: "it wraps"}, status: blocked, reason: "no maps"},
+		{pin: pin{Name: "RuleGivenUp", Lost: "the old proof was wrong"}, status: blocked},
+	}
+	if got, want := strings.Join(unsettled(results), " "), "RuleLost RuleHard RuleWrong RuleStuck"; got != want {
+		t.Errorf("unsettled rules are %s, want %s", got, want)
+	}
+	before := []verdict{{Name: "RuleLost", Status: proved}, {Name: "RuleHard", Status: unproved}, {Name: "RuleWrong", Status: proved}, {Name: "RuleStuck", Status: broken}}
+	err := lost("v1.0.0", before, results)
+	want := "RuleLost was proved in v1.0.0 and is now unproved: why\nRuleStuck was broken in v1.0.0 and is now blocked: no maps"
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if err := lost("v1.0.0", nil, results); err != nil {
+		t.Error(err)
 	}
 }
 

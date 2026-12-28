@@ -48,7 +48,7 @@ Treat every rule that was there before your task as accepted. If you think one i
 - **`proved`:** done. Pass on every warning and every line that starts with `Assumes:`.
 - **`broken`:** Vergo found a real input that breaks the rule. If your change caused it, fix the code. If the bug was there before, tell the person. Fix it if they asked you to work on that function, also when they only asked for a rule about it and it is clear what the code should do. Before you fix it, run `vergo try -run '^RuleXxx$' -save` to keep the input as a test. If the rule is what may change, do not save the input.
 - **`unproved`:** there is no failing input and no proof. The code can still be right. Read the reason, then see [how to help a proof](references/rules.md#when-a-rule-stays-unproved). If it stays unproved, say so. Never report it as proved.
-- **`blocked`:** Vergo cannot model the rule or something it calls, so it did not look for a proof. `vergo try` still tests it. Report it like an unproved rule.
+- **`blocked`:** Vergo cannot model the rule or something it calls, so it did not look for a proof. `vergo try` still tests it. Report it like an unproved rule. `vergo rules --all-blockers -run '^RuleXxx$'` lists everything in the way, which shows whether a small change to the code would help.
 - **`passed`** from `vergo try` is a test result, not a proof.
 
 ## When you add a rule

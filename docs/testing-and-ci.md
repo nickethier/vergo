@@ -119,6 +119,8 @@ Four pages are generated. The **Vergo Coverage** workflow (`.github/workflows/co
 
 The two benchmarks print their page, so you can measure a local change without editing it. On a pull request, CI checks the outcomes of the language probes and that every benchmark rule is listed, but proves none of the benchmark rules. A rule that Vergo no longer settles therefore shows up after the merge: the refresh still commits the new page, then fails and names the rule. It also fails if Vergo proves a rule that is false.
 
+The refresh compares only with the page before it, so only the first run after a loss fails. The nightly run therefore also compares with the last release: `go run ./internal/rulebench -since v0.4.0` builds that version, tries it on every rule that the current code leaves open, and fails if it settles one. Because it runs the older version itself, it also covers rules that are newer than the release. [Releasing](releasing.md) needs a nightly run that passes. If a loss is meant to stay, for example because the old model was wrong, give the rule a `lost` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml).
+
 A refresh commit has no CI run of its own. [Releasing](releasing.md) accepts the run of the commit below it.
 
 ## Adding a Capability Conformance Suite (Milestones 12–22)
