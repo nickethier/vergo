@@ -490,6 +490,15 @@ elab "split_flags" : tactic => do
     if (← getGoals).isEmpty then return
   unless some_ do throwError "no flags"
 
+/-- The conditions that `says` calls false, except for simple comparisons. -/
+partial def notTrue (says proof : Expr) : MetaM (Array (Expr × Expr)) := do
+  if let (``And, #[a, b]) := says.getAppFnArgs then
+    return (← notTrue a (mkApp3 (mkConst ``And.left) a b proof)) ++ (← notTrue b (mkApp3 (mkConst ``And.right) a b proof))
+  let some p := says.not? | return #[]
+  let some (_, x, y) := p.eq? | return #[]
+  unless y.isConstOf ``Bool.true && x.isAppOf ``ite do return #[]
+  return #[(x, ← mkAppM ``eq_false_of_ne_true #[proof])]
+
 /-- Use what loops have seen for each element that is mentioned. -/
 elab "each_facts" : tactic => do
   let facts : TacticM (Array LocalDecl) := withMainContext do
@@ -543,7 +552,10 @@ elab "each_facts" : tactic => do
       let j ← withMainContext <| mkAppOptM ``Nat.cast #[mkConst ``Int, none, i]
       let some a ← assumed (← withMainContext <| mkAppM ``LE.le #[lo, j]) | continue
       let some b ← assumed (← withMainContext <| mkAppM ``LT.lt #[j, hi]) | continue
-      unless ← learnOrClose (mkExpectedTypeHint (mkAppN h #[i, a, b]) (body.instantiate1 i)) do return
+      let (proof, says) := (mkAppN h #[i, a, b], body.instantiate1 i)
+      unless ← learnOrClose (mkExpectedTypeHint proof says) do return
+      -- Write what an element is not as an equation, which later steps use everywhere.
+      for (x, proof) in ← withMainContext (notTrue says proof) do learn (mkExpectedTypeHint proof (← mkEq x (mkConst ``Bool.false)))
 
 macro_rules | `(tactic| seen_facts) => `(tactic| each_facts)
 
@@ -666,6 +678,36 @@ macro "same_lists" : tactic => `(tactic| (
 def listsEqual (e : Expr) : Bool := match e.eq? with
   | some (t, _, b) => t.isAppOfArity ``List 1 && !b.isAppOf ``List.nil
   | none => false
+
+theorem joined_element {α : Type} (l : List α) (y d : α) (i : Nat) :
+    ((l ++ [y])[i]?).getD d = if i < l.length then (l[i]?).getD d else if i = l.length then y else d := by
+  rw [List.getElem?_append]
+  split
+  · rfl
+  · split
+    · rename_i h; rw [h, Nat.sub_self]; rfl
+    · rw [List.getElem?_eq_none (by simp only [List.length_cons, List.length_nil]; omega)]; rfl
+
+/-- Tell the last element of a list from the others where something is known about
+each of the others, as after a loop that appends to a list when the code appends
+one more. -/
+elab "joined_elements" : tactic => do
+  let known ← withMainContext do
+    return (← getLCtx).decls.toArray.reduceOption.filterMap fun d =>
+      if !d.isImplementationDetail && (d.type.find? (·.isAppOf ``Each)).isSome then some d.type else none
+  if known.isEmpty then throwError "no such facts"
+  let mut found := false
+  for _ in [0:4] do
+    let some (l, y, d, i) := (← allTerms).findSome? fun e => do
+        if e.hasLooseBVars || !e.isAppOfArity ``Option.getD 3 then none
+        let (list, i) ← element? (e.getArg! 1)
+        let (``HAppend.hAppend, #[_, _, _, _, l, ys]) := list.getAppFnArgs | none
+        let (_, [y]) ← ys.listLit? | none
+        if known.any fun t => (t.find? (· == l)).isSome then some (l, y, e.appArg!, i) else none
+      | break
+    found := true
+    replaceBy (mkAppM ``joined_element #[l, y, d, i])
+  unless found do throwError "no such elements"
 
 /-- Carries a goal through tactics that rewrite the hypotheses. -/
 def Goal (_ : Nat) (_ : Prop) : Prop := True
@@ -1006,6 +1048,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try search_places) <;>
   (try rune_facts) <;>
   whole_lists <;>
+  (try joined_elements) <;>
   (repeat' split_if) <;>
   (try simp only [bitvec_to_nat, BitVec.le_def, BitVec.lt_def, BitVec.toNat_eq,
     BitVec.toNat_and, BitVec.toNat_or, BitVec.toNat_not,
@@ -2773,11 +2816,18 @@ def At.growths (a : At) : TacticM (Array Growth) := do
           if let some b := bytes.find? (fun b => b.value == y && b.conds.all p.conds.contains) then facts := facts.push (b.says.beta #[x])
           let fact := if facts.isEmpty then mkConst ``True else conj facts
           unless cases.contains fact do cases := cases.push fact
-        unless cases.contains (mkConst ``True) do return some (← mkLambdaFVars ys (cases.pop.foldr mkOr cases.back!))
-        let mut left ← elementGuesses a.ran.loop x
-        for (p, ys) in adds do
-          for y in ys do
-            left := keep left (← follow false a.states (a.facts ++ p.conds) (left.map (·.replaceFVar x y)))
+        let always (guesses : Array Expr) : TacticM (Array Expr) := do
+          let mut left := guesses
+          for (p, ys) in adds do
+            for y in ys do
+              left := keep left (← follow false a.states (a.facts ++ p.conds) (left.map (·.replaceFVar x y)))
+          return left
+        unless cases.contains (mkConst ``True) do
+          let says := cases.pop.foldr mkOr cases.back!
+          -- A tokenizer looks up the text that it adds, and adds no empty one.
+          let long ← if α.isAppOfArity ``List 1 then always #[← mkAppM ``LT.lt #[toExpr (0 : Int), ← lengthOf x]] else pure #[]
+          return some (← mkLambdaFVars ys (conj (long.push says)))
+        let left ← always (← elementGuesses a.ran.loop x)
         if left.isEmpty then return none
         return some (← mkLambdaFVars ys (conj left))
       if let some Q := Q? then out := out.push ⟨i, k, α, l, l₀, d, Q, link, places, bytes⟩
