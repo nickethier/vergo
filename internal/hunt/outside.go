@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 
@@ -125,6 +126,7 @@ func writeFakes(b *strings.Builder, fs []function) {
 type answerPart struct {
 	Value core.Value
 	Error bool
+	In    []string // the struct fields that hold it, such as "example.com/p.box 1"
 }
 
 // otherKind is what a model has for an interface that holds a type which it does
@@ -132,14 +134,26 @@ type answerPart struct {
 const otherKind = 255
 
 // answers gives the evaluator what the methods returned in Go. A model that looks
-// into errors asks for more parts of each of them.
+// into errors asks for more parts of each of them, and one that skips fields of a
+// struct does not ask for these.
 func (c call) answers(p *core.Program) func(core.Answer) core.Value {
-	r, detailed := errorRecord(p)
+	records := map[string]core.Record{}
+	allRecords(p, records)
+	r, detailed := records["record:error"]
+	skipped := map[string]bool{}
+	for id, r := range records {
+		for _, f := range r.Skipped {
+			skipped[fmt.Sprint(strings.TrimPrefix(id, "record:"), " ", f.Index)] = true
+		}
+	}
 	return func(a core.Answer) core.Value {
 		var parts []core.Value
 		for _, x := range c.Answers[a.Call] {
+			if slices.ContainsFunc(x.In, func(f string) bool { return skipped[f] }) {
+				continue
+			}
 			if detailed && x.Error {
-				parts = append(parts, flat(outside(p, r, x.Value.Word != 0))...)
+				parts = append(parts, flat(outside(records, r, x.Value.Word != 0))...)
 			} else {
 				parts = append(parts, x.Value)
 			}
@@ -147,8 +161,35 @@ func (c call) answers(p *core.Program) func(core.Answer) core.Value {
 		if a.Part >= len(parts) {
 			panic(fmt.Sprintf("no part %d of what %s returns", a.Part, a.Call))
 		}
-		return parts[a.Part]
+		return modeled(records, a.Type, parts[a.Part])
 	}
+}
+
+// modeled drops the fields that a model skips from the structs in a list.
+func modeled(records map[string]core.Record, t string, v core.Value) core.Value {
+	out := v
+	if elem, ok := strings.CutPrefix(t, "[]"); ok {
+		out.Fields = nil
+		for _, x := range v.Fields {
+			out.Fields = append(out.Fields, modeled(records, elem, x))
+		}
+		return out
+	}
+	if to, ok := strings.CutPrefix(t, "record:*"); ok && len(v.Fields) == 2 {
+		out.Fields = []core.Value{v.Fields[0], modeled(records, "record:"+to, v.Fields[1])}
+		return out
+	}
+	r, ok := records[t]
+	if !ok || len(v.Fields) != len(r.Fields)+len(r.Skipped) {
+		return v
+	}
+	out.Fields = nil
+	for i, x := range v.Fields {
+		if !slices.ContainsFunc(r.Skipped, func(f core.SkippedField) bool { return f.Index == i }) {
+			out.Fields = append(out.Fields, modeled(records, r.Fields[len(out.Fields)].Type, x))
+		}
+	}
+	return out
 }
 
 // flat returns the parts of a value that is not a list.
@@ -163,33 +204,29 @@ func flat(v core.Value) []core.Value {
 	return out
 }
 
-// errorRecord returns what p, or a function that it calls, keeps of an error.
-func errorRecord(p *core.Program) (r core.Record, ok bool) {
-	if r, ok = p.Records["record:error"]; ok {
-		return r, ok
-	}
+// allRecords adds the structs that p and the functions that it calls know.
+// Validate has checked that they agree about each struct.
+func allRecords(p *core.Program, out map[string]core.Record) {
+	maps.Copy(out, p.Records)
 	for _, q := range p.Callees {
-		if r, ok = errorRecord(q); ok {
-			break
-		}
+		allRecords(q, out)
 	}
-	return r, ok
 }
 
 // outside is an interface with a value of a type that the model does not list.
-func outside(p *core.Program, r core.Record, set bool) core.Value {
-	v := empty(p, r)
+func outside(records map[string]core.Record, r core.Record, set bool) core.Value {
+	v := empty(records, r)
 	if set {
 		v.Fields[0].Word = otherKind
 	}
 	return v
 }
 
-func empty(p *core.Program, r core.Record) (v core.Value) {
+func empty(records map[string]core.Record, r core.Record) (v core.Value) {
 	for _, f := range r.Fields {
 		var x core.Value
-		if inner, ok := p.Records[f.Type]; ok {
-			x = empty(p, inner)
+		if inner, ok := records[f.Type]; ok {
+			x = empty(records, inner)
 		}
 		v.Fields = append(v.Fields, x)
 	}

@@ -263,7 +263,7 @@ func checkEval(p probe) {
 	args := slices.Clone(p.call.Args)
 	for i, t := range m.function.Params {
 		if r, ok := m.program.Records[m.program.Inputs[i]]; ok && r.Variant && faked(t) {
-			args[i] = outside(m.program, r, true)
+			args[i] = outside(m.program.Records, r, true)
 		}
 	}
 	got, err := core.ExecuteValid(m.program, args, fuel, p.call.answers(m.program))

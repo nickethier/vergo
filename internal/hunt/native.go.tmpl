@@ -27,7 +27,8 @@ type huntResult struct {
 
 type huntPart struct {
 	Value huntValue
-	Error bool `json:",omitempty"`
+	Error bool     `json:",omitempty"`
+	In    []string `json:",omitempty"`
 }
 
 type huntCall struct {
@@ -152,17 +153,20 @@ func huntFill(v reflect.Value, r *rand.Rand, depth int) {
 	}
 }
 
-// huntLeaves splits a struct into the parts that the model asks for.
-func huntLeaves(v reflect.Value) (out []huntPart) {
+// huntLeaves splits a struct into the parts that the model asks for. The struct
+// fields in hold v.
+func huntLeaves(v reflect.Value, in ...string) (out []huntPart) {
+	in = in[:len(in):len(in)]
 	switch v.Kind() {
 	case reflect.Struct:
 	case reflect.Pointer:
-		return append([]huntPart{{Value: huntDumpValue(v).Fields[0]}}, huntLeaves(huntPointee(v))...)
+		return append([]huntPart{{Value: huntDumpValue(v).Fields[0], In: in}}, huntLeaves(huntPointee(v), in...)...)
 	default:
-		return []huntPart{{huntDumpValue(v), v.Type() == reflect.TypeFor[error]()}}
+		return []huntPart{{huntDumpValue(v), v.Type() == reflect.TypeFor[error](), in}}
 	}
 	for i := range v.NumField() {
-		out = append(out, huntLeaves(v.Field(i))...)
+		field := fmt.Sprintf("%s.%s %d", v.Type().PkgPath(), v.Type().Name(), i)
+		out = append(out, huntLeaves(v.Field(i), append(in, field)...)...)
 	}
 	return out
 }

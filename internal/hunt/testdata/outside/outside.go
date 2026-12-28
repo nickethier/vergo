@@ -2,7 +2,10 @@
 // from code that Vergo does not know.
 package outside
 
-import "errors"
+import (
+	"errors"
+	"strconv"
+)
 
 type item struct {
 	N    int
@@ -391,4 +394,14 @@ func Typed(c counted, which int) int {
 		return -1
 	}
 	return k.Count()
+}
+
+var errOdd = errors.New("odd")
+
+// SkippedField looks into an error, so its model leaves out the lists in page.
+func SkippedField(s source, text string) int {
+	p := s.Page()
+	_, err := strconv.Atoi(text)
+	_ = errors.Is(err, errOdd)
+	return p.Next
 }

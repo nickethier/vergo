@@ -258,10 +258,11 @@ func nameSeed(s string) uint64 {
 	return h
 }
 
-// runNative calls the compiled functions on the platform in the environment.
+// runNative calls the compiled functions on the platform in the environment. A
+// function that does not end costs one time limit for each half that holds it.
 func runNative(dir string) ([]call, error) {
 	out := filepath.Join(dir, "calls-"+os.Getenv("GOARCH")+".json")
-	cmd := exec.Command("go", "test", "-count=1", "-vet=off", "-timeout=2m", "-run", "^TestHunt$", ".")
+	cmd := exec.Command("go", "test", "-count=1", "-vet=off", "-timeout=30s", "-run", "^TestHunt$", ".")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "HUNT_OUT="+out)
 	cmd.WaitDelay = time.Second
