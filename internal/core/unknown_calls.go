@@ -949,10 +949,10 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 // OnlyForRules returns an error if a root calls unknown code or compares a list
 // with nil. The comparisons with compiled Go cannot make such lists yet.
 //
-// The model of a function that calls unknown code describes
-// one run, in which the first call has the same key each time. A statement in Lean
-// about two runs could then say that this call returns the same thing in both. A
-// rule in Go is one run itself, so it has no such statement.
+// The model of a function that calls unknown code describes one run, in which the
+// first call has the same key each time. A statement in Lean about two runs could
+// then say that this call returns the same thing in both. A rule in Go is one run
+// itself, so it has no such statement.
 func OnlyForRules(roots []*Program) error {
 	for _, p := range roots {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
