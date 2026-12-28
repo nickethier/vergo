@@ -9,6 +9,7 @@ import (
 
 	"github.com/nickethier/vergo/internal/check"
 	"github.com/nickethier/vergo/internal/conformance"
+	"github.com/nickethier/vergo/internal/quint"
 )
 
 // The full evidence for a check is mostly digests. Verify and status show only
@@ -257,6 +258,13 @@ func (c verificationCheck) failText() (string, []string) {
 	default:
 		if c.Completed && c.Status != "" {
 			headline = "failed (" + c.Status + ")"
+			switch {
+			case c.Status == "vacuous_spec" && c.Error == quint.NoSteps:
+				headline = "the model never takes a step"
+				next = "Next: fix the model, then run " + c.Rerun
+			case strings.Contains(c.Error, raceMark):
+				headline = "the code or the test has a data race"
+			}
 		}
 	}
 	return headline, append(c.errorLines(), next)

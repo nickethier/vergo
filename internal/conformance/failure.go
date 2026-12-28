@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -19,6 +20,7 @@ const (
 	FailDriver   = "driver"   // The test around the code did not work.
 	FailPanic    = "panic"    // The code or the test panicked.
 	FailLeak     = "leak"     // The code left something running.
+	FailStuck    = "stuck"    // A step never ended.
 	FailModel    = "model"    // The model breaks its own invariant.
 	FailCoverage = "coverage" // Every run matched, but too few did what the test requires.
 	FailSetup    = "not_run"  // No run took place.
@@ -76,6 +78,8 @@ func (f *Failure) Headline() string {
 		return "the code panicked"
 	case FailLeak:
 		return "the code left something running"
+	case FailStuck:
+		return "the code never finished"
 	case FailModel:
 		return "the model breaks its own invariant, so the code was not tested"
 	case FailCoverage:
@@ -97,6 +101,8 @@ func (f *Failure) Next() string {
 		return "fix the code or the model"
 	case FailPanic, FailLeak:
 		return "fix the code"
+	case FailStuck:
+		return "fix the code or the test"
 	case FailModel:
 		return "fix the model"
 	case FailCoverage:
@@ -144,6 +150,8 @@ func (f *Failure) Text(steps []TimelineStep) string {
 			mark = "safe is false here"
 		case FailLeak:
 			mark = ""
+		case FailStuck:
+			mark = "this step never ended"
 		}
 		out.WriteString(FormatTimeline(steps, mark))
 		out.WriteString("\n\n")
@@ -164,6 +172,9 @@ func (f *Failure) Text(steps []TimelineStep) string {
 		if f.Message != "" {
 			out.WriteString("\n\n" + f.Message)
 		}
+		if tupleAsList(f.Fields) {
+			out.WriteString("\n\nSome values differ only in their brackets. The model has a tuple, written (a, b), and the code a list, [a, b]. Use itf.Tuple in Snapshot for a tuple.")
+		}
 	case FailError:
 		fmt.Fprintf(&out, "The error: %s\n\nFix the code, or add a condition to the model if the code is right to refuse this step.", f.Message)
 	default:
@@ -173,6 +184,20 @@ func (f *Failure) Text(steps []TimelineStep) string {
 		}
 	}
 	return strings.TrimRight(out.String(), "\n")
+}
+
+// tupleAsList finds a tuple of the model that Snapshot returns as a slice.
+// A set lists such a pair of values as two differences.
+func tupleAsList(fields []FieldValue) bool {
+	lists := map[string]bool{}
+	for _, f := range fields {
+		if strings.HasPrefix(f.Code, "[") && strings.HasSuffix(f.Code, "]") {
+			lists[f.Code[1:len(f.Code)-1]] = true
+		}
+	}
+	return slices.ContainsFunc(fields, func(f FieldValue) bool {
+		return strings.HasPrefix(f.Model, "(") && strings.HasSuffix(f.Model, ")") && lists[f.Model[1:len(f.Model)-1]]
+	})
 }
 
 func fieldValue(s string, limit int) string {

@@ -74,6 +74,27 @@ write the Go side. Run this at the module root.
 vergo connect -spec orders/verify/orders.qnt -invariant safe
 ```
 
+Two things about Quint cost beginners the most time.
+
+- **Put each `nondet` inside the action that uses it**, as below, and not in
+  `step`. An action then has only its own inputs, and two actions can use the
+  same name. A `nondet` in `step` that picks from an empty set also stops every
+  other action. `vergo connect` refuses a model that cannot take any step.
+- Quint has many built-in names, and a model cannot use them for its own
+  definitions. Common ones are `get`, `set`, `put`, `keys`, `item`, `next`,
+  `size` and `head`.
+
+```quint
+action cancel = {
+  nondet order = held.keys().oneOf()
+  all {
+    free' = free + held.get(order),
+    held' = held.keys().exclude(Set(order)).mapBy(o => held.get(o)),
+  }
+}
+action step = any { reserve, cancel }
+```
+
 The command reads the model and creates `orders/orders_mbt_test.go`. The file
 has a struct with the model's variables, one function for each action with its
 inputs already typed, and a test that runs them. It also adds two checks to
@@ -105,8 +126,13 @@ test the code.
   does, raise `MaxSteps` or check the condition that guards it. A test without
   such a requirement still passes, but `vergo verify` lists each action as
   "never tested". Only actions bound with `mbt.Bind` can be listed.
-- The generated test sets `Seed`, so every run tries the same sequences. Remove
-  it to try new ones each time. A failure still prints and saves its steps.
+- The generated test tries 500 runs with a fixed `Seed`, so they are the same
+  every time. Remove the seed to try new ones. A failure still prints and saves
+  its steps. If your code needs more than a few milliseconds for a run, lower
+  `Traces` while you work.
+- A tuple of the model is an `itf.Tuple` in `Snapshot`, also inside a set.
+- `vergo connect` does not change a test that exists. If you add an action to the
+  model later, add its `mbt.Bind` and its line in `Require` by hand.
 - The Go check uses the race detector, which needs a C compiler on Linux. Add
   `race: false` to the Go target if your code runs no goroutines.
 - For a module with constants, name the instance with `-module`. Your test can
@@ -122,24 +148,31 @@ A test tries only the steps that the model allows. Suppose the model reserves
 stock on two conditions.
 
 ```quint
-action reserve(order, n) = all {
-  n <= free,
-  not(held.keys().contains(order)),
-  free' = free - n,
-  held' = held.put(order, n),
+action reserve = {
+  nondet order = ORDERS.oneOf()
+  nondet n = 1.to(5).oneOf()
+  all {
+    n <= free,
+    not(held.keys().contains(order)),
+    free' = free - n,
+    held' = held.put(order, n),
+  }
 }
 ```
 
 No run then reserves too much, or the same order twice. Code that loses stock
 in those cases still passes. Give the refusal an action of its own, with the
-opposite condition and a state that stays the same. Add it to `step` with the
-same `nondet` picks as `reserve`.
+opposite condition and a state that stays the same, and add it to `step`.
 
 ```quint
-action reserveRefused(order, n) = all {
-  or { n > free, held.keys().contains(order) },
-  free' = free,
-  held' = held,
+action reserveRefused = {
+  nondet order = ORDERS.oneOf()
+  nondet n = 1.to(5).oneOf()
+  all {
+    or { n > free, held.keys().contains(order) },
+    free' = free,
+    held' = held,
+  }
 }
 ```
 
@@ -154,6 +187,14 @@ return nil
 
 `vergo connect` names the actions of your model that have a condition.
 
+### Calls at the same time
+
+A model in which every action is one call never tests two calls at once, and
+`vergo verify` cannot tell you that. If your code promises something for that
+case, such as one receiver for each message, add an action for it. Its handler
+starts both calls in goroutines and waits for them, and the model says what the
+two results may be together.
+
 ### What a pass says
 
 A pass is a test result and not a proof. The result says how many sequences
@@ -166,13 +207,69 @@ ran.
 Each generated run happens in a [`testing/synctest`](https://pkg.go.dev/testing/synctest)
 bubble. Its clock moves only when every goroutine waits, so a sleep in your
 code costs no real time. Vergo also lets all goroutines settle before it calls
-`Snapshot`.
+`Snapshot`. That does not move the clock. If your code sets even a very short
+timer in a step, sleep for a moment in the handler.
+
+The race detector also watches the test. If a goroutine writes a field that
+`Snapshot` or another handler reads, guard it with a `sync.Mutex`.
 
 For code that talks over a network, give each server a transport that holds
 every message until an action delivers or loses it. Then the model decides the
 order. [Test code that sends messages](quint-messages.md) shows how, with a
 ready-made network for the model and one for Go. The [raft example](../examples/distributed/raft/) does this for an
 existing library, without changing it.
+
+### Databases and other servers
+
+A step ends when every goroutine in the bubble waits for another one, or for the
+clock. A goroutine that waits for the network does not count, because something
+outside the bubble could wake it. A server that `Reset` starts on a real address
+therefore keeps the first step from ending. `vergo verify` stops after a minute
+and names the goroutine.
+
+Start the server once, before `mbt.Run`, and clear its data in `Reset`. Only the
+client then runs in the bubble. This works with a real server and with one in the
+test process, such as [miniredis](https://github.com/alicebob/miniredis).
+
+```go
+func TestOrdersMBT(t *testing.T) {
+	server := miniredis.RunT(t) // outside the bubble
+	mbt.Run(t, mbt.Config[ordersState]{
+		NewDriver: func() mbt.Driver[ordersState] { return &ordersDriver{server: server} },
+		// ...
+	})
+}
+```
+
+Close idle client connections in `Close`.
+
+**The clock of the bubble stops at the Go code.** A server, or a database written
+in C such as SQLite, has its own. An entry in a real Redis does not expire while
+your test sleeps, and `strftime('now')` in SQL returns the real time.
+
+- Pass times to the database from Go, if you can.
+- Otherwise use a server whose clock the test can move. With miniredis, call
+  `server.FastForward(d)` in the handler that sleeps for `d`.
+- If neither works, leave what depends on that clock out of the model. The same
+  steps can otherwise pass once and fail the next time.
+
+### Keep the test in a module of its own
+
+The test library needs Go 1.26. `go get` raises the `go` line of your `go.mod` to
+that, and a library passes this on to everyone who imports it. Put the model and
+its test in a nested module to avoid that. Here the library is
+`example.org/orders`.
+
+```sh
+mkdir modeltest && cd modeltest
+go mod init example.org/orders/modeltest
+go mod edit -replace example.org/orders=../
+```
+
+Write the model there and run `vergo connect` and `vergo verify` in that
+directory. The test can import the packages of the library, also those in
+`internal`, but not use names that are not exported. An edit to the library
+still makes the results stale.
 
 ## Read a verification result
 
@@ -188,8 +285,9 @@ says what differs.
 
 `vergo explain ID` shows the same result again, with the settings of the check.
 `vergo status` says whether results still belong to the current code. Edits to
-the Go code, the test or the model make a result stale, and `vergo verify` then
-runs the check again.
+the Go code, the test or the model make a result stale. `vergo verify` always runs
+the checks again, also when nothing changed. Vergo keeps results and failures in
+`.vergo/`. Add that directory to `.gitignore`.
 
 ## Keep a failure as a test
 
@@ -213,8 +311,20 @@ installed.
 vergo regress add -target orders-go -test TestOrdersMBT -expect itf .vergo/failures/mbt-EXAMPLE.itf.json
 ```
 
-A test that you wrote before `vergo connect` created this directory needs a
-`RegressionsDir` in its `mbt.Config`.
+A test that you wrote without `vergo connect` needs a `RegressionsDir` in its
+`mbt.Config`, and the directory must exist.
+
+Saved steps belong to one version of the model. After you change the model, let
+it compute them again.
+
+```sh
+vergo regress update -target orders-go -test TestOrdersMBT
+```
+
+The actions and their inputs stay the same, and the states after them come from
+the new model. Vergo keeps the result only if your code passes. If the model no
+longer allows the steps, it changes nothing and says which file that is.
+`vergo regress update` is newer than v0.4.0.
 
 ### Find a shorter run
 
@@ -234,7 +344,7 @@ counts as the same failure. Keep the shorter file as the test.
 
 ## Search for longer
 
-`vergo verify` tries a small number of runs, so that it is quick. With a `Seed` in
+`vergo verify` tries a limited number of runs, so that it is quick. With a `Seed` in
 the test they are the same ones each time. A bug that needs an unusual order of events can stay
 hidden. `vergo hunt` tries new random runs for as long as you like.
 

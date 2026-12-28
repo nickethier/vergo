@@ -78,7 +78,7 @@ targets:
 		t.Fatal(err, text)
 	}
 	writeModuleFile(t, root, "node/counter.qnt", "module counter { val newDomain = true }")
-	if _, _, err := regressModule(root, []string{"check", "-target", "counter"}); err == nil || !strings.Contains(err.Error(), "differs") {
+	if _, _, err := regressModule(root, []string{"check", "-target", "counter"}); err == nil || !strings.Contains(err.Error(), "another version of the model") || !strings.Contains(err.Error(), "vergo regress update -target counter -test TestCounter") {
 		t.Fatalf("missed drift: %v", err)
 	}
 	// Inspection reports the current test even with a stale receipt and
@@ -100,7 +100,7 @@ targets:
 	if readModuleFile(t, root, stale().Receipt) != before {
 		t.Fatal("inspection changed the stale receipt")
 	}
-	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "differs") {
+	if _, msg, err := verifyModule(root, nil, false, nil); err == nil || !strings.Contains(msg, "vergo regress update -target counter -test TestCounter") {
 		t.Fatal(msg, err)
 	}
 }

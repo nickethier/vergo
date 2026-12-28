@@ -11,7 +11,7 @@ For a protocol, a queue or a service that must survive crashes and lost messages
 ## Connect a model to the code
 
 1. `vergo setup -quint` installs Quint. It is a download of up to 140 MB, so ask the person first.
-2. Give every step of the model a named action, and the invariant a `val`.
+2. Give every step of the model a named action, and the invariant a `val`. Put each `nondet` inside the action that uses it, not in `step`. Do not name anything like a Quint built-in, such as `get`, `set`, `put`, `keys`, `item` or `next`.
 3. Run `vergo connect -spec FILE -invariant NAME`. It writes the Go test and adds two checks to `vergo.yaml`. It overwrites nothing.
 4. Fill in each `TODO`. Read the state back from the code. Never compute it in the test, because the test then compares the model with itself.
 5. Run `vergo verify`.
@@ -19,7 +19,11 @@ For a protocol, a queue or a service that must survive crashes and lost messages
 
 `-omit a,b` leaves out variables that only the model has. The test then says nothing about them, so ask the person before you use it.
 
-A test tries only steps that the model allows. If the code must refuse a request, the model needs an action for the refusal that leaves the state as it is.
+A test tries only steps that the model allows. If the code must refuse a request, the model needs an action for the refusal that leaves the state as it is. If the code promises something about calls at the same time, the model needs an action that makes two calls at once. Say in your report which of these the model leaves out.
+
+- **The library needs Go 1.26** and raises the `go` line in `go.mod`. If other people import the module, put the model and the test in a [nested module](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#keep-the-test-in-a-module-of-its-own).
+- **A server on a real address**, such as a database, must start before `mbt.Run` and not in `Reset`, or no step ends. Its clock does not follow the test. See [databases and other servers](https://github.com/nickethier/vergo/blob/main/docs/quint-testing.md#databases-and-other-servers).
+- **After a change of the model**, `vergo regress update -target ID` computes the saved failures again. If it says that the model no longer allows one, ask the person before you delete the file.
 
 ## Use the parts that Vergo has
 

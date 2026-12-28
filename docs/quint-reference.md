@@ -334,8 +334,13 @@ source digest and execution digest. A plain `go test` has no selected
 manifest target, so use `vergo verify` to check that binding. Vergo also
 rechecks saved bytes and metadata when it validates a passing receipt.
 
-A model edit can invalidate an annotated regression. Preserve the old case
-for review and generate a replacement under the new model. Never strip the
+A model edit invalidates an annotated regression, even an edit to a comment.
+`vergo regress update -target ID` replaces every such case in
+`RegressionsDir`. It looks for a run of the current model with the same actions
+and the same inputs, prefers one with the same initial state, and replays it once.
+It writes nothing if one of the cases has no such run or the code fails it, and
+`vergo shrink` explains which models it cannot steer. Review the diff, because the
+expected states are now those of the current model. Never strip the
 annotation to bypass a mismatch. Raw ITF remains usable for historical
 replay, with no model identity guarantee. An annotation checks identity
 and can detect edits. It cannot prove that the current model admits the
