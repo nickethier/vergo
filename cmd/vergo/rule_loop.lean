@@ -905,13 +905,34 @@ theorem grown_most {c n : Nat} {i m : Int} (h : 0 < c) (e : i ≤ (n : Int)) (k 
   have : c ^ i.toNat ≤ c ^ n := Nat.pow_le_pow_right h (by omega)
   unfold grown; omega
 
-/-- Say how `grown` changes in a pass and how large it can be. -/
-elab "grown_facts" : tactic => do
+/-- Say how long the results are of the calls that a pass makes, as `callSizes` does. -/
+def resultSizesOfCalls : TacticM Unit := do
+  let hyps ← withMainContext do
+    return (← getLCtx).decls.toArray.reduceOption.filter fun d => !d.isImplementationDetail && d.userName.eraseMacroScopes == `vergo_sizes
+  for d in hyps do
+    for e in ← allTerms do
+      if e.isApp && !e.hasLooseBVars && (d.type.find? (· == e.appFn!)).isSome && e.appFn!.isFVar then
+        learn do
+          let proof := mkApp d.toExpr e.appArg!
+          mkExpectedTypeHint proof (← openPairs (← inferType proof))
+where openPairs (e : Expr) : MetaM Expr := Meta.transform e (post := fun e => do
+  match e with
+  | .proj ``Prod i x => match x.getAppFnArgs with
+    | (``Prod.mk, #[_, _, a, b]) => return .done (if i == 0 then a else b)
+    | _ => return .done e
+  | _ => match e.getAppFnArgs with
+    | (``Prod.fst, #[_, _, x]) => return .done (if x.isAppOfArity ``Prod.mk 4 then x.getArg! 2 else e)
+    | (``Prod.snd, #[_, _, x]) => return .done (if x.isAppOfArity ``Prod.mk 4 then x.getArg! 3 else e)
+    | _ => return .continue)
+
+/-- Say how long the results of calls are, how `grown` changes in a pass and how
+large it can be. -/
+elab "pass_facts" : tactic => do
+  resultSizesOfCalls
   let mut seen : Array (Expr × Expr) := #[]
   for e in ← allTerms do
     let (``grown, #[c, i]) := e.getAppFnArgs | continue
     if !e.hasLooseBVars && !seen.contains (c, i) then seen := seen.push (c, i)
-  if seen.isEmpty then throwError "nothing grows"
   let int (n : Nat) : Expr := toExpr (n : Int)
   for (c, i) in seen do
     let some base := c.nat? | continue
@@ -975,31 +996,6 @@ elab "known_flags" : tactic => do
 elab "empty_parts" : tactic => do
   unless (← allTerms).any (·.isAppOf ``RuleSplit.pieces) do throwError "no parts"
   evalTactic (← `(tactic| simp only [RuleSplit.part_empty] at *))
-
-/-- Say how long the results are of the calls that a pass makes, as `callSizes` does. -/
-def resultSizesOfCalls : TacticM Unit := do
-  let hyps ← withMainContext do
-    return (← getLCtx).decls.toArray.reduceOption.filter fun d => !d.isImplementationDetail && d.userName.eraseMacroScopes == `vergo_sizes
-  for d in hyps do
-    for e in ← allTerms do
-      if e.isApp && !e.hasLooseBVars && (d.type.find? (· == e.appFn!)).isSome && e.appFn!.isFVar then
-        learn do
-          let proof := mkApp d.toExpr e.appArg!
-          mkExpectedTypeHint proof (← openPairs (← inferType proof))
-where openPairs (e : Expr) : MetaM Expr := Meta.transform e (post := fun e => do
-  match e with
-  | .proj ``Prod i x => match x.getAppFnArgs with
-    | (``Prod.mk, #[_, _, a, b]) => return .done (if i == 0 then a else b)
-    | _ => return .done e
-  | _ => match e.getAppFnArgs with
-    | (``Prod.fst, #[_, _, x]) => return .done (if x.isAppOfArity ``Prod.mk 4 then x.getArg! 2 else e)
-    | (``Prod.snd, #[_, _, x]) => return .done (if x.isAppOfArity ``Prod.mk 4 then x.getArg! 3 else e)
-    | _ => return .continue)
-
-/-- What the passes of loops say about numbers that grow and the results of calls. -/
-elab "pass_facts" : tactic => do
-  resultSizesOfCalls
-  evalTactic (← `(tactic| try grown_facts))
 
 macro "loop_facts" : tactic => `(tactic| (
   forget_runs
@@ -1069,7 +1065,6 @@ elab "found_part" : tactic => do
       List.mem_append, List.mem_cons, true_or, or_true]
     done)))
 
-macro "loop_close" : tactic => `(tactic| first | known | linear | (same_lists; done) | found_part | library_part | grind)
 
 /-- Allow twice as much recursion as Lean does at the start. The search for loops is
 deep already, and each step of `loop_facts` makes it deeper. -/
@@ -1092,6 +1087,10 @@ def limited (thousands : Nat) (search : TacticM α) (otherwise : α) : TacticM �
 failure, so that the next attempt can start. -/
 elab "within " thousands:num " => " t:tacticSeq : tactic => do
   unless ← limited thousands.getNat (do evalTactic t; return true) false do throwError "attempt failed"
+
+-- What a library tries has a limit of its own, because `first` cannot go on after
+-- it if it recurses too deeply.
+macro "loop_close" : tactic => `(tactic| first | known | linear | (same_lists; done) | found_part | within 20000 => library_part | grind)
 
 def closes (goal : Expr) (tactic : Syntax) (thousands : Nat) : TacticM Bool :=
   limited thousands (otherwise := false) do

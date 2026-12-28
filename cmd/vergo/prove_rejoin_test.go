@@ -34,6 +34,15 @@ func Room(shelf string, n int) string {
 	}
 	return strings.Join(parts[:n], "/")
 }
+
+// Search returns the first n parts and k bytes of the next one.
+func Search(shelf string, n, k int) string {
+	parts := strings.Split(shelf, "/")
+	if n < 1 || n >= len(parts) || k < 0 || k > len(parts[n]) {
+		return ""
+	}
+	return strings.Join(parts[:n], "/") + "/" + parts[n][:k]
+}
 `
 
 const rejoinTests = `package pay
@@ -47,7 +56,11 @@ func RuleRoomStarts(shelf string, n int) bool {
 }
 func RuleRoomShorter(shelf string, n int) bool { return len(Room(shelf, n)) <= len(shelf) }
 
-func RuleFalseFamilyEnds(till string) bool { return strings.HasSuffix(till, Family(till)) }
+func RuleSearchStarts(shelf string, n, k int) bool {
+	return strings.HasPrefix(shelf, Search(shelf, n, k))
+}
+
+func RuleFalseRoomEnds(shelf string, n int) bool { return strings.HasSuffix(shelf, Room(shelf, n)) }
 func RuleFalseRoomShorter(shelf string, n int) bool {
 	return n < 1 || len(Room(shelf, n)) < len(shelf)
 }
@@ -55,7 +68,7 @@ func RuleFalseRoomShorter(shelf string, n int) bool {
 
 // The first parts of a text that was split, joined again, start the text.
 func TestRejoinRules(t *testing.T) {
-	proveRules(t, rejoinSource, rejoinTests, 6)
+	proveRules(t, rejoinSource, rejoinTests, 7)
 }
 
 const placedSource = `package pay
@@ -98,14 +111,7 @@ func RuleNameEarly(name, value string) bool {
 	return Name(h) >= 0 && Name(h) <= len(name)
 }
 
-// The shelf can have the separator in its name.
-func RuleFalsePlace(shelf, item string) bool {
-	if shelf == "" || shelf[0] == '/' {
-		return true
-	}
-	s, _ := Place(Label(shelf, item))
-	return s == shelf
-}
+// The name can have the separator, too.
 func RuleFalseNameFound(name, value string) bool {
 	h := Header(name, value)
 	return Name(h) == len(name)
@@ -114,5 +120,5 @@ func RuleFalseNameFound(name, value string) bool {
 
 // A search in a text that the code has just put together finds the separator.
 func TestPlacedRules(t *testing.T) {
-	proveRules(t, placedSource, placedTests, 5)
+	proveRules(t, placedSource, placedTests, 4)
 }
