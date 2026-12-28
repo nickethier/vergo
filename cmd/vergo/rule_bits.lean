@@ -1582,6 +1582,11 @@ def inverse (c w : Nat) : Nat := Id.run do
   for _ in [0:w.log2 + 1] do d := d * (2 - c * d) % m
   return d.toNat
 
+/-- A constant can come first, as in `(x ^ 61) ^ (x >> 16)`. -/
+theorem mix_constant {x y z z' c m : Nat} (h : (x ^^^ c ^^^ z) % m = (y ^^^ c ^^^ z') % m) : (x ^^^ z ^^^ c) % m = (y ^^^ z' ^^^ c) % m := by
+  have swap (u v : Nat) : u ^^^ v ^^^ c = u ^^^ c ^^^ v := by rw [Nat.xor_assoc, Nat.xor_comm v c, ← Nat.xor_assoc]
+  rwa [swap x z, swap y z']
+
 theorem mix_any {x y : Nat} (m : Nat) (h : x % 0 = y % 0) : x % m = y % m := by rw [mix_end h]
 theorem mix_word {w a b : Nat} (h : BitVec.ofNat w a = BitVec.ofNat w b) : a % 2 ^ w = b % 2 ^ w := by
   simpa using congrArg BitVec.toNat h
@@ -1707,6 +1712,9 @@ partial def unmix (h : Expr) : TacticM Expr := do
     let shifted (x z : Expr) : Option Expr := match z.getAppFnArgs with
       | (``HShiftRight.hShiftRight, #[_, _, _, _, y, k]) => if y == x then some k else none
       | _ => none
+    if let ((``HXor.hXor, #[_, _, _, _, y, c]), (``HXor.hXor, #[_, _, _, _, y', c'])) := (x.getAppFnArgs, x'.getAppFnArgs) then
+      if c == c' && (literal? c).isSome && (shifted y z).isSome && (shifted y' z').isSome then
+        return ← unmix (← mkAppM ``mix_constant #[h])
     let mut found := none
     for (x, z, x', z', rule) in [(x, z, x', z', ``mix_shift), (z, x, z', x', ``mix_shift')] do
       if let (some k, some k') := (shifted x z, shifted x' z') then if k == k' then found := some (k, rule)
