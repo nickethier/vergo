@@ -462,6 +462,7 @@ const (
 	supportFloatArith
 	supportDecimal
 	supportPadded
+	supportDigest
 	supportAnswers
 	supportSort
 )
@@ -482,6 +483,9 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if v.p.usesSort() {
 		needs |= supportSort
+	}
+	if v.p.usesDigest() {
+		needs |= supportDigest
 	}
 	if v.p.writesNumbers() {
 		needs |= supportDecimal

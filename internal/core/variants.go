@@ -359,7 +359,7 @@ func (g *graph) interfaceTypes(f *ssa.Function, trust, answers bool) (set *varia
 // pointer and the method is declared for what it points to, follow is true.
 func variantMethod(prog *ssa.Program, t types.Type, m *types.Func) (f *ssa.Function, follow bool) {
 	sel := types.NewMethodSet(t).Lookup(m.Pkg(), m.Name())
-	if sel == nil || len(sel.Index()) != 1 {
+	if sel == nil {
 		return nil, false
 	}
 	obj, ok := sel.Obj().(*types.Func)
@@ -367,6 +367,18 @@ func variantMethod(prog *ssa.Program, t types.Type, m *types.Func) (f *ssa.Funct
 		return nil, false
 	}
 	recv := obj.Signature().Recv().Type()
+	if len(sel.Index()) != 1 {
+		// The method can belong to a struct in a field.
+		held := t
+		ptr, follow := t.(*types.Pointer)
+		if follow {
+			held = ptr.Elem()
+		}
+		if part := partType(held, sel.Index()[:len(sel.Index())-1]); part == nil || !types.Identical(recv, part) {
+			return nil, false
+		}
+		return prog.FuncValue(obj), follow
+	}
 	if ptr, ok := t.(*types.Pointer); ok && types.Identical(recv, ptr.Elem()) {
 		return prog.FuncValue(obj), true
 	}
@@ -374,6 +386,22 @@ func variantMethod(prog *ssa.Program, t types.Type, m *types.Func) (f *ssa.Funct
 		return nil, false
 	}
 	return prog.FuncValue(obj), false
+}
+
+// partType returns the type of the field that path leads to from a struct of type
+// t, or nil if there is a pointer or an interface on the way.
+func partType(t types.Type, path []int) types.Type {
+	for _, i := range path {
+		s, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			return nil
+		}
+		t = types.Unalias(s.Field(i).Type())
+	}
+	if types.IsInterface(t) {
+		return nil
+	}
+	return t
 }
 
 // variantMethod is the function variantMethod for a search that asks again for
@@ -826,6 +854,14 @@ func (l *lowering) variantDispatch(env bindings, c *ssa.Call) (*ssa.Function, *E
 			return nil, nil, l.fail(c, "method of a pointer that can be nil inside an interface")
 		}
 		receiver = l.field(receiver, pointerValue)
+	}
+	path := types.NewMethodSet(held).Lookup(c.Call.Method.Pkg(), c.Call.Method.Name()).Index()
+	path, ok := l.modelPath(receiver.Type, path[:len(path)-1])
+	if !ok {
+		return nil, nil, l.fail(c, "interface method that a type gets from a field that is not modeled")
+	}
+	for _, i := range path {
+		receiver = l.field(receiver, i)
 	}
 	return f, receiver, nil
 }

@@ -31,6 +31,7 @@ const (
 	erasedPrinting // see printingTrust
 	erasedReadAll  // not translated, see readAllTrust
 	erasedPadding  // see PaddedText
+	erasedDigest   // see DigestText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

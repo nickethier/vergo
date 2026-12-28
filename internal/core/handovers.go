@@ -16,25 +16,26 @@ import (
 //
 //   - The code can write to a struct that code from outside returned. After that,
 //     it reads the struct only through the same variable.
-//   - The code can hand a pointer to code from outside. After that, it reads
-//     nothing that the pointer leads to, under any name.
+//   - The code can hand a pointer, slice or map to code from outside, also inside
+//     a struct. After that, it reads nothing that they lead to, under any name.
+//     It can still use the length of a slice, cut it and hand it over again.
 //
 // Two names can lead to the same variable if their types allow it. What the code
 // gets from outside after such a step can be anything, as always.
 
 const (
 	HandoversAssumptionKey = "handed_over"
-	HandoversAssumption    = "The code writes to a struct that code from outside returned, or hands code from outside a pointer. Vergo checked that the checked code reads no such struct later under another name, and reads nothing that a pointer leads to after handing it over. The model does not describe what these structs hold at the end."
+	HandoversAssumption    = "The code writes to a struct that code from outside returned, or hands code from outside a pointer, slice or map. Vergo checked that the checked code reads no such struct later under another name, and reads nothing that a pointer, slice or map leads to after handing it over. The model does not describe what these hold at the end."
 )
 
 const (
 	handsPointer = "call that hands a pointer to code from outside, which could change what it leads to"
-	readsHanded  = "read of something that code from outside may have changed, because the code has handed it a pointer"
+	readsHanded  = "read of something that code from outside may have changed, because the code has handed it a pointer, slice or map to it"
 	readsWritten = "read of something that the code may have changed through another pointer"
 
 	secondOutside = "second name for a struct from outside that the code writes to"
-	handsAnything = "call that hands a pointer to code from outside, which leads to a function or an interface"
-	besideHanded  = "deferred call, goroutine or function value beside a pointer that code from outside has"
+	handsAnything = "call that hands a pointer, slice or map to code from outside, which leads to a function or an interface"
+	besideHanded  = "deferred call, goroutine or function value beside something that code from outside has"
 )
 
 // A reference is how a value leads to a variable: a pointer leads to any
@@ -129,6 +130,41 @@ func (r reference) inside(t types.Type) bool {
 	return false
 }
 
+// reaches reports whether r can lead to the variable at the address v, to a part
+// of it, or to a variable with it inside. Two variables in Go are apart or one
+// is inside the other. So r leads to a variable on the way from the outermost one
+// that the code names to v, to a part of v, or to something around all of it.
+func (r reference) reaches(v ssa.Value) bool {
+	p, ok := v.Type().Underlying().(*types.Pointer)
+	if !ok || r.kind == 'm' {
+		return true
+	}
+	if r.inside(p.Elem()) {
+		return true
+	}
+	for {
+		to := v.Type().Underlying().(*types.Pointer).Elem()
+		switch x := v.(type) {
+		case *ssa.FieldAddr:
+			// The elements of a slice are elements of an array, and no fields.
+			if r.kind != 's' && sameLayout(r.to, to) {
+				return true
+			}
+			v = x.X
+			continue
+		case *ssa.IndexAddr:
+			if sameLayout(r.to, to) {
+				return true
+			}
+			if isPointerType(x.X.Type()) {
+				v = x.X
+				continue
+			}
+		}
+		return sameLayout(r.to, to) || (reference{'p', to}).inside(r.to)
+	}
+}
+
 func overlap(a, b []reference) bool {
 	return slices.ContainsFunc(a, func(r reference) bool { return slices.ContainsFunc(b, r.overlaps) })
 }
@@ -138,6 +174,7 @@ type handover struct {
 	at      ssa.Instruction
 	refs    []reference
 	through ssa.Value // the pointer that a store goes through
+	fresh   roots     // refs only lead to this memory, which the function made
 	why     string
 }
 
@@ -175,8 +212,12 @@ func checkHandovers(root *ssa.Function, code *codeIndex) error {
 // fromOutside reports whether v is a pointer that code from outside returned.
 func fromOutside(v ssa.Value) bool {
 	c, _ := resultOf(v)
-	if c == nil || c.Call.StaticCallee() != nil || structPointer(v.Type()) == nil {
+	if c == nil || structPointer(v.Type()) == nil {
 		return false
+	}
+	if f := c.Call.StaticCallee(); f != nil {
+		kind, _ := standFor(f)
+		return kind != ""
 	}
 	_, builtin := c.Call.Value.(*ssa.Builtin)
 	return !builtin
@@ -188,11 +229,11 @@ func (h *handovers) events(f *ssa.Function) (events []handover) {
 		case *ssa.Store:
 			if root, _ := addressPath(v.Addr); fromOutside(root) {
 				to := root.Type().Underlying().(*types.Pointer).Elem()
-				events = append(events, handover{v, []reference{{'p', to}}, root, readsWritten})
+				events = append(events, handover{at: v, refs: []reference{{'p', to}}, through: root, why: readsWritten})
 			}
 		case *ssa.Call:
 			callee := v.Call.StaticCallee()
-			if callee != nil {
+			if kind, _ := standFor(callee); callee != nil && kind == "" {
 				if callee.Origin() != nil {
 					callee = callee.Origin()
 				}
@@ -205,10 +246,15 @@ func (h *handovers) events(f *ssa.Function) (events []handover) {
 				continue
 			}
 			for _, a := range v.Call.Args {
-				if _, pointer := types.Unalias(a.Type()).Underlying().(*types.Pointer); pointer {
-					refs, _ := references(a.Type())
-					events = append(events, handover{at: v, refs: refs, why: readsHanded})
+				refs, known := references(a.Type())
+				if len(refs) == 0 {
+					continue
 				}
+				e := handover{at: v, refs: refs, why: readsHanded}
+				if (known || onlyValues(a)) && len(refs) == 1 {
+					e.fresh = rootsOf(a).made()
+				}
+				events = append(events, e)
 			}
 		}
 	}
@@ -232,12 +278,16 @@ func (h *handovers) function(f *ssa.Function) error {
 	}
 	for inst := range instructions(f) {
 		switch v := inst.(type) {
-		case *ssa.Defer, *ssa.Go, *ssa.MakeClosure, *ssa.Send, *ssa.Select:
+		case *ssa.Defer:
+			if h.reaches(v, events) {
+				return handoverError(inst, besideHanded)
+			}
+		case *ssa.Go, *ssa.MakeClosure, *ssa.Send, *ssa.Select:
 			return handoverError(inst, besideHanded)
 		case *ssa.Call:
-			if v.Call.StaticCallee() == nil {
+			if kind, _ := standFor(v.Call.StaticCallee()); v.Call.StaticCallee() == nil || kind != "" {
 				for _, a := range v.Call.Args {
-					if _, known := references(a.Type()); !known && structPointer(a.Type()) != nil {
+					if refs, known := references(a.Type()); !known && len(refs) != 0 && !leadsToValues(a.Type()) && !onlyValues(a) {
 						return handoverError(inst, handsAnything)
 					}
 				}
@@ -265,6 +315,9 @@ func (h *handovers) function(f *ssa.Function) error {
 	for inst := range instructions(f) {
 		for _, x := range inst.Operands(nil) {
 			v := *x
+			if r, ok := v.(*ssa.Range); ok {
+				v = r.X // Each step of a loop reads the map.
+			}
 			if v == nil || !values[v] || harmlessUse(inst, v) {
 				continue
 			}
@@ -272,13 +325,27 @@ func (h *handovers) function(f *ssa.Function) error {
 			if len(refs) == 0 {
 				continue
 			}
+			at := variableRead(inst, v)
+			if at != nil {
+				if privateVariable(v) {
+					continue
+				}
+				refs = []reference{*at}
+			}
+			from := rootsOf(v)
 			for _, e := range events {
+				if from.apart(e.fresh) {
+					continue
+				}
 				if e.through != nil {
 					if root, _ := addressPath(v); root == e.through {
 						continue // The model has the store.
 					}
 				}
-				if overlap(refs, e.refs) && usedAfter(v, e.at, inst) {
+				if at != nil && at.kind == 'p' && !slices.ContainsFunc(e.refs, func(r reference) bool { return r.reaches(v) }) {
+					continue
+				}
+				if overlap(refs, e.refs) && keepsOld(v, e.at, handedUse{inst, nil}, map[valueUse]bool{}) {
 					return handoverError(inst, e.why)
 				}
 			}
@@ -287,21 +354,364 @@ func (h *handovers) function(f *ssa.Function) error {
 	return nil
 }
 
+// reaches reports whether the deferred call d could read something that the code
+// has handed over by the time it runs, or hand over more.
+func (h *handovers) reaches(d *ssa.Defer, events []handover) bool {
+	callee := d.Call.StaticCallee()
+	if callee == nil || len(h.inside[callee]) != 0 {
+		return true
+	}
+	for _, a := range d.Call.Args {
+		refs, known := references(a.Type())
+		if !known || slices.ContainsFunc(events, func(e handover) bool { return overlap(refs, e.refs) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// leadsToValues reports whether a value of type t leads only to values that
+// references knows, and to interfaces from outside, whose contents the code
+// never reads. Only slices and maps lead there, because the model of a pointer
+// has the same rule for every field.
+func leadsToValues(t types.Type) bool {
+	seen := map[types.Type]bool{}
+	var visit func(t types.Type) bool
+	visit = func(t types.Type) bool {
+		t = types.Unalias(t)
+		if seen[t] || isTime(t) || isError(t) {
+			return true
+		}
+		seen[t] = true
+		if types.IsInterface(t) {
+			return isDependency(t)
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			return u.Kind() != types.UnsafePointer
+		case *types.Slice:
+			return visit(u.Elem())
+		case *types.Array:
+			return visit(u.Elem())
+		case *types.Map:
+			return visit(u.Key()) && visit(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if !visit(f.Type()) {
+					return false
+				}
+			}
+			return true
+		case *types.Pointer:
+			_, known := references(t)
+			return known
+		}
+		return false
+	}
+	return visit(t)
+}
+
+// onlyValues reports whether v is the list that Go makes for arguments of type
+// any, as in log("order stored", id, total), and each is a plain value. No code
+// from outside can call a method of the checked code through it.
+func onlyValues(v ssa.Value) bool {
+	if isNil(v) {
+		return true
+	}
+	s, ok := v.(*ssa.Slice)
+	if !ok {
+		return false
+	}
+	a, ok := s.X.(*ssa.Alloc)
+	if !ok {
+		return false
+	}
+	for _, ref := range usesOf(a) {
+		if ref == ssa.Instruction(s) {
+			continue
+		}
+		at, ok := ref.(*ssa.IndexAddr)
+		if !ok {
+			return false
+		}
+		for _, use := range usesOf(at) {
+			store, ok := use.(*ssa.Store)
+			if !ok || store.Addr != at {
+				return false
+			}
+			switch x := store.Val.(type) {
+			case *ssa.Const:
+			case *ssa.ChangeInterface:
+				if !isError(x.X.Type()) {
+					return false
+				}
+			case *ssa.MakeInterface:
+				t := types.Unalias(x.X.Type())
+				if isTime(t) || isDuration(t) {
+					continue
+				}
+				if _, basic := t.Underlying().(*types.Basic); !basic || t.Underlying() == types.Typ[types.UnsafePointer] || types.NewMethodSet(t).Len() != 0 {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // harmlessUse reports whether inst does not look at what v leads to.
 func harmlessUse(inst ssa.Instruction, v ssa.Value) bool {
 	if _, debug := inst.(*ssa.DebugRef); debug || nilTest(inst, v) {
 		return true
 	}
-	switch inst.(type) {
-	case *ssa.Extract, *ssa.Field:
-		return true // The uses of this part count.
+	switch use := inst.(type) {
+	case *ssa.Extract, *ssa.Field, *ssa.Phi, *ssa.ChangeType:
+		return true // The uses of the result count, see keepsOld.
+	case *ssa.Slice:
+		return use.X == v
+	case *ssa.Store:
+		// A pointer in a private variable counts where the code reads it again.
+		return privateVariable(use.Addr)
+	case *ssa.FieldAddr:
+		return true
+	case *ssa.IndexAddr:
+		return use.X == v
+	case *ssa.Call:
+		if f := use.Call.StaticCallee(); f != nil {
+			kind, _ := standFor(f)
+			return kind != ""
+		} else if use.Call.Value == v {
+			return false
+		}
+		if b, builtin := use.Call.Value.(*ssa.Builtin); builtin {
+			_, slice := types.Unalias(v.Type()).Underlying().(*types.Slice)
+			return slice && (b.Name() == "len" || b.Name() == "cap")
+		}
+		return true // Code from outside gets it once more.
 	}
 	return false
 }
 
+// keepsOld reports whether v can lead to something from before at when use runs
+// after at. Either v is from before, or it got its pointers after at from another
+// value that is, or from a variable that such a value leads to.
+func keepsOld(v ssa.Value, at ssa.Instruction, use handedUse, seen map[valueUse]bool) bool {
+	if _, null := v.(*ssa.Const); null {
+		return false
+	}
+	if usedAfter(v, at, use) {
+		return true
+	}
+	if seen[valueUse{v, use}] {
+		return false
+	}
+	seen[valueUse{v, use}] = true
+	switch x := v.(type) {
+	case *ssa.Extract:
+		return keepsOld(x.Tuple, at, handedUse{x, nil}, seen)
+	case *ssa.Field:
+		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.ChangeType:
+		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.Slice:
+		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.FieldAddr:
+		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.IndexAddr:
+		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.Lookup:
+		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.UnOp:
+		return x.Op == token.MUL && keepsOld(x.X, at, handedUse{x, nil}, seen)
+	case *ssa.Alloc:
+		return slices.ContainsFunc(storesTo(x), func(s *ssa.Store) bool {
+			refs, _ := references(s.Val.Type())
+			return len(refs) != 0 && keepsOld(s.Val, at, handedUse{s, nil}, seen)
+		})
+	case *ssa.Phi:
+		for i, e := range x.Edges {
+			if keepsOld(e, at, handedUse{x, x.Block().Preds[i]}, seen) && comesThrough(x, i, use) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// handedUse is an instruction that uses a value. A phi uses it at the end of the
+// block from.
+type handedUse struct {
+	inst ssa.Instruction
+	from *ssa.BasicBlock
+}
+
+type valueUse struct {
+	v   ssa.Value
+	use handedUse
+}
+
+// variableRead returns the variable or map that inst reads through v. What the
+// result leads to counts where the code uses the result, see keepsOld.
+func variableRead(inst ssa.Instruction, v ssa.Value) *reference {
+	switch use := inst.(type) {
+	case *ssa.UnOp:
+		if p, ok := v.Type().Underlying().(*types.Pointer); ok && use.Op == token.MUL {
+			return &reference{'p', types.Unalias(p.Elem())}
+		}
+	case *ssa.Lookup:
+		if _, ok := v.Type().Underlying().(*types.Map); ok && use.X == v {
+			return &reference{'m', types.Unalias(v.Type())}
+		}
+	}
+	return nil
+}
+
+// storesTo lists the stores to the variable at v and to its parts, as far as the
+// code names them after v.
+func storesTo(v ssa.Value) (out []*ssa.Store) {
+	for _, ref := range usesOf(v) {
+		switch use := ref.(type) {
+		case *ssa.Store:
+			if use.Addr == v {
+				out = append(out, use)
+			}
+		case *ssa.FieldAddr:
+			out = append(out, storesTo(use)...)
+		case *ssa.IndexAddr:
+			out = append(out, storesTo(use)...)
+		}
+	}
+	return out
+}
+
+// privateVariable reports whether v is the address of a local variable, or of a
+// part of one, whose address the function gives to nothing else. Code from
+// outside cannot change it.
+func privateVariable(v ssa.Value) bool {
+	for {
+		switch x := v.(type) {
+		case *ssa.FieldAddr:
+			v = x.X
+			continue
+		case *ssa.IndexAddr:
+			if !isPointerType(x.X.Type()) {
+				return false
+			}
+			v = x.X
+			continue
+		}
+		break
+	}
+	a, ok := v.(*ssa.Alloc)
+	if !ok {
+		return false
+	}
+	var keeps func(v ssa.Value) bool
+	keeps = func(v ssa.Value) bool {
+		for _, ref := range usesOf(v) {
+			switch use := ref.(type) {
+			case *ssa.DebugRef:
+			case *ssa.UnOp:
+				if use.Op != token.MUL {
+					return false
+				}
+			case *ssa.Store:
+				if use.Val == v {
+					return false
+				}
+			case *ssa.FieldAddr:
+				if !keeps(use) {
+					return false
+				}
+			case *ssa.IndexAddr:
+				if !keeps(use) {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return keeps(a)
+}
+
+// roots are the parameters and the instructions that made the memory which a
+// pointer, slice or map leads to directly. It is nil if they are not all known.
+type roots map[ssa.Value]bool
+
+func rootsOf(v ssa.Value) roots {
+	out, seen := roots{}, map[ssa.Value]bool{}
+	var visit func(v ssa.Value) bool
+	visit = func(v ssa.Value) bool {
+		if seen[v] {
+			return true
+		}
+		seen[v] = true
+		switch x := v.(type) {
+		case *ssa.Const:
+			return true // nil
+		case *ssa.Parameter, *ssa.Alloc, *ssa.MakeSlice, *ssa.MakeMap:
+			out[v] = true
+			return true
+		case *ssa.ChangeType:
+			return visit(x.X)
+		case *ssa.Slice:
+			return visit(x.X)
+		case *ssa.FieldAddr:
+			return visit(x.X)
+		case *ssa.IndexAddr:
+			return visit(x.X)
+		case *ssa.Phi:
+			for _, e := range x.Edges {
+				if !visit(e) {
+					return false
+				}
+			}
+			return true
+		case *ssa.Call:
+			if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "append" {
+				out[v] = true
+				return visit(x.Call.Args[0])
+			}
+		}
+		return false
+	}
+	if !visit(v) {
+		return nil
+	}
+	return out
+}
+
+// made returns r if the function made all of it.
+func (r roots) made() roots {
+	for v := range r {
+		if _, param := v.(*ssa.Parameter); param {
+			return nil
+		}
+	}
+	return r
+}
+
+// apart reports whether r and the memory in made cannot be the same. A parameter
+// is older than what the function made.
+func (r roots) apart(made roots) bool {
+	if r == nil || made == nil {
+		return false
+	}
+	for v := range r {
+		if made[v] {
+			return false
+		}
+	}
+	return true
+}
+
 // usedAfter reports whether use can run after at, with the v that was there
 // before.
-func usedAfter(v ssa.Value, at, use ssa.Instruction) bool {
+func usedAfter(v ssa.Value, at ssa.Instruction, use handedUse) bool {
 	var made *ssa.BasicBlock
 	if inst, ok := v.(ssa.Instruction); ok {
 		made = inst.Block()
@@ -309,19 +719,7 @@ func usedAfter(v ssa.Value, at, use ssa.Instruction) bool {
 			return false // at comes before v.
 		}
 	}
-	if phi, ok := use.(*ssa.Phi); ok {
-		// A phi uses v at the end of the block that it comes from.
-		for i, edge := range phi.Edges {
-			if edge == v {
-				from := phi.Block().Preds[i]
-				if follows(from.Instrs[len(from.Instrs)-1], at, made) || from == at.Block() {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	return follows(use, at, made)
+	return feasiblyFollows(use, at, made)
 }
 
 // writtenThrough checks that the only name for the struct behind p in the model
@@ -378,13 +776,14 @@ func keepsPointer(sig *types.Signature) bool {
 	return false
 }
 
-// handsOver checks the pointers that the call c hands to code from outside.
+// handsOver checks the pointers, slices and maps that the call c hands to code
+// from outside.
 func (l *lowering) handsOver(c *ssa.Call) error {
 	for _, a := range c.Call.Args {
-		if structPointer(a.Type()) == nil {
+		if !leads(l.resolve(a.Type())) {
 			continue
 		}
-		if !l.pointers {
+		if structPointer(a.Type()) != nil && !l.pointers {
 			l.refused = true
 			return l.fail(c, handsPointer)
 		}

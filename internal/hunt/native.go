@@ -118,7 +118,7 @@ func writable(t types.Type, pkg *types.Package) bool {
 
 // givable reports whether the driver can make arguments of a type.
 func givable(t types.Type, pkg *types.Package) bool {
-	return writable(t, pkg) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg
+	return writable(t, pkg) || isContext(t) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg
 }
 
 func writableIn(t types.Type, pkg *types.Package, in []types.Type) bool {
@@ -161,7 +161,7 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 	if len(f.Texts) != 0 && r.IntN(3) == 0 {
 		texts = f.Texts
 	}
-	name := types.TypeString(t, func(*types.Package) string { return "" })
+	name := typeName(t)
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		switch {

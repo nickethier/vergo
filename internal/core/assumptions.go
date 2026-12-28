@@ -321,6 +321,9 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedPadding != 0 {
 		out["erased."+path+".fmt.Sprintf.padding"] = path + " uses the width of a number in fmt.Sprintf. Vergo assumes that " + PaddedText
 	}
+	if p.Erased&erasedDigest != 0 {
+		out["erased."+path+".sha256"] = path + " makes a checksum. Vergo assumes that " + DigestText
+	}
 	if p.Erased&erasedVariable != 0 {
 		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
 	}

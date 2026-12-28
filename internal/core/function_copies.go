@@ -56,14 +56,18 @@ type copier struct {
 	variable  types.TypeAndValue       // see addressable
 	unlocked  map[*types.Func]bool     // the functions that checkLocks accepts
 	reserves  token.Pos                // a statement that reserved replaced, see reserved_capacity.go
+	unknown   bool                     // Code from outside has a model, see outside_code.go.
+	shares    bool                     // Literals for such code share the variables around them.
+	sharing   bool                     // Literals could share them, whatever shares says.
 	locks     bool                     // The copy leaves out calls of Lock and Unlock, see locks.go.
 }
 
 // copyPackage holds the copies of functions of one package.
 type copyPackage struct {
-	pkg   *types.Package
-	files []*ast.File
-	names map[string]int
+	hexText *types.Func // see hex_text.go
+	pkg     *types.Package
+	files   []*ast.File
+	names   map[string]int
 }
 
 // copyError explains why there is no copy.
@@ -79,14 +83,14 @@ type copyError struct {
 // either, and args are the type arguments of f.
 //
 // about says what the copies do with pointers to elements of a slice.
-func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (out *ssa.Function, about elementCalls, err error) {
+func (g *graph) specialized(f *ssa.Function, generic, shares bool, args []types.Type) (out *ssa.Function, about elementCalls, err error) {
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || !generic && len(typeParameters(obj)) != 0 {
 		return nil, about, nil
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
-	if decl == nil || !table.needsCopy(obj, generic) {
+	if decl == nil || !table.needsCopy(obj, generic) && !(g.unknown != nil && table.reason(obj).contexts) {
 		return nil, about, nil
 	}
 	var unlocked map[*types.Func]bool
@@ -97,7 +101,8 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	}
 	c := &copier{
 		unlocked: unlocked,
-		table:    table, fset: f.Prog.Fset, generic: generic,
+		unknown:  g.unknown != nil, shares: shares,
+		table: table, fset: f.Prog.Fset, generic: generic,
 		info:     newInfo(),
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
 		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
@@ -106,7 +111,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 		return &instructionError{position: f.Prog.Fset.PositionFor(problem.pos, false), code: "unsupported_operation", message: problem.msg, feature: cmp.Or(problem.feature, FeatureClosure)}
 	}
 	defer func() {
-		about.locks, about.reserves = c.locks, c.reserves
+		about.locks, about.reserves, about.shares = c.locks, c.reserves, c.sharing
 		if about.first = c.element; c.refused != nil {
 			about.refused = explain(*c.refused)
 			about.refused.feature = FeatureSlice
@@ -288,6 +293,7 @@ type freeVar struct {
 	byRef  bool
 	known  *functionVar        // its functions, whose captures the literal then keeps
 	state  *sharedState        // the struct with the variable, whose address the literal keeps
+	split  bool                // It has a variable for each field, see split_structs.go.
 	points bool                // It always has the address of the same variable, see inline.go.
 	value  *types.TypeAndValue // the constant that it always has, see inline.go
 	// fields are the variables in the struct that the literal uses.
@@ -482,7 +488,7 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 // copies reports whether to call a copy of f instead of f.
 func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
-		return u.c.table.needsCopy(f, u.c.generic)
+		return u.c.table.needsCopy(f, u.c.generic) || u.c.unknown && u.c.table.reason(f).contexts
 	}
 	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts
 }
@@ -643,6 +649,13 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 			setups = append(setups, func(n *copyUnit) { n.values[f.from] = f.value })
 			continue
 		}
+		if f.split {
+			if !inline {
+				u.fail(e.Pos(), "a function literal changes "+f.from.Name()+" around it")
+			}
+			setups = append(setups, func(n *copyUnit) { n.splits[f.from] = code.unit.splits[f.from] })
+			continue
+		}
 		if f.known != nil {
 			n := len(f.known.captures())
 			keep(f.known, v.captures[next:next+n], func(n *copyUnit, known *functionVar) { n.known[f.from] = known })
@@ -703,7 +716,7 @@ func (u *copyUnit) slotsFor(v *functionValue, e *ast.CallExpr, held, inline bool
 				known = u.followed(e.Args[i], held)
 			}
 		}
-		if known != nil || holdsFunctions(p.Type()) {
+		if known != nil || holdsFunctions(p.Type()) && (i >= len(e.Args) || !u.unknownFunction(e.Args[i])) {
 			switch {
 			case known != nil:
 			case last && !e.Ellipsis.IsValid():

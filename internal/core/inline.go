@@ -253,7 +253,7 @@ func (u *copyUnit) mustInline(v *functionValue, e *ast.CallExpr) bool {
 	if v.code == nil || v.code.loop != nil || v.code.record != nil {
 		return false
 	}
-	if u.writesOutside(v) {
+	if u.writesOutside(v) || u.direct && u.c.shares && v.code.lit != nil && v.code.unit.uses != nil && slices.ContainsFunc(v.code.free, func(f freeVar) bool { return v.code.unit.uses.changed[f.from] }) {
 		return true
 	}
 	if v.code.decl == nil {

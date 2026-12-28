@@ -74,7 +74,7 @@ func ruleSource(pkg string, fs []function) string {
 		}
 	}
 	imports := ""
-	for _, name := range []string{"math", "slices"} {
+	for _, name := range []string{"math", "slices", "context"} {
 		if strings.Contains(b.String(), name+".") {
 			imports += "import \"" + name + "\"\n"
 		}
@@ -83,7 +83,12 @@ func ruleSource(pkg string, fs []function) string {
 }
 
 func typeName(t types.Type) string {
-	return types.TypeString(t, func(p *types.Package) string { return "" })
+	return types.TypeString(t, func(p *types.Package) string {
+		if p.Path() == "context" || p.Path() == "iter" {
+			return p.Name() // The driver imports them.
+		}
+		return ""
+	})
 }
 
 func sameResult(r, w string, t types.Type) string {

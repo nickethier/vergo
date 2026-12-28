@@ -31,6 +31,7 @@ import (
 type elementCalls struct {
 	first    token.Pos         // the first call that gets one, if any
 	refused  *instructionError // why a copy still has such a pointer, or nil
+	shares   bool              // Literals can share variables, see allHanded.
 	locks    bool              // The copies leave out calls of Lock and Unlock.
 	reserves token.Pos         // a statement that moved a slice to larger memory, if any, see reserved_capacity.go
 }

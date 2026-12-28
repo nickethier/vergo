@@ -195,6 +195,9 @@ func supportFor(needs renderSupport) string {
 	if needs&supportSort != 0 {
 		support += "\n" + sortSupport
 	}
+	if needs&supportDigest != 0 {
+		support += "\n" + digestSupport
+	}
 	if needs&supportDecimal != 0 {
 		support += "\n" + contracts.Decimal()
 	}

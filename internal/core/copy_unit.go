@@ -51,9 +51,12 @@ type copyUnit struct {
 	maybe           int
 	proceed, finish *types.Label // for continue and break in a loop that is written out
 	literals        int
-	outer           bool // see attempt
-	unfollowed      bool // in a literal that stays where it is
-	inlineState          // see inline.go
+	outer           bool                          // see attempt
+	unfollowed      bool                          // in a literal that stays where it is
+	inlineState                                   // see inline.go
+	contextState                                  // see contexts.go
+	digestState                                   // see digests.go
+	splits          map[types.Object][]*types.Var // see split_structs.go
 }
 
 func (u *copyUnit) start() {
@@ -64,8 +67,11 @@ func (u *copyUnit) start() {
 	u.values, u.jumps = map[types.Object]*types.TypeAndValue{}, map[types.Object]loopLabels{}
 	u.pointees = map[types.Object]*types.Var{}
 	u.owned, u.parts = map[*types.Var]bool{}, map[types.Object]*structPart{}
+	u.direct = u.direct || u.allHanded()
+	u.findSplits()
 	u.share()
 	u.findTexts()
+	u.findDigests()
 }
 
 func (u *copyUnit) fail(pos token.Pos, msg string) { panic(copyError{pos: pos, msg: msg}) }
@@ -234,7 +240,13 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	if out, ok := u.declares(s); ok {
 		return out
 	}
+	if out, ok := u.splitStmt(s); ok {
+		return out
+	}
 	if out, ok := u.revealStmt(s); ok {
+		return out
+	}
+	if out, ok := u.digestStmt(s); ok {
 		return out
 	}
 	if out, ok := u.textStmt(s); ok {
@@ -248,6 +260,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 	}
 	if out := u.reserved(s); out != nil {
 		return one(out)
+	}
+	if out, ok := u.outsideStmt(s); ok {
+		return out
 	}
 	if out, ok := u.inlined(s); ok {
 		return out
@@ -382,6 +397,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 			}
 		}
 		if isFunctionType(info.TypeOf(x.X)) && !u.isMapLoop(x) {
+			if out := u.eachOutside(x, nil); out != nil {
+				return out
+			}
 			return one(u.eachYield(x, nil))
 		}
 		u.inner(true, func() { out = one(u.generic(x)) })
@@ -412,6 +430,9 @@ func (u *copyUnit) plainStmt(s ast.Stmt) (out []ast.Stmt) {
 			u.fail(x.Pos(), "a label on a loop over functions")
 		}
 		if loop, ok := x.Stmt.(*ast.RangeStmt); ok && isFunctionType(info.TypeOf(loop.X)) && !u.isMapLoop(loop) {
+			if out := u.eachOutside(loop, info.Defs[x.Label]); out != nil {
+				return out
+			}
 			return one(u.eachYield(loop, info.Defs[x.Label]))
 		}
 		// Code after a label can run again.
@@ -751,6 +772,9 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 			return u.c.use(u.variable(u.src.info.Uses[i].(*types.Var)), x.Pos())
 		}
 	case *ast.SelectorExpr:
+		if e := u.splitField(x); e != nil {
+			return e
+		}
 		if e := u.pointeeField(x); e != nil {
 			return e
 		}
@@ -784,7 +808,17 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 		if e := u.revealedAssert(x); e != nil {
 			return e
 		}
+	case *ast.SliceExpr:
+		if e := u.digestExpr(x); e != nil {
+			return e
+		}
 	case *ast.CallExpr:
+		if e := u.digestExpr(x); e != nil {
+			return e
+		}
+		if e := u.hexExpr(x); e != nil {
+			return e
+		}
 		if e := u.textExpr(x); e != nil {
 			return e
 		}
@@ -807,6 +841,9 @@ func (u *copyUnit) copied(n ast.Node) ast.Node {
 			return out
 		}
 		if out := u.readAll(x); out != nil {
+			return out
+		}
+		if out := u.outsideExpr(x); out != nil {
 			return out
 		}
 		if v := u.value(x.Fun, false); v != nil {
@@ -859,6 +896,15 @@ func (u *copyUnit) ident(id *ast.Ident) ast.Expr {
 	o := info.Uses[id]
 	if o == nil {
 		return n
+	}
+	if u.splits[o] != nil {
+		return u.splitWhole(o, id.Pos())
+	}
+	if u.canceled[o] {
+		u.fail(id.Pos(), "a cancel function that is used for more than a call: "+id.Name)
+	}
+	if u.timers[o] {
+		u.fail(id.Pos(), "a timer that is used for more than a select: "+id.Name)
 	}
 	if u.known[o] != nil {
 		u.fail(id.Pos(), "a function is used in a way that Vergo does not follow: "+id.Name)
