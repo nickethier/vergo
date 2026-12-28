@@ -108,6 +108,21 @@ func NewLabel(options ...Option) Label {
 	return l
 }
 
+func (l Label) Copies() int { return l.copies }
+func (l Label) Gap() int    { return l.gap }
+func (l Label) Size() (int, int, string) {
+	if !l.sized {
+		return 50, 20, "mm"
+	}
+	return l.width, l.height, l.unit
+}
+func (l Label) Name() string {
+	if !l.bold {
+		return "label"
+	}
+	return l.name
+}
+
 // Read reads a number in groups of seven bits.
 func Read(r io.ByteReader) (n uint32, err error) {
 	for i := 0; i < 5; i++ {
@@ -148,8 +163,9 @@ func RuleLeaveTwice(limit int, id, owner, room string) bool {
 
 func RuleOptions(width, height, n int, name, unit string) bool {
 	l := NewLabel(Size(width, height, unit), Copies(n), Named(name))
-	return l.width == width && l.height == height && l.unit == unit && l.name == name && l.bold && l.sized &&
-		l.copies >= 1 && l.copies <= 99 && l.gap == 2
+	w, h, u := l.Size()
+	return w == width && h == height && u == unit && l.Name() == name &&
+		l.Copies() >= 1 && l.Copies() <= 99 && l.Gap() == 2
 }
 
 func RuleReadNeedsData(data []byte) bool { _, err := Read(bytes.NewReader(data)); return err != nil || len(data) > 0 }
