@@ -543,7 +543,7 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 				return err
 			}
 			// The callee may append to this argument.
-			if err := o.extend(op, o.p.part(e.Args[in.index], in.path), result, cut, past); err != nil {
+			if err := o.extend(op, o.p.part(e.Args[in.index], in.path), nil, result, cut, past); err != nil {
 				return err
 			}
 		}
@@ -557,7 +557,11 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 		if e.Op == "append" && e.Args[0].Op == "map-get" {
 			return o.grow(e, past)
 		}
-		return o.extend(e.Op, e.Args[0], checkKey(e), false, past)
+		var tail *Expr
+		if e.Op == "append" {
+			tail = e.Args[1]
+		}
+		return o.extend(e.Op, e.Args[0], tail, checkKey(e), false, past)
 	case "substring":
 		o.bounds = o.bounds || !withinLength(e) && !o.noSpare(e.Args[0])
 	}
@@ -568,7 +572,7 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 // other arguments. The callee was checked as if they shared nothing.
 func (o *ownership) apart(op string, call *Expr, in place, result string, cut bool, past history) error {
 	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}, slices.Clone(past.grown)}
-	if err := o.extend(op, o.p.part(call.Args[in.index], in.path), result, cut, &after); err != nil {
+	if err := o.extend(op, o.p.part(call.Args[in.index], in.path), nil, result, cut, &after); err != nil {
 		return err
 	}
 	for i, arg := range call.Args {
@@ -618,9 +622,10 @@ func shortened(e *Expr) bool {
 // receiverPlace reports whether at is in the receiver of a method that changes it.
 func (p *Program) receiverPlace(at place) bool { return p.WritableReceiver && at.index == 0 }
 
-// extend checks an append or store to base and adds it to the path. Overwrites
-// means that a callee may also change elements of base.
-func (o *ownership) extend(op string, base *Expr, result string, overwrites bool, past *history) error {
+// extend checks an append of tail to base or a store to it, and adds it to the
+// path. A nil tail can be anything. Overwrites means that a callee may also change
+// elements of base.
+func (o *ownership) extend(op string, base, tail *Expr, result string, overwrites bool, past *history) error {
 	root := sliceRoot(base)
 	from := o.origin(root)
 	// The caller sees a store to the elements of an argument. Only the final
@@ -641,7 +646,11 @@ func (o *ownership) extend(op string, base *Expr, result string, overwrites bool
 	}
 	if op == "append" && (base.Op == "const" || base.Op == "list" && !overwrites) {
 		// It has no spare capacity, so append copies it. A callee that shortens
-		// it first writes over its elements.
+		// it first writes over its elements. If the append may add nothing, the
+		// result is the same slice, and no store to it may follow.
+		if base.Op == "list" && !(tail != nil && tail.Op == "list" && len(tail.Args) != 0) {
+			past.extended = append(past.extended, extension{checkKey(base), result})
+		}
 		return nil
 	}
 	overwrites = overwrites || op == "put" || op == sortedList || shortened(base)
