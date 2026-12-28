@@ -351,10 +351,11 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		return withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		return withSteps(model, contract, proof, library, true)
 	case calculatesFloats(model):
 		proof, library := floatProof(model, contract)
-		return withSteps(model, contract, proof, library)
+		return withSteps(model, contract, proof, library, false)
 	}
 	proof, library := arithmeticProof(model, contract)
 	if searchesJoinedText(model) && !strings.Contains(contract, longestString) {
@@ -364,7 +365,7 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	}
 	proof, library = withLinkedTypes(model, proof, library)
 	proof, library = withWords(p, model, contract, proof, library)
-	return withSteps(model, contract, proof, library)
+	return withSteps(model, contract, proof, library, false)
 }
 
 // proveModel looks for a proof of a rule with the given model. If short is set,

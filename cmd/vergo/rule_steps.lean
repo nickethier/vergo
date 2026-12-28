@@ -251,7 +251,7 @@ partial def Rules.run (r : Rules) (g : MVarId) (steps : Nat) : TacticM (List MVa
     evalTactic (← `(tactic| last_step))
     getGoals
 /-- Run the rule with these definitions, and prove it. -/
-elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext do
+elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => withMainContext <| Tactic.withoutRecover do
   let env ← getEnv
   let mut code : NameSet := {}
   let mut values : Array (TSyntax ``Lean.Parser.Tactic.simpLemma) := #[]
