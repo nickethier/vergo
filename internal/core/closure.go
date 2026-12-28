@@ -75,7 +75,12 @@ func (l *lowering) captureStorage(env bindings, inst ssa.Instruction) (bool, err
 			return false, nil
 		}
 		t := l.typ(v.Type().Underlying().(*types.Pointer).Elem())
-		if !captureScalar(t) || l.p.Writable || l.header != nil || l.loops != nil {
+		// A function that nothing calls does not even read the variable.
+		called := slices.ContainsFunc(refs, func(i ssa.Instruction) bool {
+			v, ok := i.(*ssa.MakeClosure)
+			return ok && !l.ignored[v]
+		})
+		if !captureScalar(t) && (called || t == "") || l.p.Writable || l.header != nil || l.loops != nil {
 			return false, l.fail(v, "expected acyclic scalar capture")
 		}
 		stores := 0
@@ -212,7 +217,7 @@ func (l *lowering) callableCall(env bindings, c *ssa.Call) (*Expr, bool, error) 
 		captures = literal.captureValues(env)
 	} else if f != nil && len(args) > 0 {
 		last := args[len(args)-1]
-		if _, ok := last.Type().Underlying().(*types.Signature); !ok {
+		if _, ok := last.Type().Underlying().(*types.Signature); !ok || l.ignoredArgument(c, len(args)-1) {
 			return nil, false, nil
 		}
 		if x := l.value(env, last); l.unknown != nil && x != nil && x.Type == dependencyFlag {

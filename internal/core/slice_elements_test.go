@@ -98,7 +98,7 @@ func TestSliceElementBoundary(t *testing.T) {
 		"Argument":       "a slice argument, which belongs to the caller",
 		"Nested.Deposit": "itself in an element of a slice",
 		"Linked.Deposit": "is not modeled",
-		"Tree.Clear":     "is not modeled",
+		"Tree.Clear":     "can lead to that slice",
 	} {
 		if _, err := core.Load(elementsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
