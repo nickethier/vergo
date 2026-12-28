@@ -808,3 +808,23 @@ func makeBox(xs ...int) *box {
 	}
 	return b
 }
+
+// Functions with two pointers. One of them may only write through a pointer.
+
+func (p *point) to(q *point)       { *q = *p }
+func (b *box) copyTo(dst *box)     { *dst = *b; dst.N++ }
+func (b *box) corner(p *point) int { *p = b.In; b.N++; return b.N }
+func (t *item) lend(to *item)      { to.Meta = t.Meta; to.Val = t.Val }
+func (t *item) replace(to *item)   { *to = *t }
+func reset(n int, p *point)        { *p = point{A: n} }
+func clearPoint(p *point)          { *p = point{} }
+func trade(p, q *point)            { *p, *q = *q, *p }
+func move(p, q *point) int         { *q = point{p.B, p.A}; return p.A }
+func fillBox(n int, b *box)        { *b = box{Xs: []int{n, 1}, N: n} }
+func which(first bool, p, q *point, n int) {
+	at := p
+	if first {
+		at = q
+	}
+	*at = point{n, n}
+}

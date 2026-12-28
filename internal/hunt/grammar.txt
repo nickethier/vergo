@@ -1236,3 +1236,33 @@ bool => fmt.Sprintf("%02d", <int>) == fmt.Sprintf("%02d", <int>)
 <+int>, <+error> := strconv.Atoi(fmt.Sprintf("%05d", <int>))
 if strings.HasPrefix(fmt.Sprintf("%03d", <int>), "0") { ... }
 for <#int> := range 3 { <~string> += fmt.Sprintf("%2d", <1>*<int>) }
+
+== pairs
+int => move(<&*point>, <&*point>)
+int => move(&<&point>, &<&point>)
+int => <&box>.corner(&<&point>)
+*point => &point{<int>, <int>}
+point -> @.sum()
+box -> @.N*3 + sum(@.Xs)
+item -> @.Val
+*point -> @.A*3 - @.B
+<+point> := <point>
+<+box> := <box>
+<+*point> := <*point>
+<&point>.to(&<&point>)
+<&*point>.to(&<&point>)
+<&point>.to(<&*point>)
+<&*point>.to(<&*point>)
+<&box>.copyTo(&<&box>)
+<&item>.lend(&<&item>)
+<&item>.replace(&<&item>)
+reset(<int>, &<&point>)
+reset(<int>, <&*point>)
+clearPoint(&<&point>)
+clearPoint(<&*point>)
+trade(&<&point>, &<&point>)
+fillBox(<int>, &<&box>)
+which(<bool>, &<&point>, &<&point>, <int>)
+which(<bool>, <&*point>, <&*point>, <int>)
+<+int>, <+int> := move(&<&point>, &<&point>), <4>.A
+for <-int> := range 2 { <&point>.to(&<&point>); <3>.A += <1>; ... }

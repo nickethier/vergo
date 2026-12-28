@@ -258,6 +258,9 @@ func zero(t types.Type) core.Value {
 // be compared on the same call.
 func checkEval(p probe) bool {
 	m := p.model
+	if m.abi.MemoryWidth() != 0 || m.program.HasStorage() || m.program.MapOrder {
+		return false // It works on a memory, or gets the order of a map as an argument.
+	}
 	want := p.want
 	if want == "true" {
 		want = "[{1 [] []}]"
