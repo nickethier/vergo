@@ -231,10 +231,89 @@ func (m *model) probes(calls []call) []probe {
 		} else if c.Panic == "" {
 			p.want = ""
 		}
-		p.call.Args = values
+		ts := slices.Concat(m.function.Params, m.function.Results)
+		p.call.Args = m.shapes(values, ts[:len(values)], m.program.Inputs)
+		p.call.Out = m.shapes(c.Out, m.function.Results, m.program.Results)
 		out = append(out, p)
 	}
 	return out
+}
+
+// shapes gives values that the driver wrote the form that the model has for them.
+// The driver says of each slice and map whether it is nil.
+func (m *model) shapes(vs []core.Value, ts []types.Type, schemas []string) []core.Value {
+	out := slices.Clone(vs)
+	for i := range out {
+		schema := ""
+		if i < len(schemas) {
+			schema = schemas[i]
+		}
+		out[i] = m.shape(out[i], ts[i], schema)
+	}
+	return out
+}
+
+func (m *model) shape(v core.Value, t types.Type, schema string) core.Value {
+	made := v.Word
+	items, pair := m.program.NilPair(schema)
+	if pair {
+		schema = items
+	}
+	v.Fields = slices.Clone(v.Fields)
+	each := func(t types.Type, schema string) {
+		for i := range v.Fields {
+			v.Fields[i] = m.shape(v.Fields[i], t, schema)
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		v.Word = 0
+		each(u.Elem(), strings.TrimPrefix(schema, "[]"))
+	case *types.Array:
+		_, elem, _ := strings.Cut(schema, "]")
+		each(u.Elem(), elem)
+	case *types.Map:
+		v.Word = 0
+		_, elem, _ := strings.Cut(schema, "]")
+		for i, entry := range v.Fields {
+			v.Fields[i] = core.Value{Fields: []core.Value{entry.Fields[0], m.shape(entry.Fields[1], u.Elem(), elem)}}
+		}
+	case *types.Struct:
+		r := m.program.Records[schema]
+		var fields []core.Value
+		for i, x := range v.Fields {
+			if slices.ContainsFunc(r.Skipped, func(f core.SkippedField) bool { return f.Index == i }) {
+				continue
+			}
+			field := ""
+			if n := len(fields); n < len(r.Fields) {
+				field = r.Fields[n].Type
+			}
+			fields = append(fields, m.shape(x, u.Field(i).Type(), field))
+		}
+		v.Fields = fields
+	}
+	if pair {
+		return core.Value{Fields: []core.Value{{Word: made}, v}}
+	}
+	return v
+}
+
+// notNil says of each list in a result that it is not nil if it has elements. The
+// model can leave that open.
+func (m *model) notNil(v core.Value, t string) core.Value {
+	r := m.program.Records[t]
+	if len(r.Fields) != len(v.Fields) {
+		return v
+	}
+	v.Fields = slices.Clone(v.Fields)
+	for i, f := range r.Fields {
+		v.Fields[i] = m.notNil(v.Fields[i], f.Type)
+	}
+	if _, pair := m.program.NilPair(t); pair && len(v.Fields[1].Slice)+len(v.Fields[1].Fields) != 0 {
+		v.Fields[0].Word = 1
+	}
+	return v
 }
 
 func zero(t types.Type) core.Value {
@@ -275,6 +354,11 @@ func checkEval(p probe) bool {
 		}
 	}
 	got, err := core.ExecuteValid(m.program, args, fuel, p.call.answers(m.program))
+	for i, t := range m.program.Results {
+		if i < len(got.Results) {
+			got.Results[i] = m.notNil(got.Results[i], t)
+		}
+	}
 	var text string
 	switch {
 	case p.want != "panic" && errors.Is(got.Cause, core.ErrRange):

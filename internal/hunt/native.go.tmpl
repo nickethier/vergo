@@ -64,7 +64,14 @@ func huntFloat(f float64) float64 { return f }
 
 var huntNaN, huntInf, huntZero = math.NaN(), math.Inf(1), math.Copysign(0, -1)
 
-func huntDump[T any](x T) huntValue { return huntDumpValue(reflect.ValueOf(&x).Elem()) }
+// huntNils makes huntDumpValue write down whether a slice or a map is nil.
+var huntNils bool
+
+func huntDump[T any](x T) huntValue {
+	huntNils = true
+	defer func() { huntNils = false }()
+	return huntDumpValue(reflect.ValueOf(&x).Elem())
+}
 
 // huntFake implements an interface, and can call all of its methods.
 type huntFake struct {
@@ -214,7 +221,17 @@ func huntDumpValue(v reflect.Value) (out huntValue) {
 		for i := range v.Len() {
 			out.Slice = append(out.Slice, uint64(v.String()[i]))
 		}
+	case reflect.Map:
+		if huntNils && !v.IsNil() {
+			out.Word = 1
+		}
+		for _, k := range v.MapKeys() {
+			out.Fields = append(out.Fields, huntValue{Fields: []huntValue{huntDumpValue(k), huntDumpValue(v.MapIndex(k))}})
+		}
 	case reflect.Slice, reflect.Array:
+		if huntNils && v.Kind() == reflect.Slice && !v.IsNil() {
+			out.Word = 1
+		}
 		k := v.Type().Elem().Kind()
 		for i := range v.Len() {
 			x := huntDumpValue(v.Index(i))

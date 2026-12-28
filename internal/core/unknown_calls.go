@@ -946,7 +946,10 @@ func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 	return ""
 }
 
-// OnlyForRules returns an error if a root calls unknown code. Its model describes
+// OnlyForRules returns an error if a root calls unknown code or compares a list
+// with nil. The comparisons with compiled Go cannot make such lists yet.
+//
+// The model of a function that calls unknown code describes
 // one run, in which the first call has the same key each time. A statement in Lean
 // about two runs could then say that this call returns the same thing in both. A
 // rule in Go is one run itself, so it has no such statement.
@@ -954,6 +957,9 @@ func OnlyForRules(roots []*Program) error {
 	for _, p := range roots {
 		if calls := p.UnknownCalls(); len(calls) != 0 {
 			return fmt.Errorf("%s calls code that Vergo does not know: %s. Write a RuleXxx function about it in Go instead, because a Lean contract cannot say yet what such a call returns", p.Function, strings.Join(calls, ", "))
+		}
+		if p.hasNilPairs() {
+			return fmt.Errorf("%s compares a slice or a map with nil. Write a RuleXxx function about it in Go instead, because a Lean contract does not support that yet", p.Function)
 		}
 	}
 	return nil

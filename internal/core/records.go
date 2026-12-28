@@ -152,6 +152,9 @@ func (l *lowering) record(t types.Type) string {
 			typ = l.heldMapField(l.resolve(f.Type()))
 		} else {
 			typ = l.argument(f.Type())
+			if l.graph != nil && l.nils.field(key, i) {
+				typ = l.nilPair(typ)
+			}
 		}
 		if typ == "" {
 			return ""
@@ -378,6 +381,10 @@ func (l *lowering) recordStore(env bindings, v *ssa.Store, stores *[]ReceiverSto
 				return l.fail(v, "assignment of a map to a struct field, which needs a new map or nil")
 			}
 		}
+	}
+	val, err := l.storedWithNil(env, v, val)
+	if err != nil {
+		return err
 	}
 	return l.storeField(env, v, v.Addr, val, stores)
 }

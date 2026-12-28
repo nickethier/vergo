@@ -794,7 +794,9 @@ func modelRule(known *errorSources, f *ssa.Function, sizes types.Sizes) (prog *P
 	g := newGraph(f.Prog, sizes)
 	g.errors = known.next()
 	g.rule = true
-	prog, err = g.root(f)
+	if prog, err = g.root(f); err != nil {
+		prog, err = g.withNils(f, err)
+	}
 	if err == nil {
 		prog.shortenTimes()
 		_, err = Render(prog, "auto")

@@ -134,7 +134,10 @@ func lowerNext(known *errorSources, f *ssa.Function, sizes types.Sizes, args ...
 	g := newGraph(f.Prog, sizes)
 	g.errors = known.next()
 	defer g.errors.code.release()
-	return g.root(f, args...)
+	if p, err = g.root(f, args...); err != nil {
+		return g.withNils(f, err, args...)
+	}
+	return p, nil
 }
 
 // blockCrash turns a crash into an ordinary reason to reject one function, so
@@ -148,13 +151,13 @@ func blockCrash(p **Program, err *error) {
 const crashMessage = "Vergo crashed on this function, which is an error in Vergo itself"
 
 func newGraph(prog *ssa.Program, sizes types.Sizes) *graph {
-	g := &graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), program: prog, errors: newErrorSources()}
+	g := &graph{bits: int(8 * sizes.Sizeof(types.Typ[types.Int])), program: prog, errors: newErrorSources(), askedNil: new(bool)}
 	return g.fresh()
 }
 
 // fresh starts another root that shares only facts about the source.
 func (g *graph) fresh() *graph {
-	return &graph{bits: g.bits, program: g.program, errors: g.errors, unknown: g.unknown, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
+	return &graph{bits: g.bits, program: g.program, errors: g.errors, askedNil: g.askedNil, nilLists: g.nilLists, unknown: g.unknown, linked: g.linked, older: g.older, newer: g.newer, active: map[*ssa.Function]bool{}}
 }
 
 // root leaves out what code stores in skipped fields only in a function that has
@@ -448,11 +451,15 @@ func (g *graph) fallback(f *ssa.Function, err error, args ...types.Type) (*Progr
 
 func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	g.start = f
+	if g.nilLists {
+		g.nils = newNilPlan(f)
+	}
 	p, err := g.lower(f, false, args...)
 	if err == nil && g.unknown != nil && !hasHoles(f.Prog) {
 		err = p.threadWorld(true, map[*Program]bool{})
 	}
 	if err != nil {
+		*g.askedNil = *g.askedNil || asksNil(err)
 		if p, err = g.withMapFields(f, err, args...); err == nil {
 			return p, nil
 		}
@@ -478,13 +485,13 @@ func (g *graph) checked(f *ssa.Function, args ...types.Type) (*Program, error) {
 	}
 	if err := Validate(p); err != nil {
 		if !p.giveOwnFuel() {
-			return nil, fmt.Errorf("%s: %w", f, err)
+			return nil, fmt.Errorf("%s: %w", f, g.nils.missed(err))
 		}
 		if other := Validate(p); other != nil {
 			if !errors.Is(other, errOwnFuel) {
 				err = other // The calls are fine, but something else is not.
 			}
-			return nil, fmt.Errorf("%s: %w", f, err)
+			return nil, fmt.Errorf("%s: %w", f, g.nils.missed(err))
 		}
 		if name := p.tooLarge(); name != "" {
 			return nil, &instructionError{position: f.Prog.Fset.PositionFor(f.Pos(), false), code: "unsupported_callee", message: fmt.Sprintf("the model of %s is too large for Lean to check", name), feature: FeatureCall}
@@ -520,6 +527,9 @@ type graph struct {
 	skips       *skipSet
 	texts       bool                     // Errors have messages, see error_texts.go.
 	asksText    bool                     // A model without them failed for that reason.
+	askedNil    *bool                    // A model without nil failed for that reason.
+	nilLists    bool                     // Lists and maps can be nil, see nil_lists.go.
+	nils        *nilPlan                 // where they say so
 	linked      bool                     // Pointers can lead to lists and trees, see linked.go.
 	values      bool                     // Model slices of uint64 as values, without their storage.
 	pointers    bool                     // Pointers are values.
@@ -844,7 +854,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 	if err := l.specialize(sig, typeArgs...); err != nil {
 		return nil, fmt.Errorf("%s: %w", f, err)
 	}
-	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" && !g.pointers && !g.lends {
+	if !borrowReceiver && len(g.active) == 0 && f.Synthetic == "" && !g.pointers && !g.lends && g.nils == nil {
 		switch root := l.entryBoundary(sig); {
 		case root.storage && !g.values:
 			p, err := lowerStorage(f, g.bits)
@@ -1031,6 +1041,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			}
 			l.borrow, t = x, "int"
 		}
+		if g.nils.value(x) {
+			t = l.nilPair(t)
+		}
 		if t == "" {
 			g.refused = g.refused || holdsPointer(x.Type(), map[types.Type]bool{})
 			return nil, fmt.Errorf("%s: unsupported argument %s", f, x.Type())
@@ -1091,6 +1104,9 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 				return nil, l.resultError(v, "which may not be the receiver")
 			}
 			return nil, fmt.Errorf("%s: unsupported result %s", f, v.Type())
+		}
+		if g.nils.result(f, i) {
+			t = l.nilPair(t)
 		}
 		p.Results = append(p.Results, t)
 	}
@@ -1435,6 +1451,15 @@ func (l *lowering) findLoop() error {
 }
 
 func (l *lowering) value(env bindings, v ssa.Value) *Expr {
+	e := l.plainValue(env, v)
+	if l.graph != nil && l.nils != nil && e != nil && l.p.isNilPair(e.Type) {
+		return l.field(e, nilItems)
+	}
+	return e
+}
+
+// plainValue is value, but a slice or a map can have two parts, see nil_lists.go.
+func (l *lowering) plainValue(env bindings, v ssa.Value) *Expr {
 	if l.store != nil && l.reference(env, v) != nil {
 		return nil
 	}
@@ -1693,6 +1718,16 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	target := l.target(f)
 	f = target.fn
+	if l.nils != nil && len(f.Params) == len(e.Args) && len(e.Args) == len(c.Call.Args) {
+		for i, x := range e.Args {
+			if x == nil || !l.nils.value(f.Params[i]) {
+				continue
+			}
+			if e.Args[i] = l.withNil(env, c.Call.Args[i], x, l.nilPair(x.Type)); e.Args[i] == nil {
+				return nil, l.fail(c, nilUnknown)
+			}
+		}
+	}
 	if err := l.checkCarry(env, f, c); err != nil {
 		return nil, err
 	}
@@ -1747,6 +1782,9 @@ func (l *lowering) call(env bindings, c *ssa.Call) (*Expr, error) {
 	}
 	l.finishCall(e, id)
 	callee := l.p.callee(id)
+	if l.nils.result(f, 0) && len(callee.Results) == 1 {
+		e.Type = l.nilPair(e.Type)
+	}
 	if err := l.visitCall(c, callee); err != nil {
 		return nil, err
 	}
@@ -1924,6 +1962,13 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 		}
 		if l.heldMaps {
 			if n, handled, err := l.heldMapStep(b, j, env, checks, &stores); n != nil || err != nil {
+				return n, err
+			} else if handled {
+				continue
+			}
+		}
+		if l.nils != nil {
+			if n, handled, err := l.nilStep(b, j, env, checks, stores); n != nil || err != nil {
 				return n, err
 			} else if handled {
 				continue
@@ -2132,6 +2177,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if code := l.errorCode(v); code != nil {
 				env[v].Type = primitive(code)
 			}
+			if c, ok := v.Tuple.(*ssa.Call); ok && l.nils.result(bodyOf(c.Call.StaticCallee()), v.Index) {
+				env[v].Type = l.nilPair(env[v].Type)
+			}
 			if id := l.structs[v]; id != 0 {
 				env[v].Type = l.p.callee(tuple.ID).Results[v.Index]
 				stores = append(stores, ReceiverStore{Local: id, Value: env[v]})
@@ -2164,14 +2212,14 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				continue
 			}
 			if _, slice := v.X.Type().Underlying().(*types.Slice); slice {
-				return nil, l.fail(v, "comparison of a slice with nil, which the model cannot tell from an empty slice")
+				return nil, l.fail(v, nilSlice)
 			}
 			if len(l.f.Params) != 0 && nilTest(v, l.f.Params[0]) && (l.readOnly == l.f.Params[0] || l.p.WritableReceiver) {
 				env[v] = boolLiteral(v.Op == token.NEQ)
 				continue
 			}
 			if _, isMap := v.X.Type().Underlying().(*types.Map); isMap && !l.localMapTest(env, v) && !l.fixed(v) {
-				return nil, l.fail(v, "comparison of a map with nil, which the model cannot tell from an empty map")
+				return nil, l.fail(v, nilMap)
 			}
 			if l.localMapTest(env, v) || l.interfaceTest(env, v) {
 				continue
@@ -2490,6 +2538,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 					}
 					e = l.codeValue(env, r, code)
 				}
+				if l.nils.result(l.f, i) && e != nil {
+					if e = l.withNil(env, r, e, l.p.Results[i]); e == nil {
+						return nil, l.fail(v, nilUnknown)
+					}
+				}
 				if e == nil {
 					return nil, l.fail(v, "unresolved return")
 				}
@@ -2546,6 +2599,9 @@ func (l *lowering) bindPhis(from, b *ssa.BasicBlock, env bindings) (int, error) 
 			return 0, l.fail(i, "unresolved phi")
 		}
 		env[phi] = e
+		if l.nils.value(phi) {
+			l.setMade(env, phi, l.made(prior, edge))
+		}
 		start++
 	}
 	return start, nil

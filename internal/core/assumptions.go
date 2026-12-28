@@ -133,6 +133,7 @@ type BoundaryDomain struct {
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
 	ErrorValues       bool `json:"error_values,omitempty"`
 	ErrorTexts        bool `json:"error_texts,omitempty"`
+	NilLists          bool `json:"nil_lists,omitempty"`
 	FreeLocks         bool `json:"free_locks,omitempty"`
 }
 
@@ -142,7 +143,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), ErrorTexts: p.hasErrorTexts(), FreeLocks: p.takesLocks(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), ErrorTexts: p.hasErrorTexts(), NilLists: p.hasNilPairs(), FreeLocks: p.takesLocks(),
 	}
 }
 
@@ -152,7 +153,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, ErrorTexts: r.ErrorTexts, FreeLocks: r.FreeLocks,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, ErrorTexts: r.ErrorTexts, NilLists: r.NilLists, FreeLocks: r.FreeLocks,
 	}
 }
 
@@ -193,6 +194,7 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
 		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues && !d.ErrorTexts},
 		{ErrorValuesAssumptionKey, ErrorTextsAssumption, d.ErrorTexts},
+		{NilListsAssumptionKey, NilListsAssumption, d.NilLists},
 		{FreeLocksAssumptionKey, FreeLocksAssumption, d.FreeLocks},
 	}
 }
@@ -483,5 +485,15 @@ func ModelAssumptions(roots []*Program) map[string]string {
 	if text := unknownCallsAssumption(slices.Compact(calls), inputs); text != "" {
 		out[UnknownCallsKey] = text
 	}
+	if slices.ContainsFunc(roots, (*Program).hasNilPairs) {
+		// NilListsAssumption says where this holds.
+		for key, text := range out {
+			if key != NilListsAssumptionKey {
+				out[key] = sameNil.Replace(text)
+			}
+		}
+	}
 	return out
 }
+
+var sameNil = strings.NewReplacer(" Nil and empty slices have the same observations.", "", " Nil and empty maps have the same observations.", "")
