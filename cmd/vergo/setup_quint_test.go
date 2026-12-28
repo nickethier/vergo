@@ -187,8 +187,8 @@ func TestDoctorExplainsQuint(t *testing.T) {
 	doctor := func() string {
 		t.Helper()
 		var out bytes.Buffer
-		if err := run([]string{"doctor"}, &out); err == nil || !strings.Contains(err.Error(), "Lean") {
-			t.Fatal(err) // Only the missing Lean is a failure.
+		if err := run([]string{"doctor"}, &out); err != nil {
+			t.Fatal(err)
 		}
 		return out.String()
 	}

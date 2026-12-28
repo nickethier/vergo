@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -26,13 +27,13 @@ var moduleHelp = map[string]string{
 	"temporal":   "vergo temporal -spec FILE -property NAME [-module M] [-init init] [-step step] [-timeout 2m] [--json]\nExperimental TLC diagnostic for finite models. No verification receipt.",
 	"regress":    "vergo regress add -target ID [-test NAME] -expect itf FILE [--json]\nvergo regress list|check -target ID [-test NAME] [--json]\nRuns a trusted MBT test. Review the expected ITF states before adding a passing case to its RegressionsDir.",
 
-	"doctor":  "vergo doctor [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Outside a module it checks only the tools. Also shows whether Quint 0.35 and Java 21 are there. They are optional, and doctor does not fail without them.",
+	"doctor":  "vergo doctor [-require-lean] [--json]\nInspect Go, Lean 4.22.0, the workspace and module root. Outside a module it checks only the tools. Also shows whether Quint 0.35 and Java 21 are there. Lean, Quint and Java are optional, because only a part of Vergo needs each of them. Exits 1 if Go or the module does not work, and with -require-lean also if Lean does not.",
 	"setup":   "vergo setup [-yes] [-quint] [-lean=false] [-library=false] [-guide=false] [--json]\nInstall Lean 4.22.0 for Vergo and write a skill for coding agents into the module, in .agents/skills/vergo with a link in .claude/skills. Adds a short section to an existing AGENTS.md or CLAUDE.md, or creates AGENTS.md if there is neither. Shows the plan and asks first. Does nothing without -yes if it cannot ask.\nLean goes to .vergo in your home directory, or to $VERGO_HOME. Only Vergo uses it: an existing Lean, elan and PATH stay as they are. Nothing is downloaded if Lean 4.22.0 already works.\nThen Lean builds Vergo's proof library in your user cache directory, which takes a minute or two. Otherwise the first proof does. -library=false leaves that to the first proof.\n-quint also installs Quint 0.35.0 there, for testing Go code against a model. It needs neither Node nor npm. Vergo prefers a quint on PATH to its own copy. An existing Quint and ~/.quint stay as they are.\n-lean=false or -guide=false leaves out that part.",
 	"init":    "vergo init [--json]\nCreate vergo.yaml in the module root without overwriting files.",
 	"scan":    "vergo scan [./... | ./pkg:Func[Type]] [--all] [--all-blockers] [--generated] [--json]\nFind the functions most worth a rule and suggest a Go rule for each. Summarizes what blocks the others. Needs no Lean and does not run your code.\nWith --all, also list every function with its first blocker. With --all-blockers and one function, list everything that blocks it, in its own code and in what it calls. That takes seconds. For a package, the lists are quick estimates. Functions in generated files are only counted, unless you add --generated or name one. --json always reports every function, without suggestions.",
 	"rules":   "vergo rules [-run REGEXP] [--all-blockers] [./...] [--json]\nList functions named RuleXxx in _test.go files. A rule takes the inputs to cover and returns a single bool. Reports whether Vergo can model each one. Does not run Lean or prove anything.\nA blocked rule shows the first thing that Vergo cannot model. With --all-blockers, list everything that blocks it, which can take up to half a minute for each blocked rule. Exits 1 if a RuleXxx function has another signature.",
 	"demo":    "vergo demo [-dir DIR] [--json]\nRun vergo try on a small example whose tests pass, show the input that breaks its rule, then fix it. Proves the fix if Lean 4.22.0 is installed. Works outside a Go module. -dir creates the example in a new directory and keeps it.",
-	"try":     "vergo try [-run REGEXP] [-n 10000] [-time 5s] [-seed 42] [-save] [./...] [--json]\nCall each Go rule with edge cases and random inputs, up to -n inputs or -time per rule. Prints a simplified failing input. -save writes it as a Go test next to the rule. Runs trusted Go code, but no tests and no TestMain. Needs no Lean. Exits 1 if a rule is broken or could not be tried.",
+	"try":     "vergo try [-run REGEXP] [-n 10000] [-time 5s] [-seed 42] [-save] [./...] [--json]\nCall each Go rule with edge cases and random inputs, up to -n inputs or -time per rule. Prints a simplified failing input. A rule is barely tested if fewer than 100 inputs, and at most a tenth, got past its early return true. -save writes it as a Go test next to the rule. Runs trusted Go code, but no tests and no TestMain. Needs no Lean. Exits 1 if a rule is broken or could not be tried.",
 	"add":     "vergo add ./pkg:Func --name ID [--contract EXISTING] [--proof EXISTING] [--json]\nSelect a function or Type.Method. Use vergo add . --machine Type.A,Type.B --name ID for a group. Advanced options include --profile, --spec and repeatable --helper-proof.",
 	"explain": "vergo explain ID|./pkg:Func [--json]\nInspect a Lean signature or a Quint or Go test plan and recorded evidence. No checks rerun. Use status for a pass/fail gate.",
 	"conform": "vergo conform -target ID -heap FILE [--json]\nvergo conform -target ID [-samples 1000] [-seed 42] [-fuzz 30s] [-domain FILE] [-oracle FILE | -admit FILE] [--json]\nvergo conform -target ID -traces N [-depth 20] [-seed 42] [-oracle FILE] [--json]\nExecute trusted Go and Lean code on every declared platform. Exit 1 for divergence, 2 for incomplete runs.",
@@ -41,7 +42,7 @@ var moduleHelp = map[string]string{
 	"hunt":    "vergo hunt -target ID [-test NAME] [-time 10m] [-steps N] [-seed N] [--json]\nSearch for bugs for longer than vergo verify does. Runs trusted Go code against new random runs of its model until one fails or the time is over, then looks for fewer steps that fail in the same way. Some runs have two or four times as many steps as in the test, unless -steps sets the most. Also finds code that hangs or ends the test process. The first failure is saved under .vergo/failures. Stores no receipts, so vergo verify still has to check the target. Exits 1 if a run failed.\nThe same -seed leads to the same runs.",
 	"replay":  "vergo replay -target ID [-test NAME] [-shrink [-budget 256]] FILE.itf.json [--json]\nRun the selected manifest test against one Quint trace. This does not issue verification receipts.\nvergo replay [-allow-drift | -shrink [-budget 32] [-admit FILE]] FILE [--json]\nReplay saved cases against a trusted manifest target. Require matching build, model and contract unless -allow-drift is set. Heap artifacts require exact fingerprints and do not support shrinking.",
 	"export":  "vergo export -expect go|lean -out PATH_test.go FILE [--json]\nReplay a trusted differential failure twice and create a new test in its target package.",
-	"verify":  "vergo verify [ID ...] [--json [--full]]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.\n--json reports each outcome, its first errors and the command to rerun. --full adds the inputs and report that the receipt records.\n\nvergo verify [-run REGEXP] [-timeout 2m] ./... [--json]\nWith a package pattern or -run, prove the functions named RuleXxx in _test.go files instead. Each rule is proved, broken (a failing input is shown), unproved, or blocked if Vergo cannot model it. Prints each result when it is ready, and what is still running to standard error. -timeout limits the time that Lean spends on each rule. Exits 1 unless every selected rule is proved. Uses the active Go platform and stores no receipts.",
+	"verify":  "vergo verify [ID ...] [--json [--full]]\nRun all selected checks. Lean files are executable. Only run trusted code or use an isolated environment.\n--json reports each outcome, its first errors and the command to rerun. --full adds the inputs and report that the receipt records.\n\nvergo verify [-run REGEXP] [-timeout 2m] [-assumptions] ./... [--json]\nWith a package pattern or -run, prove the functions named RuleXxx in _test.go files instead. Each rule is proved, broken (a failing input is shown), unproved, or blocked if Vergo cannot model it. Prints each result when it is ready, and what is still running to standard error. -timeout limits the time that Lean spends on each rule. After the results, it says what the proofs assume. One line covers all structs with fields that the code never reads, and -assumptions prints them in full. Exits 1 unless every selected rule is proved. Uses the active Go platform and stores no receipts.",
 	"status":  "vergo status [ID ...] [--json [--full]]\nCheck the freshness of stored results. Run vergo verify to refresh them.",
 	"version": "vergo version [--json]\nShow the Vergo version, the Go version that built it and the platform. A binary built with an older Go release may fail to load code for a newer one.",
 }
@@ -223,11 +224,11 @@ func dispatchModule(cmd string, args []string, live io.Writer) (result any, huma
 	case "verify", "status":
 		return verifyModule(root, args, cmd == "status", live)
 	}
+	if cmd == "doctor" {
+		return doctorModule(root, args)
+	}
 	if len(args) != 0 {
 		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp[cmd]))
-	}
-	if cmd == "doctor" {
-		return doctorModule(root)
 	}
 	if err := manifest.Init(root); err != nil {
 		if os.IsExist(err) {
@@ -238,7 +239,13 @@ func dispatchModule(cmd string, args []string, live io.Writer) (result any, huma
 	return map[string]string{"path": manifest.Filename}, "Created vergo.yaml. Run vergo scan ./... to find targets.", nil
 }
 
-func doctorModule(root string) (any, string, error) {
+func doctorModule(root string, args []string) (any, string, error) {
+	f := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	needsLean := f.Bool("require-lean", false, "fail if Lean is missing")
+	if f.Parse(args) != nil || f.NArg() != 0 {
+		return nil, "", moduleError("invalid_arguments", errors.New(moduleHelp["doctor"]))
+	}
 	info := map[string]string{"root": root}
 	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH", "GOVERSION", "GOWORK", "GOMOD", "CGO_ENABLED")
 	b, err := cmd.Output()
@@ -265,18 +272,25 @@ func doctorModule(root string) (any, string, error) {
 	}
 	var e error
 	info["lean"], info["lean_sha256"], e = leanIdentity()
-	if e != nil {
-		err = moduleError("lean_unavailable", fmt.Errorf("%w. Only proofs need Lean", e))
-	}
 	if info["lean"] == "" {
 		info["lean"] = "unavailable"
+	}
+	leanLine := info["lean"]
+	if e != nil {
+		// Like Quint, Lean is needed for a part of Vergo only.
+		why := strings.TrimSuffix(strings.Replace(e.Error(), ", and vergo doctor to check your tools", "", 1), ".")
+		info["lean"], info["lean_error"] = "unavailable", why
+		leanLine = "unavailable. Only proofs need it. vergo scan, rules and try and tests against Quint models work without it. " + why + "."
+		if *needsLean {
+			err = moduleError("lean_unavailable", errors.New(why))
+		}
 	}
 	if info["GOWORK"] == "" {
 		info["GOWORK"] = "none"
 	}
 	// Quint is optional: report readiness but never fail doctor for it.
 	quintLine := inspectQuint(info)
-	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nQuint    %s\nJava 21  %s. Only the bounded check and temporal checks of Quint models need it, not simulation.", moduleLine, info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], info["lean"], quintLine, info["apalache_java21"]), err
+	return info, fmt.Sprintf("Module   %s\nGo       %s (%s/%s)\nVergo    %s\nWorkspace %s\nLean     %s\nQuint    %s\nJava 21  %s. Only the bounded check and temporal checks of Quint models need it, not simulation.", moduleLine, info["GOVERSION"], info["GOOS"], info["GOARCH"], vergoLine, info["GOWORK"], leanLine, quintLine, info["apalache_java21"]), err
 }
 
 // inspectQuint records optional Quint and Java readiness in info. It returns a

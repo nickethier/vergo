@@ -66,14 +66,21 @@ func tryModule(root string, args []string) (any, string, error) {
 	}
 	text := strings.TrimRight(out.String(), "\n")
 	out.Reset()
-	fmt.Fprintf(&out, "%s\n\n%d passed, %d broken, %d not tried\n", text, counts[try.Passed], counts[try.Broken], counts[try.Unsupported]+counts[try.Crashed])
+	barely := ""
+	if n := counts[try.BarelyTested]; n != 0 {
+		barely = fmt.Sprintf("%d barely tested, ", n)
+	}
+	fmt.Fprintf(&out, "%s\n\n%d passed, %s%d broken, %d not tried\n", text, counts[try.Passed], barely, counts[try.Broken], counts[try.Unsupported]+counts[try.Crashed])
 	if counts[try.Passed] != 0 {
 		fmt.Fprintln(&out, "Passed means no failing input was found, not that none exists.")
+	}
+	if barely != "" {
+		fmt.Fprintln(&out, "Barely tested means the same, but almost every input left the rule at an early return true. Build valid inputs inside the rule, or raise -n.")
 	}
 	switch {
 	case counts[try.Broken] != 0:
 		return report, out.String(), moduleError("rule_broken", errors.New("some rules are broken"))
-	case counts[try.Passed] != len(report.Rules):
+	case counts[try.Passed]+counts[try.BarelyTested] != len(report.Rules):
 		return report, out.String(), moduleError("rule_not_tried", errors.New("some rules were not tried"))
 	}
 	return report, out.String(), nil
@@ -127,8 +134,12 @@ func triedInputs(r try.Result) string {
 
 func writeTried(out *strings.Builder, r try.Result) {
 	switch r.Status {
-	case try.Passed:
-		fmt.Fprintf(out, "  passed   %s (%s)\n", r.Name, triedInputs(r))
+	case try.Passed, try.BarelyTested:
+		status := "passed  "
+		if r.Status == try.BarelyTested {
+			status = "barely tested "
+		}
+		fmt.Fprintf(out, "  %s %s (%s)\n", status, r.Name, triedInputs(r))
 		switch rest := r.Tried - r.Early; {
 		case rest == 0:
 			fmt.Fprintf(out, "           The rest of the rule was never checked. Most inputs stopped at %s.\n", scanLocation(*r.EarlyAt))

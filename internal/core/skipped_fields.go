@@ -20,7 +20,10 @@ type SkippedField struct {
 	Type  string `json:"type"`
 }
 
-const skippedFieldsKey = "skipped_fields."
+const (
+	skippedFieldsKey  = "skipped_fields."
+	skippedFieldsText = " has fields that are not modeled: "
+)
 
 // Skipping is sound because every use of such a field is rejected, here and
 // for a second time in Validate. Two receivers that agree on the modeled
@@ -32,7 +35,7 @@ func skippedAssumption(record string, skipped []SkippedField) (key, text string)
 	for i, f := range skipped {
 		fields[i] = fmt.Sprintf("%s (%s)", f.Name, f.Type)
 	}
-	return skippedFieldsKey + name, fmt.Sprintf("%s has fields that are not modeled: %s. The code never reads them. It can set them, or copy them with the struct that holds them, but nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
+	return skippedFieldsKey + name, fmt.Sprintf("%s"+skippedFieldsText+"%s. The code never reads them. It can set them, or copy them with the struct that holds them, but nothing else in the result depends on them. The proof says nothing about their contents.", name, strings.Join(fields, ", "))
 }
 
 // exchanges reports whether a value of record id goes into or out of p. Only

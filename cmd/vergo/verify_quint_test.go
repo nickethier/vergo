@@ -206,12 +206,8 @@ func TestDoctorReportsQuint(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("GOWORK", "off")
 	writeModuleFile(t, root, "go.mod", "module example.org/demo\n\ngo 1.25.0\n")
-	code := ""
-	if _, err := exec.LookPath("lean"); err != nil {
-		code = "lean_unavailable"
-	}
 	var info map[string]string
-	if err := json.Unmarshal(moduleJSON(t, code, "doctor"), &info); err != nil {
+	if err := json.Unmarshal(moduleJSON(t, "", "doctor"), &info); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"quint", "apalache_java21"} {
@@ -224,7 +220,7 @@ func TestDoctorReportsQuint(t *testing.T) {
 	}
 	// Quint's absence never fails a Lean-only module.
 	t.Setenv("VERGO_QUINT_BIN", filepath.Join(root, "missing-quint"))
-	if err := json.Unmarshal(moduleJSON(t, code, "doctor"), &info); err != nil || info["quint"] != "unavailable" {
+	if err := json.Unmarshal(moduleJSON(t, "", "doctor"), &info); err != nil || info["quint"] != "unavailable" {
 		t.Fatalf("doctor = %v err = %v", info, err)
 	}
 }

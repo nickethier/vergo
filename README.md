@@ -1,12 +1,12 @@
 # ![Vergo — Go beyond tests.](docs/assets/vergo.jpg)
 
-**Your tests try some inputs. Vergo checks all of them.** Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.
+**Your tests try some inputs. Vergo tries to prove your rule for all of them. A proof is strong evidence, so keep your tests too.** Write a rule about your code as an ordinary Go function. Vergo looks for an input that breaks it, then tries to prove that there is none.
 
-[Website](https://nickethier.github.io/vergo/) · [Try it](#try-it) · [Write your first rule](#write-your-first-rule) · [Where Vergo fits](#where-vergo-fits) · [Properties beyond Go rules](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means)
+[Website](https://nickethier.github.io/vergo/) · [Try it](#try-it) · [Useful without Lean](#useful-without-lean) · [Write your first rule](#write-your-first-rule) · [Where Vergo fits](#where-vergo-fits) · [Properties beyond Go rules](#adopt-in-a-go-module) · [Run in CI](#run-in-ci) · [What a pass means](#what-a-pass-means)
 
 ## Try it
 
-You need Go 1.26 or newer.
+You need Go 1.26 or newer, and nothing else to start.
 
 ```sh
 go install github.com/nickethier/vergo/cmd/vergo@latest
@@ -39,6 +39,16 @@ RuleCanRefund(paid=1, refunded=1, amount=18446744073709551615)
 ```
 
 `refunded+amount` is too big for a `uint64` and wraps around to 0, so the function allows an enormous refund. The fix is to compare without adding: `refunded <= paid && amount <= paid-refunded`. With Lean 4.22.0, which [`vergo setup`](docs/setup.md) installs for you, the demo then proves that the fixed function follows the rule for every combination of the three inputs.
+
+## Useful without Lean
+
+Lean is only for proofs. These work with Go alone, or with Quint for models, and find real bugs before you decide whether you want proofs.
+
+- **`vergo scan`** suggests functions that are worth a rule and writes a first rule for each. It reads your code and does not run it.
+- **`vergo try`** calls your rules with thousands of inputs and shows the simplest one that breaks a rule. Rules are ordinary Go functions that import nothing from Vergo, so your `go.mod` stays as it is.
+- **[Quint models](docs/distributed.md)** find bugs that depend on the order of events, such as a late timer or a crash. The test imports a Vergo package, so this adds Vergo to your `go.mod`.
+
+These are tests: they can find a bug and cannot rule one out.
 
 ## Write your first rule
 

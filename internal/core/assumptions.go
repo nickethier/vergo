@@ -38,6 +38,7 @@ const (
 // never the Go code that Vergo trusts instead of translating.
 type RuleAssumptions struct {
 	lines, variables []string
+	skipped          []string // structs with fields that have no model
 	calls            []string // to unknown code
 	nonNil           bool     // inputs with such code are not nil
 }
@@ -53,6 +54,9 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 			r.calls, r.nonNil = append(r.calls, calls...), r.nonNil || inputs
 			continue
 		}
+		if name, _, ok := strings.Cut(a, skippedFieldsText); ok && !slices.Contains(r.skipped, name) {
+			r.skipped = append(r.skipped, name)
+		}
 		if a != "" && !slices.Contains(r.lines, a) {
 			r.lines = append(r.lines, a)
 		}
@@ -60,7 +64,54 @@ func (r *RuleAssumptions) Add(rule string, assumptions, variables []string) {
 	r.variables = append(r.variables, variables...)
 }
 
+// Lines returns one line for each assumption, and a single one, at the end, for
+// all structs with fields that the code never reads. Those say the least, and
+// one message of a protobuf package alone brings several.
 func (r *RuleAssumptions) Lines() []string {
+	lines := r.Full()
+	if len(r.skipped) < 2 {
+		return lines
+	}
+	lines = slices.DeleteFunc(lines, func(a string) bool { return strings.Contains(a, skippedFieldsText) })
+	return append(lines, fmt.Sprintf("The code never reads some fields of these structs: %s. The proofs say nothing about what is in them. vergo verify -assumptions lists the fields.", strings.Join(shortNames(r.skipped), ", ")))
+}
+
+// shortNames sorts the names of Go types and leaves out the directories of
+// their packages, unless two of them would then look the same.
+func shortNames(names []string) []string {
+	short, count := make([]string, len(names)), map[string]int{}
+	for i, name := range names {
+		short[i] = name
+		// The name of a generic type can hold other paths.
+		if !strings.ContainsAny(name, "[{") {
+			short[i] = name[strings.LastIndexByte(name, '/')+1:]
+		}
+		count[short[i]]++
+	}
+	unnamed := 0
+	out := []string{}
+	for i, name := range names {
+		switch {
+		case strings.HasPrefix(name, "struct{"):
+			unnamed++ // Its name is its whole declaration.
+		case count[short[i]] > 1:
+			out = append(out, name)
+		default:
+			out = append(out, short[i])
+		}
+	}
+	slices.Sort(out)
+	switch {
+	case unnamed == 1:
+		out = append(out, "an unnamed struct")
+	case unnamed > 1:
+		out = append(out, fmt.Sprintf("%d unnamed structs", unnamed))
+	}
+	return out
+}
+
+// Full returns one line for each assumption.
+func (r *RuleAssumptions) Full() []string {
 	lines := slices.Clone(r.lines)
 	if text := unknownCallsAssumption(slices.Compact(slices.Sorted(slices.Values(r.calls))), r.nonNil); text != "" {
 		if slices.Contains(r.calls, addressQuestions["vergoIsIPv4"]) {
