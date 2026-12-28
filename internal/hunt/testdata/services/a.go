@@ -301,3 +301,16 @@ func A38(o Src) int {
 	}
 	return -1
 }
+
+// HeldOnly keeps the service and never calls it, so its model has no unknown
+// calls and Lean could run it.
+type held struct {
+	from Src
+	n    int
+}
+
+func HeldOnly(s Src, n int) int {
+	h := held{from: s, n: n}
+	h.n++
+	return h.n
+}

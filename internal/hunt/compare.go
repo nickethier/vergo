@@ -348,6 +348,11 @@ func leanProbe(p probe) (probe, bool) {
 	if m.leanError != "" || m.observe("") == "" || m.abi.MemoryWidth() != 0 {
 		return p, false
 	}
+	for i, t := range m.function.Params {
+		if r, ok := m.program.Records[m.program.Inputs[i]]; ok && r.Variant && faked(t) {
+			return p, false // The value of an interface that the function only keeps.
+		}
+	}
 	n := 0
 	var args strings.Builder
 	for _, b := range m.abi.Binders {
