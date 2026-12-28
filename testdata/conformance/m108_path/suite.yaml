@@ -16,7 +16,7 @@ packages:
         feature: func.call
       - selector: buffer.append
         code: unsupported_operation
-        feature: builtin.append_copy
+        feature: type.slice
 challenges:
   - name: no-root
     package: example.org/vergo/conformance/m108
