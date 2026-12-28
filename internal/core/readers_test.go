@@ -114,3 +114,88 @@ func TestWideBounds(t *testing.T) {
 		}
 	}
 }
+
+// A function with a reader in a struct has a copy of the packages on the way to
+// that struct, with types of their own. A package variable can still hold a
+// value of the original types.
+func TestReaderVariables(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"go.mod": "module example.org/own/p\n\ngo 1.26\n",
+		"wire/wire.go": `package wire
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+)
+
+type Code struct{ N int }
+
+func (c Code) Error() string { return "code" }
+
+var (
+	ErrCode  error = Code{3}
+	ErrOuter       = fmt.Errorf("outer: %w", ErrCode)
+	ErrPlain       = errors.New("plain")
+	ErrAbout       = fmt.Errorf("about: %w", ErrPlain)
+	Limit          = 7
+)
+
+type Reader struct{ in *bytes.Reader }
+
+func New(s string) *Reader   { return &Reader{in: bytes.NewReader([]byte(s))} }
+func (r *Reader) Next() int { b, _ := r.in.ReadByte(); return int(b) }
+`,
+		"p.go": `package p
+
+import (
+	"errors"
+
+	"example.org/own/p/wire"
+)
+
+func next(s string) int { r := wire.New(s); return r.Next() }
+
+func Assert(s string) (int, bool) { n := next(s); _, ok := wire.ErrCode.(wire.Code); return n, ok }
+func Local(s string) (int, bool)  { n := next(s); err := wire.ErrCode; _, ok := err.(wire.Code); return n, ok }
+func As(s string) (int, bool)     { n := next(s); var c wire.Code; return n, errors.As(wire.ErrOuter, &c) }
+func Switch(s string) (int, bool) {
+	n := next(s)
+	switch wire.ErrCode.(type) {
+	case wire.Code:
+		return n, true
+	}
+	return n, false
+}
+
+func Plain(s string) (int, bool) { n := next(s); _, ok := wire.ErrPlain.(wire.Code); return n, !ok }
+func About(s string) (int, bool) { n := next(s); return n, errors.Is(wire.ErrAbout, wire.ErrPlain) }
+func Limit(s string) (int, bool) { n := next(s); return n, wire.Limit == 7 }
+`,
+	} {
+		file := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"Assert", "Local", "As", "Switch"} {
+		if _, err := core.Load(dir, ".", name); err == nil {
+			t.Errorf("%s: got a model, want an error", name)
+		}
+	}
+	for _, name := range []string{"Plain", "About", "Limit"} {
+		p, err := core.Load(dir, ".", name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		got, err := core.Execute(p, []core.Value{{Slice: []uint64{'a'}}})
+		if err != nil || got.Status != core.Returned || got.Results[0].Word != 'a' || got.Results[1].Word != 1 {
+			t.Errorf("%s: got %+v and error %v, want 97 and true", name, got, err)
+		}
+	}
+}

@@ -3,8 +3,13 @@
 package found
 
 import (
+	"bytes"
 	"crypto/subtle"
+	"errors"
+	"fmt"
+	"io"
 	"math/bits"
+	"strings"
 )
 
 type op func(int) int
@@ -93,3 +98,62 @@ func AfterLoopRead(xs []int) int {
 	}
 	return s
 }
+
+// A package variable can hide a value of a type that has a copy for the reader.
+type inbox struct{ r *bytes.Reader }
+type scanner struct{ in io.ByteReader }
+
+var (
+	E1       error = ve{3}
+	E2             = fmt.Errorf("e2: %w", E1)
+	E3             = makeError()
+	E4       error = &pe{4}
+	Plain          = errors.New("plain")
+	Anything any   = ve{5}
+	Holder         = struct{ E error }{ve{6}}
+	List           = []error{ve{7}, Plain}
+	Table          = map[string]error{"a": ve{8}}
+	Make           = func() error { return ve{9} }
+)
+
+type pe struct{ c int }
+
+func (p *pe) Error() string { return "pe" }
+func makeError() error      { return ve{2} }
+
+func start(s string) int {
+	in := &inbox{r: bytes.NewReader([]byte(s))}
+	b, _ := in.r.ReadByte()
+	return int(b)
+}
+func AssertVariable(s string) (int, int) { n := start(s); e, _ := E1.(ve); return n, e.c }
+func MustAssert(s string) int            { n := start(s); _ = E1.(ve); return n }
+func AssertLocal(s string) (int, bool) {
+	p := &scanner{in: strings.NewReader(s)}
+	b, _ := p.in.ReadByte()
+	e := E1
+	_, ok := e.(ve)
+	return int(b), ok
+}
+func SwitchVariable(s string) (int, int) {
+	n := start(s)
+	switch e := E1.(type) {
+	case ve:
+		return n, e.c
+	}
+	return n, -1
+}
+func AsVariable(s string) (int, bool, int) { n := start(s); var e ve; ok := errors.As(E1, &e); return n, ok, e.c }
+func AsWrapped(s string) (int, bool)       { n := start(s); var e ve; return n, errors.As(E2, &e) }
+func AssertMade(s string) (int, bool)      { n := start(s); _, ok := E3.(ve); return n, ok }
+func AssertPointer(s string) (int, bool)   { n := start(s); _, ok := E4.(*pe); return n, ok }
+func AssertAny(s string) (int, bool)       { n := start(s); _, ok := Anything.(ve); return n, ok }
+func AssertField(s string) (int, bool)     { n := start(s); _, ok := Holder.E.(ve); return n, ok }
+func AssertElement(s string) (int, bool)   { n := start(s); _, ok := List[0].(ve); return n, ok }
+func AssertEntry(s string) (int, bool)     { n := start(s); _, ok := Table["a"].(ve); return n, ok }
+func AssertCalled(s string) (int, bool)    { n := start(s); _, ok := Make().(ve); return n, ok }
+func CompareNew(s string) (int, bool)      { n := start(s); return n, E1 == error(ve{3}) }
+func IsNew(s string) (int, bool)           { n := start(s); return n, errors.Is(E1, ve{3}) }
+func PassAssert(s string) (int, bool)      { n := start(s); return n, isVe(E1) }
+func isVe(err error) bool                  { _, ok := err.(ve); return ok }
+func AssertPlain(s string) (int, bool)     { n := start(s); _, ok := Plain.(ve); return n, ok }

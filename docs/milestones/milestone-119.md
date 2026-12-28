@@ -72,6 +72,7 @@ The contracts cover linux/386 and linux/amd64.
 
 * **Two structs never share a reader.** With the reader copied into the field, a read through one name would not move the other. So the pointer has to come from a new struct and go nowhere else. Vergo rejects `Shared`, `Copied` and `Kept`.
 * **The two readers are Go's own.** Vergo models `io.ReadAll` only for these two types, and only if the source of their `Read` method is the one that it knows. It gives up on another version of Go that changes it.
+* **A package variable can hide a type of the original package.** The copy has types of its own. With `var ErrCode error = codeError{3}`, the assertion `ErrCode.(codeError)` would fail in the copy. So Vergo makes no copy for a function that reads such a variable. Errors from `errors.New` and `fmt.Errorf` are fine, unless they wrap such a value.
 * **A list of arguments can hide an error.** `fmt.Errorf(format, args...)` with `%w` in the format wraps an error that Vergo cannot see. It rejects code that then asks about that error.
 
 ## What Vergo assumes
