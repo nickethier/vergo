@@ -2,7 +2,9 @@
 # requests rarely add lines in the same place. Topic is what the rule needs from
 # Vergo. False explains why a rule does not hold for every input: the benchmark
 # fails if Vergo proves one of these, or finds a failing input for any other rule.
+# Lost explains why a rule that the last release settled is meant to stay open.
 rules:
+  - {name: RuleAddUsageNoOverflow, topic: examples of real code}
   - {name: RuleAddUsedExact, topic: shifts and bit masks}
   - {name: RuleAddressEndsWithHost, topic: functions as values}
   - {name: RuleAdminOpens, topic: generic types}
@@ -13,9 +15,11 @@ rules:
   - {name: RuleAlarmRingsOnce, topic: unknown dependencies, false: the interval can be zero}
   - {name: RuleAlarmWaits, topic: unknown dependencies}
   - {name: RuleAllowKeepsLimit, topic: pointer methods}
+  - {name: RuleAllowNeverNegative, topic: examples of real code}
   - {name: RuleAllowed, topic: map arguments}
   - {name: RuleAllowedMap, topic: map arguments}
   - {name: RuleAmountOffExact, topic: interfaces}
+  - {name: RuleAtoiItoa, topic: examples of real code}
   - {name: RuleAuthorNamesSorted, topic: sorting}
   - {name: RuleBackoffCapped, topic: slices and loops}
   - {name: RuleBadHoldTimeIsZero, topic: standard library parsing}
@@ -33,7 +37,10 @@ rules:
   - {name: RuleBinOrderReverses, topic: comparing strings}
   - {name: RuleBlankPassInvalid, topic: times}
   - {name: RuleBlockedStaysOut, topic: generic types}
+  - {name: RuleBoundedReadAll, topic: examples of real code}
   - {name: RuleBoxSizePositive, topic: lists and recursion}
+  - {name: RuleBucketAdd, topic: examples of real code}
+  - {name: RuleBuildBounded, topic: examples of real code}
   - {name: RuleBusiestHour, topic: map arguments}
   - {name: RuleByAuthorKeepsReviews, topic: sorting}
   - {name: RuleByAuthorOrder, topic: sorting}
@@ -48,6 +55,7 @@ rules:
   - {name: RuleCardCheckoutsInRange, topic: interfaces}
   - {name: RuleCartAdd, topic: slices and loops}
   - {name: RuleCashCoversAll, topic: interfaces}
+  - {name: RuleCeilPow2, topic: examples of real code}
   - {name: RuleCheapestIsLowest, topic: structs in loops}
   - {name: RuleCheckLabelAgrees, topic: byte readers}
   - {name: RuleCheckNote, topic: strings}
@@ -61,12 +69,16 @@ rules:
   - {name: RuleClosedDepot, topic: errors as values}
   - {name: RuleClosedEntryRefuses, topic: lists changed in place}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
+  - {name: RuleClosureMut, topic: examples of real code}
+  - {name: RuleClosureSlice, topic: examples of real code}
   - {name: RuleCodeCountsEach, topic: structs in loops}
   - {name: RuleCodeValue, topic: structs in fields}
   - {name: RuleCodesAll, topic: iterators, false: a code can be empty}
   - {name: RuleCodesAtMostAll, topic: iterators}
   - {name: RuleContainsFirst, topic: slices and loops}
+  - {name: RuleContextBackground, topic: examples of real code}
   - {name: RuleCountAbove, topic: functions as values}
+  - {name: RuleCountZero, topic: examples of real code}
   - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleCoveredNotMore, topic: interfaces}
   - {name: RuleCoveredNotNegative, topic: interfaces, false: a gift card can have a negative balance}
@@ -82,6 +94,7 @@ rules:
   - {name: RuleDepotsBusy, topic: maps that a function builds, false: a depot can have four crates}
   - {name: RuleDepotsNamed, topic: maps that a function builds}
   - {name: RuleDequeue, topic: slices and loops}
+  - {name: RuleDigestDeterministic, topic: examples of real code}
   - {name: RuleDiscountInRange, topic: arithmetic}
   - {name: RuleDispatchKeepsReason, topic: errors as values}
   - {name: RuleDisplayNameNotEmpty, topic: strings}
@@ -102,28 +115,37 @@ rules:
   - {name: RuleEmptyPackNoChange, topic: structs with methods}
   - {name: RuleEmptySearchMatches, topic: optional values}
   - {name: RuleEmptyStampFails, topic: structs in loops}
+  - {name: RuleEncodeTag, topic: examples of real code}
+  - {name: RuleEncodedLenBounds, topic: examples of real code}
   - {name: RuleEngravingAtMostBytes, topic: text built in pieces}
   - {name: RuleEngravingEmpty, topic: text built in pieces}
   - {name: RuleEvensShortens, topic: slices and loops}
   - {name: RuleEveryFailureRetried, topic: errors as values, false: a parcel that does not exist is not retried}
   - {name: RuleExpiredAtDeadline, topic: standard library types}
   - {name: RuleExportEnabled, topic: interfaces}
+  - {name: RuleExportTags, topic: examples of real code}
+  - {name: RuleExternalCallback, topic: examples of real code}
+  - {name: RuleExternalReflect, topic: examples of real code, false: a value can have unknown fields}
   - {name: RuleExtraSeatsLarge, topic: tables and map helpers}
   - {name: RuleFieldByteKeeps, topic: byte readers}
   - {name: RuleFieldByteRejects, topic: byte readers}
   - {name: RuleFieldFits, topic: shifts and bit masks}
+  - {name: RuleFindOnlyFailsWhenAbsent, topic: examples of real code}
   - {name: RuleFindParcelError, topic: errors as values}
   - {name: RuleFirstCertificate, topic: unknown dependencies}
   - {name: RuleFirstCodeIsFirst, topic: iterators}
   - {name: RuleFirstCodeNotEmpty, topic: iterators}
   - {name: RuleFirstFailure, topic: errors as values}
+  - {name: RuleFirstRawLenNonNegative, topic: examples of real code}
   - {name: RuleFlagWins, topic: variadic parameters}
+  - {name: RuleFormatVerb, topic: examples of real code}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
   - {name: RuleFoundUserHasID, topic: structs in loops}
   - {name: RuleFullStockIsAll, topic: standard library parsing}
   - {name: RuleGateHasDepot, topic: strings}
   - {name: RuleGateInRange, topic: strings}
   - {name: RuleGetUserOrError, topic: structs in loops}
+  - {name: RuleGetenv, topic: examples of real code}
   - {name: RuleGivenWins, topic: generic types}
   - {name: RuleGrantKeepsAccess, topic: shifts and bit masks}
   - {name: RuleGreetingNamesGuest, topic: generic types}
@@ -133,6 +155,8 @@ rules:
   - {name: RuleHalfPrice, topic: changing elements}
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
   - {name: RuleHandKeepsTotal, topic: changing elements}
+  - {name: RuleHasDigit, topic: examples of real code}
+  - {name: RuleHeaderVer, topic: examples of real code}
   - {name: RuleHeavyBottom, topic: iterators}
   - {name: RuleHeavyTopOnly, topic: iterators, false: only the bottom layer can have a heavy item}
   - {name: RuleHiddenCard, topic: lists changed in place}
@@ -145,8 +169,10 @@ rules:
   - {name: RuleHoldTimePositive, topic: standard library parsing}
   - {name: RuleHoldTimeReads, topic: standard library parsing}
   - {name: RuleInStockMeansAll, topic: slices and loops}
+  - {name: RuleIndexRuneSplit, topic: examples of real code}
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
+  - {name: RuleInterfaceAssert, topic: examples of real code}
   - {name: RuleInvoiceDistinct, topic: strings}
   - {name: RuleJoinLonger, topic: lists and recursion}
   - {name: RuleJoinWaits, topic: lists and recursion}
@@ -166,6 +192,7 @@ rules:
   - {name: RuleLeaveGone, topic: lists and recursion}
   - {name: RuleLeaveOne, topic: lists and recursion, false: a customer can wait twice}
   - {name: RuleLeaveOthers, topic: lists and recursion}
+  - {name: RuleLedgerTotal, topic: examples of real code}
   - {name: RuleLevelsAtMostCount, topic: lists and recursion}
   - {name: RuleLimitDiscountsInRange, topic: slices and loops}
   - {name: RuleLimitNotNegative, topic: package variables}
@@ -173,23 +200,33 @@ rules:
   - {name: RuleLimitedText, topic: generic types}
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
+  - {name: RuleLoader, topic: examples of real code}
+  - {name: RuleLookupStore, topic: examples of real code}
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
   - {name: RuleLotNumber, topic: shifts and bit masks}
   - {name: RuleLoudHasNoSmallLetter, topic: lists changed in place}
   - {name: RuleLoudLength, topic: lists changed in place}
+  - {name: RuleLowMask, topic: examples of real code}
   - {name: RuleLowestPriceFirst, topic: sorting}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
+  - {name: RuleMapPrecedence, topic: examples of real code}
   - {name: RuleMedianIsAPrice, topic: sorting}
   - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
+  - {name: RuleMixInt, topic: examples of real code}
+  - {name: RuleMultiOption, topic: examples of real code}
   - {name: RuleMustWarehouse, topic: panics}
+  - {name: RuleMutateSplit, topic: examples of real code}
+  - {name: RuleNamesKeepOrder, topic: examples of real code}
   - {name: RuleNewAccountInCredit, topic: constructors}
   - {name: RuleNewDeploy, topic: maps in structs}
   - {name: RuleNewLimiterIsFree, topic: constructors}
   - {name: RuleNewPassValid, topic: times}
+  - {name: RuleNewSpan2, topic: examples of real code}
+  - {name: RuleNextFlagIsSet, topic: examples of real code}
   - {name: RuleNilPlanHasNoSeats, topic: pointers that may be nil}
   - {name: RuleNilPromotionKeeps, topic: interfaces}
   - {name: RuleNoBidNoWinner, topic: structs in loops}
@@ -220,13 +257,17 @@ rules:
   - {name: RulePackingListStarts, topic: text built in pieces}
   - {name: RulePageAddressHasNoSpace, topic: text built in pieces}
   - {name: RulePageAddressLength, topic: text built in pieces, false: some letters have a longer or shorter lower case}
+  - {name: RulePageBounds, topic: examples of real code}
   - {name: RulePageInBounds, topic: arithmetic, false: page*size can wrap around}
+  - {name: RulePageSize, topic: examples of real code, false: the product of the page and its size can wrap around}
   - {name: RulePageSizeInRange, topic: optional values}
   - {name: RuleParcelStatus, topic: errors as values}
   - {name: RuleParsePort, topic: errors}
   - {name: RuleParseQuantity, topic: strings}
   - {name: RulePartnerHasOffers, topic: unknown dependencies, false: a supplier can have no partner}
   - {name: RulePassAgeNotNegative, topic: times, false: a clock can show a time before the pass was issued}
+  - {name: RulePauseCapped, topic: examples of real code}
+  - {name: RulePauseGrows, topic: examples of real code}
   - {name: RulePayInCounted, topic: changing elements}
   - {name: RulePayInOnlyThatPurse, topic: changing elements}
   - {name: RulePayOutNeverNegative, topic: changing elements}
@@ -237,6 +278,7 @@ rules:
   - {name: RulePlaceLabelKeepsShelf, topic: strings, false: a shelf can have a slash in its name}
   - {name: RulePlaceLabelReadsBack, topic: strings}
   - {name: RulePlanKeepsQuota, topic: pointers that may be nil}
+  - {name: RulePortInRange, topic: examples of real code}
   - {name: RulePostageByWeight, topic: functions as values, false: a price below one cent counts as one}
   - {name: RulePostageOfTwo, topic: functions as values}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
@@ -253,6 +295,7 @@ rules:
   - {name: RuleProductionScale, topic: maps in structs}
   - {name: RulePromotionLowers, topic: interfaces, false: an amount can be negative and raise the price}
   - {name: RulePromotionNotMore, topic: interfaces}
+  - {name: RulePushPop, topic: examples of real code}
   - {name: RulePutCount, topic: lists and recursion}
   - {name: RulePutHolds, topic: lists and recursion}
   - {name: RuleQueueDefault, topic: variadic parameters}
@@ -263,13 +306,18 @@ rules:
   - {name: RuleRackKeepsOthers, topic: objects with a lock or a map}
   - {name: RuleRackReturnsOnce, topic: objects with a lock or a map}
   - {name: RuleRangeStartsCode, topic: strings}
+  - {name: RuleReadBitsFits, topic: examples of real code}
+  - {name: RuleReadOne, topic: examples of real code}
   - {name: RuleReadPair, topic: functions as values}
+  - {name: RuleReaderDirect, topic: examples of real code}
   - {name: RuleReceiptFileNoParent, topic: standard library parsing}
   - {name: RuleReceiptLineFits, topic: strings}
   - {name: RuleReceiptLineKeepsText, topic: strings}
   - {name: RuleRefundAlwaysWorks, topic: structs in fields, false: the drawer holds too little}
   - {name: RuleRefundCounted, topic: structs in fields}
   - {name: RuleRefusedRefundChangesNothing, topic: structs in fields}
+  - {name: RuleRegIdempotent, topic: examples of real code}
+  - {name: RuleRegexGlobal, topic: examples of real code}
   - {name: RuleRegionGroups, topic: maps that a function builds}
   - {name: RuleRegionIsSet, topic: maps in structs}
   - {name: RuleRegionKeepsSales, topic: maps that a function builds}
@@ -287,10 +335,12 @@ rules:
   - {name: RuleRetriesTwice, topic: functions as values}
   - {name: RuleRetryStops, topic: package variables}
   - {name: RuleRevokeRemoves, topic: shifts and bit masks}
+  - {name: RuleRingOrder, topic: examples of real code}
   - {name: RuleRoleMissing, topic: generic types}
   - {name: RuleRolePlace, topic: generic types}
   - {name: RuleRolesHasFirst, topic: slices and loops}
   - {name: RuleRoomIsBelowQuota, topic: pointers that may be nil}
+  - {name: RuleRunClientNonNeg, topic: examples of real code}
   - {name: RuleSafeNotNegative, topic: objects with a lock or a map}
   - {name: RuleSafePaysAll, topic: objects with a lock or a map, false: the cash can be negative}
   - {name: RuleSafePaysExactly, topic: objects with a lock or a map}
@@ -337,12 +387,20 @@ rules:
   - {name: RuleSizeUnitNoDigit, topic: strings}
   - {name: RuleSlipFirstLine, topic: structs in loops}
   - {name: RuleSlipKeepsLines, topic: structs in loops}
+  - {name: RuleSlogValue, topic: examples of real code}
   - {name: RuleSlotLength, topic: lists changed in place}
   - {name: RuleSmallWeight, topic: byte readers}
+  - {name: RuleSortFloats, topic: examples of real code}
   - {name: RuleSortedPricesTwice, topic: sorting}
   - {name: RuleSpanCovers, topic: structs in loops}
+  - {name: RuleSplitCount, topic: examples of real code}
+  - {name: RuleSplitFair, topic: examples of real code}
+  - {name: RuleSplitSeq, topic: examples of real code}
+  - {name: RuleSplitTermsClean, topic: examples of real code}
+  - {name: RuleSplitTrimJoin, topic: examples of real code}
   - {name: RuleSpotKeysDiffer, topic: shifts and bit masks}
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
+  - {name: RuleStackBuf, topic: examples of real code}
   - {name: RuleStampsForFifty, topic: slices and loops}
   - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
@@ -355,8 +413,10 @@ rules:
   - {name: RuleStockedError, topic: unknown dependencies}
   - {name: RuleStockedHidesUnknown, topic: unknown dependencies}
   - {name: RuleStopFitsRoute, topic: iterators}
+  - {name: RuleStreamBox, topic: examples of real code}
   - {name: RuleSumEmpty, topic: slices and loops}
   - {name: RuleSupplierNamesFew, topic: unknown dependencies, false: the offers can change between two calls}
+  - {name: RuleTableAdd, topic: examples of real code}
   - {name: RuleTagLineOfTwo, topic: text built in pieces}
   - {name: RuleTagLineStarts, topic: text built in pieces}
   - {name: RuleTagLinkNoAmpersand, topic: standard library parsing, false: PathEscape keeps the character &}
@@ -375,16 +435,24 @@ rules:
   - {name: RuleTicketsDiffer, topic: functions as values}
   - {name: RuleTicketsGrow, topic: functions as values, false: ticket numbers start again at 0 after 65535}
   - {name: RuleTierRateGrows, topic: choices and tables}
+  - {name: RuleTimeParse, topic: examples of real code}
+  - {name: RuleTotalEmpty, topic: examples of real code}
+  - {name: RuleTotalFee, topic: examples of real code}
   - {name: RuleTotalNonNegative, topic: slices and loops, false: the sum can wrap around after about nine trillion items}
   - {name: RuleTotalStart, topic: lists changed in place}
   - {name: RuleTrailLast, topic: slices and loops}
+  - {name: RuleTransferKeepsTotal, topic: examples of real code}
   - {name: RuleTrayCountReadsBack, topic: shifts and bit masks}
+  - {name: RuleTreeRegLifecycle, topic: examples of real code}
   - {name: RuleTrendCountsAll, topic: structs in loops}
   - {name: RuleTripLastOptionWins, topic: structs with fields that have no model}
   - {name: RuleTripStopsInRange, topic: structs with fields that have no model}
   - {name: RuleTurnstileAllowsNew, topic: unknown dependencies}
   - {name: RuleTurnstileNeverNegative, topic: unknown dependencies}
   - {name: RuleTwoVisits, topic: lists changed in place}
+  - {name: RuleUTF8Clip, topic: examples of real code}
+  - {name: RuleUTF8ClipSuffix, topic: examples of real code}
+  - {name: RuleUTF8Valid, topic: examples of real code}
   - {name: RuleUndoGivesLatest, topic: generic types}
   - {name: RuleUndoKeepsRest, topic: generic types}
   - {name: RuleUndoLast, topic: slices and loops}
@@ -397,18 +465,22 @@ rules:
   - {name: RuleValidPassesFit, topic: times}
   - {name: RuleValidPort, topic: errors}
   - {name: RuleValidStock, topic: map arguments}
+  - {name: RuleValidate, topic: examples of real code}
   - {name: RuleVanKeepsLimit, topic: structs with fields that have no model}
   - {name: RuleVanNotOverloaded, topic: functions as values}
   - {name: RuleVanQueueInOrder, topic: structs with fields that have no model}
   - {name: RuleVanRefusesSecondBundle, topic: structs with fields that have no model}
   - {name: RuleVanWeightNotNegative, topic: structs with fields that have no model, false: Load does not check for a negative weight}
+  - {name: RuleVarNull, topic: examples of real code}
   - {name: RuleVisitCounted, topic: lists changed in place}
   - {name: RuleVisitKeepsLatest, topic: times}
+  - {name: RuleWaitCancel, topic: examples of real code}
   - {name: RuleWindowInOrder, topic: strings}
   - {name: RuleWishAdded, topic: slices and loops}
   - {name: RuleWithTaxLength, topic: slices and loops}
   - {name: RuleWithdrawNeverNegative, topic: pointer methods}
   - {name: RuleWrapKeepsRetry, topic: errors as values}
+  - {name: RuleWriteBits, topic: examples of real code}
   - {name: RuleWrongFieldNamed, topic: errors as values}
   - {name: RuleWrongFieldWrapped, topic: errors as values}
   - {name: RuleZigZagRoundTrip, topic: shifts and bit masks}
