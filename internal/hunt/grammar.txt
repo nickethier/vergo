@@ -1444,7 +1444,7 @@ func(op) op => func(<-op> op) op { return func(<-int> int) int { return <1>(<2>)
 *registry -> @.N
 *registry -> @.call("a", 5) + @.N
 <+[]op> := []op{<op>}; if <bool> { <1> = append(<1>, <op>) }
-<+[]op> := []op{<op>}; if <bool> { <-int> := <int>; <1> = append(<1>, func(<-int> int) int { <2> += <3>; return <2> }, <op>) }
+<+[]op> := []op{<op>}; if <bool> { <-int> := <int>; <1> = append(<1>, <op>, func(<-int> int) int { <2> += <3>; return <2> }) }
 <+[]op> := []op{}; if <bool> { <1> = append(<1>, <op>) } else { <1> = append(<1>, <op>, <op>) }; <&int> = runs(<int>, <1>) + len(<1>)
 <+[]op> := []op{<op>}; if <bool> { <1> = append(<1>, <op>) }; <+int> := <int>; for <#int> := len(<1>) - 1; <3> >= 0; <3>-- { <2> = <1>[<3>](<2>) }
 <+[]op> := []op{<op>}; if <bool> { <1> = append(<1>, <op>) }; for <-int>, <-op> := range <1> { if <2> > 0 && <bool> { break }; <&int> = <3>(<4>) }
