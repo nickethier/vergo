@@ -56,6 +56,11 @@ func RuleConstantHost(n int) bool {
 func RuleTermShorterNoLimit(s string) bool { t, _ := Term(s); return len(t) <= len(s) }
 func RuleTermErrorNoLimit(s string) bool   { t, ok := Term(s); return ok || t == "" }
 func RulePartPlainNoLimit(s string) bool   { t, ok := Part(s); return strings.Contains(s, "%") || ok && t == s }
+`
+
+const falseAddressTests = `package pay
+
+import "strings"
 
 func RuleFalseConstantHost(n int) bool { return HostOf("https://example.com/x") == "example.org" }
 
@@ -72,4 +77,8 @@ func RuleFalsePartPlain(s string) bool { t, ok := Part(s); return ok && t == s }
 func RuleFalseTermPlain(s string) bool { t, ok := Term(s); return strings.Contains(s, "%") || ok && t == s }
 `
 
-func TestAddressRules(t *testing.T) { proveRules(t, addressSource, addressTests, 12) }
+func TestAddressRules(t *testing.T) { proveRules(t, addressSource, addressTests, 6) }
+
+// The false rules have a test of their own, because every rule about url.Parse
+// takes minutes.
+func TestFalseAddressRules(t *testing.T) { proveRules(t, addressSource, falseAddressTests, 6) }
