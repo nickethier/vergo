@@ -78,6 +78,8 @@ func (g *graph) handedRoot(f *ssa.Function) (*Program, error) {
 		}
 		next := g.fresh()
 		next.rule, next.owned = g.rule, true
+		src := table.packages[pkg]
+		g.errors.code.own.copies = append(g.errors.code.own.copies, func() { g.errors.releaseCopy(f.Prog, pkg, src) })
 		p, err := next.known(fn)
 		delete(table.packages, pkg)
 		if err == nil {
