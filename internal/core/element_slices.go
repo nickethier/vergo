@@ -110,23 +110,35 @@ func (p *Program) nestedList(t string) bool {
 // grownBy returns the argument that e extends, if e is an append or the result
 // of a call that appends to an argument, and the name of that append.
 func (o *ownership) grownBy(e *Expr) (*Expr, string) {
+	base, call, in := o.growth(e)
+	switch {
+	case base == nil:
+		return nil, ""
+	case call == nil:
+		return base, checkKey(e)
+	}
+	return base, growthKey(call, in)
+}
+
+// growth is grownBy with the call in place of the name.
+func (o *ownership) growth(e *Expr) (base, call *Expr, in place) {
 	if e.Op == "append" {
-		return e.Args[0], checkKey(e)
+		return e.Args[0], nil, place{}
 	}
 	call, at := source(e)
 	if call.Op != "call" {
-		return nil, ""
+		return nil, nil, place{}
 	}
 	s := o.known[o.p.callee(call.ID)]
 	if s == nil || s.results[at] == nil || !s.results[at].owned || len(s.results[at].from) != 1 {
-		return nil, ""
+		return nil, nil, place{}
 	}
 	for in, cut := range s.results[at].from {
 		if !cut {
-			return o.p.part(call.Args[in.index], in.path), growthKey(call, in)
+			return o.p.part(call.Args[in.index], in.path), call, in
 		}
 	}
-	return nil, ""
+	return nil, nil, place{}
 }
 
 func growthKey(call *Expr, in place) string {
@@ -137,6 +149,14 @@ func growthKey(call *Expr, in place) string {
 // appends only, the field of its elements, and those appends. The list is nil if
 // there is none.
 func (o *ownership) fromElement(e *Expr) (list *Expr, path string, made map[string]bool) {
+	for base := e; ; { // Most slices have no such list, and the names take time.
+		if x, _ := source(base); x.Op == "read" {
+			break
+		}
+		if base, _, _ = o.growth(base); base == nil {
+			return nil, "", nil
+		}
+	}
 	made = map[string]bool{}
 	for {
 		if base, at := source(e); base.Op == "read" {

@@ -212,7 +212,7 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if q, other := g.ownedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
-		if q := g.lastRoot(f, args); q != nil {
+		if q := g.lastRoot(f, args, err); q != nil {
 			return q, nil
 		}
 	}
@@ -573,6 +573,7 @@ type lowering struct {
 	// receiverStores holds the fields that a writing method can change.
 	receiverStores [][]int
 	structs        map[ssa.Value]int        // local structs whose pointer methods are called
+	loads          map[ssa.Value]*ssa.UnOp  // see followed
 	facts          []errorFact              // what the path says about errors
 	initializers   map[ssa.Instruction]bool // set skipped fields only
 	ignored        map[ssa.Value]bool       // pointers that go only into skipped fields

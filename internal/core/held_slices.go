@@ -134,7 +134,22 @@ func (l *lowering) neverReplaced(x ssa.Value) bool {
 // local struct holds in place of x. The two would share their memory, and then
 // nothing could append to it. No other loop needs this.
 func (l *lowering) followed(x ssa.Value) *ssa.UnOp {
-	if heldBy(x) == nil || l.p.Writable || l.p.hasMemory() {
+	if heldBy(x) == nil {
+		return nil
+	}
+	load, known := l.loads[x]
+	if !known {
+		if l.loads == nil {
+			l.loads = map[ssa.Value]*ssa.UnOp{}
+		}
+		load = l.findFollowed(x)
+		l.loads[x] = load
+	}
+	return load
+}
+
+func (l *lowering) findFollowed(x ssa.Value) *ssa.UnOp {
+	if l.p.Writable || l.p.hasMemory() {
 		return nil
 	}
 	load := x.(*ssa.UnOp)

@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -47,8 +48,15 @@ func (m moreCopies) help(r copyReason) bool {
 	return m.flat && r.lends || m.writes && r.writes || m.inputs
 }
 
-// lastRoot tries these copies. It returns nil if none helps.
-func (g *graph) lastRoot(f *ssa.Function, args []types.Type) *Program {
+// lastRoot tries these copies. It returns nil if none helps. A scan looks at many
+// functions, so err, which says why f has no model, has to be about such code. The
+// error of a rule can come from another function.
+func (g *graph) lastRoot(f *ssa.Function, args []types.Type, err error) *Program {
+	about := func(problems ...string) bool {
+		return g.rule || slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(err.Error(), p) })
+	}
+	lent := about("unsupported local storage", "local struct", "unsupported receiver", "through a pointer", "something else may reach")
+	written := about("store to ", "live value at loop header", "something else may reach")
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || g.linked || g.unknown != nil || g.owned {
 		return nil
@@ -63,7 +71,7 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type) *Program {
 		inputs = decl != nil && len(src.ownInputs(decl)) != 0
 	}
 	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}} {
-		if more.flat && !r.lends && !inputs || more.writes && !r.writes {
+		if more.flat && !(lent && (r.lends || inputs)) || more.writes && !(written && r.writes) {
 			continue
 		}
 		more.inputs = more.flat && inputs
