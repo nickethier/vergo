@@ -46,8 +46,19 @@ func withSteps(model, contract, proof string, library libraries, loops bool) (st
   | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))
 `
 	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport RuleSteps\n", 1)
-	proof = strings.Replace(proof, "\ntheorem proved ", "\n"+last+"\ntheorem proved ", 1)
-	return proof, append(library[:len(library):len(library)], stepsModule)
+	return beforeTheorem(proof, last), append(library[:len(library):len(library)], stepsModule)
+}
+
+// provedTheorem finds the theorem of a proof, with the names that it opens.
+var provedTheorem = regexp.MustCompile(`(?m)^(open \w+ in\n)*theorem proved `)
+
+// beforeTheorem adds commands right before the theorem of a proof.
+func beforeTheorem(proof, commands string) string {
+	at := provedTheorem.FindStringIndex(proof)
+	if at == nil {
+		return proof
+	}
+	return proof[:at[0]] + commands + "\n" + proof[at[0]:]
 }
 
 // chainsCalls reports whether a rule changes maps in several calls, one after

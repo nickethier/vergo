@@ -365,6 +365,7 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	}
 	proof, library = withLinkedTypes(model, proof, library)
 	proof, library = withWords(p, model, contract, proof, library)
+	proof, library = withProducts(p, model, contract, proof, library)
 	return withSteps(model, contract, proof, library, false)
 }
 
