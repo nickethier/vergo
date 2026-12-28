@@ -53,6 +53,10 @@ func (g *graph) ownedRoot(f *ssa.Function) (*Program, error) {
 	}
 	sizes := types.SizesFor("gc", map[int]string{32: "386", 64: "amd64"}[g.bits])
 	fn, made := o.rewrite(f.Prog, sizes)
+	for _, p := range made {
+		src := table.packages[p]
+		g.errors.code.own.copies = append(g.errors.code.own.copies, func() { g.errors.releaseCopy(f.Prog, p, src) })
+	}
 	defer func() {
 		for _, p := range made {
 			delete(table.packages, p)
@@ -64,6 +68,33 @@ func (g *graph) ownedRoot(f *ssa.Function) (*Program, error) {
 	h := g.fresh()
 	h.rule, h.owned = g.rule, true
 	return h.known(fn)
+}
+
+// releaseCopy drops a package that ownedRoot made, like copier.release, and what
+// is known about it.
+func (e *errorSources) releaseCopy(prog *ssa.Program, p *types.Package, src *packageSource) {
+	for _, obj := range src.info.Defs {
+		if f, ok := obj.(*types.Func); ok {
+			delete(e.sources.mentions, f)
+			delete(e.sources.uses, f)
+		}
+	}
+	dropBodies(prog, src.info, src.syntax)
+	if made := prog.Package(p); made != nil {
+		delete(e.variables, made)
+		for _, m := range made.Members {
+			if v, ok := m.(*ssa.Global); ok {
+				delete(e.tables, v)
+			}
+		}
+		if start := made.Func("init"); start != nil {
+			for inst := range instructions(start) {
+				delete(e.order, inst)
+			}
+			dropBody(start)
+		}
+	}
+	*src.info = types.Info{}
 }
 
 // ownedFields looks for owned fields in the functions that one root calls.

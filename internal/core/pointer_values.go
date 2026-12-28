@@ -169,34 +169,43 @@ func (s *skipSet) reachesStruct(t, to types.Type) bool {
 	reached, ok := s.reached[t]
 	if !ok {
 		if s.reached == nil {
-			s.reached, s.seen = map[types.Type][]types.Type{}, map[types.Type]bool{}
+			s.reached = map[types.Type][]types.Type{}
 		}
-		clear(s.seen)
-		s.reach(t, &reached)
+		x := s.code
+		if x == nil {
+			x = &codeIndex{}
+		}
+		if x.seen == nil {
+			x.seen = map[types.Type]bool{}
+		}
+		clear(x.seen)
+		x.found = x.found[:0]
+		s.reach(t, x)
+		reached = slices.Clone(x.found)
 		s.reached[t] = reached
 	}
 	return slices.ContainsFunc(reached, func(x types.Type) bool { return types.Identical(x, to) })
 }
 
-// reach adds the structs that a value of type t can lead to, with t itself, to found.
-func (s *skipSet) reach(t types.Type, found *[]types.Type) {
+// reach adds the structs that a value of type t can lead to, with t itself, to x.found.
+func (s *skipSet) reach(t types.Type, x *codeIndex) {
 	t = types.Unalias(t)
-	if s.seen[t] {
+	if x.seen[t] {
 		return
 	}
-	s.seen[t] = true
+	x.seen[t] = true
 	if types.IsInterface(t) {
-		if s.variants.covers(t) {
-			for _, held := range s.variants.types[variantKey(t)] {
-				s.reach(pointedTo(held), found)
+		if key, ok := s.variants.record(t); ok {
+			for _, held := range s.variants.types[key] {
+				s.reach(pointedTo(held), x)
 			}
 		}
 		return
 	}
 	if _, ok := t.Underlying().(*types.Struct); ok {
-		*found = append(*found, t)
+		x.found = append(x.found, t)
 		for _, next := range s.code.fieldTypes(t) {
-			s.reach(next, found)
+			s.reach(next, x)
 		}
 	}
 }
@@ -207,8 +216,8 @@ func (x *codeIndex) fieldTypes(t types.Type) []types.Type {
 	var known map[types.Type][]types.Type
 	if x != nil {
 		known = x.own.fields
-		if named, ok := t.(*types.Named); ok && x.sources != nil && x.sources.packages[named.Obj().Pkg()] != nil {
-			known = x.shared.fields
+		if named, ok := t.(*types.Named); ok {
+			known = x.typeFacts(named).fields
 		}
 	}
 	out, ok := known[t]
@@ -250,7 +259,7 @@ func (s *skipSet) models(holder, t types.Type) bool {
 	if s.values {
 		switch t.Underlying().(type) {
 		case *types.Slice, *types.Map:
-			if s.outside[recordKey(types.Unalias(holder))] {
+			if s.outside[s.code.recordKey(types.Unalias(holder))] {
 				return false
 			}
 		}

@@ -174,6 +174,7 @@ type elementChanges struct {
 // Its answers depend only on the functions, so all models of a root share them.
 type elementMemory struct {
 	elem   types.Type
+	code   *codeIndex
 	reach  map[types.Type]bool // see reaches
 	shared map[*ssa.Function]*sharedMemory
 	own    map[*ssa.Function]bool // see returnsOwn
@@ -193,7 +194,7 @@ func (w *elementChanges) changes(c *ssa.Call, xs ssa.Value) bool {
 		}
 	}
 	if w.writes == nil {
-		w.writes = &elementWrites{elem: w.elem, seen: map[*ssa.Function]bool{}}
+		w.writes = &elementWrites{elem: w.elem, code: w.code}
 		w.writes.visit(c.Parent())
 	}
 	return w.writesArgument(c)
@@ -274,7 +275,7 @@ func (w *elementChanges) writesInput(f *ssa.Function) bool {
 func (e *errorSources) memoryOf(elem types.Type) *elementMemory {
 	w := e.elements[elem]
 	if w == nil {
-		w = &elementMemory{elem: elem, shared: map[*ssa.Function]*sharedMemory{}, own: map[*ssa.Function]bool{}, reach: map[types.Type]bool{}}
+		w = &elementMemory{elem: elem, code: e.code, shared: map[*ssa.Function]*sharedMemory{}, own: map[*ssa.Function]bool{}, reach: map[types.Type]bool{}}
 		e.elements[elem] = w
 	}
 	return w

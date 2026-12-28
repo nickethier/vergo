@@ -93,7 +93,7 @@ func inspectRoots(dir, pkg string, names []string, lower rootLowering) ([]*Progr
 		if err != nil {
 			// Classify errors using the same preflight as scan. Do not
 			// use the preflight to decide what the compiler accepts.
-			if symbols := packageSymbols(dir, p, fn); len(symbols) == 1 && symbols[0].Blocker != nil {
+			if symbols := packageSymbols(dir, p, fn, true); len(symbols) == 1 && symbols[0].Blocker != nil {
 				return nil, "signature", err
 			}
 			return nil, "extraction", err

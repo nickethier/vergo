@@ -28,3 +28,17 @@ A parameter or result without a model stops the compiler before it looks at the 
 ## No effect on proofs
 
 The changes are to the syntax in memory, and only after Vergo has the results for all rules. The model of changed code is dropped. The normal path never creates the package that has the holes, and only a program with that package gets the looser checks.
+
+## Faster scans of projects with generated code
+
+`vergo scan` used to check functions in generated files and then leave them out of its totals. It now only counts them. `--generated` checks them as before, and so does naming one function. Rules can still call generated code.
+
+What Vergo finds out about a function or a type is also kept for the rest of the scan in more places, and what it makes for one function alone is dropped once that function has its result. These changes leave the results as they were: with `--generated`, the reports for cobra, semver, uuid, prometheus/common and grpc have the same candidates and the same blockers. The scan also collects garbage more often, which costs a little time and saves memory. `GOGC` in the environment overrides that.
+
+Measured with `vergo scan --json ./...` on grpc v1.75.0, where 1,931 of 5,663 functions are generated:
+
+| | Before | After |
+|---|---|---|
+| Time | 99 s | 64 s |
+| Largest amount of memory in use | 3.0 GB | 2.4 GB |
+| Memory allocated in total | 29.2 GB | 19.3 GB |

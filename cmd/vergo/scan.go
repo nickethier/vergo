@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"os"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -16,7 +18,12 @@ import (
 const maxSuggestions = 3
 
 func scanModule(root string, args []string) (any, string, error) {
-	flags := map[string]bool{"--all": false, "--all-blockers": false, "--json": false}
+	if os.Getenv("GOGC") == "" {
+		// The syntax of a module and all that it imports stays in memory, so the
+		// usual limit of twice that is a lot.
+		defer debug.SetGCPercent(debug.SetGCPercent(50))
+	}
+	flags := map[string]bool{"--all": false, "--all-blockers": false, "--generated": false, "--json": false}
 	args = slices.DeleteFunc(slices.Clone(args), func(s string) bool {
 		_, ok := flags[s]
 		if ok {
@@ -43,10 +50,8 @@ func scanModule(root string, args []string) (any, string, error) {
 		} else {
 			report, err = core.DiscoverSelector(root, a.target.Package, a.target.Func)
 		}
-	} else if allBlockers {
-		report, err = core.EstimateBlockers(root, args...)
 	} else {
-		report, err = core.Discover(root, args...)
+		report, err = core.DiscoverWith(root, core.DiscoverOptions{Blockers: allBlockers, Generated: flags["--generated"]}, args...)
 	}
 	var out strings.Builder
 	// Suggestions need a second load of the packages, and the JSON report does
@@ -98,8 +103,8 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 	if one {
 		return
 	}
-	generated := stats.GeneratedCandidates + stats.GeneratedBlocked
-	if stats.Candidates+stats.Blocked+generated == 0 && stats.LoadErrors != 0 {
+	generated := stats.GeneratedCandidates + stats.GeneratedBlocked // with --generated
+	if stats.Candidates+stats.Blocked+generated+stats.GeneratedSkipped == 0 && stats.LoadErrors != 0 {
 		return
 	}
 	fmt.Fprintf(out, "Vergo can model %d of %s in %s.", stats.Candidates, plural(stats.Candidates+stats.Blocked, "function"), plural(stats.Packages, "package"))
@@ -113,6 +118,9 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 	}
 	if stats.Blocked != 0 && listed {
 		fmt.Fprintln(out, "The lists of blockers are estimates. For a list from the compiler, name one function: vergo scan ./pkg:Func --all-blockers.")
+	}
+	if stats.GeneratedSkipped != 0 {
+		fmt.Fprintf(out, "Not checked: %s in generated files. Add --generated to check them too.\n", plural(stats.GeneratedSkipped, "function"))
 	}
 	if generated != 0 {
 		fmt.Fprintf(out, "Not counted: %s in generated files. Vergo can model %d of them.\n", plural(generated, "function"), stats.GeneratedCandidates)
@@ -202,7 +210,7 @@ func indentRule(r core.SuggestedRule) string {
 }
 
 // writeSymbols lists the functions. It leaves out those in generated files
-// unless one function was asked for by name.
+// unless the scan checked them.
 func writeSymbols(out *strings.Builder, report core.DiscoveryReport, one bool) {
 	for _, p := range report.Packages {
 		fmt.Fprintf(out, "%s\n", p.Package)
@@ -213,7 +221,7 @@ func writeSymbols(out *strings.Builder, report core.DiscoveryReport, one bool) {
 			writeScanIssue(out, "load_error", issue)
 		}
 		for _, s := range p.Symbols {
-			if s.Generated && !one {
+			if s.Status == "skipped" {
 				continue
 			}
 			fmt.Fprintf(out, "  %s %s (%s)\n", s.Status, s.QualifiedName, scanLocation(s.Location))
