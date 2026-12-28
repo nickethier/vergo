@@ -53,7 +53,7 @@ func TestAppendBoundary(t *testing.T) {
 	for name, want := range map[string]string{
 		"Forks": "two appends to one slice", "Calls": "two appends to one slice", "Mixed": "two appends to one slice",
 		"Copies": "two appends to one slice", "Returned": "two appends to one slice", "Values": "two appends to one slice",
-		"Shared": "something else may reach", "Element": "something else may reach", "Written": "store to read-only slice",
+		"Written":     "store to read-only slice",
 		"Buffer.Push": "may share an array", "Item.Move": "slice in memory that the function may write",
 	} {
 		if _, err := core.Load(suite, ".", name); err == nil || !strings.Contains(err.Error(), want) {

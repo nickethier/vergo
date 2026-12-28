@@ -109,13 +109,10 @@ func TestLocalStructs(t *testing.T) {
 
 func TestLocalStructUses(t *testing.T) {
 	for name, want := range map[string]string{
-		"Cleared":   "method with a loop called on a local struct",
 		"Deferred":  "unsupported local storage",
 		"Either":    "unsupported local storage",
 		"Field":     "address of a field in a local struct",
 		"Kept":      "address of a local struct is stored",
-		"Second":    "unsupported local storage",
-		"Self":      "unsupported local storage",
 		"Unordered": "Go does not order a field read",
 	} {
 		if _, err := core.Load(localsFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

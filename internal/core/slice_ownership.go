@@ -701,9 +701,9 @@ func shortened(e *Expr) bool {
 // receiverPlace reports whether at is in the receiver of a method that changes it.
 func (p *Program) receiverPlace(at place) bool { return p.WritableReceiver && at.index == 0 }
 
-// extend checks an append or store to base and adds it to the path. An append in
-// p itself adds the elements of tail. Overwrites means that a callee may also
-// change elements of base.
+// extend checks an append of tail to base or a store to it, and adds it to the
+// path. A nil tail can be anything. Overwrites means that a callee may also change
+// elements of base.
 func (o *ownership) extend(op string, base, tail *Expr, result string, overwrites bool, past *history) error {
 	root := sliceRoot(base)
 	from := o.origin(root)
@@ -718,14 +718,18 @@ func (o *ownership) extend(op string, base, tail *Expr, result string, overwrite
 		return true
 	}
 	if !from.owned || op == "put" && !shown() {
-		if op == "put" {
-			op = "store"
+		if op == "put" || overwrites {
+			op = "store" // An append to a shorter part writes over elements too.
 		}
 		return fmt.Errorf("%s to a slice that something else may reach", op)
 	}
 	if op == "append" && (base.Op == "const" || base.Op == "list" && !overwrites) {
 		// It has no spare capacity, so append copies it. A callee that shortens
-		// it first writes over its elements.
+		// it first writes over its elements. If the append may add nothing, the
+		// result is the same slice, and no store to it may follow.
+		if base.Op == "list" && !(tail != nil && tail.Op == "list" && len(tail.Args) != 0) {
+			past.extended = append(past.extended, extension{checkKey(base), result})
+		}
 		return nil
 	}
 	overwrites = overwrites || op == "put" || op == sortedList || shortened(base)
