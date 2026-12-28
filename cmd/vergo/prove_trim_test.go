@@ -58,8 +58,6 @@ func AnyOn(vs []string) bool {
 
 const trimTests = `package pay
 
-import "strings"
-
 func RuleNameFilled(s string) bool { n, ok := Name(s); return ok == (n != "") }
 func RuleNameShorter(s string) bool { n, _ := Name(s); return len(n) <= len(s) }
 func RuleNameStart(s string) bool { n, ok := Name(s); return !ok || n[0] != ' ' }
