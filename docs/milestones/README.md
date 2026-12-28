@@ -75,6 +75,6 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 115 | [Structs with fields that have no model](milestone-115.md) |
 | 116 | [Iterators and more function values](milestone-116.md) |
 | 117 | [Outside calls that return lists and interfaces](milestone-117.md) |
-| 118 | [Rules about text](milestone-118.md) |
+| 118 | [Rules about text and bits](milestone-118.md) |
 | 119 | [Byte readers and error formatting](milestone-119.md) |
 | 120 | [Prove that ParseAddr returns and ReadAll reads everything](milestone-120.md) |
