@@ -14,10 +14,17 @@ import (
 // the same in each call, and all slices of one type share an array with room
 // behind them. A write that Vergo misses so shows up in a later answer.
 
-// faked reports whether the driver can implement an interface of the package.
+// faked reports whether the driver can implement an interface of the package. A
+// type of the driver must not implement a sealed one, because Vergo assumes that
+// it knows them all.
 func faked(t types.Type) bool {
 	named, ok := t.(*types.Named)
-	return ok && named.Obj().Pkg() != nil && types.IsInterface(t) && t.Underlying().(*types.Interface).NumMethods() != 0 && fakeable(t, named.Obj().Pkg(), map[types.Type]bool{})
+	return ok && !sealed(t) && named.Obj().Pkg() != nil && types.IsInterface(t) && t.Underlying().(*types.Interface).NumMethods() != 0 && fakeable(t, named.Obj().Pkg(), map[types.Type]bool{})
+}
+
+func sealed(t types.Type) bool {
+	u, ok := t.Underlying().(*types.Interface)
+	return ok && slices.ContainsFunc(slices.Collect(u.Methods()), func(f *types.Func) bool { return !f.Exported() })
 }
 
 // fakeable reports whether the driver can make values of a type that a method
@@ -32,7 +39,7 @@ func fakeable(t types.Type, pkg *types.Package, seen map[types.Type]bool) bool {
 	seen[t] = true
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return writable(t)
+		return writable(t, pkg)
 	case *types.Slice:
 		return fakeable(u.Elem(), pkg, seen)
 	case *types.Pointer:
@@ -46,6 +53,9 @@ func fakeable(t types.Type, pkg *types.Package, seen map[types.Type]bool) bool {
 		}
 		return true
 	case *types.Interface:
+		if sealed(t) {
+			return false
+		}
 		for m := range u.Methods() {
 			for _, vs := range []*types.Tuple{m.Signature().Params(), m.Signature().Results()} {
 				for v := range vs.Variables() {

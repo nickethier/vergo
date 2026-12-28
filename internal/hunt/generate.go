@@ -80,11 +80,11 @@ const signature = "(x, y int, s string, xs []int) (int, int, string)"
 // generate returns the source of a random function.
 func generate(r *rand.Rand, name string) string {
 	g := &generator{r: r, vars: []variable{{"x", "int", false}, {"y", "int", false}, {"s", "string", false}, {"xs", "[]int", false}}}
-	for _, i := range r.Perm(len(rules.families))[:2+r.IntN(2)] {
+	for _, i := range r.Perm(len(rules.families))[:2+r.IntN(3)] {
 		g.families = append(g.families, rules.families[i])
 	}
 	sig := signature
-	if slices.Contains(g.families, "outside") {
+	if slices.Contains(g.families, "outside") || slices.Contains(g.families, "clients") {
 		sig = strings.Replace(sig, ")", ", o source)", 1)
 		g.vars = append(g.vars, variable{"o", "source", false})
 	}

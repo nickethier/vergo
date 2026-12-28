@@ -3,11 +3,13 @@ package p
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"iter"
+	"slices"
 	"sync"
 )
 
@@ -114,7 +116,9 @@ type desk struct {
 	N    int
 }
 
-func newDesk(log any, n int) *desk { return &desk{By: map[string]item{}, Log: log, Done: make(chan int), N: n} }
+func newDesk(log any, n int) *desk {
+	return &desk{By: map[string]item{}, Log: log, Done: make(chan int), N: n}
+}
 func (d *desk) push(t item) int {
 	d.List = append(d.List, t)
 	d.N += t.Val
@@ -145,7 +149,7 @@ func (d *desk) weigh() int { return d.N + items(d.List)*3 + d.By["a"].Val }
 type choice struct{ set func(*point) }
 
 func toA(x int) choice { return choice{func(p *point) { p.A = x }} }
-func swapped() choice   { return choice{set: (*point).swap} }
+func swapped() choice  { return choice{set: (*point).swap} }
 func chosen(p point, cs ...choice) point {
 	for _, c := range cs {
 		if c.set != nil {
@@ -623,4 +627,184 @@ func busiest(os []source) int {
 		}
 	}
 	return n
+}
+
+// A client keeps code from outside, a map, a list and fields without a model.
+type client struct {
+	src  source
+	seen map[string]point
+	last []int
+	log  any
+	n    int
+}
+
+func newClient(o source, log any) *client { return &client{src: o, seen: map[string]point{}, log: log} }
+func (c *client) find(k string) (point, error) {
+	if p, ok := c.seen[k]; ok {
+		return p, nil
+	}
+	x, err := c.src.Get(k)
+	if err != nil {
+		return point{}, fmt.Errorf("find %s: %w", k, err)
+	}
+	c.seen[k] = point{x, len(c.seen)}
+	c.n++
+	return c.seen[k], nil
+}
+func (c *client) pull() int { c.last = c.src.Ints(); c.n += len(c.last); return c.n }
+func (c *client) step() bool {
+	if c.src == nil {
+		return false
+	}
+	c.src = c.src.Next()
+	c.n++
+	return c.src != nil
+}
+
+// Iterators over the fields of a struct.
+func (b *box) each(yield func(int) bool) {
+	for _, x := range b.Xs {
+		if !yield(x) {
+			return
+		}
+	}
+}
+func (b box) pairs() iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for i, x := range b.Xs {
+			if !yield(i, x) {
+				return
+			}
+		}
+	}
+}
+func (d *desk) values() iter.Seq2[string, int] {
+	return func(yield func(string, int) bool) {
+		for _, t := range d.List {
+			if !yield(t.Key, t.Val) {
+				return
+			}
+		}
+	}
+}
+func (s *scanner) rest(yield func(int) bool) {
+	for {
+		b := s.next()
+		if s.err != nil || !yield(b) {
+			return
+		}
+	}
+}
+func (n *node) each(yield func(int) bool) {
+	for ; n != nil; n = n.Next {
+		if !yield(n.V) {
+			return
+		}
+	}
+}
+func some(seq iter.Seq[int], keep func(int) bool) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for x := range seq {
+			if keep(x) && !yield(x) {
+				return
+			}
+		}
+	}
+}
+func total2(seq iter.Seq[int]) (n int) {
+	for x := range seq {
+		n = n*3 + x
+	}
+	return n
+}
+
+// A parser reads a text and keeps its first error.
+type parser struct {
+	text string
+	at   int
+	err  error
+	out  []int
+	hits map[string]int
+}
+
+func (p *parser) peek() byte {
+	if p.at < len(p.text) {
+		return p.text[p.at]
+	}
+	return 0
+}
+func (p *parser) take() byte {
+	c := p.peek()
+	if c != 0 {
+		p.at++
+	}
+	return c
+}
+func (p *parser) number() int {
+	n, from := 0, p.at
+	for c := p.peek(); '0' <= c && c <= '9'; c = p.peek() {
+		n = n*10 + int(p.take()-'0')
+	}
+	if p.at == from {
+		p.fail(errMissing)
+	}
+	p.out = append(p.out, n)
+	return n
+}
+func (p *parser) fail(err error) *parser {
+	if p.err == nil {
+		p.err = err
+	}
+	return p
+}
+func (p *parser) count(k string) int {
+	if p.hits == nil {
+		p.hits = map[string]int{}
+	}
+	p.hits[k]++
+	return p.hits[k]
+}
+
+// flags has one bit for each option.
+type flags uint8
+
+func (f flags) has(b flags) bool   { return f&b != 0 }
+func (f *flags) set(b flags) flags { old := *f; *f |= b; return old }
+func (f *flags) flip(i int) bool   { *f ^= 1 << (i & 7); return *f&(1<<(i&7)) != 0 }
+func (f flags) with(b flags, on bool) flags {
+	if on {
+		return f | b
+	}
+	return f &^ b
+}
+
+// Functions that change or replace parts of a list of structs.
+func raise(ps []point) int {
+	for i := range ps {
+		ps[i].A++
+	}
+	return len(ps)
+}
+func largest(ps []point) *point {
+	if len(ps) == 0 {
+		return nil
+	}
+	m := &ps[0]
+	for i := range ps {
+		if ps[i].A > m.A {
+			m = &ps[i]
+		}
+	}
+	return m
+}
+func ordered(ps []point) []point {
+	slices.SortFunc(ps, func(p, q point) int { return cmp.Compare(p.A, q.A) })
+	return ps
+}
+func makeBox(xs ...int) *box {
+	b := &box{N: 1}
+	for _, x := range xs {
+		b.push(x)
+	}
+	return b
 }

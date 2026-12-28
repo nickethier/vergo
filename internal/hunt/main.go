@@ -21,6 +21,7 @@ import (
 
 func main() {
 	dir := flag.String("dir", "", "compare the functions of this package")
+	all := flag.Bool("all", false, "with -dir, also compare methods and functions that are not exported")
 	keep := flag.Bool("keep", false, "keep the generated files")
 	jobs := flag.Int("j", runtime.NumCPU(), "Lean processes at once")
 	inputs := flag.Int("inputs", 24, "calls of each function, a third of them in Lean")
@@ -30,7 +31,7 @@ func main() {
 	out := flag.String("out", "", "write a report and the wrong functions to this directory")
 	withLean := flag.Bool("lean", true, "also run the models in Lean, which takes most of the time")
 	flag.Parse()
-	h := hunt{inputs: *inputs, jobs: *jobs, seed: *seed, keep: *keep}
+	h := hunt{inputs: *inputs, jobs: *jobs, seed: *seed, keep: *keep, all: *all}
 	if *withLean {
 		h.leanInputs = (*inputs + 2) / 3
 		if _, err := leanLibrary(); err != nil {
@@ -61,6 +62,7 @@ type hunt struct {
 	inputs, leanInputs, jobs int
 	seed                     uint64
 	keep                     bool                   // the directory with the generated files
+	all                      bool                   // methods and functions that are not exported too
 	tamper                   func(*function, *call) // changes what compiled Go did, in tests
 }
 
@@ -71,11 +73,18 @@ func (h hunt) compare(src string) ([]*model, error) {
 		return nil, err
 	}
 	defer h.remove(dir)
-	if err := os.CopyFS(dir, os.DirFS(src)); err != nil {
+	dir, err = copyModule(dir, src)
+	if err != nil {
 		return nil, err
 	}
 	var all []*model
 	for _, arch := range platforms {
+		setPlatform(arch)
+		if h.all {
+			if err := writeWrappers(dir); err != nil {
+				return nil, err
+			}
+		}
 		ms, err := h.compareOn(dir, arch, comparison{routes: routes, leanOneOf: 1})
 		if err != nil {
 			return nil, err
@@ -149,21 +158,23 @@ func (h hunt) compareOn(dir, arch string, c comparison) ([]*model, error) {
 			fs[i].Inputs = fs[i].randomInputs(h.inputs, h.seed)
 		}
 	}
-	if err := writeDriver(dir, pkg, fs); err != nil {
-		return nil, err
-	}
-	calls, err := runNative(dir)
-	if err != nil {
-		return nil, err
-	}
-	// The rules replace the driver, which Vergo need not read.
-	if err := os.Remove(filepath.Join(dir, driverFile)); err != nil {
-		return nil, err
-	}
 	if err := writeRules(dir, pkg, fs); err != nil {
 		return nil, err
 	}
 	ms, err := loadModels(dir, fs, c.routes...)
+	if err != nil {
+		return nil, err
+	}
+	// Code that Vergo refuses could change files, so it does not run.
+	for i := range fs {
+		if !slices.ContainsFunc(ms, func(m *model) bool { return m.function == &fs[i] && m.refused == "" }) {
+			fs[i].Inputs = nil
+		}
+	}
+	if err := writeDriver(dir, pkg, fs); err != nil {
+		return nil, err
+	}
+	calls, err := runNative(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -178,8 +189,7 @@ func (h hunt) compareOn(dir, arch string, c comparison) ([]*model, error) {
 	var probes []probe
 	for _, m := range ms {
 		for i, p := range m.probes(byFunction[m.function]) {
-			checkEval(p)
-			if i >= h.leanInputs || !c.inLean(m) {
+			if !checkEval(p) || i >= h.leanInputs || !c.inLean(m) {
 				continue
 			}
 			if q, ok := leanProbe(p); ok {
