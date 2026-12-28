@@ -1266,3 +1266,70 @@ which(<bool>, &<&point>, &<&point>, <int>)
 which(<bool>, <&*point>, <&*point>, <int>)
 <+int>, <+int> := move(&<&point>, &<&point>), <4>.A
 for <-int> := range 2 { <&point>.to(&<&point>); <3>.A += <1>; ... }
+
+== tables
+plan => plans[<string>]
+plan => plans["a"]
+plan => stages[<int>&1]
+plan => stage(<int>)
+plan => stages[1]
+plan -> @.Max + len(@.Steps)*3 + len(@.Tags)
+plan -> @.Name
+plan -> count(@.On)
+*plan => planOf(<string>)
+*plan -> @.Max
+[]int => rows[<int>]
+[]int => rows[1]
+[]int => rowOf(<int>)
+[]int => <plan>.Steps
+[]int => nobody
+[]string => codes[<int>]
+[]string => codes[5]
+[]string => quiet
+[]string => <plan>.Tags
+point => origin
+point => marks[<int>]
+point => places[<string>]
+int => rows[2][<int>]
+int => rows[3][<int>]
+int => rows[0][1]
+int => wide[<int>][1]
+int => wide[1][<int>]
+int => nobody[<int>]
+int => int(masks[<int>&7])
+int => int(masks[<int>])
+int => len(codes[<int>])
+int => len(rows[<int>])
+int => plans["b"].Steps[0]
+int => plans[<string>].Max
+int => stages[<int>].Max
+int => marks[<int>].A
+int => slices.Index(rows[3], <int>)
+string => codes[1][<int>]
+string => codes[9][0]
+string => quiet[<int>]
+string => paired[<point>]
+string => plans[<string>].Name
+bool => moves[<int>][<int>]
+bool => mayMove(<int>, <int>)
+bool => plans[<string>].On
+bool => nobody == nil
+bool => rows[<int>] == nil
+bool => rows[2] == nil
+<+[]int> := rows[<int>&3]
+<+[]string> := codes[<int>]
+<+plan> := <plan>
+<+point> := <point>
+<&plan>.Max += <int>
+<+plan>, <+bool> := plans[<string>]
+<+bool>, <+bool> := moves[<int>][<int>]
+<+string>, <+bool> := paired[<point>]
+<+[]string>, <+bool> := codes[<int>]
+for _, <-int> := range rows[<int>&3] { <&int> += <1>; ... }
+for <-int>, <-point> := range marks { <&int> += <2>.A*<1>; if <bool> { break } }
+for _, <-plan> := range stages { <&int> += <1>.Max + len(<1>.Steps); ... }
+for <-int>, <-[]int> := range rows { if len(<2>) > <1> { <&int> += <2>[<1>] }; ... }
+for <#int> := range 3 { <&int> += rows[<1>][0]; ... }
+for <#int> := range <int>&3 { <&int> += wide[<1>][0]*3 + marks[<1>].B; ... }
+if <-plan>, <-bool> := plans[<string>]; <2> { <&int> += <1>.Steps[1]; ... } else { ... }
+switch <string> { case plans["a"].Name: <&int>++; case codes[1][0]: <&int>--; default: ... }

@@ -451,10 +451,12 @@ type choice struct {
 	cases []*data
 	other *data
 	index bool // the key is a position, not the key of a map
+
+	length int64 // the number of elements, if index is set
 }
 
 func (c *choice) each(part func(*data) *data) *choice {
-	out := &choice{key: c.key, keys: c.keys, other: part(c.other), index: c.index}
+	out := &choice{key: c.key, keys: c.keys, other: part(c.other), index: c.index, length: c.length}
 	for _, d := range c.cases {
 		out.cases = append(out.cases, part(d))
 	}
@@ -822,12 +824,12 @@ func (l *lowering) variableRead(env bindings, inst ssa.Instruction) (handled boo
 	case *ssa.Index:
 		index = x.Index
 	}
-	if index != nil && c.key == index {
+	if index != nil && c.index && c.key == index {
 		at := l.value(env, index)
 		if at == nil {
 			return false, nil, nil
 		}
-		check = l.boundsCheck(len(c.keys)+1, at)
+		check = l.boundsCheck(int(c.length), at)
 	}
 	for _, op := range inst.Operands(nil) {
 		if g, ok := (*op).(*ssa.Global); ok {

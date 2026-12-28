@@ -828,3 +828,33 @@ func which(first bool, p, q *point, n int) {
 	}
 	*at = point{n, n}
 }
+
+// Package variables that only their declarations set, also with empty parts.
+type plan struct {
+	Name  string
+	Steps []int
+	Max   int
+	Tags  []string
+	On    bool
+}
+
+var (
+	plans  = map[string]plan{"a": {"first", []int{2, 3}, 9, nil, true}, "ab": {Name: "x", Tags: []string{"b", ""}}}
+	stages = []plan{{Name: "one", Steps: []int{1}}, {}, {Name: "ab", Max: -3, Tags: []string{"a"}}}
+	rows   = [][]int{{1, -2}, {}, nil, {1 << 30, 5, 7}}
+	moves  = map[int]map[int]bool{0: {1: true, 2: false}, 1: {}, 2: {0: true}}
+	codes  = map[int][]string{1: {"a", "b"}, 5: {}, -7: {""}}
+	origin = point{3, -4}
+	marks  = []point{{1, 2}, {}, {-3, 4}}
+	places = map[string]point{"a": {1, 2}, "": {5, 5}}
+	wide   = [3][2]int{{1, 2}, {3, 4}, {5, 6}}
+	masks  = [8]uint8{1, 2, 4, 8, 0, 255}
+	nobody []int
+	quiet  = []string{}
+	paired = map[point]string{{1, 2}: "a", {0, 0}: "zero"}
+)
+
+func stage(i int) plan      { return stages[i] }
+func rowOf(i int) []int     { return rows[i&3] }
+func planOf(k string) *plan { p := plans[k]; return &p }
+func mayMove(a, b int) bool { return moves[a][b] }
