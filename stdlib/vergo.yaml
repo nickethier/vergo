@@ -306,3 +306,9 @@ targets:
     platforms: [linux/riscv64, linux/386]
     contract: internal/stringslite/Index.lean
     proof: internal/stringslite/IndexProof.lean
+  # Go's code for %d and %04d in a form that Vergo can read. See fmt/number/number.go.
+  - name: fmt-number
+    package: ./fmt/number
+    func: Whole
+    contract: fmt/number/Number.lean
+    proof: fmt/number/NumberProof.lean

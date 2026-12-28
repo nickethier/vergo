@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are two exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr) and [`io.ReadAll`](#reading-everything). When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are three exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr), [`io.ReadAll`](#reading-everything) and [numbers in `fmt`](#numbers-in-fmt). When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -27,6 +27,7 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `encoding/binary` | `binary-little16`, `binary-little32`, `binary-little64` | Reading a number puts the first byte last, and panics if there are too few bytes |
 | | `binary-big16`, `binary-big32`, `binary-big64` | The same with the first byte first |
 | `errors` | `errors-new` | `New` never returns nil. It returns a pointer to a new struct |
+| `fmt` | `fmt-number` | For `%d`, `%4d`, `%04d` and `%-4d`, with any width that `fmt` accepts, the code that writes a whole number always returns. It writes the decimal digits, the sign, and the zeros or spaces that fill the width. This is about [Go's source with a few changes](#numbers-in-fmt) |
 | `image` | `image-point` | Any sequence of `Point.Add`, `Sub` and `Mul` gives the exact result, reduced to the size of an `int` |
 | | `image-rectangle` | `Canon` sorts the corners, `Intersect` has exactly the common points, and `Union` is the smallest rectangle that holds both |
 | `internal/bytealg` | `bytealg-count` | `CountString` returns how often a byte occurs in a string |
@@ -131,6 +132,21 @@ The proof does not cover
 - whether an empty result is nil. The test checks that it is not
 
 When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position afterwards.
+
+## Numbers in fmt
+
+`fmt.Sprintf` finds out the types of its arguments while it runs, so Vergo cannot translate it. It [trusts](../docs/modules.md) a short definition of the result instead. But once `fmt` knows that it has to write a whole number, the rest is ordinary code. The target `fmt-number` proves that this code writes exactly what Vergo's definition says, for every number of 64 bits, signed or not.
+
+The proof is about [number.go](fmt/number/number.go), which is a part of Go's `fmt/format.go` after a few edits:
+
+- the text is in a slice, where Go's source has a pointer to it
+- the padding is made first and then appended, where Go's source makes room and fills it
+- other bases, a precision and the flag `#` are left out, because `%d` with a width does not use them
+- the part that writes the digits is a function of its own
+
+[number_test.go](fmt/number/number_test.go) has every edit, with the reason why the result stays the same. Lean does not check these reasons. The test makes the file again from the installed Go release and fails if a character differs. It also compares the result with `fmt.Sprintf`.
+
+These steps come before the code in the proof, and Vergo still assumes them: `fmt` reads the format, finds the type of the argument, and passes on the number and the width.
 
 ## Functions written in assembly
 

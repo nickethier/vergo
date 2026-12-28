@@ -96,14 +96,17 @@ func trustedCode(assumption string) string {
 	case strings.HasSuffix(assumption, printingTrust):
 		return "Printing a value from code that Vergo did not see is harmless: the String, Error, GoString or Format method of the value returns and changes nothing."
 	case strings.HasSuffix(assumption, FormattedText):
-		return FormattedText
+		return FormattedText + " A separate proof supports this for whole numbers" + numberProof
 	case strings.HasSuffix(assumption, PaddedText):
-		return PaddedText
+		return PaddedText + " A separate proof supports this" + numberProof
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, and a test shows that the rest of that method only joins texts."
 	}
 	return ""
 }
+
+// numberProof says what the library proof fmt-number is about.
+const numberProof = ". It is about Go's own code with a few small changes, and starts where fmt has read the format and the type of the number."
 
 // BoundaryDomain preserves the public discovery flags. The IR and the
 // proof receipt project them independently so mismatches remain detectable.
