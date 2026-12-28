@@ -77,6 +77,7 @@ rules:
   - {name: RuleContainsFirst, topic: slices and loops}
   - {name: RuleContextBackground, topic: examples of real code}
   - {name: RuleCountAbove, topic: functions as values}
+  - {name: RuleCountNeedsData, topic: byte readers}
   - {name: RuleCountZero, topic: examples of real code}
   - {name: RuleCountsInOrder, topic: slices and loops}
   - {name: RuleCoveredNotMore, topic: interfaces}
@@ -135,6 +136,7 @@ rules:
   - {name: RuleFirstCodeNotEmpty, topic: iterators}
   - {name: RuleFirstFailure, topic: errors as values}
   - {name: RuleFirstRawLenNonNegative, topic: examples of real code}
+  - {name: RuleFirstWeightReadsFour, topic: binary messages}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFormatVerb, topic: examples of real code}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
@@ -154,6 +156,8 @@ rules:
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
   - {name: RuleHandKeepsTotal, topic: changing elements}
   - {name: RuleHasDigit, topic: examples of real code}
+  - {name: RuleHeaderFields, topic: binary messages}
+  - {name: RuleHeaderShort, topic: binary messages}
   - {name: RuleHeaderVer, topic: examples of real code}
   - {name: RuleHeavyBottom, topic: iterators}
   - {name: RuleHeavyTopOnly, topic: iterators, false: only the bottom layer can have a heavy item}
@@ -166,6 +170,7 @@ rules:
   - {name: RuleHoldTimePositive, topic: standard library parsing}
   - {name: RuleHoldTimeReads, topic: standard library parsing}
   - {name: RuleInStockMeansAll, topic: slices and loops}
+  - {name: RuleIndexFieldsNotEmpty, topic: slices and loops}
   - {name: RuleIndexRuneSplit, topic: examples of real code}
   - {name: RuleInsistNever, topic: unknown dependencies}
   - {name: RuleInsistOnce, topic: unknown dependencies, false: the function can return an error}
@@ -198,6 +203,9 @@ rules:
   - {name: RuleLinkSchemeClean, topic: strings}
   - {name: RuleListedRole, topic: generic types}
   - {name: RuleLoader, topic: examples of real code}
+  - {name: RuleLockerCloseTwice, topic: objects with a lock or a map}
+  - {name: RuleLockerFreedByClose, topic: objects with a lock or a map, false: a closed locker still counts for its hall}
+  - {name: RuleLockerOneMember, topic: objects with a lock or a map}
   - {name: RuleLookupStore, topic: examples of real code}
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
@@ -207,8 +215,11 @@ rules:
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
+  - {name: RuleManifestLeavesLittle, topic: binary messages}
+  - {name: RuleManifestNoteSize, topic: binary messages}
   - {name: RuleMapPrecedence, topic: examples of real code}
   - {name: RuleMedianIsAPrice, topic: sorting}
+  - {name: RuleMissingCountMarked, topic: byte readers}
   - {name: RuleMissingNotInStock, topic: maps that a function builds}
   - {name: RuleMissingNotRetried, topic: errors as values}
   - {name: RuleMixInt, topic: examples of real code}
@@ -228,8 +239,10 @@ rules:
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
   - {name: RuleNoRolesNoEntry, topic: generic types}
+  - {name: RuleNoteFillsLimit, topic: binary messages, false: a file can end before the limit}
   - {name: RuleNoteLength, topic: byte readers}
   - {name: RuleNoteText, topic: byte readers}
+  - {name: RuleNoteWithinLimit, topic: binary messages}
   - {name: RuleNumberSwitchesOn, topic: strings}
   - {name: RuleOfferInRange, topic: unknown dependencies}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
@@ -247,6 +260,8 @@ rules:
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOwnerIsSet, topic: maps in structs}
   - {name: RuleOwnersLength, topic: generic types}
+  - {name: RulePackedNames, topic: binary messages}
+  - {name: RulePackedWeightReadsBack, topic: binary messages}
   - {name: RulePackingListEmpty, topic: text built in pieces}
   - {name: RulePackingListEnds, topic: text built in pieces}
   - {name: RulePackingListStarts, topic: text built in pieces}
@@ -278,6 +293,9 @@ rules:
   - {name: RulePortInRange, topic: examples of real code}
   - {name: RulePostageByWeight, topic: functions as values, false: a price below one cent counts as one}
   - {name: RulePostageOfTwo, topic: functions as values}
+  - {name: RulePosterDiscountAsGiven, topic: functions as values, false: a discount is kept between 0 and 100}
+  - {name: RulePosterKeepsOptions, topic: functions as values}
+  - {name: RulePosterLineFits, topic: strings}
   - {name: RulePreferencesHaveTheme, topic: tables and map helpers}
   - {name: RulePreferencesKeepDefault, topic: tables and map helpers}
   - {name: RulePreferencesKeepUser, topic: tables and map helpers}
@@ -295,6 +313,8 @@ rules:
   - {name: RulePushPop, topic: examples of real code}
   - {name: RulePutCount, topic: lists and recursion}
   - {name: RulePutHolds, topic: lists and recursion}
+  - {name: RuleQueryWordsNotShort, topic: slices and loops, false: a word can have one letter}
+  - {name: RuleQueryWordsUseful, topic: slices and loops}
   - {name: RuleQueueDefault, topic: variadic parameters}
   - {name: RuleQueueSize, topic: variadic parameters}
   - {name: RuleQuoteInRange, topic: unknown dependencies}
@@ -374,6 +394,7 @@ rules:
   - {name: RuleShelfHeight, topic: panics}
   - {name: RuleShelfHeightChecked, topic: panics, false: SetShelfHeight panics for other heights}
   - {name: RuleShelfShortens, topic: slices and loops}
+  - {name: RuleShelfSlotsDiffer, topic: shifts and bit masks}
   - {name: RuleShelfStartsWithName, topic: text built in pieces}
   - {name: RuleShipKeepsPrice, topic: contexts and callbacks}
   - {name: RuleShipNeedsItems, topic: contexts and callbacks}
@@ -399,6 +420,8 @@ rules:
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStackBuf, topic: examples of real code}
   - {name: RuleStampsForFifty, topic: slices and loops}
+  - {name: RuleStampsInOrder, topic: binary messages}
+  - {name: RuleStampsMissing, topic: binary messages}
   - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleStockNamesComplete, topic: tables and map helpers}

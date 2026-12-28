@@ -82,6 +82,12 @@ func RuleEach(s string, i int) bool {
 	_, err := strconv.Atoi(s)
 	return err != nil || i < 1 || i >= len(s) || s[i] >= '0' && s[i] <= '9'
 }
+`
+
+const otherAtoiTests = `package pay
+
+import "strconv"
+
 func RuleOn(n int) bool { return On(strconv.Itoa(n)) == (n != 0) }
 func RuleOff(v string) bool { return v != "" && v != "0" && v != "False" || !On(v) }
 func RuleWorkers(env map[string]string) bool { return Workers(env) > 0 && (env["WORKERS"] != "" || Workers(env) == 4) }
@@ -104,5 +110,8 @@ func RuleFalseError(s string) bool { n, err := strconv.Atoi(s); return err == ni
 // Vergo proves once what strconv.Atoi and strconv.ParseInt return for any text, and
 // then that the copy of their loops in the model of each rule does the same.
 func TestAtoiRules(t *testing.T) {
-	proveRules(t, atoiSource, atoiTests, 21)
+	proveRules(t, atoiSource, atoiTests, 10)
 }
+
+// A separate test, because all rules together take too long on a busy runner.
+func TestOtherAtoiRules(t *testing.T) { proveRules(t, atoiSource, otherAtoiTests, 11) }

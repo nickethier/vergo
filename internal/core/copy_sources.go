@@ -27,6 +27,9 @@ type sourceTable struct {
 	builder   *bool                          // see knowsBuilder
 	sorts     *types.Package                 // see sorts.go
 	readers   map[*types.Package]*types.Func // see readFunction
+	hands     map[*types.Func]bool           // see handsOver
+	looks     map[types.Object]bool          // see looksAt
+	changes   map[types.Object]bool          // see changesPointer
 }
 
 type packageSource struct {

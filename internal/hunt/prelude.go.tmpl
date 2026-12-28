@@ -862,9 +862,9 @@ func rowOf(i int) []int     { return rows[i&3] }
 func planOf(k string) *plan { p := plans[k]; return &p }
 func mayMove(a, b int) bool { return moves[a][b] }
 
-// sink is code from outside that gets lists, maps, pointers and functions. The
+// outlet is code from outside that gets lists, maps, pointers and functions. The
 // driver changes what it got, and calls the functions.
-type sink interface {
+type outlet interface {
 	Save(xs []int) error
 	Names(ss []string) int
 	Keep(m map[string]int) int
@@ -875,19 +875,19 @@ type sink interface {
 	Many(s string, xs ...int) int
 	Each(f func(k string, v int) bool) error
 	Walk(f func(p point))
-	Within(f func(o sink, xs []int) error) error
+	Within(f func(o outlet, xs []int) error) error
 	Ask(ctx context.Context, x int) (int, error)
 	Keys() iter.Seq[int]
 	Pairs() iter.Seq2[string, int]
 }
 
-func send(o sink, xs []int) int {
+func send(o outlet, xs []int) int {
 	if err := o.Save(xs); err != nil {
 		return -1
 	}
 	return len(xs)
 }
-func batches(o sink, xs []int, size int) (n int) {
+func batches(o outlet, xs []int, size int) (n int) {
 	var batch []int
 	for _, x := range xs {
 		batch = append(batch, x)
@@ -901,12 +901,12 @@ func batches(o sink, xs []int, size int) (n int) {
 	}
 	return n*10 + len(batch)
 }
-func (b *box) flush(o sink) error { err := o.Save(b.Xs); b.Xs, b.N = nil, b.N+1; return err }
-func (b *box) gather(o sink) int {
+func (b *box) flush(o outlet) error { err := o.Save(b.Xs); b.Xs, b.N = nil, b.N+1; return err }
+func (b *box) gather(o outlet) int {
 	_ = o.Each(func(k string, v int) bool { b.push(v + len(k)); return b.N < 4 })
 	return b.N
 }
-func tried(ctx context.Context, o sink, n int) (int, error) {
+func tried(ctx context.Context, o outlet, n int) (int, error) {
 	for i := range n & 3 {
 		if err := ctx.Err(); err != nil {
 			return i, err
@@ -933,4 +933,79 @@ func digest(ss ...string) string {
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// cursor reads bytes in order and keeps its first error.
+type cursor struct {
+	data []byte
+	pos  int
+	err  error
+	tag  [3]byte
+}
+
+func newCursor(b []byte) *cursor { return &cursor{data: b} }
+func (c *cursor) take(n int) []byte {
+	if c.err != nil || n < 0 || n > len(c.data)-c.pos {
+		if c.err == nil {
+			c.err = errOdd
+		}
+		return nil
+	}
+	b := c.data[c.pos : c.pos+n]
+	c.pos += n
+	return b
+}
+func (c *cursor) one() int {
+	b := c.take(1)
+	if b == nil {
+		return -1
+	}
+	return int(b[0])
+}
+func (c *cursor) into(b []byte) int { return copy(b, c.take(len(b))) }
+func (c *cursor) mark() int         { return c.into(c.tag[1:]) }
+
+// sink collects bytes.
+type sink struct {
+	buf []byte
+	n   int
+}
+
+func newSink(b []byte) *sink   { return &sink{buf: b} }
+func (s *sink) add(b byte)     { s.buf = append(s.buf, b); s.n++ }
+func (s *sink) all(b []byte)   { for _, x := range b { s.add(x) } }
+func (s *sink) view() []byte   { return s.buf }
+func (s *sink) flush() []byte  { b := s.buf; s.buf = nil; return b }
+func (s *sink) from(c *cursor) { s.all(c.take(2)) }
+func (s sink) size() int       { return len(s.buf)*3 + s.n }
+
+type packed struct {
+	A uint16
+	B [2]int8
+	C bool
+}
+
+func fillFrom(r io.Reader, b []byte) error { _, err := io.ReadFull(r, b); return err }
+func limited(r io.Reader, n int) []byte {
+	b, _ := io.ReadAll(io.LimitReader(r, int64(n)))
+	return b
+}
+func unpack(r io.Reader) (*packed, error) {
+	var p packed
+	if err := binary.Read(r, binary.BigEndian, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+func flip(b []byte) {
+	for i, j := 0, len(b)-1; i < j; i, j = i+1, j-1 {
+		b[i], b[j] = b[j], b[i]
+	}
+}
+func bytesOf(b []byte) int {
+	n := 0
+	for _, x := range b {
+		n = n*3 + int(x)
+	}
+	return n
 }

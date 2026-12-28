@@ -168,7 +168,10 @@ IR
   esac
   exit 0
 fi
-[ "$*" = "verify --backend=tlc --verbosity=3 --main=scheduler --init=init --step=step --temporal=healthy $MODEL" ] || exit 7
+case "$*" in
+ "verify --server-endpoint=localhost:"[1-9]*" --backend=tlc --verbosity=3 --main=scheduler --init=init --step=step --temporal=healthy $MODEL") ;;
+ *) exit 7;;
+esac
 case "$MODE" in
  slow) sleep 20 ;;
  drift) echo "// changed" >> "$MODEL";;
