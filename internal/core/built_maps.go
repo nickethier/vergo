@@ -25,17 +25,25 @@ func (l *lowering) builtMap(m *ssa.MakeMap) (bool, error) {
 	if l.projection[m] != nil || l.p.Writable || l.p.hasMemory() {
 		return false, nil
 	}
+	if l.innerMaps && (innerMapOf(m.Type()) != nil || elementOf(m)) {
+		return true, nil // mapUses has checked how the code uses it.
+	}
 	kept := l.loops != nil || l.header != nil || l.p.WritableReceiver
 	for _, ref := range *m.Referrers() {
 		kept = kept || writesMap(ref) != ""
-		switch ref.(type) {
+		switch v := ref.(type) {
 		case *ssa.Return, *ssa.Phi, *ssa.ChangeType:
 			kept = true
 		case *ssa.Store:
 			if !l.fieldMaps {
 				continue
 			}
-		case *ssa.MapUpdate, *ssa.Lookup, *ssa.Call, *ssa.BinOp, *ssa.DebugRef, *ssa.Range:
+		case *ssa.MapUpdate:
+			if v.Value != m {
+				continue // Otherwise m is an element of another map now.
+			}
+			kept = true
+		case *ssa.Lookup, *ssa.Call, *ssa.BinOp, *ssa.DebugRef, *ssa.Range:
 			continue
 		}
 		if !settled(m, ref) {
@@ -84,10 +92,17 @@ func (l *lowering) buildMap(env bindings, inst ssa.Instruction) (handled bool, e
 			return true, l.fail(v, nilClone)
 		}
 		key, elem := l.value(env, v.Key), l.value(env, v.Value)
+		link := func(bindings) {}
+		if l.innerMaps && innerMapOf(m.Type()) != nil {
+			if elem, link, err = l.innerElement(env, v); err != nil {
+				return true, err
+			}
+		}
 		if env[m] == nil || key == nil || elem == nil {
 			return true, l.fail(v, "unresolved map entry")
 		}
 		env[m] = &Expr{Op: "map-entry", Type: t, Args: []*Expr{key, elem, env[m]}}
+		link(env)
 	case *ssa.Call:
 		if copies {
 			return true, l.copyMap(env, m, v)

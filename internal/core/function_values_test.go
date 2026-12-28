@@ -20,6 +20,7 @@ func TestFunctionValues(t *testing.T) {
 		"Counted": 8, "Hidden": 16, "Collected": 15, "Sentence": 25, "Again": 8, "Stepped": 15,
 		"Has": 15, "Above": 15, "Find": 15, "Pick": 15, "Shifted": 15,
 		"Wrapped": 24, "Clamped": 24, "Discarded": 15, "Searched": 8, "Numbers": 8, "Kept": 8,
+		"Chosen": 16, "Absent": 8,
 	})
 }
 
@@ -27,7 +28,6 @@ func TestUnknownFunctionValues(t *testing.T) {
 	for name, want := range map[string]string{
 		"Total":     "a function literal changes total, which",
 		"Mixed":     "Go does not order",
-		"Chosen":    "depends on a branch or a loop",
 		"Recursive": "a function variable that is assigned again",
 		"Several":   "returned beside another result",
 		"Outlived":  "is kept after the pass of a loop over functions that made it, and uses sum",
@@ -37,11 +37,9 @@ func TestUnknownFunctionValues(t *testing.T) {
 			t.Errorf("%s: want %q, got %v", name, want, err)
 		}
 	}
-	// These have a model of a call to code from outside.
-	for _, name := range []string{"Unknown", "Absent"} {
-		if p, err := core.Load(functionsFixture, ".", name); err != nil || len(p.UnknownCalls()) != 1 {
-			t.Errorf("%s: %v", name, err)
-		}
+	// This has a model of a call to code from outside.
+	if p, err := core.Load(functionsFixture, ".", "Unknown"); err != nil || len(p.UnknownCalls()) != 1 {
+		t.Errorf("Unknown: %v", err)
 	}
 }
 

@@ -1241,7 +1241,7 @@ def loops (n : Name) : MetaM Bool := do
 /-- Whether this compares or negates floating-point numbers. The definitions
 turn that into statements about their bits as numbers. -/
 def floats (n : Name) : Bool :=
-  [`Vergo.Float, `Vergo.Float32, `Vergo.Float64].contains n.getPrefix && ["isNaN", "lt", "le", "eq", "neg", "rank"].contains (lastName n)
+  [`Vergo.Float, `Vergo.Float32, `Vergo.Float64].contains n.getPrefix && ["isNaN", "lt", "le", "eq", "neg", "rank", "min", "max"].contains (lastName n)
 
 /-- Whether this is a search in a string. -/
 def searches (n : Name) : Bool := n == `Vergo.indexByte || n == `Vergo.countByte

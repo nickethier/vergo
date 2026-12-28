@@ -359,6 +359,11 @@ theorem size_union {α β : Type} [BEq α] [LawfulBEq α] (a b : List (α × β)
 macro "open_maps" : tactic => `(tactic| simp only [has_cons, has_union, has_filter, has_nil, get_cons, get_union, get_filter, get_nil,
   size_cons, size_filter, size_nil, List.append_nil, List.nil_append, true_or, or_true, false_or, or_false] at *)
 
+/-- The same for maps in a map. An inner map shows only after the key of the outer one is decided. -/
+macro "open_inner_maps" : tactic => `(tactic| simp only [has_cons, has_union, has_filter, has_nil, get_cons, get_union, get_filter, get_nil,
+  size_cons, size_filter, size_nil, List.append_nil, List.nil_append, true_or, or_true, false_or, or_false,
+  eq_self, ↓reduceIte, Bool.false_eq_true] at *)
+
 /-! ### The order of strings
 
 Linear arithmetic knows nothing about strings. The strings that a rule compares

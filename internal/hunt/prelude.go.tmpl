@@ -858,3 +858,125 @@ func stage(i int) plan      { return stages[i] }
 func rowOf(i int) []int     { return rows[i&3] }
 func planOf(k string) *plan { p := plans[k]; return &p }
 func mayMove(a, b int) bool { return moves[a][b] }
+
+// Functions in tables, in lists that grow and in structs that methods change.
+var ops = map[string]op{"a": adder(2), "ab": twice(half2), "": nil}
+
+func half2(x int) int { return x / 2 }
+
+type verdict struct {
+	name  string
+	holds func(int) bool
+	then  op
+	last  bool
+}
+
+func over(n int) func(int) bool { return func(x int) bool { return x > n } }
+
+var verdicts = []verdict{
+	{name: "ab", holds: over(100), then: adder(-3), last: true},
+	{name: "b", holds: func(x int) bool { return x%2 == 0 }, then: half2},
+	{name: "", holds: over(0), then: adder(7)},
+}
+
+func runs(x int, fs []op) int {
+	for i, f := range fs {
+		x = f(x) + i
+	}
+	return x
+}
+
+type registry struct {
+	by    map[string]op
+	other op
+	steps []func(op) op
+	N     int
+}
+
+func newRegistry(other op) *registry { return &registry{by: map[string]op{}, other: other} }
+func (r *registry) on(k string, f op) bool {
+	if _, taken := r.by[k]; taken {
+		return false
+	}
+	r.by[k] = f
+	r.N++
+	return true
+}
+func (r *registry) around(step func(op) op) *registry { r.steps = append(r.steps, step); return r }
+func (r *registry) call(k string, x int) int {
+	f, ok := r.by[k]
+	if !ok {
+		f = r.other
+	}
+	for i := len(r.steps) - 1; i >= 0; i-- {
+		f = r.steps[i](f)
+	}
+	return f(x)
+}
+func capped(n int) func(op) op { return func(f op) op { return func(x int) int { return min(f(x), n) } } }
+
+// A struct with maps whose elements are lists, maps and structs with them.
+type index struct {
+	lists map[string][]int
+	inner map[string]map[string]int
+	rows  map[string]row
+	sets  map[int]map[string]struct{}
+	N     int
+}
+
+type row struct {
+	Name string
+	Xs   []int
+	P    point
+}
+
+func newIndex() *index {
+	return &index{lists: map[string][]int{}, inner: map[string]map[string]int{}, rows: map[string]row{}, sets: map[int]map[string]struct{}{}}
+}
+func (x *index) add(k string, n int) int {
+	x.lists[k] = append(x.lists[k], n)
+	x.N++
+	return len(x.lists[k])
+}
+func (x *index) put(k, w string, n int) {
+	if x.inner[k] == nil {
+		x.inner[k] = map[string]int{}
+	}
+	x.inner[k][w] += n
+}
+func (x *index) get(k, w string) (int, bool) { n, ok := x.inner[k][w]; return n, ok }
+func (x *index) drop(k, w string) bool {
+	in, ok := x.inner[k]
+	if !ok {
+		return false
+	}
+	delete(in, w)
+	if len(in) == 0 {
+		delete(x.inner, k)
+	}
+	return true
+}
+func (x *index) mark(i int, w string) int {
+	set, ok := x.sets[i]
+	if !ok {
+		set = map[string]struct{}{}
+		x.sets[i] = set
+	}
+	set[w] = struct{}{}
+	return len(set)
+}
+func (x *index) row(k string, n int) row {
+	r := x.rows[k]
+	r.Name = k
+	r.P.A += n
+	r.Xs = []int{n}
+	x.rows[k] = r
+	return r
+}
+func (x *index) last(k string) int {
+	xs := x.lists[k]
+	if len(xs) == 0 {
+		return -1
+	}
+	return xs[len(xs)-1]
+}

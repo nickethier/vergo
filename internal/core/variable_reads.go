@@ -134,6 +134,12 @@ func copiesElements(f *ssa.Function, i int, t types.Type) (types.Type, bool) {
 	return nil, false
 }
 
+// binarySearch reports whether f is a function of package sort that reads its
+// slice in a function literal.
+func binarySearch(f *ssa.Function) bool {
+	return f.Pkg.Pkg.Path() == "sort" && slices.Contains([]string{"SearchInts", "SearchStrings", "SearchFloat64s"}, f.Name())
+}
+
 // onlyIn reports whether a local variable with a copy of a value, such as
 // plan := plans[name], is used only to read what the value leads to. The code can
 // give the variable or its fields other values, since that is memory of its own.
@@ -182,6 +188,9 @@ func (r reads) parameter(c *ssa.Call, v ssa.Value) bool {
 	}
 	if elem, known := copiesElements(f, slices.Index(c.Call.Args, v), v.Type()); known {
 		return !r.shares(elem)
+	}
+	if binarySearch(f) {
+		return true
 	}
 	buildPackage(f.Pkg)
 	if len(f.Blocks) == 0 || len(f.Params) != len(c.Call.Args) {

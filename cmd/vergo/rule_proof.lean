@@ -3,6 +3,9 @@ import Contract
 IMPORTS
 set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
+-- grind can make a lemma that the kernel rejects. Checked at once, this is an
+-- ordinary failure, and the next attempt starts.
+set_option Elab.async false
 
 /-- Run a proof attempt with its own time limit, and turn running out of time
 into an ordinary failure so that the next attempt can start. -/

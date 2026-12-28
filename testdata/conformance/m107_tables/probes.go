@@ -128,3 +128,7 @@ func Page[T any](xs []T, page, size int) []T {
 }
 
 func SortedKeys[M ~map[K]V, K cmp.Ordered, V any](m M) []K { return slices.Sorted(maps.Keys(m)) }
+
+// Floats has ties: 0 and -0, and two that are not numbers. So it visits the map
+// in one order, as slices.Collect does.
+func Floats(m map[string]float64) []float64 { return slices.Sorted(maps.Values(m)) }

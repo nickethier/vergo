@@ -16,27 +16,25 @@ func TestStdlibStringsCompare(t *testing.T) {
 	for arch, bits := range map[string]int{"386": 32, "amd64": 64} {
 		t.Run(arch, func(t *testing.T) {
 			t.Setenv("GOARCH", arch)
-			t.Run("assembly_boundary", func(t *testing.T) {
-				p, err := core.Load(".", "strings", "Compare")
-				if p != nil || err == nil ||
-					!strings.HasPrefix(err.Error(), "compare.go:") ||
-					!strings.Contains(err.Error(), "unsupported callee: internal/bytealg.CompareString(a, b): compare_native.go:") ||
-					!strings.HasSuffix(err.Error(), "unsupported callee: abigen_runtime_cmpstring(a, b): internal/bytealg.abigen_runtime_cmpstring: missing SSA body") {
-					t.Fatalf("expected rejection at bytealg assembly boundary, got %v, %v", p, err)
+			// The result of the assembly is a named assumption.
+			t.Run("documented_result", func(t *testing.T) {
+				p := evalLoad(t, ".", "strings", "Compare")
+				if text := fmt.Sprint(core.ModelAssumptions([]*core.Program{p})); !strings.Contains(text, "compares two strings with strings.Compare. Vergo did not translate its code") {
+					t.Errorf("assumptions %s", text)
 				}
+				checkCompareReference(t, p, bits)
 			})
 			t.Run("cmp_reference", func(t *testing.T) {
-				checkCompareReference(t, bits)
+				checkCompareReference(t, evalLoad(t, ".", "cmp", "Compare[string]"), bits)
 			})
 		})
 	}
 }
 
-func checkCompareReference(t *testing.T, bits int) {
+func checkCompareReference(t *testing.T, p *core.Program, bits int) {
 	t.Helper()
-	// Only cmp.Compare[string] has IR. Use the native target as the oracle.
+	// Use the native target as the oracle.
 	raw := runNativeFixture(t, "testdata/compare44", "TestNative")
-	p := evalLoad(t, ".", "cmp", "Compare[string]")
 	if p.Bits != bits {
 		t.Fatalf("got %d bits, want %d", p.Bits, bits)
 	}
