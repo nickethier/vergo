@@ -1,0 +1,99 @@
+# Milestone 126 — Support binary readers and parsers
+
+[Go functions](../../testdata/conformance/m126_parsers/probes.go) · [Rejected functions](../../testdata/conformance/m126_parsers/rejected.go) · [Contracts and proofs](../../testdata/conformance/m126_parsers/verify/) · [Conformance suite](../../testdata/conformance/m126_parsers/suite.yaml) · [The rewrite](../../internal/core/handed_back.go) · [Readers](../../internal/core/handed_back_readers.go) · [Memory of slices](../../internal/core/handed_back_owned.go) · Comparison with Go: [parsers](../../internal/hunt/testdata/parsers/a.go), [cursors](../../internal/hunt/testdata/cursors/a.go), [two names](../../internal/hunt/testdata/aliases/a.go)
+
+```go
+func readSize(r io.Reader) (uint32, error) {
+	var b [4]byte
+	if _, err := io.ReadFull(r, b[:]); err != nil {
+		return 0, ErrShort
+	}
+	return binary.BigEndian.Uint32(b[:]), nil
+}
+
+func (c *Cursor) take(n int) []byte {
+	if c.Err != nil || n > len(c.data)-c.pos {
+		c.Err = ErrShort
+		return nil
+	}
+	b := c.data[c.pos : c.pos+n]
+	c.pos += n
+	return b
+}
+```
+
+Vergo rejected every function that calls one of these. A parser changes things that belong to its caller: the position of a reader, a buffer that a call fills, or the error that a cursor keeps. Such changes also pass through several calls.
+
+## What the proofs establish
+
+* **Size** returns the first four bytes as a number and how many bytes follow. A shorter message gives an error.
+* **Head** returns at most `n` bytes, and never an error.
+* **Read** fills a struct from its bytes, in the order of its fields and with the sign of `Y`.
+* **Sum** reads two bytes through a cursor, which keeps its first error.
+* **Join** writes two texts, each with its length before it.
+
+The contracts cover linux/386 and linux/amd64.
+
+## The model
+
+**Changes come back as results.** Vergo writes the function and everything it calls again as Go code. A reader, a changed struct or a buffer goes in as a value, and the call hands it back as one more result:
+
+```go
+func readSize(r reader) (reader, uint32, error)
+```
+
+Go's type checker checks the new code, and Vergo translates it like any other package. It does this only if the function has no other model, so the models of functions that it accepted before stay the same.
+
+**Reads into a buffer.** `r.Read(buf)`, `io.ReadFull`, `copy`, `binary.BigEndian.PutUint16` and a helper that writes to its slice argument all give the buffer a new value.
+
+**Limits.** `io.LimitReader(r, n)` works with each of these reads and with `io.ReadAll`.
+
+**Known readers.** In `r.(io.ByteReader)`, the type of the reader is known through any number of calls, so only the branch that Go takes stays.
+
+**binary.Read** reads a number, a Boolean, or a struct of these.
+
+## Why this is sound
+
+* **One name at a time.** The new code does what the old code did if each struct and each buffer that changes has one name while it changes. Vergo rejects a call that gets a changed struct twice, as in `both(&c, &c)`, and a call that can also reach the changed struct through another argument.
+* **A buffer has its memory for itself.** A call can fill a slice only if no other slice uses its memory. Vergo follows this through fields, results and loops. It rejects `Alias` and `Twice`.
+* **The order of calls stays.** Go leaves open whether `int(c.byte()) + c.pos` reads the position before the call or after it. Vergo rejects `Order`.
+* **The library is the one that Vergo knows.** The short forms of `io.ReadFull` and of `binary.Read` for numbers apply only if their source is the known text. Vergo gives up on a Go version that changes it.
+
+Random functions with cursors and buffers are part of [the hunt for wrong models](../testing-and-ci.md#hunt-for-wrong-models). It found three wrong models while this was written. None was in a release, and their functions are now compared with Go every night.
+
+## What Vergo assumes
+
+Vergo's owner approved two assumptions. Reports show each one only where a proof uses it.
+
+* `io.ReadAll(io.LimitReader(r, n))` on a `bytes.Reader` or a `strings.Reader` returns the next `n` bytes, or all that are left, and no error.
+* `binary.Read` for a struct reads its fields in order. Go finds the fields when the program runs, and Vergo does not translate that. Numbers do not need this assumption.
+
+Compiled Go is compared with both.
+
+## Model boundary
+
+| Probe | Use |
+|---|---|
+| Alias, Twice | A buffer or a list that two slices share |
+| Order | A field next to a call that changes it |
+| Unknown | `binary.Read` with a byte order from the caller |
+| List | `binary.Read` into a slice |
+| Buffered | `bufio.Reader` |
+| Stream | A reader from outside |
+| Reverse | A function that changes a slice of its caller, on its own |
+
+`binary.Write` has no model yet either. A rule about a parser with many reads one after the other is often accepted but not proved within the time limit.
+
+## Effect on the benchmarks
+
+The [rules benchmark](../rule-coverage.md) gains eleven rules about [manifests](../../testdata/rules/shop/manifests.go). Vergo accepts all of them and proves six. It finds a failing input for the one that is false on purpose. The other four need more time than the limit allows, or a fact about lengths that the prover does not find.
+
+## Checks
+
+With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
+
+```sh
+go test -count=1 ./internal/core -run TestParser
+go test -count=1 ./cmd/vergo -run 'TestConformance/m126'
+go test -count=1 ./internal/hunt -run 'TestPackages/(parsers|cursors|aliases)'
+```
