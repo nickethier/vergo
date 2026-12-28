@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -452,6 +453,11 @@ func (l *lowering) nilStep(b *ssa.BasicBlock, j int, env bindings, checks []*Exp
 		n, err := l.splitMade(b, j, made, env, checks, stores, func(path bindings, made bool) int {
 			if path[v] = boolLiteral(c.Op == token.NEQ); !made {
 				path[v] = hasItems(items, c.Op == token.NEQ)
+				if some := hasItems(items, true); hasError(l.facts, some, true) {
+					path[v] = boolLiteral(c.Op == token.NEQ)
+				} else if hasError(l.facts, some, false) {
+					path[v] = boolLiteral(c.Op != token.NEQ)
+				}
 			}
 			return j + 1
 		})
@@ -507,6 +513,11 @@ func (l *lowering) setMade(env bindings, v ssa.Value, made *Expr) {
 // splitMade goes on at the instruction that next returns, on one path for each
 // value that made can have.
 func (l *lowering) splitMade(b *ssa.BasicBlock, j int, made *Expr, env bindings, checks []*Expr, stores []ReceiverStore, next func(bindings, bool) int) (*Node, error) {
+	for _, is := range []bool{false, true} {
+		if hasError(l.facts, made, is) {
+			made = boolLiteral(is) // The path has tested it before.
+		}
+	}
 	if made.Op == "const" {
 		path := maps.Clone(env)
 		return l.walkTail(b, next(path, made.Value == "true"), path, checks, stores)
@@ -515,8 +526,28 @@ func (l *lowering) splitMade(b *ssa.BasicBlock, j int, made *Expr, env bindings,
 		return nil, l.fail(b.Instrs[j], "excessive path expansion")
 	}
 	return walkBranch(&Node{Checks: checks, ReceiverStores: stores}, made, env, maps.Clone[bindings], func(path bindings, edge int) (*Node, error) {
+		facts := l.facts
+		defer func() { l.facts = facts }()
+		l.facts = append(slices.Clip(facts), errorFact{made, edge == 0})
 		return l.walkTail(b, next(path, edge == 0), path, nil, nil)
 	})
+}
+
+// learnItems adds whether a list or a map has elements, if cond says so.
+func learnItems(facts []errorFact, cond *Expr, yes bool) []errorFact {
+	if cond == nil || len(cond.Args) != 2 {
+		return facts
+	}
+	for _, some := range []bool{false, true} {
+		length := cond.Args[0]
+		if some {
+			length = cond.Args[1]
+		}
+		if length != nil && length.Op == "len" && len(length.Args) == 1 && reflect.DeepEqual(cond, hasItems(length.Args[0], some)) {
+			return append(slices.Clip(facts), errorFact{hasItems(length.Args[0], true), yes == some})
+		}
+	}
+	return facts
 }
 
 // hasItems reports whether a list has elements, or that it has none.

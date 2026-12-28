@@ -311,3 +311,37 @@ func Walk(xs []int, f int) int {
 		return len(zs) + f
 	})
 }
+
+type tin struct {
+	Skip  func()
+	Lid   string
+	Items []int
+}
+
+type tray struct {
+	Tin  tin
+	Next *tin
+}
+
+type catalog interface {
+	Tin(i int) tin
+	Tins() []tin
+	Tray() tray
+}
+
+func FromOutside(c catalog, i int) (bool, bool, int) {
+	t := c.Tin(i)
+	all := c.Tins()
+	unset := 0
+	for j := range all {
+		if all[j].Items == nil {
+			unset++
+		}
+	}
+	return t.Items == nil, len(t.Items) == 0, unset
+}
+
+func NestedOutside(c catalog) (bool, bool, int) {
+	t := c.Tray()
+	return t.Tin.Items == nil, t.Next != nil && t.Next.Items == nil, len(t.Tin.Items)
+}

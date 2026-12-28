@@ -194,6 +194,8 @@ func huntLeaves(v reflect.Value, in ...string) (out []huntPart) {
 	case reflect.Pointer:
 		return append([]huntPart{{Value: huntDumpValue(v).Fields[0], In: in}}, huntLeaves(huntPointee(v), in...)...)
 	default:
+		huntNils = true
+		defer func() { huntNils = false }()
 		return []huntPart{{huntDumpValue(v), v.Type() == reflect.TypeFor[error](), in}}
 	}
 	for i := range v.NumField() {

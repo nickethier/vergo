@@ -1230,7 +1230,7 @@ func (g *graph) lowerBound(f *ssa.Function, borrowReceiver bool, callback, liter
 			return nil, err
 		}
 	}
-	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && !(l.variants != nil && l.decided) && len(l.seen) != len(f.Blocks) {
+	if l.fold != nil && len(l.seen) != len(l.fold.reachable) || l.fold == nil && !((l.variants != nil || l.nils != nil) && l.decided) && len(l.seen) != len(f.Blocks) {
 		return nil, fmt.Errorf("%s: disconnected blocks", f)
 	}
 	if q := p.sharedCallee(); q != nil && p.Step == nil {
@@ -2486,7 +2486,7 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			if cond == nil {
 				break
 			}
-			if (l.store != nil || l.fold != nil || l.variants != nil) && cond.Op == "const" {
+			if (l.store != nil || l.fold != nil || l.variants != nil || l.nils != nil) && cond.Op == "const" {
 				l.decided = true
 				i := 0
 				if cond.Value == "false" {
@@ -2500,6 +2500,9 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 				l.facts = learn(facts, cond, edge == 0)
 				if l.pointers {
 					l.facts = learnPointer(l.facts, cond, edge == 0)
+				}
+				if l.nils != nil {
+					l.facts = learnItems(l.facts, cond, edge == 0)
 				}
 				return l.walk(b, b.Succs[edge], path, nil)
 			})

@@ -210,3 +210,42 @@ func Deferred(n int, s string) (out string) {
 	}()
 	return "x"
 }
+
+type row struct {
+	Name string
+	Errs []error
+}
+
+// Go does not order rs[0].Name and the call of Error, which changes nothing.
+func Quoted(names []string, n int) (bool, bool) {
+	rs := make([]row, 0, len(names))
+	for _, name := range names {
+		rs = append(rs, row{Name: name})
+	}
+	if len(rs) == 0 {
+		return false, false
+	}
+	err := fmt.Errorf("row %s: %d", rs[0].Name, n)
+	return err.Error() == "row "+rs[0].Name+": 1", err.Error() == rs[0].Name
+}
+
+type counting struct{ Seen []int }
+
+func (c counting) Error() string { c.Seen[0]++; return "counting" }
+
+// Counted has a method that changes the element.
+func Counted(seen []int) (string, int) {
+	if len(seen) == 0 {
+		return "", 0
+	}
+	own := []int{seen[0]}
+	var err error = counting{own}
+	return err.Error(), own[0]
+}
+
+func named(names []string) error { return fmt.Errorf("no %s", names[0]) }
+
+// Called asks for the message in the statement that reads the element.
+func Called(names []string) bool {
+	return len(names) > 0 && named(names).Error() == "no "+names[0]
+}

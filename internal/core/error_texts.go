@@ -209,3 +209,19 @@ func readsMessage(r Record, e *Expr, facts []errorFact) error {
 	}
 	return nil
 }
+
+// messageMethods lists the Error methods of the types that the model lists for an
+// error, or returns nil if the model has no messages. A type that it does not list
+// comes from outside, and TrustedErrors says that its methods change nothing.
+func (l *lowering) messageMethods() []*ssa.Function {
+	if !l.errorTexts() {
+		return nil
+	}
+	message := types.Universe.Lookup("error").Type().Underlying().(*types.Interface).Method(0)
+	out := []*ssa.Function{}
+	for _, t := range l.variants.types[errorRecord] {
+		f, _ := variantMethod(l.f.Prog, t, message)
+		out = append(out, f) // nil for a method that counts as one that writes
+	}
+	return out
+}
