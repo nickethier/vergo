@@ -26,7 +26,9 @@ theorem proved : Contract := by
       Callee1.Callee1.implementation, Callee2.implementation, Vergo.Outcome.bind, more, enough, within,
       left, fits, fits32, first,
       some, all, whole, same, number, number32]
-    refine ⟨by bv_decide, ?_⟩
+    refine ⟨?_, ?_⟩
+    · rw [BitVec.or_comm, BitVec.or_comm (_ ||| _) (BitVec.setWidth 32 b <<< 16),
+        BitVec.or_comm (BitVec.setWidth 32 d), BitVec.or_assoc, BitVec.or_assoc]
     omega
   · simp [implementation, Callee0.implementation, Callee1.implementation, Callee1.Callee0.implementation,
       Callee2.implementation, Vergo.Outcome.bind, first]

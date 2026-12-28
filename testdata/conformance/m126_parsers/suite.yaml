@@ -22,14 +22,14 @@ challenges:
     old: "return 0, ErrShort"
     new: "return 0, nil"
     witness: "_, _, err := Size(nil); return err != nil"
-  - name: reads-all
+  - name: reads-nothing
     package: example.org/vergo/conformance/m126
     target: head
     func: Head
     file: probes.go
     old: "io.LimitReader(bytes.NewReader(data), int64(n))"
-    new: "io.LimitReader(bytes.NewReader(data), int64(n)+1)"
-    witness: "b, _ := Head([]byte{1, 2}, 1); return len(b) == 1"
+    new: "io.LimitReader(bytes.NewReader(nil), int64(n))"
+    witness: "b, _ := Head([]byte{1}, 1); return len(b) == 1"
   - name: swaps-order
     package: example.org/vergo/conformance/m126
     target: point

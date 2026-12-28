@@ -15,5 +15,5 @@ theorem proved : Contract := by
     have same : max ((rest.length : Int) + 1 + 1 + 1) 0 = rest.length + 1 + 1 + 1 := by omega
     simp [implementation, Callee0.implementation, Callee1.implementation, Callee2.implementation,
       Callee2.Callee0.implementation, Vergo.Outcome.bind, more, enough, within, some, all, whole, same, first]
-    bv_decide
+    exact BitVec.or_comm _ _
   · simp [implementation, Callee0.implementation, Callee1.implementation, Vergo.Outcome.bind, first]
