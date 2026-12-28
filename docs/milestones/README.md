@@ -72,5 +72,6 @@ Earlier milestones are in the [roadmap](../roadmap.md#completed-milestones). A m
 | 112 | [Proofs about Go's own library](milestone-112.md) |
 | 113 | [Prove slices.SortFunc, strings.Index and strconv.Itoa](milestone-113.md) |
 | 114 | [Prove Go's stable sort and what math.Floor returns](milestone-114.md) |
+| 115 | [Structs with fields that have no model](milestone-115.md) |
 | 119 | [Byte readers and error formatting](milestone-119.md) |
 | 120 | [Prove that ParseAddr returns and ReadAll reads everything](milestone-120.md) |
