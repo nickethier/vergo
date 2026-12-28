@@ -521,15 +521,16 @@ func (l *lowering) keepElement(a *ssa.IndexAddr, list string) bool {
 }
 
 // overwritesElement reports whether p or a callee stores to a list of one of
-// these types or appends to one. Two lists can share memory, so such a write can
-// change an element of another list.
+// these types, appends to one or sorts one. Two lists can share memory, so such a
+// write can change an element of another list.
 func (p *Program) overwritesElement(lists map[string]bool, seen map[*Program]bool) bool {
 	if len(lists) == 0 || seen[p] {
 		return false
 	}
 	seen[p] = true
+	writes := []string{"append", "put", sortedList}
 	return p.Writable ||
-		visitExpressions(p, func(e *Expr) bool { return (e.Op == "append" || e.Op == "put") && lists[e.Type] }) ||
+		visitExpressions(p, func(e *Expr) bool { return slices.Contains(writes, e.Op) && lists[e.Type] }) ||
 		slices.ContainsFunc(p.Callees, func(q *Program) bool { return q.overwritesElement(lists, seen) })
 }
 
