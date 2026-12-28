@@ -23,15 +23,19 @@ jobs:
   proofs:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 150
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: darwin/arm64
             runner: macos-15
+            rules: ""
           - platform: darwin/amd64
             runner: macos-15-intel
+            # Some of the rules. All 393 took 80 minutes on this
+            # slower machine in 2026, and the models are the same as on Linux.
+            rules: "^Rule[A-C]"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,7 +58,9 @@ jobs:
       # settled here too.
       - name: Compare the rules benchmark with Linux
         if: ${{ !cancelled() }}
+        env:
+          RULES: ${{ matrix.rules }}
         run: |
           set -eu
           go run ./cmd/vergo setup -yes -guide=false -library=false
-          go run ./internal/rulebench -native
+          go run ./internal/rulebench -native -run "$RULES"

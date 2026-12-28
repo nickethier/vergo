@@ -100,7 +100,7 @@ The hunt compares only results. It says nothing about code that Vergo refuses, a
 `.github/workflows/macos.yml` runs every Sunday on a Mac with Apple silicon and on one with Intel. Before a release, start it by hand with **Run workflow**. It runs on a pull request only if the workflow or the Lean install changes.
 
 - [`try-macos.sh`](../.github/workflows/try-macos.sh) runs the newest released archive, then `vergo setup`, `vergo demo` and `vergo verify` from the checkout.
-- `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
+- `go run ./internal/rulebench -native` proves the [benchmark rules](rule-coverage.md) for the Mac's own platform, all of them on Apple silicon and a part on Intel. Each rule gets up to 15 minutes instead of 5, because GitHub's Intel Macs are slow. It fails and names the rule if one that is settled on Linux is not settled there. A rule that Vergo refuses only on Apple silicon has an `arm64` entry with the reason in [rules.yaml](../testdata/rules/rules.yaml). Add `-run REGEXP` to check only some rules.
 
 GitHub sometimes has too few Macs. A job that it cancels with "not acquired by Runner" never started, so start it again.
 

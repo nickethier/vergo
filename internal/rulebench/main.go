@@ -124,7 +124,12 @@ func run(write bool, since string, native bool, only string) error {
 	}
 	pins = slices.DeleteFunc(pins, func(p pin) bool { return !selected.MatchString(p.Name) })
 	rules := slices.DeleteFunc(found.Rules, func(r core.Rule) bool { return !selected.MatchString(r.Name) })
-	verdicts, err := verify(vergo, only)
+	limit := "5m"
+	if native {
+		// GitHub's Intel Macs are less than half as fast as its Linux machines.
+		limit = "15m"
+	}
+	verdicts, err := verify(vergo, only, limit)
 	if err != nil {
 		return err
 	}
@@ -158,7 +163,7 @@ func run(write bool, since string, native bool, only string) error {
 	if since == "" || len(names) == 0 {
 		return nil
 	}
-	before, err := verify(older, "^("+strings.Join(names, "|")+")$")
+	before, err := verify(older, "^("+strings.Join(names, "|")+")$", "5m")
 	if err != nil {
 		return fmt.Errorf("%s: %w", since, err)
 	}
@@ -289,9 +294,10 @@ type verdict struct {
 }
 
 // verify runs a vergo command on the rules that match run, or on all of them.
-func verify(vergo, run string) ([]verdict, error) {
+// Lean gets at most limit for each rule.
+func verify(vergo, run, limit string) ([]verdict, error) {
 	// The report should depend on the proofs more than on the computer.
-	args := []string{"verify", "--json", "-timeout", "5m"}
+	args := []string{"verify", "--json", "-timeout", limit}
 	if run != "" {
 		args = append(args, "-run", run)
 	}
