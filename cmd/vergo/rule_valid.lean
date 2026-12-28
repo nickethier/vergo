@@ -1215,8 +1215,9 @@ elab "valid_facts" : tactic => do
     | (``valid, #[t]) =>
       found := true
       if let some (_, h) ← constant? t then learn (pure h)
-      else if let some h ← proved? all t then learn (pure h)
-      else if let some (_, h) ← shorter? all t then learn (pure h)
+      -- The theorems write the types of a text in another way, and later steps compare terms.
+      else if let some h ← proved? all t then learn (do mkExpectedTypeHint h (← isTrue t))
+      else if let some (b, h) ← shorter? all t then learn (do mkExpectedTypeHint h (← mkEq (mkApp (mkConst ``valid) t) (mkApp (mkConst ``valid) b)))
     | _ => pure ()
   unless found do throwError "no result"
 

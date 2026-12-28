@@ -2355,11 +2355,23 @@ def At.growth (a : At) : TacticM (Array Expr) := do
       out := out.push (← mkAppM ``LE.le #[s, ← mkAppM ``HMul.hMul #[toExpr limit, mkApp2 (mkConst ``grown) (toExpr c) i]])
   return out
 
+/-- What `goal` says about a loop variable to which the code adds something once
+the loop has ended, as in `return out + "…"`. -/
+def At.unjoined (a : At) (goal : Expr) : Array Expr := Id.run do
+  let mut out := #[]
+  for (s, _) in a.moving do
+    let short := goal.replace fun e => do
+      let (``HAppend.hAppend, #[_, _, _, _, x, y]) := e.getAppFnArgs | none
+      if x == s && !a.states.any (y.containsFVar ·.fvarId!) then some s else none
+    if short != goal then out := out ++ conjuncts short
+  return out
+
 /-- Guesses for a loop that goes on by itself until `goal` has to hold. -/
 def At.guesses (a : At) (level : Nat) (inputs : Array Expr) (goal : Expr) : MetaM (Array Expr) := do
   let mut out := #[]
   for (p, g) in ← a.ends goal do
     out := out.push g
+    out := out ++ a.unjoined g
     if level != 0 then
       let indexes ← a.indexes
       let less ← weaker inputs indexes p.conds g
@@ -4634,7 +4646,7 @@ def impossible (runs : Array Ran) (goal : Expr) : TacticM (Array (Expr × (Expr 
     if d.isImplementationDetail || out.size == 2 then continue
     let type ← instantiateMVars d.type
     let (p, no) := match type.not? with | some p => (p, true) | none => (type, false)
-    unless (plain p || no && startsWith p) && results.any (p.containsFVar ·.fvarId!) do continue
+    unless results.any (p.containsFVar ·.fvarId!) && (← pure (plain p || no && startsWith p) <||> (pure no <&&> aboutLibraries p)) do continue
     let close (h : Expr) : TacticM Expr := mkFalseElim goal (if no then mkApp d.toExpr h else mkApp h d.toExpr)
     out := out.push (if no then p else mkNot p, close)
   return out
