@@ -4,7 +4,10 @@ package p
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -858,3 +861,76 @@ func stage(i int) plan      { return stages[i] }
 func rowOf(i int) []int     { return rows[i&3] }
 func planOf(k string) *plan { p := plans[k]; return &p }
 func mayMove(a, b int) bool { return moves[a][b] }
+
+// sink is code from outside that gets lists, maps, pointers and functions. The
+// driver changes what it got, and calls the functions.
+type sink interface {
+	Save(xs []int) error
+	Names(ss []string) int
+	Keep(m map[string]int) int
+	Box(b box) error
+	Point(p *point) error
+	Points(ps []point) bool
+	Echo(xs []int) []int
+	Many(s string, xs ...int) int
+	Each(f func(k string, v int) bool) error
+	Walk(f func(p point))
+	Within(f func(o sink, xs []int) error) error
+	Ask(ctx context.Context, x int) (int, error)
+	Keys() iter.Seq[int]
+	Pairs() iter.Seq2[string, int]
+}
+
+func send(o sink, xs []int) int {
+	if err := o.Save(xs); err != nil {
+		return -1
+	}
+	return len(xs)
+}
+func batches(o sink, xs []int, size int) (n int) {
+	var batch []int
+	for _, x := range xs {
+		batch = append(batch, x)
+		if len(batch) >= size {
+			if o.Save(batch) != nil {
+				return -n
+			}
+			n += len(batch)
+			batch = nil
+		}
+	}
+	return n*10 + len(batch)
+}
+func (b *box) flush(o sink) error { err := o.Save(b.Xs); b.Xs, b.N = nil, b.N+1; return err }
+func (b *box) gather(o sink) int {
+	_ = o.Each(func(k string, v int) bool { b.push(v + len(k)); return b.N < 4 })
+	return b.N
+}
+func tried(ctx context.Context, o sink, n int) (int, error) {
+	for i := range n & 3 {
+		if err := ctx.Err(); err != nil {
+			return i, err
+		}
+		if x, err := o.Ask(ctx, i); err == nil {
+			return x, nil
+		}
+	}
+	return -1, errMissing
+}
+func waiting(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+func digest(ss ...string) string {
+	h := sha256.New()
+	for _, s := range ss {
+		h.Write([]byte(s))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}

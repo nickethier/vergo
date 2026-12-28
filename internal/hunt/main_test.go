@@ -163,7 +163,7 @@ func TestLean(t *testing.T) {
 // These packages have the code of wrong models that Vergo had, and functions that
 // probes for wrong models tried without finding one. Lean runs them every night.
 func TestPackages(t *testing.T) {
-	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "results", "mixed", "services", "skipped", "programs"} {
+	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "results", "mixed", "services", "skipped", "programs", "handed"} {
 		t.Run(name, func(t *testing.T) {
 			ms, err := (hunt{inputs: 12, jobs: 1, seed: 1}).compare(filepath.Join("testdata", name))
 			if err != nil {

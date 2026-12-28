@@ -98,6 +98,24 @@ func references(t types.Type) (refs []reference, known bool) {
 	return refs, known
 }
 
+// contentReferences lists the references in what a pointer, slice or map of type
+// t leads to directly.
+func contentReferences(t types.Type) []reference {
+	switch u := types.Unalias(t).Underlying().(type) {
+	case *types.Pointer:
+		refs, _ := references(u.Elem())
+		return refs
+	case *types.Slice:
+		refs, _ := references(u.Elem())
+		return refs
+	case *types.Map:
+		refs, _ := references(types.NewTuple(types.NewParam(0, nil, "", u.Key()), types.NewParam(0, nil, "", u.Elem())))
+		return refs
+	}
+	refs, _ := references(t)
+	return refs
+}
+
 func (r reference) equal(o reference) bool { return r.kind == o.kind && sameLayout(r.to, o.to) }
 
 // sameLayout reports whether a pointer to one type can become a pointer to the
@@ -175,26 +193,31 @@ type handover struct {
 	refs    []reference
 	through ssa.Value // the pointer that a store goes through
 	fresh   roots     // refs only lead to this memory, which the function made
+	within  bool      // refs only lead to memory that the call at at made
 	why     string
 }
 
 type handovers struct {
-	code   []*ssa.Function
-	inside map[*ssa.Function][]handover // what a call of the function does
+	code    []*ssa.Function
+	inside  map[*ssa.Function][]handover // what a call of the function does
+	results map[functionResult]bool      // see returnsMade
 }
 
 // checkHandovers returns an error if a function in the call graph of root breaks
 // one of the rules above.
 func checkHandovers(root *ssa.Function, code *codeIndex) error {
-	h := &handovers{inside: map[*ssa.Function][]handover{}}
+	h := &handovers{inside: map[*ssa.Function][]handover{}, results: map[functionResult]bool{}}
 	h.code, _ = code.reachable(root, root.Pkg.Pkg)
 	for changed := true; changed; {
 		changed = false
 		for _, f := range h.code {
 			for _, e := range h.events(f) {
 				for _, r := range e.refs {
-					if !slices.ContainsFunc(h.inside[f], func(o handover) bool { return o.why == e.why && slices.ContainsFunc(o.refs, r.equal) }) {
-						h.inside[f] = append(h.inside[f], handover{refs: []reference{r}, why: e.why})
+					within := e.within || e.fresh != nil
+					if !slices.ContainsFunc(h.inside[f], func(o handover) bool {
+						return o.why == e.why && o.within == within && slices.ContainsFunc(o.refs, r.equal)
+					}) {
+						h.inside[f] = append(h.inside[f], handover{refs: []reference{r}, within: within, why: e.why})
 						changed = true
 					}
 				}
@@ -238,7 +261,7 @@ func (h *handovers) events(f *ssa.Function) (events []handover) {
 					callee = callee.Origin()
 				}
 				for _, e := range h.inside[callee] {
-					events = append(events, handover{at: v, refs: e.refs, why: e.why})
+					events = append(events, handover{at: v, refs: e.refs, within: e.within, why: e.why})
 				}
 				continue
 			}
@@ -250,11 +273,19 @@ func (h *handovers) events(f *ssa.Function) (events []handover) {
 				if len(refs) == 0 {
 					continue
 				}
-				e := handover{at: v, refs: refs, why: readsHanded}
-				if (known || onlyValues(a)) && len(refs) == 1 {
-					e.fresh = rootsOf(a).made()
+				// a leads to this memory directly, and to the rest through what is there.
+				made := h.rootsOf(a).made()
+				if !known && !onlyValues(a) {
+					made = nil
 				}
-				events = append(events, e)
+				if made == nil {
+					events = append(events, handover{at: v, refs: refs, why: readsHanded})
+					continue
+				}
+				events = append(events, handover{at: v, refs: refs[:1], why: readsHanded, fresh: made})
+				if inner := contentReferences(a.Type()); len(inner) != 0 {
+					events = append(events, handover{at: v, refs: inner, why: readsHanded})
+				}
 			}
 		}
 	}
@@ -332,8 +363,11 @@ func (h *handovers) function(f *ssa.Function) error {
 				}
 				refs = []reference{*at}
 			}
-			from := rootsOf(v)
+			from := h.rootsOf(v)
 			for _, e := range events {
+				if at == nil && overlap(contentReferences(v.Type()), e.refs) {
+					e.fresh, e.within = nil, false // v can lead there through what is in it.
+				}
 				if from.apart(e.fresh) {
 					continue
 				}
@@ -345,7 +379,7 @@ func (h *handovers) function(f *ssa.Function) error {
 				if at != nil && at.kind == 'p' && !slices.ContainsFunc(e.refs, func(r reference) bool { return r.reaches(v) }) {
 					continue
 				}
-				if overlap(refs, e.refs) && keepsOld(v, e.at, handedUse{inst, nil}, map[valueUse]bool{}) {
+				if overlap(refs, e.refs) && keepsOld(v, e, handedUse{inst, nil}, map[valueUse]bool{}) {
 					return handoverError(inst, e.why)
 				}
 			}
@@ -494,45 +528,49 @@ func harmlessUse(inst ssa.Instruction, v ssa.Value) bool {
 	return false
 }
 
-// keepsOld reports whether v can lead to something from before at when use runs
-// after at. Either v is from before, or it got its pointers after at from another
-// value that is, or from a variable that such a value leads to.
-func keepsOld(v ssa.Value, at ssa.Instruction, use handedUse, seen map[valueUse]bool) bool {
+// keepsOld reports whether v can lead to something that e handed over when use
+// runs after e. Either v is from before, or it got its pointers after e from
+// another value that is, or from a variable that such a value leads to. A variable
+// can be older than the memory that e handed over, and still have a pointer to it.
+func keepsOld(v ssa.Value, e handover, use handedUse, seen map[valueUse]bool) bool {
 	if _, null := v.(*ssa.Const); null {
 		return false
 	}
-	if usedAfter(v, at, use) {
+	if usedAfter(v, e.at, use) && !e.within && !older(v, e.fresh, e.at) {
 		return true
 	}
-	if seen[valueUse{v, use}] {
+	read := e
+	read.fresh, read.within = nil, false
+	any := e.fresh == nil && !e.within
+	if seen[valueUse{v, use, any}] {
 		return false
 	}
-	seen[valueUse{v, use}] = true
+	seen[valueUse{v, use, any}] = true
 	switch x := v.(type) {
 	case *ssa.Extract:
-		return keepsOld(x.Tuple, at, handedUse{x, nil}, seen)
+		return keepsOld(x.Tuple, e, handedUse{x, nil}, seen)
 	case *ssa.Field:
-		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return keepsOld(x.X, e, handedUse{x, nil}, seen)
 	case *ssa.ChangeType:
-		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return keepsOld(x.X, e, handedUse{x, nil}, seen)
 	case *ssa.Slice:
-		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return keepsOld(x.X, e, handedUse{x, nil}, seen)
 	case *ssa.FieldAddr:
-		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return keepsOld(x.X, e, handedUse{x, nil}, seen)
 	case *ssa.IndexAddr:
-		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return keepsOld(x.X, e, handedUse{x, nil}, seen)
 	case *ssa.Lookup:
-		return keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return keepsOld(x.X, read, handedUse{x, nil}, seen)
 	case *ssa.UnOp:
-		return x.Op == token.MUL && keepsOld(x.X, at, handedUse{x, nil}, seen)
+		return x.Op == token.MUL && keepsOld(x.X, read, handedUse{x, nil}, seen)
 	case *ssa.Alloc:
 		return slices.ContainsFunc(storesTo(x), func(s *ssa.Store) bool {
 			refs, _ := references(s.Val.Type())
-			return len(refs) != 0 && keepsOld(s.Val, at, handedUse{s, nil}, seen)
+			return len(refs) != 0 && keepsOld(s.Val, e, handedUse{s, nil}, seen)
 		})
 	case *ssa.Phi:
-		for i, e := range x.Edges {
-			if keepsOld(e, at, handedUse{x, x.Block().Preds[i]}, seen) && comesThrough(x, i, use) {
+		for i, edge := range x.Edges {
+			if keepsOld(edge, e, handedUse{x, x.Block().Preds[i]}, seen) && comesThrough(x, i, use) {
 				return true
 			}
 		}
@@ -550,6 +588,7 @@ type handedUse struct {
 type valueUse struct {
 	v   ssa.Value
 	use handedUse
+	any bool // nothing is known about the age of the memory
 }
 
 // variableRead returns the variable or map that inst reads through v. What the
@@ -642,7 +681,7 @@ func privateVariable(v ssa.Value) bool {
 // pointer, slice or map leads to directly. It is nil if they are not all known.
 type roots map[ssa.Value]bool
 
-func rootsOf(v ssa.Value) roots {
+func (h *handovers) rootsOf(v ssa.Value) roots {
 	out, seen := roots{}, map[ssa.Value]bool{}
 	var visit func(v ssa.Value) bool
 	visit = func(v ssa.Value) bool {
@@ -659,11 +698,16 @@ func rootsOf(v ssa.Value) roots {
 		case *ssa.ChangeType:
 			return visit(x.X)
 		case *ssa.Slice:
-			return visit(x.X)
+			return withoutRoom(x) || visit(x.X)
 		case *ssa.FieldAddr:
 			return visit(x.X)
 		case *ssa.IndexAddr:
 			return visit(x.X)
+		case *ssa.Extract:
+			if c, ok := x.Tuple.(*ssa.Call); ok && h.returnsMade(c.Call.StaticCallee(), x.Index) {
+				out[c] = true
+				return true
+			}
 		case *ssa.Phi:
 			for _, e := range x.Edges {
 				if !visit(e) {
@@ -676,6 +720,10 @@ func rootsOf(v ssa.Value) roots {
 				out[v] = true
 				return visit(x.Call.Args[0])
 			}
+			if h.returnsMade(x.Call.StaticCallee(), 0) {
+				out[v] = true
+				return true
+			}
 		}
 		return false
 	}
@@ -683,6 +731,57 @@ func rootsOf(v ssa.Value) roots {
 		return nil
 	}
 	return out
+}
+
+// returnsMade reports whether the result i of f leads directly only to memory that
+// the call made, as the result of slices.Clone does.
+func (h *handovers) returnsMade(f *ssa.Function, i int) bool {
+	if f == nil || standsFor(f) != "" || i >= f.Signature.Results().Len() || !leadsAway(f.Signature.Results().At(i).Type()) {
+		return false
+	}
+	key := functionResult{f, i}
+	if made, ok := h.results[key]; ok {
+		return made
+	}
+	h.results[key] = false // for a function that calls itself
+	if f.Pkg != nil {
+		buildPackage(f.Pkg)
+	}
+	if len(f.Blocks) == 0 {
+		return false
+	}
+	for _, b := range f.Blocks {
+		if r, ok := b.Instrs[len(b.Instrs)-1].(*ssa.Return); ok && h.rootsOf(r.Results[i]).made() == nil {
+			return false
+		}
+	}
+	h.results[key] = true
+	return true
+}
+
+type functionResult struct {
+	f *ssa.Function
+	i int
+}
+
+// leadsAway reports whether a value of type t is a pointer, slice or map.
+func leadsAway(t types.Type) bool {
+	switch types.Unalias(t).Underlying().(type) {
+	case *types.Pointer, *types.Slice, *types.Map:
+		return true
+	}
+	return false
+}
+
+// withoutRoom reports whether v is a slice such as xs[:0:0], which leads to no
+// element, and to which append adds none in place.
+func withoutRoom(v ssa.Value) bool {
+	s, ok := v.(*ssa.Slice)
+	if !ok || s.Max == nil {
+		return false
+	}
+	c, ok := s.Max.(*ssa.Const)
+	return ok && c.Int64() == 0
 }
 
 // made returns r if the function made all of it.
@@ -707,6 +806,43 @@ func (r roots) apart(made roots) bool {
 		}
 	}
 	return true
+}
+
+// older reports whether the pointer at the start of the address v was there before
+// the function made the memory that it handed over at at, so that it leads
+// somewhere else. This is only about the last run of v before at.
+func older(v ssa.Value, made roots, at ssa.Instruction) bool {
+	for {
+		if x, ok := v.(*ssa.FieldAddr); ok {
+			v = x.X
+			continue
+		}
+		if x, ok := v.(*ssa.IndexAddr); ok {
+			v = x.X
+			continue
+		}
+		break
+	}
+	had, ok := v.(ssa.Instruction)
+	if !ok || len(made) == 0 {
+		return false
+	}
+	for m := range made {
+		// Each way to at passes v and then m, so the last run of m came after the
+		// last run of v before at.
+		if inst, ok := m.(ssa.Instruction); !ok || !runsBefore(had, inst) || !runsBefore(inst, at) {
+			return false
+		}
+	}
+	return true
+}
+
+// runsBefore reports whether every way to b passes a first.
+func runsBefore(a, b ssa.Instruction) bool {
+	if a.Block() == b.Block() {
+		return slices.Index(a.Block().Instrs, a) < slices.Index(b.Block().Instrs, b)
+	}
+	return a.Block().Dominates(b.Block())
 }
 
 // usedAfter reports whether use can run after at, with the v that was there
@@ -839,7 +975,7 @@ func (l *lowering) outsideStore(env bindings, v *ssa.Store) (handled bool, err e
 
 // saysHandedOver reports whether err is about a rule in this file.
 func saysHandedOver(err error) bool {
-	return slices.ContainsFunc([]string{handsPointer, readsHanded, readsWritten, secondOutside, handsAnything, besideHanded}, func(s string) bool {
+	return slices.ContainsFunc([]string{handsPointer, readsHanded, readsWritten, secondOutside, handsAnything, besideHanded, "Go does not order"}, func(s string) bool {
 		return strings.Contains(err.Error(), s)
 	})
 }

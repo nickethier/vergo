@@ -402,6 +402,9 @@ func (w *elementMemory) memory(f *ssa.Function) *sharedMemory {
 		for _, inst := range b.Instrs {
 			var group []ssa.Value
 			if v, ok := inst.(ssa.Value); ok {
+				if withoutRoom(v) {
+					continue
+				}
 				group = append(group, v)
 			}
 			if c, ok := inst.(*ssa.Call); ok && w.reaches(c.Type()) && w.returnsOwn(c.Call.StaticCallee()) {

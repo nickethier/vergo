@@ -183,12 +183,26 @@ func Change(s Store) int {
 	return int(s.Raw()[0])
 }
 func Extend(s Store) []byte   { return append(s.Raw(), 1) }
-func Send(s Store) error      { return s.Send([]int{1}) }
-func Map(s Store)             { s.Map(nil) }
-func Each(s Store)            { s.Each(func(int) {}) }
 func Write(s Store, xs []int) { xs[0], _ = s.Get(1) }
 func Go(s Store)              { go s.Log("x") }
 func Defer(s Store) int       { defer s.Log("x"); return 1 }
+
+// Send, Map and Each hand over something that they do not look at again.
+func Send(s Store) error { return s.Send([]int{1}) }
+func Map(s Store)        { s.Map(map[string]int{"a": 1}) }
+func Each(s Store) (n int) {
+	s.Each(func(x int) { n += min(max(x, 0), 1) })
+	return n
+}
+
+// Resend and Remap look at it again.
+func Resend(s Store, xs []int) int {
+	if len(xs) == 0 || s.Send(xs) != nil {
+		return 0
+	}
+	return xs[0]
+}
+func Remap(s Store, m map[string]int) int { s.Map(m); return m["a"] }
 
 // The code from outside could change what the interface leads to.
 func UseBox(s Store, t Thing) int {

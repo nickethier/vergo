@@ -74,6 +74,25 @@ type RenderValue struct {
 	Valid    string         `json:"valid,omitempty"`   // a Lean predicate that a rule assumes of its inputs
 }
 
+// sameDomain compares two elements of collections. A caller can assume more of its
+// inputs than a function that it calls.
+func sameDomain(caller, callee *RenderValue) bool {
+	if caller == nil || callee == nil {
+		return caller == callee
+	}
+	a, b := *caller, *callee
+	if b.Valid == "" {
+		a.Valid = ""
+	}
+	if !sameDomain(a.Element, b.Element) || !slices.EqualFunc(a.Fields, b.Fields, func(x, y RenderBinder) bool {
+		return x.Name == y.Name && sameDomain(&x.Value, &y.Value)
+	}) {
+		return false
+	}
+	a.Element, b.Element, a.Fields, b.Fields = nil, nil, nil, nil
+	return reflect.DeepEqual(a, b)
+}
+
 type planPolicy struct {
 	goNames                                          bool     // name inputs after the Go parameters
 	scope                                            []string // names in scope where a machine applies the root
@@ -603,7 +622,7 @@ func (v *view) planCall(id int, q *Program, edge callInterface) error {
 			return fail(fmt.Sprintf("%s %d has inconsistent width or signedness for %s", position, i+1, t))
 		}
 		if (isCollection(t) || isList(t) || isMap(t)) && (caller.Min != callee.Min || caller.Max != callee.Max ||
-			!reflect.DeepEqual(caller.Element, callee.Element)) {
+			!sameDomain(caller.Element, callee.Element)) {
 			return fail(fmt.Sprintf("%s %d has inconsistent collection domain for %s", position, i+1, t))
 		}
 		if caller.LeanType != callee.LeanType {

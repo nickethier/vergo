@@ -170,9 +170,9 @@ func huntReplace(v reflect.Value) {
 	case reflect.Bool:
 		v.SetBool(!v.Bool())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		v.SetInt(v.Int() ^ 77)
+		v.SetInt(v.Int()*5 + 77) // Also after several calls, it is not the old value.
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		v.SetUint(v.Uint() ^ 77)
+		v.SetUint(v.Uint()*5 + 77)
 	case reflect.String:
 		v.SetString(v.String() + "~")
 	case reflect.Struct:

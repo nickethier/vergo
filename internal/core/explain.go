@@ -182,6 +182,8 @@ func describeCall(c *ssa.CallCommon, from *ssa.Function, depth int) string {
 	switch {
 	case isHole(f):
 		return f.Name() + "()"
+	case standText(f) != "":
+		return standText(f)
 	case c.IsInvoke():
 		name = describeValue(c.Value, depth) + "." + c.Method.Name()
 	case f != nil && f.Signature.Recv() != nil && len(args) != 0:
@@ -275,6 +277,9 @@ func describeValue(v ssa.Value, depth int) string {
 	case *ssa.Lookup:
 		return operand(v.X, depth) + "[" + describeValue(v.Index, depth) + "]"
 	case *ssa.Slice:
+		if a, ok := v.X.(*ssa.Alloc); ok && a.Comment == "slicelit" {
+			return operand(v.X, depth)
+		}
 		part := func(x ssa.Value) string {
 			if x == nil {
 				return ""

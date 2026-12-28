@@ -402,6 +402,9 @@ func (l *lowering) exchange(env bindings, c *ssa.Call) error {
 		if i == 0 && stand != "" {
 			continue // It is what the call goes to.
 		}
+		if onlyValues(a) {
+			continue
+		}
 		t := ""
 		if x := l.value(env, a); x != nil {
 			t = x.Type
@@ -958,6 +961,7 @@ func (v *view) answerList(e *Expr, w string) string {
 // moreTelling returns the error that says more about why f has no model: other
 // is from the attempt that gives calls to unknown code a model.
 func moreTelling(f *ssa.Function, err, other error) error {
+	copied := false
 	for c := range unknownCallSites(f) {
 		if _, parameter := c.Call.Value.(*ssa.Parameter); parameter && !c.Call.IsInvoke() && c.Parent() != f {
 			continue // The function can be a known one.
@@ -969,11 +973,15 @@ func moreTelling(f *ssa.Function, err, other error) error {
 			if strings.Contains(other.Error(), why) {
 				return other // It also names the calls that lead there.
 			}
+			if strings.Contains(why, "a function") || strings.Contains(why, "a channel") {
+				copied = true // The copy that other is about has something else there.
+				continue
+			}
 			return (&lowering{f: c.Parent()}).fail(c, why)
 		}
 	}
 	var a, b *instructionError
-	if strings.Contains(err.Error(), unknownTypes) || strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
+	if copied || strings.Contains(err.Error(), unknownTypes) || strings.Contains(other.Error(), handsMemory) || saysHandedOver(other) || laterLine(err, other) || !errors.As(err, &a) && errors.As(other, &b) {
 		return other
 	}
 	return err
@@ -995,7 +1003,7 @@ func ranges(c *ssa.Call) bool {
 func refusedExchange(c *ssa.Call, resolve func(types.Type) types.Type) string {
 	for _, a := range c.Call.Args {
 		t := resolve(a.Type())
-		if _, parameter := t.(*types.TypeParam); parameter || isFunctionType(t) && !madeFunction(a) {
+		if _, parameter := t.(*types.TypeParam); parameter || isFunctionType(t) && !madeFunction(a) || onlyValues(a) {
 			continue
 		}
 		if why := handedOver(t); why != "" {

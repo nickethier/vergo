@@ -42,18 +42,20 @@ const (
 	standChoice = "choice" // which one of two it calls
 	standChild  = "child"  // a context made from the first argument
 	standValue  = "value"  // a value that a context has, and whether it has it
+	standType   = "type"   // the first argument as another interface, or nil
 	standMark   = "mark"   // says that the model relies on what is known about contexts
 
 	// After the name of a call, these say which question about it an answer is for.
 	askedTimes  = "·times"
 	askedGives  = "·gives"
 	askedChoice = "·choice"
+	askedType   = "·type"
 	// contextsUsed is among the unknown calls if standMark is.
 	contextsUsed = "·contexts"
 )
 
 const (
-	callbacksText = "These calls get a function from the checked code, or return one that it loops over: %s. Vergo assumes that code from outside calls such a function only before the call or the loop ends, one call at a time, and at most as often as an int can count. It can pass any arguments."
+	callbacksText = "These calls get a function from the checked code, or return one that it loops over: %s. Vergo assumes that code from outside calls such a function only before the call or the loop ends, one call at a time, and at most as often as an int can count. It can pass any arguments. A function that it returns for a loop is not nil."
 	contextsText  = "Every context.Context behaves as package context documents: once the channel from Done is closed, Err returns an error, and always the same one. WithCancel, WithDeadline, WithTimeout and WithValue return a new context and change nothing else, and neither do the timers of package time."
 )
 
@@ -73,6 +75,29 @@ func standFor(f *ssa.Function) (kind, name string) {
 	return parts[0], parts[1]
 }
 
+// standText says for people what a stand or a model of a standard function is.
+func standText(f *ssa.Function) string {
+	switch kind, name := standFor(f); kind {
+	case "":
+	case standChoice:
+		return "the choice of a select statement"
+	case standMark:
+		return "the use of a context"
+	case standType:
+		return "the type of a " + name
+	case standCall, standChild, standValue:
+		return name + "(...)"
+	case standTimes:
+		return "how often " + name + " calls its function"
+	default:
+		return "what " + name + " gives its function"
+	}
+	if f != nil && digestFunction(f) != "" {
+		return "sha256.Sum256(...)"
+	}
+	return ""
+}
+
 // calledNames sorts the names of unknown calls into those that the report lists,
 // those that get or return a function, and whether contexts matter.
 func calledNames(calls []string) (plain, callbacks []string, contexts bool) {
@@ -81,6 +106,9 @@ func calledNames(calls []string) (plain, callbacks []string, contexts bool) {
 		if name == "" {
 			contexts = true
 			continue
+		}
+		if asked && question == askedType[len("·"):] {
+			continue // It runs no code.
 		}
 		plain = append(plain, name)
 		if asked && question == askedTimes[len("·"):] {
@@ -580,6 +608,14 @@ func (l *lowering) standStep(b *ssa.BasicBlock, j int, c *ssa.Call, env bindings
 	if x == nil {
 		return nil, l.fail(c, "unresolved argument")
 	}
+	if kind == standType {
+		// The answer can be nil, as it is for a nil x.
+		if err := l.unlisted(c, x, "type assertion to an interface on a value that can have a type of the checked code"); err != nil {
+			return nil, err
+		}
+		env[c], err = l.unknownAnswer(c, name+askedType, c.Type())
+		return nil, err
+	}
 	var null *Expr // whether x is nil
 	if l.p.Records[x.Type].Variant {
 		is, known := l.knownKind(x, 0)
@@ -643,14 +679,26 @@ func (l *lowering) standStep(b *ssa.BasicBlock, j int, c *ssa.Call, env bindings
 		env[c], err = l.unknownAnswer(c, name, c.Type())
 		return nil, err
 	}
-	// A listed type is known code, which the call would have to follow.
-	for i := range l.p.Records[x.Type].Types {
-		if is, known := l.knownKind(x, i+1); is || !known {
-			return nil, l.fail(c, "call that gives a function to a method of a type that the checked code puts into an interface")
-		}
+	// The call would have to follow the method of a known type.
+	if err := l.unlisted(c, x, "call that gives a function to a method of a type that the checked code puts into an interface"); err != nil {
+		return nil, err
 	}
 	env[c], err = l.unknownAnswer(c, name, c.Type())
 	return nil, err
+}
+
+// unlisted returns an error if the interface x can hold a type that its model
+// lists, which is one of the checked code.
+func (l *lowering) unlisted(c *ssa.Call, x *Expr, why string) error {
+	if x.Type != dependencyFlag && !l.p.Records[x.Type].Variant {
+		return l.fail(c, "value from outside that has no model")
+	}
+	for i := range l.p.Records[x.Type].Types {
+		if is, known := l.knownKind(x, i+1); is || !known {
+			return l.fail(c, why)
+		}
+	}
+	return nil
 }
 
 // asks notes a call that has no answer.

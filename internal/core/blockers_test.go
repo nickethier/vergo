@@ -139,7 +139,7 @@ func TestDiscoverBlockers(t *testing.T) {
 		{"Level.High", nil},
 		{"Level.Lower", nil},
 		{"Box.Get", nil},
-		{"Apply", []Fix{FixCallback}},
+		{"Apply", nil},
 		{"Check", nil},
 		{"Handles", nil},
 		{"Accepts", nil},

@@ -93,7 +93,7 @@ func asksContext(info *types.Info, n ast.Node) bool {
 		return true
 	case *ast.TypeAssertExpr:
 		_, c := contextValue(info, x)
-		return c != nil
+		return c != nil || otherInterface(info, x) != nil
 	case *ast.CallExpr:
 		if c, _ := contextMaker(info, x); c != nil {
 			return true
@@ -187,6 +187,9 @@ func (u *copyUnit) contextStmt(s ast.Stmt) ([]ast.Stmt, bool) {
 		if a, c := contextValue(info, x.Rhs[0]); c != nil {
 			return u.valueOf(x, a, c), true
 		}
+		if a := otherInterface(info, x.Rhs[0]); a != nil && u.c.unknown && len(x.Lhs) == 2 {
+			return u.hasInterface(x, a), true
+		}
 	}
 	return nil, false
 }
@@ -267,6 +270,42 @@ func (u *copyUnit) valueOf(x *ast.AssignStmt, a *ast.TypeAssertExpr, c *ast.Call
 			&ast.AssignStmt{Lhs: []ast.Expr{u.c.use(vars[0], pos)}, TokPos: pos, Tok: token.ASSIGN, Rhs: []ast.Expr{u.c.zero(t, pos).expr()}},
 		}}}
 	return append([]ast.Stmt{set, zero}, u.assignEach(x, vars)...)
+}
+
+// otherInterface returns e if it asks whether something from outside also has the
+// methods of another interface, as in s.(interface{ Close() error }).
+func otherInterface(info *types.Info, e ast.Expr) *ast.TypeAssertExpr {
+	a, ok := ast.Unparen(e).(*ast.TypeAssertExpr)
+	if !ok || a.Type == nil {
+		return nil
+	}
+	for _, t := range []types.Type{info.TypeOf(a.X), info.TypeOf(a.Type)} {
+		if t == nil || !types.IsInterface(t) || !isDependency(t) {
+			return nil
+		}
+		for m := range t.Underlying().(*types.Interface).Methods() {
+			if !m.Exported() {
+				return nil // The checked code has all types that have it.
+			}
+		}
+	}
+	return a
+}
+
+// hasInterface copies v, ok := s.(I) as v := other(s); ok := v != nil.
+func (u *copyUnit) hasInterface(x *ast.AssignStmt, a *ast.TypeAssertExpr) []ast.Stmt {
+	info, pos := u.src.info, x.Pos()
+	from, to := u.typ(info.TypeOf(a.X), a.Pos()), u.typ(info.TypeOf(a.Type), a.Pos())
+	name := "value"
+	if n, ok := types.Unalias(from).(*types.Named); ok {
+		name = n.Obj().Name()
+	}
+	set, vars := u.defineResults(u.stand(standType, name, []types.Type{from}, false, []types.Type{to}, []ast.Expr{u.expr(a.X)}, pos), []types.Type{to}, "other")
+	has := u.c.binary(u.c.use(vars[0], pos), token.NEQ, u.c.null(to, pos), types.Typ[types.Bool], pos)
+	ok := types.NewVar(pos, u.pkg.pkg, "ok", types.Typ[types.Bool])
+	u.owned[ok] = true
+	test := &ast.AssignStmt{Lhs: []ast.Expr{u.c.definition(ok)}, TokPos: pos, Tok: token.DEFINE, Rhs: []ast.Expr{has}}
+	return append([]ast.Stmt{set, test}, u.assignEach(x, append(vars, ok))...)
 }
 
 // onlyWaits reports whether the code uses the timer o only to wait for it in a
