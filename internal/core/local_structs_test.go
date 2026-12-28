@@ -112,9 +112,7 @@ func TestLocalStructUses(t *testing.T) {
 		"Cleared":   "method with a loop called on a local struct",
 		"Deferred":  "unsupported local storage",
 		"Either":    "unsupported local storage",
-		"Field":     "address of a field in a local struct",
 		"Kept":      "address of a local struct is stored",
-		"Second":    "unsupported local storage",
 		"Self":      "unsupported local storage",
 		"Unordered": "Go does not order a field read",
 	} {

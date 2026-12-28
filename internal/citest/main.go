@@ -3,6 +3,8 @@
 //	go run ./internal/citest -shard 1/3 -record ran.txt   # run the first of three shards
 //	go run ./internal/citest -check ran-1.txt ran-2.txt   # require every test exactly once
 //	go run ./internal/citest -tags stdlib -only-tagged    # run the tests that only the tag adds
+//	go run ./internal/citest -race ./pkg/... ./specs      # run some packages with the race detector
+//	go run ./internal/citest -lean-results DIR -exec CMD  # run a command that uses Lean
 //
 // Each test runs in its own process, because many tests change the working
 // directory or environment and cannot use t.Parallel. Shards are computed from
@@ -56,12 +58,22 @@ func (u unit) pattern() string {
 // binary is a compiled test package.
 type binary struct{ path, dir string }
 
+// build says which test packages to compile, and how.
+type build struct {
+	tags string
+	race bool
+	// packages are patterns for the go command. None means every package.
+	packages []string
+}
+
 func main() {
 	shard := flag.String("shard", "1/1", "shard to run, as index/count")
 	tags := flag.String("tags", "", "build tags")
 	onlyTagged := flag.Bool("only-tagged", false, "run only the tests that -tags adds")
 	jobs := flag.Int("j", runtime.NumCPU(), "tests to run at once")
 	timeout := flag.Duration("timeout", 30*time.Minute, "limit for each test")
+	race := flag.Bool("race", false, "build the tests with the race detector")
+	execute := flag.Bool("exec", false, "run the command in the arguments instead of tests, for use with -lean-results")
 	record := flag.String("record", "", "write the tests that ran to this file")
 	check := flag.Bool("check", false, "require the record files in the arguments to cover every test exactly once")
 	results := flag.String("lean-results", "", "directory for remembered results of Lean, see internal/leancache")
@@ -70,8 +82,8 @@ func main() {
 		if *check {
 			return checkRecords(*tags, flag.Args())
 		}
-		if flag.NArg() != 0 {
-			return fmt.Errorf("unexpected arguments %q", flag.Args())
+		if *execute && flag.NArg() == 0 {
+			return errors.New("-exec needs a command")
 		}
 		index, count, err := parseShard(*shard)
 		if err != nil {
@@ -84,7 +96,13 @@ func main() {
 			}
 			defer cleanup()
 		}
-		return runShard(*tags, *onlyTagged, index, count, max(1, *jobs), *timeout, *record)
+		if *execute {
+			cmd := exec.Command(flag.Arg(0), flag.Args()[1:]...)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			return cmd.Run()
+		}
+		tests := build{tags: *tags, race: *race, packages: flag.Args()}
+		return runShard(tests, *onlyTagged, index, count, max(1, *jobs), *timeout, *record)
 	}()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "citest:", err)
@@ -102,20 +120,22 @@ func parseShard(s string) (index, count int, err error) {
 	return index, count, nil
 }
 
-func runShard(tags string, onlyTagged bool, index, count, jobs int, timeout time.Duration, record string) error {
-	units, binaries, cleanup, err := discover(tags)
+func runShard(tests build, onlyTagged bool, index, count, jobs int, timeout time.Duration, record string) error {
+	units, binaries, cleanup, err := discover(tests)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	if onlyTagged {
-		always, _, cleanup, err := discover("")
+		untagged := tests
+		untagged.tags = ""
+		always, _, cleanup, err := discover(untagged)
 		if err != nil {
 			return err
 		}
 		cleanup()
 		if units = without(units, always); len(units) == 0 {
-			return fmt.Errorf("-tags %q adds no tests", tags)
+			return fmt.Errorf("-tags %q adds no tests", tests.tags)
 		}
 	}
 	seconds, err := parseSeconds(secondsFile)
@@ -192,7 +212,7 @@ func result(test, out string) string {
 }
 
 // discover compiles every test package and lists its tests.
-func discover(tags string) (units []unit, binaries map[string]binary, cleanup func(), err error) {
+func discover(tests build) (units []unit, binaries map[string]binary, cleanup func(), err error) {
 	tmp, err := os.MkdirTemp("", "citest")
 	if err != nil {
 		return nil, nil, nil, err
@@ -204,11 +224,16 @@ func discover(tags string) (units []unit, binaries map[string]binary, cleanup fu
 		}
 	}()
 	// go test vets what it compiles, but go test -c does not.
-	if _, err := command("go", "vet", "-tags="+tags, "./..."); err != nil {
+	packages := tests.packages
+	if len(packages) == 0 {
+		packages = []string{"./..."}
+	}
+	flags := []string{"-tags=" + tests.tags, "-race=" + strconv.FormatBool(tests.race)}
+	if _, err := command("go", slices.Concat([]string{"vet"}, flags, packages)...); err != nil {
 		return nil, nil, nil, err
 	}
-	list, err := command("go", "list", "-tags="+tags, "-f",
-		"{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}\t{{.Dir}}{{end}}", "./...")
+	list, err := command("go", slices.Concat([]string{"list"}, flags, []string{"-f",
+		"{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}\t{{.Dir}}{{end}}"}, packages)...)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -219,7 +244,7 @@ func discover(tags string) (units []unit, binaries map[string]binary, cleanup fu
 			return nil, nil, nil, fmt.Errorf("unexpected go list output %q", line)
 		}
 		b := binary{filepath.Join(tmp, strconv.Itoa(i)+".test"), dir}
-		if _, err := command("go", "test", "-c", "-tags="+tags, "-o", b.path, pkg); err != nil {
+		if _, err := command("go", slices.Concat([]string{"test", "-c", "-o", b.path}, flags, []string{pkg})...); err != nil {
 			return nil, nil, nil, err
 		}
 		cmd := exec.Command(b.path, "-test.list=.")
@@ -385,7 +410,7 @@ func leanSummary(log string) string {
 }
 
 func checkRecords(tags string, files []string) error {
-	units, _, cleanup, err := discover(tags)
+	units, _, cleanup, err := discover(build{tags: tags})
 	if err != nil {
 		return err
 	}

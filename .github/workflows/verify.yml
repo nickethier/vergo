@@ -102,10 +102,17 @@ jobs:
           export PATH="$RUNNER_TEMP/quint/node_modules/.bin:$VERGO_JAVA_HOME/bin:$PATH"
           quint --version
           java -version
-          # Apalache uses a fixed localhost port. Serialize test binaries.
           export VERGO_TLC_CLI="$RUNNER_TEMP/vergo"
           go build -o "$VERGO_TLC_CLI" ./cmd/vergo
-          go test -p 1 -race -count=1 -timeout=30m \
+          # The first check downloads Apalache, so it must run alone.
+          (
+            cd "$RUNNER_TEMP"
+            echo "module warm { var x: int action init = x' = 0 action step = x' = x }" > warm.qnt
+            JAVA_HOME="$VERGO_JAVA_HOME" quint verify --max-steps=1 warm.qnt
+          )
+          # Each test is a process, and a process with the race detector waits a
+          # second before it ends. So run more of them than there are CPUs.
+          go run ./internal/citest -race -j 6 -timeout=30m \
             ./cmd/vergo ./internal/quint ./internal/manifest ./internal/conformance \
             ./pkg/... ./specs ./examples/concurrent/... ./examples/distributed/...
 
@@ -263,21 +270,20 @@ jobs:
   # internal/citest. The nightly run covers the older release and the proofs about
   # Go's own library (stdlib.yml). When changing the number of shards, change every "i/n".
   #
-  # A pull request does not repeat Lean checks whose inputs are the same as in
-  # the last run on main or in its own earlier run (see internal/leancache). It
-  # needs fewer runners for that reason. Runs on main check everything again.
+  # Lean does not repeat checks whose inputs are the same as in the last run on
+  # main or in an earlier run of the pull request (see internal/leancache). The
+  # nightly run starts without earlier results and checks everything again. A
+  # release needs a nightly run that passes on its commit.
   core:
     name: core tests ${{ matrix.shard }} (go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
         go: ["1.27.5"]
-        shard: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
-          && '["1/5", "2/5", "3/5", "4/5", "5/5"]'
-          || '["1/7", "2/7", "3/7", "4/7", "5/7", "6/7", "7/7"]') }}
+        shard: ["1/5", "2/5", "3/5", "4/5", "5/5"]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # A change to the proof libraries leaves little to reuse.
+    timeout-minutes: 90
     env:
       GOTOOLCHAIN: local
     steps:
@@ -309,12 +315,20 @@ jobs:
 
       # The keys never match in full, so these restore the newest results.
       - name: Restore the Lean results of the main branch
-        if: github.event_name == 'pull_request'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/lean-results/main
           key: lean-results-main-newest
           restore-keys: lean-results-main-
+
+      # A run on main replaces the results. As earlier results, the ones that it
+      # reuses are handed over again, and those that no test needs are dropped.
+      - name: Treat them as earlier results on main
+        if: github.event_name != 'pull_request'
+        run: |
+          set -eu
+          mkdir -p "$HOME/lean-results/main"
+          mv "$HOME/lean-results/main" "$HOME/lean-results/earlier"
 
       - name: Restore the Lean results of this pull request
         if: github.event_name == 'pull_request'

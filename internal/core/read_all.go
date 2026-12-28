@@ -56,10 +56,20 @@ func memoryReader(t types.Type) *types.Named {
 	return nil
 }
 
-// isReadStand reports whether f stands for io.ReadAll.
-func isReadStand(f *ssa.Function) bool {
+// readTrust says which function that reads from a reader f stands for.
+func readTrust(f *ssa.Function) erasedOperations {
 	name, _, _ := strings.Cut(f.Name(), "_")
-	return f.Pkg != nil && (f.Pkg.Pkg.Path() == "bytes" || f.Pkg.Pkg.Path() == "strings") && name == readStand
+	switch {
+	case f.Pkg == nil:
+		return 0
+	case name == readStand && (f.Pkg.Pkg.Path() == "bytes" || f.Pkg.Pkg.Path() == "strings"), name == restStand:
+		return erasedReadAll
+	case name == limitedStand:
+		return erasedReadLimited
+	case name == structStand:
+		return erasedReadStruct
+	}
+	return 0
 }
 
 // readAll copies io.ReadAll(r) for a reader with a known type, or returns nil.

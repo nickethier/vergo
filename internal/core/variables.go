@@ -798,7 +798,8 @@ const maxFixedPasses = 32
 func (p *Program) FixedPasses() int {
 	n := 0
 	visitExpressions(p, func(e *Expr) bool {
-		if e.Op == "lookup" {
+		// A loop reads a list by number. Text only finds one entry of a map.
+		if e.Op == "lookup" && e.Args[0].Type != "string" {
 			n = max(n, len(e.Args)/2+1)
 		}
 		if e.Op == "list" {

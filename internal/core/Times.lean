@@ -29,10 +29,6 @@ def answer (key : List (BitVec 8)) (part : Nat) : TIME := (rawAnswer key part).v
 instance : Inhabited TIME := ⟨⟨0, 0⟩⟩
 opaque otherAdd (t : TIME) (d : Int) : TIME
 opaque otherSub (t u : TIME) : Int
-opaque otherBefore (t u : TIME) : Bool
-opaque otherAfter (t u : TIME) : Bool
-opaque otherEqual (t u : TIME) : Bool
-opaque otherCompare (t u : TIME) : Int
 opaque otherIsZero (t : TIME) : Bool
 opaque otherUnix (t : TIME) : Int
 opaque otherUnixMilli (t : TIME) : Int
@@ -48,9 +44,13 @@ opaque lock : { f : (α : Type) → α → α // ∀ α x, f α x = x } := ⟨fu
 def hide {α : Type} (x : α) : α := lock.1 α x
 theorem hide_eq {α : Type} (x : α) : hide x = x := lock.2 α x
 
-/-- What the comparisons and Sub look at: two monotonic readings, or else the
-wall clock. -/
+/-- What Sub looks at: two monotonic readings, or else the wall clock. For the
+comparisons, `order` has the same sign for valid times. -/
 def gap (t u : TIME) : Int := if mono t ∧ mono u then t.«f_ext» - u.«f_ext» else total t - total u
+
+def order (t u : TIME) : Int :=
+  if mono t ∧ mono u then t.«f_ext» - u.«f_ext»
+  else if second t = second u then nanosecond t - nanosecond u else second t - second u
 
 def add (t : TIME) (d : Int) : TIME := hide (
   if Valid t ∧ InRange d then
@@ -68,16 +68,24 @@ def sub (t u : TIME) : Int := hide (
     else if 9223372036854775807 < gap t u then 9223372036854775807
     else gap t u
   else otherSub t u)
-def before (t u : TIME) : Bool := hide (
-  if Valid t ∧ Valid u then decide (gap t u < 0) else otherBefore t u)
-def after (t u : TIME) : Bool := hide (
-  if Valid t ∧ Valid u then decide (0 < gap t u) else otherAfter t u)
-def equal (t u : TIME) : Bool := hide (
-  if Valid t ∧ Valid u then decide (gap t u = 0) else otherEqual t u)
-def compare (t u : TIME) : Int := hide (
-  if Valid t ∧ Valid u then if gap t u < 0 then -1 else if 0 < gap t u then 1 else 0 else otherCompare t u)
+-- The comparisons are the same for every time, valid or not.
+def compare (t u : TIME) : Int := hide (if order t u < 0 then -1 else if 0 < order t u then 1 else 0)
+def before (t u : TIME) : Bool := decide (compare t u < 0)
+def after (t u : TIME) : Bool := decide (0 < compare t u)
+def equal (t u : TIME) : Bool := decide (compare t u = 0)
+theorem compare_facts (t u : TIME) : compare u t = -compare t u ∧ -1 ≤ compare t u ∧ compare t u ≤ 1 := by
+  unfold compare; simp only [hide_eq]
+  have : order u t = -order t u := by
+    unfold order
+    by_cases m : mono t ∧ mono u
+    · rw [if_pos m, if_pos m.symm]; omega
+    · rw [if_neg m, if_neg fun h => m h.symm]; repeat' split
+      all_goals omega
+  rw [this]; repeat' split
+  all_goals omega
 def isZero (t : TIME) : Bool := hide (
   if Valid t then decide (total t = 0) else otherIsZero t)
+theorem zero_isZero : isZero ⟨0, 0⟩ = true := by unfold isZero; rw [hide_eq, if_pos (by decide)]; decide
 def unix (t : TIME) : Int := hide (
   if Valid t then wrap64 (total t / 1000000000 - 62135596800) else otherUnix t)
 def unixMilli (t : TIME) : Int := hide (

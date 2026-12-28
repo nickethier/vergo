@@ -27,11 +27,13 @@ const (
 	erasedOutside
 	erasedLocks
 	erasedHandover
-	erasedMapClone  // not translated, see cloneTrust
-	erasedPrinting  // see printingTrust
-	erasedReadAll   // not translated, see readAllTrust
-	erasedPadding   // see PaddedText
-	erasedErrorText // see ErrorText
+	erasedMapClone    // not translated, see cloneTrust
+	erasedPrinting    // see printingTrust
+	erasedReadAll     // not translated, see readAllTrust
+	erasedPadding     // see PaddedText
+	erasedReadLimited // see readLimitedTrust
+	erasedReadStruct  // see readStructTrust
+	erasedErrorText   // see ErrorText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality

@@ -41,8 +41,8 @@ func fakeBMC(t *testing.T, result, itf, exit string) *Runner {
 	return &Runner{Bin: writeFile(t, filepath.Join(t.TempDir(), "quint"), `#!/bin/sh
 set -eu
 case "$*" in
- "verify --backend=apalache --no-invariant --observation=hit --max-steps=1 --main=m --out-itf="*" --out="*" "*"/m.qnt") ;;
- "verify --backend=apalache --max-steps=1 --main=m --invariant=safe --out-itf="*" --out="*" "*"/m.qnt") ;;
+ "verify --server-endpoint=localhost:"[1-9]*" --backend=apalache --no-invariant --observation=hit --max-steps=1 --main=m --out-itf="*" --out="*" "*"/m.qnt") ;;
+ "verify --server-endpoint=localhost:"[1-9]*" --backend=apalache --max-steps=1 --main=m --invariant=safe --out-itf="*" --out="*" "*"/m.qnt") ;;
  *) exit 2;;
 esac
 for arg; do
