@@ -857,6 +857,7 @@ func (u *copyUnit) site(loop *loopBody, call *ast.CallExpr, ends bool) []ast.Stm
 	o, x := loop.unit, loop.stmt
 	proceed, finish, direct, comparisons := o.proceed, o.finish, o.direct, o.comparisons
 	o.maybe++
+	o.c.passes++
 	defer func() {
 		o.proceed, o.finish, o.direct, o.comparisons = proceed, finish, direct, comparisons
 		o.maybe--
