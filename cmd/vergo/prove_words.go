@@ -28,14 +28,18 @@ var variableShift = regexp.MustCompile(` <<< \((min [^0-9]|[^)]*[a-zA-Z])`)
 // others can take long to find out that a width is not a constant.
 func withWords(p *core.Program, model, contract, proof string, library libraries) (string, libraries) {
 	var links strings.Builder
+	var names []string
 	for _, name := range wordCounts {
 		for _, ns := range functionNamespaces(p, "", []string{"math/bits"}, name) {
+			names = append(names, "← "+ns+".counted", ns+".implementation")
 			links.WriteString("link_" + strings.ToLower(name) + " " + ns + "\n")
 			// The code of the function would only be in the way.
 			proof = regexp.MustCompile(`([\[ ])`+regexp.QuoteMeta(ns)+`\.implementation\b`).ReplaceAllString(proof, "${1}"+ns+".counted")
 		}
 	}
-	if links.Len() == 0 && !variableShift.MatchString(model) {
+	// Before the first function, a model defines what a shift of any type is.
+	_, code, _ := strings.Cut(model, "def implementation")
+	if links.Len() == 0 && !variableShift.MatchString(code) {
 		return proof, library
 	}
 	result := caseResult(model, contract)
@@ -51,7 +55,12 @@ func withWords(p *core.Program, model, contract, proof string, library libraries
       (repeat' split_plain) <;> first
         | omega
         | (count_cases <;> (repeat' (split_if <;> (try count_values))) <;> first | omega | word_bound | word_close))
-` + attempt
+` + attempt + `  | attempt (
+      -- The code itself settles some rules in which only its input is unknown.
+      simp only [` + strings.Join(names, ", ") + `]
+      (try simp only [` + result + `])
+      bits)
+`
 	}
 	proof = strings.Replace(proof, "import RuleBits\n", "import RuleBits\nimport RuleWords\n", 1)
 	proof = strings.Replace(proof, "\ntheorem proved ", "\n"+links.String()+"\nopen RuleWords in\ntheorem proved ", 1)

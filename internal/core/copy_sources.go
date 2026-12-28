@@ -52,6 +52,12 @@ func newSourceTable(ps []*packages.Package, cfg packages.Config) *sourceTable {
 	return t
 }
 
+// lasting reports whether p belongs to the program itself, so that what is known
+// about it is worth keeping for other roots.
+func (t *sourceTable) lasting(p *types.Package) bool {
+	return t != nil && t.packages[p] != nil && !t.packages[p].temporary
+}
+
 // declaration returns the declaration of f with its body, or nil.
 func (t *sourceTable) declaration(f *types.Func) (*packageSource, *ast.FuncDecl) {
 	if t == nil || f == nil {
