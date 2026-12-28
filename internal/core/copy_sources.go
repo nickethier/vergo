@@ -122,6 +122,9 @@ func (t *sourceTable) reason(f *types.Func) copyReason {
 				v, _, _ := src.elementPointer(decl, x)
 				parts = v != nil
 			}
+			if v, _ := src.ownPointer(decl, x); v != nil {
+				lends = true
+			}
 		case *ast.IfStmt:
 			reserves = reserves || reservedSlice(src.info, x) != nil
 		case *ast.RangeStmt:

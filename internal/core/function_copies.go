@@ -204,6 +204,9 @@ func (c *copier) root(src *packageSource, decl *ast.FuncDecl, obj *types.Func, a
 	p.names[obj.Name()]++
 	u := &copyUnit{c: c, src: src, decl: decl, node: decl, pkg: p, name: obj.Name(), subst: substitution(typeParameters(obj), args)}
 	u.start()
+	if c.more.inputs {
+		u.inputs = src.ownInputs(decl)
+	}
 	old := obj.Signature()
 	var recv *types.Var
 	if old.Recv() != nil {

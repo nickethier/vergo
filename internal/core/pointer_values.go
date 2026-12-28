@@ -671,7 +671,7 @@ func (b *bodyValidator) validatePointers() error {
 	if !found {
 		return nil
 	}
-	if b.p.Writable || b.p.hasMemory() || !frozen && (b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs()) {
+	if b.p.Writable || b.p.hasMemory() || !frozen && (b.p.WritableReceiver || b.p.ReadOnlyReceiver || b.p.localStructs() && b.p.lendsStructs()) {
 		return fmt.Errorf("pointers and interfaces are values only where nothing is written")
 	}
 	for _, block := range b.p.Blocks {

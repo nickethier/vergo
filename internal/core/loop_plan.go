@@ -556,9 +556,11 @@ func (l *lowering) keepStruct(v ssa.Value) bool {
 	return true
 }
 
+// mayKeepStruct reports whether a loop can keep the struct in v as a value. Where
+// pointers are values too, the address of the struct must not become one.
 func (l *lowering) mayKeepStruct(v ssa.Value) bool {
 	a, ok := v.(*ssa.Alloc)
-	if !ok || l.p.Writable || l.p.WritableReceiver || l.p.ReadOnlyReceiver || l.p.hasMemory() || l.pointers || l.callback != nil || l.borrow != nil {
+	if !ok || l.p.Writable || l.p.WritableReceiver || l.p.ReadOnlyReceiver || l.p.hasMemory() || l.pointers && !localAccesses(a, true) || l.callback != nil || l.borrow != nil {
 		return false
 	}
 	return structPointer(a.Type()) != nil && l.typ(structPointer(a.Type())) != "" && l.checkLocalStruct(a) == nil

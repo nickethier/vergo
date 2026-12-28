@@ -94,6 +94,7 @@ rules:
   - {name: RuleDownloadPathOneSlash, topic: standard library parsing}
   - {name: RuleDownloadPathRooted, topic: standard library parsing}
   - {name: RuleDrawerNeverNegative, topic: structs in fields}
+  - {name: RuleDropBelowKeepsLarge, topic: lists changed in place}
   - {name: RuleDutyKnown, topic: tables and map helpers}
   - {name: RuleEarlyPollChangesNothing, topic: times}
   - {name: RuleEmptyCodeInvalid, topic: structs in loops}
@@ -175,6 +176,8 @@ rules:
   - {name: RuleLostInRange, topic: errors as values}
   - {name: RuleLostSkipsDelivered, topic: errors as values}
   - {name: RuleLotNumber, topic: shifts and bit masks}
+  - {name: RuleLoudHasNoSmallLetter, topic: lists changed in place}
+  - {name: RuleLoudLength, topic: lists changed in place}
   - {name: RuleLowestPriceFirst, topic: sorting}
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}

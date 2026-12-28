@@ -74,3 +74,18 @@ func RuleTwoVisits(a, b uint) bool {
 	v.Add(b)
 	return v.all == 2 && v.days[a%7] >= 1
 }
+
+func RuleDropBelowKeepsLarge(e *Entry, limit, i int) bool {
+	if e == nil {
+		return true
+	}
+	e.DropBelow(limit)
+	return i < 0 || i >= len(e.Amounts) || e.Amounts[i] >= limit
+}
+
+func RuleLoudLength(code string) bool { return len(Loud(code)) == len(code) }
+
+func RuleLoudHasNoSmallLetter(code string, i int) bool {
+	loud := Loud(code)
+	return i < 0 || i >= len(loud) || loud[i] < 'a' || loud[i] > 'z'
+}

@@ -39,10 +39,13 @@ import (
 type moreCopies struct {
 	flat   bool // It has the code of functions that change a local struct.
 	writes bool // It moves slices with stores to their elements to a struct.
+	inputs bool // It copies the structs behind the pointers that a rule gets, see own_pointers.go.
 }
 
 // help reports whether such a copy can differ from the original.
-func (m moreCopies) help(r copyReason) bool { return m.flat && r.lends || m.writes && r.writes }
+func (m moreCopies) help(r copyReason) bool {
+	return m.flat && r.lends || m.writes && r.writes || m.inputs
+}
 
 // lastRoot tries these copies. It returns nil if none helps.
 func (g *graph) lastRoot(f *ssa.Function, args []types.Type) *Program {
@@ -54,10 +57,16 @@ func (g *graph) lastRoot(f *ssa.Function, args []types.Type) *Program {
 		args = defaultArguments(obj.Signature())
 	}
 	r := g.errors.sources.reason(obj)
+	inputs := false
+	if g.rule {
+		src, decl := g.errors.sources.declaration(obj)
+		inputs = decl != nil && len(src.ownInputs(decl)) != 0
+	}
 	for _, more := range []moreCopies{{flat: true}, {writes: true}, {flat: true, writes: true}} {
-		if more.flat && !r.lends || more.writes && !r.writes {
+		if more.flat && !r.lends && !inputs || more.writes && !r.writes {
 			continue
 		}
+		more.inputs = more.flat && inputs
 		if p := g.lastCopy(f, more, args); p != nil {
 			return p
 		}

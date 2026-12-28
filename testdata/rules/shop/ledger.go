@@ -125,3 +125,25 @@ func (v *Visits) Add(day uint) {
 	v.days[day%7]++
 	v.all++
 }
+
+// DropBelow forgets the amounts of an entry that are below limit.
+func (e *Entry) DropBelow(limit int) {
+	var kept []int
+	for _, a := range e.Amounts {
+		if a >= limit {
+			kept = append(kept, a)
+		}
+	}
+	e.Amounts = kept
+}
+
+// Loud writes a coupon code with capital letters.
+func Loud(code string) string {
+	b := []byte(code)
+	for i, c := range b {
+		if c >= 'a' && c <= 'z' {
+			b[i] = c - 'a' + 'A'
+		}
+	}
+	return string(b)
+}

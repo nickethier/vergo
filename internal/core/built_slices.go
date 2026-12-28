@@ -291,7 +291,8 @@ func isPointer(v ssa.Value) bool {
 }
 
 // makes reports whether x is a call of make, a slice literal, a copy with
-// append([]T(nil), xs...) or the result of a function that makes it.
+// append([]T(nil), xs...), the bytes of a text or the result of a function that
+// makes it.
 func (l *lowering) makes(x ssa.Value) bool {
 	switch v := x.(type) {
 	case *ssa.MakeSlice:
@@ -302,6 +303,8 @@ func (l *lowering) makes(x ssa.Value) bool {
 	case *ssa.Call: // append([]int(nil), xs...) copies xs.
 		b, ok := v.Call.Value.(*ssa.Builtin)
 		return ok && b.Name() == "append" && nilConstant(v.Call.Args[0]) || !ok && l.returnsNew(v, v.Type())
+	case *ssa.Convert:
+		return l.typ(v.X.Type()) == "string" && l.typ(v.Type()) == "[]uint8"
 	case *ssa.Extract:
 		c, ok := v.Tuple.(*ssa.Call)
 		return ok && l.returnsNew(c, v.Type())
