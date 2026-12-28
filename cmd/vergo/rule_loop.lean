@@ -571,6 +571,30 @@ elab "value_facts" : tactic => do
           mkExpectedTypeHint proof (← Core.betaReduce (← inferType proof))
     seen := seen.push (f, d, i)
 
+/-- Use that Compare puts any two times in an order, and its opposite when they
+change places. It is not said that the order is transitive, because it is not when only
+some of the times have a monotonic reading. The other comparisons are written with it.
+Also use that the zero time is one. -/
+elab "order_facts" : tactic => do
+  let facts := `Vergo.Time.compare_facts
+  unless (← getEnv).contains facts do throwError "no times"
+  let mut found := false
+  for e in ← allTerms do
+    if e.hasLooseBVars then continue
+    match e.getAppFnArgs with
+    | (`Vergo.Time.compare, #[t, u]) =>
+      found := true
+      learn (return mkApp2 (mkConst facts) t u)
+    | (`Vergo.Time.isZero, #[t]) =>
+      if t.hasFVar then continue
+      let zero := mkConst `Vergo.Time.zero_isZero
+      let some (_, known, _) := (← withMainContext <| inferType zero).eq? | continue
+      if ← withMainContext <| isDefEq e known then
+        found := true
+        learn do mkExpectedTypeHint zero (← mkEq e (mkConst ``Bool.true))
+    | _ => continue
+  unless found do throwError "no comparison"
+
 /-- Use what is known about Boolean values everywhere. Fails if there is nothing. -/
 elab "boolean_facts" : tactic => do
   let mut seen : Array Expr := #[]
@@ -1033,6 +1057,7 @@ macro "loop_facts" : tactic => `(tactic| (
   (try same_elements) <;>
   (try number_facts) <;>
   (try library_facts) <;>
+  (try order_facts) <;>
   (try sort_facts) <;>
   (try trim_facts) <;>
   (try fold_facts) <;>
@@ -1255,6 +1280,7 @@ def knowsResult (n : Name) : MetaM Bool := do
 /-- Whether to replace a definition by what it stands for. -/
 def opens (n : Name) : MetaM Bool := do
   let s := lastName n
+  if n == `Vergo.Time.before || n == `Vergo.Time.after || n == `Vergo.Time.equal then return true
   if s == "implementation" then return !(← loops n) && !(← knowsResult n) && !(← knownSets).any (·.1 == n)
   return s == "entry" || s == "step" || s == "indexLimit" || s.startsWith "block"
 
@@ -2463,7 +2489,11 @@ def At.walks (a : At) : TacticM (Array Walk) := do
     let passed? ← withLocalDeclD `j (mkConst ``Nat) fun j => do
       let mut shared? := none
       for p in next do
-        let conds := p.conds.map fun c => (put c i j).replaceFVars (fixed.map (·.1)) (fixed.map (·.2))
+        -- A condition can also use the index in another way, such as for the element before.
+        let j' ← mkAppOptM ``Nat.cast #[mkConst ``Int, none, j]
+        let conds := p.conds.map fun c =>
+          let c' := put c i j
+          (if c' != c && v.isFVar then put c' v j' else c').replaceFVars (fixed.map (·.1)) (fixed.map (·.2))
         let conds := conds.filter fun c => c.containsFVar j.fvarId! && !a.states.any (c.containsFVar ·.fvarId!)
         shared? := some <| match shared? with
           | some shared => shared.filter conds.contains
@@ -3311,6 +3341,9 @@ def At.settled (a : At) : MetaM (Array Expr) := do
         unless out.contains e do out := out.push e
   return out
 
+/-- Write `i` for `↑i.toNat` where the loop variable `i` is known not to be negative. -/
+macro "back_to_index" : tactic => `(tactic| (try simp (discharger := omega) only [Int.toNat_of_nonneg]))
+
 /-- What a walk says about the results, with proofs. -/
 def At.walked (a : At) (w : Walk) : TacticM (Array (Expr × Expr)) := do
   let r := a.ran
@@ -3324,7 +3357,9 @@ def At.walked (a : At) (w : Walk) : TacticM (Array (Expr × Expr)) := do
   let mut ends := #[]
   for x in r.results do
     if (← inferType x).isConstOf ``Int then ends := ends.push x
-  if w.up then ends := ends ++ (← sizes (← a.sources)).filter (!ends.contains ·) else ends := ends.push (toExpr (-1 : Int))
+  if w.up then ends := ends ++ (← sizes (← a.sources)).filter (!ends.contains ·) 
+    -- A loop that compares neighbours stops before the first element.
+    else ends := ends ++ #[toExpr (-1 : Int), toExpr (0 : Int)]
   let mut intEnds := #[]
   for e in ends do if (← inferType e).isConstOf ``Int then intEnds := intEnds.push e
   let mut guards := #[none] ++ (← a.constants).map some
@@ -3346,6 +3381,9 @@ def At.walked (a : At) (w : Walk) : TacticM (Array (Expr × Expr)) := do
   -- A guard is of no use where the same is true without it.
   let always := tries.filterMap fun (g, e) => if g.isNone then some e else none
   tries := tries.filter fun (g, e) => g.isNone || !always.contains e
+  unless w.up do
+    let all := tries.filterMap fun (g, e) => if e.int? == some (-1) then some g else none
+    tries := tries.filter fun (g, e) => e.int? != some 0 || !all.contains g
   if tries.isEmpty then return #[]
   let facts ← tries.mapM fun (g, e) => do
     let fact ← seen e
@@ -3363,7 +3401,7 @@ def At.walked (a : At) (w : Walk) : TacticM (Array (Expr × Expr)) := do
         let args ← outcomeArgs e
         if isOutcome e "next" then withFacts (a.known args) fun _ => do
           let here ← proveBy (w.passed.beta #[mkApp (mkConst ``Int.toNat) w.index])
-            `(tactic| (forget_runs; first | known | (subst_vars; first | known | (simp_all; done) | grind)))
+            `(tactic| (forget_runs; first | known | (back_to_index; known) | (subst_vars; first | known | (simp_all; done) | grind)))
           let after := w.index.replaceFVars a.states args
           if w.up then mkAppM ``Each.up #[h, here, ← settleFact (← mkAppM ``LE.le #[after, ← plus w.index])]
           else mkAppM ``Each.down #[h, here, ← settleFact (← mkAppM ``LE.le #[w.index, ← plus after])]

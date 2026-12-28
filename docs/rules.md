@@ -563,13 +563,23 @@ func RuleNotExpiredAtOnce(user string, now time.Time, ttl time.Duration) bool {
 }
 ```
 
+Lists of times work like other lists, as an input, in a field and as a result:
+
+```go
+func InOrder(runs []time.Time) bool { return slices.IsSortedFunc(runs, time.Time.Compare) }
+
+func RuleInOrder(runs []time.Time, i int) bool {
+	return !InOrder(runs) || i < 1 || i >= len(runs) || !runs[i].Before(runs[i-1])
+}
+```
+
 Go's times have a few surprises, and Vergo includes them:
 
 - `t.Add(d).After(t)` is false for a positive `d` if `t` is close to the last time that Go can store. Limit the input, as in `t.Unix() < 0 || t.Unix() > 1<<40`.
-- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`.
+- A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`. For the same reason, a rule that compares two times of a sorted list stays `unproved` unless they are next to each other.
 - `==` also compares the locations, which Vergo does not model. Use `Equal`.
 
-The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both.
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both, and [Milestone 128](milestones/milestone-128.md) is about lists of times.
 
 ### Rules that say too little
 

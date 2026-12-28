@@ -263,7 +263,7 @@ func (s *skipSet) partialElement(t types.Type) bool {
 	switch u := types.Unalias(t).Underlying().(type) {
 	case *types.Slice:
 		named, ok := types.Unalias(u.Elem()).(*types.Named)
-		if !ok || !declaredType(named) || isTime(named) {
+		if !ok || !declaredType(named) {
 			return false
 		}
 		_, ok = named.Underlying().(*types.Struct)
