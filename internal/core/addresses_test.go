@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"net/netip"
 	"net/url"
@@ -92,5 +93,19 @@ func TestAddressesAgainstGo(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The report about a call of netip.ParseAddr also says that a proof supports it.
+// Reports about other unknown calls do not.
+func TestAddressAssumption(t *testing.T) {
+	const text = "These calls run code that Vergo does not know: %s. The proof lets each of them return any value of its type, unrelated to all other calls. Vergo assumes that every such call returns, which excludes a panic, and that it changes nothing that the checked code uses."
+	for call, supported := range map[string]bool{"netip.ParseAddr with Addr.Is4": true, "Store.Count": false} {
+		var a core.RuleAssumptions
+		a.Add("Rule", []string{fmt.Sprintf(text, call)}, nil)
+		lines := a.Lines()
+		if len(lines) != 1 || !strings.Contains(lines[0], call) || strings.Contains(lines[0], "Separate proofs support this") != supported {
+			t.Errorf("%s: %q", call, lines)
+		}
 	}
 }

@@ -17,7 +17,7 @@ import (
 // faked reports whether the driver can implement an interface of the package.
 func faked(t types.Type) bool {
 	named, ok := t.(*types.Named)
-	return ok && named.Obj().Pkg() != nil && types.IsInterface(t) && fakeable(t, named.Obj().Pkg(), map[types.Type]bool{})
+	return ok && named.Obj().Pkg() != nil && types.IsInterface(t) && t.Underlying().(*types.Interface).NumMethods() != 0 && fakeable(t, named.Obj().Pkg(), map[types.Type]bool{})
 }
 
 // fakeable reports whether the driver can make values of a type that a method
@@ -55,7 +55,9 @@ func fakeable(t types.Type, pkg *types.Package, seen map[types.Type]bool) bool {
 				}
 			}
 		}
-		return u.NumMethods() != 0
+		return true
+	case *types.Signature, *types.Chan:
+		return true // Stays nil. A struct can hold it, and the model skips it.
 	}
 	return false
 }

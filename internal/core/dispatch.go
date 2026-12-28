@@ -239,7 +239,10 @@ func (l *lowering) closedInterfaceCall(env bindings, c *ssa.Call) bool {
 	if _, ok := c.Call.Value.(*ssa.Function); !ok || l.variants != nil {
 		return false
 	}
-	for _, arg := range c.Call.Args {
+	for i, arg := range c.Call.Args {
+		if l.ignoredArgument(c, i) {
+			continue
+		}
 		if x := l.value(env, arg); x != nil && x.Type == dependencyFlag {
 			continue // The callee asks code from outside too.
 		}

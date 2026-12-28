@@ -58,7 +58,7 @@ packages:
         feature: type.map
       - selector: InSlice
         code: unsupported_operation
-        feature: type.struct
+        feature: type.map
       - selector: Kept
         code: unsupported_operation
         feature: type.map

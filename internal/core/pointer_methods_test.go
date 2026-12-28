@@ -194,7 +194,7 @@ func TestPointerMethodUses(t *testing.T) {
 		"Counter.Other":   "unsupported local storage",
 		"Counter.Pair":    unordered,
 		"Counter.Plus":    unordered,
-		"Counter.Replace": "fields that are not modeled",
+		"Counter.Replace": "unsupported writable receiver use",
 		"Set.Address":     "receiver field address escapes",
 		"Set.Bound":       "unsupported receiver use",
 		"Set.Nil":         "unsupported receiver use",

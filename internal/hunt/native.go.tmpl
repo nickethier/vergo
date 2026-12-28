@@ -145,7 +145,9 @@ func huntFill(v reflect.Value, r *rand.Rand, depth int) {
 		if r.IntN(3) == 0 {
 			return
 		}
-		if v.Type() == reflect.TypeFor[error]() {
+		if v.NumMethod() == 0 {
+			v.Set(reflect.ValueOf(r.IntN(9)))
+		} else if v.Type() == reflect.TypeFor[error]() {
 			v.Set(reflect.ValueOf(errors.New("failed")))
 		} else {
 			v.Set(reflect.ValueOf(huntFakes[v.Type()].value))
@@ -203,7 +205,7 @@ func huntDumpValue(v reflect.Value) (out huntValue) {
 		for i := range v.NumField() {
 			out.Fields = append(out.Fields, huntDumpValue(v.Field(i)))
 		}
-	case reflect.Interface:
+	case reflect.Interface, reflect.Func, reflect.Chan:
 		if !v.IsNil() {
 			out.Word = 1
 		}

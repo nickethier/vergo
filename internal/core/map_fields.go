@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"go/types"
+	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -44,18 +45,18 @@ func mapField(t types.Type) bool {
 	return true
 }
 
+// unmodeledMap matches a refusal of a map field, also in a called function.
+var unmodeledMap = regexp.MustCompile(`field \S+ of type map\[.* is not modeled`)
+
 // withMapFields lowers f again with a model for maps in struct fields. err says
 // why it failed without one, and stays the answer if the maps were not the reason.
 func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
 	if g.fieldMaps || !g.missedMap && (g.skips == nil || !g.skips.missed) {
 		return nil, err
 	}
-	other := g.fresh()
-	other.fieldMaps, other.pointers, other.values, other.rule = true, g.pointers, g.values, g.rule
-	other.variants = g.variants
-	other.lends, other.readOnly.concrete = g.lends, g.readOnly.concrete
+	other := g.withFields()
 	p, second := other.checked(f, args...)
-	g.refused = g.refused || other.refused
+	g.refused, g.missedPart = g.refused || other.refused, g.missedPart || other.missedPart
 	if second == nil {
 		return p, nil
 	}
@@ -64,13 +65,36 @@ func (g *graph) withMapFields(f *ssa.Function, err error, args ...types.Type) (*
 		return p, nil
 	}
 	var op *instructionError
-	if errors.As(err, &op) && op.feature == FeatureMap || strings.Contains(second.Error(), changesHeldMap) || strings.Contains(err.Error(), writesOtherMap) {
+	if errors.As(err, &op) && op.feature == FeatureMap || unmodeledMap.MatchString(err.Error()) || strings.Contains(second.Error(), changesHeldMap) || strings.Contains(err.Error(), writesOtherMap) {
 		if third != nil {
 			return nil, third
 		}
 		return nil, second
 	}
 	return nil, err
+}
+
+// withFields starts another attempt in which structs can hold maps.
+func (g *graph) withFields() *graph {
+	other := g.fresh()
+	other.fieldMaps, other.pointers, other.values, other.rule = true, g.pointers, g.values, g.rule
+	other.variants, other.errors, other.fieldParts = g.variants, g.errors, g.fieldParts
+	other.lends, other.readOnly.concrete = g.lends, g.readOnly.concrete
+	return other
+}
+
+// withPartFields lowers f again with a model for lists and maps of structs that
+// have skipped fields. Only code that uses such a list or map needs it. err says
+// why the other attempts failed.
+func (g *graph) withPartFields(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
+	if g.fieldParts || g.fieldMaps || !g.missedPart || !g.fieldRules().any() {
+		return nil, err
+	}
+	other := g.withFields()
+	other.fieldMaps, other.fieldParts = false, true
+	p, second := other.checked(f, args...)
+	g.refused = g.refused || other.refused
+	return p, second
 }
 
 // holdsMap reports whether a value of type t is a struct with a map, or has one.

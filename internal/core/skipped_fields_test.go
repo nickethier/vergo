@@ -105,7 +105,7 @@ func TestSkippedFieldUses(t *testing.T) {
 		"Cache.Evict":       "field onEvict of type func(uint64)",
 		"Cache.Unlock":      "field lock of type chan struct{}",
 		"Cache.Addr":        "field watch of type *uint64",
-		"Cache.Clear":       "assignment of",
+		"Cache.Clear":       "unsupported receiver use",
 		"Version.Pre":       "field pre of type [1]string",
 		"Version.Same":      "comparison of",
 		"Version.Boxed":     "conversion to an interface of",
