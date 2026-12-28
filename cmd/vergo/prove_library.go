@@ -61,6 +61,7 @@ var textLibraries = []textLibrary{
 	{[]string{"path", "internal/filepathlite"}, []string{"Clean"}, newLibrary("RulePath", &rulePath, textModule), "path"},
 	{[]string{"net/url"}, []string{"escape"}, newLibrary("RuleEscape", &ruleEscape, textModule, splitModule), "escape"},
 	{[]string{"net/url"}, []string{"unescape"}, newLibrary("RuleUnescape", &ruleUnescape, textModule, splitModule), "unescape"},
+	{[]string{"math/bits"}, wordCounts, wordsModule, "word"},
 	{[]string{"strings", "unicode/utf8"}, []string{"ValidString", "DecodeLastRuneInString", "ToValidUTF8"}, newLibrary("RuleValid", &ruleValid, runeModule), "valid"},
 	{[]string{"strconv"}, []string{"Atoi", "ParseInt"}, newLibrary("RuleAtoi", &ruleAtoi, textModule), "atoi"},
 }
@@ -104,6 +105,9 @@ func withTexts(p *core.Program, model, proof string) string {
 			body = "first | " + body
 		}
 		links.WriteString("macro_rules | `(tactic| library_" + t.name + ") => `(tactic| (" + body + "))\n")
+	}
+	if slices.ContainsFunc(used, func(l textLibrary) bool { return l.library == wordsModule }) {
+		links.WriteString("macro_rules | `(tactic| library_close) => `(tactic| word_places)\n")
 	}
 	proof = strings.Replace(proof, "import RuleLoop\n", "import RuleLoop\n"+imports.String(), 1)
 	proof = strings.Replace(proof, "\n\n", "\n\n"+links.String()+"\n", 1)
@@ -158,7 +162,7 @@ func functionCopies(p *core.Program, ns string, packages []string, name string) 
 		return []functionCopy{{ns[1:], p}}
 	}
 	var out []functionCopy
-	for i, c := range p.Callees {
+	for i, c := range p.RenderedCallees() {
 		out = append(out, functionCopies(c, ns+"."+core.CalleeNamespace(i), packages, name)...)
 	}
 	return out

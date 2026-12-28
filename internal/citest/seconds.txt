@@ -256,7 +256,7 @@ try TestCrash 9
 try TestFakes 6
 try TestHang 6
 try TestSave 6
-vergo TestAddressRules 450
+vergo TestAddressRules 230
 vergo TestArithmeticRules 111
 vergo TestAtoiRules 467
 vergo TestAutoCLI 8
@@ -391,6 +391,7 @@ vergo TestEqualFoldRules 558
 vergo TestErrorRules 81
 vergo TestEscapeRules 75
 vergo TestExportStandaloneRegression 22
+vergo TestFalseAddressRules 230
 vergo TestFalseRulesAreNotProved 32
 vergo TestFalseSeveralLoopRules 206
 vergo TestFieldsRules 383
@@ -527,5 +528,6 @@ vergo TestVerifyRules 81
 vergo TestVerifyVariableRules 86
 vergo TestVerifyVariadicRules 125
 vergo TestWholeNumberRules 130
+vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207

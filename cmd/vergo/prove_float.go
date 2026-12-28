@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nickethier/vergo/internal/core"
@@ -80,6 +81,14 @@ var convertModule = generatedLibrary("RuleFloatConvert", func() string {
 // by arithmetic or a conversion.
 func calculatesFloats(model string) bool { return strings.Contains(model, core.FloatDefinitions()) }
 
+// noFloats stops an attempt if the rule depends on a floating-point number. Code
+// for integers can convert constants, or keep numbers of both kinds in a struct.
+const noFloats = `open Lean Elab Tactic in
+elab "no_floats" : tactic => withMainContext do
+  if (← RuleArithmetic.allTerms).any fun e => e.isConst && [` + "`Vergo.Float, `Vergo.Float32, `Vergo.Float64].contains e.constName!.getPrefix" + ` then throwError "a float"
+
+`
+
 // floatProof splits a rule into its cases and uses the facts about rounded
 // arithmetic in rule_float.lean. It also returns the modules it imports.
 func floatProof(model, contract string) (string, libraries) {
@@ -108,7 +117,14 @@ func floatProof(model, contract string) (string, libraries) {
 			names = append(names, "float64_floor", "float64_ceil", "float64_trunc", "float64_round")
 		}
 	}
-	proof := ruleProofWith(model, contract, imports.String()+same+lemmas.String(), `  | attempt (
+	if !slices.Contains(library.all(), arithmeticModule) {
+		library = append(library, arithmeticModule)
+	}
+	proof := ruleProofWith(model, contract, "import RuleArithmetic\n"+imports.String()+same+noFloats+lemmas.String(), `  | attempt (
+      (try simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte])
+      no_floats
+      (repeat' split_if) <;> (try simp only [`+caseResult(model, contract)+`, decide_eq_true_eq] at *) <;> settle)
+  | attempt (
       simp only [`+strings.Join(names, ", ")+`]
 `+splitCases(model, contract, "float_facts")+")\n")
 	return proof, library

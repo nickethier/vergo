@@ -1263,6 +1263,13 @@ def matches_ (n : Name) : Bool :=
   let s := lastName n
   n == `Vergo.Run.bind || n == `Vergo.Outcome.bind || n == `Vergo.Outcome.bindOr || s.startsWith "ran"
 
+/-- What stands for a function without loops whose results a library knows, such as
+those of math/bits. Its code would only be in the way. -/
+def counted? (n : Name) : MetaM (Option Expr) := do
+  unless lastName n == "implementation" do return none
+  let some info := (← getEnv).find? (n.getPrefix ++ `counted) | return none
+  return info.type.eq?.map (·.2.2)
+
 /-- Replace all such definitions, also those that depend on a call's result. -/
 partial def openAll (e : Expr) (which : Name → MetaM Bool := opens) : MetaM Expr := do
   RuleSort.useNames <| ← Meta.transform e (pre := fun e => do
@@ -1271,6 +1278,7 @@ partial def openAll (e : Expr) (which : Name → MetaM Bool := opens) : MetaM Ex
       let (s, c) := (e.getArg! 0, e.getArg! 1)
       if n == `Vergo.indexByte then return .visit (mkApp2 (mkConst ``RuleSplit.index) s c)
       return .visit (← mkAppOptM ``Nat.cast #[mkConst ``Int, none, ← mkAppM ``List.count #[c, s]])
+    if let some known ← counted? n then return .visit (mkAppN known e.getAppArgs).headBeta
     unless floats n || (← which n) do return .continue
     match ← delta? e with
     | some e => return .visit e.headBeta
@@ -1423,10 +1431,15 @@ def proveBy (goal : Expr) (t : TacticM Syntax) : TacticM Expr := do
   unless rest.isEmpty do throwError "open goals for {goal}"
   instantiateMVars m
 
+/-- What proves a fact where a library knows more than linear arithmetic can use. -/
+syntax "library_close" : tactic
+macro_rules | `(tactic| library_close) => `(tactic| fail "no library")
+
 /-- Prove a fact that the search already found to be true. -/
 def settleFact (goal : Expr) : TacticM Expr := proveBy goal
   `(tactic| (intros; forget_runs; first
     | (exfalso; linear)
+    | library_close
     | (loop_facts <;> (repeat' apply And.intro) <;> (try intros) <;> loop_close)))
 
 /-- Forget everything that is not about numbers and lengths. -/
@@ -4377,7 +4390,9 @@ def fromOne (hard : Bool) (level : Nat) (r : Ran) (goal : Expr) (more : At → M
   r.withPass fun a => do
   let facts ← a.keeps hard ((← a.guesses level inputs goal) ++ (← a.growth) ++ (← more a)) #[] #[(#[], a.init)]
   for p in a.done do
-    unless (← follow hard a.states (a.facts ++ facts ++ (← a.along p)) #[goal])[0]! do throwError "one loop does not give {goal}"
+    let known := a.facts ++ facts ++ (← a.along p)
+    unless ← closes (← mkForallFVars a.states (← known.foldrM (mkArrow · ·) goal)) (← `(tactic| (intros; forget_runs; library_close))) 100000 do
+      unless (← follow hard a.states known #[goal])[0]! do throwError "one loop does not give {goal}"
   let (I, pass) ← a.proveKeeps facts goal
   let first ← outside a.states <| settleFact (conj (facts.map (·.replaceFVars a.states a.init)))
   return mkAppN (mkConst ``alone) #[r.S, r.R, r.M, r.C, ← tuple a.init, ← tuple r.results, I, goal, pass, r.proof, first]

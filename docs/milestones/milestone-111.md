@@ -61,5 +61,5 @@ With Lean 4.22.0 and Go 1.26.12 or 1.27.5 on PATH, run
 
 ```sh
 go test ./internal/core -run TestAddresses
-go test ./cmd/vergo -run 'TestAddressRules|TestEscapeRules|TestConformance$/m111'
+go test ./cmd/vergo -run 'AddressRules|TestEscapeRules|TestConformance$/m111'
 ```
