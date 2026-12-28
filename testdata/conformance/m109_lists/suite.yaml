@@ -8,7 +8,7 @@ packages:
       - {selector: Dir.Count, code: unsupported_operation, feature: type.slice}
       - {selector: AppendHere, code: unsupported_operation, feature: type.struct}
       - {selector: Build, code: unsupported_operation, feature: type.struct}
-      - {selector: ByCall, code: unsupported_operation, feature: expr.composite_literal}
+      - {selector: ByCall, code: unsupported_callee, feature: func.call}
       - {selector: Choices, code: unsupported_operation, feature: func.recursion}
       - {selector: Cycle, code: unsupported_operation, feature: type.struct}
       - {selector: Drain, code: unsupported_extraction, feature: stmt.for}
