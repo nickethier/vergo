@@ -673,7 +673,7 @@ With it, `strings.Contains`, `Index`, `Cut`, `Count`, `IndexByte`, `ContainsRune
 
 ### Format a text
 
-`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, and with strings and whole numbers as arguments. `%d` can have a width up to 100, as in `%04d`, `%4d` and `%-4d`. Other flags and widths are rejected. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number, filled up to the width. Reports state this assumption, and tests compare it with real Go. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
+`fmt.Sprintf("%s:%d", name, n)` works for a constant format with the verbs `%s`, `%d` and `%v`, and with strings and whole numbers as arguments. `%d` can have a width up to 100, as in `%04d`, `%4d` and `%-4d`. Other flags and widths are rejected. fmt finds out the types of its arguments while it runs, so Vergo does not translate it. It assumes that the result is the format with each verb replaced by the string, or by the decimal digits of the number, filled up to the width. Reports state this assumption, and tests compare it with real Go. For whole numbers, [a proof about Go's code](../stdlib/README.md#numbers-in-fmt) supports it. `vergo verify` proves many rules about such texts, for example that two orders never have the same label. [Milestone 92](milestones/milestone-92.md) has examples and proofs.
 
 ### Build a text
 

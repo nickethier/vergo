@@ -17,7 +17,8 @@ export vergo logs
   echo slices-sort-stable-func
   echo strings-index
   echo netip-parse-addr
-  sed -n 's/^  - name: //p' vergo.yaml | grep -vx -e slices-sort -e slices-sort-func -e slices-sort-stable-func -e strings-index -e netip-parse-addr
+  echo fmt-number
+  sed -n 's/^  - name: //p' vergo.yaml | grep -vx -e slices-sort -e slices-sort-func -e slices-sort-stable-func -e strings-index -e netip-parse-addr -e fmt-number
 } | xargs -P "$jobs" -I{} sh -c '
   start=$(date +%s)
   if "$vergo" verify "$1" >"$logs/$1" 2>&1; then result=ok; else result=FAIL; fi

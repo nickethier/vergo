@@ -17,6 +17,8 @@ func Support(name string) (string, bool) {
 		src, err := files.ReadFile(name + ".lean")
 		digits := strings.NewReplacer("namespace Vergo", "namespace "+name, "end Vergo", "end "+name).Replace(Decimal())
 		return digits + "\n" + string(src), err == nil
+	case "PaddedText":
+		return strings.NewReplacer("namespace Vergo", "namespace "+name, "end Vergo", "end "+name).Replace(Decimal() + "\n" + Padded()), true
 	}
 	return "", false
 }
