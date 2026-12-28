@@ -151,7 +151,7 @@ func scan(m module, dir string) (core.DiscoveryReport, error) {
 			return none, err
 		}
 	}
-	return core.DiscoverBlockers(dir, "", "./...")
+	return core.EstimateBlockers(dir, "./...")
 }
 
 func copyTree(dst, src string) error {

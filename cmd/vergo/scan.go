@@ -44,7 +44,7 @@ func scanModule(root string, args []string) (any, string, error) {
 			report, err = core.DiscoverSelector(root, a.target.Package, a.target.Func)
 		}
 	} else if allBlockers {
-		report, err = core.DiscoverBlockers(root, "", args...)
+		report, err = core.EstimateBlockers(root, args...)
 	} else {
 		report, err = core.Discover(root, args...)
 	}
@@ -52,7 +52,7 @@ func scanModule(root string, args []string) (any, string, error) {
 	// Suggestions need a second load of the packages, and the JSON report does
 	// not include them.
 	if !flags["--json"] {
-		writeScan(&out, root, report, one, one || allBlockers || flags["--all"])
+		writeScan(&out, root, report, one, one || allBlockers || flags["--all"], allBlockers)
 	}
 	if err != nil {
 		if len(report.Packages) == 1 && report.Packages[0].FailedStage == "declaration" {
@@ -65,7 +65,7 @@ func scanModule(root string, args []string) (any, string, error) {
 	return report, out.String(), err
 }
 
-func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, one, all bool) {
+func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, one, all, listed bool) {
 	stats := report.Stats
 	suggested, err := core.Suggest(root, report, maxSuggestions)
 	if !one {
@@ -110,6 +110,9 @@ func writeScan(out *strings.Builder, root string, report core.DiscoveryReport, o
 	if stats.Blocked != 0 {
 		fmt.Fprintf(out, "What stops the others: %s.\n", blockerSummary(stats.FeatureCounts))
 		fmt.Fprintln(out, "Moving a decision into a small function of numbers, strings, booleans or plain structs often gets past this.")
+	}
+	if stats.Blocked != 0 && listed {
+		fmt.Fprintln(out, "The lists of blockers are estimates. For a list from the compiler, name one function: vergo scan ./pkg:Func --all-blockers.")
 	}
 	if generated != 0 {
 		fmt.Fprintf(out, "Not counted: %s in generated files. Vergo can model %d of them.\n", plural(generated, "function"), stats.GeneratedCandidates)
@@ -221,7 +224,13 @@ func writeSymbols(out *strings.Builder, report core.DiscoveryReport, one bool) {
 					fmt.Fprintln(out, "    Go feature", s.Blocker.Feature)
 				}
 				writeScanIssue(out, s.Blocker.Code, *s.Blocker)
-				writeBlockers(out, s.Blockers)
+				if one {
+					if len(s.Blockers) != 0 {
+						writeEveryBlocker(out, "    ", s.Blockers, s.Complete)
+					}
+				} else {
+					writeBlockers(out, s.Blockers)
+				}
 			} else {
 				if s.RuleLimit != "" {
 					fmt.Fprintf(out, "    %s\n", s.RuleLimit)
@@ -279,7 +288,7 @@ func writeBlockers(out *strings.Builder, blockers []core.Blocker) {
 	if len(blockers) == 0 {
 		return
 	}
-	fmt.Fprintln(out, "    All known blockers")
+	fmt.Fprintln(out, "    All known blockers, estimated")
 	for _, b := range blockers {
 		fmt.Fprintf(out, "      %s: %s", b.Fix, b.Message)
 		if b.Location != nil {
