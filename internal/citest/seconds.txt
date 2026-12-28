@@ -478,6 +478,7 @@ vergo TestRoundSource 8
 vergo TestRulesCommand 7
 vergo TestScanComposition 23
 vergo TestScanContracts 29
+vergo TestScheduleRules 300
 vergo TestSealedRules 107
 vergo TestSearchRules 63
 vergo TestSetupBuildsLibrary 5
@@ -538,3 +539,4 @@ vergo TestWholeNumberRules 130
 vergo TestWordRules 163
 vergo TestWorkspaceRoot 20
 vergo TestWriterRules 207
+vergo TestZoneRules 200

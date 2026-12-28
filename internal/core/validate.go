@@ -914,6 +914,8 @@ func (b *bodyValidator) expr(e *Expr, want string, d int) error {
 		args = []string{"string"}
 	case "index-byte", "count-byte":
 		t, args = "int", []string{"string", "uint8"}
+	case zoneOffset, zoneShift:
+		t, args = "int64", []string{locationWord, "int64"}
 	case textSearch:
 		if len(e.Args) != 2 || !longerText(e.Args[1]) {
 			return fmt.Errorf("search for a text that is not a constant of two or more bytes")

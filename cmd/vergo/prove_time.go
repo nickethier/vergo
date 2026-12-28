@@ -43,10 +43,10 @@ func usesTimes(model string) bool { return strings.Contains(model, "\nnamespace 
 func usesDates(model string) bool { return strings.Contains(model, "\ndef dayNumber ") }
 
 // dateHint says what is most likely missing in a rule about dates.
-const dateHint = " Vergo knows the date and the hour of a time only in UTC, so call UTC() before Year, Day, Hour and the like."
+const dateHint = " Vergo knows nothing about how far a time zone is from UTC. If the rule depends on that, call UTC() before Year, Day, Hour and the like."
 
 // timeNames unfolds what does not depend on the moment: the location of a time, and
-// whether a call needs the offset of a time zone.
+// that the offset of UTC is zero.
 func timeNames(model string) []string {
 	names := []string{"Vergo.Time.utc", "Vergo.Time.loc", "RuleTimes.moved_loc", "RuleTimes.add_loc", "RuleTimes.fromUnix_loc", "RuleTimes.fromMilli_loc"}
 	if !usesDates(model) {
@@ -55,12 +55,12 @@ func timeNames(model string) []string {
 	for _, name := range dateNames {
 		names = append(names, "Vergo.Time."+name)
 	}
-	return append(names, "RuleTimes.utcDate_loc", "Int.add_zero", "true_or", "or_true", "↓reduceIte", "BitVec.reduceEq")
+	return append(names, "RuleTimes.utcDate_loc", "RuleTimes.zoneDate_loc", "RuleTimes.offset_nil", "RuleTimes.offset_utc", "Int.add_zero", "true_or", "or_true", "↓reduceIte", "BitVec.reduceEq")
 }
 
 var dateNames = []string{
 	"date", "year", "month", "day", "yearDay", "weekday", "clock", "hour", "minute", "secondOf", "inZone", "makeDate", "addDate",
-	"inUTC", "yearDayOf",
+	"offset", "yearDayOf",
 }
 
 // timeFacts says what a proof needs to know about these definitions. It names the
@@ -95,7 +95,7 @@ func withTimes(model, proof string, library libraries) (string, libraries) {
 func timeCalls(model, cases string) string {
 	step := "time_step | split_if"
 	if usesDates(model) {
-		step = "guard_step | date_step | time_step | far_day | date_split | far_date"
+		step = "guard_step | date_step | time_step | far_day | date_split | far_date | same_days"
 	}
 	return `  | attempt (
       (repeat' first | ` + step + `) <;>

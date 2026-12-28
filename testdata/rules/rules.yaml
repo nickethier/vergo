@@ -64,6 +64,7 @@ rules:
   - {name: RuleClampBelowHigh, topic: floating-point numbers, false: Clamp returns NaN for NaN}
   - {name: RuleClampInRange, topic: floating-point numbers}
   - {name: RuleClerkCloses, topic: tables and map helpers, false: a clerk may also sell}
+  - {name: RuleClosedAllDay, topic: dates in time zones}
   - {name: RuleClosedDepot, topic: errors as values}
   - {name: RuleClosedNotEditable, topic: named strings and numbers}
   - {name: RuleClosureMut, topic: examples of real code}
@@ -259,7 +260,10 @@ rules:
   - {name: RuleOncePerMomentShortens, topic: insert and compact}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
   - {name: RuleOpenAccountInCredit, topic: constructors}
+  - {name: RuleOpenAllDay, topic: dates in time zones}
   - {name: RuleOpenDayIsOpen, topic: shifts and bit masks}
+  - {name: RuleOpenOrClosed, topic: dates in time zones}
+  - {name: RuleOpensInZone, topic: dates in time zones}
   - {name: RuleOrderDateFixed, topic: strings, false: a year can have more than four digits}
   - {name: RuleOrderDateLength, topic: strings}
   - {name: RuleOrderFilesDiffer, topic: strings}
@@ -413,6 +417,8 @@ rules:
   - {name: RuleShippedOnlyFromPaid, topic: named strings and numbers}
   - {name: RuleShipsLater, topic: dates}
   - {name: RuleShipsOnOpenDay, topic: dates}
+  - {name: RuleShopDateIsADate, topic: dates in time zones}
+  - {name: RuleShopDateIsUTC, topic: dates in time zones, false: the shop can be in another time zone}
   - {name: RuleShortCode, topic: structs in fields}
   - {name: RuleShortTapeFails, topic: functions as values}
   - {name: RuleShortTitleIsText, topic: strings}

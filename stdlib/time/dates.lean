@@ -24,33 +24,38 @@ theorem small {x : Int} (h : -9223372036854775808 ≤ x) (k : x ≤ 922337203685
 theorem natInt {n : Nat} (h : n < 9223372036854775808) : (BitVec.ofNat 64 n).toInt = n := by
   rw [BitVec.toInt_ofNat', Int.bmod_def]; omega
 
-theorem raw_abs (t : T) : Source.Hour.Callee0.implementation t = inUTC t (BitVec.ofNat 64 (seconds t).toNat) := by
+theorem raw_abs (t : T) : Source.Hour.Callee0.implementation t = BitVec.ofNat 64 (seconds t (offset t)).toNat := by
   have s : Source.Hour.Callee0.Callee0.implementation t = (BitVec.ofInt 64 ((-62135596800 : Int) + second t)).toInt := by
     unfold Source.Hour.Callee0.Callee0.implementation; rw [show Source.Hour.Callee0.Callee0.Callee0.implementation t = second t from raw_sec t]
-  have e : BitVec.ofInt 64 (BitVec.ofInt 64 ((9223372028741760000 : Int) + (BitVec.ofInt 64 ((BitVec.ofInt 64 ((-62135596800 : Int) + second t)).toInt + 0)).toInt)).toInt
-      = BitVec.ofNat 64 (seconds t).toNat := by
-    unfold seconds; rw [hide_eq]
+  have left : ∀ a b : Int, BitVec.ofInt 64 ((BitVec.ofInt 64 a).toInt + b) = BitVec.ofInt 64 (a + b) := by
+    intro a b; rw [BitVec.ofInt_add, BitVec.ofInt_toInt, ← BitVec.ofInt_add]
+  have e : ∀ o : Int, BitVec.ofInt 64 ((9223372028741760000 : Int) + (BitVec.ofInt 64 ((BitVec.ofInt 64 ((-62135596800 : Int) + second t)).toInt + o)).toInt)
+      = BitVec.ofNat 64 (seconds t o).toNat := by
+    intro o; unfold seconds; rw [hide_eq, left, Int.add_comm 9223372028741760000, left]
     apply BitVec.eq_of_toNat_eq
-    rw [BitVec.ofInt_toInt, BitVec.toNat_ofInt, BitVec.toInt_ofInt, BitVec.toInt_ofInt, BitVec.toNat_ofNat, Int.bmod_def, Int.bmod_def]; omega
-  unfold Source.Hour.Callee0.implementation Source.Hour.Callee0.Callee1.implementation inUTC
-  rw [s]
+    rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat]; omega
+  have z := e 0
+  rw [Int.add_zero, BitVec.ofInt_toInt] at z
+  have m : moment t = (BitVec.ofInt 64 ((-62135596800 : Int) + second t)).toInt := by unfold moment wrap64; congr 2; omega
+  unfold Source.Hour.Callee0.implementation offset offsetAt
+  rw [s, m, BitVec.ofInt_toInt, BitVec.ofInt_toInt, z, e]
   by_cases a : t.«f_loc» = 0
-  · simp only [a, ne_eq, not_true_eq_false, if_false, true_or, if_true, Vergo.Outcome.bind, e]
+  · simp only [a, ne_eq, not_true_eq_false, if_false, true_or, if_true]
   · by_cases b : t.«f_loc» = 1
-    · simp only [b, ne_eq, not_true_eq_false, show ¬ (1 : BitVec 64) = 0 from by decide, not_false_eq_true, if_false, or_true, if_true, Vergo.Outcome.bind, e]
-    · simp only [a, b, ne_eq, not_false_eq_true, if_false, or_false, if_true, Vergo.Outcome.bind]
+    · simp only [b, ne_eq, not_true_eq_false, show ¬ (1 : BitVec 64) = 0 from by decide, not_false_eq_true, if_false, or_true, if_true]
+    · simp only [a, b, ne_eq, not_false_eq_true, if_false, or_false, if_true]
 
-theorem seconds_nat (t : T) : ((seconds t).toNat : Int) = seconds t ∧ (seconds t).toNat < 18446744073709551616 := by
-  have := seconds_range t; omega
+theorem seconds_nat (t : T) (o : Int) : ((seconds t o).toNat : Int) = seconds t o ∧ (seconds t o).toNat < 18446744073709551616 := by
+  have := seconds_range t o; omega
 
-theorem raw_days (t : T) : Source.Year.Callee1.implementation (BitVec.ofNat 64 (seconds t).toNat) = BitVec.ofNat 64 (dayNumber t).toNat := by
-  have := seconds_nat t
+theorem raw_days (t : T) (o : Int) : Source.Year.Callee1.implementation (BitVec.ofNat 64 (seconds t o).toNat) = BitVec.ofNat 64 (dayNumber t o).toNat := by
+  have := seconds_nat t o
   unfold Source.Year.Callee1.implementation dayNumber
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_udiv, BitVec.toNat_ofNat, BitVec.toNat_ofNat, show (86400 : BitVec 64).toNat = 86400 from rfl]; omega
 
-theorem days_range (t : T) : 0 ≤ dayNumber t ∧ dayNumber t < 213503982334602 := by
-  have := seconds_range t; unfold dayNumber; omega
+theorem days_range (t : T) (o : Int) : 0 ≤ dayNumber t o ∧ dayNumber t o < 213503982334602 := by
+  have := seconds_range t o; unfold dayNumber; omega
 
 theorem raw_mul (x : Nat) (h : x < 4294967296) : Source.Year.Callee2.Callee0.implementation 2939745 (BitVec.ofNat 32 x) =
     (BitVec.ofNat 32 (2939745 * x / 4294967296), BitVec.ofNat 32 (2939745 * x)) := by
@@ -149,25 +154,23 @@ theorem raw_month (d : Int) (h : 0 ≤ d) (k : d < 213503982334602) :
     split <;> omega
   · rw [small (by omega) (by omega)]; omega
 
-theorem raw_clock (t : T) : Source.Clock.Callee1.implementation (BitVec.ofNat 64 (seconds t).toNat) =
-    (clockOf t / 3600, clockOf t % 3600 / 60, clockOf t % 60) := by
-  have := seconds_nat t
-  have c : (BitVec.ofNat 64 (BitVec.ofNat 64 (seconds t).toNat % 86400 : BitVec 64).toNat).toInt = clockOf t := by
+theorem raw_clock (t : T) (o : Int) : Source.Clock.Callee1.implementation (BitVec.ofNat 64 (seconds t o).toNat) =
+    (clockOf t o / 3600, clockOf t o % 3600 / 60, clockOf t o % 60) := by
+  have := seconds_nat t o
+  have c : (BitVec.ofNat 64 (BitVec.ofNat 64 (seconds t o).toNat % 86400 : BitVec 64).toNat).toInt = clockOf t o := by
     unfold clockOf
     rw [BitVec.toNat_umod, BitVec.toNat_ofNat, show (86400 : BitVec 64).toNat = 86400 from rfl, natInt (by omega)]; omega
-  have r : 0 ≤ clockOf t ∧ clockOf t < 86400 := by unfold clockOf; omega
+  have r : 0 ≤ clockOf t o ∧ clockOf t o < 86400 := by unfold clockOf; omega
   unfold Source.Clock.Callee1.implementation
   rw [c]
   clear c
-  generalize clockOf t = c at *
+  generalize clockOf t o = c at *
   rw [Int.tdiv_eq_ediv_of_nonneg r.1]
   rw [small (x := c / 3600) (by omega) (by omega), small (x := c / 3600 * 3600) (by omega) (by omega),
     small (x := c - c / 3600 * 3600) (by omega) (by omega), Int.tdiv_eq_ediv_of_nonneg (a := c - c / 3600 * 3600) (by omega),
     small (x := (c - c / 3600 * 3600) / 60) (by omega) (by omega), small (x := (c - c / 3600 * 3600) / 60 * 60) (by omega) (by omega), small (by omega) (by omega)]
   rw [show c - c / 3600 * 3600 = c % 3600 by omega, show c % 60 = c % 3600 - c % 3600 / 60 * 60 by omega]
 
-theorem bind_inUTC {α β : Type} (t : T) (x : α) (f : α → Vergo.Outcome β) : Vergo.Outcome.bind (inUTC t x) f = if t.«f_loc» = 0 ∨ t.«f_loc» = 1 then f x else .panic := by
-  unfold inUTC; split <;> rfl
 end Source.Dates
 open Source.Dates
 
@@ -177,70 +180,70 @@ theorem Source.In.proved (t : T) (l : BitVec 64) (h : Valid t) : Source.In.imple
   all_goals first | rfl | (simp_all; done) | (simp_all; rfl)
 
 theorem Source.Year.proved (t : T) (_ : Valid t) : Source.Year.implementation t = year t := by
-  have ⟨a, b⟩ := days_range t
+  have ⟨a, b⟩ := days_range t (offset t)
   unfold Source.Year.implementation year
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, raw_days, raw_split _ a b, raw_year _ a b]; rfl
+  rw [show Callee0.implementation t = _ from raw_abs t, raw_days, raw_split _ a b, raw_year _ a b]
 
 theorem Source.ToDate.proved (t : T) (_ : Valid t) : Source.ToDate.implementation t = date t := by
-  have ⟨a, b⟩ := days_range t
+  have ⟨a, b⟩ := days_range t (offset t)
   have ⟨m, d⟩ := raw_month _ a b
   unfold Source.ToDate.implementation date
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show Callee1.implementation _ = _ from raw_days t]
+  rw [show Callee0.implementation t = _ from raw_abs t, show Callee1.implementation _ = _ from raw_days t _]
   unfold Callee2.implementation
   rw [show Callee2.Callee0.implementation _ = _ from raw_split _ a b]
   dsimp only
-  rw [show Callee2.Callee3.implementation _ _ (Callee2.Callee2.implementation _) = _ from raw_year _ a b, m, d]; rfl
+  rw [show Callee2.Callee3.implementation _ _ (Callee2.Callee2.implementation _) = _ from raw_year _ a b, m, d]
 
 theorem Source.Month.proved (t : T) (_ : Valid t) : Source.Month.implementation t = month t := by
-  have ⟨a, b⟩ := days_range t
+  have ⟨a, b⟩ := days_range t (offset t)
   have ⟨m, _⟩ := raw_month _ a b
   unfold Source.Month.implementation month
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show Callee1.implementation _ = _ from raw_days t, show Callee2.implementation _ = _ from raw_split _ a b]
+  rw [show Callee0.implementation t = _ from raw_abs t, show Callee1.implementation _ = _ from raw_days t _, show Callee2.implementation _ = _ from raw_split _ a b]
   rw [← m]; rfl
 
 theorem Source.Day.proved (t : T) (_ : Valid t) : Source.Day.implementation t = day t := by
-  have ⟨a, b⟩ := days_range t
+  have ⟨a, b⟩ := days_range t (offset t)
   have ⟨_, d⟩ := raw_month _ a b
   unfold Source.Day.implementation day
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show Callee1.implementation _ = _ from raw_days t, show Callee2.implementation _ = _ from raw_split _ a b]
+  rw [show Callee0.implementation t = _ from raw_abs t, show Callee1.implementation _ = _ from raw_days t _, show Callee2.implementation _ = _ from raw_split _ a b]
   rw [← d]; rfl
 
 theorem Source.Clock.proved (t : T) (_ : Valid t) : Source.Clock.implementation t = clock t := by
   unfold Source.Clock.implementation clock
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, raw_clock]; rfl
+  rw [show Callee0.implementation t = _ from raw_abs t, raw_clock]
 
-theorem raw_mod (t : T) (n : Nat) (h : 0 < n) (k : n < 1000000) : (BitVec.ofNat 64 (BitVec.ofNat 64 (seconds t).toNat % BitVec.ofNat 64 n : BitVec 64).toNat).toInt = seconds t % n := by
-  have := seconds_nat t
-  have m := Nat.mod_lt (seconds t).toNat h
+theorem raw_mod (t : T) (o : Int) (n : Nat) (h : 0 < n) (k : n < 1000000) : (BitVec.ofNat 64 (BitVec.ofNat 64 (seconds t o).toNat % BitVec.ofNat 64 n : BitVec 64).toNat).toInt = seconds t o % n := by
+  have := seconds_nat t o
+  have m := Nat.mod_lt (seconds t o).toNat h
   rw [BitVec.toNat_umod, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt this.2, Nat.mod_eq_of_lt (show n < 2^64 by omega), natInt (by omega),
     Int.natCast_emod, this.1]
 
 theorem Source.Hour.proved (t : T) (_ : Valid t) : Source.Hour.implementation t = hour t := by
   unfold Source.Hour.implementation hour
-  rw [raw_abs, bind_inUTC, show (86400 : BitVec 64) = BitVec.ofNat 64 86400 from rfl, raw_mod t _ (by decide) (by decide), show ((86400 : Nat) : Int) = 86400 from rfl]
-  have r : 0 ≤ seconds t % 86400 ∧ seconds t % 86400 < 86400 := by omega
+  rw [raw_abs, show (86400 : BitVec 64) = BitVec.ofNat 64 86400 from rfl, raw_mod t _ _ (by decide) (by decide), show ((86400 : Nat) : Int) = 86400 from rfl]
+  have r : 0 ≤ seconds t (offset t) % 86400 ∧ seconds t (offset t) % 86400 < 86400 := by omega
   rw [Int.tdiv_eq_ediv_of_nonneg r.1, small (by omega) (by omega)]; rfl
 
 theorem Source.Minute.proved (t : T) (_ : Valid t) : Source.Minute.implementation t = minute t := by
   unfold Source.Minute.implementation minute
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show (3600 : BitVec 64) = BitVec.ofNat 64 3600 from rfl, raw_mod t _ (by decide) (by decide), show ((3600 : Nat) : Int) = 3600 from rfl]
-  have r : 0 ≤ seconds t % 3600 ∧ seconds t % 3600 < 3600 := by omega
+  rw [show Callee0.implementation t = _ from raw_abs t, show (3600 : BitVec 64) = BitVec.ofNat 64 3600 from rfl, raw_mod t _ _ (by decide) (by decide), show ((3600 : Nat) : Int) = 3600 from rfl]
+  have r : 0 ≤ seconds t (offset t) % 3600 ∧ seconds t (offset t) % 3600 < 3600 := by omega
   rw [Int.tdiv_eq_ediv_of_nonneg r.1, small (by omega) (by omega),
-    show seconds t % 3600 / 60 = clockOf t % 3600 / 60 by unfold clockOf; omega]; rfl
+    show seconds t (offset t) % 3600 / 60 = clockOf t (offset t) % 3600 / 60 by unfold clockOf; omega]
 
 theorem Source.Second.proved (t : T) (_ : Valid t) : Source.Second.implementation t = secondOf t := by
   unfold Source.Second.implementation secondOf
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show (60 : BitVec 64) = BitVec.ofNat 64 60 from rfl, raw_mod t _ (by decide) (by decide),
-    show ((60 : Nat) : Int) = 60 from rfl, show seconds t % 60 = clockOf t % 60 by unfold clockOf; omega]; rfl
+  rw [show Callee0.implementation t = _ from raw_abs t, show (60 : BitVec 64) = BitVec.ofNat 64 60 from rfl, raw_mod t _ _ (by decide) (by decide),
+    show ((60 : Nat) : Int) = 60 from rfl, show seconds t (offset t) % 60 = clockOf t (offset t) % 60 by unfold clockOf; omega]
 
 theorem Source.Weekday.proved (t : T) (_ : Valid t) : Source.Weekday.implementation t = weekday t := by
-  have ⟨a, b⟩ := days_range t
+  have ⟨a, b⟩ := days_range t (offset t)
   unfold Source.Weekday.implementation weekday
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show Callee1.implementation _ = _ from raw_days t]
-  have e : Callee2.implementation (BitVec.ofNat 64 (dayNumber t).toNat) = (dayNumber t + 3) % 7 := by
+  rw [show Callee0.implementation t = _ from raw_abs t, show Callee1.implementation _ = _ from raw_days t _]
+  have e : Callee2.implementation (BitVec.ofNat 64 (dayNumber t (offset t)).toNat) = (dayNumber t (offset t) + 3) % 7 := by
     unfold Callee2.implementation
     rw [BitVec.toNat_umod, BitVec.toNat_add, BitVec.toNat_ofNat, show (3 : BitVec 64).toNat = 3 from rfl, show (7 : BitVec 64).toNat = 7 from rfl, natInt (by omega)]; omega
-  rw [e]; rfl
+  rw [e]
 
 theorem raw_leap (c y : Int) (hc : 0 ≤ c ∧ c < 5845580000) (hy : 0 ≤ y ∧ y < 100) (j : Int) (hj : j = 0 ∨ j = 1) :
     ((BitVec.ofInt 64 (Source.YearDay.Callee2.Callee3.implementation (BitVec.ofNat 64 c.toNat) y)) &&& (~~~(BitVec.ofInt 64 j))).toInt =
@@ -254,23 +257,22 @@ theorem raw_leap (c y : Int) (hc : 0 ≤ c ∧ c < 5845580000) (hy : 0 ≤ y ∧
     first | (simp [h1, h2, h3]; done) | (simp [h1, h2, h3]; decide)
 
 theorem Source.YearDay.proved (t : T) (_ : Valid t) : Source.YearDay.implementation t = yearDay t := by
-  have ⟨a, b⟩ := days_range t
+  have ⟨a, b⟩ := days_range t (offset t)
   have ⟨a1, a2, a3, a4, a5, a6, _⟩ := split _ a b
   unfold Source.YearDay.implementation yearDay
-  rw [show Callee0.implementation t = _ from raw_abs t, bind_inUTC, show Callee1.implementation _ = _ from raw_days t]
+  rw [show Callee0.implementation t = _ from raw_abs t, show Callee1.implementation _ = _ from raw_days t _]
   unfold Callee2.implementation
   rw [show Callee2.Callee0.implementation _ = _ from raw_split _ a b, year_day _ a b]
-  have l := raw_leap _ _ ⟨a1, a2⟩ ⟨a3, a4⟩ (Callee2.Callee1.implementation (marchDay (dayNumber t))) (by unfold Callee2.Callee1.implementation; split <;> simp)
+  have l := raw_leap _ _ ⟨a1, a2⟩ ⟨a3, a4⟩ (Callee2.Callee1.implementation (marchDay (dayNumber t (offset t)))) (by unfold Callee2.Callee1.implementation; split <;> simp)
   unfold Callee2.Callee4.implementation
   dsimp only
   rw [l]
-  unfold Callee2.Callee1.implementation inUTC
-  congr 2
+  unfold Callee2.Callee1.implementation
   simp only [ge_iff_le]
-  by_cases j : 306 ≤ marchDay (dayNumber t)
-  · simp only [if_pos j, show ¬ ¬ 306 ≤ marchDay (dayNumber t) from fun x => x j, false_and, if_false, show ¬ (1:Int) = 0 by decide]
+  by_cases j : 306 ≤ marchDay (dayNumber t (offset t))
+  · simp only [if_pos j, show ¬ ¬ 306 ≤ marchDay (dayNumber t (offset t)) from fun x => x j, false_and, if_false, show ¬ (1:Int) = 0 by decide]
     rw [small (x := 60 + _) (by omega) (by omega), small (x := 365 * 1) (by omega) (by omega), small (x := _ + 0) (by omega) (by omega), small (by omega) (by omega)]; omega
-  · simp only [if_neg j, show (¬ 306 ≤ marchDay (dayNumber t)) = True from eq_true j, true_and]
+  · simp only [if_neg j, show (¬ 306 ≤ marchDay (dayNumber t (offset t))) = True from eq_true j, true_and]
     rw [small (x := 60 + _) (by omega) (by omega), small (x := 365 * 0) (by omega) (by omega), small (x := _ + _) (by split <;> omega) (by split <;> omega), small (by split <;> omega) (by split <;> omega)]
     split <;> omega
 
@@ -391,108 +393,101 @@ theorem raw_first (y m d : Int) (hm : 1 ≤ m) (km : m ≤ 12) :
   · rw [if_pos (t.mpr c)]; exact key 1 1 rfl (by omega) (by omega) (by omega)
   · rw [if_neg (fun x => c (t.mp x))]; exact key 0 0 rfl (by omega) (by omega) (by omega)
 
-theorem raw_second (D x : Int) (h : 0 ≤ D ∧ D < 18446744073709551616) (k : 0 ≤ x ∧ x < 86400) :
-    (BitVec.ofInt 64 ((62135596800 : Int) + (BitVec.ofInt 64 ((BitVec.ofInt 64 ((-9223372028741760000 : Int) + (BitVec.ofInt 64 ((BitVec.ofInt 64 ((BitVec.ofNat 64 D.toNat).toInt * (86400 : Int))).toInt + x)).toInt)).toInt - 0)).toInt)).toInt
-      = (BitVec.ofInt 64 (D * 86400 + x - 9223371966606163200)).toInt := by
+/-- The seconds since 1970 of a date, before time.Date asks the time zone. -/
+theorem raw_unix (D x : Int) (h : 0 ≤ D ∧ D < 18446744073709551616) :
+    (BitVec.ofInt 64 ((-9223372028741760000 : Int) + (BitVec.ofInt 64 ((BitVec.ofInt 64 ((BitVec.ofNat 64 D.toNat).toInt * (86400 : Int))).toInt + x)).toInt)).toInt
+      = wrap64 (D * 86400 + x - 9223372028741760000) := by
   have left : ∀ a b : Int, BitVec.ofInt 64 ((BitVec.ofInt 64 a).toInt + b) = BitVec.ofInt 64 (a + b) := by
     intro a b; rw [BitVec.ofInt_add, BitVec.ofInt_toInt, ← BitVec.ofInt_add]
   have right : ∀ a b : Int, BitVec.ofInt 64 (a + (BitVec.ofInt 64 b).toInt) = BitVec.ofInt 64 (a + b) := by
     intro a b; rw [BitVec.ofInt_add, BitVec.ofInt_toInt, ← BitVec.ofInt_add]
   have times : BitVec.ofInt 64 ((BitVec.ofNat 64 D.toNat).toInt * 86400) = BitVec.ofInt 64 (D * 86400) := by
     rw [BitVec.ofInt_mul, BitVec.ofInt_toInt, BitVec.ofInt_mul, ← BitVec.ofInt_natCast, Int.toNat_of_nonneg h.1]
-  rw [Int.sub_zero, BitVec.ofInt_toInt, times, left, right, ← Int.add_assoc, right]
-  congr 2; omega
+  unfold wrap64; rw [times, left, right]; congr 2; omega
 
-theorem raw_utc (e n : Int) (he : InRange e) (hn : 0 ≤ n ∧ n < 1000000000) :
-    Source.Date.Callee4.implementation (zoned (wall (e * 1000000000 + n)) 2) 1 = zoned (wall (e * 1000000000 + n)) 0 := by
+theorem raw_second (a : Int) : (BitVec.ofInt 64 ((62135596800 : Int) + wrap64 a)).toInt = wrap64 (a + 62135596800) := by
+  unfold wrap64; rw [BitVec.ofInt_add, BitVec.ofInt_toInt, ← BitVec.ofInt_add]; congr 2; omega
+
+theorem raw_shift (a o : Int) : (BitVec.ofInt 64 (wrap64 a - o)).toInt = wrap64 (a - o) := by
+  unfold wrap64; rw [Int.sub_eq_add_neg, BitVec.ofInt_add, BitVec.ofInt_toInt, ← BitVec.ofInt_add]; rfl
+
+theorem raw_zone (e n : Int) (l : BitVec 64) (he : InRange e) (hn : 0 ≤ n ∧ n < 1000000000) :
+    Source.Date.Callee3.implementation (zoned (wall (e * 1000000000 + n)) 2) l = zoned (wall (e * 1000000000 + n)) (if l = 1 then 0 else l) := by
   unfold InRange at he
   have V : Valid (zoned (wall (e * 1000000000 + n)) 2) := valid_wall (n := e * 1000000000 + n) (by omega)
   have q : total (zoned (wall (e * 1000000000 + n)) 2) = e * 1000000000 + n := total_wall _
   have := raw_strip _ V
   rw [q] at this
-  unfold Source.Date.Callee4.implementation
-  rw [if_pos rfl, show Source.Date.Callee4.Callee0.implementation _ = _ from this]
-  unfold zoned; rfl
+  unfold Source.Date.Callee3.implementation
+  rw [show Source.Date.Callee3.Callee0.implementation _ = _ from this]
+  unfold zoned; split <;> rfl
 
 theorem Source.Date.proved (y m d h min s ns : Int) (l : BitVec 64) (hy : InRange y) (hm : InRange m) (hd : InRange d) (hh : InRange h)
     (hmin : InRange min) (hs : InRange s) (hns : InRange ns) : Source.Date.implementation y m d h min s ns l = makeDate y m d h min s ns l := by
   unfold Source.Date.implementation makeDate
   by_cases a : l = 0
-  · subst a; rw [if_pos rfl, if_neg (by decide)]
+  · rw [if_pos a, if_pos a]
+  rw [if_neg a, if_neg a, raw_norm' _ _ _ hy (toInt_range _) (by decide) (by decide), raw_norm' _ _ _ hs hns (by decide) (by decide)]
+  dsimp only [Vergo.Outcome.bind]
+  rw [raw_norm' _ _ _ hmin (wrap64_range _) (by decide) (by decide)]
+  dsimp only
+  rw [raw_norm' _ _ _ hh (wrap64_range _) (by decide) (by decide)]
+  dsimp only
+  rw [raw_norm' _ _ _ hd (wrap64_range _) (by decide) (by decide)]
+  dsimp only
+  unfold utcDate zoneDate
+  have all : InRange y ∧ InRange m ∧ InRange d ∧ InRange h ∧ InRange min ∧ InRange s ∧ InRange ns := ⟨hy, hm, hd, hh, hmin, hs, hns⟩
+  rw [hide_eq, hide_eq, if_pos all, if_pos all]
+  unfold dateSeconds
+  dsimp only
+  rw [show (BitVec.ofInt 64 (m - 1)).toInt = wrap64 (m - 1) from rfl]
+  generalize wrap64 (h + wrap64 (min + wrap64 (s + ns / 1000000000) / 60) / 60) = h1
+  generalize wrap64 (min + wrap64 (s + ns / 1000000000) / 60) = min1
+  generalize wrap64 (s + ns / 1000000000) = s1
+  generalize wrap64 (d + h1 / 24) = d1
+  generalize wrap64 (m - 1) = m1
+  generalize wrap64 (y + m1 / 12) = y1
+  have r1 : 0 ≤ h1 % 24 ∧ h1 % 24 < 24 := by omega
+  have r2 : 0 ≤ min1 % 60 ∧ min1 % 60 < 60 := by omega
+  have r3 : 0 ≤ s1 % 60 ∧ s1 % 60 < 60 := by omega
+  have r4 : 0 ≤ ns % 1000000000 ∧ ns % 1000000000 < 1000000000 := by omega
+  have r5 : 0 ≤ m1 % 12 ∧ m1 % 12 < 12 := by omega
+  generalize h1 % 24 = h2 at *
+  generalize min1 % 60 = min2 at *
+  generalize s1 % 60 = s2 at *
+  generalize ns % 1000000000 = n2 at *
+  rw [small (x := 1 + m1 % 12) (by omega) (by omega), raw_first _ _ _ (by omega) (by omega), Int.add_comm 1 (m1 % 12)]
+  generalize m1 % 12 + 1 = m2 at *
+  have r6 : 0 ≤ (first y1 m2 + d1) % 18446744073709551616 ∧ (first y1 m2 + d1) % 18446744073709551616 < 18446744073709551616 := by omega
+  generalize (first y1 m2 + d1) % 18446744073709551616 = D at *
+  have w32 : (BitVec.ofInt 32 n2).toInt = n2 := by rw [BitVec.toInt_ofInt, Int.bmod_def]; omega
+  rw [w32, small (x := h2 * 3600) (by omega) (by omega), small (x := min2 * 60) (by omega) (by omega), small (x := h2 * 3600 + min2 * 60) (by omega) (by omega),
+    small (x := h2 * 3600 + min2 * 60 + s2) (by omega) (by omega), raw_unix _ _ r6, raw_shift]
+  unfold Callee2.implementation
+  rw [made _ _ 2 r4, made _ _ 2 r4, raw_second, raw_second, raw_zone _ _ _ (wrap64_range _) r4, raw_zone _ _ _ (wrap64_range _) r4]
+  rw [← Int.add_assoc, ← Int.add_assoc]
   by_cases b : l = 1
-  · subst b
-    rw [if_neg (by decide), if_pos rfl, raw_norm' _ _ _ hy (toInt_range _) (by decide) (by decide), raw_norm' _ _ _ hs hns (by decide) (by decide)]
-    dsimp only [Vergo.Outcome.bind]
-    rw [raw_norm' _ _ _ hmin (wrap64_range _) (by decide) (by decide)]
-    dsimp only
-    rw [raw_norm' _ _ _ hh (wrap64_range _) (by decide) (by decide)]
-    dsimp only
-    rw [raw_norm' _ _ _ hd (wrap64_range _) (by decide) (by decide)]
-    dsimp only
-    rw [show Callee2.implementation 1 = .done 0 from rfl]
-    dsimp only
-    congr 1
-    unfold utcDate
-    rw [hide_eq, if_pos ⟨hy, hm, hd, hh, hmin, hs, hns⟩]
-    unfold dateSeconds
-    dsimp only
-    rw [show (BitVec.ofInt 64 (m - 1)).toInt = wrap64 (m - 1) from rfl]
-    generalize wrap64 (h + wrap64 (min + wrap64 (s + ns / 1000000000) / 60) / 60) = h1
-    generalize wrap64 (min + wrap64 (s + ns / 1000000000) / 60) = min1
-    generalize wrap64 (s + ns / 1000000000) = s1
-    generalize wrap64 (d + h1 / 24) = d1
-    generalize wrap64 (m - 1) = m1
-    generalize wrap64 (y + m1 / 12) = y1
-    have r1 : 0 ≤ h1 % 24 ∧ h1 % 24 < 24 := by omega
-    have r2 : 0 ≤ min1 % 60 ∧ min1 % 60 < 60 := by omega
-    have r3 : 0 ≤ s1 % 60 ∧ s1 % 60 < 60 := by omega
-    have r4 : 0 ≤ ns % 1000000000 ∧ ns % 1000000000 < 1000000000 := by omega
-    have r5 : 0 ≤ m1 % 12 ∧ m1 % 12 < 12 := by omega
-    generalize h1 % 24 = h2 at *
-    generalize min1 % 60 = min2 at *
-    generalize s1 % 60 = s2 at *
-    generalize ns % 1000000000 = n2 at *
-    rw [small (x := 1 + m1 % 12) (by omega) (by omega), raw_first _ _ _ (by omega) (by omega), Int.add_comm 1 (m1 % 12)]
-    generalize m1 % 12 + 1 = m2 at *
-    have r6 : 0 ≤ (first y1 m2 + d1) % 18446744073709551616 ∧ (first y1 m2 + d1) % 18446744073709551616 < 18446744073709551616 := by omega
-    generalize (first y1 m2 + d1) % 18446744073709551616 = D at *
-    have w32 : (BitVec.ofInt 32 n2).toInt = n2 := by rw [BitVec.toInt_ofInt, Int.bmod_def]; omega
-    rw [w32, small (x := h2 * 3600) (by omega) (by omega), small (x := min2 * 60) (by omega) (by omega), small (x := h2 * 3600 + min2 * 60) (by omega) (by omega),
-      small (x := h2 * 3600 + min2 * 60 + s2) (by omega) (by omega)]
-    unfold Callee3.implementation
-    rw [made _ _ 2 r4]
-    rw [raw_second _ _ r6 (by omega), raw_utc _ _ (toInt_range _) r4]
-    unfold wrap64; rw [← Int.add_assoc, ← Int.add_assoc]
-  · rw [if_neg a, if_neg b, raw_norm' _ _ _ hy (toInt_range _) (by decide) (by decide), raw_norm' _ _ _ hs hns (by decide) (by decide)]
-    dsimp only [Vergo.Outcome.bind]
-    rw [raw_norm' _ _ _ hmin (wrap64_range _) (by decide) (by decide)]
-    dsimp only
-    rw [raw_norm' _ _ _ hh (wrap64_range _) (by decide) (by decide)]
-    dsimp only
-    rw [raw_norm' _ _ _ hd (wrap64_range _) (by decide) (by decide)]
-    dsimp only
-    rw [show Callee2.implementation l = .panic by unfold Callee2.implementation; rw [if_pos a, if_pos b]]
+  · simp only [b, ne_eq, not_true_eq_false, if_false, if_true]
+    congr 6; omega
+  · simp only [b, ne_eq, not_false_eq_true, if_false, if_true]
+    congr 6; omega
 
 theorem Source.AddDate.proved (t : T) (y m d : Int) (h : Valid t) (_ : InRange y) (_ : InRange m) (_ : InRange d) :
     Source.AddDate.implementation t y m d = addDate t y m d := by
   unfold Source.AddDate.implementation addDate
   rw [show Callee0.implementation t = _ from Source.ToDate.proved t h, show Callee1.implementation t = _ from Source.Clock.proved t h]
   unfold date clock
-  rw [bind_inUTC, bind_inUTC]
+  have r : 0 ≤ clockOf t (offset t) ∧ clockOf t (offset t) < 86400 := by unfold clockOf; omega
+  have n : 0 ≤ nanosecond t ∧ nanosecond t < 1000000000 := ⟨by unfold nanosecond; omega, h.1⟩
+  have l : Callee3.implementation t = if t.«f_loc» = 0 then 1 else t.«f_loc» := by
+    unfold Callee3.implementation; repeat' split
+    all_goals first | rfl | contradiction
   dsimp only
-  unfold inUTC
-  by_cases a : t.«f_loc» = 0 ∨ t.«f_loc» = 1
-  · rw [if_pos a, if_pos a, if_pos a]
-    have l : Callee3.implementation t = 1 := by
-      unfold Callee3.implementation; split
-      · rfl
-      · rename_i x; exact a.resolve_left x
-    have r : 0 ≤ clockOf t ∧ clockOf t < 86400 := by unfold clockOf; omega
-    have n : 0 ≤ nanosecond t ∧ nanosecond t < 1000000000 := ⟨by unfold nanosecond; omega, h.1⟩
-    rw [l, show Callee2.implementation t = nanosecond t from raw_nsec t]
-    have := Source.Date.proved (wrap64 (yearOf (dayNumber t) + y)) (wrap64 (monthOf (dayNumber t) + m)) (wrap64 (dayOf (dayNumber t) + d))
-      (clockOf t / 3600) (clockOf t % 3600 / 60) (clockOf t % 60) (nanosecond t) 1 (wrap64_range _) (wrap64_range _) (wrap64_range _)
-      (by unfold InRange; omega) (by unfold InRange; omega) (by unfold InRange; omega) (by unfold InRange; omega)
-    simp only [show ∀ x, (BitVec.ofInt 64 x).toInt = wrap64 x from fun _ => rfl]
-    rw [show Callee4.implementation _ _ _ _ _ _ _ _ = _ from this, show nano t = nanosecond t from hide_eq _]; rfl
-  · rw [if_neg a, if_neg a]
+  rw [l, show Callee2.implementation t = nanosecond t from raw_nsec t]
+  have := Source.Date.proved (wrap64 (yearOf (dayNumber t (offset t)) + y)) (wrap64 (monthOf (dayNumber t (offset t)) + m)) (wrap64 (dayOf (dayNumber t (offset t)) + d))
+    (clockOf t (offset t) / 3600) (clockOf t (offset t) % 3600 / 60) (clockOf t (offset t) % 60) (nanosecond t) (if t.«f_loc» = 0 then 1 else t.«f_loc»)
+    (wrap64_range _) (wrap64_range _) (wrap64_range _)
+    (by unfold InRange; omega) (by unfold InRange; omega) (by unfold InRange; omega) (by unfold InRange; omega)
+  simp only [show ∀ x, (BitVec.ofInt 64 x).toInt = wrap64 x from fun _ => rfl]
+  rw [show Callee4.implementation _ _ _ _ _ _ _ _ = _ from this, show nano t = nanosecond t from hide_eq _]
+  cases makeDate _ _ _ _ _ _ _ _ <;> rfl

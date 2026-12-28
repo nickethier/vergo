@@ -97,10 +97,13 @@ def dayIn (v : Expr) : MetaM (Option (Expr × Expr × Expr)) := do
   let some (d, c) ← go a 5 | return none
   return some (d, c, n)
 
-/-- Give the day and the time of day of `t` names. -/
-def nameDay (t : Expr) : TacticM Unit := do
+/-- The clock of UTC. -/
+def utcClock : Expr := toExpr (0 : Int)
+
+/-- Give the day and the time of day of `t` names, on a clock with this offset. -/
+def nameDay (t : Expr) (offset : Expr := utcClock) : TacticM Unit := do
   for f in [`Vergo.Time.dayNumber, `Vergo.Time.clockOf] do
-    let e ← withMainContext <| Term.exprToSyntax (mkApp (mkConst f) t)
+    let e ← withMainContext <| Term.exprToSyntax (mkApp2 (mkConst f) t offset)
     evalTactic (← `(tactic| (obtain ⟨made, same⟩ : ∃ made, $e = made := ⟨_, rfl⟩; simp only [same] at *; clear same)))
 
 /-- Learn that `d` is far from the first and the last day, if it is. -/
@@ -139,7 +142,7 @@ def madeDay (t valid : Expr) : TacticM Bool := do
 unknown numbers. -/
 def makeDay (t fact : Expr) : TacticM Unit := do
   learn (pure fact)
-  learnNear (mkApp (mkConst `Vergo.Time.dayNumber) t)
+  learnNear (mkApp2 (mkConst `Vergo.Time.dayNumber) t utcClock)
   -- The day of a constant is a constant.
   let total := mkApp (mkConst `Vergo.Time.total) t
   let value? ← withMainContext do (← getLCtx).findDeclM? fun d => do
@@ -149,10 +152,22 @@ def makeDay (t fact : Expr) : TacticM Unit := do
     let v ← withMainContext <| unsafe Meta.evalExpr Int (mkConst ``Int) v
     let seconds := v / 1000000000 + 9223371966606163200
     for (f, n) in [(`Vergo.Time.dayNumber, seconds / 86400), (`Vergo.Time.clockOf, seconds % 86400)] do
-      if let some h ← linearAll? (← withMainContext <| mkEq (mkApp (mkConst f) t) (toExpr n)) then
+      if let some h ← linearAll? (← withMainContext <| mkEq (mkApp2 (mkConst f) t utcClock) (toExpr n)) then
         try calculate (pure h) catch _ => pure ()
     return
   nameDay t
+
+/-- A proof that the location `l` is UTC: address 1, or 0 in a struct. -/
+def isUTC? (l : Expr) : TacticM (Option Expr) := withMainContext do
+  let zero ← mkAppOptM ``OfNat.ofNat #[← inferType l, some (mkRawNatLit 0), none]
+  let one ← mkAppOptM ``OfNat.ofNat #[← inferType l, some (mkRawNatLit 1), none]
+  let left ← mkEq l zero
+  let right ← mkEq l one
+  if l == zero then return some (mkApp3 (mkConst ``Or.inl) left right (← mkEqRefl l))
+  if l == one then return some (mkApp3 (mkConst ``Or.inr) left right (← mkEqRefl l))
+  if let some h ← known? left then return some (mkApp3 (mkConst ``Or.inl) left right h)
+  if let some h ← known? right then return some (mkApp3 (mkConst ``Or.inr) left right h)
+  return none
 
 def firstOf (y m : Int) : Int :=
   let z := y - (if m < 3 then 1 else 0) + 292277022400
@@ -232,7 +247,7 @@ def nameMonth (y m year before : Expr) : TacticM Unit := withMainContext do
 elab "guard_step" : tactic => do
   let some e ← nextIf | throwError "no if"
   if (e.getArg! 1).getUsedConstants.any (`Vergo.Time).isPrefixOf then throwError "a condition about times"
-  evalTactic (← `(tactic| (split_if <;> try simp only [gt_iff_lt, ge_iff_le, BitVec.lt_def, BitVec.le_def, BitVec.reduceToNat] at *)))
+  evalTactic (← `(tactic| (split_if <;> try simp only [Decidable.not_not, gt_iff_lt, ge_iff_le, BitVec.lt_def, BitVec.le_def, BitVec.reduceToNat] at *)))
 
 /-- Deal with one call about the calendar whose arguments are known. -/
 elab "date_step" : tactic => do
@@ -241,7 +256,29 @@ elab "date_step" : tactic => do
   for e in terms do
     if hasIf e then continue
     match e.getAppFnArgs with
-    | (`Vergo.Time.dayNumber, #[t]) | (`Vergo.Time.clockOf, #[t]) =>
+    | (`Vergo.Time.offsetAt, #[l, m]) =>
+      if let some h ← isUTC? l then return ← calculate (mkAppM `Proof.RuleTimes.offset_zero #[h, m])
+      let (`Vergo.Time.moment, #[t]) := m.getAppFnArgs | continue
+      let some valid ← known? (mkApp (mkConst `Vergo.Time.Valid) t) | continue
+      return ← calculate (mkAppM `Proof.RuleTimes.offset_total #[valid, l])
+    | (`Proof.RuleTimes.zoneAt, #[l, a]) =>
+      if let some h ← isUTC? l then return ← calculate (mkAppM `Proof.RuleTimes.zone_zero #[h, a])
+      if pending a then continue
+      -- Times that are the same moment have the same offset.
+      for f in terms do
+        if f == e then break
+        let (`Proof.RuleTimes.zoneAt, #[k, b]) := f.getAppFnArgs | continue
+        if hasIf f || pending b then continue
+        let some same ← (if l == k then some <$> withMainContext (mkEqRefl l) else do known? (← withMainContext <| mkEq l k)) | continue
+        let some h ← linearAll? (← withMainContext <| mkEq a b) | continue
+        return ← calculate (mkAppM `Proof.RuleTimes.same_zone #[same, h])
+    | (`Vergo.Time.dayNumber, #[t, offset]) | (`Vergo.Time.clockOf, #[t, offset]) =>
+      if let (`Proof.RuleTimes.zoneAt, #[l, s]) := offset.getAppFnArgs then
+        let some valid ← known? (mkApp (mkConst `Vergo.Time.Valid) t) | continue
+        if pending s then continue
+        learn (mkAppM `Proof.RuleTimes.zone_day #[valid, l, s])
+        return ← nameDay t offset
+      unless number? offset == some 0 do continue
       let some valid ← known? (mkApp (mkConst `Vergo.Time.Valid) t) | continue
       if ← madeDay t valid then return
       let f ← withMainContext <| mkAppM `Proof.RuleTimes.day_near #[valid]
@@ -328,10 +365,11 @@ elab "date_step" : tactic => do
 elab "far_day" : tactic => do
   let some e ← nextIf | throwError "no if"
   let found := (e.getArg! 1).find? fun x =>
-    (x.isAppOfArity `Vergo.Time.dayNumber 1 || x.isAppOfArity `Vergo.Time.clockOf 1) && !x.hasLooseBVars
+    (x.isAppOfArity `Vergo.Time.dayNumber 2 || x.isAppOfArity `Vergo.Time.clockOf 2) && number? x.appArg! == some 0 && !x.hasLooseBVars
   let some x := found | throwError "no day"
-  let some valid ← known? (mkApp (mkConst `Vergo.Time.Valid) x.appArg!) | throwError "not a known time"
-  makeDay x.appArg! (← withMainContext <| mkAppM `Proof.RuleTimes.day_facts #[valid])
+  let t := x.appFn!.appArg!
+  let some valid ← known? (mkApp (mkConst `Vergo.Time.Valid) t) | throwError "not a known time"
+  makeDay t (← withMainContext <| mkAppM `Proof.RuleTimes.day_facts #[valid])
 
 /-- Split on the next condition, and say it without `decide`. -/
 macro "date_split" : tactic => `(tactic|
@@ -346,16 +384,29 @@ elab "far_date" : tactic => do
         unless pending x do return ← calculate (mkAppM `Proof.RuleTimes.word_wrap #[x])
   for e in terms do
     if hasIf e then continue
-    if e.isAppOfArity `Vergo.Time.dayNumber 1 || e.isAppOfArity `Vergo.Time.clockOf 1 then
-      let t := e.appArg!
+    if e.isAppOfArity `Vergo.Time.dayNumber 2 || e.isAppOfArity `Vergo.Time.clockOf 2 then
+      unless number? e.appArg! == some 0 do continue
+      let t := e.appFn!.appArg!
       let some valid ← known? (mkApp (mkConst `Vergo.Time.Valid) t) | continue
       return ← makeDay t (← withMainContext <| mkAppM `Proof.RuleTimes.day_facts #[valid])
-    let (`Vergo.Time.utcDate, args) := e.getAppFnArgs | continue
-    if args.size != 7 then continue
-    let mut fits := #[]
-    for x in args do
+    let args := e.getAppArgs
+    let some lemm := (if e.isAppOfArity `Vergo.Time.utcDate 7 then some `Proof.RuleTimes.utcDate_facts
+      else if e.isAppOfArity `Vergo.Time.zoneDate 8 then some `Proof.RuleTimes.zoneDate_facts else none) | continue
+    let mut fits := args.extract 7 args.size
+    for x in args[:7] do
       fits := fits.push (← if x.isAppOf `Vergo.Time.wrap64 then withMainContext <| mkAppM `Proof.RuleTimes.wrap64_range #[x.appArg!] else inRange x)
-    return ← makeTime e (mkAppM `Proof.RuleTimes.utcDate_facts fits)
+    return ← makeTime e (mkAppM lemm fits)
   throwError "no dates"
+
+/-- Two days that turn out to be the same day, once the conditions are known. -/
+elab "same_days" : tactic => do
+  let mut days : Array Expr := #[]
+  for e in ← allTerms do
+    if (e.isAppOfArity `Vergo.Time.yearOf 1 || e.isAppOfArity `Vergo.Time.monthOf 1 || e.isAppOfArity `Vergo.Time.dayOf 1)
+        && e.appArg!.isFVar && !days.contains e.appArg! then days := days.push e.appArg!
+  for i in [0:days.size] do
+    for j in [0:i] do
+      if let some h ← linearAll? (← withMainContext <| mkEq days[i]! days[j]!) then return ← replaceBy (pure h)
+  throwError "no equal days"
 
 end RuleTimes

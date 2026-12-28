@@ -83,6 +83,8 @@ func (v *view) expression(e *Expr) string {
 		return v.quotedDecimal(e)
 	case sortedList:
 		return v.quotedSort(e)
+	case zoneOffset, zoneShift:
+		return bin(zoneDefinitions[e.Op], v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case textSearch:
 		return bin("Vergo.indexText", v.expression(e.Args[0]), v.expression(e.Args[1]))
 	case "decode-rune":

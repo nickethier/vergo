@@ -1,7 +1,7 @@
 /- Short definitions of the functions of package time that use the calendar. They
-   count days since 1 March of the year -292277022400, as Go does. For a time zone
-   other than UTC, they panic like the model of Go's source, see time_zones.go.
-   TestTimeSource proves that each definition equals that model. -/
+   count days since 1 March of the year -292277022400, as Go does. The offset of a
+   time zone other than UTC is an unknown number, see Zones.lean. TestTimeSource
+   proves that each definition equals the model of Go's source. -/
 namespace Vergo.Time
 /-- The number of the day before the first day of month `m`. -/
 def first (y m : Int) : Int := hide (
@@ -26,26 +26,37 @@ def dateSeconds (y m d h min s ns : Int) : Int :=
   (first (wrap64 (y + m' / 12)) (m' % 12 + 1) + wrap64 (d + h' / 24)) % 18446744073709551616 * 86400
     + h' % 24 * 3600 + min' % 60 * 60 + s' % 60
 
-/-- Seconds since the first of these days. -/
-def seconds (t : TIME) : Int := hide ((second t + 9223371966606163200) % 18446744073709551616)
-def dayNumber (t : TIME) : Int := seconds t / 86400
-def clockOf (t : TIME) : Int := seconds t % 86400
+/-- The seconds since 1970, which package time asks a time zone about. -/
+def moment (t : TIME) : Int := wrap64 (second t - 62135596800)
+def offsetAt (loc : BitVec 64) (sec : Int) : Int := if loc = 0 ∨ loc = 1 then 0 else Vergo.zoneOffset loc sec
+def offset (t : TIME) : Int := offsetAt t.«f_loc» (moment t)
 
-/-- The result of a function that needs the offset of the time zone. -/
-def inUTC {α : Type} (t : TIME) (x : α) : Vergo.Outcome α :=
-  if t.«f_loc» = 0 ∨ t.«f_loc» = 1 then .done x else .panic
-def date (t : TIME) : Vergo.Outcome (Int × Int × Int) :=
-  inUTC t (yearOf (dayNumber t), monthOf (dayNumber t), dayOf (dayNumber t))
-def year (t : TIME) : Vergo.Outcome Int := inUTC t (yearOf (dayNumber t))
-def month (t : TIME) : Vergo.Outcome Int := inUTC t (monthOf (dayNumber t))
-def day (t : TIME) : Vergo.Outcome Int := inUTC t (dayOf (dayNumber t))
-def yearDay (t : TIME) : Vergo.Outcome Int := inUTC t (yearDayOf (dayNumber t))
-def weekday (t : TIME) : Vergo.Outcome Int := inUTC t ((dayNumber t + 3) % 7)
-def clock (t : TIME) : Vergo.Outcome (Int × Int × Int) :=
-  inUTC t (clockOf t / 3600, clockOf t % 3600 / 60, clockOf t % 60)
-def hour (t : TIME) : Vergo.Outcome Int := inUTC t (clockOf t / 3600)
-def minute (t : TIME) : Vergo.Outcome Int := inUTC t (clockOf t % 3600 / 60)
-def secondOf (t : TIME) : Vergo.Outcome Int := inUTC t (clockOf t % 60)
+/-- Seconds since the first of these days, on a clock that is `o` seconds ahead of UTC. -/
+def seconds (t : TIME) (o : Int) : Int := hide ((second t + o + 9223371966606163200) % 18446744073709551616)
+def dayNumber (t : TIME) (o : Int) : Int := seconds t o / 86400
+def clockOf (t : TIME) (o : Int) : Int := seconds t o % 86400
+
+def date (t : TIME) : Int × Int × Int :=
+  (yearOf (dayNumber t (offset t)), monthOf (dayNumber t (offset t)), dayOf (dayNumber t (offset t)))
+def year (t : TIME) : Int := yearOf (dayNumber t (offset t))
+def month (t : TIME) : Int := monthOf (dayNumber t (offset t))
+def day (t : TIME) : Int := dayOf (dayNumber t (offset t))
+def yearDay (t : TIME) : Int := yearDayOf (dayNumber t (offset t))
+def weekday (t : TIME) : Int := (dayNumber t (offset t) + 3) % 7
+def clock (t : TIME) : Int × Int × Int :=
+  (clockOf t (offset t) / 3600, clockOf t (offset t) % 3600 / 60, clockOf t (offset t) % 60)
+def hour (t : TIME) : Int := clockOf t (offset t) / 3600
+def minute (t : TIME) : Int := clockOf t (offset t) % 3600 / 60
+def secondOf (t : TIME) : Int := clockOf t (offset t) % 60
+/-- What a rule with loops uses about these. -/
+theorem date_parts (t : TIME) : date t = (year t, month t, day t) := rfl
+theorem clock_parts (t : TIME) : clock t = (hour t, minute t, secondOf t) := rfl
+theorem clock_ranges (t : TIME) : (0 ≤ hour t ∧ hour t < 24) ∧ (0 ≤ minute t ∧ minute t < 60) ∧
+    (0 ≤ secondOf t ∧ secondOf t < 60) ∧ 0 ≤ weekday t ∧ weekday t < 7 := by
+  unfold hour minute secondOf weekday clockOf; omega
+theorem date_ranges (t : TIME) : (1 ≤ month t ∧ month t ≤ 12) ∧ 1 ≤ day t ∧ day t ≤ 31 := by
+  have h : 0 ≤ dayNumber t (offset t) := by unfold dayNumber seconds; rw [hide_eq]; omega
+  unfold month day monthOf dayOf marchDay rest; rw [hide_eq, hide_eq]; omega
 def inZone (t : TIME) (loc : BitVec 64) : Vergo.Outcome TIME :=
   if loc = 0 then .panic else .done (moved t (if loc = 1 then 0 else loc))
 
@@ -54,9 +65,18 @@ def utcDate (y m d h min s ns : Int) : TIME := zoned (hide (
   if InRange y ∧ InRange m ∧ InRange d ∧ InRange h ∧ InRange min ∧ InRange s ∧ InRange ns then
     wall (wrap64 (dateSeconds y m d h min s ns - 9223371966606163200) * 1000000000 + ns % 1000000000)
   else otherDate y m d h min s ns)) 0
+/-- A date in the time zone `loc`, which is not UTC. -/
+def zoneDate (y m d h min s ns : Int) (loc : BitVec 64) : TIME := zoned (hide (
+  if InRange y ∧ InRange m ∧ InRange d ∧ InRange h ∧ InRange min ∧ InRange s ∧ InRange ns then
+    wall (wrap64 (dateSeconds y m d h min s ns - 9223371966606163200
+      - Vergo.zoneShift loc (wrap64 (dateSeconds y m d h min s ns - 9223372028741760000))) * 1000000000 + ns % 1000000000)
+  else otherDate y m d h min s ns)) loc
 def makeDate (y m d h min s ns : Int) (loc : BitVec 64) : Vergo.Outcome TIME :=
-  if loc = 1 then .done (utcDate y m d h min s ns) else .panic
+  if loc = 0 then .panic
+  else if loc = 1 then .done (utcDate y m d h min s ns)
+  else .done (zoneDate y m d h min s ns loc)
 def addDate (t : TIME) (y m d : Int) : Vergo.Outcome TIME :=
-  inUTC t (utcDate (wrap64 (yearOf (dayNumber t) + y)) (wrap64 (monthOf (dayNumber t) + m)) (wrap64 (dayOf (dayNumber t) + d))
-    (clockOf t / 3600) (clockOf t % 3600 / 60) (clockOf t % 60) (nano t))
+  makeDate (wrap64 (yearOf (dayNumber t (offset t)) + y)) (wrap64 (monthOf (dayNumber t (offset t)) + m)) (wrap64 (dayOf (dayNumber t (offset t)) + d))
+    (clockOf t (offset t) / 3600) (clockOf t (offset t) % 3600 / 60) (clockOf t (offset t) % 60) (nano t)
+    (if t.«f_loc» = 0 then 1 else t.«f_loc»)
 end Vergo.Time

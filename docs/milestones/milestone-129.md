@@ -46,7 +46,7 @@ The proofs of rules use [facts about these definitions](../../cmd/vergo/rule_cal
 
 ## Limits
 
-* The date of a time in a zone other than UTC is not known, also for `time.Local`.
+* The date of a time in a zone other than UTC is not known, also for `time.Local`. [Milestone 133](milestone-133.md) adds these.
 * `Format`, `time.Parse`, `time.LoadLocation`, `Round` and `Truncate` have no model.
 * A rule that is false far in the future stays `unproved`. Go's calendar overflows about 292 billion years from now, so `t.AddDate(0, 0, 7)` can be a different weekday than `t`. Limit the year, as `ruleEra` in the example does.
 * Dates that a loop computes step by step stay `unproved` in most rules.

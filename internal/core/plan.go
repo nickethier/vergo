@@ -464,6 +464,7 @@ const (
 	supportPadded
 	supportAnswers
 	supportSort
+	supportZones
 )
 
 func (v *view) requiredSupport() renderSupport {
@@ -479,6 +480,12 @@ func (v *view) requiredSupport() renderSupport {
 	}
 	if visitExpressions(v.p, func(e *Expr) bool { return e.Op == textSearch }) {
 		needs |= supportTextSearch
+	}
+	if v.p.asksZones() {
+		needs |= supportZones
+	}
+	if v.p.usesDates() {
+		needs |= supportZones | supportPanic // for In and Date without a location
 	}
 	if v.p.usesSort() {
 		needs |= supportSort

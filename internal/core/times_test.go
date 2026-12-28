@@ -1,9 +1,11 @@
 package core_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nickethier/vergo/internal/core"
 )
@@ -105,5 +107,36 @@ func TestTimeBoundary(t *testing.T) {
 	p.Entry.Values = []*core.Expr{{Op: "==", Type: "bool", Args: []*core.Expr{now, now}}}
 	if err := core.Validate(p); err == nil || !strings.Contains(err.Error(), "invalid comparison type") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// The report names the assumption where code asks a time zone for its offset. The
+// evaluator knows UTC and the zone of the computer, and refuses to guess the others.
+func TestZones(t *testing.T) {
+	names := []string{"Time.Hour", "Time.Unix"}
+	programs, err := core.LoadTimes(".", names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range programs {
+		q, _ := replayModel(t, p)
+		for _, p := range []*core.Program{p, q} {
+			if _, named := core.ModelAssumptions([]*core.Program{p})["time_zones"]; named != (names[i] == "Time.Hour") {
+				t.Errorf("%s: assumption named: %v", names[i], named)
+			}
+		}
+	}
+	now := time.Now()
+	at := func(location uint64) []core.Value {
+		seconds := uint64(now.Unix() - time.Time{}.Unix())
+		return []core.Value{{Fields: []core.Value{{}, {Word: seconds}, {Word: location}}}}
+	}
+	for location, want := range map[uint64]int{0: now.UTC().Hour(), 1: now.UTC().Hour(), 2: now.Hour()} {
+		if got, err := core.Eval(programs[0], at(location)); err != nil || got[0].Word != uint64(want) {
+			t.Errorf("location %d: want %d, got %v, %v", location, want, got, err)
+		}
+	}
+	if _, err := core.Eval(programs[0], at(3)); !errors.Is(err, core.ErrUnknownCall) {
+		t.Errorf("another location: got %v", err)
 	}
 }

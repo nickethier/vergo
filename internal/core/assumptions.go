@@ -457,6 +457,9 @@ func ModelAssumptions(roots []*Program) map[string]string {
 				}
 			}
 		}
+		if p.asksZones() {
+			out[zoneKey] = zoneAssumption
+		}
 		if root && p.trustsErrors() {
 			out[TrustedErrorsKey] = TrustedErrors
 		}

@@ -62,38 +62,75 @@ theorem date_eq (d : Int) : yearOf d = century d * 100 - 292277022400 + rest d /
     monthOf d = (2141 * marchDay d + 197913) / 65536 - (if 306 ≤ marchDay d then 12 else 0) ∧
     dayOf d = (2141 * marchDay d + 197913) % 65536 / 2141 + 1 := ⟨hide_eq _, hide_eq _, hide_eq _⟩
 
-theorem seconds_total {t : TIME} (h : Valid t) :
-    seconds t = (total t / 1000000000 + 9223371966606163200) % 18446744073709551616 := by
+theorem seconds_total {t : TIME} (h : Valid t) (o : Int) :
+    seconds t o = (total t / 1000000000 + o + 9223371966606163200) % 18446744073709551616 := by
   have a := h.1
   have b : 0 ≤ nanosecond t := by unfold nanosecond; omega
   unfold seconds; rw [hide_eq, show second t = total t / 1000000000 by rw [total_eq]; omega]
 
-theorem seconds_range (t : TIME) : 0 ≤ seconds t ∧ seconds t < 18446744073709551616 := by
+theorem seconds_range (t : TIME) (o : Int) : 0 ≤ seconds t o ∧ seconds t o < 18446744073709551616 := by
   unfold seconds; rw [hide_eq]; omega
 
-/-- The day and the time of day that belong to a moment. -/
-theorem day_facts {t : TIME} (h : Valid t) : 0 ≤ clockOf t ∧ clockOf t < 86400 ∧ 0 ≤ dayNumber t ∧ dayNumber t < 213503982334602 ∧
-    (total t / 1000000000 + 9223371966606163200) % 18446744073709551616 = dayNumber t * 86400 + clockOf t := by
-  have := seconds_total h
+/-- The day and the time of day that belong to a moment, on a clock that is `o` seconds ahead of UTC. -/
+theorem zone_facts {t : TIME} (h : Valid t) (o : Int) :
+    0 ≤ clockOf t o ∧ clockOf t o < 86400 ∧ 0 ≤ dayNumber t o ∧ dayNumber t o < 213503982334602 ∧
+    (total t / 1000000000 + o + 9223371966606163200) % 18446744073709551616 = dayNumber t o * 86400 + clockOf t o := by
+  have := seconds_total h o
   unfold clockOf dayNumber; omega
 
-theorem day_range {t : TIME} (v : Valid t) : 0 ≤ dayNumber t ∧ dayNumber t < 213503982334602 :=
-  ⟨(day_facts v).2.2.1, (day_facts v).2.2.2.1⟩
+theorem day_facts {t : TIME} (h : Valid t) : 0 ≤ clockOf t 0 ∧ clockOf t 0 < 86400 ∧ 0 ≤ dayNumber t 0 ∧ dayNumber t 0 < 213503982334602 ∧
+    (total t / 1000000000 + 9223371966606163200) % 18446744073709551616 = dayNumber t 0 * 86400 + clockOf t 0 := by
+  have := zone_facts h 0; omega
+
+theorem offset_range (l : BitVec 64) (x : Int) : -9223372036854775808 ≤ offsetAt l x ∧ offsetAt l x ≤ 9223372036854775807 := by
+  unfold offsetAt; split
+  · decide
+  · exact toInt_range _
+
+theorem offset_nil (x : Int) : offsetAt 0 x = 0 := rfl
+theorem offset_utc (x : Int) : offsetAt 1 x = 0 := rfl
+
+theorem moment_total {t : TIME} (h : Valid t) : moment t = wrap64 (total t / 1000000000 - 62135596800) := by
+  have a := h.1
+  have b : 0 ≤ nanosecond t := by unfold nanosecond; omega
+  unfold moment; rw [show second t = total t / 1000000000 by rw [total_eq]; omega]
+
+/-- The offset of a time zone at a time, given as the seconds of `total`. The
+steps for dates treat it as an unknown number. -/
+def zoneAt (l : BitVec 64) (s : Int) : Int := offsetAt l (wrap64 (s - 62135596800))
+
+theorem offset_total {t : TIME} (h : Valid t) (l : BitVec 64) : offsetAt l (moment t) = zoneAt l (total t / 1000000000) := by
+  unfold zoneAt; rw [moment_total h]
+
+theorem offset_zero {l : BitVec 64} (h : l = 0 ∨ l = 1) (s : Int) : offsetAt l s = 0 := if_pos h
+theorem zone_zero {l : BitVec 64} (h : l = 0 ∨ l = 1) (s : Int) : zoneAt l s = 0 := if_pos h
+
+/-- A time zone gives the same answer for the same moment. -/
+theorem same_zone {l m : BitVec 64} {a b : Int} (k : l = m) (h : a = b) : zoneAt l a = zoneAt m b := by rw [k, h]
+
+/-- The day and the time of day on a clock that is `o` seconds ahead of UTC. -/
+theorem zone_day {t : TIME} (h : Valid t) (l : BitVec 64) (s : Int) :
+    0 ≤ clockOf t (zoneAt l s) ∧ clockOf t (zoneAt l s) < 86400 ∧ 0 ≤ dayNumber t (zoneAt l s) ∧ dayNumber t (zoneAt l s) < 213503982334602 ∧
+    -9223372036854775808 ≤ zoneAt l s ∧ zoneAt l s ≤ 9223372036854775807 ∧
+    (total t / 1000000000 + zoneAt l s + 9223371966606163200) % 18446744073709551616 = dayNumber t (zoneAt l s) * 86400 + clockOf t (zoneAt l s) := by
+  have ⟨a, b, c, d, e⟩ := zone_facts h (zoneAt l s)
+  exact ⟨a, b, c, d, (offset_range l _).1, (offset_range l _).2, e⟩
 
 theorem day_near {t : TIME} (v : Valid t)
     (h : -9223371966606163200000000000 ≤ total t ∧ total t < 9223372107103388416000000000) :
-    0 ≤ clockOf t ∧ clockOf t < 86400 ∧ 0 ≤ dayNumber t ∧ dayNumber t < 213503982334602 ∧
-    (dayNumber t * 86400 + clockOf t - 9223371966606163200) * 1000000000 ≤ total t ∧
-    total t < (dayNumber t * 86400 + clockOf t - 9223371966606163199) * 1000000000 := by
+    0 ≤ clockOf t 0 ∧ clockOf t 0 < 86400 ∧ 0 ≤ dayNumber t 0 ∧ dayNumber t 0 < 213503982334602 ∧
+    (dayNumber t 0 * 86400 + clockOf t 0 - 9223371966606163200) * 1000000000 ≤ total t ∧
+    total t < (dayNumber t 0 * 86400 + clockOf t 0 - 9223371966606163199) * 1000000000 := by
   have := day_facts v; omega
 
 /-- The day and the time of day of a date that code made. -/
 theorem day_made {t : TIME} (v : Valid t) {d c n : Int} (e : total t = (d * 86400 + c - 9223371966606163200) * 1000000000 + n)
-    (h : (0 ≤ c ∧ c < 86400) ∧ (0 ≤ n ∧ n < 1000000000) ∧ 0 ≤ d ∧ d < 213503982334601) : dayNumber t = d ∧ clockOf t = c := by
+    (h : (0 ≤ c ∧ c < 86400) ∧ (0 ≤ n ∧ n < 1000000000) ∧ 0 ≤ d ∧ d < 213503982334601) : dayNumber t 0 = d ∧ clockOf t 0 = c := by
   have := day_near v (by omega); omega
 
-
 theorem utcDate_loc (y m d h min s ns : Int) : (utcDate y m d h min s ns).«f_loc» = 0 := rfl
+
+theorem zoneDate_loc (y m d h min s ns : Int) (l : BitVec 64) : (zoneDate y m d h min s ns l).«f_loc» = l := rfl
 
 theorem utcDate_facts {y m d h min s ns : Int} (hy : InRange y) (hm : InRange m) (hd : InRange d) (hh : InRange h)
     (hmin : InRange min) (hs : InRange s) (hns : InRange ns) :
@@ -103,6 +140,17 @@ theorem utcDate_facts {y m d h min s ns : Int} (hy : InRange y) (hm : InRange m)
   unfold InRange at r
   unfold utcDate; rw [hide_eq, if_pos ⟨hy, hm, hd, hh, hmin, hs, hns⟩]
   exact ⟨valid_wall (by omega), mono_wall _, total_wall _⟩
+
+/-- A rule does not know which moment this is. -/
+theorem zoneDate_facts {y m d h min s ns : Int} (l : BitVec 64) (hy : InRange y) (hm : InRange m) (hd : InRange d) (hh : InRange h)
+    (hmin : InRange min) (hs : InRange s) (hns : InRange ns) :
+    Valid (zoneDate y m d h min s ns l) ∧ ¬ mono (zoneDate y m d h min s ns l) ∧
+    total (zoneDate y m d h min s ns l) % 1000000000 = ns % 1000000000 := by
+  have r := wrap64_range (dateSeconds y m d h min s ns - 9223371966606163200
+      - Vergo.zoneShift l (wrap64 (dateSeconds y m d h min s ns - 9223372028741760000)))
+  unfold InRange at r
+  unfold zoneDate; rw [hide_eq, if_pos ⟨hy, hm, hd, hh, hmin, hs, hns⟩]
+  exact ⟨valid_wall (by omega), mono_wall _, by rw [show ∀ n, total (zoned (wall n) l) = n from total_wall]; omega⟩
 
 theorem utcDate_plain {y m d h min s ns : Int} (k : (-100000000000 ≤ y ∧ y ≤ 100000000000) ∧ (-100000000000 ≤ m ∧ m ≤ 100000000000) ∧
     (-1000000000000 ≤ d ∧ d ≤ 1000000000000) ∧ (-1000000000000 ≤ h ∧ h ≤ 1000000000000) ∧

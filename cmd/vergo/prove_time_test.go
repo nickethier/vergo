@@ -416,7 +416,7 @@ func RuleFalseMonthAdds(t time.Time) bool {
 func RuleFalseWeek(t time.Time) bool { return t.UTC().AddDate(0, 0, 7).Weekday() == t.UTC().Weekday() }
 
 // Only the location says which day it is, and it can be any time zone.
-func RuleFalseLocalDay(t time.Time) bool { return t.Day() >= 1 }
+func RuleFalseLocalDay(t time.Time) bool { return t.Day() == t.UTC().Day() }
 
 func RuleSame(a, b time.Time) bool             { return a != b || a.Equal(b) }
 func RuleHas(xs []time.Time, t time.Time) bool { return !Has(xs, t) || len(xs) > 0 }
@@ -426,3 +426,162 @@ func RuleLocal(j Job) bool {
 `
 
 func TestDateRules(t *testing.T) { proveRules(t, dateSource, dateTests, 18) }
+
+const zoneSource = `package pay
+
+import "time"
+
+func SameDay(a, b time.Time) bool { return a.Year() == b.Year() && a.YearDay() == b.YearDay() }
+
+func InWindow(t time.Time, loc *time.Location, start, end time.Duration) bool {
+	if loc == nil {
+		loc = time.UTC
+	}
+	t = t.In(loc)
+	d := time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute + time.Duration(t.Second())*time.Second
+	return d >= start && d < end
+}
+
+func Quiet(t time.Time, from, to int) bool {
+	h := t.Hour()
+	if from <= to {
+		return h >= from && h < to
+	}
+	return h >= from || h < to
+}
+
+func StartOfDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+func Next(t time.Time, hour int) time.Time {
+	n := time.Date(t.Year(), t.Month(), t.Day(), hour, 0, 0, 0, t.Location())
+	if !n.After(t) {
+		n = n.AddDate(0, 0, 1)
+	}
+	return n
+}
+`
+
+const zoneTests = `package pay
+
+import "time"
+
+func RuleSameDaySelf(t time.Time) bool   { return SameDay(t, t) }
+func RuleSameDayBoth(a, b time.Time) bool { return SameDay(a, b) == SameDay(b, a) }
+func RuleWholeDay(t time.Time, loc *time.Location) bool {
+	return InWindow(t, loc, 0, 24*time.Hour)
+}
+func RuleTwoWindows(t time.Time, loc *time.Location) bool {
+	return InWindow(t, loc, 0, 9*time.Hour) != InWindow(t, loc, 9*time.Hour, 24*time.Hour)
+}
+func RuleQuiet(t time.Time) bool { return Quiet(t, 22, 6) != Quiet(t, 6, 22) }
+func RuleDateParts(t time.Time) bool {
+	y, m, d := t.Date()
+	h, min, s := t.Clock()
+	return y == t.Year() && m == t.Month() && d == t.Day() && h == t.Hour() && min == t.Minute() && s == t.Second()
+}
+func RuleRanges(t time.Time) bool {
+	return t.Weekday() >= 0 && t.Weekday() <= 6 && t.Day() >= 1 && t.Day() <= 31 && t.YearDay() >= 1 && t.In(time.Local).Hour() < 24
+}
+func RuleSameMoment(a, b time.Time, loc *time.Location) bool {
+	if loc == nil || !a.In(loc).Equal(b.In(loc)) {
+		return true
+	}
+	y, m, d := a.In(loc).Date()
+	z, n, e := b.In(loc).Date()
+	return y == z && m == n && d == e && a.In(loc).Hour() == b.In(loc).Hour()
+}
+func RuleStartKeepsZone(t time.Time) bool { return StartOfDay(t).Location() == t.Location() }
+func RuleNextKeepsZone(t time.Time, hour int) bool {
+	return Next(t, hour).Location() == t.Location() && Next(t, hour).Nanosecond() == 0
+}
+func RuleGivenUTC(t time.Time) bool { return t.Location() != time.UTC || t.Hour() == t.UTC().Hour() }
+func RuleStartUTC(t time.Time) bool {
+	return t.Location() != time.UTC || t.Year() < 1 || t.Year() > 9999 || !StartOfDay(t).After(t.UTC())
+}
+
+// These depend on the time zone.
+func RuleFalseLocalHour(t time.Time) bool { return t.Hour() == t.UTC().Hour() }
+func RuleFalseMidnight(t time.Time) bool  { return StartOfDay(t).Hour() == 0 }
+func RuleFalseStart(t time.Time) bool     { return !StartOfDay(t).After(t.In(t.Location())) }
+func RuleFalseTwoZones(t time.Time, a, b *time.Location) bool {
+	return a == nil || b == nil || t.In(a).Weekday() == t.In(b).Weekday()
+}
+func RuleFalseLater(a, b time.Time, loc *time.Location) bool {
+	return loc == nil || !a.In(loc).Before(b.In(loc)) || a.In(loc).Year() <= b.In(loc).Year()
+}
+`
+
+func TestZoneRules(t *testing.T) { proveRules(t, zoneSource, zoneTests, 17) }
+
+const scheduleSource = `package pay
+
+import (
+	"slices"
+	"time"
+)
+
+type Hours struct {
+	Days        []time.Weekday
+	Open, Close int
+	Zone        *time.Location
+}
+
+func (h Hours) IsOpen(t time.Time) bool {
+	if h.Zone != nil {
+		t = t.In(h.Zone)
+	}
+	if !slices.Contains(h.Days, t.Weekday()) {
+		return false
+	}
+	return t.Hour() >= h.Open && t.Hour() < h.Close
+}
+
+type Schedule struct{ Minutes, Hours, Days []int }
+
+func (s Schedule) Runs(t time.Time) bool {
+	return slices.Contains(s.Minutes, t.Minute()) && slices.Contains(s.Hours, t.Hour()) &&
+		(len(s.Days) == 0 || slices.Contains(s.Days, t.Day()))
+}
+
+func AtNight(ts []time.Time) (n int) {
+	for _, t := range ts {
+		if h, _, _ := t.Clock(); h < 6 {
+			n++
+		}
+	}
+	return n
+}
+
+func Dues(start time.Time, n int) []time.Time {
+	var out []time.Time
+	for i := 0; i < n; i++ {
+		out = append(out, start.UTC().AddDate(0, i, 0))
+	}
+	return out
+}
+`
+
+const scheduleTests = `package pay
+
+import "time"
+
+func RuleClosedWithoutDays(h Hours, t time.Time) bool { return len(h.Days) > 0 || !h.IsOpen(t) }
+func RuleOpenHours(h Hours, t time.Time) bool {
+	return !h.IsOpen(t) || h.Open < 24 && h.Close > 0
+}
+func RuleHourExists(s Schedule, t time.Time) bool {
+	return !s.Runs(t) || len(s.Hours) != 1 || s.Hours[0] >= 0 && s.Hours[0] < 24
+}
+func RuleDayExists(s Schedule, t time.Time) bool {
+	return !s.Runs(t) || len(s.Days) != 1 || s.Days[0] >= 1 && s.Days[0] <= 31
+}
+func RuleAtNight(ts []time.Time) bool           { return AtNight(ts) >= 0 && AtNight(ts) <= len(ts) }
+func RuleDues(start time.Time, n uint8) bool    { return len(Dues(start, int(n))) == int(n) }
+func RuleFalseHour(h Hours, t time.Time) bool   { return !h.IsOpen(t) || h.Open < 23 }
+func RuleFalseDay(s Schedule, t time.Time) bool { return !s.Runs(t) || len(s.Days) != 1 || s.Days[0] < 31 }
+`
+
+func TestScheduleRules(t *testing.T) { proveRules(t, scheduleSource, scheduleTests, 8) }

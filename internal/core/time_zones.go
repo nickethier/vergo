@@ -2,10 +2,13 @@ package core
 
 import (
 	"bytes"
+	_ "embed"
+	"fmt"
 	"go/token"
 	"go/types"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -109,9 +112,12 @@ func (g *graph) setOnce(v *ssa.Global) bool {
 // Vergo reads package time with two small edits. To find the offset of a time zone,
 // Go searches the tables of a Location, after it has read those of the computer if
 // the location is time.Local. The model has no tables. For nil and &utcLoc, the offset
-// is 0, and Vergo knows nothing about other locations: a model that asks for the
-// offset of one panics. No proof can then say anything about such a time, except
-// that it does not get there.
+// is 0. For another location it is an unknown number, a function of the address of
+// the location and of the moment. That a zone always gives the same answer is an
+// assumption, which reports name.
+//
+// time.Date searches twice, because it starts from a date and not from a moment. What
+// it takes off in the end is also a function of the location and of what it starts with.
 //
 // If the source of the installed Go release does not have both places, Vergo reads
 // it as it is.
@@ -134,16 +140,14 @@ var timeEdits = [][2]string{{`
 }
 `, `
 	sec := t.unixSec()
-	sec += vergoOffset(t.loc)
+	if t.loc != nil && t.loc != &utcLoc {
+		sec += vergoOffset(t.loc, sec)
+	}
 	return absSeconds(sec + (unixToInternal + internalToAbsolute))
 }
 
-func vergoOffset(l *Location) int64 {
-	if l != nil && l != &utcLoc {
-		panic("the offset of a time zone")
-	}
-	return 0
-}
+func vergoOffset(l *Location, sec int64) int64
+func vergoShift(l *Location, sec int64) int64
 `}, {`
 	_, offset, start, end, _ := loc.lookup(unix)
 	if offset != 0 {
@@ -156,8 +160,61 @@ func vergoOffset(l *Location) int64 {
 		unix -= int64(offset)
 	}
 `, `
-	unix -= vergoOffset(loc)
+	if loc != &utcLoc {
+		unix -= vergoShift(loc, unix)
+	}
 `}}
+
+const (
+	zoneOffset = "zone-offset"
+	zoneShift  = "zone-shift"
+
+	zoneKey        = "time_zones"
+	zoneAssumption = "A time zone always gives the same answer for the same moment, and asking it does not panic. This matters only for times that are not in UTC. A proof uses nothing else about the offset of such a zone."
+)
+
+//go:embed Zones.lean
+var zoneSupport string
+
+var zoneDefinitions = map[string]string{zoneOffset: "Vergo.zoneOffset", zoneShift: "Vergo.zoneShift"}
+
+func asksZone(op string) bool { return zoneDefinitions[op] != "" }
+
+// asksZones reports whether the source of p asks a time zone for its offset.
+func (p *Program) asksZones() bool {
+	return visitExpressions(p, func(e *Expr) bool { return asksZone(e.Op) })
+}
+
+// zoneCall lowers a call of one of the two functions without a body.
+func (l *lowering) zoneCall(env bindings, c *ssa.Call) *Expr {
+	f := c.Call.StaticCallee()
+	if f == nil || f.Pkg == nil || f.Pkg.Pkg.Path() != "time" || len(c.Call.Args) != 2 {
+		return nil
+	}
+	op := map[string]string{"vergoOffset": zoneOffset, "vergoShift": zoneShift}[f.Name()]
+	if op == "" {
+		return nil
+	}
+	loc, sec := l.value(env, c.Call.Args[0]), l.value(env, c.Call.Args[1])
+	if loc == nil || sec == nil || loc.Type != locationWord || sec.Type != "int64" {
+		return nil
+	}
+	return &Expr{Op: op, Type: "int64", Args: []*Expr{loc, sec}}
+}
+
+// answerZone is the evaluator's version. It knows the zone of the computer only.
+func answerZone(op string, loc, sec uint64) (uint64, error) {
+	if fmt.Sprint(loc) != localLocation {
+		return 0, fmt.Errorf("%w: the offset of a time zone", ErrUnknownCall)
+	}
+	if op == zoneOffset {
+		_, offset := time.Unix(int64(sec), 0).Zone()
+		return uint64(offset), nil
+	}
+	t := time.Unix(int64(sec), 0).UTC()
+	hour, minute, second := t.Clock()
+	return sec - uint64(time.Date(t.Year(), t.Month(), t.Day(), hour, minute, second, 0, time.Local).Unix()), nil
+}
 
 // editedTimes returns the edited source of time.go, or src itself. Every line after
 // an edit keeps its number.

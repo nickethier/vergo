@@ -192,6 +192,9 @@ func supportFor(needs renderSupport) string {
 	if needs&supportTextSearch != 0 {
 		support += "\n" + textSearchSupport
 	}
+	if needs&supportZones != 0 {
+		support += "\n" + zoneSupport
+	}
 	if needs&supportSort != 0 {
 		support += "\n" + sortSupport
 	}

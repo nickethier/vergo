@@ -54,18 +54,18 @@ var shortTimes = map[string]shortTime{
 	"Unix":            {"da80587b1621ba59ccb4b5d149568846b2d4d6b719ee07cfc4f18fac381ded2f", "fromUnix", false},
 	"UnixMilli":       {"470cf4926113a4322e3bfdb19e6572c12f71b097bd1e2f88e52b974e3286d222", "fromMilli", false},
 	"Time.In":         {"d6b36081fa4e168a68ec10660386a3a220fdde6b938566e83bb3f8512ad3d57e", "inZone", true},
-	"Time.Date":       {"7b06ab8f329b3aa3e84e1036406a8434783646ae8d558f5828b552c6d8b24120", "date", true},
-	"Time.Year":       {"d8190ed49a70ff7d80a2c4df27b35984dde194b69ad0ae59f4bb8b2ae5563b37", "year", true},
-	"Time.Month":      {"715a2015c65f6989c3b356690d9f107e389cb1fca6e351f7d766bff69ce09e46", "month", true},
-	"Time.Day":        {"41f3e30de3c3c8ca22fc5a608bcfeda6ffd45a70217e4b5611c5b13919ca758b", "day", true},
-	"Time.YearDay":    {"f9fd1f28dd2ce3907b8cba98dafb468fd8337da1dfdc993ffacc3e47d8c02e2c", "yearDay", true},
-	"Time.Weekday":    {"e73914533ebb494b94c6c82c5daeceb05c10e4fb85b5209aae09382b8d4076bb", "weekday", true},
-	"Time.Clock":      {"6737edca65149d5e38f7ee0d3423f9d17ce6517ff1e1203a9bc862d645aafe30", "clock", true},
-	"Time.Hour":       {"86f09846d953e687caf014fb304fbee3908725a4ed3530a90296bc374a67ee25", "hour", true},
-	"Time.Minute":     {"834e02249856f4e5a8012b350f81303ef6b797fdba60a9e3c11cc5ffdb619cf4", "minute", true},
-	"Time.Second":     {"c1a9defeafb85205bf449b6671bd566f3d72f956f35e8ed37051664c5bcbd0d3", "secondOf", true},
-	"Time.AddDate":    {"26ecbe35c6214f14686a771f47e8ae34b2cb43abd23d2a2bce53aaeb3b588af2", "addDate", true},
-	"Date":            {"850fecac540f15a787873ddd46657cddce7f4d1380dfc42d9b7f474e9ae76f74", "makeDate", true},
+	"Time.Date":       {"138a4a528f57e9cfa514d253c378d3146498b4f16067a490c46c4502c666f0c4", "date", true},
+	"Time.Year":       {"f2362a5faf23a1ee04f96a0f1f2cfec3ba740dd5e6a9bfa4307711817c5a8705", "year", true},
+	"Time.Month":      {"7a643451bfeedd1b737403b66a0fe35ec5d43974de79ca0ebc994ffd0989ad28", "month", true},
+	"Time.Day":        {"3dfe0b72dff6f397c54c62c608104b9fcf64fe95df00e303f96ab0e3c129f618", "day", true},
+	"Time.YearDay":    {"7fd771c3798aa9d86884e027aeaff39b94d95e5975aa3bc78c58594a5f88ef9a", "yearDay", true},
+	"Time.Weekday":    {"ff2d9bf0734694a71a634a2bb49217dec398fa0ddf46bf0b215a2eaf9dd67989", "weekday", true},
+	"Time.Clock":      {"17b7c654d3cba0a64bb1177fe670bd2c7d3848a57913db66bf1a0df13dfefe82", "clock", true},
+	"Time.Hour":       {"27232d786c963392a79752863e6f52e3f778b7d8710c33bc0cd4483f206bd3d8", "hour", true},
+	"Time.Minute":     {"a9192b788ace096bfb13feb90d904049d126a927b4631686e338447a050896f9", "minute", true},
+	"Time.Second":     {"38fba524c2e7b51495c376dfd253db073ad62aee9b3ebeee3c0cd227d3dba51a", "secondOf", true},
+	"Time.AddDate":    {"cdec0f5ed2b9214d03009c56614a09c417c27f662ad0a34090fd264a7b6915ee", "addDate", true},
+	"Date":            {"b58368656ed7f4d8ac0d8409336e83276957edafd6c9d155ecfa3d97629477a2", "makeDate", true},
 }
 
 // CalendarDefinitions returns the definitions that are about days and dates only,
@@ -74,7 +74,7 @@ func CalendarDefinitions(name string) string {
 	_, wrap, _ := strings.Cut(timeDefinitions, "\ndef wrap64 ")
 	wrap, _, _ = strings.Cut(wrap, "\n")
 	_, calendar, _ := strings.Cut(dateDefinitions, "\nnamespace Vergo.Time\n")
-	calendar, _, _ = strings.Cut(calendar, "\n/-- Seconds since the first of these days. -/")
+	calendar, _, _ = strings.Cut(calendar, "\n/-- The seconds since 1970, ")
 	return "namespace " + name + "\ndef wrap64 " + wrap + "\n" + strings.ReplaceAll(calendar, "hide (", "(") + "\nend " + name + "\n"
 }
 

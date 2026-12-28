@@ -573,7 +573,7 @@ func RuleInOrder(runs []time.Time, i int) bool {
 }
 ```
 
-Dates work in UTC. A rule and your code can use `time.Date`, `AddDate`, `Year`, `Month`, `Day`, `YearDay`, `Weekday`, `Clock` and `Hour`, and `In` with any location:
+A rule and your code can use `time.Date`, `AddDate`, `Year`, `Month`, `Day`, `YearDay`, `Weekday`, `Clock` and `Hour`, and `In` with any location, for times in every time zone:
 
 ```go
 func StartOfDay(t time.Time) time.Time {
@@ -587,7 +587,7 @@ func RuleDayStartsBefore(t time.Time) bool {
 }
 ```
 
-- Call `UTC()` first. A time in the input can have any time zone, and Vergo does not know the rules of any zone except UTC. Without the call, the rule stays `unproved`.
+- Vergo knows that a time zone always gives the same answer for the same moment, and nothing else about it. That is enough for a rule about opening hours in the time zone of a shop. A rule that needs more stays `unproved`, such as one that says that a day has 24 hours. If your code does not depend on a time zone, call `UTC()` first.
 - Limit the year, as above. Go's calendar overflows about 292 billion years from now, so a rule such as "a week later is the same weekday" is false for some times.
 - The model of dates needs a 64-bit target.
 
@@ -597,7 +597,7 @@ Go's times have a few surprises, and Vergo includes them:
 - A time from `time.Now` also has a monotonic clock reading, which `UTC`, `time.Unix` and decoded times lack. `Before` compares these readings if both times have one, and the wall clocks otherwise. So a rule that mixes such times cannot rely on `a.Before(b) && b.Before(c)` implying `a.Before(c)`. For the same reason, a rule that compares two times of a sorted list stays `unproved` unless they are next to each other.
 - `==` also compares the locations and the monotonic clock readings, so it can be false for the same moment. Use `Equal`.
 
-The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both, [Milestone 128](milestones/milestone-128.md) is about lists of times, and [Milestone 129](milestones/milestone-129.md) about dates.
+The report says that the proof assumes well-formed times, as package `time` makes them. It also says that Vergo's own tests, not this run, have proved its short definitions of Go's time functions. [Milestone 102](milestones/milestone-102.md#rules-about-times) explains both, [Milestone 128](milestones/milestone-128.md) is about lists of times, [Milestone 129](milestones/milestone-129.md) about dates, and [Milestone 133](milestones/milestone-133.md) about time zones.
 
 ### Rules that say too little
 

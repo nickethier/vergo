@@ -1997,7 +1997,11 @@ func (l *lowering) walkTail(b *ssa.BasicBlock, start int, env bindings, checks [
 			}
 		}
 		if c, ok := inst.(*ssa.Call); ok {
-			if e := l.searchCall(env, c); e != nil {
+			e := l.searchCall(env, c)
+			if e == nil {
+				e = l.zoneCall(env, c)
+			}
+			if e != nil {
 				env[c] = e
 				continue
 			}
