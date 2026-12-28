@@ -180,7 +180,6 @@ func TestMapInputRejections(t *testing.T) {
 		"SetThenGet": "expected a local or nil map",
 		"Delete":     "expected a local or nil map",
 		"Clear":      "expected a local or nil map",
-		"IsNil":      "which the model cannot tell from an empty map",
 		"ByPoint":    "unsupported argument",
 		"ByAny":      "unsupported argument",
 		"Nested":     "unsupported argument",

@@ -12,7 +12,8 @@ func Turned(xs []string) []string {
 	return c
 }
 
-// Bare compares with nil, which is no empty list in Go.
+// Bare compares with nil, which is no empty list in Go. Vergo tells them apart since
+// milestone 130.
 func Bare[T any](xs []T) bool { return xs == nil }
 
 func Absent(xs []string) bool { return Bare(xs) }

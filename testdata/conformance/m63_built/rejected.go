@@ -50,5 +50,5 @@ func Reuse(xs []int) []int {
 	return out
 }
 
-// Missing tells nil from empty.
+// Missing tells nil from empty, which Vergo does since milestone 130.
 func Missing(n int) bool { return Flags(n) == nil }

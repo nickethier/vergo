@@ -3,7 +3,7 @@ name: m63_built
 features: [type.slice, builtin.append_copy, stmt.range_slice]
 packages:
   - path: example.org/vergo/conformance/m63
-    candidates: [Evens, Keep, Split, Flags, Added, Same, pair]
+    candidates: [Missing, Evens, Keep, Split, Flags, Added, Same, pair]
     blockers:
       - selector: Two
         code: unsupported_extraction
@@ -19,9 +19,6 @@ packages:
         feature: builtin.append_copy
       - selector: Reuse
         code: unsupported_extraction
-        feature: type.slice
-      - selector: Missing
-        code: unsupported_operation
         feature: type.slice
 challenges:
   - name: keeps-odd

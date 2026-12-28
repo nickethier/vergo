@@ -189,7 +189,7 @@ func TestPathBufferBoundary(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	const fixture = "../../testdata/conformance/m108_path"
 	for name, want := range map[string]string{
-		"Copied": "comparison of a slice with nil",
+		"Copied": "copy(b.buf, b.s[:b.w])",
 		"Here":   "path/filepath.Abs",
 		"Links":  "path/filepath.EvalSymlinks",
 	} {

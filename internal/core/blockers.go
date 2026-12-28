@@ -1002,6 +1002,9 @@ func (b *bodyAudit) call(v *ssa.Call) {
 		b.add(fix, v.Pos(), "%s", problem)
 		return
 	}
+	if c.IsInvoke() && isError(c.Value.Type()) {
+		return // See error_texts.go.
+	}
 	if c.IsInvoke() {
 		b.add(Fix(callFeature(c)), v.Pos(), "interface method call %s", c.Method.Name())
 		return
