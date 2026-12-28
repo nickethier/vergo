@@ -258,6 +258,7 @@ try TestHang 6
 try TestSave 6
 vergo TestAddressRules 450
 vergo TestArithmeticRules 111
+vergo TestAtoiRules 467
 vergo TestAutoCLI 8
 vergo TestBitRules 204
 vergo TestBreakPatternsCLI 54
@@ -448,6 +449,7 @@ vergo TestPartitionCaller 45
 vergo TestPathRules 589
 vergo TestPdqSortCLI 383
 vergo TestPdqSortSourceMutation 418
+vergo TestPlacedRules 60
 vergo TestPortRules 467
 vergo TestProjectHelperDAG 8
 vergo TestProjectModules 7
@@ -456,6 +458,7 @@ vergo TestReaderRules 45
 vergo TestRecursionRules 505
 vergo TestRecursiveCode 184
 vergo TestRegressWorkflow 10
+vergo TestRejoinRules 240
 vergo TestRepeatRules 780
 vergo TestReplaceRules 287
 vergo TestReplayConformance 4
@@ -507,6 +510,7 @@ vergo TestTryCommand 8
 vergo TestUnknownCallRules 356
 vergo TestUnknownCallsAreReported 13
 vergo TestUnmodeledFieldRules 60
+vergo TestValidRules 210
 vergo TestValueMethodCLI 21
 vergo TestVerificationBuiltInContractWithNamedHelper 8
 vergo TestVerificationDetectsEditDuringLaterProof 10

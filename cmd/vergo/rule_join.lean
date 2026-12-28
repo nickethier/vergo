@@ -255,6 +255,90 @@ theorem fits_pieces (c : BitVec 8) (k : Nat) (s : Text) (h : (s.length : Int) �
   refine ⟨by rw [join_split]; omega, ?_, by omega⟩
   simp only [List.length_cons, List.length_nil]; omega
 
+/-! ### Joining a part of a list -/
+
+theorem total_append (xs ys : List Text) : total (xs ++ ys) = total xs + total ys := by
+  induction xs with
+  | nil => simp [total]
+  | cons x xs ih => rw [List.cons_append, total_cons, total_cons, ih, Nat.add_assoc]
+theorem fits_less {sep : Text} {xs ys : List Text} (fits : Fits sep xs) (few : ys.length ≤ xs.length) (small : total ys ≤ total xs) : Fits sep ys := by
+  match ys with
+  | [] => exact ⟨by simp [join], by simp only [List.length_nil]; omega, by simp⟩
+  | y :: ys =>
+    match xs with
+    | [] => simp at few
+    | x :: xs =>
+      obtain ⟨a, b, c⟩ := fits
+      simp only [List.length_cons] at few b c
+      rw [join, List.length_append, more_length] at a
+      rw [total_cons, total_cons] at small
+      have most : sep.length * ys.length ≤ sep.length * xs.length := Nat.mul_le_mul_left _ (by omega)
+      refine ⟨by rw [join, List.length_append, more_length]; omega, ?_, by simp only [List.length_cons]; omega⟩
+      simp only [List.length_cons]
+      refine Int.le_trans (Int.mul_le_mul_of_nonneg_left ?_ (by omega)) b
+      omega
+theorem fits_take {sep : Text} {xs : List Text} (n : Nat) (h : Fits sep xs) : Fits sep (xs.take n) := by
+  refine fits_less h (by rw [List.length_take]; omega) ?_
+  have := total_append (xs.take n) (xs.drop n)
+  rw [List.take_append_drop] at this; omega
+theorem fits_drop {sep : Text} {xs : List Text} (n : Nat) (h : Fits sep xs) : Fits sep (xs.drop n) := by
+  refine fits_less h (by rw [List.length_drop]; omega) ?_
+  have := total_append (xs.take n) (xs.drop n)
+  rw [List.take_append_drop] at this; omega
+
+theorem join_append (sep : Text) {xs ys : List Text} (hx : xs ≠ []) (hy : ys ≠ []) : join sep (xs ++ ys) = join sep xs ++ sep ++ join sep ys := by
+  match xs, ys, hx, hy with
+  | x :: xs, y :: ys, _, _ => simp [join, more_append, more_cons]
+
+/-- The first pieces of a list, joined, start the whole list, joined. -/
+theorem join_starts (sep : Text) (xs : List Text) (n : Nat) : ∃ t, join sep xs = join sep (xs.take n) ++ t := by
+  by_cases a : xs.take n = []
+  · exact ⟨join sep xs, by rw [a]; rfl⟩
+  · by_cases b : xs.drop n = []
+    · refine ⟨[], ?_⟩
+      have := List.take_append_drop n xs
+      rw [b, List.append_nil] at this
+      rw [this, List.append_nil]
+    · exact ⟨sep ++ join sep (xs.drop n), by conv => lhs; rw [← List.take_append_drop n xs]
+                                             rw [join_append sep a b, List.append_assoc]⟩
+/-- The same with a part of the next piece. -/
+theorem join_starts_more (sep : Text) (xs : List Text) (n m : Nat) (some : 0 < n) (more : n < xs.length) :
+    ∃ t, join sep xs = join sep (xs.take n) ++ sep ++ ((xs[n]?).getD []).take m ++ t := by
+  have a : xs.take n ≠ [] := by intro h; have := congrArg List.length h; simp only [List.length_take, List.length_nil] at this; omega
+  have b : xs.drop n ≠ [] := by intro h; have := congrArg List.length h; simp only [List.length_drop, List.length_nil] at this; omega
+  obtain ⟨t, h⟩ := join_first sep (xs.drop n)
+  rw [List.getElem?_drop, Nat.add_zero] at h
+  refine ⟨((xs[n]?).getD []).drop m ++ t, ?_⟩
+  conv => lhs; rw [← List.take_append_drop n xs]
+  rw [join_append sep a b, h]
+  conv => lhs; rw [← List.take_append_drop m ((xs[n]?).getD [])]
+  simp only [List.append_assoc]
+/-- Both for a text that was split at the same separator. -/
+theorem split_starts (c : BitVec 8) (k : Nat) (s : Text) (n : Nat) : ∃ t, s = join [c] ((RuleSplit.pieces c k s).take n) ++ t := by
+  have := join_starts [c] (RuleSplit.pieces c k s) n; rwa [join_split] at this
+theorem split_starts_more (c : BitVec 8) (k : Nat) (s : Text) (n m : Nat) (some : 0 < n) (more : n < (RuleSplit.pieces c k s).length) :
+    ∃ t, s = join [c] ((RuleSplit.pieces c k s).take n) ++ [c] ++ (((RuleSplit.pieces c k s)[n]?).getD []).take m ++ t := by
+  have := join_starts_more [c] (RuleSplit.pieces c k s) n m some more; rwa [join_split] at this
+
+/-- The first pieces of a text, joined, are not longer than the text. There is
+also room for the next piece. -/
+theorem split_room (c : BitVec 8) (k : Nat) (s : Text) (n : Nat) :
+    (join [c] ((RuleSplit.pieces c k s).take n)).length ≤ s.length ∧
+      (n = 0 ∨ (RuleSplit.pieces c k s).length ≤ n ∨
+        (join [c] ((RuleSplit.pieces c k s).take n)).length + 1 + (((RuleSplit.pieces c k s)[n]?).getD []).length ≤ s.length) := by
+  constructor
+  · obtain ⟨t, h⟩ := split_starts c k s n
+    have := congrArg List.length h
+    rw [List.length_append] at this; omega
+  · by_cases some : n = 0
+    · exact .inl some
+    · by_cases more : (RuleSplit.pieces c k s).length ≤ n
+      · exact .inr (.inl more)
+      · obtain ⟨t, h⟩ := split_starts_more c k s n (((RuleSplit.pieces c k s)[n]?).getD []).length (by omega) (by omega)
+        have := congrArg List.length h
+        simp only [List.length_append, List.length_cons, List.length_nil, List.take_length] at this
+        exact .inr (.inr (by omega))
+
 /-- Add what is known about each result. -/
 elab "join_facts" : tactic => do
   evalTactic (← `(tactic| try simp only [Fits, join_nil, join_one, join_two, List.length_append, List.length_cons, List.length_nil] at *))
@@ -271,6 +355,9 @@ elab "join_facts" : tactic => do
       let size ← mkAppM ``List.length #[sep]
       let some (_, bytes) := sep.listLit? | return proof
       mkExpectedTypeHint proof (type.replace fun x => if x == size then some (toExpr bytes.length) else none)
+    if let (``List.take, #[_, n, parts]) := xs.getAppFnArgs then
+      if let (``RuleSplit.pieces, #[c, k, s]) := parts.getAppFnArgs then
+        if sep.listLit?.any (·.2 == [c]) then learn (return mkApp4 (mkConst ``split_room) c k s n)
     for x in all do
       let (``Option.getD, #[_, get, _]) := x.getAppFnArgs | continue
       let (``GetElem?.getElem?, #[_, _, _, _, _, l, i]) := get.getAppFnArgs | continue
@@ -278,8 +365,16 @@ elab "join_facts" : tactic => do
   unless found do throwError "no result"
 
 /-- Prove that Go can join the texts. -/
-elab "join_fits" : tactic => do
+syntax "join_fits" : tactic
+elab_rules : tactic | `(tactic| join_fits) => do
   let (``Fits, #[sep, xs]) := (← instantiateMVars (← getMainTarget)).getAppFnArgs | throwError "another goal"
+  if (← instantiateMVars xs).isAppOfArity ``List.take 3 || (← instantiateMVars xs).isAppOfArity ``List.drop 3 then
+    -- If all pieces fit, a part of them does.
+    let saved ← saveState
+    try
+      evalTactic (← `(tactic| (first | refine fits_take _ ?_ | refine fits_drop _ ?_) <;> join_fits))
+      return
+    catch _ => saved.restore
   if (← instantiateMVars xs).listLit?.isSome then
     evalTactic (← `(tactic| (
       simp only [Fits, join_nil, join_one, join_two, List.length_append, List.length_cons, List.length_nil]
@@ -312,8 +407,43 @@ elab "join_fits" : tactic => do
 theorem before (n : Nat) : Int.toNat ((n : Int) - 1) = n - 1 := by omega
 theorem last_part (t x : Text) (n : Nat) (h : n = t.length) : (t ++ x).drop n = x := by rw [h, List.drop_left]
 
+theorem starts {s r r' t : Text} {n : Nat} (h : s = r' ++ t) (same : r = r') (size : n = r'.length) : s.take n = r := by
+  rw [h, size, List.take_left, same]
+
+/-- Prove that a text starts with some of its parts, joined again. -/
+elab "split_starts" : tactic => do
+  let all ← allTerms
+  for e in all do
+    let (``join, #[_, part]) := e.getAppFnArgs | continue
+    let (``List.take, #[_, n, parts]) := part.getAppFnArgs | continue
+    let (``RuleSplit.pieces, #[c, k, s]) := parts.getAppFnArgs | continue
+    if e.hasLooseBVars then continue
+    let next := all.findSome? fun x => do
+      let (``List.take, #[_, m, y]) := x.getAppFnArgs | none
+      if !x.hasLooseBVars && (y.find? (· == parts)).isSome && (y.isAppOf ``Option.getD) then some m else none
+    let (c, k, s, n) ← withMainContext do return (← Term.exprToSyntax c, ← Term.exprToSyntax k, ← Term.exprToSyntax s, ← Term.exprToSyntax n)
+    match next with
+    | some m =>
+      let m ← withMainContext <| Term.exprToSyntax m
+      evalTactic (← `(tactic| obtain ⟨_, h⟩ := split_starts_more $c $k $s $n $m (by omega) (by omega); refine starts h ?_ ?_))
+    | none => evalTactic (← `(tactic| obtain ⟨_, h⟩ := split_starts $c $k $s $n; refine starts h ?_ ?_))
+    evalTactic (← `(tactic| (
+      · first | rfl | simp only [List.append_assoc]
+      · first
+        | (simp only [List.length_append, List.length_cons, List.length_nil, List.length_take]; done)
+        | ((try simp only [List.length_append, List.length_cons, List.length_nil, List.length_take]); omega))))
+    return
+  throwError "no parts"
+
 /-- Prove a goal about how a result starts and ends. -/
 elab "join_rule" : tactic => do
+  let saved ← saveState
+  try
+    evalTactic (← `(tactic| (
+      (try simp only [decide_eq_true_eq, Int.toNat_zero, List.drop_zero] at *)
+      split_starts)))
+    return
+  catch _ => saved.restore
   let some e := (← allTerms).find? fun e => e.isAppOfArity ``join 2 && !e.hasLooseBVars | throwError "no result"
   let (sep, xs) ← withMainContext do return (← Term.exprToSyntax (e.getArg! 0), ← Term.exprToSyntax e.appArg!)
   evalTactic (← `(tactic| (
