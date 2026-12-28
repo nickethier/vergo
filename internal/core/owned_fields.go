@@ -1070,11 +1070,15 @@ func (o *ownedFields) importTypes(file *ast.File, pkg *types.Package, imports pa
 
 // sameVariables lets the new package use the package variables of the old one,
 // so that what the rest of the program does with them still counts. It fails for
-// a variable whose type has changed.
+// a variable whose type has changed, or that can hold a value of such a type.
 func (o *ownedFields) sameVariables(old, pkg *types.Package, news map[*types.Package]*types.Package, files []*ast.File, info *types.Info) bool {
 	olds := map[*types.Package]*types.Package{pkg: old}
 	for from, to := range news {
 		olds[to] = from
+	}
+	again := map[*types.Package]bool{}
+	for _, from := range olds {
+		again[from] = true
 	}
 	for _, file := range files {
 		for _, d := range file.Decls {
@@ -1095,7 +1099,12 @@ func (o *ownedFields) sameVariables(old, pkg *types.Package, news map[*types.Pac
 					ok = false
 					return false
 				}
-				info.Uses[id] = olds[v.Pkg()].Scope().Lookup(v.Name())
+				was, isVar := olds[v.Pkg()].Scope().Lookup(v.Name()).(*types.Var)
+				if !isVar || !o.keepsTypes(was, again, map[*types.Var]bool{}) {
+					ok = false
+					return false
+				}
+				info.Uses[id] = was
 				return ok
 			})
 			if !ok {
@@ -1104,4 +1113,53 @@ func (o *ownedFields) sameVariables(old, pkg *types.Package, news map[*types.Pac
 		}
 	}
 	return true
+}
+
+// keepsTypes reports whether v, a package variable, cannot hide a value whose
+// type is declared in one of the packages in again,
+// which have new copies. An error does so here:
+//
+//	var ErrEmpty error = codeError{3}
+//
+// The new package has a codeError of its own, so ErrEmpty.(codeError) would fail
+// there.
+func (o *ownedFields) keepsTypes(v *types.Var, again map[*types.Package]bool, seen map[*types.Var]bool) bool {
+	hides := func(t types.Type) bool {
+		switch t.Underlying().(type) {
+		case *types.Interface, *types.Signature:
+			return true
+		}
+		return false
+	}
+	if seen[v] || !reachesType(v.Type(), hides, map[types.Type]bool{}) {
+		return true
+	}
+	seen[v] = true
+	info := o.table.packages[v.Pkg()].info
+	i := slices.IndexFunc(info.InitOrder, func(i *types.Initializer) bool { return slices.Contains(i.Lhs, v) })
+	if i < 0 {
+		return false // Only an assignment can give it a value.
+	}
+	changed := func(t types.Type) bool {
+		named, ok := t.(*types.Named)
+		return ok && again[named.Obj().Pkg()]
+	}
+	ok := true
+	ast.Inspect(info.InitOrder[i].Rhs, func(n ast.Node) bool {
+		if e, isExpr := n.(ast.Expr); isExpr && reachesType(info.TypeOf(e), changed, map[types.Type]bool{}) {
+			ok = false
+		}
+		if id, isIdent := n.(*ast.Ident); isIdent {
+			switch used := info.Uses[id].(type) {
+			case *types.Func:
+				ok = ok && !again[used.Pkg()] // Its result can hide such a value too.
+			case *types.Var:
+				if again[used.Pkg()] && used.Parent() == used.Pkg().Scope() {
+					ok = ok && o.keepsTypes(used, again, seen)
+				}
+			}
+		}
+		return ok
+	})
+	return ok
 }
