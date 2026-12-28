@@ -558,6 +558,8 @@ sort.Slice(<&[]int>, func(i, j int) bool { return <1>[i] > <1>[j] })
 sort.Slice(<&[]point>, func(i, j int) bool { return <1>[i].A < <1>[j].A })
 slices.SortFunc(<&[]point>, func(p, q point) int { return p.B%1000 - q.B%1000 })
 slices.SortFunc(<&[]point>, func(p, q point) int { return cmp.Compare(p.A, q.A) })
+<+[]point> := []point{{<int>, 1}, {<int>, <int>}, {1, 3}}; <+*point> := find(<1>, <int>); slices.SortFunc(<1>, func(p, q point) int { return cmp.Compare(p.A, q.A) })
+<+[]point> := []point{{<int>, 1}, {<int>, <int>}, {1, 3}}; <+*point> := find(<1>, <int>); sort.SliceStable(<1>, func(i, j int) bool { return <1>[i].A < <1>[j].A }); <&int> += count(<2> == nil)
 <+[]int> := slices.Clone(<[]int>)
 <+[]int> := <&[]int>
 <+[]int> := []int{<int>, <int>, 3}
