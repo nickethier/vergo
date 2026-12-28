@@ -130,6 +130,13 @@ func ClosureResult(x uint64) (y uint64) {
 	f()
 	return y
 }
+func ClosureBranch(x uint64, double bool) uint64 {
+	f := func() uint64 { return x }
+	if double {
+		f = func() uint64 { return 2 * x }
+	}
+	return f()
+}
 
 // func.recursion
 

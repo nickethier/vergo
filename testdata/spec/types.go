@@ -345,3 +345,8 @@ func InterfaceMutate(on bool) bool {
 type Filler interface{ Fill(b []byte) int }
 
 func InterfaceFill(f Filler, b []byte) int { return f.Fill(b) }
+func InterfaceFillRead(f Filler) byte {
+	b := []byte{1}
+	f.Fill(b)
+	return b[0]
+}
