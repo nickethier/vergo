@@ -78,7 +78,7 @@ func render(results []result, goVersion string) string {
 	line("")
 
 	line("## Refresh\n")
-	line("The [coverage workflow](../.github/workflows/coverage.yml) refreshes this page on main after each merge, so pull requests leave it alone. The refresh fails if a rule that was proved or broken no longer is. The nightly run compares with the last release in the same way. To see the effect of a change before it merges, print the report from the repository root. This needs [Lean](modules.md) and takes about ten minutes. Each rule gets up to five minutes, more than the default of `vergo verify`.\n")
+	line("The [coverage workflow](../.github/workflows/coverage.yml) refreshes this page on main after each merge, so pull requests leave it alone. The refresh fails if a rule that was proved or broken no longer is. The nightly run compares with the last release in the same way. To see the effect of a change before it merges, print the report from the repository root. This needs [Lean](modules.md) and takes about 40 minutes on four cores. Each rule gets up to five minutes, more than the default of `vergo verify`.\n")
 	line("```sh\ngo run ./internal/rulebench\n```\n")
 	line("To add a rule, write it in one of the service's test files and list it by name in [rules.yaml](../testdata/rules/rules.yaml).")
 	return b.String()
