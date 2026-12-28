@@ -295,6 +295,18 @@ Vergo learns from a loop what it found, and that the elements that it passed did
 
 A rule can call the same function as your code, as in `Valid(s) == (len(s) < 100 && utf8.ValidString(s))`. Vergo then uses that both calls return the same result, and does not need to know what a function as long as `utf8.ValidString` does. It only has to show that the function ends without a panic.
 
+Vergo knows more about UTF-8. These rules say that a text stays valid when it is cut or cleaned, and they are proved:
+
+```go
+func RuleShortTitleIsText(title string, most int) bool {
+	return !utf8.ValidString(title) || utf8.ValidString(ShortTitle(title, most))
+}
+
+func RuleCleanIsText(s string) bool { return utf8.ValidString(strings.ToValidUTF8(s, "?")) }
+```
+
+It knows what `utf8.ValidString`, `utf8.DecodeLastRuneInString` and `strings.ToValidUTF8` return. A cut has to be before a byte that starts a character, as `utf8.RuneStart` tells. `utf8.Valid` for a `[]byte` is only known to end.
+
 A rule can search the result of a search. If `Base` returns what comes after the last `/`, Vergo proves `!strings.Contains(Base(s), "/")` and `Base(Base(s)) == Base(s)`. A third search in the same rule, as in the extension of a base name, usually takes too long.
 
 ### Rules that split strings
@@ -316,6 +328,26 @@ func RuleAddressNeedsAt(s string) bool {
 ```
 
 So are rules about the number of parts, about one part, as in `!strings.Contains(Last(path), "/")`, and about reading back text that the rule joins from clean parts. A function can also loop over the parts, but Vergo proves fewer rules about it. `strings.SplitAfter` has no automatic proof yet.
+
+A function can also put the first parts together again:
+
+```go
+func RangeOf(code string) string {
+	parts := strings.Split(code, "-")
+	for i, part := range parts {
+		if trimNumber(part) != part {
+			return strings.Join(parts[:i], "-")
+		}
+	}
+	return code
+}
+
+func RuleRangeStartsCode(code string) bool {
+	return strings.HasPrefix(code, RangeOf(code))
+}
+```
+
+Vergo knows that such a text starts the text that was split. This works if `strings.Join` gets the separator of `strings.Split` and the first parts, with or without the start of the next part.
 
 These proofs always assume that strings are shorter than 2<sup>56</sup> bytes, and `vergo verify` says so. `strings.Split` computes `len(s)+1`, which would wrap around for a string of the greatest length that an `int` can hold. No computer can hold such a string. There is no automatic proof for 32-bit targets.
 
@@ -417,6 +449,8 @@ func RuleRepeatLen(s string, n int) bool {
 	return n < 0 || n > 100 || len(strings.Repeat(s, n)) == n*len(s)
 }
 ```
+
+Vergo also knows what a search for one byte finds in a text that your code has just put together. So it proves that `ReadLabel("/" + shelf + "/" + item)` gives back `shelf` and `item` if `shelf` has no slash.
 
 The old text for `strings.ReplaceAll` has to be a constant of one byte. Everything here stays `unproved` for 32-bit targets.
 
