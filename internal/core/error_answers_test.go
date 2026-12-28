@@ -58,7 +58,6 @@ func TestErrorAnswerUses(t *testing.T) {
 		"Set":     "Reset can change it",
 		"Shows":   "may call the Error method of failures.Loud",
 		"Swapped": "a format that Vergo cannot read",
-		"Text":    "message of an error",
 		"Timeout": "looks for an interface",
 	} {
 		if _, err := core.Load(failureFixture, ".", name); err == nil || !strings.Contains(err.Error(), want) {

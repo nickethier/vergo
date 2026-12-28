@@ -164,7 +164,7 @@ func (g *graph) errorCode(v ssa.Value, depth int) (code types.Type, null bool) {
 	case *ssa.MakeInterface:
 		c, ok := v.X.(*ssa.Const)
 		named, isNamed := types.Unalias(v.X.Type()).(*types.Named)
-		if ok && isNamed && !g.keepsError(named) && c.Value != nil && c.Value.Kind() == constant.Int && constant.Sign(c.Value) != 0 && number(primitive(named)) {
+		if ok && isNamed && (!g.keepsError(named) || g.keepsCode(named)) && c.Value != nil && c.Value.Kind() == constant.Int && constant.Sign(c.Value) != 0 && number(primitive(named)) {
 			return named, false
 		}
 	case *ssa.Phi:

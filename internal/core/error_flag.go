@@ -27,10 +27,11 @@ const (
 	erasedOutside
 	erasedLocks
 	erasedHandover
-	erasedMapClone // not translated, see cloneTrust
-	erasedPrinting // see printingTrust
-	erasedReadAll  // not translated, see readAllTrust
-	erasedPadding  // see PaddedText
+	erasedMapClone  // not translated, see cloneTrust
+	erasedPrinting  // see printingTrust
+	erasedReadAll   // not translated, see readAllTrust
+	erasedPadding   // see PaddedText
+	erasedErrorText // see ErrorText
 )
 
 // Model only whether an error result is non-nil. No inspection, equality
@@ -74,6 +75,9 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 		switch x := use.(type) {
 		case *ssa.Call:
 			format := l.formats(x) != nil && x.Call.Args[0] == v
+			if l.errorTexts() && (standardCall(x, "errors", "New") || errorConstructor(x.Call.StaticCallee())) {
+				return false // The model has the message.
+			}
 			if !standardCall(x, "errors", "New") && !format {
 				return false
 			}
@@ -82,7 +86,8 @@ func (l *lowering) messageOnly(v ssa.Value) bool {
 				return false
 			}
 		case *ssa.MakeInterface:
-			if l.formats(x) == nil && !panicOnly(x) {
+			c := l.formats(x)
+			if c == nil && !panicOnly(x) || c != nil && l.errorTexts() && errorConstructor(c.Call.StaticCallee()) {
 				return false
 			}
 		case *ssa.BinOp:
@@ -105,12 +110,12 @@ func (l *lowering) eraseErrorCall(env bindings, c *ssa.Call) bool {
 		l.p.Erased |= erasedItoa
 	case standardCall(c, "errors", "New") && l.messageInput(env, c.Call.Args[0]):
 		l.p.Erased |= erasedNew
-		env[c] = l.newError()
+		env[c] = l.newError(l.value(env, c.Call.Args[0]))
 	case errorConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]):
 		// errorfPart has already accepted the other arguments.
 		l.p.Erased |= erasedErrorf
 		if env[c] == nil { // errorStep has done it if the error can wrap another.
-			env[c] = l.newError()
+			env[c] = l.newError(nil)
 		}
 	case textConstructor(c.Call.StaticCallee()) && l.messageInput(env, c.Call.Args[0]) && l.messageOnly(c):
 		l.p.Erased |= erasedSprintf

@@ -260,7 +260,7 @@ func (v *validation) program(p *Program) error {
 			return fmt.Errorf("inconsistent forwarded loop origin")
 		}
 	}
-	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding) != 0 {
+	if p.Erased&^(erasedNew|erasedItoa|erasedConcat|erasedErrorf|erasedVariable|erasedTable|erasedSearch|erasedNumError|erasedTextSearch|erasedSprintf|erasedFormat|erasedOutside|erasedLocks|erasedHandover|erasedMapClone|erasedPrinting|erasedReadAll|erasedPadding|erasedErrorText) != 0 {
 		return fmt.Errorf("unknown erased operation")
 	}
 	if len(p.Variables) != 0 && p.Erased&(erasedTable|erasedVariable) == 0 || !slices.IsSorted(p.Variables) {
@@ -375,7 +375,7 @@ func (v *validation) program(p *Program) error {
 			}
 			seen[f.Name] = true
 		}
-		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || prev.Linked != r.Linked || prev.Variant != r.Variant || prev.Sealed != r.Sealed || prev.Trusted != r.Trusted || !slices.Equal(prev.Types, r.Types) || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
+		if prev, ok := v.records[id]; ok && (prev.Name != r.Name || prev.Pointer != r.Pointer || prev.Linked != r.Linked || prev.Variant != r.Variant || prev.Sealed != r.Sealed || prev.Trusted != r.Trusted || prev.Message != r.Message || !slices.Equal(prev.Types, r.Types) || !slices.Equal(prev.Fields, r.Fields) || !slices.Equal(prev.Skipped, r.Skipped)) {
 			return fmt.Errorf("inconsistent record schema %q", id)
 		}
 		v.records[id] = r

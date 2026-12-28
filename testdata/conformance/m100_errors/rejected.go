@@ -8,7 +8,7 @@ import (
 // Alike compares two errors that are not known.
 func Alike(a, b error) bool { return a == b }
 
-// Text returns the message.
+// Text returns the message, which Vergo models since milestone 130.
 func Text(err error) string { return err.Error() }
 
 // Timeout looks for an interface.

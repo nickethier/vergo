@@ -259,6 +259,7 @@ type packageVariable struct {
 	value   *data
 	problem string
 	shared  bool // The problem is only that its value, a slice, goes elsewhere.
+	late    bool // An init function stores it, see lateStore.
 }
 
 // variable returns the fixed value of v, or the reason why it has none.
@@ -312,10 +313,50 @@ func (g *graph) variable(v *ssa.Global) (*data, string) {
 			x.problem = "its declaration does not give it a constant"
 		}
 	}
+	if x.problem == "" {
+		if by := g.errors.sources.changedBy(v.Object()); by != "" {
+			x.problem = "package " + by + " can change it"
+		}
+	}
 	if x.problem != "" {
 		return nil, x.problem
 	}
 	return x.value, ""
+}
+
+// lateStore returns the variable that inst, an instruction of package pkg, sets
+// if it is an error and every program sets it there before other packages start:
+//
+//	var Error error
+//
+//	func init() { Error = errors.Error }
+//
+// The store is in the first block of an init function, which always runs. Without
+// a deferred call, a panic before it would end the program. The caller checks that
+// nothing else sets the variable.
+func lateStore(inst ssa.Instruction) *ssa.Global {
+	store, ok := inst.(*ssa.Store)
+	if !ok {
+		return nil
+	}
+	v, ok := store.Addr.(*ssa.Global)
+	f := store.Parent()
+	if !ok || !isError(derefType(v.Type())) || f.Parent() != nil || !strings.HasPrefix(f.Name(), "init#") || store.Block() != f.Blocks[0] {
+		return nil
+	}
+	for inst := range instructions(f) {
+		if _, ok := inst.(*ssa.Defer); ok {
+			return nil
+		}
+	}
+	return v
+}
+
+// readsEarly reports whether load, which reads variable v, can run before an init
+// function has set v. Other packages start after that.
+func (g *graph) readsEarly(load ssa.Instruction, v *ssa.Global) bool {
+	all := g.errors.variables[v.Pkg]
+	return all[v] != nil && all[v].late && load.Parent().Pkg == v.Pkg
 }
 
 // settable reports whether the Go tools can set a variable of type t that its
@@ -343,6 +384,7 @@ func packageVariables(pkg *ssa.Package) map[*ssa.Global]*packageVariable {
 		}
 	}
 	start := pkg.Func("init")
+	late := map[*ssa.Global]ssa.Value{}
 	for _, f := range packageFunctions(pkg) {
 		if f.Pkg != nil && f.Pkg != pkg {
 			continue // A method of a type that pkg gives another name.
@@ -360,6 +402,10 @@ func packageVariables(pkg *ssa.Package) map[*ssa.Global]*packageVariable {
 						}
 					}
 				}
+				if v := lateStore(inst); v != nil && all[v] != nil && late[v] == nil {
+					late[v] = inst.(*ssa.Store).Val
+					continue
+				}
 				for _, op := range inst.Operands(nil) {
 					v, ok := (*op).(*ssa.Global)
 					if !ok || all[v] == nil || all[v].problem != "" && !all[v].shared || readsVariable(inst, v) {
@@ -374,6 +420,9 @@ func packageVariables(pkg *ssa.Package) map[*ssa.Global]*packageVariable {
 				}
 			}
 		}
+	}
+	for v, x := range late {
+		all[v].stored, all[v].late = x, true
 	}
 	return all
 }

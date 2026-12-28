@@ -314,11 +314,27 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 	if err == nil {
 		return p, nil
 	}
+	p, err = g.withInterfaces(f, err, args...)
+	if err == nil || !g.asksText && !asksText(err) || !g.errors.sources.knowsErrors(g.program) {
+		return p, err
+	}
+	h := g.fresh()
+	h.rule, h.copied, h.texts = g.rule, g.copied, true
+	return h.withInterfaces(f, err, args...)
+}
+
+// withInterfaces tries the models with interfaces as values. err says why the
+// others failed.
+func (g *graph) withInterfaces(f *ssa.Function, err error, args ...types.Type) (*Program, error) {
 	// The last attempts also trust that other packages add no types. Errors are
 	// flags as long as that is enough.
 	var asked *variantSet
 	var trusts, asks [2]bool // whether trust and answers matter, without and with the other
-	for i := range 4 {
+	start := 0
+	if g.texts {
+		start, trusts, asks = 2, [2]bool{true, true}, [2]bool{true, true}
+	}
+	for i := start; i < 4; i++ {
 		trust, answers := i%2 == 1, i >= 2
 		if trust && !trusts[i/2] {
 			asks[1] = asks[0]
@@ -354,6 +370,7 @@ func (g *graph) unlinked(f *ssa.Function, args ...types.Type) (*Program, error) 
 		if other == nil {
 			return q, nil
 		}
+		g.asksText = g.asksText || asksText(other)
 		// A result that has no model either says less than the instruction that
 		// made it.
 		if answers || interfaceFeature(f, err) && !strings.Contains(other.Error(), ": unsupported result ") {
@@ -386,6 +403,7 @@ func (g *graph) answered(f *ssa.Function, set *variantSet, args ...types.Type) (
 	if err == nil {
 		return p, nil
 	}
+	g.asksText = g.asksText || asksText(err)
 	// A field of another interface type can also have no model.
 	other := g.fresh()
 	other.rule, other.variants, other.errors, other.readOnly.concrete = g.rule, set.errorsOnly(), h.errors, h.readOnly.concrete
@@ -500,6 +518,8 @@ type graph struct {
 	readOnly    readOnlyAnalysis
 	zoneChecked map[*ssa.Package]bool
 	skips       *skipSet
+	texts       bool                     // Errors have messages, see error_texts.go.
+	asksText    bool                     // A model without them failed for that reason.
 	linked      bool                     // Pointers can lead to lists and trees, see linked.go.
 	values      bool                     // Model slices of uint64 as values, without their storage.
 	pointers    bool                     // Pointers are values.
@@ -1425,7 +1445,7 @@ func (l *lowering) value(env bindings, v ssa.Value) *Expr {
 		return nil // A position is not a value, because it does not name its table.
 	}
 	if v != nil && isError(v.Type()) && l.errorCode(v) != nil {
-		return l.codeError(env[v])
+		return l.codeError(env[v], l.errorCode(v))
 	}
 	if l.pointers {
 		if p := l.pointerTo(env, v); p != nil {

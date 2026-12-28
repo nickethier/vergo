@@ -729,7 +729,11 @@ func (b *bodyValidator) pointerReads(n *Node, facts []errorFact, depth int, next
 			}
 		}
 		if e.Op == "field" && b.p.Records[e.Args[0].Type].Variant {
-			if r := b.p.Records[e.Args[0].Type]; len(r.Answers) != 0 && e.ID >= r.Answers[0].Field {
+			if r := b.p.Records[e.Args[0].Type]; r.Message != 0 && e.ID == r.Message {
+				if err := readsMessage(r, e, facts); err != nil {
+					return err
+				}
+			} else if len(r.Answers) != 0 && e.ID >= r.Answers[0].Field {
 				if !answers {
 					return fmt.Errorf("an answer about an error is read directly")
 				}

@@ -248,7 +248,7 @@ func (c huntCall) result() (h huntResult) {
 	h.F, h.C = c.f, c.c
 	defer func() {
 		if r := recover(); r != nil {
-			h.Panic, h.Out = fmt.Sprint(r), nil
+			h.Panic, h.Out = "panic: "+fmt.Sprint(r), nil
 		}
 	}()
 	c.run(&h)

@@ -30,7 +30,7 @@ const (
 	ErrorValuesAssumptionKey = "error_values"
 	ErrorValuesAssumption    = "An error is modeled as what it is and what it wraps, as far as the code asks with ==, errors.Is, errors.As or a type assertion. Its message is not modeled. errors.New and fmt.Errorf return new errors."
 	TrustedErrorsKey         = "trusted_errors"
-	TrustedErrors            = "The methods of an error that comes from outside the checked code, which errors.Is, errors.As and fmt.Errorf can call, always return, change nothing and answer the same each time."
+	TrustedErrors            = "The methods of an error that comes from outside the checked code, which the code, errors.Is, errors.As and fmt.Errorf can call, always return, change nothing and answer the same each time."
 )
 
 const errorRecord = "record:error"
@@ -41,6 +41,7 @@ type errorQuestions struct {
 	is     []*ssa.Global // looked for with errors.Is
 	as     []types.Type  // looked for with errors.As
 	leaves int           // how many of the types, which come first, wrap nothing
+	texts  bool          // The model has the message of an error, see error_texts.go.
 }
 
 // ErrorAnswer describes what an error record says about one question.
@@ -146,7 +147,7 @@ func (g *graph) errorData(v ssa.Value, depth int) *data {
 	switch x := v.(type) {
 	case *ssa.UnOp:
 		if from, ok := x.X.(*ssa.Global); ok && x.Op == token.MUL {
-			if d, _ := g.variable(from); d != nil && d.err && d.origin != nil {
+			if d, _ := g.variable(from); d != nil && d.err && d.origin != nil && !g.readsEarly(x, from) {
 				origin := *d.origin
 				origin.through = append(slices.Clip(origin.through), from)
 				copied := *d
@@ -555,13 +556,37 @@ func (l *lowering) checkMethods(inst *ssa.MakeInterface, t types.Type) {
 	}
 }
 
-// codeError is the model of an error that the unit keeps as an integer. Nothing
-// asks about its type or value, because keepsError holds for the others.
-func (l *lowering) codeError(code *Expr) *Expr {
+// keepsCode reports whether codeError gives the error its type and value, so that
+// the unit can keep it as an integer although something needs them.
+func (g *graph) keepsCode(t types.Type) bool {
+	return g.errorTexts() && !wraps(t) && !slices.ContainsFunc(g.variants.errors.vars, func(v *ssa.Global) bool {
+		d, _ := g.variable(v)
+		return d.origin.held() != nil && types.Identical(d.origin.held(), t)
+	})
+}
+
+// codeError is the model of an error of type t that the unit keeps as an integer.
+// Nothing asks about its type or value, because keepsError holds for the others,
+// or the error gets both.
+func (l *lowering) codeError(code *Expr, t types.Type) *Expr {
 	if code == nil || !l.answers() {
 		return codeFlag(code)
 	}
-	e := l.newError()
+	if of := types.Universe.Lookup("error").Type(); l.errorTexts() {
+		kind := l.variants.index(of, t)
+		e := l.variant(of, t, code)
+		if kind == 0 || e == nil || l.p.Records[e.Type].Types[kind-1].Field == 0 {
+			return nil
+		}
+		zero := &Expr{Op: "const", Type: code.Type, Value: "0"}
+		if e.Args[variantKind] = (&Expr{Op: "lookup", Type: "uint8", Args: []*Expr{code, zero, kindLiteral(0), kindLiteral(kind)}}); code.Op == "const" {
+			if e.Args[variantKind] = kindLiteral(kind); code.Value == "0" {
+				return l.zeroRecord(e.Type)
+			}
+		}
+		return e
+	}
+	e := l.newError(nil)
 	if e == nil {
 		return nil
 	}
@@ -624,6 +649,10 @@ func (l *lowering) answerFields(r *Record, used map[string]bool) {
 		}
 		r.Answers = append(r.Answers, a)
 	}
+	if q.texts {
+		r.Message = len(r.Fields)
+		r.Fields = append(r.Fields, Field{name("Message", ""), "string"})
+	}
 }
 
 // checkQuestions explains why a question has no model.
@@ -651,17 +680,21 @@ func (g *graph) checkQuestions() string {
 	return ""
 }
 
-// newError is the model of a non-nil error that is none of the listed ones.
-func (l *lowering) newError() *Expr {
+// newError is the model of a non-nil error that is none of the listed ones. It is
+// nil if the model needs the message of the error and message is nil.
+func (l *lowering) newError(message *Expr) *Expr {
 	if !l.answers() {
 		return &Expr{Op: "const", Type: errorFlag, Value: "true"}
 	}
 	typ := l.typ(types.Universe.Lookup("error").Type())
-	if typ == "" {
+	if typ == "" || l.errorTexts() && message == nil {
 		return nil
 	}
 	e := l.zeroRecord(typ)
 	e.Args[variantKind] = kindLiteral(otherKind)
+	if l.errorTexts() {
+		e.Args[l.p.Records[typ].Message] = message
+	}
 	return e
 }
 
@@ -673,12 +706,17 @@ func (l *lowering) declaredError(d *data) *Expr {
 	if d.origin == nil {
 		return nil
 	}
-	e := l.newError()
+	message := l.declaredText(d.origin)
+	q := l.variants.errors
+	i := slices.Index(q.vars, d.origin.variable)
+	if i >= 0 && message == nil {
+		message = &Expr{Op: "const", Type: "string"} // Its Kind says what the message is.
+	}
+	e := l.newError(message)
 	if e == nil {
 		return nil
 	}
-	q := l.variants.errors
-	if i := slices.Index(q.vars, d.origin.variable); i >= 0 && d.origin.variable != nil {
+	if i >= 0 && d.origin.variable != nil {
 		e.Args[variantKind] = kindLiteral(i + 1)
 		return e
 	}
@@ -716,7 +754,9 @@ func (l *lowering) boxedError(env bindings, inst *ssa.MakeInterface, held types.
 	}
 	var e *Expr
 	if l.variants.index(inst.Type(), held) == 0 {
-		e = l.newError()
+		if e = l.newError(nil); e == nil {
+			return nil, l.errorFail(inst, noMessage)
+		}
 	} else if e = l.variant(inst.Type(), held, x); e == nil {
 		return nil, l.fail(inst, "error made from a value that has no model")
 	}
@@ -1011,7 +1051,7 @@ func (p *Program) readsAnswers() bool {
 
 // validateAnswers checks the layout of the answers in the record of errors.
 func (r Record) validateAnswers(id string, next int) (int, error) {
-	if id != errorRecord && (len(r.Answers) != 0 || r.Leaves != 0) || r.Leaves < 0 || r.Leaves > len(r.Types) {
+	if id != errorRecord && (len(r.Answers) != 0 || r.Leaves != 0 || r.Message != 0) || r.Leaves < 0 || r.Leaves > len(r.Types) {
 		return 0, fmt.Errorf("invalid answers in record %q", id)
 	}
 	seen := map[string]bool{}
@@ -1030,6 +1070,12 @@ func (r Record) validateAnswers(id string, next int) (int, error) {
 			return 0, fmt.Errorf("invalid answer for %q in record %q", a.Of, id)
 		}
 	}
+	if r.Message != 0 {
+		if r.Message != next || next >= len(r.Fields) || r.Fields[next].Type != "string" {
+			return 0, fmt.Errorf("invalid message in record %q", id)
+		}
+		next++
+	}
 	return next, nil
 }
 
@@ -1038,6 +1084,11 @@ func (r Record) validateAnswers(id string, next int) (int, error) {
 func (l *lowering) errorStep(b *ssa.BasicBlock, j int, env bindings, checks *[]*Expr, stores []ReceiverStore) (n *Node, handled bool, err error) {
 	if !l.answers() {
 		return nil, false, nil
+	}
+	if l.errorTexts() {
+		if n, err := l.textStep(b, j, env, *checks, stores); n != nil || err != nil {
+			return n, true, err
+		}
 	}
 	if v, ok := b.Instrs[j].(*ssa.MakeInterface); ok && isError(v.Type()) && structPointer(v.X.Type()) != nil && wraps(v.X.Type()) && newStruct(v.X) {
 		// A call has made this struct, so the pointer is not nil, but only one of
@@ -1199,7 +1250,11 @@ func (l *lowering) errorQuestion(env bindings, c *ssa.Call) (bool, error) {
 
 // formatsError returns the model of what fmt.Errorf makes in call c.
 func (l *lowering) formatsError(env bindings, c *ssa.Call) (*Expr, error) {
-	e := l.newError()
+	message, err := l.errorfText(env, c)
+	if err != nil {
+		return nil, err
+	}
+	e := l.newError(message)
 	if e == nil || !l.answers() || len(l.p.Records[e.Type].Answers) == 0 {
 		return e, nil
 	}
@@ -1223,7 +1278,7 @@ func (l *lowering) formatsError(env bindings, c *ssa.Call) (*Expr, error) {
 			}
 			of := types.Universe.Lookup("error").Type()
 			value := l.value(env, a.X)
-			if x = l.newError(); l.variants.index(of, held) != 0 {
+			if x = l.newError(&Expr{Op: "const", Type: "string"}); l.variants.index(of, held) != 0 {
 				x = l.variant(of, held, value)
 			}
 			if x != nil && wraps(held) {

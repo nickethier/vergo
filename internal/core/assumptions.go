@@ -72,7 +72,7 @@ func (r *RuleAssumptions) Lines() []string {
 		return lines
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(r.variables)))
-	return append(lines, fmt.Sprintf("These package variables keep the values from their declarations: %s. Vergo checked the Go code of their package. Another package or a linker flag could still change them.", strings.Join(names, ", ")))
+	return append(lines, fmt.Sprintf("These package variables keep the values that they get when the program starts: %s. Vergo checked the Go code of their package, and looked for changes in the other packages that the checked code needs. A package that it does not need, or a linker flag, could still change them.", strings.Join(names, ", ")))
 }
 
 // trustedCode restates an assumption about trusted Go code without the path of
@@ -99,6 +99,8 @@ func trustedCode(assumption string) string {
 		return FormattedText + " A separate proof supports this for whole numbers" + numberProof
 	case strings.HasSuffix(assumption, PaddedText):
 		return PaddedText + " A separate proof supports this" + numberProof
+	case strings.HasSuffix(assumption, ErrorText):
+		return ErrorText
 	case strings.HasSuffix(assumption, numErrorTrust):
 		return "The Error method of strconv.NumError always returns and changes nothing, and nothing replaces strconv.ErrSyntax or strconv.ErrRange. A separate proof covers strconv.Quote, and a test shows that the rest of that method only joins texts."
 	}
@@ -130,6 +132,7 @@ type BoundaryDomain struct {
 	SealedInterfaces  bool `json:"sealed_interfaces,omitempty"`
 	TrustedInterfaces bool `json:"trusted_interfaces,omitempty"`
 	ErrorValues       bool `json:"error_values,omitempty"`
+	ErrorTexts        bool `json:"error_texts,omitempty"`
 	FreeLocks         bool `json:"free_locks,omitempty"`
 }
 
@@ -139,7 +142,7 @@ func (p *Program) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: p.memoryRoots(), MemoryTriple: p.HasMemoryTriple(), MemoryPair: p.HasMemoryPair(),
 		WritableReceiver: p.WritableReceiver && !p.borrowsStruct(), ReadOnlyReceiver: p.ReadOnlyReceiver && !p.borrowsStruct(), BorrowedStruct: p.borrowsStruct(),
 		NewStructs: len(p.NewResults) != 0 && len(p.NilResults) == 0, NilResults: len(p.NilResults) != 0,
-		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), FreeLocks: p.takesLocks(),
+		ReturnsReceiver: p.ReturnsReceiver, PointerValues: p.pointerValues(), LinkedValues: p.linkedValues(), InterfaceValues: p.hasVariants(), SealedInterfaces: p.hasSealed(false), TrustedInterfaces: p.hasSealed(true), ErrorValues: p.hasErrors(), ErrorTexts: p.hasErrorTexts(), FreeLocks: p.takesLocks(),
 	}
 }
 
@@ -149,7 +152,7 @@ func (r RenderInterface) BoundaryDomain() BoundaryDomain {
 		MemoryRoots: r.MemoryRoots, MemoryTriple: r.MemoryTriple, MemoryPair: r.MemoryPair,
 		WritableReceiver: r.WritableReceiver && !r.borrowsStruct(), ReadOnlyReceiver: r.ReadOnlyReceiver && !r.borrowsStruct(), BorrowedStruct: r.borrowsStruct(),
 		NewStructs: len(r.NewResults) != 0 && len(r.NilResults) == 0, NilResults: len(r.NilResults) != 0,
-		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, FreeLocks: r.FreeLocks,
+		ReturnsReceiver: r.ReturnsReceiver, PointerValues: r.PointerValues, LinkedValues: r.LinkedValues, InterfaceValues: r.InterfaceValues, SealedInterfaces: r.SealedInterfaces, TrustedInterfaces: r.TrustedInterfaces, ErrorValues: r.ErrorValues, ErrorTexts: r.ErrorTexts, FreeLocks: r.FreeLocks,
 	}
 }
 
@@ -188,7 +191,8 @@ func (d BoundaryDomain) rules() []boundaryRule {
 		{InterfaceValuesAssumptionKey, InterfaceValuesAssumption, d.InterfaceValues},
 		{SealedInterfacesAssumptionKey, SealedInterfacesAssumption, d.SealedInterfaces},
 		{TrustedInterfacesAssumptionKey, TrustedInterfacesAssumption, d.TrustedInterfaces},
-		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues},
+		{ErrorValuesAssumptionKey, ErrorValuesAssumption, d.ErrorValues && !d.ErrorTexts},
+		{ErrorValuesAssumptionKey, ErrorTextsAssumption, d.ErrorTexts},
 		{FreeLocksAssumptionKey, FreeLocksAssumption, d.FreeLocks},
 	}
 }
@@ -321,8 +325,11 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 	if p.Erased&erasedPadding != 0 {
 		out["erased."+path+".fmt.Sprintf.padding"] = path + " uses the width of a number in fmt.Sprintf. Vergo assumes that " + PaddedText
 	}
+	if p.Erased&erasedErrorText != 0 {
+		out["erased."+path+".fmt.Errorf.text"] = path + " uses the text of an error that fmt writes. Vergo assumes that " + ErrorText
+	}
 	if p.Erased&erasedVariable != 0 {
-		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only where it is declared. Vergo assumes that no other package changes it and that initialization has finished."
+		out["erased."+path+".variable"] = path + " reads a package variable that holds an error. Its package sets it only once, when the program starts, and no package that the checked code needs changes it. Vergo assumes that no other package does and that initialization has finished."
 	}
 	if p.Erased&erasedSearch != 0 {
 		out["erased."+path+".search"] = searchAssumption(path)
@@ -350,7 +357,7 @@ func (p *Program) erasedAssumptions(out map[string]string, path string) {
 		if len(p.Variables) != 0 {
 			names = strings.Join(p.Variables, ", ")
 		}
-		out["erased."+path+".table"] = path + " reads package variables as constants: " + names + ". The Go code of their package sets them only where they are declared. Vergo assumes that nothing else changes them, such as another package or a linker flag, and that initialization has finished."
+		out["erased."+path+".table"] = path + " reads package variables as constants: " + names + ". The Go code of their package sets them only once, when the program starts, and no package that the checked code needs changes them. Vergo assumes that nothing else does, such as another package or a linker flag, and that initialization has finished."
 	}
 }
 
