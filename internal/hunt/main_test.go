@@ -163,7 +163,7 @@ func TestLean(t *testing.T) {
 // These packages have the code of wrong models that Vergo had, and functions that
 // probes for wrong models tried without finding one. Lean runs them every night.
 func TestPackages(t *testing.T) {
-	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "results"} {
+	for _, name := range []string{"found", "control", "functions", "iterators", "lists", "maps", "memory", "orders", "outside", "text", "readers", "fields", "messages", "results", "mixed", "services", "skipped", "programs"} {
 		t.Run(name, func(t *testing.T) {
 			ms, err := (hunt{inputs: 12, jobs: 1, seed: 1}).compare(filepath.Join("testdata", name))
 			if err != nil {
@@ -182,5 +182,41 @@ func TestPackages(t *testing.T) {
 				t.Error("Vergo refuses every function")
 			}
 		})
+	}
+}
+
+// With -all, wrappers give the comparison methods and private functions too.
+func TestWrappers(t *testing.T) {
+	ms, err := (hunt{inputs: 8, jobs: 1, seed: 1, all: true}).compare(filepath.Join("testdata", "private"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, m := range ms {
+		if m.refused != "" || len(m.wrong) != 0 || m.equal["eval"] == 0 {
+			t.Errorf("%s/%s %s: refused %q, wrong %v", m.platform, m.route, m.function.Name, m.refused, m.wrong)
+		}
+		names = append(names, m.function.Name)
+	}
+	slices.Sort(names)
+	want := []string{"HuntFunc_raise", "HuntFunc_widest", "Hunt_gauge_add", "Hunt_gauge_reset", "Hunt_name_short"}
+	if got := slices.Compact(names); !slices.Equal(got, want) {
+		t.Errorf("compared %v, want %v", got, want)
+	}
+}
+
+// A call that ends the process or never ends does not hide the others.
+func TestEndlessCall(t *testing.T) {
+	ms, err := (hunt{inputs: 6, jobs: 1, seed: 1}).compareSources([]string{
+		function1("if y > 2 {\nfor {\nx++\n}\n}\nreturn x, y, s"),
+		rename(function1("return x + 1, y, s"), "F1"),
+	}, "amd64", comparison{routes: []string{"direct"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.refused == "" && (m.equal["eval"] == 0 || len(m.wrong) != 0) {
+			t.Errorf("%s: %d equal calls, %v wrong", m.function.Name, m.equal["eval"], m.wrong)
+		}
 	}
 }

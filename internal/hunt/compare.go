@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/types"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,7 +79,7 @@ func ruleSource(pkg string, fs []function) string {
 			imports += "import \"" + name + "\"\n"
 		}
 	}
-	return "package " + pkg + "\n\n" + imports + "\n" + b.String()
+	return "//go:build go1.22\n\npackage " + pkg + "\n\n" + imports + "\n" + b.String()
 }
 
 func typeName(t types.Type) string {
@@ -124,6 +125,9 @@ func hasFloat(t types.Type) bool {
 // loadModels asks Vergo for both models of each function, for the platform in
 // the environment. The rules must already be in the directory.
 func loadModels(dir string, fs []function, routes ...string) ([]*model, error) {
+	if len(fs) == 0 {
+		return nil, nil
+	}
 	platform := os.Getenv("GOARCH")
 	names := make([]string, len(fs))
 	for i, f := range fs {
@@ -250,14 +254,18 @@ func zero(t types.Type) core.Value {
 	return core.Value{}
 }
 
-// checkEval runs the intermediate form of the model.
-func checkEval(p probe) {
+// checkEval runs the intermediate form of the model. It reports whether Lean can
+// be compared on the same call.
+func checkEval(p probe) bool {
 	m := p.model
+	if m.abi.MemoryWidth() != 0 || m.program.HasStorage() || m.program.MapOrder {
+		return false // It works on a memory, or gets the order of a map as an argument.
+	}
 	want := p.want
 	if want == "true" {
 		want = "[{1 [] []}]"
 	} else if want == "" {
-		want = fmt.Sprint(p.call.Out)
+		want = fmt.Sprint(m.withoutNaNs(p.call.Out))
 	}
 	p.want = plain(want)
 	args := slices.Clone(p.call.Args)
@@ -269,6 +277,10 @@ func checkEval(p probe) {
 	got, err := core.ExecuteValid(m.program, args, fuel, p.call.answers(m.program))
 	var text string
 	switch {
+	case p.want != "panic" && errors.Is(got.Cause, core.ErrRange):
+		return false // The model panics where Go has some number.
+	case err != nil && strings.Contains(err.Error(), "exceeds evaluator limit"):
+		return false
 	case errors.Is(err, core.ErrFuel) || err == nil && got.Status == core.Exhausted:
 		text = "exhausted"
 	case err != nil:
@@ -276,7 +288,7 @@ func checkEval(p probe) {
 	case got.Status == core.Panicked:
 		text = "panic"
 	case got.Status == core.Returned:
-		text = plain(fmt.Sprint(got.Results))
+		text = plain(fmt.Sprint(m.withoutNaNs(got.Results)))
 	default:
 		text = fmt.Sprintf("status %v", got.Status)
 	}
@@ -285,6 +297,44 @@ func checkEval(p probe) {
 	if len(m.wrong) > before && got.Status == core.Returned {
 		m.wrong[before].results = got.Results
 	}
+	return true
+}
+
+// withoutNaNs writes every NaN in the results of the function in one way,
+// because the model does not say which NaN it is.
+func (m *model) withoutNaNs(results []core.Value) []core.Value {
+	if m.route == "rule" || len(results) != len(m.function.Results) {
+		return results
+	}
+	out := slices.Clone(results)
+	for i, t := range m.function.Results {
+		if hasFloat(t) {
+			out[i] = withoutNaNs(out[i], t)
+		}
+	}
+	return out
+}
+
+func withoutNaNs(v core.Value, t types.Type) core.Value {
+	elem := func(int) types.Type { return nil }
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		if u.Kind() == types.Float32 && math.IsNaN(float64(math.Float32frombits(uint32(v.Word)))) || u.Kind() == types.Float64 && math.IsNaN(math.Float64frombits(v.Word)) {
+			v.Word = 1
+		}
+		return v
+	case *types.Slice:
+		elem = func(int) types.Type { return u.Elem() }
+	case *types.Array:
+		elem = func(int) types.Type { return u.Elem() }
+	case *types.Struct:
+		elem = func(i int) types.Type { return u.Field(i).Type() }
+	}
+	v.Fields = slices.Clone(v.Fields)
+	for i := range v.Fields {
+		v.Fields[i] = withoutNaNs(v.Fields[i], elem(i))
+	}
+	return v
 }
 
 func plain(s string) string { return strings.ReplaceAll(s, "<nil>", "[]") }

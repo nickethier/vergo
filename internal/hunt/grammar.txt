@@ -390,7 +390,7 @@ for _, <-op> := range []op{<op>, <op>} { <&int> = <1>(<&int>) }
 <&int> = <int>
 <&int> = <&op>(<int>)
 <+int>, <+int> := <&int>, <&func() int>()
-<+int> := <&op>(<&int>) + <2>
+<+int> := <&op>(<&int>) + <3>
 defer func() { <&int>++ }()
 <+[]int> := mapped(<[]int>, <op>)
 _ = <op>
@@ -1052,3 +1052,284 @@ rune -> int(@)
 []byte -> len(@)
 []byte -> string(@)
 _ = <&*scanner>.next()
+
+== clients
+*client => newClient(<source>, <int>)
+*client => &client{src: <source>, seen: map[string]point{"a": <point>}, n: <int>}
+source => o
+source => <&*client>.src
+int => <&*client>.pull()
+int => <&*client>.n
+int => <&*client>.seen[<string>].A
+int => at(<&*client>.last, <int>)
+[]int => <&*client>.last
+bool => <&*client>.step()
+*client -> @.n
+*client -> @.pull()
+*client -> len(@.seen) + sum(@.last)
+point -> @.sum()
+error -> count(@ != nil)
+<+*client> := <*client>
+<+point>, <+error> := <&*client>.find(<string>)
+if <-point>, <-error> := <&*client>.find(<string>); <2> == nil { <&int> += <1>.A; ... } else { ... }
+for _, <-string> := range <[]string> { <-point>, <-error> := <&*client>.find(<1>); if <3> != nil { continue }; <&int> = <5>*3 + <2>.sum() }
+for <#int> := range 3 { if !<&*client>.step() { <&int> += <1>; break }; ... }
+for <-*client> := newClient(<source>, nil); <1>.step(); { <&int> += <1>.pull(); if <1>.n > 6 { break } }
+<&*client>.pull()
+<&*client>.last = append([]int(nil), <1>.last...)
+<&*client>.seen[<string>] = <point>
+<&*client>.log = <string>
+<+int>, <+int> := <&*client>.n, <3>.pull()
+<+[]int>, <+int> := <&*client>.last, <3>.pull()
+<+int> := <&*client>.pull()*3 + len(<2>.last)
+
+== walks
+iter.Seq[int] => <&box>.each
+iter.Seq[int] => <&*box>.each
+iter.Seq[int] => <&*node>.each
+iter.Seq[int] => some(<&box>.each, func(<-int> int) bool { return <bool> })
+iter.Seq[int] => some(slices.Values(<[]int>), func(<-int> int) bool { <&int> += <1>; return <1> > <2> })
+*box => makeBox(<int>, <int>)
+*box => makeBox(<[]int>...)
+*box => &box{Xs: <[]int>}
+*box -> @.N + sum(@.Xs)
+*node => push(push(nil, <int>), <int>)
+*node -> @.length()
+int => total2(<iter.Seq[int]>)
+<+*box> := <*box>
+<+box> := <box>
+<+*node> := <*node>
+<&*box>.push(<int>)
+<&box>.push(<int>)
+<&*box>.Xs = nil
+<&box> = *<&*box>
+for <-int> := range <&box>.each { <2>.N += <1>; if <bool> { break }; ... }
+for <-int> := range <&*box>.each { <2>.push(<1>); if <2>.N > 5 { break } }
+for <-int> := range <&*box>.each { <2>.Xs = <2>.Xs[:len(<2>.Xs)/2]; <&int> = <3>*3 + <1> }
+for <-int>, <-int> := range <&box>.pairs() { <3>.Xs[<1>] = <int>; <&int> += <2> }
+for <-int>, <-int> := range <&box>.pairs() { <3>.In.A += <2>; if <1> == 1 { return <3>.N, <2>, <string> }; ... }
+<+desk> := desk{List: []item{{Key: <string>, Val: <int>}, {Val: <int>}}}; for <-string>, <-int> := range <1>.values() { <1>.N += <3>; if <2> == "a" { break }; <&int> += <1>.N }
+for <-int> := range newScanner(bytes.NewReader(<[]byte>)).rest { <&int> = <2>*2 + <1>; if <bool> { break } }
+<+*scanner> := newScanner(strings.NewReader(<string>)); for <-int> := range <1>.rest { <&int> += <2> + <1>.N; if <2> == 'a' { break } }
+<+iter.Seq[int]> := <iter.Seq[int]>; for <-int> := range <1> { <&int> += <2>; break }; <+int> := total2(<1>)
+<+int>, <+int> := total2(<&box>.each), <3>.push(<int>)
+
+== parsers
+*parser => &parser{text: <string>}
+*parser => &parser{text: "12,7a", at: <int> & 3}
+*parser => (&parser{text: <string>}).fail(<error>)
+int => <&*parser>.number()
+int => <&*parser>.at
+int => <&*parser>.count(<string>)
+int => int(<&*parser>.take())
+int => int(<&*parser>.peek())
+[]int => <&*parser>.out
+bool => <&*parser>.err != nil
+*parser -> @.at
+*parser -> @.number()
+*parser -> count(@.err == nil)*2 + sum(@.out)
+*parser -> len(@.hits) + @.hits["a"]
+<+*parser> := <*parser>
+<+parser> := parser{text: <string>}
+parser -> @.at
+parser -> int(@.take())
+<+parser> := *<&*parser>
+<&*parser>.number()
+<&parser>.take()
+<&*parser>.fail(<error>)
+<&*parser>.fail(errAlso).fail(nil).count("a")
+<&*parser>.err = nil
+<+byte>, <+byte> := <&*parser>.peek(), <3>.take()
+<+int>, <+int> := <&*parser>.at, <3>.number()
+<+[]int>, <+int> := <&*parser>.out, <3>.number()
+<+int> := <&*parser>.number()*10 + <2>.number()
+for <#int> := range 3 { <&int> += <&*parser>.number(); if <3>.take() != ',' { break }; ... }
+for <&*parser>.peek() != 0 { if <1>.take() == 'a' { <1>.count("a"); continue }; ... }
+for <#int> := range 3 { <-*parser> := &parser{text: <string>, at: <1>}; for range 2 { <2>.take(); ... }; <&int> = <&int>*3 + <2>.at }
+switch <&*parser>.take() { case 'a', 'b': <&int> += <1>.number(); case 0: <1>.fail(errOdd); default: ... }
+byte -> int(@)
+
+== flags
+flags => flags(<int>)
+flags => <flags>.with(<flags>, <bool>)
+flags => <flags> | 1<<(<int>&7)
+flags => <flags> &^ 3
+flags => <&flags>.set(<flags>)
+bool => <flags>.has(<flags>)
+bool => <&flags>.flip(<int>)
+int => bits.OnesCount8(uint8(<flags>))
+int => int(binary.BigEndian.Uint16([]byte{byte(<int>), byte(<int>)}))
+int => int(binary.LittleEndian.Uint32(binary.LittleEndian.AppendUint32(nil, uint32(<int>))) >> 3)
+int => int(uint8(<int>)&0xf<<4 | uint8(<int>)>>4)
+flags -> int(@)
+flags -> count(@.has(4))
+[]byte => binary.BigEndian.AppendUint16(<[]byte>, uint16(<int>))
+[]byte -> len(@)
+[]byte -> int(@[0])
+<+flags> := <flags>
+<+*flags> := &<&flags>
+*flags => new(flags)
+*flags -> int(*@)
+*<&*flags> |= <flags>
+<&flags>.set(<flags>)
+<&flags>.flip(<int>)
+<&flags> ^= <flags>
+<&flags> <<= <uint> & 9
+uint => uint(<int>)
+<+bool>, <+flags> := <&flags>.flip(<int>), <3>
+<+flags>, <+flags> := <&flags>, <3>.set(<flags>)
+for <#int> := range 8 { if <flags>.has(1 << <1>) { <&int> = <2>*2 + <1> } }
+
+== shapes
+# Structs that loops make, fill, keep and replace.
+<+[]point> := ordered(<&[]point>)
+<+[]point> := []point{<point>, <point>, {3, <int>}}
+*point => largest(<&[]point>)
+*point => &<&[]point>[len(<1>)-1]
+*point -> @.sum()
+int => raise(<&[]point>)
+int => points(ordered(<[]point>))
+<+*point> := largest(<&[]point>); <2>[0].A = <int>; <+int> := <1>.A
+<+*point> := &<&[]point>[0]; raise(<2>); <+int> := <1>.A
+<+*point> := &<&[]point>[0]; <2>[0], <2>[1] = <2>[1], <2>[0]; <+int> := <1>.sum()
+<+*point> := &<&[]point>[0]; <+[]point> := ordered(<2>); <+int> := <1>.sum() + points(<3>)
+for <#int> := range <&[]point> { <-*point> := &<2>[<1>]; <3>.A += <2>[0].A; <3>.B = <1>; ... }
+for <#int> := range <&[]point> { <-point> := <2>[<1>]; <3>.inc(); <2>[<1>] = <3> }
+<+point> := <point>; <+[]point> := []point{}; for _, <-int> := range <[]int> { <1>.A += <3>; <2> = append(<2>, <1>); <1>.B++ }
+<+box> := box{}; <+[]box> := []box{}; for _, <-int> := range <[]int> { <1>.Xs = append(<1>.Xs, <3>); if <3> > 1 { <2> = append(<2>, <1>); <1> = box{} } }
+[]box => []box{<box>}
+[]box -> len(@)
+[]box -> sum(@[0].Xs)
+<+*point> := (*point)(nil); for <#int>, <-int> := range <[]int> { if <1> == nil || <3> > <1>.A { <1> = &point{<3>, <2>} } }; <+int> := count(<1> != nil)
+<+[]*point> := []*point{}; for <#int>, <-int> := range <[]int> { <-*point> := &point{<3>, <2>}; <1> = append(<1>, <4>) }
+[]*point => []*point{newPoint(<int>, 1), nil}
+[]*point -> len(@)
+[]*point -> @[0].sum()
+for _, <-*point> := range <[]*point> { if <1> == nil { continue }; <&int> = <2>*3 + <1>.sum() }
+for <#int> := range 3 { <-*box> := makeBox(<1>, <int>); for range <1> { <2>.push(<int>); ... }; <&int> = <&int>*3 + <2>.N + len(<2>.Xs) }
+for range 2 { ... }; <+*box> := makeBox(<int>); for range 2 { <&int> += <1>.push(<int>); ... }
+for range 2 { ... }; <+parser> := parser{text: <string>}; for range 2 { <&int> += int(<1>.take()); ... }
+*box -> @.N*3 + sum(@.Xs)
+<+point>, <+point> := <&point>, <&point>; <1>, <2> = <2>, <1>; <1>.inc()
+<+box>, <+box> := <&box>, <box>; <1>, <2> = <2>, <1>; <1>.push(<int>)
+<+map[string]point> := map[string]point{"a": <point>}; for _, <-string> := range <[]string> { <-point> := <1>[<2>]; <3>.A += len(<2>); <1>[<2>] = <3> }
+map[string]point => map[string]point{}
+map[string]point -> len(@)
+map[string]point -> @["a"].sum()
+<&map[string]point>[<string>] = <point>
+<&[]point> = append(<1>[:1], <1>[2:]...)
+<+[]int> := append(<&[]int>[:1], <2>[1:]...)
+
+== widths
+string => fmt.Sprintf("%04d", <int>)
+string => fmt.Sprintf("%3d|%-3d", <int>, <int8>)
+string => fmt.Sprintf("%02d:%02d%s", <int>/60, <int>%60, <string>)
+string => fmt.Sprintf("%d%%%v%05d", <int>, <string>, <uint8>)
+int8 => int8(<int>)
+uint8 => uint8(<int>)
+int => len(fmt.Sprintf("%6d", <int>))
+bool => fmt.Sprintf("%02d", <int>) == fmt.Sprintf("%02d", <int>)
+<+string> := <string>
+<&string> += fmt.Sprintf("%2d", <int>)
+<+error> := fmt.Errorf("%03d: %w", <int>, <error>)
+<+string> := fmt.Sprint(<int>)
+<+int>, <+error> := strconv.Atoi(fmt.Sprintf("%05d", <int>))
+if strings.HasPrefix(fmt.Sprintf("%03d", <int>), "0") { ... }
+for <#int> := range 3 { <~string> += fmt.Sprintf("%2d", <1>*<int>) }
+
+== pairs
+int => move(<&*point>, <&*point>)
+int => move(&<&point>, &<&point>)
+int => <&box>.corner(&<&point>)
+*point => &point{<int>, <int>}
+point -> @.sum()
+box -> @.N*3 + sum(@.Xs)
+item -> @.Val
+*point -> @.A*3 - @.B
+<+point> := <point>
+<+box> := <box>
+<+*point> := <*point>
+<&point>.to(&<&point>)
+<&*point>.to(&<&point>)
+<&point>.to(<&*point>)
+<&*point>.to(<&*point>)
+<&box>.copyTo(&<&box>)
+<&item>.lend(&<&item>)
+<&item>.replace(&<&item>)
+reset(<int>, &<&point>)
+reset(<int>, <&*point>)
+clearPoint(&<&point>)
+clearPoint(<&*point>)
+trade(&<&point>, &<&point>)
+fillBox(<int>, &<&box>)
+which(<bool>, &<&point>, &<&point>, <int>)
+which(<bool>, <&*point>, <&*point>, <int>)
+<+int>, <+int> := move(&<&point>, &<&point>), <4>.A
+for <-int> := range 2 { <&point>.to(&<&point>); <3>.A += <1>; ... }
+
+== tables
+plan => plans[<string>]
+plan => plans["a"]
+plan => stages[<int>&1]
+plan => stage(<int>)
+plan => stages[1]
+plan -> @.Max + len(@.Steps)*3 + len(@.Tags)
+plan -> @.Name
+plan -> count(@.On)
+*plan => planOf(<string>)
+*plan -> @.Max
+[]int => rows[<int>]
+[]int => rows[1]
+[]int => rowOf(<int>)
+[]int => <plan>.Steps
+[]int => nobody
+[]string => codes[<int>]
+[]string => codes[5]
+[]string => quiet
+[]string => <plan>.Tags
+point => origin
+point => marks[<int>]
+point => places[<string>]
+int => rows[2][<int>]
+int => rows[3][<int>]
+int => rows[0][1]
+int => wide[<int>][1]
+int => wide[1][<int>]
+int => nobody[<int>]
+int => int(masks[<int>&7])
+int => int(masks[<int>])
+int => len(codes[<int>])
+int => len(rows[<int>])
+int => plans["b"].Steps[0]
+int => plans[<string>].Max
+int => stages[<int>].Max
+int => marks[<int>].A
+int => slices.Index(rows[3], <int>)
+string => codes[1][<int>]
+string => codes[9][0]
+string => quiet[<int>]
+string => paired[<point>]
+string => plans[<string>].Name
+bool => moves[<int>][<int>]
+bool => mayMove(<int>, <int>)
+bool => plans[<string>].On
+bool => nobody == nil
+bool => rows[<int>] == nil
+bool => rows[2] == nil
+<+[]int> := rows[<int>&3]
+<+[]string> := codes[<int>]
+<+plan> := <plan>
+<+point> := <point>
+<&plan>.Max += <int>
+<+plan>, <+bool> := plans[<string>]
+<+bool>, <+bool> := moves[<int>][<int>]
+<+string>, <+bool> := paired[<point>]
+<+[]string>, <+bool> := codes[<int>]
+for _, <-int> := range rows[<int>&3] { <&int> += <1>; ... }
+for <-int>, <-point> := range marks { <&int> += <2>.A*<1>; if <bool> { break } }
+for _, <-plan> := range stages { <&int> += <1>.Max + len(<1>.Steps); ... }
+for <-int>, <-[]int> := range rows { if len(<2>) > <1> { <&int> += <2>[<1>] }; ... }
+for <#int> := range 3 { <&int> += rows[<1>][0]; ... }
+for <#int> := range <int>&3 { <&int> += wide[<1>][0]*3 + marks[<1>].B; ... }
+if <-plan>, <-bool> := plans[<string>]; <2> { <&int> += <1>.Steps[1]; ... } else { ... }
+switch <string> { case plans["a"].Name: <&int>++; case codes[1][0]: <&int>--; default: ... }

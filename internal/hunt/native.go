@@ -85,7 +85,7 @@ func functions(dir string) (string, []function, error) {
 				}
 			}
 		}
-		if !slices.ContainsFunc(fn.Params, func(t types.Type) bool { return !writable(t) && !faked(t) }) && !slices.ContainsFunc(fn.Results, func(t types.Type) bool { return !writable(t) }) {
+		if !slices.ContainsFunc(fn.Params, func(t types.Type) bool { return !givable(t, f.Pkg()) }) && !slices.ContainsFunc(fn.Results, func(t types.Type) bool { return !writable(t, f.Pkg()) }) {
 			out = append(out, fn)
 		}
 	}
@@ -110,18 +110,35 @@ func constants(f *ast.FuncDecl) (texts, words []string) {
 	return texts, words
 }
 
-// writable reports whether every value of a type can be written as a literal.
-func writable(t types.Type) bool {
+// writable reports whether the package can write every value of a type as a
+// literal. It imports no other package for that.
+func writable(t types.Type, pkg *types.Package) bool {
+	return writableIn(t, pkg, nil)
+}
+
+// givable reports whether the driver can make arguments of a type.
+func givable(t types.Type, pkg *types.Package) bool {
+	return writable(t, pkg) || faked(t) && t.(*types.Named).Obj().Pkg() == pkg
+}
+
+func writableIn(t types.Type, pkg *types.Package, in []types.Type) bool {
+	if slices.Contains(in, t) {
+		return false
+	}
+	if named, ok := t.(*types.Named); ok && named.Obj().Pkg() != pkg {
+		return false
+	}
+	in = append(in, t)
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return u.Info()&(types.IsInteger|types.IsBoolean|types.IsString|types.IsFloat) != 0 && u.Kind() != types.UnsafePointer
+		return u.Info()&(types.IsInteger|types.IsBoolean|types.IsString|types.IsFloat) != 0
 	case *types.Slice:
-		return writable(u.Elem())
+		return writableIn(u.Elem(), pkg, in)
 	case *types.Array:
-		return writable(u.Elem())
+		return writableIn(u.Elem(), pkg, in)
 	case *types.Struct:
 		for f := range u.Fields() {
-			if f.Name() == "_" || !writable(f.Type()) {
+			if f.Name() == "_" || !writableIn(f.Type(), pkg, in) {
 				return false
 			}
 		}
@@ -149,9 +166,9 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 	case *types.Basic:
 		switch {
 		case u.Info()&types.IsBoolean != 0:
-			return []string{"false", "true"}[r.IntN(2)]
+			return convert(name, u, []string{"false", "true"}[r.IntN(2)])
 		case u.Info()&types.IsString != 0:
-			return pick(r, texts)
+			return convert(name, u, pick(r, texts))
 		case u.Info()&types.IsFloat != 0:
 			fs := []string{"0", "1", "-1", "0.5", "2.5", "-3.75", "1e10", "16777217", "0.1", "1e300 * 10", "-1e-320"}
 			return fmt.Sprintf("%s(huntFloat(%s))", name, pick(r, append(fs, "huntNaN", "huntInf", "-huntInf", "huntZero")))
@@ -190,6 +207,14 @@ func (f function) literal(t types.Type, r *rand.Rand) string {
 		return name + "{" + strings.Join(f.literals(ts, r), ", ") + "}"
 	}
 	panic("no literal for " + name)
+}
+
+// convert writes a constant of a type of the package.
+func convert(name string, u *types.Basic, constant string) string {
+	if name == u.Name() {
+		return constant
+	}
+	return name + "(" + constant + ")"
 }
 
 func (f function) literals(ts []types.Type, r *rand.Rand) []string {
@@ -258,16 +283,34 @@ func nameSeed(s string) uint64 {
 	return h
 }
 
-// runNative calls the compiled functions on the platform in the environment. A
-// function that does not end costs one time limit for each half that holds it.
+// runNative calls the compiled functions on the platform in the environment. It
+// leaves out a call that ends the process or takes too long.
 func runNative(dir string) ([]call, error) {
+	exe := filepath.Join(dir, "calls-"+os.Getenv("GOARCH")+".test")
 	out := filepath.Join(dir, "calls-"+os.Getenv("GOARCH")+".json")
-	cmd := exec.Command("go", "test", "-count=1", "-vet=off", "-timeout=30s", "-run", "^TestHunt$", ".")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "HUNT_OUT="+out)
-	cmd.WaitDelay = time.Second
-	if text, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("run compiled Go: %w\n%.3000s", err, text)
+	build := exec.Command("go", "test", "-c", "-vet=off", "-o", exe, ".")
+	build.Dir = dir
+	if text, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("build compiled Go: %w\n%.3000s", err, text)
+	}
+	if err := os.RemoveAll(out); err != nil {
+		return nil, err
+	}
+	for from := 0; ; {
+		cmd := exec.Command(exe, "-test.run", "^TestHunt$")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "HUNT_OUT="+out, fmt.Sprintf("HUNT_FROM=%d", from))
+		cmd.WaitDelay = time.Second
+		text, err := cmd.CombinedOutput()
+		if err == nil {
+			break
+		}
+		started, readErr := os.ReadFile(out + ".at")
+		at, numErr := strconv.Atoi(string(started))
+		if readErr != nil || numErr != nil || at < from {
+			return nil, fmt.Errorf("run compiled Go: %w\n%.3000s", err, text)
+		}
+		from = at + 1
 	}
 	data, err := os.ReadFile(out)
 	if err != nil {

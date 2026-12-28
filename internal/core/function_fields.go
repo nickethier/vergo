@@ -94,10 +94,26 @@ func (u *copyUnit) onlyReads(o types.Object) bool {
 			}
 		}
 	}
+	// The copy has no memory for the elements of a list of structs, so nothing can
+	// write to a part of one or keep its address.
+	changed := func(list ...ast.Expr) {
+		for _, e := range list {
+			ok = ok && !named(listOf(info, e))
+		}
+	}
 	ast.Inspect(u.decl, func(n ast.Node) bool {
 		switch x := n.(type) {
+		case *ast.UnaryExpr:
+			if x.Op == token.AND {
+				changed(x.X)
+			}
+		case *ast.IncDecStmt:
+			changed(x.X)
 		case *ast.SelectorExpr:
 			sel := info.Selections[x]
+			if sel != nil && sel.Kind() == types.MethodVal && isPointerType(sel.Obj().(*types.Func).Signature().Recv().Type()) {
+				changed(x.X)
+			}
 			if sel == nil || len(sel.Index()) != 1 {
 				break
 			}
@@ -108,6 +124,7 @@ func (u *copyUnit) onlyReads(o types.Object) bool {
 			mark(x.X)
 		case *ast.RangeStmt:
 			mark(x.X)
+			changed(x.Key, x.Value)
 		case *ast.CallExpr:
 			mark(x.Args...)
 		case *ast.CompositeLit:
@@ -116,12 +133,41 @@ func (u *copyUnit) onlyReads(o types.Object) bool {
 			mark(x.Results...)
 		case *ast.AssignStmt:
 			mark(x.Rhs...)
+			changed(x.Lhs...)
 		case *ast.Ident:
 			ok = ok && (info.Uses[x] != o || read[x])
 		}
 		return ok
 	})
 	return ok
+}
+
+// listOf returns what holds the list of structs with functions that has e in one
+// of its elements: a variable, or the variable of a struct with the list in a
+// field. It returns nil if e is no part of such an element.
+func listOf(info *types.Info, e ast.Expr) ast.Expr {
+	var list ast.Expr
+	for {
+		switch x := e.(type) {
+		case *ast.ParenExpr:
+			e = x.X
+		case *ast.SelectorExpr:
+			if sel := info.Selections[x]; sel == nil || sel.Kind() != types.FieldVal || sel.Indirect() {
+				return list
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			if !isStructList(info.TypeOf(x.X)) {
+				return list
+			}
+			e, list = x.X, x.X
+		default:
+			if list != nil {
+				return e
+			}
+			return nil
+		}
+	}
 }
 
 // record returns the struct that a composite literal makes. See value for held.

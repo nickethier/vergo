@@ -187,7 +187,7 @@ func (s *skipSet) ignores(f *ssa.Function, use ssa.Instruction, v ssa.Value, fou
 		return true
 	case *ssa.Store:
 		if use.Val != v {
-			return true // It sets a new struct.
+			return setsNew(v)
 		}
 		addr, ok := use.Addr.(*ssa.FieldAddr)
 		return ok && use.Addr != v && s.skips(addr) && s.settable(f, addr)
@@ -201,6 +201,16 @@ func (s *skipSet) ignores(f *ssa.Function, use ssa.Instruction, v ssa.Value, fou
 		return use.Call.Value != v
 	}
 	return false
+}
+
+// setsNew reports whether a store to addr sets a new struct or a field of one.
+// Any other pointer, such as a parameter, leads to something that others see.
+func setsNew(addr ssa.Value) bool {
+	if f, ok := addr.(*ssa.FieldAddr); ok {
+		addr = f.X
+	}
+	_, ok := addr.(*ssa.Alloc)
+	return ok
 }
 
 // ignoresLast reports whether the function that c calls ignores its last
