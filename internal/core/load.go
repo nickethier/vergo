@@ -212,6 +212,9 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 		if q, other := g.ownedRoot(f); q != nil && other == nil {
 			return q, nil
 		}
+		if q := g.lastRoot(f, args); q != nil {
+			return q, nil
+		}
 	}
 	return p, err
 }
@@ -219,7 +222,7 @@ func (g *graph) known(f *ssa.Function, args ...types.Type) (*Program, error) {
 // copyRoot lowers a copy of f without function values. err says why f itself
 // has no model.
 func (g *graph) copyRoot(f *ssa.Function, err error) (*Program, error) {
-	other, elements, problem := g.specialized(f, false, nil)
+	other, elements, problem := g.specialized(f, false, moreCopies{}, nil)
 	var held lockError
 	if errors.As(problem, &held) {
 		return nil, problem
@@ -579,6 +582,7 @@ type lowering struct {
 	byteArrays     map[*ssa.Alloc]bool
 	lentText       *Expr                   // the input for a part of a local array of the caller
 	shared         map[*ssa.Alloc]bool     // local structs whose address becomes a pointer value
+	stillHolds     map[ssa.Value]bool      // see stillHeld
 	heldSlices     map[string]heldSlice    // see held
 	kept           map[*ssa.IndexAddr]bool // elements whose address becomes a pointer value
 	entryFacts     []errorFact             // what every way into a loop says about the arguments

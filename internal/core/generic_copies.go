@@ -190,7 +190,7 @@ func (g *graph) copyGeneric(f *ssa.Function, err error, args []types.Type) (*Pro
 	if args == nil {
 		args = defaultArguments(obj.Signature())
 	}
-	other, elements, problem := g.specialized(f, true, args)
+	other, elements, problem := g.specialized(f, true, moreCopies{}, args)
 	var held lockError
 	if errors.As(problem, &held) {
 		return nil, problem

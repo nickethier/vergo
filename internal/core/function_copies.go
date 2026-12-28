@@ -48,6 +48,7 @@ type copier struct {
 	choices   map[fieldChoice]*types.Selection
 	count     int
 	choosers  map[string]*types.Func
+	more      moreCopies
 	generic   bool                     // also copy generic functions, see generic_copies.go
 	templates map[string]*textTemplate // see text_builders.go
 	runes     *types.Package           // see text_runes.go
@@ -79,14 +80,14 @@ type copyError struct {
 // either, and args are the type arguments of f.
 //
 // about says what the copies do with pointers to elements of a slice.
-func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (out *ssa.Function, about elementCalls, err error) {
+func (g *graph) specialized(f *ssa.Function, generic bool, more moreCopies, args []types.Type) (out *ssa.Function, about elementCalls, err error) {
 	obj, ok := f.Object().(*types.Func)
 	if !ok || g.errors.sources == nil || f.Parent() != nil || f.Synthetic != "" || !generic && len(typeParameters(obj)) != 0 {
 		return nil, about, nil
 	}
 	table := g.errors.sources
 	src, decl := table.declaration(obj)
-	if decl == nil || !table.needsCopy(obj, generic) {
+	if decl == nil || !table.needsCopy(obj, generic) && !more.help(table.reason(obj)) {
 		return nil, about, nil
 	}
 	var unlocked map[*types.Func]bool
@@ -97,7 +98,7 @@ func (g *graph) specialized(f *ssa.Function, generic bool, args []types.Type) (o
 	}
 	c := &copier{
 		unlocked: unlocked,
-		table:    table, fset: f.Prog.Fset, generic: generic,
+		table:    table, fset: f.Prog.Fset, generic: generic, more: more,
 		info:     newInfo(),
 		packages: map[*types.Package]*copyPackage{}, codes: map[string]*functionCode{},
 		literals: map[literalKey]*functionCode{}, copies: map[string]*functionCopy{}, choosers: map[string]*types.Func{}, choices: map[fieldChoice]*types.Selection{},
@@ -487,9 +488,9 @@ func (u *copyUnit) bind(v *functionValue, e *ast.CallExpr) (ast.Expr, []ast.Expr
 // copies reports whether to call a copy of f instead of f.
 func (u *copyUnit) copies(f *types.Func) bool {
 	if sameModule(u.pkg.pkg, f.Pkg()) {
-		return u.c.table.needsCopy(f, u.c.generic)
+		return u.c.more.help(u.c.table.reason(f)) || u.c.table.needsCopy(f, u.c.generic)
 	}
-	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts
+	return copiesTexts(f.Pkg()) && u.c.table.reason(f).texts || reservesTexts(f.Pkg()) && u.c.table.reason(f).reserves
 }
 
 // attempt makes an optional copy: the caller can call the function itself.

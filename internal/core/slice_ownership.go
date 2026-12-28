@@ -34,6 +34,12 @@ type sliceSummary struct {
 	extends map[place]bool
 	// writes lists the inputs in extends whose elements the program may store to.
 	writes map[place]bool
+	// grown lists the inputs of lists for which the program may append to a slice
+	// in an element, see element_slices.go. The caller must pass separate lists.
+	grown map[place]bool
+	// separate has the results that are separate lists, and for each of them the
+	// inputs from which it may have elements.
+	separate map[place]map[place]bool
 	// bounds means that the program or a callee may take s[a:b] with b past the
 	// length. The model then panics, but Go allows it up to the capacity.
 	bounds bool
@@ -46,15 +52,19 @@ type sliceSummary struct {
 // append and store.
 type ownership struct {
 	sliceSummary
-	p       *Program
-	known   map[*Program]*sliceSummary
-	budget  int
-	slots   map[place]*origin
-	reach   map[place]map[place]bool // Inputs whose memory a slot may hold, also when the slot is not owned.
-	full    []bool                   // Slots of slices without spare capacity.
-	grows   []bool                   // Slots of maps that alone hold their elements, see map_slices.go.
-	stale   map[string]bool          // Inputs that some path overwrites.
-	changed bool
+	p        *Program
+	known    map[*Program]*sliceSummary
+	budget   int
+	slots    map[place]*origin
+	reach    map[place]map[place]bool // Inputs whose memory a slot may hold, also when the slot is not owned.
+	full     []bool                   // Slots of slices without spare capacity.
+	grows    []bool                   // Slots of maps that alone hold their elements, see map_slices.go.
+	stale    map[string]bool          // Inputs that some path to the next visit overwrites.
+	causes   map[string]map[int]bool  // What overwrites them, see filtered_slices.go.
+	shown    int                      // Callers see stores to the inputs before this one. The program made the rest.
+	lead     map[string]map[string][]int
+	tagSlots []bool // see phase
+	changed  bool
 }
 
 // extension is an append to a slice or a store to one of its elements.
@@ -69,6 +79,9 @@ type history struct {
 	stale    map[string]bool
 	lost     map[string]bool
 	grown    []*Expr // Appends to an element of a map.
+	// spoiled has the inputs in stale that the path overwrites itself.
+	spoiled map[string]bool
+	tags    loopTags // see filtered_slices.go
 }
 
 // merge adds what is known about one input.
@@ -175,17 +188,25 @@ func (p *Program) sliceAssumptions(out map[string]string) {
 		}
 		out["append."+name+"."+input] = text
 	}
+	for at := range s.grown {
+		input := p.describe(p.part(&Expr{Op: "arg", Type: p.Inputs[at.index], ID: at.index}, at.path))
+		out["append."+name+"."+input+"[]"] = name + " may append in place to slices in the elements of " + input + ". No other slice may reach the memory between their length and their capacity."
+	}
 	if s.bounds {
 		out["slice_bounds."+name] = "In a slice expression such as s[:n], the model of " + name + " panics when n is past the length. Go allows n up to the capacity, so a panic there may not happen."
 	}
+}
+
+func newOwnership(p *Program, known map[*Program]*sliceSummary) *ownership {
+	return &ownership{p: p, shown: len(p.Inputs), known: known, budget: 1 << 20, slots: map[place]*origin{}, reach: map[place]map[place]bool{}, stale: map[string]bool{}, causes: map[string]map[int]bool{}, full: make([]bool, len(p.Slots)), grows: make([]bool, len(p.Slots)),
+		sliceSummary: sliceSummary{results: map[place]*origin{}, extends: map[place]bool{}, writes: map[place]bool{}, grown: map[place]bool{}, separate: map[place]map[place]bool{}}}
 }
 
 func (p *Program) sliceSummary(known map[*Program]*sliceSummary) (*sliceSummary, error) {
 	if s := known[p]; s != nil {
 		return s, nil
 	}
-	o := &ownership{p: p, known: known, budget: 1 << 20, slots: map[place]*origin{}, reach: map[place]map[place]bool{}, stale: map[string]bool{}, full: make([]bool, len(p.Slots)), grows: make([]bool, len(p.Slots)),
-		sliceSummary: sliceSummary{results: map[place]*origin{}, extends: map[place]bool{}, writes: map[place]bool{}}}
+	o := newOwnership(p, known)
 	extends := false
 	for _, q := range p.Callees {
 		s, err := q.sliceSummary(known)
@@ -198,12 +219,54 @@ func (p *Program) sliceSummary(known map[*Program]*sliceSummary) (*sliceSummary,
 	o.tracked = extends || visitExpressions(p, func(e *Expr) bool { return buildsSlice(e) || e.Op == "substring" && isSequence(e.Type) })
 	err := o.analyze()
 	if err != nil && o.tracked {
+		if other, made := o.steadySlots(); other != nil {
+			q := newOwnership(other, known)
+			q.tracked, q.bounds, q.shown = o.tracked, o.bounds, o.shown
+			if q.analyze() == nil {
+				q.dropInputs(len(p.Inputs), made)
+				o, err = q, nil
+			}
+		}
+	}
+	if err != nil && o.tracked {
 		return nil, err
 	} else if err != nil {
-		o.results = map[place]*origin{} // Callers can only read them.
+		o.results, o.separate = map[place]*origin{}, map[place]map[place]bool{} // Callers can only read them.
 	}
 	known[p] = &o.sliceSummary
 	return known[p], nil
+}
+
+// dropInputs replaces the inputs from n on, which steadySlots added, by what
+// they stand for. Only one result can have the memory of a slice that the program
+// makes.
+func (o *ownership) dropInputs(n int, made []origin) {
+	held := map[int]int{}
+	for _, s := range o.results {
+		for in := range s.from {
+			held[in.index]++
+		}
+	}
+	replace := func(places map[place]bool) {
+		for in, cut := range maps.Clone(places) {
+			if in.index < n {
+				continue
+			}
+			delete(places, in)
+			for from, short := range made[in.index-n].from {
+				merge(places, from, cut || short)
+			}
+		}
+	}
+	for _, s := range o.results {
+		for in := range s.from {
+			s.owned = s.owned && (in.index < n || held[in.index] == 1)
+		}
+		replace(s.from)
+	}
+	for _, places := range []map[place]bool{o.extends, o.writes, o.grown} {
+		replace(places)
+	}
 }
 
 func (o *ownership) analyze() error {
@@ -242,13 +305,13 @@ func (o *ownership) analyze() error {
 			break
 		}
 	}
-	if err := o.appends(p.Entry, history{stale: map[string]bool{}, lost: map[string]bool{}}); err != nil {
+	if err := o.appends(p.Entry, history{stale: map[string]bool{}, lost: map[string]bool{}, spoiled: map[string]bool{}}); err != nil {
 		return err
 	}
 	// A later visit sees what an earlier one overwrote.
 	for known := -1; known != len(o.stale); {
 		known = len(o.stale)
-		if err := o.appends(p.Step, history{stale: maps.Clone(o.stale), lost: map[string]bool{}}); err != nil {
+		if err := o.appends(p.Step, history{stale: maps.Clone(o.stale), lost: map[string]bool{}, spoiled: map[string]bool{}}); err != nil {
 			return err
 		}
 	}
@@ -260,7 +323,7 @@ func (o *ownership) analyze() error {
 			return fmt.Errorf("append or store to a slice that may share an array of the same struct")
 		}
 	}
-	return nil
+	return o.checkElementAppends()
 }
 
 // sharesArray reports whether the slice at an input may be part of an array in
@@ -443,7 +506,7 @@ func (o *ownership) appends(n *Node, past history) error {
 	if n == nil {
 		return nil
 	}
-	past = history{slices.Clone(past.extended), maps.Clone(past.stale), maps.Clone(past.lost), slices.Clone(past.grown)}
+	past = history{slices.Clone(past.extended), maps.Clone(past.stale), maps.Clone(past.lost), slices.Clone(past.grown), maps.Clone(past.spoiled), past.tags}
 	// The checks are in the order in which Go runs them.
 	for _, e := range n.Checks {
 		if err := o.visit(e, &past, true); err != nil {
@@ -464,13 +527,17 @@ func (o *ownership) appends(n *Node, past history) error {
 		}
 	}
 	if n.Kind == "next" {
+		maps.Copy(o.stale, past.spoiled)
 		if err := storedGrowth(n.Values, past.grown); err != nil {
 			return err
 		}
 	}
+	tags := past.tags
+	past.tags = tags.with(n.Cond, true)
 	if err := o.appends(n.Yes, past); err != nil {
 		return err
 	}
+	past.tags = tags.with(n.Cond, false)
 	return o.appends(n.No, past)
 }
 
@@ -486,6 +553,9 @@ func (o *ownership) current(e *Expr, past history) error {
 				return // It has no elements.
 			}
 			e = e.Args[0]
+		}
+		if e.Op == "const" {
+			return // Neither does this one.
 		}
 		stale = stale || past.stale[checkKey(e)]
 	}); err != nil {
@@ -517,7 +587,10 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 		// These do not look at the elements.
 	default:
 		if now || !requiresCheck(e) {
-			for _, a := range e.Args {
+			for i, a := range e.Args {
+				if e.Op == "read" && i == 0 && o.ahead(e, past) {
+					continue
+				}
 				if err := o.current(a, *past); err != nil {
 					return err
 				}
@@ -539,6 +612,9 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 			if o.p.callee(e.ID).sorts() {
 				op = "put"
 			}
+			if list, _, _ := o.fromElement(o.p.part(e.Args[in.index], in.path)); list != nil && !cut && op == "append" {
+				continue // checkElementAppends covers it.
+			}
 			if err := o.apart(op, e, in, result, cut, *past); err != nil {
 				return err
 			}
@@ -557,6 +633,9 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 		if e.Op == "append" && e.Args[0].Op == "map-get" {
 			return o.grow(e, past)
 		}
+		if list, _, _ := o.fromElement(e.Args[0]); list != nil && e.Op == "append" {
+			return nil // checkElementAppends covers it.
+		}
 		var tail *Expr
 		if e.Op == "append" {
 			tail = e.Args[1]
@@ -571,7 +650,7 @@ func (o *ownership) visit(e *Expr, past *history, now bool) error {
 // apart checks that a call may append to the argument at in without changing its
 // other arguments. The callee was checked as if they shared nothing.
 func (o *ownership) apart(op string, call *Expr, in place, result string, cut bool, past history) error {
-	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}, slices.Clone(past.grown)}
+	after := history{slices.Clone(past.extended), map[string]bool{}, map[string]bool{}, slices.Clone(past.grown), map[string]bool{}, past.tags}
 	if err := o.extend(op, o.p.part(call.Args[in.index], in.path), nil, result, cut, &after); err != nil {
 		return err
 	}
@@ -622,9 +701,9 @@ func shortened(e *Expr) bool {
 // receiverPlace reports whether at is in the receiver of a method that changes it.
 func (p *Program) receiverPlace(at place) bool { return p.WritableReceiver && at.index == 0 }
 
-// extend checks an append of tail to base or a store to it, and adds it to the
-// path. A nil tail can be anything. Overwrites means that a callee may also change
-// elements of base.
+// extend checks an append or store to base and adds it to the path. An append in
+// p itself adds the elements of tail. Overwrites means that a callee may also
+// change elements of base.
 func (o *ownership) extend(op string, base, tail *Expr, result string, overwrites bool, past *history) error {
 	root := sliceRoot(base)
 	from := o.origin(root)
@@ -632,7 +711,7 @@ func (o *ownership) extend(op string, base, tail *Expr, result string, overwrite
 	// state of a receiver shows it.
 	shown := func() bool {
 		for in := range from.from {
-			if !o.p.receiverPlace(in) {
+			if !o.p.receiverPlace(in) && in.index < o.shown {
 				return false
 			}
 		}
@@ -646,11 +725,7 @@ func (o *ownership) extend(op string, base, tail *Expr, result string, overwrite
 	}
 	if op == "append" && (base.Op == "const" || base.Op == "list" && !overwrites) {
 		// It has no spare capacity, so append copies it. A callee that shortens
-		// it first writes over its elements. If the append may add nothing, the
-		// result is the same slice, and no store to it may follow.
-		if base.Op == "list" && !(tail != nil && tail.Op == "list" && len(tail.Args) != 0) {
-			past.extended = append(past.extended, extension{checkKey(base), result})
-		}
+		// it first writes over its elements.
 		return nil
 	}
 	overwrites = overwrites || op == "put" || op == sortedList || shortened(base)
@@ -660,7 +735,9 @@ func (o *ownership) extend(op string, base, tail *Expr, result string, overwrite
 		}
 		merge(o.sliceSummary.extends, in, cut || overwrites)
 		if cut || overwrites {
-			o.stale[checkKey(o.p.part(&Expr{Op: "arg", Type: o.p.Inputs[in.index], ID: in.index}, in.path))] = true
+			key := checkKey(o.p.part(&Expr{Op: "arg", Type: o.p.Inputs[in.index], ID: in.index}, in.path))
+			past.stale[key], past.spoiled[key] = true, true
+			o.overwrites(key, base, tail)
 		}
 	}
 	if err := o.lose(base, past); err != nil {
@@ -810,7 +887,7 @@ func (o *ownership) hold(e *Expr, now bool, add func(e, root *Expr, inside bool)
 	for ; e != root; e = e.Args[0] {
 		extended = extended || e.Op != "substring"
 		if nested {
-			if err := o.holdAll(e.Args[1:], now, add); err != nil {
+			if err := o.added(e, now, add); err != nil {
 				return err
 			}
 		}
@@ -831,10 +908,63 @@ func (o *ownership) hold(e *Expr, now bool, add func(e, root *Expr, inside bool)
 	} else if !nested && o.origin(root).owned {
 		return nil
 	}
-	if base.Op == "read" {
+	switch base.Op {
+	case "read":
 		return o.element(base.Args[0], now, add)
+	case "call":
+		_, args := o.inputs(root)
+		return o.passed(base, elem, args, now, add)
 	}
 	return o.holdAll(base.Args, now, add)
+}
+
+// passed is holdAll for the arguments of a call that can put their elements in
+// a list of elem, without the slices in done. Only a slice with the type of a
+// field in elem can be in an element itself.
+func (o *ownership) passed(call *Expr, elem string, done map[place]*Expr, now bool, add func(e, root *Expr, inside bool)) error {
+	s := o.known[o.p.callee(call.ID)]
+	fields := map[string]bool{}
+	o.p.sliceTypes(elem, fields)
+	for i, a := range call.Args {
+		paths := o.p.slicePlaces(a.Type)
+		if len(paths) == 0 {
+			if err := o.hold(a, now, add); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, path := range paths {
+			e, visit := o.p.part(a, path), o.element
+			changed := false
+			if s != nil && now {
+				_, changed = s.extends[place{i, path}] // The call has read its elements.
+			}
+			if known := done[place{i, path}] != nil; known && !now {
+				continue // hold has added it.
+			} else if !known && !changed && fields[e.Type] {
+				visit = o.hold
+			}
+			if err := visit(e, now, add); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// sliceTypes adds the types of the slices that a value of type t holds, also in
+// elements.
+func (p *Program) sliceTypes(t string, out map[string]bool) {
+	for _, path := range p.slicePlaces(t) {
+		s := p.part(&Expr{Op: "arg", Type: t}, path).Type
+		if out[s] {
+			continue
+		}
+		out[s] = true
+		if elem, ok := listElem(s); ok {
+			p.sliceTypes(elem, out)
+		}
+	}
 }
 
 // element calls add for a slice that is an element of e, or a field of one.
@@ -842,15 +972,30 @@ func (o *ownership) element(e *Expr, now bool, add func(e, root *Expr, inside bo
 	root := sliceRoot(e)
 	add(e, root, true)
 	for ; e != root; e = e.Args[0] {
-		if err := o.holdAll(e.Args[1:], now, add); err != nil {
+		if err := o.added(e, now, add); err != nil {
 			return err
 		}
 	}
 	base, _ := source(root)
-	if base.Op == "read" {
+	switch base.Op {
+	case "read":
 		return o.element(base.Args[0], now, add)
+	case "call":
+		elem, _ := listElem(e.Type)
+		return o.passed(base, elem, nil, now, add)
 	}
 	return o.holdAll(base.Args, now, add)
+}
+
+// added calls add for the slices in the elements that e adds to its first
+// argument. Append copies the elements of its second one.
+func (o *ownership) added(e *Expr, now bool, add func(e, root *Expr, inside bool)) error {
+	if e.Op == "append" {
+		if from, _ := source(sliceRoot(e.Args[1])); from.Op != "call" {
+			return o.element(e.Args[1], now, add)
+		}
+	}
+	return o.holdAll(e.Args[1:], now, add)
 }
 
 func (o *ownership) holdAll(es []*Expr, now bool, add func(e, root *Expr, inside bool)) error {
