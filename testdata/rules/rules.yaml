@@ -134,6 +134,7 @@ rules:
   - {name: RuleFirstCodeNotEmpty, topic: iterators}
   - {name: RuleFirstFailure, topic: errors as values}
   - {name: RuleFirstRawLenNonNegative, topic: examples of real code}
+  - {name: RuleFirstWeightReadsFour, topic: binary messages}
   - {name: RuleFlagWins, topic: variadic parameters}
   - {name: RuleFormatVerb, topic: examples of real code}
   - {name: RuleFoundOptionHasName, topic: structs in loops}
@@ -153,6 +154,8 @@ rules:
   - {name: RuleHandAlwaysWorks, topic: changing elements, false: the first customer can have too little}
   - {name: RuleHandKeepsTotal, topic: changing elements}
   - {name: RuleHasDigit, topic: examples of real code}
+  - {name: RuleHeaderFields, topic: binary messages}
+  - {name: RuleHeaderShort, topic: binary messages}
   - {name: RuleHeaderVer, topic: examples of real code}
   - {name: RuleHeavyBottom, topic: iterators}
   - {name: RuleHeavyTopOnly, topic: iterators, false: only the bottom layer can have a heavy item}
@@ -210,6 +213,8 @@ rules:
   - {name: RuleMailerHost, topic: functions as values}
   - {name: RuleMailerRetries, topic: functions as values}
   - {name: RuleMailerSecure, topic: functions as values}
+  - {name: RuleManifestLeavesLittle, topic: binary messages}
+  - {name: RuleManifestNoteSize, topic: binary messages}
   - {name: RuleMapPrecedence, topic: examples of real code}
   - {name: RuleMedianIsAPrice, topic: sorting}
   - {name: RuleMissingCountMarked, topic: byte readers}
@@ -232,8 +237,10 @@ rules:
   - {name: RuleNoLabels, topic: maps in structs}
   - {name: RuleNoMethodNoCard, topic: interfaces}
   - {name: RuleNoRolesNoEntry, topic: generic types}
+  - {name: RuleNoteFillsLimit, topic: binary messages, false: a file can end before the limit}
   - {name: RuleNoteLength, topic: byte readers}
   - {name: RuleNoteText, topic: byte readers}
+  - {name: RuleNoteWithinLimit, topic: binary messages}
   - {name: RuleNumberSwitchesOn, topic: strings}
   - {name: RuleOfferInRange, topic: unknown dependencies}
   - {name: RuleOnlyManagerRefunds, topic: tables and map helpers}
@@ -249,6 +256,8 @@ rules:
   - {name: RuleOverride, topic: tables and map helpers}
   - {name: RuleOwnerIsSet, topic: maps in structs}
   - {name: RuleOwnersLength, topic: generic types}
+  - {name: RulePackedNames, topic: binary messages}
+  - {name: RulePackedWeightReadsBack, topic: binary messages}
   - {name: RulePackingListEmpty, topic: text built in pieces}
   - {name: RulePackingListEnds, topic: text built in pieces}
   - {name: RulePackingListStarts, topic: text built in pieces}
@@ -402,6 +411,8 @@ rules:
   - {name: RuleSpotSpreadDiffers, topic: shifts and bit masks}
   - {name: RuleStackBuf, topic: examples of real code}
   - {name: RuleStampsForFifty, topic: slices and loops}
+  - {name: RuleStampsInOrder, topic: binary messages}
+  - {name: RuleStampsMissing, topic: binary messages}
   - {name: RuleStarsLength, topic: text built in pieces}
   - {name: RuleStockFits, topic: changing elements}
   - {name: RuleStockNamesComplete, topic: tables and map helpers}

@@ -3,14 +3,11 @@ name: m119_readers
 features: [type.interface, type.pointer, type.error, func.method, func.variadic]
 packages:
   - path: example.org/vergo/conformance/m119
-    candidates: [Decoder.Byte, Check, Encode, First, Flag, Kind, Length, NewDecoder, Pair, ReadFlag, Restart, Show, Split]
+    candidates: [Check, Decoder.Byte, Encode, Exactly, Fill, First, Flag, Kept, Kind, Length, NewDecoder, Pair, ReadFlag, Restart, Show, Split]
     blockers:
       - {selector: Copied, code: unsupported_callee, feature: func.method}
       - {selector: Either, code: unsupported_callee, feature: func.call}
-      - {selector: Exactly, code: unsupported_callee, feature: func.call}
       - {selector: File, code: unsupported_callee, feature: func.call}
-      - {selector: Fill, code: unsupported_operation, feature: type.pointer}
-      - {selector: Kept, code: unsupported_callee, feature: func.method}
       - {selector: Loud, code: unsupported_operation, feature: func.call}
       - {selector: Shared, code: unsupported_callee, feature: func.method}
       - {selector: TypeName, code: unsupported_operation, feature: func.call}
