@@ -77,6 +77,13 @@ theorem Ends.unique {α : Type} {run : Nat → α} {x y : α} (h : Ends run x) (
 theorem results {A R : Type} {P : A → R → Prop} (h : ∀ a, ∃ r, P a r) : ∃ f : A → R, ∀ a, P a (f a) :=
   ⟨fun a => (h a).choose, fun a => (h a).choose_spec⟩
 
+/-- The same if the function is only known to give a result for some inputs. -/
+theorem results_if {G : Prop} {R : Type} [Inhabited R] {P : R → Prop} (h : G → ∃ r, P r) : ∃ r, G → P r := by
+  by_cases g : G
+  · obtain ⟨r, h⟩ := h g
+    exact ⟨r, fun _ => h⟩
+  · exact ⟨default, fun h => absurd h g⟩
+
 theorem Ends.exists {α : Type} {run : Nat → α} {x y : α} (h : Ends run x) (e : x = y) : ∃ f, run f = y := by
   obtain ⟨n, hn⟩ := h
   exact ⟨n, e ▸ hn n (Nat.le_refl n)⟩
@@ -1801,6 +1808,7 @@ structure Called where
   call : Expr
   fn : Expr
   result : Expr
+  /-- The proof for each input. It can need that an int holds the length of the input. -/
   ends : Expr
   deriving Inhabited
 
@@ -5446,7 +5454,7 @@ where
       let onStates (g : Expr → TacticM Expr) : TacticM Expr := lambdaTelescope pass fun ss _ => do
         mkLambdaFVars ss (← g (← tuple (inputs.map (·.beta ss))))
       let v ← onStates fun a => return c.result.beta #[a]
-      let p ← onStates fun a => return mkApp c.ends a
+      let p ← onStates (called runs c)
       replaced call v p runs (if calls.any (·.call == c.call) then calls else calls.push c)
     if let some c := (calls ++ runs.flatMap (·.calls)).find? (·.call == general) then return ← returns c runs
     let count := general.getNumHeadLambdas
@@ -5481,19 +5489,32 @@ where
     -- trims it, often returns a part of it. That it is not longer helps to use it.
     let sizes ← if builds then pure #[] else callSizes general types
     -- With `builds`, also give what is known about the results.
-    let known (builds : Bool) (sizes : Array (Nat × Nat)) : TacticM Expr := do
+    -- With `guarded`, only for inputs whose length an int can hold.
+    let guard (guarded : Bool) (xs : Array Expr) : MetaM (Option Expr) := do
+      unless guarded do return none
+      let lists ← xs.filterM fun x => return (← instantiateMVars (← inferType x)).isAppOf ``List
+      return some <| conj <| ← lists.mapM fun x => do
+        mkAppM ``LE.le #[← mkAppOptM ``Nat.cast #[mkConst ``Int, none, ← mkAppM ``List.length #[x]], toExpr (9223372036854775807 : Int)]
+    let known (builds : Bool) (sizes : Array (Nat × Nat)) (guarded := false) : TacticM (Expr × Expr) := do
       -- That is found on the way.
       let told ← if builds then some <$> mkFreshExprMVar (← mkArrow A (← mkArrow R (mkSort 0))) else pure none
       let P ← withLocalDeclD `a A fun a => withLocalDeclD `r R fun r => do
         let ends ← statement a r
-        if !sizes.isEmpty then
-          return ← mkLambdaFVars #[a, r] (mkAnd ends (← sizesOf sizes (← fields count a) (← fields types.size r)))
+        if !sizes.isEmpty || guarded then
+          let says ← if sizes.isEmpty then pure ends else pure (mkAnd ends (← sizesOf sizes (← fields count a) (← fields types.size r)))
+          return ← mkLambdaFVars #[a, r] (← match ← guard guarded (← fields count a) with | some g => mkArrow g says | none => pure says)
         mkLambdaFVars #[a, r] (match told with | some t => mkAnd ends (mkApp2 t a r) | none => ends)
       let outer ← getLCtx
       let all ← lambdaTelescope general fun xs e => do
+        let guard ← guard guarded xs
         let P := P.beta #[← tuple xs]
+        let P ← if guard.isNone then pure P else lambdaTelescope P fun r p => mkLambdaFVars r p.bindingBody!
         let goal := mkApp2 (mkConst ``Exists [1]) R P
-        onTuple A count <| ← mkLambdaFVars xs <| ← evaluate f goal e #[] fun v p runs => do
+        let whenever (proof : TacticM Expr) : TacticM Expr := do
+          let some guard := guard | proof
+          let some limit ← synthInstance? (← mkAppM ``Inhabited #[R]) | throwError "no result"
+          return mkAppN (mkConst ``results_if) #[guard, R, limit, P, ← withLocalDeclD `fits guard fun h => do mkLambdaFVars #[h] (← proof)]
+        onTuple A count <| ← mkLambdaFVars xs <| ← whenever <| evaluate f goal e #[] fun v p runs => do
           unless isOutcome v "done" do return ← mkFalseElim goal (← conclude runs (mkConst ``False) 100000)
           let (r, values) := (← tuple v.getAppArgs, v.getAppArgs)
           if !sizes.isEmpty then
@@ -5516,12 +5537,16 @@ where
           return mkAppN (mkConst ``Exists.intro [1]) #[R, P, r, mkApp4 (mkConst ``And.intro) (← statement (← tuple xs) r) says p proof]
       let (all, P) := (← instantiateMVars all, ← instantiateMVars P)
       if P.hasExprMVar then throwError "the call may panic"
+      return (all, P)
+    let use_ (builds : Bool) (sizes : Array (Nat × Nat)) (guarded : Bool) (all P : Expr) : TacticM Expr := do
       let F ← mkArrow A R
       let spec (g : Expr) : MetaM Expr := withLocalDeclD `a A fun a => do mkForallFVars #[a] (P.beta #[a, mkApp g a])
       let rest ← withLocalDeclD `result F fun g => do
         withLocalDeclD `vergo_calls (← spec g) fun h => do
           let value ← withLocalDeclD `a A fun a => do mkLambdaFVars #[a] (← result (mkApp g a))
-          let part (left : Name) : TacticM Expr := withLocalDeclD `a A fun a => do mkLambdaFVars #[a] (← mkAppM left #[mkApp h a])
+          let part (left : Name) : TacticM Expr := withLocalDeclD `a A fun a => do
+            let some guard ← guard guarded (← fields count a) | mkLambdaFVars #[a] (← mkAppM left #[mkApp h a])
+            withLocalDeclD `fits guard fun k => do mkLambdaFVars #[a, k] (← mkAppM left #[mkApp2 h a k])
           let body ← if !sizes.isEmpty then
               let small ← part ``And.right
               pure (.app (← withLocalDeclD `vergo_sizes (← inferType small) fun k => do
@@ -5532,11 +5557,19 @@ where
           mkLambdaFVars #[g, h] body
       let relation ← withLocalDeclD `g F fun g => do mkLambdaFVars #[g] (← spec g)
       return mkAppN (mkConst ``Exists.elim [1]) #[F, relation, T, mkAppN (mkConst ``results) #[A, R, P, all], rest]
-    if builds then return ← try known true #[] catch _ => known false #[]
-    if !sizes.isEmpty then
-      let saved ← saveState
-      try return ← known false sizes catch _ => saved.restore
-    known false #[]
+    let saved ← saveState
+    if builds then
+      try
+        let (all, P) ← known true #[]
+        return ← use_ true #[] false all P
+      catch _ => saved.restore
+    -- A longer list may let a calculation with its length wrap.
+    let lists ← lambdaTelescope general fun xs _ => xs.anyM fun x => return (← instantiateMVars (← inferType x)).isAppOf ``List
+    let ways := (if sizes.isEmpty then #[#[]] else #[sizes, #[]]).flatMap fun sizes => if lists then #[(sizes, false), (sizes, true)] else #[(sizes, false)]
+    for (sizes, guarded) in ways do
+      let found? ← try some <$> known false sizes guarded catch _ => saved.restore; pure none
+      if let some (all, P) := found? then return ← use_ false sizes guarded all P
+    throwError "the call may panic"
   /-- Which texts that the call returns may not be longer than which of its inputs. -/
   callSizes (general : Expr) (types : Array Expr) : TacticM (Array (Nat × Nat)) := lambdaTelescope general fun xs e => do
     let text := mkApp (mkConst ``List [0]) (mkApp (mkConst ``BitVec) (mkNatLit 8))
@@ -5632,11 +5665,17 @@ where
         return ((← getEnv).find? (ns ++ n)).bind (·.value?) |>.map nameless
       return bodies
     return (← code a) == (← code b)
+  /-- The proof that the call `c` with the arguments `a` ends. -/
+  called (runs : Array Ran) (c : Called) (a : Expr) : TacticM Expr := do
+    let proof := mkApp c.ends a
+    let type ← openTuples (← instantiateMVars (← inferType proof)).headBeta
+    if type.isArrow then return mkApp proof (← conclude runs type.bindingDomain! 100000 [(false, 0)])
+    return proof
   /-- A proof that the call `c` with the arguments `a` gives the results in `v`,
   from the proof `p` that evaluating it ends with `v`. -/
   resultIs (c : Called) (a v p : Expr) : TacticM Expr := do
     let call := c.call.beta (← fields c.call.getNumHeadLambdas a)
-    let same := mkAppN (mkConst ``Ends.unique) #[← inferType v, ← mkLambdaFVars #[f] call, c.result.beta #[a], v, mkApp c.ends a, p]
+    let same := mkAppN (mkConst ``Ends.unique) #[← inferType v, ← mkLambdaFVars #[f] call, c.result.beta #[a], v, ← called #[] c a, p]
     let equal ← proveBy (← mkArrow (← mkEq (c.result.beta #[a]) v) (← mkEq (mkApp c.fn a) (← tuple v.getAppArgs)))
       `(tactic| (intro h; injection h <;> (first | assumption | (apply Prod.ext <;> assumption))))
     return mkApp equal same

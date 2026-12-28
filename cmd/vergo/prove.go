@@ -1015,7 +1015,8 @@ theorem word_fits (x : Int) (h : -9223372036854775808 ≤ x ∧ x < 922337203685
 // searchesJoinedText reports whether a model searches for a byte and also puts
 // texts together, so that the search may be in such a text.
 func searchesJoinedText(model string) bool {
-	return strings.Contains(model, "def indexByte") && strings.Contains(model, " ++ ") && strings.Contains(model[strings.LastIndex(model, "def implementation"):], " ++ ")
+	_, code, _ := strings.Cut(model, "def implementation")
+	return strings.Contains(model, "def indexByte") && strings.Contains(code, " ++ ")
 }
 
 func ruleProofWith(model, contract, imports, attempts string) string {
