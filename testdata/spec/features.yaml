@@ -135,14 +135,16 @@ features:
   - id: stmt.range_int
     accepted: [RangeInt]
   - id: stmt.range_map
-    note: Map parameters that a run ranges over at most once, in any order. Also fresh local maps with at most four constant bool or uint8 keys, checked over every order of each traversal. No writes once ranging starts. A map[bool]uint64 parameter cannot be ranged over.
+    note: Map parameters that a run ranges over at most once, in any order. Also fresh local maps with at most four constant bool or uint8 keys, checked over every order of each traversal, and any local map if the order of the keys makes no difference. No writes once ranging starts. A map[bool]uint64 parameter cannot be ranged over.
     accepted: [RangeMapBool, RangeMapString]
     rejected:
       - {probe: RangeMapParam, stage: extraction, code: unsupported_operation}
       - {probe: RangeMapTwice, stage: extraction, code: unsupported_operation}
   - id: stmt.range_func
+    note: Iterators that the code shows, and whose calls of yield end the iterator when yield returns false.
+    accepted: [RangeFunc]
     rejected:
-      - {probe: RangeFunc, stage: extraction, code: unsupported_operation}
+      - {probe: RangeFuncUnknown, stage: signature, code: unsupported_argument, feature: func.closure}
   - id: stmt.go
     rejected:
       - {probe: Go, stage: extraction, code: unsupported_operation}

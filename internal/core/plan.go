@@ -722,6 +722,16 @@ func (root RenderInterface) computes(c RenderInterface, allowPanic bool) bool {
 			return x.Element != nil && x.Element.GoType == elem && value(*x.Element) &&
 				reflect.DeepEqual(x, RenderValue{GoType: x.GoType, LeanType: "List " + par(x.Element.LeanType), Element: x.Element, Min: "0", Max: strconv.FormatInt(longest, 10)})
 		}
+		if key, elem, ok := mapType(x.GoType); ok {
+			if x.Element == nil || len(x.Element.Fields) != 2 {
+				return false
+			}
+			k, e := x.Element.Fields[0], x.Element.Fields[1]
+			_, longest := signedBounds(bits)
+			entry := RenderValue{GoType: "entry of " + x.GoType, LeanType: par(par(k.Value.LeanType) + " × " + par(e.Value.LeanType)), Fields: x.Element.Fields}
+			return k.Value.GoType == key && e.Value.GoType == elem && k.Name == "1" && e.Name == "2" && !k.Padding && !e.Padding && value(k.Value) && value(e.Value) &&
+				reflect.DeepEqual(x, RenderValue{GoType: x.GoType, LeanType: "List " + entry.LeanType, Element: &entry, Min: "0", Max: strconv.FormatInt(longest, 10)})
+		}
 		v := view{p: &Program{Bits: bits}, machine: true, signed: true}
 		return (carried(x.GoType) || x.GoType == errorFlag || isSlice(x.GoType)) && reflect.DeepEqual(x, valueDomain(x.GoType, v.resolveLeanType(x.GoType), bits))
 	}

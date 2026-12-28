@@ -41,9 +41,6 @@ packages:
       - selector: ByTeam
         code: unsupported_result
         feature: type.map
-      - selector: Captured
-        code: unsupported_operation
-        feature: func.call
       - selector: Chosen
         code: unsupported_operation
         feature: type.map

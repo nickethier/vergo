@@ -43,7 +43,7 @@ The guide says [what works](../modules.md#fields-without-a-model).
 - **Arguments that only end up in such a field are left out.** The model of the function gets a constant in their place. This includes a test such as `if log == nil { log = quiet{} }`, which chooses between two of them.
 - **Lists and maps can hold such structs.** Every element loses the same fields. Before, one field without a model made the whole list a field without a model.
 - **A method that writes its receiver can return one of several known errors**, beside maps and lists that it changes.
-- **Functional options.** A struct whose only field is a function, as in `type Option struct{ apply func(*Server) }`, counts as that function. An option can keep `nil`, an interface or a pointer, and it may set nothing but a skipped field, as `WithLogger(l)` does.
+- **Functional options.** A struct whose only field is a function, as in `type Option struct{ apply func(*Server) }`, counts as that function. [Milestone 116](milestone-116.md) extends this to structs with more fields. An option can keep `nil`, an interface or a pointer, and it may set nothing but a skipped field, as `WithLogger(l)` does.
 
 ## Why this is sound
 

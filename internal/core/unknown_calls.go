@@ -849,6 +849,9 @@ func moreTelling(f *ssa.Function, err, other error) error {
 		if _, parameter := c.Call.Value.(*ssa.Parameter); parameter && !c.Call.IsInvoke() && c.Parent() != f {
 			continue // The function can be a known one.
 		}
+		if ranges(c) {
+			continue // The code around it says why the iterator has no model.
+		}
 		if why := refusedExchange(c, types.Unalias); why != "" {
 			if strings.Contains(other.Error(), why) {
 				return other // It also names the calls that lead there.
@@ -861,6 +864,17 @@ func moreTelling(f *ssa.Function, err, other error) error {
 		return other
 	}
 	return err
+}
+
+// ranges reports whether c runs an iterator for a loop.
+func ranges(c *ssa.Call) bool {
+	return slices.ContainsFunc(c.Call.Args, func(a ssa.Value) bool {
+		if closure, ok := a.(*ssa.MakeClosure); ok {
+			a = closure.Fn
+		}
+		f, ok := a.(*ssa.Function)
+		return ok && strings.HasPrefix(f.Synthetic, "range-over-func")
+	})
 }
 
 // refusedExchange says what a call to unknown code hands over, or gets, that has

@@ -121,7 +121,15 @@ func Copy(s source) (int, int) {
 	return n, sum(xs)*100 + sum(s.Ints(0))
 }
 
-func Cut(s source, i, j int) []int { return s.Ints(0)[i:j] }
+// Cut stays inside the length. Go also allows more, up to the capacity, see the
+// assumption slice_bounds.
+func Cut(s source, i, j int) []int {
+	xs := s.Ints(0)
+	if j > len(xs) {
+		j = len(xs)
+	}
+	return xs[i:j]
+}
 
 func Tail(s source) int {
 	n := 0

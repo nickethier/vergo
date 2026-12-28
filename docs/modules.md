@@ -106,7 +106,7 @@ func (c *Cache) Put(e Entry) error {
 In a rule, pass `nil` for a pointer such as `*slog.Logger`, as in `NewCache(nil, max)`, or a new struct such as `&http.Client{}`. For an interface, pass `nil` or a small type of your own. These still have no model:
 
 - `*p = e` through a pointer, `copy` and arrays, for structs with skipped fields.
-- A call of a function that a local struct holds in a field, unless that function is its only field, as in `type Option struct{ apply func(*Server) }`.
+- A call of a function that a local struct holds in a field, if the code changes the struct after it makes it. Vergo [follows other structs with functions](#pass-a-function), such as `Option{apply: f}`.
 - An option that keeps a function, as in `WithHook(f)`.
 
 `time.Time` is the most common struct of this kind. Its model has everything except the location, so Vergo can follow `Before`, `After`, `Compare`, `Equal`, `Sub`, `Add`, `IsZero`, `UTC`, `Local` and `time.Unix`. It rejects `==` on two times, because that compares their locations, and methods such as `Year` and `Format`, which read it. [Milestone 102](milestones/milestone-102.md) has examples.
@@ -683,9 +683,53 @@ A function can write to a local `strings.Builder`, also in a loop, with `WriteSt
 
 ### Pass a function
 
-Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it. It cannot change a named result, or a variable from the header of a loop or `if`.
+Vergo follows a function value when the code shows which function it is. That covers a method such as `decode(r.ReadByte)`, functional options such as `New(name, WithRegion("eu"))`, a list of checks, and literals given to your own helpers or to `slices.ContainsFunc` and `sort.Search`. A literal can read and change the variables around it, and write to a map that the function made. It cannot change a named result, or a variable from the header of a loop or `if`.
 
-A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. Functions in struct fields, functions that depend on a branch, and functions that keep a count between calls are rejected. [Milestone 94](milestones/milestone-94.md) has examples and proofs.
+The function can come from another one that keeps a count or changes its argument first:
+
+```go
+func WithPort(p int) Option {
+	return func(c *Config) {
+		if p <= 0 {
+			p = 8080
+		}
+		c.Port = p
+	}
+}
+```
+
+A struct can hold functions too, as in `Option{apply: func(c *Config) { … }}` or a list of `Check{Name: "empty", OK: notEmpty}`. Vergo follows such a struct if nothing changes it after it is made. The code can read its fields, call its functions and its methods, compare a function with `nil` and pass the struct on.
+
+A function that takes any function, or that returns one, cannot be modeled on its own. Write a rule about a call that says which function it is. A function that depends on a branch, that a package variable holds, or that comes back beside another result is rejected. [Milestone 94](milestones/milestone-94.md) and [Milestone 116](milestones/milestone-116.md) have examples and proofs.
+
+### Loop over an iterator
+
+A loop can go over an iterator of your own, or over one from Go's library, such as `strings.SplitSeq(s, ",")`, `strings.Lines(s)`, `slices.Values(xs)` or `slices.Backward(xs)`:
+
+```go
+func (o Order) Weights() iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for _, line := range o.Lines {
+			if !yield(line.Weight) {
+				return
+			}
+		}
+	}
+}
+
+func (o Order) TooHeavy(limit int) bool {
+	for w := range o.Weights() {
+		if w > limit {
+			return true
+		}
+	}
+	return false
+}
+```
+
+The loop can use `break`, `continue`, labels and `return`, and an iterator can go over another one. `slices.Collect` and `slices.Sorted` work with these iterators as well.
+
+If the loop can stop early, the iterator has to return as soon as `yield` returns false, as in `if !yield(x) { return }`. One that does more work after that is rejected. So is an iterator that the function gets from an unknown caller. The separator of `strings.SplitSeq` must be a constant, as for `strings.Split`. [Milestone 116](milestones/milestone-116.md) has the details.
 
 ### Sort a slice
 
@@ -729,7 +773,20 @@ In Lean, a map is a list of pairs of a key and an element, and `m.lookup k` find
 
 A struct can hold such a map, as in `c.Labels["env"]`, and be an input, a receiver or a result. In Lean the field is again a list of pairs. The code can build the struct from a map argument or from a map that it has filled. A pointer method [can write to the map](#maps-that-a-method-changes) if nothing else uses it. Code that only reads can also reach the struct through [a pointer that may be nil](#pointers-that-may-be-nil). A function that never reads the field keeps the simpler model that [leaves it out](#fields-without-a-model). [Milestone 79](milestones/milestone-79.md) has the details.
 
-A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. It rejects a loop over a map that the function made, unless the loop goes over [its sorted keys](#copy-a-map-and-sort-its-keys). [Milestone 78](milestones/milestone-78.md) has the details.
+A function can loop over such a map with `for k, v := range m`. The model visits the distinct keys in the order of the list, so a contract over all lists also covers every order that Go can pick. Go can change the order between loops, so Vergo rejects a function that can loop over the same map twice in one call, also through the functions it calls. [Milestone 78](milestones/milestone-78.md) has the details.
+
+A map that the function made, or that a call returned, has a list in the order of its writes, which Go does not follow. A loop over such a map works in two cases: it goes over [the sorted keys](#copy-a-map-and-sort-its-keys), or the order makes no difference. Vergo sees the second in loops like these:
+
+```go
+for name, n := range Count(words) {
+	if name == "" || n > 9 {
+		return false
+	}
+	total += n
+}
+```
+
+Every early exit has to do the same, such as `return false` or `found = true; break`. Apart from that, the loop can only set a variable to one constant, count, or add up whole numbers, in variables that it does not read. Its expressions must not panic or call your functions, because the order would decide which call comes first. [Milestone 116](milestones/milestone-116.md#loops-over-a-map-of-the-function) has the details.
 
 ### Copy a map and sort its keys
 
