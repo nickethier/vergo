@@ -285,8 +285,10 @@ elab "run_steps " "[" lemmas:Lean.Parser.Tactic.simpLemma,* "]" : tactic => with
   let g ← getMainGoal
   let saved ← saveState
   let used ← IO.getNumHeartbeats
+  -- Lean checks the lemmas that tactics add in the background. If it refused one
+  -- there after this attempt has failed, the whole proof would fail.
   try
-    withCurrHeartbeats <| tryCatchRuntimeEx
+    withOptions (Elab.async.set · false) <| withCurrHeartbeats <| tryCatchRuntimeEx
       (withTheReader Core.Context ({ · with maxHeartbeats := 100000 * 1000 }) do
         setGoals (← Rules.run { ctx, procs := simprocs, code } g 4000))
       (fun _ => throwError "no proof")
