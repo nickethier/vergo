@@ -168,6 +168,10 @@ const (
 // shiftedNumber finds the product of an int and a power of two, as in w<<6.
 var shiftedNumber = regexp.MustCompile(`<<< \(\d+ : Nat\)\)\.toInt`)
 
+// limitedLength finds a comparison of a length with a large constant, as in
+// len(words) > 1<<20.
+var limitedLength = regexp.MustCompile(`\.length : Int\) [<>≤≥] \(?\d{3,}`)
+
 // calculatesLengths reports whether a limit for the length of slices could help
 // to prove a rule: the code makes a list, or calculates with a length or with a
 // number that an index can be.

@@ -351,14 +351,17 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 	switch {
 	case root.Adapter == "fuel-step":
 		proof := withNumbers(p, model, loopProof(model, p.FixedPasses(), p.ReadsTable()))
-		if shiftedNumber.MatchString(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
+		if shiftedNumber.MatchString(model) && !limitedLength.MatchString(model) && slices.ContainsFunc(root.Binders, func(b core.RenderBinder) bool { return hasSlice(b.Value) }) && !strings.Contains(contract, longestSlice) {
 			// The number of a flag is 64 times an index, which wraps around in a
-			// slice that is too long. Leave time for the attempt without those.
-			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 300000\n", 1)
+			// slice that is too long. Leave time for the attempt without those,
+			// unless the rule is about shorter ones anyway.
+			proof = strings.Replace(proof, "set_option maxHeartbeats 4000000\n", "set_option maxHeartbeats 500000\n", 1)
 		}
-		return withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		proof, library := withRecursion(model, withTexts(p, model, withAddresses(p, withDurations(p, proof))), loopLibraries(p))
+		return withSteps(model, contract, proof, library, true)
 	case calculatesFloats(model):
-		return floatProof(model, contract)
+		proof, library := floatProof(model, contract)
+		return withSteps(model, contract, proof, library, false)
 	}
 	proof, library := arithmeticProof(model, contract)
 	if searchesJoinedText(model) && !strings.Contains(contract, longestString) {
@@ -367,7 +370,9 @@ func detailedProof(p *core.Program, model, contract string, root core.RenderInte
 		proof = strings.Replace(proof, "set_option maxHeartbeats 1000000\n", "set_option maxHeartbeats 400000\n", 1)
 	}
 	proof, library = withLinkedTypes(model, proof, library)
-	return withWords(p, model, contract, proof, library)
+	proof, library = withWords(p, model, contract, proof, library)
+	proof, library = withProducts(p, model, contract, proof, library)
+	return withSteps(model, contract, proof, library, false)
 }
 
 // proveModel looks for a proof of a rule with the given model. The proof assumes
@@ -664,6 +669,9 @@ const noProof = "vergo: no automatic proof"
 
 // quickProof settles most rules. It needs no other module.
 func quickProof(model, contract string) string {
+	if chainsCalls(model) {
+		return "import Contract\n\ntheorem proved : Contract := by\n  fail \"" + noProof + "\"\n"
+	}
 	if readsJoinedTexts(model) || usesTimes(model) {
 		// These attempts can take minutes to fail. arithmeticProof has them last.
 		return ruleProofWith(model, contract, "", "")

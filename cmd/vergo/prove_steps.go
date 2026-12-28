@@ -1,0 +1,68 @@
+package main
+
+import (
+	_ "embed"
+	"regexp"
+	"strings"
+)
+
+//go:embed rule_steps.lean
+var ruleSteps string
+
+// stepsModule runs the code of a rule call by call.
+var stepsModule = newLibrary("RuleSteps", &ruleSteps, arithmeticModule)
+
+// unfolding finds the step of a proof that unfolds all functions of a model.
+var unfolding = regexp.MustCompile(`(?m)^  try simp only \[(.*)\]$`)
+
+// withSteps adds an attempt to a proof, before all others. It takes a second or
+// two if it fails, and then the rest of the proof has as many steps as without it.
+// With loops it only follows a few passes, so it proves rules about loops that a
+// constant limits.
+func withSteps(model, contract, proof string, library libraries, loops bool) (string, libraries) {
+	if strings.Contains(contract, "def ruleHolds") {
+		return proof, library
+	}
+	var values []string
+	result := caseResult(model, contract)
+	if loops {
+		values, result = modelDefinitions(model), "Step.done.injEq"
+		proof = strings.Replace(proof, "\n  first\n", "\n  first\n    | run_steps ["+strings.Join(values, ", ")+"]\n", 1)
+	} else {
+		names := unfolding.FindStringSubmatch(proof)
+		if names == nil {
+			return proof, library
+		}
+		for _, name := range strings.Split(names[1], ", ") {
+			// The library has steps of its own for these.
+			if !strings.HasPrefix(name, "bind_") {
+				values = append(values, name)
+			}
+		}
+		proof = strings.Replace(proof, names[0], "  try run_steps ["+strings.Join(values, ", ")+"]\n"+names[0], 1)
+	}
+	last := `macro_rules | ` + "`(tactic| last_step) => `" + `(tactic| (
+  (try simp only [` + result + `, reduceCtorEq, decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not]) <;> first
+  | contradiction | omega | ((repeat' split_if) <;> first | omega | settle)))
+`
+	proof = strings.Replace(proof, "import Contract\n", "import Contract\nimport RuleSteps\n", 1)
+	return beforeTheorem(proof, last), append(library[:len(library):len(library)], stepsModule)
+}
+
+// provedTheorem finds the theorem of a proof, with the names that it opens.
+var provedTheorem = regexp.MustCompile(`(?m)^(open \w+ in\n)*theorem proved `)
+
+// beforeTheorem adds commands right before the theorem of a proof.
+func beforeTheorem(proof, commands string) string {
+	at := provedTheorem.FindStringIndex(proof)
+	if at == nil {
+		return proof
+	}
+	return proof[:at[0]] + commands + "\n" + proof[at[0]:]
+}
+
+// chainsCalls reports whether a rule changes maps in several calls, one after
+// another. Unfolding all of them at once can take longer than the whole proof.
+func chainsCalls(model string) bool {
+	return changesMaps(model) && strings.Count(model[strings.LastIndex(model, "def implementation"):], "(Vergo.Outcome.bind ") > 1
+}
