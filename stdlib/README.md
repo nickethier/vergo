@@ -1,6 +1,6 @@
 # Proofs about Go's own library
 
-These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. When your code calls one of these functions, the proof is a reason to trust it.
+These are rules for functions of Go's standard library, with proofs that the functions follow them. They are about the source in the Go release that you have installed, not about a copy of it. There are two exceptions, [`netip.ParseAddr`](#an-edited-copy-of-parseaddr) and [`io.ReadAll`](#reading-everything). When your code calls one of these functions, the proof is a reason to trust it.
 
 ## Check them
 
@@ -8,7 +8,7 @@ Run these commands from the root of this repository. You need Go and Lean 4.22.0
 
 ```sh
 go build -o /tmp/vergo ./cmd/vergo
-sh scripts/verify-stdlib.sh /tmp/vergo         # everything, about 8 minutes
+sh scripts/verify-stdlib.sh /tmp/vergo         # everything, about 10 minutes
 cd stdlib && /tmp/vergo verify math-floor      # one target
 ```
 
@@ -31,11 +31,15 @@ This does not run on every pull request, because it takes too long. It runs ever
 | | `image-rectangle` | `Canon` sorts the corners, `Intersect` has exactly the common points, and `Union` is the smallest rectangle that holds both |
 | `internal/bytealg` | `bytealg-count` | `CountString` returns how often a byte occurs in a string |
 | | `bytealg-index-byte` | `IndexByteString` returns the first position of a byte, or -1 |
+| `io` | `io-read-all-bytes` | `ReadAll` on a `bytes.Reader` always returns, with every byte that the reader has left and no error. It leaves the reader at its end. This is about [Go's source with a few changes](#reading-everything) |
+| | `io-read-all-strings` | The same for a `strings.Reader` |
 | `math` | `math-floor` | `Floor` returns the largest whole number that is not above x, with the sign of x. Infinities and NaN stay as they are |
 | | `math-ceil` | `Ceil` returns the smallest whole number that is not below x, in the same way |
 | | `math-trunc` | `Trunc` drops the fraction, in the same way |
 | `math/bits` | `bits-add64` | `Add64` returns the exact sum and carry, if the carry that it gets is 0 or 1 |
 | `net/netip` | `netip-addr` | `Addr.Next` and `Addr.Prev` step through all addresses and stop at both ends |
+| | `netip-is4` | `Addr.Is4` always returns, without a panic, and is true exactly for an IPv4 address |
+| | `netip-parse-addr` | `ParseAddr` always returns, without a panic, for a text of any length. The address is valid exactly if there is no error. This is about an edited copy of Go's source, and does not cover `unique.Make`. The proof does not say which texts give an error, or which address comes back. [More below](#an-edited-copy-of-parseaddr) |
 | | `netip-contains` | `Prefix.Contains` compares exactly the bits of the prefix, for well-formed values |
 | | `netip-overlaps` | `Prefix.Overlaps` is true exactly if some address is in both, for well-formed values |
 | | `netip-mask6`, `netip-bits-cleared`, `netip-bits-set` | These helpers set or clear exactly the right bits |
@@ -54,7 +58,27 @@ This does not run on every pull request, because it takes too long. It runs ever
 | `unicode/utf16` | `utf16-is-surrogate` | `IsSurrogate` is true exactly for U+D800 to U+DFFF |
 | `unicode/utf8` | `utf8-valid-rune` | `ValidRune` is true exactly for the code points that UTF-8 can hold |
 
-`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`.
+`time/source.lean` is different. When a rule uses `time.Time`, Vergo replaces the functions of package `time` by [short definitions](../docs/milestones/milestone-102.md), and this file proves that the source computes the same. `TestTimeSource` checks it on every pull request. `math/round.lean` does the same for `math.Round`, with `TestRoundSource`. The time proofs also show that `Time.Add`, `Time.UTC`, `time.Unix` and `time.UnixMilli` return a well-formed time, whose nanoseconds are below one billion. Vergo assumes this of the times that a rule gets as input.
+
+## An edited copy of ParseAddr
+
+Vergo cannot read `netip.ParseAddr` as it is, because it writes to a local array through a slice. So the target `netip-parse-addr` is about [parse.go](net/netip/parse/parse.go), which is Go's source after a short list of edits:
+
+- the bytes are in slices, not in arrays, and `parseIPv4Fields` returns its four bytes, where Go's source writes them for its caller
+- two parts of `parseIPv6` are functions of their own
+- `clear` is a loop
+- `encoding/binary` and `strings` stand for two internal packages that do the same
+- an address holds its zone itself, and does not call `unique.Make`
+
+[source_test.go](net/netip/parse/source_test.go) has every edit, with the reason why the code still does the same. No edit removes a step that could panic or run forever. Where an edit replaces such a step, the new one panics in the same cases. This is our argument, and Lean does not check it. A test applies the edits to the source of the installed Go release and requires the result to be exactly parse.go. Each edit has to fit in exactly one place, so a new Go release cannot change the code unnoticed. Another test compares parse.go with `netip.ParseAddr` on more than half a million texts.
+
+What is not covered:
+
+- **`unique.Make`**, which Go calls for an address with a zone, such as `fe80::1%eth0`. We assume that it returns.
+- **The text of an error.** The proof only says whether there is one.
+- **The search for `%`**, which is assembly on most processors. As in other proofs, Vergo assumes that it returns the first position.
+
+Vergo's reports about `url.Parse` say that it assumes that `netip.ParseAddr` and `Addr.Is4` return without a panic. These two targets support that assumption. They do not remove it from the reports.
 
 ## Sorting other types
 
@@ -65,9 +89,48 @@ Why is that enough? The code of these functions does not know what its elements 
 This argument is ours, and Lean does not check it. It covers lists with fewer than 2<sup>32</sup> elements on a 64-bit processor. On a 32-bit one, the limit is 2<sup>30</sup> elements for `SortFunc` and 2<sup>29</sup> for `SortStableFunc`. It does not cover
 
 - a comparison that contradicts itself, such as one that says a < b and b < a
-- `sort.Slice`, `sort.SliceStable` and the others in package `sort`, which run other code
+- `sort.Sort` and `sort.Stable`, for which Vergo has no model
 
 The same argument extends `slices-sort` from `uint64` to all types that `slices.Sort` accepts. That code is separate, but it too only moves elements and compares them.
+
+### sort.Slice and sort.SliceStable
+
+There is no target for these two, but the proofs above cover them too. Go makes their code and the code of `slices.SortFunc` and `slices.SortStableFunc` from one template. Only two things differ. Where package `slices` calls `cmp(data[i], data[j]) < 0`, package `sort` calls your function `less(i, j)`. And where package `slices` exchanges two elements, package `sort` calls a function that does it. `TestSortSliceSource` checks on every pull request that nothing else differs in the installed Go release.
+
+So the proofs carry over if
+
+- `less(i, j)` compares the elements at `i` and `j` of the slice that is sorted. Vergo refuses a rule where it does something else
+- the function that exchanges two elements does just that. It is `reflectlite.Swapper`, which works on any type and which Vergo cannot read
+
+## Errors from strconv
+
+When your code puts an error of `strconv` into a message, Vergo assumes that the method `NumError.Error` returns and changes nothing. That method joins a few texts. The only real work is a call of `strconv.Quote`, and the target `strconv-quote` proves that it always returns. `TestNumErrorSource` checks that the method has nothing else in the installed Go release, and that the error inside always comes from `errors.New`, whose text is a field.
+
+Two things are left to assume: that no other package replaces `strconv.ErrSyntax` or `strconv.ErrRange`, and that the text is short enough for `Quote`. On a 64-bit processor every text is.
+
+## Reading everything
+
+`io.ReadAll` reads into the room that is left behind the end of a slice. Vergo knows the bytes of a slice, but not how much room is behind them. So the two targets for `ReadAll` are not about Go's source as it is, but about [a copy](io/readall/bytes.go) with a few small changes. For example, the copy keeps the size of a block in a variable. The loop, the sizes that it asks for and the final joining are Go's own. [readall.go](io/readall/readall.go) lists every change and says why the result stays the same.
+
+How do we know that the copy is right?
+
+- [A test](io/readall/readall_test.go) makes the copy again from the installed Go release: from `ReadAll`, from the method `Read` of each reader and from the fields of each reader. It fails if a character differs. `TestReadAllSource` runs it on every pull request.
+- The same test compares the copy with Go's `io.ReadAll`, for lengths around the ends of the blocks.
+- That each change keeps the result is our argument. Lean does not check it.
+
+Go can make a block larger than `ReadAll` asks for, and does so in different ways from release to release. The proof covers every choice. It covers every length and every position of the reader:
+
+- After `Seek`, a reader can be past its end. The result is then empty, and the reader stays where it is.
+- No method makes the position negative. If it were, Go would panic, and the proof says so.
+
+The proof does not cover
+
+- other readers, such as a file
+- running out of memory
+- a program that changes the bytes while `ReadAll` runs
+- whether an empty result is nil. The test checks that it is not
+
+When a rule of yours calls `io.ReadAll` on one of these readers, Vergo [assumes](../docs/modules.md) what the proof says: the same bytes, no error, and the same position afterwards.
 
 ## Functions written in assembly
 
